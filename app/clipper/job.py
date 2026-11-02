@@ -20,7 +20,7 @@ from app.models import ClipJob, Video, VideoStatus
 from . import ai
 from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
-from .ingest import IngestError, SourceVideo, fetch, too_short, will_download
+from .ingest import IngestError, SourceVideo, fetch, is_url, too_short, will_download
 from .media import Interrupted, MediaError, probe, require_space, require_tools
 from .moments import Moment, clashes, pick_speech, pick_visual, rank_windows, speech_left
 from .render import HEIGHT, WIDTH, render_moment
@@ -391,6 +391,12 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 warn(f"skipped {moment.start:.1f}-{moment.end:.1f}s: it repeats clip {repeat}")
             else:
                 fresh.append(moment)
+
+        if fresh and not is_url(src.url) and not src.author:
+            # The description is the only credit a clip has, and a file gives it nothing to say.
+            warn("this file has no source link or creator, so these clips carry no credit and wait for review. "
+                 "If it is not your own video, add the credit to the description before publishing")
+            auto_queue = False
 
         out_dir = settings.content_path / "clips" / f"{src.source}_{src.source_id}"
         failed = 0

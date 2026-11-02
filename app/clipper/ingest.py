@@ -21,7 +21,8 @@ log = logging.getLogger(__name__)
 # yt-dlp's wording when a site wants an account before it hands over a video.
 _SIGN_IN_WALL = ("confirm you", "--cookies")
 _YOUTUBE_REFUSALS = ("http error 403", "http error 429", "too many requests")
-_USE_THE_FILE = "Upload the video file instead, or paste its path on this machine."
+_USE_THE_FILE = ("Upload the video file instead, or paste its path on this machine. A file has no link to "
+                 "credit, so its clips carry no credit and wait for review.")
 # "Copy as path" and chat apps wrap what they copy in these.
 _QUOTE_PAIRS = {('"', '"'), ("'", "'"), ("\u201c", "\u201d"), ("\u2018", "\u2019")}
 _BARE_LINK = re.compile(r"^[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}/")
