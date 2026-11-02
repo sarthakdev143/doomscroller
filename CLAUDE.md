@@ -218,8 +218,9 @@ real binary (marked `slow`). Any change to the filter chain needs to run that ti
 
 A separate path from the scrape pipeline: one long video or link goes in, finished 1080x1920 clips come
 out. `job.clip_source` runs `ingest` -> `transcribe` -> `signals` -> `moments` -> `render` and saves `Video`
-rows, `PENDING` or, with `CLIP_AUTO_QUEUE`, straight to `TRANSFORMED`. `POST /clip` and the `clip_queue` job
-drive it through the `ClipJob` table, so queued work survives a restart.
+rows, `PENDING` or, with `CLIP_AUTO_QUEUE`, a title and description the AI wrote and a cleared licence, straight to
+`TRANSFORMED`.
+`POST /clip` and the `clip_queue` job drive it through the `ClipJob` table, so queued work survives a restart.
 
 - **Speech vs no speech.** `Transcript.is_english_speech` decides. Speech goes to the AI as numbered sentences
   and comes back as sentence numbers, so a clip cannot start or end mid-sentence. Everything else, including

@@ -164,6 +164,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         result = {
             "ok": ok, "source": label, "kind": kind,
             "queued": VideoStatus.TRANSFORMED in statuses, "clips": clips, "warnings": warnings,
+            "queued_count": statuses.count(VideoStatus.TRANSFORMED),
+            "pending_count": statuses.count(VideoStatus.PENDING),
         }
         if error:
             result["error"] = error
@@ -264,7 +266,10 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                 if edit and edit.cutaways:
                     credit = credit_line((c.clip.author for c in edit.cutaways), edit.cutaways[0].clip.provider)
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue, credit=credit)
+                                                    auto_queue=auto_queue and moment.ai_copy, credit=credit)
+                if auto_queue and saved_status == VideoStatus.PENDING:
+                    # If the AI is down overnight, posting nothing beats a filename as a title.
+                    warn(f"clip {number} held for review: no AI title or description")
             except Interrupted:
                 raise
             except Exception as exc:

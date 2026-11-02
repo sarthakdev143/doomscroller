@@ -19,7 +19,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", help="video link or local file")
     parser.add_argument("--count", type=int, default=None, help="clips to make (default: MAX_CLIPS_PER_VIDEO)")
-    parser.add_argument("--queue", action="store_true", help="send clips straight to the publish queue")
+    parser.add_argument("--queue", action="store_true", help="skip review for clips with AI copy and a cleared license")
     parser.add_argument("--json", action="store_true", help="print the full result as JSON")
     args = parser.parse_args()
 
@@ -36,7 +36,8 @@ def main() -> int:
     print(f"\n{len(result['clips'])} {result['kind']} clips from: {result['source']}")
     for clip in result["clips"]:
         print(f"  {clip['duration']:>5.1f}s  {clip['title']}\n         {clip['path']}")
-    print("\nThey are in the publish queue." if result["queued"] else "\nReview them in the dashboard's Pending tab.")
+    print(f"\n{result['queued_count']} in the publish queue, "
+          f"{result['pending_count']} waiting for review in the dashboard's Pending tab.")
     return 0
 
 

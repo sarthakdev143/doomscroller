@@ -155,7 +155,7 @@ class Settings(BaseSettings):
     clip_broll: bool = True
     pixabay_api_key: str = ""
     pexels_api_key: str = ""
-    # Finished clips skip review and go straight to the publish queue.
+    # Finished clips with AI copy and a cleared licence skip review and go to the publish queue.
     clip_auto_queue: bool = False
     clip_font: str = ""
     clip_ai_timeout_sec: int = 240

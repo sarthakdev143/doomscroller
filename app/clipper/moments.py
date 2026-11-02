@@ -88,6 +88,8 @@ class Moment:
     kind: str = "speech"
     description: str = ""
     tags: tuple[str, ...] = ()
+    # Whether the AI wrote both title and description. Otherwise a person should look first.
+    ai_copy: bool = False
 
     @property
     def duration(self) -> float:
@@ -334,11 +336,13 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
         start, end = _bounds(fitted[0], fitted[1], sentences, limit)
         spoken = sentences[fitted[0]:fitted[1] + 1]
         hook = _fresh_hook(clip.get("hook"), spoken[0].text)
+        title = clean_title(clip.get("title"))
+        description = clean_description(clip.get("description"))
         moments.append(Moment(
             start=start, end=end, hook=hook,
-            title=clean_title(clip.get("title")) or hook or _spoken_title(spoken),
-            description=clean_description(clip.get("description")) or _spoken_description(spoken),
-            tags=clean_tags(clip.get("tags")),
+            title=title or hook or _spoken_title(spoken),
+            description=description or _spoken_description(spoken),
+            tags=clean_tags(clip.get("tags")), ai_copy=bool(title and description),
             reason=str(clip.get("why") or "")[:300], score=score, kind="speech",
         ))
     return moments
@@ -473,6 +477,7 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         moment.hook = clean_hook(clip.get("hook"))
         moment.description = clean_description(clip.get("description"))
         moment.tags = clean_tags(clip.get("tags"))
+        moment.ai_copy = bool(moment.title and moment.description)
         moment.reason = "picked by AI from frames of the most active moments"
         rated.append(moment)
     chosen = _dedupe(rated, count) if rated else candidates[:count]

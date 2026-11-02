@@ -298,7 +298,7 @@ def clip_tab():
         source=st.text_input("Video link or local file", placeholder="https://www.youtube.com/watch?v=...")
         c1,c2=st.columns([1,3])
         count=c1.number_input("Clips", min_value=1, max_value=20, value=settings.max_clips_per_video)
-        auto=c2.checkbox("Skip review: send finished clips straight to the publish queue", value=settings.clip_auto_queue)
+        auto=c2.checkbox("Skip review for clips with AI copy and a cleared license", value=settings.clip_auto_queue)
         if st.form_submit_button("✂️ Make clips", type="primary") and source.strip():
             out=_api("POST","/clip", json={"source":source.strip(),"count":int(count),"auto_queue":auto})
             if out: st.toast("Queued", icon="✂️")
@@ -316,7 +316,9 @@ def clip_tab():
             for warning in result.get("warnings",[]): st.warning(warning)
             clips=result.get("clips",[])
             if clips:
-                where="publish queue" if result.get("queued") else "Pending tab"
+                # A job from before the counts has only the flag.
+                where=(f"{result['queued_count']} in publish queue • {result['pending_count']} in Pending tab" if "queued_count" in result
+                       else "publish queue" if result.get("queued") else "Pending tab")
                 st.caption(f"{len(clips)} {result.get('kind','')} clips • {where}")
                 for col,clip in zip(st.columns(min(len(clips),4)), clips[:4]):
                     with col:
