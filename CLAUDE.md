@@ -281,7 +281,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   clip, though not the same clip, and the rules move on to other footage. A new cut of rejected footage waits for
   review even with `CLIP_AUTO_QUEUE`, because that footage was turned down once. A job that was stopped and run
   again finds its own clips through `meta.clip_job` and only makes what it still owes. A job that made nothing
-  is a failure, never a quiet success. `result` carries `asked`, `made`, `earlier` and `more_possible`.
+  is a failure, never a quiet success. `result` carries `asked`, `made`, `earlier` and `more_possible`, which comes
+  from what is really left (sentences that can still fit a clip, or unblocked windows) rather than from how many
+  the picker returned, because the AI picking two of five does not mean the video is used up.
 - **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone. So is an
   unreviewed `PENDING` row: it keeps its file and its place in review, and blocks its footage. Only `FAILED` rows and
   clips whose file was lost re-render, and a restored clip keeps its status, so `CLIP_AUTO_QUEUE` cannot promote it.

@@ -2936,6 +2936,64 @@ def test_a_video_that_runs_out_says_so(tmp_path, monkeypatch):
     assert "nothing new" in second["error"] and second["more_possible"] is False
 
 
+def test_the_ai_picking_few_speech_clips_is_not_the_video_running_out(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    _good_ai_replies(monkeypatch)
+    result = job.clip_source(_source(tmp_path, "aifew"), count=5)
+    assert result["ok"] and result["made"] == 2 and result["more_possible"] is True
+    assert any("the AI only found" in w and "asking again" in w for w in result["warnings"])
+    assert not any("already used" in w for w in result["warnings"])
+    again = job.clip_source(_source(tmp_path, "aifew"), count=5)
+    assert again["made"] > 0 and _overlap_free(result["clips"] + again["clips"])
+
+
+def test_the_ai_rating_few_frames_is_not_the_video_running_out(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, 1200)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **k: {"clips": [{"candidate": 1, "title": "Good", "score": 70}]})
+    result = job.clip_source(_source(tmp_path, "aifewframes"), count=5)
+    assert result["made"] == 1 and result["more_possible"] is True
+    assert not any("already used" in w for w in result["warnings"])
+
+
+def test_speech_used_up_by_this_batch_says_so(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    words = _long_transcript(30)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=130.0))
+    result = job.clip_source(_source(tmp_path, "usedbatch"), count=20)
+    assert result["ok"] and result["made"] < 20 and result["more_possible"] is False
+    assert any("already used" in w for w in result["warnings"])
+
+
+def test_rejected_rule_based_speech_leaves_nothing_for_more_clips_without_the_ai(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    words = _long_transcript(30)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=130.0))
+    first = job.clip_source(_source(tmp_path, "nomore"), count=20)
+    _reject(*first["clips"])
+    result = job.clip_source(_source(tmp_path, "nomore"), count=5)
+    assert "nothing new" in result["error"] and result["more_possible"] is False
+
+
+def test_a_clip_that_failed_to_render_leaves_its_footage_for_later(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+
+    def broken(*args, **kwargs):
+        raise MediaError("ffmpeg failed")
+
+    monkeypatch.setattr(job, "render_moment", broken)
+    result = job.clip_source(_source(tmp_path, "failedleft"), count=20)
+    assert result["ok"] is False and result["more_possible"] is True
+
+
+def test_a_job_stopped_early_still_has_more_to_give(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    _free_space(monkeypatch, 10**12, 10**12, 0)
+    monkeypatch.setattr(settings, "clip_min_free_mb", 1)
+    result = job.clip_source(_source(tmp_path, "stopleft"), count=20)
+    assert len(result["clips"]) < 4 and result["more_possible"] is True
+
+
 def test_used_up_speech_does_not_fall_back_to_cutting_through_sentences(tmp_path, monkeypatch):
     _real_picking(monkeypatch, seconds=130)
     words = _long_transcript(30)

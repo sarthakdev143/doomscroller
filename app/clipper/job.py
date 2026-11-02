@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -22,7 +22,7 @@ from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch, too_short
 from .media import Interrupted, MediaError, probe, require_space, require_tools
-from .moments import RULE_BASED, Moment, clashes, pick_speech, pick_visual
+from .moments import RULE_BASED, Moment, clashes, pick_speech, pick_visual, rank_windows, speech_left
 from .render import HEIGHT, WIDTH, render_moment
 from .signals import analyse
 from .transcribe import DeepgramRefused, TranscribeError, transcribe
@@ -229,7 +229,7 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
     statuses: list[VideoStatus] = []
     label, kind, language = str(source), "visual", ""
     made = from_earlier_jobs = 0
-    more_possible = False
+    more_left: Callable[[], bool] = lambda: False
 
     def outcome(ok: bool, error: Optional[str] = None) -> dict:
         # It may have stopped on the last thing it was asked, with nothing after it to say so.
@@ -240,7 +240,7 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
             "queued": VideoStatus.TRANSFORMED in statuses, "clips": clips, "warnings": warnings,
             "language": language,
             # Enough for a "more clips" button: it only has to ask again with this job's source.
-            "asked": count, "made": made, "earlier": from_earlier_jobs, "more_possible": more_possible,
+            "asked": count, "made": made, "earlier": from_earlier_jobs, "more_possible": more_left(),
             # Whether the AI really did the work, not whether it is installed.
             "ai_used": bool(clips) and all(clip["ai_used"] for clip in clips),
         }
@@ -290,7 +290,7 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 clips.append(old.view)
         wanted = count - len(already_mine)
         if wanted <= 0 and not any(old.lost for old in earlier):
-            more_possible = True
+            more_left = lambda: True  # not worth measuring the whole video to find out
             return outcome(True)
 
         if info.has_audio and settings.deepgram_api_key:
@@ -341,7 +341,14 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
             moments = pick_visual(src.path, info, signals, count=wanted, title=src.title,
                                   exclude=[old.moment for old in earlier])  # no cut is worse than motion
         kind = "speech" if speech else "visual"
-        more_possible = len(moments) >= wanted
+        cut: list[Moment] = []
+
+        def left_after(taken: Sequence[Moment]) -> bool:
+            """Whether asking again would really give something, even with only the rules to ask."""
+            barred = [*(old.moment for old in earlier if old.blocks(kind)), *taken]
+            return speech_left(words, signals.duration, barred) if speech else bool(rank_windows(signals, 1, barred))
+
+        more_left = lambda: left_after(cut)
 
         # A lost file is cut again as it was. A speech clip cannot be without its words.
         restoring = [old.moment for old in earlier if old.lost and (old.moment.kind != "speech" or words)]
@@ -354,8 +361,12 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 return outcome(False, _NOTHING_NEW)
             return outcome(False, "no usable moments found: the picture is dark, or frozen with no sound, throughout")
         if len(moments) < wanted:
-            warn(f"found {len(moments)} new, rather than the {wanted} asked for: "
-                 "the rest of this video is already used or has nothing to cut")
+            shortfall = f"found {len(moments)} new, rather than the {wanted} asked for"
+            if left_after(moments):
+                picker = "the AI" if moments and all(moment.by_ai for moment in moments) else "picking"
+                warn(f"{shortfall}: {picker} only found that many, and asking again can give more")
+            else:
+                warn(f"{shortfall}: the rest of this video is already used or has nothing to cut")
 
         if not all(moment.by_ai for moment in moments):
             ai_fell_back("moments were picked by rules, so trying again later may do better")
@@ -445,8 +456,9 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 generate_metadata_for_video(video_id)
             except Exception as exc:  # metadata can be redone at publish time
                 log.warning("clipper: metadata failed for %s: %s", video_id, exc)
-            if _clip_id(src, moment) not in restored_ids:
+            if not restored:
                 made += 1
+                cut.append(moment)
             clips.append(_clip_view(video_id, out_path, moment.title, round(plan.duration, 1), moment, ai_used))
         if failed and not clips:
             return outcome(False, "every clip failed to render")
