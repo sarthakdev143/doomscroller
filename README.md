@@ -237,17 +237,22 @@ doomscroller/
   4. Publishes via YouTube API (or the fake publisher under `USE_MOCK=true`)
   5. Boosts the source creator's score for future discovery
 
-## Free by default
+## What it costs
 
-Everything in the default config costs nothing:
-- **Playwright + yt-dlp** — open source, no API keys
-- **z-ai CLI** for LLM metadata — in-house, free
-- **SQLite** — local file, no server
-- **APScheduler** — in-process, no Redis
-- **FFmpeg** — open source binary
-- **YouTube Data API** — free quota (10,000 units/day, each upload costs ~1600)
+The app is free to run, and most of what it uses is too:
+- **FFmpeg, SQLite, APScheduler**: open source and local, with no server to pay for
+- **YouTube Data API**: free quota (10,000 units/day, each upload costs ~1600). You
+  provide the OAuth client, which is also free
+- **Pixabay or Pexels**: free keys, optional, for stock B-roll
 
-The only thing you need to provide is a YouTube OAuth client secret (free).
+Two things can cost money:
+- **Deepgram**: paid per minute of audio. `DEEPGRAM_API_KEY` is what gives speech clips
+  and captions. Without it, every video is cut on motion and sound instead
+- **`opencode`**: the AI runs through your own login, on that login's plan. Without it,
+  moments and titles fall back to rules
+
+The optional scraper needs no keys. It uses plain HTTP and yt-dlp, with Playwright only
+as a fallback.
 
 ## Disclaimer
 
