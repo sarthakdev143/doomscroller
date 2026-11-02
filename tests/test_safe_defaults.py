@@ -11,6 +11,7 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,7 +23,7 @@ from app.clipper.moments import Moment
 from app.config import Settings, settings
 from app.db import init_db, session_scope
 from app.main import app
-from app.models import Video, VideoStatus
+from app.models import ClipJob, Video, VideoStatus
 from app.publishers import MockPublisher, PublishResult, YouTubePublisher, get_publisher
 from tasks import pipeline
 
@@ -698,3 +699,210 @@ def test_setup_messages_do_not_promise_a_browser_or_a_page(tmp_path, monkeypatch
     assert "localhost" not in str(raised.value)
     assert "first publish" not in str(raised.value)
     assert "will prompt OAuth" not in (ROOT / "scripts" / "termux_setup.sh").read_text()
+
+
+# ---------------------------------------------------------------- interrupted uploads
+def _interrupted_upload(tmp_path) -> str:
+    video_id = _ready_row(tmp_path, clip_rendered=True)
+    with session_scope() as db:
+        db.get(Video, video_id).status = VideoStatus.PUBLISHING
+    return video_id
+
+
+def test_startup_gives_an_interrupted_upload_a_way_forward(tmp_path, real_mode):
+    video_id = _interrupted_upload(tmp_path)
+    with TestClient(app):
+        pass
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.FAILED
+        assert "check the channel" in video.error
+    assert real_mode == []
+
+
+def test_an_interrupted_upload_is_never_retried_with_nobody_looking(tmp_path, real_mode, monkeypatch):
+    # It may have finished before the crash, so going back to the queue could post it twice.
+    _empty_queue(monkeypatch)
+    _interrupted_upload(tmp_path)
+    with TestClient(app):
+        pass
+    assert "skipped" in scheduler.publish_job()
+    assert real_mode == []
+
+
+def test_an_interrupted_upload_can_be_retried_by_hand(tmp_path, real_mode):
+    video_id = _interrupted_upload(tmp_path)
+    assert pipeline.fail_interrupted_uploads() >= 1
+    assert pipeline.transform_task(video_id)["ok"] is True
+    assert pipeline.publish_task(video_id)["ok"] is True
+    assert len(real_mode) == 1
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.PUBLISHED
+
+
+def test_a_startup_recovers_uploads_even_if_it_cannot_retire_fake_rows(tmp_path, real_mode, monkeypatch):
+    def fail():
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(pipeline, "reject_mock_rows", fail)
+    video_id = _interrupted_upload(tmp_path)
+    with TestClient(app):
+        pass
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.FAILED
+
+
+def test_a_startup_that_cannot_recover_uploads_still_starts(monkeypatch):
+    def fail():
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(pipeline, "fail_interrupted_uploads", fail)
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+
+
+# ------------------------------------------------- interrupted uploads and clip re-runs
+def _stub_clipper(tmp_path, monkeypatch, *moments) -> list:
+    """The clipper with its paid and slow steps stubbed. Returns the moments it renders."""
+    rendered = []
+
+    def render(src, info, signals, moment, words, out_path, edit=None):
+        rendered.append(moment)
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(out_path).write_bytes(b"v" * 2000)
+        return SimpleNamespace(duration=moment.duration)
+
+    monkeypatch.setattr(settings, "content_dir", str(tmp_path / "content"))
+    monkeypatch.setattr(clip_job, "require_tools", lambda: None)
+    monkeypatch.setattr(clip_job, "probe", lambda path: SimpleNamespace(duration=120.0, has_audio=False))
+    monkeypatch.setattr(clip_job, "transcribe", lambda path, info: None)
+    monkeypatch.setattr(clip_job, "analyse", lambda path, info: None)
+    monkeypatch.setattr(clip_job, "pick_visual", lambda *a, **k: list(moments))
+    monkeypatch.setattr(clip_job, "render_moment", render)
+    return rendered
+
+
+def _long_video(tmp_path) -> SourceVideo:
+    init_db()
+    path = tmp_path / f"{uuid.uuid4().hex}.mp4"
+    path.write_bytes(b"x" * 2000)
+    return SourceVideo(path=str(path), title="Talk", source="local", source_id=uuid.uuid4().hex)
+
+
+def _interrupted_clip(source: SourceVideo) -> str:
+    """A clip whose upload was cut off, after the startup sweep has seen it."""
+    video_id = clip_job.clip_source(source, auto_queue=True)["clips"][0]["id"]
+    with session_scope() as db:
+        db.get(Video, video_id).status = VideoStatus.PUBLISHING
+    pipeline.fail_interrupted_uploads()
+    return video_id
+
+
+def test_a_resumed_clip_job_cannot_post_an_interrupted_upload_again(tmp_path, real_mode, monkeypatch):
+    # Clip one can be uploading while the job is still on clip two, so one stop catches both.
+    _empty_queue(monkeypatch)
+    monkeypatch.setattr(settings, "uploads_per_day", 10_000)
+    _stub_clipper(tmp_path, monkeypatch, Moment(10, 40, kind="visual"))
+    source = _long_video(tmp_path)
+    monkeypatch.setattr(clip_job, "fetch", lambda _: source)
+    with session_scope() as db:
+        db.query(ClipJob).delete()
+    job_id = clip_job.enqueue(source.path, auto_queue=True)
+    clip_job.clip_queue_job()
+    with session_scope() as db:
+        job = db.get(ClipJob, job_id)
+        video_id = job.result["clips"][0]["id"]
+        job.status = "running"
+        db.get(Video, video_id).status = VideoStatus.PUBLISHING
+
+    pipeline.fail_interrupted_uploads()
+    assert clip_job.clip_queue_job()["processed"] == 1
+
+    assert "skipped" in scheduler.publish_job()
+    assert real_mode == []
+    # Retry is what puts it back, so the job above was not skipped for some other reason.
+    assert pipeline.transform_task(video_id)["ok"] is True
+    assert scheduler.publish_job()["ok"] is True
+    assert len(real_mode) == 1
+
+
+@pytest.mark.parametrize("auto_queue", [True, False])
+def test_a_re_run_leaves_an_interrupted_upload_alone(tmp_path, real_mode, monkeypatch, auto_queue):
+    rendered = _stub_clipper(tmp_path, monkeypatch, Moment(10, 40, kind="visual"))
+    source = _long_video(tmp_path)
+    video_id = _interrupted_clip(source)
+    rendered.clear()
+
+    result = clip_job.clip_source(source, auto_queue=auto_queue)
+
+    assert result["ok"] and result["clips"] == []
+    assert any("check the channel" in warning.lower() for warning in result["warnings"])
+    # A render here would also repeat the AI edit pass for a speech clip.
+    assert rendered == []
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.FAILED
+        assert "check the channel" in video.error
+
+
+def test_a_re_run_does_not_cut_a_near_copy_of_an_interrupted_upload(tmp_path, real_mode, monkeypatch):
+    _stub_clipper(tmp_path, monkeypatch, Moment(11.3, 40.0, kind="visual"))
+    source = _long_video(tmp_path)
+    _interrupted_clip(source)
+
+    rendered = _stub_clipper(tmp_path, monkeypatch, Moment(14.9, 40.0, kind="visual"))
+    result = clip_job.clip_source(source, auto_queue=True)
+
+    assert rendered == [] and result["clips"] == []
+    assert any("repeats clip" in warning for warning in result["warnings"])
+
+
+def test_a_late_render_cannot_undo_an_interrupted_upload(tmp_path, real_mode, monkeypatch):
+    # scripts/clip.py is its own process, so its render can finish after a restart's sweep.
+    moment = Moment(10, 40, kind="visual")
+    _stub_clipper(tmp_path, monkeypatch, moment)
+    source = _long_video(tmp_path)
+    video_id = _interrupted_clip(source)
+
+    saved_id, status = clip_job._save_clip(source, moment, source.path, 30.0, language="", auto_queue=True)
+
+    assert (saved_id, status) == (video_id, VideoStatus.FAILED)
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.FAILED
+        assert video.upload_interrupted
+        assert "check the channel" in video.error
+
+
+def test_retry_is_what_ends_the_hold_on_an_interrupted_upload(tmp_path, real_mode, monkeypatch):
+    rendered = _stub_clipper(tmp_path, monkeypatch, Moment(10, 40, kind="visual"))
+    source = _long_video(tmp_path)
+    video_id = _interrupted_clip(source)
+    rendered.clear()
+
+    assert pipeline.transform_task(video_id)["ok"] is True
+
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.TRANSFORMED
+        assert not video.upload_interrupted
+    # The same re-run as before now finds a clip someone chose, which it also keeps.
+    assert clip_job.clip_source(source, auto_queue=True)["clips"][0]["id"] == video_id
+    assert rendered == []
+
+
+def test_retry_after_the_file_is_lost_lets_a_re_run_restore_it(tmp_path, real_mode, monkeypatch):
+    # Pressing Retry says the channel was checked, even if the retry itself cannot finish.
+    rendered = _stub_clipper(tmp_path, monkeypatch, Moment(10, 40, kind="visual"))
+    source = _long_video(tmp_path)
+    video_id = _interrupted_clip(source)
+    with session_scope() as db:
+        os.unlink(db.get(Video, video_id).transformed_path)
+    rendered.clear()
+
+    assert pipeline.transform_task(video_id)["ok"] is False
+    assert clip_job.clip_source(source, auto_queue=True)["clips"][0]["id"] == video_id
+
+    assert len(rendered) == 1
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.TRANSFORMED

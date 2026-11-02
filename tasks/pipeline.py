@@ -581,6 +581,9 @@ def transform_task(video_id: str, recipe_dict: dict | None = None) -> dict:
         refused = _refuse_mock_row(video)
         if refused:
             return refused
+        # Retry is the only way here from FAILED, and pressing it says the channel was checked.
+        if video.upload_interrupted:
+            video.meta = {k: v for k, v in video.meta.items() if k != "upload_interrupted"}
         if not video.local_path and video.is_mock:
             video.local_path = _ensure_mock_input(video)
         if not video.local_path or not os.path.exists(video.local_path):
@@ -862,6 +865,25 @@ _RETRYABLE_ERROR_MARKERS = (
 def _is_retryable_publish_error(message: str) -> bool:
     lowered = (message or "").lower()
     return any(marker in lowered for marker in _RETRYABLE_ERROR_MARKERS)
+
+
+def fail_interrupted_uploads() -> int:
+    """At startup nothing can be uploading, so a row at PUBLISHING was cut off by a stop.
+
+    FAILED rather than TRANSFORMED: the upload may have finished just before the stop,
+    and publish_job would post it again with nobody looking. FAILED shows the note and
+    a Retry button, so a person checks the channel first. FAILED alone is not enough,
+    because a clip re-run renders a failed row again, so the row also carries a marker
+    that only Retry clears.
+    """
+    with session_scope() as db:
+        rows = db.execute(select(Video).where(Video.status == VideoStatus.PUBLISHING)).scalars().all()
+        for video in rows:
+            video.status = VideoStatus.FAILED
+            video.error = "publish: upload interrupted, check the channel before retrying"
+            video.meta = {**(video.meta or {}), "upload_interrupted": True}
+            log.warning("fail_interrupted_uploads: %s was uploading when the app stopped", video.id)
+        return len(rows)
 
 
 def publish_task(video_id: str, meta: dict | None = None) -> dict:

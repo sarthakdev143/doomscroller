@@ -104,6 +104,11 @@ class Video(Base):
         """Fake data from mock mode: the JSON true MockScraper writes, and nothing else."""
         return (self.meta or {}).get("mock") is True
 
+    @property
+    def upload_interrupted(self) -> bool:
+        """The app stopped during this row's upload, so it may already be on the channel."""
+        return (self.meta or {}).get("upload_interrupted") is True
+
     def __repr__(self) -> str:  # pragma: no cover
         return f"<Video {self.source}:{self.source_id} status={self.status.value}>"
 
