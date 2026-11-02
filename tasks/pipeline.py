@@ -10,7 +10,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app import analytics
@@ -824,6 +824,7 @@ _RETRYABLE_ERROR_MARKERS = (
     "timeout",
     "connection",
     "ssl",
+    "database is locked",
 )
 
 
@@ -841,6 +842,8 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
         video = db.get(Video, video_id)
         if video is None:
             return {"ok": False, "error": "video not found"}
+        if video.status != VideoStatus.TRANSFORMED:
+            return {"ok": False, "error": f"cannot publish from status={video.status.value}"}
         if not video.transformed_path:
             return {"ok": False, "error": "video not transformed yet"}
         if not os.path.exists(video.transformed_path):
@@ -854,33 +857,39 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
         ).scalar_one_or_none()
         # Asking z-ai again would cost a call and upload a title nobody has seen.
         keep_as_written = draft is not None and not draft.edited and draft.source == "llm"
-
-    # Every way of publishing does this, so none can upload a missing or out-of-date
-    # draft. An edited draft keeps its words and only has its credit checked.
-    if not keep_as_written:
-        try:
-            generate_metadata_for_video(video_id)
-        except Exception as exc:
-            log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
-
-    with session_scope() as db:
-        video = db.get(Video, video_id)
-        if video is None:
-            return {"ok": False, "error": "video not found"}
-        video.status = VideoStatus.PUBLISHING
-        video.error = None
         video_pk = video.id
         file_path = video.transformed_path
-
-        draft = db.execute(
-            select(MetadataDraft).where(MetadataDraft.video_id == video_id)
-        ).scalar_one_or_none()
-        title = meta.get("title") or (draft and draft.title) or video.title or settings.youtube_default_title
-        description = with_credit(meta.get("description") or (draft and draft.description) or own_description(video), video)
-        tags = meta.get("tags") or (draft and list(draft.tags or [])) or settings.tags_list
-        privacy = meta.get("privacy") or settings.youtube_default_privacy
+        # Before anything slow, and in one statement: a second request or the schedule can
+        # have got this far too, and only one of them may pay for a draft and upload.
+        claim = db.execute(
+            update(Video)
+            .where(Video.id == video_id, Video.status == VideoStatus.TRANSFORMED)
+            .values(status=VideoStatus.PUBLISHING, error=None)
+        )
+        if not claim.rowcount:
+            return {"ok": False, "error": "already being published"}
 
     try:
+        # Every way of publishing does this, so none can upload a missing or out-of-date
+        # draft. An edited draft keeps its words and only has its credit checked.
+        if not keep_as_written:
+            try:
+                generate_metadata_for_video(video_id)
+            except Exception as exc:
+                log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
+
+        with session_scope() as db:
+            video = db.get(Video, video_id)
+            if video is None:
+                return {"ok": False, "error": "video not found"}
+            draft = db.execute(
+                select(MetadataDraft).where(MetadataDraft.video_id == video_id)
+            ).scalar_one_or_none()
+            title = meta.get("title") or (draft and draft.title) or video.title or settings.youtube_default_title
+            description = with_credit(meta.get("description") or (draft and draft.description) or own_description(video), video)
+            tags = meta.get("tags") or (draft and list(draft.tags or [])) or settings.tags_list
+            privacy = meta.get("privacy") or settings.youtube_default_privacy
+
         result = get_publisher().upload(
             file_path=file_path,
             title=title, description=description, tags=tags,

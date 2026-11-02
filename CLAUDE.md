@@ -292,8 +292,10 @@ video's keywords. The creator's handle is a hidden tag and never a hashtag, beca
 draft's text, because the text can be edited, replaced or regenerated. `with_required_credit` runs when a hand edit is
 saved, when an edited draft is refreshed after a re-render, and in `publish_task` just before upload, including when
 a description is passed in. An edit that kept the credit is left as written; otherwise the whole credit goes back at the
-end and the owner's words give way if there is no room. After its refusals, `publish_task` also refreshes the draft, on
-every path, so the Publish button cannot upload a missing or out-of-date one. The exception is an unedited draft z-ai
+end and the owner's words give way if there is no room. After its refusals, `publish_task` claims the video with one
+conditional `UPDATE` to `PUBLISHING`, so a second request or the schedule cannot upload it twice or pay for a second
+draft. Only then does it refresh the draft, on every path, so the Publish button cannot upload a missing or out-of-date
+one. The exception is an unedited draft z-ai
 wrote (`MetadataDraft.source`): asking again costs a call and uploads a title the owner never saw, so that one only has
 its credit checked.
 
@@ -391,7 +393,7 @@ strings** and read through `*_list` properties — add new list settings the sam
   checked by `publish_task`; `UPLOADS_PER_DAY` is a soft daily pace enforced by `publish_job` counting
   today's PUBLISHED rows. Publishing also applies `UPLOAD_JITTER_MINUTES` of spread.
 - **Publish failures are classified.** `_is_retryable_publish_error` decides whether a failure rolls the
-  video back to `TRANSFORMED` (missing OAuth token, quota, network — it will publish once fixed) or
+  video back to `TRANSFORMED` (missing OAuth token, quota, network, a locked database — it will publish once fixed) or
   marks it `FAILED` (a real problem with the content). Do not collapse this back into one branch: a
   missing credential must never permanently kill a video.
 - **Windows process control.** `os.killpg`/`os.getpgid` do not exist on Windows, and `os.kill(pid, 0)`
