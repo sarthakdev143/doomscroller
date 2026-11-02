@@ -289,6 +289,8 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   points at a half-written clip.
 - **Stopping is not failing.** `Interrupted` (ffmpeg exit 255 or SIGTERM/SIGINT) puts the job back in the queue,
   up to `_MAX_ATTEMPTS`. It is deliberately not a `MediaError`.
+- **Retry.** `job.retry_job` puts a failed job back in the queue, or a done one that hit an error after making some
+  clips, with its attempts reset. It only makes what the job still owes. There is no API route for it yet.
 - **The picture sets the length.** `probe` uses the video stream's duration when audio runs longer, and skips cover
   art. It also reports display width, so non-square pixels are handled. ffmpeg always gets a finite progress-bar
   source and no stdin: an endless source hangs forever on a moment with no frames, and stdin reads as key presses.
