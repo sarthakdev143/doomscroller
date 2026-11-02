@@ -2597,7 +2597,7 @@ def test_single_video_is_downloaded_and_its_age_refreshed(tmp_path, monkeypatch)
     assert video.stat().st_mtime > 1000
 
 
-def test_youtube_sign_in_wall_says_what_to_do(monkeypatch):
+def _refusing_ydl(monkeypatch, message):
     class Refused:
         def __init__(self, options):
             pass
@@ -2606,11 +2606,46 @@ def test_youtube_sign_in_wall_says_what_to_do(monkeypatch):
         def __exit__(self, *exc):
             return False
         def extract_info(self, url, download):
-            raise RuntimeError("Sign in to confirm you're not a bot. Use --cookies-from-browser")
+            raise RuntimeError(message)
     import yt_dlp
     monkeypatch.setattr(yt_dlp, "YoutubeDL", Refused)
-    with pytest.raises(ingest.IngestError, match="COOKIES_FROM_BROWSER"):
-        ingest.fetch("https://youtube.com/watch?v=x")
+
+
+@pytest.mark.parametrize("message", [
+    "ERROR: [youtube] x: Sign in to confirm you're not a bot. Use --cookies-from-browser",
+    "ERROR: [youtube] x: Unable to download webpage: HTTP Error 429: Too Many Requests",
+])
+def test_youtube_refusal_says_so_and_points_at_the_file(monkeypatch, message):
+    _refusing_ydl(monkeypatch, message)
+    with pytest.raises(ingest.IngestError) as refused:
+        ingest.fetch("https://www.youtube.com/watch?v=x")
+    assert "YouTube refused" in str(refused.value) and "file" in str(refused.value)
+    assert "COOKIES_FROM_BROWSER" not in str(refused.value)
+
+
+@pytest.mark.parametrize("url,message,expected", [
+    ("https://example.com/gone", "ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found", "HTTP Error 404"),
+    ("https://youtu.be/x", "ERROR: [youtube] x: Video unavailable", "Video unavailable"),
+    ("https://example.com/youtube", "ERROR: [generic] HTTP Error 429: Too Many Requests", "HTTP Error 429"),
+])
+def test_other_download_failures_report_the_real_reason(monkeypatch, url, message, expected):
+    _refusing_ydl(monkeypatch, message)
+    with pytest.raises(ingest.IngestError) as failed:
+        ingest.fetch(url)
+    assert expected in str(failed.value) and "file" in str(failed.value)
+    assert "refused" not in str(failed.value) and "signed-in" not in str(failed.value)
+
+
+def test_a_login_wall_on_another_site_does_not_blame_youtube(monkeypatch):
+    _refusing_ydl(monkeypatch, "ERROR: [Instagram] x: You need to log in. Use --cookies-from-browser or --cookies")
+    with pytest.raises(ingest.IngestError, match="This site refused"):
+        ingest.fetch("https://www.instagram.com/reel/x/")
+
+
+def test_a_full_disk_during_download_says_so(monkeypatch):
+    _refusing_ydl(monkeypatch, "ERROR: unable to write data: [Errno 28] No space left on device")
+    with pytest.raises(ingest.IngestError, match="disk filled up"):
+        ingest.fetch("https://example.com/v.mp4")
 
 
 # ---------- Job and queue ----------
