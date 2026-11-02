@@ -50,10 +50,13 @@ _MIN_KEPT_SEC = 12.0
 _FIRST_CUTAWAY_SEC = 2.5
 _LAST_CUTAWAY_MARGIN_SEC = 1.5
 _MIN_CUTAWAY_SEC, _MAX_CUTAWAY_SEC = 1.5, 3.2
-# The longest shot plus this must fit in the 4.46s of output that 5s of speech becomes
-# at clip_speed, or a shot placed where the prompt asks would rule out the next one.
+# The prompt over-asks at one shot per 3s, so a kept shot usually rules out the next and
+# attach_stock has spares for failed lookups. This gap has to let shots 5s of speech apart all
+# fit: the longest shot plus this, inside the 4.46s of output that becomes at clip_speed.
 _MIN_CUTAWAY_GAP_SEC = 1.2
 _MAX_CUTAWAY_SHARE = 0.45
+# Each lookup can cost two searches and two vision calls, and the AI decides how many it asks for.
+_MAX_SHOT_LOOKUPS = 12
 _SPOKEN_MARGIN_SEC = 1.0
 _MAX_QUERY_CHARS = 60
 
@@ -164,7 +167,7 @@ Then mark the words that deserve emphasis, at least one every 5 seconds of kept 
 
 On-screen text, for stat and card only, must be 1-3 words, or a number such as 40°C, and must come from what was said. Do not invent facts.
 
-Finally choose B-roll: stock footage shown while the voice continues, one shot of 2-3 seconds for every 5 seconds of kept speech, after the first 3 seconds. Some will be dropped if no good footage exists, so do not hold back. Each shot must literally show what is being said at that moment. The search term must name something a camera can film, such as "flooded street" or "cracked earth", never an abstract idea, a person's name or a brand.
+Finally choose B-roll: stock footage shown while the voice continues, one shot of 2-3 seconds for every 3 seconds of kept speech, after the first 3 seconds. Some will be dropped if no good footage exists, so do not hold back. Each shot must literally show what is being said at that moment. The search term must name something a camera can film, such as "flooded street" or "cracked earth", never an abstract idea, a person's name or a brand.
 
 Reply with JSON only:
 {{"keep": [<sentence numbers>], "beats": [{{"sentence": <number>, "phrase": "<exact words from that sentence where it lands>", "text": "<on-screen text, empty for punch>", "label": "<for stat only, 1-3 words>", "style": "stat|punch|card"}}], "broll": [{{"sentence": <number>, "phrase": "<exact words where the shot starts>", "query": "<2-3 word stock video search>", "seconds": <2-3>}}]}}
@@ -292,24 +295,24 @@ def _spaced(beats: Sequence[Beat], plan: EditPlan) -> list[Beat]:
 
 
 def _spaced_cutaways(cutaways: Sequence[Cutaway], plan: EditPlan) -> list[Cutaway]:
-    """Keep the speaker on screen at both ends and for most of the clip."""
+    """Shots worth looking up: the speaker stays on screen at both ends, and no card hides them.
+
+    Their spacing waits for attach_stock, which knows which of them have footage.
+    """
     cards = [plan.to_output(b.at) for b in plan.beats if b.style == CARD]
-    allowance = plan.duration * _MAX_CUTAWAY_SHARE
     kept: list[Cutaway] = []
-    last_end, used = -_MIN_CUTAWAY_GAP_SEC, 0.0
     for cutaway in sorted(cutaways, key=lambda c: c.at):
         when = plan.to_output(cutaway.at)
-        if when is None or when < _FIRST_CUTAWAY_SEC or when < last_end + _MIN_CUTAWAY_GAP_SEC:
+        if when is None or when < _FIRST_CUTAWAY_SEC:
             continue
         seconds = min(cutaway.seconds, plan.duration - _LAST_CUTAWAY_MARGIN_SEC - when)
-        if seconds < _MIN_CUTAWAY_SEC or used + seconds > allowance:
+        if seconds < _MIN_CUTAWAY_SEC:
             continue
         # A full-screen card would hide the shot anyway.
         if any(card is not None and when - BEAT_SECONDS[CARD] < card < when + seconds for card in cards):
             continue
         cutaway.seconds = seconds
         kept.append(cutaway)
-        last_end, used = when + seconds, used + seconds
     return kept
 
 
@@ -362,6 +365,9 @@ def _fetch_fitting_shot(cutaway: Cutaway, used: set[str], chooser: _ShotChooser)
 def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -> list[str]:
     """Download footage for the planned cutaways, keeping only those that worked.
 
+    Spacing is decided here, against shots that really found footage, so a shot with
+    none frees its slot for the next, and a shot with no room costs no search.
+
     The session spans a whole job, so a rate limit or a dead CDN stops the searches
     for every clip rather than being rediscovered once per clip.
     """
@@ -374,9 +380,15 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
     warnings: list[str] = []
     used: set[str] = set()
     kept: list[Cutaway] = []
+    allowance = plan.duration * _MAX_CUTAWAY_SHARE
+    last_end, seconds_used, lookups = -_MIN_CUTAWAY_GAP_SEC, 0.0, 0
     for cutaway in plan.cutaways:
-        if session.stopped:
+        if session.stopped or lookups == _MAX_SHOT_LOOKUPS:
             break
+        when = plan.to_output(cutaway.at)
+        if when is not None and (when < last_end + _MIN_CUTAWAY_GAP_SEC or seconds_used + cutaway.seconds > allowance):
+            continue
+        lookups += 1
         try:
             chooser = _ShotChooser(_words_around(plan, cutaway), session, warnings)
             clip = _fetch_fitting_shot(cutaway, used, chooser)
@@ -406,6 +418,8 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
         cutaway.clip = clip
         used.add(clip.video_id)
         kept.append(cutaway)
+        if when is not None:
+            last_end, seconds_used = when + cutaway.seconds, seconds_used + cutaway.seconds
     plan.cutaways = kept
     return warnings
 
