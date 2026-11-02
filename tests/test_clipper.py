@@ -1,6 +1,7 @@
 """Fast tests for the clipper: everything except real rendering."""
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -309,6 +310,59 @@ def test_caption_events_never_overlap():
     rows = [line.split(",") for line in captions.build_ass(words, "", 5.0, "Font").splitlines() if line.startswith("Dialogue: 1")]
     for current, following in zip(rows, rows[1:]):
         assert captions._seconds(current[2]) <= captions._seconds(following[1])
+
+
+_BOLD_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+_SAMPLE_TALK = ("Most people completely misunderstand how compound interest works. Governments were warned about "
+                "the flooding years ago, and insurance companies quietly stopped writing policies. Temperatures "
+                "reached 40 degrees across the Mediterranean. Nobody expected the infrastructure to collapse "
+                "so quickly, but internationalization of supply chains made everything fragile. Telecommunications "
+                "went first. Then the refrigeration failed.")
+
+
+def _caption_right_edges(words):
+    """Where each highlighted line ends on the 1080 wide canvas, measured with the real font."""
+    from PIL import ImageFont
+    face = ImageFont.truetype(_BOLD_FONT, 1000)
+    height = sum(face.getmetrics())
+    edges = []
+    for line in captions._caption_events(words, _BOLD_FONT):
+        size = int(line.split("\\fs")[1].split("}")[0])
+        text = line.split("}", 1)[1]
+        for row in text.split("\\N"):
+            parts = re.split(r"\{[^}]*\}", row)
+            # The highlighted word grows by 12%, so measure it that way.
+            plain = "".join(parts)
+            grown = 0.0
+            if "\\c" in row:
+                grown = face.getlength(parts[1]) * 0.12
+            width = (face.getlength(plain) + grown) * size / height
+            edges.append(540 + width / 2)
+    return edges
+
+
+def test_captions_stay_left_of_the_shorts_buttons():
+    if not os.path.exists(_BOLD_FONT):
+        pytest.skip("DejaVu not installed")
+    edges = _caption_right_edges(_words(_SAMPLE_TALK))
+    assert edges and max(edges) <= 960
+
+
+def test_a_single_very_long_word_also_stays_left_of_the_buttons():
+    if not os.path.exists(_BOLD_FONT):
+        pytest.skip("DejaVu not installed")
+    assert max(_caption_right_edges([Word("Internationalization", 0.0, 1.0)])) <= 960
+
+
+def test_one_long_word_stays_on_one_line_so_it_does_not_sit_high():
+    line = captions._caption_events([Word("Internationalization", 0.0, 1.0)])[0]
+    assert "\\N" not in line
+
+
+def test_hook_keeps_its_own_line_length():
+    """Captions moved in from the buttons. The hook sits above them and keeps its layout."""
+    ass = captions.build_ass([], "ONE TWO THREE AB", 5.0, "Font")
+    assert "\\N" not in next(line for line in ass.splitlines() if line.startswith("Dialogue: 2")), "16 characters fit"
 
 
 def test_hook_skips_text_the_font_cannot_draw():
