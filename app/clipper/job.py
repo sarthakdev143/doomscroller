@@ -227,7 +227,9 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             report(f"rendering clip {number} of {len(fresh)}")
             out_path = str(out_dir / f"{int(moment.start)}_{int(moment.end)}.mp4")
             try:
-                edit = build_edit(moment, words, title=src.title) if moment.kind == "speech" else None
+                edit = (build_edit(moment, words, title=src.title, source_end=info.duration,
+                                   next_shot_after=signals.next_shot_after)
+                        if moment.kind == "speech" else None)
                 if edit:
                     for message in attach_stock(edit, stock):
                         if message not in warnings:

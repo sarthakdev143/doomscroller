@@ -569,6 +569,158 @@ def test_padding_stays_inside_the_moment():
     assert segments[0][0] >= 14.40 and segments[-1][1] <= 20.44
 
 
+def test_the_last_word_gets_room_to_ring_out():
+    words = [Word("one", 1.0, 1.3), Word("two", 1.35, 1.7)]
+    assert timeline.edit_segments(words, [0, 1], 0.12)[-1][1] == pytest.approx(2.0, abs=1 / 30)
+
+
+def test_room_after_the_last_word_never_reaches_the_next_one():
+    words = [Word("one", 1.0, 1.3), Word("two", 1.45, 1.7)]
+    assert timeline.edit_segments(words, [0], 0.12)[-1][1] <= 1.45 + 1 / 30
+
+
+def test_edit_ends_on_the_last_kept_word_with_room_after_it(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    last = words[-1]
+    edit = build_edit(Moment(10.0, last.end + 0.1), words)
+    assert edit.segments[-1][1] == pytest.approx(last.end + 0.3, abs=1 / 30)
+
+
+def test_room_after_a_moment_stops_short_of_the_next_clips_first_word(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    next_word = Word("Next", words[-1].end + 0.15, words[-1].end + 0.4, 0.99)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words + [next_word])
+    assert edit.segments[-1][1] <= next_word.start + 1 / 30
+    assert next_word not in edit.words
+
+
+def test_room_after_a_moment_stops_before_the_next_words_lead_in(monkeypatch):
+    """Transcribed word starts run late, so the next word is audible before the time it is given."""
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    next_word = Word("Next", words[-1].end + 0.15, words[-1].end + 0.4, 0.99)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words + [next_word])
+    assert edit.segments[-1][1] == pytest.approx(next_word.start - timeline.LEAD_IN_SEC, abs=1 / 60)
+
+
+def test_room_stops_at_the_last_word_when_the_next_ones_lead_in_reaches_it(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    next_word = Word("Next", words[-1].end + 0.05, words[-1].end + 0.4, 0.99)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.05), words + [next_word])
+    assert edit.segments[-1][1] == pytest.approx(words[-1].end, abs=1 / 60)
+
+
+def test_an_edit_that_drops_the_last_sentence_also_stops_before_its_lead_in():
+    words = [Word("one", 1.0, 1.3), Word("two", 1.45, 1.7)]
+    assert timeline.edit_segments(words, [0], 0.12)[-1][1] == pytest.approx(1.39, abs=1 / 60)
+
+
+def test_room_after_a_moment_stops_before_the_next_shot(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    end = words[-1].end + 0.1
+    edit = build_edit(Moment(10.0, end), words, next_shot_after=lambda when: end + 0.1)
+    assert edit.segments[-1][1] == pytest.approx(end + 0.1, abs=1 / 60)
+
+
+def test_a_shot_about_to_change_costs_the_room_and_nothing_more(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    end = words[-1].end + 0.1
+    edit = build_edit(Moment(10.0, end), words, next_shot_after=lambda when: end - 2.0)
+    assert edit.segments[-1][1] == pytest.approx(end, abs=1 / 60)
+
+
+def test_a_shot_that_changed_before_the_last_word_ended_costs_no_room(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    last = words[-1].end
+    edit = build_edit(Moment(10.0, last + 0.1), words, next_shot_after=_signals(cuts=[last - 0.2]).next_shot_after)
+    assert edit.segments[-1][1] == pytest.approx(last + 0.3, abs=1 / 60)
+
+
+def _talk_with_its_closing_sentence_dropped(monkeypatch):
+    """The AI keeps all but the closing sentence, which starts late enough to leave the room in full."""
+    _edit_reply(monkeypatch, {"keep": list(range(11)), "beats": []})
+    words = _talk()
+    first_dropped = -13
+    last_kept = words[first_dropped - 1]
+    assert last_kept.text == "today."
+    closing = [Word(w.text, w.start + 1.0, w.end + 1.0, w.confidence) for w in words[first_dropped:]]
+    return words[:first_dropped] + closing, last_kept.end
+
+
+def test_room_stops_before_the_next_shot_when_the_closing_sentence_is_dropped(monkeypatch):
+    from app.clipper.edit import build_edit
+    words, last = _talk_with_its_closing_sentence_dropped(monkeypatch)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words, next_shot_after=lambda when: last + 0.2)
+    assert edit.words[-1].end == last
+    assert edit.segments[-1][1] == pytest.approx(last + 0.2, abs=1 / 60)
+
+
+def test_a_cut_right_after_the_last_kept_word_leaves_it_the_tail_every_word_gets(monkeypatch):
+    from app.clipper.edit import build_edit
+    words, last = _talk_with_its_closing_sentence_dropped(monkeypatch)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words, next_shot_after=_signals(cuts=[last + 0.05]).next_shot_after)
+    assert edit.segments[-1][1] == pytest.approx(last + timeline.TAIL_SEC, abs=1 / 60)
+
+
+def test_room_is_unchanged_when_the_next_shot_is_past_it(monkeypatch):
+    from app.clipper.edit import build_edit
+    words, last = _talk_with_its_closing_sentence_dropped(monkeypatch)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words, next_shot_after=_signals(cuts=[last + 0.6]).next_shot_after)
+    assert edit.segments[-1][1] == pytest.approx(last + timeline.END_TAIL_SEC, abs=1 / 60)
+
+
+def test_room_goes_by_the_sentences_really_kept_when_the_ai_kept_too_little(monkeypatch):
+    """An edit too short to use takes every sentence back, so the shot limit must come from the new last word."""
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, {"keep": [0], "beats": []})
+    words = _talk()
+    last = words[-1].end
+    edit = build_edit(Moment(10.0, last + 0.1), words, next_shot_after=_signals(cuts=[words[20].end, last + 0.35]).next_shot_after)
+    assert edit.words[-1].end == last
+    assert edit.segments[-1][1] == pytest.approx(last + 0.1, abs=1 / 60)
+
+
+@pytest.mark.parametrize("when,shot", [(19.0, 19.75), (20.1, 19.75), (20.24, 19.75), (20.26, 29.75), (31.0, float("inf"))])
+def test_next_shot_allows_for_the_scan_reporting_a_cut_late_or_early(when, shot):
+    assert _signals(cuts=[20.0, 30.0]).next_shot_after(when) == shot
+
+
+def test_job_keeps_the_room_inside_the_shot_the_moment_ends_on(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    seen = {}
+
+    def fake_edit(moment, words, *, title="", source_end=None, next_shot_after=None):
+        seen.update(source_end=source_end, next_shot=next_shot_after(moment.end))
+        return None
+
+    monkeypatch.setattr(job, "build_edit", fake_edit)
+    monkeypatch.setattr(job, "analyse", lambda path, info: _signals(cuts=[50.0, 90.0]))
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: [Moment(60, 80, title="Clip", kind="speech")])
+    job.clip_source(_source(tmp_path, "next-shot"))
+    assert seen == {"source_end": INFO.duration, "next_shot": 89.75}
+
+
+def test_room_after_a_moment_stops_at_the_end_of_the_source(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    end = words[-1].end + 0.1
+    assert build_edit(Moment(10.0, end), words, source_end=end).segments[-1][1] == pytest.approx(end, abs=1 / 30)
+
+
 def test_removed_word_always_cuts_even_with_no_pause_around_it():
     words = [Word("one", 1.0, 1.3), Word("um", 1.3, 1.5), Word("two", 1.5, 1.8)]
     segments = timeline.edit_segments(words, [0, 2], 0.12)
@@ -1655,6 +1807,68 @@ def test_edit_plan_changes_the_graph(monkeypatch):
     assert plan.duration == pytest.approx(4.0 / 1.12)
     assert "setpts=PTS/1.12" in graph and "atempo=1.12" in graph
     assert "[2:a]amix" in graph and "drawbox=x=0:y=0" in graph and "sin(t*75)" in graph
+
+
+def _end_fade(graph):
+    fades = [piece for piece in graph.replace("[", ",").split(",") if piece.startswith("afade=t=out:st=") and ":d=0.008" not in piece]
+    assert len(fades) == 1
+    start, seconds = fades[0].removeprefix("afade=t=out:st=").split(":d=")
+    return float(start), float(seconds)
+
+
+def test_speech_clip_fades_out_over_the_voice_and_the_effects():
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=_words("a b", start=11.0), segments=[(11.0, 16.0)], speed=1.12)
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=True, edit=edit)
+    graph = render.build_filtergraph(plan, INFO, 1.0)
+    assert plan.has_sfx
+    start, seconds = _end_fade(graph)
+    assert seconds == pytest.approx(0.15) and start + seconds == pytest.approx(plan.duration, abs=0.001)
+    assert graph.index("alimiter") < graph.index(f"afade=t=out:st={start:.4f}") < graph.index("[aout]")
+
+
+@pytest.mark.parametrize("room,fade", [(0.0, 0.03), (0.01, 0.03), (0.08, 0.08), (0.15, 0.15), (0.3, 0.15)])
+def test_end_fade_stays_in_the_room_after_the_last_word(room, fade):
+    """Most real sentence ends run straight into the next word, so there is often no room at all."""
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=[Word("end.", 11.0, 12.0)], segments=[(11.0, 12.0 + room)], speed=1.0)
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=False, edit=edit)
+    assert plan.end_fade == pytest.approx(fade)
+
+
+def test_end_fade_room_is_measured_on_the_clips_own_clock():
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=[Word("end.", 11.0, 12.0)], segments=[(11.0, 12.112)], speed=1.12)
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=False, edit=edit)
+    assert plan.end_fade == pytest.approx(0.1)
+
+
+def test_end_fade_when_the_frame_grid_rounds_the_clip_short_of_the_last_word():
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=[Word("end.", 11.0, 12.01)], segments=[(11.0, 12.0)], speed=1.0)
+    assert edit.to_output(12.01) is None
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=False, edit=edit)
+    assert plan.end_fade == pytest.approx(0.03)
+
+
+def test_visual_clip_gets_a_longer_fade_as_no_sentence_ends_it():
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), INFO, has_graphics=False)
+    graph = render.build_filtergraph(plan, INFO, 1.0)
+    start, seconds = _end_fade(graph)
+    assert seconds == pytest.approx(0.5) and start + seconds == pytest.approx(plan.duration, abs=0.001)
+    assert graph.index("loudnorm") < graph.index(f"afade=t=out:st={start:.4f}") < graph.index("[aout]")
+
+
+def test_clip_shorter_than_its_fade_does_not_start_before_zero():
+    plan = render.plan_clip(Moment(10, 10.3, kind="visual"), [], _signals(), INFO, has_graphics=False)
+    start, seconds = _end_fade(render.build_filtergraph(plan, INFO, 1.0))
+    assert start == 0.0 and seconds == pytest.approx(plan.duration, abs=0.04)
+
+
+def test_silent_clip_has_no_end_fade():
+    silent = MediaInfo(120.0, 1280, 720, 30.0, False)
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), silent, has_graphics=False)
+    assert "afade" not in render.build_filtergraph(plan, silent, 1.0)
 
 
 def test_crop_position_is_held_inside_each_frame():
