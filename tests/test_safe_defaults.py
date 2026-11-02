@@ -347,12 +347,72 @@ def test_transform_never_invents_a_black_clip_outside_mock_mode(real_mode, monke
         assert "missing" in video.error
 
 
-def test_transform_accepts_fake_rows_in_mock_mode(tmp_path, monkeypatch):
+def test_mock_mode_takes_a_fake_row_through_to_a_fake_upload(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "use_mock", True)
     video_id = _fake_row(tmp_path, status=VideoStatus.APPROVED)
-    pipeline.transform_task(video_id)
+
+    assert pipeline.transform_task(video_id)["ok"] is True
     with session_scope() as db:
-        assert db.get(Video, video_id).status != VideoStatus.REJECTED
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.TRANSFORMED
+        assert os.path.exists(video.transformed_path)
+
+    assert pipeline.publish_task(video_id)["youtube_id"].startswith("MOCK_")
+
+
+def test_mock_mode_renders_a_real_video_instead_of_copying_it(tmp_path, monkeypatch):
+    # A raw copy would pass as finished, and upload as it is once USE_MOCK goes off.
+    rendered = []
+
+    class Transformer:
+        def transform(self, _input, output, _recipe, plan=None):
+            rendered.append(output)
+            Path(output).write_bytes(b"\0" * 2000)
+
+    monkeypatch.setattr(pipeline, "get_transformer", lambda: Transformer())
+    monkeypatch.setattr(pipeline, "_ffmpeg_available", lambda: True)
+    monkeypatch.setattr(settings, "use_mock", True)
+    video_id = _fake_row(tmp_path, status=VideoStatus.APPROVED, width=1080, height=1920)
+    with session_scope() as db:
+        db.get(Video, video_id).meta = {}
+
+    assert pipeline.transform_task(video_id)["ok"] is True
+    assert rendered
+
+
+def test_mock_mode_invents_no_source_for_a_real_video(monkeypatch):
+    init_db()
+    monkeypatch.setattr(settings, "use_mock", True)
+    monkeypatch.setattr(pipeline, "_ensure_mock_input", lambda _: pytest.fail("made up a source file"))
+    with session_scope() as db:
+        video = Video(source="snapchat", source_id=uuid.uuid4().hex, source_url="https://x", title="Real",
+                      status=VideoStatus.APPROVED, meta={})
+        db.add(video)
+        db.flush()
+        video_id = video.id
+    assert pipeline.transform_task(video_id)["ok"] is False
+
+
+def test_no_ffmpeg_fails_a_real_video_rather_than_copying_it(tmp_path, real_mode, monkeypatch):
+    monkeypatch.setattr(pipeline, "_ffmpeg_available", lambda: False)
+    video_id = _fake_row(tmp_path, status=VideoStatus.APPROVED)
+    with session_scope() as db:
+        db.get(Video, video_id).meta = {}
+
+    outcome = pipeline.transform_task(video_id)
+
+    assert outcome["ok"] is False and "ffmpeg" in outcome["error"]
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.FAILED
+        assert video.transformed_path is None
+
+
+def test_transform_job_reports_a_failed_render_as_an_error(tmp_path, monkeypatch):
+    _empty_queue(monkeypatch)
+    video_id = _fake_row(tmp_path, status=VideoStatus.APPROVED)
+    monkeypatch.setattr(pipeline, "transform_task", lambda _: {"ok": False, "error": "boom"})
+    assert scheduler.transform_job() == {"transformed": 0, "errors": [{"video_id": video_id, "error": "boom"}]}
 
 
 @pytest.mark.parametrize("youtube_id", [None, "MOCK_abc123"])

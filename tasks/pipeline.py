@@ -581,7 +581,7 @@ def transform_task(video_id: str, recipe_dict: dict | None = None) -> dict:
         refused = _refuse_mock_row(video)
         if refused:
             return refused
-        if not video.local_path and settings.use_mock:
+        if not video.local_path and video.is_mock:
             video.local_path = _ensure_mock_input(video)
         if not video.local_path or not os.path.exists(video.local_path):
             video.status = VideoStatus.FAILED
@@ -621,6 +621,7 @@ def transform_task(video_id: str, recipe_dict: dict | None = None) -> dict:
         video_pk = video.id
         input_path = video.local_path
         known_width, known_height = video.width or 0, video.height or 0
+        fake_source = video.is_mock
         variation_title = video.title or ""
         variation_keywords = list(video.keywords or [])
 
@@ -629,11 +630,15 @@ def transform_task(video_id: str, recipe_dict: dict | None = None) -> dict:
     output_path = os.path.join(out_dir, f"{video_pk}.mp4")
 
     try:
-        if settings.use_mock or not _ffmpeg_available():
+        if fake_source:
             import shutil
 
             shutil.copyfile(input_path, output_path)
-            plan = {"action": "copy (mock/no-ffmpeg)"}
+            plan = {"action": "copy (mock)"}
+            plain_copy = True
+        elif not _ffmpeg_available():
+            # A raw copy would pass as finished and upload with no render.
+            raise RuntimeError("ffmpeg is not on PATH")
         else:
             width, height = known_width, known_height
             if not (width and height):
