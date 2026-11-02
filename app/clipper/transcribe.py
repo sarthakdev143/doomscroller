@@ -2,8 +2,9 @@
 
 The cache is what makes re-rendering free: changing the caption style or the
 moment picker should never pay to transcribe the same file twice. It is tied to
-the file's size and mtime, so a new video saved under an old name is not cut and
-captioned from the old words.
+the file's size and the bytes at both ends, so a new video saved under an old name
+is not cut and captioned from the old words. Not to its mtime: ingest refreshes that
+on every fetch of a link so cleanup keeps the file, which would re-bill every retry.
 
 The first release only captions English. Anything else, like music or ambience
 that Deepgram hears a few stray words in, goes down the no-speech path instead.
@@ -31,6 +32,8 @@ _LISTEN_URL = "https://api.deepgram.com/v1/listen"
 # Below this a video is not really speech: lyrics, a stray announcement, noise.
 _MIN_WORDS_PER_MINUTE = 40
 _MIN_MEAN_CONFIDENCE = 0.55
+# Enough to tell two videos apart without reading all of a 2-hour file.
+_FINGERPRINT_BYTES = 1024 * 1024
 
 
 class TranscribeError(RuntimeError):
@@ -109,14 +112,19 @@ def _request(audio_path: str) -> dict:
 
 
 def _fingerprint(video_path: str) -> dict:
-    stat = os.stat(video_path)
-    return {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+    size = os.stat(video_path).st_size
+    digest = hashlib.sha1()
+    with open(video_path, "rb") as video:
+        digest.update(video.read(_FINGERPRINT_BYTES))
+        video.seek(max(0, size - _FINGERPRINT_BYTES))
+        digest.update(video.read(_FINGERPRINT_BYTES))
+    return {"size": size, "sha1": digest.hexdigest()}
 
 
 def _cache_paths(video_path: str, fingerprint: dict) -> tuple[str, str]:
     """Next to the video, or under content/ when the video's folder is read-only."""
-    key = hashlib.sha1(f"{video_path}|{fingerprint['size']}|{fingerprint['mtime_ns']}".encode()).hexdigest()[:16]
-    return f"{video_path}.transcript.json", str(settings.content_path / "transcripts" / f"{key}.json")
+    key = fingerprint["sha1"][:16]
+    return f"{video_path}.transcript.json", str(settings.content_path / "transcripts" / f"{fingerprint['size']}_{key}.json")
 
 
 def _load_cache(path: str, fingerprint: dict, duration: float) -> Optional[Transcript]:
