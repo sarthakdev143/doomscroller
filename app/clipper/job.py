@@ -98,14 +98,12 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
         video = _find_row(db, src, moment)
         if video is not None and video.status not in (VideoStatus.FAILED, VideoStatus.PENDING):
             if video.status not in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
-                # A lost file was re-rendered: the status stands, but the credit and
-                # length must describe the file that exists now.
+                # A lost file was re-rendered: the status stands, and so does the copy someone
+                # queued, whatever this run's AI wrote. Credit and length follow the new file.
                 video.local_path = path
                 video.transformed_path = path
                 video.duration_sec = int(round(duration))
-                video.description = moment.description
-                video.meta = {**(video.meta or {}), "llm_description": moment.description,
-                              "clip_topic_tags": list(moment.tags), **_source_meta(src, credit)}
+                video.meta = {**(video.meta or {}), **_source_meta(src, credit)}
             return video.id, video.status
         if video is None:
             video = Video(source=src.source, source_id=_clip_id(src, moment))

@@ -1515,6 +1515,36 @@ def test_rerendering_a_lost_file_updates_its_credit_and_length(tmp_path, monkeyp
         assert db.get(Video, first["id"]).status == VideoStatus.APPROVED
 
 
+def _ai_written_then_rule_written(monkeypatch, tmp_path, source_id, second):
+    """A clip with AI copy loses its file, and a later run picks the same window."""
+    _stub_pipeline(monkeypatch, [Moment(10, 40, title="Why heat kills", description="Heat kills more than floods.",
+                                        kind="visual", tags=("extreme heat",), ai_copy=True)])
+    clip = job.clip_source(_source(tmp_path, source_id), auto_queue=True)["clips"][0]
+    os.unlink(clip["path"])
+    _stub_pipeline(monkeypatch, [second])
+    result = job.clip_source(_source(tmp_path, source_id), auto_queue=True)
+    assert os.path.exists(clip["path"])
+    return clip["id"], result
+
+
+@pytest.mark.parametrize("second", [
+    # The AI is down on the re-run, which must not blank what goes out unattended.
+    Moment(10, 40, title="Talk - part 1", kind="visual"),
+    # The AI wrote something else, which must not be paired with the first run's title.
+    Moment(10, 40, title="New title", description="New words.", kind="visual", tags=("floods",), ai_copy=True),
+])
+def test_rerendering_a_lost_file_keeps_the_copy_that_was_queued(tmp_path, monkeypatch, second):
+    clip_id, _ = _ai_written_then_rule_written(monkeypatch, tmp_path, f"keepcopy{second.title[:3]}", second)
+    with session_scope() as db:
+        video = db.get(Video, clip_id)
+        assert video.status == VideoStatus.TRANSFORMED
+        assert video.description == video.meta["llm_description"] == "Heat kills more than floods."
+        assert video.meta["llm_title"] == "Why heat kills" and video.meta["clip_topic_tags"] == ["extreme heat"]
+    title, description, _ = _draft(clip_id)
+    assert title == "Why heat kills"
+    assert description.startswith("Heat kills more than floods.\n\n#extremeheat #Shorts")
+
+
 def test_framing_never_sits_still_for_long(monkeypatch):
     from app.clipper.edit import build_edit
     _edit_reply(monkeypatch, {"keep": list(range(12)), "beats": []})
