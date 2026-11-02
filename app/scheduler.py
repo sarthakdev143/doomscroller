@@ -215,6 +215,13 @@ def auto_approve_job() -> dict:
                     note("inside veto window")
                     continue
 
+                # A person decides every clip: it has no views to judge, the job may have told
+                # the owner it waits for review, and only a person can send it on from here.
+                # CLIP_AUTO_QUEUE is the switch for skipping review.
+                if (video.meta or {}).get("clip_rendered"):
+                    note("clip awaits review")
+                    continue
+
                 # Re-check safety and channel focus *before* touching the disk.
                 # Both may have changed since this video was scraped, and
                 # unattended approval is the last gate before an upload goes
@@ -230,11 +237,6 @@ def auto_approve_job() -> dict:
                         "auto_rejected": disqualified,
                     }
                     note(disqualified.split(":")[0])
-                    continue
-
-                # Clips have no views to judge, and CLIP_AUTO_QUEUE is the switch for skipping review.
-                if (video.meta or {}).get("clip_rendered"):
-                    note("clip awaits review")
                     continue
 
                 if not video.local_path or not os.path.exists(video.local_path):
