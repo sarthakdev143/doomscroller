@@ -59,8 +59,10 @@ def test_instrumented_preserves_arguments_and_name():
     assert wrapped(1, b=5) == {"sum": 6}
 
 
-def test_every_registered_job_is_wrapped_when_scheduled():
+def test_every_registered_job_is_wrapped_when_scheduled(monkeypatch):
     """The original bug: _make_scheduler registered raw functions."""
+    monkeypatch.setattr(scheduler.settings, "enable_scrape", True)
+    monkeypatch.setattr(scheduler.settings, "auto_discovery", True)
     sched = scheduler._make_scheduler()
     for job in sched.get_jobs():
         assert getattr(job.func, "__wrapped__", None) is not None, (
@@ -130,7 +132,8 @@ def _write_history(path, job_id: str, when: datetime) -> None:
         }) + "\n")
 
 
-def test_overdue_detects_a_job_missed_during_sleep(isolated_history):
+def test_overdue_detects_a_job_missed_during_sleep(isolated_history, monkeypatch):
+    monkeypatch.setattr(scheduler.settings, "enable_scrape", True)
     path = logging_config.get_job_history_path()
     now = datetime.now(timezone.utc)
     # scrape runs every few hours; ten hours asleep means it was skipped.
@@ -138,7 +141,8 @@ def test_overdue_detects_a_job_missed_during_sleep(isolated_history):
     assert "scrape" in scheduler.overdue_jobs(now=now)
 
 
-def test_recent_job_is_not_overdue(isolated_history):
+def test_recent_job_is_not_overdue(isolated_history, monkeypatch):
+    monkeypatch.setattr(scheduler.settings, "enable_scrape", True)
     path = logging_config.get_job_history_path()
     now = datetime.now(timezone.utc)
     _write_history(path, "scrape", now - timedelta(minutes=2))
@@ -150,7 +154,8 @@ def test_never_run_job_is_not_overdue(isolated_history):
     assert scheduler.overdue_jobs() == []
 
 
-def test_very_stale_job_is_not_resurrected(isolated_history):
+def test_very_stale_job_is_not_resurrected(isolated_history, monkeypatch):
+    monkeypatch.setattr(scheduler.settings, "enable_scrape", True)
     path = logging_config.get_job_history_path()
     now = datetime.now(timezone.utc)
     _write_history(path, "scrape", now - timedelta(days=20))
