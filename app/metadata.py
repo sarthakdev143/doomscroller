@@ -37,6 +37,8 @@ _TAGS_MAX_COUNT = 15
 _TAGS_MAX_TOTAL_CHARS = 480  # the real cap is 500; leave headroom
 
 _SHORTS_HASHTAG = "#Shorts"
+_HASHTAG_LIMIT = 3  # how many YouTube shows by the title
+_HASHTAG_MAX_WORDS = 3
 _BASE_TAGS = ("shorts",)
 # Tags that add nothing and dilute relevance.
 _TAG_STOPWORDS = frozenset({"video", "videos", "snap", "snapchat", "spotlight", "clip", "clips", "the"})
@@ -95,17 +97,24 @@ def _slug_tag(raw: str) -> str:
     """Normalise one tag: lowercase, no punctuation, length-capped."""
     tag = re.sub(r"[^\w\s]", "", str(raw or ""), flags=re.UNICODE).strip().lower()
     tag = re.sub(r"\s+", " ", tag)
-    return tag[:_TAG_MAX_CHARS].strip()
+    if len(tag) <= _TAG_MAX_CHARS:
+        return tag
+    return tag[:_TAG_MAX_CHARS + 1].rsplit(" ", 1)[0][:_TAG_MAX_CHARS].strip()
+
+
+def _useful_tag(raw: str) -> str:
+    """A normalised tag, or nothing if it would not help anyone find the video."""
+    tag = _slug_tag(raw)
+    return "" if len(tag) < 2 or tag in _TAG_STOPWORDS or _REACH_WORD.search(tag) else tag
 
 
 def build_tags(keywords: Sequence[str], author: str = "") -> list[str]:
     """Build a deduped, length-capped YouTube tag list."""
     candidates: list[str] = []
     for keyword in list(keywords or []) + list(_BASE_TAGS):
-        tag = _slug_tag(keyword)
-        if not tag or len(tag) < 2 or tag in _TAG_STOPWORDS or _REACH_WORD.search(tag):
-            continue
-        candidates.append(tag)
+        tag = _useful_tag(keyword)
+        if tag:
+            candidates.append(tag)
     if author:
         author_tag = _slug_tag(author)
         if author_tag and len(author_tag) >= 2:
@@ -125,14 +134,16 @@ def build_tags(keywords: Sequence[str], author: str = "") -> list[str]:
     return tags
 
 
-def _hashtags_from(tags: Sequence[str], limit: int = 4) -> list[str]:
+def _hashtags_from(tags: Sequence[str], limit: int = _HASHTAG_LIMIT) -> list[str]:
     """Turn the leading tags into description hashtags."""
     out: list[str] = []
-    for tag in tags:
-        if " " in tag:
-            continue  # hashtags cannot contain spaces
-        candidate = f"#{tag}"
-        if candidate.lower() != _SHORTS_HASHTAG.lower():
+    for raw in tags:
+        tag = _useful_tag(raw)
+        # Hashtags cannot contain spaces, and a whole phrase run together is unreadable.
+        if not tag or len(tag.split()) > _HASHTAG_MAX_WORDS:
+            continue
+        candidate = "#" + tag.replace(" ", "")
+        if candidate.lower() != _SHORTS_HASHTAG.lower() and candidate not in out:
             out.append(candidate)
         if len(out) >= limit:
             break
@@ -151,12 +162,17 @@ def compose(
     language: str = "en",
     source: str = "fallback",
     require_credit: bool = False,
+    topic_tags: Optional[Sequence[str]] = None,
 ) -> GeneratedMetadata:
     """Apply YouTube limits, tags, hashtags and creator credit to raw copy.
 
     ``require_credit`` is set when rendering crops away the platform's
     burned-in attribution. The description credit is then the only attribution
     the viewer gets, so it is emitted even when the creator handle is unknown.
+
+    ``topic_tags``, when given, are the only source of hashtags. A clip passes
+    its own topics, because the keywords also hold tags for the whole long video,
+    which may be about something else. ``None`` uses the keywords.
     """
     author = (author or "").lstrip("@").strip()
     tags = build_tags(keywords, author=author)
@@ -172,11 +188,9 @@ def compose(
     if body:
         blocks.append(body)
 
-    hashtags = _hashtags_from(tags)
-    if hashtags:
-        blocks.append(" ".join([_SHORTS_HASHTAG, *hashtags]))
-    else:
-        blocks.append(_SHORTS_HASHTAG)
+    # Not the built tags: they hold the creator's handle, which tidying can mangle.
+    hashtags = _hashtags_from((keywords or []) if topic_tags is None else topic_tags)
+    blocks.append(" ".join([*hashtags, _SHORTS_HASHTAG]))
 
     # Credit the original creator, with a link back where we have one.
     if author:
@@ -318,6 +332,7 @@ def generate_metadata(
     platform_title: str = "",
     platform_description: str = "",
     require_credit: bool = False,
+    topic_tags: Optional[Sequence[str]] = None,
 ) -> GeneratedMetadata:
     """Generate YouTube metadata for a video, preserving its source language.
 
@@ -340,7 +355,7 @@ def generate_metadata(
             author=author, author_name=author_name,
             source_url=source_url, platform=platform,
             language=language, source="platform",
-            require_credit=require_credit,
+            require_credit=require_credit, topic_tags=topic_tags,
         )
 
     # 2. Ask the local LLM CLI, if there is one.
@@ -367,7 +382,7 @@ def generate_metadata(
                 author=author, author_name=author_name,
                 source_url=source_url, platform=platform,
                 language=language, source="llm",
-                require_credit=require_credit,
+                require_credit=require_credit, topic_tags=topic_tags,
             )
 
     # 3. Rule-based composition over whatever we have.
@@ -378,7 +393,7 @@ def generate_metadata(
         author=author, author_name=author_name,
         source_url=source_url, platform=platform,
         language=language, source="fallback",
-        require_credit=require_credit,
+        require_credit=require_credit, topic_tags=topic_tags,
     )
 
 

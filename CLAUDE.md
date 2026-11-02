@@ -280,7 +280,11 @@ creator credit with a link back. `z-ai` is usually absent — that is fine, the 
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
 A tag with a reach word anywhere in it (viral, trending, reels, fyp, for you) is dropped, alone, in a phrase or run
-together, so a real topic such as "viral marketing" goes too.
+together, so a real topic such as "viral marketing" goes too. Hashtags come from a clip's own topics or a scraped
+video's keywords. The creator's handle is a hidden tag and never a hashtag, because tidying can mangle it.
+
+A clip's hashtags come only from its own topics (`meta.clip_topic_tags`), up to three. Its keywords also hold
+tags for the whole long video, which can be about something else: those stay as tags but never become hashtags.
 
 ### Pluggable backends
 

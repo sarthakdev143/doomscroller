@@ -95,7 +95,8 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                 video.transformed_path = path
                 video.duration_sec = int(round(duration))
                 video.description = description
-                video.meta = {**(video.meta or {}), "llm_description": written}
+                video.meta = {**(video.meta or {}), "llm_description": written,
+                              "clip_topic_tags": list(moment.tags)}
             return video.id, video.status
         if video is None:
             video = Video(source=src.source, source_id=_clip_id(src, moment))
@@ -123,6 +124,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_reason": moment.reason,
             "clip_hook": moment.hook,
             "clip_parent": src.source_id,
+            "clip_topic_tags": list(moment.tags),
             "llm_title": moment.title,
             "llm_description": written,
         }

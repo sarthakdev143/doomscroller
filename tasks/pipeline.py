@@ -436,6 +436,7 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
             # Cropping removes the on-screen credit, so the description one
             # stops being optional. A clip has none on screen to begin with.
             "require_credit": has_link if is_clip else settings.source_crop_active,
+            "topic_tags": list(meta.get("clip_topic_tags") or []) if is_clip else None,
         }
 
     generated: GeneratedMetadata = generate_metadata(**params)
