@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from sqlalchemy import select
 
 from app import scheduler
 from app.clipper import ai, captions, ingest, job, media, moments, render, timeline, transcribe
@@ -18,7 +19,7 @@ from app.clipper.signals import Signals, _find_cuts
 from app.clipper.transcribe import Transcript, Word
 from app.config import settings
 from app.db import init_db, session_scope
-from app.models import ClipJob, Video, VideoStatus
+from app.models import ClipJob, MetadataDraft, Video, VideoStatus
 
 
 def setup_module(module):
@@ -2552,6 +2553,238 @@ def test_a_failed_clip_still_remembers_the_license(tmp_path, monkeypatch):
         db.get(Video, clip["id"]).status = VideoStatus.FAILED
     result = job.clip_source(_licensed_source(tmp_path, "failedrow", ""), auto_queue=True)
     assert result["queued"] is False
+
+
+def _queued_without_a_label(monkeypatch, tmp_path, source_id, moments=None):
+    """The fetch that first queued these clips did not see the source's licence."""
+    _stub_pipeline(monkeypatch, moments or [_ai_moment()])
+    first = job.clip_source(_licensed_source(tmp_path, source_id, ""), auto_queue=True)
+    assert first["queued_count"] == len(first["clips"])
+    return first["clips"]
+
+
+def _rendering_is_a_failure(monkeypatch):
+    monkeypatch.setattr(job, "render_moment", lambda *a, **k: pytest.fail("rendered again"))
+
+
+_FULL_CC_BY_CREDIT = (
+    'Source: "The Heat Problem" by Jane Doe (@janedoe) on YouTube\nhttps://www.youtube.com/watch?v=abc\n'
+    "Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/\n"
+    "Edited from the original: cut down and reframed to vertical, with graphics added. "
+    "This does not imply endorsement by Jane Doe."
+)
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_a_label_first_seen_on_a_rerun_reaches_a_queued_clips_credit(tmp_path, monkeypatch, lost):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, f"latecc{lost}")[0]
+    if lost:
+        os.unlink(clip["path"])
+    else:
+        _rendering_is_a_failure(monkeypatch)
+    second = job.clip_source(_licensed_source(tmp_path, f"latecc{lost}", "CC BY 4.0"), auto_queue=True)
+    assert second["queued_count"] == 1
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        assert video.status == VideoStatus.TRANSFORMED and video.meta["clip_source_license"] == "CC BY 4.0"
+    _, description, _ = _draft(clip["id"])
+    assert description.endswith(_FULL_CC_BY_CREDIT) and "Credit: Jane Doe" not in description
+
+
+@pytest.mark.parametrize("second", [
+    [Moment(100, 130, title="Another", description="Another.", kind="visual", ai_copy=True)],
+    # The same idea with slightly different edges, which is skipped rather than posted twice.
+    [Moment(11, 41, title="Same again", description="Same.", kind="visual", ai_copy=True)],
+    # Nothing usable this time, which ends the run early.
+    [],
+])
+def test_a_label_seen_on_a_rerun_reaches_clips_that_run_did_not_pick(tmp_path, monkeypatch, second):
+    source_id = f"notpicked{second[0].start if second else 0}"
+    clip = _queued_without_a_label(monkeypatch, tmp_path, source_id)[0]
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: list(second))
+    job.clip_source(_licensed_source(tmp_path, source_id, "CC BY 4.0"), auto_queue=True)
+    assert _draft(clip["id"])[1].endswith(_FULL_CC_BY_CREDIT)
+
+
+@pytest.mark.parametrize("status", [
+    VideoStatus.PENDING, VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING,
+    VideoStatus.REJECTED, VideoStatus.FAILED,
+])
+def test_a_label_seen_on_a_rerun_is_recorded_on_every_clip_that_has_not_gone_out(tmp_path, monkeypatch, status):
+    source_id = f"recorded{status.value}"
+    clip = _queued_without_a_label(monkeypatch, tmp_path, source_id)[0]
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        video.status, video.curated_at = status, datetime.now(timezone.utc)
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: [])
+    job.clip_source(_licensed_source(tmp_path, source_id, "CC BY 4.0"))
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        assert video.status == status and video.meta["clip_source_license"] == "CC BY 4.0"
+
+
+def test_a_label_seen_on_a_rerun_leaves_a_published_clip_as_it_went_out(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "wentout")[0]
+    with session_scope() as db:
+        db.get(Video, clip["id"]).status = VideoStatus.PUBLISHED
+    before = _draft(clip["id"])
+    job.clip_source(_licensed_source(tmp_path, "wentout", "CC BY 4.0"))
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).meta["clip_source_license"] == ""
+    assert _draft(clip["id"]) == before
+
+
+def test_a_label_seen_on_a_rerun_refreshes_no_draft_for_a_rejected_clip(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "norefresh")[0]
+    with session_scope() as db:
+        db.get(Video, clip["id"]).status = VideoStatus.REJECTED
+    monkeypatch.setattr("tasks.pipeline.generate_metadata_for_video", lambda *a, **k: pytest.fail("refreshed"))
+    job.clip_source(_licensed_source(tmp_path, "norefresh", "CC BY 4.0"))
+
+
+def test_a_label_seen_on_a_rerun_keeps_the_owners_edit(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "keptedit")[0]
+    with session_scope() as db:
+        draft = db.execute(select(MetadataDraft).where(MetadataDraft.video_id == clip["id"])).scalar_one()
+        draft.title, draft.description, draft.edited = "My title", "My words.", True
+    job.clip_source(_licensed_source(tmp_path, "keptedit", "CC BY 4.0"), auto_queue=True)
+    title, description, _ = _draft(clip["id"])
+    assert title == "My title" and description.startswith("My words.") and description.endswith(_FULL_CC_BY_CREDIT)
+
+
+def test_a_label_seen_on_a_rerun_does_not_pay_for_a_new_llm_draft(tmp_path, monkeypatch):
+    from app import metadata
+    calls = []
+    monkeypatch.setattr(metadata, "_call_llm", lambda *a: calls.append(a) or '{"title": "LLM title", "description": "LLM words"}')
+    monkeypatch.setattr(metadata.settings, "use_llm_metadata", True)
+    _stub_pipeline(monkeypatch, [Moment(10, 40, kind="visual")])
+    clip = job.clip_source(_licensed_source(tmp_path, "paidfor", ""))["clips"][0]
+    assert len(calls) == 1
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        video.status, video.curated_at = VideoStatus.TRANSFORMED, datetime.now(timezone.utc)
+    job.clip_source(_licensed_source(tmp_path, "paidfor", "CC BY 4.0"))
+    title, description, _ = _draft(clip["id"])
+    assert len(calls) == 1 and title == "LLM title" and description.startswith("LLM words")
+    assert "Licensed under CC BY 4.0" in description
+
+
+def test_a_rerun_that_learns_nothing_refreshes_nothing(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "samelabel")[0]
+    _rendering_is_a_failure(monkeypatch)
+    monkeypatch.setattr("tasks.pipeline.generate_metadata_for_video", lambda *a, **k: pytest.fail("regenerated"))
+    assert job.clip_source(_licensed_source(tmp_path, "samelabel", ""), auto_queue=True)["clips"][0]["id"] == clip["id"]
+
+
+def test_a_clip_from_before_licences_were_kept_is_caught_up_by_a_rerun(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "olderrow")[0]
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        video.description = "SUBSCRIBE! Sponsored by NordVPN. Stock video from Pexels: Ana."
+        video.meta = {
+            **{key: value for key, value in video.meta.items() if not key.startswith(("clip_source_", "clip_stock_"))},
+            "llm_description": "",
+        }
+    _rendering_is_a_failure(monkeypatch)
+    job.clip_source(_licensed_source(tmp_path, "olderrow", "CC BY 4.0"), auto_queue=True)
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        assert video.meta["clip_source_title"] == "The Heat Problem" and "clip_stock_credit" not in video.meta
+        assert "NordVPN" not in video.description
+    _, description, _ = _draft(clip["id"])
+    assert "NordVPN" not in description and "Licensed under CC BY 4.0" in description
+    assert "Stock video from Pexels: Ana." in description
+
+
+@pytest.mark.parametrize("second_auto_queue", [True, False])
+def test_a_label_first_seen_on_a_rerun_takes_an_unchosen_clip_back_to_review(tmp_path, monkeypatch, second_auto_queue):
+    source_id = f"latenc{second_auto_queue}"
+    clip = _queued_without_a_label(monkeypatch, tmp_path, source_id)[0]
+    _rendering_is_a_failure(monkeypatch)
+    second = job.clip_source(_licensed_source(tmp_path, source_id, "CC BY-NC 4.0"), auto_queue=second_auto_queue)
+    assert second["queued"] is False and second["queued_count"] == 0 and second["pending_count"] == 1
+    assert [c["id"] for c in second["clips"]] == [clip["id"]]
+    assert '"Why heat kills" went back to review: it was queued before this license was seen' in second["warnings"]
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        assert video.status == VideoStatus.PENDING and video.transformed_at is None
+        assert video.meta["clip_source_license"] == "CC BY-NC 4.0" and video.meta["llm_title"] == "Why heat kills"
+    assert "Licensed under CC BY-NC 4.0: https://creativecommons.org/licenses/by-nc/4.0/" in _draft(clip["id"])[1]
+
+
+def test_a_label_first_seen_on_a_rerun_holds_a_clip_whose_file_was_lost(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "latenclost")[0]
+    os.unlink(clip["path"])
+    # The AI is down this time, which must not replace the copy it wrote on the first run.
+    _stub_pipeline(monkeypatch, [Moment(10, 40, title="Talk - part 1", kind="visual")])
+    second = job.clip_source(_licensed_source(tmp_path, "latenclost", "CC BY-NC 4.0"), auto_queue=True)
+    assert os.path.exists(clip["path"])
+    assert second["queued_count"] == 0 and second["pending_count"] == 1
+    assert not any("no AI title" in w for w in second["warnings"])
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        assert video.status == VideoStatus.PENDING and video.transformed_at is None
+        assert video.description == video.meta["llm_description"] == "Heat kills more than floods."
+        assert video.meta["clip_source_license"] == "CC BY-NC 4.0"
+    title, description, _ = _draft(clip["id"])
+    assert title == "Why heat kills" and "Licensed under CC BY-NC 4.0" in description
+
+
+def test_a_label_seen_on_a_rerun_holds_clips_that_run_did_not_pick(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "latenconly")[0]
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: [])
+    second = job.clip_source(_licensed_source(tmp_path, "latenconly", "CC BY-NC 4.0"), auto_queue=True)
+    assert second["ok"] is False
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.PENDING
+
+
+@pytest.mark.parametrize("status", [VideoStatus.APPROVED, VideoStatus.TRANSFORMED])
+@pytest.mark.parametrize("lost", [False, True])
+def test_a_clip_someone_approved_stays_queued_and_the_warning_names_it(tmp_path, monkeypatch, status, lost):
+    source_id = f"chosen{status.value}{lost}"
+    clip = _queued_without_a_label(monkeypatch, tmp_path, source_id)[0]
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        video.status, video.curated_at = status, datetime.now(timezone.utc)
+    if lost:
+        os.unlink(clip["path"])
+    second = job.clip_source(_licensed_source(tmp_path, source_id, "CC BY-NC 4.0"), auto_queue=True)
+    assert '"Why heat kills" stays queued because someone approved it, so check that this license allows it' in second["warnings"]
+    assert second["queued_count"] == (1 if status == VideoStatus.TRANSFORMED else 0)
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        assert video.status == status and video.meta["clip_source_license"] == "CC BY-NC 4.0"
+    assert "Licensed under CC BY-NC 4.0" in _draft(clip["id"])[1]
+
+
+def test_a_clip_already_uploading_says_it_could_not_wait(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "uploading")[0]
+    with session_scope() as db:
+        db.get(Video, clip["id"]).status = VideoStatus.PUBLISHING
+    second = job.clip_source(_licensed_source(tmp_path, "uploading", "CC BY-NC 4.0"), auto_queue=True)
+    assert '"Why heat kills" is uploading now, so it could not wait for review' in second["warnings"]
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.PUBLISHING
+
+
+@pytest.mark.parametrize("status", [VideoStatus.REJECTED, VideoStatus.PUBLISHED])
+def test_a_finished_clip_is_not_pulled_back_or_named_by_a_new_label(tmp_path, monkeypatch, status):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, f"done{status.value}")[0]
+    with session_scope() as db:
+        db.get(Video, clip["id"]).status = status
+    second = job.clip_source(_licensed_source(tmp_path, f"done{status.value}", "CC BY-NC 4.0"), auto_queue=True)
+    assert not any("Why heat kills" in w for w in second["warnings"])
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == status
+
+
+def test_a_license_that_needs_no_decision_leaves_a_queued_clip_queued(tmp_path, monkeypatch):
+    clip = _queued_without_a_label(monkeypatch, tmp_path, "staysqueued")[0]
+    second = job.clip_source(_licensed_source(tmp_path, "staysqueued", "CC BY 4.0"), auto_queue=True)
+    assert not any("Why heat kills" in w for w in second["warnings"])
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.TRANSFORMED
 
 
 def test_a_ported_license_given_with_its_link_waits_for_review(tmp_path, monkeypatch):
