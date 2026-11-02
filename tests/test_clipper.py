@@ -1988,6 +1988,54 @@ def test_ffmpeg_without_the_filters_leaves_the_map_out_of_the_graph(monkeypatch,
     assert "tonemap" not in render.build_filtergraph(plan, info, 1.0)
 
 
+def _picked_format(formats):
+    """Formats worst first, the order yt-dlp sorts them into before selecting."""
+    import yt_dlp
+    spec = ingest._ydl_options(Path("."))["format"]
+    with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+        chosen = next(iter(ydl.build_format_selector(spec)({"formats": formats, "has_merged_format": True, "incomplete_formats": False})))
+    return chosen["requested_formats"][0]["format_id"] if "requested_formats" in chosen else chosen["format_id"]
+
+
+_AUDIO = {"format_id": "audio", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "url": "x"}
+
+
+def _video_format(name, dynamic_range, height=1080):
+    return {"format_id": name, "ext": "mp4", "vcodec": "avc1", "acodec": "none", "height": height, "url": "x", "dynamic_range": dynamic_range}
+
+
+def test_download_prefers_an_sdr_copy_over_mapping_hdr_itself():
+    assert _picked_format([_AUDIO, _video_format("sdr", "SDR"), _video_format("hdr", "HDR10")]) == "sdr"
+
+
+def test_download_still_takes_hdr_when_nothing_else_exists():
+    assert _picked_format([_AUDIO, _video_format("hdr", "HLG")]) == "hdr"
+
+
+@pytest.mark.parametrize("sdr_height", [144, 360, 480])
+def test_download_will_not_take_a_poor_sdr_copy_over_a_sharp_hdr_one(sdr_height):
+    """With CLIP_AUTO_QUEUE, an upscaled 144p clip would go out with no warning."""
+    assert _picked_format([_AUDIO, _video_format("sdr", "SDR", sdr_height), _video_format("hdr", "HDR10")]) == "hdr"
+
+
+def test_download_takes_a_decent_sdr_copy_at_the_floor():
+    assert _picked_format([_AUDIO, _video_format("sdr", "SDR", 720), _video_format("hdr", "HDR10")]) == "sdr"
+
+
+def test_download_takes_a_small_sdr_video_when_that_is_all_there_is():
+    assert _picked_format([_AUDIO, _video_format("low", "SDR", 240), _video_format("sdr", "SDR", 480)]) == "sdr"
+
+
+def test_download_floor_never_rises_above_the_height_limit(monkeypatch):
+    monkeypatch.setattr(settings, "clip_source_max_height", 480)
+    assert _picked_format([_AUDIO, _video_format("hdr", "HDR10", 480), _video_format("sdr", "SDR", 480)]) == "sdr"
+
+
+def test_download_height_limit_still_applies_to_the_sdr_copy():
+    formats = [_AUDIO, _video_format("small", "SDR", 720), _video_format("big", "SDR", 4320), _video_format("hdr", "HDR10")]
+    assert _picked_format(formats) == "small"
+
+
 def test_filter_list_is_read_from_this_ffmpeg(monkeypatch):
     listing = (" T.. = Timeline support\n ------\n .S tonemap           V->V       Conversion to/from different dynamic ranges.\n"
                " .S zscale            V->V       Apply resizing.\n .. null              V->V       Pass.\n")
