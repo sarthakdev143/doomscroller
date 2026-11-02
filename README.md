@@ -51,7 +51,8 @@ frames from the best candidates. Needs `ffmpeg` and, for captions, `DEEPGRAM_API
 `PIXABAY_API_KEY` adds stock B-roll.
 The AI runs through your local `opencode` login, with its tools switched off.
 
-Sources under `CLIP_SOURCE_MIN_SEC` (2 minutes) are refused, because this cuts long videos.
+Paste the same video again for the next clips: the count means new clips, and footage already used is
+left alone. Sources under `CLIP_SOURCE_MIN_SEC` (2 minutes) are refused, because this cuts long videos.
 
 Links go through `yt-dlp`, which needs `deno`, `node` or `bun` on PATH for full YouTube support.
 YouTube can still refuse a link from your machine. The job then says so, and the answer is to pass
