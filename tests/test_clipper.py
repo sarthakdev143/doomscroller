@@ -138,6 +138,15 @@ def test_bad_tags_are_ignored(tags):
     assert moments.clean_tags(tags) == ()
 
 
+def test_ai_picks_are_marked_and_rule_based_ones_are_not(monkeypatch):
+    words = _long_transcript()
+    reply = {"clips": [{"first": 2, "last": 8, "score": 90}]}
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: reply)
+    assert moments.pick_speech(words, _signals(300), count=1)[0].by_ai is True
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: None)
+    assert moments.pick_speech(words, _signals(300), count=1)[0].by_ai is False
+
+
 def test_overlong_ai_range_shrinks_to_the_limit(monkeypatch):
     words = _long_transcript(60)
     monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"clips": [{"first": 0, "last": 59, "score": 50}]})
@@ -417,6 +426,14 @@ def test_vision_reply_with_bad_candidate_number_is_ignored(monkeypatch):
     picked = moments.pick_visual("x.mp4", INFO, _signals(120, loud_at=(50, 80)), count=2, title="Film")
     assert picked[0].title == "Good"
     assert all(m.title != "x" and m.title != "y" for m in picked)
+
+
+def test_vision_picks_are_marked_and_measured_ones_are_not(monkeypatch):
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **k: {"clips": [{"candidate": 1, "title": "Good", "score": 70}]})
+    assert moments.pick_visual("x.mp4", INFO, _signals(120), count=1, title="Film")[0].by_ai is True
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **k: None)
+    assert moments.pick_visual("x.mp4", INFO, _signals(120), count=1, title="Film")[0].by_ai is False
 
 
 def test_visual_path_titles_itself_without_ai(monkeypatch):
@@ -772,6 +789,33 @@ def test_bad_edit_replies_still_give_a_usable_plan(monkeypatch, reply):
     words = _talk()
     edit = build_edit(Moment(10.0, words[-1].end), words)
     assert edit.words and edit.segments and edit.duration > 0
+
+
+@pytest.mark.parametrize("reply,expected", [
+    ({"keep": [0, 1]}, True),
+    (None, False),
+    ({}, False),
+    ({"keep": "all"}, False),
+    ({"keep": []}, False),
+    ({"keep": [9999]}, False),
+    ({"keep": ["x"]}, False),
+    ({"keep": [9999, 1]}, True),
+])
+def test_edit_records_whether_the_ai_really_wrote_it(monkeypatch, reply, expected):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, reply)
+    words = _talk()
+    assert build_edit(Moment(10.0, words[-1].end), words).ai_used is expected
+
+
+def test_an_unusable_keep_list_makes_the_whole_edit_plain(monkeypatch):
+    from app.clipper.edit import build_edit
+    words = _talk()
+    _edit_reply(monkeypatch, {"keep": [9999], "broll": [
+        {"sentence": 4, "phrase": "useful words", "seconds": 3, "query": "rain"},
+    ]})
+    edit = build_edit(Moment(10.0, words[-1].end), words)
+    assert edit.ai_used is False and edit.cutaways == [] and len(edit.words) == len(words)
 
 
 def test_graphics_land_on_exact_phrases_and_bad_ones_are_dropped(monkeypatch):
@@ -2086,6 +2130,46 @@ def test_opencode_output_is_decoded_as_utf8_whatever_the_locale(tmp_path, monkey
     assert seen["encoding"] == "utf-8" and seen["errors"] == "replace"
 
 
+def test_a_job_learns_why_the_ai_gave_nothing(tmp_path, monkeypatch):
+    with ai.job_scope() as state:
+        monkeypatch.setattr(settings, "opencode_bin", "definitely-not-installed")
+        ai.ask("x")
+        assert state.problem == "OpenCode is not installed"
+        binary, _ = _fake_opencode(tmp_path, code=3)
+        monkeypatch.setattr(settings, "opencode_bin", binary)
+        ai.ask("x")
+        assert state.problem.startswith("OpenCode failed")
+        binary, _ = _fake_opencode(tmp_path, reply="not json at all")
+        monkeypatch.setattr(settings, "opencode_bin", binary)
+        assert ai.ask_json("x") is None
+        assert "not valid JSON" in state.problem
+        binary, _ = _fake_opencode(tmp_path)
+        monkeypatch.setattr(settings, "opencode_bin", binary)
+        assert ai.ask_json("x") == {"answer": 1}
+        assert state.problem == ""
+
+
+def test_opencode_failing_with_nothing_on_stderr_still_reads_well(tmp_path, monkeypatch):
+    binary, _ = _fake_opencode(tmp_path, code=3)
+    monkeypatch.setattr(settings, "opencode_bin", binary)
+    with ai.job_scope() as state:
+        ai.ask("x")
+    assert state.problem == "OpenCode failed"
+
+
+def test_an_error_event_from_opencode_is_named(monkeypatch):
+    with ai.job_scope() as state:
+        assert ai._text_from_events(json.dumps({"type": "error", "error": "login expired"})) == ""
+        assert "login expired" in state.problem
+
+
+def test_each_job_starts_with_a_clean_slate():
+    with ai.job_scope() as first:
+        first.problem = "something"
+    with ai.job_scope() as second:
+        assert second.problem == ""
+
+
 def test_missing_opencode_is_not_an_error(monkeypatch):
     monkeypatch.setattr(settings, "opencode_bin", "definitely-not-installed")
     assert not ai.available()
@@ -2630,7 +2714,7 @@ def test_the_ai_can_cut_up_to_the_edge_of_an_earlier_clip(tmp_path, monkeypatch,
     first = job.clip_source(source, count=1)
     _ai_picks(monkeypatch, _ai_clip(*next_pick))
     second = job.clip_source(source, count=1)
-    assert first["made"] == 1 and second["made"] == 1
+    assert first["made"] == 1 and second["made"] == 1 and second["ai_used"] is True
     assert not any("repeats" in w for w in second["warnings"])
     assert _spans_touch(first["clips"][0], second["clips"][0])
     assert _overlap_free(first["clips"] + second["clips"])
@@ -2666,6 +2750,17 @@ def test_a_video_that_runs_out_says_so(tmp_path, monkeypatch):
     second = job.clip_source(_source(tmp_path, "runsout"), count=1)
     assert second["ok"] is False and second["clips"] == []
     assert "nothing new" in second["error"] and second["more_possible"] is False
+
+
+def test_the_ai_picking_few_speech_clips_is_not_the_video_running_out(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    _good_ai_replies(monkeypatch)
+    result = job.clip_source(_source(tmp_path, "aifew"), count=5)
+    assert result["ok"] and result["made"] == 2 and result["more_possible"] is True
+    assert any("the AI only found" in w and "asking again" in w for w in result["warnings"])
+    assert not any("already used" in w for w in result["warnings"])
+    again = job.clip_source(_source(tmp_path, "aifew"), count=5)
+    assert again["made"] > 0 and _overlap_free(result["clips"] + again["clips"])
 
 
 def test_the_ai_rating_few_frames_is_not_the_video_running_out(tmp_path, monkeypatch):
@@ -2841,12 +2936,103 @@ def test_clips_from_another_job_do_not_count_towards_this_one(tmp_path, monkeypa
     assert result["made"] == 2 and result["earlier"] == 2 and len(result["clips"]) == 2
 
 
+# ---------- Telling the owner about the AI ----------
 def _speech_job(monkeypatch, seconds=600):
     """Real picking and editing of real sentences, with only rendering and Deepgram stubbed."""
     renders = _real_picking(monkeypatch, seconds)
     words = _long_transcript(120)
     monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=float(seconds)))
     return renders
+
+
+def _good_ai_replies(monkeypatch):
+    monkeypatch.setattr(ai, "available", lambda: True)
+
+    def reply(prompt, **kwargs):
+        if "choose the moments" in prompt:
+            return {"clips": [{"first": 2, "last": 8, "title": "One", "score": 90, "why": "good"},
+                              {"first": 20, "last": 26, "title": "Two", "score": 80, "why": "good"}]}
+        return {"keep": [0, 1, 2, 3, 4, 5, 6]}
+
+    monkeypatch.setattr(ai, "ask_json", reply)
+
+
+def _mentions_ai(warnings):
+    return [w for w in warnings if "AI" in w or "OpenCode" in w or "rules" in w]
+
+
+def test_a_job_the_ai_worked_on_says_nothing_about_it(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    _good_ai_replies(monkeypatch)
+    result = job.clip_source(_source(tmp_path, "aiworked"), count=2)
+    assert result["ok"] and result["ai_used"] is True
+    assert all(clip["ai_used"] for clip in result["clips"])
+    assert _mentions_ai(result["warnings"]) == []
+    with session_scope() as db:
+        assert db.get(Video, result["clips"][0]["id"]).meta["clip_ai_used"] is True
+
+
+def test_opencode_failing_is_named_for_picks_and_edits(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    binary, _ = _fake_opencode(tmp_path, code=3)
+    monkeypatch.setattr(settings, "opencode_bin", binary)
+    result = job.clip_source(_source(tmp_path, "aifailed"), count=2)
+    assert result["ok"] and result["ai_used"] is False
+    assert not any(clip["ai_used"] for clip in result["clips"])
+    assert any("picked by rules" in w and "OpenCode failed" in w for w in result["warnings"])
+    assert any("plain edit" in w and "OpenCode failed" in w for w in result["warnings"])
+    assert len(result["warnings"]) == len(set(result["warnings"]))
+
+
+def test_missing_opencode_is_one_warning_and_says_so(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    result = job.clip_source(_source(tmp_path, "noai"), count=2)
+    assert result["ok"] and result["ai_used"] is False
+    assert len([w for w in result["warnings"] if "OpenCode is not installed" in w]) == 1
+
+
+def test_missing_opencode_is_named_on_the_no_speech_path_too(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    result = job.clip_source(_source(tmp_path, "noaivisual"), count=2)
+    assert result["ai_used"] is False
+    assert any("OpenCode is not installed" in w for w in result["warnings"])
+
+
+def test_an_unusable_ai_answer_is_a_fallback_too(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: {"clips": [{"first": 9999, "last": 10000}]})
+    result = job.clip_source(_source(tmp_path, "aibad"), count=1)
+    assert any("picked by rules" in w and "could not be used" in w for w in result["warnings"])
+
+
+def test_an_unusable_keep_list_is_said_out_loud(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    picks = {"clips": [{"first": 2, "last": 8, "title": "One", "score": 90, "why": "good"}]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: picks if "choose the moments" in prompt else {"keep": []})
+    result = job.clip_source(_source(tmp_path, "aiempty"), count=1)
+    assert result["ai_used"] is False
+    assert any("plain edit" in w and "could not be used" in w for w in result["warnings"])
+
+
+def test_a_good_edit_on_a_rule_based_pick_is_still_not_ai_used(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: None if "choose the moments" in prompt else {"keep": [0, 1, 2]})
+    result = job.clip_source(_source(tmp_path, "aihalf"), count=1)
+    assert result["ai_used"] is False
+    assert not any("plain edit" in w for w in result["warnings"])
+
+
+def test_a_kept_clip_reports_whether_the_ai_made_it(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    _good_ai_replies(monkeypatch)
+    made = job.enqueue("x", count=1)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "aikept"))
+    first = job.clip_source("x", count=1, job_id=made)
+    second = job.clip_source("x", count=1, job_id=made)
+    assert first["ai_used"] is True and second["ai_used"] is True
 
 
 def _draft(video_id):

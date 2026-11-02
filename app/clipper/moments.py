@@ -69,6 +69,7 @@ class Moment:
     kind: str = "speech"
     description: str = ""
     tags: tuple[str, ...] = ()
+    by_ai: bool = False
 
     @property
     def duration(self) -> float:
@@ -278,7 +279,7 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
             start=start, end=end,
             title=clean_title(clip.get("title")), hook=clean_hook(clip.get("hook")),
             description=clean_description(clip.get("description")), tags=clean_tags(clip.get("tags")),
-            reason=str(clip.get("why") or "")[:300], score=score, kind="speech",
+            reason=str(clip.get("why") or "")[:300], score=score, kind="speech", by_ai=True,
         ))
     return moments
 
@@ -437,6 +438,7 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         moment.description = clean_description(clip.get("description"))
         moment.tags = clean_tags(clip.get("tags"))
         moment.reason = "picked by AI from frames of the most active moments"
+        moment.by_ai = True
         rated.append(moment)
     chosen = _dedupe(rated, count) if rated else candidates[:count]
     # Starting after any earlier clips, so "Film - part 1" is not posted twice.

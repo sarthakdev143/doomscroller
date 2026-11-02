@@ -83,6 +83,7 @@ class EditPlan:
     beats: list[Beat] = field(default_factory=list)
     speed: float = 1.0
     cutaways: list[Cutaway] = field(default_factory=list)
+    ai_used: bool = False
 
     @property
     def duration(self) -> float:
@@ -187,10 +188,11 @@ def _find_phrase(phrase: str, sentence: Sentence, words: Sequence[Word]) -> Opti
     return None
 
 
-def _reply_keep(reply: Optional[dict], sentences: Sequence[Sentence]) -> list[int]:
+def _reply_keep(reply: Optional[dict], sentences: Sequence[Sentence]) -> Optional[list[int]]:
+    """The sentences it chose, or None when the reply names none that exist."""
     raw = (reply or {}).get("keep")
     if not isinstance(raw, list):
-        return [s.index for s in sentences]
+        return None
     kept = []
     for item in raw:
         try:
@@ -199,7 +201,7 @@ def _reply_keep(reply: Optional[dict], sentences: Sequence[Sentence]) -> list[in
             continue
         if 0 <= number < len(sentences):
             kept.append(number)
-    return sorted(set(kept)) or [s.index for s in sentences]
+    return sorted(set(kept)) or None
 
 
 def _reply_beats(reply: Optional[dict], sentences: Sequence[Sentence], words: Sequence[Word],
@@ -406,7 +408,11 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
     inside = [w for w in words if w.end > moment.start and w.start < moment.end]
     sentences = build_sentences(inside)
     reply = ai.ask_json(_edit_prompt(sentences, title)) if sentences else None
+    every_sentence = [s.index for s in sentences]
     keep = _reply_keep(reply, sentences)
+    if keep is None:
+        # Then none of it can be trusted, and the job tells the owner this edit is plain.
+        reply, keep = None, every_sentence
     drop = droppable_indices(inside, sentences)
     gap = settings.clip_edit_gap_sec
 
@@ -418,7 +424,6 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
     def segments_for(indices: Sequence[int]) -> list[Segment]:
         return edit_segments(inside, indices, gap, start=moment.start, end=moment.end)
 
-    every_sentence = [s.index for s in sentences]
     kept = indices_for(keep, drop)
     segments = segments_for(kept)
     # An edit this short has lost the point, so take back what was cut. The AI's graphics
@@ -431,7 +436,8 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
     if total_duration(segments) < _MIN_KEPT_SEC:
         kept = indices_for(every_sentence, set())
         segments = segments_for(kept)
-    plan = EditPlan(words=[inside[i] for i in kept], segments=segments, speed=settings.clip_speed)
+    plan = EditPlan(words=[inside[i] for i in kept], segments=segments, speed=settings.clip_speed,
+                    ai_used=reply is not None)
     beats = _reply_beats(reply, sentences, inside, set(kept)) or _rule_beats(inside, kept)
     plan.beats = _spaced(beats, plan)
     plan.cutaways = _spaced_cutaways(_reply_cutaways(reply, sentences, inside, set(kept)), plan)
