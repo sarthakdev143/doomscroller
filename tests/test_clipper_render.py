@@ -193,6 +193,22 @@ def test_long_hook_and_caption_stay_inside_the_frame(tmp_path):
         assert frame[:, :2].max() < 40 and frame[:, -2:].max() < 40
 
 
+def test_captions_keep_left_of_the_shorts_buttons(tmp_path):
+    """Measured on the drawn ink, which includes the outline and shadow the font metrics leave out."""
+    source = tmp_path / "black.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=black:s=1080x1920:r=30:d=10", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(source)], check=True, capture_output=True)
+    info = probe(str(source))
+    text = "Internationalization Telecommunications WORD18 WORD19. Governments quietly stopped writing policies"
+    words = [Word(token, 0.5 + i * 0.7, 1.1 + i * 0.7, 0.99) for i, token in enumerate(text.split())]
+    out = tmp_path / "out.mp4"
+    render_moment(str(source), info, analyse(str(source), info), Moment(0.0, 8.0, kind="visual"), words, str(out))
+    band = _still_frames(out)[:, 1100:1400]
+    assert band.max() > 200, "there are captions to measure"
+    assert int(np.nonzero(band.max(axis=(0, 1)) > 60)[0].max()) <= 971
+
+
 def test_render_past_the_end_of_the_picture_fails_fast(tmp_path):
     source = tmp_path / "short_picture.mp4"
     subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
