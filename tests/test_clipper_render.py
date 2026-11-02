@@ -616,6 +616,48 @@ def test_hdr_source_on_an_ffmpeg_without_the_filters_still_renders(tmp_path, mon
     _assert_valid(str(out), plan.duration)
 
 
+def test_hdr_speech_clip_with_captions_and_stock_matches_the_same_edit_in_sdr(tmp_path):
+    """The full graph, not just framing: the map must leave captions, the stock shot, the shake and the sound alone."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr, seconds=14)
+    _graded_to_hdr(sdr, hdr, "arib-std-b67")
+    stock = tmp_path / "stock.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x3070B0:s=1920x1080:r=25:d=6",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    words = [Word("word", 1.0 + i * 0.4, 1.35 + i * 0.4, 0.99) for i in range(25)]
+
+    def rendered(path):
+        info = probe(str(path))
+        edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(25)), 0.12), speed=1.12,
+                        cutaways=[Cutaway(words[8].start, 2.0, "rain", StockClip("1", str(stock), 6.0, offset=0.4))],
+                        beats=[Beat(words[16].start, "", PUNCH)])
+        out = tmp_path / f"{path.stem}_out.mp4"
+        plan = render_moment(str(path), info, analyse(str(path), info), Moment(1.0, 11.0, kind="speech"), words, str(out), edit=edit)
+        _assert_valid(str(out), plan.duration)
+        assert plan.has_graphics and plan.has_sfx
+        return edit, plan, out
+
+    edit, plan, out = rendered(hdr)
+    assert plan.tone_map
+    _edit, sdr_plan, sdr_out = rendered(sdr)
+    assert not sdr_plan.tone_map and plan.duration == sdr_plan.duration
+
+    def still(path, at):
+        raw = read_ffmpeg(["-ss", f"{at:.3f}", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        return np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(float)
+
+    shot_at = edit.to_output(words[8].start) + 1.0
+    shot = still(out, shot_at)
+    assert np.abs(shot[300:900].mean(axis=(0, 1)) - (0x30, 0x70, 0xB0)).max() < 12, "the stock shot, which was never HDR, keeps its colour"
+    for at in (shot_at, edit.to_output(words[3].start), edit.to_output(words[16].start) + 0.1, edit.to_output(words[22].start)):
+        difference = np.abs(still(out, at) - still(sdr_out, at))
+        assert difference.mean() < 1.5 and np.percentile(difference, 99) < 10, f"at {at:.2f}s: {difference.mean():.2f}, {np.percentile(difference, 99):.0f}"
+    # Below the patches the picture is plain mid gray, so white here can only be a caption.
+    assert (still(out, edit.to_output(words[22].start))[1000:1500].min(axis=2) > 235).sum() > 500
+
+
 def test_highlights_above_sdr_white_keep_their_detail(tmp_path):
     """The reason to map rather than clip: three highlights must stay three different brightnesses."""
     if not _hdr_filters_present():
