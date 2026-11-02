@@ -62,11 +62,15 @@ class Signals:
         """For each window start: too dark to see, or a frozen picture with no sound.
 
         Interest is relative, so without this the best of a blank video still looks best.
+        Motion leaves out the frames at a cut, so a silent slideshow only shows up in the cuts.
         """
         def mean(values: np.ndarray) -> np.ndarray:
             return np.convolve(values, np.ones(window) / window, mode="valid")
 
-        frozen = (mean(self.motion) <= _STILL_MOTION) & (mean(self.loudness) <= _SILENT_DB)
+        scene_changes = np.zeros(self.seconds)
+        for cut in self.cuts:
+            scene_changes[min(int(cut), self.seconds - 1)] = 1
+        frozen = (mean(self.motion) <= _STILL_MOTION) & (mean(self.loudness) <= _SILENT_DB) & (mean(scene_changes) <= 0)
         return (mean(self.brightness) < _DARK_BRIGHTNESS) | frozen
 
     def centre_between(self, start: float, end: float) -> float:

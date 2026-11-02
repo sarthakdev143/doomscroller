@@ -390,6 +390,21 @@ def test_still_or_silent_alone_is_not_nothing(alive):
     assert moments.rank_windows(_blank(600, **alive), 2)
 
 
+def test_a_silent_slideshow_is_not_a_frozen_picture():
+    slides = _blank(180, brightness=0.5)
+    slides.cuts = [float(second) for second in range(5, 180, 5)]
+    assert not slides.nothing_to_show(30).any()
+    assert len(moments.rank_windows(slides, 3)) == 3
+
+
+def test_a_scene_change_only_saves_the_windows_it_is_in():
+    picture = _blank(300, brightness=0.5)
+    picture.cuts = [150.0, 299.9]
+    dead = picture.nothing_to_show(30)
+    assert dead[0] and dead[120] and not dead[121] and not dead[150] and dead[151]
+    assert not dead[-1]
+
+
 def test_dead_stretches_are_skipped_but_the_rest_still_counts():
     signals = _blank(600, brightness=0.5, motion=0.05, loudness=-20.0)
     signals.brightness[:400] = 0.0
