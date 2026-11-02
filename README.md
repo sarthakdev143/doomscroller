@@ -61,6 +61,8 @@ new file's bytes differ, Deepgram is paid again.
 Links go through `yt-dlp`, which needs `deno`, `node` or `bun` on PATH for full YouTube support.
 YouTube can still refuse a link from your machine. The job then says so, and the answer is to pass
 the video file instead of the link: the file route needs no download and no sign-in.
+A file has no source link or creator, so its clips carry no credit and wait for review, even with
+`CLIP_AUTO_QUEUE`. If the video is not your own, add the credit before publishing with `PUT /metadata/{id}`.
 
 ## Autonomous schedule (default)
 

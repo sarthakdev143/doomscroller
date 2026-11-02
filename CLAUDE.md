@@ -240,6 +240,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Links can be refused.** `ingest` reports the real reason for a failed download. When YouTube refuses a link
   (sign-in wall, bot check, 403, 429) it says so and points at the file route. `COOKIES_FROM_BROWSER` is the owner's
   own choice, documented in `.env.example`. Add nothing that works around a bot challenge: the file is the fallback.
+- **A file has nothing to credit.** A clip's only credit is in its description, built from the source's link and
+  creator. A file has neither, so the job warns and holds its clips for review, even with `CLIP_AUTO_QUEUE`. A job
+  cannot be given a credit for a file yet, and that is what would let these clips queue on their own.
 - **Keyed on content** (size plus a hash of both ends), not path or mtime. `ingest` refreshes the mtime of every
   download so cleanup keeps it, and keying the transcript cache on it re-billed every retry of a link. A local file's
   `source_id` works the same way, so a moved, copied or touched file keeps its earlier clips.
