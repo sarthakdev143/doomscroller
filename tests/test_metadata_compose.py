@@ -12,32 +12,36 @@ from app.metadata import (
 
 
 # -------------------------------------------------------------------- title
-def test_title_gets_shorts_hashtag_once():
-    md = compose(title="A clip", description="", keywords=[])
-    assert md.title == "A clip #Shorts"
-    # An existing hashtag is not duplicated.
-    again = compose(title="A clip #shorts", description="", keywords=[])
-    assert again.title.lower().count("#shorts") == 1
+def test_title_carries_no_shorts_hashtag():
+    # Eligibility is not based on a hashtag, and one in a title is a link away from the video.
+    assert compose(title="A clip", description="", keywords=[]).title == "A clip"
+    assert compose(title="A clip #shorts", description="", keywords=[]).title == "A clip"
+    assert compose(title="#Shorts A clip", description="", keywords=[]).title == "A clip"
+    assert compose(title="#Shorts", description="", keywords=[]).title == "Watch this"
+
+
+def test_title_can_use_all_of_youtubes_limit():
+    title = "x" * _TITLE_MAX
+    assert compose(title=title, description="", keywords=[]).title == title
 
 
 def test_long_title_is_cut_at_a_separator():
     long_tail = "x" * 120
     md = compose(title=f"The Real Headline | {long_tail}", description="", keywords=[])
-    assert md.title == "The Real Headline #Shorts"
+    assert md.title == "The Real Headline"
 
 
 def test_very_long_title_is_cut_on_a_word_boundary():
     md = compose(title=" ".join(["word"] * 60), description="", keywords=[])
     assert len(md.title) <= _TITLE_MAX
-    assert md.title.endswith("#Shorts")
-    assert "wor#" not in md.title  # never cut mid-word
+    assert md.title.endswith("word")  # never cut mid-word
 
 
 def test_empty_title_falls_back_to_description_then_placeholder():
     from_desc = compose(title="", description="A thing happened", keywords=[])
     assert from_desc.title.startswith("A thing happened")
     empty = compose(title="", description="", keywords=[])
-    assert empty.title == "Watch this #Shorts"
+    assert empty.title == "Watch this"
 
 
 # --------------------------------------------------------------------- tags
