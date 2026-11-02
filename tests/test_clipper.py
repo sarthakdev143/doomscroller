@@ -1214,6 +1214,18 @@ def test_a_runaway_reply_cannot_run_up_endless_lookups(monkeypatch):
     assert len(asked) == edit_module._MAX_SHOT_LOOKUPS and plan.cutaways == []
 
 
+def test_ai_can_name_a_backup_search_for_a_shot(monkeypatch):
+    from app.clipper.edit import _edit_prompt, build_edit
+    assert '"backup"' in _edit_prompt([], "x")
+    _edit_reply(monkeypatch, {"keep": list(range(12)), "beats": [], "broll": [
+        {"sentence": 2, "phrase": "useful words", "query": "rain", "backup": "  wet   street ", "seconds": 2.5},
+        {"sentence": 5, "phrase": "useful words", "query": "sun", "backup": "x" * 99, "seconds": 2.5},
+        {"sentence": 8, "phrase": "useful words", "query": "sea", "seconds": 2.5},
+    ]})
+    words = _talk()
+    assert [c.backup for c in build_edit(Moment(10.0, words[-1].end), words).cutaways] == ["wet street", "", ""]
+
+
 def test_prompt_asks_for_enough_shots_to_survive_some_going_missing():
     from app.clipper.edit import _edit_prompt
     assert "for every 3 seconds of kept speech" in _edit_prompt([], "x")

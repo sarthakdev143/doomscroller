@@ -250,8 +250,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   A 429 stops further searches. Pixabay requires searches cached for 24h, and
   its key travels in the URL, so the httpx logger stays at WARNING and errors must never include the URL.
   Searches match tags rather than meaning, so `shots.py` shows the vision model the results, cropped as they will
-  render, with the words spoken over them. If it rejects them all it can suggest one better search; if that fails
-  too the cutaway is dropped. If it cannot judge at all, the job stops asking and takes the first matches.
+  render, with the words spoken over them. If it rejects them all it can suggest one better search, and a search with
+  nothing to judge falls back on a backup term the AI named when it chose the shot. Either way there is one retry; if
+  that fails too the cutaway is dropped. If it cannot judge at all, the job stops asking and takes the first matches.
   Files are test-decoded before use, because a CDN can answer 200 with an error page, and a render that still
   fails is retried once without B-roll.
 - **Tidying speech is conservative.** A rule that removes words changes what someone said, so `droppable_indices`
