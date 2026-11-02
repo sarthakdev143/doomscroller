@@ -37,11 +37,13 @@ _TAGS_MAX_COUNT = 15
 _TAGS_MAX_TOTAL_CHARS = 480  # the real cap is 500; leave headroom
 
 _SHORTS_HASHTAG = "#Shorts"
-_BASE_TAGS = ("shorts", "viral", "trending", "reels")
+_BASE_TAGS = ("shorts",)
 # Tags that add nothing and dilute relevance.
-_TAG_STOPWORDS = frozenset({
-    "video", "videos", "snap", "snapchat", "spotlight", "clip", "clips", "the",
-})
+_TAG_STOPWORDS = frozenset({"video", "videos", "snap", "snapchat", "spotlight", "clip", "clips", "the"})
+# A word that asks for reach rather than saying what a video is about, alone, in a phrase
+# or run together ("viral video", "viralshorts"). YouTube warns that hashtags not directly
+# related to the video may get it removed, and #reels is another platform.
+_REACH_WORD = re.compile(r"(?:^|\s)(?:viral|trending|reels|fyp|foryou|for you\b)")
 
 
 @dataclass
@@ -101,7 +103,7 @@ def build_tags(keywords: Sequence[str], author: str = "") -> list[str]:
     candidates: list[str] = []
     for keyword in list(keywords or []) + list(_BASE_TAGS):
         tag = _slug_tag(keyword)
-        if not tag or len(tag) < 2 or tag in _TAG_STOPWORDS:
+        if not tag or len(tag) < 2 or tag in _TAG_STOPWORDS or _REACH_WORD.search(tag):
             continue
         candidates.append(tag)
     if author:

@@ -172,7 +172,7 @@ class Settings(BaseSettings):
     youtube_token_path: str = "./secrets/youtube_token.json"
     max_uploads_per_day: int = 50
     youtube_default_title: str = "Shorts"
-    youtube_default_tags: str = '["shorts","viral"]'
+    youtube_default_tags: str = '["shorts"]'
     youtube_default_category: int = 22
     youtube_default_privacy: str = "private"
     channel_niche: str = "general_viral"

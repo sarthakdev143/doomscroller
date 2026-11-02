@@ -50,12 +50,28 @@ def test_tags_are_normalised_and_deduped():
 
 def test_single_character_tags_are_dropped():
     # A one-character YouTube tag matches nothing useful.
-    assert build_tags(["a", "b", "dancing"]) == ["dancing", "shorts", "viral", "trending", "reels"]
+    assert build_tags(["a", "b", "dancing"]) == ["dancing", "shorts"]
 
 
 def test_tags_drop_noise_words():
     assert "snapchat" not in build_tags(["snapchat", "dancing"])
     assert "dancing" in build_tags(["snapchat", "dancing"])
+
+
+def test_reach_words_are_never_added_or_kept():
+    # They say nothing about a clip, and #reels names another platform.
+    assert build_tags([]) == ["shorts"]
+    assert build_tags(["Viral", "trending", "reels", "fyp", "heat"]) == ["heat", "shorts"]
+
+
+def test_a_clip_with_no_topics_is_only_hashtagged_shorts():
+    md = compose(title="T", description="Body", keywords=[])
+    assert md.description == "Body\n\n#Shorts"
+
+
+def test_default_upload_tags_are_not_reach_words():
+    from app.config import Settings
+    assert Settings.model_fields["youtube_default_tags"].default == '["shorts"]'
 
 
 def test_tags_respect_count_and_length_caps():
@@ -154,3 +170,19 @@ def test_extract_json_rejects_junk(bad):
 def test_description_is_capped():
     md = compose(title="T", description="x" * 9000, keywords=[])
     assert len(md.description) <= 5000
+
+
+# ------------------------------------------------------------- reach words
+@pytest.mark.parametrize("tag", [
+    "viral", "viral video", "trending now", "fyp video", "Viral Shorts", "Reels Video", "#viralvideo", "viralshorts",
+    "foryoupage", "for you", "for you page", "goes viral",
+])
+def test_a_reach_word_rules_out_the_whole_tag(tag):
+    assert build_tags([tag]) == ["shorts"]
+    md = compose(title="T", description="B", keywords=[tag, "dancing"])
+    assert md.description.startswith("B\n\n#Shorts #dancing")
+
+
+@pytest.mark.parametrize("tag", ["dancing", "real estate", "reel to reel", "virus outbreak", "trend analysis", "tips for your home"])
+def test_words_that_only_look_like_reach_words_are_kept(tag):
+    assert tag in build_tags([tag])

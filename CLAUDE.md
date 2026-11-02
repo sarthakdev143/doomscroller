@@ -279,6 +279,9 @@ limits (100-char title, 5000-char description, 15 tags / ~500 chars), builds has
 creator credit with a link back. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
+A tag with a reach word anywhere in it (viral, trending, reels, fyp, for you) is dropped, alone, in a phrase or run
+together, so a real topic such as "viral marketing" goes too.
+
 ### Pluggable backends
 
 Each of `app/scrapers/`, `app/transformers/`, `app/publishers/` has a `base.py` interface,
