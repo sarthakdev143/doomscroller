@@ -5,6 +5,7 @@ import hashlib
 import logging
 import os
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -63,7 +64,8 @@ def _ydl_options(out_dir: Path) -> dict:
     height = settings.clip_source_max_height
     options: dict = {
         "quiet": True,
-        "no_warnings": True,
+        # Otherwise warnings like "no JavaScript runtime found" only reach a terminal nobody reads.
+        "logger": log,
         "noprogress": True,
         "noplaylist": True,
         "retries": 3,
@@ -76,6 +78,10 @@ def _ydl_options(out_dir: Path) -> dict:
         "merge_output_format": "mp4",
         "outtmpl": str(out_dir / "%(extractor_key)s_%(id)s.%(ext)s"),
     }
+    # yt-dlp only tries deno unless told otherwise, and misses formats without a runtime.
+    runtimes = {name: {} for name in ("deno", "node", "bun") if shutil.which(name)}
+    if runtimes:
+        options["js_runtimes"] = runtimes
     if settings.proxy_url:
         options["proxy"] = settings.proxy_url
     cookies = YtDlpScraper._parse_browser_cookies(settings.cookies_from_browser or "")
