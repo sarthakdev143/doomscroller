@@ -245,7 +245,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   Those two are placed first and punches fill in around them, so a shake with no text never costs the clip a graphic.
 - **B-roll** (`broll.py`). The AI names filmable search terms, and Pixabay or Pexels supplies clips, cached under
   `content/broll/` and credited in the description. It is optional at every step: no key, no results or a failed
-  download just means fewer cutaways. A 429 stops further searches. Pixabay requires searches cached for 24h, and
+  download just means fewer cutaways, and because spacing is decided after each lookup, a shot with no footage frees its
+  slot for the next one. Lookups stop at 12 a clip, since each can cost two searches and two vision calls.
+  A 429 stops further searches. Pixabay requires searches cached for 24h, and
   its key travels in the URL, so the httpx logger stays at WARNING and errors must never include the URL.
   Searches match tags rather than meaning, so `shots.py` shows the vision model the results, cropped as they will
   render, with the words spoken over them. If it rejects them all it can suggest one better search; if that fails

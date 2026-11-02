@@ -1131,10 +1131,12 @@ def _broll_reply(*shots):
 
 
 def test_ai_broll_lands_on_kept_words_inside_the_limits(monkeypatch):
-    from app.clipper.edit import build_edit
+    from app.clipper.edit import attach_stock, build_edit
+    _all_stock_found(monkeypatch)
     _edit_reply(monkeypatch, _broll_reply((2, "flooded street"), (2, "too close"), (5, "dry earth"), (11, "too late")))
     words = _talk()
     edit = build_edit(Moment(10.0, words[-1].end), words)
+    attach_stock(edit)
     assert edit.cutaways
     times = [edit.to_output(c.at) for c in edit.cutaways]
     assert times[0] >= 2.5
@@ -1143,6 +1145,78 @@ def test_ai_broll_lands_on_kept_words_inside_the_limits(monkeypatch):
         assert when + cutaway.seconds <= edit.duration - 1.5
     assert sum(c.seconds for c in edit.cutaways) <= edit.duration * 0.45
     assert "too close" not in [c.query for c in edit.cutaways]
+
+
+def _lookups(monkeypatch, *missing):
+    """Stock that has everything but the named searches, and a record of what was asked for."""
+    from app.clipper import broll
+    monkeypatch.setattr(settings, "pexels_api_key", "key")
+    asked = []
+
+    def fetch(query, seconds, exclude=(), choose=None):
+        asked.append(query)
+        return None if query in missing else broll.StockClip(query, f"/x/{query}.mp4", 10.0, offset=0.4)
+
+    monkeypatch.setattr(broll, "fetch", fetch)
+    return asked
+
+
+def _shots(*shots, seconds=2.5, duration=30.0):
+    from app.clipper.edit import Cutaway, EditPlan
+    return EditPlan(words=[], segments=[(0.0, duration)], speed=1.0, cutaways=[Cutaway(at, seconds, q) for at, q in shots])
+
+
+def test_a_shot_with_no_footage_frees_its_slot(monkeypatch):
+    from app.clipper.edit import attach_stock
+    asked = _lookups(monkeypatch, "a")
+    plan = _shots((4.0, "a"), (5.0, "b"))
+    attach_stock(plan)
+    assert asked == ["a", "b"] and [c.query for c in plan.cutaways] == ["b"]
+
+
+def test_a_shot_too_close_to_real_footage_costs_no_search(monkeypatch):
+    from app.clipper.edit import attach_stock
+    asked = _lookups(monkeypatch)
+    plan = _shots((4.0, "a"), (5.0, "b"), (7.7, "c"))
+    attach_stock(plan)
+    assert asked == ["a", "c"] and [c.query for c in plan.cutaways] == ["a", "c"]
+
+
+def test_a_shot_over_the_allowance_costs_no_search(monkeypatch):
+    from app.clipper.edit import attach_stock
+    asked = _lookups(monkeypatch)
+    plan = _shots((4.0, "a"), (9.0, "b"), (14.0, "c"), (19.0, "d"), duration=20.0, seconds=3.2)
+    attach_stock(plan)
+    assert asked == ["a", "b"] and sum(c.seconds for c in plan.cutaways) <= 20.0 * 0.45
+
+
+def test_missing_footage_does_not_use_up_the_allowance(monkeypatch):
+    from app.clipper.edit import attach_stock
+    _lookups(monkeypatch, "a", "b")
+    plan = _shots((4.0, "a"), (9.0, "b"), (14.0, "c"), (19.0, "d"), duration=30.0, seconds=3.2)
+    attach_stock(plan)
+    assert [c.query for c in plan.cutaways] == ["c", "d"]
+
+
+def test_a_plan_keeps_candidates_for_the_lookup_to_choose_from(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, _broll_reply((2, "first"), (2, "second"), (3, "third")))
+    words = _talk()
+    assert [c.query for c in build_edit(Moment(10.0, words[-1].end), words).cutaways] == ["first", "second", "third"]
+
+
+def test_a_runaway_reply_cannot_run_up_endless_lookups(monkeypatch):
+    from app.clipper import edit as edit_module
+    from app.clipper.edit import attach_stock
+    asked = _lookups(monkeypatch, *[f"q{i}" for i in range(40)])
+    plan = _shots(*[(4.0 + i * 0.5, f"q{i}") for i in range(40)])
+    attach_stock(plan)
+    assert len(asked) == edit_module._MAX_SHOT_LOOKUPS and plan.cutaways == []
+
+
+def test_prompt_asks_for_enough_shots_to_survive_some_going_missing():
+    from app.clipper.edit import _edit_prompt
+    assert "for every 3 seconds of kept speech" in _edit_prompt([], "x")
 
 
 @pytest.mark.parametrize("item", [
@@ -1183,8 +1257,8 @@ def _all_stock_found(monkeypatch):
 
 
 @pytest.mark.parametrize("seconds", [2.5, 3.0])
-def test_shots_at_the_density_the_prompt_asks_for_all_fit(monkeypatch, seconds):
-    """One shot per 5s of speech is 4.46s of output, so the gap has to leave room for that."""
+def test_shots_5s_of_speech_apart_all_fit(monkeypatch, seconds):
+    """That is 4.46s of output, so the gap has to leave room for it."""
     from app.clipper.edit import attach_stock
     _all_stock_found(monkeypatch)
     plan = _even_shots(seconds)
@@ -1193,7 +1267,18 @@ def test_shots_at_the_density_the_prompt_asks_for_all_fit(monkeypatch, seconds):
     assert len(plan.cutaways) == (4 if seconds == 2.5 else 3)
 
 
-def test_the_longest_shot_and_the_gap_fit_inside_one_slot():
+def test_the_prompts_density_is_an_oversupply_that_keeps_every_other_shot(monkeypatch):
+    """One shot per 3s of speech is 2.68s of output, so each kept shot rules out the next, as intended."""
+    from app.clipper.edit import attach_stock
+    _all_stock_found(monkeypatch)
+    plan = _even_shots(2.5, every=3.0)
+    asked = [c.at for c in plan.cutaways]
+    assert len(asked) == 8
+    attach_stock(plan)
+    assert [c.at for c in plan.cutaways] == asked[::2]
+
+
+def test_the_longest_shot_and_the_gap_fit_inside_5s_of_speech():
     from app.clipper import edit
     assert edit._MAX_CUTAWAY_SEC + edit._MIN_CUTAWAY_GAP_SEC <= 5.0 / settings.clip_speed
 
