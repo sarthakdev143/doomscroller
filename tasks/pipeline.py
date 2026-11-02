@@ -822,7 +822,7 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
             description = meta.get("description") or draft.description
             tags = meta.get("tags") or list(draft.tags or [])
         else:
-            title = meta.get("title") or f"{video.title} #Shorts".strip()
+            title = meta.get("title") or video.title or settings.youtube_default_title
             description = meta.get("description") or video.description or ""
             tags = meta.get("tags") or settings.tags_list
         privacy = meta.get("privacy") or settings.youtube_default_privacy

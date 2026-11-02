@@ -39,6 +39,7 @@ _TAGS_MAX_TOTAL_CHARS = 480  # the real cap is 500; leave headroom
 _SHORTS_HASHTAG = "#Shorts"
 _HASHTAG_LIMIT = 3  # how many YouTube shows by the title
 _HASHTAG_MAX_WORDS = 3
+_SHORTS_IN_TITLE = re.compile(r"\s*#shorts\b", re.IGNORECASE)
 _BASE_TAGS = ("shorts",)
 # Tags that add nothing and dilute relevance. YouTube warns that hashtags not
 # directly related to the video may get it removed, and #reels is another platform.
@@ -76,21 +77,18 @@ def detect_language(text: str) -> str:
 # Finishing pass
 # ---------------------------------------------------------------------------
 def _clean_title(title: str) -> str:
-    """Trim a title to YouTube's limit, leaving room for the Shorts hashtag."""
+    """Trim a title to YouTube's limit."""
     title = re.sub(r"\s+", " ", (title or "").strip())
-    if not title:
-        return ""
-    budget = _TITLE_MAX - len(_SHORTS_HASHTAG) - 1
-    if len(title) <= budget:
+    if len(title) <= _TITLE_MAX:
         return title
     # Prefer cutting at a separator Snapchat likes to use ("A | B").
     for separator in (" | ", " - ", ": "):
         head = title.split(separator)[0].strip()
-        if head and len(head) <= budget:
+        if head and len(head) <= _TITLE_MAX:
             return head
     # Otherwise cut on a word boundary.
-    clipped = title[:budget].rsplit(" ", 1)[0].strip()
-    return clipped or title[:budget].strip()
+    clipped = title[:_TITLE_MAX + 1].rsplit(" ", 1)[0].strip()
+    return clipped[:_TITLE_MAX]
 
 
 def _slug_tag(raw: str) -> str:
@@ -177,11 +175,11 @@ def compose(
     author = (author or "").lstrip("@").strip()
     tags = build_tags(keywords, author=author)
 
-    clean_title = _clean_title(title)
+    # A hashtag in a title is a link away from the video, and Shorts eligibility
+    # is not based on one, so #Shorts stays in the description and the tags.
+    clean_title = _clean_title(_SHORTS_IN_TITLE.sub("", title or ""))
     if not clean_title:
         clean_title = _clean_title(description) or "Watch this"
-    if _SHORTS_HASHTAG.lower() not in clean_title.lower():
-        clean_title = f"{clean_title} {_SHORTS_HASHTAG}"
 
     body = re.sub(r"\s+", " ", (description or "").strip())
     blocks: list[str] = []
@@ -214,7 +212,7 @@ def compose(
     description_text = "\n\n".join(blocks)[:_DESCRIPTION_MAX]
 
     return GeneratedMetadata(
-        title=clean_title[:_TITLE_MAX],
+        title=clean_title,
         description=description_text,
         tags=tags,
         detected_language=language or "en",
