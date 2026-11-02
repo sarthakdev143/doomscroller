@@ -110,6 +110,10 @@ Until both are in place, or if the token stops working, Publish fails with an er
 what is missing, and the video stays in Ready. Nothing is lost, and running the script
 again fixes it.
 
+If the app stops during an upload, the video moves to Failed at the next start. The upload
+may have finished, so check your channel before pressing Retry. Cutting the same video again
+leaves that clip alone until you do.
+
 Connecting YouTube does not start any posting. Videos upload when you press Publish,
 and they upload as `private` unless you set `YOUTUBE_DEFAULT_PRIVACY=public`.
 
