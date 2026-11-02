@@ -1821,6 +1821,41 @@ def test_links_and_paths_are_told_apart():
     assert not ingest.is_url("/home/me/video.mp4")
 
 
+@pytest.mark.parametrize("pasted", [
+    "youtu.be/aqz-KE-bpKQ",
+    "www.youtube.com/watch?v=abc",
+    "instagram.com/reel/abc123",
+    "  youtu.be/abc  ",
+    '"youtu.be/abc"',
+])
+def test_links_without_a_scheme_are_still_links(monkeypatch, pasted):
+    seen = []
+    monkeypatch.setattr(ingest, "_from_url", lambda url: seen.append(url))
+    ingest.fetch(pasted)
+    assert seen and seen[0].startswith("https://") and seen[0].endswith(pasted.strip().strip('"'))
+
+
+@pytest.mark.parametrize("quote", ['"{}"', "'{}'", "\u201c{}\u201d", '  "{}"  '])
+def test_quotes_around_a_pasted_path_are_ignored(tmp_path, quote):
+    video = tmp_path / "my talk.mp4"
+    video.write_bytes(b"x")
+    assert ingest.fetch(quote.format(video)).path == str(video)
+
+
+def test_a_real_file_that_looks_like_a_link_stays_a_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "talks.com").mkdir()
+    (tmp_path / "talks.com" / "v.mp4").write_bytes(b"x")
+    assert ingest.fetch("talks.com/v.mp4").source == "local"
+
+
+@pytest.mark.parametrize("path", ["clips/talk.mp4", "v1.2/talk.mp4", "talk.mp4"])
+def test_a_missing_relative_path_is_not_taken_for_a_link(tmp_path, monkeypatch, path):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ingest.IngestError, match="file not found"):
+        ingest.fetch(path)
+
+
 def test_missing_file_is_reported(tmp_path):
     with pytest.raises(ingest.IngestError):
         ingest.fetch(str(tmp_path / "nope.mp4"))

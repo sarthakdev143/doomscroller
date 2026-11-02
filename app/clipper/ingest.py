@@ -20,6 +20,9 @@ log = logging.getLogger(__name__)
 _SIGN_IN_WALL = ("confirm you", "--cookies")
 _YOUTUBE_REFUSALS = ("http error 403", "http error 429", "too many requests")
 _USE_THE_FILE = "Upload the video file instead, or paste its path on this machine."
+# "Copy as path" and chat apps wrap what they copy in these.
+_QUOTE_PAIRS = {('"', '"'), ("'", "'"), ("\u201c", "\u201d"), ("\u2018", "\u2019")}
+_BARE_LINK = re.compile(r"^[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}/")
 
 
 class IngestError(RuntimeError):
@@ -152,8 +155,18 @@ def _from_url(url: str) -> SourceVideo:
     )
 
 
+def _as_pasted(source: str) -> str:
+    """Tidy what a person pasted: stray quotes, and a link copied without its https://."""
+    text = source.strip()
+    if len(text) >= 2 and (text[0], text[-1]) in _QUOTE_PAIRS:
+        text = text[1:-1].strip()
+    if not is_url(text) and _BARE_LINK.match(text) and not Path(text).expanduser().exists():
+        return f"https://{text}"
+    return text
+
+
 def fetch(source: str) -> SourceVideo:
-    source = source.strip()
+    source = _as_pasted(source)
     if not source:
         raise IngestError("no link or file given")
     return _from_url(source) if is_url(source) else _from_file(source)
