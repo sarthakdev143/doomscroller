@@ -23,7 +23,7 @@ from .media import Interrupted, MediaError, probe, require_tools
 from .moments import Moment, clashes, pick_speech, pick_visual
 from .render import HEIGHT, WIDTH, render_moment
 from .signals import analyse
-from .transcribe import TranscribeError, transcribe
+from .transcribe import DeepgramRefused, TranscribeError, transcribe
 
 log = logging.getLogger(__name__)
 
@@ -171,8 +171,12 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         transcript = None
         try:
             transcript = transcribe(src.path, info)
+        except DeepgramRefused as exc:
+            # Talk cut on motion, with no captions, is the worst thing to send on to the channel.
+            return outcome(False, f"{exc}. Nothing was cut. Fix the key or add credit, then try this video again.")
         except (TranscribeError, MediaError) as exc:
-            warn(f"transcription failed, so no captions: {exc}")
+            warn(f"transcription failed, so these clips have no captions and wait for review: {exc}")
+            auto_queue = False
         speech = transcript is not None and transcript.is_english_speech
         # A cached transcript or an audio track can run past the end of the picture.
         words = [w for w in transcript.words if w.end <= info.duration] if speech else []
