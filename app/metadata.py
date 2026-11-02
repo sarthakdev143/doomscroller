@@ -22,6 +22,7 @@ import logging
 import re
 import shutil
 import subprocess
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
@@ -153,8 +154,9 @@ def platform_name(platform: str) -> str:
 
 def _slug_tag(raw: str) -> str:
     """Normalise one tag: lowercase, no punctuation, length-capped."""
-    tag = re.sub(r"[^\w\s]", "", str(raw or ""), flags=re.UNICODE).strip().lower()
-    tag = re.sub(r"\s+", " ", tag)
+    # Not \\w, which drops combining marks and so the vowel signs of Hindi and other scripts.
+    kept = "".join(c for c in str(raw or "") if c.isspace() or c == "_" or unicodedata.category(c)[0] in "LNM")
+    tag = re.sub(r"\s+", " ", kept).strip().lower()
     if len(tag) <= _TAG_MAX_CHARS:
         return tag
     return tag[:_TAG_MAX_CHARS + 1].rsplit(" ", 1)[0][:_TAG_MAX_CHARS].strip()
