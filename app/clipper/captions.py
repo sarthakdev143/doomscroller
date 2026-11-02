@@ -26,11 +26,14 @@ _CAPTION_Y = 1240
 _HOOK_Y = 250
 _HOOK_SECONDS = 2.8
 _MAX_WORDS_PER_GROUP = 3
-_MAX_CHARS_PER_LINE = 16
+_MAX_CHARS_PER_LINE = 14
+_HOOK_CHARS_PER_LINE = 16
 _MAX_GROUP_GAP_SEC = 0.5
 _MAX_HOLD_SEC = 0.35
 _MIN_CAPTION_SEC = 0.05
-_CAPTION_SIZE, _CAPTION_PAD, _HIGHLIGHT_GROW = 92, 24, 1.12
+# Captions sit level with the Shorts like, comment and share buttons down the right. YouTube
+# publishes no number for that column and guides quote 96-192px, so the pad is a judgement.
+_CAPTION_SIZE, _CAPTION_PAD, _HIGHLIGHT_GROW = 92, 120, 1.12
 _HOOK_SIZE, _HOOK_PAD = 72, 40
 _BEAT_SIZES = {"stat": 240, "card": 170}
 _BEAT_PAD = 60
@@ -76,10 +79,10 @@ def group_words(words: Sequence[Word]) -> list[list[Word]]:
     return groups
 
 
-def _line_breaks(tokens: list[str]) -> list[str]:
+def _line_breaks(tokens: list[str], limit: int = _MAX_CHARS_PER_LINE) -> list[str]:
     """Lay tokens onto at most two lines by inserting a hard break."""
     plain = [re.sub(r"\{[^}]*\}", "", t) for t in tokens]
-    if sum(len(p) + 1 for p in plain) - 1 <= _MAX_CHARS_PER_LINE:
+    if len(tokens) == 1 or sum(len(p) + 1 for p in plain) - 1 <= limit:
         return [" ".join(tokens)]
     best, best_diff = 1, 10 ** 6
     for split in range(1, len(tokens)):
@@ -186,7 +189,7 @@ def _hook_event(hook: str, duration: float, font_path: Optional[str] = None) -> 
     if not text or not is_renderable(text):
         return []
     end = min(_HOOK_SECONDS, duration)
-    broken = _line_breaks(text.upper().split())
+    broken = _line_breaks(text.upper().split(), _HOOK_CHARS_PER_LINE)
     size = _fitted_size(broken, _HOOK_SIZE, _HOOK_PAD, 1.0, font_path)
     lines = "\\N".join(broken)
     return [f"Dialogue: 2,{_clock(0)},{_clock(end)},Hook,,0,0,0,,"
