@@ -21,6 +21,9 @@ _CUT_MIN_DIFF = 0.10
 _CUT_LOCAL_RATIO = 5.0
 _CUT_DEBOUNCE_SEC = 0.5
 _DARK_BRIGHTNESS = 0.05
+# A frozen frame scores about 0.0002 from compression noise alone; real footage 0.01 or more.
+_STILL_MOTION = 0.001
+_SILENT_DB = -60.0
 
 
 def _robust_z(values: np.ndarray) -> np.ndarray:
@@ -59,6 +62,21 @@ class Signals:
         """The earliest the next shot can start. The scan rounds a cut to one of its own frames, either way."""
         step = 1 / _FPS
         return next((cut - step for cut in self.cuts if cut + step > when), math.inf)
+
+    def nothing_to_show(self, window: int) -> np.ndarray:
+        """For each window start: too dark to see, or a frozen picture with no sound.
+
+        Interest is relative, so without this the best of a blank video still looks best.
+        Motion leaves out the frames at a cut, so a silent slideshow only shows up in the cuts.
+        """
+        def mean(values: np.ndarray) -> np.ndarray:
+            return np.convolve(values, np.ones(window) / window, mode="valid")
+
+        scene_changes = np.zeros(self.seconds)
+        for cut in self.cuts:
+            scene_changes[min(int(cut), self.seconds - 1)] = 1
+        frozen = (mean(self.motion) <= _STILL_MOTION) & (mean(self.loudness) <= _SILENT_DB) & (mean(scene_changes) <= 0)
+        return (mean(self.brightness) < _DARK_BRIGHTNESS) | frozen
 
     def centre_between(self, start: float, end: float) -> float:
         """Where the subject sits horizontally in a span, from 0 (left) to 1 (right)."""

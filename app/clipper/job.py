@@ -208,7 +208,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             moments = pick_visual(src.path, info, signals, count=count, title=src.title)
         kind = "speech" if speech else "visual"
         if not moments:
-            return outcome(False, "no usable moments found")
+            return outcome(False, "no usable moments found: the picture is dark, or frozen with no sound, throughout")
 
         # A retry or a re-paste may pick slightly different sentences for the same
         # idea. Those must not go out as a second, nearly identical clip.
