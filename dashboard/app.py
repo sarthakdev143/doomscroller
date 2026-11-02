@@ -19,6 +19,7 @@ from app.config import settings
 from app.db import init_db, session_scope
 from app.logging_config import configure_logging
 from app.models import Video, VideoStatus, Creator
+from app.publishers.youtube_publisher import has_usable_token
 from sqlalchemy import desc, func, select, or_
 from datetime import datetime, timezone
 
@@ -95,6 +96,11 @@ def _api(method, path, **kw):
                 return None
             return r.json()
     except: return None
+
+def _youtube_state():
+    if settings.use_mock: return "🧪 **MOCK MODE**: uploads are fake and nothing reaches YouTube"
+    if has_usable_token(settings.youtube_token_path): return "YouTube connected"
+    return "YouTube not connected: run `python scripts/youtube_oauth.py`"
 
 def _publish_toast(out):
     # The upload runs inside the request, so no answer can mean it is still going.
@@ -346,6 +352,7 @@ def main():
     _source=f"Snapchat → **{'Auto' if settings.auto_approve else 'Manual'}**" if settings.enable_scrape else "Long video → **Review**"
     _pace=f"**{settings.uploads_per_day}/day** every {settings.upload_interval_hours}h" if settings.auto_publish else "uploads when you press Publish"
     st.caption(f"{_source} → 1080x1920 • {_pace}")
+    st.caption(_youtube_state())
     if "video_search" not in st.session_state: st.session_state["video_search"]=""
     if "selected" not in st.session_state: st.session_state["selected"]=set()
     top1,top2,top3=st.columns([3,1,1])
