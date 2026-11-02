@@ -2069,13 +2069,54 @@ def test_clips_wait_for_review_by_default(tmp_path, monkeypatch):
         assert video.transformed_path == video.local_path
 
 
+def _ai_moment():
+    return Moment(10, 40, title="Why heat kills", description="Heat kills more than floods.", kind="visual", ai_copy=True)
+
+
 def test_auto_queue_skips_review(tmp_path, monkeypatch):
-    _stub_pipeline(monkeypatch)
+    _stub_pipeline(monkeypatch, [_ai_moment()])
     result = job.clip_source(_source(tmp_path, "auto"), auto_queue=True)
+    assert not any("held for review" in w for w in result["warnings"])
     with session_scope() as db:
         video = db.get(Video, result["clips"][0]["id"])
         assert video.status == VideoStatus.TRANSFORMED
         assert video.transformed_at is not None
+
+
+def test_auto_queue_holds_a_clip_whose_copy_no_ai_wrote(tmp_path, monkeypatch):
+    # Better to post nothing than "IMG 2034 - part 2", which burns a slot and an impression.
+    _stub_pipeline(monkeypatch, [_ai_moment(), Moment(50, 80, title="IMG 2034 - part 2", kind="visual")])
+    result = job.clip_source(_source(tmp_path, "held"), auto_queue=True)
+    assert result["queued"] is True
+    assert [w for w in result["warnings"] if "held for review" in w] == ["clip 2 held for review: no AI title or description"]
+    with session_scope() as db:
+        statuses = [db.get(Video, clip["id"]).status for clip in result["clips"]]
+        assert statuses == [VideoStatus.TRANSFORMED, VideoStatus.PENDING]
+        assert db.get(Video, result["clips"][1]["id"]).transformed_at is None
+
+
+def test_only_ai_written_copy_counts_as_ai_copy(monkeypatch):
+    both = {"first": 2, "last": 8, "title": "T", "description": "D", "score": 90}
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"clips": [both]})
+    assert moments.pick_speech(_long_transcript(), _signals(300), count=1)[0].ai_copy is True
+    for missing in ("title", "description"):
+        partial = {k: v for k, v in both.items() if k != missing}
+        monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"clips": [partial]})
+        assert moments.pick_speech(_long_transcript(), _signals(300), count=1)[0].ai_copy is False
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: None)
+    assert not any(m.ai_copy for m in moments.pick_speech(_long_transcript(), _signals(300), count=2))
+
+
+def test_only_ai_written_copy_counts_for_visual_clips_too(monkeypatch):
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a: {"clips": [
+        {"candidate": 1, "title": "Sparks fly", "description": "A grinder throws sparks.", "score": 90},
+        {"candidate": 2, "title": "No description", "score": 80},
+    ]})
+    monkeypatch.setattr(ai, "available", lambda: True)
+    picked = moments.pick_visual("x.mp4", INFO, _signals(loud_at=(10, 40)), count=2, title="Talk")
+    assert {m.title: m.ai_copy for m in picked} == {"Sparks fly": True, "No description": False}
+    monkeypatch.setattr(ai, "available", lambda: False)
+    assert not any(m.ai_copy for m in moments.pick_visual("x.mp4", INFO, _signals(), count=2, title="Talk"))
 
 
 def test_approving_a_clip_does_not_render_it_again(tmp_path, monkeypatch):
@@ -2188,7 +2229,7 @@ def test_failed_clip_renders_again(tmp_path, monkeypatch):
 
 
 def test_unreviewed_clip_is_promoted_when_review_is_skipped(tmp_path, monkeypatch):
-    _stub_pipeline(monkeypatch)
+    _stub_pipeline(monkeypatch, [_ai_moment()])
     first = job.clip_source(_source(tmp_path, "promote"))
     result = job.clip_source(_source(tmp_path, "promote"), auto_queue=True)
     assert result["queued"] is True
