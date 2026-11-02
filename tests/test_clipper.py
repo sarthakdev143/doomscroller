@@ -2002,6 +2002,13 @@ def test_playlists_and_live_streams_are_refused_before_any_download(monkeypatch,
     assert calls == [("extract", False)]
 
 
+def test_short_links_are_refused_before_any_download(monkeypatch):
+    calls = _fake_ydl(monkeypatch, {"id": "x", "duration": 28})
+    with pytest.raises(ingest.IngestError, match="only 28s"):
+        ingest.fetch("https://www.instagram.com/reel/x/")
+    assert calls == [("extract", False)]
+
+
 def test_single_video_is_downloaded_and_its_age_refreshed(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     video.write_bytes(b"x")
@@ -2434,6 +2441,23 @@ def test_refused_deepgram_key_fails_the_job_and_cuts_nothing(tmp_path, monkeypat
     assert result["ok"] is False and result["clips"] == []
     assert "Deepgram" in result["error"] and str(status) in result["error"]
     assert "Nothing was cut" in result["error"]
+
+
+def test_short_source_is_refused_rather_than_re_rendered_whole(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "probe", lambda path: MediaInfo(28.0, 1080, 1920, 30.0, True))
+    monkeypatch.setattr(job, "transcribe", lambda *a: pytest.fail("paid to transcribe a short source"))
+    monkeypatch.setattr(job, "render_moment", lambda *a, **k: pytest.fail("rendered a short source"))
+    result = job.clip_source(_source(tmp_path, "reel"), auto_queue=True)
+    assert result["ok"] is False and result["clips"] == []
+    assert "only 28s" in result["error"]
+
+
+def test_source_length_limit_is_a_setting(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "probe", lambda path: MediaInfo(60.0, 1080, 1920, 30.0, True))
+    monkeypatch.setattr(settings, "clip_source_min_sec", 30)
+    assert job.clip_source(_source(tmp_path, "lowered"))["ok"]
 
 
 def test_missing_ffmpeg_is_a_clear_failure(monkeypatch):

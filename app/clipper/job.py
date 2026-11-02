@@ -18,7 +18,7 @@ from app.models import ClipJob, Video, VideoStatus
 
 from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
-from .ingest import IngestError, SourceVideo, fetch
+from .ingest import IngestError, SourceVideo, fetch, too_short
 from .media import Interrupted, MediaError, probe, require_tools
 from .moments import Moment, clashes, pick_speech, pick_visual
 from .render import HEIGHT, WIDTH, render_moment
@@ -166,6 +166,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         src = source if isinstance(source, SourceVideo) else fetch(source)
         label = src.title or src.path
         info = probe(src.path)
+        if info.duration < settings.clip_source_min_sec:
+            return outcome(False, too_short(info.duration))
 
         report("transcribing")
         transcript = None
