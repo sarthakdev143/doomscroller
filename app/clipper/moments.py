@@ -17,7 +17,7 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Collection, Sequence
 
 import numpy as np
 
@@ -45,6 +45,7 @@ _SENTENCE_MAX_WORDS = 40
 # Starting values, not tuned on real footage.
 _MAX_PASSAGE_GAP_SEC = 4.0
 _MAX_SPAN_RATIO = 2.0
+_USED_LINE = "--- Already used for an earlier clip. A clip cannot cross this line. ---"
 _HOOK_WORDS = {
     "why", "how", "never", "always", "secret", "mistake", "truth", "worst", "best",
     "stop", "wrong", "nobody", "everyone", "actually", "imagine", "you", "your",
@@ -149,6 +150,20 @@ def clashes(a: Moment, b: Moment) -> bool:
     return min(a.end, b.end) - max(a.start, b.start) > 0
 
 
+def _used_sentences(sentences: Sequence[Sentence], exclude: Sequence[Moment]) -> set[int]:
+    return {s.index for s in sentences if any(clashes(Moment(s.start, s.end), old) for old in exclude)}
+
+
+def _clear_of(start: float, end: float, exclude: Sequence[Moment]) -> tuple[float, float]:
+    """A clip's padding can reach into an earlier clip even when they share no words."""
+    for old in exclude:
+        if old.start < start < old.end:
+            start = old.end
+        if old.start < end < old.end:
+            end = old.start
+    return start, end
+
+
 def _finite_score(raw: object) -> float:
     score = float(raw or 0)
     return score if math.isfinite(score) else 0.0
@@ -185,25 +200,28 @@ def _spoken_length(first: int, last: int, sentences: Sequence[Sentence], words: 
 
 
 def _fit_range(first: int, last: int, sentences: Sequence[Sentence], words: Sequence[Word],
-               limit: float) -> tuple[int, int] | None:
+               limit: float, used: Collection[int] = ()) -> tuple[int, int] | None:
     """Grow or shrink a sentence range until its tightened length is allowed.
 
     Tightening hides how far apart sentences really are, so the span is limited
     too. Otherwise a clip could join two passages minutes apart.
     """
+    if first in used:
+        return None
     max_span = settings.clip_max_sec * _MAX_SPAN_RATIO
 
     def length(end_index: int) -> float:
         return _spoken_length(first, end_index, sentences, words, limit)
 
     for index in range(first, last):
-        if sentences[index + 1].start - sentences[index].end > _MAX_PASSAGE_GAP_SEC:
+        if index + 1 in used or sentences[index + 1].start - sentences[index].end > _MAX_PASSAGE_GAP_SEC:
             last = index
             break
     while last > first and (length(last) > settings.clip_max_sec
                             or sentences[last].end - sentences[first].start > max_span):
         last -= 1
     while (last + 1 < len(sentences)
+           and last + 1 not in used
            and length(last) < settings.clip_min_sec
            and sentences[last + 1].start - sentences[last].end <= _MAX_PASSAGE_GAP_SEC
            and sentences[last + 1].end - sentences[first].start <= max_span):
@@ -211,9 +229,14 @@ def _fit_range(first: int, last: int, sentences: Sequence[Sentence], words: Sequ
     return (first, last) if settings.clip_min_sec <= length(last) <= settings.clip_max_sec else None
 
 
-def _speech_prompt(sentences: Sequence[Sentence], count: int, title: str) -> str:
+def _speech_prompt(sentences: Sequence[Sentence], count: int, title: str, used: Collection[int] = ()) -> str:
     rows = []
     for sentence in sentences:
+        if sentence.index in used:
+            # Numbers stay as they are, so its answer still points at the right sentences.
+            if not rows or rows[-1] != _USED_LINE:
+                rows.append(_USED_LINE)
+            continue
         if sentence.index > 0:
             gap = sentence.start - sentences[sentence.index - 1].end
             if gap > _MAX_PASSAGE_GAP_SEC:
@@ -237,8 +260,8 @@ Transcript, one numbered sentence per line:
 {lines}"""
 
 
-def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words: Sequence[Word],
-                        limit: float) -> list[Moment]:
+def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words: Sequence[Word], limit: float,
+                        used: Collection[int] = (), exclude: Sequence[Moment] = ()) -> list[Moment]:
     moments: list[Moment] = []
     for clip in _reply_clips(reply):
         try:
@@ -248,10 +271,10 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
             continue
         if not 0 <= first <= last < len(sentences):
             continue
-        fitted = _fit_range(first, last, sentences, words, limit)
+        fitted = _fit_range(first, last, sentences, words, limit, used)
         if fitted is None:
             continue
-        start, end = _bounds(fitted[0], fitted[1], sentences, limit)
+        start, end = _clear_of(*_bounds(fitted[0], fitted[1], sentences, limit), exclude)
         moments.append(Moment(
             start=start, end=end,
             title=clean_title(clip.get("title")), hook=clean_hook(clip.get("hook")),
@@ -269,14 +292,15 @@ def _opening_strength(text: str) -> float:
     return score
 
 
-def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], signals: Signals, count: int) -> list[Moment]:
+def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], signals: Signals, count: int,
+                       used: Collection[int] = (), exclude: Sequence[Moment] = ()) -> list[Moment]:
     interest = signals.interest()
     moments: list[Moment] = []
     for first in range(len(sentences)):
-        fitted = _fit_range(first, first, sentences, words, signals.duration)
+        fitted = _fit_range(first, first, sentences, words, signals.duration, used)
         if fitted is None:
             continue
-        a, b = _bounds(fitted[0], fitted[1], sentences, signals.duration)
+        a, b = _clear_of(*_bounds(fitted[0], fitted[1], sentences, signals.duration), exclude)
         energy = float(interest[int(a):max(int(a) + 1, int(b))].mean())
         finished = 1.0 if _is_finished(sentences[fitted[1]].text) else 0.0
         moments.append(Moment(
@@ -290,16 +314,19 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
     return _dedupe(moments, count)
 
 
-def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: str = "") -> list[Moment]:
+def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: str = "",
+                exclude: Sequence[Moment] = ()) -> list[Moment]:
+    """The best moments, leaving out any footage in ``exclude``."""
     sentences = build_sentences(words)
-    if not sentences:
+    used = _used_sentences(sentences, exclude)
+    if len(used) == len(sentences):
         return []
-    reply = ai.ask_json(_speech_prompt(sentences, count, title))
-    moments = _dedupe(_moments_from_reply(reply, sentences, words, signals.duration), count)
+    reply = ai.ask_json(_speech_prompt(sentences, count, title, used))
+    moments = _dedupe(_moments_from_reply(reply, sentences, words, signals.duration, used, exclude), count)
     if moments:
         return moments
     log.info("moments: AI gave no usable clips; using rule-based picking")
-    return _rule_based_speech(sentences, words, signals, count)
+    return _rule_based_speech(sentences, words, signals, count, used, exclude)
 
 
 def _nearest_cut(cuts: Sequence[float], target: float) -> float | None:
@@ -321,25 +348,34 @@ def _snap_to_cuts(start: float, end: float, signals: Signals) -> tuple[float, fl
     return start, end
 
 
-def rank_windows(signals: Signals, count: int) -> list[Moment]:
-    """Best non-overlapping windows by measured activity. Position plays no part."""
+def rank_windows(signals: Signals, count: int, exclude: Sequence[Moment] = ()) -> list[Moment]:
+    """Best non-overlapping windows by measured activity, leaving out any footage in ``exclude``."""
     target = max(settings.clip_min_sec, min(settings.clip_visual_sec, settings.clip_max_sec))
     interest = signals.interest()
     if signals.duration <= target:
-        if signals.nothing_to_show(signals.seconds).all():
+        whole = Moment(start=0.0, end=signals.duration, score=float(interest.mean()),
+                       reason="whole video", kind="visual")
+        if signals.nothing_to_show(signals.seconds).all() or any(clashes(whole, old) for old in exclude):
             return []
-        return [Moment(start=0.0, end=signals.duration, score=float(interest.mean()),
-                       reason="whole video", kind="visual")]
+        return [whole]
     window = int(target)
     # Keeps a window full at the end of the video rather than cutting it short.
     latest = signals.duration - target
     totals = np.convolve(interest, np.ones(window) / window, mode="valid")
     moments: list[Moment] = []
     blocked = signals.nothing_to_show(window)
+    for old in exclude:
+        blocked[max(0, int(old.start) - window + 1):int(math.ceil(old.end))] = True
     while len(moments) < count and not blocked.all():
         best = int(np.argmax(np.where(blocked, -np.inf, totals)))
         first = min(float(best), latest)
         start, end = _snap_to_cuts(first, first + target, signals)
+        # A cut just inside an earlier clip must not pull this one back over it.
+        if any(clashes(Moment(start, end), old) for old in exclude):
+            start, end = first, first + target
+        if any(clashes(Moment(start, end), old) for old in exclude):
+            blocked[best] = True
+            continue
         moments.append(Moment(start=start, end=end, score=float(totals[best]),
                               reason="most activity in motion, sound and cuts", kind="visual"))
         blocked[max(0, best - window):best + window] = True
@@ -373,8 +409,9 @@ Reply with JSON only:
         return ai.ask_json(prompt, files=strips, model=settings.opencode_vision_model)
 
 
-def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, title: str = "") -> list[Moment]:
-    candidates = rank_windows(signals, count * 2)
+def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, title: str = "",
+                exclude: Sequence[Moment] = ()) -> list[Moment]:
+    candidates = rank_windows(signals, count * 2, exclude)
     if not candidates:
         return []
     reply = _ai_rank_visual(path, candidates, title) if ai.available() else None
@@ -396,6 +433,7 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         moment.reason = "picked by AI from frames of the most active moments"
         rated.append(moment)
     chosen = _dedupe(rated, count) if rated else candidates[:count]
-    for number, moment in enumerate(chosen, 1):
+    # Starting after any earlier clips, so "Film - part 1" is not posted twice.
+    for number, moment in enumerate(chosen, len(exclude) + 1):
         moment.title = moment.title or clean_title(f"{title or 'Clip'} - part {number}")
     return chosen
