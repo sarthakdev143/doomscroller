@@ -48,12 +48,12 @@ _HASHTAG_MAX_WORDS = 3
 _SHORTS_IN_TITLE = re.compile(r"\s*#shorts\b", re.IGNORECASE)
 _HEART = re.compile(r"(?<!\w)<3+(?!\w)")
 _BASE_TAGS = ("shorts",)
-# Tags that add nothing and dilute relevance. YouTube warns that hashtags not
-# directly related to the video may get it removed, and #reels is another platform.
-_TAG_STOPWORDS = frozenset({
-    "video", "videos", "snap", "snapchat", "spotlight", "clip", "clips", "the",
-    "viral", "trending", "reels", "fyp", "foryou", "foryoupage",
-})
+# Tags that add nothing and dilute relevance.
+_TAG_STOPWORDS = frozenset({"video", "videos", "snap", "snapchat", "spotlight", "clip", "clips", "the"})
+# A word that asks for reach rather than saying what a video is about, alone, in a phrase
+# or run together ("viral video", "viralshorts"). YouTube warns that hashtags not directly
+# related to the video may get it removed, and #reels is another platform.
+_REACH_WORD = re.compile(r"(?:^|\s)(?:viral|trending|reels|fyp|foryou|for you\b)")
 # Names that a plain .title() gets wrong.
 _PLATFORM_NAMES = {"youtube": "YouTube", "tiktok": "TikTok", "nasa": "NASA", "wikimedia": "Wikimedia Commons"}
 
@@ -168,7 +168,7 @@ def _slug_tag(raw: str) -> str:
 def _useful_tag(raw: str) -> str:
     """A normalised tag, or nothing if it would not help anyone find the video."""
     tag = _slug_tag(raw)
-    return "" if len(tag) < 2 or tag in _TAG_STOPWORDS else tag
+    return "" if len(tag) < 2 or tag in _TAG_STOPWORDS or _REACH_WORD.search(tag) else tag
 
 
 def build_tags(keywords: Sequence[str], author: str = "") -> list[str]:

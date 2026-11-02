@@ -284,6 +284,9 @@ never the credit. `#Shorts` goes in the description and tags, not the title: eli
 and one in a title is a link away from the video. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
+A tag with a reach word anywhere in it (viral, trending, reels, fyp, for you) is dropped, alone, in a phrase or run
+together, so a real topic such as "viral marketing" goes too.
+
 **A required credit is never lost.** Credits are built from the row (`pipeline._credit_params`), not trusted to the
 draft's text, because the text can be edited, replaced or regenerated. `with_required_credit` runs when a hand edit is
 saved, when an edited draft is refreshed after a re-render, and in `publish_task` just before upload, including when

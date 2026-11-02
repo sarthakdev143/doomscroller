@@ -310,3 +310,20 @@ def test_tag_total_is_counted_the_way_youtube_counts_it():
 
 def test_tags_lose_what_would_change_how_youtube_reads_them():
     assert youtube_tags(['<heat>', 'a, b', '"quoted"', "", "  ", "HEAT", None]) == ["heat", "a b", "quoted"]
+
+
+# ------------------------------------------------------------- reach words
+@pytest.mark.parametrize("tag", [
+    "viral", "viral video", "trending now", "fyp video", "Viral Shorts", "Reels Video", "#viralvideo", "viralshorts",
+    "foryoupage", "for you", "for you page", "goes viral",
+])
+def test_a_reach_word_rules_out_the_whole_tag(tag):
+    assert build_tags([tag]) == ["shorts"]
+    md = compose(title="T", description="B", keywords=[tag, "dancing"])
+    assert md.description.startswith("B\n\n#dancing #Shorts")
+    assert compose(title="T", description="B", keywords=[], topic_tags=[tag]).description.startswith("B\n\n#Shorts")
+
+
+@pytest.mark.parametrize("tag", ["dancing", "real estate", "reel to reel", "virus outbreak", "trend analysis", "tips for your home"])
+def test_words_that_only_look_like_reach_words_are_kept(tag):
+    assert tag in build_tags([tag])
