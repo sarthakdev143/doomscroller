@@ -2519,30 +2519,108 @@ def test_job_that_made_nothing_is_not_a_success_in_the_queue(tmp_path, monkeypat
         assert row.status == "failed" and "nothing new" in row.error
 
 
-def test_rejected_motion_clip_does_not_block_a_speech_clip_of_that_footage(tmp_path, monkeypatch):
-    _stub_pipeline(monkeypatch, [Moment(100, 118, title="Motion", kind="visual")])
-    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
-    first = job.clip_source(_source(tmp_path, "outage"))
+def _reject(*clips):
     with session_scope() as db:
-        db.get(Video, first["clips"][0]["id"]).status = VideoStatus.REJECTED
-    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
-    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(105, 119, title="Talk", kind="speech")])
-    result = job.clip_source(_source(tmp_path, "outage"))
-    assert result["ok"] and [c["title"] for c in result["clips"]] == ["Talk"]
+        for clip in clips:
+            db.get(Video, clip["id"]).status = VideoStatus.REJECTED
+
+
+def _overlaps(clip, others):
+    return any(min(clip["end"], other["end"]) - max(clip["start"], other["start"]) > 0 for other in others)
+
+
+def _ai_picks(monkeypatch, *picks):
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: (
+        {"clips": list(picks)} if "choose the moments" in prompt else {"keep": [0, 1, 2]}))
+
+
+def test_rejected_motion_clip_does_not_block_a_speech_clip_of_that_footage(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    spoken = job.transcribe
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    first = job.clip_source(_source(tmp_path, "outage"), count=2)
+    assert first["kind"] == "visual"
+    _reject(*first["clips"])
+    monkeypatch.setattr(job, "transcribe", spoken)
+    result = job.clip_source(_source(tmp_path, "outage"), count=2)
+    assert result["ok"] and result["kind"] == "speech" and result["made"] == 2
+    assert all(_overlaps(clip, first["clips"]) for clip in result["clips"])
     with session_scope() as db:
         assert db.get(Video, first["clips"][0]["id"]).status == VideoStatus.REJECTED
 
 
 def test_rejected_rule_based_clip_does_not_block_an_ai_pick(tmp_path, monkeypatch):
-    _stub_pipeline(monkeypatch)
-    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
-    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(10, 40, title="Rules", kind="speech", reason=f"{moments.RULE_BASED}: x")])
-    first = job.clip_source(_source(tmp_path, "rules"))
-    with session_scope() as db:
-        db.get(Video, first["clips"][0]["id"]).status = VideoStatus.REJECTED
-    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(15, 45, title="AI", kind="speech", reason="payoff")])
-    result = job.clip_source(_source(tmp_path, "rules"))
+    _speech_job(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "rules"), count=1)
+    assert first["clips"][0]["reason"].startswith(moments.RULE_BASED)
+    _reject(*first["clips"])
+    _ai_picks(monkeypatch, {"first": 1, "last": 7, "title": "AI", "score": 90, "why": "payoff"})
+    result = job.clip_source(_source(tmp_path, "rules"), count=1)
     assert [c["title"] for c in result["clips"]] == ["AI"]
+    assert _overlaps(result["clips"][0], first["clips"])
+
+
+def test_rejecting_a_whole_batch_of_rule_based_clips_still_gives_new_ones(tmp_path, monkeypatch):
+    renders = _speech_job(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "ruleall"), count=3)
+    _reject(*first["clips"])
+    second = job.clip_source(_source(tmp_path, "ruleall"), count=3)
+    assert second["ok"] and second["made"] == 3 and len(renders) == 6
+    assert _overlap_free(first["clips"] + second["clips"])
+    assert not any("already rejected" in w for w in second["warnings"])
+
+
+def test_rejecting_one_rule_based_clip_does_not_use_up_a_slot(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "ruleone"), count=3)
+    _reject(first["clips"][0])
+    second = job.clip_source(_source(tmp_path, "ruleone"), count=3)
+    assert second["made"] == 3 and _overlap_free(first["clips"] + second["clips"])
+
+
+def test_a_failing_ai_does_not_bring_rejected_rule_based_clips_back(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "rulefail"), count=2)
+    _reject(*first["clips"])
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: None)
+    second = job.clip_source(_source(tmp_path, "rulefail"), count=2)
+    assert second["made"] == 2 and _overlap_free(first["clips"] + second["clips"])
+
+
+def test_the_ai_picking_the_exact_clip_rejected_gets_a_new_one_instead(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    words = _long_transcript(120)
+    first = job.clip_source(_source(tmp_path, "ruleagain"), count=1)
+    _reject(*first["clips"])
+    sentences = build_sentences(words)
+    start, end = moments._fit_range(0, 0, sentences, words, 600.0)
+    _ai_picks(monkeypatch, {"first": start, "last": end, "title": "Same", "score": 90})
+    second = job.clip_source(_source(tmp_path, "ruleagain"), count=1)
+    assert second["made"] == 1 and second["clips"][0]["title"] != "Same"
+    assert not any("already rejected" in w for w in second["warnings"])
+
+
+def test_rejected_speech_clip_rules_out_a_motion_cut_of_its_footage(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "worse"), count=1)
+    _reject(*first["clips"])
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    second = job.clip_source(_source(tmp_path, "worse"), count=2)
+    assert second["kind"] == "visual" and second["made"] == 2
+    assert _overlap_free(first["clips"] + second["clips"])
+
+
+def test_used_up_and_rejected_rule_based_speech_does_not_fall_back_to_motion(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    words = _long_transcript(30)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=130.0))
+    first = job.clip_source(_source(tmp_path, "gonetoo"), count=20)
+    _reject(*first["clips"])
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: pytest.fail("fell back to motion cuts"))
+    result = job.clip_source(_source(tmp_path, "gonetoo"), count=5)
+    assert result["ok"] is False and "nothing new" in result["error"]
 
 
 def test_rejecting_a_good_clip_still_rules_out_its_footage(tmp_path, monkeypatch):

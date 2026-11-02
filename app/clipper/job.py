@@ -64,6 +64,13 @@ def _clip_view(video_id: str, path: str, title: str, duration: float, moment: Mo
     }
 
 
+def _cut_quality(kind: str, by_ai: bool) -> int:
+    """Motion cuts, then speech cut by rules, then speech cut by the AI."""
+    if kind != "speech":
+        return 0
+    return 2 if by_ai else 1
+
+
 @dataclass(frozen=True)
 class _EarlierClip:
     clip_id: str
@@ -86,15 +93,15 @@ class _EarlierClip:
         """Someone may still want this clip, and its file has gone."""
         return self.in_play and not self.on_disk
 
-    def blocks(self, kind: str) -> bool:
+    def blocks(self, kind: str, by_ai: bool = False) -> bool:
         """Whether this clip rules out a new clip of its footage. A rejected one counts: that footage was seen.
 
-        Not when the rejected clip came from a worse run, like motion cuts through a talk during a
-        Deepgram outage. That says nothing about a proper cut of the same footage.
+        Not for a better kind of cut. Motion cuts through a talk during a Deepgram outage, or a
+        rule-based pick, say nothing about what a proper cut of the same footage would be.
         """
         if self.status != VideoStatus.REJECTED:
             return True
-        return self.moment.kind == kind and not self.moment.reason.startswith(RULE_BASED)
+        return _cut_quality(kind, by_ai) <= _cut_quality(self.moment.kind, not self.moment.reason.startswith(RULE_BASED))
 
 
 def _earlier_clips(src: SourceVideo) -> list[_EarlierClip]:
@@ -320,15 +327,16 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
         report("AI picking moments" if ai.can_ask() else "picking moments")
         moments: list[Moment] = []
         if speech and wanted > 0:
-            used = [old.moment for old in earlier if old.blocks("speech")]
-            moments = pick_speech(words, signals, count=wanted, title=src.title, exclude=used)
+            used = [old.moment for old in earlier if old.blocks("speech", by_ai=True)]
+            rejected = [old.moment for old in earlier if old.blocks("speech") and not old.blocks("speech", by_ai=True)]
+            moments = pick_speech(words, signals, count=wanted, title=src.title, exclude=used, rejected=rejected)
             # Once speech clips exist, motion cuts would only go through the sentences that are left.
-            if not moments and not any(old.kind == "speech" for old in used):
+            if not moments and not any(old.moment.kind == "speech" for old in earlier):
                 warn("too little continuous speech for a speech clip, so cutting on motion and sound instead")
                 speech = False
         if not speech and wanted > 0:
             moments = pick_visual(src.path, info, signals, count=wanted, title=src.title,
-                                  exclude=[old.moment for old in earlier if old.blocks("visual")])
+                                  exclude=[old.moment for old in earlier])  # no cut is worse than motion
         kind = "speech" if speech else "visual"
         more_possible = len(moments) >= wanted
 
@@ -356,7 +364,7 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
             if _clip_id(src, moment) in restored_ids:
                 continue
             repeat = next((old.clip_id for old in earlier if old.clip_id != _clip_id(src, moment)
-                           and clashes(moment, old.moment) and old.blocks(moment.kind)), None)
+                           and clashes(moment, old.moment) and old.blocks(moment.kind, moment.by_ai)), None)
             if repeat:
                 warn(f"skipped {moment.start:.1f}-{moment.end:.1f}s: it repeats clip {repeat}")
             else:
