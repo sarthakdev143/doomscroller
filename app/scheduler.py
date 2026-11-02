@@ -339,12 +339,11 @@ def publish_job() -> dict:
             if quota.remaining(db) <= 0:
                 return {"skipped": "quota exhausted"}
 
-            v = db.execute(
-                select(Video)
-                .where(Video.status == VideoStatus.TRANSFORMED)
-                .order_by(Video.transformed_at)
-                .limit(1)
-            ).scalar_one_or_none()
+            ready = select(Video).where(Video.status == VideoStatus.TRANSFORMED)
+            if settings.use_mock:
+                # publish_task refuses real clips in mock mode, so one at the front would jam the queue.
+                ready = ready.where(Video.meta["clip_rendered"].as_boolean().isnot(True))
+            v = db.execute(ready.order_by(Video.transformed_at).limit(1)).scalar_one_or_none()
 
             if v is None:
                 return {"skipped": "no transformed videos ready"}

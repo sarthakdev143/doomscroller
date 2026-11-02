@@ -24,7 +24,8 @@ class Settings(BaseSettings):
 
     # App
     app_env: str = "dev"
-    use_mock: bool = True
+    # Fake scraper and fake publisher, for trying the app with no credentials.
+    use_mock: bool = False
     log_level: str = "INFO"
 
     # DB
@@ -171,7 +172,7 @@ class Settings(BaseSettings):
     opencode_vision_model: str = "opencode-go/gemini-4-argon"
 
     # YouTube
-    youtube_client_secrets: str = ""
+    youtube_client_secrets: str = "./secrets/client_secret.json"
     youtube_token_path: str = "./secrets/youtube_token.json"
     max_uploads_per_day: int = 50
     youtube_default_title: str = "Shorts"
@@ -290,6 +291,12 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return v.strip().lower() in {"1", "true", "yes", "y", "on"}
         return bool(v)
+
+    @field_validator("youtube_client_secrets", mode="before")
+    @classmethod
+    def _blank_secrets_path(cls, v):
+        # .env.example used to ship this blank, which would put an empty path in the OAuth errors.
+        return v or cls.model_fields["youtube_client_secrets"].default
 
 
 @lru_cache(maxsize=1)

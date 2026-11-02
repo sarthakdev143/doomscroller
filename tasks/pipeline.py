@@ -799,6 +799,9 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
         video = db.get(Video, video_id)
         if video is None:
             return {"ok": False, "error": "video not found"}
+        # A fake upload would mark a real clip PUBLISHED, and that can never be undone.
+        if settings.use_mock and (video.meta or {}).get("clip_rendered"):
+            return {"ok": False, "error": "USE_MOCK is on, so this real clip was not published. Set USE_MOCK=false and restart."}
         if not video.transformed_path:
             return {"ok": False, "error": "video not transformed yet"}
         if not os.path.exists(video.transformed_path):
