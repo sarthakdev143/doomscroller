@@ -328,6 +328,13 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
     return _rule_based_speech(sentences, words, signals, count, used, exclude)
 
 
+def speech_left(words: Sequence[Word], limit: float, exclude: Sequence[Moment]) -> bool:
+    """Whether the sentences outside ``exclude`` can still make a clip."""
+    sentences = build_sentences(words)
+    used = _used_sentences(sentences, exclude)
+    return any(_fit_range(first, first, sentences, words, limit, used) for first in range(len(sentences)))
+
+
 def _nearest_cut(cuts: Sequence[float], target: float) -> float | None:
     near = [c for c in cuts if abs(c - target) <= _SNAP_WINDOW_SEC]
     return min(near, key=lambda c: abs(c - target)) if near else None

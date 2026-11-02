@@ -3163,6 +3163,18 @@ def test_job_that_made_nothing_is_not_a_success_in_the_queue(tmp_path, monkeypat
         assert row.status == "failed" and "nothing new" in row.error
 
 
+def _reject(*clips):
+    with session_scope() as db:
+        for clip in clips:
+            db.get(Video, clip["id"]).status = VideoStatus.REJECTED
+
+
+def _ai_picks(monkeypatch, *picks):
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: (
+        {"clips": list(picks)} if "choose the moments" in prompt else {"keep": [0, 1, 2]}))
+
+
 def test_failed_clip_renders_again(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     first = job.clip_source(_source(tmp_path, "refail"))
@@ -3280,6 +3292,299 @@ def test_interrupt_passes_through_clip_source(tmp_path, monkeypatch):
     monkeypatch.setattr(job, "render_moment", stopped)
     with pytest.raises(Interrupted):
         job.clip_source(_source(tmp_path, "stopped"))
+
+
+# ---------- More clips from the same video ----------
+def _real_picking(monkeypatch, seconds=600):
+    """Everything stubbed except the choosing."""
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "pick_speech", moments.pick_speech)
+    monkeypatch.setattr(job, "pick_visual", moments.pick_visual)
+    monkeypatch.setattr(job, "probe", lambda path: MediaInfo(float(seconds), 1280, 720, 30.0, True))
+    monkeypatch.setattr(job, "analyse", lambda path, info: _signals(seconds))
+    renders = []
+    original = job.render_moment
+
+    def counting(src, info, signals, moment, words, out_path, edit=None):
+        renders.append(moment)
+        return original(src, info, signals, moment, words, out_path, edit=edit)
+
+    monkeypatch.setattr(job, "render_moment", counting)
+    return renders
+
+
+def _overlap_free(clips):
+    spans = sorted((c["start"], c["end"]) for c in clips)
+    return all(a[1] <= b[0] for a, b in zip(spans, spans[1:]))
+
+
+def test_pasting_a_video_again_gives_the_next_clips(tmp_path, monkeypatch):
+    renders = _real_picking(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "next"), count=2)
+    second = job.clip_source(_source(tmp_path, "next"), count=2)
+    assert len(first["clips"]) == 2 and len(second["clips"]) == 2 and len(renders) == 4
+    assert _overlap_free(first["clips"] + second["clips"])
+    assert second["clips"][0]["title"] == "Talk - part 3"
+    assert second["made"] == 2 and second["earlier"] == 2 and second["asked"] == 2
+    assert second["more_possible"] is True
+
+
+def _talk_with_no_pauses(monkeypatch):
+    """Sentences this close let a clip's tail padding reach past where the next sentence's lead-in starts."""
+    words, now = [], 10.0
+    for index in range(120):
+        batch = _words(f"Sentence number {index} says something rather useful right here.", start=now)
+        words += batch
+        now = batch[-1].end + 0.05
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=600.0))
+    first, second = build_sentences(words)[:2]
+    assert second.start - first.end < moments.LEAD_IN_SEC < moments.TAIL_SEC
+
+
+def _spans_touch(clip, other):
+    return clip["end"] == other["start"] or other["end"] == clip["start"]
+
+
+def test_the_rules_can_cut_up_to_the_edge_of_an_earlier_clip(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    _talk_with_no_pauses(monkeypatch)
+    source = _source(tmp_path, "touchrules")
+    made, earlier = [], []
+    for _paste in range(3):
+        result = job.clip_source(source, count=2)
+        made.append(result["made"])
+        assert not any("repeats" in w for w in result["warnings"])
+        assert any(_spans_touch(clip, old) for clip in result["clips"] for old in earlier) or not earlier
+        earlier += result["clips"]
+    assert made == [2, 2, 2] and _overlap_free(earlier)
+
+
+@pytest.mark.parametrize("first_pick,next_pick", [((2, 8), (9, 15)), ((9, 15), (2, 8))], ids=["right-after", "right-before"])
+def test_the_ai_can_cut_up_to_the_edge_of_an_earlier_clip(tmp_path, monkeypatch, first_pick, next_pick):
+    _speech_job(monkeypatch)
+    _talk_with_no_pauses(monkeypatch)
+    source = _source(tmp_path, f"touchai-{first_pick[0]}")
+    _ai_picks(monkeypatch, _ai_clip(*first_pick))
+    first = job.clip_source(source, count=1)
+    _ai_picks(monkeypatch, _ai_clip(*next_pick))
+    second = job.clip_source(source, count=1)
+    assert first["made"] == 1 and second["made"] == 1
+    assert not any("repeats" in w for w in second["warnings"])
+    assert _spans_touch(first["clips"][0], second["clips"][0])
+    assert _overlap_free(first["clips"] + second["clips"])
+
+
+def test_asking_again_leaves_earlier_clips_exactly_as_they_were(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "asis"), count=1)
+    clip = first["clips"][0]
+    before = os.stat(clip["path"]).st_mtime_ns
+    second = job.clip_source(_source(tmp_path, "asis"), count=1)
+    assert os.stat(clip["path"]).st_mtime_ns == before
+    assert clip["id"] not in [c["id"] for c in second["clips"]]
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.PENDING
+
+
+def test_more_speech_clips_avoid_the_sentences_already_used(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    words = _long_transcript(120)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=600.0))
+    first = job.clip_source(_source(tmp_path, "morespeech"), count=2)
+    second = job.clip_source(_source(tmp_path, "morespeech"), count=2)
+    assert first["kind"] == "speech" and second["kind"] == "speech"
+    assert len(second["clips"]) == 2 and _overlap_free(first["clips"] + second["clips"])
+
+
+def test_a_video_that_runs_out_says_so(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    first = job.clip_source(_source(tmp_path, "runsout"), count=20)
+    assert first["ok"] and first["more_possible"] is False
+    assert any("rather than the 20 asked for" in w for w in first["warnings"])
+    second = job.clip_source(_source(tmp_path, "runsout"), count=1)
+    assert second["ok"] is False and second["clips"] == []
+    assert "nothing new" in second["error"] and second["more_possible"] is False
+
+
+def test_the_ai_rating_few_frames_is_not_the_video_running_out(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, 1200)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **k: {"clips": [{"candidate": 1, "title": "Good", "score": 70}]})
+    result = job.clip_source(_source(tmp_path, "aifewframes"), count=5)
+    assert result["made"] == 1 and result["more_possible"] is True
+    assert not any("already used" in w for w in result["warnings"])
+
+
+def test_speech_used_up_by_this_batch_says_so(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    words = _long_transcript(30)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=130.0))
+    result = job.clip_source(_source(tmp_path, "usedbatch"), count=20)
+    assert result["ok"] and result["made"] < 20 and result["more_possible"] is False
+    assert any("already used" in w for w in result["warnings"])
+
+
+def test_a_clip_that_failed_to_render_leaves_its_footage_for_later(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+
+    def broken(*args, **kwargs):
+        raise MediaError("ffmpeg failed")
+
+    monkeypatch.setattr(job, "render_moment", broken)
+    result = job.clip_source(_source(tmp_path, "failedleft"), count=20)
+    assert result["ok"] is False and result["more_possible"] is True
+
+
+def test_used_up_speech_does_not_fall_back_to_cutting_through_sentences(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    words = _long_transcript(30)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=130.0))
+    job.clip_source(_source(tmp_path, "usedup"), count=20)
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: pytest.fail("fell back to motion cuts"))
+    result = job.clip_source(_source(tmp_path, "usedup"), count=5)
+    assert result["ok"] is False and "nothing new" in result["error"]
+
+
+def test_motion_clips_do_not_stop_a_video_with_no_usable_speech_giving_more(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [])
+    first = job.clip_source(_source(tmp_path, "motionmore"), count=1)
+    second = job.clip_source(_source(tmp_path, "motionmore"), count=1)
+    assert first["kind"] == "visual" and second["ok"] and second["kind"] == "visual"
+    assert len(second["clips"]) == 1 and _overlap_free(first["clips"] + second["clips"])
+
+
+def test_restoring_another_jobs_clip_does_not_count_towards_this_job(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    lost = job.clip_source(_source(tmp_path, "notmine"), count=1, job_id="one")["clips"][0]
+    os.unlink(lost["path"])
+    real_render = job.render_moment
+    _stopped_after(monkeypatch, 2)  # the restored clip and one new one
+    with pytest.raises(Interrupted):
+        job.clip_source(_source(tmp_path, "notmine"), count=2, job_id="two")
+    monkeypatch.setattr(job, "render_moment", real_render)
+    resumed = job.clip_source(_source(tmp_path, "notmine"), count=2, job_id="two")
+    assert resumed["made"] == 1 and resumed["earlier"] == 1
+    assert lost["id"] not in [c["id"] for c in resumed["clips"]] and len(resumed["clips"]) == 2
+    with session_scope() as db:
+        assert db.get(Video, lost["id"]).meta["clip_job"] == "one"
+
+
+def test_lost_speech_clip_waits_for_words_to_cut_it_from(tmp_path, monkeypatch):
+    renders = _speech_job(monkeypatch)
+    clip = job.clip_source(_source(tmp_path, "lostwords"), count=1)["clips"][0]
+    _approve(clip["id"])
+    os.unlink(clip["path"])
+    del renders[:]
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    result = job.clip_source(_source(tmp_path, "lostwords"), count=1)
+    assert not os.path.exists(clip["path"]) and clip["id"] not in [c["id"] for c in result["clips"]]
+    assert all(moment.kind == "visual" for moment in renders)
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.APPROVED
+
+
+def test_lost_file_is_restored_as_well_as_making_new_clips(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "restore"), count=1)
+    clip = first["clips"][0]
+    _approve(clip["id"])
+    os.unlink(clip["path"])
+    second = job.clip_source(_source(tmp_path, "restore"), count=1)
+    assert os.path.exists(clip["path"])
+    assert second["made"] == 1 and len(second["clips"]) == 2
+    assert _overlap_free(second["clips"])
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.APPROVED
+
+
+def _stopped_after(monkeypatch, renders_allowed):
+    """Stop the app partway through the job, the way ffmpeg reports it."""
+    original = job.render_moment
+    done = []
+
+    def stops(src, info, signals, moment, words, out_path, edit=None):
+        if len(done) >= renders_allowed:
+            raise Interrupted("ffmpeg was stopped")
+        done.append(moment)
+        return original(src, info, signals, moment, words, out_path, edit=edit)
+
+    monkeypatch.setattr(job, "render_moment", stops)
+
+
+def test_stopped_job_only_makes_what_it_still_owes(tmp_path, monkeypatch):
+    _clear_jobs()
+    renders = _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "resume"))
+    real_render = job.render_moment
+    _stopped_after(monkeypatch, 2)
+    stopped = job.enqueue("x", count=3)
+    job.clip_queue_job()
+    with session_scope() as db:
+        assert db.get(ClipJob, stopped).status == "queued"
+    monkeypatch.setattr(job, "render_moment", real_render)
+    job.clip_queue_job()
+    with session_scope() as db:
+        row = db.get(ClipJob, stopped)
+        assert row.status == "done" and row.attempts == 2
+        result = row.result
+    assert len(renders) == 3
+    assert len(result["clips"]) == 3 and _overlap_free(result["clips"])
+    assert result["made"] == 1 and result["earlier"] == 0
+
+
+def test_job_stopped_after_its_last_clip_does_no_more_work(tmp_path, monkeypatch):
+    _clear_jobs()
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "alldone"))
+    made = job.enqueue("x", count=2)
+    first = job.clip_source("x", count=2, job_id=made)
+    assert len(first["clips"]) == 2
+    monkeypatch.setattr(job, "transcribe", lambda *a: pytest.fail("paid to transcribe again"))
+    monkeypatch.setattr(job, "analyse", lambda *a: pytest.fail("analysed again"))
+    second = job.clip_source("x", count=2, job_id=made)
+    assert second["ok"] and second["made"] == 0
+    assert [c["id"] for c in second["clips"]] == [c["id"] for c in first["clips"]]
+
+
+def test_rerun_with_nothing_owed_and_every_clip_rejected_is_not_done(tmp_path, monkeypatch):
+    _clear_jobs()
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "allrejected"))
+    made = job.enqueue("x", count=2)
+    first = job.clip_source("x", count=2, job_id=made)
+    _reject(*first["clips"])
+    monkeypatch.setattr(job, "render_moment", lambda *a, **k: pytest.fail("made more than the job owed"))
+    second = job.clip_source("x", count=2, job_id=made)
+    assert second["ok"] is False and second["clips"] == [] and second["made"] == 0
+    assert "rejected" in second["error"] and second["more_possible"] is True
+
+
+def test_rerun_with_nothing_owed_and_one_clip_left_is_done(tmp_path, monkeypatch):
+    _clear_jobs()
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "onerejected"))
+    made = job.enqueue("x", count=2)
+    first = job.clip_source("x", count=2, job_id=made)
+    _reject(first["clips"][0])
+    second = job.clip_source("x", count=2, job_id=made)
+    assert second["ok"] and [c["id"] for c in second["clips"]] == [first["clips"][1]["id"]]
+
+
+def test_clips_from_another_job_do_not_count_towards_this_one(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    job.clip_source(_source(tmp_path, "twojobs"), count=2, job_id="one")
+    result = job.clip_source(_source(tmp_path, "twojobs"), count=2, job_id="two")
+    assert result["made"] == 2 and result["earlier"] == 2 and len(result["clips"]) == 2
+
+
+def _speech_job(monkeypatch, seconds=600):
+    """Real picking and editing of real sentences, with only rendering and Deepgram stubbed."""
+    renders = _real_picking(monkeypatch, seconds)
+    words = _long_transcript(120)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=float(seconds)))
+    return renders
 
 
 def _draft(video_id):

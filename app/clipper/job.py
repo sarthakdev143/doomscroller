@@ -5,10 +5,10 @@ import logging
 import os
 import threading
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -21,7 +21,7 @@ from .broll import StockSession, credit_line
 from .edit import EditPlan, attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch, too_short
 from .media import Interrupted, MediaError, probe, require_tools
-from .moments import Moment, clashes, pick_speech, pick_visual
+from .moments import Moment, clashes, pick_speech, pick_visual, rank_windows, speech_left
 from .render import HEIGHT, WIDTH, ClipPlan, can_tone_map, render_moment
 from .signals import analyse
 from .transcribe import DeepgramRefused, TranscribeError, transcribe
@@ -50,7 +50,40 @@ def _find_row(db, src: SourceVideo, moment: Moment) -> Optional[Video]:
     ).scalar_one_or_none()
 
 
-def _earlier_clips(src: SourceVideo) -> list[tuple[str, Moment]]:
+def _clip_view(video_id: str, path: str, title: str, duration: float, moment: Moment) -> dict:
+    return {
+        "id": video_id, "path": path, "title": title, "hook": moment.hook,
+        "start": round(moment.start, 2), "end": round(moment.end, 2),
+        "duration": duration, "score": round(moment.score, 2),
+        "kind": moment.kind, "reason": moment.reason,
+    }
+
+
+@dataclass(frozen=True)
+class _EarlierClip:
+    clip_id: str
+    moment: Moment
+    status: VideoStatus
+    view: dict
+    job_id: Optional[str] = None
+    upload_interrupted: bool = False
+
+    @property
+    def in_play(self) -> bool:
+        """Not rejected or published, so its file is still needed."""
+        return self.status not in (VideoStatus.REJECTED, VideoStatus.PUBLISHED)
+
+    @property
+    def on_disk(self) -> bool:
+        return bool(self.view["path"] and os.path.exists(self.view["path"]))
+
+    @property
+    def lost(self) -> bool:
+        """Someone may still want this clip, and its file has gone. An interrupted upload waits for Retry instead."""
+        return self.in_play and not self.on_disk and not self.upload_interrupted
+
+
+def _earlier_clips(src: SourceVideo) -> list[_EarlierClip]:
     """Clips already made from this source. A rejected one counts: that footage was seen.
 
     So does an interrupted upload, which may be on the channel. Any other failure is not a clip.
@@ -68,7 +101,15 @@ def _earlier_clips(src: SourceVideo) -> list[tuple[str, Moment]]:
                 continue
             meta = row.meta or {}
             if meta.get("clip_parent") == src.source_id and "clip_start" in meta:
-                earlier.append((row.source_id, Moment(meta["clip_start"], meta["clip_end"])))
+                moment = Moment(
+                    meta["clip_start"], meta["clip_end"], title=row.title or "", hook=meta.get("clip_hook") or "",
+                    reason=meta.get("clip_reason") or "", score=meta.get("clip_score") or 0.0,
+                    kind=meta.get("clip_kind", "visual"), description=meta.get("clip_description") or "",
+                    tags=tuple(meta.get("clip_tags") or ()),
+                )
+                view = _clip_view(row.id, row.transformed_path, row.title, float(row.duration_sec or 0), moment)
+                earlier.append(_EarlierClip(row.source_id, moment, row.status, view, meta.get("clip_job"),
+                                            row.upload_interrupted))
         return earlier
 
 
@@ -87,7 +128,7 @@ def _existing_row(src: SourceVideo, moment: Moment) -> tuple[Optional[VideoStatu
 
 
 def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, language: str,
-               auto_queue: bool, credit: str = "") -> tuple[str, VideoStatus]:
+               auto_queue: bool, credit: str = "", job_id: Optional[str] = None) -> tuple[str, VideoStatus]:
     """Record a finished render without undoing anything a person decided."""
     now = datetime.now(timezone.utc)
     description = f"{moment.description or src.description[:2000]} {credit}".strip()
@@ -131,7 +172,10 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_score": moment.score,
             "clip_reason": moment.reason,
             "clip_hook": moment.hook,
+            "clip_description": moment.description,
+            "clip_tags": list(moment.tags),
             "clip_parent": src.source_id,
+            "clip_job": job_id or (video.meta or {}).get("clip_job"),
             "llm_title": moment.title,
             "llm_description": written,
             **({"mock": True} if src.mock else {}),
@@ -140,9 +184,13 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
         return video.id, video.status
 
 
-def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
-                auto_queue: Optional[bool] = None, progress: Optional[Progress] = None) -> dict:
+def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_queue: Optional[bool] = None,
+                progress: Optional[Progress] = None, job_id: Optional[str] = None) -> dict:
     """Turn one long video into finished clips.
+
+    ``count`` means new clips: footage that earlier clips used is left alone, so asking
+    again gives the next ones. A job that was stopped and run again, known by ``job_id``,
+    only makes what it still owes.
 
     Never raises for a bad input or a failed clip, and keeps any clips already
     made. Only :class:`Interrupted` escapes, because shutting down is not a failure.
@@ -156,12 +204,16 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
     clips: list[dict] = []
     statuses: list[VideoStatus] = []
     label, kind, language = str(source), "visual", ""
+    made = from_earlier_jobs = 0
+    more_left: Callable[[], bool] = lambda: False
 
     def outcome(ok: bool, error: Optional[str] = None) -> dict:
         result = {
             "ok": ok, "source": label, "kind": kind,
             "queued": VideoStatus.TRANSFORMED in statuses, "clips": clips, "warnings": warnings,
             "language": language,
+            # Enough for a "more clips" button: it only has to ask again with this job's source.
+            "asked": count, "made": made, "earlier": from_earlier_jobs, "more_possible": more_left(),
         }
         if error:
             result["error"] = error
@@ -187,6 +239,22 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             return outcome(False, too_short(info.duration))
         if info.is_hdr and not can_tone_map():
             warn("this source is HDR but ffmpeg has no zscale or tonemap filter, so its clips will look washed out")
+
+        earlier = _earlier_clips(src)
+        already_mine = [old for old in earlier if job_id and old.job_id == job_id]
+        from_earlier_jobs = len(earlier) - len(already_mine)
+        for old in already_mine:
+            kind = old.moment.kind
+            if old.in_play and old.on_disk:
+                statuses.append(old.status)
+                clips.append(old.view)
+        wanted = count - len(already_mine)
+        if wanted <= 0 and not any(old.lost for old in earlier):
+            more_left = lambda: True  # not worth measuring the whole video to find out
+            if clips:
+                return outcome(True)
+            return outcome(False, "this job has nothing left to make: its clips have all been rejected or published. "
+                                  "Paste the video again for new ones.")
 
         report("transcribing")
         transcript = None
@@ -223,22 +291,52 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         signals = analyse(src.path, info)
 
         report("picking moments")
-        moments = pick_speech(words, signals, count=count, title=src.title) if speech else []
-        if speech and not moments:
-            warn("too little continuous speech for a speech clip, so cutting on motion and sound instead")
-            speech = False
-        if not speech:
-            moments = pick_visual(src.path, info, signals, count=count, title=src.title)
+        moments: list[Moment] = []
+        if speech and wanted > 0:
+            used = [old.moment for old in earlier]
+            moments = pick_speech(words, signals, count=wanted, title=src.title, exclude=used)
+            # Once speech clips exist, motion cuts would only go through the sentences that are left.
+            if not moments and not any(old.moment.kind == "speech" for old in earlier):
+                warn("too little continuous speech for a speech clip, so cutting on motion and sound instead")
+                speech = False
+        if not speech and wanted > 0:
+            moments = pick_visual(src.path, info, signals, count=wanted, title=src.title,
+                                  exclude=[old.moment for old in earlier])
         kind = "speech" if speech else "visual"
-        if not moments:
-            return outcome(False, "no usable moments found: the picture is dark, or frozen with no sound, throughout")
+        cut: list[Moment] = []
 
-        # A retry or a re-paste may pick slightly different sentences for the same
-        # idea. Those must not go out as a second, nearly identical clip.
-        earlier = _earlier_clips(src)
-        fresh = []
+        def left_after(taken: Sequence[Moment]) -> bool:
+            """Whether asking again would really give something, even with only the rules to ask."""
+            barred = [*(old.moment for old in earlier), *taken]
+            return speech_left(words, signals.duration, barred) if speech else bool(rank_windows(signals, 1, barred))
+
+        more_left = lambda: left_after(cut)
+
+        # A lost file is cut again as it was. A speech clip cannot be without its words.
+        restoring = [old.moment for old in earlier if old.lost and (old.moment.kind != "speech" or words)]
+        if not moments and not restoring:
+            if clips:
+                if wanted > 0:
+                    warn(f"this job made {len(clips)} of the {count} clips asked for, and this video has no more usable moments")
+                return outcome(True)
+            if earlier:
+                return outcome(False, _NOTHING_NEW)
+            return outcome(False, "no usable moments found: the picture is dark, or frozen with no sound, throughout")
+        if len(moments) < wanted:
+            shortfall = f"found {len(moments)} new, rather than the {wanted} asked for"
+            if left_after(moments):
+                warn(f"{shortfall}: picking only found that many, and asking again can give more")
+            else:
+                warn(f"{shortfall}: the rest of this video is already used or has nothing to cut")
+
+        # The pickers were told what to avoid. This is the last check that nothing nearly identical goes out twice.
+        restored_ids = {_clip_id(src, moment) for moment in restoring}
+        fresh = list(restoring)
         for moment in moments:
-            repeat = next((cid for cid, old in earlier if cid != _clip_id(src, moment) and clashes(moment, old)), None)
+            if _clip_id(src, moment) in restored_ids:
+                continue
+            repeat = next((old.clip_id for old in earlier if old.clip_id != _clip_id(src, moment)
+                           and clashes(moment, old.moment)), None)
             if repeat:
                 warn(f"skipped {moment.start:.1f}-{moment.end:.1f}s: it repeats clip {repeat}")
             else:
@@ -261,6 +359,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
 
         for number, moment in enumerate(fresh, 1):
             status, row_id, saved = _existing_row(src, moment)
+            if any(clip["id"] == row_id for clip in clips):
+                continue
             if status in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
                 warn(f"clip {number} is already {status.value}; left as it is")
                 continue
@@ -272,12 +372,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             if status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING) and saved["exists"]:
                 # Someone chose this exact file. Keep it rather than swap in a new render.
                 statuses.append(status)
-                clips.append({
-                    "id": row_id, "path": saved["path"], "title": saved["title"], "hook": moment.hook,
-                    "start": round(moment.start, 2), "end": round(moment.end, 2),
-                    "duration": float(saved["duration"] or 0), "score": round(moment.score, 2),
-                    "kind": moment.kind, "reason": moment.reason,
-                })
+                clips.append(_clip_view(row_id, saved["path"], saved["title"], float(saved["duration"] or 0), moment))
                 continue
 
             report(f"rendering clip {number} of {len(fresh)}")
@@ -302,8 +397,11 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                 credit = ""
                 if edit and edit.cutaways:
                     credit = credit_line((c.clip.author for c in edit.cutaways), edit.cutaways[0].clip.provider)
+                restored = _clip_id(src, moment) in restored_ids
+                # A restored clip stays with the job that made it, or a restart here would count it as owed.
+                owner = None if restored else job_id
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue, credit=credit)
+                                                    auto_queue=auto_queue, credit=credit, job_id=owner)
             except Interrupted:
                 raise
             except Exception as exc:
@@ -315,12 +413,10 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                 generate_metadata_for_video(video_id)
             except Exception as exc:  # metadata can be redone at publish time
                 log.warning("clipper: metadata failed for %s: %s", video_id, exc)
-            clips.append({
-                "id": video_id, "path": out_path, "title": moment.title, "hook": moment.hook,
-                "start": round(moment.start, 2), "end": round(moment.end, 2),
-                "duration": round(plan.duration, 1), "score": round(moment.score, 2),
-                "kind": moment.kind, "reason": moment.reason,
-            })
+            if not restored:
+                made += 1
+                cut.append(moment)
+            clips.append(_clip_view(video_id, out_path, moment.title, round(plan.duration, 1), moment))
         if failed and not clips:
             return outcome(False, "every clip failed to render")
         if not clips:
@@ -428,7 +524,7 @@ def clip_queue_job() -> dict:
                 break
             job_id, source, count, auto_queue = claimed
             try:
-                result = clip_source(source, count=count, auto_queue=auto_queue,
+                result = clip_source(source, count=count, auto_queue=auto_queue, job_id=job_id,
                                      progress=lambda stage, jid=job_id: _set_stage(jid, stage))
             except Interrupted:
                 # The app is stopping. Leave the job to run again after the restart.

@@ -299,6 +299,12 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Finished means finished.** `transform_task` short-circuits on `meta.clip_rendered`. Without that, approving
   a clip would re-render it through the crop and variation built for scraped sources. `transform_job` selects
   approved clips even though they already have a `transformed_path`, or they would stall at APPROVED.
+- **More clips.** `count` means new clips. Footage earlier clips of the source used is excluded before picking, so
+  asking again gives the next ones rather than the same ones. A job that was stopped and run
+  again finds its own clips through `meta.clip_job` and only makes what it still owes. A job that made nothing
+  is a failure, never a quiet success. `result` carries `asked`, `made`, `earlier` and `more_possible`, which comes
+  from what is really left (sentences that can still fit a clip, or unblocked windows) rather than from how many the
+  picker returned, because the AI picking two of five does not mean the video is used up.
 - **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone, and so is an
   interrupted upload, which may already be live. Only unreviewed `PENDING` and other `FAILED` rows re-render, and a
   moment that overlaps an earlier clip of the same source, including an interrupted upload, is skipped rather than
