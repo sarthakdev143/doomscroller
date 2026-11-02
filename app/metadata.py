@@ -297,9 +297,8 @@ def credit_block(
             original_title=original_title, source_credit=source_credit, changes=changes,
         ))
     # Credit the original creator, with a link back where we have one.
-    elif author:
-        display = author_name or author
-        credit = f"Credit: {display} (@{author})"
+    elif author or author_name:
+        credit = f"Credit: {author_name or author}" + (f" (@{author})" if author else "")
         if platform:
             credit += f" on {platform_name(platform)}"
         if source_url:
