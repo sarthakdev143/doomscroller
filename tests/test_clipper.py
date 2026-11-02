@@ -1828,6 +1828,11 @@ def test_other_audio_takes_the_no_speech_path(transcript):
     assert not transcript.is_english_speech
 
 
+def test_fifty_words_may_be_someone_talking_and_fewer_are_stray():
+    assert Transcript(words=[Word("w", 0.0, 0.3, 0.1)] * 50).may_be_talk
+    assert not Transcript(words=[Word("w", 0.0, 0.3, 0.1)] * 49).may_be_talk
+
+
 def test_foreign_speech_is_still_speech_but_not_english():
     assert _speech(language="hi").is_speech and not _speech(language="hi").is_english_speech
     assert _speech(language="").is_english_speech
@@ -3598,12 +3603,21 @@ def test_foreign_speech_is_warned_about_recorded_and_held_for_review(tmp_path, m
         assert video.language == "hi" and video.status == VideoStatus.PENDING
 
 
-def test_unclear_words_are_explained_rather_than_lost_silently(tmp_path, monkeypatch):
+@pytest.mark.parametrize("transcript", [
+    _speech(confidence=0.2),
+    _speech(language="", confidence=0.2),
+    Transcript(words=[Word("w", i * 5.0, i * 5.0 + 0.3, 0.95) for i in range(60)], language="en", duration=300.0),
+], ids=["unclear", "unclear-no-language", "sparse"])
+def test_a_talk_too_unclear_for_captions_is_cut_on_motion_and_waits_for_review(tmp_path, monkeypatch, transcript):
     _stub_pipeline(monkeypatch)
-    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech(confidence=0.2))
-    result = job.clip_source(_source(tmp_path, "mumble"), auto_queue=True)
-    assert result["ok"] and result["language"] == "en" and result["queued"] is True
-    assert any("too few or too unclear" in w for w in result["warnings"])
+    used = _spy_on_words(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: transcript)
+    result = job.clip_source(_source(tmp_path, f"mumble-{transcript.language}-{len(transcript.words)}"), auto_queue=True)
+    assert result["ok"] and result["kind"] == "visual" and used["words"] == 0
+    assert result["language"] == transcript.language and result["queued"] is False
+    assert any("too few or too unclear" in w and "review" in w for w in result["warnings"])
+    with session_scope() as db:
+        assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
 
 
 @pytest.mark.parametrize("transcript", [
@@ -3621,11 +3635,14 @@ def test_foreign_words_too_few_for_captions_still_record_the_language_and_wait(t
         assert video.language == "hi" and video.status == VideoStatus.PENDING
 
 
-def test_words_with_no_detected_language_do_not_hold_a_clip_back(tmp_path, monkeypatch):
+@pytest.mark.parametrize("language", ["en", ""])
+def test_a_few_stray_words_over_music_do_not_hold_a_clip_back(tmp_path, monkeypatch, language):
+    stray = Transcript(words=[Word("la", i * 2.0, i * 2.0 + 0.3, 0.4) for i in range(49)], language=language, duration=120.0)
     _stub_pipeline(monkeypatch)
-    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech(language="", confidence=0.2))
-    result = job.clip_source(_source(tmp_path, "nolang"), auto_queue=True)
-    assert result["language"] == "" and result["queued"] is True
+    monkeypatch.setattr(job, "transcribe", lambda path, info: stray)
+    result = job.clip_source(_source(tmp_path, f"stray-{language}"), auto_queue=True)
+    assert result["language"] == language and result["queued"] is True
+    assert any("too few or too unclear" in w and "review" not in w for w in result["warnings"])
 
 
 def test_a_video_with_no_words_needs_no_explanation(tmp_path, monkeypatch):

@@ -36,6 +36,8 @@ _MIN_WORDS_PER_MINUTE = 40
 _MIN_MEAN_CONFIDENCE = 0.55
 # Enough words that talk filling only part of a long video is more than a stray announcement.
 _MIN_WORDS_IN_PART = 300
+# Fewer than this is a line of lyrics or a stray announcement, however clear.
+_MIN_WORDS_OF_TALK = 50
 # Enough to tell two videos apart without reading all of a 2-hour file.
 _FINGERPRINT_BYTES = 1024 * 1024
 
@@ -77,6 +79,11 @@ class Transcript:
         # 30 minutes of talk in a 2-hour video averages too low, but its own minutes sound like talk.
         spoken_minutes = len({int(w.start // 60) for w in self.words})
         return len(self.words) >= _MIN_WORDS_IN_PART and len(self.words) / spoken_minutes >= _MIN_WORDS_PER_MINUTE
+
+    @property
+    def may_be_talk(self) -> bool:
+        """Too many words to call stray, even when they miss the bar for captions."""
+        return len(self.words) >= _MIN_WORDS_OF_TALK
 
     @property
     def is_english_speech(self) -> bool:

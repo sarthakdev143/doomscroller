@@ -319,15 +319,16 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
             # Recorded so the channel's language filter can see these clips: unknown ones pass it.
             language = transcript.language
             foreign = bool(language) and not language.lower().startswith("en")
+            hold = foreign or transcript.may_be_talk
             if transcript.is_speech:
                 warn(f"the speech is in another language ({language}). Only English gets captions and sentence cuts "
                      "for now, so these clips are cut on motion and sound with no captions, and wait for review")
             else:
                 heard = f"{len(transcript.words)} words" + (f" in another language ({language})" if foreign else "")
-                held = ", and wait for review" if foreign else ""
+                held = ", and wait for review" if hold else ""
                 warn(f"Deepgram heard {heard}, too few or too unclear for captions, "
                      f"so these clips are cut on motion and sound{held}")
-            auto_queue = auto_queue and not foreign
+            auto_queue = auto_queue and not hold
         if info.has_audio and transcript is None and not settings.deepgram_api_key:
             warn("DEEPGRAM_API_KEY is not set, so speech gets no captions")
 

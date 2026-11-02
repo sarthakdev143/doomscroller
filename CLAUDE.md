@@ -231,10 +231,12 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   candidates. Non-English words are warned about, recorded in `Video.language` and held for review, even when there
   are too few for captions, because an empty language passes the channel's language filter. Without AI both paths
   fall back to rules; without a Deepgram key every video takes the no-speech path. A key Deepgram
-  refuses (401, 402, 403) fails the job before anything is cut, and any other transcription failure keeps its
-  clips out of the publish queue: motion cuts through a talk, with no captions, must never reach the channel
-  unseen. Measured ranking is relative, so footage too dark to see, or frozen with no sound and no scene change, is
-  taken out first: a blank video fails rather than yielding the best of nothing.
+  refuses (401, 402, 403) fails the job before anything is cut. Any other transcription failure, and 50 or more
+  words too unclear or too sparse for captions, keep the clips out of the publish queue: motion cuts through a talk,
+  with no captions, must not reach the channel unseen. A few stray words over music may still queue. So may a
+  job with no Deepgram key, which cannot know what the audio is and warns instead. Measured ranking is relative, so
+  footage too dark to see, or frozen with no sound and no scene change, is taken out first: a blank video fails
+  rather than yielding the best of nothing.
 - **Links can be refused.** `ingest` reports the real reason for a failed download. When YouTube refuses a link
   (sign-in wall, bot check, 403, 429) it says so and points at the file route. `COOKIES_FROM_BROWSER` is the owner's
   own choice, documented in `.env.example`. Add nothing that works around a bot challenge: the file is the fallback.
