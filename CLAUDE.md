@@ -226,6 +226,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   non-English speech for now, is ranked on measured motion, loudness and cuts, and the AI re-ranks frame
   strips of the best candidates. Without AI both paths fall back to rules; without a Deepgram key every video
   takes the no-speech path.
+- **Links can be refused.** `ingest` reports the real reason for a failed download. When YouTube refuses a link
+  (sign-in wall, bot check, 403, 429) it says so and points at the file route. `COOKIES_FROM_BROWSER` is the owner's
+  own choice, documented in `.env.example`. Add nothing that works around a bot challenge: the file is the fallback.
 - **OpenCode is locked down on purpose** (`ai.py`). It is an agent with shell access and the user's MCP
   servers, and transcripts are untrusted text. Every call uses `--standalone` (the background service would
   ignore `OPENCODE_CONFIG_CONTENT`), all tools denied, an empty working directory, and stdin supplied or

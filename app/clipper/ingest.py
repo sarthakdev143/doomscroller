@@ -4,14 +4,21 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 from app.config import settings
 from app.scrapers.yt_dlp_scraper import YtDlpScraper
 
 log = logging.getLogger(__name__)
+
+# yt-dlp's wording when a site wants an account before it hands over a video.
+_SIGN_IN_WALL = ("confirm you", "--cookies")
+_YOUTUBE_REFUSALS = ("http error 403", "http error 429", "too many requests")
+_USE_THE_FILE = "Upload the video file instead, or paste its path on this machine."
 
 
 class IngestError(RuntimeError):
@@ -71,6 +78,25 @@ def _ydl_options(out_dir: Path) -> dict:
     return options
 
 
+def _is_youtube(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+
+
+def _download_failure(url: str, exc: Exception) -> str:
+    """The real reason in plain words. YouTube may keep refusing this machine, so the file is the way round it."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).strip().removeprefix("ERROR: ")
+    lowered = text.lower()
+    log.warning("ingest: could not download %s: %s", url, text)
+    if "no space left" in lowered:
+        return "the disk filled up during the download. Free some space and try again."
+    youtube = _is_youtube(url)
+    if any(mark in lowered for mark in _SIGN_IN_WALL) or (youtube and any(mark in lowered for mark in _YOUTUBE_REFUSALS)):
+        site = "YouTube" if youtube else "This site"
+        return f"{site} refused this link: it wants a signed-in session or thinks this machine is a bot. {_USE_THE_FILE}"
+    return f"download failed: {text[:400].rstrip('.')}. {_USE_THE_FILE}"
+
+
 def _downloaded_path(info: dict) -> Optional[str]:
     for item in info.get("requested_downloads") or []:
         path = item.get("filepath")
@@ -101,12 +127,7 @@ def _from_url(url: str) -> SourceVideo:
     except IngestError:
         raise
     except Exception as exc:
-        if "confirm you" or "--cookies" in str(exc):
-            raise IngestError(
-                "YouTube wants a signed-in session for this download. Set "
-                "COOKIES_FROM_BROWSER=chrome (or firefox) in .env, or download the video and pass its file path."
-            ) from exc
-        raise IngestError(f"download failed: {exc}") from exc
+        raise IngestError(_download_failure(url, exc)) from exc
     path = _downloaded_path(info)
     if path is None:
         raise IngestError("download finished but the file is missing")
