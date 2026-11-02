@@ -49,10 +49,24 @@ _HOOK_WORDS = {
     "stop", "wrong", "nobody", "everyone", "actually", "imagine", "you", "your",
 }
 _MAX_TITLE_CHARS = 90
+_MAX_SPOKEN_TITLE_CHARS = 70
+_MIN_CLAUSE_CHARS = 20
 _MAX_HOOK_WORDS = 7
 _MAX_DESCRIPTION_CHARS = 400
 _MAX_TAGS = 8
 _FRAMES_PER_CANDIDATE = 4
+# Natural speech, but not how a title starts. "So far..." and "So what..." keep theirs.
+_SPOKEN_OPENER = re.compile(
+    r"^(?:(?:and|but|um|uh|okay|ok|yeah|so(?!\s+(?:far|much|many|long|what|that)\b)|well(?=,))[,\s]+)+",
+    re.IGNORECASE,
+)
+# A title cut short should not stop on one of these.
+_DANGLING_WORDS = {
+    "a", "an", "the", "and", "or", "but", "so", "of", "to", "in", "on", "at", "for", "with", "by", "from", "as",
+    "if", "than", "then", "that", "which", "who", "because", "about", "is", "are", "was", "were", "be", "it", "its",
+    "this", "these", "those", "their", "his", "her", "my", "your", "our", "i", "we", "you", "they", "he", "she",
+    "do", "does", "did", "have", "has", "had", "not", "will", "would", "can", "could", "should",
+}
 # A clip's edge may move this far to land on a scene change.
 _SNAP_WINDOW_SEC = 3.0
 
@@ -131,11 +145,26 @@ def _cut_on_word(text: str, limit: int) -> str:
 
 def clean_title(raw: object) -> str:
     text = re.sub(r"\s+", " ", str(raw or "")).strip().strip('"')
-    return re.sub(r"\s*#\S+", "", text)[:_MAX_TITLE_CHARS].strip()
+    return _cut_on_word(re.sub(r"\s*#\S+", "", text).strip(), _MAX_TITLE_CHARS)
 
 
 def clean_hook(raw: object) -> str:
     return " ".join(str(raw or "").split()[:_MAX_HOOK_WORDS]).strip().strip('"')
+
+
+def _title_from_speech(sentence: str) -> str:
+    """A title from a spoken line when no AI wrote one, rather than a line that trails off."""
+    text = clean_title(sentence)
+    text = _SPOKEN_OPENER.sub("", text) or text
+    if len(text) > _MAX_SPOKEN_TITLE_CHARS:
+        text = _cut_on_word(text, _MAX_SPOKEN_TITLE_CHARS)
+        clause = re.split(r"[,;:]\s| - ", text)[0]
+        words = (clause if len(clause) >= _MIN_CLAUSE_CHARS else text).split()
+        while len(words) > 1 and words[-1].strip(",;:-").lower() in _DANGLING_WORDS:
+            words.pop()
+        text = " ".join(words)
+    text = text.rstrip(" .,;:-")
+    return text[:1].upper() + text[1:]
 
 
 def clean_description(raw: object) -> str:
@@ -270,8 +299,8 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
         start, end = _bounds(fitted[0], fitted[1], sentences, limit)
         spoken = sentences[fitted[0]:fitted[1] + 1]
         moments.append(Moment(
-            start=start, end=end,
-            title=clean_title(clip.get("title")), hook=clean_hook(clip.get("hook")),
+            start=start, end=end, hook=clean_hook(clip.get("hook")),
+            title=clean_title(clip.get("title")) or clean_hook(clip.get("hook")) or _title_from_speech(spoken[0].text),
             description=clean_description(clip.get("description")) or _spoken_description(spoken),
             tags=clean_tags(clip.get("tags")),
             reason=str(clip.get("why") or "")[:300], score=score, kind="speech",
@@ -299,7 +328,7 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
         finished = 1.0 if _is_finished(sentences[fitted[1]].text) else 0.0
         moments.append(Moment(
             start=a, end=b,
-            title=clean_title(sentences[first].text),
+            title=_title_from_speech(sentences[first].text),
             hook=clean_hook(sentences[first].text),
             description=_spoken_description(sentences[fitted[0]:fitted[1] + 1]),
             reason="rule-based: strong opening line and delivery",
@@ -412,5 +441,6 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         rated.append(moment)
     chosen = _dedupe(rated, count) if rated else candidates[:count]
     for number, moment in enumerate(chosen, 1):
-        moment.title = moment.title or clean_title(f"{title or 'Clip'} - part {number}")
+        base = _cut_on_word(clean_title(title) or "Clip", _MAX_TITLE_CHARS - len(f" - part {number}"))
+        moment.title = moment.title or f"{base} - part {number}"
     return chosen

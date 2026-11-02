@@ -104,7 +104,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
         video.source_url = src.url or Path(src.path).name
         video.author = src.author
         video.author_name = src.author_name
-        video.title = moment.title or src.title or "Clip"
+        video.title = moment.title or moment.hook or src.title or "Clip"
         video.description = description
         video.language = language
         video.keywords = list(moment.tags) + list(src.keywords)

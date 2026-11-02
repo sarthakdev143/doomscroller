@@ -141,6 +141,40 @@ def test_a_long_description_is_cut_on_a_word():
     assert len(text) <= 400 and text.endswith(" word")
 
 
+def test_a_long_title_is_cut_on_a_word():
+    title = moments.clean_title("xx" + "word " * 40)
+    assert len(title) <= 90 and title.endswith(" word")
+
+
+def test_sibling_clips_of_a_long_titled_video_keep_their_part_numbers(monkeypatch):
+    monkeypatch.setattr(ai, "available", lambda: False)
+    picked = moments.pick_visual("x.mp4", INFO, _signals(), count=2, title="A very long video title " * 5)
+    assert [m.title[-6:] for m in picked] == ["part 1", "part 2"]
+
+
+@pytest.mark.parametrize("spoken,title", [
+    ("So I think what people really do not understand about this whole thing is that the numbers are wrong.",
+     "I think what people really do not understand about this whole thing"),
+    ("Why does heat kill more people than floods?", "Why does heat kill more people than floods?"),
+    ("and the heat is only getting worse.", "The heat is only getting worse"),
+    ("Well, nobody told them.", "Nobody told them"),
+    ("So far nothing has worked.", "So far nothing has worked"),
+    ("We measured it every summer, and after a decade of that the results were impossible to ignore.",
+     "We measured it every summer"),
+])
+def test_rule_based_titles_read_like_titles(spoken, title):
+    assert moments._title_from_speech(spoken) == title
+
+
+def test_ai_that_omits_a_title_gets_the_hook_or_the_clips_opening(monkeypatch):
+    reply = {"clips": [{"first": 2, "last": 8, "hook": "Why it matters", "score": 90}]}
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: reply)
+    assert moments.pick_speech(_long_transcript(), _signals(300), count=1)[0].title == "Why it matters"
+    reply["clips"][0].pop("hook")
+    title = moments.pick_speech(_long_transcript(), _signals(300), count=1)[0].title
+    assert title == "Sentence number 2 says something rather useful right here"
+
+
 @pytest.mark.parametrize("bad", [
     {"clips": [{"first": 999, "last": 1000}]},
     {"clips": [{"first": "x", "last": 2}]},
