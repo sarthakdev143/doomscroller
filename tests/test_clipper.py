@@ -2282,6 +2282,53 @@ def test_job_that_made_nothing_is_not_a_success_in_the_queue(tmp_path, monkeypat
         assert row.status == "failed" and "nothing new" in row.error
 
 
+def test_rejected_motion_clip_does_not_block_a_speech_clip_of_that_footage(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [Moment(100, 118, title="Motion", kind="visual")])
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    first = job.clip_source(_source(tmp_path, "outage"))
+    with session_scope() as db:
+        db.get(Video, first["clips"][0]["id"]).status = VideoStatus.REJECTED
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(105, 119, title="Talk", kind="speech")])
+    result = job.clip_source(_source(tmp_path, "outage"))
+    assert result["ok"] and [c["title"] for c in result["clips"]] == ["Talk"]
+    with session_scope() as db:
+        assert db.get(Video, first["clips"][0]["id"]).status == VideoStatus.REJECTED
+
+
+def test_rejected_rule_based_clip_does_not_block_an_ai_pick(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(10, 40, title="Rules", kind="speech", reason=f"{moments.RULE_BASED}: x")])
+    first = job.clip_source(_source(tmp_path, "rules"))
+    with session_scope() as db:
+        db.get(Video, first["clips"][0]["id"]).status = VideoStatus.REJECTED
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(15, 45, title="AI", kind="speech", reason="payoff")])
+    result = job.clip_source(_source(tmp_path, "rules"))
+    assert [c["title"] for c in result["clips"]] == ["AI"]
+
+
+def test_rejecting_a_good_clip_still_rules_out_its_footage(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(10, 40, title="First", kind="speech", reason="payoff")])
+    first = job.clip_source(_source(tmp_path, "seen"))
+    with session_scope() as db:
+        db.get(Video, first["clips"][0]["id"]).status = VideoStatus.REJECTED
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(15, 45, title="Second", kind="speech", reason="payoff")])
+    result = job.clip_source(_source(tmp_path, "seen"))
+    assert result["clips"] == [] and any("repeats clip" in w for w in result["warnings"])
+
+
+def test_unreviewed_motion_clip_still_blocks_until_someone_rejects_it(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [Moment(100, 118, title="Motion", kind="visual")])
+    job.clip_source(_source(tmp_path, "unseen"))
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(105, 119, title="Talk", kind="speech")])
+    result = job.clip_source(_source(tmp_path, "unseen"))
+    assert result["clips"] == [] and any("repeats clip" in w for w in result["warnings"])
+
+
 def test_failed_clip_renders_again(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     first = job.clip_source(_source(tmp_path, "refail"))

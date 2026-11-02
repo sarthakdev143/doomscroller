@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
@@ -20,7 +21,7 @@ from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch, too_short
 from .media import Interrupted, MediaError, probe, require_tools
-from .moments import Moment, clashes, pick_speech, pick_visual
+from .moments import RULE_BASED, Moment, clashes, pick_speech, pick_visual
 from .render import HEIGHT, WIDTH, render_moment
 from .signals import analyse
 from .transcribe import DeepgramRefused, TranscribeError, transcribe
@@ -49,8 +50,25 @@ def _find_row(db, src: SourceVideo, moment: Moment) -> Optional[Video]:
     ).scalar_one_or_none()
 
 
-def _earlier_clips(src: SourceVideo) -> list[tuple[str, Moment]]:
-    """Clips already made from this source. A rejected one counts: that footage was seen."""
+@dataclass(frozen=True)
+class _EarlierClip:
+    clip_id: str
+    moment: Moment
+    status: VideoStatus
+
+    def blocks(self, kind: str) -> bool:
+        """Whether this clip rules out a new clip of its footage. A rejected one counts: that footage was seen.
+
+        Not when the rejected clip came from a worse run, like motion cuts through a talk during a
+        Deepgram outage. That says nothing about a proper cut of the same footage.
+        """
+        if self.status != VideoStatus.REJECTED:
+            return True
+        return self.moment.kind == kind and not self.moment.reason.startswith(RULE_BASED)
+
+
+def _earlier_clips(src: SourceVideo) -> list[_EarlierClip]:
+    """Clips already made from this source."""
     with session_scope() as db:
         rows = db.execute(
             select(Video).where(
@@ -63,7 +81,9 @@ def _earlier_clips(src: SourceVideo) -> list[tuple[str, Moment]]:
         for row in rows:
             meta = row.meta or {}
             if meta.get("clip_parent") == src.source_id and "clip_start" in meta:
-                earlier.append((row.source_id, Moment(meta["clip_start"], meta["clip_end"])))
+                moment = Moment(meta["clip_start"], meta["clip_end"], kind=meta.get("clip_kind", "visual"),
+                                reason=meta.get("clip_reason") or "")
+                earlier.append(_EarlierClip(row.source_id, moment, row.status))
         return earlier
 
 
@@ -224,7 +244,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         earlier = _earlier_clips(src)
         fresh = []
         for moment in moments:
-            repeat = next((cid for cid, old in earlier if cid != _clip_id(src, moment) and clashes(moment, old)), None)
+            repeat = next((old.clip_id for old in earlier if old.clip_id != _clip_id(src, moment)
+                           and clashes(moment, old.moment) and old.blocks(moment.kind)), None)
             if repeat:
                 warn(f"skipped {moment.start:.1f}-{moment.end:.1f}s: it repeats clip {repeat}")
             else:

@@ -31,6 +31,7 @@ from .transcribe import Word
 
 log = logging.getLogger(__name__)
 
+RULE_BASED = "rule-based"
 _SENTENCE_END = (".", "?", "!")
 _CLOSERS = "\"')]}\u201d\u2019"
 # Periods that do not end a sentence. "no." stays out: it usually ends one.
@@ -282,7 +283,7 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
             start=a, end=b,
             title=clean_title(sentences[first].text),
             hook=clean_hook(sentences[first].text),
-            reason="rule-based: strong opening line and delivery",
+            reason=f"{RULE_BASED}: strong opening line and delivery",
             score=_opening_strength(sentences[first].text) + 0.5 * energy + finished,
             kind="speech",
         ))
