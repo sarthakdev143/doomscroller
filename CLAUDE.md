@@ -332,7 +332,7 @@ Job ids are the contract for `POST /scheduler/run/{job_id}` and the dashboard si
 |----|----------|-------|
 | `scrape` | `SCRAPE_INTERVAL_HOURS` | loops up to 5 batches until `SCRAPE_TARGET_PENDING` pending exist |
 | `discovery` | `DISCOVERY_INTERVAL_HOURS` | only registered when `AUTO_DISCOVERY=true` |
-| `auto_approve` | 15 min | no-ops unless `AUTO_APPROVE=true`; honours the veto window |
+| `auto_approve` | 15 min | no-ops unless `AUTO_APPROVE=true`; honours the veto window; leaves every rendered clip for a person |
 | `transform` | 1 h | batches 3 APPROVED videos |
 | `publish` | `24 / UPLOADS_PER_DAY` h | only registered when `ENABLE_PUBLISH=true`; no-ops unless `AUTO_PUBLISH=true` |
 | `clip_queue` | 5 min | cuts queued long videos into clips, one at a time |
