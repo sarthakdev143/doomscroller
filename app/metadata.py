@@ -289,8 +289,9 @@ def credit_block(
     author = (author or "").lstrip("@").strip()
     source_credit = _fit_bytes(" ".join((source_credit or "").split()), _SOURCE_CREDIT_MAX_BYTES)
     license_ = parse_license(license, license_url)
+    licensed = bool(license_ and license_.statement)
     blocks: list[str] = []
-    if license_:
+    if licensed:
         blocks.append(_licensed_credit(
             license_, author=author, author_name=author_name, source_url=source_url, platform=platform,
             original_title=original_title, source_credit=source_credit, changes=changes,
@@ -314,7 +315,7 @@ def credit_block(
         if source_url:
             credit += f"\n{source_url}"
         blocks.append(credit)
-    if source_credit and not license_:
+    if source_credit and not licensed:
         blocks.append(source_credit)
     if stock_credit:
         blocks.append(_fit_bytes(stock_credit, _SOURCE_CREDIT_MAX_BYTES))

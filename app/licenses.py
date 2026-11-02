@@ -40,6 +40,10 @@ _PD_LINKS = (
     ("mark", "creativecommons.org/publicdomain/mark"),
     ("plain", "creativecommons.org/licenses/publicdomain"),
 )
+_STANDARD = re.compile(r"standard (?:youtube )?license")
+# Values that fill a field without saying anything, so only the link can tell us more.
+_PLACEHOLDER = re.compile(r"none|unknown|n/?a|not (?:specified|set|available)|-+")
+_RIGHTS_RESERVED = re.compile(r"\ball[\s-]rights[\s-]reserved\b|^(?:\u00a9|copyright)|^(?:private|proprietary)$")
 _REVIEW = "so clips wait for review"
 
 
@@ -47,8 +51,8 @@ _REVIEW = "so clips wait for review"
 class SourceLicense:
     name: str
     url: str = ""
-    kind: str = "other"  # attribution | share_alike | restricted | public_domain | us_government | other
-    statement: str = ""  # the line for the description
+    kind: str = "other"  # attribution | share_alike | restricted | public_domain | us_government | reserved | other
+    statement: str = ""  # the line for the description; empty if it grants nothing worth stating
     note: str = ""  # why a person should look first; empty if a clip may go straight out
 
     @property
@@ -141,8 +145,13 @@ def parse_license(raw: object, url: object = "") -> Optional[SourceLicense]:
         # Some extractors give the licence's address as its name.
         link, label = link or label, ""
     text = label.lower()
-    if not text and not link or "standard youtube license" in text:
+    if _PLACEHOLDER.fullmatch(text):
+        label = text = ""
+    if not text and not link or _STANDARD.fullmatch(text):
         return None
     name = label or link
+    if _RIGHTS_RESERVED.search(text):
+        # Quoting this in a description would read as if it were a licence for the clip.
+        return SourceLicense(name, link, "reserved", "", "offers no reuse without permission")
     return _public_domain(text, link) or _creative_commons(text, link) or SourceLicense(
         name, link, "other", _with_link(f"License: {name}", link if label else ""), "was not recognised")

@@ -43,13 +43,47 @@ def test_licenses_are_recognised(raw, name, url, kind):
     assert (license_.name, license_.url, license_.kind) == (name, url, kind)
 
 
-@pytest.mark.parametrize("raw", ["", None, "   ", "Standard YouTube License"])
+# Real values from yt-dlp's extractors, among others.
+@pytest.mark.parametrize("raw", [
+    "", None, "   ", "Standard YouTube License", "Standard License", "None", "none", "Unknown", "N/A", "-", "Not specified",
+])
 def test_no_open_license_means_none(raw):
     assert parse_license(raw) is None
 
 
+def test_a_placeholder_label_does_not_hide_what_the_link_says():
+    assert parse_license("Unknown", "https://creativecommons.org/licenses/by/4.0/").name == "CC BY 4.0"
+    assert parse_license("Standard YouTube License", "https://creativecommons.org/licenses/by/4.0/") is None
+
+
+@pytest.mark.parametrize("raw,link", [
+    ("All rights reserved", ""), ("all-rights-reserved", ""), ("All Rights Reserved.", ""),
+    ("Copyrighted (contact publisher)", ""), ("PRIVATE", ""), ("Attribution required, all rights reserved", ""),
+    ("All rights reserved", "https://creativecommons.org/licenses/by/4.0/"),
+    ("Attribution required, all rights reserved", "https://creativecommons.org/licenses/by/4.0/"),
+])
+def test_reserved_rights_wait_for_review_and_are_not_quoted_as_a_license(raw, link):
+    license_ = parse_license(raw, link)
+    assert license_.kind == "reserved" and license_.needs_review and license_.name == raw
+    assert license_.notice == f"source license: {raw} offers no reuse without permission, so clips wait for review"
+    credit = credit_block(license=raw, license_url=link, author="jane", author_name="Jane",
+                          source_url="https://x/1", platform="soundcloud", original_title="T", changes="cut")
+    assert credit == "Credit: Jane (@jane) on Soundcloud\nhttps://x/1"
+
+
+@pytest.mark.parametrize("raw", ["None", "Unknown", "-"])
+def test_a_placeholder_label_gets_an_ordinary_credit(raw):
+    credit = credit_block(license=raw, author="jane", author_name="Jane", source_url="https://x/1", platform="soundcloud")
+    assert credit == "Credit: Jane (@jane) on Soundcloud\nhttps://x/1"
+
+
+def test_a_reserved_sources_own_credit_text_is_still_carried():
+    assert credit_block(license="All rights reserved", author="bob", source_credit="Used with permission.") == (
+        "Credit: bob (@bob)\n\nUsed with permission.")
+
+
 @pytest.mark.parametrize("raw", [
-    "All rights reserved", "Open Government Licence v3.0", "Attribution required, all rights reserved",
+    "Some rights reserved", "Open Government Licence v3.0",
     "Licensed by Getty", "Creative Commons", "No known copyright restrictions",
     # Ported licences have their own legal text, so the usual link would be wrong.
     "CC BY-SA 3.0 de", "CC BY 3.0 IGO",
@@ -76,8 +110,6 @@ _CC_BY_4 = "https://creativecommons.org/licenses/by/4.0/"
     ("", "https://creativecommons.org/licenses/by-sa/3.0/de/deed.en"),
     # A label and a link that disagree.
     ("Personal use only, no commercial use", _CC_BY_4),
-    ("All rights reserved", _CC_BY_4),
-    ("Attribution required, all rights reserved", _CC_BY_4),
     ("Some rights reserved", _CC_BY_4),
     ("Public domain", _CC_BY_4),
     ("CC0", _CC_BY_4),

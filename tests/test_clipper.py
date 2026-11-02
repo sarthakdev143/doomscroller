@@ -2445,7 +2445,7 @@ def test_a_sources_license_fields_reach_the_credit(tmp_path, monkeypatch):
     assert "Licensed under CC BY-SA 4.0" in description
 
 
-@pytest.mark.parametrize("license_", ["CC BY-NC 4.0", "CC BY-ND 4.0", "CC BY-SA 4.0", "Some Unknown Terms"])
+@pytest.mark.parametrize("license_", ["CC BY-NC 4.0", "CC BY-ND 4.0", "CC BY-SA 4.0", "Some Unknown Terms", "all-rights-reserved"])
 def test_a_license_needing_a_decision_holds_clips_for_review(tmp_path, monkeypatch, license_):
     _stub_pipeline(monkeypatch)
     result = job.clip_source(_licensed_source(tmp_path, f"hold{license_}", license_), auto_queue=True)
