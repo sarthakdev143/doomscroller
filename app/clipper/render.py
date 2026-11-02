@@ -46,6 +46,10 @@ _VISUAL_PUNCH_SEC = 1.2
 # would lose it, so keep the whole picture over a blurred fill.
 _WIDE_SPREAD = 0.22
 _AUDIO_EDGE_FADE = 0.008
+# How the clip's sound ends. A speech clip stops on a finished sentence and needs only
+# the edge taken off, while music or ambience in a visual clip has no natural stop.
+_END_FADE_SEC = 0.15
+_VISUAL_END_FADE_SEC = 0.5
 # Decode from this far before the clip: some containers do not seek to keyframes.
 _PRE_ROLL_SEC = 10.0
 _SHORTFALL_LIMIT_SEC = 0.5
@@ -83,6 +87,7 @@ class ClipPlan:
     anchor_y: float = 0.5
     has_sfx: bool = False
     broll: tuple[tuple[float, float, str, float], ...] = ()  # output time, seconds, path, offset
+    end_fade: float = 0.0
 
 
 def _piecewise(pieces: Sequence[tuple[float, float]]) -> str:
@@ -287,6 +292,7 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         anchor_y=_FACE_ANCHOR if edit else 0.5,
         has_sfx=bool(edit) and info.has_audio and settings.clip_sfx,
         broll=_broll_shots(edit) if edit else (),
+        end_fade=_VISUAL_END_FADE_SEC if moment.kind == "visual" else _END_FADE_SEC,
     )
 
 
@@ -368,15 +374,18 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
             head = "[atempoed]"
         # loudnorm emits large irregular blocks, so renumber them or -t cuts one off.
         normalised = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB"
+        # Last of all: an effect still ringing at the end would stop dead otherwise.
+        fade_seconds = min(plan.end_fade, plan.duration)
+        fade = f",afade=t=out:st={plan.duration - fade_seconds:.4f}:d={fade_seconds:.4f}" if fade_seconds > 0 else ""
         if plan.has_sfx:
             # Effects go on after the voice is levelled, or a quiet recording would come
             # out with the thuds louder than the speech. level=0 stops the limiter
             # raising everything back up.
             parts.append(f"{head}{normalised}[voice]")
             parts.append("[voice][2:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-                         "alimiter=limit=0.84:attack=2:release=40:level=0:latency=1,asetpts=N/SR/TB[aout]")
+                         f"alimiter=limit=0.84:attack=2:release=40:level=0:latency=1,asetpts=N/SR/TB{fade}[aout]")
         else:
-            parts.append(f"{head}{normalised}[aout]")
+            parts.append(f"{head}{normalised}{fade}[aout]")
     return ";".join(parts)
 
 

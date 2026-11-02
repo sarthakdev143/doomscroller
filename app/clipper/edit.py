@@ -46,6 +46,8 @@ _MIN_BEAT_GAP_SEC = 2.5
 _FIRST_BEAT_SEC = 3.0
 _RULE_BEAT_GAP_SEC = 5.0
 _MIN_KEPT_SEC = 12.0
+# On top of a moment's own padding, so its last word has room to ring out before the end fade.
+_END_ROOM_SEC = 0.20
 # Open on the speaker so viewers know whose voice this is, and end on them too.
 _FIRST_CUTAWAY_SEC = 2.5
 _LAST_CUTAWAY_MARGIN_SEC = 1.5
@@ -435,9 +437,13 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
     return warnings
 
 
-def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> EditPlan:
+def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "",
+               source_end: Optional[float] = None) -> EditPlan:
     """Decide the edit for one speech moment. Always returns a usable plan."""
     inside = [w for w in words if w.end > moment.start and w.start < moment.end]
+    # Stopping short of the next word, which has no caption here and may open another clip.
+    next_word = next((w.start for w in words if w.start >= moment.end), math.inf)
+    end = min(moment.end + _END_ROOM_SEC, next_word, math.inf if source_end is None else source_end)
     sentences = build_sentences(inside)
     reply = ai.ask_json(_edit_prompt(sentences, title)) if sentences else None
     keep = _reply_keep(reply, sentences)
@@ -450,7 +456,7 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
                 for i in range(s.first_word, s.last_word + 1) if i not in skip]
 
     def segments_for(indices: Sequence[int]) -> list[Segment]:
-        return edit_segments(inside, indices, gap, start=moment.start, end=moment.end)
+        return edit_segments(inside, indices, gap, start=moment.start, end=end)
 
     every_sentence = [s.index for s in sentences]
     kept = indices_for(keep, drop)

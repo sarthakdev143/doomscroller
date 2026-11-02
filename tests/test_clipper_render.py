@@ -14,7 +14,7 @@ import pytest
 
 from app.clipper import ai, job, moments, timeline
 from app.clipper.broll import StockClip
-from app.clipper.edit import CARD, PUNCH, STAT, Beat, Cutaway, EditPlan
+from app.clipper.edit import CARD, PUNCH, STAT, Beat, Cutaway, EditPlan, build_edit
 from app.clipper.ingest import SourceVideo
 from app.clipper.media import MediaError, probe, read_ffmpeg
 from app.clipper.moments import Moment
@@ -479,6 +479,58 @@ def test_landscape_stock_clip_is_cropped_to_fill_the_frame(tmp_path):
     frame = _still_frames(out)[index]
     assert frame[40:200, :].mean() > 200 and frame[1700:1900, :].mean() > 200, "no bars at top or bottom"
     assert frame[900:1000, :10].mean() > 200 and frame[900:1000, -10:].mean() > 200, "no bars at the sides"
+
+
+def _end_levels(path):
+    """dBFS of each of the last five 20ms windows, oldest first, and of the seconds before them."""
+    audio = np.frombuffer(read_ffmpeg(["-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]), np.float32)
+    def level(piece):
+        return 20 * np.log10(np.sqrt((piece ** 2).mean()) + 1e-9)
+    return [level(audio[-960 * i: -960 * (i - 1) or None]) for i in range(5, 0, -1)], level(audio[-48000 * 3:-48000])
+
+
+def _tone_source(path, seconds=20):
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", f"color=c=gray:s=540x960:r=30:d={seconds}",
+                    "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={seconds}",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)],
+                   check=True, capture_output=True)
+
+
+def _assert_fades_out(path):
+    levels, body = _end_levels(path)
+    assert all(later < earlier for earlier, later in zip(levels, levels[1:])), levels
+    assert levels[-1] < body - 20, f"{levels} against {body}"
+
+
+def test_visual_clip_fades_out_at_the_end(tmp_path):
+    source = tmp_path / "tone.mp4"
+    _tone_source(source)
+    info = probe(str(source))
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), Moment(2.0, 18.0, kind="visual"), [], str(out))
+    _assert_valid(str(out), plan.duration)
+    _assert_fades_out(out)
+    audio = np.frombuffer(read_ffmpeg(["-i", str(out), "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]), np.float32)
+    half = audio[-int(48000 * 0.27):-int(48000 * 0.23)]
+    _levels, body = _end_levels(out)
+    assert 20 * np.log10(np.sqrt((half ** 2).mean())) > body - 12, "half way through a long fade it is still audible"
+
+
+def test_speech_clip_ends_on_a_finished_word_and_fades(tmp_path, monkeypatch):
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
+    source = tmp_path / "tone.mp4"
+    _tone_source(source)
+    info = probe(str(source))
+    words = [Word("word.", 1.0 + i * 0.4, 1.35 + i * 0.4, 0.99) for i in range(30)]
+    moment = Moment(1.0, words[-1].end + 0.1, kind="speech")
+    edit = build_edit(moment, words, source_end=info.duration)
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), moment, words, str(out), edit=edit)
+    _assert_valid(str(out), plan.duration)
+    _assert_fades_out(out)
+    after_last_word = plan.duration - edit.to_output(words[-1].end)
+    assert 0.2 < after_last_word < 0.3, "room to ring out, with the fade after the word has finished"
 
 
 def test_edit_works_without_any_audio(tmp_path):

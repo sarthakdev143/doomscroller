@@ -13,6 +13,8 @@ Segment = tuple[float, float]
 
 LEAD_IN_SEC = 0.06
 TAIL_SEC = 0.10
+# After the very last word, so the end of the clip can fade without touching the word.
+END_TAIL_SEC = 0.30
 _MIN_SEGMENT_SEC = 0.25
 # Only pauses this short may be kept in order to join a tiny island to its neighbour.
 _MAX_JOINED_GAP_SEC = 0.9
@@ -90,6 +92,8 @@ def edit_segments(words: Sequence, kept: Sequence[int], max_gap: float, *,
                 segments[-1][1] = min(segments[-1][1], words[previous + 1].start)
             segments.append([begin, word.end + TAIL_SEC])
         previous = index
+    if segments and previous is not None:
+        segments[-1][1] = words[previous].end + END_TAIL_SEC
     if segments and previous is not None and previous + 1 < len(words):
         segments[-1][1] = min(segments[-1][1], words[previous + 1].start)
     # Padding must not reach words outside the moment, which have no captions.

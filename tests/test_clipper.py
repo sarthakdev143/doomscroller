@@ -569,6 +569,43 @@ def test_padding_stays_inside_the_moment():
     assert segments[0][0] >= 14.40 and segments[-1][1] <= 20.44
 
 
+def test_the_last_word_gets_room_to_ring_out():
+    words = [Word("one", 1.0, 1.3), Word("two", 1.35, 1.7)]
+    assert timeline.edit_segments(words, [0, 1], 0.12)[-1][1] == pytest.approx(2.0, abs=1 / 30)
+
+
+def test_room_after_the_last_word_never_reaches_the_next_one():
+    words = [Word("one", 1.0, 1.3), Word("two", 1.45, 1.7)]
+    assert timeline.edit_segments(words, [0], 0.12)[-1][1] <= 1.45 + 1 / 30
+
+
+def test_edit_ends_on_the_last_kept_word_with_room_after_it(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    last = words[-1]
+    edit = build_edit(Moment(10.0, last.end + 0.1), words)
+    assert edit.segments[-1][1] == pytest.approx(last.end + 0.3, abs=1 / 30)
+
+
+def test_room_after_a_moment_stops_short_of_the_next_clips_first_word(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    next_word = Word("Next", words[-1].end + 0.15, words[-1].end + 0.4, 0.99)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words + [next_word])
+    assert edit.segments[-1][1] <= next_word.start + 1 / 30
+    assert next_word not in edit.words
+
+
+def test_room_after_a_moment_stops_at_the_end_of_the_source(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    end = words[-1].end + 0.1
+    assert build_edit(Moment(10.0, end), words, source_end=end).segments[-1][1] == pytest.approx(end, abs=1 / 30)
+
+
 def test_removed_word_always_cuts_even_with_no_pause_around_it():
     words = [Word("one", 1.0, 1.3), Word("um", 1.3, 1.5), Word("two", 1.5, 1.8)]
     segments = timeline.edit_segments(words, [0, 2], 0.12)
@@ -1655,6 +1692,44 @@ def test_edit_plan_changes_the_graph(monkeypatch):
     assert plan.duration == pytest.approx(4.0 / 1.12)
     assert "setpts=PTS/1.12" in graph and "atempo=1.12" in graph
     assert "[2:a]amix" in graph and "drawbox=x=0:y=0" in graph and "sin(t*75)" in graph
+
+
+def _end_fade(graph):
+    fades = [piece for piece in graph.replace("[", ",").split(",") if piece.startswith("afade=t=out:st=") and ":d=0.008" not in piece]
+    assert len(fades) == 1
+    start, seconds = fades[0].removeprefix("afade=t=out:st=").split(":d=")
+    return float(start), float(seconds)
+
+
+def test_speech_clip_fades_out_over_the_voice_and_the_effects():
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=_words("a b", start=11.0), segments=[(11.0, 16.0)], speed=1.12)
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=True, edit=edit)
+    graph = render.build_filtergraph(plan, INFO, 1.0)
+    assert plan.has_sfx
+    start, seconds = _end_fade(graph)
+    assert seconds == pytest.approx(0.15) and start + seconds == pytest.approx(plan.duration, abs=0.001)
+    assert graph.index("alimiter") < graph.index(f"afade=t=out:st={start:.4f}") < graph.index("[aout]")
+
+
+def test_visual_clip_gets_a_longer_fade_as_no_sentence_ends_it():
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), INFO, has_graphics=False)
+    graph = render.build_filtergraph(plan, INFO, 1.0)
+    start, seconds = _end_fade(graph)
+    assert seconds == pytest.approx(0.5) and start + seconds == pytest.approx(plan.duration, abs=0.001)
+    assert graph.index("loudnorm") < graph.index(f"afade=t=out:st={start:.4f}") < graph.index("[aout]")
+
+
+def test_clip_shorter_than_its_fade_does_not_start_before_zero():
+    plan = render.plan_clip(Moment(10, 10.3, kind="visual"), [], _signals(), INFO, has_graphics=False)
+    start, seconds = _end_fade(render.build_filtergraph(plan, INFO, 1.0))
+    assert start == 0.0 and seconds == pytest.approx(plan.duration, abs=0.04)
+
+
+def test_silent_clip_has_no_end_fade():
+    silent = MediaInfo(120.0, 1280, 720, 30.0, False)
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), silent, has_graphics=False)
+    assert "afade" not in render.build_filtergraph(plan, silent, 1.0)
 
 
 def test_crop_position_is_held_inside_each_frame():
