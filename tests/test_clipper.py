@@ -164,6 +164,78 @@ def test_rule_based_clips_never_repeat_footage(monkeypatch):
         assert not any(moments.clashes(a, b) for b in picked[index + 1:])
 
 
+def _used_span(words, first, last):
+    """An earlier clip of these sentences, with the padding a real one has."""
+    sentences = build_sentences(words)
+    start, end = moments._bounds(first, last, sentences, 300.0)
+    return Moment(start, end, kind="speech")
+
+
+def _ai_clip(first, last):
+    return {"first": first, "last": last, "title": "T", "hook": "H", "score": 80, "why": "good"}
+
+
+def test_ai_pick_of_used_sentences_is_dropped(monkeypatch):
+    words = _long_transcript()
+    used = _used_span(words, 2, 8)
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"clips": [_ai_clip(2, 8), _ai_clip(12, 18)]})
+    picked = moments.pick_speech(words, _signals(300), count=2, exclude=[used])
+    assert len(picked) == 1
+    assert not moments.clashes(picked[0], used)
+
+
+def test_ai_range_stops_short_of_a_used_sentence(monkeypatch):
+    words = _long_transcript()
+    sentences = build_sentences(words)
+    used = _used_span(words, 16, 22)
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"clips": [_ai_clip(8, 20)]})
+    picked = moments.pick_speech(words, _signals(300), count=1, exclude=[used])
+    assert len(picked) == 1
+    assert picked[0].start < sentences[9].start and picked[0].end <= used.start
+    assert not moments.clashes(picked[0], used)
+
+
+def test_short_range_does_not_grow_into_a_used_sentence():
+    words = _long_transcript()
+    sentences = build_sentences(words)
+    used = {s.index for s in sentences if s.index >= 3}
+    assert moments._fit_range(0, 0, sentences, words, 300.0, used) is None
+    assert moments._fit_range(0, 0, sentences, words, 300.0) is not None
+
+
+def test_sentence_right_after_an_earlier_clip_is_not_a_clash(monkeypatch):
+    words = _long_transcript()
+    used = _used_span(words, 2, 8)
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"clips": [_ai_clip(9, 15)]})
+    picked = moments.pick_speech(words, _signals(300), count=1, exclude=[used])
+    assert len(picked) == 1
+    assert not moments.clashes(picked[0], used)
+
+
+def test_prompt_leaves_out_used_sentences_and_keeps_the_numbers():
+    words = _long_transcript()
+    sentences = build_sentences(words)
+    prompt = moments._speech_prompt(sentences, 2, "x", used={4, 5, 6})
+    assert sentences[5].text not in prompt
+    assert prompt.count("Already used") == 1
+    assert f"[3] {sentences[3].text}" in prompt and f"[7] {sentences[7].text}" in prompt
+
+
+def test_rule_based_picks_skip_used_sentences(monkeypatch):
+    words = _long_transcript()
+    used = _used_span(words, 0, 8)
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: None)
+    picked = moments.pick_speech(words, _signals(300), count=3, exclude=[used])
+    assert picked and all(not moments.clashes(m, used) for m in picked)
+
+
+def test_all_speech_used_gives_nothing_and_does_not_ask_the_ai(monkeypatch):
+    words = _long_transcript()
+    used = Moment(0.0, 300.0, kind="speech")
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: pytest.fail("asked the AI with nothing left"))
+    assert moments.pick_speech(words, _signals(300), count=3, exclude=[used]) == []
+
+
 def test_abbreviations_do_not_split_sentences():
     words = _words('We met Dr. Smith at the U.S. embassy on Tuesday and it went well. '
                    'So did I. Did he? She said "stop." J. Smith agreed.')
@@ -251,6 +323,34 @@ def test_visual_clips_stay_inside_the_length_limits(monkeypatch, visual_sec, exp
     picked = moments.rank_windows(_signals(300, cuts=[100.0, 150.0]), 3)
     assert picked
     assert all(settings.clip_min_sec <= m.duration <= settings.clip_max_sec for m in picked)
+
+
+def test_no_speech_windows_avoid_earlier_clips():
+    used = Moment(140.0, 190.0, kind="visual")
+    picked = moments.rank_windows(_signals(300, loud_at=(150, 180)), 3, [used])
+    assert len(picked) == 3
+    assert all(not moments.clashes(m, used) for m in picked)
+
+
+def test_snapping_to_a_cut_cannot_pull_a_window_into_an_earlier_clip():
+    used = Moment(100.0, 130.0, kind="visual")
+    # Everything worth watching sits right after the earlier clip, with a cut just inside it.
+    signals = _signals(300, loud_at=(130, 160), cuts=[129.0, 161.0])
+    picked = moments.rank_windows(signals, 1, [used])
+    assert len(picked) == 1 and not moments.clashes(picked[0], used)
+    assert picked[0].start == 130.0
+
+
+def test_no_speech_runs_out_once_the_whole_video_is_used():
+    assert moments.rank_windows(_signals(300), 3, [Moment(0.0, 300.0, kind="visual")]) == []
+    assert moments.rank_windows(_signals(10), 3, [Moment(0.0, 10.0, kind="visual")]) == []
+
+
+def test_new_visual_clips_continue_the_part_numbers(monkeypatch):
+    monkeypatch.setattr(ai, "available", lambda: False)
+    earlier = [Moment(0.0, 30.0, kind="visual"), Moment(40.0, 70.0, kind="visual")]
+    picked = moments.pick_visual("x.mp4", INFO, _signals(300), count=1, title="Film", exclude=earlier)
+    assert picked[0].title == "Film - part 3"
 
 
 def _blank(seconds=7200, brightness=0.0, motion=0.0, loudness=-90.0):
