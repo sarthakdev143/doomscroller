@@ -157,7 +157,7 @@ def platform_name(platform: str) -> str:
 
 def _slug_tag(raw: str) -> str:
     """Normalise one tag: lowercase, no punctuation, length-capped."""
-    # Not \\w, which drops combining marks and so the vowel signs of Hindi and other scripts.
+    # Not \w, which drops combining marks and so the vowel signs of Hindi and other scripts.
     kept = "".join(c for c in str(raw or "") if c.isspace() or c == "_" or unicodedata.category(c)[0] in "LNM")
     tag = re.sub(r"\s+", " ", kept).strip().lower()
     if len(tag) <= _TAG_MAX_CHARS:

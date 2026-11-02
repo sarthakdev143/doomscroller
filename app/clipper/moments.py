@@ -482,6 +482,7 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         rated.append(moment)
     chosen = _dedupe(rated, count) if rated else candidates[:count]
     for number, moment in enumerate(chosen, 1):
-        base = _cut_on_word(clean_title(title) or "Clip", _MAX_TITLE_CHARS - len(f" - part {number}"))
-        moment.title = moment.title or f"{base} - part {number}"
+        if not moment.title:
+            part = f" - part {number}"
+            moment.title = _cut_on_word(clean_title(title) or "Clip", _MAX_TITLE_CHARS - len(part)) + part
     return chosen

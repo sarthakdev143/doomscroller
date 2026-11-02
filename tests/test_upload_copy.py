@@ -1,5 +1,6 @@
 """What actually reaches the uploader, whichever path a video took to get there."""
 import pytest
+from sqlalchemy import select
 
 from app.config import settings
 from app.db import init_db, session_scope
@@ -68,11 +69,10 @@ def test_hand_edits_are_held_to_youtubes_rules(tmp_path):
     response = TestClient(app).put(f"/metadata/{video_id}", json={
         "title": "I <3 this " + "word " * 60,
         "description": "Love it <3\n\n" + "श" * 3000,
-        "tags": ["<heat>", *[f"a long hand written tag number {i}" for i in range(14)]] ,
+        "tags": ["<heat>", *[f"a long hand written tag number {i}" for i in range(14)]],
     })
     assert response.status_code == 200
     with session_scope() as db:
-        from sqlalchemy import select
         draft = db.execute(select(MetadataDraft).where(MetadataDraft.video_id == video_id)).scalar_one()
         assert draft.edited and len(draft.title) <= 100 and "<" not in draft.title
         assert "<" not in draft.description and len(draft.description.encode("utf-8")) <= 5000
@@ -158,7 +158,6 @@ def _edit(video_id, **body):
 
 
 def _stored_draft(video_id):
-    from sqlalchemy import select
     with session_scope() as db:
         draft = db.execute(select(MetadataDraft).where(MetadataDraft.video_id == video_id)).scalar_one()
         return draft.description, draft.edited
