@@ -360,6 +360,32 @@ def test_plain_number_graphic_is_really_on_screen(tmp_path):
     assert _yellow_graphic_pixels(np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3)) > 3000
 
 
+@pytest.mark.parametrize("text", ["BIG TURN", "ABOUT THREE TIMES WORSE"])
+def test_a_card_has_no_caption_on_it(tmp_path, text):
+    """White caption text, or its black outline, must not show on the yellow card."""
+    source = tmp_path / "gray.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=gray:s=540x960:r=30:d=14", "-f", "lavfi", "-i", "sine=frequency=300:duration=14",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)],
+                   check=True, capture_output=True)
+    info = probe(str(source))
+    words = [Word("word", 1.0 + i * 0.4, 1.35 + i * 0.4, 0.99) for i in range(28)]
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(28)), 0.12), speed=1.0,
+                    beats=[Beat(words[10].start, text, CARD)])
+    out = tmp_path / "out.mp4"
+    render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 12.5, kind="speech"), words, str(out), edit=edit)
+    when = edit.to_output(words[10].start)
+    for offset in (0.04, 0.2, 0.5, 0.85):
+        raw = read_ffmpeg(["-ss", f"{when + offset:.3f}", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        frame = np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(int)
+        assert int(((frame[..., 0] > 200) & (frame[..., 1] > 200) & (frame[..., 2] > 150)).sum()) == 0, offset
+        if len(text) < 10 and offset >= 0.2:
+            # Short cards settle well above the caption band, so nothing at all belongs there.
+            assert frame[1149:1330, :, 0].min() > 200, offset
+    raw = read_ffmpeg(["-ss", f"{when + 1.0:.3f}", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+    assert np.frombuffer(raw, np.uint8).reshape(1920, 1080)[1149:1330].max() > 200, "captions come back after it"
+
+
 def test_bad_cached_stock_clip_is_replaced_by_a_playable_one(tmp_path, monkeypatch):
     from app.clipper import broll
     good = tmp_path / "good.mp4"
