@@ -253,6 +253,7 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   recording.
 - **Graphics.** ASS captions via libass rather than `drawtext`: the text lives outside the filter graph, so
   an apostrophe cannot break it. Run ffmpeg from a temp dir with relative names, for the same reason.
+  Captions stop while a card is up: it fills the screen in the highlight's yellow, and its text can reach the caption band.
 - **Finished means finished.** `transform_task` short-circuits on `meta.clip_rendered`. Without that, approving
   a clip would re-render it through the crop and variation built for scraped sources. `transform_job` selects
   approved clips even though they already have a `transformed_path`, or they would stall at APPROVED.

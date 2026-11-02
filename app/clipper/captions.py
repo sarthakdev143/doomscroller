@@ -29,6 +29,7 @@ _MAX_WORDS_PER_GROUP = 3
 _MAX_CHARS_PER_LINE = 16
 _MAX_GROUP_GAP_SEC = 0.5
 _MAX_HOLD_SEC = 0.35
+_MIN_CAPTION_SEC = 0.05
 _CAPTION_SIZE, _CAPTION_PAD, _HIGHLIGHT_GROW = 92, 24, 1.12
 _HOOK_SIZE, _HOOK_PAD = 72, 40
 _BEAT_SIZES = {"stat": 240, "card": 170}
@@ -114,7 +115,8 @@ def _fitted_size(lines: Sequence[str], base: int, pad: int, grow: float, font_pa
     return min(base, int((_WIDTH - 2 * pad) / (widest * grow)))
 
 
-def _caption_events(words: Sequence[Word], font_path: Optional[str] = None) -> list[str]:
+def _caption_events(words: Sequence[Word], font_path: Optional[str] = None,
+                    cards: Sequence[tuple[float, float]] = ()) -> list[str]:
     events: list[str] = []
     for group in group_words(words):
         plain = [_safe(w.text).upper() for w in group]
@@ -133,10 +135,10 @@ def _caption_events(words: Sequence[Word], font_path: Optional[str] = None) -> l
                 end = group[index + 1].start
             else:
                 end = word.end + _MAX_HOLD_SEC
-            events.append(f"Dialogue: 1,{_clock(start)},{_clock(max(end, start + 0.05))},Caption,,0,0,0,,"
+            events.append(f"Dialogue: 1,{_clock(start)},{_clock(max(end, start + _MIN_CAPTION_SEC))},Caption,,0,0,0,,"
                           f"{{\\an5\\pos({_WIDTH // 2},{_CAPTION_Y})\\fs{size}}}{line}")
     # Later events must not sit on top of the next word when a hold runs long.
-    return _trim_overlaps(events)
+    return _clear_of_cards(_trim_overlaps(events), cards)
 
 
 def _trim_overlaps(events: list[str]) -> list[str]:
@@ -150,6 +152,28 @@ def _trim_overlaps(events: list[str]) -> list[str]:
                 event = ",".join(parts)
         trimmed.append(event)
     return trimmed
+
+
+def _clear_of_cards(events: list[str], cards: Sequence[tuple[float, float]]) -> list[str]:
+    """Cut captions out of the time a card is up.
+
+    A card fills the screen in the highlight's own yellow, and its text can reach the
+    caption band. The card says the turning point in the speaker's words anyway.
+    """
+    kept = []
+    for event in events:
+        parts = event.split(",", 3)
+        pieces = [(_seconds(parts[1]), _seconds(parts[2]))]
+        for card_start, card_end in cards:
+            clear = []
+            for a, b in pieces:
+                if b <= card_start or a >= card_end:
+                    clear.append((a, b))
+                    continue
+                clear += [p for p in ((a, card_start), (card_end, b)) if p[1] - p[0] >= _MIN_CAPTION_SEC]
+            pieces = clear
+        kept += [",".join([parts[0], _clock(a), _clock(b), parts[3]]) for a, b in pieces]
+    return kept
 
 
 def _seconds(clock: str) -> float:
@@ -207,6 +231,12 @@ def _beat_lines(text: str) -> list[str]:
         else:
             lines.append(word)
     return lines
+
+
+def _card_windows(beats: Sequence[tuple]) -> list[tuple[float, float]]:
+    """When a card is really up, using the same test and the same clock as _beat_events."""
+    return [(_seconds(_clock(when)), _seconds(_clock(when + seconds))) for when, text, style, _label, seconds in beats
+            if style == "card" and beat_is_drawable(_safe(text))]
 
 
 def _beat_events(beats: Sequence[tuple], font_path: Optional[str]) -> list[str]:
@@ -272,7 +302,8 @@ def font_family(path: str) -> str:
 def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
               font_path: Optional[str] = None, beats: Sequence[tuple] = ()) -> str:
     """Full ASS document. ``words`` and ``beats`` must already be in output time."""
-    events = _beat_events(beats, font_path) + _hook_event(hook, duration, font_path) + _caption_events(words, font_path)
+    events = (_beat_events(beats, font_path) + _hook_event(hook, duration, font_path)
+              + _caption_events(words, font_path, _card_windows(beats)))
     return "\n".join([
         "[Script Info]",
         "ScriptType: v4.00+",
