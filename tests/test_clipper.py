@@ -3308,9 +3308,31 @@ def test_foreign_speech_is_warned_about_recorded_and_held_for_review(tmp_path, m
 def test_unclear_words_are_explained_rather_than_lost_silently(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     monkeypatch.setattr(job, "transcribe", lambda path, info: _speech(confidence=0.2))
-    result = job.clip_source(_source(tmp_path, "mumble"))
-    assert result["ok"] and result["language"] == ""
+    result = job.clip_source(_source(tmp_path, "mumble"), auto_queue=True)
+    assert result["ok"] and result["language"] == "en" and result["queued"] is True
     assert any("too few or too unclear" in w for w in result["warnings"])
+
+
+@pytest.mark.parametrize("transcript", [
+    _speech(language="hi", confidence=0.3),
+    Transcript(words=[Word("x", i * 10.0, i * 10.0 + 0.3, 0.95) for i in range(300)], language="hi", duration=7200.0),
+], ids=["unclear", "sparse"])
+def test_foreign_words_too_few_for_captions_still_record_the_language_and_wait(tmp_path, monkeypatch, transcript):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: transcript)
+    result = job.clip_source(_source(tmp_path, f"foreign-{transcript.duration}"), auto_queue=True)
+    assert result["ok"] and result["language"] == "hi" and result["queued"] is False
+    assert any("hi" in w and "too few or too unclear" in w and "review" in w for w in result["warnings"])
+    with session_scope() as db:
+        video = db.get(Video, result["clips"][0]["id"])
+        assert video.language == "hi" and video.status == VideoStatus.PENDING
+
+
+def test_words_with_no_detected_language_do_not_hold_a_clip_back(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech(language="", confidence=0.2))
+    result = job.clip_source(_source(tmp_path, "nolang"), auto_queue=True)
+    assert result["language"] == "" and result["queued"] is True
 
 
 def test_a_video_with_no_words_needs_no_explanation(tmp_path, monkeypatch):

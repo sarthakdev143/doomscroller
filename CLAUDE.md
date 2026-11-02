@@ -228,8 +228,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   20 minutes of talk in a 2-hour video counts. Speech goes to the AI as numbered sentences and comes back as
   sentence numbers, so a clip cannot start or end mid-sentence. Everything else, including non-English speech
   for now, is ranked on measured motion, loudness and cuts, and the AI re-ranks frame strips of the best
-  candidates. Non-English speech is warned about, recorded in `Video.language` and held for review. Without AI
-  both paths fall back to rules; without a Deepgram key every video takes the no-speech path. A key Deepgram
+  candidates. Non-English words are warned about, recorded in `Video.language` and held for review, even when there
+  are too few for captions, because an empty language passes the channel's language filter. Without AI both paths
+  fall back to rules; without a Deepgram key every video takes the no-speech path. A key Deepgram
   refuses (401, 402, 403) fails the job before anything is cut, and any other transcription failure keeps its
   clips out of the publish queue: motion cuts through a talk, with no captions, must never reach the channel
   unseen. Measured ranking is relative, so footage too dark to see, or frozen with no sound, is taken out first:
