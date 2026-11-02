@@ -322,8 +322,8 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
         if speech and wanted > 0:
             used = [old.moment for old in earlier if old.blocks("speech")]
             moments = pick_speech(words, signals, count=wanted, title=src.title, exclude=used)
-            # With speech already used, motion cuts would only go through the sentences that are left.
-            if not moments and not used:
+            # Once speech clips exist, motion cuts would only go through the sentences that are left.
+            if not moments and not any(old.kind == "speech" for old in used):
                 warn("too little continuous speech for a speech clip, so cutting on motion and sound instead")
                 speech = False
         if not speech and wanted > 0:

@@ -2790,6 +2790,16 @@ def test_used_up_speech_does_not_fall_back_to_cutting_through_sentences(tmp_path
     assert result["ok"] is False and "nothing new" in result["error"]
 
 
+def test_motion_clips_do_not_stop_a_video_with_no_usable_speech_giving_more(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [])
+    first = job.clip_source(_source(tmp_path, "motionmore"), count=1)
+    second = job.clip_source(_source(tmp_path, "motionmore"), count=1)
+    assert first["kind"] == "visual" and second["ok"] and second["kind"] == "visual"
+    assert len(second["clips"]) == 1 and _overlap_free(first["clips"] + second["clips"])
+
+
 def test_lost_file_is_restored_as_well_as_making_new_clips(tmp_path, monkeypatch):
     _real_picking(monkeypatch)
     first = job.clip_source(_source(tmp_path, "restore"), count=1)
