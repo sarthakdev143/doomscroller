@@ -340,7 +340,8 @@ videos past `SOURCE_VIDEO_MAX_AGE_DAYS`, transformed outputs of published videos
 the larger files), and **orphans** — files on disk no row references, which a row-driven cleanup can never
 see. Orphans need a 6h grace so an in-flight download is never deleted, and files whose name starts with
 `_` are internal scaffolding (the mock master clip) and exempt. `cleanup_job(dry_run=True)` reports without
-deleting.
+deleting. A real video at `PUBLISHED` with a `MOCK_` id is also exempt: the old default faked it there, so it never
+reached YouTube, and for a clip that file is the only copy.
 
 ### Database
 

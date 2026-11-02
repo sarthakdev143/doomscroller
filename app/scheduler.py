@@ -457,7 +457,12 @@ def cleanup_job(dry_run: bool = False) -> dict:
                 if curated is not None and curated.tzinfo is None:
                     curated = curated.replace(tzinfo=timezone.utc)
                 expired = curated is not None and curated < cutoff
-                finished = video.status in (VideoStatus.PUBLISHED, VideoStatus.REJECTED)
+                # The old default faked real videos to PUBLISHED. Those never reached YouTube,
+                # and a clip's file cannot be rebuilt from its row, so keep it for their recovery.
+                faked = (not video.is_mock and video.status == VideoStatus.PUBLISHED
+                         and (video.youtube_video_id or "").startswith("MOCK_"))
+                published = video.status == VideoStatus.PUBLISHED and not faked
+                finished = published or video.status == VideoStatus.REJECTED
 
                 if expired and finished and video.local_path:
                     if os.path.exists(video.local_path):
@@ -467,8 +472,7 @@ def cleanup_job(dry_run: bool = False) -> dict:
                         video.local_path = None
 
                 # A published video no longer needs its rendered output either.
-                if (expired and video.status == VideoStatus.PUBLISHED
-                        and video.transformed_path):
+                if expired and published and video.transformed_path:
                     if os.path.exists(video.transformed_path):
                         reclaimed += drop(video.transformed_path)
                         removed_transforms += 1
