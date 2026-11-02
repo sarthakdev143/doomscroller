@@ -2796,14 +2796,58 @@ def test_failed_clip_renders_again(tmp_path, monkeypatch):
         assert db.get(Video, video_id).status == VideoStatus.PENDING
 
 
-def test_unreviewed_clip_is_promoted_when_review_is_skipped(tmp_path, monkeypatch):
-    _stub_pipeline(monkeypatch)
-    first = job.clip_source(_source(tmp_path, "promote"))
-    result = job.clip_source(_source(tmp_path, "promote"), auto_queue=True)
-    assert result["queued"] is True
+def test_skipping_review_on_a_second_paste_leaves_the_unreviewed_clip_waiting(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    first = job.clip_source(_source(tmp_path, "promote"), count=1)
+    clip = first["clips"][0]
+    before = os.stat(clip["path"]).st_mtime_ns
+    result = job.clip_source(_source(tmp_path, "promote"), count=1, auto_queue=True)
+    assert result["made"] == 1 and result["clips"][0]["id"] != clip["id"]
+    assert os.stat(clip["path"]).st_mtime_ns == before
     with session_scope() as db:
-        video = db.get(Video, first["clips"][0]["id"])
-        assert video.status == VideoStatus.TRANSFORMED and video.transformed_at is not None
+        assert db.get(Video, clip["id"]).status == VideoStatus.PENDING
+        assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.TRANSFORMED
+
+
+def test_picking_an_unreviewed_clip_again_keeps_its_file_and_its_place(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    clip = job.clip_source(_source(tmp_path, "samepick"))["clips"][0]
+    monkeypatch.setattr(job, "render_moment", lambda *a, **k: pytest.fail("rendered again"))
+    result = job.clip_source(_source(tmp_path, "samepick"), auto_queue=True)
+    assert result["queued"] is False and result["made"] == 0
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.PENDING
+
+
+def test_lost_clip_waiting_for_review_keeps_waiting_when_review_is_skipped(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    clip = job.clip_source(_source(tmp_path, "heldlost"), count=1, auto_queue=True)["clips"][0]
+    os.unlink(clip["path"])
+    monkeypatch.setattr(job, "transcribe", lambda path, info: None)
+    result = job.clip_source(_source(tmp_path, "heldlost"), count=1, auto_queue=True)
+    assert os.path.exists(clip["path"])
+    with session_scope() as db:
+        video = db.get(Video, clip["id"])
+        assert video.status == VideoStatus.PENDING and video.transformed_at is None
+    assert clip["id"] in [c["id"] for c in result["clips"]]
+    assert result["made"] == 1
+
+
+def test_restoring_an_approved_clip_over_rejected_footage_does_not_claim_it_waits(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    spoken = job.transcribe
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    _reject(*job.clip_source(_source(tmp_path, "keepsplace"), count=1)["clips"])
+    monkeypatch.setattr(job, "transcribe", spoken)
+    clip = job.clip_source(_source(tmp_path, "keepsplace"), count=1)["clips"][0]
+    _approve(clip["id"])
+    os.unlink(clip["path"])
+    result = job.clip_source(_source(tmp_path, "keepsplace"), count=1, auto_queue=True)
+    assert os.path.exists(clip["path"])
+    assert not any("clip 1 covers" in w for w in result["warnings"])  # the restored one comes first
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.APPROVED
 
 
 def test_lost_file_renders_again_and_keeps_its_status(tmp_path, monkeypatch):
