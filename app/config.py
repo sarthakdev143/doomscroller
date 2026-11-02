@@ -165,6 +165,8 @@ class Settings(BaseSettings):
     clip_auto_queue: bool = False
     clip_font: str = ""
     clip_ai_timeout_sec: int = 240
+    # A timeout stops the AI for the rest of a job, and picking reads the whole transcript.
+    clip_ai_pick_timeout_sec: int = 600
     deepgram_api_key: str = ""
     deepgram_model: str = "nova-3"
     # Empty means PATH, then ~/.opencode/bin/opencode.

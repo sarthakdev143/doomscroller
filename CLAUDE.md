@@ -248,7 +248,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   mtime of every download so cleanup keeps it, and keying on it re-billed every retry of a link.
 - **AI fallbacks are said out loud.** A job warns when moments were picked by rules or a clip got a plain edit, and
   names the reason `ai.job_scope()` collected. `ai_used` on each clip and on the result means the AI really did
-  the work. `ai.available()` only means installed, so it must never be shown as the AI being healthy.
+  the work. `ai.available()` only means installed, so it must never be shown as the AI being healthy. One timeout
+  stops the AI for the rest of that job with one warning, because each costs minutes. Picking reads the whole
+  transcript, so it gets its own longer `CLIP_AI_PICK_TIMEOUT_SEC`.
 - **OpenCode is locked down on purpose** (`ai.py`). It is an agent with shell access and the user's MCP
   servers, and transcripts are untrusted text. Every call uses `--standalone` (the background service would
   ignore `OPENCODE_CONFIG_CONTENT`), all tools denied, an empty working directory, and stdin supplied or
