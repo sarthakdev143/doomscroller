@@ -20,7 +20,7 @@ from app.models import ClipJob, Video, VideoStatus
 from . import ai
 from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
-from .ingest import IngestError, SourceVideo, fetch, too_short
+from .ingest import IngestError, SourceVideo, fetch, too_short, will_download
 from .media import Interrupted, MediaError, probe, require_space, require_tools
 from .moments import RULE_BASED, Moment, clashes, pick_speech, pick_visual, rank_windows, speech_left
 from .render import HEIGHT, WIDTH, render_moment
@@ -273,8 +273,12 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
     try:
         require_tools()
         _require_disk_space()
-        report("downloading the video")
-        src = source if isinstance(source, SourceVideo) else fetch(source)
+        if isinstance(source, SourceVideo):
+            src = source
+        else:
+            if will_download(source):
+                report("downloading the video")
+            src = fetch(source)
         label = src.title or src.path
         info = probe(src.path)
         if info.duration < settings.clip_source_min_sec:

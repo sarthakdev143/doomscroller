@@ -184,6 +184,11 @@ def _as_pasted(source: str) -> str:
     return text
 
 
+def will_download(source: str) -> bool:
+    """Whether fetching this is the slow kind, rather than reading a file already here."""
+    return is_url(_as_pasted(source))
+
+
 def fetch(source: str) -> SourceVideo:
     source = _as_pasted(source)
     if not source:

@@ -2941,7 +2941,7 @@ def test_stages_name_the_slow_step_of_a_speech_clip(tmp_path, monkeypatch):
     stages, result = _stages_of(_source(tmp_path, "stages"))
     assert result["ok"]
     assert stages == [
-        "downloading the video", "transcribing with Deepgram", "measuring motion and sound", "AI picking moments",
+        "transcribing with Deepgram", "measuring motion and sound", "AI picking moments",
         "AI editing clip 1 of 1", "finding B-roll for clip 1 of 1", "rendering clip 1 of 1",
     ]
 
@@ -2950,7 +2950,24 @@ def test_stages_do_not_promise_steps_that_will_not_happen(tmp_path, monkeypatch)
     _stub_pipeline(monkeypatch)
     monkeypatch.setattr(settings, "deepgram_api_key", "")
     stages, _ = _stages_of(_source(tmp_path, "plainstages"))
-    assert stages == ["downloading the video", "measuring motion and sound", "picking moments", "rendering clip 1 of 1"]
+    assert stages == ["measuring motion and sound", "picking moments", "rendering clip 1 of 1"]
+
+
+@pytest.mark.parametrize("pasted", ["https://youtu.be/abc", ' "https://youtu.be/abc" ', "youtu.be/abc"])
+def test_a_link_says_it_is_downloading(tmp_path, monkeypatch, pasted):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, f"linkstage{len(pasted)}"))
+    stages, _ = _stages_of(pasted)
+    assert stages[0] == "downloading the video"
+
+
+@pytest.mark.parametrize("quote", ["{}", '"{}"'])
+def test_a_local_file_does_not_say_it_is_downloading(tmp_path, monkeypatch, quote):
+    _stub_pipeline(monkeypatch)
+    video = tmp_path / "talk.mp4"
+    video.write_bytes(quote.encode() * 500)  # different bytes, or the second run would be asking for more of the first
+    stages, result = _stages_of(quote.format(video))
+    assert result["ok"] and "downloading the video" not in stages
 
 
 def test_a_speech_clip_edited_without_the_ai_does_not_say_ai(tmp_path, monkeypatch):
