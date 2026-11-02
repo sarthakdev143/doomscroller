@@ -322,7 +322,7 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
     used = _used_sentences(sentences, exclude)
     if len(used) == len(sentences):
         return []
-    reply = ai.ask_json(_speech_prompt(sentences, count, title, used))
+    reply = ai.ask_json(_speech_prompt(sentences, count, title, used), timeout=settings.clip_ai_pick_timeout_sec)
     moments = _dedupe(_moments_from_reply(reply, sentences, words, signals.duration, used, exclude), count)
     if moments:
         return moments
@@ -415,7 +415,7 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
     candidates = rank_windows(signals, count * 2, exclude)
     if not candidates:
         return []
-    reply = _ai_rank_visual(path, candidates, title) if ai.available() else None
+    reply = _ai_rank_visual(path, candidates, title) if ai.can_ask() else None
     rated: list[Moment] = []
     for clip in _reply_clips(reply):
         try:

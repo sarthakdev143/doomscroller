@@ -221,6 +221,9 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
     more_possible = False
 
     def outcome(ok: bool, error: Optional[str] = None) -> dict:
+        # It may have stopped on the last thing it was asked, with nothing after it to say so.
+        if ai_state.stopped:
+            ai_fell_back("")
         result = {
             "ok": ok, "source": label, "kind": kind,
             "queued": VideoStatus.TRANSFORMED in statuses, "clips": clips, "warnings": warnings,
@@ -240,7 +243,10 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
 
     def ai_fell_back(consequence: str) -> None:
         """Say why the AI gave nothing. The owner cannot otherwise tell its edit from a fallback."""
-        if ai.available():
+        if ai_state.stopped:
+            message = (f"{ai_state.problem}, so it was not asked again: the rest of this job ran on rules, "
+                       "with plain edits and no B-roll")
+        elif ai.available():
             message = f"{consequence}: {ai_state.problem or 'the reply from the AI could not be used'}"
         else:
             message = "OpenCode is not installed, so this job ran on rules: measured picks, plain edits and no B-roll"

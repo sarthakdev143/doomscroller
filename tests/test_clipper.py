@@ -2113,6 +2113,65 @@ def test_each_job_starts_with_a_clean_slate():
         assert second.problem == ""
 
 
+def _opencode_hangs(monkeypatch, *replies):
+    """OpenCode answers these replies in turn, and after them never answers at all."""
+    from types import SimpleNamespace
+    timeouts = []
+    answers = iter(replies)
+
+    def run(command, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        answer = next(answers, None)
+        if answer is None:
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        text = json.dumps({"type": "text", "part": {"text": json.dumps(answer)}})
+        return SimpleNamespace(returncode=0, stdout=text, stderr="")
+
+    monkeypatch.setattr(ai, "opencode_path", lambda: "/usr/bin/opencode")
+    monkeypatch.setattr(ai.subprocess, "run", run)
+    return timeouts
+
+
+def test_a_timeout_stops_the_ai_for_the_rest_of_the_job(monkeypatch):
+    timeouts = _opencode_hangs(monkeypatch)
+    with ai.job_scope() as state:
+        assert ai.can_ask()
+        assert ai.ask("first") is None
+        assert state.stopped and "timed out" in state.problem and not ai.can_ask()
+        assert ai.ask("second") is None and ai.ask_json("third") is None
+    assert len(timeouts) == 1
+
+
+def test_the_next_job_tries_the_ai_again(monkeypatch):
+    timeouts = _opencode_hangs(monkeypatch)
+    with ai.job_scope():
+        ai.ask("x")
+    with ai.job_scope():
+        assert ai.can_ask()
+        ai.ask("y")
+    assert len(timeouts) == 2
+
+
+def test_outside_a_job_every_call_is_tried(monkeypatch):
+    timeouts = _opencode_hangs(monkeypatch)
+    ai.ask("x")
+    ai.ask("y")
+    assert len(timeouts) == 2 and ai.can_ask()
+
+
+def test_a_failed_call_does_not_stop_the_ai(tmp_path, monkeypatch):
+    binary, _ = _fake_opencode(tmp_path, code=3)
+    monkeypatch.setattr(settings, "opencode_bin", binary)
+    with ai.job_scope() as state:
+        ai.ask("x")
+        assert not state.stopped and ai.can_ask()
+
+
+def test_can_ask_is_false_without_opencode(monkeypatch):
+    monkeypatch.setattr(ai, "opencode_path", lambda: None)
+    assert not ai.can_ask()
+
+
 def test_missing_opencode_is_not_an_error(monkeypatch):
     monkeypatch.setattr(settings, "opencode_bin", "definitely-not-installed")
     assert not ai.available()
@@ -2834,6 +2893,55 @@ def test_a_good_edit_on_a_rule_based_pick_is_still_not_ai_used(tmp_path, monkeyp
     result = job.clip_source(_source(tmp_path, "aihalf"), count=1)
     assert result["ai_used"] is False
     assert not any("plain edit" in w for w in result["warnings"])
+
+
+def test_an_ai_outage_costs_one_timeout_and_one_warning(tmp_path, monkeypatch):
+    renders = _speech_job(monkeypatch)
+    timeouts = _opencode_hangs(monkeypatch)
+    result = job.clip_source(_source(tmp_path, "outage-ai"), count=3)
+    assert len(timeouts) == 1
+    assert result["ok"] and len(result["clips"]) == 3 and len(renders) == 3
+    assert result["ai_used"] is False
+    assert len(_mentions_ai(result["warnings"])) == 1
+    assert "timed out" in _mentions_ai(result["warnings"])[0]
+
+
+def test_timeout_on_an_edit_stops_the_rest_of_the_edits(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    picks = {"clips": [{"first": 2, "last": 8, "score": 90}, {"first": 20, "last": 26, "score": 80}]}
+    timeouts = _opencode_hangs(monkeypatch, picks)
+    result = job.clip_source(_source(tmp_path, "editoutage"), count=2)
+    assert len(timeouts) == 2
+    assert len(result["clips"]) == 2 and not result["ai_used"]
+    assert len([w for w in result["warnings"] if "timed out" in w]) == 1
+
+
+def test_picking_from_a_whole_transcript_gets_longer_than_one_edit(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    monkeypatch.setattr(settings, "clip_ai_timeout_sec", 240)
+    monkeypatch.setattr(settings, "clip_ai_pick_timeout_sec", 900)
+    picks = {"clips": [{"first": 2, "last": 8, "score": 90}]}
+    timeouts = _opencode_hangs(monkeypatch, picks)
+    job.clip_source(_source(tmp_path, "longpick"), count=1)
+    assert timeouts == [900, 240]
+
+
+def test_frames_are_not_built_for_an_ai_that_has_stopped(monkeypatch):
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(moments, "_frame_strip", lambda *a, **k: pytest.fail("built frame strips"))
+    with ai.job_scope() as state:
+        state.stopped = True
+        picked = moments.pick_visual("x.mp4", INFO, _signals(120), count=1, title="Film")
+    assert picked and picked[0].by_ai is False
+
+
+def test_a_timeout_late_in_the_job_is_still_reported(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(moments, "_frame_strip", lambda path, moment, out_path: Path(out_path).write_bytes(b"x"))
+    _opencode_hangs(monkeypatch)
+    result = job.clip_source(_source(tmp_path, "lateoutage"), count=1)
+    assert len([w for w in result["warnings"] if "timed out" in w]) == 1
 
 
 def test_a_kept_clip_reports_whether_the_ai_made_it(tmp_path, monkeypatch):
