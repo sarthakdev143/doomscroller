@@ -304,7 +304,8 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   database itself cannot be written, the queue logs it and returns; a row left `running` is picked up by the next run.
 - **Cleanup.** `content/long/` and transcripts have no rows, so they age out with `SOURCE_VIDEO_MAX_AGE_DAYS`
   rather than the 6h orphan rule, and are left alone while any `ClipJob` is queued or running. Deleting one early
-  costs a repeat download and a repeat Deepgram call.
+  costs a repeat download and a repeat Deepgram call. The copy under `content/transcripts/` stays for 90 days, so more
+  clips after the download has aged out need not pay again, but only if the new download has the same bytes.
 - Changes to the filter graph need the `slow` tier in `tests/test_clipper_render.py`.
 
 ### Metadata (`app/metadata.py`)
