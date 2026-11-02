@@ -16,3 +16,6 @@ os.environ["PIXABAY_API_KEY"] = ""
 os.environ["PEXELS_API_KEY"] = ""
 os.environ["DEEPGRAM_API_KEY"] = ""
 os.environ["OPENCODE_BIN"] = "definitely-not-installed"
+
+# Otherwise a nearly full disk on the developer's machine fails tests that have nothing to do with it.
+os.environ["CLIP_MIN_FREE_MB"] = "0"

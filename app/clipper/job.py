@@ -21,7 +21,7 @@ from . import ai
 from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch, too_short
-from .media import Interrupted, MediaError, probe, require_tools
+from .media import Interrupted, MediaError, probe, require_space, require_tools
 from .moments import RULE_BASED, Moment, clashes, pick_speech, pick_visual
 from .render import HEIGHT, WIDTH, render_moment
 from .signals import analyse
@@ -39,6 +39,10 @@ _queue_lock = threading.Lock()
 # A job stopped this many times is probably what is stopping things.
 _MAX_ATTEMPTS = 3
 _FINISH_RETRY_SECONDS = (1, 3, 10)
+
+
+def _require_disk_space() -> None:
+    require_space(settings.content_path, settings.clip_min_free_mb * 1024 * 1024)
 
 
 def _clip_id(src: SourceVideo, moment: Moment) -> str:
@@ -261,6 +265,7 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
 
     try:
         require_tools()
+        _require_disk_space()
         report("downloading")
         src = source if isinstance(source, SourceVideo) else fetch(source)
         label = src.title or src.path
@@ -373,6 +378,8 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                                         saved["ai_used"]))
                 continue
 
+            # Outside the per-clip try: every later clip would pay for an AI edit and fail the same way.
+            _require_disk_space()
             report(f"rendering clip {number} of {len(fresh)}")
             out_path = str(out_dir / f"{int(moment.start)}_{int(moment.end)}.mp4")
             try:
@@ -530,6 +537,10 @@ def clip_queue_job() -> dict:
             _finish_job(job_id, result)
             processed += 1
             failed += 0 if result.get("ok") else 1
+    except OperationalError as exc:
+        # A long lock or a full disk. A row left running is picked up again by the next run.
+        log.error("clip queue: the database is not usable: %s", exc)
+        return {"processed": processed, "failed": failed, "error": str(exc.orig or exc)}
     finally:
         _queue_lock.release()
     return {"processed": processed, "failed": failed}
