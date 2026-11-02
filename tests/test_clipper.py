@@ -108,6 +108,39 @@ def test_ai_sentence_numbers_become_clean_boundaries(monkeypatch):
     assert any(s.end <= picked[0].end <= s.end + 0.1 for s in sentences)
 
 
+def test_rule_based_clip_is_described_by_its_own_words(monkeypatch):
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: None)
+    picked = moments.pick_speech(_long_transcript(), _signals(300), count=1)
+    sentences = build_sentences(_long_transcript())
+    inside = [s.text for s in sentences if picked[0].start <= s.start and s.end <= picked[0].end]
+    assert picked[0].description.startswith(inside[0])
+    assert all(text in " ".join(inside) for text in picked[0].description.split(". ")[:-1])
+
+
+def test_ai_that_omits_a_description_gets_the_clips_own_words(monkeypatch):
+    reply = {"clips": [{"first": 2, "last": 8, "title": "T", "hook": "H", "score": 90}]}
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: reply)
+    picked = moments.pick_speech(_long_transcript(), _signals(300), count=1)
+    assert picked[0].description.startswith(build_sentences(_long_transcript())[2].text)
+
+
+def test_ai_description_is_kept_when_it_wrote_one(monkeypatch):
+    reply = {"clips": [{"first": 2, "last": 8, "title": "T", "description": "Why heat kills.", "score": 90}]}
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: reply)
+    assert moments.pick_speech(_long_transcript(), _signals(300), count=1)[0].description == "Why heat kills."
+
+
+def test_spoken_description_keeps_whole_sentences():
+    sentences = build_sentences(_words(("One short sentence here. " * 8) + "Wordy " + ("wordy " * 38) + "end."))
+    text = moments._spoken_description(sentences[:9])
+    assert text == " ".join(s.text for s in sentences[:8])
+
+
+def test_a_long_description_is_cut_on_a_word():
+    text = moments.clean_description("x" + "word " * 200)
+    assert len(text) <= 400 and text.endswith(" word")
+
+
 @pytest.mark.parametrize("bad", [
     {"clips": [{"first": 999, "last": 1000}]},
     {"clips": [{"first": "x", "last": 2}]},
@@ -1323,12 +1356,17 @@ def _with_stock(monkeypatch, moment, author="Ana"):
     return plan
 
 
-def test_stock_credit_does_not_replace_the_source_description(tmp_path, monkeypatch):
+def test_the_source_description_never_reaches_a_clip(tmp_path, monkeypatch):
+    # Its sponsor reads, timestamps and links are not about this clip.
     _with_stock(monkeypatch, Moment(10, 40, title="T", kind="speech"))
     source = _source(tmp_path, "keepdesc")
-    source.description = "The source video's own description."
-    _, description, _ = _draft(job.clip_source(source)["clips"][0]["id"])
-    assert "The source video's own description." in description and "Stock video from Pexels: Ana." in description
+    source.description = "SUBSCRIBE for more! 00:00 Intro. This video is sponsored by NordVPN."
+    video_id = job.clip_source(source)["clips"][0]["id"]
+    _, description, _ = _draft(video_id)
+    assert "SUBSCRIBE" not in description and "NordVPN" not in description
+    assert "Stock video from Pexels: Ana." in description
+    with session_scope() as db:
+        assert "SUBSCRIBE" not in db.get(Video, video_id).description
 
 
 def test_broll_that_will_not_render_costs_only_the_broll(tmp_path, monkeypatch):
