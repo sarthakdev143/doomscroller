@@ -437,13 +437,27 @@ def with_credit(description: str, video: Video) -> str:
                                 replaces_stock="clip_stock_credit" in (video.meta or {}))
 
 
-def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
+def _keep_draft(draft: MetadataDraft, video: Video) -> dict:
+    draft.description = with_credit(draft.description, video)
+    return {
+        "ok": True, "video_id": video.id, "skipped": "user-edited draft" if draft.edited else "z-ai draft",
+        "title": draft.title, "tags": draft.tags,
+    }
+
+
+def generate_metadata_for_video(video_id: str, *, force: bool = False, keep_llm: bool = False) -> dict:
     """Generate or refresh the YouTube metadata draft for a video.
 
     A draft the user has edited by hand is never overwritten unless ``force``
     is set -- their edit is the whole point of having a draft. Only its credit
     is kept up to date, since a re-render can change what has to be credited.
+
+    ``keep_llm`` treats a draft z-ai wrote the same way, for callers that only
+    need it current: asking again would cost a call and change a title someone saw.
     """
+    def keep(draft: MetadataDraft | None) -> bool:
+        return draft is not None and not force and (draft.edited or (keep_llm and draft.source == "llm"))
+
     with session_scope() as db:
         video = db.get(Video, video_id)
         if video is None:
@@ -451,12 +465,8 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
         draft = db.execute(
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
-        if draft is not None and draft.edited and not force:
-            draft.description = with_credit(draft.description, video)
-            return {
-                "ok": True, "video_id": video_id, "skipped": "user-edited draft",
-                "title": draft.title, "tags": draft.tags,
-            }
+        if keep(draft):
+            return _keep_draft(draft, video)
         meta = dict(video.meta or {})
         is_clip = bool(meta.get("clip_rendered"))
         params = {
@@ -483,6 +493,7 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
         draft.description = generated.description
         draft.tags = list(generated.tags)
         draft.detected_language = generated.detected_language
+        draft.source = generated.source
         draft.generated_at = datetime.now(timezone.utc)
         draft.edited = False
 
@@ -821,26 +832,11 @@ def _is_retryable_publish_error(message: str) -> bool:
     return any(marker in lowered for marker in _RETRYABLE_ERROR_MARKERS)
 
 
-def _ensure_draft(video_id: str) -> None:
-    """Every way of publishing gets a draft, or the upload has no hashtags or topic tags."""
-    try:
-        with session_scope() as db:
-            drafted = db.execute(
-                select(MetadataDraft.id).where(MetadataDraft.video_id == video_id)
-            ).first()
-        if drafted is None:
-            generate_metadata_for_video(video_id)
-    except Exception as exc:
-        log.warning("publish: no metadata draft for %s: %s", video_id[:8], exc)
-
-
 def publish_task(video_id: str, meta: dict | None = None) -> dict:
     """Upload a transformed video to YouTube."""
     if not settings.enable_publish:
         return {"ok": False, "error": "publishing disabled (enable_publish=false)"}
     meta = meta or {}
-    _ensure_draft(video_id)
-
     with session_scope() as db:
         video = db.get(Video, video_id)
         if video is None:
@@ -854,6 +850,17 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
         if quota.remaining(db) <= 0:
             return {"ok": False, "error": "daily quota exhausted"}
 
+    # Every way of publishing does this, so none can upload a missing or out-of-date
+    # draft. An edited draft keeps its words and only has its credit checked.
+    try:
+        generate_metadata_for_video(video_id, keep_llm=True)
+    except Exception as exc:
+        log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
+
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        if video is None:
+            return {"ok": False, "error": "video not found"}
         video.status = VideoStatus.PUBLISHING
         video.error = None
         video_pk = video.id

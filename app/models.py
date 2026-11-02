@@ -179,3 +179,5 @@ class MetadataDraft(Base):
     detected_language: Mapped[str] = mapped_column(String(16), default="en")
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     edited: Mapped[bool] = mapped_column(default=False)
+    # What wrote the copy: platform | llm | fallback, or empty if generated before this was kept.
+    source: Mapped[str] = mapped_column(String(16), default="")

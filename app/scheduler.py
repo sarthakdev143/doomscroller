@@ -356,12 +356,7 @@ def publish_job() -> dict:
 
             video_id = v.id
 
-        from tasks.pipeline import publish_task, generate_metadata_for_video
-        try:
-            generate_metadata_for_video(video_id)
-        except Exception as e:
-            log.warning("publish_job: metadata gen failed %s: %s", video_id, e)
-
+        from tasks.pipeline import publish_task
         result = publish_task(video_id, meta={})
         log.info("publish_job: video=%s result=%s", video_id, result)
         return result
