@@ -373,7 +373,8 @@ strings** and read through `*_list` properties — add new list settings the sam
   would hold up the real ones behind it. The one exception is a fake row with a real YouTube id: it stays
   `PUBLISHED` and logs a warning at each start, because it is live on the channel and rejecting it would hide the
   link. `_ensure_mock_input` (a black clip for a row with no source) is likewise mock-only, or a real row could
-  upload as a black screen.
+  upload as a black screen. A clip starts with fresh metadata, so the clipper has to carry the marker:
+  `clip_existing_video` refuses a fake source outside mock mode, and inside it `_save_clip` marks the clip.
 - **Windows process control.** `os.killpg`/`os.getpgid` do not exist on Windows, and `os.kill(pid, 0)`
   there *terminates* rather than probes. `scripts/run.py` therefore branches on `os.name` and uses
   `tasklist`/`taskkill` on Windows. Keep that split if you touch it.

@@ -16,6 +16,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import logging_config, scheduler
+from app.clipper import job as clip_job
+from app.clipper.ingest import SourceVideo
+from app.clipper.moments import Moment
 from app.config import Settings, settings
 from app.db import init_db, session_scope
 from app.main import app
@@ -496,3 +499,73 @@ def test_seeding_fake_rows_needs_mock_mode(monkeypatch, capsys):
         seed.main(1)
     assert stopped.value.code != 0
     assert "USE_MOCK=true" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- clips of fake rows
+def _rows_by_author(author: str) -> int:
+    with session_scope() as db:
+        return len(db.query(Video).filter(Video.author == author).all())
+
+
+@pytest.mark.parametrize("status", [VideoStatus.PENDING, VideoStatus.REJECTED])
+def test_a_fake_row_cannot_be_chopped_outside_mock_mode(tmp_path, real_mode, monkeypatch, status):
+    # Before any transcription, because a chop would pay Deepgram for the fake clip.
+    monkeypatch.setattr(clip_job, "clip_source", lambda *_, **__: pytest.fail("fake row was clipped"))
+    video_id = _fake_row(tmp_path, status=status)
+    before = _rows_by_author("khaby.lame")
+
+    with TestClient(app) as client:
+        outcome = client.post(f"/videos/{video_id}/chop").json()
+
+    assert outcome["ok"] is False and "mock" in outcome["error"].lower()
+    assert _rows_by_author("khaby.lame") == before
+
+
+@pytest.mark.parametrize("use_mock, meta, marked", [
+    (True, {"mock": True}, True),
+    (True, {}, False),
+    (False, {}, False),
+])
+def test_chopping_passes_the_marker_on_to_the_source(tmp_path, monkeypatch, use_mock, meta, marked):
+    seen = []
+    monkeypatch.setattr(clip_job, "clip_source", lambda src: seen.append(src) or {"ok": True})
+    monkeypatch.setattr(settings, "use_mock", use_mock)
+    video_id = _fake_row(tmp_path)
+    with session_scope() as db:
+        db.get(Video, video_id).meta = meta
+
+    assert clip_job.clip_existing_video(video_id)["ok"] is True
+
+    assert seen[0].mock is marked
+
+
+def _save_clip_of(tmp_path, *, mock: bool) -> str:
+    init_db()
+    path = tmp_path / f"{uuid.uuid4().hex}.mp4"
+    path.write_bytes(b"\0" * 2000)
+    src = SourceVideo(path=str(path), source="snapchat", source_id=uuid.uuid4().hex, mock=mock)
+    video_id, _ = clip_job._save_clip(src, Moment(0, 10), str(path), 10.0, language="", auto_queue=True)
+    return video_id
+
+
+def test_a_clip_of_a_fake_row_cannot_leave_mock_mode(tmp_path, real_mode):
+    video_id = _save_clip_of(tmp_path, mock=True)
+    assert pipeline.publish_task(video_id)["ok"] is False
+    assert real_mode == []
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.REJECTED
+
+
+def test_startup_rejects_a_clip_of_a_fake_row(tmp_path, real_mode):
+    video_id = _save_clip_of(tmp_path, mock=True)
+    with TestClient(app):
+        pass
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.REJECTED
+    assert real_mode == []
+
+
+def test_a_clip_of_a_real_source_carries_no_marker(tmp_path):
+    video_id = _save_clip_of(tmp_path, mock=False)
+    with session_scope() as db:
+        assert "mock" not in db.get(Video, video_id).meta

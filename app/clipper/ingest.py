@@ -29,6 +29,7 @@ class SourceVideo:
     source: str = "local"
     source_id: str = ""
     keywords: list = field(default_factory=list)
+    mock: bool = False  # Fake data from mock mode, and so is anything cut from it.
 
 
 def is_url(source: str) -> bool:
