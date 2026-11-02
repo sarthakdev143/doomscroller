@@ -244,8 +244,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Links can be refused.** `ingest` reports the real reason for a failed download. When YouTube refuses a link
   (sign-in wall, bot check, 403, 429) it says so and points at the file route. `COOKIES_FROM_BROWSER` is the owner's
   own choice, documented in `.env.example`. Add nothing that works around a bot challenge: the file is the fallback.
-- **The transcript cache is keyed on content** (size plus a hash of both ends), not mtime. `ingest` refreshes the
-  mtime of every download so cleanup keeps it, and keying on it re-billed every retry of a link.
+- **Keyed on content** (size plus a hash of both ends), not path or mtime. `ingest` refreshes the mtime of every
+  download so cleanup keeps it, and keying the transcript cache on it re-billed every retry of a link. A local file's
+  `source_id` works the same way, so a moved, copied or touched file keeps its earlier clips.
 - **AI fallbacks are said out loud.** A job warns when moments were picked by rules or a clip got a plain edit, and
   names the reason `ai.job_scope()` collected. `ai_used` on each clip and on the result means the AI really did
   the work. `ai.available()` only means installed, so it must never be shown as the AI being healthy. One timeout

@@ -3015,6 +3015,36 @@ def test_local_file_id_is_stable(tmp_path):
     assert ingest.fetch(str(video)).title == "my long talk"
 
 
+def test_a_moved_or_touched_file_is_the_same_video(tmp_path):
+    video = tmp_path / "Downloads" / "talk.mp4"
+    video.parent.mkdir()
+    video.write_bytes(b"talk" * 1000)
+    original = ingest.fetch(str(video)).source_id
+    os.utime(video, (1000, 1000))
+    assert ingest.fetch(str(video)).source_id == original
+    moved = tmp_path / "Videos" / "renamed.mp4"
+    moved.parent.mkdir()
+    video.rename(moved)
+    assert ingest.fetch(str(moved)).source_id == original
+
+
+def test_a_different_file_with_the_same_name_and_size_is_a_different_video(tmp_path):
+    video = tmp_path / "talk.mp4"
+    video.write_bytes(b"a" * 4000)
+    first = ingest.fetch(str(video)).source_id
+    video.write_bytes(b"b" * 4000)
+    assert ingest.fetch(str(video)).source_id != first
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
+def test_a_file_that_cannot_be_read_is_reported(tmp_path):
+    video = tmp_path / "locked.mp4"
+    video.write_bytes(b"x")
+    video.chmod(0)
+    with pytest.raises(ingest.IngestError, match="could not read"):
+        ingest.fetch(str(video))
+
+
 def _fake_ydl(monkeypatch, probe_info, downloaded=None):
     calls = []
 
@@ -3927,6 +3957,22 @@ def test_a_job_stopped_early_still_has_more_to_give(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "clip_min_free_mb", 1)
     result = job.clip_source(_source(tmp_path, "stopleft"), count=20)
     assert len(result["clips"]) < 4 and result["more_possible"] is True
+
+
+def test_pasting_a_moved_file_again_gives_the_next_clips(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    video = tmp_path / "Downloads" / "talk.mp4"
+    video.parent.mkdir()
+    video.write_bytes(b"moved talk" * 500)
+    first = job.clip_source(str(video), count=2)
+    moved = tmp_path / "Videos" / "talk.mp4"
+    moved.parent.mkdir()
+    video.rename(moved)
+    second = job.clip_source(str(moved), count=2)
+    os.utime(moved, (1000, 1000))
+    third = job.clip_source(str(moved), count=2)
+    assert second["earlier"] == 2 and third["earlier"] == 4
+    assert _overlap_free(first["clips"] + second["clips"] + third["clips"])
 
 
 def test_used_up_speech_does_not_fall_back_to_cutting_through_sentences(tmp_path, monkeypatch):
