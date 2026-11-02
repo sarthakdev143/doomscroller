@@ -2788,6 +2788,80 @@ def test_a_new_cut_of_rejected_footage_waits_for_review_even_with_auto_queue(tmp
     assert any("rejected" in w and "review" in w for w in result["warnings"])
 
 
+def _opencode_for_edits(monkeypatch, pick, edits_answer):
+    """The real ai.ask with a fake CLI, which picks ``pick`` and answers edits only while ``edits_answer()``."""
+    from types import SimpleNamespace
+    prompts = []
+
+    def run(command, **kwargs):
+        prompts.append(kwargs["input"])
+        if "choose the moments" in kwargs["input"]:
+            answer = {"clips": [_ai_clip(*pick())]}
+        elif edits_answer():
+            answer = {"keep": [0, 1, 2, 3, 4, 5, 6]}
+        else:
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"type": "text", "part": {"text": json.dumps(answer)}}), stderr="")
+
+    monkeypatch.setattr(ai, "opencode_path", lambda: "/usr/bin/opencode")
+    monkeypatch.setattr(ai.subprocess, "run", run)
+    return prompts
+
+
+def test_a_rejected_clip_whose_edit_fell_back_does_not_block_a_real_edit_of_that_footage(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    picks, edits = iter([(6, 12), (7, 13)]), iter([False, True])
+    prompts = _opencode_for_edits(monkeypatch, lambda: next(picks), lambda: next(edits))
+    first = job.clip_source(_source(tmp_path, "plainedit"), count=1)
+    assert first["ai_used"] is False and any("timed out" in w for w in first["warnings"])
+    _reject(*first["clips"])
+    prompts.clear()
+    second = job.clip_source(_source(tmp_path, "plainedit"), count=1, auto_queue=True)
+    assert "[6] " in prompts[0], "the footage should be offered to the AI again"
+    assert second["made"] == 1 and second["ai_used"] is True and second["clips"][0]["reason"] == "good"
+    assert _overlaps(second["clips"][0], first["clips"])
+    with session_scope() as db:
+        assert db.get(Video, first["clips"][0]["id"]).status == VideoStatus.REJECTED
+        assert db.get(Video, second["clips"][0]["id"]).status == VideoStatus.PENDING
+
+
+def test_the_rules_stay_off_footage_of_a_rejected_clip_whose_edit_fell_back(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    _opencode_for_edits(monkeypatch, lambda: (6, 12), lambda: False)
+    first = job.clip_source(_source(tmp_path, "plainrules"), count=1)
+    assert first["ai_used"] is False
+    _reject(*first["clips"])
+    monkeypatch.setattr(ai, "opencode_path", lambda: None)
+    second = job.clip_source(_source(tmp_path, "plainrules"), count=2)
+    assert second["made"] == 2 and _overlap_free(first["clips"] + second["clips"])
+
+
+def test_the_ai_picking_the_exact_clip_it_lost_the_edit_of_leaves_the_rejection_standing(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    edits = iter([False, True, True])
+    _opencode_for_edits(monkeypatch, lambda: (6, 12), lambda: next(edits))
+    first = job.clip_source(_source(tmp_path, "plainsame"), count=1)
+    _reject(*first["clips"])
+    second = job.clip_source(_source(tmp_path, "plainsame"), count=1)
+    assert second["made"] == 1 and second["clips"][0]["id"] != first["clips"][0]["id"]
+    assert not any("already rejected" in w for w in second["warnings"])
+    with session_scope() as db:
+        assert db.get(Video, first["clips"][0]["id"]).status == VideoStatus.REJECTED
+
+
+def test_a_rejected_clip_the_ai_really_edited_keeps_its_footage_from_the_ai(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    picks = iter([(6, 12), (7, 13), (40, 46)])
+    prompts = _opencode_for_edits(monkeypatch, lambda: next(picks), lambda: True)
+    first = job.clip_source(_source(tmp_path, "realedit"), count=1)
+    assert first["ai_used"] is True
+    _reject(*first["clips"])
+    prompts.clear()
+    second = job.clip_source(_source(tmp_path, "realedit"), count=1)
+    assert "[6] " not in prompts[0] and "[40] " in prompts[0]
+    assert not any(_overlaps(clip, first["clips"]) for clip in second["clips"])
+
+
 def test_rejecting_a_good_clip_still_rules_out_its_footage(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())

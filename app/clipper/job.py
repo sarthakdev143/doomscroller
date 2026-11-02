@@ -22,7 +22,7 @@ from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch, too_short, will_download
 from .media import Interrupted, MediaError, probe, require_space, require_tools
-from .moments import RULE_BASED, Moment, clashes, pick_speech, pick_visual, rank_windows, speech_left
+from .moments import Moment, clashes, pick_speech, pick_visual, rank_windows, speech_left
 from .render import HEIGHT, WIDTH, render_moment
 from .signals import analyse
 from .transcribe import DeepgramRefused, TranscribeError, transcribe
@@ -65,7 +65,7 @@ def _clip_view(video_id: str, path: str, title: str, duration: float, moment: Mo
 
 
 def _cut_quality(kind: str, by_ai: bool) -> int:
-    """Motion cuts, then speech cut by rules, then speech cut by the AI."""
+    """Motion cuts, then speech cut by rules, then speech the AI really picked and edited."""
     if kind != "speech":
         return 0
     return 2 if by_ai else 1
@@ -96,12 +96,12 @@ class _EarlierClip:
     def blocks(self, kind: str, by_ai: bool = False) -> bool:
         """Whether this clip rules out a new clip of its footage. A rejected one counts: that footage was seen.
 
-        Not for a better kind of cut. Motion cuts through a talk during a Deepgram outage, or a
-        rule-based pick, say nothing about what a proper cut of the same footage would be.
+        Not for a better kind of cut. Motion cuts through a talk during a Deepgram outage, a rule-based
+        pick, or an AI pick whose edit fell back, say nothing about what a proper cut of the same footage would be.
         """
         if self.status != VideoStatus.REJECTED:
             return True
-        return _cut_quality(kind, by_ai) <= _cut_quality(self.moment.kind, not self.moment.reason.startswith(RULE_BASED))
+        return _cut_quality(kind, by_ai) <= _cut_quality(self.moment.kind, self.view["ai_used"])
 
 
 def _earlier_clips(src: SourceVideo) -> list[_EarlierClip]:
