@@ -47,6 +47,8 @@ _TAG_STOPWORDS = frozenset({
     "video", "videos", "snap", "snapchat", "spotlight", "clip", "clips", "the",
     "viral", "trending", "reels", "fyp", "foryou", "foryoupage",
 })
+# Names that a plain .title() gets wrong.
+_PLATFORM_NAMES = {"youtube": "YouTube", "tiktok": "TikTok", "nasa": "NASA", "wikimedia": "Wikimedia Commons"}
 
 
 @dataclass
@@ -89,6 +91,10 @@ def _clean_title(title: str) -> str:
     # Otherwise cut on a word boundary.
     clipped = title[:_TITLE_MAX + 1].rsplit(" ", 1)[0].strip()
     return clipped[:_TITLE_MAX]
+
+
+def platform_name(platform: str) -> str:
+    return _PLATFORM_NAMES.get(platform.lower(), platform.title())
 
 
 def _slug_tag(raw: str) -> str:
@@ -194,7 +200,7 @@ def compose(
         display = author_name or author
         credit = f"Credit: {display} (@{author})"
         if platform:
-            credit += f" on {platform.title()}"
+            credit += f" on {platform_name(platform)}"
         if source_url:
             credit += f"\n{source_url}"
         blocks.append(credit)
@@ -202,7 +208,7 @@ def compose(
         # No handle, but the visible attribution was cropped out, so say what
         # we can rather than shipping an uncredited reupload.
         if platform:
-            credit = f"Originally posted on {platform.title()}"
+            credit = f"Originally posted on {platform_name(platform)}"
         else:
             credit = "Source" if source_url else "Reposted content"
         if source_url:
