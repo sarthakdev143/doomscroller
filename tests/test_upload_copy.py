@@ -381,11 +381,38 @@ def test_scraped_video_credit_is_required_too_while_the_crop_is_on(tmp_path, upl
     assert "Originally posted on Snapchat\nhttps://snap/x" in uploader.uploads[0]["description"]
 
 
-def test_an_edited_description_is_kept_when_only_the_tags_were_saved(tmp_path, uploader):
-    video_id = _video(tmp_path, meta={"clip_rendered": True, "llm_title": "T", "llm_description": "D"})
-    _edit(video_id, description="My words.", tags=["heat"])
+_AI_CLIP_META = {"clip_rendered": True, "clip_kind": "speech", "llm_title": "AI title", "llm_description": "AI words",
+                 "clip_topic_tags": ["heat"]}
+
+
+def test_an_edited_description_is_kept_when_only_the_tags_are_saved_later(tmp_path, uploader):
+    video_id = _video(tmp_path, meta=dict(_AI_CLIP_META))
+    _edit(video_id, description="My words.")
+    _edit(video_id, tags=["fire"])
     pipeline.publish_task(video_id)
-    assert uploader.uploads[0]["description"].startswith("My words.") and uploader.uploads[0]["tags"] == ["heat"]
+    assert uploader.uploads[0]["description"].startswith("My words.") and uploader.uploads[0]["tags"] == ["fire"]
+
+
+@pytest.mark.parametrize("field,value", [("tags", ["fire"]), ("title", "Owner title"), ("description", "My words.")])
+def test_saving_one_field_with_no_draft_yet_does_not_blank_the_others(tmp_path, uploader, field, value):
+    video_id = _video(tmp_path, author="j", meta=dict(_AI_CLIP_META))
+    saved = _edit(video_id, **{field: value})
+    assert pipeline.publish_task(video_id)["ok"]
+    upload = uploader.uploads[0]
+    assert saved["title"] == upload["title"] == (value if field == "title" else "AI title")
+    assert upload["tags"] == (value if field == "tags" else ["shorts"])
+    if field == "description":
+        assert upload["description"].startswith("My words.")
+    else:
+        assert upload["description"].startswith("AI words\n\n#heat #Shorts\n\nCredit: j (@j) on YouTube")
+
+
+def test_saving_every_field_asks_no_llm(tmp_path, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="j", meta={})
+    assert _edit(video_id, title="T", description="D", tags=["t"])["title"] == "T"
+    assert calls == []
+    assert _edit(_video(tmp_path, author="j", meta={}), tags=["t"])["title"] == "LLM title 1"
 
 
 def test_publish_button_refreshes_a_stale_generated_draft_like_the_schedule_does(tmp_path, uploader):
