@@ -125,6 +125,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_parent": src.source_id,
             "llm_title": moment.title,
             "llm_description": written,
+            **({"mock": True} if src.mock else {}),
         }
         db.flush()
         return video.id, video.status
@@ -281,12 +282,15 @@ def clip_existing_video(video_id: str) -> dict:
         video = db.get(Video, video_id)
         if video is None:
             return {"ok": False, "error": "video not found"}
+        # A clip starts with fresh metadata, so this is the last place that can tell.
+        if video.is_mock and not settings.use_mock:
+            return {"ok": False, "error": "mock-mode test data, not clipped because USE_MOCK is off"}
         src = SourceVideo(
             path=video.local_path or "", title=video.title or "",
             description=video.description or "", author=video.author or "",
             author_name=video.author_name or "", url=video.source_url or "",
             source=video.source or "local", source_id=video.source_id or video.id,
-            keywords=list(video.keywords or []),
+            keywords=list(video.keywords or []), mock=video.is_mock,
         )
     if not src.path or not Path(src.path).exists():
         return {"ok": False, "error": "source file missing"}

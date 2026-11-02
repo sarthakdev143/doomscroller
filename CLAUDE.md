@@ -364,6 +364,16 @@ strings** and read through `*_list` properties — add new list settings the sam
   video back to `TRANSFORMED` (missing OAuth token, quota, network — it will publish once fixed) or
   marks it `FAILED` (a real problem with the content). Do not collapse this back into one branch: a
   missing credential must never permanently kill a video.
+- **Fake rows are marked, not named.** `MockScraper` stores rows under a real platform's name (`source="snapchat"`)
+  with made-up stats, a real celebrity's handle and a high `viral_score`, so `meta.mock` is the only reliable tell.
+  Read it through `Video.is_mock`, which counts only the JSON `true` that scraper writes. With `USE_MOCK` off,
+  `publish_task` and `transform_task` refuse them and the FastAPI lifespan rejects any left over, before the
+  scheduler starts. The refusal rejects as well, because the jobs take rows oldest first, and a row left in place
+  would hold up the real ones behind it. The one exception is a fake row with a real YouTube id: it stays
+  `PUBLISHED` and logs a warning at each start, because it is live on the channel and rejecting it would hide the
+  link. `_ensure_mock_input` (a black clip for a row with no source) is likewise mock-only, or a real row could
+  upload as a black screen. A clip starts with fresh metadata, so the clipper has to carry the marker:
+  `clip_existing_video` refuses a fake source outside mock mode, and inside it `_save_clip` marks the clip.
 - **Windows process control.** `os.killpg`/`os.getpgid` do not exist on Windows, and `os.kill(pid, 0)`
   there *terminates* rather than probes. `scripts/run.py` therefore branches on `os.name` and uses
   `tasklist`/`taskkill` on Windows. Keep that split if you touch it.
