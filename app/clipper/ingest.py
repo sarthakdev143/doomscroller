@@ -13,6 +13,8 @@ from app.scrapers.yt_dlp_scraper import YtDlpScraper
 
 log = logging.getLogger(__name__)
 
+_MIN_SDR_HEIGHT = 720
+
 
 class IngestError(RuntimeError):
     """The source could not be turned into a local file."""
@@ -59,7 +61,10 @@ def _ydl_options(out_dir: Path) -> dict:
         "retries": 3,
         "fragment_retries": 3,
         "socket_timeout": 30,
-        "format": f"bv*[height<={height}]+ba/b[height<={height}]/b",
+        # Left alone, yt-dlp ranks HDR first, and a platform's own SDR grade beats mapping one here,
+        # but not when it is much softer: the render can map HDR and cannot add detail.
+        "format": (f"bv*[height<={height}][height>={min(height, _MIN_SDR_HEIGHT)}][dynamic_range=SDR]+ba"
+                   f"/bv*[height<={height}]+ba/b[height<={height}]/b"),
         "merge_output_format": "mp4",
         "outtmpl": str(out_dir / "%(extractor_key)s_%(id)s.%(ext)s"),
     }
