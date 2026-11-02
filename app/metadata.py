@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
 from .config import settings
+from .licenses import parse_license
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ _TAGS_MAX_COUNT = 15
 _TAGS_MAX_TOTAL_CHARS = 480  # the real cap is 500; leave headroom
 
 _SHORTS_HASHTAG = "#Shorts"
+_SOURCE_CREDIT_MAX_BYTES = 1000  # a source's own text must leave room for the copy
 _HASHTAG_LIMIT = 3  # how many YouTube shows by the title
 _HASHTAG_MAX_WORDS = 3
 _SHORTS_IN_TITLE = re.compile(r"\s*#shorts\b", re.IGNORECASE)
@@ -204,44 +206,62 @@ def _hashtags_from(tags: Sequence[str], limit: int = _HASHTAG_LIMIT) -> list[str
     return out
 
 
-def compose(
+def _licensed_credit(license_, *, author: str, author_name: str, source_url: str, platform: str,
+                     original_title: str, source_credit: str, changes: str) -> str:
+    """Title, author, link, licence and a note of the changes, which CC BY asks of an edit."""
+    display = author_name or author
+    label = platform_name(platform) if platform else ""
+    parts: list[str] = []
+    if original_title:
+        parts.append(f'"{_clean_title(original_title)}"')
+    if display:
+        handle = f" (@{author})" if author and author != display else ""
+        parts.append(f"{'by ' if parts else ''}{display}{handle}")
+    if label and label.lower() not in display.lower():
+        parts.append(f"{'on ' if parts else ''}{label}")
+    edited = f"Edited from the original: {changes}." if changes else "Edited from the original."
+    lines = [
+        f"Source: {' '.join(parts)}" if parts else "Source footage",
+        source_url, source_credit, license_.statement,
+        f"{edited} This does not imply endorsement by {display or 'the creator'}.",
+    ]
+    return "\n".join(line for line in lines if line)
+
+
+def credit_block(
     *,
-    title: str,
-    description: str,
-    keywords: Sequence[str],
     author: str = "",
     author_name: str = "",
     source_url: str = "",
     platform: str = "",
-    language: str = "en",
-    source: str = "fallback",
     require_credit: bool = False,
-    topic_tags: Optional[Sequence[str]] = None,
-) -> GeneratedMetadata:
-    """Apply YouTube limits, tags, hashtags and creator credit to raw copy.
+    original_title: str = "",
+    license: str = "",
+    license_url: str = "",
+    source_credit: str = "",
+    changes: str = "",
+) -> str:
+    """The attribution a description has to carry.
 
     ``require_credit`` is set when rendering crops away the platform's
     burned-in attribution. The description credit is then the only attribution
     the viewer gets, so it is emitted even when the creator handle is unknown.
 
-    ``topic_tags``, when given, are the only source of hashtags. A clip passes
-    its own topics, because the keywords also hold tags for the whole long video,
-    which may be about something else. ``None`` uses the keywords.
+    ``license`` and ``license_url`` say how the source may be reused, in the source's
+    own words, and ``source_credit`` is any exact wording it asks for. ``original_title``
+    and ``changes`` complete the credit an open licence needs.
     """
     author = (author or "").lstrip("@").strip()
-    tags = build_tags(keywords, author=author)
-
-    # A hashtag in a title is a link away from the video, and Shorts eligibility
-    # is not based on one, so #Shorts stays in the description and the tags.
-    clean_title = youtube_title(_SHORTS_IN_TITLE.sub("", title or ""))
-    if not clean_title:
-        clean_title = youtube_title(description) or "Watch this"
-
-    hashtags = _hashtags_from(tags if topic_tags is None else topic_tags)
-    blocks = [" ".join([*hashtags, _SHORTS_HASHTAG])]
-
+    source_credit = _fit_bytes(" ".join((source_credit or "").split()), _SOURCE_CREDIT_MAX_BYTES)
+    license_ = parse_license(license, license_url)
+    blocks: list[str] = []
+    if license_:
+        blocks.append(_licensed_credit(
+            license_, author=author, author_name=author_name, source_url=source_url, platform=platform,
+            original_title=original_title, source_credit=source_credit, changes=changes,
+        ))
     # Credit the original creator, with a link back where we have one.
-    if author:
+    elif author:
         display = author_name or author
         credit = f"Credit: {display} (@{author})"
         if platform:
@@ -258,6 +278,53 @@ def compose(
             credit = "Source" if source_url else "Reposted content"
         if source_url:
             credit += f"\n{source_url}"
+        blocks.append(credit)
+    if source_credit and not license_:
+        blocks.append(source_credit)
+    return _strip_invalid("\n\n".join(blocks))
+
+
+def compose(
+    *,
+    title: str,
+    description: str,
+    keywords: Sequence[str],
+    author: str = "",
+    author_name: str = "",
+    source_url: str = "",
+    platform: str = "",
+    language: str = "en",
+    source: str = "fallback",
+    require_credit: bool = False,
+    topic_tags: Optional[Sequence[str]] = None,
+    original_title: str = "",
+    license: str = "",
+    license_url: str = "",
+    source_credit: str = "",
+    changes: str = "",
+) -> GeneratedMetadata:
+    """Apply YouTube limits, tags, hashtags and creator credit to raw copy.
+
+    ``topic_tags``, when given, are the only source of hashtags. A clip passes
+    its own topics, because the keywords also hold tags for the whole long video,
+    which may be about something else. ``None`` uses the keywords.
+    """
+    tags = build_tags(keywords, author=(author or "").lstrip("@").strip())
+
+    # A hashtag in a title is a link away from the video, and Shorts eligibility
+    # is not based on one, so #Shorts stays in the description and the tags.
+    clean_title = youtube_title(_SHORTS_IN_TITLE.sub("", title or ""))
+    if not clean_title:
+        clean_title = youtube_title(description) or "Watch this"
+
+    hashtags = _hashtags_from(tags if topic_tags is None else topic_tags)
+    blocks = [" ".join([*hashtags, _SHORTS_HASHTAG])]
+    credit = credit_block(
+        author=author, author_name=author_name, source_url=source_url, platform=platform,
+        require_credit=require_credit, original_title=original_title, license=license,
+        license_url=license_url, source_credit=source_credit, changes=changes,
+    )
+    if credit:
         blocks.append(credit)
 
     # The body gives way, because the hashtags and the credit must always fit.
@@ -385,6 +452,7 @@ def generate_metadata(
     platform_description: str = "",
     require_credit: bool = False,
     topic_tags: Optional[Sequence[str]] = None,
+    **licensing: str,
 ) -> GeneratedMetadata:
     """Generate YouTube metadata for a video, preserving its source language.
 
@@ -392,10 +460,16 @@ def generate_metadata(
     generated copy (for Snapchat, ``llmTitle`` / ``llmDescription``). They are
     preferred over calling out to an LLM ourselves: same job, already done, in
     the right language, for free.
+
+    ``licensing`` goes to :func:`credit_block`.
     """
     keywords = list(keywords or [])
     language = language or detect_language(
         f"{platform_title or source_title} {platform_description or source_desc}"
+    )
+    shared = dict(
+        author=author, author_name=author_name, source_url=source_url, platform=platform,
+        language=language, require_credit=require_credit, topic_tags=topic_tags, **licensing,
     )
 
     # 1. The platform already wrote SEO copy for us.
@@ -403,11 +477,7 @@ def generate_metadata(
         return compose(
             title=platform_title or source_title,
             description=platform_description or source_desc,
-            keywords=keywords,
-            author=author, author_name=author_name,
-            source_url=source_url, platform=platform,
-            language=language, source="platform",
-            require_credit=require_credit, topic_tags=topic_tags,
+            keywords=keywords, source="platform", **shared,
         )
 
     # 2. Ask the local LLM CLI, if there is one.
@@ -430,22 +500,13 @@ def generate_metadata(
             return compose(
                 title=title,
                 description=description or source_desc,
-                keywords=[*raw_tags, *keywords],
-                author=author, author_name=author_name,
-                source_url=source_url, platform=platform,
-                language=language, source="llm",
-                require_credit=require_credit, topic_tags=topic_tags,
+                keywords=[*raw_tags, *keywords], source="llm", **shared,
             )
 
     # 3. Rule-based composition over whatever we have.
     return compose(
-        title=source_title,
-        description=source_desc,
-        keywords=keywords,
-        author=author, author_name=author_name,
-        source_url=source_url, platform=platform,
-        language=language, source="fallback",
-        require_credit=require_credit, topic_tags=topic_tags,
+        title=source_title, description=source_desc,
+        keywords=keywords, source="fallback", **shared,
     )
 
 

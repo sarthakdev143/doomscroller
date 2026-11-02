@@ -29,6 +29,12 @@ class SourceVideo:
     source: str = "local"
     source_id: str = ""
     keywords: list = field(default_factory=list)
+    # How it may be reused, in the source's own words: a name, or an address in
+    # license_url. app/licenses.py reads these, and the credit is built from them.
+    license: str = ""
+    license_url: str = ""
+    # Any exact credit wording the source asks for. It goes in descriptions as written.
+    credit: str = ""
 
 
 def is_url(source: str) -> bool:
@@ -122,6 +128,7 @@ def _from_url(url: str) -> SourceVideo:
         source=(info.get("extractor_key") or "web").lower(),
         source_id=str(info.get("id") or hashlib.sha1(url.encode()).hexdigest()[:16]),
         keywords=list(info.get("tags") or [])[:20],
+        license=info.get("license") or "",
     )
 
 

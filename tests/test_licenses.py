@@ -1,0 +1,152 @@
+"""Reading a source's licence, whatever words the source used for it."""
+import pytest
+
+from app.licenses import parse_license
+from app.metadata import compose, credit_block
+
+
+@pytest.mark.parametrize("raw,name,url,kind", [
+    # yt-dlp's labels, as its extractors set them.
+    ("Creative Commons Attribution license (reuse allowed)", "CC BY", "https://creativecommons.org/licenses/by/", "attribution"),
+    ("Creative Commons Attribution 4.0", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "attribution"),
+    ("by", "CC BY", "https://creativecommons.org/licenses/by/", "attribution"),
+    ("by-sa", "CC BY-SA", "https://creativecommons.org/licenses/by-sa/", "share_alike"),
+    ("by-nc", "CC BY-NC", "https://creativecommons.org/licenses/by-nc/", "restricted"),
+    ("by-nc-nd", "CC BY-NC-ND", "https://creativecommons.org/licenses/by-nc-nd/", "restricted"),
+    ("cc-by-nc-sa", "CC BY-NC-SA", "https://creativecommons.org/licenses/by-nc-sa/", "restricted"),
+    ("attribution-cc", "CC BY", "https://creativecommons.org/licenses/by/", "attribution"),
+    ("Attribution-ShareAlike", "CC BY-SA", "https://creativecommons.org/licenses/by-sa/", "share_alike"),
+    ("Attribution-NoDerivs", "CC BY-ND", "https://creativecommons.org/licenses/by-nd/", "restricted"),
+    ("https://creativecommons.org/licenses/by-nc-nd/3.0/", "CC BY-NC-ND 3.0", "https://creativecommons.org/licenses/by-nc-nd/3.0/", "restricted"),
+    ("http://creativecommons.org/licenses/publicdomain/", "Public domain", "http://creativecommons.org/licenses/publicdomain/", "public_domain"),
+    ("United States government work", "U.S. government work", "", "us_government"),
+    ("Public Domain Dedication (CC0)", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "public_domain"),
+    ("Public Domain Work", "Public domain", "", "public_domain"),
+    # How Wikimedia Commons and NASA word theirs.
+    ("CC BY-SA 4.0", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", "share_alike"),
+    ("CC-BY-3.0", "CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/", "attribution"),
+    ("Creative Commons Attribution-Share Alike 3.0", "CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/", "share_alike"),
+    ("Attribution-NonCommercial 2.0 Generic", "CC BY-NC 2.0", "https://creativecommons.org/licenses/by-nc/2.0/", "restricted"),
+    ("Public domain", "Public domain", "", "public_domain"),
+    ("Public Domain Mark 1.0", "Public Domain Mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/", "public_domain"),
+    ("PD-USGov-NASA", "U.S. government work", "", "us_government"),
+    ("Work of the U.S. Government", "U.S. government work", "", "us_government"),
+])
+def test_licenses_are_recognised(raw, name, url, kind):
+    license_ = parse_license(raw)
+    assert (license_.name, license_.url, license_.kind) == (name, url, kind)
+
+
+@pytest.mark.parametrize("raw", ["", None, "   ", "Standard YouTube License"])
+def test_no_open_license_means_none(raw):
+    assert parse_license(raw) is None
+
+
+@pytest.mark.parametrize("raw", [
+    "All rights reserved", "Open Government Licence v3.0", "Attribution required, all rights reserved",
+    "Licensed by Getty", "Creative Commons", "No known copyright restrictions",
+])
+def test_anything_unclear_is_not_guessed_at(raw):
+    license_ = parse_license(raw)
+    assert license_.kind == "other" and license_.name == raw and license_.needs_review
+
+
+def test_a_given_link_wins_over_the_usual_one():
+    license_ = parse_license("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/deed.fr")
+    assert license_.url == "https://creativecommons.org/licenses/by/4.0/deed.fr"
+    assert parse_license("", "https://creativecommons.org/licenses/by-sa/3.0/").name == "CC BY-SA 3.0"
+
+
+def test_only_licenses_that_allow_a_monetised_edit_skip_review():
+    for raw in ("CC BY 4.0", "Public domain", "CC0", "U.S. government work"):
+        assert not parse_license(raw).needs_review, raw
+    assert "same license" in parse_license("CC BY-SA 4.0").note
+    assert "commercial" in parse_license("CC BY-NC 4.0").note
+    assert "edits" in parse_license("CC BY-ND 4.0").note
+
+
+def test_a_domain_or_word_is_not_read_as_a_license_element():
+    # A foreign link is only a link: ".sa" is not share-alike.
+    assert parse_license("CC BY 4.0", "https://example.sa/nc/terms").kind == "attribution"
+
+
+# ------------------------------------------------------------------- credit
+_JANE = dict(
+    author="@janedoe", author_name="Jane Doe", source_url="https://www.youtube.com/watch?v=abc",
+    platform="youtube", original_title="The Heat Problem",
+    changes="cut down and reframed to vertical, with captions and graphics added",
+)
+
+
+def test_cc_by_credit_has_title_author_link_license_and_edit_note():
+    assert credit_block(license="Creative Commons Attribution license (reuse allowed)", **_JANE) == (
+        'Source: "The Heat Problem" by Jane Doe (@janedoe) on YouTube\n'
+        "https://www.youtube.com/watch?v=abc\n"
+        "Licensed under CC BY: https://creativecommons.org/licenses/by/\n"
+        "Edited from the original: cut down and reframed to vertical, with captions and graphics added. "
+        "This does not imply endorsement by Jane Doe."
+    )
+
+
+def test_share_alike_credit_says_the_edit_is_shared_the_same_way():
+    credit = credit_block(license="CC BY-SA 4.0", **_JANE)
+    assert "Licensed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/" in credit
+    assert "This edited version is shared under the same license." in credit
+
+
+def test_us_government_work_is_not_called_licensed_and_implies_no_endorsement():
+    credit = credit_block(
+        license="PD-USGov-NASA", author="NASA", author_name="NASA", platform="nasa",
+        source_url="https://images.nasa.gov/details/apollo11", original_title="Apollo 11 Launch",
+        source_credit="Credit: NASA/JSC", changes="cut down and reframed to vertical, with graphics added",
+    )
+    assert credit == (
+        'Source: "Apollo 11 Launch" by NASA\n'
+        "https://images.nasa.gov/details/apollo11\n"
+        "Credit: NASA/JSC\n"
+        "U.S. government work, not subject to copyright in the United States.\n"
+        "Edited from the original: cut down and reframed to vertical, with graphics added. "
+        "This does not imply endorsement by NASA."
+    )
+    assert "Licensed under" not in credit
+
+
+def test_public_domain_lines_are_worded_for_what_they_are():
+    assert "Dedicated to the public domain under CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/" in (
+        credit_block(license="CC0", **_JANE))
+    assert "Marked as public domain (Public Domain Mark 1.0): https://creativecommons.org/publicdomain/mark/1.0/" in (
+        credit_block(license="Public Domain Mark 1.0", **_JANE))
+    assert "\nPublic domain.\n" in credit_block(license="Public domain", **_JANE)
+
+
+def test_an_unknown_license_is_quoted_rather_than_interpreted():
+    credit = credit_block(license="Some Museum Open Access", license_url="https://museum.example/terms", **_JANE)
+    assert "License: Some Museum Open Access https://museum.example/terms" in credit
+
+
+def test_a_licensed_source_with_little_known_still_gets_a_credit():
+    credit = credit_block(license="CC BY 4.0")
+    assert credit == (
+        "Source footage\n"
+        "Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/\n"
+        "Edited from the original. This does not imply endorsement by the creator."
+    )
+
+
+def test_a_sources_own_credit_text_is_carried_without_a_license():
+    credit = credit_block(author="bob", platform="vimeo", source_credit="Used with permission of Bob Ltd.")
+    assert credit == "Credit: bob (@bob) on Vimeo\n\nUsed with permission of Bob Ltd."
+
+
+def test_runaway_source_text_cannot_crowd_out_the_description():
+    md = compose(title="T", description="Body text", keywords=[], license="CC BY 4.0",
+                 original_title="y " * 500, source_credit="z " * 3000, author="bob")
+    assert len(md.description.encode("utf-8")) <= 5000
+    assert md.description.startswith("Body text") and "Licensed under CC BY 4.0" in md.description
+
+
+def test_compose_appends_the_licensed_credit_to_clip_copy():
+    md = compose(title="Heat Is a Silent Killer", description="Why heat kills.", keywords=[], topic_tags=["extreme heat"],
+                 license="CC BY 4.0", **_JANE)
+    assert md.description.startswith("Why heat kills.\n\n#extremeheat #Shorts\n\nSource: \"The Heat Problem\"")
+    assert "Credit:" not in md.description

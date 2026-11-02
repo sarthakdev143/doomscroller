@@ -282,6 +282,15 @@ stripped there, in hand edits (`PUT /metadata`) and again in the publisher. When
 never the credit. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
+**Licences** (`app/licenses.py`). A `SourceVideo` carries `license`, `license_url` and `credit`, in the source's own
+words. yt-dlp fills `license`, and any new source sets them itself; `credit` is exact wording and goes in as written.
+`parse_license` reads them, and `credit_block` writes title, author, link, licence link and a note of the changes,
+which is what CC BY section 3(a)(1) asks of an edit. Public-domain and U.S. government works get their own lines, and
+none of them implies endorsement. Only CC BY and public-domain sources may auto-queue. BY-SA, NC, ND and anything
+unrecognised warn and wait for review, because they carry conditions only a person can judge. YouTube's help names no
+CC version (its link opens 4.0, and the option launched as 3.0), so a versionless label stays "CC BY" and links to the
+address that opens the current deed. Do not state a version a source did not state.
+
 Hooks sit over the opening line's captions for the first 2.8s, so one that repeats the line is noise. Rule-based speech
 has no hook, an AI hook that repeats the opening is dropped, and one over the word limit is dropped rather than cut.
 
