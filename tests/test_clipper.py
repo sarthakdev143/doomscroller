@@ -154,16 +154,35 @@ def test_sibling_clips_of_a_long_titled_video_keep_their_part_numbers(monkeypatc
 
 @pytest.mark.parametrize("spoken,title", [
     ("So I think what people really do not understand about this whole thing is that the numbers are wrong.",
-     "I think what people really do not understand about this whole thing"),
+     "I think what people really do not understand about this whole thing..."),
     ("Why does heat kill more people than floods?", "Why does heat kill more people than floods?"),
     ("and the heat is only getting worse.", "The heat is only getting worse"),
     ("Well, nobody told them.", "Nobody told them"),
     ("So far nothing has worked.", "So far nothing has worked"),
     ("We measured it every summer, and after a decade of that the results were impossible to ignore.",
      "We measured it every summer"),
+    ("We measured it, every summer, and after a decade of that the results were impossible to ignore and more.",
+     "We measured it, every summer"),
+    ("You know, it's like, when you look at the data, it just doesn't add up.",
+     "It's like, when you look at the data, it just doesn't add up"),
+    ("I mean, nobody wants to talk about it.", "Nobody wants to talk about it"),
+    ("Look, if you want to make money on YouTube the first thing you need to understand is this.",
+     "If you want to make money on YouTube the first thing you need..."),
+    ("Dr. Smith told us that 40% of the patients who came in during the heatwave had never been to a hospital.",
+     "Dr. Smith told us that 40% of the patients who came..."),
+    ("\"This is the end,\" he said.", "This is the end, he said"),
+    ("Okay so the first thing is sleep.", "The first thing is sleep"),
+    ("So what does that mean for you?", "So what does that mean for you?"),
 ])
 def test_rule_based_titles_read_like_titles(spoken, title):
     assert moments._title_from_speech(spoken) == title
+
+
+def test_a_one_word_opening_does_not_become_the_title(monkeypatch):
+    monkeypatch.setattr(moments, "_opening_strength", lambda text: 5.0 if text == "Yeah." else 0.0)
+    words = _words("Yeah. ") + _long_transcript()
+    picked = moments._rule_based_speech(build_sentences(words), words, _signals(300), 1)
+    assert picked[0].title == "Sentence number 0 says something rather useful right here"
 
 
 def test_rule_based_speech_has_no_hook_because_the_captions_already_say_it(monkeypatch):

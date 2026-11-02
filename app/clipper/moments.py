@@ -50,6 +50,7 @@ _HOOK_WORDS = {
 }
 _MAX_TITLE_CHARS = 90
 _MAX_SPOKEN_TITLE_CHARS = 70
+_MIN_SPOKEN_TITLE_WORDS = 3
 _MIN_CLAUSE_CHARS = 20
 # The prompts ask for 6. One over still reads fine.
 _MAX_HOOK_WORDS = 7
@@ -59,7 +60,8 @@ _MAX_TAGS = 8
 _FRAMES_PER_CANDIDATE = 4
 # Natural speech, but not how a title starts. "So far..." and "So what..." keep theirs.
 _SPOKEN_OPENER = re.compile(
-    r"^(?:(?:and|but|um|uh|okay|ok|yeah|so(?!\s+(?:far|much|many|long|what|that)\b)|well(?=,))[,\s]+)+",
+    r"^(?:(?:and|but|um|uh|okay|ok|yeah|so(?!\s+(?:far|much|many|long|what|that)\b)"
+    r"|(?:well|look|now|like|right|see|you know|i mean)(?=,))[,\s]+)+",
     re.IGNORECASE,
 )
 # A title cut short should not stop on one of these.
@@ -68,6 +70,8 @@ _DANGLING_WORDS = {
     "if", "than", "then", "that", "which", "who", "because", "about", "is", "are", "was", "were", "be", "it", "its",
     "this", "these", "those", "their", "his", "her", "my", "your", "our", "i", "we", "you", "they", "he", "she",
     "do", "does", "did", "have", "has", "had", "not", "will", "would", "can", "could", "should",
+    "during", "into", "over", "under", "after", "before", "when", "while", "where", "what", "how", "why", "there",
+    "just", "very", "really", "actually",
 }
 # A clip's edge may move this far to land on a scene change.
 _SNAP_WINDOW_SEC = 3.0
@@ -162,15 +166,28 @@ def _title_from_speech(sentence: str) -> str:
     """A title from a spoken line when no AI wrote one, rather than a line that trails off."""
     text = clean_title(sentence)
     text = _SPOKEN_OPENER.sub("", text) or text
-    if len(text) > _MAX_SPOKEN_TITLE_CHARS:
-        text = _cut_on_word(text, _MAX_SPOKEN_TITLE_CHARS)
-        clause = re.split(r"[,;:]\s| - ", text)[0]
-        words = (clause if len(clause) >= _MIN_CLAUSE_CHARS else text).split()
-        while len(words) > 1 and words[-1].strip(",;:-").lower() in _DANGLING_WORDS:
-            words.pop()
-        text = " ".join(words)
-    text = text.rstrip(" .,;:-")
+    if text.count('"') % 2:
+        text = text.replace('"', "")
+    text = _cut_title(text) if len(text) > _MAX_SPOKEN_TITLE_CHARS else text.rstrip(" .,;:-")
     return text[:1].upper() + text[1:]
+
+
+def _cut_title(text: str) -> str:
+    """The first natural pause that makes a whole title, or as many words as fit and a mark that it goes on."""
+    limit = _MAX_SPOKEN_TITLE_CHARS - len("...")
+    for pause in re.finditer(r"[,;:]\s| - ", text[:_MAX_SPOKEN_TITLE_CHARS]):
+        if pause.start() >= _MIN_CLAUSE_CHARS:
+            return text[:pause.start()]
+    words = _cut_on_word(text, limit).split()
+    while len(words) > 1 and words[-1].strip(",;:-").lower() in _DANGLING_WORDS:
+        words.pop()
+    return " ".join(words).rstrip(",;:-") + "..."
+
+
+def _spoken_title(sentences: Sequence[Sentence]) -> str:
+    """Skips an opening like "Yeah." that would make a title of nothing."""
+    usable = (s.text for s in sentences if len(s.text.split()) >= _MIN_SPOKEN_TITLE_WORDS)
+    return _title_from_speech(next(usable, sentences[0].text))
 
 
 def _plain_words(text: str) -> list[str]:
@@ -323,7 +340,7 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
         description = clean_description(clip.get("description"))
         moments.append(Moment(
             start=start, end=end, hook=hook,
-            title=title or hook or _title_from_speech(spoken[0].text),
+            title=title or hook or _spoken_title(spoken),
             description=description or _spoken_description(spoken),
             tags=clean_tags(clip.get("tags")), ai_copy=bool(title and description),
             reason=str(clip.get("why") or "")[:300], score=score, kind="speech",
@@ -352,7 +369,7 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
         moments.append(Moment(
             start=a, end=b,
             # No hook: the captions are saying this same line, and rules cannot write a better one.
-            title=_title_from_speech(sentences[first].text),
+            title=_spoken_title(sentences[fitted[0]:fitted[1] + 1]),
             description=_spoken_description(sentences[fitted[0]:fitted[1] + 1]),
             reason="rule-based: strong opening line and delivery",
             score=_opening_strength(sentences[first].text) + 0.5 * energy + finished,
