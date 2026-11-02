@@ -28,6 +28,8 @@ from .transcribe import DeepgramRefused, TranscribeError, transcribe
 
 log = logging.getLogger(__name__)
 
+_NOTHING_NEW = "nothing new: every usable moment in this video has already been used or rejected"
+
 Progress = Callable[[str], None]
 
 # Rendering is CPU-heavy, so one job at a time. Holding this also proves that any
@@ -168,6 +170,12 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
     def warn(message: str) -> None:
         warnings.append(message)
         log.warning("clipper: %s", message)
+
+    def stopped_early(reason: str) -> dict:
+        # A job with clips finishes as done, and the job card only shows warnings on those.
+        if clips:
+            warn(f"the job stopped early, with {len(clips)} of {count} clips made: {reason}")
+        return outcome(bool(clips), reason)
 
     try:
         require_tools()
@@ -315,14 +323,16 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             })
         if failed and not clips:
             return outcome(False, "every clip failed to render")
+        if not clips:
+            return outcome(False, _NOTHING_NEW)
         return outcome(True)
     except Interrupted:
         raise
     except (IngestError, MediaError) as exc:
-        return outcome(bool(clips), str(exc))
+        return stopped_early(str(exc))
     except Exception as exc:
         log.exception("clipper: unexpected failure")
-        return outcome(bool(clips), str(exc))
+        return stopped_early(str(exc))
 
 
 def clip_existing_video(video_id: str) -> dict:
