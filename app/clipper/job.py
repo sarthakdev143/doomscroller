@@ -361,7 +361,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             except Exception as exc:  # metadata can be redone at publish time
                 log.warning("clipper: metadata failed for %s: %s", video_id, exc)
             clips.append({
-                "id": video_id, "path": out_path, "title": moment.title, "hook": moment.hook,
+                # A kept row's copy stands whatever this run's AI wrote, so show what will upload.
+                "id": video_id, "path": out_path, "title": saved["title"] if kept else moment.title, "hook": moment.hook,
                 "start": round(moment.start, 2), "end": round(moment.end, 2),
                 "duration": round(plan.duration, 1), "score": round(moment.score, 2),
                 "kind": moment.kind, "reason": moment.reason,

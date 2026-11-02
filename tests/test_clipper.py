@@ -1535,7 +1535,8 @@ def _ai_written_then_rule_written(monkeypatch, tmp_path, source_id, second):
     Moment(10, 40, title="New title", description="New words.", kind="visual", tags=("floods",), ai_copy=True),
 ])
 def test_rerendering_a_lost_file_keeps_the_copy_that_was_queued(tmp_path, monkeypatch, second):
-    clip_id, _ = _ai_written_then_rule_written(monkeypatch, tmp_path, f"keepcopy{second.title[:3]}", second)
+    clip_id, result = _ai_written_then_rule_written(monkeypatch, tmp_path, f"keepcopy{second.title[:3]}", second)
+    assert result["clips"][0]["title"] == "Why heat kills"
     with session_scope() as db:
         video = db.get(Video, clip_id)
         assert video.status == VideoStatus.TRANSFORMED
