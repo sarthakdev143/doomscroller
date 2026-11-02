@@ -161,7 +161,10 @@ def transform_job() -> dict:
             try:
                 log.info("transform_job: video=%s", vid)
                 result = transform_task(vid)
-                processed += 1
+                if result.get("ok"):
+                    processed += 1
+                else:
+                    errors.append({"video_id": vid, "error": result.get("error")})
                 log.info("transform_job: video=%s ok=%s", vid, result.get("ok"))
             except Exception as e:
                 log.exception("transform_job: video=%s error=%s", vid, e)
