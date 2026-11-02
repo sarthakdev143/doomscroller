@@ -185,7 +185,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_description": moment.description,
             "clip_tags": list(moment.tags),
             "clip_parent": src.source_id,
-            "clip_job": job_id,
+            "clip_job": job_id or (video.meta or {}).get("clip_job"),
             "clip_by_ai": moment.by_ai,
             "clip_ai_used": ai_used,
             "llm_title": moment.title,
@@ -410,8 +410,10 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 if edit and edit.cutaways:
                     credit = credit_line((c.clip.author for c in edit.cutaways), edit.cutaways[0].clip.provider)
                 ai_used = moment.by_ai and (edit is None or edit.ai_used)
+                # A restored clip stays with the job that made it, or a restart here would count it as owed.
+                owner = None if _clip_id(src, moment) in restored_ids else job_id
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue, credit=credit, job_id=job_id, ai_used=ai_used)
+                                                    auto_queue=auto_queue, credit=credit, job_id=owner, ai_used=ai_used)
             except Interrupted:
                 raise
             except Exception as exc:

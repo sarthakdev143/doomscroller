@@ -2800,6 +2800,22 @@ def test_motion_clips_do_not_stop_a_video_with_no_usable_speech_giving_more(tmp_
     assert len(second["clips"]) == 1 and _overlap_free(first["clips"] + second["clips"])
 
 
+def test_restoring_another_jobs_clip_does_not_count_towards_this_job(tmp_path, monkeypatch):
+    _real_picking(monkeypatch)
+    lost = job.clip_source(_source(tmp_path, "notmine"), count=1, job_id="one")["clips"][0]
+    os.unlink(lost["path"])
+    real_render = job.render_moment
+    _stopped_after(monkeypatch, 2)  # the restored clip and one new one
+    with pytest.raises(Interrupted):
+        job.clip_source(_source(tmp_path, "notmine"), count=2, job_id="two")
+    monkeypatch.setattr(job, "render_moment", real_render)
+    resumed = job.clip_source(_source(tmp_path, "notmine"), count=2, job_id="two")
+    assert resumed["made"] == 1 and resumed["earlier"] == 1
+    assert lost["id"] not in [c["id"] for c in resumed["clips"]] and len(resumed["clips"]) == 2
+    with session_scope() as db:
+        assert db.get(Video, lost["id"]).meta["clip_job"] == "one"
+
+
 def test_lost_file_is_restored_as_well_as_making_new_clips(tmp_path, monkeypatch):
     _real_picking(monkeypatch)
     first = job.clip_source(_source(tmp_path, "restore"), count=1)
