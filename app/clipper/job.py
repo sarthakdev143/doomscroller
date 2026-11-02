@@ -430,8 +430,9 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 warn(f"clip {number} was uploading when the app stopped; left as it is. "
                      "Check the channel, then press Retry")
                 continue
-            if status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING) and saved["exists"]:
-                # Someone chose this exact file. Keep it rather than swap in a new render.
+            if status in (VideoStatus.PENDING, VideoStatus.APPROVED, VideoStatus.TRANSFORMED,
+                          VideoStatus.PUBLISHING) and saved["exists"]:
+                # Waiting for someone, or chosen by them. Keep this exact file rather than swap in a new render.
                 statuses.append(status)
                 clips.append(_clip_view(row_id, saved["path"], saved["title"], float(saved["duration"] or 0), moment,
                                         saved["ai_used"]))
@@ -473,12 +474,14 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 # A restored clip stays with the job that made it, or a restart here would count it as owed.
                 owner = None if restored else job_id
                 # Someone turned this footage down once, so a new cut of it goes back to them first.
-                seen_before = any(old.status == VideoStatus.REJECTED and clashes(moment, old.moment) for old in earlier)
+                seen_before = not restored and any(old.status == VideoStatus.REJECTED and clashes(moment, old.moment)
+                                                   for old in earlier)
                 if seen_before and auto_queue:
                     warn(f"clip {number} covers footage rejected earlier, so it waits for review")
+                # A restored clip keeps its place too: one held for review must not reach the channel unseen.
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue and not seen_before, credit=credit,
-                                                    job_id=owner, ai_used=ai_used)
+                                                    auto_queue=auto_queue and not (seen_before or restored),
+                                                    credit=credit, job_id=owner, ai_used=ai_used)
             except Interrupted:
                 raise
             except Exception as exc:

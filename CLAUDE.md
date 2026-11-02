@@ -314,10 +314,11 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   from what is really left (sentences that can still fit a clip, or unblocked windows) rather than from how many
   the picker returned, because the AI picking two of five does not mean the video is used up.
 - **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone, and so is an
-  interrupted upload, which may already be live. Only unreviewed `PENDING` and other `FAILED` rows re-render, and a
-  moment that overlaps an earlier clip of the same source, including an interrupted upload, is skipped rather than
-  posted twice. Files are written to `.tmp.mp4` and moved into place, so a live row never
-  points at a half-written clip.
+  interrupted upload, which may already be live. So is an unreviewed `PENDING` row: it keeps its file and its place in
+  review, and blocks its footage. Only other `FAILED` rows and clips whose file was lost re-render, and a restored clip
+  keeps its status, so `CLIP_AUTO_QUEUE` cannot promote it. A moment that overlaps an earlier clip of the same source,
+  including an interrupted upload, is skipped rather than posted twice. Files are written to `.tmp.mp4` and moved into
+  place, so a live row never points at a half-written clip.
 - **Stopping is not failing.** `Interrupted` (ffmpeg exit 255 or SIGTERM/SIGINT) puts the job back in the queue,
   up to `_MAX_ATTEMPTS`. It is deliberately not a `MediaError`.
 - **Retry.** `job.retry_job` puts a failed job back in the queue, or a done one that hit an error after making some
