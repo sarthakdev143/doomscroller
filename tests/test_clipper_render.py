@@ -121,6 +121,7 @@ def test_chosen_window_contains_the_loud_stretch(landscape):
 
 def test_full_run_with_a_transcript(landscape, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "content_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "clip_source_min_sec", 1)
     monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
     monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=_speech_words(start=1.0, repeat=2), language="en", duration=40.0))
     result = job.clip_source(SourceVideo(path=landscape, title="Lesson", source="local", source_id="e2e-speech", url="x"), count=1)
@@ -130,6 +131,7 @@ def test_full_run_with_a_transcript(landscape, tmp_path, monkeypatch):
 
 def test_full_run_with_no_key_falls_back_to_visual(landscape, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "content_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "clip_source_min_sec", 1)
     monkeypatch.setattr(settings, "deepgram_api_key", "")
     monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
     result = job.clip_source(SourceVideo(path=landscape, title="Film", source="local", source_id="e2e-visual", url="x"), count=2)

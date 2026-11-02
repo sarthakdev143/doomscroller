@@ -45,6 +45,11 @@ class SourceVideo:
     mock: bool = False  # Fake data from mock mode, and so is anything cut from it.
 
 
+def too_short(seconds: float) -> str:
+    return (f"this video is only {seconds:.0f}s, and the clipper cuts long videos of "
+            f"{settings.clip_source_min_sec}s or more. Paste a long video you have the rights to.")
+
+
 def is_url(source: str) -> bool:
     return source.strip().lower().startswith(("http://", "https://"))
 
@@ -138,6 +143,8 @@ def _from_url(url: str) -> SourceVideo:
                 raise IngestError("that link is a playlist or channel; paste one video")
             if info.get("is_live"):
                 raise IngestError("live streams are not supported")
+            if info.get("duration") and info["duration"] < settings.clip_source_min_sec:
+                raise IngestError(too_short(info["duration"]))
             info = ydl.process_ie_result(info, download=True)
     except IngestError:
         raise
