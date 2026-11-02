@@ -368,11 +368,15 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
              f"y='clip({room_y}*{plan.anchor_y:g}+({shake}),0,{room_y})',setsar=1")
     # B-roll goes over the zoomed picture and under the graphics, so captions stay on top.
     first_input = 3 if plan.has_sfx else 2
+    # It would hide the crop's shake, so it shakes too, with a margin so no edge of it shows.
+    margin = _SHAKE_PX if shake != "0" else 0
+    shot_width, shot_height = WIDTH + 2 * margin, HEIGHT + 2 * margin
+    position = f"x='-{margin}-({shake})':y='-{margin}-({shake})':" if margin else ""
     for index, (start, seconds, _path, _offset) in enumerate(plan.broll):
-        parts.append(f"[{first_input + index}:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
-                     f"crop={WIDTH}:{HEIGHT},setsar=1,fps={FPS},setpts=PTS-STARTPTS+{start:.3f}/TB[broll{index}]")
+        parts.append(f"[{first_input + index}:v]scale={shot_width}:{shot_height}:force_original_aspect_ratio=increase,"
+                     f"crop={shot_width}:{shot_height},setsar=1,fps={FPS},setpts=PTS-STARTPTS+{start:.3f}/TB[broll{index}]")
         parts.append(chain + f"[under{index}]")
-        parts.append(f"[under{index}][broll{index}]overlay=eof_action=pass:repeatlast=0:"
+        parts.append(f"[under{index}][broll{index}]overlay={position}eof_action=pass:repeatlast=0:"
                      f"enable='between(t,{start - _HALF_FRAME:.3f},{start + seconds - _HALF_FRAME:.3f})'[over{index}]")
         chain = f"[over{index}]null"
     if plan.flash_expr:
