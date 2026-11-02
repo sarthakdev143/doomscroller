@@ -65,6 +65,13 @@ def test_tags_drop_noise_words():
     assert "dancing" in build_tags(["snapchat", "dancing"])
 
 
+def test_tags_keep_the_vowel_signs_of_hindi_and_other_scripts():
+    # A \w filter strips combining marks, which turns these words into different ones.
+    assert build_tags(["गर्मी", "स्वास्थ्य सुझाव!", "भूमि"])[:3] == ["गर्मी", "स्वास्थ्य सुझाव", "भूमि"]
+    md = compose(title="T", description="B", keywords=[], topic_tags=["स्वास्थ्य सुझाव"])
+    assert "#स्वास्थ्यसुझाव #Shorts" in md.description
+
+
 def test_reach_words_are_never_added_or_kept():
     # They say nothing about a clip, and #reels names another platform.
     assert build_tags([]) == ["shorts"]
