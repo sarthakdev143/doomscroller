@@ -324,7 +324,7 @@ class _ShotChooser:
         self.rejected: set[str] = set()
 
     def __call__(self, found: list[broll.Candidate]) -> list[broll.Candidate]:
-        if self.session.picking_failed or not self.spoken or not ai.available():
+        if self.session.picking_failed or not self.spoken or not ai.can_ask():
             return found
         try:
             verdict = shots.judge(found, self.spoken)

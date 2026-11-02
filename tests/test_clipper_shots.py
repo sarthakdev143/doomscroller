@@ -486,6 +486,16 @@ def test_without_ai_the_first_match_is_used_and_nothing_extra_is_downloaded(monk
     assert attach_stock(plan) == [] and plan.cutaways[0].clip.video_id == "pixabay-1" and not asked
 
 
+def test_an_ai_that_timed_out_earlier_in_the_job_is_not_asked_about_shots(monkeypatch):
+    _search_returns(monkeypatch, rain=[_candidate(1), _candidate(2)])
+    asked = _stub_thumbnails(monkeypatch)
+    plan = _plan((15.0, "rain"))
+    with ai.job_scope() as state:
+        state.stopped = True
+        assert attach_stock(plan) == []
+    assert plan.cutaways[0].clip.video_id == "pixabay-1" and not asked
+
+
 def test_dead_thumbnails_cost_one_search_and_leave_the_ai_on(monkeypatch):
     _search_returns(monkeypatch, rain=[_candidate(1)], sun=[_candidate(2), _candidate(3)])
     _stub_thumbnails(monkeypatch, failing={"https://cdn/1.jpg"})

@@ -38,6 +38,7 @@ class JobState:
     """What one job has learned about the AI so far."""
 
     problem: str = ""  # why the latest call gave nothing, in words for the owner
+    stopped: bool = False  # it timed out, and each timeout costs minutes, so do not ask again
 
 
 # Every call in a job goes through ask(), wherever in the job it comes from, so nothing has
@@ -77,6 +78,12 @@ def available() -> bool:
     return opencode_path() is not None
 
 
+def can_ask() -> bool:
+    """False when a call would only fail: not installed, or given up on for this job."""
+    state = _job_state.get()
+    return available() and not (state is not None and state.stopped)
+
+
 def _text_from_events(stdout: str) -> str:
     parts = []
     for line in stdout.splitlines():
@@ -97,8 +104,12 @@ def _text_from_events(stdout: str) -> str:
     return "".join(parts).strip()
 
 
-def ask(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[str]:
+def ask(prompt: str, *, files: Sequence[str] = (), model: str = "", timeout: Optional[int] = None) -> Optional[str]:
     """Return the model's reply, or None on any failure."""
+    state = _job_state.get()
+    if state is not None and state.stopped:
+        return None
+    seconds = timeout or settings.clip_ai_timeout_sec
     binary = opencode_path()
     if binary is None:
         log.info("opencode not found; skipping AI")
@@ -117,14 +128,16 @@ def ask(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[
         try:
             proc = subprocess.run(
                 command, capture_output=True, encoding="utf-8", errors="replace", cwd=empty_dir,
-                timeout=settings.clip_ai_timeout_sec,
+                timeout=seconds,
                 env={**os.environ, "PWD": empty_dir, "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
                      "OPENCODE_CONFIG_CONTENT": LOCKDOWN_CONFIG},
                 **kwargs,
             )
         except subprocess.TimeoutExpired:
-            log.warning("opencode timed out after %ss", settings.clip_ai_timeout_sec)
-            _note(f"the AI timed out after {settings.clip_ai_timeout_sec}s")
+            log.warning("opencode timed out after %ss", seconds)
+            _note(f"the AI timed out after {seconds}s")
+            if state is not None:
+                state.stopped = True
             return None
         except OSError as exc:
             log.warning("opencode could not start: %s", exc)
@@ -141,10 +154,10 @@ def ask(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[
     return text or None
 
 
-def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[dict]:
+def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "", timeout: Optional[int] = None) -> Optional[dict]:
     """Like :func:`ask`, for a JSON object. Retries once on an unparsable reply."""
     for _attempt in range(2):
-        reply = ask(prompt, files=files, model=model)
+        reply = ask(prompt, files=files, model=model, timeout=timeout)
         if reply is None:
             return None
         parsed = _extract_json(reply)
