@@ -82,9 +82,9 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                auto_queue: bool, credit: str = "") -> tuple[str, VideoStatus]:
     """Record a finished render without undoing anything a person decided."""
     now = datetime.now(timezone.utc)
-    description = f"{moment.description or src.description[:2000]} {credit}".strip()
-    # Empty unless the AI wrote one, so the metadata step falls back to the source's.
-    written = f"{moment.description} {credit}".strip() if moment.description else ""
+    # Never the source's: its sponsor reads, timestamps and links are not about this clip.
+    description = f"{moment.description} {credit}".strip()
+    written = description if moment.description else ""
     with session_scope() as db:
         video = _find_row(db, src, moment)
         if video is not None and video.status not in (VideoStatus.FAILED, VideoStatus.PENDING):

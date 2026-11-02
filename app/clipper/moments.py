@@ -123,6 +123,12 @@ def build_sentences(words: Sequence[Word]) -> list[Sentence]:
     return sentences
 
 
+def _cut_on_word(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit + 1].rsplit(" ", 1)[0][:limit].strip()
+
+
 def clean_title(raw: object) -> str:
     text = re.sub(r"\s+", " ", str(raw or "")).strip().strip('"')
     return re.sub(r"\s*#\S+", "", text)[:_MAX_TITLE_CHARS].strip()
@@ -134,7 +140,7 @@ def clean_hook(raw: object) -> str:
 
 def clean_description(raw: object) -> str:
     text = re.sub(r"\s+", " ", str(raw or "")).strip().strip('"')
-    return re.sub(r"\s*#\S+", "", text)[:_MAX_DESCRIPTION_CHARS].strip()
+    return _cut_on_word(re.sub(r"\s*#\S+", "", text).strip(), _MAX_DESCRIPTION_CHARS)
 
 
 def clean_tags(raw: object) -> tuple[str, ...]:
@@ -236,6 +242,17 @@ Transcript, one numbered sentence per line:
 {lines}"""
 
 
+def _spoken_description(sentences: Sequence[Sentence]) -> str:
+    """What a clip says, in whole sentences where they fit, for when no AI described it."""
+    text = ""
+    for sentence in sentences:
+        longer = f"{text} {sentence.text}".strip()
+        if len(longer) > _MAX_DESCRIPTION_CHARS:
+            break
+        text = longer
+    return clean_description(text or sentences[0].text)
+
+
 def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words: Sequence[Word],
                         limit: float) -> list[Moment]:
     moments: list[Moment] = []
@@ -251,10 +268,12 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
         if fitted is None:
             continue
         start, end = _bounds(fitted[0], fitted[1], sentences, limit)
+        spoken = sentences[fitted[0]:fitted[1] + 1]
         moments.append(Moment(
             start=start, end=end,
             title=clean_title(clip.get("title")), hook=clean_hook(clip.get("hook")),
-            description=clean_description(clip.get("description")), tags=clean_tags(clip.get("tags")),
+            description=clean_description(clip.get("description")) or _spoken_description(spoken),
+            tags=clean_tags(clip.get("tags")),
             reason=str(clip.get("why") or "")[:300], score=score, kind="speech",
         ))
     return moments
@@ -282,6 +301,7 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
             start=a, end=b,
             title=clean_title(sentences[first].text),
             hook=clean_hook(sentences[first].text),
+            description=_spoken_description(sentences[fitted[0]:fitted[1] + 1]),
             reason="rule-based: strong opening line and delivery",
             score=_opening_strength(sentences[first].text) + 0.5 * energy + finished,
             kind="speech",

@@ -282,6 +282,9 @@ stripped there, in hand edits (`PUT /metadata`) and again in the publisher. When
 never the credit. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
+A clip never gets the long video's description: its sponsor reads, timestamps and links are not about the clip. With
+no AI description it uses its own spoken sentences, or just hashtags and credit if it has no speech.
+
 A clip's hashtags come only from its own topics (`meta.clip_topic_tags`), up to three. Its keywords also hold
 tags for the whole long video, which can be about something else: those stay as tags but never become hashtags.
 
