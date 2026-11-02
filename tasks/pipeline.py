@@ -821,25 +821,17 @@ def _is_retryable_publish_error(message: str) -> bool:
     return any(marker in lowered for marker in _RETRYABLE_ERROR_MARKERS)
 
 
-def _ensure_draft(video_id: str) -> None:
-    """Every way of publishing gets a draft, or the upload has no hashtags or topic tags."""
-    try:
-        with session_scope() as db:
-            drafted = db.execute(
-                select(MetadataDraft.id).where(MetadataDraft.video_id == video_id)
-            ).first()
-        if drafted is None:
-            generate_metadata_for_video(video_id)
-    except Exception as exc:
-        log.warning("publish: no metadata draft for %s: %s", video_id[:8], exc)
-
-
 def publish_task(video_id: str, meta: dict | None = None) -> dict:
     """Upload a transformed video to YouTube."""
     if not settings.enable_publish:
         return {"ok": False, "error": "publishing disabled (enable_publish=false)"}
     meta = meta or {}
-    _ensure_draft(video_id)
+    # Every way of publishing does this, so none can upload a missing or out-of-date
+    # draft. An edited draft keeps its words and only has its credit checked.
+    try:
+        generate_metadata_for_video(video_id)
+    except Exception as exc:
+        log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
 
     with session_scope() as db:
         video = db.get(Video, video_id)

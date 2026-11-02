@@ -279,14 +279,16 @@ limits, builds hashtags, and appends a creator credit with a link back. The limi
 100-character title, a 5000-**byte** description (Hindi runs 3 bytes a character), and 500 characters of tags
 counting commas and the quotes round any tag with a space. `<` and `>` are invalid in titles and descriptions and are
 stripped there, in hand edits (`PUT /metadata`) and again in the publisher. When space runs out the body gives way,
-never the credit. `z-ai` is usually absent — that is fine, the platform path covers
+never the credit. `#Shorts` goes in the description and tags, not the title: eligibility is not based on a hashtag,
+and one in a title is a link away from the video. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
 **A required credit is never lost.** Credits are built from the row (`pipeline._credit_params`), not trusted to the
 draft's text, because the text can be edited, replaced or regenerated. `with_required_credit` runs when a hand edit is
 saved, when an edited draft is refreshed after a re-render, and in `publish_task` just before upload, including when
 a description is passed in. An edit that kept the credit is left as written; otherwise the whole credit goes back at the
-end and the owner's words give way if there is no room. `publish_task` also generates a missing draft first.
+end and the owner's words give way if there is no room. `publish_task` also refreshes the draft first, on every path,
+so the Publish button cannot upload a missing or out-of-date one.
 
 **Licences** (`app/licenses.py`). A `SourceVideo` carries `license`, `license_url` and `credit`, in the source's own
 words. yt-dlp fills `license`, and any new source sets them itself; `credit` is exact wording and goes in as written.

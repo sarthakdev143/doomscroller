@@ -300,3 +300,24 @@ def test_an_edited_description_is_kept_when_only_the_tags_were_saved(tmp_path, u
     _edit(video_id, description="My words.", tags=["heat"])
     pipeline.publish_task(video_id)
     assert uploader.uploads[0]["description"].startswith("My words.") and uploader.uploads[0]["tags"] == ["heat"]
+
+
+def test_publish_button_refreshes_a_stale_generated_draft_like_the_schedule_does(tmp_path, uploader):
+    # A draft from older code must not upload its old copy, or a second copy of the credit.
+    video_id = _cc_clip(tmp_path)
+    _set_draft(video_id, title="Old title #Shorts", description="Why heat kills.\n\n#Shorts #viral\n\nCredit: Jane on Youtube",
+               tags=["viral"])
+    assert pipeline.publish_task(video_id)["ok"]
+    upload = uploader.uploads[0]
+    assert upload["title"] == "Heat Is a Silent Killer" and "viral" not in upload["description"]
+    assert upload["tags"] != ["viral"] and "Youtube" not in upload["description"]
+    assert all(upload["description"].count(line) == 1 for line in _REQUIRED)
+
+
+def test_an_edited_draft_is_not_regenerated_at_publish(tmp_path, uploader):
+    video_id = _cc_clip(tmp_path)
+    _edit(video_id, title="Owner's title", description="Owner's words.", tags=["owner"])
+    assert pipeline.publish_task(video_id)["ok"]
+    upload = uploader.uploads[0]
+    assert upload["title"] == "Owner's title" and upload["tags"] == ["owner"]
+    assert upload["description"].startswith("Owner's words.")

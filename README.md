@@ -216,7 +216,7 @@ doomscroller/
 - The scheduler's `publish` job runs every `UPLOAD_INTERVAL_HOURS` (default 3h) and:
   1. Checks both quotas
   2. Picks the oldest transformed video
-  3. Generates metadata if missing
+  3. Refreshes its metadata draft (a hand-edited draft keeps its words, and only its credit is checked)
   4. Publishes via YouTube API (or mock publisher in dev)
   5. Boosts the source creator's score for future discovery
 
