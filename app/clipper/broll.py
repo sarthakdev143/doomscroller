@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 import httpx
+import numpy as np
 
 from app.config import settings
 
@@ -50,6 +51,12 @@ _MAX_FAILED_DOWNLOADS = 2
 # A hung CDN costs a minute per attempt, so give up across cutaways too. This counts
 # files, because a cutaway may only have one to try once the AI has chosen.
 MAX_FAILED_FILES = 4
+# Some stock files have a letterbox baked in, which covering the frame cannot remove. A
+# bar is black right across in every frame, which dark footage almost never is, as long as
+# rows stay wide enough that a few small stars do not average away. Real bars read 0 here.
+_BAR_ROWS, _BAR_COLUMNS = 360, 1080
+_BAR_LEVEL = 8
+_MAX_BAR_SHARE = 0.15
 
 
 class StockError(RuntimeError):
@@ -107,6 +114,7 @@ class StockClip:
     page_url: str = ""
     offset: float = 0.0
     provider: str = PEXELS
+    bars: tuple[float, float] = (0.0, 0.0)  # black bars in the file, as shares of its height: top, bottom
 
 
 def provider() -> Optional[str]:
@@ -309,6 +317,24 @@ def _playable(path: Path, seconds: float) -> bool:
     return len(raw) // 64 >= int(seconds * 4)
 
 
+def _black_bars(path: str, seconds: float) -> tuple[float, float]:
+    """Black bars at the top and bottom of the part a cutaway will show. Nothing if unsure."""
+    try:
+        raw = read_ffmpeg(["-ss", f"{_LEAD_IN_SEC:.3f}", "-t", f"{seconds + 0.2:.3f}", "-i", path, "-map", "0:v:0", "-an",
+                           "-vf", f"fps=2,scale={_BAR_COLUMNS}:{_BAR_ROWS},format=gray", "-f", "rawvideo", "-"])
+    except (MediaError, OSError) as exc:
+        log.info("broll: could not check for bars: %s", exc)
+        return 0.0, 0.0
+    count = len(raw) // (_BAR_ROWS * _BAR_COLUMNS)
+    frames = np.frombuffer(raw, np.uint8, count * _BAR_ROWS * _BAR_COLUMNS).reshape(count, _BAR_ROWS, _BAR_COLUMNS)
+    lit = frames.max(axis=(0, 2), initial=0) > _BAR_LEVEL
+    if not lit.any():
+        return 0.0, 0.0
+    # One row more than measured, since a bar's edge is soft once it has been encoded.
+    top, bottom = [(int(np.argmax(rows)) + 1) / _BAR_ROWS if not rows[0] else 0.0 for rows in (lit, lit[::-1])]
+    return (top, bottom) if max(top, bottom) <= _MAX_BAR_SHARE else (0.0, 0.0)
+
+
 def _local_copy(candidate: Candidate, seconds: float) -> Optional[Path]:
     """A checked file for this result, downloading it if needed. None if it will not play."""
     path = settings.content_path / "broll" / f"{candidate.video_id}.mp4"
@@ -349,7 +375,7 @@ def fetch(query: str, seconds: float, *, exclude: Iterable[str] = (),
             continue
         return StockClip(video_id=candidate.video_id, path=str(path), duration=candidate.duration,
                          author=candidate.author, page_url=candidate.page_url, offset=_LEAD_IN_SEC,
-                         provider=candidate.provider)
+                         provider=candidate.provider, bars=_black_bars(str(path), seconds))
     if failed:
         raise DownloadsFailed(f"{failed} stock downloads failed", failed)
     return None

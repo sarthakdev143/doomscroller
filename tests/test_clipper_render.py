@@ -905,6 +905,61 @@ def test_room_after_the_last_kept_word_shows_no_frame_of_the_next_shot(tmp_path,
     assert frames[:, 300:500].mean(axis=(1, 2)).max() < 100, "the talk's own dark shot, right up to the last frame"
 
 
+def test_black_bars_baked_into_stock_footage_do_not_reach_the_frame(tmp_path, monkeypatch):
+    """A letterboxed file, through the real check and the real render."""
+    from app.clipper import broll
+    source = tmp_path / "talk.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=white:s=1280x720:r=30:d=14", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(source)], check=True, capture_output=True)
+    stock = tmp_path / "letterboxed.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=0xB0B0B0:s=1920x1080:r=25:d=6",
+                    "-vf", "drawbox=x=0:y=0:w=iw:h=40:color=black:t=fill,drawbox=x=0:y=1040:w=iw:h=40:color=black:t=fill",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    top, bottom = broll._black_bars(str(stock), 2.0)
+    assert top == pytest.approx(40 / 1080, abs=0.006) and bottom == pytest.approx(40 / 1080, abs=0.006)
+    info = probe(str(source))
+    words = [Word("word", 1.0 + i * 0.4, 1.35 + i * 0.4, 0.99) for i in range(25)]
+    clip = StockClip("pixabay-1", str(stock), 6.0, offset=0.4, provider="Pixabay", bars=(top, bottom))
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(25)), 0.12), speed=1.0,
+                    cutaways=[Cutaway(words[8].start, 2.0, "rain", clip)])
+    out = tmp_path / "out.mp4"
+    render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 11.0, kind="speech"), words, str(out), edit=edit)
+    frame = _still_frames(out)[int((edit.to_output(words[8].start) + 1.0) * 30)]
+    assert frame[12:60].mean(axis=1).min() > 150, "no bar at the top, below the progress bar"
+    assert frame[-60:].mean(axis=1).min() > 150, "no bar at the bottom"
+
+
+_TINY_STARS = ",".join(f"drawbox=x={x}:y={y}:w=3:h=3:color=white:t=fill" for x, y in [(100, 20), (500, 90), (900, 40), (300, 180), (700, 240)])
+
+
+@pytest.mark.parametrize("size,sky", [
+    ("1920x1080", _TINY_STARS),
+    ("1080x1920", _TINY_STARS),
+    ("3840x2160", _TINY_STARS),
+    ("1080x1920", "drawbox=x=0:y=0:w=iw:h=268:color=0x141414:t=fill"),
+], ids=["stars", "portrait-stars", "4k-stars", "dim-sky"])
+def test_stock_footage_that_is_dark_at_the_top_keeps_all_of_it(tmp_path, size, sky):
+    """A night sky is picture. It has a few small stars, or a dim glow, so it is not black right across."""
+    from app.clipper import broll
+    stock = tmp_path / "night.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x909090:s={size}:r=25:d=6",
+                    "-vf", f"drawbox=x=0:y=0:w=iw:h=268:color=black:t=fill,{sky}", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    assert broll._black_bars(str(stock), 2.0)[0] < 0.03
+
+
+def test_a_band_that_stays_black_throughout_cannot_be_told_from_a_bar(tmp_path):
+    """The check's known limit, kept visible. It costs a slightly tighter shot, and only below the share limit."""
+    from app.clipper import broll
+    stock = tmp_path / "band.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x909090:s=1080x1920:r=25:d=6",
+                    "-vf", "drawbox=x=0:y=0:w=iw:h=192:color=black:t=fill", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    assert broll._black_bars(str(stock), 2.0)[0] == pytest.approx(0.1, abs=0.006)
+
+
 def test_a_punch_on_stock_footage_shakes_it_and_shows_no_edge(tmp_path):
     """A black talk under a light stock clip: any black at the edge is the talk showing through."""
     source = tmp_path / "talk.mp4"
