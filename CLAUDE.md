@@ -39,7 +39,7 @@ venv/Scripts/python.exe -m pytest tests/test_selection.py::test_shape_rejects_la
 # Trigger any scheduler job by id, without waiting for its interval
 curl -X POST http://localhost:8000/scheduler/run/scrape
 
-# Seed fake data (mock mode only)
+# Seed fake data (needs USE_MOCK=true)
 venv/Scripts/python.exe scripts/seed.py 20
 
 # Cut one long video or link into finished Shorts
@@ -286,7 +286,10 @@ Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live
 Each of `app/scrapers/`, `app/transformers/`, `app/publishers/` has a `base.py` interface,
 implementations, and a factory in `__init__.py`. `get_scraper()` returns `MockScraper` under
 `USE_MOCK`, else `SnapchatScraper` (or `YtDlpScraper` for non-Snapchat platforms).
-`get_publisher()` returns `MockPublisher` under `USE_MOCK` **or** when `YOUTUBE_CLIENT_SECRETS` is empty.
+`get_publisher()` returns `MockPublisher` only under `USE_MOCK`. Otherwise it is `YouTubePublisher`, so a
+missing token raises its clear error and rolls the video back to `TRANSFORMED`. It never fakes success, and
+in mock mode `publish_task` takes only `meta.mock` rows, because a fake upload would leave a real video stuck at
+`PUBLISHED`.
 
 ### Scheduler jobs (`app/scheduler.py`)
 

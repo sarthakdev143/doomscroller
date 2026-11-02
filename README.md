@@ -63,25 +63,26 @@ The AI runs through your local `opencode` login, with its tools switched off.
 `scrape`, `discovery` and `auto_approve` also exist, but are not on the timer unless
 you opt in to scraping (below). All intervals are configurable in `.env`.
 
-## Quickstart (mock mode — zero credentials)
+## Quickstart
+
+Install ffmpeg first: `apt install ffmpeg`, `brew install ffmpeg`, or on Windows
+`winget install Gyan.FFmpeg`.
 
 ```bash
 cd doomscroller
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # USE_MOCK=true, AUTO_PUBLISH=true by default
-
-# Initialize DB + seed some fake viral videos
+cp -n .env.example .env         # -n keeps an existing .env and its API keys
 python scripts/init_db.py
-python scripts/seed.py 20
 
 # Start everything (API + scheduler + dashboard) in foreground
 python scripts/run.py
 ```
 
-Open http://localhost:8501 — you'll see ~20 pending mock videos. Approve a
-few → the scheduler will transform them, generate LLM metadata, and publish
-on the 3-hour cadence.
+Open http://localhost:8501 and paste a link into the ✂️ Clip tab. Finished clips wait
+in Pending. Approve the ones you like, and within the hour they move to Ready (or press
+Transform on the card), where you can download them or press Publish once YouTube is
+connected.
 
 For background daemon mode (logs to `logs/`):
 ```bash
@@ -90,29 +91,33 @@ python scripts/run.py --status
 python scripts/run.py --stop
 ```
 
-## Going to production
+## Connect YouTube
 
-1. **Install ffmpeg**: `apt install ffmpeg`, `brew install ffmpeg`, or on Windows `winget install Gyan.FFmpeg`
-2. **Edit `.env`**:
-   ```env
-   USE_MOCK=false
-   YOUTUBE_CLIENT_SECRETS=/abs/path/client_secret.json
-   YOUTUBE_DEFAULT_PRIVACY=private       # or public once you trust it
-   ```
-3. **Get YouTube OAuth credentials**:
+1. **Get OAuth credentials**:
    - Google Cloud Console → New Project
    - Enable **YouTube Data API v3**
    - OAuth consent screen → External → add your Google account as test user
    - Credentials → Create OAuth client ID → Desktop app
-   - Download JSON, save path in `YOUTUBE_CLIENT_SECRETS`
-4. **Run it**:
+   - Download the JSON and save it as `secrets/client_secret.json`, creating the folder if needed
+2. **Authorize your channel**:
    ```bash
-   python scripts/run.py --daemon
+   python scripts/youtube_oauth.py
    ```
+   This opens a browser and writes `secrets/youtube_token.json`. No restart is needed:
+   the token is read for each upload.
 
-Clips you approve move to Ready, and upload when you press Publish there. To let the
-app upload one every 3 hours instead, set `AUTO_PUBLISH=true`. It takes the oldest ready
-video whatever its source, up to `UPLOADS_PER_DAY`.
+Until both are in place, Publish fails with an error saying what is missing, and the
+video stays in Ready. Nothing is lost.
+
+Connecting YouTube does not start any posting. Videos upload when you press Publish,
+and they upload as `private` unless you set `YOUTUBE_DEFAULT_PRIVACY=public`.
+
+To let the app upload on its own, set `AUTO_PUBLISH=true`. Every 3 hours it takes the
+oldest ready video, whatever its source, up to `UPLOADS_PER_DAY`. `CLIP_AUTO_QUEUE=true`
+also skips your review of finished clips.
+
+Settings are read once at startup, so after editing `.env` run `python scripts/run.py --stop`
+and start it again.
 
 ## Optional: scraping (off by default)
 
@@ -128,6 +133,13 @@ human involved.
 
 With it off, the dashboard's Scrape button and `POST /scheduler/run/scrape` still work
 when you ask for a single run.
+
+## Mock mode (no credentials)
+
+To look around the dashboard with fake content and no accounts, set `USE_MOCK=true` in
+`.env`, then run `python scripts/seed.py 20` and start the app. A fake publisher stands
+in for YouTube and returns made-up ids, so nothing reaches your channel. It takes only
+the fake videos, so a real one cannot be marked as published by mistake.
 
 ## Project layout
 
@@ -218,7 +230,7 @@ doomscroller/
   1. Checks both quotas
   2. Picks the oldest transformed video
   3. Generates metadata if missing
-  4. Publishes via YouTube API (or mock publisher in dev)
+  4. Publishes via YouTube API (or the fake publisher under `USE_MOCK=true`)
   5. Boosts the source creator's score for future discovery
 
 ## Free by default
