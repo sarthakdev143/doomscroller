@@ -6,7 +6,7 @@ from .base import PublishResult, Publisher
 
 def get_publisher() -> Publisher:
     from ..config import settings
-    if settings.use_mock or not settings.youtube_client_secrets:
+    if settings.use_mock:
         return MockPublisher()
     return YouTubePublisher()
 

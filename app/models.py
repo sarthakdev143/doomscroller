@@ -99,6 +99,11 @@ class Video(Base):
         back_populates="video", cascade="all, delete-orphan"
     )
 
+    @property
+    def is_mock(self) -> bool:
+        """Fake data from mock mode: the JSON true MockScraper writes, and nothing else."""
+        return (self.meta or {}).get("mock") is True
+
     def __repr__(self) -> str:  # pragma: no cover
         return f"<Video {self.source}:{self.source_id} status={self.status.value}>"
 

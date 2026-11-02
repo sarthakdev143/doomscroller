@@ -1,7 +1,7 @@
 """One-time OAuth setup for YouTube publishing.
 
 This script:
-1. Reads client_id/client_secret from ./secrets/youtube_client_secrets.json
+1. Reads client_id/client_secret from ./secrets/client_secret.json
 2. Opens a browser for Google OAuth consent
 3. Exchanges the code for tokens
 4. Writes ./secrets/youtube_token.json
@@ -67,8 +67,9 @@ def main():
     with open(token_path, "w") as fh:
         fh.write(creds.to_json())
     print(f"Token saved to {token_path}")
-    print("YouTube publishing is ready. The scheduler will upload automatically.")
-    print(f"Set .env YOUTUBE_CLIENT_SECRETS={secrets_path} YOUTUBE_TOKEN_PATH={token_path}")
+    print("YouTube is connected. No restart is needed: the token is read for each upload.")
+    print("Videos upload when you press Publish in the dashboard, or on a timer with AUTO_PUBLISH=true.")
+    print("If you passed --secrets or --token, set YOUTUBE_CLIENT_SECRETS and YOUTUBE_TOKEN_PATH in .env to match.")
 
 
 if __name__ == "__main__":
