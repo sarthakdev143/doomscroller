@@ -409,6 +409,77 @@ def test_second_rejection_drops_the_cutaway_without_a_third_search(monkeypatch):
     assert searches == ["rain", "hot sun"]
 
 
+def _backup_plan(*cutaways):
+    plan = _plan(*[(at, query) for at, query, _backup in cutaways])
+    for cutaway, (_at, _query, backup) in zip(plan.cutaways, cutaways):
+        cutaway.backup = backup
+    return plan
+
+
+def test_a_search_with_no_results_tries_its_backup_once(monkeypatch):
+    searches = _search_returns(monkeypatch, wet_dog=[_candidate(2)])
+    monkeypatch.setattr(shots, "judge", lambda found, spoken: shots.Verdict(list(found)))
+    plan = _backup_plan((15.0, "soggy spaniel", "wet dog"))
+    attach_stock(plan)
+    assert searches == ["soggy spaniel", "wet dog"]
+    assert plan.cutaways[0].clip.video_id == "pixabay-2" and plan.cutaways[0].query == "wet dog"
+
+
+def test_a_search_with_nothing_long_enough_tries_its_backup(monkeypatch):
+    searches = _search_returns(monkeypatch, rain=[_candidate(1, duration=0.5)], storm=[_candidate(2)])
+    monkeypatch.setattr(shots, "judge", lambda found, spoken: shots.Verdict(list(found)))
+    plan = _backup_plan((15.0, "rain", "storm"))
+    attach_stock(plan)
+    assert searches == ["rain", "storm"] and plan.cutaways[0].clip.video_id == "pixabay-2"
+
+
+def test_a_failed_backup_costs_only_that_shot_with_no_third_search(monkeypatch):
+    searches = _search_returns(monkeypatch)
+    plan = _backup_plan((15.0, "soggy spaniel", "wet dog"))
+    assert attach_stock(plan) == [] and plan.cutaways == []
+    assert searches == ["soggy spaniel", "wet dog"]
+
+
+def test_a_backup_never_costs_a_search_when_the_first_one_worked(monkeypatch):
+    searches = _search_returns(monkeypatch, rain=[_candidate(1)], storm=[_candidate(2)])
+    monkeypatch.setattr(shots, "judge", lambda found, spoken: shots.Verdict(list(found)))
+    plan = _backup_plan((15.0, "rain", "storm"))
+    attach_stock(plan)
+    assert searches == ["rain"] and plan.cutaways[0].query == "rain"
+
+
+def test_the_ais_better_search_beats_the_backup(monkeypatch):
+    searches = _search_returns(monkeypatch, rain=[_candidate(1)], hot_sun=[_candidate(2)], storm=[_candidate(3)])
+
+    def judge(found, spoken):
+        return shots.Verdict([], "hot sun") if found[0].video_id == "pixabay-1" else shots.Verdict(list(found))
+
+    monkeypatch.setattr(shots, "judge", judge)
+    plan = _backup_plan((15.0, "rain", "storm"))
+    attach_stock(plan)
+    assert searches == ["rain", "hot sun"] and plan.cutaways[0].query == "hot sun"
+
+
+def test_rejection_with_no_suggestion_falls_back_on_the_backup_without_the_rejected_shots(monkeypatch):
+    searches = _search_returns(monkeypatch, rain=[_candidate(1)], storm=[_candidate(1), _candidate(3)])
+    offered = []
+
+    def judge(found, spoken):
+        offered.append([c.video_id for c in found])
+        return shots.Verdict([], "", ("pixabay-1",)) if len(offered) == 1 else shots.Verdict(list(found))
+
+    monkeypatch.setattr(shots, "judge", judge)
+    plan = _backup_plan((15.0, "rain", "storm"))
+    attach_stock(plan)
+    assert searches == ["rain", "storm"] and offered[1] == ["pixabay-3"]
+
+
+def test_a_backup_the_same_as_the_query_is_not_searched(monkeypatch):
+    searches = _search_returns(monkeypatch)
+    attach_stock(_backup_plan((15.0, "rain", "RAIN")))
+    assert searches == ["rain"]
+
+
 def test_suggesting_the_same_search_again_is_not_retried(monkeypatch):
     searches = _search_returns(monkeypatch, rain=[_candidate(1)])
     monkeypatch.setattr(shots, "judge", lambda found, spoken: shots.Verdict([], "RAIN"))
