@@ -79,13 +79,14 @@ def _existing_row(src: SourceVideo, moment: Moment) -> tuple[Optional[VideoStatu
         }
 
 
-def _source_meta(src: SourceVideo) -> dict:
-    """What a licensed source's credit needs, since the row's title is the clip's own."""
+def _source_meta(src: SourceVideo, stock_credit: str) -> dict:
+    """What the credit is built from, kept apart from the copy so that no edit can lose it."""
     return {
         "clip_source_title": src.title,
         "clip_source_license": src.license,
         "clip_source_license_url": src.license_url,
         "clip_source_credit": src.credit,
+        "clip_stock_credit": stock_credit,
     }
 
 
@@ -93,9 +94,6 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                auto_queue: bool, credit: str = "") -> tuple[str, VideoStatus]:
     """Record a finished render without undoing anything a person decided."""
     now = datetime.now(timezone.utc)
-    # Never the source's: its sponsor reads, timestamps and links are not about this clip.
-    description = f"{moment.description} {credit}".strip()
-    written = description if moment.description else ""
     with session_scope() as db:
         video = _find_row(db, src, moment)
         if video is not None and video.status not in (VideoStatus.FAILED, VideoStatus.PENDING):
@@ -105,9 +103,9 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                 video.local_path = path
                 video.transformed_path = path
                 video.duration_sec = int(round(duration))
-                video.description = description
-                video.meta = {**(video.meta or {}), "llm_description": written,
-                              "clip_topic_tags": list(moment.tags), **_source_meta(src)}
+                video.description = moment.description
+                video.meta = {**(video.meta or {}), "llm_description": moment.description,
+                              "clip_topic_tags": list(moment.tags), **_source_meta(src, credit)}
             return video.id, video.status
         if video is None:
             video = Video(source=src.source, source_id=_clip_id(src, moment))
@@ -116,7 +114,8 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
         video.author = src.author
         video.author_name = src.author_name
         video.title = moment.title or moment.hook or src.title or "Clip"
-        video.description = description
+        # Never the source's: its sponsor reads, timestamps and links are not about this clip.
+        video.description = moment.description
         video.language = language
         video.keywords = list(moment.tags) + list(src.keywords)
         video.local_path = path
@@ -137,8 +136,8 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_parent": src.source_id,
             "clip_topic_tags": list(moment.tags),
             "llm_title": moment.title,
-            "llm_description": written,
-            **_source_meta(src),
+            "llm_description": moment.description,
+            **_source_meta(src, credit),
         }
         db.flush()
         return video.id, video.status

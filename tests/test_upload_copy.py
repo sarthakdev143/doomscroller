@@ -2,6 +2,7 @@
 import pytest
 from sqlalchemy import select
 
+from app.clipper import broll
 from app.config import settings
 from app.db import init_db, session_scope
 from app.models import MetadataDraft, Video, VideoStatus
@@ -121,3 +122,229 @@ def test_publisher_never_sends_an_empty_title_or_tag_list(monkeypatch, tmp_path)
     snippet = _publisher_body(monkeypatch, tmp_path, title="<>", description="", tags=[])
     assert snippet["title"] == settings.youtube_default_title
     assert "tags" not in snippet
+
+
+# ------------------------------------------------------------- required credit
+_CC_CLIP_META = {
+    "clip_rendered": True, "clip_kind": "speech", "clip_parent": "abc",
+    "clip_source_title": "The Heat Problem", "clip_source_license": "CC BY 4.0",
+    "clip_source_license_url": "", "clip_source_credit": "",
+    "clip_stock_credit": "Stock video from Pexels: Ana.",
+    "clip_topic_tags": ["extreme heat"],
+    "llm_title": "Heat Is a Silent Killer", "llm_description": "Why heat kills.",
+}
+_REQUIRED = [
+    'Source: "The Heat Problem" by Jane Doe (@janedoe) on YouTube',
+    "https://www.youtube.com/watch?v=abc",
+    "Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/",
+    "Edited from the original: cut down and reframed to vertical, with captions and graphics added.",
+    "Stock video from Pexels: Ana.",
+]
+
+
+def _cc_clip(tmp_path, **fields):
+    return _video(tmp_path, author="@janedoe", author_name="Jane Doe", meta=dict(_CC_CLIP_META), **fields)
+
+
+def _carries_the_whole_credit(description):
+    return all(line in description for line in _REQUIRED)
+
+
+def _edit(video_id, **body):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    response = TestClient(app).put(f"/metadata/{video_id}", json=body)
+    assert response.status_code == 200
+    return response.json()
+
+
+def _stored_draft(video_id):
+    with session_scope() as db:
+        draft = db.execute(select(MetadataDraft).where(MetadataDraft.video_id == video_id)).scalar_one()
+        return draft.description, draft.edited
+
+
+def test_an_owner_who_deletes_the_credit_still_uploads_with_it(tmp_path, uploader):
+    video_id = _cc_clip(tmp_path)
+    pipeline.generate_metadata_for_video(video_id)
+    _edit(video_id, title="My title", description="My own words.")
+    assert pipeline.publish_task(video_id)["ok"]
+    sent = uploader.uploads[0]["description"]
+    assert sent.startswith("My own words.") and _carries_the_whole_credit(sent)
+    assert uploader.uploads[0]["title"] == "My title"
+
+
+def test_saving_an_edit_shows_the_owner_the_credit_it_keeps(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    saved = _edit(video_id, description="My own words.")
+    assert _carries_the_whole_credit(saved["description"])
+    description, edited = _stored_draft(video_id)
+    assert edited and description == saved["description"]
+
+
+def test_an_edit_that_keeps_the_credit_is_left_as_written(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    pipeline.generate_metadata_for_video(video_id)
+    generated, _ = _stored_draft(video_id)
+    edited = generated.replace("Why heat kills.", "Heat kills more people than floods.")
+    assert _edit(video_id, description=edited)["description"] == edited
+
+
+def test_a_partly_deleted_credit_comes_back_whole_and_once(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    pipeline.generate_metadata_for_video(video_id)
+    generated, _ = _stored_draft(video_id)
+    description = _edit(video_id, description=generated.replace(_REQUIRED[2], ""))["description"]
+    assert _carries_the_whole_credit(description)
+    assert all(description.count(line) == 1 for line in _REQUIRED)
+
+
+def test_credit_survives_an_edit_that_fills_the_whole_limit(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    description = _edit(video_id, description="श" * 3000)["description"]
+    assert _carries_the_whole_credit(description) and len(description.encode("utf-8")) <= 5000
+
+
+def test_rerender_replaces_a_stale_stock_credit_in_an_edited_draft(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    pipeline.generate_metadata_for_video(video_id)
+    generated, _ = _stored_draft(video_id)
+    _edit(video_id, description=generated.replace("Why heat kills.", "My words."))
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        video.meta = {**video.meta, "clip_stock_credit": "Stock video from Pixabay: Bea."}
+    assert pipeline.generate_metadata_for_video(video_id)["skipped"]
+    description, edited = _stored_draft(video_id)
+    assert edited and description.startswith("My words.")
+    assert "Stock video from Pixabay: Bea." in description and "Ana" not in description
+
+
+def test_rerender_without_stock_removes_the_old_stock_credit(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    _edit(video_id, description="My words.\n\nStock video from Pexels: Ana.")
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        video.meta = {**video.meta, "clip_stock_credit": ""}
+    pipeline.generate_metadata_for_video(video_id)
+    assert "Pexels" not in _stored_draft(video_id)[0]
+
+
+def test_an_owners_own_line_about_stock_footage_is_kept(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    line = "Stock video from my own library, shot in Pune, used with thanks to Ravi."
+    description = _edit(video_id, description=f"Great clip.\n{line}")["description"]
+    assert description.startswith(f"Great clip.\n{line}")
+    assert all(description.count(required) == 1 for required in _REQUIRED)
+
+
+@pytest.mark.parametrize("old", [("Ana",), ("Ana", "Bea"), ()])
+@pytest.mark.parametrize("library", [broll.PEXELS, broll.PIXABAY])
+def test_every_stock_line_the_clipper_writes_can_be_replaced(tmp_path, library, old):
+    video_id = _cc_clip(tmp_path)
+    description = _edit(video_id, description=f"My words.\n{broll.credit_line(old, library)}")["description"]
+    assert description.startswith("My words.\n\n") and description.count("Stock video from") == 1
+    assert description.count("Stock video from Pexels: Ana.") == 1
+
+
+def test_a_row_from_before_stock_credits_were_kept_apart_loses_nothing(tmp_path):
+    meta = {"clip_rendered": True, "llm_title": "T", "llm_description": ""}
+    video_id = _video(tmp_path, author="bob", meta=meta)
+    _set_draft(video_id, title="T", description="Stock video from Pexels: Ana.", tags=[], edited=True)
+    pipeline.generate_metadata_for_video(video_id)
+    assert "Stock video from Pexels: Ana." in _stored_draft(video_id)[0]
+
+
+def test_publish_generates_a_missing_draft_first(tmp_path, uploader):
+    video_id = _cc_clip(tmp_path)
+    assert pipeline.publish_task(video_id)["ok"]
+    upload = uploader.uploads[0]
+    assert upload["title"] == "Heat Is a Silent Killer"
+    assert "#extremeheat #Shorts" in upload["description"] and _carries_the_whole_credit(upload["description"])
+    assert "viral" not in upload["tags"]
+
+
+def test_credit_survives_metadata_that_cannot_be_generated(tmp_path, uploader, monkeypatch):
+    video_id = _cc_clip(tmp_path, description="About heat.")
+
+    def broken(*a, **k):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(pipeline, "generate_metadata_for_video", broken)
+    assert pipeline.publish_task(video_id)["ok"]
+    sent = uploader.uploads[0]["description"]
+    assert sent.startswith("About heat.") and _carries_the_whole_credit(sent)
+    assert uploader.uploads[0]["tags"] == settings.tags_list
+
+
+def test_a_description_passed_to_publish_cannot_drop_the_credit(tmp_path, uploader):
+    video_id = _cc_clip(tmp_path)
+    pipeline.generate_metadata_for_video(video_id)
+    assert pipeline.publish_task(video_id, {"description": "Just this."})["ok"]
+    sent = uploader.uploads[0]["description"]
+    assert sent.startswith("Just this.") and _carries_the_whole_credit(sent)
+
+
+def test_credit_survives_the_llm_writing_a_description(tmp_path, monkeypatch):
+    from app import metadata
+    monkeypatch.setattr(metadata, "_call_llm", lambda *a, **k: '{"title":"LLM","description":"LLM desc","tags":[]}')
+    monkeypatch.setattr(metadata.settings, "use_llm_metadata", True)
+    video_id = _video(tmp_path, author="@janedoe", author_name="Jane Doe",
+                      meta={**_CC_CLIP_META, "llm_title": "", "llm_description": ""})
+    assert pipeline.generate_metadata_for_video(video_id)["source"] == "llm"
+    description, _ = _stored_draft(video_id)
+    assert description.startswith("LLM desc") and _carries_the_whole_credit(description)
+
+
+def test_credit_survives_forced_regeneration(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    _edit(video_id, description="My words.")
+    pipeline.generate_metadata_for_video(video_id, force=True)
+    description, edited = _stored_draft(video_id)
+    assert not edited and description.startswith("Why heat kills.") and _carries_the_whole_credit(description)
+
+
+def _upload_with_no_author(tmp_path, uploader, monkeypatch, *, crop, edited, **fields):
+    monkeypatch.setattr(settings, "source_crop_top_pct", crop)
+    monkeypatch.setattr(settings, "source_crop_bottom_pct", 0.0)
+    video_id = _video(tmp_path, author="", **fields)
+    if edited:
+        _edit(video_id, description="My words.")
+    assert pipeline.publish_task(video_id)["ok"]
+    return uploader.uploads[0]["description"]
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("crop,source_url,credit", [
+    # The crop removed the credit in the picture, so the text is all that is left, with or without a link.
+    (22.0, "https://snap/x", "Originally posted on Snapchat\nhttps://snap/x"),
+    (22.0, "snap/x", "Originally posted on Snapchat\nsnap/x"),
+    # The picture still shows the creator, and there is no name to credit.
+    (0.0, "https://snap/x", ""),
+    (0.0, "snap/x", ""),
+])
+def test_a_scraped_videos_credit_follows_the_crop_not_the_link(tmp_path, uploader, monkeypatch, edited, crop, source_url, credit):
+    description = _upload_with_no_author(tmp_path, uploader, monkeypatch, crop=crop, edited=edited,
+                                         source="snapchat", source_url=source_url, meta={})
+    if credit:
+        assert credit in description
+    else:
+        assert "Originally posted" not in description and "snap/x" not in description
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("crop", [0.0, 22.0])
+def test_a_clips_credit_follows_the_link_not_the_crop(tmp_path, uploader, monkeypatch, edited, crop):
+    linked = _upload_with_no_author(tmp_path, uploader, monkeypatch, crop=crop, edited=edited, source="vimeo",
+                                    source_url="https://vimeo.com/1", meta={"clip_rendered": True, "clip_kind": "visual"})
+    assert "Originally posted on Vimeo\nhttps://vimeo.com/1" in linked
+    uploader.uploads.clear()
+    local = _upload_with_no_author(tmp_path, uploader, monkeypatch, crop=crop, edited=edited, source="local",
+                                   source_url="talk.mp4", meta={"clip_rendered": True, "clip_kind": "visual"})
+    assert "Originally posted" not in local and "Reposted content" not in local and "talk.mp4" not in local
+
+
+def test_an_edited_description_is_kept_when_only_the_tags_were_saved(tmp_path, uploader):
+    video_id = _video(tmp_path, meta={"clip_rendered": True, "llm_title": "T", "llm_description": "D"})
+    _edit(video_id, description="My words.", tags=["heat"])
+    pipeline.publish_task(video_id)
+    assert uploader.uploads[0]["description"].startswith("My words.") and uploader.uploads[0]["tags"] == ["heat"]

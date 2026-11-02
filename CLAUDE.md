@@ -286,6 +286,12 @@ A tag with a reach word anywhere in it (viral, trending, reels, fyp, for you) is
 together, so a real topic such as "viral marketing" goes too. Hashtags come from a clip's own topics or a scraped
 video's keywords. The creator's handle is a hidden tag and never a hashtag, because tidying can mangle it.
 
+**A required credit is never lost.** Credits are built from the row (`pipeline._credit_params`), not trusted to the
+draft's text, because the text can be edited, replaced or regenerated. `with_required_credit` runs when a hand edit is
+saved, when an edited draft is refreshed after a re-render, and in `publish_task` just before upload, including when
+a description is passed in. An edit that kept the credit is left as written; otherwise the whole credit goes back at the
+end and the owner's words give way if there is no room. `publish_task` also generates a missing draft first.
+
 **Licences** (`app/licenses.py`). A `SourceVideo` carries `license`, `license_url` and `credit`, in the source's own
 words. yt-dlp fills `license`, and any new source sets them itself; `credit` is exact wording and goes in as written.
 `parse_license` reads them, and `credit_block` writes title, author, link, licence link and a note of the changes,

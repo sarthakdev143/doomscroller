@@ -42,6 +42,7 @@ _TAGS_MAX_TOTAL_CHARS = 480  # the real cap is 500; leave headroom
 
 _SHORTS_HASHTAG = "#Shorts"
 _SOURCE_CREDIT_MAX_BYTES = 1000  # a source's own text must leave room for the copy
+_STOCK_CREDIT_LINE = re.compile(r"Stock video from (?:Pexels|Pixabay)(?:: .*)?\.")  # what broll.credit_line writes
 _HASHTAG_LIMIT = 3  # how many YouTube shows by the title
 _HASHTAG_MAX_WORDS = 3
 _SHORTS_IN_TITLE = re.compile(r"\s*#shorts\b", re.IGNORECASE)
@@ -211,6 +212,33 @@ def _hashtags_from(tags: Sequence[str], limit: int = _HASHTAG_LIMIT) -> list[str
     return out
 
 
+def with_required_credit(description: object, credit: str, *, replaces_stock: bool = False) -> str:
+    """A description YouTube will take that still carries the credit it owes.
+
+    The credit is rebuilt from the video's record rather than trusted to the text,
+    so a hand edit, a replaced description or a new render cannot lose it. An edit
+    that kept the credit is left as written. Otherwise the whole credit goes back at
+    the end, and the owner's words give way if there is no room.
+
+    ``replaces_stock`` drops any stock line that is no longer part of the credit,
+    because a re-render can change the footage it describes.
+    """
+    text = _strip_invalid(description).strip()
+    credit = _strip_invalid(credit).strip()
+    required = [line.strip() for line in credit.splitlines() if line.strip()]
+    if replaces_stock:
+        text = "\n".join(
+            line for line in text.splitlines()
+            if line.strip() in required or not _STOCK_CREDIT_LINE.fullmatch(line.strip())
+        ).strip()
+    flat = " ".join(text.split())
+    if all(line in flat for line in required) and len(text.encode("utf-8")) <= _DESCRIPTION_MAX:
+        return text
+    body = "\n".join(line for line in text.splitlines() if line.strip() not in required).strip()
+    room = _DESCRIPTION_MAX - len(credit.encode("utf-8")) - len("\n\n")
+    return youtube_description(f"{_fit_bytes(body, room)}\n\n{credit}")
+
+
 def _licensed_credit(license_, *, author: str, author_name: str, source_url: str, platform: str,
                      original_title: str, source_credit: str, changes: str) -> str:
     """Title, author, link, licence and a note of the changes, which CC BY asks of an edit."""
@@ -245,6 +273,7 @@ def credit_block(
     license_url: str = "",
     source_credit: str = "",
     changes: str = "",
+    stock_credit: str = "",
 ) -> str:
     """The attribution a description has to carry.
 
@@ -254,7 +283,8 @@ def credit_block(
 
     ``license`` and ``license_url`` say how the source may be reused, in the source's
     own words, and ``source_credit`` is any exact wording it asks for. ``original_title``
-    and ``changes`` complete the credit an open licence needs.
+    and ``changes`` complete the credit an open licence needs. ``stock_credit`` is what
+    the stock libraries ask for when their footage is cut in.
     """
     author = (author or "").lstrip("@").strip()
     source_credit = _fit_bytes(" ".join((source_credit or "").split()), _SOURCE_CREDIT_MAX_BYTES)
@@ -287,6 +317,8 @@ def credit_block(
         blocks.append(credit)
     if source_credit and not licensed:
         blocks.append(source_credit)
+    if stock_credit:
+        blocks.append(_fit_bytes(stock_credit, _SOURCE_CREDIT_MAX_BYTES))
     return _strip_invalid("\n\n".join(blocks))
 
 
@@ -308,6 +340,7 @@ def compose(
     license_url: str = "",
     source_credit: str = "",
     changes: str = "",
+    stock_credit: str = "",
 ) -> GeneratedMetadata:
     """Apply YouTube limits, tags, hashtags and creator credit to raw copy.
 
@@ -329,7 +362,7 @@ def compose(
     credit = credit_block(
         author=author, author_name=author_name, source_url=source_url, platform=platform,
         require_credit=require_credit, original_title=original_title, license=license,
-        license_url=license_url, source_credit=source_credit, changes=changes,
+        license_url=license_url, source_credit=source_credit, changes=changes, stock_credit=stock_credit,
     )
     if credit:
         blocks.append(credit)
