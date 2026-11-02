@@ -285,7 +285,8 @@ and one in a title is a link away from the video. `z-ai` is usually absent — t
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
 A tag with a reach word anywhere in it (viral, trending, reels, fyp, for you) is dropped, alone, in a phrase or run
-together, so a real topic such as "viral marketing" goes too.
+together, so a real topic such as "viral marketing" goes too. Hashtags come from a clip's own topics or a scraped
+video's keywords. The creator's handle is a hidden tag and never a hashtag, because tidying can mangle it.
 
 **A required credit is never lost.** Credits are built from the row (`pipeline._credit_params`), not trusted to the
 draft's text, because the text can be edited, replaced or regenerated. `with_required_credit` runs when a hand edit is

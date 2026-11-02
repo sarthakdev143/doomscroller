@@ -356,7 +356,8 @@ def compose(
     if not clean_title:
         clean_title = youtube_title(description) or "Watch this"
 
-    hashtags = _hashtags_from(tags if topic_tags is None else topic_tags)
+    # Not the built tags: they hold the creator's handle, which tidying can mangle.
+    hashtags = _hashtags_from((keywords or []) if topic_tags is None else topic_tags)
     blocks = [" ".join([*hashtags, _SHORTS_HASHTAG])]
     credit = credit_block(
         author=author, author_name=author_name, source_url=source_url, platform=platform,

@@ -100,6 +100,15 @@ def test_author_becomes_a_tag():
     assert "creator1" in build_tags(["dance"], author="@creator1")
 
 
+def test_author_is_a_hidden_tag_and_never_a_mangled_hashtag():
+    # "ana.k_99" is not their handle once tidied, and would link to unrelated results.
+    md = compose(title="T", description="B", keywords=["dancing"], author="ana.k_99")
+    assert "anak_99" in md.tags
+    assert md.description.startswith("B\n\n#dancing #Shorts\n\nCredit:")
+    bare = compose(title="T", description="B", keywords=[], author="ana.k_99")
+    assert bare.description.startswith("B\n\n#Shorts\n\nCredit:")
+
+
 # -------------------------------------------------------------- description
 def test_description_carries_credit_and_link():
     md = compose(
@@ -266,7 +275,7 @@ def test_description_limit_is_counted_in_bytes():
                  author="bob", source_url="https://example.com/x", platform="vimeo")
     assert _bytes(md.description) <= 5000
     assert md.description.endswith("Credit: bob (@bob) on Vimeo\nhttps://example.com/x")
-    assert "#dance #bob #Shorts" in md.description
+    assert "#dance #Shorts" in md.description
     assert "\ufffd" not in md.description
 
 
