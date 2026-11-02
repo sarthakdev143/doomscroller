@@ -19,8 +19,11 @@ import os
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Iterator, Optional, Sequence
 
 from app.config import settings
 from app.metadata import _extract_json
@@ -28,6 +31,34 @@ from app.metadata import _extract_json
 log = logging.getLogger(__name__)
 
 LOCKDOWN_CONFIG = json.dumps({"permission": {"*": "deny"}, "tools": {"*": False}})
+
+
+@dataclass
+class JobState:
+    """What one job has learned about the AI so far."""
+
+    problem: str = ""  # why the latest call gave nothing, in words for the owner
+
+
+# Every call in a job goes through ask(), wherever in the job it comes from, so nothing has
+# to pass this along. A contextvar rather than a global, because the chop route runs in its own thread.
+_job_state: ContextVar[Optional[JobState]] = ContextVar("clipper_ai_job", default=None)
+
+
+@contextmanager
+def job_scope() -> Iterator[JobState]:
+    state = JobState()
+    token = _job_state.set(state)
+    try:
+        yield state
+    finally:
+        _job_state.reset(token)
+
+
+def _note(problem: str) -> None:
+    state = _job_state.get()
+    if state is not None:
+        state.problem = problem
 
 
 def opencode_path() -> Optional[str]:
@@ -42,6 +73,7 @@ def opencode_path() -> Optional[str]:
 
 
 def available() -> bool:
+    """Only that it is installed. A failed call or an expired login says nothing here."""
     return opencode_path() is not None
 
 
@@ -61,6 +93,7 @@ def _text_from_events(stdout: str) -> str:
                 parts.append(text)
         elif event.get("type") == "error":
             log.warning("opencode reported an error: %s", str(event)[:400])
+            _note(f"OpenCode reported an error: {str(event)[:200]}")
     return "".join(parts).strip()
 
 
@@ -69,6 +102,7 @@ def ask(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[
     binary = opencode_path()
     if binary is None:
         log.info("opencode not found; skipping AI")
+        _note("OpenCode is not installed")
         return None
     command = [binary, "run", "--standalone", "--format", "json",
                "--model", model or settings.opencode_model]
@@ -90,14 +124,21 @@ def ask(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[
             )
         except subprocess.TimeoutExpired:
             log.warning("opencode timed out after %ss", settings.clip_ai_timeout_sec)
+            _note(f"the AI timed out after {settings.clip_ai_timeout_sec}s")
             return None
         except OSError as exc:
             log.warning("opencode could not start: %s", exc)
+            _note(f"OpenCode could not start: {exc}")
             return None
     if proc.returncode != 0:
         log.warning("opencode failed: %s", (proc.stderr or "")[-400:])
+        _note(f"OpenCode failed: {' '.join((proc.stderr or '').split())[-200:]}".strip())
         return None
-    return _text_from_events(proc.stdout) or None
+    _note("the AI sent back nothing")
+    text = _text_from_events(proc.stdout)
+    if text:
+        _note("")
+    return text or None
 
 
 def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[dict]:
@@ -110,4 +151,5 @@ def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Opti
         if parsed is not None:
             return parsed
         log.info("opencode reply was not JSON: %s", reply[:200])
+    _note("the AI's reply was not valid JSON")
     return None

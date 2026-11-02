@@ -83,6 +83,7 @@ class EditPlan:
     beats: list[Beat] = field(default_factory=list)
     speed: float = 1.0
     cutaways: list[Cutaway] = field(default_factory=list)
+    ai_used: bool = False
 
     @property
     def duration(self) -> float:
@@ -431,7 +432,8 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
     if total_duration(segments) < _MIN_KEPT_SEC:
         kept = indices_for(every_sentence, set())
         segments = segments_for(kept)
-    plan = EditPlan(words=[inside[i] for i in kept], segments=segments, speed=settings.clip_speed)
+    plan = EditPlan(words=[inside[i] for i in kept], segments=segments, speed=settings.clip_speed,
+                    ai_used=isinstance((reply or {}).get("keep"), list))
     beats = _reply_beats(reply, sentences, inside, set(kept)) or _rule_beats(inside, kept)
     plan.beats = _spaced(beats, plan)
     plan.cutaways = _spaced_cutaways(_reply_cutaways(reply, sentences, inside, set(kept)), plan)
