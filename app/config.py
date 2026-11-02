@@ -39,10 +39,13 @@ class Settings(BaseSettings):
     upload_interval_hours: int = 3
     upload_jitter_minutes: int = 45
     min_approved_queue: int = 1
-    auto_publish: bool = True
+    auto_publish: bool = False
     enable_publish: bool = True
-    auto_discovery: bool = True
-    auto_approve: bool = True
+    # Puts the scrape, discovery and auto_approve jobs on the timer. Scraping
+    # republishes other people's videos, so a channel has to opt in to it.
+    enable_scrape: bool = False
+    auto_discovery: bool = False
+    auto_approve: bool = False
     auto_approve_veto_hours: int = 1
     # Minimum blended viral_score an unattended approval requires.
     auto_approve_min_viral_score: float = 0.45
@@ -277,7 +280,7 @@ class Settings(BaseSettings):
             return ["shorts"]
 
     @field_validator(
-        "use_mock", "use_llm_metadata", "auto_publish", "enable_publish",
+        "use_mock", "use_llm_metadata", "auto_publish", "enable_publish", "enable_scrape",
         "auto_discovery", "auto_approve", "allow_unknown_language",
         "transform_variation", "caption_enabled", "end_card_enabled",
         "upscale_sharpen", "clip_auto_queue", "clip_sfx", "clip_broll", mode="before",

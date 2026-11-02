@@ -6,6 +6,18 @@ from celery import Celery
 from app.config import settings
 
 
+def _beat_schedule() -> dict:
+    # The same opt-in as the APScheduler jobs: with USE_MOCK off this is a real scrape.
+    if not settings.enable_scrape:
+        return {}
+    return {
+        "scrape-cycle": {
+            "task": "tasks.pipeline.scrape_task",
+            "schedule": settings.scrape_interval_hours * 3600.0,
+        },
+    }
+
+
 celery_app = Celery(
     "doomscroller",
     broker=settings.celery_broker_url,
@@ -21,10 +33,5 @@ celery_app.conf.update(
     enable_utc=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
-    beat_schedule={
-        "scrape-cycle": {
-            "task": "tasks.pipeline.scrape_task",
-            "schedule": settings.scrape_interval_hours * 3600.0,
-        },
-    },
+    beat_schedule=_beat_schedule(),
 )

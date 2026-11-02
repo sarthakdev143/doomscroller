@@ -11,7 +11,9 @@ from app import scheduler
 from app.main import app
 
 
-def test_every_scheduled_job_is_runnable_on_demand():
+def test_every_scheduled_job_is_runnable_on_demand(monkeypatch):
+    monkeypatch.setattr(scheduler.settings, "enable_scrape", True)
+    monkeypatch.setattr(scheduler.settings, "auto_discovery", True)
     sched = scheduler._make_scheduler()
     try:
         scheduled = {job.id for job in sched.get_jobs()}
@@ -60,7 +62,9 @@ def test_disabled_jobs_are_still_runnable_on_demand(monkeypatch):
     ``discovery`` is only registered when AUTO_DISCOVERY is true, but the
     endpoint must accept it either way so an operator can run it manually.
     """
+    monkeypatch.setattr(scheduler.settings, "enable_scrape", True)
     monkeypatch.setattr(scheduler.settings, "auto_discovery", False)
     sched = scheduler._make_scheduler()
+    assert "scrape" in {j.id for j in sched.get_jobs()}
     assert "discovery" not in {j.id for j in sched.get_jobs()}
     assert "discovery" in scheduler.JOB_FUNCTIONS
