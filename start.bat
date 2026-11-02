@@ -4,7 +4,7 @@ title Doomscroller - One Click Start
 cd /d "%~dp0"
 echo ========================================================
 echo   Doomscroller - One Click Start - Laptop MVP
-echo   Human-in-loop - 8 per day - Snapchat to 1080x1920
+echo   Long video to finished 1080x1920 Shorts - you review and publish
 echo ========================================================
 echo.
 

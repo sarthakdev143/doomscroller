@@ -104,7 +104,9 @@ def _badge(s):
 @st.fragment
 def sidebar_frag():
     st.markdown("## ⚡ Doomscroller")
-    st.caption(f"**{settings.uploads_per_day}/day** • {settings.upload_interval_hours}h ±{settings.upload_jitter_minutes}m • `{'auto' if settings.auto_approve else 'manual'}`")
+    _pace=f"**{settings.uploads_per_day}/day** • {settings.upload_interval_hours}h ±{settings.upload_jitter_minutes}m" if settings.auto_publish else "Uploads when you press Publish"
+    _approval=f" • `{'auto' if settings.auto_approve else 'manual'}`" if settings.enable_scrape else ""
+    st.caption(f"{_pace}{_approval}")
     jobs=_api("GET","/scheduler/jobs") or {}
     if jobs.get("running"):
         with st.expander(f"⏰ Scheduler • {len(jobs.get('jobs',[]))} jobs", expanded=False):
@@ -281,7 +283,7 @@ def stats_frag():
     s=_cached_stats()
     c1,c2,c3,c4,c5,c6=st.columns(6)
     c1.metric("Total", s["total"])
-    c2.metric("Pending", s["pending"], delta=f"{s['pending']}/20" if s["pending"] else None, delta_color="off")
+    c2.metric("Pending", s["pending"], delta=f"{s['pending']}/20" if s["pending"] and settings.enable_scrape else None, delta_color="off")
     c3.metric("Approved", s["approved"])
     c4.metric("Ready", s["transformed"])
     c5.metric("Published", s["published"], delta="live" if s["published"] else None)
@@ -289,7 +291,7 @@ def stats_frag():
     c6.metric("Queue reach", f"{reach/1_000_000:.1f}M" if reach>=1_000_000 else f"{reach:,}",
               help="Combined source views of everything waiting in the queue")
     # progress to 20
-    if s["pending"]<20:
+    if settings.enable_scrape and s["pending"]<20:
         st.progress(s["pending"]/20, text=f"{s['pending']}/20 pending — scraper fills to 20")
     return s
 
@@ -328,9 +330,12 @@ def main():
     # A fragment may only write to the sidebar from inside this context.
     with st.sidebar:
         sidebar_frag()
-    st.markdown('<div style="display:flex; align-items:center; gap:10px; margin:6px 0;"><span class="pulse"></span><span style="color:#9ca3af; font-size:11px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase;">Operative • Live • 8/day ±45m</span><span style="margin-left:auto; color:#6b7280; font-size:11px;">Ctrl+K to search</span></div>', unsafe_allow_html=True)
+    _live=f"Operative • Live • {settings.uploads_per_day}/day ±{settings.upload_jitter_minutes}m" if settings.auto_publish else "Operative • Live"
+    st.markdown(f'<div style="display:flex; align-items:center; gap:10px; margin:6px 0;"><span class="pulse"></span><span style="color:#9ca3af; font-size:11px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase;">{_live}</span><span style="margin-left:auto; color:#6b7280; font-size:11px;">Ctrl+K to search</span></div>', unsafe_allow_html=True)
     st.title("Doomscroller")
-    st.caption(f"Snapchat → **{'Auto' if settings.auto_approve else 'Manual'}** → 1080x1920 • **{settings.uploads_per_day}/day** every {settings.upload_interval_hours}h")
+    _source=f"Snapchat → **{'Auto' if settings.auto_approve else 'Manual'}**" if settings.enable_scrape else "Long video → **Review**"
+    _pace=f"**{settings.uploads_per_day}/day** every {settings.upload_interval_hours}h" if settings.auto_publish else "uploads when you press Publish"
+    st.caption(f"{_source} → 1080x1920 • {_pace}")
     if "video_search" not in st.session_state: st.session_state["video_search"]=""
     if "selected" not in st.session_state: st.session_state["selected"]=set()
     top1,top2,top3=st.columns([3,1,1])
@@ -386,8 +391,8 @@ def main():
             order=desc(sort_col) if sort_desc else sort_col
             rows=db.execute(base.order_by(order).offset(page*per_page).limit(per_page)).scalars().all()
         if total==0:
-            st.info("No pending. Scraper auto-fills to 20 every 6h — or hit Scrape.")
-            if st.button("🧹 Scrape now (fill to 20)", type="primary"):
+            st.info("No pending. Scraper auto-fills to 20 every 6h — or hit Scrape." if settings.enable_scrape else "No pending. Paste a long video into the ✂️ Clip tab to make some.")
+            if settings.enable_scrape and st.button("🧹 Scrape now (fill to 20)", type="primary"):
                 with st.spinner("Scraping 17s parallel..."):
                     out=_api("POST","/scrape", json={})
                     if out: st.toast(f"+{out.get('result',{}).get('created',0)}", icon="✅")
