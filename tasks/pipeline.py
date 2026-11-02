@@ -447,6 +447,14 @@ def own_description(video: Video) -> str:
     return video.description or ""
 
 
+def _keep_edited_draft(draft: MetadataDraft, video: Video) -> dict:
+    draft.description = with_credit(draft.description, video)
+    return {
+        "ok": True, "video_id": video.id, "skipped": "user-edited draft",
+        "title": draft.title, "tags": draft.tags,
+    }
+
+
 def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
     """Generate or refresh the YouTube metadata draft for a video.
 
@@ -462,11 +470,7 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
         if draft is not None and draft.edited and not force:
-            draft.description = with_credit(draft.description, video)
-            return {
-                "ok": True, "video_id": video_id, "skipped": "user-edited draft",
-                "title": draft.title, "tags": draft.tags,
-            }
+            return _keep_edited_draft(draft, video)
         meta = dict(video.meta or {})
         is_clip = bool(meta.get("clip_rendered"))
         params = {
@@ -486,6 +490,9 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
         draft = db.execute(
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
+        # z-ai can take a minute, and the owner may have saved an edit in that time.
+        if draft is not None and draft.edited and not force:
+            return _keep_edited_draft(draft, db.get(Video, video_id))
         if draft is None:
             draft = MetadataDraft(video_id=video_id)
             db.add(draft)
