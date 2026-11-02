@@ -549,6 +549,42 @@ def test_speech_clip_ends_on_a_finished_word_and_fades(tmp_path, monkeypatch):
     assert 0.2 < after_last_word < 0.3, "room to ring out, with the fade after the word has finished"
 
 
+def test_a_punch_on_stock_footage_shakes_it_and_shows_no_edge(tmp_path):
+    """A black talk under a light stock clip: any black at the edge is the talk showing through."""
+    source = tmp_path / "talk.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=black:s=1280x720:r=30:d=14", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(source)], check=True, capture_output=True)
+    stock = tmp_path / "stock.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=0xC8C8C8:s=1080x1920:r=30:d=6",
+                    "-vf", "drawbox=x=500:y=920:w=80:h=80:color=black:t=fill", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    info = probe(str(source))
+    words = [Word("word", 1.0 + i * 0.4, 1.35 + i * 0.4, 0.99) for i in range(25)]
+    clip = StockClip("1", str(stock), 6.0, offset=0.4)
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(25)), 0.12), speed=1.0,
+                    cutaways=[Cutaway(words[8].start, 3.0, "rain", clip)], beats=[Beat(words[10].start, "", PUNCH)])
+    out = tmp_path / "out.mp4"
+    render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 11.0, kind="speech"), words, str(out), edit=edit)
+    frames = _still_frames(out)
+    when = round(edit.to_output(words[10].start) * 30)
+
+    def box_centre(frame):
+        ys, xs = np.nonzero(frame[700:1140] < 80)
+        return xs.mean(), ys.mean() + 700
+
+    # Past the flash, which lasts about three frames, and inside the 0.25s shake.
+    shaken = [box_centre(frame) for frame in frames[when + 3:when + 7]]
+    still = box_centre(frames[when - 6])
+    assert max(abs(x - still[0]) for x, _y in shaken) > 4, "the shot moves with the punch"
+    assert box_centre(frames[when + 20]) == pytest.approx(still, abs=1), "and settles again"
+    assert still == pytest.approx((539.5, 959.5), abs=2), "centred, and not visibly reframed by the margin"
+    for frame in frames[when:when + 8]:
+        assert frame[20:, :2].min() > 100 and frame[20:, -2:].min() > 100, "no edge at the sides"
+        assert frame[12:14].min() > 100 and frame[-2:].min() > 100, "no edge at top or bottom"
+
+
 def test_edit_works_without_any_audio(tmp_path):
     source = _make(tmp_path / "silent.mp4", audio=False)
     info = probe(source)
