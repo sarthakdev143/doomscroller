@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 from app.config import settings
 from app.scrapers.yt_dlp_scraper import YtDlpScraper
 
+from .transcribe import _fingerprint
+
 log = logging.getLogger(__name__)
 
 # yt-dlp's wording when a site wants an account before it hands over a video.
@@ -55,13 +57,16 @@ def _from_file(raw: str) -> SourceVideo:
     path = Path(raw).expanduser().resolve()
     if not path.is_file():
         raise IngestError(f"file not found: {path}")
-    stat = path.stat()
-    fingerprint = f"{path}|{stat.st_size}|{int(stat.st_mtime)}".encode()
+    # Its contents rather than where it is: a moved or copied file is the same video, with the same earlier clips.
+    try:
+        fingerprint = _fingerprint(str(path))
+    except OSError as exc:
+        raise IngestError(f"could not read {path}: {exc}") from exc
     return SourceVideo(
         path=str(path),
         title=path.stem.replace("_", " ").replace("-", " ").strip(),
         source="local",
-        source_id=hashlib.sha1(fingerprint).hexdigest()[:16],
+        source_id=hashlib.sha1(f"{fingerprint['size']}|{fingerprint['sha1']}".encode()).hexdigest()[:16],
     )
 
 
