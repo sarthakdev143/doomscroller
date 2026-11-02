@@ -224,10 +224,11 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Long videos only.** A source under `CLIP_SOURCE_MIN_SEC` (120) is refused, before download when the link
   reports a length. A reel would come out as a light re-render of the whole thing, which is the reused-content
   risk the channel must avoid.
-- **Speech vs no speech.** `Transcript.is_english_speech` decides. Speech goes to the AI as numbered sentences
-  and comes back as sentence numbers, so a clip cannot start or end mid-sentence. Everything else, including
-  non-English speech for now, is ranked on measured motion, loudness and cuts, and the AI re-ranks frame
-  strips of the best candidates. Without AI both paths fall back to rules; without a Deepgram key every video
+- **Speech vs no speech.** `Transcript.is_english_speech` decides. It looks at the minutes that have words, so
+  20 minutes of talk in a 2-hour video counts. Speech goes to the AI as numbered sentences and comes back as
+  sentence numbers, so a clip cannot start or end mid-sentence. Everything else, including non-English speech
+  for now, is ranked on measured motion, loudness and cuts, and the AI re-ranks frame strips of the best
+  candidates. Non-English speech is warned about, recorded in `Video.language` and held for review. Without AI both paths fall back to rules; without a Deepgram key every video
   takes the no-speech path. A key Deepgram refuses (401, 402, 403) fails the job before anything is cut, and any
   other transcription failure keeps its clips out of the publish queue: motion cuts through a talk, with no
   captions, must never reach the channel unseen. Measured ranking is relative, so footage too dark to see, or

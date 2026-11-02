@@ -1668,6 +1668,29 @@ def test_other_audio_takes_the_no_speech_path(transcript):
     assert not transcript.is_english_speech
 
 
+def test_foreign_speech_is_still_speech_but_not_english():
+    assert _speech(language="hi").is_speech and not _speech(language="hi").is_english_speech
+    assert _speech(language="").is_english_speech
+
+
+def _talk_in_a_long_video(words, duration=7200.0):
+    """Words at 150 a minute from the start of the video, then nothing."""
+    return Transcript(words=[Word("w", i * 0.4, i * 0.4 + 0.3, 0.95) for i in range(words)], language="en", duration=duration)
+
+
+def test_twenty_minutes_of_talk_in_a_two_hour_video_is_speech():
+    assert _talk_in_a_long_video(3000).is_english_speech
+
+
+def test_a_stray_announcement_in_a_long_video_is_not_speech():
+    assert not _talk_in_a_long_video(75).is_speech
+
+
+def test_scattered_words_across_a_long_video_are_not_speech():
+    words = [Word("w", i * 10.0, i * 10.0 + 0.3, 0.95) for i in range(700)]
+    assert not Transcript(words=words, language="en", duration=7200.0).is_speech
+
+
 def test_transcript_cache_avoids_a_second_paid_call(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     video.write_bytes(b"x")
@@ -2459,6 +2482,54 @@ def test_refused_deepgram_key_fails_the_job_and_cuts_nothing(tmp_path, monkeypat
     assert result["ok"] is False and result["clips"] == []
     assert "Deepgram" in result["error"] and str(status) in result["error"]
     assert "Nothing was cut" in result["error"]
+
+
+def _spy_on_words(monkeypatch):
+    used = {}
+    original = job.render_moment
+
+    def spy(src, info, signals, moment, words, out_path, edit=None):
+        used["words"] = len(words)
+        return original(src, info, signals, moment, words, out_path, edit=edit)
+
+    monkeypatch.setattr(job, "render_moment", spy)
+    return used
+
+
+def test_foreign_speech_is_warned_about_recorded_and_held_for_review(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    used = _spy_on_words(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech(language="hi"))
+    result = job.clip_source(_source(tmp_path, "hindi"), auto_queue=True)
+    assert result["ok"] and result["kind"] == "visual" and result["language"] == "hi"
+    assert used["words"] == 0
+    assert any("hi" in w and "English" in w and "review" in w for w in result["warnings"])
+    with session_scope() as db:
+        video = db.get(Video, result["clips"][0]["id"])
+        assert video.language == "hi" and video.status == VideoStatus.PENDING
+
+
+def test_unclear_words_are_explained_rather_than_lost_silently(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech(confidence=0.2))
+    result = job.clip_source(_source(tmp_path, "mumble"))
+    assert result["ok"] and result["language"] == ""
+    assert any("too few or too unclear" in w for w in result["warnings"])
+
+
+def test_a_video_with_no_words_needs_no_explanation(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(duration=120.0))
+    result = job.clip_source(_source(tmp_path, "ambience"))
+    assert result["ok"]
+    assert not any("too few" in w or "English" in w for w in result["warnings"])
+
+
+def test_english_speech_records_its_language(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(1, 20, kind="speech")])
+    assert job.clip_source(_source(tmp_path, "english"))["language"] == "en"
 
 
 def test_blank_video_is_a_failure_rather_than_clips(tmp_path, monkeypatch):
