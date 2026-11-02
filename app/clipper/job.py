@@ -48,17 +48,21 @@ def _find_row(db, src: SourceVideo, moment: Moment) -> Optional[Video]:
 
 
 def _earlier_clips(src: SourceVideo) -> list[tuple[str, Moment]]:
-    """Clips already made from this source. A rejected one counts: that footage was seen."""
+    """Clips already made from this source. A rejected one counts: that footage was seen.
+
+    So does an interrupted upload, which may be on the channel. Any other failure is not a clip.
+    """
     with session_scope() as db:
         rows = db.execute(
             select(Video).where(
                 Video.source == src.source,
                 Video.source_id.startswith(f"{src.source_id}_", autoescape=True),
-                Video.status != VideoStatus.FAILED,
             )
         ).scalars().all()
         earlier = []
         for row in rows:
+            if row.status == VideoStatus.FAILED and not row.upload_interrupted:
+                continue
             meta = row.meta or {}
             if meta.get("clip_parent") == src.source_id and "clip_start" in meta:
                 earlier.append((row.source_id, Moment(meta["clip_start"], meta["clip_end"])))
@@ -75,6 +79,7 @@ def _existing_row(src: SourceVideo, moment: Moment) -> tuple[Optional[VideoStatu
         return row.status, row.id, {
             "path": path, "exists": bool(path and os.path.exists(path)),
             "title": row.title, "duration": row.duration_sec,
+            "upload_interrupted": row.upload_interrupted,
         }
 
 
@@ -87,7 +92,8 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
     written = f"{moment.description} {credit}".strip() if moment.description else ""
     with session_scope() as db:
         video = _find_row(db, src, moment)
-        if video is not None and video.status not in (VideoStatus.FAILED, VideoStatus.PENDING):
+        if video is not None and (video.upload_interrupted
+                                  or video.status not in (VideoStatus.FAILED, VideoStatus.PENDING)):
             if video.status not in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
                 # A lost file was re-rendered: the status stands, but the credit and
                 # length must describe the file that exists now.
@@ -213,6 +219,11 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             status, row_id, saved = _existing_row(src, moment)
             if status in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
                 warn(f"clip {number} is already {status.value}; left as it is")
+                continue
+            if saved and saved["upload_interrupted"]:
+                # Back in the queue, this would post a second copy with nobody looking.
+                warn(f"clip {number} was uploading when the app stopped; left as it is. "
+                     "Check the channel, then press Retry")
                 continue
             if status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING) and saved["exists"]:
                 # Someone chose this exact file. Keep it rather than swap in a new render.

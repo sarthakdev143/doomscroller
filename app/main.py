@@ -42,6 +42,13 @@ async def lifespan(app: FastAPI):
         # publish_task and transform_task still refuse them one at a time.
         import logging
         logging.getLogger(__name__).warning("Could not reject mock rows: %s", e)
+    # After that, so a fake row is rejected rather than offered for a retry.
+    try:
+        from tasks.pipeline import fail_interrupted_uploads
+        fail_interrupted_uploads()
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning("Could not recover interrupted uploads: %s", e)
     # Start autonomous scheduler in background
     try:
         scheduler.start_scheduler()

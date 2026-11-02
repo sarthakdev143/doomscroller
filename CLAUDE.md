@@ -260,9 +260,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Finished means finished.** `transform_task` short-circuits on `meta.clip_rendered`. Without that, approving
   a clip would re-render it through the crop and variation built for scraped sources. `transform_job` selects
   approved clips even though they already have a `transformed_path`, or they would stall at APPROVED.
-- **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone. Only
-  unreviewed `PENDING` and `FAILED` rows re-render, and a moment that overlaps an earlier clip of the same source
-  is skipped rather than posted twice. Files are written to `.tmp.mp4` and moved into place, so a live row never
+- **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone, and so is an
+  interrupted upload, which may already be live. Only unreviewed `PENDING` and other `FAILED` rows re-render, and a
+  moment that overlaps an earlier clip of the same source, including an interrupted upload, is skipped rather than
+  posted twice. Files are written to `.tmp.mp4` and moved into place, so a live row never
   points at a half-written clip.
 - **Stopping is not failing.** `Interrupted` (ffmpeg exit 255 or SIGTERM/SIGINT) puts the job back in the queue,
   up to `_MAX_ATTEMPTS`. It is deliberately not a `MediaError`.
@@ -367,6 +368,12 @@ strings** and read through `*_list` properties — add new list settings the sam
   video back to `TRANSFORMED` (missing OAuth token, quota, network — it will publish once fixed) or
   marks it `FAILED` (a real problem with the content). Do not collapse this back into one branch: a
   missing credential must never permanently kill a video.
+- **A stopped upload goes to `FAILED`.** A stop during an upload leaves the row at `PUBLISHING`, and no route or job
+  takes it from there, so the FastAPI lifespan moves it on. `FAILED` and not `TRANSFORMED`, because the upload may have
+  finished and `publish_job` would post it again unattended. Retry goes through `transform_task`, which short-circuits
+  for clips. `FAILED` alone does not hold it, because a clip re-run renders failed rows again and a resumed job needs
+  nobody to start it, so the row also carries `meta.upload_interrupted` (read it through `Video.upload_interrupted`).
+  Only Retry clears that.
 - **Fake rows are marked, not named.** `MockScraper` stores rows under a real platform's name (`source="snapchat"`)
   with made-up stats, a real celebrity's handle and a high `viral_score`, so `meta.mock` is the only reliable tell.
   Read it through `Video.is_mock`, which counts only the JSON `true` that scraper writes. With `USE_MOCK` off,
