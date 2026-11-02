@@ -59,7 +59,8 @@ def _ydl_options(out_dir: Path) -> dict:
         "retries": 3,
         "fragment_retries": 3,
         "socket_timeout": 30,
-        "format": f"bv*[height<={height}]+ba/b[height<={height}]/b",
+        # Left alone, yt-dlp ranks HDR first, and a platform's own SDR grade beats mapping one here.
+        "format": f"bv*[height<={height}][dynamic_range=SDR]+ba/bv*[height<={height}]+ba/b[height<={height}]/b",
         "merge_output_format": "mp4",
         "outtmpl": str(out_dir / "%(extractor_key)s_%(id)s.%(ext)s"),
     }
