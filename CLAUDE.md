@@ -275,8 +275,11 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 Sources, in priority order: **platform** (Snapchat's own `llmTitle`/`llmDescription`/keywords — already
 SEO-written, in the source language, free) → **llm** (the `z-ai` CLI, only if that binary is on PATH) →
 **fallback** (rule-based). Whichever wins, everything goes through `compose()`, which enforces YouTube's
-limits (100-char title, 5000-char description, 15 tags / ~500 chars), builds hashtags, and appends a
-creator credit with a link back. `z-ai` is usually absent — that is fine, the platform path covers
+limits, builds hashtags, and appends a creator credit with a link back. The limits are in YouTube's own units: a
+100-character title, a 5000-**byte** description (Hindi runs 3 bytes a character), and 500 characters of tags
+counting commas and the quotes round any tag with a space. `<` and `>` are invalid in titles and descriptions and are
+stripped there, in hand edits (`PUT /metadata`) and again in the publisher. When space runs out the body gives way,
+never the credit. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
 A clip's hashtags come only from its own topics (`meta.clip_topic_tags`), up to three. Its keywords also hold

@@ -8,6 +8,9 @@ from app.metadata import (
     build_tags,
     compose,
     generate_metadata,
+    youtube_description,
+    youtube_tags,
+    youtube_title,
 )
 
 
@@ -222,3 +225,76 @@ def test_extract_json_rejects_junk(bad):
 def test_description_is_capped():
     md = compose(title="T", description="x" * 9000, keywords=[])
     assert len(md.description) <= 5000
+
+
+# ------------------------------------------------------------ YouTube's rules
+def _bytes(text):
+    return len(text.encode("utf-8"))
+
+
+def test_angle_brackets_are_stripped_everywhere():
+    md = compose(
+        title="I <3 heat -> cold", description="Love it <3 <b>bold</b>", keywords=["<tag>"],
+        author="bob", author_name="<Bob>", source_url="https://example.com/<x>", platform="vimeo",
+    )
+    assert md.title == "I 3 heat - cold"
+    assert "<" not in md.description and ">" not in md.description
+    assert "Love it 3 bbold/b" in md.description and "Credit: Bob (@bob)" in md.description
+    assert not any("<" in tag or ">" in tag for tag in md.tags)
+
+
+def test_a_title_of_only_brackets_still_gets_a_title():
+    assert compose(title="<>", description="", keywords=[]).title == "Watch this"
+    assert compose(title="<>", description="A thing happened", keywords=[]).title == "A thing happened"
+
+
+def test_description_limit_is_counted_in_bytes():
+    # 3 bytes a character, so a character count would let this through at 15000 bytes.
+    md = compose(title="T", description="हिंदी शब्द " * 800, keywords=["dance"],
+                 author="bob", source_url="https://example.com/x", platform="vimeo")
+    assert _bytes(md.description) <= 5000
+    assert md.description.endswith("Credit: bob (@bob) on Vimeo\nhttps://example.com/x")
+    assert "#dance #bob #Shorts" in md.description
+    assert "\ufffd" not in md.description
+
+
+def test_a_body_that_exactly_fits_is_not_cut():
+    tail = "\n\n#Shorts"
+    body = "x" * (5000 - len(tail))
+    assert compose(title="T", description=body, keywords=[]).description == body + tail
+
+
+def test_a_cut_body_ends_on_a_whole_word():
+    md = compose(title="T", description="word " * 2000, keywords=[])
+    body = md.description.split("\n\n")[0]
+    assert body.endswith("word") and _bytes(md.description) <= 5000
+
+
+def test_text_python_cannot_encode_is_dropped():
+    assert youtube_title("Heat \ud83d kills") == "Heat kills"
+    assert youtube_description("Heat \ud83d kills") == "Heat kills"
+
+
+def test_youtube_title_keeps_to_100_characters():
+    assert len(youtube_title("word " * 60)) <= 100
+    assert len(youtube_title("x" * 300)) == 100
+    assert youtube_title("  <Two>\nlines  ") == "Two lines"
+
+
+def test_youtube_description_keeps_an_owners_line_breaks():
+    assert youtube_description("First <line>\n\nSecond line") == "First line\n\nSecond line"
+    assert _bytes(youtube_description("श" * 3000)) <= 5000
+
+
+def _api_length(tags):
+    # As documented: commas between tags count, and a tag with a space counts its quotes.
+    return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(len(tags) - 1, 0)
+
+
+def test_tag_total_is_counted_the_way_youtube_counts_it():
+    tags = youtube_tags([f"a long tag about the heat number {i}" for i in range(100)])
+    assert 10 < len(tags) < 100 and _api_length(tags) <= 500
+
+
+def test_tags_lose_what_would_change_how_youtube_reads_them():
+    assert youtube_tags(['<heat>', 'a, b', '"quoted"', "", "  ", "HEAT", None]) == ["heat", "a b", "quoted"]

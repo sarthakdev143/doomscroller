@@ -29,7 +29,9 @@ from .config import settings
 
 log = logging.getLogger(__name__)
 
-# YouTube hard limits.
+# YouTube hard limits: a title in characters, a description in UTF-8 bytes, and
+# the whole tag list in characters, counting commas and the quotes round any tag
+# with a space (developers.google.com/youtube/v3/docs/videos).
 _TITLE_MAX = 100
 _DESCRIPTION_MAX = 5000
 _TAG_MAX_CHARS = 30
@@ -78,6 +80,25 @@ def detect_language(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Finishing pass
 # ---------------------------------------------------------------------------
+def _strip_invalid(text: object) -> str:
+    """Remove what YouTube refuses in a title or description: < and >, and invalid UTF-8."""
+    raw = str(text or "")
+    clean = re.sub(r"[<>]", "", raw.encode("utf-8", "ignore").decode("utf-8"))
+    return raw if clean == raw else re.sub(r"[ \t]{2,}", " ", clean)
+
+
+def _fit_bytes(text: str, limit: int) -> str:
+    """Cut to a UTF-8 byte limit, on a word boundary where the text has one."""
+    raw = text.encode("utf-8")
+    if len(raw) <= limit:
+        return text
+    if limit <= 0:
+        return ""
+    # Ignoring errors drops a character the cut landed inside.
+    head = raw[:limit].decode("utf-8", "ignore")
+    return re.sub(r"\s+\S*$", "", head) or head
+
+
 def _clean_title(title: str) -> str:
     """Trim a title to YouTube's limit."""
     title = re.sub(r"\s+", " ", (title or "").strip())
@@ -91,6 +112,36 @@ def _clean_title(title: str) -> str:
     # Otherwise cut on a word boundary.
     clipped = title[:_TITLE_MAX + 1].rsplit(" ", 1)[0].strip()
     return clipped[:_TITLE_MAX]
+
+
+def youtube_title(title: object) -> str:
+    """A title YouTube will take, or nothing if none of it survives."""
+    return _clean_title(_strip_invalid(title))
+
+
+def youtube_description(description: object) -> str:
+    """A description YouTube will take, keeping its line breaks."""
+    return _fit_bytes(_strip_invalid(description).strip(), _DESCRIPTION_MAX)
+
+
+def _tag_cost(tag: str) -> int:
+    return len(tag) + (2 if " " in tag else 0) + 1
+
+
+def youtube_tags(tags: Sequence[object] | None) -> list[str]:
+    """Tags YouTube will take: only its own limit, for lists a person wrote or edited."""
+    kept: list[str] = []
+    seen: set[str] = set()
+    total = 0
+    for raw in tags or []:
+        # A comma or a quote would change how the list is split and counted.
+        tag = " ".join(re.sub(r'[<>,"]', " ", str(raw or "")).split())
+        if not tag or tag.lower() in seen or total + _tag_cost(tag) > _TAGS_MAX_TOTAL_CHARS:
+            continue
+        seen.add(tag.lower())
+        kept.append(tag)
+        total += _tag_cost(tag)
+    return kept
 
 
 def platform_name(platform: str) -> str:
@@ -129,8 +180,7 @@ def build_tags(keywords: Sequence[str], author: str = "") -> list[str]:
     for tag in dict.fromkeys(candidates):  # order-preserving dedupe
         if len(tags) >= _TAGS_MAX_COUNT:
             break
-        # Tags containing spaces are quoted by the API, costing two extra chars.
-        cost = len(tag) + (2 if " " in tag else 0) + 1
+        cost = _tag_cost(tag)
         if total + cost > _TAGS_MAX_TOTAL_CHARS:
             continue
         tags.append(tag)
@@ -183,17 +233,12 @@ def compose(
 
     # A hashtag in a title is a link away from the video, and Shorts eligibility
     # is not based on one, so #Shorts stays in the description and the tags.
-    clean_title = _clean_title(_SHORTS_IN_TITLE.sub("", title or ""))
+    clean_title = youtube_title(_SHORTS_IN_TITLE.sub("", title or ""))
     if not clean_title:
-        clean_title = _clean_title(description) or "Watch this"
-
-    body = re.sub(r"\s+", " ", (description or "").strip())
-    blocks: list[str] = []
-    if body:
-        blocks.append(body)
+        clean_title = youtube_title(description) or "Watch this"
 
     hashtags = _hashtags_from(tags if topic_tags is None else topic_tags)
-    blocks.append(" ".join([*hashtags, _SHORTS_HASHTAG]))
+    blocks = [" ".join([*hashtags, _SHORTS_HASHTAG])]
 
     # Credit the original creator, with a link back where we have one.
     if author:
@@ -215,7 +260,11 @@ def compose(
             credit += f"\n{source_url}"
         blocks.append(credit)
 
-    description_text = "\n\n".join(blocks)[:_DESCRIPTION_MAX]
+    # The body gives way, because the hashtags and the credit must always fit.
+    tail = _strip_invalid("\n\n".join(blocks))
+    body = re.sub(r"\s+", " ", _strip_invalid(description)).strip()
+    body = _fit_bytes(body, _DESCRIPTION_MAX - len(tail.encode("utf-8")) - len("\n\n"))
+    description_text = youtube_description(f"{body}\n\n{tail}")
 
     return GeneratedMetadata(
         title=clean_title,
