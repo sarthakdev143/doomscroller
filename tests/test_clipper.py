@@ -5,6 +5,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -2616,6 +2617,28 @@ def test_the_same_bytes_at_another_path_do_not_pay_again(tmp_path, monkeypatch):
     first = transcribe.transcribe(str(paths[0]), info)
     second = transcribe.transcribe(str(paths[1]), info)
     assert len(calls) == 1 and first.words == second.words
+
+
+def test_more_clips_after_cleanup_do_not_pay_again_for_the_same_bytes(tmp_path, monkeypatch):
+    _clear_jobs()
+    video = settings.content_path / "long" / "Youtube_abc.mp4"
+    video.parent.mkdir(parents=True)
+    video.write_bytes(b"x" * 5000)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
+    calls = []
+    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    info = MediaInfo(60.0, 1280, 720, 30.0, True)
+    transcribe.transcribe(str(video), info)
+    long_ago = time.time() - 8 * 24 * 3600
+    for path in settings.content_path.rglob("*"):
+        if path.is_file():
+            os.utime(path, (long_ago, long_ago))
+    scheduler.cleanup_job()
+    assert not video.exists()
+    video.write_bytes(b"x" * 5000)
+    transcribe.transcribe(str(video), info)
+    assert len(calls) == 1
 
 
 def test_read_only_folder_cache_also_survives_a_refreshed_age(tmp_path, monkeypatch):

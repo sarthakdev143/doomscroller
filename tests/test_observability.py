@@ -303,6 +303,21 @@ def test_old_clipper_download_and_transcript_are_reclaimed(content_dir):
     assert not os.path.exists(video) and not os.path.exists(sidecar)
 
 
+def test_paid_transcript_outlives_its_video(content_dir):
+    _clear_clip_jobs()
+    video = _make_file(content_dir / "long" / "Youtube_abc.mp4", age_hours=24 * 30)
+    transcript = _make_file(content_dir / "transcripts" / "1200_abc.json", age_hours=24 * 30)
+    assert scheduler.cleanup_job()["cache_deleted"] == 1
+    assert not os.path.exists(video) and os.path.exists(transcript)
+
+
+def test_paid_transcript_goes_in_the_end(content_dir):
+    _clear_clip_jobs()
+    transcript = _make_file(content_dir / "transcripts" / "1200_abc.json", age_hours=24 * 100)
+    assert scheduler.cleanup_job()["cache_deleted"] == 1
+    assert not os.path.exists(transcript)
+
+
 def test_recent_download_outlives_the_orphan_grace(content_dir):
     """Deleting it after 6h would make the next re-clip pay Deepgram again."""
     _clear_clip_jobs()

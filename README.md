@@ -52,6 +52,9 @@ The AI runs through your local `opencode` login, with its tools switched off.
 Paste the same video again for the next clips: the count means new clips, and footage already used is
 left alone. A local file is recognised by its contents, so moving or renaming it changes nothing.
 Sources under `CLIP_SOURCE_MIN_SEC` (2 minutes) are refused, because this cuts long videos.
+Transcripts are paid for once per file and kept for 90 days. Downloads are deleted after
+`SOURCE_VIDEO_MAX_AGE_DAYS` (7), so more clips from a link after that mean downloading it again, and if the
+new file's bytes differ, Deepgram is paid again.
 
 Links go through `yt-dlp`, which needs `deno`, `node` or `bun` on PATH for full YouTube support.
 YouTube can still refuse a link from your machine. The job then says so, and the answer is to pass
