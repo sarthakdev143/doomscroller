@@ -113,42 +113,64 @@ def _source_meta(src: SourceVideo) -> dict:
     }
 
 
-def _update_earlier_clips(src: SourceVideo) -> None:
+def _update_earlier_clips(src: SourceVideo, warn: Callable[[str], None]) -> set[str]:
     """Give a source's clips what this fetch says about it, without rendering anything.
 
     The moments a run picks can differ from the last run's, and a run can end early, so
     this cannot wait for the loop over them. Yet what has gone out stays as it went out.
+
+    If the licence needs a decision, a queued clip nobody chose goes back to review, and
+    its id is returned. One a person approved stays queued, and the owner is told.
     """
     from tasks.pipeline import generate_metadata_for_video, own_description
 
     current = _source_meta(src)
+    license_ = parse_license(src.license, src.license_url)
+    needs_review = bool(license_ and license_.needs_review)
     changed: list[str] = []
+    held: set[str] = set()
     with session_scope() as db:
         for video in _clips_of(db, src):
-            meta = video.meta or {}
-            if video.status == VideoStatus.PUBLISHED or all(meta.get(key) == value for key, value in current.items()):
+            if video.status == VideoStatus.PUBLISHED:
                 continue
-            # The fields below mark the row as current, so settle an old row's text first.
-            video.description = own_description(video)
-            video.meta = {**meta, **current}
-            if video.status != VideoStatus.REJECTED:
-                changed.append(video.id)
+            meta = video.meta or {}
+            if any(meta.get(key) != value for key, value in current.items()):
+                # The fields below mark the row as current, so settle an old row's text first.
+                video.description = own_description(video)
+                video.meta = {**meta, **current}
+                if video.status != VideoStatus.REJECTED:
+                    changed.append(video.id)
+            if not needs_review:
+                continue
+            if video.status == VideoStatus.TRANSFORMED and video.curated_at is None:
+                video.status = VideoStatus.PENDING
+                video.transformed_at = None
+                held.add(video.id)
+                warn(f'"{video.title}" went back to review: it was queued before this license was seen')
+            elif video.status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED):
+                warn(f'"{video.title}" stays queued because someone approved it, so check that this license allows it')
+            elif video.status == VideoStatus.PUBLISHING:
+                warn(f'"{video.title}" is uploading now, so it could not wait for review')
     for video_id in changed:
         try:
             generate_metadata_for_video(video_id, keep_llm=True)
         except Exception as exc:  # metadata can be redone at publish time
             log.warning("clipper: metadata failed for %s: %s", video_id, exc)
+    return held
 
 
 def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, language: str,
-               auto_queue: bool, credit: str = "") -> tuple[str, VideoStatus]:
-    """Record a finished render without undoing anything a person decided."""
+               auto_queue: bool, credit: str = "", held: bool = False) -> tuple[str, VideoStatus]:
+    """Record a finished render without undoing anything a person decided.
+
+    ``held`` marks a queued clip this run took back to review. Its copy stands too.
+    """
     from tasks.pipeline import own_description
 
     now = datetime.now(timezone.utc)
     with session_scope() as db:
         video = _find_row(db, src, moment)
-        if video is not None and video.status not in (VideoStatus.FAILED, VideoStatus.PENDING):
+        if video is not None and (held or video.status not in (VideoStatus.FAILED, VideoStatus.PENDING)):
             if video.status not in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
                 # A lost file was re-rendered: the status stands, and so does the copy someone
                 # queued, whatever this run's AI wrote. Credit and length follow the new file.
@@ -239,7 +261,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             auto_queue = auto_queue and not license_.needs_review
         elif src.url:
             warn(NO_OPEN_LICENSE_NOTICE)
-        _update_earlier_clips(src)
+        held = _update_earlier_clips(src, warn)
         info = probe(src.path)
 
         report("transcribing")
@@ -288,7 +310,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             if status in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
                 warn(f"clip {number} is already {status.value}; left as it is")
                 continue
-            if status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING) and saved["exists"]:
+            kept = row_id in held or status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING)
+            if kept and saved["exists"]:
                 # Someone chose this exact file, or it was queued as it is. Keep it rather than
                 # swap in a new render.
                 statuses.append(status)
@@ -321,7 +344,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                 if edit and edit.cutaways:
                     credit = credit_line((c.clip.author for c in edit.cutaways), edit.cutaways[0].clip.provider)
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue and moment.ai_copy, credit=credit)
+                                                    auto_queue=auto_queue and moment.ai_copy, credit=credit,
+                                                    held=row_id in held)
                 if auto_queue and saved_status == VideoStatus.PENDING:
                     # If the AI is down overnight, posting nothing beats a filename as a title.
                     warn(f"clip {number} held for review: no AI title or description")
