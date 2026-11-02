@@ -52,9 +52,10 @@ _MAX_FAILED_DOWNLOADS = 2
 # files, because a cutaway may only have one to try once the AI has chosen.
 MAX_FAILED_FILES = 4
 # Some stock files have a letterbox baked in, which covering the frame cannot remove. A
-# bar is black right across in every frame, which dark footage almost never is.
-_BAR_ROWS, _BAR_COLUMNS = 360, 64
-_BAR_LEVEL = 24
+# bar is black right across in every frame, which dark footage almost never is, as long as
+# rows stay wide enough that a few small stars do not average away. Real bars read 0 here.
+_BAR_ROWS, _BAR_COLUMNS = 360, 1080
+_BAR_LEVEL = 8
 _MAX_BAR_SHARE = 0.15
 
 
