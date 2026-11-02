@@ -22,7 +22,7 @@ from . import ai, broll, shots
 from .captions import COUNTABLE, beat_is_drawable
 from .media import Interrupted
 from .moments import Moment, Sentence, build_sentences
-from .timeline import Segment, edit_segments, output_time, total_duration
+from .timeline import LEAD_IN_SEC, Segment, edit_segments, output_time, total_duration
 from .transcribe import Word
 
 log = logging.getLogger(__name__)
@@ -441,9 +441,11 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "",
                source_end: Optional[float] = None) -> EditPlan:
     """Decide the edit for one speech moment. Always returns a usable plan."""
     inside = [w for w in words if w.end > moment.start and w.start < moment.end]
-    # Stopping short of the next word, which has no caption here and may open another clip.
+    # Stopping short of the next word, which has no caption here and may open another clip. Its
+    # sound starts before its transcribed time, so the room stops at its lead-in, not at the word.
     next_word = next((w.start for w in words if w.start >= moment.end), math.inf)
-    end = min(moment.end + _END_ROOM_SEC, next_word, math.inf if source_end is None else source_end)
+    before_next = max(inside[-1].end, next_word - LEAD_IN_SEC) if inside else next_word
+    end = min(moment.end + _END_ROOM_SEC, before_next, math.inf if source_end is None else source_end)
     sentences = build_sentences(inside)
     reply = ai.ask_json(_edit_prompt(sentences, title)) if sentences else None
     keep = _reply_keep(reply, sentences)

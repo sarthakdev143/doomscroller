@@ -261,8 +261,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay.
 - **Audio order.** The voice is levelled first and effects mixed on top. Mixing first lets the effects drown a quiet
   recording. The finished mix then fades out over the last 0.15s, or 0.5s on a visual clip, which has no sentence to end
-  on. A speech clip's last word gets up to 0.3s of room first, stopping short of the next transcript word. On real
-  transcripts that word usually starts at once, so the fade shrinks to the room there is, down to 30ms, rather than fade the word.
+  on. A speech clip's last word gets up to 0.3s of room first, stopping at the next transcript word's lead-in, since a
+  word is audible before its transcribed start. On real transcripts that word usually starts at once, so the fade
+  shrinks to the room there is, down to 30ms, rather than fade the word.
 - **Graphics.** ASS captions via libass rather than `drawtext`: the text lives outside the filter graph, so
   an apostrophe cannot break it. Run ffmpeg from a temp dir with relative names, for the same reason.
   Captions stop while a card is up: it fills the screen in the highlight's yellow, and its text can reach the caption band.

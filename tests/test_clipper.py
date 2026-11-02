@@ -652,6 +652,30 @@ def test_room_after_a_moment_stops_short_of_the_next_clips_first_word(monkeypatc
     assert next_word not in edit.words
 
 
+def test_room_after_a_moment_stops_before_the_next_words_lead_in(monkeypatch):
+    """Transcribed word starts run late, so the next word is audible before the time it is given."""
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    next_word = Word("Next", words[-1].end + 0.15, words[-1].end + 0.4, 0.99)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words + [next_word])
+    assert edit.segments[-1][1] == pytest.approx(next_word.start - timeline.LEAD_IN_SEC, abs=1 / 60)
+
+
+def test_room_stops_at_the_last_word_when_the_next_ones_lead_in_reaches_it(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    next_word = Word("Next", words[-1].end + 0.05, words[-1].end + 0.4, 0.99)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.05), words + [next_word])
+    assert edit.segments[-1][1] == pytest.approx(words[-1].end, abs=1 / 60)
+
+
+def test_an_edit_that_drops_the_last_sentence_also_stops_before_its_lead_in():
+    words = [Word("one", 1.0, 1.3), Word("two", 1.45, 1.7)]
+    assert timeline.edit_segments(words, [0], 0.12)[-1][1] == pytest.approx(1.39, abs=1 / 60)
+
+
 def test_room_after_a_moment_stops_at_the_end_of_the_source(monkeypatch):
     from app.clipper.edit import build_edit
     _edit_reply(monkeypatch, None)

@@ -95,7 +95,7 @@ def edit_segments(words: Sequence, kept: Sequence[int], max_gap: float, *,
     if segments and previous is not None:
         segments[-1][1] = words[previous].end + END_TAIL_SEC
     if segments and previous is not None and previous + 1 < len(words):
-        segments[-1][1] = min(segments[-1][1], words[previous + 1].start)
+        segments[-1][1] = min(segments[-1][1], max(words[previous].end, words[previous + 1].start - LEAD_IN_SEC))
     # Padding must not reach words outside the moment, which have no captions.
     if segments and start is not None:
         segments[0][0] = max(segments[0][0], start)

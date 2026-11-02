@@ -663,6 +663,30 @@ def test_last_word_with_no_room_after_it_keeps_its_level_until_it_ends(tmp_path,
     assert levels[-1] < body - 4, f"{levels} against {body}: the edge is still taken off"
 
 
+def test_the_next_sentence_is_not_heard_at_the_end_of_a_clip(tmp_path, monkeypatch):
+    """Its first sound comes before its reported start: the last word ends at 12.94, and the tone returns at 13.0."""
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
+    monkeypatch.setattr(settings, "clip_sfx", False)
+    source = tmp_path / "tone.mov"  # PCM, as AAC would smear sound into the silence being measured
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=540x960:r=30:d=16",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=16",
+                    "-af", "volume='if(between(t,12.94,13.0),0,1)':eval=frame",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", str(source)],
+                   check=True, capture_output=True)
+    info = probe(str(source))
+    words = [Word("word.", round(1.0 + i * 0.4, 2), round(1.34 + i * 0.4, 2), 0.99) for i in range(30)]
+    words[-1] = Word("end.", words[-1].start, 12.94, 0.99)
+    words.append(Word("next", 13.06, 13.4, 0.99))
+    moment = Moment(1.0, 13.04, kind="speech")
+    edit = build_edit(moment, words, source_end=info.duration)
+    assert edit.words[-1].text == "end."
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), moment, words, str(out), edit=edit)
+    _assert_valid(str(out), plan.duration)
+    levels, body = _end_levels(out)
+    assert max(levels[-2:]) < body - 25, f"{levels} against {body}"
+
+
 def test_black_bars_baked_into_stock_footage_do_not_reach_the_frame(tmp_path, monkeypatch):
     """A letterboxed file, through the real check and the real render."""
     from app.clipper import broll
