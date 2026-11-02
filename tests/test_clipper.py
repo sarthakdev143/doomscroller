@@ -1865,6 +1865,7 @@ def test_ffmpeg_without_the_filters_still_renders(monkeypatch, filters):
 
 
 def _picked_format(formats):
+    """Formats worst first, the order yt-dlp sorts them into before selecting."""
     import yt_dlp
     spec = ingest._ydl_options(Path("."))["format"]
     with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
@@ -1885,6 +1886,25 @@ def test_download_prefers_an_sdr_copy_over_mapping_hdr_itself():
 
 def test_download_still_takes_hdr_when_nothing_else_exists():
     assert _picked_format([_AUDIO, _video_format("hdr", "HLG")]) == "hdr"
+
+
+@pytest.mark.parametrize("sdr_height", [144, 360, 480])
+def test_download_will_not_take_a_poor_sdr_copy_over_a_sharp_hdr_one(sdr_height):
+    """With CLIP_AUTO_QUEUE, an upscaled 144p clip would go out with no warning."""
+    assert _picked_format([_AUDIO, _video_format("sdr", "SDR", sdr_height), _video_format("hdr", "HDR10")]) == "hdr"
+
+
+def test_download_takes_a_decent_sdr_copy_at_the_floor():
+    assert _picked_format([_AUDIO, _video_format("sdr", "SDR", 720), _video_format("hdr", "HDR10")]) == "sdr"
+
+
+def test_download_takes_a_small_sdr_video_when_that_is_all_there_is():
+    assert _picked_format([_AUDIO, _video_format("low", "SDR", 240), _video_format("sdr", "SDR", 480)]) == "sdr"
+
+
+def test_download_floor_never_rises_above_the_height_limit(monkeypatch):
+    monkeypatch.setattr(settings, "clip_source_max_height", 480)
+    assert _picked_format([_AUDIO, _video_format("hdr", "HDR10", 480), _video_format("sdr", "SDR", 480)]) == "sdr"
 
 
 def test_download_height_limit_still_applies_to_the_sdr_copy():
