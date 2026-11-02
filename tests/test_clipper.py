@@ -2978,9 +2978,21 @@ def test_a_speech_clip_edited_without_the_ai_does_not_say_ai(tmp_path, monkeypat
     assert "editing clip 1 of 1" in stages and not any("AI" in stage for stage in stages)
 
 
-def test_longest_stage_fits_its_column():
-    longest = "finding B-roll for clip 20 of 20"
-    assert len(longest) <= ClipJob.__table__.c.stage.type.length
+def test_longest_stage_fits_its_column(tmp_path, monkeypatch):
+    from app.clipper.edit import Cutaway, EditPlan
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "longstage"))
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [
+        Moment(i * 40, i * 40 + 30, title="T", kind="speech", by_ai=True) for i in range(20)])
+    monkeypatch.setattr(job, "build_edit", lambda *a, **k: EditPlan(
+        words=[], segments=[(10.0, 30.0)], cutaways=[Cutaway(11.0, 2.0, "rain")], ai_used=True))
+    monkeypatch.setattr(job, "attach_stock", lambda edit, session: edit.cutaways.clear() or [])
+    stages, result = _stages_of("https://youtu.be/abc", count=20)
+    assert len(result["clips"]) == 20 and "finding B-roll for clip 20 of 20" in stages
+    assert max(map(len, stages)) <= ClipJob.__table__.c.stage.type.length
 
 
 # ---------- More clips from the same video ----------
@@ -3158,6 +3170,20 @@ def test_restoring_another_jobs_clip_does_not_count_towards_this_job(tmp_path, m
     assert lost["id"] not in [c["id"] for c in resumed["clips"]] and len(resumed["clips"]) == 2
     with session_scope() as db:
         assert db.get(Video, lost["id"]).meta["clip_job"] == "one"
+
+
+def test_lost_speech_clip_waits_for_words_to_cut_it_from(tmp_path, monkeypatch):
+    renders = _speech_job(monkeypatch)
+    clip = job.clip_source(_source(tmp_path, "lostwords"), count=1)["clips"][0]
+    _approve(clip["id"])
+    os.unlink(clip["path"])
+    del renders[:]
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    result = job.clip_source(_source(tmp_path, "lostwords"), count=1)
+    assert not os.path.exists(clip["path"]) and clip["id"] not in [c["id"] for c in result["clips"]]
+    assert all(moment.kind == "visual" for moment in renders)
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.APPROVED
 
 
 def test_lost_file_is_restored_as_well_as_making_new_clips(tmp_path, monkeypatch):
