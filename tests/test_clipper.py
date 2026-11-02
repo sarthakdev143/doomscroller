@@ -2219,6 +2219,14 @@ def test_a_missing_relative_path_is_not_taken_for_a_link(tmp_path, monkeypatch, 
         ingest.fetch(path)
 
 
+def test_a_long_link_without_a_scheme_is_still_a_link(monkeypatch):
+    long_link = "youtube.com/watch?v=abc&si=" + "x" * 5000
+    seen = []
+    monkeypatch.setattr(ingest, "_from_url", lambda url: seen.append(url))
+    ingest.fetch(long_link)
+    assert seen == [f"https://{long_link}"]
+
+
 def test_missing_file_is_reported(tmp_path):
     with pytest.raises(ingest.IngestError):
         ingest.fetch(str(tmp_path / "nope.mp4"))

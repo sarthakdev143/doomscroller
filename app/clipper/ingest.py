@@ -162,12 +162,19 @@ def _from_url(url: str) -> SourceVideo:
     )
 
 
+def _is_on_disk(text: str) -> bool:
+    try:
+        return Path(text).exists()
+    except OSError:  # a long link is too long to be a file name
+        return False
+
+
 def _as_pasted(source: str) -> str:
     """Tidy what a person pasted: stray quotes, and a link copied without its https://."""
     text = source.strip()
     if len(text) >= 2 and (text[0], text[-1]) in _QUOTE_PAIRS:
         text = text[1:-1].strip()
-    if not is_url(text) and _BARE_LINK.match(text) and not Path(text).expanduser().exists():
+    if not is_url(text) and _BARE_LINK.match(text) and not _is_on_disk(text):
         return f"https://{text}"
     return text
 
