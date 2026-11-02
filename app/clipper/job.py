@@ -260,13 +260,13 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
     def stopped_early(reason: str) -> dict:
         # A job with clips finishes as done, and the job card only shows warnings on those.
         if clips:
-            warn(f"the job stopped early after {len(clips)} clips: {reason}")
+            warn(f"the job stopped early, with {len(clips)} of {count} clips made: {reason}")
         return outcome(bool(clips), reason)
 
     try:
         require_tools()
         _require_disk_space()
-        report("downloading")
+        report("downloading the video")
         src = source if isinstance(source, SourceVideo) else fetch(source)
         label = src.title or src.path
         info = probe(src.path)
@@ -286,7 +286,8 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
             more_possible = True
             return outcome(True)
 
-        report("transcribing")
+        if info.has_audio and settings.deepgram_api_key:
+            report("transcribing with Deepgram")
         transcript = None
         try:
             transcript = transcribe(src.path, info)
@@ -313,10 +314,10 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
         if info.has_audio and transcript is None and not settings.deepgram_api_key:
             warn("DEEPGRAM_API_KEY is not set, so speech gets no captions")
 
-        report("analysing")
+        report("measuring motion and sound")
         signals = analyse(src.path, info)
 
-        report("picking moments")
+        report("AI picking moments" if ai.can_ask() else "picking moments")
         moments: list[Moment] = []
         if speech and wanted > 0:
             used = [old.moment for old in earlier if old.blocks("speech")]
@@ -342,7 +343,7 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 return outcome(False, _NOTHING_NEW)
             return outcome(False, "no usable moments found: the picture is dark, or frozen with no sound, throughout")
         if len(moments) < wanted:
-            warn(f"found {len(moments)} new moments rather than the {wanted} asked for: "
+            warn(f"found {len(moments)} new, rather than the {wanted} asked for: "
                  "the rest of this video is already used or has nothing to cut")
 
         if not all(moment.by_ai for moment in moments):
@@ -380,16 +381,22 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
 
             # Outside the per-clip try: every later clip would pay for an AI edit and fail the same way.
             _require_disk_space()
-            report(f"rendering clip {number} of {len(fresh)}")
+            which = f"clip {number} of {len(fresh)}"
             out_path = str(out_dir / f"{int(moment.start)}_{int(moment.end)}.mp4")
             try:
-                edit = build_edit(moment, words, title=src.title) if moment.kind == "speech" else None
+                edit = None
+                if moment.kind == "speech":
+                    report(f"AI editing {which}" if ai.can_ask() else f"editing {which}")
+                    edit = build_edit(moment, words, title=src.title)
                 if edit and not edit.ai_used:
                     ai_fell_back("some clips got a plain edit with no B-roll")
                 if edit:
+                    if edit.cutaways:
+                        report(f"finding B-roll for {which}")
                     for message in attach_stock(edit, stock):
                         if message not in warnings:
                             warn(message)
+                report(f"rendering {which}")
                 try:
                     plan = render_moment(src.path, info, signals, moment, words, out_path, edit=edit)
                 except MediaError as exc:

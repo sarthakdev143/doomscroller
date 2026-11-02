@@ -2669,6 +2669,50 @@ def test_interrupt_passes_through_clip_source(tmp_path, monkeypatch):
         job.clip_source(_source(tmp_path, "stopped"))
 
 
+def _stages_of(*args, **kwargs):
+    stages = []
+    result = job.clip_source(*args, progress=stages.append, **kwargs)
+    return stages, result
+
+
+def test_stages_name_the_slow_step_of_a_speech_clip(tmp_path, monkeypatch):
+    from app.clipper.edit import Cutaway, EditPlan
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(10, 40, title="T", kind="speech", by_ai=True)])
+    plan = EditPlan(words=[], segments=[(10.0, 30.0)], cutaways=[Cutaway(11.0, 2.0, "rain")], ai_used=True)
+    monkeypatch.setattr(job, "build_edit", lambda *a, **k: plan)
+    monkeypatch.setattr(job, "attach_stock", lambda edit, session: edit.cutaways.clear() or [])
+    stages, result = _stages_of(_source(tmp_path, "stages"))
+    assert result["ok"]
+    assert stages == [
+        "downloading the video", "transcribing with Deepgram", "measuring motion and sound", "AI picking moments",
+        "AI editing clip 1 of 1", "finding B-roll for clip 1 of 1", "rendering clip 1 of 1",
+    ]
+
+
+def test_stages_do_not_promise_steps_that_will_not_happen(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(settings, "deepgram_api_key", "")
+    stages, _ = _stages_of(_source(tmp_path, "plainstages"))
+    assert stages == ["downloading the video", "measuring motion and sound", "picking moments", "rendering clip 1 of 1"]
+
+
+def test_a_speech_clip_edited_without_the_ai_does_not_say_ai(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(10, 40, title="T", kind="speech")])
+    stages, _ = _stages_of(_source(tmp_path, "rulestages"))
+    assert "editing clip 1 of 1" in stages and not any("AI" in stage for stage in stages)
+
+
+def test_longest_stage_fits_its_column():
+    longest = "finding B-roll for clip 20 of 20"
+    assert len(longest) <= ClipJob.__table__.c.stage.type.length
+
+
 # ---------- More clips from the same video ----------
 def _real_picking(monkeypatch, seconds=600):
     """Everything stubbed except the choosing."""
