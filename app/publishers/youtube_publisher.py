@@ -7,6 +7,29 @@ from typing import Any, Optional
 from .base import PublishResult, Publisher
 
 
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
+
+
+def _load_token(path: str):
+    """The saved credentials, or None if there are none or they cannot be read."""
+    from google.oauth2.credentials import Credentials
+
+    if not os.path.exists(path):
+        return None
+    try:
+        return Credentials.from_authorized_user_file(path, SCOPES)
+    except Exception:
+        return None
+
+
+def has_usable_token(path: str) -> bool:
+    """Whether the file holds a usable token. Google may still have revoked it."""
+    try:
+        return _load_token(path) is not None
+    except ImportError:
+        return False
+
+
 class YouTubePublisher(Publisher):
     def __init__(self) -> None:
         from ..config import settings
@@ -19,18 +42,11 @@ class YouTubePublisher(Publisher):
             return self._youtube
         try:
             from google.auth.transport.requests import Request
-            from google.oauth2.credentials import Credentials
             from googleapiclient.discovery import build
+            creds = _load_token(self.token_path)
         except ImportError as e:  # pragma: no cover
             raise RuntimeError("Google API client libs not installed") from e
 
-        scopes = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
-        creds: Optional[Credentials] = None
-        if os.path.exists(self.token_path):
-            try:
-                creds = Credentials.from_authorized_user_file(self.token_path, scopes)
-            except Exception:
-                creds = None
         if not creds or not creds.valid:
             if creds and creds.expired and creds.refresh_token:
                 try:

@@ -104,7 +104,7 @@ python scripts/run.py --stop
    python scripts/youtube_oauth.py
    ```
    This opens a browser and writes `secrets/youtube_token.json`. No restart is needed:
-   the token is read for each upload.
+   the token is read for each upload, and the dashboard's header then reads "YouTube connected".
 
 Until both are in place, or if the token stops working, Publish fails with an error saying
 what is missing, and the video stays in Ready. Nothing is lost, and running the script

@@ -148,3 +148,34 @@ def test_a_ready_card_keeps_showing_why_its_last_publish_failed(tmp_path):
     reason = "publish: YouTube token missing or unusable"
     page = _press_publish(tmp_path, {"sync": True, "result": {"ok": True}}, error=reason)
     assert reason in page["warnings"]
+
+
+TOKEN = json.dumps({"token": "t", "refresh_token": "r", "client_id": "x", "client_secret": "y",
+                    "token_uri": "https://oauth2.googleapis.com/token", "scopes": []})
+
+
+def test_mock_mode_says_so(tmp_path):
+    page = _load(tmp_path, USE_MOCK="true")
+    assert "MOCK MODE" in " ".join(page["text"])
+
+
+def test_an_unconnected_channel_is_told_how_to_connect(tmp_path):
+    page = _load(tmp_path, USE_MOCK="false", YOUTUBE_TOKEN_PATH=str(tmp_path / "absent.json"))
+    text = " ".join(page["text"])
+    assert "not connected" in text and "scripts/youtube_oauth.py" in text
+    assert "MOCK MODE" not in text
+
+
+def test_an_unusable_token_does_not_read_as_connected(tmp_path):
+    token = tmp_path / "token.json"
+    token.write_text("")
+    page = _load(tmp_path, USE_MOCK="false", YOUTUBE_TOKEN_PATH=str(token))
+    assert "not connected" in " ".join(page["text"])
+
+
+def test_a_connected_channel_says_so(tmp_path):
+    token = tmp_path / "token.json"
+    token.write_text(TOKEN)
+    page = _load(tmp_path, USE_MOCK="false", YOUTUBE_TOKEN_PATH=str(token))
+    text = " ".join(page["text"])
+    assert "YouTube connected" in text and "not connected" not in text
