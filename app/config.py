@@ -152,6 +152,8 @@ class Settings(BaseSettings):
     # Pauses longer than this are cut out of speech clips.
     clip_silence_gap_sec: float = 0.35
     clip_source_max_height: int = 1080
+    # Checked before a download and before each clip.
+    clip_min_free_mb: int = 1024
     # Speech clips: how far to tighten. Speed is pitch-preserved.
     clip_speed: float = 1.12
     clip_edit_gap_sec: float = 0.12

@@ -63,6 +63,14 @@ def available_filters() -> frozenset[str]:
     return frozenset(row[1] for row in rows if len(row) > 2 and "->" in row[2])
 
 
+def require_space(path: object, min_bytes: int) -> None:
+    """Stop now with a plain message, rather than with a raw ffmpeg error late in a long job."""
+    free = shutil.disk_usage(path).free
+    if free < min_bytes:
+        raise MediaError(f"the disk is nearly full: {free / 1024 ** 3:.1f} GB free, and clipping needs "
+                         f"{min_bytes / 1024 ** 3:.1f} GB. Free some space and try again.")
+
+
 def _frame_rate(raw: str) -> float:
     try:
         top, _, bottom = (raw or "").partition("/")

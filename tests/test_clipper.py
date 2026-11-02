@@ -3589,6 +3589,14 @@ def test_a_clip_that_failed_to_render_leaves_its_footage_for_later(tmp_path, mon
     assert result["ok"] is False and result["more_possible"] is True
 
 
+def test_a_job_stopped_early_still_has_more_to_give(tmp_path, monkeypatch):
+    _real_picking(monkeypatch, seconds=130)
+    _free_space(monkeypatch, 10**12, 10**12, 0)
+    monkeypatch.setattr(settings, "clip_min_free_mb", 1)
+    result = job.clip_source(_source(tmp_path, "stopleft"), count=20)
+    assert len(result["clips"]) < 4 and result["more_possible"] is True
+
+
 def test_used_up_speech_does_not_fall_back_to_cutting_through_sentences(tmp_path, monkeypatch):
     _real_picking(monkeypatch, seconds=130)
     words = _long_transcript(30)
@@ -4073,6 +4081,48 @@ def test_blank_video_is_a_failure_rather_than_clips(tmp_path, monkeypatch):
     assert "no usable moments" in result["error"]
 
 
+def _free_space(monkeypatch, *free):
+    """The disk reports these amounts in turn, then the last one for good."""
+    from types import SimpleNamespace
+    amounts = list(free)
+    monkeypatch.setattr(media.shutil, "disk_usage", lambda path: SimpleNamespace(free=amounts.pop(0) if len(amounts) > 1 else amounts[0]))
+
+
+MB = 1024 * 1024
+
+
+def test_a_full_disk_stops_before_the_download(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(settings, "clip_min_free_mb", 1024)
+    _free_space(monkeypatch, 300 * MB)
+    monkeypatch.setattr(job, "fetch", lambda source: pytest.fail("started the download"))
+    result = job.clip_source("https://example.com/v")
+    assert result["ok"] is False and result["clips"] == []
+    assert "0.3 GB free" in result["error"] and "1.0 GB" in result["error"]
+
+
+def test_a_disk_filling_up_stops_before_the_next_clip_and_keeps_the_rest(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [Moment(0, 30, title="A", kind="speech"), Moment(40, 70, title="B", kind="speech"),
+                                 Moment(80, 110, title="C", kind="speech")])
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", job.pick_visual)
+    monkeypatch.setattr(settings, "clip_min_free_mb", 1024)
+    _free_space(monkeypatch, 5000 * MB, 5000 * MB, 300 * MB)
+    edits = []
+    monkeypatch.setattr(job, "build_edit", lambda moment, *a, **k: edits.append(moment.title))
+    result = job.clip_source(_source(tmp_path, "filling"), count=3)
+    assert [c["title"] for c in result["clips"]] == ["A"]
+    assert edits == ["A"]
+    assert result["ok"] and "GB free" in result["error"]
+    assert any("GB free" in w for w in result["warnings"])
+
+
+def test_plenty_of_space_changes_nothing(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _free_space(monkeypatch, 50000 * MB)
+    assert job.clip_source(_source(tmp_path, "roomy"))["ok"]
+
+
 def test_short_source_is_refused_rather_than_re_rendered_whole(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     monkeypatch.setattr(job, "probe", lambda path: MediaInfo(28.0, 1080, 1920, 30.0, True))
@@ -4179,6 +4229,33 @@ def test_locked_database_does_not_fail_on_a_progress_label(monkeypatch):
 
     monkeypatch.setattr(job, "session_scope", locked)
     job._set_stage("any", "rendering")
+
+
+def _locked():
+    from sqlalchemy.exc import OperationalError
+    raise OperationalError("UPDATE", {}, Exception("database or disk is full"))
+
+
+def test_database_trouble_while_claiming_a_job_does_not_crash_the_scheduler(monkeypatch):
+    monkeypatch.setattr(job, "_next_job", _locked)
+    outcome = job.clip_queue_job()
+    assert "disk is full" in outcome["error"]
+    assert not job._queue_lock.locked()
+
+
+def test_database_trouble_while_finishing_leaves_the_job_for_the_next_run(monkeypatch):
+    _clear_jobs()
+    monkeypatch.setattr(job, "clip_source", lambda source, **k: {"ok": True})
+    real_finish = job._finish_job
+    monkeypatch.setattr(job, "_finish_job", lambda job_id, result: _locked())
+    stuck = job.enqueue("x")
+    outcome = job.clip_queue_job()
+    assert "disk is full" in outcome["error"]
+    assert not job._queue_lock.locked()
+    monkeypatch.setattr(job, "_finish_job", real_finish)
+    assert job.clip_queue_job()["processed"] == 1
+    with session_scope() as db:
+        assert db.get(ClipJob, stuck).status == "done"
 
 
 def test_queue_runs_one_at_a_time():

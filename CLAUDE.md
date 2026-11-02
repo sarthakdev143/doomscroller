@@ -320,6 +320,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **The picture sets the length.** `probe` uses the video stream's duration when audio runs longer, and skips cover
   art. It also reports display width, so non-square pixels are handled. ffmpeg always gets a finite progress-bar
   source and no stdin: an endless source hangs forever on a moment with no frames, and stdin reads as key presses.
+- **Disk.** Free space is checked before a download and before each clip (`CLIP_MIN_FREE_MB`), so a job stops with
+  a plain message rather than a raw ffmpeg error after paying for AI edits. Clips already made are kept. If the
+  database itself cannot be written, the queue logs it and returns; a row left `running` is picked up by the next run.
 - **Cleanup.** `content/long/` and transcripts have no rows, so they age out with `SOURCE_VIDEO_MAX_AGE_DAYS`
   rather than the 6h orphan rule, and are left alone while any `ClipJob` is queued or running. Deleting one early
   costs a repeat download and a repeat Deepgram call.
