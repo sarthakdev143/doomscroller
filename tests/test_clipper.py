@@ -2985,3 +2985,185 @@ def test_clip_endpoints(monkeypatch):
     assert client.get("/clip/jobs/nope").status_code == 404
     assert client.post("/clip", json={"source": "   "}).status_code == 400
     assert client.post("/clip", json={"source": "x", "count": 99}).status_code == 422
+
+
+# ---------- Sampled upload copy ----------
+# Whole descriptions, so that a change to any part of them shows up here to be read.
+_TALK = (
+    "So I think what people really do not understand about this whole thing is that the numbers are wrong. "
+    "Heat kills more people every year than floods, hurricanes and tornadoes combined. "
+    "And nobody counts them, because the death certificate says heart failure. "
+    "When we went back through ten years of records in one city, the real number was six times higher. "
+    "That is why the warnings never change. "
+    "If you cannot measure a killer, you cannot budget for it. "
+    "Now the city has cooling centres, and last summer deaths fell by a third. "
+)
+
+
+def _sample(tmp_path, monkeypatch, source_id, *, reply=None, speech=False, stock=False, **fields):
+    """The title, description, tags and warnings of one real run, with only the outside world stubbed."""
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "pick_speech", moments.pick_speech)
+    monkeypatch.setattr(job, "pick_visual", moments.pick_visual)
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: reply)
+    monkeypatch.setattr(ai, "available", lambda: reply is not None)
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a: reply)
+    words = _words(_TALK, start=1.0) if speech else []
+    if speech:
+        monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=120.0))
+    if stock:
+        from app.clipper import broll
+        from app.clipper.edit import Cutaway, EditPlan
+        monkeypatch.setattr(job, "build_edit", lambda moment, words, title="": EditPlan(
+            words=words[:50], segments=[(moment.start, moment.end)],
+            cutaways=[Cutaway(moment.start + 2, 2.0, "city heat", broll.StockClip("1", "/x/1.mp4", 10.0, "Ana Silva"))]))
+        monkeypatch.setattr(job, "attach_stock", lambda edit, stock=None: [])
+    else:
+        monkeypatch.setattr(job, "build_edit", lambda *a, **k: None)
+    source = _source(tmp_path, source_id)
+    for name, value in fields.items():
+        setattr(source, name, value)
+    result = job.clip_source(source, count=1, auto_queue=True)
+    title, description, tags = _draft(result["clips"][0]["id"])
+    with session_scope() as db:
+        status = db.get(Video, result["clips"][0]["id"]).status
+    return title, description, tags, status, result["warnings"]
+
+
+def test_sample_cc_by_talk_with_ai_copy_and_stock_footage(tmp_path, monkeypatch):
+    reply = {"clips": [{
+        "first": 1, "last": 6, "title": "The Heat Deaths Nobody Counts", "hook": "Six times the official number",
+        "description": "Heat kills more people than floods and hurricanes combined, but death certificates hide it.",
+        "tags": ["extreme heat", "public health", "climate change", "death records"], "score": 92, "why": "payoff",
+    }]}
+    title, description, tags, status, warnings = _sample(
+        tmp_path, monkeypatch, "sample-cc", reply=reply, speech=True, stock=True,
+        title="The Heat Problem | Full Talk", author="@janedoe", author_name="Jane Doe", source="youtube",
+        url="https://www.youtube.com/watch?v=abc123", keywords=["podcast", "long talk"],
+        license="Creative Commons Attribution license (reuse allowed)",
+        description="SUBSCRIBE for more! <3 00:00 Intro 03:12 Heat. Sponsored by NordVPN.",
+    )
+    assert title == "The Heat Deaths Nobody Counts"
+    assert description == (
+        "Heat kills more people than floods and hurricanes combined, but death certificates hide it.\n"
+        "\n"
+        "#extremeheat #publichealth #climatechange #Shorts\n"
+        "\n"
+        'Source: "The Heat Problem | Full Talk" by Jane Doe (@janedoe) on YouTube\n'
+        "https://www.youtube.com/watch?v=abc123\n"
+        "Licensed under CC BY: https://creativecommons.org/licenses/by/\n"
+        "Edited from the original: cut down and reframed to vertical, with captions and graphics added. "
+        "This does not imply endorsement by Jane Doe.\n"
+        "\n"
+        "Stock video from Pexels: Ana Silva."
+    )
+    assert tags == ["extreme heat", "public health", "climate change", "death records",
+                    "podcast", "long talk", "shorts", "janedoe"]
+    assert status == VideoStatus.TRANSFORMED
+    assert warnings == ["source license: CC BY. Each description carries the credit it asks for"]
+
+
+def test_sample_owners_talk_with_the_ai_down(tmp_path, monkeypatch):
+    title, description, tags, status, warnings = _sample(
+        tmp_path, monkeypatch, "sample-rules", speech=True, title="My long talk", author="@me", author_name="Sarthak",
+        source="youtube", url="https://www.youtube.com/watch?v=xyz", keywords=["podcast"],
+        description="SUBSCRIBE for more! Sponsored by NordVPN.",
+    )
+    assert title == "Nobody counts them, because the death certificate says heart failure"
+    assert description == (
+        "And nobody counts them, because the death certificate says heart failure. "
+        "When we went back through ten years of records in one city, the real number was six times higher. "
+        "That is why the warnings never change. "
+        "If you cannot measure a killer, you cannot budget for it.\n"
+        "\n"
+        "#Shorts\n"
+        "\n"
+        "Credit: Sarthak (@me) on YouTube\n"
+        "https://www.youtube.com/watch?v=xyz"
+    )
+    assert tags == ["podcast", "shorts", "me"]
+    assert status == VideoStatus.PENDING
+    assert "clip 1 held for review: no AI title or description" in warnings
+
+
+def test_sample_phone_video_with_no_speech_and_no_ai(tmp_path, monkeypatch):
+    title, description, tags, status, warnings = _sample(
+        tmp_path, monkeypatch, "sample-local", title="IMG 2034", source="local", url="", author="",
+    )
+    assert title == "IMG 2034 - part 1"
+    assert description == "#Shorts"
+    assert tags == ["shorts"]
+    assert status == VideoStatus.PENDING
+
+
+def test_sample_nasa_footage_with_ai_copy(tmp_path, monkeypatch):
+    reply = {"clips": [{
+        "candidate": 1, "title": "Saturn V Clears the Tower", "hook": "Seven and a half million pounds",
+        "description": "The Saturn V lifts off from Launch Complex 39A, filmed from the tower.",
+        "tags": ["apollo 11", "saturn v", "rocket launch"], "score": 95,
+    }]}
+    title, description, tags, status, _ = _sample(
+        tmp_path, monkeypatch, "sample-nasa", reply=reply, title="Apollo 11 Launch", author="NASA", author_name="NASA",
+        source="nasa", url="https://images.nasa.gov/details/apollo11", license="PD-USGov-NASA", credit="Credit: NASA/JSC",
+    )
+    assert title == "Saturn V Clears the Tower"
+    assert description == (
+        "The Saturn V lifts off from Launch Complex 39A, filmed from the tower.\n"
+        "\n"
+        "#apollo11 #saturnv #rocketlaunch #Shorts\n"
+        "\n"
+        'Source: "Apollo 11 Launch" by NASA\n'
+        "https://images.nasa.gov/details/apollo11\n"
+        "Credit: NASA/JSC\n"
+        "U.S. government work, not subject to copyright in the United States.\n"
+        "Edited from the original: cut down and reframed to vertical, with graphics added. "
+        "This does not imply endorsement by NASA."
+    )
+    assert status == VideoStatus.TRANSFORMED
+
+
+def test_sample_wikimedia_commons_share_alike_waits_for_review(tmp_path, monkeypatch):
+    reply = {"clips": [{
+        "candidate": 1, "title": "A Glacier Breaks Apart", "description": "A wall of ice falls into the sea.",
+        "tags": ["glacier", "ice calving"], "score": 90,
+    }]}
+    title, description, _, status, warnings = _sample(
+        tmp_path, monkeypatch, "sample-commons", reply=reply, title="Melting glacier", author="", author_name="Jane Doe",
+        source="wikimedia", url="https://commons.wikimedia.org/wiki/File:Melting_glacier.webm", license="CC BY-SA 4.0",
+    )
+    assert description == (
+        "A wall of ice falls into the sea.\n"
+        "\n"
+        "#glacier #icecalving #Shorts\n"
+        "\n"
+        'Source: "Melting glacier" by Jane Doe on Wikimedia Commons\n'
+        "https://commons.wikimedia.org/wiki/File:Melting_glacier.webm\n"
+        "Licensed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/\n"
+        "This edited version is shared under the same license.\n"
+        "Edited from the original: cut down and reframed to vertical, with graphics added. "
+        "This does not imply endorsement by Jane Doe."
+    )
+    assert status == VideoStatus.PENDING
+    assert any("requires edits to be shared under the same license" in w for w in warnings)
+
+
+def test_sample_hindi_copy_survives_intact(tmp_path, monkeypatch):
+    reply = {"clips": [{
+        "candidate": 1, "title": "गर्मी से बचने का सबसे आसान तरीका <3",
+        "description": "यह क्लिप बताती है कि गर्मी में शरीर को ठंडा कैसे रखें।",
+        "tags": ["गर्मी", "स्वास्थ्य सुझाव"], "score": 80,
+    }]}
+    title, description, tags, _, _ = _sample(
+        tmp_path, monkeypatch, "sample-hindi", reply=reply, title="Lambi video", author="@ravi", author_name="Ravi",
+        source="youtube", url="https://www.youtube.com/watch?v=hin",
+    )
+    assert title == "गर्मी से बचने का सबसे आसान तरीका ♥"
+    assert description == (
+        "यह क्लिप बताती है कि गर्मी में शरीर को ठंडा कैसे रखें।\n"
+        "\n"
+        "#गर्मी #स्वास्थ्यसुझाव #Shorts\n"
+        "\n"
+        "Credit: Ravi (@ravi) on YouTube\n"
+        "https://www.youtube.com/watch?v=hin"
+    )
+    assert tags == ["गर्मी", "स्वास्थ्य सुझाव", "shorts", "ravi"]
