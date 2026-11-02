@@ -30,6 +30,7 @@ from .media import MediaInfo, run_ffmpeg
 log = logging.getLogger(__name__)
 
 _LISTEN_URL = "https://api.deepgram.com/v1/listen"
+_REFUSED_STATUSES = {401, 402, 403}
 # Below this a video is not really speech: lyrics, a stray announcement, noise.
 _MIN_WORDS_PER_MINUTE = 40
 _MIN_MEAN_CONFIDENCE = 0.55
@@ -39,6 +40,13 @@ _FINGERPRINT_BYTES = 1024 * 1024
 
 class TranscribeError(RuntimeError):
     """Deepgram rejected the request or could not be reached."""
+
+
+class DeepgramRefused(TranscribeError):
+    """A bad key or no credit: nothing will work until the owner fixes it."""
+
+    def __init__(self, status: int):
+        super().__init__(f"Deepgram refused the key or is out of credit ({status})")
 
 
 @dataclass(frozen=True)
@@ -104,6 +112,9 @@ def _request(audio_path: str) -> dict:
             )
     except httpx.HTTPError as exc:
         raise TranscribeError(f"could not reach Deepgram: {exc}") from exc
+    if response.status_code in _REFUSED_STATUSES:
+        log.warning("transcribe: Deepgram said %s: %s", response.status_code, response.text[:300])
+        raise DeepgramRefused(response.status_code)
     if response.status_code != 200:
         raise TranscribeError(f"Deepgram returned {response.status_code}: {response.text[:300]}")
     try:
