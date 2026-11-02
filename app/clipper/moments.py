@@ -325,6 +325,8 @@ def rank_windows(signals: Signals, count: int) -> list[Moment]:
     target = max(settings.clip_min_sec, min(settings.clip_visual_sec, settings.clip_max_sec))
     interest = signals.interest()
     if signals.duration <= target:
+        if signals.nothing_to_show(signals.seconds).all():
+            return []
         return [Moment(start=0.0, end=signals.duration, score=float(interest.mean()),
                        reason="whole video", kind="visual")]
     window = int(target)
@@ -332,7 +334,7 @@ def rank_windows(signals: Signals, count: int) -> list[Moment]:
     latest = signals.duration - target
     totals = np.convolve(interest, np.ones(window) / window, mode="valid")
     moments: list[Moment] = []
-    blocked = np.zeros(len(totals), dtype=bool)
+    blocked = signals.nothing_to_show(window)
     while len(moments) < count and not blocked.all():
         best = int(np.argmax(np.where(blocked, -np.inf, totals)))
         first = min(float(best), latest)
@@ -372,6 +374,8 @@ Reply with JSON only:
 
 def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, title: str = "") -> list[Moment]:
     candidates = rank_windows(signals, count * 2)
+    if not candidates:
+        return []
     reply = _ai_rank_visual(path, candidates, title) if ai.available() else None
     rated: list[Moment] = []
     for clip in _reply_clips(reply):
