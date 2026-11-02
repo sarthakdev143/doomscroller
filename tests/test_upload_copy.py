@@ -257,6 +257,72 @@ def test_a_row_from_before_stock_credits_were_kept_apart_loses_nothing(tmp_path)
     assert "Stock video from Pexels: Ana." in _stored_draft(video_id)[0]
 
 
+_LEGACY_LONG_VIDEO_TEXT = "SUBSCRIBE! Sponsored by NordVPN. 00:00 Intro 03:12 Heat."
+_LEGACY_CLIP_META = {"clip_rendered": True, "clip_kind": "speech", "llm_title": "T", "llm_description": ""}
+
+
+@pytest.mark.parametrize("with_old_draft", [False, True])
+def test_a_clip_saved_with_the_long_videos_description_does_not_upload_it(tmp_path, uploader, with_old_draft):
+    video_id = _video(tmp_path, author="j", meta=dict(_LEGACY_CLIP_META),
+                      description=f"{_LEGACY_LONG_VIDEO_TEXT} Stock video from Pexels: Ana M. Silva.")
+    if with_old_draft:
+        _set_draft(video_id, title="T", description=_LEGACY_LONG_VIDEO_TEXT, tags=[])
+    assert pipeline.publish_task(video_id)["ok"]
+    sent = uploader.uploads[0]["description"]
+    assert "NordVPN" not in sent and "00:00" not in sent
+    assert "Stock video from Pexels: Ana M. Silva." in sent and "Credit: j (@j) on YouTube" in sent
+
+
+def test_a_clip_saved_with_the_long_videos_description_falls_back_cleanly(tmp_path, uploader, monkeypatch):
+    video_id = _video(tmp_path, author="j", meta=dict(_LEGACY_CLIP_META), description=_LEGACY_LONG_VIDEO_TEXT)
+
+    def broken(*a, **k):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(pipeline, "generate_metadata_for_video", broken)
+    assert pipeline.publish_task(video_id)["ok"]
+    assert "NordVPN" not in uploader.uploads[0]["description"]
+
+
+def test_a_rerun_does_not_make_an_old_clips_long_description_look_written_for_it(tmp_path, uploader, monkeypatch):
+    from app.clipper import job
+    from app.clipper.ingest import SourceVideo
+    from app.clipper.moments import Moment
+    video_id = _video(tmp_path, source="local", source_id="oldrun_10_40", author="j",
+                      meta={**_LEGACY_CLIP_META, "clip_parent": "oldrun", "clip_start": 10, "clip_end": 40},
+                      description=f"{_LEGACY_LONG_VIDEO_TEXT} Stock video from Pexels: Ana.")
+    source = SourceVideo(path=str(tmp_path / "long.mp4"), title="Talk", source="local", source_id="oldrun", author="j")
+    rendered = tmp_path / "new.mp4"
+    rendered.write_bytes(b"v" * 100)
+    job._save_clip(source, Moment(10, 40, title="T", kind="visual"), str(rendered), 30.0, language="", auto_queue=False,
+                   credit="Stock video from Pexels: Bea.")
+    pipeline.generate_metadata_for_video(video_id)
+    with session_scope() as db:
+        assert db.get(Video, video_id).meta["clip_source_title"] == "Talk"
+    assert pipeline.publish_task(video_id)["ok"]
+    sent = uploader.uploads[0]["description"]
+    assert "NordVPN" not in sent and "Stock video from Pexels: Bea." in sent and "Ana" not in sent
+
+
+def test_an_old_clip_with_ai_copy_keeps_it(tmp_path, uploader, monkeypatch):
+    words = "Why heat kills. Stock video from Pexels: Ana."
+    meta = {**_LEGACY_CLIP_META, "llm_description": words}
+    video_id = _video(tmp_path, author="j", meta=meta, description=words)
+    assert pipeline.publish_task(video_id)["ok"]
+    assert uploader.uploads[0]["description"].startswith(words)
+    other = _video(tmp_path, author="j", meta=meta, description=words)
+    monkeypatch.setattr(pipeline, "generate_metadata_for_video", lambda *a, **k: {"ok": False})
+    assert pipeline.publish_task(other)["ok"]
+    assert uploader.uploads[1]["description"].startswith(words)
+
+
+def test_an_edited_draft_on_an_old_clip_keeps_the_owners_words(tmp_path, uploader):
+    video_id = _video(tmp_path, author="j", meta=dict(_LEGACY_CLIP_META), description=_LEGACY_LONG_VIDEO_TEXT)
+    _set_draft(video_id, title="T", description="Sponsored, and I want that said.", tags=[], edited=True)
+    assert pipeline.publish_task(video_id)["ok"]
+    assert uploader.uploads[0]["description"].startswith("Sponsored, and I want that said.")
+
+
 def test_publish_generates_a_missing_draft_first(tmp_path, uploader):
     video_id = _cc_clip(tmp_path)
     assert pipeline.publish_task(video_id)["ok"]

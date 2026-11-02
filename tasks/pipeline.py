@@ -25,7 +25,7 @@ from app.transformers import get_transformer
 from app.transformers.ffmpeg_transformer import recipe_from_dict
 from app.transformers.variation import plan_variation
 from app import discovery, quota
-from app.metadata import credit_block, generate_metadata, GeneratedMetadata, with_required_credit
+from app.metadata import credit_block, generate_metadata, GeneratedMetadata, inline_stock_credit, with_required_credit
 
 log = logging.getLogger(__name__)
 
@@ -437,6 +437,16 @@ def with_credit(description: str, video: Video) -> str:
                                 replaces_stock="clip_stock_credit" in (video.meta or {}))
 
 
+def own_description(video: Video) -> str:
+    """What a video can say about itself, when nothing better was written for it."""
+    meta = video.meta or {}
+    if meta.get("clip_rendered") and "clip_source_title" not in meta:
+        # A clip saved before they stopped copying the long video's description: sponsor
+        # reads, timestamps and links. Only a stock credit at its end is the clip's own.
+        return meta.get("llm_description") or inline_stock_credit(video.description)
+    return video.description or ""
+
+
 def _keep_draft(draft: MetadataDraft, video: Video) -> dict:
     draft.description = with_credit(draft.description, video)
     return {
@@ -471,7 +481,7 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False, keep_llm:
         is_clip = bool(meta.get("clip_rendered"))
         params = {
             "source_title": video.title or "",
-            "source_desc": video.description or "",
+            "source_desc": own_description(video),
             "keywords": list(video.keywords or []),
             "language": video.language or "",
             "platform_title": meta.get("llm_title") or "",
@@ -870,7 +880,7 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
         title = meta.get("title") or (draft and draft.title) or video.title or settings.youtube_default_title
-        description = with_credit(meta.get("description") or (draft and draft.description) or video.description, video)
+        description = with_credit(meta.get("description") or (draft and draft.description) or own_description(video), video)
         tags = meta.get("tags") or (draft and list(draft.tags or [])) or settings.tags_list
         privacy = meta.get("privacy") or settings.youtube_default_privacy
 

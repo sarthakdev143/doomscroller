@@ -117,6 +117,8 @@ def _source_meta(src: SourceVideo, stock_credit: str) -> dict:
 def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, language: str,
                auto_queue: bool, credit: str = "") -> tuple[str, VideoStatus]:
     """Record a finished render without undoing anything a person decided."""
+    from tasks.pipeline import own_description
+
     now = datetime.now(timezone.utc)
     with session_scope() as db:
         video = _find_row(db, src, moment)
@@ -127,6 +129,8 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                 video.local_path = path
                 video.transformed_path = path
                 video.duration_sec = int(round(duration))
+                # The fields below mark the row as current, so settle an old row's text first.
+                video.description = own_description(video)
                 video.meta = {**(video.meta or {}), **_source_meta(src, credit)}
             return video.id, video.status
         if video is None:
