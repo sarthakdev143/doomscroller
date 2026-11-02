@@ -265,21 +265,28 @@ def _rule_beats(words: Sequence[Word], kept: Sequence[int]) -> list[Beat]:
 
 
 def _spaced(beats: Sequence[Beat], plan: EditPlan) -> list[Beat]:
-    """Drop graphics that would land on the hook, each other, or past the end."""
-    kept: list[Beat] = []
-    last_end = _FIRST_BEAT_SEC - _MIN_BEAT_GAP_SEC
+    """Drop graphics that would land on the hook, each other, or past the end.
+
+    Stats and the card are placed first: a punch shows nothing, so it must not cost
+    the clip the number or turning point the AI chose. Punches fill in around them.
+    """
+    placed: list[tuple[float, float, Beat]] = []
     cards = 0
-    for beat in sorted(beats, key=lambda b: b.at):
+    for beat in sorted(beats, key=lambda b: (b.style == PUNCH, b.at)):
         when = plan.to_output(beat.at)
-        if when is None or when + BEAT_SECONDS[beat.style] > plan.duration or when < last_end + _MIN_BEAT_GAP_SEC:
+        if when is None or when < _FIRST_BEAT_SEC:
+            continue
+        end = when + BEAT_SECONDS[beat.style]
+        if end > plan.duration:
+            continue
+        if any(when < other_end + _MIN_BEAT_GAP_SEC and other < end + _MIN_BEAT_GAP_SEC for other, other_end, _ in placed):
             continue
         if beat.style == CARD:
             if cards:
                 continue
             cards += 1
-        kept.append(beat)
-        last_end = when + BEAT_SECONDS[beat.style]
-    return kept
+        placed.append((when, end, beat))
+    return [beat for _when, _end, beat in sorted(placed, key=lambda item: item[0])]
 
 
 def _spaced_cutaways(cutaways: Sequence[Cutaway], plan: EditPlan) -> list[Cutaway]:

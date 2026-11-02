@@ -238,6 +238,7 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   nothing to license. `faces.py` picks the face that moves, and never averages two people: that lands on the gap.
   Most emphasis is a `punch`: a flash, a shake and a thud, with no text. Big words over dimmed footage were tried and
   the owner rejected them, so only real numbers (`stat`) and one turning point per clip (`card`) get on-screen text.
+  Those two are placed first and punches fill in around them, so a shake with no text never costs the clip a graphic.
 - **B-roll** (`broll.py`). The AI names filmable search terms, and Pixabay or Pexels supplies clips, cached under
   `content/broll/` and credited in the description. It is optional at every step: no key, no results or a failed
   download just means fewer cutaways. A 429 stops further searches. Pixabay requires searches cached for 24h, and

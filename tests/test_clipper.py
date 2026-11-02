@@ -693,6 +693,30 @@ def test_graphics_keep_clear_of_the_hook_and_each_other(monkeypatch):
     assert sum(1 for b in edit.beats if b.style == "card") <= 1
 
 
+def test_a_punch_never_costs_a_stat_or_the_card():
+    from app.clipper.edit import CARD, PUNCH, STAT, Beat, EditPlan, _spaced
+    plan = EditPlan(words=[], segments=[(0.0, 25.06)], speed=1.0)
+    beats = [Beat(7.14, "", PUNCH), Beat(8.21, "40%", STAT), Beat(14.29, "", PUNCH), Beat(15.36, "BIG TURN", CARD)]
+    assert [b.style for b in _spaced(beats, plan)] == [STAT, CARD]
+
+
+def test_punches_fill_in_around_the_graphics_in_time_order():
+    from app.clipper.edit import CARD, PUNCH, STAT, Beat, EditPlan, _spaced
+    plan = EditPlan(words=[], segments=[(0.0, 30.0)], speed=1.0)
+    # Clear of the stat either side: 3.5 ends with 2.5s to spare, 12.4 starts 2.5s after it ends.
+    beats = [Beat(3.5, "", PUNCH), Beat(8.3, "40%", STAT), Beat(12.4, "", PUNCH), Beat(20.0, "BIG TURN", CARD), Beat(21.0, "", PUNCH)]
+    kept = _spaced(beats, plan)
+    assert [b.at for b in kept] == [3.5, 8.3, 12.4, 20.0]
+    assert [b.style for b in kept] == [PUNCH, STAT, PUNCH, CARD]
+
+
+def test_two_cards_still_mean_one_and_the_hook_still_comes_first():
+    from app.clipper.edit import CARD, PUNCH, STAT, Beat, EditPlan, _spaced
+    plan = EditPlan(words=[], segments=[(0.0, 30.0)], speed=1.0)
+    beats = [Beat(2.9, "40%", STAT), Beat(2.9, "", PUNCH), Beat(8.0, "ONE", CARD), Beat(20.0, "TWO", CARD), Beat(28.5, "40%", STAT)]
+    assert [b.text for b in _spaced(beats, plan)] == ["ONE"]
+
+
 def test_without_ai_numbers_still_get_graphics(monkeypatch):
     from app.clipper.edit import build_edit
     _edit_reply(monkeypatch, None)
