@@ -34,6 +34,10 @@ _REFUSED_STATUSES = {401, 402, 403}
 # Below this a video is not really speech: lyrics, a stray announcement, noise.
 _MIN_WORDS_PER_MINUTE = 40
 _MIN_MEAN_CONFIDENCE = 0.55
+# Enough words that talk filling only part of a long video is more than a stray announcement.
+_MIN_WORDS_IN_PART = 300
+# Fewer than this is a line of lyrics or a stray announcement, however clear.
+_MIN_WORDS_OF_TALK = 50
 # Enough to tell two videos apart without reading all of a 2-hour file.
 _FINGERPRINT_BYTES = 1024 * 1024
 
@@ -64,14 +68,26 @@ class Transcript:
     duration: float = 0.0
 
     @property
-    def is_english_speech(self) -> bool:
+    def is_speech(self) -> bool:
+        """Someone is really talking, in any language."""
         if not self.words or self.duration <= 0:
             return False
-        if self.language and not self.language.lower().startswith("en"):
+        if sum(w.confidence for w in self.words) / len(self.words) < _MIN_MEAN_CONFIDENCE:
             return False
-        per_minute = len(self.words) / (self.duration / 60)
-        confidence = sum(w.confidence for w in self.words) / len(self.words)
-        return per_minute >= _MIN_WORDS_PER_MINUTE and confidence >= _MIN_MEAN_CONFIDENCE
+        if len(self.words) / (self.duration / 60) >= _MIN_WORDS_PER_MINUTE:
+            return True
+        # 30 minutes of talk in a 2-hour video averages too low, but its own minutes sound like talk.
+        spoken_minutes = len({int(w.start // 60) for w in self.words})
+        return len(self.words) >= _MIN_WORDS_IN_PART and len(self.words) / spoken_minutes >= _MIN_WORDS_PER_MINUTE
+
+    @property
+    def may_be_talk(self) -> bool:
+        """Too many words to call stray, even when they miss the bar for captions."""
+        return len(self.words) >= _MIN_WORDS_OF_TALK
+
+    @property
+    def is_english_speech(self) -> bool:
+        return self.is_speech and (not self.language or self.language.lower().startswith("en"))
 
 
 def parse_response(payload: dict, duration: float) -> Transcript:

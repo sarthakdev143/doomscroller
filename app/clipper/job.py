@@ -145,12 +145,13 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
     warnings: list[str] = []
     clips: list[dict] = []
     statuses: list[VideoStatus] = []
-    label, kind = str(source), "visual"
+    label, kind, language = str(source), "visual", ""
 
     def outcome(ok: bool, error: Optional[str] = None) -> dict:
         result = {
             "ok": ok, "source": label, "kind": kind,
             "queued": VideoStatus.TRANSFORMED in statuses, "clips": clips, "warnings": warnings,
+            "language": language,
         }
         if error:
             result["error"] = error
@@ -183,6 +184,20 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         # A cached transcript or an audio track can run past the end of the picture.
         words = [w for w in transcript.words if w.end <= info.duration] if speech else []
         language = "en" if speech else ""
+        if transcript is not None and transcript.words and not speech:
+            # Recorded so the channel's language filter can see these clips: unknown ones pass it.
+            language = transcript.language
+            foreign = bool(language) and not language.lower().startswith("en")
+            hold = foreign or transcript.may_be_talk
+            if transcript.is_speech:
+                warn(f"the speech is in another language ({language}). Only English gets captions and sentence cuts "
+                     "for now, so these clips are cut on motion and sound with no captions, and wait for review")
+            else:
+                heard = f"{len(transcript.words)} words" + (f" in another language ({language})" if foreign else "")
+                held = ", and wait for review" if hold else ""
+                warn(f"Deepgram heard {heard}, too few or too unclear for captions, "
+                     f"so these clips are cut on motion and sound{held}")
+            auto_queue = auto_queue and not hold
         if info.has_audio and transcript is None and not settings.deepgram_api_key:
             warn("DEEPGRAM_API_KEY is not set, so speech gets no captions")
 
