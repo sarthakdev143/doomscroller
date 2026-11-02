@@ -18,7 +18,7 @@ from app.db import init_db  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", help="video link or local file")
-    parser.add_argument("--count", type=int, default=None, help="clips to make (default: MAX_CLIPS_PER_VIDEO)")
+    parser.add_argument("--count", type=int, default=None, help="new clips to make (default: MAX_CLIPS_PER_VIDEO)")
     parser.add_argument("--queue", action="store_true", help="send clips straight to the publish queue")
     parser.add_argument("--json", action="store_true", help="print the full result as JSON")
     args = parser.parse_args()

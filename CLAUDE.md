@@ -228,11 +228,17 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   20 minutes of talk in a 2-hour video counts. Speech goes to the AI as numbered sentences and comes back as
   sentence numbers, so a clip cannot start or end mid-sentence. Everything else, including non-English speech
   for now, is ranked on measured motion, loudness and cuts, and the AI re-ranks frame strips of the best
-  candidates. Non-English speech is warned about, recorded in `Video.language` and held for review. Without AI both paths fall back to rules; without a Deepgram key every video
-  takes the no-speech path. A key Deepgram refuses (401, 402, 403) fails the job before anything is cut, and any
-  other transcription failure keeps its clips out of the publish queue: motion cuts through a talk, with no
-  captions, must never reach the channel unseen. Measured ranking is relative, so footage too dark to see, or
-  frozen with no sound, is taken out first: a blank video fails rather than yielding the best of nothing.
+  candidates. Non-English speech is warned about, recorded in `Video.language` and held for review. Without AI
+  both paths fall back to rules; without a Deepgram key every video takes the no-speech path. A key Deepgram
+  refuses (401, 402, 403) fails the job before anything is cut, and any other transcription failure keeps its
+  clips out of the publish queue: motion cuts through a talk, with no captions, must never reach the channel
+  unseen. Measured ranking is relative, so footage too dark to see, or frozen with no sound, is taken out first:
+  a blank video fails rather than yielding the best of nothing.
+- **Links can be refused.** `ingest` reports the real reason for a failed download. When YouTube refuses a link
+  (sign-in wall, bot check, 403, 429) it says so and points at the file route. `COOKIES_FROM_BROWSER` is the owner's
+  own choice, documented in `.env.example`. Add nothing that works around a bot challenge: the file is the fallback.
+- **The transcript cache is keyed on content** (size plus a hash of both ends), not mtime. `ingest` refreshes the
+  mtime of every download so cleanup keeps it, and keying on it re-billed every retry of a link.
 - **AI fallbacks are said out loud.** A job warns when moments were picked by rules or a clip got a plain edit, and
   names the reason `ai.job_scope()` collected. `ai_used` on each clip and on the result means the AI really did
   the work. `ai.available()` only means installed, so it must never be shown as the AI being healthy. One timeout
