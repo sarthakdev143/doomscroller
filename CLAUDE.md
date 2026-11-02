@@ -279,6 +279,9 @@ limits (100-char title, 5000-char description, 15 tags / ~500 chars), builds has
 creator credit with a link back. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
+A clip's hashtags come only from its own topics (`meta.clip_topic_tags`), up to three. Its keywords also hold
+tags for the whole long video, which can be about something else: those stay as tags but never become hashtags.
+
 ### Pluggable backends
 
 Each of `app/scrapers/`, `app/transformers/`, `app/publishers/` has a `base.py` interface,

@@ -117,6 +117,44 @@ def test_multiword_keywords_are_not_hashtagged():
     assert "#street interview" not in md.description
 
 
+def _hashtag_line(md):
+    return next(line for line in md.description.split("\n\n") if "#Shorts" in line)
+
+
+def test_topic_tags_with_spaces_become_joined_hashtags():
+    md = compose(title="T", description="B", keywords=[],
+                 topic_tags=["extreme heat", "climate change", "public health", "cities"])
+    # YouTube shows up to three by the title, and hashtags cannot contain spaces.
+    assert _hashtag_line(md) == "#extremeheat #climatechange #publichealth #Shorts"
+
+
+def test_only_topic_tags_become_hashtags_when_they_are_given():
+    md = compose(title="T", description="B", keywords=["the whole long video", "podcast"], topic_tags=["heat"])
+    assert _hashtag_line(md) == "#heat #Shorts"
+    assert "podcast" in md.tags  # still searchable, just not shown as a topic
+
+
+def test_a_clip_without_topics_does_not_borrow_whole_video_tags():
+    md = compose(title="T", description="B", keywords=["podcast", "interview"], topic_tags=[])
+    assert _hashtag_line(md) == "#Shorts"
+
+
+def test_other_videos_still_hashtag_their_keywords():
+    md = compose(title="T", description="B", keywords=["dance", "street interview"])
+    assert _hashtag_line(md) == "#dance #streetinterview #Shorts"
+
+
+def test_a_long_phrase_is_a_tag_but_not_a_hashtag():
+    md = compose(title="T", description="B", keywords=[],
+                 topic_tags=["how to survive a very hot summer", "heat"])
+    assert _hashtag_line(md) == "#heat #Shorts"
+
+
+def test_a_cut_tag_ends_on_a_whole_word():
+    assert build_tags(["public health emergencies across india"])[0] == "public health emergencies"
+    assert build_tags(["x" * 40])[0] == "x" * 30
+
+
 # ---------------------------------------------------------------- providers
 def test_platform_copy_wins_without_calling_the_llm(monkeypatch):
     def fail(*_a, **_k):

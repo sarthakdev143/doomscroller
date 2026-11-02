@@ -2177,6 +2177,32 @@ def test_upload_copy_has_a_real_description_tags_and_credit(tmp_path, monkeypatc
     assert tags[:2] == ["heat", "climate"]
 
 
+def test_ai_is_asked_for_topics_of_the_clip_not_the_video():
+    sentences = build_sentences(_words("Heat kills more people than floods. It does."))
+    assert "about this clip, not the whole video" in moments._speech_prompt(sentences, 1, "Talk")
+
+
+def test_hashtags_come_from_the_clip_and_not_the_whole_video(tmp_path, monkeypatch):
+    moment = Moment(10, 40, title="Heat Is a Silent Killer", kind="speech",
+                    tags=("extreme heat", "public health"))
+    _stub_pipeline(monkeypatch, [moment])
+    source = _source(tmp_path, "topics")
+    source.keywords = ["podcast", "interview"]
+    clip_id = job.clip_source(source)["clips"][0]["id"]
+    _, description, tags = _draft(clip_id)
+    assert "#extremeheat #publichealth #Shorts" in description
+    assert "#podcast" not in description
+    assert tags[:2] == ["extreme heat", "public health"] and "podcast" in tags
+
+
+def test_a_clip_with_no_topics_gets_no_whole_video_hashtags(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    source = _source(tmp_path, "notopics")
+    source.keywords = ["podcast", "interview"]
+    _, description, _ = _draft(job.clip_source(source)["clips"][0]["id"])
+    assert "#podcast" not in description and "#Shorts" in description
+
+
 def test_local_file_gets_no_credit_line(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     source = _source(tmp_path, "mine")
