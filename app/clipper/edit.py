@@ -49,8 +49,10 @@ _MIN_KEPT_SEC = 12.0
 # Open on the speaker so viewers know whose voice this is, and end on them too.
 _FIRST_CUTAWAY_SEC = 2.5
 _LAST_CUTAWAY_MARGIN_SEC = 1.5
-_MIN_CUTAWAY_GAP_SEC = 2.0
 _MIN_CUTAWAY_SEC, _MAX_CUTAWAY_SEC = 1.5, 3.2
+# The longest shot plus this must fit in the 4.46s of output that 5s of speech becomes
+# at clip_speed, or a shot placed where the prompt asks would rule out the next one.
+_MIN_CUTAWAY_GAP_SEC = 1.2
 _MAX_CUTAWAY_SHARE = 0.45
 _SPOKEN_MARGIN_SEC = 1.0
 _MAX_QUERY_CHARS = 60

@@ -1164,6 +1164,40 @@ def _planned(monkeypatch, *shots):
     return build_edit(Moment(10.0, words[-1].end), words)
 
 
+def _even_shots(seconds, every=5.0):
+    """A 25s clip of 28s of speech at the render's speed, with a shot every so often."""
+    from app.clipper.edit import Cutaway, EditPlan, _spaced_cutaways
+    plan = EditPlan(words=[], segments=[(0.0, 28.06)], speed=1.12)
+    wanted, at = [], 3.0
+    while at < 26.0:
+        wanted.append(Cutaway(at, seconds, f"shot {at}"))
+        at += every
+    plan.cutaways = _spaced_cutaways(wanted, plan)
+    return plan
+
+
+def _all_stock_found(monkeypatch):
+    from app.clipper import broll
+    monkeypatch.setattr(settings, "pexels_api_key", "key")
+    monkeypatch.setattr(broll, "fetch", lambda query, seconds, exclude=(), choose=None: broll.StockClip(query, f"/x/{query}.mp4", 10.0, offset=0.4))
+
+
+@pytest.mark.parametrize("seconds", [2.5, 3.0])
+def test_shots_at_the_density_the_prompt_asks_for_all_fit(monkeypatch, seconds):
+    """One shot per 5s of speech is 4.46s of output, so the gap has to leave room for that."""
+    from app.clipper.edit import attach_stock
+    _all_stock_found(monkeypatch)
+    plan = _even_shots(seconds)
+    attach_stock(plan)
+    assert sum(c.seconds for c in plan.cutaways) / plan.duration == pytest.approx(0.4 if seconds == 2.5 else 0.36, abs=0.01)
+    assert len(plan.cutaways) == (4 if seconds == 2.5 else 3)
+
+
+def test_the_longest_shot_and_the_gap_fit_inside_one_slot():
+    from app.clipper import edit
+    assert edit._MAX_CUTAWAY_SEC + edit._MIN_CUTAWAY_GAP_SEC <= 5.0 / settings.clip_speed
+
+
 def test_no_key_means_no_broll_and_one_clear_warning(monkeypatch):
     from app.clipper.edit import attach_stock
     monkeypatch.setattr(settings, "pexels_api_key", "")
