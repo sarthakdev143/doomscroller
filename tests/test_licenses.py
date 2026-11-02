@@ -145,6 +145,16 @@ def test_runaway_source_text_cannot_crowd_out_the_description():
     assert md.description.startswith("Body text") and "Licensed under CC BY 4.0" in md.description
 
 
+def test_runaway_stock_credit_cannot_crowd_out_the_description():
+    stock = "Stock video from Pexels: " + ", ".join(f"Author {i}" for i in range(400)) + "."
+    assert len(stock.encode("utf-8")) > 1000
+    credit = credit_block(author="bob", stock_credit=stock)
+    assert len(credit.split("\n\n")[-1].encode("utf-8")) <= 1000
+    assert credit.split("\n\n")[-1].startswith("Stock video from Pexels: Author 0")
+    md = compose(title="T", description="w " * 3000, keywords=[], author="bob", stock_credit=stock)
+    assert len(md.description.encode("utf-8")) <= 5000 and md.description.count("w ") > 1000
+
+
 def test_compose_appends_the_licensed_credit_to_clip_copy():
     md = compose(title="Heat Is a Silent Killer", description="Why heat kills.", keywords=[], topic_tags=["extreme heat"],
                  license="CC BY 4.0", **_JANE)

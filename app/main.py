@@ -353,12 +353,14 @@ def update_metadata(video_id: str, body: dict, db: Session = Depends(get_db)) ->
     if "title" in body:
         md.title = metadata.youtube_title(body["title"])
     if "description" in body:
-        md.description = metadata.youtube_description(body["description"])
+        from tasks.pipeline import with_credit
+        md.description = with_credit(body["description"], v)
     if "tags" in body and isinstance(body["tags"], list):
         md.tags = metadata.youtube_tags(body["tags"])[:15]
     md.edited = True
     db.commit()
-    return {"ok": True, "video_id": video_id}
+    # What was saved can differ from what was sent, so show it.
+    return {"ok": True, "video_id": video_id, "title": md.title, "description": md.description, "tags": md.tags}
 
 
 # ==================== Creators endpoints ====================

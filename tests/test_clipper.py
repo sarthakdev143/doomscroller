@@ -1437,6 +1437,32 @@ def test_the_source_description_never_reaches_a_clip(tmp_path, monkeypatch):
         assert "SUBSCRIBE" not in db.get(Video, video_id).description
 
 
+def test_stock_credit_is_kept_apart_from_the_copy(tmp_path, monkeypatch):
+    _with_stock(monkeypatch, Moment(10, 40, title="T", kind="speech", description="About heat."))
+    video_id = job.clip_source(_source(tmp_path, "stockapart"))["clips"][0]["id"]
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.meta["clip_stock_credit"] == "Stock video from Pexels: Ana."
+        assert video.meta["llm_description"] == "About heat." and video.description == "About heat."
+
+
+def test_rerender_of_an_edited_clip_updates_its_stock_credit(tmp_path, monkeypatch):
+    from app.main import app
+    from fastapi.testclient import TestClient
+    moment = Moment(10, 40, title="T", kind="speech", description="About heat.")
+    _with_stock(monkeypatch, moment, author="First Author")
+    first = job.clip_source(_source(tmp_path, "editedcredit"))["clips"][0]
+    _approve(first["id"])
+    _, generated, _ = _draft(first["id"])
+    TestClient(app).put(f"/metadata/{first['id']}", json={"description": generated.replace("About heat.", "My words.")})
+    os.unlink(first["path"])
+    _with_stock(monkeypatch, moment, author="Second Author")
+    job.clip_source(_source(tmp_path, "editedcredit"))
+    _, description, _ = _draft(first["id"])
+    assert description.startswith("My words.")
+    assert "Second Author" in description and "First Author" not in description
+
+
 def test_broll_that_will_not_render_costs_only_the_broll(tmp_path, monkeypatch):
     plan = _with_stock(monkeypatch, Moment(10, 40, title="T", kind="speech", description="About heat."))
     original = job.render_moment

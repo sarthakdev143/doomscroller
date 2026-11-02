@@ -25,7 +25,7 @@ from app.transformers import get_transformer
 from app.transformers.ffmpeg_transformer import recipe_from_dict
 from app.transformers.variation import plan_variation
 from app import discovery, quota
-from app.metadata import generate_metadata, GeneratedMetadata
+from app.metadata import credit_block, generate_metadata, GeneratedMetadata, with_required_credit
 
 log = logging.getLogger(__name__)
 
@@ -426,14 +426,23 @@ def _credit_params(video: Video) -> dict:
         "license_url": meta.get("clip_source_license_url") or "",
         "source_credit": meta.get("clip_source_credit") or "",
         "changes": _CLIP_CHANGES.get(meta.get("clip_kind"), ""),
+        "stock_credit": meta.get("clip_stock_credit") or "",
     }
+
+
+def with_credit(description: str, video: Video) -> str:
+    """The description, carrying the credit this video owes, however the text got there."""
+    # A row from before stock credits were kept apart has its only copy in the text.
+    return with_required_credit(description, credit_block(**_credit_params(video)),
+                                replaces_stock="clip_stock_credit" in (video.meta or {}))
 
 
 def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
     """Generate or refresh the YouTube metadata draft for a video.
 
     A draft the user has edited by hand is never overwritten unless ``force``
-    is set -- their edit is the whole point of having a draft.
+    is set -- their edit is the whole point of having a draft. Only its credit
+    is kept up to date, since a re-render can change what has to be credited.
     """
     with session_scope() as db:
         video = db.get(Video, video_id)
@@ -443,6 +452,7 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
         if draft is not None and draft.edited and not force:
+            draft.description = with_credit(draft.description, video)
             return {
                 "ok": True, "video_id": video_id, "skipped": "user-edited draft",
                 "title": draft.title, "tags": draft.tags,
@@ -811,11 +821,25 @@ def _is_retryable_publish_error(message: str) -> bool:
     return any(marker in lowered for marker in _RETRYABLE_ERROR_MARKERS)
 
 
+def _ensure_draft(video_id: str) -> None:
+    """Every way of publishing gets a draft, or the upload has no hashtags or topic tags."""
+    try:
+        with session_scope() as db:
+            drafted = db.execute(
+                select(MetadataDraft.id).where(MetadataDraft.video_id == video_id)
+            ).first()
+        if drafted is None:
+            generate_metadata_for_video(video_id)
+    except Exception as exc:
+        log.warning("publish: no metadata draft for %s: %s", video_id[:8], exc)
+
+
 def publish_task(video_id: str, meta: dict | None = None) -> dict:
     """Upload a transformed video to YouTube."""
     if not settings.enable_publish:
         return {"ok": False, "error": "publishing disabled (enable_publish=false)"}
     meta = meta or {}
+    _ensure_draft(video_id)
 
     with session_scope() as db:
         video = db.get(Video, video_id)
@@ -838,14 +862,9 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
         draft = db.execute(
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
-        if draft is not None and draft.title:
-            title = meta.get("title") or draft.title
-            description = meta.get("description") or draft.description
-            tags = meta.get("tags") or list(draft.tags or [])
-        else:
-            title = meta.get("title") or video.title or settings.youtube_default_title
-            description = meta.get("description") or video.description or ""
-            tags = meta.get("tags") or settings.tags_list
+        title = meta.get("title") or (draft and draft.title) or video.title or settings.youtube_default_title
+        description = with_credit(meta.get("description") or (draft and draft.description) or video.description, video)
+        tags = meta.get("tags") or (draft and list(draft.tags or [])) or settings.tags_list
         privacy = meta.get("privacy") or settings.youtube_default_privacy
 
     try:
