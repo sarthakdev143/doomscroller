@@ -278,11 +278,14 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   a clip would re-render it through the crop and variation built for scraped sources. `transform_job` selects
   approved clips even though they already have a `transformed_path`, or they would stall at APPROVED.
 - **More clips.** `count` means new clips. Footage earlier clips of the source used is excluded before picking, so
-  asking again gives the next ones rather than the same ones. A job that was stopped and run
-  again finds its own clips through `meta.clip_job` and only makes what it still owes. A job that made nothing
-  is a failure, never a quiet success. `result` carries `asked`, `made`, `earlier` and `more_possible`, which comes
-  from what is really left (sentences that can still fit a clip, or unblocked windows) rather than from how many the
-  picker returned, because the AI picking two of five does not mean the video is used up.
+  asking again gives the next ones rather than the same ones. A rejected clip only excludes cuts no better than
+  itself: motion, then speech by rules, then speech the AI really picked and edited. So the AI may re-cut footage of
+  a rejected clip it did not fully make, though not the same clip, and the rules move on to other footage. A new cut
+  of rejected footage waits for review even with `CLIP_AUTO_QUEUE`, because that footage was turned down once. A job
+  that was stopped and run again finds its own clips through `meta.clip_job` and only makes what it still owes. A job
+  that made nothing is a failure, never a quiet success. `result` carries `asked`, `made`, `earlier` and `more_possible`, which comes
+  from what is really left (sentences that can still fit a clip, or unblocked windows) rather than from how many
+  the picker returned, because the AI picking two of five does not mean the video is used up.
 - **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone. Only
   unreviewed `PENDING` and `FAILED` rows re-render, and a moment that overlaps an earlier clip of the same source
   is skipped rather than posted twice. Files are written to `.tmp.mp4` and moved into place, so a live row never
