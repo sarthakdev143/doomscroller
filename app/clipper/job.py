@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
@@ -17,11 +18,11 @@ from app.db import session_scope
 from app.models import ClipJob, Video, VideoStatus
 
 from .broll import StockSession, credit_line
-from .edit import attach_stock, build_edit
+from .edit import EditPlan, attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch
 from .media import Interrupted, MediaError, probe, require_tools
 from .moments import Moment, clashes, pick_speech, pick_visual
-from .render import HEIGHT, WIDTH, render_moment
+from .render import HEIGHT, WIDTH, ClipPlan, can_tone_map, render_moment
 from .signals import analyse
 from .transcribe import TranscribeError, transcribe
 
@@ -166,6 +167,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         src = source if isinstance(source, SourceVideo) else fetch(source)
         label = src.title or src.path
         info = probe(src.path)
+        if info.is_hdr and not can_tone_map():
+            warn("this source is HDR but ffmpeg has no zscale or tonemap filter, so its clips will look washed out")
 
         report("transcribing")
         transcript = None
@@ -208,6 +211,18 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         out_dir = settings.content_path / "clips" / f"{src.source}_{src.source_id}"
         failed = 0
         stock = StockSession()
+
+        def render_clip(number: int, moment: Moment, out_path: str, edit: Optional[EditPlan]) -> ClipPlan:
+            try:
+                return render_moment(src.path, info, signals, moment, words, out_path, edit=edit)
+            except MediaError as exc:
+                if not (info.is_hdr and can_tone_map()):
+                    raise
+                # Only trying without the map shows if it was at fault, and washed out beats no clip.
+                plan = render_moment(src.path, replace(info, color_transfer=""), signals, moment, words, out_path, edit=edit)
+                warn(f"clip {number} is HDR but ffmpeg would not tone map it, so it will look washed out: {exc}")
+                return plan
+
         for number, moment in enumerate(fresh, 1):
             status, row_id, saved = _existing_row(src, moment)
             if status in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
@@ -235,14 +250,14 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                         if message not in warnings:
                             warn(message)
                 try:
-                    plan = render_moment(src.path, info, signals, moment, words, out_path, edit=edit)
+                    plan = render_clip(number, moment, out_path, edit)
                 except MediaError as exc:
                     if not (edit and edit.cutaways):
                         raise
                     # B-roll is optional, so a shot that will not render costs only itself.
                     warn(f"clip {number} lost its B-roll, which would not render: {exc}")
                     edit.cutaways = []
-                    plan = render_moment(src.path, info, signals, moment, words, out_path, edit=edit)
+                    plan = render_clip(number, moment, out_path, edit)
                 credit = ""
                 if edit and edit.cutaways:
                     credit = credit_line((c.clip.author for c in edit.cutaways), edit.cutaways[0].clip.provider)

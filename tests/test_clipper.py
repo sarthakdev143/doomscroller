@@ -1711,6 +1711,77 @@ def test_broll_that_will_not_render_costs_only_the_broll(tmp_path, monkeypatch):
     assert "About heat." in description and "Pexels" not in description
 
 
+_HLG = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
+
+
+def _render_failing_when(monkeypatch, refused):
+    """Stubs the render to refuse some attempts, and returns the list of attempts as (mapped, with stock)."""
+    original = job.render_moment
+    attempts = []
+
+    def fussy(src, info, signals, moment, words, out_path, edit=None):
+        attempt = (info.is_hdr, bool(edit and edit.cutaways))
+        attempts.append(attempt)
+        if refused(*attempt):
+            raise job.MediaError("zimg refused")
+        return original(src, info, signals, moment, words, out_path, edit=edit)
+
+    monkeypatch.setattr(job, "render_moment", fussy)
+    return attempts
+
+
+def _hdr_job(monkeypatch, filters=("zscale", "tonemap")):
+    monkeypatch.setattr(job, "probe", lambda path: _HLG)
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset(filters))
+
+
+def test_tone_map_that_will_not_render_costs_only_the_colours(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: mapped)
+    result = job.clip_source(_source(tmp_path, "hdr-refused"))
+    assert result["ok"] and len(result["clips"]) == 1 and attempts == [(True, False), (False, False)]
+    assert len([w for w in result["warnings"] if "washed out" in w]) == 1
+
+
+def test_tone_map_is_tried_before_the_broll_is_blamed(tmp_path, monkeypatch):
+    plan = _with_stock(monkeypatch, Moment(10, 40, title="T", kind="speech"))
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: mapped)
+    result = job.clip_source(_source(tmp_path, "hdr-refused-stock"))
+    assert result["ok"] and attempts == [(True, True), (False, True)] and plan.cutaways
+    assert not [w for w in result["warnings"] if "B-roll" in w]
+    assert len([w for w in result["warnings"] if "washed out" in w]) == 1
+
+
+def test_broll_that_will_not_render_does_not_cost_the_tone_map(tmp_path, monkeypatch):
+    plan = _with_stock(monkeypatch, Moment(10, 40, title="T", kind="speech"))
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: stock)
+    result = job.clip_source(_source(tmp_path, "hdr-bad-stock"))
+    assert result["ok"] and attempts == [(True, True), (False, True), (True, False)] and plan.cutaways == []
+    assert any("lost its B-roll" in w for w in result["warnings"])
+    assert not [w for w in result["warnings"] if "washed out" in w]
+
+
+def test_hdr_source_that_will_not_render_at_all_fails_without_blaming_the_map(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: True)
+    result = job.clip_source(_source(tmp_path, "hdr-dead"))
+    assert not result["ok"] and attempts == [(True, False), (False, False)]
+    assert not [w for w in result["warnings"] if "washed out" in w]
+
+
+@pytest.mark.parametrize("info,filters", [(INFO, ("zscale", "tonemap")), (_HLG, ())], ids=["sdr", "no-filters"])
+def test_no_second_render_when_there_was_no_tone_map_to_take_out(tmp_path, monkeypatch, info, filters):
+    _stub_pipeline(monkeypatch)
+    _hdr_job(monkeypatch, filters)
+    monkeypatch.setattr(job, "probe", lambda path: info)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: True)
+    assert not job.clip_source(_source(tmp_path, "no-map"))["ok"] and len(attempts) == 1
+
+
 def test_rerendering_a_lost_file_updates_its_credit_and_length(tmp_path, monkeypatch):
     moment = Moment(10, 40, title="T", kind="speech", description="About heat.")
     _with_stock(monkeypatch, moment, author="First Author")
@@ -1867,6 +1938,78 @@ def test_stock_shot_keeps_its_exact_framing_when_nothing_shakes():
     assert plan.shake_expr == "0"
     assert f"scale={render.WIDTH}:{render.HEIGHT}:force_original_aspect_ratio=increase" in graph
     assert "x='-12" not in graph
+
+
+@pytest.mark.parametrize("transfer", ["smpte2084", "arib-std-b67"])
+def test_hdr_source_is_tone_mapped_once_on_the_way_in(monkeypatch, transfer):
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset({"zscale", "tonemap", "scale"}))
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer=transfer)
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
+    graph = render.build_filtergraph(plan, info, 1.0)
+    assert graph.count("tonemap=") == 1 and f"zscale=tin={transfer}:" in graph
+    head = graph.split(";")[0]
+    assert head.startswith("[0:v]") and "tonemap=" in head, "before anything else touches the picture"
+    assert head.index("fps=") < head.index("zscale"), "a 60 fps phone clip should not map frames it will throw away"
+    assert head.endswith("format=yuv420p[vs0]")
+
+
+@pytest.mark.parametrize("primaries,matrix,stated", [
+    ("bt2020", "bt2020nc", "pin=bt2020:min=bt2020nc"),
+    ("bt709", "bt709", "pin=bt709:min=bt709"),
+    ("smpte432", "bt2020nc", "pin=smpte432:min=bt2020nc"),
+    ("smpte431", "smpte170m", "pin=smpte431:min=smpte170m"),
+    ("", "", "pin=2020:min=2020_ncl"),
+    ("smpte432", "", "pin=smpte432:min=2020_ncl"),
+    # All of these stop the whole filter graph if they reach zscale.
+    ("unknown", "unknown", "pin=2020:min=2020_ncl"),
+    ("reserved", "bt2020c", "pin=2020:min=2020_ncl"),
+    ("bt2020", "smpte2085", "pin=bt2020:min=2020_ncl"),
+])
+def test_tone_map_goes_by_the_primaries_and_matrix_the_file_states(monkeypatch, primaries, matrix, stated):
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset({"zscale", "tonemap"}))
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="smpte2084", color_primaries=primaries, color_space=matrix)
+    assert f"zscale=tin=smpte2084:{stated}:t=linear" in render._tone_map(info)
+
+
+@pytest.mark.parametrize("transfer", ["", "bt709", "bt2020-10", "smpte170m", "unknown"])
+def test_sdr_source_is_left_alone(monkeypatch, transfer):
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset({"zscale", "tonemap"}))
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer=transfer)
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
+    graph = render.build_filtergraph(plan, info, 1.0)
+    assert "zscale" not in graph and "tonemap" not in graph
+
+
+@pytest.mark.parametrize("filters", [frozenset(), frozenset({"zscale"}), frozenset({"tonemap"})])
+def test_ffmpeg_without_the_filters_leaves_the_map_out_of_the_graph(monkeypatch, filters):
+    monkeypatch.setattr(render, "available_filters", lambda: filters)
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
+    assert "tonemap" not in render.build_filtergraph(plan, info, 1.0)
+
+
+def test_filter_list_is_read_from_this_ffmpeg(monkeypatch):
+    listing = (" T.. = Timeline support\n ------\n .S tonemap           V->V       Conversion to/from different dynamic ranges.\n"
+               " .S zscale            V->V       Apply resizing.\n .. null              V->V       Pass.\n")
+
+    class Done:
+        returncode, stdout = 0, listing
+
+    media.available_filters.cache_clear()
+    monkeypatch.setattr(media.subprocess, "run", lambda *a, **k: Done())
+    assert {"tonemap", "zscale", "null"} <= media.available_filters()
+    media.available_filters.cache_clear()
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("ffmpeg"), subprocess.TimeoutExpired("ffmpeg", 30)])
+def test_filter_list_is_empty_when_ffmpeg_cannot_say(monkeypatch, error):
+    def fail(*a, **k):
+        raise error
+
+    media.available_filters.cache_clear()
+    monkeypatch.setattr(media.subprocess, "run", fail)
+    assert media.available_filters() == frozenset()
+    media.available_filters.cache_clear()
 
 
 def test_voice_is_levelled_before_the_effects_go_on():
@@ -2042,6 +2185,24 @@ def test_cover_art_is_not_a_video(monkeypatch):
         media.probe("song.mp3")
 
 
+@pytest.mark.parametrize("transfer,hdr", [("smpte2084", True), ("arib-std-b67", True), ("bt709", False), ("unknown", False)])
+def test_probe_reports_the_transfer_of_the_picture(monkeypatch, transfer, hdr):
+    _stub_run(monkeypatch, stdout=_probe_json(video={"color_transfer": transfer}))
+    info = media.probe("x.mp4")
+    assert info.color_transfer == transfer and info.is_hdr is hdr
+
+
+def test_probe_reports_the_primaries_and_matrix_of_the_picture(monkeypatch):
+    _stub_run(monkeypatch, stdout=_probe_json(video={"color_transfer": "smpte2084", "color_primaries": "smpte432", "color_space": "bt2020nc"}))
+    info = media.probe("x.mp4")
+    assert info.color_primaries == "smpte432" and info.color_space == "bt2020nc"
+
+
+def test_probe_of_an_untagged_file_is_not_hdr(monkeypatch):
+    _stub_run(monkeypatch, stdout=_probe_json())
+    assert media.probe("x.mp4").is_hdr is False
+
+
 def test_duration_is_the_pictures_not_the_longer_audio(monkeypatch):
     _stub_run(monkeypatch, stdout=_probe_json(video={"duration": "20.0"}))
     assert media.probe("x.mp4").duration == 20.0
@@ -2069,6 +2230,17 @@ def test_rotated_non_square_pixels_are_swapped_too(monkeypatch):
     _stub_run(monkeypatch, stdout=_probe_json(video=video))
     info = media.probe("x.mp4")
     assert (info.width, info.height) == (810, 1920)
+
+
+@pytest.mark.parametrize("video,expected", [
+    ({"width": 1920, "height": 803}, (1920, 802)),
+    ({"width": 1920, "height": 1080}, (1920, 1080)),
+    ({"width": 1081, "height": 1920, "side_data_list": [{"rotation": -90}]}, (1920, 1080)),
+], ids=["odd", "even", "rotated"])
+def test_height_is_the_even_one_the_render_graph_makes(monkeypatch, video, expected):
+    _stub_run(monkeypatch, stdout=_probe_json(video=video))
+    info = media.probe("x.mp4")
+    assert (info.width, info.height) == expected
 
 
 # ---------- Transcript ----------
@@ -2398,6 +2570,25 @@ def _stub_pipeline(monkeypatch, moment_list=None):
         return render.ClipPlan([(moment.start, moment.end)], moment.duration, True, 404, "0", False, "1", False)
 
     monkeypatch.setattr(job, "render_moment", fake_render)
+
+
+def test_job_says_when_an_hdr_source_cannot_be_mapped(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    hdr = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
+    monkeypatch.setattr(job, "probe", lambda path: hdr)
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset())
+    result = job.clip_source(_source(tmp_path, "hdr-no-filters"))
+    assert result["ok"] and len([w for w in result["warnings"] if "HDR" in w]) == 1
+
+
+@pytest.mark.parametrize("transfer,filters", [("arib-std-b67", {"zscale", "tonemap"}), ("bt709", set())])
+def test_job_stays_quiet_when_there_is_nothing_to_map_or_it_can_be_mapped(tmp_path, monkeypatch, transfer, filters):
+    _stub_pipeline(monkeypatch)
+    source = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer=transfer)
+    monkeypatch.setattr(job, "probe", lambda path: source)
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset(filters))
+    result = job.clip_source(_source(tmp_path, f"quiet-{transfer}"))
+    assert not [w for w in result["warnings"] if "HDR" in w]
 
 
 def test_clips_wait_for_review_by_default(tmp_path, monkeypatch):
