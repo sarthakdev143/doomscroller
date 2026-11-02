@@ -2623,6 +2623,24 @@ def test_used_up_and_rejected_rule_based_speech_does_not_fall_back_to_motion(tmp
     assert result["ok"] is False and "nothing new" in result["error"]
 
 
+def test_a_new_cut_of_rejected_footage_waits_for_review_even_with_auto_queue(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    spoken = job.transcribe
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    first = job.clip_source(_source(tmp_path, "heldrej"), count=1)
+    _reject(*first["clips"])
+    monkeypatch.setattr(job, "transcribe", spoken)
+    result = job.clip_source(_source(tmp_path, "heldrej"), count=6, auto_queue=True)
+    over, clear = [], []
+    for clip in result["clips"]:
+        (over if _overlaps(clip, first["clips"]) else clear).append(clip)
+    assert over and clear
+    with session_scope() as db:
+        assert all(db.get(Video, c["id"]).status == VideoStatus.PENDING for c in over)
+        assert all(db.get(Video, c["id"]).status == VideoStatus.TRANSFORMED for c in clear)
+    assert any("rejected" in w and "review" in w for w in result["warnings"])
+
+
 def test_rejecting_a_good_clip_still_rules_out_its_footage(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())

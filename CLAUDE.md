@@ -277,7 +277,8 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **More clips.** `count` means new clips. Footage earlier clips of the source used is excluded before picking, so
   asking again gives the next ones rather than the same ones. A rejected clip only excludes cuts no better than
   itself: motion, then speech by rules, then speech by the AI. So the AI may re-cut footage of a rejected rule-based
-  clip, though not the same clip, and the rules move on to other footage. A job that was stopped and run
+  clip, though not the same clip, and the rules move on to other footage. A new cut of rejected footage waits for
+  review even with `CLIP_AUTO_QUEUE`, because that footage was turned down once. A job that was stopped and run
   again finds its own clips through `meta.clip_job` and only makes what it still owes. A job that made nothing
   is a failure, never a quiet success. `result` carries `asked`, `made`, `earlier` and `more_possible`.
 - **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone. Only

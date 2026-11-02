@@ -420,8 +420,13 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 ai_used = moment.by_ai and (edit is None or edit.ai_used)
                 # A restored clip stays with the job that made it, or a restart here would count it as owed.
                 owner = None if _clip_id(src, moment) in restored_ids else job_id
+                # Someone turned this footage down once, so a new cut of it goes back to them first.
+                seen_before = any(old.status == VideoStatus.REJECTED and clashes(moment, old.moment) for old in earlier)
+                if seen_before and auto_queue:
+                    warn(f"clip {number} covers footage rejected earlier, so it waits for review")
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue, credit=credit, job_id=owner, ai_used=ai_used)
+                                                    auto_queue=auto_queue and not seen_before, credit=credit,
+                                                    job_id=owner, ai_used=ai_used)
             except Interrupted:
                 raise
             except Exception as exc:
