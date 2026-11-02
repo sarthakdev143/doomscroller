@@ -15,6 +15,9 @@ from app import discovery
 
 
 def main(n: int = 20) -> None:
+    if not settings.use_mock:
+        print("This writes fake videos, so it needs USE_MOCK=true in .env.")
+        sys.exit(1)
     init_db()
     scraper = MockScraper()
     items = scraper.scrape_handles(

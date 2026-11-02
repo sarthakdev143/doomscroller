@@ -34,6 +34,14 @@ async def lifespan(app: FastAPI):
     # Must run before anything logs, or app-level INFO is discarded.
     configure_logging()
     init_db()
+    # Before the scheduler starts, so no job can pick one up.
+    try:
+        from tasks.pipeline import reject_mock_rows
+        reject_mock_rows()
+    except Exception as e:
+        # publish_task and transform_task still refuse them one at a time.
+        import logging
+        logging.getLogger(__name__).warning("Could not reject mock rows: %s", e)
     # Start autonomous scheduler in background
     try:
         scheduler.start_scheduler()
