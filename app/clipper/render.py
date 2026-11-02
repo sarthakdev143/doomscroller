@@ -24,7 +24,7 @@ from app.transformers.fonts import resolve_font
 from .captions import build_ass, font_family
 from .edit import BEAT_SECONDS, CARD, EditPlan
 from .faces import face_centre
-from .media import MediaError, MediaInfo, probe, read_ffmpeg, run_ffmpeg
+from .media import MediaError, MediaInfo, available_filters, probe, read_ffmpeg, run_ffmpeg
 from .moments import Moment
 from .sfx import IMPACT, POP, WHOOSH, Cue, build_track
 from .signals import Signals
@@ -59,7 +59,8 @@ _SHORTFALL_LIMIT_SEC = 0.5
 # Boundaries are tested half a frame early, so each falls between two frames and
 # rounding cannot move it onto the wrong side of one.
 _HALF_FRAME = 0.5 / FPS
-_SQUARE_PIXELS = "scale=trunc(iw*sar/2)*2:ih,setsar=1"
+# Both sides even, as VP9 and AV1 can store an odd height in 4:2:0 and zscale refuses one.
+_SQUARE_PIXELS = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1"
 _CUT_SEARCH_FRAMES = 8
 _CUT_WIDTH, _CUT_HEIGHT = 64, 36
 # The edit's rhythm: how far each beat zooms, how soon the framing must change, and
@@ -72,6 +73,16 @@ _FACE_ANCHOR = 0.16
 _SHAKE_PX = 12
 _SHAKE_SEC = 0.25
 _FLASH_SEC = 0.07
+# BT.2408 puts SDR white at 203 nits in HDR, so anchoring there keeps faces and mid-tones
+# where an SDR grade would have them and squeezes only the highlights above it. The common
+# recipe of hable at 100 nits came out about a fifth too dark against the same picture in SDR.
+_HDR_WHITE_NITS = 203
+_HDR_PEAK_NITS = 1000
+_HDR_KNEE = 0.6
+# Tags zscale can act on, in ffprobe's spelling, which it shares. Others stay out of the graph:
+# "unknown", "reserved", "bt2020c" and "smpte2085" all make ffmpeg refuse it and lose the clip.
+_HDR_PRIMARIES = {"bt2020", "bt709", "smpte431", "smpte432"}
+_HDR_MATRICES = {"bt2020nc", "bt709", "bt470bg", "smpte170m"}
 
 
 @dataclass
@@ -91,6 +102,7 @@ class ClipPlan:
     has_sfx: bool = False
     broll: tuple[tuple[float, float, str, float], ...] = ()  # output time, seconds, path, offset
     end_fade: float = 0.0
+    tone_map: str = ""  # filters taking an HDR picture to BT.709
 
 
 def _piecewise(pieces: Sequence[tuple[float, float]]) -> str:
@@ -296,6 +308,7 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         has_sfx=bool(edit) and info.has_audio and settings.clip_sfx,
         broll=_broll_shots(edit) if edit else (),
         end_fade=_end_fade(moment, edit, duration),
+        tone_map=_tone_map(info),
     )
 
 
@@ -308,6 +321,23 @@ def _end_fade(moment: Moment, edit: Optional[EditPlan], duration: float) -> floa
     word_end = edit.to_output(edit.words[-1].end)
     room = 0.0 if word_end is None else duration - word_end
     return min(_END_FADE_SEC, max(_MIN_END_FADE_SEC, room))
+
+
+def can_tone_map() -> bool:
+    return {"zscale", "tonemap"} <= available_filters()
+
+
+def _tone_map(info: MediaInfo) -> str:
+    """Filters taking an HDR picture to BT.709, or nothing if it is SDR already or ffmpeg cannot."""
+    if not info.is_hdr or not can_tone_map():
+        return ""
+    # zscale refuses a frame with a tag missing, so these are always passed: what the file says,
+    # or BT.2020, which nearly all HDR video is. Only the range is left to the frame.
+    primaries = info.color_primaries if info.color_primaries in _HDR_PRIMARIES else "2020"
+    matrix = info.color_space if info.color_space in _HDR_MATRICES else "2020_ncl"
+    return (f"zscale=tin={info.color_transfer}:pin={primaries}:min={matrix}:t=linear:p=2020:npl={_HDR_WHITE_NITS},format=gbrpf32le,"
+            f"zscale=p=709,tonemap=mobius:param={_HDR_KNEE:g}:peak={_HDR_PEAK_NITS / _HDR_WHITE_NITS:.3f}:desat=0,"
+            "zscale=t=709:m=709:r=limited,format=yuv420p")
 
 
 def _framing(plan: ClipPlan, info: MediaInfo) -> str:
@@ -332,6 +362,7 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
     # fps and aresample put both streams on one clock starting at the seek point.
     # Re-zeroing each on its own first frame would lose any real offset between them.
     parts = [f"[0:v]{_SQUARE_PIXELS},fps={FPS}:start_time=0"
+             + (f",{plan.tone_map}" if plan.tone_map else "")
              + (f",split={count}{''.join(video_labels)}" if count > 1 else "[vs0]")]
     if plan.has_audio:
         parts.append("[0:a]aresample=async=1:first_pts=0,apad"

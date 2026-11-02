@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -495,6 +496,263 @@ def test_landscape_stock_clip_is_cropped_to_fill_the_frame(tmp_path):
     frame = _still_frames(out)[index]
     assert frame[40:200, :].mean() > 200 and frame[1700:1900, :].mean() > 200, "no bars at top or bottom"
     assert frame[900:1000, :10].mean() > 200 and frame[900:1000, -10:].mean() > 200, "no bars at the sides"
+
+
+# (r, g, b) of each patch, as drawn on the SDR picture the HDR source is graded from.
+_COLOUR_PATCHES = {"red": (0xC0, 0x20, 0x20), "green": (0x20, 0xA0, 0x20), "blue": (0x20, 0x40, 0xC0), "skin": (0xC8, 0xA0, 0x78)}
+_GRAY_PATCHES = {"light": 0xB4, "mid": 0x60, "dark": 0x30}
+
+
+def _patch_filter():
+    boxes = [f"drawbox=x={i * 270}:y=0:w=270:h=480:color=0x{r:02X}{g:02X}{b:02X}:t=fill"
+             for i, (r, g, b) in enumerate(_COLOUR_PATCHES.values())]
+    boxes += [f"drawbox=x={i * 270}:y=480:w=270:h=480:color=0x{v:02X}{v:02X}{v:02X}:t=fill" for i, v in enumerate(_GRAY_PATCHES.values())]
+    return ",".join(boxes)
+
+
+def _patch_source(path, seconds=8):
+    """A still picture of patches, in plain SDR."""
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", f"color=c=0x808080:s=1080x1920:r=30:d={seconds}", "-f", "lavfi", "-i", f"sine=frequency=300:duration={seconds}",
+                    "-vf", _patch_filter() + ",format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-qp", "4",
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                    "-c:a", "aac", str(path)], check=True, capture_output=True)
+
+
+def _graded_to_hdr(sdr, path, transfer, primaries="bt2020", matrix="bt2020nc"):
+    """The SDR picture graded as BT.2408 says to, with SDR white at the 203 nit HDR reference white."""
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(sdr), "-vf",
+                    "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,zscale=t=linear:npl=203,"
+                    f"format=gbrpf32le,zscale=p={primaries}:t={transfer}:m={matrix}:r=limited:npl=203,format=yuv420p10le",
+                    "-c:v", "libx264", "-profile:v", "high10", "-preset", "ultrafast", "-qp", "4", "-c:a", "copy",
+                    "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer, "-color_range", "tv", str(path)],
+                   check=True, capture_output=True)
+
+
+def _patch_colours(path, at):
+    raw = read_ffmpeg(["-ss", f"{at:.3f}", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    frame = np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(float)
+    colours = {}
+    for index, name in enumerate(list(_COLOUR_PATCHES) + list(_GRAY_PATCHES)):
+        row, column = divmod(index, 4)
+        colours[name] = frame[row * 480 + 140:row * 480 + 340, column * 270 + 70:column * 270 + 200].reshape(-1, 3).mean(axis=0)
+    return colours
+
+
+def _hdr_filters_present():
+    """Asked of ffmpeg one filter at a time, so a broken check in the app fails these tests rather than skipping them."""
+    def has(name):
+        return subprocess.run(["ffmpeg", "-hide_banner", "-h", f"filter={name}"], capture_output=True, text=True).stdout.startswith(f"Filter {name}")
+    return has("zscale") and has("tonemap")
+
+
+def test_the_apps_filter_check_agrees_with_this_ffmpeg():
+    """If a future ffmpeg changes its listing, HDR must not quietly start rendering washed out."""
+    from app.clipper.media import available_filters
+    available_filters.cache_clear()
+    assert ({"zscale", "tonemap"} <= available_filters()) == _hdr_filters_present()
+    assert {"scale", "overlay", "drawbox"} <= available_filters()
+
+
+@pytest.mark.parametrize("transfer", ["arib-std-b67", "smpte2084"])
+def test_hdr_footage_comes_out_looking_like_its_sdr_grade(tmp_path, transfer):
+    """The audit's complaint: flat and washed out, with no error. Without the map red came out as (136, 58, 37)."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr)
+    _graded_to_hdr(sdr, hdr, transfer)
+    info = probe(str(hdr))
+    assert info.is_hdr and info.color_transfer == transfer
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    _assert_valid(str(out), plan.duration)
+    tags = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                           "stream=pix_fmt,color_space,color_transfer,color_primaries", "-of", "csv=p=0", str(out)],
+                          capture_output=True, text=True).stdout.strip()
+    assert tags == "yuv420p,bt709,bt709,bt709"
+    # A render of the plain SDR picture is the fair comparison: the same zoom and encode, nothing else.
+    sdr_out = tmp_path / "sdr_out.mp4"
+    sdr_info = probe(str(sdr))
+    assert not sdr_info.is_hdr
+    render_moment(str(sdr), sdr_info, analyse(str(sdr), sdr_info), Moment(1.0, 7.0, kind="visual"), [], str(sdr_out))
+    got, want = _patch_colours(out, 3.0), _patch_colours(sdr_out, 3.0)
+    for name in want:
+        assert np.abs(got[name] - want[name]).max() < 8, f"{name}: {got[name]} against {want[name]}"
+
+
+@pytest.mark.parametrize("transfer,primaries,matrix", [("arib-std-b67", "bt709", "bt709"), ("smpte2084", "smpte432", "bt2020nc")])
+def test_hdr_footage_outside_bt2020_keeps_its_colours(tmp_path, transfer, primaries, matrix):
+    """Assuming BT.2020 for these made red (216, 0, 0) and (211, 0, 30) against (188, 31, 29), with no error."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr)
+    _graded_to_hdr(sdr, hdr, transfer, primaries, matrix)
+    info = probe(str(hdr))
+    assert (info.color_transfer, info.color_primaries, info.color_space) == (transfer, primaries, matrix)
+    out, sdr_out = tmp_path / "out.mp4", tmp_path / "sdr_out.mp4"
+    render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    sdr_info = probe(str(sdr))
+    render_moment(str(sdr), sdr_info, analyse(str(sdr), sdr_info), Moment(1.0, 7.0, kind="visual"), [], str(sdr_out))
+    got, want = _patch_colours(out, 3.0), _patch_colours(sdr_out, 3.0)
+    for name in want:
+        assert np.abs(got[name] - want[name]).max() < 8, f"{name}: {got[name]} against {want[name]}"
+
+
+def test_hdr_source_on_an_ffmpeg_without_the_filters_still_renders(tmp_path, monkeypatch):
+    """Washed out, and the job warns, but a clip beats no clip."""
+    from app.clipper import render as render_module
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg cannot grade the source")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr)
+    _graded_to_hdr(sdr, hdr, "arib-std-b67")
+    info = probe(str(hdr))
+    assert info.is_hdr
+    monkeypatch.setattr(render_module, "available_filters", lambda: frozenset())
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    assert not plan.tone_map
+    _assert_valid(str(out), plan.duration)
+
+
+def test_tone_map_ffmpeg_refuses_costs_the_colours_and_not_the_clip(tmp_path, monkeypatch):
+    """A real refusal from the real zscale, through the whole job. bt2020c is on the list only for this test."""
+    from app.clipper import render as render_module
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg cannot grade the source")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr, seconds=20)
+    _graded_to_hdr(sdr, hdr, "arib-std-b67")
+    monkeypatch.setattr(settings, "content_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "deepgram_api_key", "")
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
+    monkeypatch.setattr(render_module, "_HDR_MATRICES", {"bt2020c"})
+    monkeypatch.setattr(job, "probe", lambda path: replace(probe(path), color_space="bt2020c"))
+    result = job.clip_source(SourceVideo(path=str(hdr), title="Film", source="local", source_id="e2e-refused-map", url="x"), count=1)
+    assert result["ok"] and any("washed out" in w for w in result["warnings"]), result
+    _assert_valid(result["clips"][0]["path"], result["clips"][0]["duration"])
+
+
+def test_hdr_speech_clip_with_captions_and_stock_matches_the_same_edit_in_sdr(tmp_path):
+    """The full graph, not just framing: the map must leave captions, the stock shot, the shake and the sound alone."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr, seconds=14)
+    _graded_to_hdr(sdr, hdr, "arib-std-b67")
+    stock = tmp_path / "stock.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x3070B0:s=1920x1080:r=25:d=6",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    words = [Word("word", 1.0 + i * 0.4, 1.35 + i * 0.4, 0.99) for i in range(25)]
+
+    def rendered(path):
+        info = probe(str(path))
+        edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(25)), 0.12), speed=1.12,
+                        cutaways=[Cutaway(words[8].start, 2.0, "rain", StockClip("1", str(stock), 6.0, offset=0.4))],
+                        beats=[Beat(words[16].start, "", PUNCH)])
+        out = tmp_path / f"{path.stem}_out.mp4"
+        plan = render_moment(str(path), info, analyse(str(path), info), Moment(1.0, 11.0, kind="speech"), words, str(out), edit=edit)
+        _assert_valid(str(out), plan.duration)
+        assert plan.has_graphics and plan.has_sfx
+        return edit, plan, out
+
+    edit, plan, out = rendered(hdr)
+    assert plan.tone_map
+    _edit, sdr_plan, sdr_out = rendered(sdr)
+    assert not sdr_plan.tone_map and plan.duration == sdr_plan.duration
+
+    def still(path, at):
+        raw = read_ffmpeg(["-ss", f"{at:.3f}", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        return np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(float)
+
+    shot_at = edit.to_output(words[8].start) + 1.0
+    shot = still(out, shot_at)
+    assert np.abs(shot[300:900].mean(axis=(0, 1)) - (0x30, 0x70, 0xB0)).max() < 12, "the stock shot, which was never HDR, keeps its colour"
+    for at in (shot_at, edit.to_output(words[3].start), edit.to_output(words[16].start) + 0.1, edit.to_output(words[22].start)):
+        difference = np.abs(still(out, at) - still(sdr_out, at))
+        assert difference.mean() < 1.5 and np.percentile(difference, 99) < 10, f"at {at:.2f}s: {difference.mean():.2f}, {np.percentile(difference, 99):.0f}"
+    # Below the patches the picture is plain mid gray, so white here can only be a caption.
+    assert (still(out, edit.to_output(words[22].start))[1000:1500].min(axis=2) > 235).sum() > 500
+
+
+# 10-bit VP9, which can store an odd height in 4:2:0, where H.264 and HEVC cannot.
+_VP9 = ["-c:v", "libvpx-vp9", "-profile:v", "2", "-crf", "12", "-b:v", "0", "-cpu-used", "8", "-deadline", "realtime", "-c:a", "libopus"]
+
+
+def _hdr_tags(transfer):
+    return f"setparams=color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc:range=tv"
+
+
+@pytest.mark.parametrize("transfer", ["arib-std-b67", "smpte2084"])
+def test_hdr_footage_with_an_odd_height_is_still_mapped(tmp_path, transfer):
+    """zscale refuses an odd height in 4:2:0, which lost every clip of the file, after the AI and the stock search were paid for."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.webm"
+    _patch_source(sdr)
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(sdr), "-vf",
+                    "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,zscale=t=linear:npl=203,"
+                    f"format=gbrpf32le,zscale=p=bt2020:t={transfer}:m=bt2020nc:r=limited:npl=203,format=yuv444p10le,"
+                    f"crop=iw:ih-1:0:0,format=yuv420p10le,{_hdr_tags(transfer)}", *_VP9, str(hdr)], check=True, capture_output=True)
+    stream = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", str(hdr)],
+                            capture_output=True, text=True).stdout.strip()
+    assert stream == "1919"
+    info = probe(str(hdr))
+    assert info.is_hdr
+    out, sdr_out = tmp_path / "out.mp4", tmp_path / "sdr_out.mp4"
+    plan = render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    assert plan.tone_map
+    _assert_valid(str(out), plan.duration)
+    sdr_info = probe(str(sdr))
+    render_moment(str(sdr), sdr_info, analyse(str(sdr), sdr_info), Moment(1.0, 7.0, kind="visual"), [], str(sdr_out))
+    got, want = _patch_colours(out, 3.0), _patch_colours(sdr_out, 3.0)
+    for name in want:
+        assert np.abs(got[name] - want[name]).max() < 8, f"{name}: {got[name]} against {want[name]}"
+
+
+@pytest.mark.parametrize("hdr", [True, False], ids=["hdr", "sdr"])
+def test_odd_height_fits_the_side_crop(tmp_path, hdr):
+    """The crop takes its height from probe, so probe and the graph must agree on the even one."""
+    source = tmp_path / "wide.webm"
+    tags = f",{_hdr_tags('arib-std-b67')}" if hdr else ""
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x808080:s=2000x1000:r=30:d=8",
+                    "-f", "lavfi", "-i", "sine=frequency=300:duration=8", "-vf", f"scale=1920:803,setsar=1,format=yuv420p10le{tags}",
+                    *_VP9, str(source)], check=True, capture_output=True)
+    stream = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", str(source)],
+                            capture_output=True, text=True).stdout.strip()
+    assert stream == "803"
+    info = probe(str(source))
+    assert info.is_hdr is hdr
+    if hdr and not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    assert plan.crop_width < info.width and not plan.use_blur_fill
+    _assert_valid(str(out), plan.duration)
+
+
+def test_highlights_above_sdr_white_keep_their_detail(tmp_path):
+    """The reason to map rather than clip: three highlights must stay three different brightnesses."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    source = tmp_path / "bright.mp4"
+    # 10-bit HLG code values for about 1000, 500 and 203 nits, the last being reference white.
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=black:s=1080x1920:r=30:d=6",
+                    "-vf", "format=yuv420p10le,geq=lum='if(lt(Y,640),940,if(lt(Y,1280),852,721))':cb=512:cr=512,"
+                           "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv",
+                    "-c:v", "libx264", "-profile:v", "high10", "-preset", "ultrafast", "-qp", "4", str(source)],
+                   check=True, capture_output=True)
+    info = probe(str(source))
+    assert info.is_hdr
+    out = tmp_path / "out.mp4"
+    render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 5.0, kind="visual"), [], str(out))
+    raw = read_ffmpeg(["-ss", "3", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+    frame = np.frombuffer(raw, np.uint8).reshape(1920, 1080)
+    peak, bright, white = frame[100:500, 300:800].mean(), frame[760:1160, 300:800].mean(), frame[1400:1800, 300:800].mean()
+    assert peak >= 252 and 240 < bright < peak - 2 and 215 < white < bright - 5, (peak, bright, white)
 
 
 def _end_levels(path):

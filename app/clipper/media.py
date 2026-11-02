@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 from dataclasses import dataclass
+from functools import lru_cache
 
 
 class MediaError(RuntimeError):
@@ -25,6 +26,7 @@ class Interrupted(Exception):
 _FFMPEG_INTERRUPTED = {255, -15, -2, -1}
 _FFPROBE_INTERRUPTED = {-15, -2, -1}
 _MIN_VIDEO_SEC = 1.0
+_HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}  # PQ and HLG
 
 
 @dataclass(frozen=True)
@@ -34,12 +36,31 @@ class MediaInfo:
     height: int
     fps: float
     has_audio: bool
+    color_transfer: str = ""
+    color_primaries: str = ""
+    color_space: str = ""
+
+    @property
+    def is_hdr(self) -> bool:
+        return self.color_transfer in _HDR_TRANSFERS
 
 
 def require_tools() -> None:
     missing = [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
     if missing:
         raise MediaError(f"{' and '.join(missing)} not found on PATH")
+
+
+@lru_cache(maxsize=1)
+def available_filters() -> frozenset[str]:
+    """What this ffmpeg build can do. Empty if it cannot say."""
+    try:
+        proc = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-filters"], stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return frozenset()
+    rows = (line.split() for line in proc.stdout.splitlines())
+    return frozenset(row[1] for row in rows if len(row) > 2 and "->" in row[2])
 
 
 def _frame_rate(raw: str) -> float:
@@ -106,8 +127,8 @@ def probe(path: str) -> MediaInfo:
     if _is_sideways(video):
         # ffmpeg's autorotate transposes the pixel shape along with the frame.
         width, height, num, den = height, width, den, num
-    # Display width: the same arithmetic as trunc(iw*sar/2)*2 in the render graph.
-    width = int(width * (num / den) / 2) * 2
+    # Display size: the same arithmetic as trunc(iw*sar/2)*2 and trunc(ih/2)*2 in the render graph.
+    width, height = int(width * (num / den) / 2) * 2, height // 2 * 2
     # A clip can only be as long as its picture, and audio can outlast it.
     container = _seconds((data.get("format") or {}).get("duration"))
     stream = _seconds(video.get("duration"))
@@ -122,6 +143,9 @@ def probe(path: str) -> MediaInfo:
         height=height,
         fps=_frame_rate(video.get("avg_frame_rate") or video.get("r_frame_rate") or ""),
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
+        color_transfer=str(video.get("color_transfer") or ""),
+        color_primaries=str(video.get("color_primaries") or ""),
+        color_space=str(video.get("color_space") or ""),
     )
 
 
