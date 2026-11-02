@@ -1850,6 +1850,21 @@ def test_refreshing_a_downloads_age_does_not_pay_again(tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
+def test_the_same_bytes_at_another_path_do_not_pay_again(tmp_path, monkeypatch):
+    paths = [tmp_path / "Downloads" / "v.mp4", tmp_path / "Videos" / "copy.mp4"]
+    for video in paths:
+        video.parent.mkdir()
+        video.write_bytes(b"x" * 5000)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
+    calls = []
+    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    info = MediaInfo(60.0, 1280, 720, 30.0, True)
+    first = transcribe.transcribe(str(paths[0]), info)
+    second = transcribe.transcribe(str(paths[1]), info)
+    assert len(calls) == 1 and first.words == second.words
+
+
 def test_read_only_folder_cache_also_survives_a_refreshed_age(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     video.write_bytes(b"x" * 5000)

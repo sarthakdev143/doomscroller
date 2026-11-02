@@ -1,10 +1,11 @@
-"""Word-level transcripts from Deepgram, cached next to the video.
+"""Word-level transcripts from Deepgram, cached next to the video and under content/.
 
 The cache is what makes re-rendering free: changing the caption style or the
 moment picker should never pay to transcribe the same file twice. It is tied to
 the file's size and the bytes at both ends, so a new video saved under an old name
 is not cut and captioned from the old words. Not to its mtime: ingest refreshes that
 on every fetch of a link so cleanup keeps the file, which would re-bill every retry.
+The copy under content/ is what a moved file or a copy of it finds.
 
 The first release only captions English. Anything else, like music or ambience
 that Deepgram hears a few stray words in, goes down the no-speech path instead.
@@ -142,7 +143,7 @@ def _fingerprint(video_path: str) -> dict:
 
 
 def _cache_paths(video_path: str, fingerprint: dict) -> tuple[str, str]:
-    """Next to the video, or under content/ when the video's folder is read-only."""
+    """Next to the video, and under content/ where any copy of the file will look."""
     key = fingerprint["sha1"][:16]
     return f"{video_path}.transcript.json", str(settings.content_path / "transcripts" / f"{fingerprint['size']}_{key}.json")
 
@@ -170,7 +171,6 @@ def _write_cache(paths: tuple[str, str], fingerprint: dict, transcript: Transcri
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             with open(path, "w", encoding="utf-8") as handle:
                 json.dump(body, handle)
-            return
         except OSError as exc:
             log.warning("transcribe: could not cache at %s: %s", path, exc)
 
