@@ -1,14 +1,17 @@
 """What actually reaches the uploader, whichever path a video took to get there."""
 import json
 import os
+import threading
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
 
+from app import db as app_db
 from app.clipper import broll
 from app.config import settings
 from app.db import init_db, session_scope
-from app.models import MetadataDraft, Video, VideoStatus
+from app.models import Base, MetadataDraft, Video, VideoStatus
 from app.publishers.base import PublishResult
 from tasks import pipeline
 
@@ -578,3 +581,94 @@ def test_a_refused_publish_regenerates_nothing(tmp_path, uploader, monkeypatch):
     assert pipeline.publish_task(untransformed)["error"] == "video not transformed yet"
 
     assert calls == [] and uploader.uploads == []
+
+
+# ---------------------------------------------------------------- one upload per video
+def _llm_that_runs(monkeypatch, during):
+    """z-ai takes up to a minute, so anything can happen while it thinks. ``during`` runs once."""
+    from app import metadata
+    calls = []
+
+    def reply(system, user):
+        calls.append(user)
+        if len(calls) == 1:
+            during()
+        return json.dumps({"title": f"LLM title {len(calls)}", "description": "LLM words", "tags": ["heat"]})
+
+    monkeypatch.setattr(metadata, "_call_llm", reply)
+    monkeypatch.setattr(metadata.settings, "use_llm_metadata", True)
+    return calls
+
+
+def test_a_second_publish_while_the_draft_is_generating_is_refused(tmp_path, uploader, monkeypatch):
+    video_id = _video(tmp_path, author="bob", meta={})
+    second = []
+    calls = _llm_that_runs(monkeypatch, lambda: second.append(pipeline.publish_task(video_id)))
+    assert pipeline.publish_task(video_id)["ok"]
+    assert second == [{"ok": False, "error": "cannot publish from status=publishing"}]
+    assert len(calls) == 1 and [upload["title"] for upload in uploader.uploads] == ["LLM title 1"]
+
+
+def test_the_publish_button_says_no_while_a_publish_is_generating_its_draft(tmp_path, uploader, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    video_id = _video(tmp_path, author="bob", meta={})
+    responses = []
+    _llm_that_runs(monkeypatch, lambda: responses.append(TestClient(app).post(f"/videos/{video_id}/publish", json={})))
+    assert pipeline.publish_task(video_id)["ok"]
+    assert responses[0].status_code == 400 and "status=publishing" in responses[0].json()["detail"]
+    assert len(uploader.uploads) == 1
+
+
+def test_two_publishes_that_both_passed_the_checks_upload_once(tmp_path, uploader, monkeypatch):
+    # A real file, because in-memory SQLite is one connection that threads would share.
+    engine = create_engine(f"sqlite:///{tmp_path}/race.db", connect_args={"check_same_thread": False, "timeout": 30})
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(app_db, "SessionLocal", sessionmaker(bind=engine, autoflush=False, expire_on_commit=False))
+    video_id = _video(tmp_path, author="bob", meta={})
+    both_checked = threading.Barrier(2, timeout=20)
+    monkeypatch.setattr(pipeline.quota, "remaining", lambda db: both_checked.wait() + 1)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(pipeline.publish_task(video_id))) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert sorted(result["ok"] for result in results) == [False, True]
+    assert len(uploader.uploads) == 1
+    engine.dispose()
+
+
+@pytest.mark.parametrize("status", [
+    VideoStatus.PENDING, VideoStatus.APPROVED, VideoStatus.PUBLISHING, VideoStatus.PUBLISHED, VideoStatus.FAILED,
+])
+def test_only_a_video_that_is_ready_can_be_published(tmp_path, uploader, status):
+    video_id = _video(tmp_path, author="bob", meta={}, status=status)
+    with session_scope() as db:
+        # Cleanup deletes a published video's file, and that must not make it look failed.
+        os.unlink(db.get(Video, video_id).transformed_path)
+    assert pipeline.publish_task(video_id) == {"ok": False, "error": f"cannot publish from status={status.value}"}
+    assert uploader.uploads == []
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == status
+
+
+def test_a_refused_publish_leaves_the_video_ready(tmp_path, uploader, monkeypatch):
+    video_id = _video(tmp_path, author="bob", meta={})
+    monkeypatch.setattr(pipeline.quota, "remaining", lambda db: 0)
+    assert not pipeline.publish_task(video_id)["ok"]
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.TRANSFORMED
+
+
+def test_a_database_error_after_the_claim_does_not_strand_the_video(tmp_path, uploader, monkeypatch):
+    video_id = _video(tmp_path, author="bob", meta={})
+
+    def locked(*args):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(pipeline, "with_credit", locked)
+    result = pipeline.publish_task(video_id)
+    assert not result["ok"] and result["retryable"] and uploader.uploads == []
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.TRANSFORMED
