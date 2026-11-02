@@ -253,6 +253,47 @@ def test_visual_clips_stay_inside_the_length_limits(monkeypatch, visual_sec, exp
     assert all(settings.clip_min_sec <= m.duration <= settings.clip_max_sec for m in picked)
 
 
+def _blank(seconds=7200, brightness=0.0, motion=0.0, loudness=-90.0):
+    return Signals(
+        duration=float(seconds), motion=np.full(seconds, motion), loudness=np.full(seconds, loudness),
+        brightness=np.full(seconds, brightness), centroid=np.full(seconds, 0.5),
+        centroid_weight=np.zeros(seconds), cuts=[],
+    )
+
+
+@pytest.mark.parametrize("blank", [
+    {"brightness": 0.0},  # black, silent, motionless
+    {"brightness": 0.0, "motion": 0.1, "loudness": -10.0},  # a black screen, loud and flickering
+    {"brightness": 0.5},  # a frozen slide with no sound
+    {"brightness": 0.5, "motion": 0.0002},  # the same, with compression noise
+])
+def test_nothing_on_screen_gives_no_moments(blank):
+    assert moments.rank_windows(_blank(**blank), 5) == []
+    assert moments.rank_windows(_blank(10, **blank), 5) == []
+
+
+@pytest.mark.parametrize("alive", [
+    {"brightness": 0.5, "loudness": -20.0},  # a static slide with a voice over it
+    {"brightness": 0.5, "motion": 0.05},  # a silent film
+])
+def test_still_or_silent_alone_is_not_nothing(alive):
+    assert moments.rank_windows(_blank(600, **alive), 2)
+
+
+def test_dead_stretches_are_skipped_but_the_rest_still_counts():
+    signals = _blank(600, brightness=0.5, motion=0.05, loudness=-20.0)
+    signals.brightness[:400] = 0.0
+    signals.loudness[:400] = -10.0  # louder than the part worth watching
+    picked = moments.rank_windows(signals, 5)
+    assert picked and all(m.start >= 370 for m in picked)
+
+
+def test_ai_is_not_asked_about_a_blank_video(monkeypatch):
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **k: pytest.fail("asked the AI about nothing"))
+    assert moments.pick_visual("x.mp4", INFO, _blank(), count=5, title="Dead air") == []
+
+
 def test_vision_reply_with_bad_candidate_number_is_ignored(monkeypatch):
     monkeypatch.setattr(ai, "available", lambda: True)
     monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **k: {"clips": [
@@ -2418,6 +2459,16 @@ def test_refused_deepgram_key_fails_the_job_and_cuts_nothing(tmp_path, monkeypat
     assert result["ok"] is False and result["clips"] == []
     assert "Deepgram" in result["error"] and str(status) in result["error"]
     assert "Nothing was cut" in result["error"]
+
+
+def test_blank_video_is_a_failure_rather_than_clips(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "pick_visual", moments.pick_visual)
+    monkeypatch.setattr(job, "analyse", lambda path, info: _blank(120))
+    monkeypatch.setattr(job, "render_moment", lambda *a, **k: pytest.fail("rendered dead air"))
+    result = job.clip_source(_source(tmp_path, "deadair"), auto_queue=True)
+    assert result["ok"] is False and result["clips"] == []
+    assert "no usable moments" in result["error"]
 
 
 def test_short_source_is_refused_rather_than_re_rendered_whole(tmp_path, monkeypatch):
