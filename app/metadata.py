@@ -37,10 +37,12 @@ _TAGS_MAX_COUNT = 15
 _TAGS_MAX_TOTAL_CHARS = 480  # the real cap is 500; leave headroom
 
 _SHORTS_HASHTAG = "#Shorts"
-_BASE_TAGS = ("shorts", "viral", "trending", "reels")
-# Tags that add nothing and dilute relevance.
+_BASE_TAGS = ("shorts",)
+# Tags that add nothing and dilute relevance. YouTube warns that hashtags not
+# directly related to the video may get it removed, and #reels is another platform.
 _TAG_STOPWORDS = frozenset({
     "video", "videos", "snap", "snapchat", "spotlight", "clip", "clips", "the",
+    "viral", "trending", "reels", "fyp", "foryou", "foryoupage",
 })
 
 
