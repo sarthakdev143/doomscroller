@@ -1770,6 +1770,31 @@ def test_strange_deepgram_replies_become_transcribe_errors(tmp_path, monkeypatch
         transcribe.transcribe(str(video), MediaInfo(60.0, 1280, 720, 30.0, True))
 
 
+class _DeepgramReply:
+    def __init__(self, status_code):
+        self.status_code = status_code
+        self.text = "nope"
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_refused_key_or_no_credit_is_its_own_error(tmp_path, monkeypatch, status):
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"x")
+    monkeypatch.setattr(transcribe.httpx, "post", lambda *a, **k: _DeepgramReply(status))
+    with pytest.raises(transcribe.DeepgramRefused, match=str(status)):
+        transcribe._request(str(audio))
+
+
+@pytest.mark.parametrize("status", [400, 429, 500, 503])
+def test_other_deepgram_errors_are_not_called_a_refusal(tmp_path, monkeypatch, status):
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"x")
+    monkeypatch.setattr(transcribe.httpx, "post", lambda *a, **k: _DeepgramReply(status))
+    with pytest.raises(transcribe.TranscribeError) as failed:
+        transcribe._request(str(audio))
+    assert not isinstance(failed.value, transcribe.DeepgramRefused)
+
+
 def test_unreadable_deepgram_body_is_a_transcribe_error(tmp_path, monkeypatch):
     audio = tmp_path / "a.mp3"
     audio.write_bytes(b"x")
@@ -2375,16 +2400,40 @@ def test_one_bad_clip_does_not_lose_the_rest(tmp_path, monkeypatch):
     assert any("clip 1 failed" in w for w in result["warnings"])
 
 
-def test_failed_transcription_still_makes_clips_and_warns(tmp_path, monkeypatch):
-    _stub_pipeline(monkeypatch)
-
+def _transcription_fails(monkeypatch, error):
     def broken(path, info):
-        raise transcribe.TranscribeError("Deepgram returned 401")
+        raise error
 
     monkeypatch.setattr(job, "transcribe", broken)
+
+
+def test_failed_transcription_still_makes_clips_and_warns(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
     result = job.clip_source(_source(tmp_path, "nokey"))
     assert result["ok"]
-    assert any("401" in w for w in result["warnings"])
+    assert any("503" in w for w in result["warnings"])
+
+
+def test_failed_transcription_never_skips_review(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    result = job.clip_source(_source(tmp_path, "hold"), auto_queue=True)
+    assert result["ok"] and result["queued"] is False
+    with session_scope() as db:
+        assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_refused_deepgram_key_fails_the_job_and_cuts_nothing(tmp_path, monkeypatch, status):
+    _stub_pipeline(monkeypatch)
+    _transcription_fails(monkeypatch, transcribe.DeepgramRefused(status))
+    monkeypatch.setattr(job, "render_moment", lambda *a, **k: pytest.fail("cut clips without a transcript"))
+    monkeypatch.setattr(job, "analyse", lambda *a, **k: pytest.fail("kept going after the refusal"))
+    result = job.clip_source(_source(tmp_path, f"refused-{status}"), auto_queue=True)
+    assert result["ok"] is False and result["clips"] == []
+    assert "Deepgram" in result["error"] and str(status) in result["error"]
+    assert "Nothing was cut" in result["error"]
 
 
 def test_missing_ffmpeg_is_a_clear_failure(monkeypatch):
