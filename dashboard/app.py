@@ -96,6 +96,14 @@ def _api(method, path, **kw):
             return r.json()
     except: return None
 
+def _publish_toast(out):
+    # The upload runs inside the request, so no answer can mean it is still going.
+    if out is None: return "No result from the API. The upload may still be running, so check before retrying.","⚠️"
+    if out.get("queued"): return "Queued","⏳"
+    result=out.get("result") or {}
+    if result.get("ok"): return "Published!","🚀"
+    return f"Failed: {result.get('error') or 'no reason given'}","❌"
+
 def _badge(s):
     m={"pending":'<span class="badge badge-pending">● PENDING</span>',"approved":'<span class="badge badge-approved">● APPROVED</span>',"rejected":'<span class="badge" style="background:rgba(239,68,68,0.12);color:#ef4444;border:1px solid rgba(239,68,68,0.3)">● REJECTED</span>',"transformed":'<span class="badge badge-ready">● READY</span>',"published":'<span class="badge badge-published">● PUBLISHED</span>',"failed":'<span class="badge" style="background:rgba(239,68,68,0.12);color:#ef4444">● FAILED</span>'}
     return m.get(s, f'<span class="badge">{s}</span>')
@@ -244,6 +252,7 @@ def video_card_frag(v: Video, prefix: str):
                 st.toast("Done" if out and out.get("result",{}).get("ok") else "Queued", icon="✅"); _cached_stats.clear(); time.sleep(0.6); st.rerun()
         elif v.status==VideoStatus.TRANSFORMED:
             st.success("✅ Ready 9:16", icon="✅")
+            if v.error: st.warning(v.error, icon="⚠️")
             _var=(v.meta or {}).get("variation") if isinstance(v.meta,dict) else None
             if _var: st.caption(f"🎛 {_var}")
             try:
@@ -267,7 +276,8 @@ def video_card_frag(v: Video, prefix: str):
                 if settings.enable_publish and st.button("📤 Publish", key=f"{prefix}_p_{v.id}", width="stretch"):
                     with st.spinner("Publishing…"):
                         out=_api("POST",f"/videos/{v.id}/publish", json={})
-                    st.toast("Published!" if out and (out.get("ok") or out.get("result",{}).get("ok")) else "Failed", icon="🚀" if out and out.get("ok") else "❌"); _cached_stats.clear(); time.sleep(0.6); st.rerun()
+                    _text,_icon=_publish_toast(out)
+                    st.toast(_text, icon=_icon); _cached_stats.clear(); time.sleep(0.6); st.rerun()
         elif v.status==VideoStatus.PUBLISHED:
             st.success(f"🚀 {v.youtube_video_id}", icon="✅")
             if v.youtube_video_id and not v.youtube_video_id.startswith("MOCK_"):
