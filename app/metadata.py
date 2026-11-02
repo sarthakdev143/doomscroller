@@ -239,6 +239,12 @@ def with_required_credit(description: object, credit: str, *, replaces_stock: bo
     return youtube_description(f"{_fit_bytes(body, room)}\n\n{credit}")
 
 
+def inline_stock_credit(text: object) -> str:
+    """The stock credit at the end of a description, from when it was kept in the text."""
+    found = re.search(f"{_STOCK_CREDIT_LINE.pattern}$", str(text or ""))
+    return found.group(0) if found else ""
+
+
 def _licensed_credit(license_, *, author: str, author_name: str, source_url: str, platform: str,
                      original_title: str, source_credit: str, changes: str) -> str:
     """Title, author, link, licence and a note of the changes, which CC BY asks of an edit."""

@@ -312,7 +312,8 @@ Hooks sit over the opening line's captions for the first 2.8s, so one that repea
 has no hook, an AI hook that repeats the opening is dropped, and one over the word limit is dropped rather than cut.
 
 A clip never gets the long video's description: its sponsor reads, timestamps and links are not about the clip. With
-no AI description it uses its own spoken sentences, or just hashtags and credit if it has no speech.
+no AI description it uses its own spoken sentences, or just hashtags and credit if it has no speech. A row saved before
+that rule (`pipeline.own_description`) keeps only the stock credit from its old text.
 
 A clip's hashtags come only from its own topics (`meta.clip_topic_tags`), up to three. Its keywords also hold
 tags for the whole long video, which can be about something else: those stay as tags but never become hashtags.
