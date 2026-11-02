@@ -391,6 +391,9 @@ def _content_files() -> list[str]:
 
 
 _TRANSCRIPT_SUFFIX = ".transcript.json"
+# Paid for and tiny next to its video, so it outlives the video: asking for more clips after the
+# download has aged out finds it again, as long as the new download comes back with the same bytes.
+_PAID_TRANSCRIPT_AGE = timedelta(days=90)
 
 
 def _source_cache_files() -> list[str]:
@@ -502,8 +505,10 @@ def cleanup_job(dry_run: bool = False) -> dict:
             gone: set[str] = set()
 
             def too_old(path: str) -> bool:
+                paid = os.path.basename(os.path.dirname(path)) == "transcripts"
                 try:
-                    return now - datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc) >= cache_age
+                    age = now - datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc)
+                    return age >= (max(cache_age, _PAID_TRANSCRIPT_AGE) if paid else cache_age)
                 except OSError:
                     return False
 
