@@ -15,7 +15,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.db import session_scope
-from app.licenses import parse_license
+from app.licenses import NO_OPEN_LICENSE_NOTICE, parse_license
 from app.models import ClipJob, Video, VideoStatus
 
 from .broll import StockSession, credit_line
@@ -204,6 +204,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         if license_:
             warn(license_.notice)
             auto_queue = auto_queue and not license_.needs_review
+        elif src.url:
+            warn(NO_OPEN_LICENSE_NOTICE)
         info = probe(src.path)
 
         report("transcribing")

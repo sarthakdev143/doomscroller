@@ -45,6 +45,8 @@ _STANDARD = re.compile(r"standard (?:youtube )?license")
 _PLACEHOLDER = re.compile(r"none|unknown|n/?a|not (?:specified|set|available)|-+")
 _RIGHTS_RESERVED = re.compile(r"\ball[\s-]rights[\s-]reserved\b|^(?:\u00a9|copyright)|^(?:private|proprietary)$")
 _REVIEW = "so clips wait for review"
+# Not a hold: the owner's own videos look just like this.
+NO_OPEN_LICENSE_NOTICE = "source license: no open license found, so make sure you have permission to use this video"
 
 
 @dataclass(frozen=True)

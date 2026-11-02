@@ -2551,12 +2551,23 @@ def test_a_ported_license_given_with_its_link_waits_for_review(tmp_path, monkeyp
     assert "License: CC BY 3.0 de https://creativecommons.org/licenses/by/3.0/de/" in _draft(result["clips"][0]["id"])[1]
 
 
-def test_ordinary_youtube_source_is_not_warned_about(tmp_path, monkeypatch):
-    _stub_pipeline(monkeypatch)
-    result = job.clip_source(_licensed_source(tmp_path, "standard", "Standard YouTube License"))
-    assert not any("license" in w.lower() for w in result["warnings"])
+@pytest.mark.parametrize("license_", ["Standard YouTube License", ""])
+def test_a_link_with_no_open_license_is_named_but_not_held(tmp_path, monkeypatch, license_):
+    # This is also how a CC video looks if the label was missed, so the owner should see it.
+    _stub_pipeline(monkeypatch, [_ai_moment()])
+    result = job.clip_source(_licensed_source(tmp_path, f"standard{license_[:3]}", license_), auto_queue=True)
+    assert "source license: no open license found, so make sure you have permission to use this video" in result["warnings"]
+    assert result["queued"] is True
     _, description, _ = _draft(result["clips"][0]["id"])
     assert "Credit: Jane Doe (@janedoe) on YouTube\nhttps://www.youtube.com/watch?v=abc" in description
+    assert "icense" not in description
+
+
+def test_a_local_file_says_nothing_about_a_license(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    source = _source(tmp_path, "ownfile")
+    source.url = ""
+    assert not any("license" in w.lower() for w in job.clip_source(source)["warnings"])
 
 
 def test_local_file_gets_no_credit_line(tmp_path, monkeypatch):
