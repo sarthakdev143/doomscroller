@@ -121,7 +121,9 @@ downloads the winners. The order in `select_candidates`:
 2. `channel_focus_reason` — language allowlist (`TARGET_LANGUAGES`) plus optional topic allow/blocklists.
    Spotlight serves six-plus languages; a channel that posts all of them gives YouTube's recommender
    nothing to learn. `POST /queue/apply-filters` re-runs safety + focus over the existing PENDING backlog
-   (add `?dry_run=true` to preview), since filters change after videos are already queued.
+   (add `?dry_run=true` to preview), since filters change after videos are already queued. Finished clips
+   are exempt there and in `auto_approve_job`: the filters read the source's description, so a sponsor line
+   would silently reject a clip of the owner's own video.
 3. `_shorts_shape_reason` — duration and aspect, from platform metadata.
 4. `_is_viral_candidate` — for Snapchat an absolute `VIRAL_MIN_VIEWS` floor (Spotlight is already
    algorithmically filtered, so reach beats engagement rate there); other sources use rate gates.

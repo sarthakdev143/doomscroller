@@ -326,6 +326,10 @@ def apply_queue_filters(dry_run: bool = False) -> dict:
     language -- but videos already in the queue were admitted under the old
     rules. This brings the backlog in line without re-scraping, and is what the
     dashboard "apply filters" control calls.
+
+    Finished clips are left out. These filters read the source's description, so
+    a sponsor line would reject a clip of the owner's own video, and whether to
+    post it is the owner's call.
     """
     rejected: dict[str, int] = {}
     kept = 0
@@ -333,7 +337,10 @@ def apply_queue_filters(dry_run: bool = False) -> dict:
 
     with session_scope() as db:
         rows = db.execute(
-            select(Video).where(Video.status == VideoStatus.PENDING)
+            select(Video).where(
+                Video.status == VideoStatus.PENDING,
+                Video.meta["clip_rendered"].as_boolean().isnot(True),
+            )
         ).scalars().all()
 
         for video in rows:
