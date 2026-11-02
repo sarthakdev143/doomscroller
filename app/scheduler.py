@@ -209,6 +209,13 @@ def auto_approve_job() -> dict:
             ).scalars().all()
 
             for video in rows:
+                # Clips have no views to judge, and CLIP_AUTO_QUEUE is the switch for skipping review.
+                # They come before the filters, which read the source's description: a sponsor
+                # line in the owner's own video must not make a clip vanish.
+                if (video.meta or {}).get("clip_rendered"):
+                    note("clip awaits review")
+                    continue
+
                 scraped_at = video.scraped_at
                 if scraped_at is not None and scraped_at.tzinfo is None:
                     scraped_at = scraped_at.replace(tzinfo=timezone.utc)
@@ -231,11 +238,6 @@ def auto_approve_job() -> dict:
                         "auto_rejected": disqualified,
                     }
                     note(disqualified.split(":")[0])
-                    continue
-
-                # Clips have no views to judge, and CLIP_AUTO_QUEUE is the switch for skipping review.
-                if (video.meta or {}).get("clip_rendered"):
-                    note("clip awaits review")
                     continue
 
                 if not video.local_path or not os.path.exists(video.local_path):

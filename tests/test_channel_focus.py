@@ -186,7 +186,55 @@ def test_apply_queue_filters_leaves_curated_rows_alone():
         assert db.get(Video, approved).status == VideoStatus.APPROVED
 
 
+def _flagged_clip(db, source_id: str) -> str:
+    """A finished clip of the owner's video whose source description trips both filters."""
+    return _seed(
+        db, source_id=source_id, language="hi", description="Sponsored by a betting app",
+        keywords=["casino"], duration_sec=0, viral_score=1.0, meta={"clip_rendered": True},
+    )
+
+
+def test_apply_queue_filters_leaves_clips_for_the_owner_to_judge():
+    init_db()
+    settings.target_languages = '["en"]'
+    checked_before = apply_queue_filters(dry_run=True)["checked"]
+    with session_scope() as db:
+        clip = _flagged_clip(db, "clip-apply")
+    # Not counted at all, so the preview cannot promise to drop it.
+    assert apply_queue_filters(dry_run=True)["checked"] == checked_before
+
+    with session_scope() as db:
+        scraped = _seed(db, source_id="scraped-apply", description="Sponsored by a betting app")
+    apply_queue_filters()
+
+    with session_scope() as db:
+        video = db.get(Video, clip)
+        assert video.status == VideoStatus.PENDING
+        assert "rejected_reason" not in video.meta
+        assert db.get(Video, scraped).status == VideoStatus.REJECTED
+
+
 # ------------------------------------------------- unattended approval gate
+@pytest.mark.parametrize("veto_hours", [0, 24])
+def test_auto_approve_never_rejects_a_clip(monkeypatch, veto_hours):
+    from app import scheduler
+
+    init_db()
+    settings.target_languages = '["en"]'
+    monkeypatch.setattr(settings, "auto_approve", True)
+    monkeypatch.setattr(settings, "auto_approve_veto_hours", veto_hours)
+    with session_scope() as db:
+        clip = _flagged_clip(db, f"clip-auto-{veto_hours}")
+
+    result = scheduler.auto_approve_job()
+
+    assert result["reasons"]["clip awaits review"] >= 1
+    with session_scope() as db:
+        video = db.get(Video, clip)
+        assert video.status == VideoStatus.PENDING
+        assert "auto_rejected" not in video.meta
+
+
 def test_auto_approve_rejects_off_focus_videos():
     """Unattended approval is the last gate before an upload goes out.
 
