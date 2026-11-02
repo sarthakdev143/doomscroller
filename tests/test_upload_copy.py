@@ -1,4 +1,7 @@
 """What actually reaches the uploader, whichever path a video took to get there."""
+import json
+import os
+
 import pytest
 from sqlalchemy import select
 
@@ -404,3 +407,95 @@ def test_an_edited_draft_is_not_regenerated_at_publish(tmp_path, uploader):
     upload = uploader.uploads[0]
     assert upload["title"] == "Owner's title" and upload["tags"] == ["owner"]
     assert upload["description"].startswith("Owner's words.")
+
+
+# ---------------------------------------------------------------- paid copy
+def _counting_llm(monkeypatch):
+    from app import metadata
+    calls = []
+
+    def reply(system, user):
+        calls.append(user)
+        return json.dumps({"title": f"LLM title {len(calls)}", "description": f"LLM words {len(calls)}", "tags": ["heat"]})
+
+    monkeypatch.setattr(metadata, "_call_llm", reply)
+    monkeypatch.setattr(metadata.settings, "use_llm_metadata", True)
+    return calls
+
+
+def test_publish_uploads_the_llm_draft_the_owner_saw_without_paying_again(tmp_path, uploader, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="bob", meta={})
+    pipeline.generate_metadata_for_video(video_id)  # what the transform step does
+    assert pipeline.publish_task(video_id)["ok"]
+    upload = uploader.uploads[0]
+    assert len(calls) == 1 and upload["title"] == "LLM title 1"
+    assert upload["description"].startswith("LLM words 1") and "Credit: bob (@bob) on YouTube" in upload["description"]
+
+
+def test_publish_still_asks_the_llm_when_there_is_no_draft(tmp_path, uploader, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    assert pipeline.publish_task(_video(tmp_path, author="bob", meta={}))["ok"]
+    assert len(calls) == 1 and uploader.uploads[0]["title"] == "LLM title 1"
+
+
+def test_an_llm_draft_is_kept_even_if_the_llm_has_since_gone(tmp_path, uploader, monkeypatch):
+    _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="bob", meta={})
+    pipeline.generate_metadata_for_video(video_id)
+    from app import metadata
+    monkeypatch.setattr(metadata, "_call_llm", lambda *a, **k: None)
+    assert pipeline.publish_task(video_id)["ok"]
+    assert uploader.uploads[0]["title"] == "LLM title 1"
+
+
+def test_an_edited_llm_draft_still_has_its_stored_credit_refreshed(tmp_path, uploader, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="bob", meta={"clip_stock_credit": "Stock video from Pexels: Ana."})
+    pipeline.generate_metadata_for_video(video_id)
+    _edit(video_id, description="My words.")
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        video.meta = {**video.meta, "clip_stock_credit": "Stock video from Pexels: Bea."}
+    assert pipeline.publish_task(video_id)["ok"]
+    assert len(calls) == 1 and "Bea" in _stored_draft(video_id)[0] and "Ana" not in _stored_draft(video_id)[0]
+
+
+def test_a_regeneration_that_falls_back_to_rules_can_refresh_again(tmp_path, uploader, monkeypatch):
+    # Provenance follows the latest copy, so a rule-written draft is not treated as paid for.
+    from app import metadata
+    calls = _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="bob", meta={})
+    pipeline.generate_metadata_for_video(video_id)
+    monkeypatch.setattr(metadata, "_call_llm", lambda *a, **k: None)
+    pipeline.generate_metadata_for_video(video_id, force=True)
+    monkeypatch.setattr(metadata, "_call_llm", lambda *a, **k: calls.append("again") or '{"title":"LLM again","description":"D","tags":[]}')
+    assert pipeline.publish_task(video_id)["ok"]
+    assert calls[-1] == "again" and uploader.uploads[0]["title"] == "LLM again"
+
+
+def test_a_stale_draft_of_free_copy_still_refreshes_with_the_llm_installed(tmp_path, uploader, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    video_id = _cc_clip(tmp_path)
+    _set_draft(video_id, title="Old title #Shorts", description="Why heat kills.\n\n#Shorts #viral", tags=["viral"])
+    assert pipeline.publish_task(video_id)["ok"]
+    assert uploader.uploads[0]["title"] == "Heat Is a Silent Killer" and calls == []
+
+
+def test_a_refused_publish_regenerates_nothing(tmp_path, uploader, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="bob", meta={})
+
+    monkeypatch.setattr(pipeline.quota, "remaining", lambda db: 0)
+    assert pipeline.publish_task(video_id)["error"] == "daily quota exhausted"
+    monkeypatch.setattr(pipeline.quota, "remaining", lambda db: 5)
+
+    with session_scope() as db:
+        path = db.get(Video, video_id).transformed_path
+    os.unlink(path)
+    assert "missing from disk" in pipeline.publish_task(video_id)["error"]
+
+    untransformed = _video(tmp_path, author="bob", meta={}, transformed_path=None)
+    assert pipeline.publish_task(untransformed)["error"] == "video not transformed yet"
+
+    assert calls == [] and uploader.uploads == []

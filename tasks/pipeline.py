@@ -493,6 +493,7 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
         draft.description = generated.description
         draft.tags = list(generated.tags)
         draft.detected_language = generated.detected_language
+        draft.source = generated.source
         draft.generated_at = datetime.now(timezone.utc)
         draft.edited = False
 
@@ -836,13 +837,6 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
     if not settings.enable_publish:
         return {"ok": False, "error": "publishing disabled (enable_publish=false)"}
     meta = meta or {}
-    # Every way of publishing does this, so none can upload a missing or out-of-date
-    # draft. An edited draft keeps its words and only has its credit checked.
-    try:
-        generate_metadata_for_video(video_id)
-    except Exception as exc:
-        log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
-
     with session_scope() as db:
         video = db.get(Video, video_id)
         if video is None:
@@ -855,7 +849,24 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
             return {"ok": False, "error": video.error}
         if quota.remaining(db) <= 0:
             return {"ok": False, "error": "daily quota exhausted"}
+        draft = db.execute(
+            select(MetadataDraft).where(MetadataDraft.video_id == video_id)
+        ).scalar_one_or_none()
+        # Asking z-ai again would cost a call and upload a title nobody has seen.
+        keep_as_written = draft is not None and not draft.edited and draft.source == "llm"
 
+    # Every way of publishing does this, so none can upload a missing or out-of-date
+    # draft. An edited draft keeps its words and only has its credit checked.
+    if not keep_as_written:
+        try:
+            generate_metadata_for_video(video_id)
+        except Exception as exc:
+            log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
+
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        if video is None:
+            return {"ok": False, "error": "video not found"}
         video.status = VideoStatus.PUBLISHING
         video.error = None
         video_pk = video.id

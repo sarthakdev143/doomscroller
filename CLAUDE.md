@@ -292,8 +292,10 @@ video's keywords. The creator's handle is a hidden tag and never a hashtag, beca
 draft's text, because the text can be edited, replaced or regenerated. `with_required_credit` runs when a hand edit is
 saved, when an edited draft is refreshed after a re-render, and in `publish_task` just before upload, including when
 a description is passed in. An edit that kept the credit is left as written; otherwise the whole credit goes back at the
-end and the owner's words give way if there is no room. `publish_task` also refreshes the draft first, on every path,
-so the Publish button cannot upload a missing or out-of-date one.
+end and the owner's words give way if there is no room. After its refusals, `publish_task` also refreshes the draft, on
+every path, so the Publish button cannot upload a missing or out-of-date one. The exception is an unedited draft z-ai
+wrote (`MetadataDraft.source`): asking again costs a call and uploads a title the owner never saw, so that one only has
+its credit checked.
 
 **Licences** (`app/licenses.py`). A `SourceVideo` carries `license`, `license_url` and `credit`, in the source's own
 words. yt-dlp fills `license`, and any new source sets them itself; `credit` is exact wording and goes in as written.
