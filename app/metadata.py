@@ -42,7 +42,7 @@ _TAGS_MAX_TOTAL_CHARS = 480  # the real cap is 500; leave headroom
 
 _SHORTS_HASHTAG = "#Shorts"
 _SOURCE_CREDIT_MAX_BYTES = 1000  # a source's own text must leave room for the copy
-_STOCK_CREDIT_PREFIX = "Stock video from "  # how broll.credit_line starts
+_STOCK_CREDIT_LINE = re.compile(r"Stock video from (?:Pexels|Pixabay)(?:: .*)?\.")  # what broll.credit_line writes
 _HASHTAG_LIMIT = 3  # how many YouTube shows by the title
 _HASHTAG_MAX_WORDS = 3
 _SHORTS_IN_TITLE = re.compile(r"\s*#shorts\b", re.IGNORECASE)
@@ -229,7 +229,7 @@ def with_required_credit(description: object, credit: str, *, replaces_stock: bo
     if replaces_stock:
         text = "\n".join(
             line for line in text.splitlines()
-            if line.strip() in required or not line.strip().startswith(_STOCK_CREDIT_PREFIX)
+            if line.strip() in required or not _STOCK_CREDIT_LINE.fullmatch(line.strip())
         ).strip()
     flat = " ".join(text.split())
     if all(line in flat for line in required) and len(text.encode("utf-8")) <= _DESCRIPTION_MAX:

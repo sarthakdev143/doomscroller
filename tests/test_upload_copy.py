@@ -2,6 +2,7 @@
 import pytest
 from sqlalchemy import select
 
+from app.clipper import broll
 from app.config import settings
 from app.db import init_db, session_scope
 from app.models import MetadataDraft, Video, VideoStatus
@@ -226,6 +227,23 @@ def test_rerender_without_stock_removes_the_old_stock_credit(tmp_path):
         video.meta = {**video.meta, "clip_stock_credit": ""}
     pipeline.generate_metadata_for_video(video_id)
     assert "Pexels" not in _stored_draft(video_id)[0]
+
+
+def test_an_owners_own_line_about_stock_footage_is_kept(tmp_path):
+    video_id = _cc_clip(tmp_path)
+    line = "Stock video from my own library, shot in Pune, used with thanks to Ravi."
+    description = _edit(video_id, description=f"Great clip.\n{line}")["description"]
+    assert description.startswith(f"Great clip.\n{line}")
+    assert all(description.count(required) == 1 for required in _REQUIRED)
+
+
+@pytest.mark.parametrize("old", [("Ana",), ("Ana", "Bea"), ()])
+@pytest.mark.parametrize("library", [broll.PEXELS, broll.PIXABAY])
+def test_every_stock_line_the_clipper_writes_can_be_replaced(tmp_path, library, old):
+    video_id = _cc_clip(tmp_path)
+    description = _edit(video_id, description=f"My words.\n{broll.credit_line(old, library)}")["description"]
+    assert description.startswith("My words.\n\n") and description.count("Stock video from") == 1
+    assert description.count("Stock video from Pexels: Ana.") == 1
 
 
 def test_a_row_from_before_stock_credits_were_kept_apart_loses_nothing(tmp_path):
