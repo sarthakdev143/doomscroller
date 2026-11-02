@@ -26,7 +26,7 @@ _CC_ELEMENTS = (
     ("sa", re.compile(r"share[\s-]?alike|\bsa\b")),
 )
 _US_GOVERNMENT = re.compile(r"\b(?:u\.?s\.?|united states)(?: federal)? government\b|\bpd-usgov")
-_CC_ZERO = re.compile(r"\bcc0\b|\bcc[\s-]zero\b|publicdomain/zero")
+_CC_ZERO = re.compile(r"\bcc0\b|\bcc[\s-]zero\b|creative\s*commons\s+zero|publicdomain/zero")
 _PD_MARK = re.compile(r"public domain mark|publicdomain/mark")
 _PUBLIC_DOMAIN = re.compile(r"public\s*domain|\bpd-\w")
 _REVIEW = "so clips wait for review"

@@ -21,6 +21,7 @@ from app.metadata import compose, credit_block
     ("http://creativecommons.org/licenses/publicdomain/", "Public domain", "http://creativecommons.org/licenses/publicdomain/", "public_domain"),
     ("United States government work", "U.S. government work", "", "us_government"),
     ("Public Domain Dedication (CC0)", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "public_domain"),
+    ("Creative Commons Zero, Public Domain Dedication", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "public_domain"),
     ("Public Domain Work", "Public domain", "", "public_domain"),
     # How Wikimedia Commons and NASA word theirs.
     ("CC BY-SA 4.0", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/", "share_alike"),
@@ -45,6 +46,8 @@ def test_no_open_license_means_none(raw):
 @pytest.mark.parametrize("raw", [
     "All rights reserved", "Open Government Licence v3.0", "Attribution required, all rights reserved",
     "Licensed by Getty", "Creative Commons", "No known copyright restrictions",
+    # Ported licences have their own legal text, so the usual link would be wrong.
+    "CC BY-SA 3.0 de", "CC BY 3.0 IGO",
 ])
 def test_anything_unclear_is_not_guessed_at(raw):
     license_ = parse_license(raw)
