@@ -25,10 +25,20 @@ _CC_ELEMENTS = (
     ("nd", re.compile(r"no[\s-]?deriv|\bnd\b")),
     ("sa", re.compile(r"share[\s-]?alike|\bsa\b")),
 )
-_US_GOVERNMENT = re.compile(r"\b(?:u\.?s\.?|united states)(?: federal)? government\b|\bpd-usgov")
-_CC_ZERO = re.compile(r"\bcc0\b|\bcc[\s-]zero\b|creative\s*commons\s+zero|publicdomain/zero")
-_PD_MARK = re.compile(r"public domain mark|publicdomain/mark")
-_PUBLIC_DOMAIN = re.compile(r"public\s*domain|\bpd-\w")
+# Whole labels only, as with _CC_LABEL_WORDS. "Not public domain" and "Public domain in
+# the United States" say something narrower, and a credit must not claim more than they do.
+_US_GOVERNMENT = re.compile(
+    r"(?:(?:a )?work of (?:the )?)?(?:u\.?s\.?|united states)(?: federal)? government(?: work)?|pd-usgov(?:-[\w-]+)?"
+)
+_CC_ZERO_WORDS = re.compile(r"\b(?:creative\s*commons|cc0|cc|zero|public\s*domain|dedication|universal|v?1\.0)\b|[(),\-\s]")
+_CC_ZERO_NAME = re.compile(r"\bcc0\b|\bcc[\s-]zero\b|creative\s*commons\s+zero")
+_PD_MARK = re.compile(r"(?:(?:creative\s*commons|cc) )?public\s*domain mark(?: 1\.0)?")
+_PUBLIC_DOMAIN = re.compile(r"public\s*domain(?: work| dedication)?|pd")
+_PD_LINKS = (
+    ("cc0", "creativecommons.org/publicdomain/zero"),
+    ("mark", "creativecommons.org/publicdomain/mark"),
+    ("plain", "creativecommons.org/licenses/publicdomain"),
+)
 _REVIEW = "so clips wait for review"
 
 
@@ -81,6 +91,41 @@ def _creative_commons(label: str, link: str) -> Optional[SourceLicense]:
     return SourceLicense(name, url, "attribution", statement)
 
 
+def _public_domain_label(label: str) -> str:
+    if _US_GOVERNMENT.fullmatch(label):
+        return "us_government"
+    if _CC_ZERO_NAME.search(label) and not _CC_ZERO_WORDS.sub("", label):
+        return "cc0"
+    if _PD_MARK.fullmatch(label):
+        return "mark"
+    return "plain" if _PUBLIC_DOMAIN.fullmatch(label) else ""
+
+
+def _public_domain(label: str, link: str) -> Optional[SourceLicense]:
+    """A work with no copyright to license. The label and any Creative Commons link have to agree."""
+    lowered = link.lower()
+    by_label = _public_domain_label(label)
+    by_link = next((kind for kind, path in _PD_LINKS if path in lowered), "")
+    if (label and not by_label) or ("creativecommons.org" in lowered and not by_link):
+        return None
+    # A plain "public domain" does not contradict a link saying which kind it is.
+    if by_label and by_link and by_label not in ("plain", by_link):
+        return None
+    kind = by_link or by_label
+    if kind == "us_government":
+        return SourceLicense(
+            "U.S. government work", link, "us_government",
+            _with_link("U.S. government work, not subject to copyright in the United States.", link))
+    if kind == "cc0":
+        link = link or f"{_CC_HOME}/publicdomain/zero/1.0/"
+        return SourceLicense("CC0 1.0", link, "public_domain", f"Dedicated to the public domain under CC0 1.0: {link}")
+    if kind == "mark":
+        link = link or f"{_CC_HOME}/publicdomain/mark/1.0/"
+        return SourceLicense("Public Domain Mark 1.0", link, "public_domain",
+                             f"Marked as public domain (Public Domain Mark 1.0): {link}")
+    return SourceLicense("Public domain", link, "public_domain", _with_link("Public domain.", link)) if kind else None
+
+
 def parse_license(raw: object, url: object = "") -> Optional[SourceLicense]:
     """Read a source's licence. ``None`` means it offers no open licence at all."""
     label = " ".join(str(raw or "").split())
@@ -92,22 +137,8 @@ def parse_license(raw: object, url: object = "") -> Optional[SourceLicense]:
     if not text and not link or "standard youtube license" in text:
         return None
     name = label or link
-    known = f"{text} {link.lower() if 'creativecommons.org' in link.lower() else ''}".strip()
     if "rights reserved" not in text:
-        if _US_GOVERNMENT.search(known):
-            return SourceLicense(
-                "U.S. government work", link, "us_government",
-                _with_link("U.S. government work, not subject to copyright in the United States.", link))
-        if _CC_ZERO.search(known):
-            link = link or f"{_CC_HOME}/publicdomain/zero/1.0/"
-            return SourceLicense("CC0 1.0", link, "public_domain", f"Dedicated to the public domain under CC0 1.0: {link}")
-        if _PD_MARK.search(known):
-            link = link or f"{_CC_HOME}/publicdomain/mark/1.0/"
-            return SourceLicense("Public Domain Mark 1.0", link, "public_domain",
-                                 f"Marked as public domain (Public Domain Mark 1.0): {link}")
-        if _PUBLIC_DOMAIN.search(known):
-            return SourceLicense("Public domain", link, "public_domain", _with_link("Public domain.", link))
-        found = _creative_commons(text, link)
+        found = _public_domain(text, link) or _creative_commons(text, link)
         if found:
             return found
     return SourceLicense(name, link, "other", _with_link(f"License: {name}", link if label else ""), "was not recognised")

@@ -32,6 +32,11 @@ from app.metadata import compose, credit_block
     ("Public Domain Mark 1.0", "Public Domain Mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/", "public_domain"),
     ("PD-USGov-NASA", "U.S. government work", "", "us_government"),
     ("Work of the U.S. Government", "U.S. government work", "", "us_government"),
+    ("PD-USGov", "U.S. government work", "", "us_government"),
+    ("CC0 1.0 Universal (CC0 1.0) Public Domain Dedication", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "public_domain"),
+    ("cc zero", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "public_domain"),
+    ("Public Domain Dedication", "Public domain", "", "public_domain"),
+    ("pd", "Public domain", "", "public_domain"),
 ])
 def test_licenses_are_recognised(raw, name, url, kind):
     license_ = parse_license(raw)
@@ -48,6 +53,9 @@ def test_no_open_license_means_none(raw):
     "Licensed by Getty", "Creative Commons", "No known copyright restrictions",
     # Ported licences have their own legal text, so the usual link would be wrong.
     "CC BY-SA 3.0 de", "CC BY 3.0 IGO",
+    # Negated or qualified wording is a claim only a person can check.
+    "Not public domain", "Not a U.S. government work", "Not CC0", "No Public Domain Mark",
+    "PD-US", "PD-US-expired", "PD-old", "Public domain in the United States",
 ])
 def test_anything_unclear_is_not_guessed_at(raw):
     license_ = parse_license(raw)
