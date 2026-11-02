@@ -244,10 +244,15 @@ def test_angle_brackets_are_stripped_everywhere():
         title="I <3 heat -> cold", description="Love it <3 <b>bold</b>", keywords=["<tag>"],
         author="bob", author_name="<Bob>", source_url="https://example.com/<x>", platform="vimeo",
     )
-    assert md.title == "I 3 heat - cold"
+    assert md.title == "I ♥ heat - cold"  # a stray 3 would change what it says
     assert "<" not in md.description and ">" not in md.description
-    assert "Love it 3 bbold/b" in md.description and "Credit: Bob (@bob)" in md.description
+    assert "Love it ♥ bbold/b" in md.description and "Credit: Bob (@bob)" in md.description
     assert not any("<" in tag or ">" in tag for tag in md.tags)
+
+
+def test_a_less_than_sign_before_a_number_is_only_stripped():
+    assert youtube_title("Sales <30 this year") == "Sales 30 this year"
+    assert youtube_title("a<3") == "a3"
 
 
 def test_a_title_of_only_brackets_still_gets_a_title():

@@ -46,6 +46,7 @@ _STOCK_CREDIT_PREFIX = "Stock video from "  # how broll.credit_line starts
 _HASHTAG_LIMIT = 3  # how many YouTube shows by the title
 _HASHTAG_MAX_WORDS = 3
 _SHORTS_IN_TITLE = re.compile(r"\s*#shorts\b", re.IGNORECASE)
+_HEART = re.compile(r"(?<!\w)<3+(?!\w)")
 _BASE_TAGS = ("shorts",)
 # Tags that add nothing and dilute relevance. YouTube warns that hashtags not
 # directly related to the video may get it removed, and #reels is another platform.
@@ -87,7 +88,9 @@ def detect_language(text: str) -> str:
 def _strip_invalid(text: object) -> str:
     """Remove what YouTube refuses in a title or description: < and >, and invalid UTF-8."""
     raw = str(text or "")
-    clean = re.sub(r"[<>]", "", raw.encode("utf-8", "ignore").decode("utf-8"))
+    # Stripping "<3" would leave a stray 3 that says something else.
+    clean = _HEART.sub("\u2665", raw.encode("utf-8", "ignore").decode("utf-8"))
+    clean = re.sub(r"[<>]", "", clean)
     return raw if clean == raw else re.sub(r"[ \t]{2,}", " ", clean)
 
 
