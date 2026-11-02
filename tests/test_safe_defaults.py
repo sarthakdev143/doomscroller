@@ -631,3 +631,70 @@ def test_a_clip_of_a_real_source_carries_no_marker(tmp_path):
     video_id = _save_clip_of(tmp_path, mock=False)
     with session_scope() as db:
         assert "mock" not in db.get(Video, video_id).meta
+
+
+# ---------------------------------------------------------------- OAuth
+def _no_browser(monkeypatch) -> None:
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    monkeypatch.setattr(InstalledAppFlow, "run_local_server", lambda *_, **__: pytest.fail("opened a browser"))
+
+
+UNUSABLE_TOKENS = [
+    "",  # An interrupted write.
+    "not json",
+    # Expired, with no refresh token. Google's loader rejects this one.
+    json.dumps({"token": "t", "client_id": "x", "client_secret": "y", "token_uri": "https://b", "scopes": []}),
+]
+
+
+@pytest.fixture()
+def connected_badly(tmp_path, monkeypatch):
+    """A client secret in place and a token file, but one that cannot be used."""
+    _no_browser(monkeypatch)
+    secrets = tmp_path / "client_secret.json"
+    secrets.write_text(json.dumps({"installed": {
+        "client_id": "x", "client_secret": "y", "auth_uri": "https://a", "token_uri": "https://b",
+        "redirect_uris": ["http://localhost"],
+    }}))
+    token = tmp_path / "token.json"
+    monkeypatch.setattr(settings, "use_mock", False)
+    monkeypatch.setattr(settings, "youtube_client_secrets", str(secrets))
+    monkeypatch.setattr(settings, "youtube_token_path", str(token))
+    return token
+
+
+@pytest.mark.parametrize("contents", UNUSABLE_TOKENS)
+def test_an_unusable_token_fails_the_publish_instead_of_opening_a_browser(tmp_path, connected_badly, contents):
+    connected_badly.write_text(contents)
+    video_id = _ready_row(tmp_path, clip_rendered=True)
+
+    outcome = pipeline.publish_task(video_id)
+
+    assert outcome["ok"] is False and outcome["retryable"] is True
+    assert "scripts/youtube_oauth.py" in outcome["error"]
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.TRANSFORMED
+        assert "scripts/youtube_oauth.py" in video.error
+
+
+@pytest.mark.parametrize("contents", UNUSABLE_TOKENS)
+def test_an_unusable_token_does_not_stop_the_analytics_job_in_a_browser(connected_badly, contents):
+    connected_badly.write_text(contents)
+    init_db()
+    with session_scope() as db:
+        db.add(Video(source="local", source_id=uuid.uuid4().hex, source_url="a", title="Live",
+                     status=VideoStatus.PUBLISHED, youtube_video_id="abc123", meta={}))
+    assert "error" not in scheduler.analytics_pull_job()
+
+
+def test_setup_messages_do_not_promise_a_browser_or_a_page(tmp_path, monkeypatch):
+    _no_browser(monkeypatch)
+    monkeypatch.setattr(settings, "youtube_client_secrets", str(tmp_path / "absent.json"))
+    monkeypatch.setattr(settings, "youtube_token_path", str(tmp_path / "absent_token.json"))
+    with pytest.raises(RuntimeError) as raised:
+        YouTubePublisher()._client()
+    assert "localhost" not in str(raised.value)
+    assert "first publish" not in str(raised.value)
+    assert "will prompt OAuth" not in (ROOT / "scripts" / "termux_setup.sh").read_text()

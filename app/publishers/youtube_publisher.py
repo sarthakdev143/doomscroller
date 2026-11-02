@@ -18,7 +18,6 @@ class YouTubePublisher(Publisher):
         if self._youtube is not None:
             return self._youtube
         try:
-            from google_auth_oauthlib.flow import InstalledAppFlow
             from google.auth.transport.requests import Request
             from google.oauth2.credentials import Credentials
             from googleapiclient.discovery import build
@@ -40,13 +39,10 @@ class YouTubePublisher(Publisher):
                     raise RuntimeError(f"YouTube token refresh failed: {e}. Delete {self.token_path} and re-auth via: python scripts/youtube_oauth.py") from e
             else:
                 if not os.path.exists(self.client_secrets):
-                    raise RuntimeError(f"YouTube OAuth not configured. Place client_secret.json at {self.client_secrets} and run: python scripts/youtube_oauth.py (or visit http://localhost:8000 on first publish)")
-                # Don't block headless phone with browser; fail fast with instructive error
-                if os.environ.get("DOOMSCROLLER_HEADLESS", "0") == "1" or not os.path.exists(self.token_path):
-                    # Try browser flow but with short timeout-friendly message
-                    raise RuntimeError(f"YouTube token missing at {self.token_path}. On your PC/phone browser run: python scripts/youtube_oauth.py --secrets {self.client_secrets} --token {self.token_path}")
-                flow = InstalledAppFlow.from_client_secrets_file(self.client_secrets, scopes)
-                creds = flow.run_local_server(port=0, open_browser=True)
+                    raise RuntimeError(f"YouTube OAuth not configured. Place client_secret.json at {self.client_secrets} and run: python scripts/youtube_oauth.py")
+                # Only that script opens a browser. In here it would wait forever inside a
+                # request or job thread, with the row stuck at PUBLISHING.
+                raise RuntimeError(f"YouTube token missing or unusable at {self.token_path}. On your PC/phone browser run: python scripts/youtube_oauth.py --secrets {self.client_secrets} --token {self.token_path}")
             os.makedirs(os.path.dirname(self.token_path) or ".", exist_ok=True)
             with open(self.token_path, "w") as fh:
                 fh.write(creds.to_json())
