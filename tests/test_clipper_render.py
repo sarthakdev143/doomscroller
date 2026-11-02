@@ -539,8 +539,18 @@ def _patch_colours(path, at):
 
 
 def _hdr_filters_present():
+    """Asked of ffmpeg one filter at a time, so a broken check in the app fails these tests rather than skipping them."""
+    def has(name):
+        return subprocess.run(["ffmpeg", "-hide_banner", "-h", f"filter={name}"], capture_output=True, text=True).stdout.startswith(f"Filter {name}")
+    return has("zscale") and has("tonemap")
+
+
+def test_the_apps_filter_check_agrees_with_this_ffmpeg():
+    """If a future ffmpeg changes its listing, HDR must not quietly start rendering washed out."""
     from app.clipper.media import available_filters
-    return {"zscale", "tonemap"} <= available_filters()
+    available_filters.cache_clear()
+    assert ({"zscale", "tonemap"} <= available_filters()) == _hdr_filters_present()
+    assert {"scale", "overlay", "drawbox"} <= available_filters()
 
 
 @pytest.mark.parametrize("transfer", ["arib-std-b67", "smpte2084"])
