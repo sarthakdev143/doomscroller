@@ -98,14 +98,12 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
         video = _find_row(db, src, moment)
         if video is not None and video.status not in (VideoStatus.FAILED, VideoStatus.PENDING):
             if video.status not in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
-                # A lost file was re-rendered: the status stands, but the credit and
-                # length must describe the file that exists now.
+                # A lost file was re-rendered: the status stands, and so does the copy someone
+                # queued, whatever this run's AI wrote. Credit and length follow the new file.
                 video.local_path = path
                 video.transformed_path = path
                 video.duration_sec = int(round(duration))
-                video.description = moment.description
-                video.meta = {**(video.meta or {}), "llm_description": moment.description,
-                              "clip_topic_tags": list(moment.tags), **_source_meta(src, credit)}
+                video.meta = {**(video.meta or {}), **_source_meta(src, credit)}
             return video.id, video.status
         if video is None:
             video = Video(source=src.source, source_id=_clip_id(src, moment))
@@ -234,7 +232,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             if status in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
                 warn(f"clip {number} is already {status.value}; left as it is")
                 continue
-            if status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING) and saved["exists"]:
+            kept = status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING)
+            if kept and saved["exists"]:
                 # Someone chose this exact file. Keep it rather than swap in a new render.
                 statuses.append(status)
                 clips.append({
@@ -282,7 +281,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             except Exception as exc:  # metadata can be redone at publish time
                 log.warning("clipper: metadata failed for %s: %s", video_id, exc)
             clips.append({
-                "id": video_id, "path": out_path, "title": moment.title, "hook": moment.hook,
+                # A kept row's copy stands whatever this run's AI wrote, so show what will upload.
+                "id": video_id, "path": out_path, "title": saved["title"] if kept else moment.title, "hook": moment.hook,
                 "start": round(moment.start, 2), "end": round(moment.end, 2),
                 "duration": round(plan.duration, 1), "score": round(moment.score, 2),
                 "kind": moment.kind, "reason": moment.reason,
