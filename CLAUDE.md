@@ -288,9 +288,10 @@ Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live
 Each of `app/scrapers/`, `app/transformers/`, `app/publishers/` has a `base.py` interface,
 implementations, and a factory in `__init__.py`. `get_scraper()` returns `MockScraper` under
 `USE_MOCK`, else `SnapchatScraper` (or `YtDlpScraper` for non-Snapchat platforms).
-`get_publisher()` returns `MockPublisher` only under `USE_MOCK`. Otherwise it is `YouTubePublisher`, so a
-missing token raises its clear error and rolls the video back to `TRANSFORMED`. It never fakes success, and
-in mock mode `publish_task` takes only `meta.mock` rows, because a fake upload would leave a real video stuck at
+`get_publisher()` returns `MockPublisher` only under `USE_MOCK`. Otherwise it is `YouTubePublisher`, which never
+fakes success: a missing or unusable token raises its clear error and rolls the video back to `TRANSFORMED`. Only
+`scripts/youtube_oauth.py` opens a browser, because in the server one would wait forever in a request or job thread.
+In mock mode `publish_task` takes only `meta.mock` rows, because a fake upload would leave a real video stuck at
 `PUBLISHED`.
 
 ### Scheduler jobs (`app/scheduler.py`)
