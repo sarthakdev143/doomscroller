@@ -295,7 +295,10 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
         wanted = count - len(already_mine)
         if wanted <= 0 and not any(old.lost for old in earlier):
             more_left = lambda: True  # not worth measuring the whole video to find out
-            return outcome(True)
+            if clips:
+                return outcome(True)
+            return outcome(False, "this job has nothing left to make: its clips have all been rejected or published. "
+                                  "Paste the video again for new ones.")
 
         if info.has_audio and settings.deepgram_api_key:
             report("transcribing with Deepgram")

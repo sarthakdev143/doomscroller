@@ -3223,6 +3223,30 @@ def test_job_stopped_after_its_last_clip_does_no_more_work(tmp_path, monkeypatch
     assert [c["id"] for c in second["clips"]] == [c["id"] for c in first["clips"]]
 
 
+def test_rerun_with_nothing_owed_and_every_clip_rejected_is_not_done(tmp_path, monkeypatch):
+    _clear_jobs()
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "allrejected"))
+    made = job.enqueue("x", count=2)
+    first = job.clip_source("x", count=2, job_id=made)
+    _reject(*first["clips"])
+    monkeypatch.setattr(job, "render_moment", lambda *a, **k: pytest.fail("made more than the job owed"))
+    second = job.clip_source("x", count=2, job_id=made)
+    assert second["ok"] is False and second["clips"] == [] and second["made"] == 0
+    assert "rejected" in second["error"] and second["more_possible"] is True
+
+
+def test_rerun_with_nothing_owed_and_one_clip_left_is_done(tmp_path, monkeypatch):
+    _clear_jobs()
+    _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "onerejected"))
+    made = job.enqueue("x", count=2)
+    first = job.clip_source("x", count=2, job_id=made)
+    _reject(first["clips"][0])
+    second = job.clip_source("x", count=2, job_id=made)
+    assert second["ok"] and [c["id"] for c in second["clips"]] == [first["clips"][1]["id"]]
+
+
 def test_clips_from_another_job_do_not_count_towards_this_one(tmp_path, monkeypatch):
     _real_picking(monkeypatch)
     job.clip_source(_source(tmp_path, "twojobs"), count=2, job_id="one")
