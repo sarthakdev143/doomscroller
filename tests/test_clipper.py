@@ -1641,6 +1641,74 @@ def test_transcript_cache_avoids_a_second_paid_call(tmp_path, monkeypatch):
     assert first.words == second.words
 
 
+def test_refreshing_a_downloads_age_does_not_pay_again(tmp_path, monkeypatch):
+    """ingest touches a reused download so cleanup keeps it, and that must not lose the transcript."""
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x" * 5000)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
+    calls = []
+    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    info = MediaInfo(60.0, 1280, 720, 30.0, True)
+    transcribe.transcribe(str(video), info)
+    os.utime(video, (1000, 1000))
+    transcribe.transcribe(str(video), info)
+    assert len(calls) == 1
+
+
+def test_the_same_bytes_at_another_path_do_not_pay_again(tmp_path, monkeypatch):
+    paths = [tmp_path / "Downloads" / "v.mp4", tmp_path / "Videos" / "copy.mp4"]
+    for video in paths:
+        video.parent.mkdir()
+        video.write_bytes(b"x" * 5000)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
+    calls = []
+    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    info = MediaInfo(60.0, 1280, 720, 30.0, True)
+    first = transcribe.transcribe(str(paths[0]), info)
+    second = transcribe.transcribe(str(paths[1]), info)
+    assert len(calls) == 1 and first.words == second.words
+
+
+def test_read_only_folder_cache_also_survives_a_refreshed_age(tmp_path, monkeypatch):
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x" * 5000)
+    first = transcribe._cache_paths(str(video), transcribe._fingerprint(str(video)))
+    os.utime(video, (1000, 1000))
+    assert transcribe._cache_paths(str(video), transcribe._fingerprint(str(video))) == first
+
+
+def test_same_sized_replacement_is_transcribed_again(tmp_path, monkeypatch):
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x" * 5000)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
+    calls = []
+    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    info = MediaInfo(60.0, 1280, 720, 30.0, True)
+    transcribe.transcribe(str(video), info)
+    video.write_bytes(b"y" * 5000)
+    transcribe.transcribe(str(video), info)
+    assert len(calls) == 2
+
+
+def test_fingerprint_reads_only_the_ends_of_a_big_file(tmp_path):
+    """Only the ends are hashed, so a 2-hour file costs milliseconds to fingerprint."""
+    video = tmp_path / "big.mp4"
+    size = transcribe._FINGERPRINT_BYTES * 3
+    video.write_bytes(b"a" * size)
+    before = transcribe._fingerprint(str(video))
+    with open(video, "r+b") as handle:
+        handle.seek(size // 2)
+        handle.write(b"b")
+    assert transcribe._fingerprint(str(video)) == before
+    with open(video, "r+b") as handle:
+        handle.seek(size - 1)
+        handle.write(b"b")
+    assert transcribe._fingerprint(str(video)) != before
+
+
 def test_replaced_file_is_transcribed_again(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     video.write_bytes(b"x")
