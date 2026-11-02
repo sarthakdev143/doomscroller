@@ -221,6 +221,9 @@ out. `job.clip_source` runs `ingest` -> `transcribe` -> `signals` -> `moments` -
 rows, `PENDING` or, with `CLIP_AUTO_QUEUE`, straight to `TRANSFORMED`. `POST /clip` and the `clip_queue` job
 drive it through the `ClipJob` table, so queued work survives a restart.
 
+- **Long videos only.** A source under `CLIP_SOURCE_MIN_SEC` (120) is refused, before download when the link
+  reports a length. A reel would come out as a light re-render of the whole thing, which is the reused-content
+  risk the channel must avoid.
 - **Speech vs no speech.** `Transcript.is_english_speech` decides. Speech goes to the AI as numbered sentences
   and comes back as sentence numbers, so a clip cannot start or end mid-sentence. Everything else, including
   non-English speech for now, is ranked on measured motion, loudness and cuts, and the AI re-ranks frame

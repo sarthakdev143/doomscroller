@@ -139,6 +139,8 @@ class Settings(BaseSettings):
 
     # Long-form chopper — turns long downloaded videos into multiple Shorts
     max_clips_per_video: int = 5
+    # This cuts long videos. A shorter source would come out as a re-render of the whole thing.
+    clip_source_min_sec: int = 120
     clip_min_sec: int = 15
     clip_max_sec: int = 59
     # No-speech clips have no sentences to end on, so they get a fixed length.
