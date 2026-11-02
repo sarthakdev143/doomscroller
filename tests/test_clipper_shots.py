@@ -342,6 +342,85 @@ def test_next_choice_is_tried_when_the_best_will_not_download(monkeypatch):
     assert broll.fetch("rain", 2.0, choose=lambda found: [found[0], found[2]]).video_id == "pixabay-3"
 
 
+# ---- black bars baked into a stock file
+
+def _bars_from(monkeypatch, frames):
+    """What the bar check reads back, as frames with so many black rows at the top and bottom."""
+    pictures = []
+    for top, bottom in frames:
+        picture = np.full((broll._BAR_ROWS, broll._BAR_COLUMNS), 90, np.uint8)
+        picture[:top] = 0
+        if bottom:
+            picture[-bottom:] = 0
+        pictures.append(picture)
+    data = np.stack(pictures).tobytes() if pictures else b""
+    monkeypatch.setattr(broll, "read_ffmpeg", lambda args: data)
+
+
+def _rows(count):
+    """A bar of this many rows comes back one row deeper, for its soft edge."""
+    return pytest.approx((count + 1) / broll._BAR_ROWS)
+
+
+def test_bars_in_every_frame_are_found(monkeypatch):
+    _bars_from(monkeypatch, [(6, 4)] * 5)
+    top, bottom = broll._black_bars("x.mp4", 2.0)
+    assert top == _rows(6) and bottom == _rows(4)
+
+
+def test_a_dark_opening_is_not_a_bar(monkeypatch):
+    """The picture fades up, so the top is lit in later frames and belongs to the shot."""
+    _bars_from(monkeypatch, [(60, 0), (30, 0), (0, 0)])
+    assert broll._black_bars("x.mp4", 2.0) == (0.0, 0.0)
+
+
+def test_only_the_rows_dark_in_every_frame_count(monkeypatch):
+    _bars_from(monkeypatch, [(30, 8), (6, 20), (20, 8)])
+    top, bottom = broll._black_bars("x.mp4", 2.0)
+    assert top == _rows(6) and bottom == _rows(8)
+
+
+def test_a_stray_lit_pixel_means_the_row_is_not_a_bar(monkeypatch):
+    picture = np.full((broll._BAR_ROWS, broll._BAR_COLUMNS), 90, np.uint8)
+    picture[:6] = 0
+    picture[0, 3] = 200
+    monkeypatch.setattr(broll, "read_ffmpeg", lambda args: picture.tobytes())
+    assert broll._black_bars("x.mp4", 2.0) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("frames", [[(0, 0)] * 3, [], [(broll._BAR_ROWS, 0)]])
+def test_nothing_to_crop_when_the_picture_has_no_bars_or_no_picture(monkeypatch, frames):
+    _bars_from(monkeypatch, frames)
+    assert broll._black_bars("x.mp4", 2.0) == (0.0, 0.0)
+
+
+def test_a_band_too_large_to_be_a_letterbox_is_left_alone(monkeypatch):
+    """Probably a dark shot. Cropping that much would throw away a lot of a picture the AI chose."""
+    _bars_from(monkeypatch, [(int(broll._BAR_ROWS * 0.3), 0)] * 3)
+    assert broll._black_bars("x.mp4", 2.0) == (0.0, 0.0)
+
+
+def test_a_partial_frame_at_the_end_is_ignored(monkeypatch):
+    picture = np.full((broll._BAR_ROWS, broll._BAR_COLUMNS), 90, np.uint8)
+    picture[:6] = 0
+    monkeypatch.setattr(broll, "read_ffmpeg", lambda args: picture.tobytes() + b"\x00" * 100)
+    assert broll._black_bars("x.mp4", 2.0)[0] == _rows(6)
+
+
+def test_a_failed_check_costs_nothing(monkeypatch):
+    def fail(args):
+        raise broll.MediaError("no")
+
+    monkeypatch.setattr(broll, "read_ffmpeg", fail)
+    assert broll._black_bars("x.mp4", 2.0) == (0.0, 0.0)
+
+
+def test_the_clip_carries_its_bars_to_the_render(monkeypatch):
+    _search_returns(monkeypatch, rain=[_candidate(1)])
+    monkeypatch.setattr(broll, "_black_bars", lambda path, seconds: (0.02, 0.03))
+    assert broll.fetch("rain", 2.0).bars == (0.02, 0.03)
+
+
 # ---- the whole decision, per cutaway and across a job
 
 def test_ai_is_told_the_words_around_the_cutaway(monkeypatch):

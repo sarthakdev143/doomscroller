@@ -644,6 +644,43 @@ def test_speech_clip_ends_on_a_finished_word_and_fades(tmp_path, monkeypatch):
     assert 0.2 < after_last_word < 0.3, "room to ring out, with the fade after the word has finished"
 
 
+def test_black_bars_baked_into_stock_footage_do_not_reach_the_frame(tmp_path, monkeypatch):
+    """A letterboxed file, through the real check and the real render."""
+    from app.clipper import broll
+    source = tmp_path / "talk.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=white:s=1280x720:r=30:d=14", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(source)], check=True, capture_output=True)
+    stock = tmp_path / "letterboxed.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=0xB0B0B0:s=1920x1080:r=25:d=6",
+                    "-vf", "drawbox=x=0:y=0:w=iw:h=40:color=black:t=fill,drawbox=x=0:y=1040:w=iw:h=40:color=black:t=fill",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    top, bottom = broll._black_bars(str(stock), 2.0)
+    assert top == pytest.approx(40 / 1080, abs=0.006) and bottom == pytest.approx(40 / 1080, abs=0.006)
+    info = probe(str(source))
+    words = [Word("word", 1.0 + i * 0.4, 1.35 + i * 0.4, 0.99) for i in range(25)]
+    clip = StockClip("pixabay-1", str(stock), 6.0, offset=0.4, provider="Pixabay", bars=(top, bottom))
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(25)), 0.12), speed=1.0,
+                    cutaways=[Cutaway(words[8].start, 2.0, "rain", clip)])
+    out = tmp_path / "out.mp4"
+    render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 11.0, kind="speech"), words, str(out), edit=edit)
+    frame = _still_frames(out)[int((edit.to_output(words[8].start) + 1.0) * 30)]
+    assert frame[12:60].mean(axis=1).min() > 150, "no bar at the top, below the progress bar"
+    assert frame[-60:].mean(axis=1).min() > 150, "no bar at the bottom"
+
+
+def test_stock_footage_that_is_dark_at_the_top_keeps_all_of_it(tmp_path):
+    """A night sky is picture. It has stars, so it is not black in every frame right across."""
+    from app.clipper import broll
+    stock = tmp_path / "night.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=0x909090:s=1920x1080:r=25:d=6",
+                    "-vf", "drawbox=x=0:y=0:w=iw:h=300:color=black:t=fill,drawbox=x=900:y=20:w=30:h=30:color=white:t=fill",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(stock)], check=True, capture_output=True)
+    assert broll._black_bars(str(stock), 2.0)[0] < 0.02
+
+
 def test_a_punch_on_stock_footage_shakes_it_and_shows_no_edge(tmp_path):
     """A black talk under a light stock clip: any black at the edge is the talk showing through."""
     source = tmp_path / "talk.mp4"

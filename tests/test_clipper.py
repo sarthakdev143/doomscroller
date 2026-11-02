@@ -1838,6 +1838,22 @@ def test_filter_list_is_empty_when_ffmpeg_cannot_say(monkeypatch, error):
     media.available_filters.cache_clear()
 
 
+def test_baked_in_bars_are_cropped_off_before_a_shot_is_framed():
+    from app.clipper.broll import StockClip
+    from app.clipper.edit import Cutaway, EditPlan
+    clip = StockClip("1", "/x/1.mp4", 10.0, offset=0.4, bars=(0.02, 0.05))
+    edit = EditPlan(words=_words("a b c d", start=11.0), segments=[(11.0, 30.0)], speed=1.0, cutaways=[Cutaway(14.0, 2.0, "rain", clip)])
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=True, edit=edit)
+    graph = render.build_filtergraph(plan, INFO, 1.0)
+    crop = "crop=iw:trunc(ih*0.9300/2)*2:0:trunc(ih*0.0200/2)*2"
+    assert crop in graph and graph.index(crop) < graph.index("force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,setpts")
+
+
+def test_a_shot_with_no_bars_has_no_extra_crop():
+    plan = _shot_plan([])
+    assert "crop=iw:" not in render.build_filtergraph(plan, INFO, 1.0)
+
+
 def test_voice_is_levelled_before_the_effects_go_on():
     from app.clipper.edit import EditPlan
     edit = EditPlan(words=_words("a b", start=11.0), segments=[(11.0, 16.0)], speed=1.12)
