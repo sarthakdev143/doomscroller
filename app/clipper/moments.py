@@ -51,7 +51,9 @@ _HOOK_WORDS = {
 _MAX_TITLE_CHARS = 90
 _MAX_SPOKEN_TITLE_CHARS = 70
 _MIN_CLAUSE_CHARS = 20
+# The prompts ask for 6. One over still reads fine.
 _MAX_HOOK_WORDS = 7
+_HOOK_REPEAT_WINDOW_WORDS = 2
 _MAX_DESCRIPTION_CHARS = 400
 _MAX_TAGS = 8
 _FRAMES_PER_CANDIDATE = 4
@@ -149,7 +151,9 @@ def clean_title(raw: object) -> str:
 
 
 def clean_hook(raw: object) -> str:
-    return " ".join(str(raw or "").split()[:_MAX_HOOK_WORDS]).strip().strip('"')
+    # Cutting one short leaves a broken sentence on the frames that matter most.
+    words = str(raw or "").split()
+    return "" if len(words) > _MAX_HOOK_WORDS else " ".join(words).strip().strip('"')
 
 
 def _title_from_speech(sentence: str) -> str:
@@ -165,6 +169,18 @@ def _title_from_speech(sentence: str) -> str:
         text = " ".join(words)
     text = text.rstrip(" .,;:-")
     return text[:1].upper() + text[1:]
+
+
+def _plain_words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.lower())
+
+
+def _fresh_hook(raw: object, opening: str) -> str:
+    """An AI hook, unless the captions are already saying those words underneath it."""
+    hook = clean_hook(raw)
+    words = _plain_words(hook)
+    heard = _plain_words(opening)[:len(words) + _HOOK_REPEAT_WINDOW_WORDS]
+    return "" if words and f" {' '.join(words)} " in f" {' '.join(heard)} " else hook
 
 
 def clean_description(raw: object) -> str:
@@ -260,6 +276,8 @@ A good clip opens on a line that makes people stop scrolling, makes sense withou
 
 Each clip should run {settings.clip_min_sec}-{settings.clip_max_sec} seconds. People speak about 2.5 words per second. Give up to {count * 2} clips ranked best first. Clips must not overlap.
 
+Title, hook and description may only state what is said in the chosen sentences: no invented facts, names or numbers, and no promise the clip does not keep. The hook is drawn over the captions of the opening line, so it must not repeat that line.
+
 Reply with JSON only:
 {{"clips": [{{"first": <first sentence number>, "last": <last sentence number>, "title": "<plain YouTube title, under 70 characters, no hashtags>", "hook": "<on-screen hook, at most 6 words, that makes sense on its own and makes people want the answer>", "description": "<one or two sentences telling a viewer what this clip is about, no hashtags>", "tags": ["<3-6 lowercase topic keywords about this clip, not the whole video, one or two words each>"], "score": <0-100>, "why": "<one short sentence>"}}]}}
 
@@ -298,9 +316,10 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
             continue
         start, end = _bounds(fitted[0], fitted[1], sentences, limit)
         spoken = sentences[fitted[0]:fitted[1] + 1]
+        hook = _fresh_hook(clip.get("hook"), spoken[0].text)
         moments.append(Moment(
-            start=start, end=end, hook=clean_hook(clip.get("hook")),
-            title=clean_title(clip.get("title")) or clean_hook(clip.get("hook")) or _title_from_speech(spoken[0].text),
+            start=start, end=end, hook=hook,
+            title=clean_title(clip.get("title")) or hook or _title_from_speech(spoken[0].text),
             description=clean_description(clip.get("description")) or _spoken_description(spoken),
             tags=clean_tags(clip.get("tags")),
             reason=str(clip.get("why") or "")[:300], score=score, kind="speech",
@@ -328,8 +347,8 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
         finished = 1.0 if _is_finished(sentences[fitted[1]].text) else 0.0
         moments.append(Moment(
             start=a, end=b,
+            # No hook: the captions are saying this same line, and rules cannot write a better one.
             title=_title_from_speech(sentences[first].text),
-            hook=clean_hook(sentences[first].text),
             description=_spoken_description(sentences[fitted[0]:fitted[1] + 1]),
             reason="rule-based: strong opening line and delivery",
             score=_opening_strength(sentences[first].text) + 0.5 * energy + finished,

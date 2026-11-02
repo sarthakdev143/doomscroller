@@ -282,6 +282,9 @@ stripped there, in hand edits (`PUT /metadata`) and again in the publisher. When
 never the credit. `z-ai` is usually absent — that is fine, the platform path covers
 Spotlight. `GET /stats` reports `llm_metadata` so you can see which path is live.
 
+Hooks sit over the opening line's captions for the first 2.8s, so one that repeats the line is noise. Rule-based speech
+has no hook, an AI hook that repeats the opening is dropped, and one over the word limit is dropped rather than cut.
+
 A clip never gets the long video's description: its sponsor reads, timestamps and links are not about the clip. With
 no AI description it uses its own spoken sentences, or just hashtags and credit if it has no speech.
 
