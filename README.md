@@ -106,8 +106,9 @@ python scripts/run.py --stop
    This opens a browser and writes `secrets/youtube_token.json`. No restart is needed:
    the token is read for each upload.
 
-Until both are in place, Publish fails with an error saying what is missing, and the
-video stays in Ready. Nothing is lost.
+Until both are in place, or if the token stops working, Publish fails with an error saying
+what is missing, and the video stays in Ready. Nothing is lost, and running the script
+again fixes it.
 
 Connecting YouTube does not start any posting. Videos upload when you press Publish,
 and they upload as `private` unless you set `YOUTUBE_DEFAULT_PRIVACY=public`.
