@@ -9,6 +9,7 @@ at, so orphans accumulated forever.
 import json
 import logging
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -221,6 +222,61 @@ def test_internal_scaffolding_is_protected(content_dir):
     master = _make_file(content_dir / "_mock_master.mp4")
     scheduler.cleanup_job()
     assert os.path.exists(master), "underscore-prefixed files are internal"
+
+
+def _old_published_row(path, youtube_id, **meta):
+    """A clip's row: one file, and it is both the source and the output."""
+    from app.db import session_scope
+    from app.models import Video, VideoStatus
+
+    with session_scope() as db:
+        video = Video(source="local", source_id=uuid.uuid4().hex, source_url=path, title="A clip",
+                      status=VideoStatus.PUBLISHED, youtube_video_id=youtube_id,
+                      published_at=datetime.now(timezone.utc) - timedelta(days=90),
+                      local_path=path, transformed_path=path, meta=meta)
+        db.add(video)
+        db.flush()
+        return video.id
+
+
+def _paths_of(video_id):
+    from app.db import session_scope
+    from app.models import Video
+
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        return video.local_path, video.transformed_path
+
+
+def test_cleanup_keeps_a_real_clip_that_was_only_ever_faked_to_published(content_dir):
+    # It never reached YouTube, and nothing can render it again from the row.
+    clip = _make_file(content_dir / "clips" / "only_copy.mp4")
+    video_id = _old_published_row(clip, "MOCK_deadbeef", clip_rendered=True)
+
+    scheduler.cleanup_job()
+
+    assert os.path.exists(clip)
+    assert _paths_of(video_id) == (clip, clip)
+
+
+def test_cleanup_dry_run_does_not_count_a_clip_it_would_keep(content_dir):
+    clip = _make_file(content_dir / "clips" / "only_copy.mp4", size=5_000_000)
+    _old_published_row(clip, "MOCK_deadbeef", clip_rendered=True)
+    assert scheduler.cleanup_job(dry_run=True)["mb_reclaimed"] < 5
+
+
+@pytest.mark.parametrize("youtube_id, meta", [
+    ("REALID12345", {"clip_rendered": True}),
+    ("MOCK_deadbeef", {"mock": True}),
+])
+def test_cleanup_still_reclaims_uploads_and_fake_rows(content_dir, youtube_id, meta):
+    clip = _make_file(content_dir / "clips" / "reclaimable.mp4")
+    video_id = _old_published_row(clip, youtube_id, **meta)
+
+    scheduler.cleanup_job()
+
+    assert not os.path.exists(clip)
+    assert _paths_of(video_id) == (None, None)
 
 
 def test_storage_report_counts_orphans(content_dir):
