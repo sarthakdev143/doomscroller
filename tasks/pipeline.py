@@ -447,21 +447,27 @@ def own_description(video: Video) -> str:
     return video.description or ""
 
 
-def _keep_edited_draft(draft: MetadataDraft, video: Video) -> dict:
+def _keep_draft(draft: MetadataDraft, video: Video) -> dict:
     draft.description = with_credit(draft.description, video)
     return {
-        "ok": True, "video_id": video.id, "skipped": "user-edited draft",
+        "ok": True, "video_id": video.id, "skipped": "user-edited draft" if draft.edited else "z-ai draft",
         "title": draft.title, "tags": draft.tags,
     }
 
 
-def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
+def generate_metadata_for_video(video_id: str, *, force: bool = False, keep_llm: bool = False) -> dict:
     """Generate or refresh the YouTube metadata draft for a video.
 
     A draft the user has edited by hand is never overwritten unless ``force``
     is set -- their edit is the whole point of having a draft. Only its credit
     is kept up to date, since a re-render can change what has to be credited.
+
+    ``keep_llm`` treats a draft z-ai wrote the same way, for callers that only
+    need it current: asking again would cost a call and change a title someone saw.
     """
+    def keep(draft: MetadataDraft | None) -> bool:
+        return draft is not None and not force and (draft.edited or (keep_llm and draft.source == "llm"))
+
     with session_scope() as db:
         video = db.get(Video, video_id)
         if video is None:
@@ -469,8 +475,8 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
         draft = db.execute(
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
-        if draft is not None and draft.edited and not force:
-            return _keep_edited_draft(draft, video)
+        if keep(draft):
+            return _keep_draft(draft, video)
         meta = dict(video.meta or {})
         is_clip = bool(meta.get("clip_rendered"))
         params = {
@@ -491,8 +497,8 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
         # z-ai can take a minute, and the owner may have saved an edit in that time.
-        if draft is not None and draft.edited and not force:
-            return _keep_edited_draft(draft, db.get(Video, video_id))
+        if keep(draft):
+            return _keep_draft(draft, db.get(Video, video_id))
         if draft is None:
             draft = MetadataDraft(video_id=video_id)
             db.add(draft)
@@ -859,11 +865,6 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
             return {"ok": False, "error": video.error}
         if quota.remaining(db) <= 0:
             return {"ok": False, "error": "daily quota exhausted"}
-        draft = db.execute(
-            select(MetadataDraft).where(MetadataDraft.video_id == video_id)
-        ).scalar_one_or_none()
-        # Asking z-ai again would cost a call and upload a title nobody has seen.
-        keep_as_written = draft is not None and not draft.edited and draft.source == "llm"
         video_pk = video.id
         file_path = video.transformed_path
         # Before anything slow, and in one statement: a second request or the schedule can
@@ -879,11 +880,10 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
     try:
         # Every way of publishing does this, so none can upload a missing or out-of-date
         # draft. An edited draft keeps its words and only has its credit checked.
-        if not keep_as_written:
-            try:
-                generate_metadata_for_video(video_id)
-            except Exception as exc:
-                log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
+        try:
+            generate_metadata_for_video(video_id, keep_llm=True)
+        except Exception as exc:
+            log.warning("publish: metadata failed for %s: %s", video_id[:8], exc)
 
         with session_scope() as db:
             video = db.get(Video, video_id)

@@ -491,6 +491,27 @@ def test_an_edited_llm_draft_still_has_its_stored_credit_refreshed(tmp_path, upl
     assert len(calls) == 1 and "Bea" in _stored_draft(video_id)[0] and "Ana" not in _stored_draft(video_id)[0]
 
 
+def test_a_kept_llm_draft_still_has_its_stored_credit_refreshed(tmp_path, uploader, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="bob", meta={"clip_stock_credit": "Stock video from Pexels: Ana."})
+    pipeline.generate_metadata_for_video(video_id)
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        video.meta = {**video.meta, "clip_stock_credit": "Stock video from Pexels: Bea."}
+    assert pipeline.publish_task(video_id)["ok"]
+    stored = _stored_draft(video_id)[0]
+    assert len(calls) == 1 and "Bea" in stored and "Ana" not in stored
+    assert stored == uploader.uploads[0]["description"]
+
+
+def test_asking_for_a_new_draft_still_asks_the_llm_again(tmp_path, monkeypatch):
+    calls = _counting_llm(monkeypatch)
+    video_id = _video(tmp_path, author="bob", meta={})
+    pipeline.generate_metadata_for_video(video_id)
+    assert pipeline.generate_metadata_for_video(video_id)["title"] == "LLM title 2"
+    assert len(calls) == 2
+
+
 def test_a_regeneration_that_falls_back_to_rules_can_refresh_again(tmp_path, uploader, monkeypatch):
     # Provenance follows the latest copy, so a rule-written draft is not treated as paid for.
     from app import metadata
