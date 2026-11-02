@@ -459,6 +459,23 @@ def enqueue(source: str, *, count: Optional[int] = None, auto_queue: Optional[bo
         return job.id
 
 
+def retry_job(job_id: str) -> bool:
+    """Put a job that went wrong back in the queue, with its attempts reset. False if there is nothing to retry.
+
+    A job that made some clips and then hit an error finished as done, so it counts too. Its clips
+    stay in place and count towards the total, so the retry only makes the rest.
+    """
+    with session_scope() as db:
+        job = db.get(ClipJob, job_id)
+        if job is None or not (job.status == "failed" or (job.status == "done" and job.error)):
+            return False
+        job.status, job.stage, job.error = "queued", "", None
+        job.attempts = 0
+        job.result = {}
+        job.started_at = job.finished_at = None
+        return True
+
+
 def _set_stage(job_id: str, stage: str) -> None:
     # Only a progress label, so a locked database must not fail the job.
     try:
