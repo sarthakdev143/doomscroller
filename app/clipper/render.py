@@ -24,7 +24,7 @@ from app.transformers.fonts import resolve_font
 from .captions import build_ass, font_family
 from .edit import BEAT_SECONDS, CARD, EditPlan
 from .faces import face_centre
-from .media import MediaError, MediaInfo, probe, read_ffmpeg, run_ffmpeg
+from .media import MediaError, MediaInfo, available_filters, probe, read_ffmpeg, run_ffmpeg
 from .moments import Moment
 from .sfx import IMPACT, POP, WHOOSH, Cue, build_track
 from .signals import Signals
@@ -69,6 +69,12 @@ _FACE_ANCHOR = 0.16
 _SHAKE_PX = 12
 _SHAKE_SEC = 0.25
 _FLASH_SEC = 0.07
+# BT.2408 puts SDR white at 203 nits in HDR, so anchoring there keeps faces and mid-tones
+# where an SDR grade would have them and squeezes only the highlights above it. The common
+# recipe of hable at 100 nits came out about a fifth too dark against the same picture in SDR.
+_HDR_WHITE_NITS = 203
+_HDR_PEAK_NITS = 1000
+_HDR_KNEE = 0.6
 
 
 @dataclass
@@ -88,6 +94,7 @@ class ClipPlan:
     has_sfx: bool = False
     broll: tuple[tuple[float, float, str, float], ...] = ()  # output time, seconds, path, offset
     end_fade: float = 0.0
+    tone_map: str = ""  # filters taking an HDR picture to BT.709
 
 
 def _piecewise(pieces: Sequence[tuple[float, float]]) -> str:
@@ -293,7 +300,22 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         has_sfx=bool(edit) and info.has_audio and settings.clip_sfx,
         broll=_broll_shots(edit) if edit else (),
         end_fade=_VISUAL_END_FADE_SEC if moment.kind == "visual" else _END_FADE_SEC,
+        tone_map=_tone_map(info),
     )
+
+
+def _tone_map(info: MediaInfo) -> str:
+    """Filters taking an HDR picture to BT.709, or nothing if it is SDR already or ffmpeg cannot."""
+    if not info.is_hdr:
+        return ""
+    if not {"zscale", "tonemap"} <= available_filters():
+        log.warning("render: this ffmpeg has no zscale or tonemap filter, so an HDR source will look washed out")
+        return ""
+    # Primaries and matrix are stated, not read: zscale refuses a frame with a tag missing,
+    # and all HDR video is BT.2020 anyway. Only the range is left to the frame.
+    return (f"zscale=tin={info.color_transfer}:pin=2020:min=2020_ncl:t=linear:p=2020:npl={_HDR_WHITE_NITS},format=gbrpf32le,"
+            f"zscale=p=709,tonemap=mobius:param={_HDR_KNEE:g}:peak={_HDR_PEAK_NITS / _HDR_WHITE_NITS:.3f}:desat=0,"
+            "zscale=t=709:m=709:r=limited,format=yuv420p")
 
 
 def _framing(plan: ClipPlan, info: MediaInfo) -> str:
@@ -318,6 +340,7 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
     # fps and aresample put both streams on one clock starting at the seek point.
     # Re-zeroing each on its own first frame would lose any real offset between them.
     parts = [f"[0:v]{_SQUARE_PIXELS},fps={FPS}:start_time=0"
+             + (f",{plan.tone_map}" if plan.tone_map else "")
              + (f",split={count}{''.join(video_labels)}" if count > 1 else "[vs0]")]
     if plan.has_audio:
         parts.append("[0:a]aresample=async=1:first_pts=0,apad"

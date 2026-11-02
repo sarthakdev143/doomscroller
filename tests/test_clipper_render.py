@@ -497,6 +497,101 @@ def test_landscape_stock_clip_is_cropped_to_fill_the_frame(tmp_path):
     assert frame[900:1000, :10].mean() > 200 and frame[900:1000, -10:].mean() > 200, "no bars at the sides"
 
 
+# (r, g, b) of each patch, as drawn on the SDR picture the HDR source is graded from.
+_COLOUR_PATCHES = {"red": (0xC0, 0x20, 0x20), "green": (0x20, 0xA0, 0x20), "blue": (0x20, 0x40, 0xC0), "skin": (0xC8, 0xA0, 0x78)}
+_GRAY_PATCHES = {"light": 0xB4, "mid": 0x60, "dark": 0x30}
+
+
+def _patch_filter():
+    boxes = [f"drawbox=x={i * 270}:y=0:w=270:h=480:color=0x{r:02X}{g:02X}{b:02X}:t=fill"
+             for i, (r, g, b) in enumerate(_COLOUR_PATCHES.values())]
+    boxes += [f"drawbox=x={i * 270}:y=480:w=270:h=480:color=0x{v:02X}{v:02X}{v:02X}:t=fill" for i, v in enumerate(_GRAY_PATCHES.values())]
+    return ",".join(boxes)
+
+
+def _patch_source(path, seconds=8):
+    """A still picture of patches, in plain SDR."""
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", f"color=c=0x808080:s=1080x1920:r=30:d={seconds}", "-f", "lavfi", "-i", f"sine=frequency=300:duration={seconds}",
+                    "-vf", _patch_filter() + ",format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-qp", "4",
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                    "-c:a", "aac", str(path)], check=True, capture_output=True)
+
+
+def _graded_to_hdr(sdr, path, transfer):
+    """The SDR picture graded as BT.2408 says to, with SDR white at the 203 nit HDR reference white."""
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(sdr), "-vf",
+                    "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,zscale=t=linear:npl=203,"
+                    f"format=gbrpf32le,zscale=p=2020:t={transfer}:m=2020_ncl:r=limited:npl=203,format=yuv420p10le",
+                    "-c:v", "libx264", "-profile:v", "high10", "-preset", "ultrafast", "-qp", "4", "-c:a", "copy",
+                    "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", transfer, "-color_range", "tv", str(path)],
+                   check=True, capture_output=True)
+
+
+def _patch_colours(path, at):
+    raw = read_ffmpeg(["-ss", f"{at:.3f}", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    frame = np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3).astype(float)
+    colours = {}
+    for index, name in enumerate(list(_COLOUR_PATCHES) + list(_GRAY_PATCHES)):
+        row, column = divmod(index, 4)
+        colours[name] = frame[row * 480 + 140:row * 480 + 340, column * 270 + 70:column * 270 + 200].reshape(-1, 3).mean(axis=0)
+    return colours
+
+
+def _hdr_filters_present():
+    from app.clipper.media import available_filters
+    return {"zscale", "tonemap"} <= available_filters()
+
+
+@pytest.mark.parametrize("transfer", ["arib-std-b67", "smpte2084"])
+def test_hdr_footage_comes_out_looking_like_its_sdr_grade(tmp_path, transfer):
+    """The audit's complaint: flat and washed out, with no error. Without the map red came out as (136, 58, 37)."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr)
+    _graded_to_hdr(sdr, hdr, transfer)
+    info = probe(str(hdr))
+    assert info.is_hdr and info.color_transfer == transfer
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    _assert_valid(str(out), plan.duration)
+    tags = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                           "stream=pix_fmt,color_space,color_transfer,color_primaries", "-of", "csv=p=0", str(out)],
+                          capture_output=True, text=True).stdout.strip()
+    assert tags == "yuv420p,bt709,bt709,bt709"
+    # A render of the plain SDR picture is the fair comparison: the same zoom and encode, nothing else.
+    sdr_out = tmp_path / "sdr_out.mp4"
+    sdr_info = probe(str(sdr))
+    assert not sdr_info.is_hdr
+    render_moment(str(sdr), sdr_info, analyse(str(sdr), sdr_info), Moment(1.0, 7.0, kind="visual"), [], str(sdr_out))
+    got, want = _patch_colours(out, 3.0), _patch_colours(sdr_out, 3.0)
+    for name in want:
+        assert np.abs(got[name] - want[name]).max() < 8, f"{name}: {got[name]} against {want[name]}"
+
+
+def test_highlights_above_sdr_white_keep_their_detail(tmp_path):
+    """The reason to map rather than clip: three highlights must stay three different brightnesses."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    source = tmp_path / "bright.mp4"
+    # 10-bit HLG code values for about 1000, 500 and 203 nits, the last being reference white.
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", "color=c=black:s=1080x1920:r=30:d=6",
+                    "-vf", "format=yuv420p10le,geq=lum='if(lt(Y,640),940,if(lt(Y,1280),852,721))':cb=512:cr=512,"
+                           "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv",
+                    "-c:v", "libx264", "-profile:v", "high10", "-preset", "ultrafast", "-qp", "4", str(source)],
+                   check=True, capture_output=True)
+    info = probe(str(source))
+    assert info.is_hdr
+    out = tmp_path / "out.mp4"
+    render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 5.0, kind="visual"), [], str(out))
+    raw = read_ffmpeg(["-ss", "3", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+    frame = np.frombuffer(raw, np.uint8).reshape(1920, 1080)
+    peak, bright, white = frame[100:500, 300:800].mean(), frame[760:1160, 300:800].mean(), frame[1400:1800, 300:800].mean()
+    assert peak >= 252 and 240 < bright < peak - 2 and 215 < white < bright - 5, (peak, bright, white)
+
+
 def _end_levels(path):
     """dBFS of each of the last five 20ms windows, oldest first, and of the seconds before them."""
     audio = np.frombuffer(read_ffmpeg(["-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]), np.float32)

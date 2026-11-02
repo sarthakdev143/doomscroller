@@ -251,6 +251,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   that fails too the cutaway is dropped. If it cannot judge at all, the job stops asking and takes the first matches.
   Files are test-decoded before use, because a CDN can answer 200 with an error page, and a render that still
   fails is retried once without B-roll. A shot covers the speaker's crop, so it carries the shake itself, over a 12px margin.
+- **HDR.** Phones film it and the owner's own footage is a main source, so `probe` reports the transfer and PQ and HLG get
+  tone mapped to BT.709. The map anchors on the 203 nit reference white of BT.2408, so faces and mid-tones land where an
+  SDR grade would put them and only the highlights compress. A build with no `zscale` or `tonemap` logs a warning and
+  renders as before, which looks washed out. Tested on synthetic grades only; no real phone footage has been through it.
 - **Tidying speech is conservative.** A rule that removes words changes what someone said, so `droppable_indices`
   errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay.
 - **Audio order.** The voice is levelled first and effects mixed on top. Mixing first lets the effects drown a quiet

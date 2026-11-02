@@ -1754,6 +1754,62 @@ def test_stock_shot_keeps_its_exact_framing_when_nothing_shakes():
     assert "x='-12" not in graph
 
 
+@pytest.mark.parametrize("transfer", ["smpte2084", "arib-std-b67"])
+def test_hdr_source_is_tone_mapped_once_on_the_way_in(monkeypatch, transfer):
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset({"zscale", "tonemap", "scale"}))
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer=transfer)
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
+    graph = render.build_filtergraph(plan, info, 1.0)
+    assert graph.count("tonemap=") == 1 and f"zscale=tin={transfer}:" in graph
+    head = graph.split(";")[0]
+    assert head.startswith("[0:v]") and "tonemap=" in head, "before anything else touches the picture"
+    assert head.index("fps=") < head.index("zscale"), "a 60 fps phone clip should not map frames it will throw away"
+    assert head.endswith("format=yuv420p[vs0]")
+
+
+@pytest.mark.parametrize("transfer", ["", "bt709", "bt2020-10", "smpte170m", "unknown"])
+def test_sdr_source_is_left_alone(monkeypatch, transfer):
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset({"zscale", "tonemap"}))
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer=transfer)
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
+    graph = render.build_filtergraph(plan, info, 1.0)
+    assert "zscale" not in graph and "tonemap" not in graph
+
+
+@pytest.mark.parametrize("filters", [frozenset(), frozenset({"zscale"}), frozenset({"tonemap"})])
+def test_ffmpeg_without_the_filters_still_renders_and_says_so(monkeypatch, caplog, filters):
+    monkeypatch.setattr(render, "available_filters", lambda: filters)
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
+    with caplog.at_level("WARNING", logger="app.clipper.render"):
+        plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
+    assert "tonemap" not in render.build_filtergraph(plan, info, 1.0)
+    assert any("HDR" in record.message for record in caplog.records)
+
+
+def test_filter_list_is_read_from_this_ffmpeg(monkeypatch):
+    listing = (" T.. = Timeline support\n ------\n .S tonemap           V->V       Conversion to/from different dynamic ranges.\n"
+               " .S zscale            V->V       Apply resizing.\n .. null              V->V       Pass.\n")
+
+    class Done:
+        returncode, stdout = 0, listing
+
+    media.available_filters.cache_clear()
+    monkeypatch.setattr(media.subprocess, "run", lambda *a, **k: Done())
+    assert {"tonemap", "zscale", "null"} <= media.available_filters()
+    media.available_filters.cache_clear()
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError("ffmpeg"), subprocess.TimeoutExpired("ffmpeg", 30)])
+def test_filter_list_is_empty_when_ffmpeg_cannot_say(monkeypatch, error):
+    def fail(*a, **k):
+        raise error
+
+    media.available_filters.cache_clear()
+    monkeypatch.setattr(media.subprocess, "run", fail)
+    assert media.available_filters() == frozenset()
+    media.available_filters.cache_clear()
+
+
 def test_voice_is_levelled_before_the_effects_go_on():
     from app.clipper.edit import EditPlan
     edit = EditPlan(words=_words("a b", start=11.0), segments=[(11.0, 16.0)], speed=1.12)
@@ -1901,6 +1957,18 @@ def test_cover_art_is_not_a_video(monkeypatch):
     _stub_run(monkeypatch, stdout=_probe_json(video={"disposition": {"attached_pic": 1}}))
     with pytest.raises(MediaError, match="no video stream"):
         media.probe("song.mp3")
+
+
+@pytest.mark.parametrize("transfer,hdr", [("smpte2084", True), ("arib-std-b67", True), ("bt709", False), ("unknown", False)])
+def test_probe_reports_the_transfer_of_the_picture(monkeypatch, transfer, hdr):
+    _stub_run(monkeypatch, stdout=_probe_json(video={"color_transfer": transfer}))
+    info = media.probe("x.mp4")
+    assert info.color_transfer == transfer and info.is_hdr is hdr
+
+
+def test_probe_of_an_untagged_file_is_not_hdr(monkeypatch):
+    _stub_run(monkeypatch, stdout=_probe_json())
+    assert media.probe("x.mp4").is_hdr is False
 
 
 def test_duration_is_the_pictures_not_the_longer_audio(monkeypatch):
