@@ -17,6 +17,7 @@ from app.config import settings
 from app.db import session_scope
 from app.models import ClipJob, Video, VideoStatus
 
+from . import ai
 from .broll import StockSession, credit_line
 from .edit import EditPlan, attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch, too_short
@@ -50,12 +51,12 @@ def _find_row(db, src: SourceVideo, moment: Moment) -> Optional[Video]:
     ).scalar_one_or_none()
 
 
-def _clip_view(video_id: str, path: str, title: str, duration: float, moment: Moment) -> dict:
+def _clip_view(video_id: str, path: str, title: str, duration: float, moment: Moment, ai_used: bool) -> dict:
     return {
         "id": video_id, "path": path, "title": title, "hook": moment.hook,
         "start": round(moment.start, 2), "end": round(moment.end, 2),
         "duration": duration, "score": round(moment.score, 2),
-        "kind": moment.kind, "reason": moment.reason,
+        "kind": moment.kind, "reason": moment.reason, "ai_used": ai_used,
     }
 
 
@@ -105,9 +106,10 @@ def _earlier_clips(src: SourceVideo) -> list[_EarlierClip]:
                     meta["clip_start"], meta["clip_end"], title=row.title or "", hook=meta.get("clip_hook") or "",
                     reason=meta.get("clip_reason") or "", score=meta.get("clip_score") or 0.0,
                     kind=meta.get("clip_kind", "visual"), description=meta.get("clip_description") or "",
-                    tags=tuple(meta.get("clip_tags") or ()),
+                    tags=tuple(meta.get("clip_tags") or ()), by_ai=bool(meta.get("clip_by_ai")),
                 )
-                view = _clip_view(row.id, row.transformed_path, row.title, float(row.duration_sec or 0), moment)
+                view = _clip_view(row.id, row.transformed_path, row.title, float(row.duration_sec or 0), moment,
+                                  bool(meta.get("clip_ai_used")))
                 earlier.append(_EarlierClip(row.source_id, moment, row.status, view, meta.get("clip_job"),
                                             row.upload_interrupted))
         return earlier
@@ -124,11 +126,13 @@ def _existing_row(src: SourceVideo, moment: Moment) -> tuple[Optional[VideoStatu
             "path": path, "exists": bool(path and os.path.exists(path)),
             "title": row.title, "duration": row.duration_sec,
             "upload_interrupted": row.upload_interrupted,
+            "ai_used": bool((row.meta or {}).get("clip_ai_used")),
         }
 
 
 def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, language: str,
-               auto_queue: bool, credit: str = "", job_id: Optional[str] = None) -> tuple[str, VideoStatus]:
+               auto_queue: bool, credit: str = "", job_id: Optional[str] = None,
+               ai_used: bool = False) -> tuple[str, VideoStatus]:
     """Record a finished render without undoing anything a person decided."""
     now = datetime.now(timezone.utc)
     description = f"{moment.description or src.description[:2000]} {credit}".strip()
@@ -145,7 +149,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                 video.transformed_path = path
                 video.duration_sec = int(round(duration))
                 video.description = description
-                video.meta = {**(video.meta or {}), "llm_description": written}
+                video.meta = {**(video.meta or {}), "llm_description": written, "clip_ai_used": ai_used}
             return video.id, video.status
         if video is None:
             video = Video(source=src.source, source_id=_clip_id(src, moment))
@@ -176,6 +180,8 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_tags": list(moment.tags),
             "clip_parent": src.source_id,
             "clip_job": job_id or (video.meta or {}).get("clip_job"),
+            "clip_by_ai": moment.by_ai,
+            "clip_ai_used": ai_used,
             "llm_title": moment.title,
             "llm_description": written,
             **({"mock": True} if src.mock else {}),
@@ -195,6 +201,12 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
     Never raises for a bad input or a failed clip, and keeps any clips already
     made. Only :class:`Interrupted` escapes, because shutting down is not a failure.
     """
+    with ai.job_scope() as ai_state:
+        return _clip_source(source, count, auto_queue, progress, job_id, ai_state)
+
+
+def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Optional[bool],
+                 progress: Optional[Progress], job_id: Optional[str], ai_state: ai.JobState) -> dict:
     from tasks.pipeline import generate_metadata_for_video
 
     report = progress or (lambda stage: log.info("clipper: %s", stage))
@@ -214,6 +226,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
             "language": language,
             # Enough for a "more clips" button: it only has to ask again with this job's source.
             "asked": count, "made": made, "earlier": from_earlier_jobs, "more_possible": more_left(),
+            # Whether the AI really did the work, not whether it is installed.
+            "ai_used": bool(clips) and all(clip["ai_used"] for clip in clips),
         }
         if error:
             result["error"] = error
@@ -222,6 +236,15 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
     def warn(message: str) -> None:
         warnings.append(message)
         log.warning("clipper: %s", message)
+
+    def ai_fell_back(consequence: str) -> None:
+        """Say why the AI gave nothing. The owner cannot otherwise tell its edit from a fallback."""
+        if ai.available():
+            message = f"{consequence}: {ai_state.problem or 'the reply from the AI could not be used'}"
+        else:
+            message = "OpenCode is not installed, so this job ran on rules: measured picks, plain edits and no B-roll"
+        if message not in warnings:
+            warn(message)
 
     def stopped_early(reason: str) -> dict:
         # A job with clips finishes as done, and the job card only shows warnings on those.
@@ -325,9 +348,13 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
         if len(moments) < wanted:
             shortfall = f"found {len(moments)} new, rather than the {wanted} asked for"
             if left_after(moments):
-                warn(f"{shortfall}: picking only found that many, and asking again can give more")
+                picker = "the AI" if moments and all(moment.by_ai for moment in moments) else "picking"
+                warn(f"{shortfall}: {picker} only found that many, and asking again can give more")
             else:
                 warn(f"{shortfall}: the rest of this video is already used or has nothing to cut")
+
+        if not all(moment.by_ai for moment in moments):
+            ai_fell_back("moments were picked by rules, so trying again later may do better")
 
         # The pickers were told what to avoid. This is the last check that nothing nearly identical goes out twice.
         restored_ids = {_clip_id(src, moment) for moment in restoring}
@@ -372,7 +399,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
             if status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING) and saved["exists"]:
                 # Someone chose this exact file. Keep it rather than swap in a new render.
                 statuses.append(status)
-                clips.append(_clip_view(row_id, saved["path"], saved["title"], float(saved["duration"] or 0), moment))
+                clips.append(_clip_view(row_id, saved["path"], saved["title"], float(saved["duration"] or 0), moment,
+                                        saved["ai_used"]))
                 continue
 
             report(f"rendering clip {number} of {len(fresh)}")
@@ -381,6 +409,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
                 edit = (build_edit(moment, words, title=src.title, source_end=info.duration,
                                    next_shot_after=signals.next_shot_after)
                         if moment.kind == "speech" else None)
+                if edit and not edit.ai_used:
+                    ai_fell_back("some clips got a plain edit with no B-roll")
                 if edit:
                     for message in attach_stock(edit, stock):
                         if message not in warnings:
@@ -397,11 +427,12 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
                 credit = ""
                 if edit and edit.cutaways:
                     credit = credit_line((c.clip.author for c in edit.cutaways), edit.cutaways[0].clip.provider)
+                ai_used = moment.by_ai and (edit is None or edit.ai_used)
                 restored = _clip_id(src, moment) in restored_ids
                 # A restored clip stays with the job that made it, or a restart here would count it as owed.
                 owner = None if restored else job_id
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue, credit=credit, job_id=owner)
+                                                    auto_queue=auto_queue, credit=credit, job_id=owner, ai_used=ai_used)
             except Interrupted:
                 raise
             except Exception as exc:
@@ -416,7 +447,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None, auto_
             if not restored:
                 made += 1
                 cut.append(moment)
-            clips.append(_clip_view(video_id, out_path, moment.title, round(plan.duration, 1), moment))
+            clips.append(_clip_view(video_id, out_path, moment.title, round(plan.duration, 1), moment, ai_used))
         if failed and not clips:
             return outcome(False, "every clip failed to render")
         if not clips:
