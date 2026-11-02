@@ -2100,6 +2100,14 @@ def test_a_job_learns_why_the_ai_gave_nothing(tmp_path, monkeypatch):
         assert state.problem == ""
 
 
+def test_opencode_failing_with_nothing_on_stderr_still_reads_well(tmp_path, monkeypatch):
+    binary, _ = _fake_opencode(tmp_path, code=3)
+    monkeypatch.setattr(settings, "opencode_bin", binary)
+    with ai.job_scope() as state:
+        ai.ask("x")
+    assert state.problem == "OpenCode failed"
+
+
 def test_an_error_event_from_opencode_is_named(monkeypatch):
     with ai.job_scope() as state:
         assert ai._text_from_events(json.dumps({"type": "error", "error": "login expired"})) == ""

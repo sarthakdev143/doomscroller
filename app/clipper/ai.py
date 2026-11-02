@@ -145,7 +145,7 @@ def ask(prompt: str, *, files: Sequence[str] = (), model: str = "", timeout: Opt
             return None
     if proc.returncode != 0:
         log.warning("opencode failed: %s", (proc.stderr or "")[-400:])
-        _note(f"OpenCode failed: {' '.join((proc.stderr or '').split())[-200:]}".strip())
+        _note(f"OpenCode failed: {' '.join((proc.stderr or '').split())[-200:]}".rstrip(": "))
         return None
     _note("the AI sent back nothing")
     text = _text_from_events(proc.stdout)
