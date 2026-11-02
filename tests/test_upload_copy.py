@@ -639,6 +639,33 @@ def test_two_publishes_that_both_passed_the_checks_upload_once(tmp_path, uploade
     engine.dispose()
 
 
+def test_an_edit_saved_while_the_draft_is_generating_is_what_uploads(tmp_path, uploader, monkeypatch):
+    video_id = _video(tmp_path, author="bob", meta={})
+    _set_draft(video_id, title="Generated", description="Generated words", tags=["a"], source="fallback")
+    _llm_that_runs(monkeypatch, lambda: _edit(video_id, title="Owner title", description="Owner words", tags=["o"]))
+    assert pipeline.publish_task(video_id)["ok"]
+    upload = uploader.uploads[0]
+    assert upload["title"] == "Owner title" and upload["tags"] == ["o"]
+    assert upload["description"].startswith("Owner words") and "Credit: bob (@bob) on YouTube" in upload["description"]
+    description, edited = _stored_draft(video_id)
+    assert edited and description.startswith("Owner words")
+
+
+def test_an_edit_saved_while_the_draft_is_generating_gets_the_current_credit(tmp_path, monkeypatch):
+    video_id = _video(tmp_path, author="bob", meta={})
+
+    def edit_and_change_the_stock():
+        _edit(video_id, description="Owner words")
+        with session_scope() as db:
+            video = db.get(Video, video_id)
+            video.meta = {**video.meta, "clip_stock_credit": "Stock video from Pexels: Bea."}
+
+    _llm_that_runs(monkeypatch, edit_and_change_the_stock)
+    assert pipeline.generate_metadata_for_video(video_id)["skipped"] == "user-edited draft"
+    description, edited = _stored_draft(video_id)
+    assert edited and description.startswith("Owner words") and "Stock video from Pexels: Bea." in description
+
+
 @pytest.mark.parametrize("status", [
     VideoStatus.PENDING, VideoStatus.APPROVED, VideoStatus.PUBLISHING, VideoStatus.PUBLISHED, VideoStatus.FAILED,
 ])

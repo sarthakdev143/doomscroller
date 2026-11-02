@@ -295,9 +295,9 @@ a description is passed in. An edit that kept the credit is left as written; oth
 end and the owner's words give way if there is no room. After its refusals, `publish_task` claims the video with one
 conditional `UPDATE` to `PUBLISHING`, so a second request or the schedule cannot upload it twice or pay for a second
 draft. Only then does it refresh the draft, on every path, so the Publish button cannot upload a missing or out-of-date
-one. The exception is an unedited draft z-ai
-wrote (`MetadataDraft.source`): asking again costs a call and uploads a title the owner never saw, so that one only has
-its credit checked.
+one. The exception is an unedited draft z-ai wrote (`MetadataDraft.source`): asking again costs a call and uploads a
+title the owner never saw, so that one only has its credit checked. An edit saved while a draft is generating wins,
+because `generate_metadata_for_video` looks for one again before it saves.
 
 **Licences** (`app/licenses.py`). A `SourceVideo` carries `license`, `license_url` and `credit`, in the source's own
 words. yt-dlp fills `license`, and any new source sets them itself; `credit` is exact wording and goes in as written.

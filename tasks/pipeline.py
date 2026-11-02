@@ -496,6 +496,9 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False, keep_llm:
         draft = db.execute(
             select(MetadataDraft).where(MetadataDraft.video_id == video_id)
         ).scalar_one_or_none()
+        # z-ai can take a minute, and the owner may have saved an edit in that time.
+        if keep(draft):
+            return _keep_draft(draft, db.get(Video, video_id))
         if draft is None:
             draft = MetadataDraft(video_id=video_id)
             db.add(draft)
