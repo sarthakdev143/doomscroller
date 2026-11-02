@@ -55,6 +55,11 @@ class Signals:
         score[self.brightness < _DARK_BRIGHTNESS] -= 3
         return score
 
+    def next_shot_after(self, when: float) -> float:
+        """The earliest the next shot can start. The scan rounds a cut to one of its own frames, either way."""
+        step = 1 / _FPS
+        return next((cut - step for cut in self.cuts if cut + step > when), math.inf)
+
     def centre_between(self, start: float, end: float) -> float:
         """Where the subject sits horizontally in a span, from 0 (left) to 1 (right)."""
         # Prefer whole seconds, so a second straddling a cut cannot pull the crop off.

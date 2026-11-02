@@ -438,14 +438,15 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
 
 
 def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "",
-               source_end: Optional[float] = None) -> EditPlan:
+               source_end: float = math.inf, next_shot: float = math.inf) -> EditPlan:
     """Decide the edit for one speech moment. Always returns a usable plan."""
     inside = [w for w in words if w.end > moment.start and w.start < moment.end]
     # Stopping short of the next word, which has no caption here and may open another clip. Its
     # sound starts before its transcribed time, so the room stops at its lead-in, not at the word.
     next_word = next((w.start for w in words if w.start >= moment.end), math.inf)
     before_next = max(inside[-1].end, next_word - LEAD_IN_SEC) if inside else next_word
-    end = min(moment.end + _END_ROOM_SEC, before_next, math.inf if source_end is None else source_end)
+    # Nor may it show the next shot, whose crop nothing has worked out, right before the Short loops.
+    end = min(moment.end + _END_ROOM_SEC, before_next, source_end, max(moment.end, next_shot))
     sentences = build_sentences(inside)
     reply = ai.ask_json(_edit_prompt(sentences, title)) if sentences else None
     keep = _reply_keep(reply, sentences)

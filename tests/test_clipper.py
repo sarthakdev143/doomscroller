@@ -676,6 +676,44 @@ def test_an_edit_that_drops_the_last_sentence_also_stops_before_its_lead_in():
     assert timeline.edit_segments(words, [0], 0.12)[-1][1] == pytest.approx(1.39, abs=1 / 60)
 
 
+def test_room_after_a_moment_stops_before_the_next_shot(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    end = words[-1].end + 0.1
+    edit = build_edit(Moment(10.0, end), words, next_shot=end + 0.1)
+    assert edit.segments[-1][1] == pytest.approx(end + 0.1, abs=1 / 60)
+
+
+def test_a_shot_about_to_change_costs_the_room_and_nothing_more(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    end = words[-1].end + 0.1
+    edit = build_edit(Moment(10.0, end), words, next_shot=end - 2.0)
+    assert edit.segments[-1][1] == pytest.approx(end, abs=1 / 60)
+
+
+@pytest.mark.parametrize("when,shot", [(19.0, 19.75), (20.1, 19.75), (20.24, 19.75), (20.26, 29.75), (31.0, float("inf"))])
+def test_next_shot_allows_for_the_scan_reporting_a_cut_late_or_early(when, shot):
+    assert _signals(cuts=[20.0, 30.0]).next_shot_after(when) == shot
+
+
+def test_job_keeps_the_room_inside_the_shot_the_moment_ends_on(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    seen = {}
+
+    def fake_edit(moment, words, *, title="", source_end=None, next_shot=None):
+        seen.update(source_end=source_end, next_shot=next_shot)
+        return None
+
+    monkeypatch.setattr(job, "build_edit", fake_edit)
+    monkeypatch.setattr(job, "analyse", lambda path, info: _signals(cuts=[50.0, 90.0]))
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: [Moment(60, 80, title="Clip", kind="speech")])
+    job.clip_source(_source(tmp_path, "next-shot"))
+    assert seen == {"source_end": INFO.duration, "next_shot": 89.75}
+
+
 def test_room_after_a_moment_stops_at_the_end_of_the_source(monkeypatch):
     from app.clipper.edit import build_edit
     _edit_reply(monkeypatch, None)

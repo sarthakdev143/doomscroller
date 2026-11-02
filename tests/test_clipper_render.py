@@ -687,6 +687,29 @@ def test_the_next_sentence_is_not_heard_at_the_end_of_a_clip(tmp_path, monkeypat
     assert max(levels[-2:]) < body - 25, f"{levels} against {body}"
 
 
+@pytest.mark.parametrize("after_word", [0.11, 0.15, 0.22, 0.28])
+def test_room_after_the_last_word_shows_no_frame_of_the_next_shot(tmp_path, monkeypatch, after_word):
+    """Just before a Short loops, a few frames of another shot read as a mistake. Offsets span the scan's 4 fps grid."""
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
+    source = tmp_path / "cut.mp4"
+    words = [Word("word.", round(1.0 + i * 0.4, 2), round(1.35 + i * 0.4, 2), 0.99) for i in range(30)]
+    last_end = words[-1].end
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x202020:s=1080x1920:r=30:d={last_end + after_word:.3f}",
+                    "-f", "lavfi", "-i", "color=c=0xE0E0E0:s=1080x1920:r=30:d=8", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=20",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source)], check=True, capture_output=True)
+    info = probe(str(source))
+    signals = analyse(str(source), info)
+    moment = Moment(1.0, last_end + 0.1, kind="speech")
+    edit = build_edit(moment, words + [Word("next", last_end + 0.9, last_end + 1.2, 0.99)], source_end=info.duration,
+                      next_shot=signals.next_shot_after(moment.end))
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, signals, moment, words, str(out), edit=edit)
+    _assert_valid(str(out), plan.duration)
+    frames = _still_frames(out)
+    assert frames[:, 300:500].mean(axis=(1, 2)).max() < 100, "the talk's own dark shot, right up to the last frame"
+
+
 def test_black_bars_baked_into_stock_footage_do_not_reach_the_frame(tmp_path, monkeypatch):
     """A letterboxed file, through the real check and the real render."""
     from app.clipper import broll
