@@ -3315,6 +3315,51 @@ def test_auto_approve_leaves_clips_for_review(tmp_path, monkeypatch):
         assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
 
 
+def _auto_approve_runs(monkeypatch):
+    monkeypatch.setattr(settings, "auto_approve", True)
+    monkeypatch.setattr(settings, "auto_approve_veto_hours", 0)
+    monkeypatch.setattr(settings, "target_languages", '["en"]')
+    return scheduler.auto_approve_job()
+
+
+def _still_waiting(result):
+    with session_scope() as db:
+        video = db.get(Video, result["clips"][0]["id"])
+        assert video.status == VideoStatus.PENDING
+        assert "auto_rejected" not in video.meta
+
+
+@pytest.mark.parametrize("transcript", [
+    _speech(language="hi"),
+    Transcript(words=[Word("la", 10.0 + i, 10.3 + i, 0.4) for i in range(6)], language="hi", duration=120.0),
+], ids=["speech", "a-few-stray-words"])
+def test_auto_approve_does_not_reject_a_clip_the_job_said_waits_for_review(tmp_path, monkeypatch, transcript):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: transcript)
+    result = job.clip_source(_source(tmp_path, f"held-{len(transcript.words)}"), auto_queue=True)
+    assert result["language"] == "hi" and any("review" in w for w in result["warnings"])
+    outcome = _auto_approve_runs(monkeypatch)
+    assert outcome["reasons"].get("clip awaits review", 0) >= 1
+    _still_waiting(result)
+
+
+def test_auto_approve_does_not_reject_a_clip_with_no_known_language(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _transcription_fails(monkeypatch, transcribe.TranscribeError("Deepgram returned 503"))
+    result = job.clip_source(_source(tmp_path, "unknownlang"), auto_queue=True)
+    monkeypatch.setattr(settings, "allow_unknown_language", False)
+    _auto_approve_runs(monkeypatch)
+    _still_waiting(result)
+
+
+def test_auto_approve_leaves_even_a_flagged_clip_to_a_person(tmp_path, monkeypatch):
+    # Only a person can send it on, and a rejected clip takes its footage out of later runs.
+    _stub_pipeline(monkeypatch, [Moment(10, 40, title="Why casino math beats you", kind="visual")])
+    result = job.clip_source(_source(tmp_path, "flagged"))
+    _auto_approve_runs(monkeypatch)
+    _still_waiting(result)
+
+
 @pytest.mark.parametrize("status", [
     VideoStatus.REJECTED, VideoStatus.APPROVED, VideoStatus.TRANSFORMED,
     VideoStatus.PUBLISHING, VideoStatus.PUBLISHED,

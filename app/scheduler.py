@@ -212,9 +212,11 @@ def auto_approve_job() -> dict:
             ).scalars().all()
 
             for video in rows:
-                # Clips have no views to judge, and CLIP_AUTO_QUEUE is the switch for skipping review.
-                # They come before the filters, which read the source's description: a sponsor
-                # line in the owner's own video must not make a clip vanish.
+                # A person decides every clip: it has no views to judge, the job may have told
+                # the owner it waits for review, and only a person can send it on from here.
+                # CLIP_AUTO_QUEUE is the switch for skipping review. This comes before the filters,
+                # which read the source's description: a sponsor line in the owner's own video
+                # must not make a clip vanish.
                 if (video.meta or {}).get("clip_rendered"):
                     note("clip awaits review")
                     continue
