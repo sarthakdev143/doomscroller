@@ -114,6 +114,16 @@ def test_description_carries_credit_and_link():
     assert "@@" not in md.description
 
 
+@pytest.mark.parametrize("platform,name", [
+    ("youtube", "YouTube"), ("tiktok", "TikTok"), ("snapchat", "Snapchat"), ("vimeo", "Vimeo"), ("nasa", "NASA"),
+])
+def test_platform_names_are_spelled_properly(platform, name):
+    credited = compose(title="T", description="B", keywords=[], author="bob", platform=platform)
+    assert f"on {name}" in credited.description
+    unnamed = compose(title="T", description="B", keywords=[], platform=platform, require_credit=True)
+    assert f"Originally posted on {name}" in unnamed.description
+
+
 def test_description_has_hashtags_and_shorts_tag():
     md = compose(title="T", description="Body", keywords=["dance", "pets"])
     assert "#Shorts" in md.description
