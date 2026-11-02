@@ -1878,6 +1878,18 @@ def test_single_video_is_downloaded_and_its_age_refreshed(tmp_path, monkeypatch)
     assert video.stat().st_mtime > 1000
 
 
+def test_download_enables_the_js_runtimes_this_machine_has(tmp_path, monkeypatch):
+    monkeypatch.setattr(ingest.shutil, "which", lambda name: "/bin/node" if name == "node" else None)
+    options = ingest._ydl_options(tmp_path)
+    assert options["js_runtimes"] == {"node": {}}
+    assert options["logger"] is ingest.log
+
+
+def test_download_leaves_yt_dlps_default_when_no_runtime_is_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(ingest.shutil, "which", lambda name: None)
+    assert "js_runtimes" not in ingest._ydl_options(tmp_path)
+
+
 def _refusing_ydl(monkeypatch, message):
     class Refused:
         def __init__(self, options):
