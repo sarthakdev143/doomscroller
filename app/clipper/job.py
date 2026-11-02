@@ -20,7 +20,7 @@ from app.models import ClipJob, Video, VideoStatus
 from . import ai
 from .broll import StockSession, credit_line
 from .edit import attach_stock, build_edit
-from .ingest import IngestError, SourceVideo, fetch, too_short
+from .ingest import IngestError, SourceVideo, fetch, too_short, will_download
 from .media import Interrupted, MediaError, probe, require_space, require_tools
 from .moments import Moment, clashes, pick_speech, pick_visual, rank_windows, speech_left
 from .render import HEIGHT, WIDTH, render_moment
@@ -256,8 +256,12 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
     try:
         require_tools()
         _require_disk_space()
-        report("downloading")
-        src = source if isinstance(source, SourceVideo) else fetch(source)
+        if isinstance(source, SourceVideo):
+            src = source
+        else:
+            if will_download(source):
+                report("downloading the video")
+            src = fetch(source)
         label = src.title or src.path
         info = probe(src.path)
         if info.duration < settings.clip_source_min_sec:
@@ -279,7 +283,8 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
             return outcome(False, "this job has nothing left to make: its clips have all been rejected or published. "
                                   "Paste the video again for new ones.")
 
-        report("transcribing")
+        if info.has_audio and settings.deepgram_api_key:
+            report("transcribing with Deepgram")
         transcript = None
         try:
             transcript = transcribe(src.path, info)
@@ -310,10 +315,10 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
         if info.has_audio and transcript is None and not settings.deepgram_api_key:
             warn("DEEPGRAM_API_KEY is not set, so speech gets no captions")
 
-        report("analysing")
+        report("measuring motion and sound")
         signals = analyse(src.path, info)
 
-        report("picking moments")
+        report("AI picking moments" if ai.can_ask() else "picking moments")
         moments: list[Moment] = []
         if speech and wanted > 0:
             used = [old.moment for old in earlier]
@@ -388,16 +393,22 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
 
             # Outside the per-clip try: every later clip would pay for an AI edit and fail the same way.
             _require_disk_space()
-            report(f"rendering clip {number} of {len(fresh)}")
+            which = f"clip {number} of {len(fresh)}"
             out_path = str(out_dir / f"{int(moment.start)}_{int(moment.end)}.mp4")
             try:
-                edit = build_edit(moment, words, title=src.title) if moment.kind == "speech" else None
+                edit = None
+                if moment.kind == "speech":
+                    report(f"AI editing {which}" if ai.can_ask() else f"editing {which}")
+                    edit = build_edit(moment, words, title=src.title)
                 if edit and not edit.ai_used:
                     ai_fell_back("some clips got a plain edit with no B-roll")
                 if edit:
+                    if edit.cutaways:
+                        report(f"finding B-roll for {which}")
                     for message in attach_stock(edit, stock):
                         if message not in warnings:
                             warn(message)
+                report(f"rendering {which}")
                 try:
                     plan = render_moment(src.path, info, signals, moment, words, out_path, edit=edit)
                 except MediaError as exc:
