@@ -344,16 +344,20 @@ def update_metadata(video_id: str, body: dict, db: Session = Depends(get_db)) ->
     v = db.get(Video, video_id)
     if v is None:
         raise HTTPException(status_code=404, detail="video not found")
-    md = db.execute(
-        select(MetadataDraft).where(MetadataDraft.video_id == video_id)
-    ).scalar_one_or_none()
+    from tasks.pipeline import generate_metadata_for_video, with_credit
+
+    draft_query = select(MetadataDraft).where(MetadataDraft.video_id == video_id)
+    md = db.execute(draft_query).scalar_one_or_none()
+    if md is None and not {"title", "description", "tags"} <= body.keys():
+        # Saving one field must not blank the others, which publishing would then keep as edited.
+        generate_metadata_for_video(video_id)
+        md = db.execute(draft_query).scalar_one_or_none()
     if md is None:
         md = MetadataDraft(video_id=video_id, title="", description="", tags=[])
         db.add(md)
     if "title" in body:
         md.title = metadata.youtube_title(body["title"])
     if "description" in body:
-        from tasks.pipeline import with_credit
         md.description = with_credit(body["description"], v)
     if "tags" in body and isinstance(body["tags"], list):
         md.tags = metadata.youtube_tags(body["tags"])[:15]
