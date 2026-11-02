@@ -31,6 +31,7 @@ from .transcribe import Word
 
 log = logging.getLogger(__name__)
 
+RULE_BASED = "rule-based"
 _SENTENCE_END = (".", "?", "!")
 _CLOSERS = "\"')]}\u201d\u2019"
 # Periods that do not end a sentence. "no." stays out: it usually ends one.
@@ -148,6 +149,11 @@ def clean_tags(raw: object) -> tuple[str, ...]:
 def clashes(a: Moment, b: Moment) -> bool:
     """Whether two clips share any source time. Merely touching is fine."""
     return min(a.end, b.end) - max(a.start, b.start) > 0
+
+
+def _same_clip(a: Moment, b: Moment) -> bool:
+    """Clips are told apart by their whole seconds."""
+    return (int(a.start), int(a.end)) == (int(b.start), int(b.end))
 
 
 def _used_sentences(sentences: Sequence[Sentence], exclude: Sequence[Moment]) -> set[int]:
@@ -307,7 +313,7 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
             start=a, end=b,
             title=clean_title(sentences[first].text),
             hook=clean_hook(sentences[first].text),
-            reason="rule-based: strong opening line and delivery",
+            reason=f"{RULE_BASED}: strong opening line and delivery",
             score=_opening_strength(sentences[first].text) + 0.5 * energy + finished,
             kind="speech",
         ))
@@ -315,18 +321,24 @@ def _rule_based_speech(sentences: Sequence[Sentence], words: Sequence[Word], sig
 
 
 def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: str = "",
-                exclude: Sequence[Moment] = ()) -> list[Moment]:
-    """The best moments, leaving out any footage in ``exclude``."""
+                exclude: Sequence[Moment] = (), rejected: Sequence[Moment] = ()) -> list[Moment]:
+    """The best moments, leaving out any footage in ``exclude``.
+
+    ``rejected`` is what the rules cut and someone turned down. The AI may find a better cut of that
+    footage, though not the same clip. The rules leave it out, or they would only pick it again.
+    """
     sentences = build_sentences(words)
     used = _used_sentences(sentences, exclude)
     if len(used) == len(sentences):
         return []
     reply = ai.ask_json(_speech_prompt(sentences, count, title, used), timeout=settings.clip_ai_pick_timeout_sec)
-    moments = _dedupe(_moments_from_reply(reply, sentences, words, signals.duration, used, exclude), count)
+    picked = _moments_from_reply(reply, sentences, words, signals.duration, used, exclude)
+    moments = _dedupe([m for m in picked if not any(_same_clip(m, old) for old in rejected)], count)
     if moments:
         return moments
     log.info("moments: AI gave no usable clips; using rule-based picking")
-    return _rule_based_speech(sentences, words, signals, count, used, exclude)
+    barred = [*exclude, *rejected]
+    return _rule_based_speech(sentences, words, signals, count, _used_sentences(sentences, barred), barred)
 
 
 def speech_left(words: Sequence[Word], limit: float, exclude: Sequence[Moment]) -> bool:

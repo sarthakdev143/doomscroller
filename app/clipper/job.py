@@ -64,6 +64,13 @@ def _clip_view(video_id: str, path: str, title: str, duration: float, moment: Mo
     }
 
 
+def _cut_quality(kind: str, by_ai: bool) -> int:
+    """Motion cuts, then speech cut by rules, then speech the AI really picked and edited."""
+    if kind != "speech":
+        return 0
+    return 2 if by_ai else 1
+
+
 @dataclass(frozen=True)
 class _EarlierClip:
     clip_id: str
@@ -87,11 +94,21 @@ class _EarlierClip:
         """Someone may still want this clip, and its file has gone. An interrupted upload waits for Retry instead."""
         return self.in_play and not self.on_disk and not self.upload_interrupted
 
+    def blocks(self, kind: str, by_ai: bool = False) -> bool:
+        """Whether this clip rules out a new clip of its footage. A rejected one counts: that footage was seen.
+
+        Not for a better kind of cut. Motion cuts through a talk during a Deepgram outage, a rule-based
+        pick, or an AI pick whose edit fell back, say nothing about what a proper cut of the same footage would be.
+        """
+        if self.status != VideoStatus.REJECTED:
+            return True
+        return _cut_quality(kind, by_ai) <= _cut_quality(self.moment.kind, self.view["ai_used"])
+
 
 def _earlier_clips(src: SourceVideo) -> list[_EarlierClip]:
-    """Clips already made from this source. A rejected one counts: that footage was seen.
+    """Clips already made from this source.
 
-    So does an interrupted upload, which may be on the channel. Any other failure is not a clip.
+    An interrupted upload counts, because it may be on the channel. Any other failure is not a clip.
     """
     with session_scope() as db:
         rows = db.execute(
@@ -332,21 +349,22 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
         report("AI picking moments" if ai.can_ask() else "picking moments")
         moments: list[Moment] = []
         if speech and wanted > 0:
-            used = [old.moment for old in earlier]
-            moments = pick_speech(words, signals, count=wanted, title=src.title, exclude=used)
+            used = [old.moment for old in earlier if old.blocks("speech", by_ai=True)]
+            rejected = [old.moment for old in earlier if old.blocks("speech") and not old.blocks("speech", by_ai=True)]
+            moments = pick_speech(words, signals, count=wanted, title=src.title, exclude=used, rejected=rejected)
             # Once speech clips exist, motion cuts would only go through the sentences that are left.
             if not moments and not any(old.moment.kind == "speech" for old in earlier):
                 warn("too little continuous speech for a speech clip, so cutting on motion and sound instead")
                 speech = False
         if not speech and wanted > 0:
             moments = pick_visual(src.path, info, signals, count=wanted, title=src.title,
-                                  exclude=[old.moment for old in earlier])
+                                  exclude=[old.moment for old in earlier])  # no cut is worse than motion
         kind = "speech" if speech else "visual"
         cut: list[Moment] = []
 
         def left_after(taken: Sequence[Moment]) -> bool:
             """Whether asking again would really give something, even with only the rules to ask."""
-            barred = [*(old.moment for old in earlier), *taken]
+            barred = [*(old.moment for old in earlier if old.blocks(kind)), *taken]
             return speech_left(words, signals.duration, barred) if speech else bool(rank_windows(signals, 1, barred))
 
         more_left = lambda: left_after(cut)
@@ -379,7 +397,7 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
             if _clip_id(src, moment) in restored_ids:
                 continue
             repeat = next((old.clip_id for old in earlier if old.clip_id != _clip_id(src, moment)
-                           and clashes(moment, old.moment)), None)
+                           and clashes(moment, old.moment) and old.blocks(moment.kind, moment.by_ai)), None)
             if repeat:
                 warn(f"skipped {moment.start:.1f}-{moment.end:.1f}s: it repeats clip {repeat}")
             else:
@@ -454,8 +472,13 @@ def _clip_source(source: str | SourceVideo, count: Optional[int], auto_queue: Op
                 restored = _clip_id(src, moment) in restored_ids
                 # A restored clip stays with the job that made it, or a restart here would count it as owed.
                 owner = None if restored else job_id
+                # Someone turned this footage down once, so a new cut of it goes back to them first.
+                seen_before = any(old.status == VideoStatus.REJECTED and clashes(moment, old.moment) for old in earlier)
+                if seen_before and auto_queue:
+                    warn(f"clip {number} covers footage rejected earlier, so it waits for review")
                 video_id, saved_status = _save_clip(src, moment, out_path, plan.duration, language=language,
-                                                    auto_queue=auto_queue, credit=credit, job_id=owner, ai_used=ai_used)
+                                                    auto_queue=auto_queue and not seen_before, credit=credit,
+                                                    job_id=owner, ai_used=ai_used)
             except Interrupted:
                 raise
             except Exception as exc:
