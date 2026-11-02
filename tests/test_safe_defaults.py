@@ -16,11 +16,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import logging_config, scheduler
+from app.clipper import job as clip_job
+from app.clipper.ingest import SourceVideo
+from app.clipper.moments import Moment
 from app.config import Settings, settings
 from app.db import init_db, session_scope
 from app.main import app
 from app.models import Video, VideoStatus
-from app.publishers import MockPublisher, YouTubePublisher, get_publisher
+from app.publishers import MockPublisher, PublishResult, YouTubePublisher, get_publisher
 from tasks import pipeline
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -161,6 +164,19 @@ def _ready_row(tmp_path, **meta) -> str:
         return video.id
 
 
+def _empty_queue(monkeypatch) -> None:
+    """Nothing else in the shared test database, and no pacing delays."""
+    init_db()
+    with session_scope() as db:
+        db.query(Video).filter(Video.status.in_(
+            (VideoStatus.PENDING, VideoStatus.APPROVED, VideoStatus.TRANSFORMED)
+        )).delete()
+    monkeypatch.setattr(settings, "auto_publish", True)
+    monkeypatch.setattr(settings, "upload_jitter_minutes", 0)
+    monkeypatch.setattr(settings, "uploads_per_day", 1000)
+    monkeypatch.setattr(settings, "use_llm_metadata", False)
+
+
 def test_only_use_mock_selects_the_mock_publisher(monkeypatch):
     monkeypatch.setattr(settings, "use_mock", True)
     assert isinstance(get_publisher(), MockPublisher)
@@ -219,14 +235,8 @@ def test_mock_mode_still_fakes_uploads_for_mock_rows(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("meta", [{"clip_rendered": True}, {}])
 def test_a_real_video_does_not_jam_the_mock_mode_queue(tmp_path, monkeypatch, meta):
-    init_db()
-    with session_scope() as db:
-        db.query(Video).filter(Video.status == VideoStatus.TRANSFORMED).delete()
+    _empty_queue(monkeypatch)
     monkeypatch.setattr(settings, "use_mock", True)
-    monkeypatch.setattr(settings, "auto_publish", True)
-    monkeypatch.setattr(settings, "upload_jitter_minutes", 0)
-    monkeypatch.setattr(settings, "uploads_per_day", 1000)
-    monkeypatch.setattr(settings, "use_llm_metadata", False)
     real = _ready_row(tmp_path, **meta)
     mock_row = _ready_row(tmp_path, mock=True)
 
@@ -259,3 +269,305 @@ def test_oauth_script_says_what_happens_next(tmp_path, monkeypatch, capsys):
     assert (tmp_path / "secrets" / "youtube_token.json").exists()
     assert "upload automatically" not in out
     assert "press Publish" in out and "AUTO_PUBLISH" in out
+
+
+# ---------------------------------------------------------------- fake rows
+def _fake_row(tmp_path, status=VideoStatus.PENDING, **fields) -> str:
+    """A row as the mock scraper writes it: stored under a real platform's name."""
+    init_db()
+    path = tmp_path / f"{uuid.uuid4().hex}.mp4"
+    path.write_bytes(b"\0" * 2000)
+    with session_scope() as db:
+        video = Video(source="snapchat", source_id=uuid.uuid4().hex, source_url="https://example.com/snapchat/x",
+                      author="khaby.lame", title="Reading my old code be like", status=status,
+                      local_path=str(path), meta={"mock": True, "seed_handle": "@khaby.lame"}, **fields)
+        db.add(video)
+        db.flush()
+        return video.id
+
+
+@pytest.fixture()
+def real_mode(monkeypatch):
+    """A connected channel, with every upload captured instead of sent."""
+    uploads = []
+
+    def upload(self, **kwargs):
+        uploads.append(kwargs)
+        return PublishResult(video_id="REALID", status="uploaded", raw={})
+
+    monkeypatch.setattr(YouTubePublisher, "upload", upload)
+    monkeypatch.setattr(settings, "use_mock", False)
+    return uploads
+
+
+def test_publish_refuses_a_fake_row_outside_mock_mode(tmp_path, real_mode):
+    video_id = _ready_row(tmp_path, mock=True)
+    outcome = pipeline.publish_task(video_id)
+    assert outcome["ok"] is False and "mock" in outcome["error"].lower()
+    assert real_mode == []
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        # Left in the queue it would sit at the front and block every real upload.
+        assert video.status == VideoStatus.REJECTED
+        assert video.youtube_video_id is None
+
+
+def test_publish_still_uploads_a_real_row(tmp_path, real_mode):
+    video_id = _ready_row(tmp_path, clip_rendered=True)
+    assert pipeline.publish_task(video_id)["ok"] is True
+    assert len(real_mode) == 1
+    with session_scope() as db:
+        assert db.get(Video, video_id).youtube_video_id == "REALID"
+
+
+def test_transform_refuses_a_fake_row_outside_mock_mode(tmp_path, real_mode, monkeypatch):
+    monkeypatch.setattr(pipeline, "get_transformer", lambda: pytest.fail("fake row was rendered"))
+    video_id = _fake_row(tmp_path, status=VideoStatus.APPROVED)
+    outcome = pipeline.transform_task(video_id)
+    assert outcome["ok"] is False and "mock" in outcome["error"].lower()
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.REJECTED
+        assert video.transformed_path is None
+
+
+def test_transform_never_invents_a_black_clip_outside_mock_mode(real_mode, monkeypatch):
+    init_db()
+    monkeypatch.setattr(pipeline, "_ensure_mock_input", lambda _: pytest.fail("made up a source file"))
+    with session_scope() as db:
+        video = Video(source="snapchat", source_id=uuid.uuid4().hex, source_url="https://x", title="Real",
+                      status=VideoStatus.APPROVED, meta={})
+        db.add(video)
+        db.flush()
+        video_id = video.id
+    assert pipeline.transform_task(video_id)["ok"] is False
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.FAILED
+        assert "missing" in video.error
+
+
+def test_transform_accepts_fake_rows_in_mock_mode(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "use_mock", True)
+    video_id = _fake_row(tmp_path, status=VideoStatus.APPROVED)
+    pipeline.transform_task(video_id)
+    with session_scope() as db:
+        assert db.get(Video, video_id).status != VideoStatus.REJECTED
+
+
+@pytest.mark.parametrize("youtube_id", [None, "MOCK_abc123"])
+@pytest.mark.parametrize("status", [s for s in VideoStatus if s != VideoStatus.REJECTED])
+def test_startup_rejects_fake_rows_in_every_state(tmp_path, real_mode, status, youtube_id):
+    video_id = _fake_row(tmp_path, status=status, youtube_video_id=youtube_id)
+    with TestClient(app):
+        pass
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == VideoStatus.REJECTED
+        assert "mock" in video.meta["rejected_reason"].lower()
+        assert video.meta["seed_handle"] == "@khaby.lame", "the rest of the row's history stays"
+
+
+def test_startup_keeps_a_fake_row_that_really_reached_youtube_visible(tmp_path, real_mode, caplog):
+    video_id = _fake_row(tmp_path, status=VideoStatus.PUBLISHED, youtube_video_id="dQw4w9WgXcQ")
+    with caplog.at_level("WARNING", logger="tasks.pipeline"):
+        pipeline.reject_mock_rows()
+    assert "dQw4w9WgXcQ" in caplog.text
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        # The dashboard links to YouTube only from PUBLISHED, and "refused" would be untrue.
+        assert video.status == VideoStatus.PUBLISHED
+        assert video.error is None
+        assert video.youtube_video_id == "dQw4w9WgXcQ"
+
+
+# Nothing writes these, but none of them is the marker, so every path must call them real.
+NOT_THE_MARKER = [{"mock": False}, {"mock": None}, {"mock": 0}, {"mock": 1}, {"mock": "false"}, {"mock": "0"},
+                  {"mock": "true"}]
+
+
+@pytest.mark.parametrize("meta", NOT_THE_MARKER)
+def test_publish_reads_the_marker_the_way_the_sweep_does(tmp_path, real_mode, meta):
+    video_id = _ready_row(tmp_path, **meta)
+    assert pipeline.publish_task(video_id)["ok"] is True
+    assert len(real_mode) == 1
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.PUBLISHED
+
+
+@pytest.mark.parametrize("meta", NOT_THE_MARKER)
+def test_transform_reads_the_marker_the_way_the_sweep_does(tmp_path, real_mode, monkeypatch, meta):
+    class Transformer:
+        def transform(self, _input, output, _recipe, plan=None):
+            Path(output).write_bytes(b"\0" * 2000)
+
+    monkeypatch.setattr(pipeline, "get_transformer", lambda: Transformer())
+    monkeypatch.setattr(pipeline, "_ffmpeg_available", lambda: True)
+    video_id = _fake_row(tmp_path, status=VideoStatus.APPROVED, width=1080, height=1920)
+    with session_scope() as db:
+        db.get(Video, video_id).meta = dict(meta)
+    assert pipeline.transform_task(video_id)["ok"] is True
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.TRANSFORMED
+
+
+@pytest.mark.parametrize("meta", [{}, {"clip_rendered": True}, {"seed_handle": "@a"}, *NOT_THE_MARKER])
+@pytest.mark.parametrize("status", [VideoStatus.PENDING, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHED])
+def test_startup_never_touches_a_real_row(real_mode, meta, status):
+    init_db()
+    curated = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    with session_scope() as db:
+        # Even one that reads as fake to a person. Only the marker counts.
+        video = Video(source="mock", source_id=uuid.uuid4().hex, source_url="https://example.com/mock",
+                      title="Mock interview tips", status=status, curated_at=curated, meta=dict(meta))
+        db.add(video)
+        db.flush()
+        video_id = video.id
+    with TestClient(app):
+        pass
+    with session_scope() as db:
+        video = db.get(Video, video_id)
+        assert video.status == status
+        assert video.error is None
+        assert dict(video.meta) == meta
+        assert video.curated_at.replace(tzinfo=timezone.utc) == curated
+
+
+def test_startup_leaves_fake_rows_alone_in_mock_mode(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "use_mock", True)
+    video_id = _fake_row(tmp_path)
+    with TestClient(app):
+        pass
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.PENDING
+
+
+def test_rejecting_fake_rows_again_changes_nothing(tmp_path, real_mode):
+    video_id = _fake_row(tmp_path)
+    assert pipeline.reject_mock_rows() >= 1
+    with session_scope() as db:
+        first = db.get(Video, video_id).curated_at
+    assert pipeline.reject_mock_rows() == 0
+    with session_scope() as db:
+        assert db.get(Video, video_id).curated_at == first
+
+
+def test_a_startup_that_cannot_retire_fake_rows_still_starts(monkeypatch):
+    def fail():
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(pipeline, "reject_mock_rows", fail)
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+
+
+def test_a_refused_fake_row_does_not_hold_up_real_uploads(tmp_path, real_mode, monkeypatch):
+    _empty_queue(monkeypatch)
+    fake = _ready_row(tmp_path, mock=True)
+    clip = _ready_row(tmp_path, clip_rendered=True)
+
+    assert scheduler.publish_job()["ok"] is False
+    assert scheduler.publish_job()["ok"] is True
+
+    assert len(real_mode) == 1
+    with session_scope() as db:
+        assert db.get(Video, fake).status == VideoStatus.REJECTED
+        assert db.get(Video, clip).status == VideoStatus.PUBLISHED
+
+
+def test_rows_from_a_default_mode_run_never_reach_the_channel(tmp_path, real_mode, monkeypatch):
+    """The audit's probe: mock rows exist, the owner connects YouTube, every job runs."""
+    _empty_queue(monkeypatch)
+    monkeypatch.setattr(settings, "auto_approve", True)
+    monkeypatch.setattr(settings, "auto_approve_veto_hours", 0)
+    for _ in range(3):
+        _fake_row(tmp_path, views=7_600_000, likes=900_000, shares=50_000, viral_score=0.85, width=1080, height=1920)
+    _ready_row(tmp_path, mock=True)
+
+    scheduler.auto_approve_job()
+    scheduler.transform_job()
+    scheduler.publish_job()
+
+    assert real_mode == []
+
+
+def test_seeding_fake_rows_needs_mock_mode(monkeypatch, capsys):
+    monkeypatch.setattr(settings, "use_mock", False)
+    spec = importlib.util.spec_from_file_location("seed_script", ROOT / "scripts" / "seed.py")
+    seed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seed)
+    monkeypatch.setattr(seed, "MockScraper", lambda: pytest.fail("seeded fake rows outside mock mode"))
+    with pytest.raises(SystemExit) as stopped:
+        seed.main(1)
+    assert stopped.value.code != 0
+    assert "USE_MOCK=true" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- clips of fake rows
+def _rows_by_author(author: str) -> int:
+    with session_scope() as db:
+        return len(db.query(Video).filter(Video.author == author).all())
+
+
+@pytest.mark.parametrize("status", [VideoStatus.PENDING, VideoStatus.REJECTED])
+def test_a_fake_row_cannot_be_chopped_outside_mock_mode(tmp_path, real_mode, monkeypatch, status):
+    # Before any transcription, because a chop would pay Deepgram for the fake clip.
+    monkeypatch.setattr(clip_job, "clip_source", lambda *_, **__: pytest.fail("fake row was clipped"))
+    video_id = _fake_row(tmp_path, status=status)
+    before = _rows_by_author("khaby.lame")
+
+    with TestClient(app) as client:
+        outcome = client.post(f"/videos/{video_id}/chop").json()
+
+    assert outcome["ok"] is False and "mock" in outcome["error"].lower()
+    assert _rows_by_author("khaby.lame") == before
+
+
+@pytest.mark.parametrize("use_mock, meta, marked", [
+    (True, {"mock": True}, True),
+    (True, {}, False),
+    (False, {}, False),
+])
+def test_chopping_passes_the_marker_on_to_the_source(tmp_path, monkeypatch, use_mock, meta, marked):
+    seen = []
+    monkeypatch.setattr(clip_job, "clip_source", lambda src: seen.append(src) or {"ok": True})
+    monkeypatch.setattr(settings, "use_mock", use_mock)
+    video_id = _fake_row(tmp_path)
+    with session_scope() as db:
+        db.get(Video, video_id).meta = meta
+
+    assert clip_job.clip_existing_video(video_id)["ok"] is True
+
+    assert seen[0].mock is marked
+
+
+def _save_clip_of(tmp_path, *, mock: bool) -> str:
+    init_db()
+    path = tmp_path / f"{uuid.uuid4().hex}.mp4"
+    path.write_bytes(b"\0" * 2000)
+    src = SourceVideo(path=str(path), source="snapchat", source_id=uuid.uuid4().hex, mock=mock)
+    video_id, _ = clip_job._save_clip(src, Moment(0, 10), str(path), 10.0, language="", auto_queue=True)
+    return video_id
+
+
+def test_a_clip_of_a_fake_row_cannot_leave_mock_mode(tmp_path, real_mode):
+    video_id = _save_clip_of(tmp_path, mock=True)
+    assert pipeline.publish_task(video_id)["ok"] is False
+    assert real_mode == []
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.REJECTED
+
+
+def test_startup_rejects_a_clip_of_a_fake_row(tmp_path, real_mode):
+    video_id = _save_clip_of(tmp_path, mock=True)
+    with TestClient(app):
+        pass
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.REJECTED
+    assert real_mode == []
+
+
+def test_a_clip_of_a_real_source_carries_no_marker(tmp_path):
+    video_id = _save_clip_of(tmp_path, mock=False)
+    with session_scope() as db:
+        assert "mock" not in db.get(Video, video_id).meta

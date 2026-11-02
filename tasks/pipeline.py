@@ -259,6 +259,66 @@ def _item_view(video: Video) -> ScrapedItem:
     )
 
 
+_MOCK_ROW_NOTE = "mock-mode test data, refused because USE_MOCK is off"
+
+
+def _refuse_mock_row(video: Video) -> dict | None:
+    """Reject a fake row when running for real, and say why. ``None`` if the row may proceed.
+
+    Rejecting rather than just returning, because the jobs take rows oldest first:
+    one left in place would come back every run and hold up the real ones behind it.
+    """
+    if settings.use_mock or not video.is_mock:
+        return None
+    _retire_mock_row(video)
+    return {"ok": False, "error": _MOCK_ROW_NOTE}
+
+
+def _retire_mock_row(video: Video) -> None:
+    video.status = VideoStatus.REJECTED
+    video.curated_at = datetime.now(timezone.utc)
+    video.error = _MOCK_ROW_NOTE
+    video.meta = {**(video.meta or {}), "rejected_reason": _MOCK_ROW_NOTE}
+
+
+def reject_mock_rows() -> int:
+    """Retire every fake row left by an earlier mock-mode run.
+
+    They are stored under a real platform's name with made-up stats, so they rank
+    above real clips and are one approval away from the channel. ``meta.mock`` is the
+    only thing that marks them, and the only thing this looks at.
+
+    One that has a real YouTube id stays as it is. It is live on the channel, and
+    rejecting it would hide the only pointer to it.
+    """
+    if settings.use_mock:
+        return 0
+    retired = 0
+    with session_scope() as db:
+        rows = db.execute(
+            select(Video).where(
+                # Only narrows the search: SQLite cannot tell JSON true from 1.
+                Video.meta["mock"].as_boolean().is_(True),
+                Video.status != VideoStatus.REJECTED,
+            )
+        ).scalars().all()
+        for video in rows:
+            if not video.is_mock:
+                continue
+            youtube_id = video.youtube_video_id
+            if youtube_id and not youtube_id.startswith("MOCK_"):
+                log.warning(
+                    "reject_mock_rows: fake row %s is live on YouTube as %s. Check the channel and delete it there.",
+                    video.id, youtube_id,
+                )
+                continue
+            _retire_mock_row(video)
+            retired += 1
+    if retired:
+        log.warning("reject_mock_rows: rejected %d fake rows from a mock-mode run", retired)
+    return retired
+
+
 def apply_queue_filters(dry_run: bool = False) -> dict:
     """Re-check every PENDING video against the *current* filters.
 
@@ -511,9 +571,12 @@ def transform_task(video_id: str, recipe_dict: dict | None = None) -> dict:
         video = db.get(Video, video_id)
         if video is None:
             return {"ok": False, "error": "video not found"}
-        if not video.local_path:
+        refused = _refuse_mock_row(video)
+        if refused:
+            return refused
+        if not video.local_path and settings.use_mock:
             video.local_path = _ensure_mock_input(video)
-        if not os.path.exists(video.local_path):
+        if not video.local_path or not os.path.exists(video.local_path):
             video.status = VideoStatus.FAILED
             video.error = "transform: source file missing from disk"
             return {"ok": False, "error": video.error}
@@ -799,6 +862,9 @@ def publish_task(video_id: str, meta: dict | None = None) -> dict:
         video = db.get(Video, video_id)
         if video is None:
             return {"ok": False, "error": "video not found"}
+        refused = _refuse_mock_row(video)
+        if refused:
+            return refused
         # A fake upload would mark a real video PUBLISHED, and that can never be undone.
         if settings.use_mock and not video.is_mock:
             return {"ok": False, "error": "USE_MOCK is on, so this real video was not published. Set USE_MOCK=false and restart."}

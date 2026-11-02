@@ -141,6 +141,10 @@ To look around the dashboard with fake content and no accounts, set `USE_MOCK=tr
 in for YouTube and returns made-up ids, so nothing reaches your channel. It takes only
 the fake videos, so a real one cannot be marked as published by mistake.
 
+The fake videos, and any clips cut from them, cannot follow you out of mock mode. With
+`USE_MOCK=false` they are never rendered or uploaded, and the next start marks them
+rejected.
+
 ## Project layout
 
 ```
