@@ -3155,6 +3155,7 @@ def test_youtube_refusal_says_so_and_points_at_the_file(monkeypatch, message):
     with pytest.raises(ingest.IngestError) as refused:
         ingest.fetch("https://www.youtube.com/watch?v=x")
     assert "YouTube refused" in str(refused.value) and "file" in str(refused.value)
+    assert "no credit" in str(refused.value)
     assert "COOKIES_FROM_BROWSER" not in str(refused.value)
 
 
@@ -3257,6 +3258,67 @@ def test_approving_a_clip_does_not_render_it_again(tmp_path, monkeypatch):
     assert outcome["ok"] and outcome["action"] == "already rendered"
     with session_scope() as db:
         assert db.get(Video, video_id).status == VideoStatus.TRANSFORMED
+
+
+def _a_file(tmp_path, name):
+    path = tmp_path / f"{name}.mp4"
+    path.write_bytes(name.encode() * 500)
+    return str(path)
+
+
+def test_a_file_with_no_link_or_creator_says_it_has_no_credit_and_waits_for_review(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    result = job.clip_source(_a_file(tmp_path, "nocredit"), auto_queue=True)
+    assert result["ok"] and result["queued"] is False
+    assert any("no credit" in w and "review" in w for w in result["warnings"])
+    video_id = result["clips"][0]["id"]
+    assert "Credit" not in _draft(video_id)[1]
+    with session_scope() as db:
+        assert db.get(Video, video_id).status == VideoStatus.PENDING
+
+
+def test_a_row_whose_source_url_is_only_a_file_name_has_no_credit_either(tmp_path, monkeypatch):
+    # _save_clip falls back to the file's name, and the metadata step only credits a real link.
+    _stub_pipeline(monkeypatch)
+    src = ingest.SourceVideo(path=_a_file(tmp_path, "byname"), title="Talk", url="talk.mp4", source="local", source_id="byname")
+    result = job.clip_source(src, auto_queue=True)
+    assert result["queued"] is False and any("no credit" in w for w in result["warnings"])
+    assert "talk.mp4" not in _draft(result["clips"][0]["id"])[1]
+
+
+def test_a_file_whose_creator_is_known_gets_its_credit_and_can_queue(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    src = ingest.SourceVideo(path=_a_file(tmp_path, "named"), title="Talk", author="ana", author_name="Ana",
+                             source="local", source_id="named")
+    result = job.clip_source(src, auto_queue=True)
+    assert result["queued"] is True and not any("no credit" in w for w in result["warnings"])
+    assert "Credit: Ana (@ana)" in _draft(result["clips"][0]["id"])[1]
+
+
+def test_a_link_gets_its_credit_and_can_queue(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    src = ingest.SourceVideo(path=_a_file(tmp_path, "linked"), title="Talk", url="https://example.com/v",
+                             source="generic", source_id="linked")
+    result = job.clip_source(src, auto_queue=True)
+    assert result["queued"] is True and not any("no credit" in w for w in result["warnings"])
+    assert "https://example.com/v" in _draft(result["clips"][0]["id"])[1]
+
+
+def test_a_file_that_makes_nothing_does_not_talk_about_credit(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: [])
+    result = job.clip_source(_a_file(tmp_path, "nothing"))
+    assert result["ok"] is False and not any("no credit" in w for w in result["warnings"])
+
+
+def test_a_file_with_only_repeats_to_cut_does_not_talk_about_credit(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    path = _a_file(tmp_path, "onlyrepeats")
+    assert job.clip_source(path)["made"] == 1
+    monkeypatch.setattr(job, "pick_visual", lambda *a, **k: [Moment(15, 45, title="Again", kind="visual")])
+    result = job.clip_source(path)
+    assert result["ok"] is False and any("repeats" in w for w in result["warnings"])
+    assert not any("no credit" in w for w in result["warnings"])
 
 
 def test_clip_title_reaches_the_metadata_draft(tmp_path, monkeypatch):
