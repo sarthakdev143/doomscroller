@@ -351,11 +351,11 @@ def update_metadata(video_id: str, body: dict, db: Session = Depends(get_db)) ->
         md = MetadataDraft(video_id=video_id, title="", description="", tags=[])
         db.add(md)
     if "title" in body:
-        md.title = str(body["title"])[:200]
+        md.title = metadata.youtube_title(body["title"])
     if "description" in body:
-        md.description = str(body["description"])[:5000]
+        md.description = metadata.youtube_description(body["description"])
     if "tags" in body and isinstance(body["tags"], list):
-        md.tags = [str(t) for t in body["tags"]][:15]
+        md.tags = metadata.youtube_tags(body["tags"])[:15]
     md.edited = True
     db.commit()
     return {"ok": True, "video_id": video_id}

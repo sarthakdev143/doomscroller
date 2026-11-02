@@ -4,12 +4,13 @@ from __future__ import annotations
 import os
 from typing import Any, Optional
 
+from ..config import settings
+from ..metadata import youtube_description, youtube_tags, youtube_title
 from .base import PublishResult, Publisher
 
 
 class YouTubePublisher(Publisher):
     def __init__(self) -> None:
-        from ..config import settings
         self.client_secrets = settings.youtube_client_secrets
         self.token_path = settings.youtube_token_path
         self._youtube: Optional[Any] = None
@@ -71,15 +72,16 @@ class YouTubePublisher(Publisher):
         import googleapiclient.http
 
         yt = self._client()
-        body = {
-            "snippet": {
-                "title": title[:100],
-                "description": description[:5000],
-                "tags": tags[:500],
-                "categoryId": str(category),
-            },
-            "status": {"privacyStatus": privacy},
+        # The last guard. A rejected title or description fails the upload for good.
+        snippet = {
+            "title": youtube_title(title) or settings.youtube_default_title,
+            "description": youtube_description(description),
+            "categoryId": str(category),
         }
+        clean_tags = youtube_tags(tags)
+        if clean_tags:
+            snippet["tags"] = clean_tags
+        body = {"snippet": snippet, "status": {"privacyStatus": privacy}}
         media = googleapiclient.http.MediaFileUpload(file_path, resumable=True, chunksize=-1)
         request = yt.videos().insert(part="snippet,status", body=body, media_body=media)
 
