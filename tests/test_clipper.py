@@ -3437,6 +3437,79 @@ def test_interrupt_passes_through_clip_source(tmp_path, monkeypatch):
         job.clip_source(_source(tmp_path, "stopped"))
 
 
+def _stages_of(*args, **kwargs):
+    stages = []
+    result = job.clip_source(*args, progress=stages.append, **kwargs)
+    return stages, result
+
+
+def test_stages_name_the_slow_step_of_a_speech_clip(tmp_path, monkeypatch):
+    from app.clipper.edit import Cutaway, EditPlan
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(10, 40, title="T", kind="speech", by_ai=True)])
+    plan = EditPlan(words=[], segments=[(10.0, 30.0)], cutaways=[Cutaway(11.0, 2.0, "rain")], ai_used=True)
+    monkeypatch.setattr(job, "build_edit", lambda *a, **k: plan)
+    monkeypatch.setattr(job, "attach_stock", lambda edit, session: edit.cutaways.clear() or [])
+    stages, result = _stages_of(_source(tmp_path, "stages"))
+    assert result["ok"]
+    assert stages == [
+        "transcribing with Deepgram", "measuring motion and sound", "AI picking moments",
+        "AI editing clip 1 of 1", "finding B-roll for clip 1 of 1", "rendering clip 1 of 1",
+    ]
+
+
+def test_stages_do_not_promise_steps_that_will_not_happen(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(settings, "deepgram_api_key", "")
+    stages, _ = _stages_of(_source(tmp_path, "plainstages"))
+    assert stages == ["measuring motion and sound", "picking moments", "rendering clip 1 of 1"]
+
+
+@pytest.mark.parametrize("pasted", ["https://youtu.be/abc", ' "https://youtu.be/abc" ', "youtu.be/abc"])
+def test_a_link_says_it_is_downloading(tmp_path, monkeypatch, pasted):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, f"linkstage{len(pasted)}"))
+    stages, _ = _stages_of(pasted)
+    assert stages[0] == "downloading the video"
+
+
+@pytest.mark.parametrize("quote", ["{}", '"{}"'])
+def test_a_local_file_does_not_say_it_is_downloading(tmp_path, monkeypatch, quote):
+    _stub_pipeline(monkeypatch)
+    video = tmp_path / "talk.mp4"
+    video.write_bytes(quote.encode() * 500)  # different bytes, or the second run would be asking for more of the first
+    stages, result = _stages_of(quote.format(video))
+    assert result["ok"] and "downloading the video" not in stages
+
+
+def test_a_speech_clip_edited_without_the_ai_does_not_say_ai(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [Moment(10, 40, title="T", kind="speech")])
+    stages, _ = _stages_of(_source(tmp_path, "rulestages"))
+    assert "editing clip 1 of 1" in stages and not any("AI" in stage for stage in stages)
+
+
+def test_longest_stage_fits_its_column(tmp_path, monkeypatch):
+    from app.clipper.edit import Cutaway, EditPlan
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "longstage"))
+    monkeypatch.setattr(job, "transcribe", lambda path, info: _speech())
+    monkeypatch.setattr(job, "pick_speech", lambda *a, **k: [
+        Moment(i * 40, i * 40 + 30, title="T", kind="speech", by_ai=True) for i in range(20)])
+    monkeypatch.setattr(job, "build_edit", lambda *a, **k: EditPlan(
+        words=[], segments=[(10.0, 30.0)], cutaways=[Cutaway(11.0, 2.0, "rain")], ai_used=True))
+    monkeypatch.setattr(job, "attach_stock", lambda edit, session: edit.cutaways.clear() or [])
+    stages, result = _stages_of("https://youtu.be/abc", count=20)
+    assert len(result["clips"]) == 20 and "finding B-roll for clip 20 of 20" in stages
+    assert max(map(len, stages)) <= ClipJob.__table__.c.stage.type.length
+
+
 # ---------- More clips from the same video ----------
 def _real_picking(monkeypatch, seconds=600):
     """Everything stubbed except the choosing."""
