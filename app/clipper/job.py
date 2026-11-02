@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
@@ -48,22 +49,45 @@ def _find_row(db, src: SourceVideo, moment: Moment) -> Optional[Video]:
     ).scalar_one_or_none()
 
 
+def _clips_of(db, src: SourceVideo) -> list[Video]:
+    rows = db.execute(
+        select(Video).where(
+            Video.source == src.source,
+            Video.source_id.startswith(f"{src.source_id}_", autoescape=True),
+        )
+    ).scalars().all()
+    return [row for row in rows if (row.meta or {}).get("clip_parent") == src.source_id]
+
+
 def _earlier_clips(src: SourceVideo) -> list[tuple[str, Moment]]:
     """Clips already made from this source. A rejected one counts: that footage was seen."""
     with session_scope() as db:
-        rows = db.execute(
-            select(Video).where(
-                Video.source == src.source,
-                Video.source_id.startswith(f"{src.source_id}_", autoescape=True),
-                Video.status != VideoStatus.FAILED,
-            )
-        ).scalars().all()
         earlier = []
-        for row in rows:
+        for row in _clips_of(db, src):
             meta = row.meta or {}
-            if meta.get("clip_parent") == src.source_id and "clip_start" in meta:
+            if row.status != VideoStatus.FAILED and "clip_start" in meta:
                 earlier.append((row.source_id, Moment(meta["clip_start"], meta["clip_end"])))
         return earlier
+
+
+def _with_recorded_license(src: SourceVideo) -> SourceVideo:
+    """Keep the licence an earlier run saw if this fetch shows none.
+
+    yt-dlp only reads a row titled "License" in English, so a locale, cookies or a proxy
+    can hide the label. That must not lift a hold or drop the credit a licence asks for.
+    """
+    if parse_license(src.license, src.license_url):
+        return src
+    with session_scope() as db:
+        recorded = [
+            (license_.needs_review, row.meta) for row in _clips_of(db, src)
+            if (license_ := parse_license(row.meta.get("clip_source_license"), row.meta.get("clip_source_license_url")))
+        ]
+    if not recorded:
+        return src
+    # Clips can differ if the label changed between runs. The one with conditions is the safe one.
+    _, meta = max(recorded, key=lambda item: item[0])
+    return replace(src, license=meta.get("clip_source_license") or "", license_url=meta.get("clip_source_license_url") or "")
 
 
 def _existing_row(src: SourceVideo, moment: Moment) -> tuple[Optional[VideoStatus], Optional[str], Optional[dict]]:
@@ -176,7 +200,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
     try:
         require_tools()
         report("downloading")
-        src = source if isinstance(source, SourceVideo) else fetch(source)
+        src = _with_recorded_license(source if isinstance(source, SourceVideo) else fetch(source))
         label = src.title or src.path
         license_ = parse_license(src.license, src.license_url)
         if license_:

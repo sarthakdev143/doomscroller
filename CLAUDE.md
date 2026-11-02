@@ -303,7 +303,8 @@ and link that disagree all count as unrecognised. CC BY and public-domain source
 with no open licence (standard YouTube, none detected, local files), because the owner's own videos look like that. A
 link with none gets a warning, which is also how a CC video looks if the label was missed. YouTube's help names no
 CC version (its link opens 4.0, and the option launched as 3.0), so a versionless label stays "CC BY" and links to the
-address that opens the current deed. Do not state a version a source did not state.
+address that opens the current deed. Do not state a version a source did not state. A fetch that shows no licence reuses
+the one earlier clips of that source recorded, because yt-dlp only reads the label from an English page.
 
 Hooks sit over the opening line's captions for the first 2.8s, so one that repeats the line is noise. Rule-based speech
 has no hook, an AI hook that repeats the opening is dropped, and one over the word limit is dropped rather than cut.

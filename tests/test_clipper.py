@@ -2499,6 +2499,61 @@ def test_a_license_needing_a_decision_holds_clips_for_review(tmp_path, monkeypat
         assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
 
 
+@pytest.mark.parametrize("second_label", ["", "Unknown", "Standard YouTube License"])
+def test_a_fetch_that_sees_no_license_keeps_a_held_clip_held(tmp_path, monkeypatch, second_label):
+    # yt-dlp only reads a row titled "License" in English, so the label can vanish between fetches.
+    source_id = f"nolabel{second_label[:3]}"
+    _stub_pipeline(monkeypatch, [_ai_moment()])
+    first = job.clip_source(_licensed_source(tmp_path, source_id, "CC BY-NC 4.0"), auto_queue=True)["clips"][0]
+    _stub_pipeline(monkeypatch, [_ai_moment(), Moment(50, 80, title="New", description="New.", kind="visual", ai_copy=True)])
+    second = job.clip_source(_licensed_source(tmp_path, source_id, second_label), auto_queue=True)
+    assert second["queued"] is False
+    assert any("CC BY-NC 4.0 does not allow commercial use" in w for w in second["warnings"])
+    assert {clip["id"] for clip in second["clips"]} > {first["id"]}
+    for clip in second["clips"]:
+        with session_scope() as db:
+            video = db.get(Video, clip["id"])
+            assert video.status == VideoStatus.PENDING and video.meta["clip_source_license"] == "CC BY-NC 4.0"
+        assert "Licensed under CC BY-NC 4.0: https://creativecommons.org/licenses/by-nc/4.0/" in _draft(clip["id"])[1]
+
+
+def test_a_fetch_that_sees_no_license_keeps_the_credit_of_a_queued_clip(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [_ai_moment()])
+    clip = job.clip_source(_licensed_source(tmp_path, "keepcc", "CC BY 4.0"), auto_queue=True)["clips"][0]
+    os.unlink(clip["path"])
+    job.clip_source(_licensed_source(tmp_path, "keepcc", ""), auto_queue=True)
+    with session_scope() as db:
+        assert db.get(Video, clip["id"]).status == VideoStatus.TRANSFORMED
+    assert "Licensed under CC BY 4.0" in _draft(clip["id"])[1]
+
+
+def test_a_recorded_condition_wins_over_other_clips_of_the_source(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [_ai_moment()])
+    job.clip_source(_licensed_source(tmp_path, "mixed", "CC BY 4.0"), auto_queue=True)
+    _stub_pipeline(monkeypatch, [Moment(50, 80, title="B", description="B.", kind="visual", ai_copy=True)])
+    job.clip_source(_licensed_source(tmp_path, "mixed", "CC BY-NC 4.0"), auto_queue=True)
+    _stub_pipeline(monkeypatch, [Moment(90, 120, title="C", description="C.", kind="visual", ai_copy=True)])
+    third = job.clip_source(_licensed_source(tmp_path, "mixed", ""), auto_queue=True)
+    assert third["queued"] is False and "Licensed under CC BY-NC 4.0" in _draft(third["clips"][0]["id"])[1]
+
+
+def test_a_new_license_label_replaces_the_recorded_one(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [_ai_moment()])
+    job.clip_source(_licensed_source(tmp_path, "relicensed", "CC BY-NC 4.0"), auto_queue=True)
+    _stub_pipeline(monkeypatch, [Moment(50, 80, title="B", description="B.", kind="visual", ai_copy=True)])
+    second = job.clip_source(_licensed_source(tmp_path, "relicensed", "CC BY 4.0"), auto_queue=True)
+    assert second["queued"] is True and "Licensed under CC BY 4.0" in _draft(second["clips"][0]["id"])[1]
+
+
+def test_a_failed_clip_still_remembers_the_license(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [_ai_moment()])
+    clip = job.clip_source(_licensed_source(tmp_path, "failedrow", "CC BY-NC 4.0"))["clips"][0]
+    with session_scope() as db:
+        db.get(Video, clip["id"]).status = VideoStatus.FAILED
+    result = job.clip_source(_licensed_source(tmp_path, "failedrow", ""), auto_queue=True)
+    assert result["queued"] is False
+
+
 def test_a_ported_license_given_with_its_link_waits_for_review(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch, [_ai_moment()])
     source = _licensed_source(tmp_path, "ported", "CC BY 3.0 de")
