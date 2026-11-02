@@ -343,8 +343,8 @@ def publish_job() -> dict:
 
             ready = select(Video).where(Video.status == VideoStatus.TRANSFORMED)
             if settings.use_mock:
-                # publish_task refuses real clips in mock mode, so one at the front would jam the queue.
-                ready = ready.where(Video.meta["clip_rendered"].as_boolean().isnot(True))
+                # publish_task refuses real videos in mock mode, so one at the front would jam the queue.
+                ready = ready.where(Video.meta["mock"].as_boolean().is_(True))
             v = db.execute(ready.order_by(Video.transformed_at).limit(1)).scalar_one_or_none()
 
             if v is None:

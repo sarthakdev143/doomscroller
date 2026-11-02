@@ -211,9 +211,10 @@ def test_publishing_with_no_token_keeps_the_clip_and_says_why(tmp_path, monkeypa
         assert message in video.error
 
 
-def test_mock_mode_does_not_consume_a_real_clip(tmp_path, monkeypatch):
+@pytest.mark.parametrize("meta", [{"clip_rendered": True}, {}, {"seed_handle": "@a"}])
+def test_mock_mode_does_not_consume_a_real_video(tmp_path, monkeypatch, meta):
     monkeypatch.setattr(settings, "use_mock", True)
-    video_id = _ready_row(tmp_path, clip_rendered=True)
+    video_id = _ready_row(tmp_path, **meta)
     outcome = pipeline.publish_task(video_id)
     assert outcome["ok"] is False and "USE_MOCK" in outcome["error"]
     with session_scope() as db:
@@ -232,16 +233,17 @@ def test_mock_mode_still_fakes_uploads_for_mock_rows(tmp_path, monkeypatch):
         assert video.youtube_video_id.startswith("MOCK_")
 
 
-def test_a_real_clip_does_not_jam_the_mock_mode_queue(tmp_path, monkeypatch):
+@pytest.mark.parametrize("meta", [{"clip_rendered": True}, {}])
+def test_a_real_video_does_not_jam_the_mock_mode_queue(tmp_path, monkeypatch, meta):
     _empty_queue(monkeypatch)
     monkeypatch.setattr(settings, "use_mock", True)
-    clip = _ready_row(tmp_path, clip_rendered=True)
+    real = _ready_row(tmp_path, **meta)
     mock_row = _ready_row(tmp_path, mock=True)
 
     assert scheduler.publish_job()["ok"] is True
 
     with session_scope() as db:
-        assert db.get(Video, clip).status == VideoStatus.TRANSFORMED
+        assert db.get(Video, real).status == VideoStatus.TRANSFORMED
         assert db.get(Video, mock_row).status == VideoStatus.PUBLISHED
 
 

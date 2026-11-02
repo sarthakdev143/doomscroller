@@ -138,8 +138,8 @@ when you ask for a single run.
 
 To look around the dashboard with fake content and no accounts, set `USE_MOCK=true` in
 `.env`, then run `python scripts/seed.py 20` and start the app. A fake publisher stands
-in for YouTube and returns made-up ids, so nothing reaches your channel, and it refuses
-real clips so they cannot be marked as published by mistake.
+in for YouTube and returns made-up ids, so nothing reaches your channel. It takes only
+the fake videos, so a real one cannot be marked as published by mistake.
 
 The fake videos, and any clips cut from them, cannot follow you out of mock mode. With
 `USE_MOCK=false` they are never rendered or uploaded, and the next start marks them

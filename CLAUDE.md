@@ -290,7 +290,8 @@ implementations, and a factory in `__init__.py`. `get_scraper()` returns `MockSc
 `USE_MOCK`, else `SnapchatScraper` (or `YtDlpScraper` for non-Snapchat platforms).
 `get_publisher()` returns `MockPublisher` only under `USE_MOCK`. Otherwise it is `YouTubePublisher`, so a
 missing token raises its clear error and rolls the video back to `TRANSFORMED`. It never fakes success, and
-in mock mode `publish_task` refuses real clips, because a fake upload would leave them stuck at `PUBLISHED`.
+in mock mode `publish_task` takes only `meta.mock` rows, because a fake upload would leave a real video stuck at
+`PUBLISHED`.
 
 ### Scheduler jobs (`app/scheduler.py`)
 
