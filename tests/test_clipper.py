@@ -4221,6 +4221,74 @@ def test_job_that_keeps_getting_stopped_eventually_fails(monkeypatch):
         assert row.status == "failed" and "stopped" in row.error
 
 
+def test_failed_job_can_be_put_back_in_the_queue(monkeypatch):
+    _clear_jobs()
+    outcomes = iter([{"ok": False, "error": "Deepgram refused the key"}, {"ok": True, "clips": []}])
+    monkeypatch.setattr(job, "clip_source", lambda source, **k: next(outcomes))
+    failed = job.enqueue("x")
+    job.clip_queue_job()
+    assert job.retry_job(failed) is True
+    with session_scope() as db:
+        row = db.get(ClipJob, failed)
+        assert row.status == "queued" and row.error is None and row.finished_at is None and not row.result
+    job.clip_queue_job()
+    with session_scope() as db:
+        assert db.get(ClipJob, failed).status == "done"
+
+
+def test_job_stopped_too_many_times_gets_a_fresh_set_of_attempts(monkeypatch):
+    _clear_jobs()
+
+    def stopped(source, **k):
+        raise Interrupted("ffmpeg was stopped")
+
+    monkeypatch.setattr(job, "clip_source", stopped)
+    stuck = job.enqueue("x")
+    for _ in range(job._MAX_ATTEMPTS + 1):
+        job.clip_queue_job()
+    assert job.retry_job(stuck) is True
+    monkeypatch.setattr(job, "clip_source", lambda source, **k: {"ok": True})
+    job.clip_queue_job()
+    with session_scope() as db:
+        assert db.get(ClipJob, stuck).status == "done"
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "done"])
+def test_a_job_that_did_not_go_wrong_cannot_be_retried(status):
+    _clear_jobs()
+    fine = job.enqueue("x")
+    with session_scope() as db:
+        db.get(ClipJob, fine).status = status
+    assert job.retry_job(fine) is False
+    with session_scope() as db:
+        assert db.get(ClipJob, fine).status == status
+
+
+def test_retrying_an_unknown_job_is_not_an_error():
+    assert job.retry_job("nope") is False
+
+
+def test_retry_after_an_early_stop_keeps_what_was_made_and_makes_the_rest(tmp_path, monkeypatch):
+    _clear_jobs()
+    renders = _real_picking(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "retryrest"))
+    monkeypatch.setattr(settings, "clip_min_free_mb", 1024)
+    _free_space(monkeypatch, 5000 * MB, 5000 * MB, 5000 * MB, 300 * MB)
+    interrupted = job.enqueue("x", count=3)
+    job.clip_queue_job()
+    with session_scope() as db:
+        row = db.get(ClipJob, interrupted)
+        assert row.status == "done" and "GB free" in row.error and len(row.result["clips"]) == 2
+    _free_space(monkeypatch, 5000 * MB)
+    assert job.retry_job(interrupted) is True
+    job.clip_queue_job()
+    with session_scope() as db:
+        row = db.get(ClipJob, interrupted)
+        assert row.status == "done" and row.error is None
+        assert len(row.result["clips"]) == 3 and row.result["made"] == 1
+    assert len(renders) == 3
+
+
 def test_locked_database_does_not_fail_on_a_progress_label(monkeypatch):
     from sqlalchemy.exc import OperationalError
 
