@@ -286,6 +286,9 @@ A tag with a reach word anywhere in it (viral, trending, reels, fyp, for you) is
 together, so a real topic such as "viral marketing" goes too. Hashtags come from a clip's own topics or a scraped
 video's keywords. The creator's handle is a hidden tag and never a hashtag, because tidying can mangle it.
 
+Hooks sit over the opening line's captions for the first 2.8s, so one that repeats the line is noise. Rule-based speech
+has no hook, an AI hook that repeats the opening is dropped, and one over the word limit is dropped rather than cut.
+
 A clip never gets the long video's description: its sponsor reads, timestamps and links are not about the clip. With
 no AI description it uses its own spoken sentences, or just hashtags and credit if it has no speech.
 

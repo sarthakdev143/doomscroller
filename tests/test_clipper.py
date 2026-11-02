@@ -87,11 +87,11 @@ def test_sentences_split_on_punctuation_and_long_gaps():
     assert [s.text for s in build_sentences(words)] == ["One two.", "Three four?", "Later"]
 
 
-def _long_transcript(sentence_count=30):
+def _long_transcript(sentence_count=30, line="Sentence number {} says something rather useful right here."):
     words = []
     now = 10.0
     for index in range(sentence_count):
-        batch = _words(f"Sentence number {index} says something rather useful right here.", start=now)
+        batch = _words(line.format(index), start=now)
         words += batch
         now = batch[-1].end + 0.2
     return words
@@ -183,6 +183,40 @@ def test_a_one_word_opening_does_not_become_the_title(monkeypatch):
     words = _words("Yeah. ") + _long_transcript()
     picked = moments._rule_based_speech(build_sentences(words), words, _signals(300), 1)
     assert picked[0].title == "Sentence number 0 says something rather useful right here"
+
+
+def test_rule_based_speech_has_no_hook_because_the_captions_already_say_it(monkeypatch):
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: None)
+    # Short enough to fit a hook, so it is this rule that keeps them off screen.
+    transcript = _long_transcript(40, line="Line {} is short and clear.")
+    picked = moments.pick_speech(transcript, _signals(300), count=2)
+    assert picked and all(m.hook == "" for m in picked)
+    assert all(m.title and "." not in m.title for m in picked)
+
+
+def test_ai_is_told_to_keep_copy_accurate_and_not_repeat_the_opening():
+    prompt = moments._speech_prompt(build_sentences(_words("Heat kills. It does.")), 1, "Talk")
+    assert "may only state what is said in the chosen sentences" in prompt
+    assert "must not repeat" in prompt
+
+
+def _reply_with_hook(monkeypatch, hook):
+    reply = {"clips": [{"first": 2, "last": 8, "title": "T", "hook": hook, "description": "D", "score": 90}]}
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: reply)
+    return moments.pick_speech(_long_transcript(), _signals(300), count=1)[0]
+
+
+@pytest.mark.parametrize("hook", ["Sentence number 2 says something", "sentence NUMBER 2, says", "number 2 says"])
+def test_ai_hook_that_repeats_the_opening_line_is_dropped(monkeypatch, hook):
+    assert _reply_with_hook(monkeypatch, hook).hook == ""
+
+
+def test_ai_hook_with_its_own_words_is_kept(monkeypatch):
+    assert _reply_with_hook(monkeypatch, "The number nobody expected").hook == "The number nobody expected"
+
+
+def test_ai_hook_that_is_too_long_is_dropped_rather_than_cut_off(monkeypatch):
+    assert _reply_with_hook(monkeypatch, "Here is one long hook that goes on past the limit").hook == ""
 
 
 def test_ai_that_omits_a_title_gets_the_hook_or_the_clips_opening(monkeypatch):
