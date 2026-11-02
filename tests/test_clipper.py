@@ -2455,6 +2455,17 @@ def test_a_license_needing_a_decision_holds_clips_for_review(tmp_path, monkeypat
         assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
 
 
+def test_a_ported_license_given_with_its_link_waits_for_review(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [_ai_moment()])
+    source = _licensed_source(tmp_path, "ported", "CC BY 3.0 de")
+    source.license_url = "https://creativecommons.org/licenses/by/3.0/de/"
+    result = job.clip_source(source, auto_queue=True)
+    assert "source license: CC BY 3.0 de was not recognised, so clips wait for review" in result["warnings"]
+    with session_scope() as db:
+        assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
+    assert "License: CC BY 3.0 de https://creativecommons.org/licenses/by/3.0/de/" in _draft(result["clips"][0]["id"])[1]
+
+
 def test_ordinary_youtube_source_is_not_warned_about(tmp_path, monkeypatch):
     _stub_pipeline(monkeypatch)
     result = job.clip_source(_licensed_source(tmp_path, "standard", "Standard YouTube License"))

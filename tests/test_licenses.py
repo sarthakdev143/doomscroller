@@ -62,6 +62,52 @@ def test_anything_unclear_is_not_guessed_at(raw):
     assert license_.kind == "other" and license_.name == raw and license_.needs_review
 
 
+_CC_BY_4 = "https://creativecommons.org/licenses/by/4.0/"
+
+
+@pytest.mark.parametrize("raw,link", [
+    # Ported and IGO licences have their own legal text, whichever way they are given.
+    ("CC BY 3.0 de", "https://creativecommons.org/licenses/by/3.0/de/"),
+    ("CC BY 3.0 IGO", "https://creativecommons.org/licenses/by/3.0/igo/"),
+    ("CC BY 2.5 au", "https://creativecommons.org/licenses/by/2.5/au/"),
+    ("CC BY-NC-SA 3.0 IGO", "https://creativecommons.org/licenses/by-nc-sa/3.0/igo/"),
+    ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/de/"),
+    ("", "https://creativecommons.org/licenses/by/3.0/igo/"),
+    ("", "https://creativecommons.org/licenses/by-sa/3.0/de/deed.en"),
+    # A label and a link that disagree.
+    ("Personal use only, no commercial use", _CC_BY_4),
+    ("All rights reserved", _CC_BY_4),
+    ("Attribution required, all rights reserved", _CC_BY_4),
+    ("Some rights reserved", _CC_BY_4),
+    ("Public domain", _CC_BY_4),
+    ("CC0", _CC_BY_4),
+    ("PD-USGov", _CC_BY_4),
+    ("CC BY 4.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+    ("CC BY 4.0", "https://creativecommons.org/licenses/by/3.0/"),
+    ("CC0", "https://creativecommons.org/publicdomain/mark/1.0/"),
+    ("", "https://creativecommons.org/about/cclicenses/"),
+])
+def test_a_link_cannot_clear_what_the_label_or_the_address_leaves_in_doubt(raw, link):
+    license_ = parse_license(raw, link)
+    assert license_.kind == "other" and license_.needs_review
+    assert license_.name == (raw or link) and license_.url == link
+
+
+@pytest.mark.parametrize("raw,link,name", [
+    ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/deed.fr", "CC BY 4.0"),
+    ("", "https://creativecommons.org/licenses/by/4.0/legalcode.en", "CC BY 4.0"),
+    ("", "https://creativecommons.org/licenses/by-sa/3.0/deed", "CC BY-SA 3.0"),
+    ("", "https://creativecommons.org/licenses/by/4.0/?ref=chooser-v1", "CC BY 4.0"),
+    ("Creative Commons", _CC_BY_4, "CC BY 4.0"),
+    ("Attribution", "https://creativecommons.org/licenses/by-nc/2.0/", "CC BY-NC 2.0"),
+    ("Public domain", "https://creativecommons.org/publicdomain/zero/1.0/", "CC0 1.0"),
+    ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/", "CC0 1.0"),
+])
+def test_a_deed_or_legal_code_in_any_language_is_the_same_license(raw, link, name):
+    license_ = parse_license(raw, link)
+    assert license_.name == name and license_.url == link
+
+
 def test_a_given_link_wins_over_the_usual_one():
     license_ = parse_license("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/deed.fr")
     assert license_.url == "https://creativecommons.org/licenses/by/4.0/deed.fr"

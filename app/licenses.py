@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import Optional
 
 _CC_HOME = "https://creativecommons.org"
-_CC_PATH = re.compile(r"creativecommons\.org/licenses/by[a-z-]*(?:/\d\.\d)?")
+_CC_PATH = re.compile(r"creativecommons\.org/(?P<terms>licenses/by[a-z-]*(?:/\d\.\d)?)(?:/(?P<rest>[^/?#\s]+))?")
+_CC_DEED = re.compile(r"deed|legalcode")
 # Every word a Creative Commons label is made of. Anything left over means the label
 # says something else too, such as "Attribution required, all rights reserved".
 _CC_LABEL_WORDS = re.compile(
@@ -67,16 +68,22 @@ def _with_link(text: str, url: str) -> str:
 
 
 def _creative_commons(label: str, link: str) -> Optional[SourceLicense]:
-    path = _CC_PATH.search(link.lower())
-    named = (bool(label) and not _CC_LABEL_WORDS.sub("", label)
-             and re.search(r"\battribution\b|\bby\b", label) is not None)
-    if not path and not named:
+    lowered = link.lower()
+    path = _CC_PATH.search(lowered)
+    # /3.0/de/ and /3.0/igo/ are ported licences, with their own legal text.
+    ported = bool(path and path.group("rest") and not _CC_DEED.match(path.group("rest")))
+    other_page = "creativecommons.org" in lowered and not path
+    if _CC_LABEL_WORDS.sub("", label) or ported or other_page:
         return None
-    words = f"{label} {path.group(0) if path else ''}"
+    if not path and not re.search(r"\battribution\b|\bby\b", label):
+        return None
+    words = f"{label} {path.group('terms') if path else ''}"
     elements = [element for element, pattern in _CC_ELEMENTS if pattern.search(words)]
     code = "-".join(["by", *elements])
-    version = re.search(r"\b\d\.\d\b", words)
-    version = version.group(0) if version else ""
+    versions = set(re.findall(r"\b\d\.\d\b", words))
+    if len(versions) > 1:
+        return None
+    version = versions.pop() if versions else ""
     name = f"CC {code.upper()} {version}".strip()
     # With no version, this address opens the current deed.
     url = link or f"{_CC_HOME}/licenses/{code}/" + (f"{version}/" if version else "")
@@ -137,8 +144,5 @@ def parse_license(raw: object, url: object = "") -> Optional[SourceLicense]:
     if not text and not link or "standard youtube license" in text:
         return None
     name = label or link
-    if "rights reserved" not in text:
-        found = _public_domain(text, link) or _creative_commons(text, link)
-        if found:
-            return found
-    return SourceLicense(name, link, "other", _with_link(f"License: {name}", link if label else ""), "was not recognised")
+    return _public_domain(text, link) or _creative_commons(text, link) or SourceLicense(
+        name, link, "other", _with_link(f"License: {name}", link if label else ""), "was not recognised")
