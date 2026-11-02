@@ -14,7 +14,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from app.config import settings
 
@@ -22,7 +22,7 @@ from . import ai, broll, shots
 from .captions import COUNTABLE, beat_is_drawable
 from .media import Interrupted
 from .moments import Moment, Sentence, build_sentences
-from .timeline import Segment, edit_segments, output_time, total_duration
+from .timeline import LEAD_IN_SEC, TAIL_SEC, Segment, edit_segments, output_time, total_duration
 from .transcribe import Word
 
 log = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ _MIN_BEAT_GAP_SEC = 2.5
 _FIRST_BEAT_SEC = 3.0
 _RULE_BEAT_GAP_SEC = 5.0
 _MIN_KEPT_SEC = 12.0
+# On top of a moment's own padding, so its last word has room to ring out before the end fade.
+_END_ROOM_SEC = 0.20
 # Open on the speaker so viewers know whose voice this is, and end on them too.
 _FIRST_CUTAWAY_SEC = 2.5
 _LAST_CUTAWAY_MARGIN_SEC = 1.5
@@ -435,9 +437,15 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
     return warnings
 
 
-def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> EditPlan:
+def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "", source_end: float = math.inf,
+               next_shot_after: Callable[[float], float] = lambda when: math.inf) -> EditPlan:
     """Decide the edit for one speech moment. Always returns a usable plan."""
     inside = [w for w in words if w.end > moment.start and w.start < moment.end]
+    # Stopping short of the next word, which has no caption here and may open another clip. Its
+    # sound starts before its transcribed time, so the room stops at its lead-in, not at the word.
+    next_word = next((w.start for w in words if w.start >= moment.end), math.inf)
+    before_next = max(inside[-1].end, next_word - LEAD_IN_SEC) if inside else next_word
+    end = min(moment.end + _END_ROOM_SEC, before_next, source_end)
     sentences = build_sentences(inside)
     reply = ai.ask_json(_edit_prompt(sentences, title)) if sentences else None
     keep = _reply_keep(reply, sentences)
@@ -450,7 +458,10 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
                 for i in range(s.first_word, s.last_word + 1) if i not in skip]
 
     def segments_for(indices: Sequence[int]) -> list[Segment]:
-        return edit_segments(inside, indices, gap, start=moment.start, end=moment.end)
+        # Nor may the room show the next shot, whose crop nothing has worked out, right before the Short
+        # loops. It goes by the last word kept, since the AI often drops the sentences after it.
+        tail = (inside[indices[-1]].end if indices else moment.end) + TAIL_SEC
+        return edit_segments(inside, indices, gap, start=moment.start, end=min(end, max(tail, next_shot_after(tail))))
 
     every_sentence = [s.index for s in sentences]
     kept = indices_for(keep, drop)
