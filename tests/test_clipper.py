@@ -3216,6 +3216,51 @@ def test_pasting_a_video_again_gives_the_next_clips(tmp_path, monkeypatch):
     assert second["more_possible"] is True
 
 
+def _talk_with_no_pauses(monkeypatch):
+    """Sentences this close let a clip's tail padding reach past where the next sentence's lead-in starts."""
+    words, now = [], 10.0
+    for index in range(120):
+        batch = _words(f"Sentence number {index} says something rather useful right here.", start=now)
+        words += batch
+        now = batch[-1].end + 0.05
+    monkeypatch.setattr(job, "transcribe", lambda path, info: Transcript(words=words, language="en", duration=600.0))
+    first, second = build_sentences(words)[:2]
+    assert second.start - first.end < moments.LEAD_IN_SEC < moments.TAIL_SEC
+
+
+def _spans_touch(clip, other):
+    return clip["end"] == other["start"] or other["end"] == clip["start"]
+
+
+def test_the_rules_can_cut_up_to_the_edge_of_an_earlier_clip(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    _talk_with_no_pauses(monkeypatch)
+    source = _source(tmp_path, "touchrules")
+    made, earlier = [], []
+    for _paste in range(3):
+        result = job.clip_source(source, count=2)
+        made.append(result["made"])
+        assert not any("repeats" in w for w in result["warnings"])
+        assert any(_spans_touch(clip, old) for clip in result["clips"] for old in earlier) or not earlier
+        earlier += result["clips"]
+    assert made == [2, 2, 2] and _overlap_free(earlier)
+
+
+@pytest.mark.parametrize("first_pick,next_pick", [((2, 8), (9, 15)), ((9, 15), (2, 8))], ids=["right-after", "right-before"])
+def test_the_ai_can_cut_up_to_the_edge_of_an_earlier_clip(tmp_path, monkeypatch, first_pick, next_pick):
+    _speech_job(monkeypatch)
+    _talk_with_no_pauses(monkeypatch)
+    source = _source(tmp_path, f"touchai-{first_pick[0]}")
+    _ai_picks(monkeypatch, _ai_clip(*first_pick))
+    first = job.clip_source(source, count=1)
+    _ai_picks(monkeypatch, _ai_clip(*next_pick))
+    second = job.clip_source(source, count=1)
+    assert first["made"] == 1 and second["made"] == 1 and second["ai_used"] is True
+    assert not any("repeats" in w for w in second["warnings"])
+    assert _spans_touch(first["clips"][0], second["clips"][0])
+    assert _overlap_free(first["clips"] + second["clips"])
+
+
 def test_asking_again_leaves_earlier_clips_exactly_as_they_were(tmp_path, monkeypatch):
     _real_picking(monkeypatch)
     first = job.clip_source(_source(tmp_path, "asis"), count=1)
