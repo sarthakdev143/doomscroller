@@ -1843,6 +1843,32 @@ def test_sound_track_has_the_right_length_and_is_not_clipped(tmp_path):
     assert np.abs(samples).max() > 1000 and np.abs(samples).max() < 32767
 
 
+def _shot_plan(beats):
+    from app.clipper.broll import StockClip
+    from app.clipper.edit import Cutaway, EditPlan
+    clip = StockClip("1", "/x/1.mp4", 10.0, offset=0.4)
+    edit = EditPlan(words=_words("a b c d", start=11.0), segments=[(11.0, 30.0)], speed=1.0,
+                    cutaways=[Cutaway(14.0, 2.0, "rain", clip)], beats=beats)
+    return render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=True, edit=edit)
+
+
+def test_stock_shot_shakes_with_the_picture_it_covers():
+    from app.clipper.edit import Beat, PUNCH
+    plan = _shot_plan([Beat(14.5, "", PUNCH)])
+    graph = render.build_filtergraph(plan, INFO, 1.0)
+    assert f"scale={render.WIDTH + 24}:{render.HEIGHT + 24}:force_original_aspect_ratio=increase" in graph
+    assert f"crop={render.WIDTH + 24}:{render.HEIGHT + 24}" in graph
+    assert f"x='-12-({plan.shake_expr})':y='-12-({plan.shake_expr})'" in graph
+
+
+def test_stock_shot_keeps_its_exact_framing_when_nothing_shakes():
+    plan = _shot_plan([])
+    graph = render.build_filtergraph(plan, INFO, 1.0)
+    assert plan.shake_expr == "0"
+    assert f"scale={render.WIDTH}:{render.HEIGHT}:force_original_aspect_ratio=increase" in graph
+    assert "x='-12" not in graph
+
+
 def test_voice_is_levelled_before_the_effects_go_on():
     from app.clipper.edit import EditPlan
     edit = EditPlan(words=_words("a b", start=11.0), segments=[(11.0, 16.0)], speed=1.12)
