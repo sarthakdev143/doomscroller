@@ -599,6 +599,23 @@ def test_hdr_footage_outside_bt2020_keeps_its_colours(tmp_path, transfer, primar
         assert np.abs(got[name] - want[name]).max() < 8, f"{name}: {got[name]} against {want[name]}"
 
 
+def test_hdr_source_on_an_ffmpeg_without_the_filters_still_renders(tmp_path, monkeypatch):
+    """Washed out, and the job warns, but a clip beats no clip."""
+    from app.clipper import render as render_module
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg cannot grade the source")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr)
+    _graded_to_hdr(sdr, hdr, "arib-std-b67")
+    info = probe(str(hdr))
+    assert info.is_hdr
+    monkeypatch.setattr(render_module, "available_filters", lambda: frozenset())
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    assert not plan.tone_map
+    _assert_valid(str(out), plan.duration)
+
+
 def test_highlights_above_sdr_white_keep_their_detail(tmp_path):
     """The reason to map rather than clip: three highlights must stay three different brightnesses."""
     if not _hdr_filters_present():

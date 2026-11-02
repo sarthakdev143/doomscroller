@@ -1857,7 +1857,7 @@ def test_sdr_source_is_left_alone(monkeypatch, transfer):
 
 
 @pytest.mark.parametrize("filters", [frozenset(), frozenset({"zscale"}), frozenset({"tonemap"})])
-def test_ffmpeg_without_the_filters_still_renders(monkeypatch, filters):
+def test_ffmpeg_without_the_filters_leaves_the_map_out_of_the_graph(monkeypatch, filters):
     monkeypatch.setattr(render, "available_filters", lambda: filters)
     info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
     plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
