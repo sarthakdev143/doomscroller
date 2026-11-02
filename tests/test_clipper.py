@@ -2295,7 +2295,7 @@ def test_rerun_never_undoes_a_decision_or_renders_again(tmp_path, monkeypatch, s
         db.get(Video, video_id).status = status
     monkeypatch.setattr(job, "render_moment", lambda *a: pytest.fail("rendered again"))
     result = job.clip_source(_source(tmp_path, source_id), auto_queue=auto_queue)
-    assert result["ok"]
+    assert result["ok"] == (status not in (VideoStatus.REJECTED, VideoStatus.PUBLISHED))
     with session_scope() as db:
         assert db.get(Video, video_id).status == status
 
@@ -2306,8 +2306,23 @@ def test_rejected_and_published_clips_are_not_shown_as_new_output(tmp_path, monk
     with session_scope() as db:
         db.get(Video, first["clips"][0]["id"]).status = VideoStatus.REJECTED
     result = job.clip_source(_source(tmp_path, "shown"))
-    assert result["ok"] and result["clips"] == []
+    assert result["ok"] is False and result["clips"] == []
+    assert "nothing new" in result["error"]
     assert any("already rejected" in w for w in result["warnings"])
+
+
+def test_job_that_made_nothing_is_not_a_success_in_the_queue(tmp_path, monkeypatch):
+    _clear_jobs()
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "fetch", lambda source: _source(tmp_path, "nothing"))
+    first = job.clip_source(_source(tmp_path, "nothing"))
+    with session_scope() as db:
+        db.get(Video, first["clips"][0]["id"]).status = VideoStatus.REJECTED
+    again = job.enqueue("paste it again")
+    job.clip_queue_job()
+    with session_scope() as db:
+        row = db.get(ClipJob, again)
+        assert row.status == "failed" and "nothing new" in row.error
 
 
 def test_failed_clip_renders_again(tmp_path, monkeypatch):
@@ -2348,7 +2363,7 @@ def test_slightly_different_moment_does_not_make_a_second_clip(tmp_path, monkeyp
     job.clip_source(_source(tmp_path, "repeat"), auto_queue=True)
     _stub_pipeline(monkeypatch, [Moment(14.9, 40.0, title="Same idea again", kind="visual")])
     result = job.clip_source(_source(tmp_path, "repeat"), auto_queue=True)
-    assert result["ok"] and result["clips"] == []
+    assert result["ok"] is False and result["clips"] == []
     assert any("repeats clip" in w for w in result["warnings"])
 
 
@@ -2414,6 +2429,8 @@ def test_crash_after_some_clips_still_reports_them(tmp_path, monkeypatch):
     result = job.clip_source(_source(tmp_path, "latecrash"))
     assert result["ok"] and [c["title"] for c in result["clips"]] == ["A"]
     assert result["error"] == "late crash"
+    # The job card shows warnings on a finished job, and a job with clips finishes as done.
+    assert any("late crash" in w for w in result["warnings"])
 
 
 def test_interrupt_passes_through_clip_source(tmp_path, monkeypatch):
