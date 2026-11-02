@@ -124,6 +124,13 @@ def test_description_carries_credit_and_link():
     assert "@@" not in md.description
 
 
+def test_a_creator_known_only_by_name_is_still_credited():
+    credit = compose(title="T", description="B", keywords=[], author_name="Jane Doe",
+                     source_url="https://vimeo.com/1", platform="vimeo", require_credit=True).description
+    assert credit.endswith("Credit: Jane Doe on Vimeo\nhttps://vimeo.com/1")
+    assert compose(title="T", description="B", keywords=[], author_name="Jane Doe").description.endswith("Credit: Jane Doe")
+
+
 @pytest.mark.parametrize("platform,name", [
     ("youtube", "YouTube"), ("tiktok", "TikTok"), ("snapchat", "Snapchat"), ("vimeo", "Vimeo"), ("nasa", "NASA"),
 ])
