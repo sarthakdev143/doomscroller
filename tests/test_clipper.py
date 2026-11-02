@@ -782,12 +782,26 @@ def test_bad_edit_replies_still_give_a_usable_plan(monkeypatch, reply):
     (None, False),
     ({}, False),
     ({"keep": "all"}, False),
+    ({"keep": []}, False),
+    ({"keep": [9999]}, False),
+    ({"keep": ["x"]}, False),
+    ({"keep": [9999, 1]}, True),
 ])
 def test_edit_records_whether_the_ai_really_wrote_it(monkeypatch, reply, expected):
     from app.clipper.edit import build_edit
     _edit_reply(monkeypatch, reply)
     words = _talk()
     assert build_edit(Moment(10.0, words[-1].end), words).ai_used is expected
+
+
+def test_an_unusable_keep_list_makes_the_whole_edit_plain(monkeypatch):
+    from app.clipper.edit import build_edit
+    words = _talk()
+    _edit_reply(monkeypatch, {"keep": [9999], "broll": [
+        {"sentence": 4, "phrase": "useful words", "seconds": 3, "query": "rain"},
+    ]})
+    edit = build_edit(Moment(10.0, words[-1].end), words)
+    assert edit.ai_used is False and edit.cutaways == [] and len(edit.words) == len(words)
 
 
 def test_graphics_land_on_exact_phrases_and_bad_ones_are_dropped(monkeypatch):
@@ -3252,6 +3266,16 @@ def test_an_unusable_ai_answer_is_a_fallback_too(tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: {"clips": [{"first": 9999, "last": 10000}]})
     result = job.clip_source(_source(tmp_path, "aibad"), count=1)
     assert any("picked by rules" in w and "could not be used" in w for w in result["warnings"])
+
+
+def test_an_unusable_keep_list_is_said_out_loud(tmp_path, monkeypatch):
+    _speech_job(monkeypatch)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    picks = {"clips": [{"first": 2, "last": 8, "title": "One", "score": 90, "why": "good"}]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: picks if "choose the moments" in prompt else {"keep": []})
+    result = job.clip_source(_source(tmp_path, "aiempty"), count=1)
+    assert result["ai_used"] is False
+    assert any("plain edit" in w and "could not be used" in w for w in result["warnings"])
 
 
 def test_a_good_edit_on_a_rule_based_pick_is_still_not_ai_used(tmp_path, monkeypatch):
