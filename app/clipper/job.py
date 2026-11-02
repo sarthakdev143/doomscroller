@@ -103,15 +103,41 @@ def _existing_row(src: SourceVideo, moment: Moment) -> tuple[Optional[VideoStatu
         }
 
 
-def _source_meta(src: SourceVideo, stock_credit: str) -> dict:
+def _source_meta(src: SourceVideo) -> dict:
     """What the credit is built from, kept apart from the copy so that no edit can lose it."""
     return {
         "clip_source_title": src.title,
         "clip_source_license": src.license,
         "clip_source_license_url": src.license_url,
         "clip_source_credit": src.credit,
-        "clip_stock_credit": stock_credit,
     }
+
+
+def _update_earlier_clips(src: SourceVideo) -> None:
+    """Give a source's clips what this fetch says about it, without rendering anything.
+
+    The moments a run picks can differ from the last run's, and a run can end early, so
+    this cannot wait for the loop over them. Yet what has gone out stays as it went out.
+    """
+    from tasks.pipeline import generate_metadata_for_video, own_description
+
+    current = _source_meta(src)
+    changed: list[str] = []
+    with session_scope() as db:
+        for video in _clips_of(db, src):
+            meta = video.meta or {}
+            if video.status == VideoStatus.PUBLISHED or all(meta.get(key) == value for key, value in current.items()):
+                continue
+            # The fields below mark the row as current, so settle an old row's text first.
+            video.description = own_description(video)
+            video.meta = {**meta, **current}
+            if video.status != VideoStatus.REJECTED:
+                changed.append(video.id)
+    for video_id in changed:
+        try:
+            generate_metadata_for_video(video_id, keep_llm=True)
+        except Exception as exc:  # metadata can be redone at publish time
+            log.warning("clipper: metadata failed for %s: %s", video_id, exc)
 
 
 def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, language: str,
@@ -131,7 +157,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                 video.duration_sec = int(round(duration))
                 # The fields below mark the row as current, so settle an old row's text first.
                 video.description = own_description(video)
-                video.meta = {**(video.meta or {}), **_source_meta(src, credit)}
+                video.meta = {**(video.meta or {}), **_source_meta(src), "clip_stock_credit": credit}
             return video.id, video.status
         if video is None:
             video = Video(source=src.source, source_id=_clip_id(src, moment))
@@ -163,7 +189,8 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_topic_tags": list(moment.tags),
             "llm_title": moment.title,
             "llm_description": moment.description,
-            **_source_meta(src, credit),
+            **_source_meta(src),
+            "clip_stock_credit": credit,
         }
         db.flush()
         return video.id, video.status
@@ -212,6 +239,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             auto_queue = auto_queue and not license_.needs_review
         elif src.url:
             warn(NO_OPEN_LICENSE_NOTICE)
+        _update_earlier_clips(src)
         info = probe(src.path)
 
         report("transcribing")
@@ -261,7 +289,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                 warn(f"clip {number} is already {status.value}; left as it is")
                 continue
             if status in (VideoStatus.APPROVED, VideoStatus.TRANSFORMED, VideoStatus.PUBLISHING) and saved["exists"]:
-                # Someone chose this exact file. Keep it rather than swap in a new render.
+                # Someone chose this exact file, or it was queued as it is. Keep it rather than
+                # swap in a new render.
                 statuses.append(status)
                 clips.append({
                     "id": row_id, "path": saved["path"], "title": saved["title"], "hook": moment.hook,

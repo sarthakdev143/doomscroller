@@ -260,7 +260,8 @@ rows, `PENDING` or, with `CLIP_AUTO_QUEUE`, a title and description the AI wrote
 - **A re-run never undoes a decision.** Rejected, approved, queued and published rows are left alone. Only
   unreviewed `PENDING` and `FAILED` rows re-render, and a moment that overlaps an earlier clip of the same source
   is skipped rather than posted twice. Files are written to `.tmp.mp4` and moved into place, so a live row never
-  points at a half-written clip.
+  points at a half-written clip. The one thing a fetch does change is what the credit is built from: title, licence and
+  credit text reach every clip of that source that has not gone out, whichever moments this run picked, with no render.
 - **Stopping is not failing.** `Interrupted` (ffmpeg exit 255 or SIGTERM/SIGINT) puts the job back in the queue,
   up to `_MAX_ATTEMPTS`. It is deliberately not a `MediaError`.
 - **The picture sets the length.** `probe` uses the video stream's duration when audio runs longer, and skips cover
