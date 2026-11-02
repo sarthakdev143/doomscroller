@@ -81,3 +81,70 @@ def test_a_scraping_channel_still_sees_its_target(tmp_path):
     assert not page["exceptions"], page["exceptions"]
     text = " ".join(page["text"])
     assert "1/20" in text and "scraper fills" in text
+
+
+PUBLISH_CHECK = """
+import json, os, httpx
+from streamlit.testing.v1 import AppTest
+from app.db import init_db, session_scope
+from app.models import Video, VideoStatus
+init_db()
+path = os.path.join(os.environ["CONTENT_DIR"], "ready.mp4")
+os.makedirs(os.environ["CONTENT_DIR"], exist_ok=True)
+open(path, "wb").write(b"not really a video")
+with session_scope() as db:
+    db.add(Video(source="local", source_id="a", source_url="a.mp4", title="A clip", status=VideoStatus.TRANSFORMED,
+                 local_path=path, transformed_path=path, meta={"clip_rendered": True}, error=%(error)r))
+answer = %(answer)r
+def request(self, method, url, **_):
+    if url.endswith("/publish"):
+        if answer is None:
+            raise httpx.ReadTimeout("slow upload")
+        return httpx.Response(200, json=answer)
+    return httpx.Response(200, json={})
+httpx.Client.request = request
+page = AppTest.from_file("dashboard/app.py", default_timeout=60).run()
+warnings = [block.value for block in page.warning]
+next(b for b in page.button if b.label == "📤 Publish").click()
+toasts = []
+import streamlit
+real_toast = streamlit.toast
+streamlit.toast = lambda body, **kw: (toasts.append((body, kw.get("icon"))), real_toast(body, **kw))[1]
+page = page.run()
+print("RESULT" + json.dumps({"exceptions": [str(e.value) for e in page.exception], "warnings": warnings, "toasts": toasts}))
+"""
+
+
+def _press_publish(tmp_path, answer, error=None) -> dict:
+    env = {**os.environ, "USE_MOCK": "false", "DATABASE_URL": f"sqlite:///{tmp_path}/d.db",
+           "CONTENT_DIR": str(tmp_path / "content"), "PYTHONPATH": str(ROOT)}
+    code = PUBLISH_CHECK % {"answer": answer, "error": error}
+    proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    line = next((l for l in proc.stdout.splitlines() if l.startswith("RESULT")), None)
+    assert line, proc.stderr[-2000:]
+    page = json.loads(line[len("RESULT"):])
+    assert not page["exceptions"], page["exceptions"]
+    return page
+
+
+def test_a_failed_publish_says_why(tmp_path):
+    reason = "YouTube OAuth not configured. Run: python scripts/youtube_oauth.py"
+    page = _press_publish(tmp_path, {"sync": True, "result": {"ok": False, "error": reason}})
+    assert any(reason in body and icon == "❌" for body, icon in page["toasts"]), page["toasts"]
+
+
+def test_a_successful_publish_looks_like_one(tmp_path):
+    page = _press_publish(tmp_path, {"sync": True, "result": {"ok": True, "youtube_id": "abc"}})
+    assert ["Published!", "🚀"] in page["toasts"], page["toasts"]
+
+
+def test_no_answer_from_the_api_does_not_claim_the_upload_failed(tmp_path):
+    # The upload runs inside the request, so a timeout here can mean it is still going.
+    page = _press_publish(tmp_path, None)
+    assert any("still be running" in body for body, _ in page["toasts"]), page["toasts"]
+
+
+def test_a_ready_card_keeps_showing_why_its_last_publish_failed(tmp_path):
+    reason = "publish: YouTube token missing or unusable"
+    page = _press_publish(tmp_path, {"sync": True, "result": {"ok": True}}, error=reason)
+    assert reason in page["warnings"]
