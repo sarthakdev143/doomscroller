@@ -1890,6 +1890,30 @@ def test_speech_clip_fades_out_over_the_voice_and_the_effects():
     assert graph.index("alimiter") < graph.index(f"afade=t=out:st={start:.4f}") < graph.index("[aout]")
 
 
+@pytest.mark.parametrize("room,fade", [(0.0, 0.03), (0.01, 0.03), (0.08, 0.08), (0.15, 0.15), (0.3, 0.15)])
+def test_end_fade_stays_in_the_room_after_the_last_word(room, fade):
+    """Most real sentence ends run straight into the next word, so there is often no room at all."""
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=[Word("end.", 11.0, 12.0)], segments=[(11.0, 12.0 + room)], speed=1.0)
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=False, edit=edit)
+    assert plan.end_fade == pytest.approx(fade)
+
+
+def test_end_fade_room_is_measured_on_the_clips_own_clock():
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=[Word("end.", 11.0, 12.0)], segments=[(11.0, 12.112)], speed=1.12)
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=False, edit=edit)
+    assert plan.end_fade == pytest.approx(0.1)
+
+
+def test_end_fade_when_the_frame_grid_rounds_the_clip_short_of_the_last_word():
+    from app.clipper.edit import EditPlan
+    edit = EditPlan(words=[Word("end.", 11.0, 12.01)], segments=[(11.0, 12.0)], speed=1.0)
+    assert edit.to_output(12.01) is None
+    plan = render.plan_clip(Moment(10, 40), [], _signals(), INFO, has_graphics=False, edit=edit)
+    assert plan.end_fade == pytest.approx(0.03)
+
+
 def test_visual_clip_gets_a_longer_fade_as_no_sentence_ends_it():
     plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), INFO, has_graphics=False)
     graph = render.build_filtergraph(plan, INFO, 1.0)

@@ -644,6 +644,25 @@ def test_speech_clip_ends_on_a_finished_word_and_fades(tmp_path, monkeypatch):
     assert 0.2 < after_last_word < 0.3, "room to ring out, with the fade after the word has finished"
 
 
+def test_last_word_with_no_room_after_it_keeps_its_level_until_it_ends(tmp_path, monkeypatch):
+    """Real transcripts: over half of sentence ends have the next word starting right as the last one stops."""
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
+    monkeypatch.setattr(settings, "clip_sfx", False)
+    source = tmp_path / "tone.mp4"
+    _tone_source(source)
+    info = probe(str(source))
+    words = [Word("word.", round(1.0 + i * 0.4, 2), round(1.4 + i * 0.4, 2), 0.99) for i in range(31)]
+    moment = Moment(1.0, words[29].end, kind="speech")
+    edit = build_edit(moment, words, source_end=info.duration)
+    assert edit.words[-1] is words[29] and edit.segments[-1][1] == pytest.approx(words[30].start, abs=1 / 30)
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), moment, words, str(out), edit=edit)
+    _assert_valid(str(out), plan.duration)
+    levels, body = _end_levels(out)
+    assert all(abs(level - body) < 1 for level in levels[:3]), f"{levels} against {body}: the word is at full level"
+    assert levels[-1] < body - 4, f"{levels} against {body}: the edge is still taken off"
+
+
 def test_black_bars_baked_into_stock_footage_do_not_reach_the_frame(tmp_path, monkeypatch):
     """A letterboxed file, through the real check and the real render."""
     from app.clipper import broll

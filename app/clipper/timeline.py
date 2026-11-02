@@ -13,7 +13,7 @@ Segment = tuple[float, float]
 
 LEAD_IN_SEC = 0.06
 TAIL_SEC = 0.10
-# After the very last word, so the end of the clip can fade without touching the word.
+# After the very last word, when the next word leaves that much, for the end of the clip to fade in.
 END_TAIL_SEC = 0.30
 _MIN_SEGMENT_SEC = 0.25
 # Only pauses this short may be kept in order to join a tiny island to its neighbour.

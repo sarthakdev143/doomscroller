@@ -50,6 +50,9 @@ _AUDIO_EDGE_FADE = 0.008
 # the edge taken off, while music or ambience in a visual clip has no natural stop.
 _END_FADE_SEC = 0.15
 _VISUAL_END_FADE_SEC = 0.5
+# Over half of real sentence ends run straight into the next word, so a speech fade only
+# gets the room left after the last word. This is what remains with none: enough to stop a click.
+_MIN_END_FADE_SEC = 0.03
 # Decode from this far before the clip: some containers do not seek to keyframes.
 _PRE_ROLL_SEC = 10.0
 _SHORTFALL_LIMIT_SEC = 0.5
@@ -303,9 +306,20 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         anchor_y=_FACE_ANCHOR if edit else 0.5,
         has_sfx=bool(edit) and info.has_audio and settings.clip_sfx,
         broll=_broll_shots(edit) if edit else (),
-        end_fade=_VISUAL_END_FADE_SEC if moment.kind == "visual" else _END_FADE_SEC,
+        end_fade=_end_fade(moment, edit, duration),
         tone_map=_tone_map(info),
     )
+
+
+def _end_fade(moment: Moment, edit: Optional[EditPlan], duration: float) -> float:
+    if moment.kind == "visual":
+        return _VISUAL_END_FADE_SEC
+    if not edit or not edit.words:
+        return _END_FADE_SEC
+    # None means the frame grid rounded the clip's end to just before the word's.
+    word_end = edit.to_output(edit.words[-1].end)
+    room = 0.0 if word_end is None else duration - word_end
+    return min(_END_FADE_SEC, max(_MIN_END_FADE_SEC, room))
 
 
 def can_tone_map() -> bool:
