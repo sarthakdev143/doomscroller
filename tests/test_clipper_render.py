@@ -518,13 +518,13 @@ def _patch_source(path, seconds=8):
                     "-c:a", "aac", str(path)], check=True, capture_output=True)
 
 
-def _graded_to_hdr(sdr, path, transfer):
+def _graded_to_hdr(sdr, path, transfer, primaries="bt2020", matrix="bt2020nc"):
     """The SDR picture graded as BT.2408 says to, with SDR white at the 203 nit HDR reference white."""
     subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(sdr), "-vf",
                     "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,zscale=t=linear:npl=203,"
-                    f"format=gbrpf32le,zscale=p=2020:t={transfer}:m=2020_ncl:r=limited:npl=203,format=yuv420p10le",
+                    f"format=gbrpf32le,zscale=p={primaries}:t={transfer}:m={matrix}:r=limited:npl=203,format=yuv420p10le",
                     "-c:v", "libx264", "-profile:v", "high10", "-preset", "ultrafast", "-qp", "4", "-c:a", "copy",
-                    "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", transfer, "-color_range", "tv", str(path)],
+                    "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer, "-color_range", "tv", str(path)],
                    check=True, capture_output=True)
 
 
@@ -564,6 +564,25 @@ def test_hdr_footage_comes_out_looking_like_its_sdr_grade(tmp_path, transfer):
     sdr_out = tmp_path / "sdr_out.mp4"
     sdr_info = probe(str(sdr))
     assert not sdr_info.is_hdr
+    render_moment(str(sdr), sdr_info, analyse(str(sdr), sdr_info), Moment(1.0, 7.0, kind="visual"), [], str(sdr_out))
+    got, want = _patch_colours(out, 3.0), _patch_colours(sdr_out, 3.0)
+    for name in want:
+        assert np.abs(got[name] - want[name]).max() < 8, f"{name}: {got[name]} against {want[name]}"
+
+
+@pytest.mark.parametrize("transfer,primaries,matrix", [("arib-std-b67", "bt709", "bt709"), ("smpte2084", "smpte432", "bt2020nc")])
+def test_hdr_footage_outside_bt2020_keeps_its_colours(tmp_path, transfer, primaries, matrix):
+    """Assuming BT.2020 for these made red (216, 0, 0) and (211, 0, 30) against (188, 31, 29), with no error."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr)
+    _graded_to_hdr(sdr, hdr, transfer, primaries, matrix)
+    info = probe(str(hdr))
+    assert (info.color_transfer, info.color_primaries, info.color_space) == (transfer, primaries, matrix)
+    out, sdr_out = tmp_path / "out.mp4", tmp_path / "sdr_out.mp4"
+    render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    sdr_info = probe(str(sdr))
     render_moment(str(sdr), sdr_info, analyse(str(sdr), sdr_info), Moment(1.0, 7.0, kind="visual"), [], str(sdr_out))
     got, want = _patch_colours(out, 3.0), _patch_colours(sdr_out, 3.0)
     for name in want:

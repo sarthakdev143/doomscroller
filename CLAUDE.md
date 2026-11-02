@@ -253,9 +253,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   fails is retried once without B-roll. A shot covers the speaker's crop, so it carries the shake itself, over a 12px margin.
   Black bars baked into a stock file are measured when it is checked and cropped off before it is framed. A bar must be
   black right across in every sampled frame, and no more than 15% of the height, so a dark shot keeps all of its picture.
-- **HDR.** Phones film it and the owner's own footage is a main source, so `probe` reports the transfer and PQ and HLG get
-  tone mapped to BT.709. The map anchors on the 203 nit reference white of BT.2408, so faces and mid-tones land where an
-  SDR grade would put them and only the highlights compress. A build with no `zscale` or `tonemap` puts a warning on the
+- **HDR.** Phones film it and the owner's own footage is a main source, so `probe` reports the transfer, primaries and
+  matrix, and PQ and HLG get tone mapped to BT.709, assuming BT.2020 only where a file states nothing `zscale` can use.
+  The map anchors on the 203 nit reference white of BT.2408, so faces and mid-tones land where an SDR grade would put
+  them and only the highlights compress. A build with no `zscale` or `tonemap` puts a warning on the
   job and renders as before, which looks washed out. Tested on synthetic grades only; no real phone footage has been through it.
 - **Tidying speech is conservative.** A rule that removes words changes what someone said, so `droppable_indices`
   errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay.

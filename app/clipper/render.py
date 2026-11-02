@@ -78,6 +78,10 @@ _FLASH_SEC = 0.07
 _HDR_WHITE_NITS = 203
 _HDR_PEAK_NITS = 1000
 _HDR_KNEE = 0.6
+# Tags zscale can act on, in ffprobe's spelling, which it shares. Others stay out of the graph:
+# "unknown", "reserved", "bt2020c" and "smpte2085" all make ffmpeg refuse it and lose the clip.
+_HDR_PRIMARIES = {"bt2020", "bt709", "smpte431", "smpte432"}
+_HDR_MATRICES = {"bt2020nc", "bt709", "bt470bg", "smpte170m"}
 
 
 # Output time, seconds, path, offset, and black bars in the file as shares of its height.
@@ -330,9 +334,11 @@ def _tone_map(info: MediaInfo) -> str:
     """Filters taking an HDR picture to BT.709, or nothing if it is SDR already or ffmpeg cannot."""
     if not info.is_hdr or not can_tone_map():
         return ""
-    # Primaries and matrix are stated, not read: zscale refuses a frame with a tag missing,
-    # and all HDR video is BT.2020 anyway. Only the range is left to the frame.
-    return (f"zscale=tin={info.color_transfer}:pin=2020:min=2020_ncl:t=linear:p=2020:npl={_HDR_WHITE_NITS},format=gbrpf32le,"
+    # zscale refuses a frame with a tag missing, so these are always passed: what the file says,
+    # or BT.2020, which nearly all HDR video is. Only the range is left to the frame.
+    primaries = info.color_primaries if info.color_primaries in _HDR_PRIMARIES else "2020"
+    matrix = info.color_space if info.color_space in _HDR_MATRICES else "2020_ncl"
+    return (f"zscale=tin={info.color_transfer}:pin={primaries}:min={matrix}:t=linear:p=2020:npl={_HDR_WHITE_NITS},format=gbrpf32le,"
             f"zscale=p=709,tonemap=mobius:param={_HDR_KNEE:g}:peak={_HDR_PEAK_NITS / _HDR_WHITE_NITS:.3f}:desat=0,"
             "zscale=t=709:m=709:r=limited,format=yuv420p")
 

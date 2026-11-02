@@ -1829,6 +1829,24 @@ def test_hdr_source_is_tone_mapped_once_on_the_way_in(monkeypatch, transfer):
     assert head.endswith("format=yuv420p[vs0]")
 
 
+@pytest.mark.parametrize("primaries,matrix,stated", [
+    ("bt2020", "bt2020nc", "pin=bt2020:min=bt2020nc"),
+    ("bt709", "bt709", "pin=bt709:min=bt709"),
+    ("smpte432", "bt2020nc", "pin=smpte432:min=bt2020nc"),
+    ("smpte431", "smpte170m", "pin=smpte431:min=smpte170m"),
+    ("", "", "pin=2020:min=2020_ncl"),
+    ("smpte432", "", "pin=smpte432:min=2020_ncl"),
+    # All of these stop the whole filter graph if they reach zscale.
+    ("unknown", "unknown", "pin=2020:min=2020_ncl"),
+    ("reserved", "bt2020c", "pin=2020:min=2020_ncl"),
+    ("bt2020", "smpte2085", "pin=bt2020:min=2020_ncl"),
+])
+def test_tone_map_goes_by_the_primaries_and_matrix_the_file_states(monkeypatch, primaries, matrix, stated):
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset({"zscale", "tonemap"}))
+    info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="smpte2084", color_primaries=primaries, color_space=matrix)
+    assert f"zscale=tin=smpte2084:{stated}:t=linear" in render._tone_map(info)
+
+
 @pytest.mark.parametrize("transfer", ["", "bt709", "bt2020-10", "smpte170m", "unknown"])
 def test_sdr_source_is_left_alone(monkeypatch, transfer):
     monkeypatch.setattr(render, "available_filters", lambda: frozenset({"zscale", "tonemap"}))
@@ -2092,6 +2110,12 @@ def test_probe_reports_the_transfer_of_the_picture(monkeypatch, transfer, hdr):
     _stub_run(monkeypatch, stdout=_probe_json(video={"color_transfer": transfer}))
     info = media.probe("x.mp4")
     assert info.color_transfer == transfer and info.is_hdr is hdr
+
+
+def test_probe_reports_the_primaries_and_matrix_of_the_picture(monkeypatch):
+    _stub_run(monkeypatch, stdout=_probe_json(video={"color_transfer": "smpte2084", "color_primaries": "smpte432", "color_space": "bt2020nc"}))
+    info = media.probe("x.mp4")
+    assert info.color_primaries == "smpte432" and info.color_space == "bt2020nc"
 
 
 def test_probe_of_an_untagged_file_is_not_hdr(monkeypatch):

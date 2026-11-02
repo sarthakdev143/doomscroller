@@ -37,6 +37,8 @@ class MediaInfo:
     fps: float
     has_audio: bool
     color_transfer: str = ""
+    color_primaries: str = ""
+    color_space: str = ""
 
     @property
     def is_hdr(self) -> bool:
@@ -142,6 +144,8 @@ def probe(path: str) -> MediaInfo:
         fps=_frame_rate(video.get("avg_frame_rate") or video.get("r_frame_rate") or ""),
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
         color_transfer=str(video.get("color_transfer") or ""),
+        color_primaries=str(video.get("color_primaries") or ""),
+        color_space=str(video.get("color_space") or ""),
     )
 
 
