@@ -2136,12 +2136,25 @@ def test_auto_queue_holds_a_clip_whose_copy_no_ai_wrote(tmp_path, monkeypatch):
     # Better to post nothing than "IMG 2034 - part 2", which burns a slot and an impression.
     _stub_pipeline(monkeypatch, [_ai_moment(), Moment(50, 80, title="IMG 2034 - part 2", kind="visual")])
     result = job.clip_source(_source(tmp_path, "held"), auto_queue=True)
-    assert result["queued"] is True
+    assert result["queued"] is True and (result["queued_count"], result["pending_count"]) == (1, 1)
     assert [w for w in result["warnings"] if "held for review" in w] == ["clip 2 held for review: no AI title or description"]
     with session_scope() as db:
         statuses = [db.get(Video, clip["id"]).status for clip in result["clips"]]
         assert statuses == [VideoStatus.TRANSFORMED, VideoStatus.PENDING]
         assert db.get(Video, result["clips"][1]["id"]).transformed_at is None
+
+
+def test_the_command_line_says_where_each_clip_went(tmp_path, monkeypatch, capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("clip_script", Path(__file__).parent.parent / "scripts" / "clip.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    _stub_pipeline(monkeypatch, [_ai_moment(), Moment(50, 80, title="IMG 2034 - part 2", kind="visual")])
+    source = _source(tmp_path, "cliprun")
+    monkeypatch.setattr(script, "clip_source", lambda *a, **k: job.clip_source(source, auto_queue=True))
+    monkeypatch.setattr(sys, "argv", ["clip.py", "x", "--queue"])
+    assert script.main() == 0
+    assert "1 in the publish queue, 1 waiting for review in the dashboard's Pending tab." in capsys.readouterr().out
 
 
 def test_only_ai_written_copy_counts_as_ai_copy(monkeypatch):

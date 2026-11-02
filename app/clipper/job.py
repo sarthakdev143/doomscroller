@@ -186,6 +186,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         result = {
             "ok": ok, "source": label, "kind": kind,
             "queued": VideoStatus.TRANSFORMED in statuses, "clips": clips, "warnings": warnings,
+            "queued_count": statuses.count(VideoStatus.TRANSFORMED),
+            "pending_count": statuses.count(VideoStatus.PENDING),
         }
         if error:
             result["error"] = error
