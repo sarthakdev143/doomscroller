@@ -85,6 +85,10 @@ _HDR_PRIMARIES = {"bt2020", "bt709", "smpte431", "smpte432"}
 _HDR_MATRICES = {"bt2020nc", "bt709", "bt470bg", "smpte170m"}
 
 
+# Output time, seconds, path, offset, and black bars in the file as shares of its height.
+_Shot = tuple[float, float, str, float, tuple[float, float]]
+
+
 @dataclass
 class ClipPlan:
     segments: list[Segment]
@@ -100,7 +104,7 @@ class ClipPlan:
     flash_expr: str = ""
     anchor_y: float = 0.5
     has_sfx: bool = False
-    broll: tuple[tuple[float, float, str, float], ...] = ()  # output time, seconds, path, offset
+    broll: tuple[_Shot, ...] = ()
     end_fade: float = 0.0
     tone_map: str = ""  # filters taking an HDR picture to BT.709
 
@@ -115,12 +119,12 @@ def _piecewise(pieces: Sequence[tuple[float, float]]) -> str:
     return "+".join(terms) or "0"
 
 
-def _broll_shots(edit: EditPlan) -> tuple[tuple[float, float, str, float], ...]:
+def _broll_shots(edit: EditPlan) -> tuple[_Shot, ...]:
     shots = []
     for cutaway in edit.cutaways:
         when = edit.to_output(cutaway.at)
         if when is not None and cutaway.clip is not None:
-            shots.append((when, cutaway.seconds, cutaway.clip.path, cutaway.clip.offset))
+            shots.append((when, cutaway.seconds, cutaway.clip.path, cutaway.clip.offset, cutaway.clip.bars))
     return tuple(shots)
 
 
@@ -135,7 +139,7 @@ def rhythm_points(edit: EditPlan) -> list[float]:
         when = edit.to_output(beat.at)
         if when is not None:
             wanted.add(when)
-    for start, seconds, _path, _offset in _broll_shots(edit):
+    for start, seconds, *_rest in _broll_shots(edit):
         wanted.update((start, start + seconds))
     points: list[float] = []
     for when in sorted(wanted):
@@ -194,7 +198,7 @@ def sound_cues(edit: EditPlan, points: Sequence[float]) -> list[Cue]:
         when = edit.to_output(beat.at)
         if when is not None:
             cues.append(Cue(when, POP if beat.style == CARD else IMPACT))
-    for start, seconds, _path, _offset in _broll_shots(edit):
+    for start, seconds, *_rest in _broll_shots(edit):
         cues.append(Cue(max(0.0, start - 0.14), WHOOSH))
         cues.append(Cue(max(0.0, start + seconds - 0.14), WHOOSH))
     return cues
@@ -403,8 +407,9 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
     margin = _SHAKE_PX if shake != "0" else 0
     shot_width, shot_height = WIDTH + 2 * margin, HEIGHT + 2 * margin
     position = f"x='-{margin}-({shake})':y='-{margin}-({shake})':" if margin else ""
-    for index, (start, seconds, _path, _offset) in enumerate(plan.broll):
-        parts.append(f"[{first_input + index}:v]scale={shot_width}:{shot_height}:force_original_aspect_ratio=increase,"
+    for index, (start, seconds, _path, _offset, (top, bottom)) in enumerate(plan.broll):
+        no_bars = f"crop=iw:trunc(ih*{1 - top - bottom:.4f}/2)*2:0:trunc(ih*{top:.4f}/2)*2," if top or bottom else ""
+        parts.append(f"[{first_input + index}:v]{no_bars}scale={shot_width}:{shot_height}:force_original_aspect_ratio=increase,"
                      f"crop={shot_width}:{shot_height},setsar=1,fps={FPS},setpts=PTS-STARTPTS+{start:.3f}/TB[broll{index}]")
         parts.append(chain + f"[under{index}]")
         parts.append(f"[under{index}][broll{index}]overlay={position}eof_action=pass:repeatlast=0:"
@@ -538,7 +543,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
             args = [*_seek_args(seek), "-i", os.path.abspath(source),
                     "-f", "lavfi", "-i", f"color=c=0xFFE500:s={WIDTH}x10:r={FPS}:d={plan.duration + 1:.3f}",
                     *(["-i", "sfx.wav"] if plan.has_sfx else []),
-                    *[item for start, seconds, path, offset in plan.broll
+                    *[item for start, seconds, path, offset, _bars in plan.broll
                       for item in ("-ss", f"{offset:.3f}", "-t", f"{seconds + 0.2:.3f}", "-i", os.path.abspath(path))],
                     "-filter_complex", build_filtergraph(plan, info, seek),
                     "-map", "[vout]"]
