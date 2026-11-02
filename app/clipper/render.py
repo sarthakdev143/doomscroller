@@ -308,12 +308,13 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
     )
 
 
+def can_tone_map() -> bool:
+    return {"zscale", "tonemap"} <= available_filters()
+
+
 def _tone_map(info: MediaInfo) -> str:
     """Filters taking an HDR picture to BT.709, or nothing if it is SDR already or ffmpeg cannot."""
-    if not info.is_hdr:
-        return ""
-    if not {"zscale", "tonemap"} <= available_filters():
-        log.warning("render: this ffmpeg has no zscale or tonemap filter, so an HDR source will look washed out")
+    if not info.is_hdr or not can_tone_map():
         return ""
     # Primaries and matrix are stated, not read: zscale refuses a frame with a tag missing,
     # and all HDR video is BT.2020 anyway. Only the range is left to the frame.

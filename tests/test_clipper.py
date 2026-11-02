@@ -1777,13 +1777,11 @@ def test_sdr_source_is_left_alone(monkeypatch, transfer):
 
 
 @pytest.mark.parametrize("filters", [frozenset(), frozenset({"zscale"}), frozenset({"tonemap"})])
-def test_ffmpeg_without_the_filters_still_renders_and_says_so(monkeypatch, caplog, filters):
+def test_ffmpeg_without_the_filters_still_renders(monkeypatch, filters):
     monkeypatch.setattr(render, "available_filters", lambda: filters)
     info = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
-    with caplog.at_level("WARNING", logger="app.clipper.render"):
-        plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
+    plan = render.plan_clip(Moment(10, 40, kind="visual"), [], _signals(), info, has_graphics=False)
     assert "tonemap" not in render.build_filtergraph(plan, info, 1.0)
-    assert any("HDR" in record.message for record in caplog.records)
 
 
 def _picked_format(formats):
@@ -2371,6 +2369,25 @@ def _stub_pipeline(monkeypatch, moment_list=None):
         return render.ClipPlan([(moment.start, moment.end)], moment.duration, True, 404, "0", False, "1", False)
 
     monkeypatch.setattr(job, "render_moment", fake_render)
+
+
+def test_job_says_when_an_hdr_source_cannot_be_mapped(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    hdr = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
+    monkeypatch.setattr(job, "probe", lambda path: hdr)
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset())
+    result = job.clip_source(_source(tmp_path, "hdr-no-filters"))
+    assert result["ok"] and len([w for w in result["warnings"] if "HDR" in w]) == 1
+
+
+@pytest.mark.parametrize("transfer,filters", [("arib-std-b67", {"zscale", "tonemap"}), ("bt709", set())])
+def test_job_stays_quiet_when_there_is_nothing_to_map_or_it_can_be_mapped(tmp_path, monkeypatch, transfer, filters):
+    _stub_pipeline(monkeypatch)
+    source = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer=transfer)
+    monkeypatch.setattr(job, "probe", lambda path: source)
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset(filters))
+    result = job.clip_source(_source(tmp_path, f"quiet-{transfer}"))
+    assert not [w for w in result["warnings"] if "HDR" in w]
 
 
 def test_clips_wait_for_review_by_default(tmp_path, monkeypatch):

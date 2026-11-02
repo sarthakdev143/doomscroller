@@ -21,7 +21,7 @@ from .edit import attach_stock, build_edit
 from .ingest import IngestError, SourceVideo, fetch
 from .media import Interrupted, MediaError, probe, require_tools
 from .moments import Moment, clashes, pick_speech, pick_visual
-from .render import HEIGHT, WIDTH, render_moment
+from .render import HEIGHT, WIDTH, can_tone_map, render_moment
 from .signals import analyse
 from .transcribe import TranscribeError, transcribe
 
@@ -166,6 +166,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         src = source if isinstance(source, SourceVideo) else fetch(source)
         label = src.title or src.path
         info = probe(src.path)
+        if info.is_hdr and not can_tone_map():
+            warn("this source is HDR but ffmpeg has no zscale or tonemap filter, so its clips will look washed out")
 
         report("transcribing")
         transcript = None
