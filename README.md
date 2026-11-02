@@ -1,12 +1,11 @@
 # Doomscroller
 
-Autonomous YouTube Shorts factory. Scrapes viral short-form videos from
-Snapchat Spotlight and creator profiles → human approves/rejects via dashboard →
-app auto-transforms to vertical Shorts format (or chops long-form into clips) →
-auto-generates SEO metadata via LLM (preserving source language) → auto-publishes
-to your YouTube channel on a paced 8-uploads-per-day schedule.
+Turns one long video into finished 1080x1920 YouTube Shorts. Paste a link or pick
+a file in the dashboard, review the clips it cuts, and publish them to your channel
+from the same place. Use your own videos, or videos you have permission to use.
 
-**The user's only job: approve or reject videos. Everything else is automated.**
+**Nothing posts by itself out of the box.** Scraping and unattended publishing stay
+off until you turn them on.
 
 ## How it runs
 
@@ -15,12 +14,11 @@ to your YouTube channel on a paced 8-uploads-per-day schedule.
 │                  FastAPI process (port 8000)                  │
 │  ┌────────────────┐  ┌──────────────┐  ┌──────────────────┐  │
 │  │  REST endpoints│  │  Scheduler   │  │  Pipeline funcs  │  │
-│  │  /videos/*     │  │  APScheduler │  │  scrape/transform│  │
-│  │  /metadata/*   │  │  - scrape 6h │  │  /publish        │  │
-│  │  /scheduler/*  │  │  - discover  │  │  + LLM metadata  │  │
-│  │  /creators     │  │    24h       │  │  via z-ai CLI    │  │
-│  └────────────────┘  │  - publish 3h│  └──────────────────┘  │
-│                      │  - cleanup   │                         │
+│  │  /clip         │  │  APScheduler │  │  clip/transform  │  │
+│  │  /videos/*     │  │  - clips 5m  │  │  /publish        │  │
+│  │  /metadata/*   │  │  - ready 1h  │  │  + metadata      │  │
+│  │  /scheduler/*  │  │  - publish 3h│  │                  │  │
+│  └────────────────┘  │  - cleanup   │  └──────────────────┘  │
 │                      │    24h       │                         │
 │                      └──────────────┘                         │
 └──────────────────────────────────────────────────────────────┘
@@ -51,18 +49,19 @@ frames from the best candidates. Needs `ffmpeg` and, for captions, `DEEPGRAM_API
 `PIXABAY_API_KEY` adds stock B-roll.
 The AI runs through your local `opencode` login, with its tools switched off.
 
-## Autonomous schedule (default)
+## What runs on a timer
 
-| Job          | Interval | Purpose                                                    |
-|--------------|----------|------------------------------------------------------------|
-| `scrape`     | 6 hours  | Pull new viral videos from seed + discovered creators     |
-| `discovery`  | 24 hours | Find new creators from the authors of top viral videos    |
-| `recompute`  | 1 hour   | Refresh engagement + velocity scores                       |
-| `publish`    | 3 hours  | Auto-publish next transformed video (8/day, quota-aware)  |
-| `cleanup`    | 24 hours | Delete downloaded source files older than 7 days          |
+| Job              | Interval | Purpose                                                   |
+|------------------|----------|-----------------------------------------------------------|
+| `clip_queue`     | 5 min    | Cut queued long videos into clips, one at a time          |
+| `transform`      | 1 hour   | Move approved videos to Ready                             |
+| `publish`        | 3 hours  | Upload the oldest ready video. Does nothing unless `AUTO_PUBLISH=true` |
+| `recompute`      | 1 hour   | Refresh scores                                            |
+| `analytics_pull` | 6 hours  | Pull YouTube stats for uploaded videos                    |
+| `cleanup`        | 24 hours | Delete finished videos' files older than 7 days           |
 
-All configurable in `.env`. On startup, `scrape` runs immediately so you have
-content to curate right away.
+`scrape`, `discovery` and `auto_approve` also exist, but are not on the timer unless
+you opt in to scraping (below). All intervals are configurable in `.env`.
 
 ## Quickstart (mock mode — zero credentials)
 
@@ -91,20 +90,14 @@ python scripts/run.py --status
 python scripts/run.py --stop
 ```
 
-## Going to production (real scraping + real YouTube)
+## Going to production
 
 1. **Install ffmpeg**: `apt install ffmpeg`, `brew install ffmpeg`, or on Windows `winget install Gyan.FFmpeg`
 2. **Edit `.env`**:
    ```env
    USE_MOCK=false
-   USE_LLM_METADATA=true                 # uses free z-ai CLI
-   TARGET_HANDLES=["@creator1","@creator2"]  # seed Snapchat handles
-   TARGET_HASHTAGS=["fyp","viral"]
    YOUTUBE_CLIENT_SECRETS=/abs/path/client_secret.json
-   YOUTUBE_DEFAULT_PRIVACY=public        # or private until you trust it
-   AUTO_PUBLISH=true                     # autonomous mode
-   UPLOADS_PER_DAY=8
-   UPLOAD_INTERVAL_HOURS=3
+   YOUTUBE_DEFAULT_PRIVACY=private       # or public once you trust it
    ```
 3. **Get YouTube OAuth credentials**:
    - Google Cloud Console → New Project
@@ -116,17 +109,25 @@ python scripts/run.py --stop
    ```bash
    python scripts/run.py --daemon
    ```
-   First publish will pop a browser for OAuth consent; token is cached at
-   `YOUTUBE_TOKEN_PATH` for subsequent runs.
 
-That's it. The app will now:
-- Scrape Snapchat profiles + Spotlight every 6h (parallel per-URL browser contexts)
-- Download videos directly from Snapchat's CDN
-- Discover new creators daily
-- Show you pending videos in the dashboard
-- When you approve, transform + generate metadata automatically (or chop long-form into Shorts clips)
-- Publish 8 videos per day, 3 hours apart, to your channel
-- Track quota, clean up old source files, boost creators whose videos perform well
+Clips you approve move to Ready, and upload when you press Publish there. To let the
+app upload one every 3 hours instead, set `AUTO_PUBLISH=true`. It takes the oldest ready
+video whatever its source, up to `UPLOADS_PER_DAY`.
+
+## Optional: scraping (off by default)
+
+`ENABLE_SCRAPE=true` puts the older Snapchat Spotlight pipeline on the timer: `scrape`
+every 6h, plus `auto_approve` (acts only with `AUTO_APPROVE=true`) and `discovery` (only
+with `AUTO_DISCOVERY=true`). Set `TARGET_HANDLES` and `TARGET_HASHTAGS` to choose what it
+collects.
+
+This collects other people's videos. Reposting them is what YouTube's reused-content
+policy targets, so only turn it on for sources you have the rights to. With
+`AUTO_APPROVE=true` and `AUTO_PUBLISH=true` as well, it posts to your channel with no
+human involved.
+
+With it off, the dashboard's Scrape button and `POST /scheduler/run/scrape` still work
+when you ask for a single run.
 
 ## Project layout
 
@@ -213,7 +214,7 @@ doomscroller/
 - `QuotaUsage` table records uploads per UTC day. `MAX_UPLOADS_PER_DAY` is the
   hard cap (default 50, YouTube's daily quota).
 - `UPLOADS_PER_DAY` is your self-imposed cap (default 8).
-- The scheduler's `publish` job runs every `UPLOAD_INTERVAL_HOURS` (default 3h) and:
+- With `AUTO_PUBLISH=true`, the scheduler's `publish` job runs every `UPLOAD_INTERVAL_HOURS` (default 3h) and:
   1. Checks both quotas
   2. Picks the oldest transformed video
   3. Generates metadata if missing

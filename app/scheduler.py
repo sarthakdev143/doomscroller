@@ -4,10 +4,11 @@ Replaces Celery+Redis for local mode. Runs inside the FastAPI process.
 Uses BackgroundScheduler from the REAL apscheduler package (not a local stub).
 
 Scheduled:
-  - scrape      : every SCRAPE_INTERVAL_HOURS (default 6h, first run ~10s after startup)
-  - discovery   : every DISCOVERY_INTERVAL_HOURS (default 24h)
+  - scrape      : every SCRAPE_INTERVAL_HOURS (default 6h), only with ENABLE_SCRAPE
+  - discovery   : every DISCOVERY_INTERVAL_HOURS (default 24h), only with ENABLE_SCRAPE and AUTO_DISCOVERY
+  - auto_approve: every 15 min, only with ENABLE_SCRAPE
   - transform   : every 1h — auto-transforms APPROVED videos
-  - publish     : every UPLOAD_INTERVAL_HOURS (default 3h; 24 / uploads_per_day)
+  - publish     : every UPLOAD_INTERVAL_HOURS (default 3h; 24 / uploads_per_day), no-ops without AUTO_PUBLISH
   - cleanup     : every 24h — removes old source files
   - recompute   : every 1h — refreshes engagement/velocity scores
 """
@@ -632,6 +633,17 @@ def reschedule_publish(sched: BackgroundScheduler | None = None) -> dict:
         return {"error": str(e)}
 
 
+def _on_timer(job_id: str) -> bool:
+    """Whether settings allow this job to fire by itself. Manual runs ignore this."""
+    if job_id in ("scrape", "auto_approve"):
+        return settings.enable_scrape
+    if job_id == "discovery":
+        return settings.enable_scrape and settings.auto_discovery
+    if job_id == "publish":
+        return settings.enable_publish
+    return True
+
+
 def _make_scheduler() -> BackgroundScheduler:
     """Build a configured BackgroundScheduler (does NOT start it)."""
     executors = {
@@ -645,12 +657,14 @@ def _make_scheduler() -> BackgroundScheduler:
 
     now = datetime.now(timezone.utc)
 
-    sched.add_job(instrumented("scrape", scrape_job), IntervalTrigger(hours=settings.scrape_interval_hours), id="scrape", next_run_time=now + timedelta(seconds=10), max_instances=1, coalesce=True, replace_existing=True)
-    if settings.auto_discovery:
+    if _on_timer("scrape"):
+        sched.add_job(instrumented("scrape", scrape_job), IntervalTrigger(hours=settings.scrape_interval_hours), id="scrape", next_run_time=now + timedelta(seconds=10), max_instances=1, coalesce=True, replace_existing=True)
+    if _on_timer("discovery"):
         sched.add_job(instrumented("discovery", discovery_job), IntervalTrigger(hours=settings.discovery_interval_hours), id="discovery", next_run_time=now + timedelta(minutes=2), max_instances=1, coalesce=True, replace_existing=True)
-    sched.add_job(instrumented("auto_approve", auto_approve_job), IntervalTrigger(minutes=15), id="auto_approve", next_run_time=now + timedelta(minutes=1), max_instances=1, coalesce=True, replace_existing=True)
+    if _on_timer("auto_approve"):
+        sched.add_job(instrumented("auto_approve", auto_approve_job), IntervalTrigger(minutes=15), id="auto_approve", next_run_time=now + timedelta(minutes=1), max_instances=1, coalesce=True, replace_existing=True)
     sched.add_job(instrumented("transform", transform_job), IntervalTrigger(hours=1), id="transform", next_run_time=now + timedelta(minutes=3), max_instances=1, coalesce=True, replace_existing=True)
-    if settings.enable_publish:
+    if _on_timer("publish"):
         interval_h = max(1, 24 / max(1, settings.uploads_per_day))
         sched.add_job(instrumented("publish", publish_job), IntervalTrigger(hours=interval_h), id="publish", next_run_time=now + timedelta(minutes=5), max_instances=1, coalesce=True, replace_existing=True)
     sched.add_job(instrumented("cleanup", cleanup_job), IntervalTrigger(hours=24), id="cleanup", next_run_time=now + timedelta(hours=1), max_instances=1, coalesce=True, replace_existing=True)
@@ -690,7 +704,8 @@ def overdue_jobs(now: datetime | None = None) -> list[str]:
     history = last_run_times()
     stale: list[str] = []
     for job_id, interval in _job_intervals().items():
-        if job_id not in JOB_FUNCTIONS:
+        # A job switched off since it last ran is not late, and catch-up must not restart it.
+        if job_id not in JOB_FUNCTIONS or not _on_timer(job_id):
             continue
         last = history.get(job_id)
         if last is None:
@@ -741,7 +756,7 @@ def start_scheduler() -> BackgroundScheduler:
         log.warning("catch-up scheduling failed: %s", exc)
 
     interval = 24 / max(1, settings.uploads_per_day) if settings.enable_publish else 0
-    log.info("Scheduler started: scrape=%dh discovery=%s auto_approve=%s transform=1h publish=%.1fh±%dm (%d/day jitter) cleanup=24h recompute=1h analytics=6h (enable_publish=%s auto_discovery=%s)", settings.scrape_interval_hours, "auto" if settings.auto_discovery else "manual", "on" if settings.auto_approve else "off", interval, settings.upload_jitter_minutes, settings.uploads_per_day, settings.enable_publish, settings.auto_discovery)
+    log.info("Scheduler started: scrape=%s discovery=%s auto_approve=%s transform=1h publish=%.1fh±%dm (%d/day jitter) cleanup=24h recompute=1h analytics=6h (enable_publish=%s auto_publish=%s)", f"{settings.scrape_interval_hours}h" if _on_timer("scrape") else "off", "auto" if _on_timer("discovery") else "manual", "on" if _on_timer("auto_approve") and settings.auto_approve else "off", interval, settings.upload_jitter_minutes, settings.uploads_per_day, settings.enable_publish, settings.auto_publish)
     return sched
 
 

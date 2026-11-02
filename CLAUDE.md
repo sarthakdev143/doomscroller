@@ -4,8 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-An autonomous YouTube Shorts pipeline: scrape Snapchat Spotlight → curate (human or auto) →
-transform to 1080x1920 → generate YouTube metadata → publish on a paced schedule.
+A YouTube Shorts pipeline. The main path is the clipper: one long video goes in, finished 1080x1920
+clips come out for review and publishing. The older path, off unless `ENABLE_SCRAPE=true`, is: scrape
+Snapchat Spotlight → curate (human or auto) → transform → generate metadata → publish on a paced schedule.
 Python 3.12, SQLite, no Docker/Redis required. Primary dev platform is Windows; `scripts/termux_*.sh`
 target an Android/Termux deployment.
 
@@ -79,7 +80,8 @@ request thread**, which is why the dashboard uses long httpx timeouts.
 
 ### Snapchat acquisition (`app/scrapers/snapchat_scraper.py`)
 
-This is the part worth understanding before changing anything.
+Off by default: nothing scrapes on a timer unless `ENABLE_SCRAPE=true`. This is the part of that path
+worth understanding before changing anything.
 
 Snapchat's public pages are a Next.js app that embeds a fully hydrated payload in
 `<script id="__NEXT_DATA__">`, served **on a plain HTTP GET**. One request to `/spotlight` yields 25
@@ -292,9 +294,9 @@ Job ids are the contract for `POST /scheduler/run/{job_id}` and the dashboard si
 
 | id | interval | notes |
 |----|----------|-------|
-| `scrape` | `SCRAPE_INTERVAL_HOURS` | loops up to 5 batches until `SCRAPE_TARGET_PENDING` pending exist |
-| `discovery` | `DISCOVERY_INTERVAL_HOURS` | only registered when `AUTO_DISCOVERY=true` |
-| `auto_approve` | 15 min | no-ops unless `AUTO_APPROVE=true`; honours the veto window |
+| `scrape` | `SCRAPE_INTERVAL_HOURS` | only registered when `ENABLE_SCRAPE=true`; loops up to 5 batches until `SCRAPE_TARGET_PENDING` pending exist |
+| `discovery` | `DISCOVERY_INTERVAL_HOURS` | only registered when `ENABLE_SCRAPE=true` and `AUTO_DISCOVERY=true` |
+| `auto_approve` | 15 min | only registered when `ENABLE_SCRAPE=true`; no-ops unless `AUTO_APPROVE=true`; honours the veto window |
 | `transform` | 1 h | batches 3 APPROVED videos |
 | `publish` | `24 / UPLOADS_PER_DAY` h | only registered when `ENABLE_PUBLISH=true`; no-ops unless `AUTO_PUBLISH=true` |
 | `clip_queue` | 5 min | cuts queued long videos into clips, one at a time |
@@ -304,6 +306,12 @@ Job ids are the contract for `POST /scheduler/run/{job_id}` and the dashboard si
 
 Every job returns a dict and swallows its own exceptions (returning `{"error": ...}`) so one failure
 never kills the scheduler.
+
+**Nothing posts by itself by default.** `ENABLE_SCRAPE`, `AUTO_APPROVE`, `AUTO_PUBLISH` and `AUTO_DISCOVERY`
+all default to false, because `publish_job` uploads the oldest TRANSFORMED row whatever its source, and
+connecting YouTube must not start posting other people's reels. `_on_timer()` is the one place that decides
+what may fire by itself: `_make_scheduler` and catch-up both read it, so a switched-off job is neither
+registered nor reported overdue. Every id stays in `JOB_FUNCTIONS` and can still be run by hand.
 
 ### Observability and durability
 
