@@ -1432,6 +1432,40 @@ def test_graphics_are_written_under_captions_and_stay_escaped():
     assert not any("{DIED}" in e for e in events)
 
 
+def _caption_times(ass):
+    rows = [line.split(",") for line in ass.splitlines() if line.startswith("Dialogue: 1")]
+    return [(captions._seconds(row[1]), captions._seconds(row[2])) for row in rows]
+
+
+def test_captions_step_aside_while_a_card_is_up():
+    words = _words("one two three four five six seven eight nine ten", gap=0.05)
+    card_at = words[3].start
+    ass = captions.build_ass(words, "", 20.0, "Font", None, [(card_at, "BIG TURN", "card", "", 0.9)])
+    times = _caption_times(ass)
+    assert times
+    for start, end in times:
+        assert end <= round(card_at, 2) or start >= round(card_at + 0.9, 2)
+    assert any(end == pytest.approx(card_at, abs=0.01) for _start, end in times), "up until the card"
+    assert any(start == pytest.approx(card_at + 0.9, abs=0.01) for start, _end in times), "and back straight after it"
+
+
+def test_a_caption_spanning_a_card_comes_back_after_it():
+    ass = captions.build_ass([Word("long", 1.0, 3.0)], "", 20.0, "Font", None, [(1.5, "BIG TURN", "card", "", 0.9)])
+    assert _caption_times(ass) == [pytest.approx((1.0, 1.5)), pytest.approx((2.4, 3.35))]
+
+
+def test_a_tiny_scrap_of_caption_is_not_left_beside_a_card():
+    ass = captions.build_ass([Word("long", 1.0, 1.51)], "", 20.0, "Font", None, [(1.02, "BIG TURN", "card", "", 0.9)])
+    assert _caption_times(ass) == []
+
+
+@pytest.mark.parametrize("beat", [(1.0, "40%", "stat", "RECORD", 1.6), (1.0, "", "punch", "", 1.2), (1.0, "भूमि", "card", "", 0.9)])
+def test_only_a_card_really_on_screen_hides_captions(beat):
+    words = _words("one two three four five six seven eight")
+    plain = captions.build_ass(words, "", 20.0, "Font")
+    assert _caption_times(captions.build_ass(words, "", 20.0, "Font", None, [beat])) == _caption_times(plain)
+
+
 def test_long_graphic_text_breaks_into_short_lines():
     assert captions._beat_lines("THOUSANDS DIED") == ["THOUSANDS", "DIED"]
     assert captions._beat_lines("A BIG WIN") == ["A BIG WIN"]
