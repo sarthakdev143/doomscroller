@@ -400,6 +400,35 @@ def _scrape_mock(handles: list[str], hashtags: list[str], max_per_run: int) -> d
 
 
 # ---------- Metadata generation ----------
+# For the credit an open licence asks for. It only has to say that the clip was changed.
+_CLIP_CHANGES = {
+    "speech": "cut down and reframed to vertical, with captions and graphics added",
+    "visual": "cut down and reframed to vertical, with graphics added",
+}
+
+
+def _credit_params(video: Video) -> dict:
+    """What a video's credit is built from."""
+    meta = video.meta or {}
+    is_clip = bool(meta.get("clip_rendered"))
+    has_link = (video.source_url or "").startswith(("http://", "https://"))
+    return {
+        "author": video.author or "",
+        "author_name": video.author_name or "",
+        # "generic" is yt-dlp's name for a plain file link, not a platform to credit.
+        "platform": "" if is_clip and video.source in ("generic", "local") else (video.source or ""),
+        "source_url": video.source_url or "" if has_link or not is_clip else "",
+        # Cropping removes the on-screen credit, so the description one
+        # stops being optional. A clip has none on screen to begin with.
+        "require_credit": has_link if is_clip else settings.source_crop_active,
+        "original_title": meta.get("clip_source_title") or "",
+        "license": meta.get("clip_source_license") or "",
+        "license_url": meta.get("clip_source_license_url") or "",
+        "source_credit": meta.get("clip_source_credit") or "",
+        "changes": _CLIP_CHANGES.get(meta.get("clip_kind"), ""),
+    }
+
+
 def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
     """Generate or refresh the YouTube metadata draft for a video.
 
@@ -420,23 +449,15 @@ def generate_metadata_for_video(video_id: str, *, force: bool = False) -> dict:
             }
         meta = dict(video.meta or {})
         is_clip = bool(meta.get("clip_rendered"))
-        has_link = (video.source_url or "").startswith(("http://", "https://"))
         params = {
             "source_title": video.title or "",
             "source_desc": video.description or "",
-            "author": video.author or "",
-            "author_name": video.author_name or "",
-            # "generic" is yt-dlp's name for a plain file link, not a platform to credit.
-            "platform": "" if is_clip and video.source in ("generic", "local") else (video.source or ""),
-            "source_url": video.source_url or "" if has_link or not is_clip else "",
             "keywords": list(video.keywords or []),
             "language": video.language or "",
             "platform_title": meta.get("llm_title") or "",
             "platform_description": meta.get("llm_description") or "",
-            # Cropping removes the on-screen credit, so the description one
-            # stops being optional. A clip has none on screen to begin with.
-            "require_credit": has_link if is_clip else settings.source_crop_active,
             "topic_tags": list(meta.get("clip_topic_tags") or []) if is_clip else None,
+            **_credit_params(video),
         }
 
     generated: GeneratedMetadata = generate_metadata(**params)

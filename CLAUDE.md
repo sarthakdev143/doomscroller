@@ -286,6 +286,18 @@ A tag with a reach word anywhere in it (viral, trending, reels, fyp, for you) is
 together, so a real topic such as "viral marketing" goes too. Hashtags come from a clip's own topics or a scraped
 video's keywords. The creator's handle is a hidden tag and never a hashtag, because tidying can mangle it.
 
+**Licences** (`app/licenses.py`). A `SourceVideo` carries `license`, `license_url` and `credit`, in the source's own
+words. yt-dlp fills `license`, and any new source sets them itself; `credit` is exact wording and goes in as written.
+`parse_license` reads them, and `credit_block` writes title, author, link, licence link and a note of the changes,
+which is what CC BY section 3(a)(1) asks of an edit. Public-domain and U.S. government works get their own lines, and
+none of them implies endorsement. BY-SA, NC, ND, reserved rights and anything unrecognised warn and wait for review,
+because they carry conditions only a person can judge. Ported and IGO licences, qualified wording ("PD-US") and a label
+and link that disagree all count as unrecognised. CC BY and public-domain sources may auto-queue, and so may a source
+with no open licence (standard YouTube, none detected, local files), because the owner's own videos look like that. A
+link with none gets a warning, which is also how a CC video looks if the label was missed. YouTube's help names no
+CC version (its link opens 4.0, and the option launched as 3.0), so a versionless label stays "CC BY" and links to the
+address that opens the current deed. Do not state a version a source did not state.
+
 Hooks sit over the opening line's captions for the first 2.8s, so one that repeats the line is noise. Rule-based speech
 has no hook, an AI hook that repeats the opening is dropped, and one over the word limit is dropped rather than cut.
 

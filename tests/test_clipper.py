@@ -1991,6 +1991,14 @@ def test_playlists_and_live_streams_are_refused_before_any_download(monkeypatch,
     assert calls == [("extract", False)]
 
 
+def test_the_license_a_source_declares_is_kept(tmp_path, monkeypatch):
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    label = "Creative Commons Attribution license (reuse allowed)"
+    _fake_ydl(monkeypatch, {"id": "x"}, {"id": "x", "title": "Talk", "filepath": str(video), "license": label})
+    assert ingest.fetch("https://youtube.com/watch?v=x").license == label
+
+
 def test_single_video_is_downloaded_and_its_age_refreshed(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     video.write_bytes(b"x")
@@ -2326,6 +2334,88 @@ def test_a_clip_with_no_topics_gets_no_whole_video_hashtags(tmp_path, monkeypatc
     source.keywords = ["podcast", "interview"]
     _, description, _ = _draft(job.clip_source(source)["clips"][0]["id"])
     assert "#podcast" not in description and "#Shorts" in description
+
+
+def _licensed_source(tmp_path, source_id, license_):
+    source = _source(tmp_path, source_id)
+    source.title, source.author, source.author_name = "The Heat Problem", "@janedoe", "Jane Doe"
+    source.source, source.url, source.license = "youtube", "https://www.youtube.com/watch?v=abc", license_
+    return source
+
+
+def test_cc_by_clip_records_its_license_and_credits_it_in_full(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch, [Moment(10, 40, title="Heat Is a Silent Killer", kind="speech", description="Why.")])
+    result = job.clip_source(_licensed_source(tmp_path, "ccby", "Creative Commons Attribution license (reuse allowed)"))
+    assert any("CC BY" in w for w in result["warnings"])
+    video_id = result["clips"][0]["id"]
+    with session_scope() as db:
+        meta = db.get(Video, video_id).meta
+    assert meta["clip_source_title"] == "The Heat Problem"
+    assert meta["clip_source_license"] == "Creative Commons Attribution license (reuse allowed)"
+    _, description, _ = _draft(video_id)
+    assert 'Source: "The Heat Problem" by Jane Doe (@janedoe) on YouTube\n' in description
+    assert "Licensed under CC BY: https://creativecommons.org/licenses/by/\n" in description
+    assert "Edited from the original: cut down and reframed to vertical, with captions and graphics added." in description
+
+
+def test_visual_clip_does_not_claim_captions_in_its_edit_note(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    result = job.clip_source(_licensed_source(tmp_path, "ccvisual", "CC BY 4.0"))
+    _, description, _ = _draft(result["clips"][0]["id"])
+    assert "reframed to vertical, with graphics added." in description and "captions" not in description
+
+
+def test_a_sources_license_fields_reach_the_credit(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    source = _source(tmp_path, "commons")
+    source.title, source.author_name, source.source = "File:Heat.webm", "Jane Doe", "wikimedia"
+    source.url = "https://commons.wikimedia.org/wiki/File:Heat.webm"
+    source.license, source.license_url = "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"
+    source.credit = "Own work by Jane Doe."
+    result = job.clip_source(source)
+    _, description, _ = _draft(result["clips"][0]["id"])
+    assert "on Wikimedia Commons" in description and "Own work by Jane Doe." in description
+    assert "Licensed under CC BY-SA 4.0" in description
+
+
+@pytest.mark.parametrize("license_", ["CC BY-NC 4.0", "CC BY-ND 4.0", "CC BY-SA 4.0", "Some Unknown Terms", "all-rights-reserved"])
+def test_a_license_needing_a_decision_holds_clips_for_review(tmp_path, monkeypatch, license_):
+    _stub_pipeline(monkeypatch)
+    result = job.clip_source(_licensed_source(tmp_path, f"hold{license_}", license_), auto_queue=True)
+    assert result["queued"] is False
+    assert any("review" in w for w in result["warnings"])
+    with session_scope() as db:
+        assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
+
+
+def test_a_ported_license_given_with_its_link_waits_for_review(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    source = _licensed_source(tmp_path, "ported", "CC BY 3.0 de")
+    source.license_url = "https://creativecommons.org/licenses/by/3.0/de/"
+    result = job.clip_source(source, auto_queue=True)
+    assert "source license: CC BY 3.0 de was not recognised, so clips wait for review" in result["warnings"]
+    with session_scope() as db:
+        assert db.get(Video, result["clips"][0]["id"]).status == VideoStatus.PENDING
+    assert "License: CC BY 3.0 de https://creativecommons.org/licenses/by/3.0/de/" in _draft(result["clips"][0]["id"])[1]
+
+
+@pytest.mark.parametrize("license_", ["Standard YouTube License", ""])
+def test_a_link_with_no_open_license_is_named_but_not_held(tmp_path, monkeypatch, license_):
+    # This is also how a CC video looks if the label was missed, so the owner should see it.
+    _stub_pipeline(monkeypatch)
+    result = job.clip_source(_licensed_source(tmp_path, f"standard{license_[:3]}", license_), auto_queue=True)
+    assert "source license: no open license found, so make sure you have permission to use this video" in result["warnings"]
+    assert result["queued"] is True
+    _, description, _ = _draft(result["clips"][0]["id"])
+    assert "Credit: Jane Doe (@janedoe) on YouTube\nhttps://www.youtube.com/watch?v=abc" in description
+    assert "icense" not in description
+
+
+def test_a_local_file_says_nothing_about_a_license(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    source = _source(tmp_path, "ownfile")
+    source.url = ""
+    assert not any("license" in w.lower() for w in job.clip_source(source)["warnings"])
 
 
 def test_local_file_gets_no_credit_line(tmp_path, monkeypatch):

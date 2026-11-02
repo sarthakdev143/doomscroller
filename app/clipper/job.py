@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.db import session_scope
+from app.licenses import NO_OPEN_LICENSE_NOTICE, parse_license
 from app.models import ClipJob, Video, VideoStatus
 
 from .broll import StockSession, credit_line
@@ -78,6 +79,16 @@ def _existing_row(src: SourceVideo, moment: Moment) -> tuple[Optional[VideoStatu
         }
 
 
+def _source_meta(src: SourceVideo) -> dict:
+    """What a licensed source's credit needs, since the row's title is the clip's own."""
+    return {
+        "clip_source_title": src.title,
+        "clip_source_license": src.license,
+        "clip_source_license_url": src.license_url,
+        "clip_source_credit": src.credit,
+    }
+
+
 def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, language: str,
                auto_queue: bool, credit: str = "") -> tuple[str, VideoStatus]:
     """Record a finished render without undoing anything a person decided."""
@@ -96,7 +107,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
                 video.duration_sec = int(round(duration))
                 video.description = description
                 video.meta = {**(video.meta or {}), "llm_description": written,
-                              "clip_topic_tags": list(moment.tags)}
+                              "clip_topic_tags": list(moment.tags), **_source_meta(src)}
             return video.id, video.status
         if video is None:
             video = Video(source=src.source, source_id=_clip_id(src, moment))
@@ -127,6 +138,7 @@ def _save_clip(src: SourceVideo, moment: Moment, path: str, duration: float, *, 
             "clip_topic_tags": list(moment.tags),
             "llm_title": moment.title,
             "llm_description": written,
+            **_source_meta(src),
         }
         db.flush()
         return video.id, video.status
@@ -167,6 +179,12 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         report("downloading")
         src = source if isinstance(source, SourceVideo) else fetch(source)
         label = src.title or src.path
+        license_ = parse_license(src.license, src.license_url)
+        if license_:
+            warn(license_.notice)
+            auto_queue = auto_queue and not license_.needs_review
+        elif src.url:
+            warn(NO_OPEN_LICENSE_NOTICE)
         info = probe(src.path)
 
         report("transcribing")
