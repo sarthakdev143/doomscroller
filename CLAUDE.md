@@ -259,8 +259,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   The map anchors on the 203 nit reference white of BT.2408, so faces and mid-tones land where an SDR grade would put
   them and only the highlights compress. A build with no `zscale` or `tonemap` puts a warning on the
   job and renders as before, which looks washed out. Every frame's height is evened on the way in, because VP9 and AV1
-  can store an odd one in 4:2:0 and `zscale` refuses it. Links prefer a platform's own SDR copy, since its grade beats a
-  generic map and rendering costs 3-4x less, but only at 720p or better, and that can still pick 720p over 1080p HDR.
+  can store an odd one in 4:2:0 and `zscale` refuses it. A clip whose map `zscale` still refuses is rendered again
+  without one, with a warning, and that comes before blaming its B-roll. Links prefer a platform's own SDR copy, since
+  its grade beats a generic map and rendering costs 3-4x less, but only at 720p or better, and that can still pick 720p
+  over 1080p HDR.
   Tested on synthetic grades only; no real phone footage has been through it.
 - **Tidying speech is conservative.** A rule that removes words changes what someone said, so `droppable_indices`
   errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay.

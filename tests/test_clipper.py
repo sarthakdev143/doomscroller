@@ -1658,6 +1658,77 @@ def test_broll_that_will_not_render_costs_only_the_broll(tmp_path, monkeypatch):
     assert "About heat." in description and "Pexels" not in description
 
 
+_HLG = MediaInfo(120.0, 1280, 720, 30.0, True, color_transfer="arib-std-b67")
+
+
+def _render_failing_when(monkeypatch, refused):
+    """Stubs the render to refuse some attempts, and returns the list of attempts as (mapped, with stock)."""
+    original = job.render_moment
+    attempts = []
+
+    def fussy(src, info, signals, moment, words, out_path, edit=None):
+        attempt = (info.is_hdr, bool(edit and edit.cutaways))
+        attempts.append(attempt)
+        if refused(*attempt):
+            raise job.MediaError("zimg refused")
+        return original(src, info, signals, moment, words, out_path, edit=edit)
+
+    monkeypatch.setattr(job, "render_moment", fussy)
+    return attempts
+
+
+def _hdr_job(monkeypatch, filters=("zscale", "tonemap")):
+    monkeypatch.setattr(job, "probe", lambda path: _HLG)
+    monkeypatch.setattr(render, "available_filters", lambda: frozenset(filters))
+
+
+def test_tone_map_that_will_not_render_costs_only_the_colours(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: mapped)
+    result = job.clip_source(_source(tmp_path, "hdr-refused"))
+    assert result["ok"] and len(result["clips"]) == 1 and attempts == [(True, False), (False, False)]
+    assert len([w for w in result["warnings"] if "washed out" in w]) == 1
+
+
+def test_tone_map_is_tried_before_the_broll_is_blamed(tmp_path, monkeypatch):
+    plan = _with_stock(monkeypatch, Moment(10, 40, title="T", kind="speech"))
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: mapped)
+    result = job.clip_source(_source(tmp_path, "hdr-refused-stock"))
+    assert result["ok"] and attempts == [(True, True), (False, True)] and plan.cutaways
+    assert not [w for w in result["warnings"] if "B-roll" in w]
+    assert len([w for w in result["warnings"] if "washed out" in w]) == 1
+
+
+def test_broll_that_will_not_render_does_not_cost_the_tone_map(tmp_path, monkeypatch):
+    plan = _with_stock(monkeypatch, Moment(10, 40, title="T", kind="speech"))
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: stock)
+    result = job.clip_source(_source(tmp_path, "hdr-bad-stock"))
+    assert result["ok"] and attempts == [(True, True), (False, True), (True, False)] and plan.cutaways == []
+    assert any("lost its B-roll" in w for w in result["warnings"])
+    assert not [w for w in result["warnings"] if "washed out" in w]
+
+
+def test_hdr_source_that_will_not_render_at_all_fails_without_blaming_the_map(tmp_path, monkeypatch):
+    _stub_pipeline(monkeypatch)
+    _hdr_job(monkeypatch)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: True)
+    result = job.clip_source(_source(tmp_path, "hdr-dead"))
+    assert not result["ok"] and attempts == [(True, False), (False, False)]
+    assert not [w for w in result["warnings"] if "washed out" in w]
+
+
+@pytest.mark.parametrize("info,filters", [(INFO, ("zscale", "tonemap")), (_HLG, ())], ids=["sdr", "no-filters"])
+def test_no_second_render_when_there_was_no_tone_map_to_take_out(tmp_path, monkeypatch, info, filters):
+    _stub_pipeline(monkeypatch)
+    _hdr_job(monkeypatch, filters)
+    monkeypatch.setattr(job, "probe", lambda path: info)
+    attempts = _render_failing_when(monkeypatch, lambda mapped, stock: True)
+    assert not job.clip_source(_source(tmp_path, "no-map"))["ok"] and len(attempts) == 1
+
+
 def test_rerendering_a_lost_file_updates_its_credit_and_length(tmp_path, monkeypatch):
     moment = Moment(10, 40, title="T", kind="speech", description="About heat.")
     _with_stock(monkeypatch, moment, author="First Author")

@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -614,6 +615,24 @@ def test_hdr_source_on_an_ffmpeg_without_the_filters_still_renders(tmp_path, mon
     plan = render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
     assert not plan.tone_map
     _assert_valid(str(out), plan.duration)
+
+
+def test_tone_map_ffmpeg_refuses_costs_the_colours_and_not_the_clip(tmp_path, monkeypatch):
+    """A real refusal from the real zscale, through the whole job. bt2020c is on the list only for this test."""
+    from app.clipper import render as render_module
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg cannot grade the source")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.mp4"
+    _patch_source(sdr, seconds=20)
+    _graded_to_hdr(sdr, hdr, "arib-std-b67")
+    monkeypatch.setattr(settings, "content_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "deepgram_api_key", "")
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: None)
+    monkeypatch.setattr(render_module, "_HDR_MATRICES", {"bt2020c"})
+    monkeypatch.setattr(job, "probe", lambda path: replace(probe(path), color_space="bt2020c"))
+    result = job.clip_source(SourceVideo(path=str(hdr), title="Film", source="local", source_id="e2e-refused-map", url="x"), count=1)
+    assert result["ok"] and any("washed out" in w for w in result["warnings"]), result
+    _assert_valid(result["clips"][0]["path"], result["clips"][0]["duration"])
 
 
 def test_hdr_speech_clip_with_captions_and_stock_matches_the_same_edit_in_sdr(tmp_path):
