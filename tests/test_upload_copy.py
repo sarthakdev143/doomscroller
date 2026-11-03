@@ -375,13 +375,44 @@ def test_credit_survives_forced_regeneration(tmp_path):
     assert not edited and description.startswith("Why heat kills.") and _carries_the_whole_credit(description)
 
 
-def test_scraped_video_credit_is_required_too_while_the_crop_is_on(tmp_path, uploader, monkeypatch):
-    video_id = _video(tmp_path, source="snapchat", source_url="https://snap/x", author="", meta={})
-    monkeypatch.setattr(settings, "source_crop_top_pct", 22.0)
-    assert settings.source_crop_active
-    _edit(video_id, description="My words.")
-    pipeline.publish_task(video_id)
-    assert "Originally posted on Snapchat\nhttps://snap/x" in uploader.uploads[0]["description"]
+def _upload_with_no_author(tmp_path, uploader, monkeypatch, *, crop, edited, **fields):
+    monkeypatch.setattr(settings, "source_crop_top_pct", crop)
+    monkeypatch.setattr(settings, "source_crop_bottom_pct", 0.0)
+    video_id = _video(tmp_path, author="", **fields)
+    if edited:
+        _edit(video_id, description="My words.")
+    assert pipeline.publish_task(video_id)["ok"]
+    return uploader.uploads[0]["description"]
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("crop,source_url,credit", [
+    # The crop removed the credit in the picture, so the text is all that is left, with or without a link.
+    (22.0, "https://snap/x", "Originally posted on Snapchat\nhttps://snap/x"),
+    (22.0, "snap/x", "Originally posted on Snapchat\nsnap/x"),
+    # The picture still shows the creator, and there is no name to credit.
+    (0.0, "https://snap/x", ""),
+    (0.0, "snap/x", ""),
+])
+def test_a_scraped_videos_credit_follows_the_crop_not_the_link(tmp_path, uploader, monkeypatch, edited, crop, source_url, credit):
+    description = _upload_with_no_author(tmp_path, uploader, monkeypatch, crop=crop, edited=edited,
+                                         source="snapchat", source_url=source_url, meta={})
+    if credit:
+        assert credit in description
+    else:
+        assert "Originally posted" not in description and "snap/x" not in description
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("crop", [0.0, 22.0])
+def test_a_clips_credit_follows_the_link_not_the_crop(tmp_path, uploader, monkeypatch, edited, crop):
+    linked = _upload_with_no_author(tmp_path, uploader, monkeypatch, crop=crop, edited=edited, source="vimeo",
+                                    source_url="https://vimeo.com/1", meta={"clip_rendered": True, "clip_kind": "visual"})
+    assert "Originally posted on Vimeo\nhttps://vimeo.com/1" in linked
+    uploader.uploads.clear()
+    local = _upload_with_no_author(tmp_path, uploader, monkeypatch, crop=crop, edited=edited, source="local",
+                                   source_url="talk.mp4", meta={"clip_rendered": True, "clip_kind": "visual"})
+    assert "Originally posted" not in local and "Reposted content" not in local and "talk.mp4" not in local
 
 
 _AI_CLIP_META = {"clip_rendered": True, "clip_kind": "speech", "llm_title": "AI title", "llm_description": "AI words",
