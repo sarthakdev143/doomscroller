@@ -2172,6 +2172,17 @@ def test_rotated_non_square_pixels_are_swapped_too(monkeypatch):
     assert (info.width, info.height) == (810, 1920)
 
 
+@pytest.mark.parametrize("video,expected", [
+    ({"width": 1920, "height": 803}, (1920, 802)),
+    ({"width": 1920, "height": 1080}, (1920, 1080)),
+    ({"width": 1081, "height": 1920, "side_data_list": [{"rotation": -90}]}, (1920, 1080)),
+], ids=["odd", "even", "rotated"])
+def test_height_is_the_even_one_the_render_graph_makes(monkeypatch, video, expected):
+    _stub_run(monkeypatch, stdout=_probe_json(video=video))
+    info = media.probe("x.mp4")
+    assert (info.width, info.height) == expected
+
+
 # ---------- Transcript ----------
 PAYLOAD = {"results": {"channels": [{"detected_language": "en", "alternatives": [{"words": [
     {"word": "hello", "punctuated_word": "Hello,", "start": 1.0, "end": 1.4, "confidence": 0.98},

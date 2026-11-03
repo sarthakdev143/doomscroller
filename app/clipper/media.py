@@ -127,8 +127,8 @@ def probe(path: str) -> MediaInfo:
     if _is_sideways(video):
         # ffmpeg's autorotate transposes the pixel shape along with the frame.
         width, height, num, den = height, width, den, num
-    # Display width: the same arithmetic as trunc(iw*sar/2)*2 in the render graph.
-    width = int(width * (num / den) / 2) * 2
+    # Display size: the same arithmetic as trunc(iw*sar/2)*2 and trunc(ih/2)*2 in the render graph.
+    width, height = int(width * (num / den) / 2) * 2, height // 2 * 2
     # A clip can only be as long as its picture, and audio can outlast it.
     container = _seconds((data.get("format") or {}).get("duration"))
     stream = _seconds(video.get("duration"))

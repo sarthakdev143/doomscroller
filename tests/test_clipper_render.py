@@ -658,6 +658,62 @@ def test_hdr_speech_clip_with_captions_and_stock_matches_the_same_edit_in_sdr(tm
     assert (still(out, edit.to_output(words[22].start))[1000:1500].min(axis=2) > 235).sum() > 500
 
 
+# 10-bit VP9, which can store an odd height in 4:2:0, where H.264 and HEVC cannot.
+_VP9 = ["-c:v", "libvpx-vp9", "-profile:v", "2", "-crf", "12", "-b:v", "0", "-cpu-used", "8", "-deadline", "realtime", "-c:a", "libopus"]
+
+
+def _hdr_tags(transfer):
+    return f"setparams=color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc:range=tv"
+
+
+@pytest.mark.parametrize("transfer", ["arib-std-b67", "smpte2084"])
+def test_hdr_footage_with_an_odd_height_is_still_mapped(tmp_path, transfer):
+    """zscale refuses an odd height in 4:2:0, which lost every clip of the file, after the AI and the stock search were paid for."""
+    if not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    sdr, hdr = tmp_path / "sdr.mp4", tmp_path / "hdr.webm"
+    _patch_source(sdr)
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(sdr), "-vf",
+                    "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,zscale=t=linear:npl=203,"
+                    f"format=gbrpf32le,zscale=p=bt2020:t={transfer}:m=bt2020nc:r=limited:npl=203,format=yuv444p10le,"
+                    f"crop=iw:ih-1:0:0,format=yuv420p10le,{_hdr_tags(transfer)}", *_VP9, str(hdr)], check=True, capture_output=True)
+    stream = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", str(hdr)],
+                            capture_output=True, text=True).stdout.strip()
+    assert stream == "1919"
+    info = probe(str(hdr))
+    assert info.is_hdr
+    out, sdr_out = tmp_path / "out.mp4", tmp_path / "sdr_out.mp4"
+    plan = render_moment(str(hdr), info, analyse(str(hdr), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    assert plan.tone_map
+    _assert_valid(str(out), plan.duration)
+    sdr_info = probe(str(sdr))
+    render_moment(str(sdr), sdr_info, analyse(str(sdr), sdr_info), Moment(1.0, 7.0, kind="visual"), [], str(sdr_out))
+    got, want = _patch_colours(out, 3.0), _patch_colours(sdr_out, 3.0)
+    for name in want:
+        assert np.abs(got[name] - want[name]).max() < 8, f"{name}: {got[name]} against {want[name]}"
+
+
+@pytest.mark.parametrize("hdr", [True, False], ids=["hdr", "sdr"])
+def test_odd_height_fits_the_side_crop(tmp_path, hdr):
+    """The crop takes its height from probe, so probe and the graph must agree on the even one."""
+    source = tmp_path / "wide.webm"
+    tags = f",{_hdr_tags('arib-std-b67')}" if hdr else ""
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x808080:s=2000x1000:r=30:d=8",
+                    "-f", "lavfi", "-i", "sine=frequency=300:duration=8", "-vf", f"scale=1920:803,setsar=1,format=yuv420p10le{tags}",
+                    *_VP9, str(source)], check=True, capture_output=True)
+    stream = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", str(source)],
+                            capture_output=True, text=True).stdout.strip()
+    assert stream == "803"
+    info = probe(str(source))
+    assert info.is_hdr is hdr
+    if hdr and not _hdr_filters_present():
+        pytest.skip("this ffmpeg has no zscale or tonemap")
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 7.0, kind="visual"), [], str(out))
+    assert plan.crop_width < info.width and not plan.use_blur_fill
+    _assert_valid(str(out), plan.duration)
+
+
 def test_highlights_above_sdr_white_keep_their_detail(tmp_path):
     """The reason to map rather than clip: three highlights must stay three different brightnesses."""
     if not _hdr_filters_present():

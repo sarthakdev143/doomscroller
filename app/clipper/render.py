@@ -59,7 +59,8 @@ _SHORTFALL_LIMIT_SEC = 0.5
 # Boundaries are tested half a frame early, so each falls between two frames and
 # rounding cannot move it onto the wrong side of one.
 _HALF_FRAME = 0.5 / FPS
-_SQUARE_PIXELS = "scale=trunc(iw*sar/2)*2:ih,setsar=1"
+# Both sides even, as VP9 and AV1 can store an odd height in 4:2:0 and zscale refuses one.
+_SQUARE_PIXELS = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1"
 _CUT_SEARCH_FRAMES = 8
 _CUT_WIDTH, _CUT_HEIGHT = 64, 36
 # The edit's rhythm: how far each beat zooms, how soon the framing must change, and
