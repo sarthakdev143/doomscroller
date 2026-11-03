@@ -681,7 +681,7 @@ def test_room_after_a_moment_stops_before_the_next_shot(monkeypatch):
     _edit_reply(monkeypatch, None)
     words = _talk()
     end = words[-1].end + 0.1
-    edit = build_edit(Moment(10.0, end), words, next_shot=end + 0.1)
+    edit = build_edit(Moment(10.0, end), words, next_shot_after=lambda when: end + 0.1)
     assert edit.segments[-1][1] == pytest.approx(end + 0.1, abs=1 / 60)
 
 
@@ -690,8 +690,61 @@ def test_a_shot_about_to_change_costs_the_room_and_nothing_more(monkeypatch):
     _edit_reply(monkeypatch, None)
     words = _talk()
     end = words[-1].end + 0.1
-    edit = build_edit(Moment(10.0, end), words, next_shot=end - 2.0)
+    edit = build_edit(Moment(10.0, end), words, next_shot_after=lambda when: end - 2.0)
     assert edit.segments[-1][1] == pytest.approx(end, abs=1 / 60)
+
+
+def test_a_shot_that_changed_before_the_last_word_ended_costs_no_room(monkeypatch):
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, None)
+    words = _talk()
+    last = words[-1].end
+    edit = build_edit(Moment(10.0, last + 0.1), words, next_shot_after=_signals(cuts=[last - 0.2]).next_shot_after)
+    assert edit.segments[-1][1] == pytest.approx(last + 0.3, abs=1 / 60)
+
+
+def _talk_with_its_closing_sentence_dropped(monkeypatch):
+    """The AI keeps all but the closing sentence, which starts late enough to leave the room in full."""
+    _edit_reply(monkeypatch, {"keep": list(range(11)), "beats": []})
+    words = _talk()
+    first_dropped = -13
+    last_kept = words[first_dropped - 1]
+    assert last_kept.text == "today."
+    closing = [Word(w.text, w.start + 1.0, w.end + 1.0, w.confidence) for w in words[first_dropped:]]
+    return words[:first_dropped] + closing, last_kept.end
+
+
+def test_room_stops_before_the_next_shot_when_the_closing_sentence_is_dropped(monkeypatch):
+    from app.clipper.edit import build_edit
+    words, last = _talk_with_its_closing_sentence_dropped(monkeypatch)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words, next_shot_after=lambda when: last + 0.2)
+    assert edit.words[-1].end == last
+    assert edit.segments[-1][1] == pytest.approx(last + 0.2, abs=1 / 60)
+
+
+def test_a_cut_right_after_the_last_kept_word_leaves_it_the_tail_every_word_gets(monkeypatch):
+    from app.clipper.edit import build_edit
+    words, last = _talk_with_its_closing_sentence_dropped(monkeypatch)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words, next_shot_after=_signals(cuts=[last + 0.05]).next_shot_after)
+    assert edit.segments[-1][1] == pytest.approx(last + timeline.TAIL_SEC, abs=1 / 60)
+
+
+def test_room_is_unchanged_when_the_next_shot_is_past_it(monkeypatch):
+    from app.clipper.edit import build_edit
+    words, last = _talk_with_its_closing_sentence_dropped(monkeypatch)
+    edit = build_edit(Moment(10.0, words[-1].end + 0.1), words, next_shot_after=_signals(cuts=[last + 0.6]).next_shot_after)
+    assert edit.segments[-1][1] == pytest.approx(last + timeline.END_TAIL_SEC, abs=1 / 60)
+
+
+def test_room_goes_by_the_sentences_really_kept_when_the_ai_kept_too_little(monkeypatch):
+    """An edit too short to use takes every sentence back, so the shot limit must come from the new last word."""
+    from app.clipper.edit import build_edit
+    _edit_reply(monkeypatch, {"keep": [0], "beats": []})
+    words = _talk()
+    last = words[-1].end
+    edit = build_edit(Moment(10.0, last + 0.1), words, next_shot_after=_signals(cuts=[words[20].end, last + 0.35]).next_shot_after)
+    assert edit.words[-1].end == last
+    assert edit.segments[-1][1] == pytest.approx(last + 0.1, abs=1 / 60)
 
 
 @pytest.mark.parametrize("when,shot", [(19.0, 19.75), (20.1, 19.75), (20.24, 19.75), (20.26, 29.75), (31.0, float("inf"))])
@@ -703,8 +756,8 @@ def test_job_keeps_the_room_inside_the_shot_the_moment_ends_on(tmp_path, monkeyp
     _stub_pipeline(monkeypatch)
     seen = {}
 
-    def fake_edit(moment, words, *, title="", source_end=None, next_shot=None):
-        seen.update(source_end=source_end, next_shot=next_shot)
+    def fake_edit(moment, words, *, title="", source_end=None, next_shot_after=None):
+        seen.update(source_end=source_end, next_shot=next_shot_after(moment.end))
         return None
 
     monkeypatch.setattr(job, "build_edit", fake_edit)

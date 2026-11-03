@@ -243,7 +243,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             out_path = str(out_dir / f"{int(moment.start)}_{int(moment.end)}.mp4")
             try:
                 edit = (build_edit(moment, words, title=src.title, source_end=info.duration,
-                                   next_shot=signals.next_shot_after(moment.end))
+                                   next_shot_after=signals.next_shot_after)
                         if moment.kind == "speech" else None)
                 if edit:
                     for message in attach_stock(edit, stock):

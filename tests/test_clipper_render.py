@@ -850,6 +850,14 @@ def test_the_next_sentence_is_not_heard_at_the_end_of_a_clip(tmp_path, monkeypat
     assert max(levels[-2:]) < body - 25, f"{levels} against {body}"
 
 
+def _source_with_a_cut(path, cut_at):
+    """A dark shot that cuts to a bright one, so a frame of the next shot cannot be missed."""
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x202020:s=1080x1920:r=30:d={cut_at:.3f}",
+                    "-f", "lavfi", "-i", "color=c=0xE0E0E0:s=1080x1920:r=30:d=8", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=40",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True, capture_output=True)
+
+
 @pytest.mark.parametrize("after_word", [0.11, 0.15, 0.22, 0.28])
 def test_room_after_the_last_word_shows_no_frame_of_the_next_shot(tmp_path, monkeypatch, after_word):
     """Just before a Short loops, a few frames of another shot read as a mistake. Offsets span the scan's 4 fps grid."""
@@ -857,15 +865,39 @@ def test_room_after_the_last_word_shows_no_frame_of_the_next_shot(tmp_path, monk
     source = tmp_path / "cut.mp4"
     words = [Word("word.", round(1.0 + i * 0.4, 2), round(1.35 + i * 0.4, 2), 0.99) for i in range(30)]
     last_end = words[-1].end
-    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x202020:s=1080x1920:r=30:d={last_end + after_word:.3f}",
-                    "-f", "lavfi", "-i", "color=c=0xE0E0E0:s=1080x1920:r=30:d=8", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=20",
-                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "ultrafast",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source)], check=True, capture_output=True)
+    _source_with_a_cut(source, last_end + after_word)
     info = probe(str(source))
     signals = analyse(str(source), info)
     moment = Moment(1.0, last_end + 0.1, kind="speech")
     edit = build_edit(moment, words + [Word("next", last_end + 0.9, last_end + 1.2, 0.99)], source_end=info.duration,
-                      next_shot=signals.next_shot_after(moment.end))
+                      next_shot_after=signals.next_shot_after)
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, signals, moment, words, str(out), edit=edit)
+    _assert_valid(str(out), plan.duration)
+    frames = _still_frames(out)
+    assert frames[:, 300:500].mean(axis=(1, 2)).max() < 100, "the talk's own dark shot, right up to the last frame"
+
+
+@pytest.mark.parametrize("after_word", [0.11, 0.15, 0.20, 0.26])
+def test_room_after_the_last_kept_word_shows_no_frame_of_the_next_shot(tmp_path, monkeypatch, after_word):
+    """The prompt asks for about 28s, so the AI often drops closing sentences, and a cut can sit in the pause before them."""
+    monkeypatch.setattr(settings, "clip_sfx", False)
+    source = tmp_path / "cut.mp4"
+    words = []
+    now = 1.0
+    for sentence in range(7):
+        words += [Word(text, round(now + i * 0.4, 2), round(now + i * 0.4 + 0.3, 2), 0.99)
+                  for i, text in enumerate(("Start", "alpha", "bravo", "charlie", "delta", "end."))]
+        now += 2.4 + (0.5 if sentence == 5 else 0.0)
+    last_kept = words[35].end
+    assert words[36].start - last_kept == pytest.approx(0.6, abs=0.01)
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"keep": list(range(6)), "beats": [], "broll": []})
+    _source_with_a_cut(source, last_kept + after_word)
+    info = probe(str(source))
+    signals = analyse(str(source), info)
+    moment = Moment(0.94, words[-1].end + 0.1, kind="speech")
+    edit = build_edit(moment, words, source_end=info.duration, next_shot_after=signals.next_shot_after)
+    assert edit.words[-1].end == last_kept
     out = tmp_path / "out.mp4"
     plan = render_moment(str(source), info, signals, moment, words, str(out), edit=edit)
     _assert_valid(str(out), plan.duration)
