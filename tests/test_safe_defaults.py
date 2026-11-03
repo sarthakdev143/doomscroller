@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from app import logging_config, scheduler
 from app.clipper import job as clip_job
 from app.clipper.ingest import SourceVideo
+from app.clipper.media import MediaInfo
 from app.clipper.moments import Moment
 from app.config import Settings, settings
 from app.db import init_db, session_scope
@@ -774,7 +775,7 @@ def _stub_clipper(tmp_path, monkeypatch, *moments) -> list:
 
     monkeypatch.setattr(settings, "content_dir", str(tmp_path / "content"))
     monkeypatch.setattr(clip_job, "require_tools", lambda: None)
-    monkeypatch.setattr(clip_job, "probe", lambda path: SimpleNamespace(duration=120.0, has_audio=False))
+    monkeypatch.setattr(clip_job, "probe", lambda path: MediaInfo(duration=120.0, width=1920, height=1080, fps=30.0, has_audio=False))
     monkeypatch.setattr(clip_job, "transcribe", lambda path, info: None)
     monkeypatch.setattr(clip_job, "analyse", lambda path, info: None)
     monkeypatch.setattr(clip_job, "pick_visual", lambda *a, **k: list(moments))
