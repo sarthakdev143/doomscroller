@@ -181,8 +181,10 @@ files), indexed by a manifest the template versions through `asset()`.
   H.264), driving every control (sound, scrub, shelf drag, price drag; real touch events on the phone), and counts
   identical consecutive frames after the cut. A `gpu` job measures in real time on a macOS runner and reports the WebGL
   renderer string it really got. On `macos-latest` that is "ANGLE Metal Renderer: Apple Paravirtual device" (a
-  virtualised Apple GPU, the only GPU-backed path on GitHub's hosted runners); headed Chrome there scrolled the whole
+  virtualised Apple GPU; the only GPU-backed hosted runner tried, and not a phone or a mid-range laptop: the phone
+  figure is desktop Chrome emulating a 390x844 viewport); headed Chrome there scrolled the whole
   page at a median 16.7 ms per frame, p95 18.1 ms (desktop 1440x900) and 19.5 ms (phone 390x844 at 2x), about 57 fps
   (run 46154610006). Headless Chrome on the same machine is much slower and is not the visitor's path. The Ubuntu
   numbers are SwiftShader (software GL): since the film keeps moving behind scenes 4-7, a software-GL visitor pays for
-  a redraw there too (median 33 ms desktop, 67 ms phone in that run).
+  a redraw there too (median frame 33 ms desktop, 67 ms phone; JavaScript per tick p50 6.4 ms on the phone pass, against
+  0.2 ms for the same page on the Metal-backed runner, so the cost is the software GL, not the page's script).

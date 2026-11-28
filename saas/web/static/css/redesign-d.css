@@ -814,6 +814,11 @@ html[data-d="film"] .d-scene--7 {
   width: min(560px, 100%);
 }
 
+/* the calm layout too: the line and the form never touch */
+.d-join .d-line--dom {
+  margin-bottom: 5svh;
+}
+
 .d-join__consent {
   margin: 14px 0 0;
   font: 400 12px / 1.5 var(--d-text);
