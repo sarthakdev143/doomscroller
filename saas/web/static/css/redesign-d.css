@@ -473,6 +473,7 @@ html[data-d="film"] .d-line--dom {
 html[data-d="film"] .d-scene--7 .d-line--dom {
   position: relative;
   left: auto;
+  right: auto;
   top: auto;
   margin-bottom: 6vh;
 }
@@ -940,8 +941,10 @@ html[data-d="film"] .d-scene--7 {
     width: 62vw;
   }
 
+  /* the control sits low, where a thumb is */
   html[data-d="film"] .d-price {
-    top: 34svh;
+    top: auto;
+    bottom: 14svh;
     left: 7vw;
     right: 7vw;
   }

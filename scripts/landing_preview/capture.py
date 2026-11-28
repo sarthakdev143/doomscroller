@@ -477,7 +477,8 @@ def reduced(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     browser = pw.chromium.launch(args=ARGS, channel=CHANNEL)
     ctx = browser.new_context(
         viewport={"width": 390, "height": 844} if phone else {"width": 1440, "height": 900},
-        device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone, reduced_motion="reduce")
+        # 1x: a full-page capture of a long page at 2x runs past Chromium's capture limit and repeats itself
+        device_scale_factor=1, is_mobile=phone, has_touch=phone, reduced_motion="reduce")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(f"{kind} reduced pageerror: {e}"))
     page.goto(base + PATH, wait_until="load")

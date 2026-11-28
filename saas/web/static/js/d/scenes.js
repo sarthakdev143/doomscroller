@@ -98,6 +98,7 @@ export class Scenes {
     this.pins = [...document.querySelectorAll("[data-d-pin]")].map((el) => ({
       n: Number(el.dataset.dPin),
       el,
+      box: el.querySelector(".d-pin"),
       line: el.querySelector("[data-d-dline] .d-line__in"),
     }));
     this.join = document.querySelector(".d-scene--7");
@@ -400,10 +401,12 @@ export class Scenes {
       const take = reached4 ? smooth(q4 / 0.08) : 0;
       story.after = take;
       story.holdEnd = reached4 && q4 < 0.42;
+      // behind the Short the decks stay readable (it came from one); behind the shelf, the price and the way in the
+      // film is only a breathing dark, so nothing competes with the cards or the number
       const past = p4 ? clamp((y - p4.top) / (this.vh * 0.5), 0, 1) : 0;
-      const p6 = this.pin(6);
-      const deeper = p6 ? clamp((y - p6.top + this.vh) / this.vh, 0, 1) : 0;
-      film.dim(1 - 0.6 * smooth(past) - 0.14 * deeper);
+      const p5 = this.pin(5);
+      const later = p5 ? clamp((y - p5.top + this.vh) / this.vh, 0, 1) : 0;
+      film.dim(1 - 0.6 * smooth(past) - 0.24 * smooth(later));
     }
     if (this.credit && story) {
       const pr = story.progress();
@@ -415,11 +418,15 @@ export class Scenes {
       const near = p4 ? y > p4.top - this.vh * 2.2 : false;
       if (near) this.load(this.heroVideo);
       let show = 1;
+      if (this.filmMode) {
+        // hidden until scene 4 begins, whatever the film knows; without a measured deck it simply fades in at rest
+        show = reached4 ? smooth(q4 / 0.025) : 0;
+        this.hero.style.opacity = show.toFixed(3);
+      }
       if (this.filmMode && film && this.m && this.m.deck_faces) {
         const cam = this.probe.cam || "desk";
         const face = (this.m.deck_faces[cam] || [])[0];
         const h = ease(q4 / 0.34);
-        show = reached4 ? smooth(q4 / 0.025) : 0;
         if (face) {
           // the deck's face on screen (film.json measured it in Blender), in the hero's own coordinates; the Short
           // starts in perspective exactly there and flattens into its resting box as it grows
@@ -430,7 +437,6 @@ export class Scenes {
           this.hero.style.transform = h >= 0.999 ? "none" : quadMatrix(R.w, R.h, q);
           this.hero.classList.toggle("is-handing", h < 0.999);
         }
-        this.hero.style.opacity = show.toFixed(3);
       }
       if (this.controls) {
         // the sound and the scrub belong to the Short: they arrive once it has landed
@@ -474,10 +480,22 @@ export class Scenes {
       });
     }
 
-    // the scenes' lines rise into their masks and leave upward, keyed to each scene's own progress
+    // the scenes' lines rise into their masks and leave upward, keyed to each scene's own progress; each scene comes up
+    // out of the dark as it arrives and goes back into it before the next, so two scenes never share the screen
     for (const p of this.pins) {
-      if (!p.line || !this.filmMode) continue;
+      if (!this.filmMode) continue;
       const q = this.q(p.n);
+      if (p.box) {
+        const arrive = p.n === 4 ? 1 : smooth((y - (p.top - this.vh * 0.9)) / (this.vh * 0.8));
+        const k = arrive * (1 - smooth((q - 0.92) / 0.08));
+        const key = k.toFixed(3);
+        if (p.box.dataset.k !== key) {
+          p.box.dataset.k = key;
+          p.box.style.opacity = key;
+          p.box.style.visibility = k > 0.001 ? "visible" : "hidden";
+        }
+      }
+      if (!p.line) continue;
       const enter = clamp((y - (p.top - this.vh * 0.35)) / (this.vh * 0.35), 0, 1);
       const inn = p.n === 4 ? smooth((q - 0.14) / 0.2) : smooth(enter);
       const out = smooth((q - 0.9) / 0.1);
@@ -513,7 +531,14 @@ export class Scenes {
       delete el.dataset.y;
       el.parentElement.classList.remove("is-on");
     }
-    this.pins.forEach((p) => p.el.classList.remove("is-ahead"));
+    this.pins.forEach((p) => {
+      p.el.classList.remove("is-ahead");
+      if (p.box) {
+        p.box.style.opacity = "";
+        p.box.style.visibility = "";
+        delete p.box.dataset.k;
+      }
+    });
     this.videos.forEach((v) => v.pause());
     this.measure();
   }

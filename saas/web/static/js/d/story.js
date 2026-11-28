@@ -44,6 +44,7 @@ export class Story {
     this.story = story;
     this.lines = lines;
     this.cue = cue;
+    this.brand = document.querySelector(".d-brand");
     this.hover = hover;
     this.onFrame = onFrame;
 
@@ -259,6 +260,13 @@ export class Story {
         el.style.transform = `translate3d(0, ${y.toFixed(2)}%, 0)`;
         el.parentElement.classList.toggle("is-on", inn > 0.001 && out < 0.999);
       }
+    }
+    // the brand label steps aside while the blades fall, so no blade ever crosses it
+    if (this.brand) {
+      const b = this.beats;
+      const k = smooth((x - (b.cut[0] - 3)) / 3) * (1 - smooth((x - (b.cut[1] + 2)) / 4));
+      const o = (1 - k).toFixed(3);
+      if (this.brand.style.opacity !== o) this.brand.style.opacity = o;
     }
   }
 
