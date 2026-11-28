@@ -140,10 +140,15 @@ def test_a_rejected_shot_never_blocks_the_next_concrete_thing(monkeypatch):
     assert [c.query for c in plan.cutaways] == ["swiss chocolate shop"]
 
 
-def test_the_edit_prompt_no_longer_demands_broll_and_says_when_in_doubt_leave_it_out():
+def test_the_edit_prompt_asks_for_candidates_not_a_quota_and_keeps_every_never_rule():
+    """No quota (that is what filled clips with nonsense), but no "most clips need none" either: every candidate is
+    checked against the real footage downstream, so a concrete thing left unnamed is simply lost (one cutaway in all
+    the showcase runs). What may never get B-roll is unchanged."""
     prompt = edit._edit_prompt([], "x")
     assert "do not hold back" not in prompt and "for every 5 seconds" not in prompt
-    assert "When in doubt, leave it out" in prompt and '"subject"' in prompt
+    assert "most clips need none" not in prompt and "checked by eye against the real footage" in prompt
+    assert "When in doubt whether the thing is concrete and filmable, leave it out" in prompt and '"subject"' in prompt
+    assert "Never for an abstract idea" in prompt and "or the final sentence" in prompt
     assert '"reactions"' in prompt and "at least one every 5 seconds" not in prompt
 
 
@@ -422,11 +427,13 @@ def test_hindi_clean_vlog_edits_get_memes_only_where_the_ai_marks_a_reaction(mon
     plan = EditPlan(words=[], segments=[(10.0, 40.0)], speed=1.0)
     monkeypatch.setattr(ai, "available", lambda: True)
     prompts = []
-    monkeypatch.setattr(ai, "ask_json", lambda p, **k: prompts.append(p) or {"reactions": [
-        {"sentence": 1, "phrase": "गेम खराब कर दिया", "mood": "fail"}]})
+    monkeypatch.setattr(ai, "ask_json", lambda p, **k: prompts.append(p) or (
+        {"keep": [1]} if p.startswith("A reaction GIF") else
+        {"reactions": [{"sentence": 1, "phrase": "गेम खराब कर दिया", "mood": "fail"}]}))
     edit.mark_reactions(plan, Moment(10.0, 40.0), words, title="t")
     assert [(r.mood, round(r.at, 2)) for r in plan.reactions] == [("fail", round(words[-1].end - 0.05, 2))]
     assert "most clips have zero or one" in prompts[0]
+    assert prompts[1].startswith("A reaction GIF")  # the mark was checked against its mood before a meme
     monkeypatch.setattr(ai, "available", lambda: False)
     quiet = EditPlan(words=[], segments=[(10.0, 40.0)], speed=1.0)
     edit.mark_reactions(quiet, Moment(10.0, 40.0), words)

@@ -12,7 +12,6 @@ import logging
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 from app.clipper import ai, moments
 from app.clipper.moments import Moment, build_sentences

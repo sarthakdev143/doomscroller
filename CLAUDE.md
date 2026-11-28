@@ -308,6 +308,13 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   sentences and a NASA clip ended on "...about the properties". In a sparsely punctuated transcript (under one mark per
   40 words) or one punctuated mostly by Hindi danda, which is not yet read as a sentence end, cap splits still act as
   edges (`is_punctuated`).
+- **Yield is asked for, not just filtered** (`moments.pick_speech`). One ask was not enough: the AI's list often holds
+  two takes on one story, the dedupe keeps one, and the sentences the other covered were never offered again (Eye on
+  Neptune cut 1 of its 2 possible clips that way). While fewer than `count` are found and an unused run of sentences in
+  one passage holds `min_sec` of speech (`_room_left`), the AI is asked again, at most twice, with the taken sentences
+  named; floor, whole sentences, payoff check and limits are unchanged, and an ask that adds nothing stops it. Each
+  ask logs how many clips were proposed and why each dropped one was. Expect few clips from a short source: the full
+  set of non-overlapping whole-sentence 15-45s clips was 5 on a 125s narration and 2 on a 59s one.
 - **Claude is the fallback** (`ai.py`). When OpenCode fails or times out, the call goes to the `claude` CLI and
   OpenCode is skipped for 30 minutes, since one timeout costs four minutes. Claude runs with `--tools ""`,
   `--strict-mcp-config`, `--safe-mode`, no session and its own system prompt, from an empty directory, and images travel
@@ -334,15 +341,21 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   `content/broll/` and credited in the description. It is optional at every step: no key, no results or a failed
   download just means fewer cutaways. A 429 stops further searches. Pixabay requires searches cached for 24h, and
   its key travels in the URL, so the httpx logger stays at WARNING and errors must never include the URL.
-  The AI proposes B-roll only where the speaker names a concrete filmable thing (`subject`); `edit.grounded_subject`
-  drops ungrounded or generic subjects. Cutaways never cover a beat, a reaction or the final sentence. Candidates are
-  planned 1s apart; the 4s gap and 30% share apply among shots that actually get footage, so a rejected one never
-  blocks the next. Searches match tags rather than meaning, so `shots.py` shows the vision model the results, cropped as
-  they will render, with the subject and the words spoken over them. When every result is rejected, one more search
+  The edit pass names a candidate for each concrete filmable thing a kept sentence names (`subject`, at most one per
+  sentence): candidates, not a quota, because each is checked against the real footage and dropped unless it plainly
+  shows the thing, while "most clips need none" in the prompt left all but one cutaway unproposed across the showcase
+  runs. `edit.grounded_subject` drops ungrounded or generic subjects. Cutaways never cover a beat, a reaction or the
+  final sentence (that rule alone leaves 8-41% of a typical clip open to one). Candidates are planned 1s apart; the 4s
+  gap and 30% share apply among shots that actually get footage, so a rejected one never blocks the next; at most 4 are
+  searched per clip. Every drop is logged with its reason. Searches match tags rather than meaning, so `shots.py` shows
+  the vision model the results in tiles of their on-screen shape (16:9 in the framed layout: portrait tiles shrank each
+  shot to 270x152), cropped as they will render, with the subject and the words spoken over them. A reply naming shots
+  as "3" or 3.0 is still an answer. When every result is rejected, one more search
   uses the subject alone (the speaker's own words, never the judge's broader suggestion: that is how a duck
   illustrated a wet ball). The chosen clip plays from its first lit stretch (`broll.visible_offset`; dark openings
   rendered as black boxes) and `shots.confirm` checks the seconds that will actually play before use, because library
-  thumbnails are often a different moment. No judge (no AI, no thumbnails, a failed reply) means no cutaway, never the
+  thumbnails are often a different moment; its frames are scaled to cover and centre-cut like the render (forcing
+  480x270 squashed portrait clips to a third of their height). No judge (no AI, no thumbnails, a failed reply) means no cutaway, never the
   first unjudged match: unjudged matches put a sapphire ring and Alcatraz into a 1940 film. Stock and meme caches can
   live in `CLIP_SHARED_CACHE_DIR` (the SaaS shares them across customers; sources stay private per job).
   Files are test-decoded before use, because a CDN can answer 200 with an error page, and a render that still
@@ -392,7 +405,11 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **On-screen text.** `Credit: <name>` runs the whole clip whenever the source names a creator, and `BRAND_NAME`, when
   set, does the same for the channel.
 - **Memes.** Memes go only on reaction beats the edit pass marks by meaning (`reactions`, a mood from
-  `reactions.py`), at most one per 20s; Hindi clean-vlog edits get `mark_reactions`, never fixed points. Each meme
+  `reactions.py`), at most one per 20s; Hindi clean-vlog edits get `mark_reactions`, never fixed points. Each mood is
+  defined by what the line itself must be (`reactions.GUIDE`, in both marking prompts), and when memes are on every
+  mark is checked once more on its own (`edit._confirmed_reactions`, one call per clip with marks): only the marks
+  that check keeps get a meme, and no answer means no meme, because one pass alone put a "mind blown" GIF on a fact
+  about cabbage. An interesting fact, a number or a definition gets no reaction. Each meme
   searches its mood and skips memes this job or the last 30 placed memes used (`content/meme_history.json`, identity =
   canonical id plus content hash). A small pool means fewer memes, never a repeat. Every meme carries sound: its own
   audio, else a mood-matched pack sting (`sfx.mood_sting`), else a synthesised hit, at half peak under the voice. Clips
@@ -415,8 +432,18 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   naming a per-request picture cap ("supports up to 3 images") is learned per endpoint and model, and the pictures go
   as that many numbered sheets; a reply cut off at `max_tokens` is never an answer, and when a reasoning model spent it
   thinking with no `CLIP_AI_API_EFFORT` set, the call is re-asked at `reasoning_effort=low` (and so is every later call).
-  Whisper's word timings are gapless, so `whisper_stt.fit_to_speech` trims each word to the speaking frames
-  (`sarvam.speech_frames`), or captions run seconds ahead across pauses.
+  A "request too large" on reply tokens alone (Groq's vision model: "OTPM: Limit 1000, Requested 2048") is fitted to
+  limit - 256 even under the usual 1024 floor and remembered per endpoint and model; refused on every retry, it had
+  switched stock footage off for the whole job. A whole-request (TPM) limit keeps the 1024 floor.
+- **Whisper timing** (`whisper_stt.align_to_speech`). Whisper's word timings are gapless, so each word is trimmed to
+  the speaking frames (`sarvam.speech_frames`), or captions run seconds ahead across pauses. Trimming only shrinks a
+  word inside its own span, so first the whole window's offset is measured (`timing_offset`: the shift, -0.15..+0.4s,
+  that lands Whisper's own pauses on the audio's, used only when clearly better than none). Groq timed NASA's black
+  holes narration 0.22s early throughout and Eye on Neptune not at all; uncorrected, captions led the voice and the
+  cuts clipped word endings. Words are put in order (`in_order`: Whisper once started "disk's" 0.68s inside "the"), and
+  a trimmed start leads its first speaking frame by 0.03s, not 0.08s (measured audible onsets came within 20ms). The fit
+  logs what it moved: one showcase run saved Whisper's timings unfitted and nothing said so. Deepgram's timings are
+  used as they come.
 - Changes to the filter graph need the `slow` tier in `tests/test_clipper_render.py`.
 
 ### Growth loop (`app/growth/`)
