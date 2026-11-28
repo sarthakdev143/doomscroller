@@ -317,7 +317,9 @@ def _page(request: Request, title: str, body_html: str) -> HTMLResponse:
     doc = (f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
            f"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
            f"<meta name=\"robots\" content=\"noindex\"><title>{html.escape(title)} · {html.escape(settings.brand_name)}"
-           f"</title></head><body><main>{body_html}</main></body></html>")
+           f"</title><link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\">"
+           f"<link rel=\"icon\" href=\"/static/icons/icon.svg\" type=\"image/svg+xml\">"
+           f"</head><body><main>{body_html}</main></body></html>")
     # same-origin, not no-referrer: under no-referrer browsers send `Origin: null` on this page's form POST, and
     # the CSRF layer rightly refuses a null origin. same-origin still never leaks the token URL to another site.
     return HTMLResponse(doc, headers={"Cache-Control": "no-store", "Referrer-Policy": "same-origin"})
