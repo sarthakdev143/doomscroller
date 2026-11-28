@@ -54,7 +54,11 @@ PREVIEWS = [
     ("redesign/b.html", "preview/b/index.html", "/preview/b/"),
     ("redesign/c.html", "preview/c/index.html", "/preview/c/"),
     ("redesign/d.html", "preview/d/index.html", "/preview/d/"),
+    ("redesign/d.html", "preview/d-plus/index.html", "/preview/d-plus/"),
 ]
+# Template flags per preview path. /preview/d-plus/ is the approved D with its two optional screens switched on (the
+# publish package and five questions); /preview/d/ stays the approved page exactly.
+PREVIEW_FLAGS = {"/preview/d-plus/": {"d_plus": True}}
 
 GA4_ID = re.compile(r"^G-[A-Z0-9]{4,20}$")
 CLARITY_ID = re.compile(r"^[a-z0-9]{6,20}$", re.IGNORECASE)
@@ -221,6 +225,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
             if template.startswith("redesign/"):
                 ctx.update(routes.landing_context(pricing=None, static=True))
                 ctx.update(redesign.context(routes.STATIC_DIR, exported_asset(out)))
+                ctx.update(PREVIEW_FLAGS.get(path, {}))
             ctx.update(static_export=True, analytics={"ga4": ga4, "clarity": clarity})
             if template == "landing.html":
                 ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
@@ -261,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-placeholder", action="store_true",
                         help="build even though SAAS_SUPPORT_EMAIL is unset or an example address (preview only)")
     parser.add_argument("--previews", action="store_true",
-                        help="also write the landing directions to preview/{a,b,c}/ (scratch --out only)")
+                        help="also write the landing directions to preview/{a,b,c,d,d-plus}/ (scratch --out only)")
     args = parser.parse_args(argv)
     support = os.environ.get("SAAS_SUPPORT_EMAIL", "").strip()
     if is_placeholder_email(support) and not args.allow_placeholder:

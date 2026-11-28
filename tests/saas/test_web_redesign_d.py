@@ -262,7 +262,8 @@ def test_imports_are_versioned_on_export(site):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_every_script_parses():
     files = sorted(JS_D.glob("*.js"))
-    assert {f.name for f in files} == {"main.js", "frames.js", "film.js", "loader.js", "story.js", "scenes.js"}
+    assert {f.name for f in files} == {"main.js", "frames.js", "film.js", "loader.js", "story.js", "scenes.js",
+                                       "plus.js"}
     for f in files:
         run = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
         assert run.returncode == 0, (f.name, run.stderr[-400:])
