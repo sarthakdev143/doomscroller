@@ -3207,7 +3207,7 @@ body.auth-body {
 
 .auth__main h1 {
   margin-bottom: 20px;
-  font: 400 clamp(48px, 5.6vw, 86px) / 0.95 var(--display);
+  font: 400 clamp(44px, 5vw, 78px) / 0.96 var(--display);
   letter-spacing: -0.012em;
   text-wrap: balance;
 }
