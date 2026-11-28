@@ -1,5 +1,6 @@
-"""Landing direction D, the opening (templates/redesign/d.html, static/js/d/, static/css/redesign-d.css), exported
-only as a preview.
+"""Landing direction D (templates/redesign/d.html, static/js/d/, static/css/redesign-d.css), exported only as a
+preview: the film (loader, scenes 1-3) and scenes 4-7 (the product's Shorts, their titles and times, the price, the
+way in).
 
 What must hold:
 - it is a noindex preview that never reaches the live site, the sitemap or a default export;
@@ -13,7 +14,11 @@ What must hold:
   no vendored library at all (the opening needs none);
 - no yellow in the palette, and the red is the recording red;
 - the film's committed cut data agrees with the kept clips, and its media (once shipped) fits the budget and its
-  manifest's hashes.
+  manifest's hashes;
+- scenes 4-7: one line each; the Shorts are the approved files with their pipeline titles and credits; the price,
+  the charge rule, the free tier and the posting windows come from the catalog, config and the schedule rules, never
+  from the page; the way in follows landing.html (waitlist form, else Google's button, else Start free);
+- the media is preview-only (the live export never carries it), and D does not download the base template's fonts.
 """
 from __future__ import annotations
 
@@ -37,6 +42,8 @@ MEDIA = WEB / "static" / "media" / "d"
 FILM = ROOT / "scripts" / "landing_film" / "film.json"
 EDL = ROOT / "scripts" / "showcase" / "edit_decision_list.json"
 LINES = ("Long video in.", "We find the moments worth posting.", "Cut on the sentence.")
+SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
+SHORTS_CFG = ROOT / "scripts" / "landing_film" / "shorts.json"
 
 
 def _exporter():
@@ -86,9 +93,23 @@ def test_the_brand_comes_from_config(html):
     assert '<p class="d-corner d-corner--tl d-brand">Zebracut</p>' in html
 
 
+def _per_minute() -> str:
+    cat = json.loads(SEED.read_text(encoding="utf-8"))
+    credits = {k["slug"]: k["credits"] for k in cat["packs"] if k["published"]}
+    per = min(pr["amount_minor"] / credits[pr["item_slug"]] for pr in cat["prices"]
+              if pr["item_kind"] == "pack" and pr["item_slug"] in credits and pr["currency"] == "INR")
+    return f"\u20b9{per / 100:.2f}"
+
+
 def test_one_line_of_real_text_per_scene(html):
     sections = re.findall(r'<section class="d-scene[^"]*"[^>]*>(.*?)</section>', html, re.S)
-    assert len(sections) == 3
+    lines = LINES + ("Every word, captioned.", "Ready to post.", f"{_per_minute()} a minute.", "Join the waitlist.")
+    assert len(sections) == 7, "the film's three scenes, then scenes 4-7"
+    for line, sec in zip(lines, sections):
+        headings = re.findall(r"<h([12])[^>]*>(.*?)</h\1>", sec, re.S)
+        assert len(headings) == 1, sec[:300]
+        assert _text(headings[0][1]) == line
+        assert len(line.split()) <= 8
     for line, sec in zip(LINES, sections):
         headings = re.findall(r"<h([12])[^>]*>(.*?)</h\1>", sec, re.S)
         assert len(headings) == 1, sec
@@ -99,17 +120,25 @@ def test_one_line_of_real_text_per_scene(html):
     text = _text(html)
     for line in LINES:
         assert line in text
-    # nothing else on the screen: no nav, no form, no transcript, no timecode
+    # nothing else on the screen: no nav, no transcript, no timecode; the only form is the way in, the only other
+    # control the price's one range
     main = html[html.index("<main"):html.index("</main>")]
-    assert "<nav" not in main and "<form" not in main and "<input" not in main
-    assert not re.search(r"\b\d{1,2}:\d{2}(\.\d)?\b", _text(main)), "no timecodes in the opening"
+    assert "<nav" not in main
+    assert main.count("<form") == 1 and main.index("<form") > main.index('data-track-section="join"')
+    assert len(re.findall(r'<input[^>]*type="range"', main)) == 1
+    film = main[:main.index('class="d-after"')]
+    assert "<input" not in film and "<form" not in film and "<button" not in film
+    assert not re.search(r"\b\d{1,2}:\d{2}(\.\d)?\b", _text(main)), "no timecodes"
 
 
 def test_every_section_and_control_is_tracked(html):
-    for track in ("open", "moments", "cut"):
-        assert f'data-track-section="{track}"' in html
-    for track in ("d-footer-privacy", "d-footer-terms", "d-footer-refunds", "d-footer-cookies"):
-        assert f'data-track="{track}"' in html
+    for track in ("open", "moments", "cut", "captioned", "ready", "price", "join"):
+        assert f'data-track-section="{track}"' in html, track
+    for track in ("d-footer-privacy", "d-footer-terms", "d-footer-refunds", "d-footer-cookies", "d-sound",
+                  "d-price-minutes", "waitlist-submit-end", "d-join-privacy"):
+        assert f'data-track="{track}"' in html, track
+    for tag in re.findall(r"<(?:a|button)\b[^>]*>", html[html.index("<body"):]):
+        assert "data-track=" in tag, tag
 
 
 def test_the_loader(html):
@@ -134,6 +163,40 @@ def test_the_loader(html):
     assert "opacity" not in loader_js and "transition" not in loader_js, "a cut, not a fade"
 
 
+def test_d_downloads_only_its_own_fonts(site, html):
+    head = html[:html.index("</head>")]
+    assert "gloock-latin-400-normal.woff2" in head and "hanken-grotesk-latin-wght-normal.woff2" in head
+    assert "archivo" not in head and "ibm-plex-mono" not in head
+    landing = (site / "index.html").read_text(encoding="utf-8")
+    assert "archivo-latin-wdth-normal.woff2" in landing, "every other page keeps the base template's preloads"
+
+
+def test_media_is_preview_only(site, tmp_path):
+    plain = tmp_path / "plain"
+    _exporter().export(plain, brand="Zebracut", public_url="https://z.pages.dev")
+    assert not (plain / "static" / "media" / "d").exists(), "the live site never carries D's film or Shorts"
+    if (MEDIA / "film.json").is_file():
+        assert (site / "static" / "media" / "d" / "film.json").is_file()
+
+
+def test_credits_sit_with_the_footage(html):
+    film = html[html.index("data-d-story"):html.index('class="d-after"')]
+    credit = re.search(r'<p class="d-credit"[^>]*>(.*?)</p>', film, re.S)
+    assert credit, "the film's credit is part of the film's own block"
+    for name in ("NASA ScienceCasts", "Event Horizon Telescope Collaboration (CC BY 4.0)", "NRAO/AUI/NSF",
+                 "MPIfR/ESO/APEX/A. Weiss et al.", "NASA/CXC/CfA/R. Kraft et al.", "R. van der Marel (STScI)"):
+        assert name in _text(credit.group(1)), name
+    foot = html[html.index('<footer class="d-foot"'):]
+    assert "NASA" not in foot, "the footer is legal links only"
+    if (MEDIA / "shorts.json").is_file():
+        import html as htmllib
+
+        page = htmllib.unescape(html)
+        for short in json.loads(SHORTS_CFG.read_text(encoding="utf-8"))["shorts"]:
+            assert short["credit"] in page, short["id"]
+            assert short["title"] in page, short["id"]
+
+
 def test_the_loader_counts_real_bytes():
     main = (JS_D / "main.js").read_text(encoding="utf-8")
     frames = (JS_D / "frames.js").read_text(encoding="utf-8")
@@ -147,8 +210,15 @@ def test_there_is_a_calm_version(html):
     assert html.count('<picture class="d-still">') == 3
     for n in (1, 2, 3):
         assert f"/static/media/d/desk-s{n}.jpg" in html and f"/static/media/d/phone-s{n}.jpg" in html
-    for alt in re.findall(r'<img [^>]*alt="([^"]*)"', html):
+    alts = re.findall(r'<picture class="d-still">\s*<source[^>]*>\s*<img [^>]*alt="([^"]*)"', html)
+    assert len(alts) == 3
+    for alt in alts:
         assert len(alt) > 30, "stills carry real descriptions"
+    # a Short's poster is a decorative image under its video; the video itself is what is labelled
+    for tag in re.findall(r'<img class="d-poster"[^>]*>', html):
+        assert 'alt=""' in tag and 'loading="lazy"' in tag
+    for tag in re.findall(r"<video[^>]*>", html):
+        assert re.search(r'aria-label="[^"]{12,}"', tag) and "muted" in tag and "playsinline" in tag
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in main and 'getContext("webgl2")' in main
     assert re.search(r"@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.d-loader\s*\{\s*display: none", css)
     assert "<noscript><style>.d-loader{display:none}.d-still{display:block}</style></noscript>" in html
@@ -181,14 +251,14 @@ def test_csp_clean_and_vendored_only(html):
 
 def test_imports_are_versioned_on_export(site):
     main = (site / "static" / "js" / "d" / "main.js").read_text(encoding="utf-8")
-    for target in ("./frames.js", "./film.js", "./loader.js", "./story.js"):
+    for target in ("./frames.js", "./film.js", "./loader.js", "./story.js", "./scenes.js"):
         assert re.search(re.escape(target) + r"\?v=[0-9a-f]{10}", main), target
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_every_script_parses():
     files = sorted(JS_D.glob("*.js"))
-    assert {f.name for f in files} == {"main.js", "frames.js", "film.js", "loader.js", "story.js"}
+    assert {f.name for f in files} == {"main.js", "frames.js", "film.js", "loader.js", "story.js", "scenes.js"}
     for f in files:
         run = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
         assert run.returncode == 0, (f.name, run.stderr[-400:])
@@ -221,6 +291,55 @@ def test_no_yellow_and_one_red():
 
 # ---- the film's inputs and media -------------------------------------------------------------------------------
 
+def test_price_rule_and_schedule_come_from_the_product(html):
+    from saas.config import settings
+    from saas.jobs import schedule
+    from saas.web import redesign
+
+    price = json.loads(re.search(r"data-price='([^']+)'", html).group(1))
+    cat = json.loads(SEED.read_text(encoding="utf-8"))
+    assert f"{_per_minute()} a minute." in html
+    assert price["multiplier"] == settings.finished_minute_multiplier
+    assert price["max_clips"] == max(pl["features"]["max_clips"] for pl in cat["plans"] if pl["public"])
+    free = next(pl for pl in cat["plans"] if pl["slug"] == "free")["features"]
+    assert (f"Your first {free['free_grant_shorts']} Shorts or {free['free_grant_minutes']} minutes of video are "
+            "free.") in html
+    # the server's example and scenes.js run the same rule on the same numbers
+    from saas.jobs.service import charge_for
+
+    for minutes, credits in ((1, 3), (10, 10), (30, 30), (120, 120)):
+        q = redesign.d_quote(minutes, price)
+        assert q["credits"] == credits
+        assert q["credits"] == charge_for(minutes * 60, q["shorts"] * price["short_seconds"])[0], "billing's own rule"
+    js = (JS_D / "scenes.js").read_text(encoding="utf-8")
+    assert "Math.max(minutes, n * Math.ceil((shorts * per) / 60))" in js
+    assert not re.search(r"\b(29\.98|0\.30|149900|5000)\b", js), "no price typed into the script"
+    found = re.search(r"data-schedule='([^']+)'", html)
+    if found:
+        rules = json.loads(found.group(1))
+        assert rules["weekday"] == schedule.RULES["youtube_shorts"]["weekday"]
+        assert rules["weekend"] == schedule.RULES["youtube_shorts"]["weekend"]
+
+
+def test_the_way_in_follows_landing():
+    """Waitlist mode: the form. Live with Google-only sign-in: Google's own button. Otherwise: Start free."""
+    from saas.templating import templates
+    from saas.web import redesign, routes
+
+    env = templates.env
+    for mode, google, want in (("waitlist", False, 'id="wl-end"'), ("live", True, 'class="gsi-btn"'),
+                               ("live", False, 'href="/signup" data-track="d-join-signup"')):
+        ctx = routes.common_context("/preview/d/", "https://z.pages.dev")
+        ctx.update(routes.landing_context(pricing=None, static=True))
+        ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
+        ctx.update(launch_mode=mode, google_only=google, static_export=True, analytics={"ga4": "", "clarity": ""})
+        page = env.get_template("redesign/d.html").render(ctx)
+        assert want in page, (mode, google)
+        if google:
+            assert 'href="/auth/google/start?next=/app"' in page and "light-1x.png" in page
+            assert "<form" not in page
+
+
 def test_the_cut_data_matches_the_kept_clips():
     film = json.loads(FILM.read_text(encoding="utf-8"))
     edl = json.loads(EDL.read_text(encoding="utf-8"))["sources"][film["source_id"]]
@@ -248,7 +367,7 @@ def _manifest():
 def test_shipped_media_matches_its_manifest_and_budget():
     m = _manifest()
     files = [p for p in MEDIA.iterdir() if p.is_file()]
-    assert len(files) <= 24, "a few packs, not hundreds of files"
+    assert len(files) <= 26, "a few packs and the Shorts, not hundreds of files"
     for name, cam in m["cams"].items():
         assert len(cam["frames"]) == m["frames"]
         for pack in cam["packs"] + [cam["light"]] + cam["stills"]:
@@ -262,6 +381,19 @@ def test_shipped_media_matches_its_manifest_and_budget():
         assert sum(s["bytes"] for s in cam["stills"]) <= 0.6e6, name
         for pack_i, off, length in cam["frames"]:
             assert off + length <= cam["packs"][pack_i]["bytes"]
+    shorts_file = MEDIA / "shorts.json"
+    if shorts_file.is_file():
+        shorts = json.loads(shorts_file.read_text(encoding="utf-8"))
+        approved = {s["id"]: s for s in json.loads(SHORTS_CFG.read_text(encoding="utf-8"))["shorts"]}
+        for s in shorts["shorts"]:
+            for f, v in ((s["file"], s["v"]), (s["poster"], s["poster_v"])):
+                assert hashlib.sha256((MEDIA / f).read_bytes()).hexdigest()[:10] == v, f
+            assert s["title"] == approved[s["id"]]["title"] and s["credit"] == approved[s["id"]]["credit"]
+        shorts_bytes = sum(s["bytes"] for s in shorts["shorts"])
+        assert shorts_bytes <= 5.2e6
+        for name, cam in m["cams"].items():  # what one visitor downloads: one camera's film and the Shorts
+            total = sum(p["bytes"] for p in cam["packs"]) + cam["light"]["bytes"] + shorts_bytes
+            assert total <= 12e6, (name, total)
 
 
 def test_stills_in_the_page_resolve_when_media_ships(html):

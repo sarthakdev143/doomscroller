@@ -1,12 +1,14 @@
-# Records landing direction D's opening for the owner's review: desktop (1440x900) and phone (390x844)
-# scroll-through videos, key-beat stills, the reduced-motion version, and load and frame measurements.
+# Records landing direction D for the owner's review: desktop (1440x900) and phone (390x844) scroll-throughs of the
+# whole page, key-beat stills, the reduced-motion version, and load and frame measurements; and, on a macOS runner,
+# a real-time pass on whatever GL that machine really has (the Ubuntu runners have no GPU: SwiftShader).
 #
 # Assets and review files for this project's own website only, never customer work. Nothing here is deployed: the
-# static site is exported into the runner (scripts/saas_export_static.py --previews --allow-placeholder), served
-# with the production CSP (scripts/landing_preview/serve.py) and recorded with Playwright
-# (scripts/landing_preview/capture.py). The film's frames come either from the repo (saas/web/static/media/d/, once
-# accepted) or, while the look is still changing, from a landing-film run's "film-web" artifact, so iterations do not
-# pile up in git history: set scripts/landing_preview/preview.json's film_run, or pass it when dispatching.
+# static site is exported once (scripts/saas_export_static.py --previews --allow-placeholder), served with the
+# production CSP (scripts/landing_preview/serve.py) and recorded with Playwright driving Google Chrome
+# (scripts/landing_preview/capture.py; Chrome because the Shorts are H.264). The film's frames come either from the
+# repo (saas/web/static/media/d/, once accepted) or, while the look is still changing, from a landing-film run's
+# "film-web" artifact, so iterations do not pile up in git history: set scripts/landing_preview/preview.json's
+# film_run, or pass it when dispatching. The Shorts always come from the repo.
 name: landing-preview
 
 on:
@@ -34,9 +36,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  record:
+  site:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       DOOMSCROLLER_ENV_FILE: ""
       SAAS_ENV_FILE: ""
@@ -50,12 +52,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-saas.txt
 
-      - name: Python packages, Playwright's Chromium, ffmpeg
+      - name: Python packages
         run: |
           python -m pip install --quiet --upgrade pip
-          python -m pip install --quiet -r requirements-saas.txt playwright==1.62.0
-          python -m playwright install --with-deps chromium > /dev/null
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          python -m pip install --quiet -r requirements-saas.txt
 
       - name: The film's frames
         env:
@@ -66,28 +66,108 @@ jobs:
           if [ -z "$run" ] && [ -f scripts/landing_preview/preview.json ]; then
             run=$(python -c "import json; print(json.load(open('scripts/landing_preview/preview.json')).get('film_run') or '')")
           fi
+          media=saas/web/static/media/d
           if [ -n "$run" ]; then
             echo "frames from landing-film run $run"
-            rm -rf saas/web/static/media/d && mkdir -p saas/web/static/media/d
-            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name film-web --dir saas/web/static/media/d
+            mkdir -p "$RUNNER_TEMP/film-web"
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name film-web --dir "$RUNNER_TEMP/film-web"
+            # the film's files only: the Shorts (short-*, shorts.json) stay as committed
+            rm -f "$media"/desk-* "$media"/phone-* "$media"/film.json
+            cp "$RUNNER_TEMP"/film-web/* "$media"/
           else
             echo "frames from the repo"
           fi
-          ls -la saas/web/static/media/d | head -40
-          du -sh saas/web/static/media/d
+          ls -la "$media" | head -40
+          du -sh "$media"
 
       - name: Export the preview site
         run: python scripts/saas_export_static.py --previews --allow-placeholder --out "$RUNNER_TEMP/site"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+          retention-days: 3
+
+  record:
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [desktop, phone]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright, Google Chrome, ffmpeg
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet playwright==1.62.0
+          google-chrome --version || python -m playwright install --with-deps chrome
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
 
       - name: Record
         run: |
           python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
           sleep 1
-          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out
+          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out --only ${{ matrix.kind }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: landing-preview
+          name: landing-preview-${{ matrix.kind }}
           path: preview-out
+          retention-days: 14
+
+  # A real GPU, if this runner has one. GitHub's Apple-silicon runners are virtual machines; whether WebGL gets a
+  # (paravirtual) GPU there is exactly what this records, in gpu.json's webgl.renderer. It never fails the run.
+  gpu:
+    needs: site
+    runs-on: macos-14
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright and Google Chrome
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet playwright==1.62.0
+          test -d "/Applications/Google Chrome.app" || python -m playwright install chrome
+          system_profiler SPDisplaysDataType || true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+
+      - name: Measure
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
+          sleep 1
+          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out gpu-out --gpu
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-gpu
+          path: gpu-out
           retention-days: 14

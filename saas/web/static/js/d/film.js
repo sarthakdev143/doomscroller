@@ -24,6 +24,7 @@ uniform vec3 uPointer;     // x, y in frame uv (y up), intensity
 uniform float uLight;      // 1 when the light pass is bound
 uniform float uLinear;     // light pass stored linear (1) or sRGB (0)
 uniform vec3 uWarm;
+uniform float uDim;        // 1 in the film's own scenes; lower behind scenes 4-7
 in vec2 vUv;
 out vec4 outColor;
 
@@ -43,8 +44,8 @@ void main() {
   if (uPointer.z > 0.001) {
     vec2 d = (uPointer.xy - uv) * vec2(uAspect, 1.0);
     float r2 = dot(d, d);
-    // the air: a faint warm bloom where the light is
-    c += uWarm * 0.022 * exp(-r2 * 26.0) * uPointer.z;
+    // the air: a warm bloom where the light is, so the hand is felt even over the dark
+    c += uWarm * 0.05 * exp(-r2 * 14.0) * uPointer.z;
     if (uLight > 0.5) {
       vec3 n0 = mix(pass(uL0, uv), pass(uL1, uv), uLMix);
       if (uLinear < 0.5) n0 = pow(n0, vec3(2.2));
@@ -54,13 +55,14 @@ void main() {
         vec3 n = normalize(vec3(nxy, sqrt(max(0.0, 1.0 - dot(nxy, nxy)))));
         vec3 L = normalize(vec3(d, 0.22));
         vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-        float spec = pow(max(dot(n, H), 0.0), 110.0);
-        float sheen = pow(max(dot(n, H), 0.0), 9.0) * 0.06;
-        float fall = exp(-r2 * 7.0);
-        c += uWarm * (spec * 0.85 + sheen) * gloss * fall * uPointer.z;
+        float spec = pow(max(dot(n, H), 0.0), 70.0);
+        float sheen = pow(max(dot(n, H), 0.0), 7.0) * 0.14;
+        float fall = exp(-r2 * 3.6);
+        c += uWarm * (spec * 1.6 + sheen) * gloss * fall * uPointer.z;
       }
     }
   }
+  c *= uDim;
   // a static one-step dither, so the haze's dark gradients do not band at 8 bits (not grain: it never moves)
   float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   c += (ign - 0.5) / 255.0;
@@ -96,7 +98,7 @@ export class Film {
     gl.useProgram(prog);
     this.u = {};
     for (const name of ["uA", "uB", "uL0", "uL1", "uMix", "uLMix", "uScale", "uAspect", "uPointer", "uLight",
-      "uLinear", "uWarm"]) {
+      "uLinear", "uWarm", "uDim"]) {
       this.u[name] = gl.getUniformLocation(prog, name);
     }
     const vao = gl.createVertexArray();
@@ -123,7 +125,7 @@ export class Film {
     gl.uniform1i(this.u.uL0, 2);
     gl.uniform1i(this.u.uL1, 3);
     gl.uniform3f(this.u.uWarm, 1.0, 0.9, 0.78);
-    this.state = { mix: 0, lmix: 0, light: 0, linear: 1, pointer: [0.5, 0.5, 0] };
+    this.state = { mix: 0, lmix: 0, light: 0, linear: 1, pointer: [0.5, 0.5, 0], dim: 1 };
     this.lost = false;
     canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
@@ -161,6 +163,17 @@ export class Film {
     const vx = x / this.view.cw;
     const vy = 1 - y / this.view.ch;
     return [(vx - 0.5) * this.scale[0] + 0.5, (vy - 0.5) * this.scale[1] + 0.5];
+  }
+
+  /** Frame uv (y up) -> client pixel: where a point of the film lands on screen. */
+  fromFrame(u, v) {
+    const vx = (u - 0.5) / this.scale[0] + 0.5;
+    const vy = (v - 0.5) / this.scale[1] + 0.5;
+    return [vx * this.view.cw, (1 - vy) * this.view.ch];
+  }
+
+  dim(k) {
+    this.state.dim = k;
   }
 
   upload(slot, key, bmp) {
@@ -212,6 +225,7 @@ export class Film {
     gl.uniform3f(this.u.uPointer, s.pointer[0], s.pointer[1], s.pointer[2]);
     gl.uniform1f(this.u.uLight, s.light);
     gl.uniform1f(this.u.uLinear, s.linear);
+    gl.uniform1f(this.u.uDim, s.dim);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

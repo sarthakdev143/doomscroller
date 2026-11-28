@@ -9,6 +9,8 @@ amount appears in the memo. Our own price is not shown until the owner approves 
 """
 from __future__ import annotations
 
+import json
+import math
 from pathlib import Path
 
 MEMO = "docs/saas/costs-and-pricing.md"
@@ -72,6 +74,63 @@ def demo_videos(static_dir: Path, asset) -> list[dict] | None:
     return out
 
 
+SEED_CATALOG = Path(__file__).resolve().parents[1] / "billing" / "seed_catalog.json"
+D_SHORT_SECONDS = 30  # what scene 6 assumes a Short runs: about half a minute (the showcase cuts run 20-27 s)
+D_MAX_MINUTES = 120   # scene 6's slider runs 1-120 minutes of source video (Creator's per-job limit)
+
+
+def d_quote(minutes: int, price: dict) -> dict:
+    """Scene 6's rule (static/js/d/scenes.js computes the same, from the same numbers): as many Shorts of about
+    short_seconds as the source minutes pay for under the charge rule, at most the largest plan's clips per job;
+    credits = max(minutes, N x ceil(finished minutes)); one credit costs per_credit_minor paise."""
+    n, per = int(price["multiplier"]), int(price["short_seconds"])
+    shorts = price["max_clips"] if n <= 0 else math.floor(minutes * 60 / (n * per))
+    shorts = max(1, min(int(price["max_clips"]), shorts))
+    credits = max(int(minutes), n * math.ceil(shorts * per / 60))
+    amount = credits * price["per_credit_minor"] / 100
+    return {"minutes": int(minutes), "shorts": shorts, "credits": credits, "amount": f"{price['symbol']}{amount:,.2f}"}
+
+
+def d_context(static_dir: Path, asset) -> dict:
+    """Direction D's data (templates/redesign/d.html). Nothing here is typed in by hand:
+    - the price per source minute is the cheapest published pack's price per credit in the seed catalog (1 credit =
+      1 minute), and scene 6 applies billing's own charge rule, max(ceil(source minutes), N x ceil(finished minutes)),
+      with N from config;
+    - the free tier comes from the catalog's free plan;
+    - suggested post times use the product's own rules (saas.jobs.schedule), computed in the visitor's time zone;
+    - the Shorts are the web encodes in static/media/d/shorts.json (scripts/landing_film/shorts.py), or none yet."""
+    from ..config import settings
+    from ..jobs import schedule
+
+    cat = json.loads(SEED_CATALOG.read_text(encoding="utf-8"))
+    packs = {k["slug"]: k for k in cat["packs"] if k.get("published")}
+    per_credit = min(pr["amount_minor"] / packs[pr["item_slug"]]["credits"] for pr in cat["prices"]
+                     if pr["item_kind"] == "pack" and pr["item_slug"] in packs and pr["currency"] == "INR"
+                     and pr["tier"] == "default")
+    plans = [pl for pl in cat["plans"] if pl.get("public") and pl.get("published")]
+    free = next(pl for pl in cat["plans"] if pl["slug"] == "free")["features"]
+    rules = schedule.RULES["youtube_shorts"]
+    shorts = None
+    manifest = Path(static_dir) / "media" / "d" / "shorts.json"
+    if manifest.is_file():
+        shorts = []
+        for s in json.loads(manifest.read_text(encoding="utf-8"))["shorts"]:
+            shorts.append({**s, "src": asset(f"/static/media/d/{s['file']}"),
+                           "poster_src": asset(f"/static/media/d/{s['poster']}")})
+    price = {"per_credit_minor": round(per_credit, 4), "multiplier": int(settings.finished_minute_multiplier),
+             "max_clips": max(int(pl["features"]["max_clips"]) for pl in plans),
+             "short_seconds": D_SHORT_SECONDS, "max_minutes": D_MAX_MINUTES, "symbol": "₹"}
+    return {
+        "per_minute": f"₹{per_credit / 100:.2f}",
+        "price": price,
+        "example": d_quote(30, price),
+        "free": {"minutes": int(free["free_grant_minutes"]), "shorts": int(free["free_grant_shorts"])},
+        "schedule": {"label": rules["label"], "weekday": rules["weekday"], "weekend": rules["weekend"],
+                     "model": schedule.MODEL},
+        "shorts": shorts,
+    }
+
+
 def context(static_dir: Path, asset) -> dict:
     refs = []
     for row in COMPARISON:
@@ -85,4 +144,5 @@ def context(static_dir: Path, asset) -> dict:
         "demo_tiles": DEMO_TILES,
         "demo_videos": demo_videos(static_dir, asset),
         "founder": {"name": "Sarthak Parulekar", "initials": "SP"},
+        "d": d_context(static_dir, asset),
     }

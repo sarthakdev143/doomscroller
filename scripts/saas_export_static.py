@@ -70,6 +70,9 @@ JS_IMPORT = re.compile(
 # Assets only the signed-in app and the sign-in pages load (paths relative to saas/web/static). They ARE published
 # with the site, because the beta serves app pages through it; no app or sign-in PAGE is ever exported.
 APP_ONLY = re.compile(r"^(css/app\.css|js/api\.js|js/auth\.js|js/app-[\w-]+\.js)$")
+# Media only a landing preview uses (static/media/d: the D film and Shorts, ~13 MB). Exported with --previews only, so
+# the live site never carries it until the owner approves the design.
+PREVIEW_ONLY = re.compile(r"^media/d/")
 
 
 def app_only(rel: str) -> bool:
@@ -149,12 +152,14 @@ def exported_asset(out: Path):
     return asset
 
 
-def _copy_static(src: Path, dst: Path) -> list[Path]:
+def _copy_static(src: Path, dst: Path, previews: bool = False) -> list[Path]:
     """saas/web/static -> <out>/static. A module's imports carry the same ?v= the pages use for that module,
     so the page's <script> and another module's import are one URL, evaluated once."""
     written = []
     for f in sorted(src.rglob("*")):
         if not f.is_file() or f.suffix == ".md" or "__pycache__" in f.parts:
+            continue
+        if not previews and PREVIEW_ONLY.match(f.relative_to(src).as_posix()):
             continue
         target = dst / f.relative_to(src)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -202,7 +207,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     out.mkdir(parents=True, exist_ok=True)
     _clear_previous(out)
 
-    written = _copy_static(routes.STATIC_DIR, out / "static")
+    written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews)
     overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": turnstile,
                  "launch_mode": "waitlist", "support_email": support_email or env.globals.get("support_email", ""),
                  "asset": exported_asset(out)}

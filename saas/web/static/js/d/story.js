@@ -3,9 +3,9 @@
 //
 //   after the loader's cut  the intro runs on its own clock (the strip lights up, the camera settles)
 //   scroll                  sets the target frame; the playhead follows it, spring-damped
-//   rest                    when nothing moves for a moment on a beat, the playhead breathes slowly across that
-//                           beat's plateau (the film was rendered with a slow drift there), so the picture never
-//                           freezes into a still
+//   rest                    the moment the scroll stops on a beat, the playhead starts to breathe slowly across
+//                           that beat's plateau (the film was rendered with a slow drift there), so the picture
+//                           never freezes into a still; scenes.js glides a scroll that stops between beats onto one
 //   drag                    pulls the film forward or back, elastically; let go and it settles back
 //   pointer                 a small warm light on the glass (see film.js)
 
@@ -36,9 +36,10 @@ export class Story {
     // each line's entrance and exit, in film frames
     this.lineWindows = {
       1: [b.intro[1] - 18, b.intro[1], b.s1[1] + 8, b.s1[1] + 24],
-      // line 2 leaves as the first blade falls; line 3 rises once it has gone, so they never cross
+      // line 2 leaves as the first blade falls; the four blades fall in silence; line 3 rises as the pieces part,
+      // after the last blade, so no blade ever crosses the words
       2: [b.s2[0] - 18, b.s2[0], b.cut[0] - 1, b.cut[0] + 5],
-      3: [b.cut[0] + 7, b.cut[0] + 20, Infinity, Infinity],
+      3: [b.cut[1], b.cut[1] + 14, Infinity, Infinity],
     };
     this.story = story;
     this.lines = lines;
@@ -52,6 +53,8 @@ export class Story {
     this.scrolled = false;
     this.lastInput = 0;
     this.breath = { amp: 0, phase: 0 };
+    this.after = 0; // 0..1: scene 4 is taking over; the film's lines step aside
+    this.holdEnd = false; // scene 4's handoff: the film rests on its last frame, where the decks were measured
     this.drag = { on: false, x0: 0, offset: 0, vel: 0 };
     this.light = { x: 0.5, y: 0.55, tx: 0.5, ty: 0.55, k: 0, tk: 0, moved: 0 };
     this.drawn = "";
@@ -103,7 +106,7 @@ export class Story {
     });
     // drag to scrub: horizontal drags anywhere on the film (links and text selection keep their own behaviour)
     const down = (e) => {
-      if (e.button !== 0 || e.target.closest("a, button, input, .d-foot")) return;
+      if (e.button !== 0 || e.target.closest("a, button, input, select, label, .d-foot, .d-after")) return;
       this.drag.on = true;
       this.drag.x0 = e.clientX;
       this.drag.y0 = e.clientY;
@@ -164,6 +167,13 @@ export class Story {
     this.lastInput = now;
   }
 
+  /** The beats' rests as scroll positions (for scenes.js, which glides a stopped scroll onto the nearest). */
+  restWindows() {
+    const m = this.map;
+    const y = (p) => this.top + p * this.range;
+    return [[y(m[0][0]), y(m[1][0])], [y(m[2][0]), y(m[3][0])], [y(m[4][0]), y(m[5][0])]];
+  }
+
   inPlateau(x) {
     return this.plateaus.find(([a, b]) => x >= a - 0.5 && x <= b + 0.5) || null;
   }
@@ -193,13 +203,13 @@ export class Story {
     // breathing across a plateau when nothing has moved for a moment
     const idle = (now - this.lastInput) / 1000;
     const plateau = !introOn && !this.drag.on ? this.inPlateau(scrollFrame) : null;
-    const wantAmp = plateau && idle > 1.2 ? smooth((idle - 1.2) / 2.2) : 0;
+    const wantAmp = plateau && idle > 0.12 && !this.holdEnd ? smooth((idle - 0.12) / 1.6) : 0;
     const rate = wantAmp > this.breath.amp ? 1.2 : 5.0;
     this.breath.amp += (wantAmp - this.breath.amp) * (1 - Math.exp(-dt * rate));
     if (this.breath.amp < 0.002) this.breath.phase = 0;
     else this.breath.phase += dt * ((Math.PI * 2) / 9);
-    let target = scrollFrame;
-    if (plateau && this.breath.amp > 0.002) {
+    let target = this.holdEnd ? this.F : scrollFrame;
+    if (plateau && this.breath.amp > 0.002 && !this.holdEnd) {
       // drift to the middle of the plateau and sway either side of it
       const [a, z] = plateau;
       const half = (z - a) / 2;
@@ -226,7 +236,7 @@ export class Story {
     L.y += (L.ty - L.y) * (1 - Math.exp(-dt * 10));
     // a held hand lets the light settle to a glow; moving it brings the light back
     const still = L.moved ? (now - L.moved) / 1000 : 0;
-    const want = L.tk * (this.drag.on ? 1 : 1 - 0.7 * smooth((still - 1.6) / 1.8));
+    const want = L.tk * (this.drag.on ? 1 : 1 - 0.45 * smooth((still - 2.0) / 2.0));
     L.k += (want - L.k) * (1 - Math.exp(-dt * (want > L.k ? 6 : 1.6)));
 
     this.updateLines();
@@ -241,7 +251,7 @@ export class Story {
     for (const [n, el] of Object.entries(this.lines)) {
       const [i0, i1, o0, o1] = this.lineWindows[n];
       const inn = this.intro === null ? 0 : smooth((x - i0) / (i1 - i0));
-      const out = o0 === Infinity ? 0 : smooth((x - o0) / (o1 - o0));
+      const out = Math.max(o0 === Infinity ? 0 : smooth((x - o0) / (o1 - o0)), this.after);
       const y = (1 - inn) * 108 - out * 108;
       const key = `${y.toFixed(2)}`;
       if (el.dataset.y !== key) {

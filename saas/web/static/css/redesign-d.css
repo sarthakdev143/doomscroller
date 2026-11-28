@@ -394,24 +394,573 @@ html[data-d="film"] .d-cue.is-on {
   }
 }
 
-/* ---- footer: legal links and the footage credit ---------------------------------------------------------- */
+/* ---- the film's credit: with the footage, quiet, while the film is on screen ------------------------------- */
+
+.d-credit {
+  margin: 0;
+  padding: 0 7vw 10svh;
+  color: var(--d-ink-3);
+  font: 400 11px / 1.55 var(--d-text);
+  max-width: 120ch;
+}
+
+html[data-d="film"] .d-credit {
+  position: fixed;
+  right: calc(var(--d-edge) + 20px);
+  bottom: 16px;
+  z-index: 2;
+  max-width: min(64ch, 40vw);
+  padding: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  text-align: right;
+  color: rgba(237, 230, 217, 0.4);
+  opacity: 0;
+  transition: opacity 700ms var(--d-ease);
+  pointer-events: none;
+}
+
+html[data-d="film"] .d-credit.is-on {
+  opacity: 1;
+}
+
+/* ---- scenes 4-7 ------------------------------------------------------------------------------------------- */
+
+.d-after {
+  position: relative;
+  z-index: 1;
+}
+
+.d-pinned,
+.d-scene--7 {
+  display: block;
+  min-height: 100svh;
+  padding: 12svh 7vw;
+  overflow: visible;
+}
+
+.d-pinned::after,
+.d-scene--7::after {
+  display: none;
+}
+
+.d-pin {
+  position: relative;
+}
+
+html[data-d="film"] .d-pinned {
+  padding: 0;
+}
+
+html[data-d="film"] .d-scene--4 { height: 250vh; }
+html[data-d="film"] .d-scene--5 { height: 240vh; }
+html[data-d="film"] .d-scene--6 { height: 170vh; }
+
+html[data-d="film"] .d-pinned .d-pin {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+
+html[data-d="film"] .d-line--dom {
+  position: absolute;
+  left: 6.4vw;
+  top: 12vh;
+  font-size: clamp(44px, 6.2vw, 112px);
+}
+
+html[data-d="film"] .d-scene--7 .d-line--dom {
+  position: relative;
+  left: auto;
+  top: auto;
+  margin-bottom: 6vh;
+}
+
+/* scene 4: the Short */
+.d-hero {
+  margin: 6svh 0 0;
+  width: min(72vw, 44svh);
+  transform-origin: 0 0;
+  cursor: pointer;
+}
+
+.d-hero__frame {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1), 0 40px 120px rgba(0, 0, 0, 0.6);
+}
+
+.d-hero__video,
+.d-card__video,
+.d-poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* a video shows only once it has a picture; until then (and while a card waits) its poster does */
+.d-hero__video,
+.d-card__video {
+  opacity: 0;
+  transition: opacity 260ms var(--d-ease);
+}
+
+.d-hero__video.is-live,
+.d-card__video.is-live {
+  opacity: 1;
+}
+
+html[data-d="film"] .d-after {
+  cursor: auto;
+}
+
+.d-hero__meta {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  font: 400 11px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+  transition: opacity 500ms var(--d-ease);
+}
+
+.d-hero__real {
+  font-weight: 560;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 10px;
+  color: var(--d-ink-2);
+}
+
+.d-hero.is-handing .d-hero__meta {
+  opacity: 0;
+}
+
+html[data-d="film"] .d-hero {
+  position: absolute;
+  left: calc(64vw - 22vh);
+  top: 10vh;
+  width: 44vh;
+  margin: 0;
+  will-change: transform, opacity;
+}
+
+.d-hero__controls {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-top: 4svh;
+}
+
+html[data-d="film"] .d-hero__controls {
+  position: absolute;
+  left: 6.4vw;
+  top: calc(12vh + 2 * clamp(44px, 6.2vw, 112px) + 3vh);
+  margin: 0;
+}
+
+.d-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border: 1px solid rgba(237, 230, 217, 0.22);
+  border-radius: 999px;
+  background: rgba(7, 7, 10, 0.4);
+  color: var(--d-ink);
+  font: 520 12px / 1 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.d-sound:hover {
+  border-color: rgba(237, 230, 217, 0.5);
+}
+
+.d-sound__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--d-ink-3);
+}
+
+.d-sound[aria-pressed="true"] .d-sound__dot {
+  background: var(--d-red);
+  box-shadow: 0 0 10px var(--d-red);
+}
+
+.d-scrub {
+  position: relative;
+  width: min(220px, 30vw);
+  height: 24px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.d-scrub::before,
+.d-scrub i {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(237, 230, 217, 0.22);
+}
+
+.d-scrub i {
+  background: var(--d-ink);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+/* scene 5: the shelf */
+.d-shelf {
+  position: relative;
+  margin-top: 6svh;
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+html[data-d="film"] .d-shelf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 25vh;
+  bottom: 3vh;
+  margin: 0;
+}
+
+.d-track {
+  display: flex;
+  gap: 4vw;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  will-change: transform;
+}
+
+.d-card {
+  --d-near: 1;
+  flex: 0 0 auto;
+  width: min(62vw, 30vh);
+  transform: scale(calc(0.86 + 0.14 * var(--d-near)));
+  opacity: calc(0.35 + 0.65 * var(--d-near));
+  transform-origin: 50% 40%;
+}
+
+.d-card__frame {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1), 0 30px 90px rgba(0, 0, 0, 0.55);
+}
+
+.d-card__title {
+  margin: 16px 0 6px;
+  font: 600 16px / 1.3 var(--d-text);
+  color: var(--d-ink);
+}
+
+.d-card__when {
+  margin: 0 0 8px;
+  font: 500 12px / 1.4 var(--d-text);
+  letter-spacing: 0.04em;
+  color: var(--d-ink-2);
+}
+
+.d-card__credit {
+  margin: 0;
+  font: 400 10px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+.d-shelf__hint {
+  position: absolute;
+  right: calc(var(--d-edge) + 20px);
+  bottom: 8px;
+  margin: 0;
+  font: 520 10px / 1 var(--d-text);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+}
+
+/* scene 6: one control */
+.d-price {
+  display: grid;
+  gap: 18px;
+  max-width: 640px;
+  margin-top: 6svh;
+}
+
+html[data-d="film"] .d-price {
+  position: absolute;
+  left: 6.4vw;
+  right: 6.4vw;
+  top: 40vh;
+  margin: 0;
+}
+
+.d-price__label {
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-2);
+}
+
+.d-price__range {
+  --d-fill: 25%;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  background: transparent;
+  cursor: ew-resize;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.d-price__range::-webkit-slider-runnable-track {
+  height: 1px;
+  background: linear-gradient(to right, var(--d-ink) var(--d-fill), rgba(237, 230, 217, 0.22) var(--d-fill));
+}
+
+.d-price__range::-moz-range-track {
+  height: 1px;
+  background: linear-gradient(to right, var(--d-ink) var(--d-fill), rgba(237, 230, 217, 0.22) var(--d-fill));
+}
+
+.d-price__range::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--d-ink);
+  box-shadow: 0 0 0 8px rgba(237, 230, 217, 0.08);
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background 200ms var(--d-ease), box-shadow 200ms var(--d-ease);
+}
+
+.d-price__range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--d-ink);
+}
+
+/* the live moment: the control turns recording red while a hand is on it */
+.d-price__range.is-live::-webkit-slider-thumb,
+.d-price__range:focus-visible::-webkit-slider-thumb {
+  background: var(--d-red);
+  box-shadow: 0 0 0 10px rgba(232, 53, 44, 0.16), 0 0 24px rgba(232, 53, 44, 0.5);
+}
+
+.d-price__range.is-live::-moz-range-thumb {
+  background: var(--d-red);
+}
+
+.d-price__out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 22px;
+}
+
+.d-price__amount {
+  font: 400 clamp(56px, 8vw, 132px) / 0.9 var(--d-display);
+  color: var(--d-ink);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.d-price__shorts {
+  font: 500 15px / 1.4 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+.d-price__free {
+  margin: 0;
+  font: 400 13px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+/* scene 7: the way in */
+html[data-d="film"] .d-scene--7 {
+  display: flex;
+  align-items: center;
+  min-height: 100vh;
+  padding: 0 6.4vw;
+}
+
+.d-join {
+  width: min(560px, 100%);
+}
+
+.d-join__consent {
+  margin: 14px 0 0;
+  font: 400 12px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+.d-join__consent a,
+.d-join__link {
+  color: var(--d-ink-2);
+}
+
+.d-join__link {
+  font: 600 18px / 1 var(--d-text);
+}
+
+.page-d .waitlist .label {
+  display: block;
+  margin-bottom: 10px;
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-2);
+}
+
+.page-d .waitlist .inline-form {
+  display: flex;
+  gap: 10px;
+}
+
+.page-d .waitlist .input {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  padding: 0 18px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  border-radius: 0;
+  background: rgba(7, 7, 10, 0.55);
+  color: var(--d-ink);
+  font: 400 16px / 1 var(--d-text);
+}
+
+.page-d .waitlist .input::placeholder {
+  color: rgba(237, 230, 217, 0.38);
+}
+
+.page-d .waitlist .input:focus {
+  outline: none;
+  border-color: var(--d-ink);
+}
+
+.page-d .waitlist .btn,
+.page-d .waitlist .btn--accent {
+  height: 54px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 0;
+  background: var(--d-ink);
+  color: var(--d-bg);
+  font: 600 15px / 1 var(--d-text);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.page-d .waitlist .btn:hover {
+  background: #fff;
+}
+
+.page-d .waitlist .error-text {
+  min-height: 1.4em;
+  margin: 10px 0 0;
+  color: #ff8a80;
+  font: 400 13px / 1.4 var(--d-text);
+}
+
+.page-d .waitlist__turnstile {
+  margin-top: 14px;
+}
+
+.page-d .gsi-btn {
+  display: inline-block;
+  line-height: 0;
+  border-radius: 4px;
+}
+
+.page-d .gsi-btn img {
+  width: 13.5rem;
+  max-width: 100%;
+  height: auto;
+}
+
+/* phones: everything stacks; the Short and the shelf take the width */
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  html[data-d="film"] .d-line--dom {
+    left: 7vw;
+    right: 7vw;
+    top: 10svh;
+    font-size: clamp(36px, 10.8vw, 64px);
+  }
+
+  html[data-d="film"] .d-hero {
+    left: 18vw;
+    top: calc(10svh + 2.3 * clamp(36px, 10.8vw, 64px));
+    width: 64vw;
+  }
+
+  html[data-d="film"] .d-hero__controls {
+    left: 7vw;
+    right: 7vw;
+    top: auto;
+    bottom: 5svh;
+    justify-content: space-between;
+  }
+
+  .d-hero__meta {
+    display: none;
+  }
+
+  html[data-d="film"] .d-shelf {
+    top: calc(10svh + 1.4 * clamp(36px, 10.8vw, 64px) + 4svh);
+  }
+
+  .d-card {
+    width: 62vw;
+  }
+
+  html[data-d="film"] .d-price {
+    top: 34svh;
+    left: 7vw;
+    right: 7vw;
+  }
+
+  .page-d .waitlist .inline-form {
+    flex-direction: column;
+  }
+
+  html[data-d="film"] .d-credit {
+    left: 7vw;
+    right: 7vw;
+    max-width: none;
+    text-align: left;
+    font-size: 9px;
+  }
+}
+
+/* ---- footer: legal links only (credits sit with the footage) --------------------------------------------- */
 
 .d-foot {
   position: relative;
   z-index: 3;
-  display: grid;
-  gap: 18px;
-  padding: 56px 6.4vw 44px;
+  padding: 40px 6.4vw 36px;
   background: var(--d-bg);
   border-top: 1px solid rgba(237, 230, 217, 0.08);
   color: var(--d-ink-3);
   font: 400 12px / 1.65 var(--d-text);
   cursor: auto;
-}
-
-.d-foot__credit {
-  max-width: 120ch;
-  margin: 0;
 }
 
 .d-foot__legal {
@@ -435,4 +984,13 @@ html[data-d="film"] .d-cue.is-on {
 
 .d-foot__legal span {
   margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .d-hero__meta,
+  .d-credit,
+  .d-hero__video,
+  .d-card__video {
+    transition: none;
+  }
 }

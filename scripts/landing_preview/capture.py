@@ -1,7 +1,11 @@
-"""Record the landing-D opening for review: desktop (1440x900) and phone (390x844) scroll-throughs as MP4, key-beat
-stills, the reduced-motion version, and measurements.
+"""Record landing D for review: desktop (1440x900) and phone (390x844) scroll-throughs of the whole page as MP4
+(the film, then scenes 4-7 with their controls played with), key-beat stills, the reduced-motion version, and
+measurements.
 
-    python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out/
+    python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out/ [--only desktop]
+    python scripts/landing_preview/capture.py --base ... --out gpu-out/ --gpu       # real-time only, the machine's GL
+
+The browser is Google Chrome (channel "chrome"): Playwright's own Chromium has no H.264, and the Shorts are H.264.
 
 Runs on GitHub Actions (.github/workflows/landing-preview.yml); the runner has no GPU, so WebGL runs on SwiftShader.
 A real-time recording there would show the runner's lag, not the page's, so the scroll-throughs are frame-stepped:
@@ -10,12 +14,20 @@ video frame, and each frame waits for the film's decodes before the screenshot. 
 during the loader, so its count shows real progress). Frame timings in metrics.json come from a separate real-time
 pass and are labelled software-GL: they measure the page's JavaScript cost, not a visitor's GPU.
 
+Stillness is measured, not judged: metrics.json counts runs of identical consecutive frames after the cut (a frame that
+does not change at all is the only kind of "static" a hash can prove), and records where a stop between two beats
+glided to.
+
+--gpu skips the recording and runs the real-time pass without SwiftShader, headless and headed, reporting the WebGL
+renderer string each time, so a GPU-backed runner (if one exists) can be told apart from a software one honestly.
+
 Exits non-zero (after writing everything) on any console error, page error or CSP violation, or if the film did not
 run (so a review never shows the fallback by mistake).
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import shutil
@@ -28,7 +40,14 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"]
+ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl",
+        "--autoplay-policy=no-user-gesture-required"]
+CHANNEL = "chrome"
+SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
+RENDERER = """(() => { const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return null;
+    const e = gl.getExtension('WEBGL_debug_renderer_info');
+    return {vendor: gl.getParameter(e ? e.UNMASKED_VENDOR_WEBGL : gl.VENDOR),
+            renderer: gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}; })()"""
 FPS = 30
 STEP = 1000.0 / FPS
 LOADER_SECONDS = 3.0   # how long the loader should count in the video
@@ -133,9 +152,83 @@ def scroll_for(page, p: float) -> float:
         const top = r.top + window.scrollY; return top + {p} * Math.max(1, s.offsetHeight - window.innerHeight); }})()""")
 
 
+def pin_y(page, n: int, q: float) -> float:
+    """Scroll position for progress q (0..1) through pinned scene n, as static/js/d/scenes.js measures it."""
+    return page.evaluate(
+        f"""(() => {{ const el = document.querySelector('[data-d-pin="{n}"]'); const r = el.getBoundingClientRect();
+        return r.top + window.scrollY + {q} * Math.max(1, el.offsetHeight - window.innerHeight); }})()""")
+
+
+def box(page, selector: str) -> dict:
+    b = page.locator(selector).first.bounding_box()
+    if not b:
+        raise RuntimeError(f"{selector} is not on screen")
+    return b
+
+
+class Hand:
+    """A pointer for the recording: the mouse on desktop, a finger (real touch events, through CDP) on the phone."""
+
+    def __init__(self, page, cdp, rec, phone: bool):
+        self.page, self.cdp, self.rec, self.phone = page, cdp, rec, phone
+
+    def _touch(self, kind: str, x: float = 0, y: float = 0):
+        pts = [] if kind == "touchEnd" else [{"x": x, "y": y, "id": 1, "radiusX": 6, "radiusY": 6, "force": 1}]
+        self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": pts})
+
+    def tap(self, x: float, y: float):
+        if self.phone:
+            self.page.touchscreen.tap(x, y)
+        else:
+            self.page.mouse.move(x, y, steps=8)
+            self.page.mouse.click(x, y)
+
+    def drag(self, x0: float, y0: float, x1: float, y1: float, seconds: float, still=None, hold_end: float = 0.3):
+        frames = max(2, round(seconds * FPS))
+        if self.phone:
+            self._touch("touchStart", x0, y0)
+        else:
+            self.page.mouse.move(x0, y0)
+            self.page.mouse.down()
+        for i in range(1, frames + 1):
+            t = smooth(i / frames)
+            x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            if self.phone:
+                self._touch("touchMove", x, y)
+            else:
+                self.page.mouse.move(x, y)
+            self.rec.frame()
+            if still and i == round(frames * 0.6):
+                still()
+        self.rec.hold(hold_end)
+        if self.phone:
+            self._touch("touchEnd")
+        else:
+            self.page.mouse.up()
+
+
+def frozen_runs(folder: Path, first: int, n: int) -> dict:
+    """Runs of byte-identical consecutive frames from frame `first` on: the only stillness a hash can prove."""
+    runs, prev, length, start = [], None, 0, first
+    for i in range(first, n):
+        h = hashlib.sha1((folder / f"{i:05d}.png").read_bytes()).hexdigest()
+        if h == prev:
+            length += 1
+        else:
+            if length:
+                runs.append((start, length + 1))
+            prev, length, start = h, 0, i
+    if length:
+        runs.append((start, length + 1))
+    runs.sort(key=lambda r: -r[1])
+    return {"frames_checked": n - first,
+            "identical_runs_over_0_5s": sum(1 for _s, k in runs if k >= FPS // 2),
+            "longest": [{"at_video_s": round(s0 / FPS, 1), "seconds": round(k / FPS, 2)} for s0, k in runs[:5]]}
+
+
 def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     phone = kind == "phone"
-    browser = pw.chromium.launch(args=ARGS)
+    browser = pw.chromium.launch(args=ARGS, channel=CHANNEL)
     ctx = browser.new_context(
         viewport={"width": 390, "height": 844} if phone else {"width": 1440, "height": 900},
         device_scale_factor=2 if phone else 1,
@@ -181,6 +274,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     else:
         raise SystemExit(f"{kind}: the loader never cut to the film")
     rec.still(f"{kind}-1-cut", stills_dir)
+    cut_frame = rec.n
     cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0, "downloadThroughput": -1,
                                                    "uploadThroughput": -1})
     w, h = (390, 844) if phone else (1440, 900)
@@ -225,14 +319,75 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     rec.still(f"{kind}-8-scene3", stills_dir)
     rec.hold(1.2)
 
-    # scroll back: the strip re-joins; then forward again and on to the footer
+    # scroll back: the strip re-joins; then forward again
     rec.scroll_to(scroll_for(page, 0.46), 3.0)
     rec.still(f"{kind}-9-rejoin", stills_dir)
-    rec.scroll_to(scroll_for(page, 1.0), 2.4)
+    rec.scroll_to(scroll_for(page, 1.0), 2.6)
     rec.hold(0.8)
+
+    hand = Hand(page, cdp, rec, phone)
+    # 4. the left deck becomes the Short, and grows into the stage
+    rec.scroll_to(pin_y(page, 4, 0.0) + 2, 1.2)
+    rec.scroll_to(pin_y(page, 4, 0.13), 1.4)
+    rec.still(f"{kind}-11-handoff", stills_dir)
+    rec.scroll_to(pin_y(page, 4, 0.55), 2.2)
+    rec.hold(2.0)
+    rec.still(f"{kind}-12-scene4", stills_dir)
+    b = box(page, "[data-d-sound]")
+    hand.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    rec.hold(1.2)
+    rec.still(f"{kind}-13-sound", stills_dir)
+    b = box(page, "[data-d-scrub]")
+    yb = b["y"] + b["height"] / 2
+    hand.drag(b["x"] + b["width"] * 0.15, yb, b["x"] + b["width"] * 0.7, yb, 1.4,
+              still=lambda: rec.still(f"{kind}-14-scrub", stills_dir))
+    rec.hold(1.6)
+
+    # a stop between two beats: after a moment the page glides onto the nearest rest (scene 5's)
+    mid = (pin_y(page, 4, 0.9) + pin_y(page, 5, 0.12)) / 2
+    rec.scroll_to(mid, 1.8)
+    stop = page.evaluate("window.scrollY")
+    rec.still(f"{kind}-15-between", stills_dir)
+    rec.hold(2.6)
+    settle = {"stopped_at": round(stop), "after_2_6s": round(page.evaluate("window.scrollY")),
+              "scene5_rest_from": round(pin_y(page, 5, 0.12)), "scene4_rest_to": round(pin_y(page, 4, 0.9))}
+
+    # 5. the shelf: drag it, then let the scroll carry it
+    rec.hold(0.6)
+    rec.still(f"{kind}-16-scene5", stills_dir)
+    b = box(page, "[data-d-shelf]")
+    ys = b["y"] + b["height"] * 0.4
+    hand.drag(w * 0.66, ys, w * 0.2, ys, 1.0)
+    rec.hold(1.4)
+    rec.still(f"{kind}-17-drag", stills_dir)
+    rec.scroll_to(pin_y(page, 5, 0.86), 3.4)
+    rec.hold(1.4)
+    rec.still(f"{kind}-18-shelf", stills_dir)
+
+    # 6. the price: one control, red while a hand is on it
+    rec.scroll_to(pin_y(page, 6, 0.5), 3.0)
+    rec.hold(1.2)
+    rec.still(f"{kind}-19-scene6", stills_dir)
+    b = box(page, "#d-minutes")
+    lo, hi = float(page.get_attribute("#d-minutes", "min")), float(page.get_attribute("#d-minutes", "max"))
+    val = float(page.input_value("#d-minutes"))
+    at = lambda v: b["x"] + 11 + (b["width"] - 22) * (v - lo) / (hi - lo)  # noqa: E731 (the thumb is 22 px)
+    yr = b["y"] + b["height"] / 2
+    hand.drag(at(val), yr, at(90), yr, 1.8, still=lambda: rec.still(f"{kind}-20-price", stills_dir), hold_end=0.5)
+    price = {"minutes": page.input_value("#d-minutes"), "amount": page.text_content("[data-d-amount]"),
+             "shorts": page.text_content("[data-d-shorts]")}
+    rec.hold(1.2)
+
+    # 7. the way in, then the footer
+    rec.scroll_to(page.evaluate("document.querySelector('#join').getBoundingClientRect().top + window.scrollY"), 2.6)
+    rec.hold(1.8)
+    rec.still(f"{kind}-21-join", stills_dir)
     rec.scroll_to(page.evaluate("document.documentElement.scrollHeight - window.innerHeight"), 1.4)
     rec.hold(0.8)
-    rec.still(f"{kind}-10-footer", stills_dir)
+    rec.still(f"{kind}-22-footer", stills_dir)
+    when = page.evaluate("[...document.querySelectorAll('[data-d-when]')].map(e => e.textContent)")
+    videos = page.evaluate("""[...document.querySelectorAll('[data-d-video]')].map(v => ({src: v.currentSrc.split('/').pop(),
+        ready: v.readyState, w: v.videoWidth, error: v.error ? v.error.code : null}))""")
 
     state = rec.state()
     csp = page.evaluate("window.__csp")
@@ -241,23 +396,26 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
         return {work: s.stats.work.slice(), drawn: s.stats.frames}; })()""")
     browser.close()
 
-    video = out / f"{kind}-scroll-through.mp4"
+    still_frames = frozen_runs(rec.dir, cut_frame, rec.n)
+    video = out / f"d2-{kind}-{w}x{h}.mp4"
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(FPS),
                     "-i", str(rec.dir / "%05d.png"), "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                     "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p",
                     "-movflags", "+faststart", str(video)], check=True)
     work = (stats or {}).get("work") or [0]
     return {"frames": rec.n, "seconds": round(rec.n / FPS, 1), "video": video.name, "final_state": state,
+            "identical_frames_after_cut": still_frames, "settle_between_beats": settle, "price_after_drag": price,
+            "post_times_shown": when, "videos": videos,
             "loader_throughput_bytes_per_s": throughput, "critical_bytes": critical, "holds": rec.holds,
             "stills": rec.stills,
             "js_ms_per_tick_stepped": {"p50": round(statistics.median(work), 2),
                                        "p95": round(sorted(work)[int(len(work) * 0.95) - 1], 2)}}
 
 
-def measure(pw, base: str, kind: str, errors: list) -> dict:
-    """Real time, no fake clock, no throttling: load, then a continuous scroll through the opening."""
+def measure(pw, base: str, kind: str, errors: list, args=None, headless: bool = True) -> dict:
+    """Real time, no fake clock, no throttling: load, then a continuous scroll through the whole page."""
     phone = kind == "phone"
-    browser = pw.chromium.launch(args=ARGS)
+    browser = pw.chromium.launch(args=ARGS if args is None else args, channel=CHANNEL, headless=headless)
     ctx = browser.new_context(
         viewport={"width": 390, "height": 844} if phone else {"width": 1440, "height": 900},
         device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
@@ -274,16 +432,19 @@ def measure(pw, base: str, kind: str, errors: list) -> dict:
     # LCP as a visitor gets it: the candidates painted before they first scroll (a scripted scroll is not input,
     # so the browser would otherwise keep counting the lines that appear later)
     lcp_before_scroll = page.evaluate("window.__lcps.slice()")
+    gl = page.evaluate(RENDERER)
     page.evaluate("window.__d.story.stats.intervals.length = 0; window.__d.story.stats.work.length = 0;")
+    page.evaluate("""() => { window.__iv = []; let last = 0;
+        const f = (t) => { if (last) window.__iv.push(t - last); last = t; requestAnimationFrame(f); };
+        requestAnimationFrame(f); }""")
     page.evaluate("""() => new Promise(done => {
-        const s = document.querySelector('[data-d-story]');
-        const end = s.offsetTop + s.offsetHeight - innerHeight; const t0 = performance.now(); const T = 9000;
+        const end = document.documentElement.scrollHeight - innerHeight; const t0 = performance.now(); const T = 20000;
         const go = (t) => { const k = Math.min(1, (t - t0) / T); scrollTo(0, end * (0.5 - 0.5 * Math.cos(Math.PI * k)));
           if (k < 1) requestAnimationFrame(go); else setTimeout(done, 600); };
         requestAnimationFrame(go); })""")
     data = page.evaluate("""(() => ({
         lcp: window.__lcp, cls: window.__cls, marks: window.__d.marks, bytes: window.__d.bytes,
-        intervals: window.__d.story.stats.intervals.slice(), work: window.__d.story.stats.work.slice(),
+        intervals: window.__iv.slice(), work: window.__d.story.stats.work.slice(),
         resources: performance.getEntriesByType('resource').map(r => [r.name.replace(location.origin, ''), r.encodedBodySize]),
         canvas: [document.querySelector('[data-d-canvas]').width, document.querySelector('[data-d-canvas]').height],
         csp: window.__csp }))()""")
@@ -298,9 +459,12 @@ def measure(pw, base: str, kind: str, errors: list) -> dict:
     data["lcp_visitor_ms"] = lcp_before_scroll[-1]["t"] if lcp_before_scroll else None
     data.update({
         "wall_seconds_to_cut": round(cut_wall, 2),
-        "frame_interval_ms_software_gl": {"p50": round(iv[len(iv) // 2], 2), "p95": round(iv[int(len(iv) * 0.95) - 1], 2),
-                                          "over_20ms_pct": round(100 * sum(1 for x in iv if x > 20) / len(iv), 1),
-                                          "samples": len(iv)},
+        "webgl": gl,
+        "frame_interval_ms": {"p50": round(iv[len(iv) // 2], 2), "p95": round(iv[int(len(iv) * 0.95) - 1], 2),
+                              "p99": round(iv[int(len(iv) * 0.99) - 1], 2),
+                              "over_20ms_pct": round(100 * sum(1 for x in iv if x > 20) / len(iv), 1),
+                              "over_34ms_pct": round(100 * sum(1 for x in iv if x > 34) / len(iv), 1),
+                              "fps_mean": round(1000 * len(iv) / sum(iv), 1), "samples": len(iv)},
         "js_ms_per_tick": {"p50": round(wk[len(wk) // 2], 2), "p95": round(wk[int(len(wk) * 0.95) - 1], 2)},
         "media_bytes_loaded": media,
         "all_bytes_loaded": sum(b for _n, b in res),
@@ -311,7 +475,7 @@ def measure(pw, base: str, kind: str, errors: list) -> dict:
 
 def reduced(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     phone = kind == "phone"
-    browser = pw.chromium.launch(args=ARGS)
+    browser = pw.chromium.launch(args=ARGS, channel=CHANNEL)
     ctx = browser.new_context(
         viewport={"width": 390, "height": 844} if phone else {"width": 1440, "height": 900},
         device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone, reduced_motion="reduce")
@@ -327,15 +491,37 @@ def reduced(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     return {"mode": mode, "still": shot.name}
 
 
+def gpu(args, out: Path, errors: list) -> int:
+    """Whatever GL this machine has: headless and headed Chrome, no SwiftShader flags."""
+    report: dict = {"note": "real-time passes without SwiftShader; 'webgl.renderer' says what actually drew"}
+    kinds = [args.only] if args.only else ["desktop", "phone"]
+    with sync_playwright() as pw:
+        for headless in (True, False):
+            for kind in kinds:
+                key = f"{kind}-{'headless' if headless else 'headed'}"
+                try:
+                    report[key] = measure(pw, args.base, kind, errors, args=["--ignore-gpu-blocklist"],
+                                          headless=headless)
+                except Exception as exc:
+                    errors.append(f"{key} failed: {type(exc).__name__}: {exc}")
+    report["errors"] = errors
+    (out / "gpu.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(json.dumps(report, indent=1)[:6000])
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--base", default="http://127.0.0.1:8080")
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="", help="desktop or phone")
+    ap.add_argument("--gpu", action="store_true", help="real-time passes only, on this machine's own GL")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
+    if args.gpu:
+        return gpu(args, out, errors)
     report: dict = {"note": "frame timings are from GitHub's CPU-only runner (SwiftShader WebGL); they show the "
                             "page's JavaScript cost per frame, not a visitor's GPU"}
     kinds = [args.only] if args.only else ["desktop", "phone"]

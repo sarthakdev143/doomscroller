@@ -1,15 +1,20 @@
 {% extends "base.html" %}
+{% from "partials/waitlist_form.html" import waitlist_form with context %}
+{% from "partials/google_button.html" import google_button, google_start %}
 
 {#
-  Direction D, "the cut": the opening only (the loader and scenes 1-3), for the owner to review before scenes 4-7
-  are built (docs/saas/landing-d.md). A preview: never linked, never in the sitemap.
+  Direction D, "the cut" (docs/saas/landing-d.md). A preview: never linked, never in the sitemap.
 
-  Every line of copy is plain DOM, in reading order. static/js/d/ draws the film behind it: a pre-rendered Blender
-  Cycles sequence of the real footage (scripts/landing_film/, rendered on GitHub Actions) scrubbed by scroll, with
-  the pointer as a light on the glass and drag to scrub. Under reduced motion, or without WebGL 2, the page shows
-  three stills from the same film instead, and no loader.
+  Every line of copy is plain DOM, in reading order. static/js/d/ draws the film behind scenes 1-3: a pre-rendered
+  Blender Cycles sequence of the real footage (scripts/landing_film/, rendered on GitHub Actions) scrubbed by scroll,
+  with the pointer as a light on the glass and drag to scrub. Scenes 4-7 sit over the same stage, dimmed and still
+  breathing: the product's own Shorts (scene 4 grows out of the deck the film ends on), their titles and suggested
+  times, the price, and the way in. Under reduced motion, or without WebGL 2, the film becomes three stills and the
+  rest stays as it is, minus the motion.
 
-  Media budget and how D's opening differs from C's: docs/saas/landing-d.md. Footage credits: landing-d-sources.md.
+  Data (saas/web/redesign.py d_context): the price per minute, the charge rule and the free tier come from
+  saas/billing/seed_catalog.json and config, the posting windows from saas/jobs/schedule.py, the Shorts from
+  static/media/d/shorts.json. Credits sit with the footage they belong to (docs/saas/landing-d-sources.md).
 #}
 {% set media = "/static/media/d/" %}
 {% set scenes = [
@@ -20,20 +25,25 @@
   {"n": 3, "tag": "h2", "line": "Cut on the sentence.", "track": "cut",
    "alt": "The two stretches, cut free at sentence boundaries, stand upright as vertical clips while the rest lies dark on the floor."},
 ] %}
+{% set d_live = launch_mode != "waitlist" %}
 
 {% block title %}{{ brand_name }}: long video in, Shorts out{% endblock %}
 {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
-{% block styles %}
+{% block font_preloads %}
 <link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block styles %}
 <link rel="stylesheet" href="{{ asset('/static/css/redesign-d.css') }}">
 <noscript><style>.d-loader{display:none}.d-still{display:block}</style></noscript>
 {% endblock %}
 {% block head_extra %}
 <meta name="theme-color" content="#07070a">
+{% if turnstile_site_key and not d_live %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
 <script type="module" src="{{ asset('/static/js/d/main.js') }}"></script>
+{% if not d_live %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endif %}
 {% endblock %}
 {% block body_class %}page-d{% endblock %}
 {% block site_header %}{% endblock %}
@@ -63,15 +73,100 @@
   </section>
   {% endfor %}
   <p class="d-cue" data-d-cue aria-hidden="true"><span>Scroll</span><i></i></p>
+  {# With the footage it credits (landing-d-sources.md: beside or directly under it). #}
+  <p class="d-credit" data-d-credit>Footage: &ldquo;Shedding Light on Black Holes&rdquo;, NASA ScienceCasts (2019). Imagery in it:
+    Event Horizon Telescope Collaboration (CC BY 4.0); NASA/NRAO/AUI/NSF (CC BY 4.0); ESO/WFI (Optical),
+    MPIfR/ESO/APEX/A. Weiss et al. (Submillimetre), NASA/CXC/CfA/R. Kraft et al. (X-ray) (CC BY 4.0); NASA, ESA,
+    D. Coe, J. Anderson, R. van der Marel (STScI); NASA/JPL-Caltech; NASA/GSFC; NASA/Swift/Aurore Simonnet, Sonoma State Univ.</p>
+</div>
+
+<div class="d-after" data-d-after>
+  {% if d.shorts %}
+  {% set hero = d.shorts[0] %}
+  <section class="d-scene d-scene--4 d-pinned" data-d-pin="4" data-track-section="captioned" aria-labelledby="d-line-4">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-4" data-d-dline="4"><span class="d-line__in">Every word, captioned.</span></h2>
+      <figure class="d-hero" data-d-hero>
+        <div class="d-hero__frame">
+          {# the poster is a lazy image under the video, so it never competes with the film's first frames #}
+          <img class="d-poster" src="{{ hero.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
+          <video class="d-hero__video" data-d-video data-src="{{ hero.src }}" data-handoff="{{ hero.handoff_s }}"
+                 muted playsinline loop preload="none" width="540" height="960"
+                 aria-label="{{ hero.title }}: a Short this product cut from a NASA video, with its word-by-word captions burned in"></video>
+        </div>
+        <figcaption class="d-hero__meta">
+          <span class="d-hero__real">Real output, as delivered</span>
+          <span class="d-hero__credit">{{ hero.credit }}</span>
+        </figcaption>
+      </figure>
+      <div class="d-hero__controls" data-d-controls>
+        <button class="d-sound" type="button" data-d-sound aria-pressed="false" data-track="d-sound">
+          <span class="d-sound__dot" aria-hidden="true"></span><span data-d-sound-label>Sound off</span>
+        </button>
+        <div class="d-scrub" data-d-scrub role="slider" tabindex="0" aria-label="Position in the Short"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-d-scrub-fill></i></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="d-scene d-scene--5 d-pinned" data-d-pin="5" data-track-section="ready" aria-labelledby="d-line-5">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-5" data-d-dline="5"><span class="d-line__in">Ready to post.</span></h2>
+      <div class="d-shelf" data-d-shelf data-schedule='{{ d.schedule|tojson }}'>
+        <ol class="d-track" data-d-track role="list" aria-label="Three Shorts, each with its title and a suggested time">
+          {% for s in d.shorts %}
+          <li class="d-card" data-d-card="{{ loop.index0 }}">
+            <div class="d-card__frame">
+              <img class="d-poster" src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
+              <video class="d-card__video" data-d-video data-src="{{ s.src }}" muted playsinline loop preload="none"
+                     width="540" height="960" aria-label="{{ s.title }}"></video>
+            </div>
+            <p class="d-card__title">{{ s.title }}</p>
+            <p class="d-card__when" data-d-when="{{ loop.index0 }}">{{ d.schedule.label }}, at its next window</p>
+            <p class="d-card__credit">{{ s.credit }}</p>
+          </li>
+          {% endfor %}
+        </ol>
+        <p class="d-shelf__hint" aria-hidden="true">Drag</p>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="d-scene d-scene--6 d-pinned" data-d-pin="6" data-track-section="price" aria-labelledby="d-line-6">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-6" data-d-dline="6"><span class="d-line__in">{{ d.per_minute }} a minute.</span></h2>
+      <div class="d-price" data-d-price data-price='{{ d.price|tojson }}'>
+        <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ d.example.minutes }}</span> minutes</label>
+        <input class="d-price__range" id="d-minutes" type="range" min="1" max="{{ d.price.max_minutes }}" step="1"
+               value="{{ d.example.minutes }}" data-track="d-price-minutes">
+        <output class="d-price__out" for="d-minutes" data-d-price-out>
+          <span class="d-price__amount" data-d-amount>{{ d.example.amount }}</span>
+          <span class="d-price__shorts">for up to <span data-d-shorts>{{ d.example.shorts }}</span> Shorts</span>
+        </output>
+        <p class="d-price__free">Your first {{ d.free.shorts }} Shorts or {{ d.free.minutes }} minutes of video are free.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="d-scene d-scene--7" id="join" data-track-section="join" aria-labelledby="d-line-7">
+    <div class="d-join">
+      <h2 class="d-line d-line--dom" id="d-line-7" data-d-dline="7"><span class="d-line__in">{% if d_live %}Start free.{% else %}Join the waitlist.{% endif %}</span></h2>
+      {% if not d_live %}
+      <div class="d-join__form">{{ waitlist_form("end") }}</div>
+      <p class="d-join__consent">By joining you agree to our <a href="/privacy" data-track="d-join-privacy">privacy policy</a>.</p>
+      {% elif google_only %}
+      <div class="d-join__google">{{ google_button(google_start("/app"), "d-join-google") }}</div>
+      {% else %}
+      <p class="d-join__go"><a class="d-join__link" href="/signup" data-track="d-join-signup">Start free</a></p>
+      {% endif %}
+    </div>
+  </section>
 </div>
 {% endblock %}
 
 {% block site_footer %}
 <footer class="d-foot">
-  <p class="d-foot__credit">Footage: &ldquo;Shedding Light on Black Holes&rdquo;, NASA ScienceCasts (2019). Imagery in it:
-    Event Horizon Telescope Collaboration (CC BY 4.0); NRAO/AUI/NSF (CC BY 4.0); ESO/WFI, MPIfR/ESO/APEX/A. Weiss et al.
-    (CC BY 4.0); NASA, ESA, D. Coe, J. Anderson, R. van der Marel (STScI); NASA/CXC/CfA/R. Kraft et al.;
-    NASA/JPL-Caltech; NASA/GSFC; NASA/Swift/Aurore Simonnet, Sonoma State Univ.</p>
   <nav class="d-foot__legal" aria-label="Legal">
     <a href="/privacy" data-track="d-footer-privacy">Privacy</a>
     <a href="/terms" data-track="d-footer-terms">Terms</a>

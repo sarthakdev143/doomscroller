@@ -50,8 +50,13 @@ play. Write down, before building, what makes D's opening different from C's. He
    the free tier.
 7. **"Join the waitlist."** One email field + Turnstile + consent, nothing else on the screen. Uses the existing
    waitlist endpoint and form contract of the live site (see `edge/functions/api/waitlist*` and the A/B/C templates).
+   Decided as `landing.html` decides it: waitlist mode shows the form; a live site with Google-only sign-in shows
+   Google's own vendored button (`partials/google_button.html`) and the line becomes "Start free."; otherwise a
+   "Start free" link to `/signup`.
 
-Footer: legal links only.
+Footer: legal links only. Credits are not in the footer: `landing-d-sources.md` wants them beside or directly under
+the footage, so the film's credit sits in the film's own block (shown, small, while the film is on screen) and each
+Short carries its own credit line under it.
 
 ## Visual system
 - **Not the portfolio's look** (deep navy + aqua + Archivo): this brand has its own.
@@ -116,7 +121,8 @@ means the film advances at the speed you scroll and runs backwards (re-joining t
 | Reduced motion / no WebGL | <= 0.6 MB | three stills instead of the film |
 
 So the opening stays at or under ~6.5 MB for one orientation (desktop or phone frames, never both), leaving at least
-5.5 MB of the page's ~12 MB for scenes 4-7. Frames ship as a few packed bundles with hashed names (not hundreds of
+5.5 MB of the page's ~12 MB for scenes 4-7. Scenes 4-5's three Shorts take at most 5.2 MB of that (4.4 MB as
+encoded), loaded only as the visitor nears scene 4; the tests hold one camera's film plus the Shorts to 12 MB. Frames ship as a few packed bundles with hashed names (not hundreds of
 files), indexed by a manifest the template versions through `asset()`.
 
 ### The opening as built (for the next session)
@@ -137,6 +143,39 @@ files), indexed by a manifest the template versions through `asset()`.
   records desktop (1440x900) and phone (390x844) scroll-throughs frame by frame, plus stills and measurements
   (artifact `landing-preview`). `scripts/landing_preview/preview.json` can point it at a film run's frames instead of
   the committed ones.
-- **Known limits:** LCP is the loader's number until the cut, then the first line once it rises; the base template
-  still preloads the old Archivo and Plex fonts (about 105 KB D never uses); the NASA title cards inside the footage
-  carry their own cyan numerals.
+- **Known limits:** LCP is the loader's number until the cut, then the first line once it rises; the NASA title cards
+  inside the footage carry their own cyan numerals. (D overrides the base template's `font_preloads` block, so it no
+  longer downloads Archivo or Plex.)
+- **Preview-only media:** `scripts/saas_export_static.py` copies `static/media/d/` only with `--previews`, so the live
+  export never carries the film or the Shorts until D replaces the live page.
+
+### Scenes 4-7 as built
+
+- **4, "Every word, captioned."** The left deck the film ends on becomes the real Short: `film.json`'s `deck_faces`
+  (measured in Blender with `film.py --dry`, per camera) says where the deck's face lands on screen, and the video
+  starts exactly there, at the second the deck showed (`handoff_s`), then grows into the stage while the film dims
+  behind it (still breathing). Tap to pause, drag the line under it to scrub, one button for sound (its dot turns
+  recording red when on). The Shorts' yellow word captions are the product's real output, presented as output (a
+  "Real output, as delivered" label and the credit), never page chrome: nothing else on the page is yellow.
+- **5, "Ready to post."** The three Shorts on a shelf with their pipeline titles and a suggested time from the
+  product's own rules (`saas/jobs/schedule.py` RULES, rules-v1: weekdays 12:00/15:00/19:00, weekends
+  10:00/14:00/19:00, at least 30 minutes ahead, one window per Short), in the visitor's own time zone. The scroll
+  moves the shelf card by card; a drag or flick moves it too, and it always settles on a whole card.
+- **6, "₹0.30 a minute."** The per-minute price is the cheapest published pack's paise per credit; the range input
+  (1-120 minutes) runs billing's charge rule (`charge_for`: max(source minutes, 3 x finished minutes), with as many
+  30-second Shorts as fit, up to the plan cap), so a 1-minute video costs 3 credits, not 1. The server renders the
+  example and `scenes.js` recomputes it from the same `data-price` numbers; the tests check both against
+  `charge_for` and the catalog. The free-tier line comes from the free plan's grant.
+- **7, the way in.** See story item 7.
+- **Rest:** a scroll that stops between two beats (film plateaus, the middle of each pinned scene, the way in) glides
+  onto the nearest one after half a second without input, gently (420-1100 ms), preferring the direction of travel,
+  and gives way to any wheel, touch, key or pointer input. A rest breathes from 0.12 s of stillness. Off under
+  reduced motion.
+- **Shorts media:** `scripts/landing_film/shorts.py` (job `shorts` in landing-film.yml) checks each source against
+  the approved file's sha256, encodes 540x960 H.264 (GOP 60, so scrubbing stays cheap) with AAC, faststart, and
+  posters, within 5.2 MB for all three. Videos load (preload auto) a little before their scene; posters are lazy
+  images under the videos, so nothing competes with the loader.
+- **Review:** `landing-preview.yml` exports once, then records desktop and phone in parallel with Google Chrome (for
+  H.264), driving every control (sound, scrub, shelf drag, price drag; real touch events on the phone), and counts
+  identical consecutive frames after the cut. A `gpu` job measures in real time on a macOS runner and reports the WebGL
+  renderer string it really got.

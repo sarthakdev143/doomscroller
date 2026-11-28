@@ -1,0 +1,48 @@
+{
+ "size": [
+  540,
+  960
+ ],
+ "crf": 25,
+ "shorts": [
+  {
+   "id": "clip_01_20_50",
+   "file": "short-clip_01_20_50.mp4",
+   "bytes": 1728069,
+   "v": "51d2011e61",
+   "poster": "short-clip_01_20_50.jpg",
+   "poster_v": "202a2be0d5",
+   "duration": 26.83,
+   "title": "Myth Busted: Black Holes Emit Light",
+   "hook": "Black holes aren't completely black",
+   "credit": "NASA ScienceCasts, “Shedding Light on Black Holes” (2019). Image: Event Horizon Telescope Collaboration (CC BY 4.0); artist rendering: NASA/GSFC.",
+   "handoff_s": 2.6
+  },
+  {
+   "id": "clip_02_64_85",
+   "file": "short-clip_02_64_85.mp4",
+   "bytes": 1020637,
+   "v": "a6582d522b",
+   "poster": "short-clip_02_64_85.jpg",
+   "poster_v": "829fe8193b",
+   "duration": 20.5,
+   "title": "How Close Can You Get to a Black Hole?",
+   "hook": "You could orbit a black hole",
+   "credit": "NASA ScienceCasts, “Shedding Light on Black Holes” (2019). Artist rendering: NASA.",
+   "handoff_s": 0.0
+  },
+  {
+   "id": "neptune_clip_01_0_29",
+   "file": "short-neptune_clip_01_0_29.mp4",
+   "bytes": 1635618,
+   "v": "9a4b58c648",
+   "poster": "short-neptune_clip_01_0_29.jpg",
+   "poster_v": "bac4433008",
+   "duration": 26.71,
+   "title": "Neptune's Monster Storms Revealed",
+   "hook": "A dark vortex like Jupiter's",
+   "credit": "NASA ScienceCasts, “Eye on Neptune” (2019). Artist renderings and Voyager 2 images: NASA/JPL.",
+   "handoff_s": 0.0
+  }
+ ]
+}

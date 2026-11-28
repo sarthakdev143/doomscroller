@@ -6,6 +6,7 @@ import { FrameStore } from "./frames.js";
 import { Film } from "./film.js";
 import { Loader } from "./loader.js";
 import { Story } from "./story.js";
+import { Scenes } from "./scenes.js";
 
 const root = document.documentElement;
 const storyEl = document.querySelector("[data-d-story]");
@@ -43,6 +44,14 @@ function toStill(reason) {
   if (loaderEl) loaderEl.hidden = true;
   if (probe.loop) cancelAnimationFrame(probe.loop);
   probe.loop = null;
+  // the calm version keeps scenes 4-7 (the Shorts, the price, the way in), without the film or the glides
+  const scenes = new Scenes({ probe, filmMode: false, capture, reduce: reduce.matches });
+  probe.scenes = scenes;
+  const loop = (t) => {
+    scenes.tick(t);
+    probe.loop = requestAnimationFrame(loop);
+  };
+  probe.loop = requestAnimationFrame(loop);
 }
 
 async function boot() {
@@ -125,6 +134,8 @@ async function boot() {
   });
   probe.story = story;
   probe.store = store;
+  const scenes = new Scenes({ story, film, manifest, probe, filmMode: true, capture, reduce: false });
+  probe.scenes = scenes;
 
   // the cut: the loader goes and the film is there, in the same frame
   const go = (now) => {
@@ -137,6 +148,7 @@ async function boot() {
     const loop = (t) => {
       if (probe.mode !== "film") return;
       story.tick(t);
+      scenes.tick(t);
       probe.loop = requestAnimationFrame(loop);
     };
     probe.loop = requestAnimationFrame(loop);
@@ -203,7 +215,7 @@ probe.snapshot = () => {
     head: s ? s.head : null,
     target: s ? s.target : null,
     settled: s ? Math.abs(s.head - s.target) < 0.01 && !s.busy && st.pending.size === 0 : false,
-    pending: st ? st.pending.size : 0,
+    pending: (st ? st.pending.size : 0) + (probe.scenes && probe.scenes.busy() ? 1 : 0),
     packs: st ? st.packs.map(Boolean) : [],
     light: st ? !!st.light : false,
     marks: probe.marks,
@@ -211,7 +223,10 @@ probe.snapshot = () => {
     error: probe.error,
   };
 };
-probe.draw = () => probe.story?.render(true);
+probe.draw = () => {
+  probe.scenes?.tick(performance.now());
+  probe.story?.render(true);
+};
 
 boot().catch((err) => {
   probe.error = String(err && err.message ? err.message : err);
