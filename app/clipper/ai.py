@@ -491,6 +491,9 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
     except (OSError, ValueError) as exc:
         log.warning("%s api: %s", provider, exc)
         return None
+    reply_cap = _reply_caps.get((base, model))
+    if reply_cap and isinstance(body.get("max_tokens"), int) and body["max_tokens"] > reply_cap:
+        body["max_tokens"] = reply_cap
     timeout = httpx.Timeout(_timeout(), connect=15)
 
     def spent(ok: bool, counts: Optional[dict] = None, served_by: str = "") -> None:
@@ -533,6 +536,10 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
             log.info("%s api: reply budget %s is over the per-minute limit; retrying with %s",
                      provider, body.get("max_tokens"), smaller)
             body["max_tokens"], shrunk = smaller, True
+            if _output_limit(response):
+                # A limit on reply tokens alone holds for every later call to this model, so they start there
+                # instead of each paying a refused request first.
+                _reply_caps[(base, model)] = smaller
             continue
         cap = _image_cap(response) if status == 400 and len(sent) > 1 else None
         if cap and len(sent) > cap and len(files) > cap:
@@ -589,6 +596,22 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
 
 _TOO_LARGE = re.compile(r"Limit\D{0,3}(\d+)\D{1,12}Requested\D{0,3}(\d+)", re.IGNORECASE)
 _MIN_REPLY_TOKENS = 1024
+# A limit on reply tokens alone ("output tokens per minute") counts nothing but max_tokens, so no budget above it can
+# ever be accepted. Groq gives its vision model 1000 a minute: the stock-shot judge asked for 2048, was refused every
+# time ("OTPM: Limit 1000, Requested 2048"), and that one failure switched stock footage off for the whole job. A
+# reply under 1024 tokens is far better than none, so such a limit is fitted down to this floor instead.
+_MIN_LIMITED_REPLY_TOKENS = 256
+_REPLY_MARGIN = 256
+_OUTPUT_LIMIT_RE = re.compile(r"output tokens per minute|\bOTPM\b", re.IGNORECASE)
+# Reply budgets learned from an output-token limit, per endpoint and model, like _image_caps.
+_reply_caps: dict[tuple[str, str], int] = {}
+
+
+def _output_limit(response: httpx.Response) -> bool:
+    try:
+        return bool(_OUTPUT_LIMIT_RE.search(response.text or ""))
+    except Exception:
+        return False
 
 
 def _fitted_max_tokens(response: httpx.Response, current: object) -> Optional[int]:
@@ -601,7 +624,11 @@ def _fitted_max_tokens(response: httpx.Response, current: object) -> Optional[in
     if not match or not isinstance(current, int):
         return None
     limit, requested = int(match.group(1)), int(match.group(2))
-    fitted = current - (requested - limit) - 256
+    if _output_limit(response):
+        fitted = min(current, limit) - _REPLY_MARGIN
+        return fitted if _MIN_LIMITED_REPLY_TOKENS <= fitted < current else None
+    # A limit on the whole request (prompt and reply): only the reply part can shrink, and not into uselessness.
+    fitted = current - (requested - limit) - _REPLY_MARGIN
     return fitted if _MIN_REPLY_TOKENS <= fitted < current else None
 
 

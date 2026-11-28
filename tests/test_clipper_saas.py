@@ -319,6 +319,38 @@ def test_groq_request_too_large_retries_once_with_a_reply_budget_that_fits(groq,
     assert ai.ask("x") is None and budgets == [2048]
 
 
+def test_a_reply_token_limit_under_the_usual_floor_is_fitted_and_remembered(groq, monkeypatch, tmp_path):
+    """Groq's vision model allows 1000 reply tokens a minute. The stock-shot judge asked for 2048, was refused on
+    every retry, and the one failure switched B-roll off for the whole job (showcase run, Eye on Neptune)."""
+    from PIL import Image
+    monkeypatch.setattr(settings, "clip_ai_api_vision_model", "qwen/qwen3.8-27b")
+    monkeypatch.setattr(ai, "_reply_caps", {})
+    monkeypatch.setattr(ai.time, "sleep", lambda s: None)
+    otpm = ("Request too large for model `qwen/qwen3.8-27b` in organization `org_x` service tier `on_demand` on "
+            "output tokens per minute (OTPM): Limit 1000, Requested 2048. The request's expected output tokens exceed "
+            "the enforced limit; reduce max_tokens (or the request's expected output")
+    budgets = []
+
+    def post(url, json=None, headers=None, timeout=None):
+        budgets.append(json["max_tokens"])
+        if json["max_tokens"] > 1000:
+            return _Response(429, {"error": {"message": otpm, "type": "tokens", "code": "rate_limit_exceeded"}})
+        return _Response(200, {"choices": [{"message": {"content": '{"shots": [2]}'}, "finish_reason": "stop"}],
+                               "usage": {}})
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    sheet = tmp_path / "sheet.jpg"
+    Image.new("RGB", (8, 8)).save(sheet)
+    assert ai.ask_json("Which shots fit?", files=[str(sheet)]) == {"shots": [2]}
+    assert budgets == [2048, 1000 - 256]
+    budgets.clear()
+    # The next call to that model starts inside the limit instead of paying a refusal first.
+    assert ai.ask_json("Which shots fit?", files=[str(sheet)]) == {"shots": [2]} and budgets == [744]
+    # The text model keeps its own budget: what one model is allowed says nothing about another.
+    budgets.clear()
+    assert ai.ask("x") == '{"shots": [2]}' and budgets == [2048, 744]
+
+
 def _thinking_post(bodies, *, answer='{"clips": []}'):
     """gpt-oss-120b at Groq's default effort: the whole reply budget goes on reasoning and nothing is answered."""
     def post(url, json=None, headers=None, timeout=None):
@@ -677,7 +709,7 @@ def test_whisper_words_are_trimmed_to_the_speech_not_stretched_over_a_pause():
     got = whisper_stt.fit_to_speech(words, _mask(12, (3.0, 3.8), (8.9, 9.4)))
     assert [w.text for w in got] == ["Australia.", "Oh", "they're", "hmm"]
     assert got[0].start == 3.0 and got[0].end == pytest.approx(3.88)  # the pause after it is no longer its own
-    assert got[1].start == pytest.approx(8.82) and got[1].end == 9.0  # starts just before the sound, not 4.9s early
+    assert got[1].start == pytest.approx(8.87) and got[1].end == 9.0  # starts a frame before the sound, not 4.9s early
     assert (got[2].start, got[2].end) == (9.0, 9.4)  # already on speech: untouched
     assert (got[3].start, got[3].end) == (9.4, 9.9)  # no speech frames in its span: kept as Whisper had it
     # Short dips (under 0.15s) are syllables, not pauses; no mask means no change.
@@ -685,7 +717,7 @@ def test_whisper_words_are_trimmed_to_the_speech_not_stretched_over_a_pause():
     assert whisper_stt.fit_to_speech(words, None) == words
     # A later ten-minute window's mask starts at its own offset.
     later = whisper_stt.fit_to_speech([Word("Oh", 604.0, 609.0)], _mask(12, (8.9, 9.4)), offset=600.0)
-    assert later[0].start == pytest.approx(608.82) and later[0].end == 609.0
+    assert later[0].start == pytest.approx(608.87) and later[0].end == 609.0
 
 
 def test_whisper_transcripts_are_fitted_to_the_audio_they_came_from(monkeypatch, tmp_path):
@@ -702,7 +734,7 @@ def test_whisper_transcripts_are_fitted_to_the_audio_they_came_from(monkeypatch,
     monkeypatch.setattr(sarvam, "speech_frames", lambda path: seen.append(path) or _mask(6, (0.2, 0.6), (4.7, 5.4)))
     got = whisper_stt.transcribe(str(tmp_path / "audio.mp3"), 6.0)
     assert len(seen) == 1 and Path(seen[0]).name == "part_0.mp3"  # each upload window's own audio, never the whole file
-    assert [(w.text, w.start) for w in got.words] == [("Well.", 0.2), ("Oh", pytest.approx(4.62)), ("nice.", 5.0)]
+    assert [(w.text, w.start) for w in got.words] == [("Well.", 0.2), ("Oh", pytest.approx(4.67)), ("nice.", 5.0)]
     # A mask that cannot be read leaves Whisper's timings as they were, never the transcript lost.
     monkeypatch.setattr(sarvam, "speech_frames", lambda path: (_ for _ in ()).throw(ValueError("bad audio")))
     assert whisper_stt.transcribe(str(tmp_path / "audio.mp3"), 6.0).words[1].start == 0.6
