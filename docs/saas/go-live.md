@@ -34,30 +34,32 @@ Run commands in **PowerShell** from the folder each step names. `<...>` is a val
 are also what `edge-app\scripts\setup.ps1` walks through, one confirmation at a time. Its step 8 stops and sends you
 back here for the Pages deploy.
 
-Already running the old workers.dev beta Worker? Do the steps in
-[Moving from the workers.dev beta](#moving-from-the-workersdev-beta) instead of steps 7 to 10.
+Already running the old workers.dev beta Worker? Follow
+[Moving from the workers.dev beta](#moving-from-the-workersdev-beta) instead. It reuses your tunnel, VPC service and
+database, and it changes the public URLs in a different order.
 
 ---
 
 ## Step 1. Tools and sign-in
 
-**Does:** installs the pinned wrangler and miniflare for both projects and runs every local test. Then it signs
-wrangler in to the Cloudflare account that owns `doomscroller-studio`. Nothing changes on Cloudflare.
+**Does:** installs the pinned wrangler for both projects, then signs it in to the Cloudflare account that owns
+`doomscroller-studio`. Nothing changes on Cloudflare.
 
 ```powershell
 cd edge-app
 npm ci
-npm test                 # 39 tests; 7 run the real app from .venv-saas
 npx wrangler login       # browser, once
 npx wrangler whoami
 cd ..\edge
 npm ci
-npm test                 # the waitlist suite, then the two-hop routing tests (22) and the real-app tests (6)
 cd ..
 ```
 
-**Verify:** every suite ends with `0 failed` / `fail 0`. `whoami` names the account that has the Pages project
-`doomscroller-studio`.
+The local test suites (`npm test` in each folder: 39 tests in `edge-app\`, and in `edge\` the waitlist suite, 22
+routing tests and 6 real-app tests) run on GitHub Actions for every push. On a laptop short of memory, skip them and
+check that the branch's CI run is green. The dry run in step 7 is the check that has to pass on this machine.
+
+**Verify:** `whoami` names the account that has the Pages project `doomscroller-studio`.
 
 **Roll back:** nothing to undo.
 
@@ -315,11 +317,21 @@ cd ..
 
 ## Day to day
 
-- **Updating the app.** When a change touches `saas/web/static` (CSS, JS, images), run `scripts\deploy_site.ps1`
-  **first** and restart the app (`studio-autostart.ps1 restart`) **second**. Pages serves `/static/*` from the export
-  with a one-year immutable cache, keyed by the `?v=<hash>` the app prints. If the app printed a new hash before Pages
-  had the new file, browsers could keep the old file under the new address for a year. A Python-only change needs
-  only the restart.
+- **Updating the app.** When a change touches `saas/web/static` (CSS, JS, images), keep the app stopped from the
+  moment the new files land until Pages has them:
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File edge-app\scripts\studio-autostart.ps1 stop
+  git pull
+  powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1
+  powershell -ExecutionPolicy Bypass -File edge-app\scripts\studio-autostart.ps1 start
+  ```
+
+  Pages serves `/static/*` from the export with a one-year immutable cache, keyed by the `?v=<hash>` the app prints.
+  The app hashes the file on disk each time it renders a page, so a running app prints the new hash the moment
+  `git pull` changes the file, before any restart. If Pages did not yet have the new file, browsers would cache the
+  old one under the new address for a year. Visitors see the offline page for the minute or two this takes. A
+  Python-only change needs only `git pull` and `studio-autostart.ps1 restart`.
 - **Updating the Worker:** `cd edge-app; npm test; npx wrangler deploy`.
 - **Logs:** app `logs\saas_serve.log`. Worker `cd edge-app; npx wrangler tail`. Pages Functions
   `cd edge; npx wrangler pages deployment tail --project-name doomscroller-studio`.
@@ -348,16 +360,22 @@ D's media are static files, so they are free and do not run Functions.
 
 ## Moving from the workers.dev beta
 
-Do this instead of steps 7 to 10 only if `doomscroller-app` is already deployed on `*.workers.dev` with BMC pointing
-at it. The binding works whether workers.dev is on or off, so the old address is switched off last:
+Use this order only if `doomscroller-app` is already deployed on `*.workers.dev`, with the laptop and BMC pointing at
+it. The tunnel, VPC service, relay database and secrets already exist, so **skip steps 2, 4, 5 and 6**. Keep the
+`service_id` and `database_id` that `setup.ps1` wrote into `edge-app\wrangler.toml`: item 5 below redeploys with
+them. The binding works whether workers.dev is on or off, so the old address is switched off last:
 
-1. **Pages first.** Do step 8 with the Worker as it is now.
-2. **Laptop.** In `.env.saas`, set `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` to `https://doomscroller-studio.pages.dev`
-   (`setup.ps1` step 7 does it), then `studio-autostart.ps1 restart`. Sign-ins through workers.dev now fail
-   `bad_origin`, which is intended.
-3. **BMC.** Edit the webhook URL to `https://doomscroller-studio.pages.dev/webhooks/bmc`. The secret is unchanged.
-4. **Worker last.** `cd edge-app; npx wrangler deploy` from this branch (`workers_dev = false`). The workers.dev address
-   stops answering with the app.
+1. **Tools and the boot task.** Do step 1. In step 3, install the start-at-boot task, but leave `SAAS_PUBLIC_URL` and
+   `SAAS_BMC_RELAY_URL` on the workers.dev address for now. The app is in edge mode already.
+2. **Pages.** Do step 8 with the Worker as it is now. Until the next item, sign-in through pages.dev is refused
+   `bad_origin`. The workers.dev beta keeps working.
+3. **Laptop.** In `.env.saas`, set `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` to `https://doomscroller-studio.pages.dev`
+   (`setup.ps1` step 7 replaces them), then `studio-autostart.ps1 restart`. From here sign-in through workers.dev
+   fails `bad_origin`, which is intended.
+4. **BMC.** Edit the webhook URL to `https://doomscroller-studio.pages.dev/webhooks/bmc`. The secret is unchanged.
+5. **Worker last.** `cd edge-app; npx wrangler deploy` from this branch (`workers_dev = false`, `preview_urls = false`).
+   The workers.dev address stops answering with the app.
+6. Do steps 9 and 11.
 
 **Verify:** step 8's checks, then a BMC test event (step 10). **Roll back:** reverse the order. Set
 `workers_dev = true` and deploy the Worker, put the BMC URL and `.env.saas` back, then roll back Pages.
@@ -411,8 +429,12 @@ redirects and every `Set-Cookie`, the offline page (laptop off, binding missing,
 the laptop is off, CSRF with the pages.dev origin, and the unchanged waitlist suite under `wrangler pages dev`.
 
 Only your Cloudflare account can show: the tunnel, the VPC service, whether `CF-Connecting-IP` crosses the
-binding (step 8's first check), whether a `--ipv4 127.0.0.1` VPC service is accepted, dashboard rollback for a
-direct-upload Pages project, and how binding calls count against the daily limit.
+binding (step 8's first check), whether a `--ipv4 127.0.0.1` VPC service is accepted, whether `wrangler deploy`
+accepts a Worker with `workers_dev = false` and no routes (the dry run does), whether the Pages deploy accepts the
+`APP` binding, dashboard rollback for a direct-upload Pages project, and how binding calls count against the daily
+limit. The start-at-boot task was checked only as far as this machine allowed: the script parses, `status` runs,
+and the command line it registers was run once by hand, quoting and all. Installing it (S4U, at startup) and a
+reboot are yours.
 
 ## Sources (read 2026-11-29)
 

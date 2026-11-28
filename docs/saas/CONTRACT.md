@@ -203,7 +203,8 @@ and `/waitlist/confirm/`. The one exception is `/api/waitlist` and everything un
 waitlist. `edge/test/app-routing.test.mjs` fails when `saas.main:app` has a route that is neither proxied nor
 deliberately static, so **a new top-level app path must be added to `app.js`**. Static files under `/static/*`, the
 app's CSS, JS and images included, are served by Pages from the export (`scripts/saas_export_static.py`) and never
-reach the app, so app static changes ship with a site deploy, done before the app restarts. On any other host (a
+reach the app. So an app static change ships with a site deploy, made while the app is stopped, because the app
+prints the new `?v=` the moment the file changes on disk (go-live.md "Updating the app"). On any other host (a
 preview deployment) app paths 307 to the production origin. When the binding is missing or the Worker throws, Pages
 serves the Worker's own offline page and JSON envelope (`edge_error` for a throw).
 
