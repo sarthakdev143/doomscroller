@@ -325,6 +325,12 @@ function blockedReason(account) {
   return "";
 }
 
+function setCost(text) {
+  const out = $("[data-sum-cost]");
+  out.textContent = text;
+  out.dataset.empty = String(text === "–");
+}
+
 function summarise() {
   const clips = Number(form.elements.clips.value);
   const submit = $("[data-submit]");
@@ -341,7 +347,7 @@ function summarise() {
     const length = ready.reduce((n, b) => n + (b.duration_s || 0), 0);
     $("[data-sum-clips]").textContent = ready.length ? `${clips} × ${ready.length}` : String(clips);
     $("[data-sum-length]").textContent = ready.length ? clock(length) : "–";
-    $("[data-sum-cost]").textContent = ready.length ? minutes(total) : "–";
+    setCost(ready.length ? minutes(total) : "–");
     $("[data-submit-label]").textContent = ready.length ? `Start ${plural(ready.length, "job", "jobs")}` : "Start the jobs";
     const cap = Number(account?.plan?.features?.concurrency || 1);
     note.textContent = ready.length
@@ -361,7 +367,7 @@ function summarise() {
   const source = state.source && state.source.kind === (state.mode === "upload" ? "upload" : "url") ? state.source : null;
   if (!source) {
     $("[data-sum-length]").textContent = "–";
-    $("[data-sum-cost]").textContent = "–";
+    setCost("–");
     note.textContent = state.mode === "upload" ? "Upload a file to see the cost." : "Check a link to see the cost.";
     submit.disabled = true;
     return;
@@ -370,10 +376,10 @@ function summarise() {
   const free = account?.free || { minutes: 0, shorts: 0 };
   const coveredByFree = free.minutes >= source.credits && free.shorts >= clips;
   if (coveredByFree) {
-    $("[data-sum-cost]").textContent = "Free";
+    setCost("Free");
     note.textContent = `Uses ${plural(source.credits, "free minute", "free minutes")} and up to ${plural(clips, "free Short", "free Shorts")}. Free clips carry a small watermark.`;
   } else {
-    $("[data-sum-cost]").textContent = minutes(source.credits);
+    setCost(minutes(source.credits));
     note.textContent = clips > free.shorts && free.shorts > 0 && free.minutes >= source.credits
       ? `Ask for ${free.shorts} clips or fewer to use your free tier.`
       : "Charged when the job finishes; a job that fails costs nothing.";
