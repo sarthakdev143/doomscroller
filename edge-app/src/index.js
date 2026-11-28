@@ -1,10 +1,12 @@
-// doomscroller beta edge: one Worker on workers.dev in front of the product app on the owner's laptop.
+// doomscroller edge Worker, in front of the product app on the owner's laptop. It has no public URL: the Pages
+// project edge/ (https://doomscroller-studio.pages.dev) hands it the app's paths over the service binding APP
+// (edge/functions/_lib/app.js), unchanged, so request.url here is the visitor's https://doomscroller-studio.pages.dev URL.
 //
 //   /webhooks/bmc       Buy Me a Coffee relay (D1), answered here even when the laptop is off   -> relay.js
 //   /_relay/bmc/*       the laptop's authenticated pull/ack of relayed events                     -> relay.js
 //   everything else     the app (saas.main:app on 127.0.0.1:8700) through Workers VPC           -> proxy.js
 //
-// Setup, secrets and the docs this is built from: docs/saas/beta-edge.md.
+// Setup, secrets and the docs this is built from: docs/saas/go-live.md (order) and docs/saas/beta-edge.md (detail).
 
 import { proxy } from "./proxy.js";
 import { receiveBmc, relayApi } from "./relay.js";

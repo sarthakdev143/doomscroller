@@ -1,5 +1,7 @@
-# Cloudflare Pages project: static site in public/ + Pages Functions in functions/ + one D1 database.
-# Free tier: 100k Function requests/day, D1 5 GB / 5M rows read per day. See README.md for deploy steps.
+# Cloudflare Pages project: static site in public/ + Pages Functions in functions/ + one D1 database, and the
+# single public address of the product app: its paths go over the APP service binding to the Worker in edge-app/.
+# Free tier: 100k Function requests/day, D1 5 GB / 5M rows read per day. See README.md for deploy steps and
+# docs/saas/go-live.md for the order (the Worker must exist before this project is deployed with the binding).
 name = "doomscroller-studio"
 pages_build_output_dir = "public"
 compatibility_date = "2026-11-01"
@@ -7,8 +9,9 @@ compatibility_date = "2026-11-01"
 [vars]
 # Public, non-secret settings. Secrets (IP_HASH_SALT, ADMIN_PASSWORD, TURNSTILE_SECRET_KEY) are set
 # with `wrangler pages secret put`, never here.
-PUBLIC_URL = "https://doomscroller-studio.pages.dev"
+PUBLIC_URL = "https://doomscroller-studio.pages.dev"   # also the only host whose app paths are proxied
 REFERRAL_BUMP = "5"
+BRAND_NAME = "doomscroller"                            # the offline page shown when the app Worker cannot be called
 
 [[d1_databases]]
 binding = "DB"
@@ -17,3 +20,11 @@ database_name = "doomscroller-waitlist"
 # Local dev and tests ignore it.
 database_id = "cb17c304-0e4b-4d98-a5ae-6a94cea5aa29"
 migrations_dir = "migrations"
+
+# The product app (functions/_lib/app.js): /app, /auth/*, /api/* (except /api/waitlist*), /admin*, /mcp, /files/*,
+# /webhooks/*, /_relay/* ... are handed to the Worker `doomscroller-app` (edge-app/wrangler.toml), which signs them
+# and reaches the laptop through Workers VPC. That Worker has no public URL of its own (workers_dev = false).
+# https://developers.cloudflare.com/pages/functions/bindings/#service-bindings
+[[services]]
+binding = "APP"
+service = "doomscroller-app"

@@ -107,7 +107,7 @@ describe("app proxy", () => {
     assert.equal(r.method, "POST");
     assert.equal(r.url, "/api/jobs/estimate?x=1&y=two");
     assert.equal(r.body.toString(), JSON.stringify({ url: "https://www.youtube.com/watch?v=abc" }));
-    assert.equal(r.headers.host, "doomscroller-app.example.workers.dev");
+    assert.equal(r.headers.host, "doomscroller-studio.pages.dev");
     for (const h of ["x-ds-edge-auth", "x-ds-client-ip", "x-ds-client-sig"]) assert.equal(rawCount(r, h), 1, h);
     assert.equal(rawCount(r, "x-ds-extra"), 0);
     assert.equal(r.headers["x-ds-edge-auth"], EDGE_SECRET);
@@ -222,7 +222,7 @@ describe("app proxy", () => {
       res.end();
     });
     laptop.handlers.set("GET /app/settings", (req, res) => {
-      res.writeHead(307, { Location: "http://doomscroller-app.example.workers.dev/login?next=%2Fapp%2Fsettings" });
+      res.writeHead(307, { Location: "http://doomscroller-studio.pages.dev/login?next=%2Fapp%2Fsettings" });
       res.end();
     });
     laptop.handlers.set("GET /app/old", (req, res) => { res.writeHead(308, { Location: "http://127.0.0.1:8700/app/new" }); res.end(); });

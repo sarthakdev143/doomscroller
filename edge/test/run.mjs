@@ -146,7 +146,7 @@ async function scenarios() {
   check("oversized body rejected", big.status === 413);
   const noJson = await fetch(`${BASE}/api/waitlist`, { method: "POST", headers: headers("203.0.113.4"), body: "{nope" });
   check("malformed JSON rejected", noJson.status === 400);
-  const hpRows = await admin("/admin/export.csv", basic(ADMIN_PASSWORD));
+  const hpRows = await admin("/waitlist-admin/export.csv", basic(ADMIN_PASSWORD));
   check("rejected joins stored nothing", !/bot@company|fast@company|mailinator|not-an-email|y@company/.test(hpRows.text));
 
   // ---- rate limits ---------------------------------------------------------------------------------
@@ -177,7 +177,7 @@ async function scenarios() {
   await join("100.95.0.1", { email: "burst3@company.io", ref: rCode }); // third from one IP within an hour: flagged
   after = await me(rCode);
   check("same-/24, sibling-network and flagged referrals do not count", after.data.referrals === 1, JSON.stringify(after.data));
-  const csv = await admin("/admin/export.csv", basic(ADMIN_PASSWORD));
+  const csv = await admin("/waitlist-admin/export.csv", basic(ADMIN_PASSWORD));
   const line = (email) => csv.text.split("\r\n").find((l) => l.includes(email)) || "";
   check("rejection reasons recorded", line("samenet@company.io").includes("same_network") &&
     line("sibling@company.io").includes("sibling_network") && line("burst3@company.io").includes("flagged"),
@@ -191,7 +191,7 @@ async function scenarios() {
   check("a real phone whose model contains 'bot' is accepted", cubot.status === 200 && cubot.data.ok, JSON.stringify(cubot.data));
   const crawler = await join("100.101.1.1", { email: "crawler@company.io" }, {
     "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" });
-  const uaCsv = (await admin("/admin/export.csv", basic(ADMIN_PASSWORD))).text.split("\r\n");
+  const uaCsv = (await admin("/waitlist-admin/export.csv", basic(ADMIN_PASSWORD))).text.split("\r\n");
   const crawlerRow = uaCsv.find((l) => l.includes("crawler@company.io")) || "";
   const cubotRow = uaCsv.find((l) => l.includes("cubot.owner@company.io")) || "";
   check("a self-declared crawler is accepted but flagged", crawler.status === 200 &&
@@ -226,29 +226,29 @@ async function scenarios() {
   check("/api/waitlist/me malformed code is 404", (await me("<script>")).status === 404);
 
   // ---- admin ---------------------------------------------------------------------------------------
-  const anon = await admin("/admin");
-  check("/admin without password is 401 + Basic challenge", anon.status === 401 &&
+  const anon = await admin("/waitlist-admin");
+  check("/waitlist-admin without password is 401 + Basic challenge", anon.status === 401 &&
     (anon.headers.get("www-authenticate") || "").startsWith("Basic"));
-  check("/admin/export.csv without password is 401", (await admin("/admin/export.csv")).status === 401);
-  check("/admin wrong password is 401", (await admin("/admin", basic("wrong-password-123"))).status === 401);
-  const ok = await admin("/admin", basic(ADMIN_PASSWORD));
-  check("/admin works with the password", ok.status === 200 && ok.text.includes("Joins per day") &&
+  check("/waitlist-admin/export.csv without password is 401", (await admin("/waitlist-admin/export.csv")).status === 401);
+  check("/waitlist-admin wrong password is 401", (await admin("/waitlist-admin", basic("wrong-password-123"))).status === 401);
+  const ok = await admin("/waitlist-admin", basic(ADMIN_PASSWORD));
+  check("/waitlist-admin works with the password", ok.status === 200 && ok.text.includes("Joins per day") &&
     ok.text.includes("alice@company.io") && ok.text.includes("Top referrers"));
-  check("/admin is no-store and noindex", ok.headers.get("cache-control") === "no-store" &&
+  check("/waitlist-admin is no-store and noindex", ok.headers.get("cache-control") === "no-store" &&
     (ok.headers.get("x-robots-tag") || "").includes("noindex"));
-  check("/admin keeps its own strict CSP", (ok.headers.get("content-security-policy") || "").startsWith("default-src 'none'"));
-  const search = await admin("/admin?q=friend1", basic(ADMIN_PASSWORD));
-  check("/admin search", search.text.includes("friend1@company.io") && !search.text.includes("early0@company.io"));
+  check("/waitlist-admin keeps its own strict CSP", (ok.headers.get("content-security-policy") || "").startsWith("default-src 'none'"));
+  const search = await admin("/waitlist-admin?q=friend1", basic(ADMIN_PASSWORD));
+  check("/waitlist-admin search", search.text.includes("friend1@company.io") && !search.text.includes("early0@company.io"));
   const xss = await join("100.97.0.1", { email: "xss@company.io", channel_url: "https://x.io/<script>alert(1)</script>" });
-  const esc = await admin("/admin?q=xss", basic(ADMIN_PASSWORD));
-  check("/admin escapes stored text", xss.status === 200 && !esc.text.includes("<script>alert(1)</script>"));
+  const esc = await admin("/waitlist-admin?q=xss", basic(ADMIN_PASSWORD));
+  check("/waitlist-admin escapes stored text", xss.status === 200 && !esc.text.includes("<script>alert(1)</script>"));
 
   // CSV formula injection: emails and UTM values that a spreadsheet would execute.
   await join("100.98.0.1", { email: "=cmd@company.io" });
   await join("100.98.1.1", { email: "+sum@company.io" });
   await join("100.98.2.1", { email: "-neg@company.io" });
   await join("100.98.3.1", { email: "utm@company.io", page_url: `${BASE}/?utm_source=%40SUM(A1)&utm_campaign=%3DHYPERLINK(%22x%22)` });
-  const csvRes = await fetch(`${BASE}/admin/export.csv`, { headers: { ...basic(ADMIN_PASSWORD), "CF-Connecting-IP": "100.64.1.1" } });
+  const csvRes = await fetch(`${BASE}/waitlist-admin/export.csv`, { headers: { ...basic(ADMIN_PASSWORD), "CF-Connecting-IP": "100.64.1.1" } });
   const csvBytes = new Uint8Array(await csvRes.arrayBuffer());
   const csv2 = new TextDecoder().decode(csvBytes); // strips the BOM, which is checked on the raw bytes below
   const cells = csv2.split(/\r\n/).flatMap((l) => l.split(","));
@@ -259,10 +259,20 @@ async function scenarios() {
     csvBytes[2] === 0xbf && (csvRes.headers.get("content-disposition") || "").startsWith("attachment"));
 
   // Lockout: 10 wrong passwords from one IP, then even the right one is refused for 15 minutes.
-  for (let i = 0; i < 10; i++) await admin("/admin", basic(`wrong-${i}-password`), "100.99.0.1");
-  const locked = await admin("/admin", basic(ADMIN_PASSWORD), "100.99.0.1");
-  check("/admin locks out after repeated failures", locked.status === 429, String(locked.status));
-  check("lockout is per IP", (await admin("/admin", basic(ADMIN_PASSWORD), "100.99.0.2")).status === 200);
+  for (let i = 0; i < 10; i++) await admin("/waitlist-admin", basic(`wrong-${i}-password`), "100.99.0.1");
+  const locked = await admin("/waitlist-admin", basic(ADMIN_PASSWORD), "100.99.0.1");
+  check("/waitlist-admin locks out after repeated failures", locked.status === 429, String(locked.status));
+  check("lockout is per IP", (await admin("/waitlist-admin", basic(ADMIN_PASSWORD), "100.99.0.2")).status === 200);
+
+  // ---- the product app's paths (functions/_lib/app.js) ------------------------------------------------
+  // /admin is the app's admin panel now. Off the production host (this local server) app paths are sent to
+  // https://doomscroller-studio.pages.dev, never served here and never proxied; the two-hop tests in
+  // app-routing.test.mjs cover the proxy itself.
+  for (const path of ["/admin", "/app", "/auth/google/start?next=%2Fapp", "/api/me"]) {
+    const r = await fetch(`${BASE}${path}`, { redirect: "manual", headers: { "CF-Connecting-IP": "100.64.2.1" } });
+    check(`${path} is an app path (sent to the production address)`, r.status === 307 &&
+      r.headers.get("location") === `https://doomscroller-studio.pages.dev${path}`, `${r.status} ${r.headers.get("location")}`);
+  }
 }
 
 async function fixtureScenarios() {

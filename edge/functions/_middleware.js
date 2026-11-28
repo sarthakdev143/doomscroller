@@ -1,10 +1,20 @@
-// Security headers for every response on the site: static pages from public/ and the Functions.
+// Two middlewares, in order (https://developers.cloudflare.com/pages/functions/middleware/):
+//
+// 1. appRoute (functions/_lib/app.js): the product app's paths (/app, /auth/*, /api/* except the waitlist,
+//    /admin*, /mcp, /files/*, /webhooks/*, /_relay/* ...) go to the doomscroller-app Worker over the APP
+//    service binding and come back untouched. The app sets its own CSP and headers, so nothing below runs
+//    for them.
+// 2. securityHeaders: security headers for every other response on the site, static pages from public/ and
+//    the waitlist Functions.
 //
 // HTML pages get a strict CSP with a fresh per-response nonce, and HTMLRewriter stamps that nonce on
 // the page's own inline <script> tags (Google Analytics / Clarity bootstrap snippets) so they run
 // while any injected script would not. Because a cached page would carry a stale nonce, HTML is
 // served without validators (no ETag / Last-Modified, conditional headers stripped) and always 200.
-// A response that already set its own CSP (the /admin dashboard) keeps it.
+// A response that already set its own CSP (the /waitlist-admin dashboard) keeps it.
+
+import { appRoute } from "./_lib/app.js";
+import { ADMIN_PATH } from "./_lib/admin.js";
 
 const TURNSTILE = "https://challenges.cloudflare.com";
 const GA = ["https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com",
@@ -50,7 +60,7 @@ class NonceScripts {
   }
 }
 
-export async function onRequest(context) {
+async function securityHeaders(context) {
   const { request } = context;
   const url = new URL(request.url);
   const wantsHtml = request.method === "GET" && !url.pathname.startsWith("/api/") &&
@@ -76,16 +86,16 @@ export async function onRequest(context) {
   for (const [k, v] of Object.entries(BASE)) if (!headers.has(k)) headers.set(k, v);
   const https = url.protocol === "https:";
   if (https) headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin")) {
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith(ADMIN_PATH)) {
     headers.set("Cache-Control", "no-store");
     headers.set("X-Robots-Tag", "noindex, nofollow");
   }
 
   // Site pages always get this middleware's CSP, replacing any static fallback from public/_headers
   // (which cannot allow Turnstile / GA / Clarity safely without a nonce). Function pages that set
-  // their own (the /admin dashboard) keep theirs.
+  // their own (the /waitlist-admin dashboard) keep theirs.
   const isHtml = (headers.get("Content-Type") || "").includes("text/html");
-  const ownsCsp = url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/");
+  const ownsCsp = url.pathname.startsWith(ADMIN_PATH) || url.pathname.startsWith("/api/");
   if (isHtml && !(ownsCsp && headers.has("Content-Security-Policy"))) {
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
     headers.set("Content-Security-Policy", csp(nonce, https));
@@ -105,3 +115,5 @@ export async function onRequest(context) {
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
+
+export const onRequest = [appRoute, securityHeaders];

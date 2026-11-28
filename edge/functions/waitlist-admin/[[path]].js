@@ -1,5 +1,6 @@
-// /admin           read-only waitlist dashboard
-// /admin/export.csv  every entry as a spreadsheet-safe CSV
+// /waitlist-admin             read-only waitlist dashboard
+// /waitlist-admin/export.csv  every entry as a spreadsheet-safe CSV (what `saas_manage.py import-waitlist` reads)
+// (Was /admin: that path now belongs to the product app's admin panel, functions/_lib/app.js.)
 // HTTP Basic (ADMIN_PASSWORD) with a per-IP lockout; meant to sit behind Cloudflare Access too.
 import { dashboard, exportCsv, guard } from "../_lib/admin.js";
 

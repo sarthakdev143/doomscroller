@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Guided, one-step-at-a-time setup of the beta edge Worker (docs/saas/beta-edge.md).
+  Guided, one-step-at-a-time setup of the edge Worker (docs/saas/go-live.md has the whole order; details in
+  docs/saas/beta-edge.md).
 
 .DESCRIPTION
   Every step says what it does and shows the exact command, then asks before running it. Answer anything but
@@ -11,9 +12,11 @@
     the SaaS env file           ($env:SAAS_ENV_FILE, default .env.saas at the repo root; never the owner's .env)
     the Cloudflare account      (new D1 database "doomscroller-relay", new VPC service, new Worker "doomscroller-app")
 
-  It never touches edge\ (the live marketing site and waitlist, Pages project "doomscroller-studio") or its
-  database "doomscroller-waitlist". Secrets are never printed; they reach wrangler through a temporary JSON file
-  that is deleted straight after.
+  The Worker has no public URL (workers_dev = false). Visitors, BMC and the laptop reach it only through the Pages
+  project at https://doomscroller-studio.pages.dev, whose APP service binding hands it the app's paths. This script
+  never deploys that Pages project (it is the live site): at step 7 it stops and points to go-live.md, which does.
+  It never touches the waitlist database "doomscroller-waitlist". Secrets are never printed; they reach wrangler
+  through a temporary JSON file that is deleted straight after.
 
 .PARAMETER ShowOnly
   Print every step and command without running anything.
@@ -34,6 +37,7 @@ $EnvSaas = if ([IO.Path]::IsPathRooted($EnvName)) { $EnvName } else { Join-Path 
 $Zero = "00000000-0000-0000-0000-000000000000"
 $UuidRe = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 $Utf8 = New-Object System.Text.UTF8Encoding $false
+$Public = "https://doomscroller-studio.pages.dev"   # the single public address (edge\wrangler.toml PUBLIC_URL)
 
 if ([IO.Path]::GetFileName($EnvSaas) -eq ".env") { throw "Refusing to use the owner's .env as the SaaS env file." }
 
@@ -98,11 +102,15 @@ function Get-EnvValue([string]$Name) {
   return ""
 }
 
-function Add-EnvValue([string]$Name, [string]$Value, [switch]$Secret) {
+function Add-EnvValue([string]$Name, [string]$Value, [switch]$Secret, [switch]$Replace) {
   $current = Get-EnvValue $Name
   if ($current) {
-    if ($current -ne $Value) { Write-Warning "$Name is already set in $EnvName to something else; left as it is. Check it." }
-    else { Write-Host "   $Name already set" }
+    if ($current -eq $Value) { Write-Host "   $Name already set"; return }
+    if (-not $Replace) { Write-Warning "$Name is already set in $EnvName to something else; left as it is. Check it."; return }
+    # -Replace: an address from the old workers.dev beta setup is rewritten to the public address.
+    $lines = [IO.File]::ReadAllLines($EnvSaas) | ForEach-Object { if ($_ -match "^\s*$Name\s*=") { "$Name=$Value" } else { $_ } }
+    [IO.File]::WriteAllText($EnvSaas, (($lines -join "`r`n") + "`r`n"), $Utf8)
+    Write-Host "   changed $Name from $current to $Value in $EnvName" -ForegroundColor Green
     return
   }
   $prefix = ""
@@ -140,7 +148,7 @@ function Read-Secret([string]$Prompt) {
 
 Write-Host "Beta edge setup. Worker dir: $EdgeApp"
 Write-Host "SaaS env file: $EnvSaas"
-Write-Host "Nothing here touches edge\ (the live Pages site) or the doomscroller-waitlist database."
+Write-Host "Nothing here deploys edge\ (the live Pages site) or touches the doomscroller-waitlist database."
 if ($ShowOnly) { Write-Host "-ShowOnly: printing steps, running nothing." -ForegroundColor Yellow }
 
 # ---- 1. tools ------------------------------------------------------------------------------------
@@ -182,7 +190,7 @@ Write-Step "4" "Tunnel and VPC service" @"
     Wait for the tunnel to show Healthy, then copy its Tunnel ID. No public hostname or domain is needed.
 4c. This script then registers the laptop app (127.0.0.1:8700, plain HTTP over loopback) as a VPC service
     and writes the service id into wrangler.toml. --ipv4 127.0.0.1 is untested on Cloudflare: if
-    'npx wrangler tail' later shows destination_ip_prohibited, see docs\saaseta-edge.md step 4c for the
+    'npx wrangler tail' later shows destination_ip_prohibited, see docs\saas\beta-edge.md step 4c for the
     --hostname localhost alternative.
 "@
 if ((Get-TomlId "service_id") -eq $Zero) {
@@ -207,8 +215,7 @@ if (Confirm-Run "npm test") { Invoke-Native "npm" @("test") }
 if (Confirm-Run "npx wrangler deploy --dry-run --outdir .wrangler\dry-run") { Invoke-Native "npx" @("wrangler", "deploy", "--dry-run", "--outdir", ".wrangler\dry-run") }
 
 # ---- 6. deploy -----------------------------------------------------------------------------------
-Write-Step "6" "Deploy the Worker with its secrets" "Uploads Worker 'doomscroller-app' to workers.dev with EDGE_SECRET and RELAY_TOKEN taken from $EnvName (through a temporary file, deleted afterwards). /webhooks/bmc answers 503 until step 8."
-$workerUrl = ""
+Write-Step "6" "Deploy the Worker with its secrets" "Uploads Worker 'doomscroller-app' with EDGE_SECRET and RELAY_TOKEN taken from $EnvName (through a temporary file, deleted afterwards). It gets no public URL (workers_dev = false), so nobody can reach it until the Pages project is deployed with its APP binding (step 8). /webhooks/bmc answers 503 until step 9."
 if ((Get-TomlId "service_id") -eq $Zero -or (Get-TomlId "database_id") -eq $Zero) {
   Write-Warning "wrangler.toml still has a placeholder id: finish steps 3 and 4 first."
 } elseif (Confirm-Run "npx wrangler deploy --secrets-file <temporary file>") {
@@ -217,23 +224,26 @@ if ((Get-TomlId "service_id") -eq $Zero -or (Get-TomlId "database_id") -eq $Zero
   if ($edge.Length -lt 32 -or $token.Length -lt 32) { throw "SAAS_EDGE_SECRET and SAAS_BMC_RELAY_TOKEN must be set (32+ characters) in ${EnvName}: run step 2." }
   Invoke-WithSecretsFile @{ EDGE_SECRET = $edge; RELAY_TOKEN = $token } { param($file) Invoke-Native "npx" @("wrangler", "deploy", "--secrets-file", $file) }
 }
-if (-not $ShowOnly) {
-  $workerUrl = (Read-Host "   The Worker URL it printed, e.g. https://doomscroller-app.<account>.workers.dev (Enter to skip)").Trim().TrimEnd("/")
-  if ($workerUrl -and $workerUrl -notmatch "^https://doomscroller-app\.[a-z0-9-]+\.workers\.dev$") { throw "Unexpected Worker URL: $workerUrl" }
-}
 
 # ---- 7. laptop env -------------------------------------------------------------------------------
-Write-Step "7" "Point the laptop app at the edge" "Adds SAAS_TRUST_PROXY=edge, SAAS_PUBLIC_URL and SAAS_BMC_RELAY_URL (= the Worker URL) and SAAS_MAX_UPLOAD_MB=95 (Cloudflare's free plan refuses request bodies over 100 MB) to $EnvName. Restart scripts\saas_serve.py afterwards. From then on the app answers only through the Worker URL, /admin included."
-if ($workerUrl -and (Confirm-Run "append the four settings to $EnvName")) {
+Write-Step "7" "Point the laptop app at the public address" "Sets SAAS_TRUST_PROXY=edge, SAAS_PUBLIC_URL and SAAS_BMC_RELAY_URL (= $Public; an old workers.dev value is replaced) and SAAS_MAX_UPLOAD_MB=95 (Cloudflare's free plan refuses request bodies over 100 MB) in $EnvName. Restart scripts\saas_serve.py afterwards (go-live.md step 3 has the start-at-boot task). From then on the app answers only through $Public, /admin included. Done before step 8, so the app is never public outside edge mode."
+if (Confirm-Run "set the four settings in $EnvName") {
   Add-EnvValue "SAAS_TRUST_PROXY" "edge"
-  Add-EnvValue "SAAS_PUBLIC_URL" $workerUrl
-  Add-EnvValue "SAAS_BMC_RELAY_URL" $workerUrl
+  Add-EnvValue "SAAS_PUBLIC_URL" $Public -Replace
+  Add-EnvValue "SAAS_BMC_RELAY_URL" $Public -Replace
   Add-EnvValue "SAAS_MAX_UPLOAD_MB" "95"
 }
 
-# ---- 8. BMC --------------------------------------------------------------------------------------
-$hookUrl = if ($workerUrl) { "$workerUrl/webhooks/bmc" } else { "https://doomscroller-app.<account>.workers.dev/webhooks/bmc" }
-Write-Step "8" "Buy Me a Coffee webhook" @"
+# ---- 8. Pages project (not run here) -----------------------------------------------------------------
+Write-Step "8" "Deploy the Pages project with the APP binding" @"
+This is the live site, so this script does not deploy it. Follow docs\saas\go-live.md step 8 (it exports the site
+and runs scripts\deploy_site.ps1), check its verify lines, then come back here. Until then the app is not reachable.
+"@
+if (-not $ShowOnly) { [void](Read-Host "   Press Enter once $Public/login answers through the Pages project (Ctrl+C to stop here)") }
+
+# ---- 9. BMC --------------------------------------------------------------------------------------
+$hookUrl = "$Public/webhooks/bmc"
+Write-Step "9" "Buy Me a Coffee webhook" @"
 In Buy Me a Coffee, add a webhook:
     URL:    $hookUrl
     Events: membership.*, extra_purchase.*, donation.*
@@ -249,14 +259,15 @@ if (Confirm-Run "npx wrangler secret bulk <temporary file with BMC_WEBHOOK_SECRE
   Write-Host "   Restart scripts\saas_serve.py, then use 'Send test event' in BMC (it is stored, pulled, and acked as ignored)."
 }
 
-# ---- 9. verify -----------------------------------------------------------------------------------
-$base = if ($workerUrl) { $workerUrl } else { "https://doomscroller-app.<account>.workers.dev" }
-Write-Step "9" "Verify (read-only)" @"
+# ---- 10. verify ----------------------------------------------------------------------------------
+$base = $Public
+Write-Step "10" "Verify (read-only)" @"
     curl.exe -s -o NUL -w "%{http_code}\n" $base/login        200 with the laptop on, 503 with it off
+    curl.exe -s $base/api/me                                  the app's 401 JSON (400 bad_client: see go-live.md)
     curl.exe -s -H "Authorization: Bearer <SAAS_BMC_RELAY_TOKEN>" $base/_relay/bmc/events
     npx wrangler d1 execute DB --remote --command "SELECT seq, type, live_mode, result, failures, last_error FROM bmc_events ORDER BY seq DESC LIMIT 10"
     npx wrangler tail
     (repo root) .venv-saas\Scripts\python.exe -m saas.billing.bmc_relay --once
 "@
 Write-Host ""
-Write-Host "Done. Full notes: docs\saas\beta-edge.md" -ForegroundColor Green
+Write-Host "Done. Order and rollback: docs\saas\go-live.md; details: docs\saas\beta-edge.md" -ForegroundColor Green

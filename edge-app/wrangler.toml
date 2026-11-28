@@ -1,7 +1,9 @@
-# doomscroller beta edge Worker: app proxy over Workers VPC + Buy Me a Coffee relay on D1.
-# Separate from the marketing site (edge/, a Pages project): different name, different D1 database.
+# doomscroller edge Worker: app proxy over Workers VPC + Buy Me a Coffee relay on D1.
+# It has NO public URL. The Pages project in edge/ (https://doomscroller-studio.pages.dev, the single public address)
+# hands it the app's paths over a service binding (edge/wrangler.toml [[services]] APP -> "doomscroller-app").
+# Separate from the marketing site otherwise: different project, different D1 database.
 # Run every wrangler command for this Worker from edge-app/ so this file is the one in use.
-# Setup steps, in order: docs/saas/beta-edge.md (guided: scripts/setup.ps1).
+# Setup steps, in order: docs/saas/go-live.md (guided Worker steps: scripts/setup.ps1; details: docs/saas/beta-edge.md).
 #
 # Built from these pages (read 2026-11-27; Workers VPC is a beta product and may change before GA):
 #   https://developers.cloudflare.com/workers-vpc/                              overview, "free to all Workers plans" in beta
@@ -20,7 +22,13 @@ name = "doomscroller-app"
 main = "src/index.js"
 # The installed runtime (workerd 1.20261110) supports dates up to 2026-11-10; keep this at or below that.
 compatibility_date = "2026-11-01"
-workers_dev = true
+# No workers.dev route and no Version (preview) URLs: a service binding needs neither
+# (https://developers.cloudflare.com/workers/configuration/routing/workers-dev/,
+#  https://developers.cloudflare.com/workers/configuration/previews/). Visitors, BMC and the laptop's relay
+# poller all use https://doomscroller-studio.pages.dev. To reach the Worker on workers.dev again (debugging, or
+# the pre-Pages beta setup), set workers_dev = true and redeploy.
+workers_dev = false
+preview_urls = false
 
 [vars]
 # Public, non-secret settings. Secrets are uploaded with `wrangler deploy --secrets-file` or
