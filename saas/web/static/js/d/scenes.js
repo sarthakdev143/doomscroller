@@ -406,7 +406,7 @@ export class Scenes {
       const past = p4 ? clamp((y - p4.top) / (this.vh * 0.5), 0, 1) : 0;
       const p5 = this.pin(5);
       const later = p5 ? clamp((y - p5.top + this.vh) / this.vh, 0, 1) : 0;
-      film.dim(1 - 0.6 * smooth(past) - 0.24 * smooth(later));
+      film.dim(1 - 0.6 * smooth(past) - 0.16 * smooth(later));
     }
     if (this.credit && story) {
       const pr = story.progress();

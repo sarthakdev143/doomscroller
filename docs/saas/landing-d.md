@@ -179,4 +179,7 @@ files), indexed by a manifest the template versions through `asset()`.
 - **Review:** `landing-preview.yml` exports once, then records desktop and phone in parallel with Google Chrome (for
   H.264), driving every control (sound, scrub, shelf drag, price drag; real touch events on the phone), and counts
   identical consecutive frames after the cut. A `gpu` job measures in real time on a macOS runner and reports the WebGL
-  renderer string it really got.
+  renderer string it really got. On `macos-latest` that is "ANGLE Metal Renderer: Apple Paravirtual device" (a
+  virtualised Apple GPU, the only GPU-backed path on GitHub's hosted runners); headed Chrome there scrolled the whole
+  page at a median 16.7 ms per frame, p95 20.4 ms (desktop) and 18.8 ms (phone), run 46151540431. Headless Chrome on
+  the same machine is much slower and is not the visitor's path. The Ubuntu numbers are SwiftShader (software).

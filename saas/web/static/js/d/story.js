@@ -204,8 +204,9 @@ export class Story {
     // breathing across a plateau when nothing has moved for a moment
     const idle = (now - this.lastInput) / 1000;
     const plateau = !introOn && !this.drag.on ? this.inPlateau(scrollFrame) : null;
-    const wantAmp = plateau && idle > 0.12 && !this.holdEnd ? smooth((idle - 0.12) / 1.6) : 0;
-    const rate = wantAmp > this.breath.amp ? 1.2 : 5.0;
+    // it starts at once and is plainly moving within half a second (a slower onset read as a frozen frame)
+    const wantAmp = plateau && idle > 0.12 && !this.holdEnd ? smooth((idle - 0.12) / 0.9) : 0;
+    const rate = wantAmp > this.breath.amp ? 2.6 : 5.0;
     this.breath.amp += (wantAmp - this.breath.amp) * (1 - Math.exp(-dt * rate));
     if (this.breath.amp < 0.002) this.breath.phase = 0;
     else this.breath.phase += dt * ((Math.PI * 2) / 9);
