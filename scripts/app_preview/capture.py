@@ -35,7 +35,9 @@ SETTLED = """() => {
 def screens(seed: dict) -> list[dict]:
     j, clips = seed["jobs"], seed["clips"]
     s = [
-        # signed out: Google-only sign-in, the code step, an ending of the Google round trip, the invite states
+        # signed out: Google-only sign-in (first as a first visit, with the privacy choice still open), the code
+        # step, an ending of the Google round trip, the invite states
+        {"name": "auth-login-first-visit", "path": "/login", "as": "first", "consent": True},
         {"name": "auth-login", "path": "/login", "as": None},
         {"name": "auth-2fa", "path": "/login?mfa=preview-mfa-token&next=/app", "as": None},
         {"name": "auth-error", "path": "/login?error=google_failed", "as": None},
@@ -71,6 +73,14 @@ def screens(seed: dict) -> list[dict]:
         {"name": "admin-audit", "path": "/admin/audit", "as": "admin"},
         {"name": "admin-visitors", "path": "/admin/visitors", "as": "admin"},
         {"name": "admin-live", "path": "/admin/live", "as": "admin", "settle": False},
+        {"name": "admin-funnel", "path": "/admin/funnel", "as": "admin"},
+        {"name": "admin-pages", "path": "/admin/pages", "as": "admin"},
+        {"name": "admin-page", "path": "/admin/pages/view?path=/login", "as": "admin"},
+        {"name": "admin-sources", "path": "/admin/sources", "as": "admin"},
+        {"name": "admin-visitor", "path": "/admin/visitors", "as": "admin", "follow": "main a[href^='/admin/visitors/']"},
+        # the doors: the admin as a customer sees it, and the public waitlist link with a bad token
+        {"name": "admin-denied", "path": "/admin", "as": "main"},
+        {"name": "waitlist-confirm", "path": "/waitlist/confirm/not-a-real-token", "as": None},
     ]
     if seed.get("invite"):
         s.insert(5, {"name": "auth-signup-invited", "path": f"/signup?invite={seed['invite']}", "as": None})
@@ -91,7 +101,7 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                 if account not in contexts:
                     ctx = browser.new_context(**opts, locale="en-IN", timezone_id="Asia/Kolkata",
                                               color_scheme="dark", reduced_motion="no-preference")
-                    if account:
+                    if account and account in seed["cookies"]:
                         ctx.add_cookies([{"name": "sid", "value": seed["cookies"][account], "url": base}])
                     contexts[account] = ctx
                 return contexts[account]
@@ -118,9 +128,18 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                             errors.append("did not settle in 10 s (busy or skeleton left)")
                     # The first-visit privacy choice (t.js): decline it once per account, as a returning visitor has.
                     banner = page.locator(".ds-consent button")
-                    if banner.count():
+                    if sc.get("consent"):
+                        page.wait_for_timeout(1200)
+                    elif banner.count():
                         banner.first.click(timeout=3000)
                         page.wait_for_timeout(300)
+                    if sc.get("follow"):
+                        link = page.locator(sc["follow"]).first
+                        if link.count():
+                            page.goto(base + link.get_attribute("href"), wait_until="load", timeout=30000)
+                            page.wait_for_timeout(600)
+                        else:
+                            errors.append(f"nothing to follow: {sc['follow']}")
                     if sc.get("click"):
                         page.click(sc["click"], timeout=8000)
                     if sc.get("wait"):

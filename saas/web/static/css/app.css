@@ -160,6 +160,12 @@
   color-scheme: dark;
 }
 
+/* the tracker's consent banner (t.css) hovers its primary button to --accent-wash under --accent-ink */
+.ds-consent {
+  --accent-wash: #ffffff;
+  border-radius: 0 !important;
+}
+
 /* ---- reset & base ------------------------------------------------------------------------------------------ */
 
 *,

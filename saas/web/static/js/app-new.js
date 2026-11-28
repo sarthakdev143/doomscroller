@@ -47,15 +47,33 @@ function paintRange(input) {
   input.style.setProperty("--fill", `${pct}%`);
 }
 
-let reestimate = 0;
+/** The charge rule, worked from a quote the server gave: max(source minutes, N x finished minutes), where N and
+ *  the source term come from that quote, so moving a slider re-prices without another estimate request. */
+function requote(item) {
+  const q = item?.quote;
+  if (!q || q.credits_source === undefined || q.credits_source === null) return item?.credits;
+  const o = options();
+  const asked = Math.ceil((Number(q.clips) * Number(q.max_clip_seconds)) / 60);
+  const per = asked > 0 ? Number(q.credits_finished_max || 0) / asked : 0;
+  const finished = per > 0 ? per * Math.ceil((o.clips * o.max_clip_seconds) / 60) : 0;
+  return Math.max(Number(q.credits_source), finished);
+}
+
+function quoteOf(res) {
+  return { credits_source: res.credits_source, credits_finished_max: res.credits_finished_max,
+    clips: res.clips, max_clip_seconds: res.max_clip_seconds };
+}
+
 function optionsChanged() {
-  // The charge depends on how many clips and how long (max(source minutes, 3 x finished minutes)), so a checked
-  // link is quoted again for the new numbers.
-  window.clearTimeout(reestimate);
-  reestimate = window.setTimeout(() => {
-    if (state.mode === "link" && state.source?.kind === "url") estimate(null, { quiet: true });
-    if (state.mode === "batch" && state.batch.length) checkBatch(null, { quiet: true });
-  }, 450);
+  if (state.source?.quote) {
+    state.source.credits = requote(state.source);
+    $("[data-source-facts]").textContent =
+      `${clock(state.source.duration_s)} long · ${plural(state.source.credits, "minute", "minutes")} to process`;
+  }
+  state.batch.forEach((b) => {
+    if (b.quote) b.credits = requote(b);
+  });
+  if (state.batch.length) drawBatch();
   summarise();
 }
 
@@ -74,20 +92,21 @@ paintRange(form.elements.max_clip_seconds);
 
 /* ---- which source --------------------------------------------------------------------------------- */
 
+function syncMode() {
+  const tab = form.querySelector('[data-source-tab][aria-selected="true"]');
+  const mode = tab ? tab.dataset.sourceTab : "link";
+  if (mode === state.mode) return;
+  state.mode = mode;
+  sourceError("");
+  const wanted = state.mode === "link" ? "url" : "upload";
+  $("[data-source-result]").hidden = state.mode === "batch" || !state.source || state.source.kind !== wanted;
+  summarise();
+}
+
+// site.js selects a tab on click and on the arrow keys (which move focus to it), so follow both.
 form.querySelectorAll("[data-source-tab]").forEach((tab) => {
-  tab.addEventListener("click", () => {
-    state.mode = tab.dataset.sourceTab;
-    sourceError("");
-    const result = $("[data-source-result]");
-    if (state.mode === "batch") {
-      result.hidden = true;
-    } else if (state.source && state.source.kind === (state.mode === "link" ? "url" : "upload")) {
-      result.hidden = false;
-    } else {
-      result.hidden = true;
-    }
-    summarise();
-  });
+  tab.addEventListener("click", () => window.setTimeout(syncMode));
+  tab.addEventListener("focus", () => window.setTimeout(syncMode));
 });
 
 function sourceError(message) {
@@ -141,7 +160,8 @@ async function estimate(button, { quiet = false } = {}) {
         $("[data-source-result]").hidden = true;
         sourceError(res.message || "We can’t use that link. Try another, or upload the file.");
       } else {
-        state.source = { kind: "url", url, credits: res.credits, duration_s: res.duration_s, funding: res.funding };
+        state.source = { kind: "url", url, credits: res.credits, duration_s: res.duration_s, funding: res.funding,
+          quote: quoteOf(res) };
         takeAccount(res);
         showSource(res);
       }
@@ -278,7 +298,8 @@ async function checkBatch(button, { quiet = false } = {}) {
       try {
         const res = await estimateOne(item.url);
         if (res.ok === false) item.error = res.message || "We can’t use that link.";
-        else Object.assign(item, { title: res.title, duration_s: res.duration_s, credits: res.credits, funding: res.funding });
+        else Object.assign(item, { title: res.title, duration_s: res.duration_s, credits: res.credits, funding: res.funding,
+          quote: quoteOf(res) });
         takeAccount(res);
       } catch (err) {
         item.error = err.message;

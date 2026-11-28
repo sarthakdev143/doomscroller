@@ -7,6 +7,7 @@ import { reel } from "./app-reel.js";
 const $ = (sel) => document.querySelector(sel);
 const FINAL = ["done", "failed", "canceled"];
 const state = { jobs: null, clips: null };
+let lastRunning = null;
 
 me.then((account) => {
   if (!account) return;
@@ -83,6 +84,13 @@ async function loadJobs() {
     box.removeAttribute("aria-busy");
     const running = jobs.filter((j) => !FINAL.includes(j.status));
     const rest = jobs.filter((j) => FINAL.includes(j.status));
+    if (lastRunning !== null && running.length < lastRunning) {
+      loadShelf();
+      api("/api/me").then((a) => {
+        $("[data-stat-balance]").textContent = (Number(a.balance) || 0).toLocaleString();
+      }).catch(() => {});
+    }
+    lastRunning = running.length;
     const runBox = $("[data-running]");
     runBox.textContent = "";
     running.forEach((j) => runBox.append(jobRow(j, "dash-job-running")));
