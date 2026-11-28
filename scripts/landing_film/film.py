@@ -48,8 +48,8 @@ LOOK = {
     "emit": 2.3,          # footage light, W/m2-ish
     "haze": 0.016,        # volume density (also a little aerial perspective down the strip)
     "aniso": 0.45,        # haze scatters forward
-    "top": 900.0,         # softbox over the strip: lights only the glass (light linking), for its top edges
-    "rim": 900.0,         # behind and above, glass only: outlines the tile edges
+    "top": 560.0,         # softbox over the strip: lights only the glass (light linking), for its top edges
+    "rim": 560.0,         # behind and above, glass only: outlines the tile edges
     "sheen": 160.0,       # a big dim softbox behind the camera, seen only as a reflection in the glass faces
     "deck": 110.0,        # two strip lights that find the decks' layered edges in scene 3
     "floor_rough": 0.13,  # black lacquer: the strip reflects in it
@@ -289,8 +289,8 @@ RIGS = {
         (B["s1"][0], (-1.35, -2.75, 0.92), (5.4, 0.0, 1.28), 30),
         (B["s1"][1], (-1.05, -2.6, 0.95), (5.8, 0.0, 1.28), 30),
         (88, (2.0, -3.7, 1.15), (10.5, 0.0, 1.25), 34),
-        (B["s2"][0], (9.2, -2.35, 1.28), (15.2, 0.0, 1.22), 30),
-        (B["s2"][1], (9.55, -2.4, 1.29), (15.6, 0.0, 1.22), 30),
+        (B["s2"][0], (11.4, -2.3, 1.28), (17.4, 0.0, 1.22), 30),
+        (B["s2"][1], (11.75, -2.35, 1.29), (17.8, 0.0, 1.22), 30),
         (162, (2.8, -7.0, 1.65), (14.5, 0.0, 1.15), 40),
         (190, (13.0, -8.8, 1.95), (22.8, -1.6, 1.3), 40),
         (214, (20.6, -9.6, 1.6), (23.7, -2.6, 1.05), 38),
@@ -302,8 +302,8 @@ RIGS = {
         (B["s1"][0], (-0.9, -2.45, 0.82), (4.4, 0.0, 1.3), 23),
         (B["s1"][1], (-0.7, -2.3, 0.85), (4.7, 0.0, 1.3), 23),
         (88, (2.4, -3.4, 1.2), (10.0, 0.0, 1.25), 24),
-        (B["s2"][0], (9.4, -1.55, 1.04), (17.6, 0.0, 1.3), 24),
-        (B["s2"][1], (9.7, -1.55, 1.05), (18.0, 0.0, 1.3), 24),
+        (B["s2"][0], (11.6, -1.05, 1.12), (17.2, 0.0, 1.28), 24),
+        (B["s2"][1], (11.9, -1.05, 1.13), (17.6, 0.0, 1.28), 24),
         (162, (2.6, -5.2, 1.5), (15.7, 0.0, 1.2), 24),
         (190, (13.5, -9.0, 2.1), (23.0, -1.6, 1.3), 30),
         (214, (21.0, -9.6, 1.7), (23.9, -2.6, 1.1), 30),
