@@ -1,30 +1,37 @@
-# Beta access edge: Worker + Workers VPC + BMC relay
+# Edge Worker: Workers VPC proxy + BMC relay (the detail behind go-live.md)
 
-How invited beta users reach the product app (`saas.main:app`, `127.0.0.1:8700`) running on the owner's
-laptop, at a stable `https://doomscroller-app.<account>.workers.dev` URL with no domain and no spend, and how
-Buy Me a Coffee payments survive the laptop being off.
+How users reach the product app (`saas.main:app`, `127.0.0.1:8700`) running on the owner's laptop, with no domain
+and no spend, and how Buy Me a Coffee payments survive the laptop being off. **The order to set it up in, with
+verification and rollback for each step, is `docs/saas/go-live.md`.** This page explains the Worker's behaviour and
+the details behind those steps.
 
 ```
-browser / API / MCP client
-        |  https://doomscroller-app.<account>.workers.dev
+browser / API / MCP client / Buy Me a Coffee
+        |  https://doomscroller-studio.pages.dev       (the single public address)
         v
-Cloudflare Worker  edge-app/  ------------------------------+
-  /webhooks/bmc        verify BMC signature, store in D1     |  D1 "doomscroller-relay"
-  /_relay/bmc/*        laptop pulls + acks (Bearer token)  <-+
+Pages project edge/  -- the site, the waitlist, and for app paths:  env.APP.fetch(request)  (service binding)
+        v
+Cloudflare Worker  edge-app/  (no public URL: workers_dev = false) -+
+  /webhooks/bmc        verify BMC signature, store in D1             |  D1 "doomscroller-relay"
+  /_relay/bmc/*        laptop pulls + acks (Bearer token)          <-+
   everything else      + X-DS-Edge-Auth / Client-IP / Sig
         |  env.STUDIO.fetch()   (Workers VPC service, beta)
         v
 cloudflared (Windows service, outbound only) -> http://127.0.0.1:8700 (saas_serve.py, SAAS_TRUST_PROXY=edge)
         ^
-        +-- saas/billing/bmc_relay.py polls /_relay/bmc/events every 30 s and acks
+        +-- saas/billing/bmc_relay.py polls https://doomscroller-studio.pages.dev/_relay/bmc/events every 30 s and acks
 ```
 
-The marketing site and live waitlist (`edge/`, Pages project `doomscroller-studio`) are separate and are not
-touched by anything below.
+Which paths are the app's is decided by the Pages project (`edge/functions/_lib/app.js`). The Pages hop passes each
+request on unchanged (URL, headers, body stream, `redirect: "manual"`) and returns the Worker's response unchanged.
+So everything below about headers, streaming, redirects and the offline page holds at
+`https://doomscroller-studio.pages.dev`. When the Worker itself cannot be called (binding missing, a crash), the Pages
+project serves the same offline page. The Worker was first planned with its own workers.dev address (the beta); that
+address is now switched off.
 
 ## What it does
 
-| Path on the Worker | Behaviour |
+| Path (on the public address, handed to the Worker) | Behaviour |
 |---|---|
 | `POST /webhooks/bmc` | Checks `x-signature-sha256` (hex HMAC-SHA256 of the raw body, BMC's signing secret). A bad signature gets 400. A signed `created` older than `BMC_MAX_EVENT_AGE_HOURS` gets 200 `ignored` and is not stored. Anything else is stored byte-exact in D1, once per distinct body, and answered 200 within the 15 s BMC allows. A D1 failure gets 503, so BMC retries. |
 | `GET /_relay/bmc/events?after=&limit=` | `Authorization: Bearer <RELAY_TOKEN>`. Returns queued events oldest first. Does not consume them. |
@@ -42,15 +49,14 @@ event, not from now, so a laptop that was off for a week still credits last week
 
 ## Setup, in order
 
-Run every `npx wrangler` command **from `edge-app\`**, so that `edge-app\wrangler.toml` (Worker
-`doomscroller-app`, database `doomscroller-relay`) is the config in use. `edge-app\scripts\setup.ps1` walks
-through the same steps one at a time. It asks before each command and writes the two ids into
-`wrangler.toml`.
+`docs/saas/go-live.md` is the order to follow; the steps below are the Worker's part of it in more detail. Run every
+`npx wrangler` command **from `edge-app\`**, so that `edge-app\wrangler.toml` (Worker `doomscroller-app`, database
+`doomscroller-relay`) is the config in use. `edge-app\scripts\setup.ps1` walks through the same steps one at a time.
+It asks before each command and writes the two ids into `wrangler.toml`.
 
-> **Live Pages project.** No step here touches the marketing site. These commands would, so do not run them as
-> part of this setup: anything run from `edge\` (`npm run deploy`, `npm run db:migrate:remote`),
-> `wrangler pages ...`, and any `wrangler d1 ...` naming `doomscroller-waitlist`. The Worker free quota (100,000
-> requests a day) is **shared** with the live site's Pages Functions. See "Budget".
+> **Live Pages project.** The Pages deploy that puts the app on the public address is go-live.md step 8, after the
+> Worker exists. No step on this page deploys `edge\`, and none names the waitlist database `doomscroller-waitlist`.
+> The Worker free quota (100,000 requests a day) is **shared** with the site's Pages Functions. See "Budget".
 
 ### 1. Tools and login
 
@@ -158,8 +164,9 @@ npx wrangler deploy --secrets-file $env:TEMP\edge-secrets.json
 Remove-Item $env:TEMP\edge-secrets.json
 ```
 
-This creates the Worker `doomscroller-app` and prints its URL, `https://doomscroller-app.<account>.workers.dev`.
-Until `BMC_WEBHOOK_SECRET` is set (step 8), `/webhooks/bmc` answers 503 `not_configured`.
+This creates the Worker `doomscroller-app`. It prints no URL: `workers_dev = false` and `preview_urls = false` in
+`wrangler.toml`, because a service binding needs neither. The Pages project reaches it as `APP` once go-live.md
+step 8 deploys it. Until `BMC_WEBHOOK_SECRET` is set (step 8 here), `/webhooks/bmc` answers 503 `not_configured`.
 
 ### 7. Point the laptop app at the edge
 
@@ -167,26 +174,29 @@ Add to `.env.saas`:
 
 ```
 SAAS_TRUST_PROXY=edge
-SAAS_PUBLIC_URL=https://doomscroller-app.<account>.workers.dev
-SAAS_BMC_RELAY_URL=https://doomscroller-app.<account>.workers.dev
+SAAS_PUBLIC_URL=https://doomscroller-studio.pages.dev
+SAAS_BMC_RELAY_URL=https://doomscroller-studio.pages.dev
 SAAS_MAX_UPLOAD_MB=95
 ```
 
-Then restart `.venv-saas\Scripts\python.exe scripts\saas_serve.py`.
+Then restart the app (`edge-app\scripts\studio-autostart.ps1 restart`, or `saas_serve.py` by hand). go-live.md does
+this as step 3, before anything is public.
 
 - `SAAS_PUBLIC_URL` must be the exact https origin. The app sees plain `http` from the tunnel, so its CSRF
-  origin check relies on this value. Without it, every sign-in and form post is refused as `bad_origin`.
+  origin check relies on this value. Without it, every sign-in and form post is refused as `bad_origin`. Google's
+  registered redirect is built from it too (`/auth/google/callback`).
 - `SAAS_MAX_UPLOAD_MB=95`: the Workers limits page sets the maximum request body at **100 MB** on the Free
   plan, and larger requests get Cloudflare's own `413 Request entity too large`. Keeping the app's cap below
   that means users see the app's own message instead. Long videos should be sent as links.
 - In edge mode the app refuses every request that did not come through the Worker, including
-  `http://127.0.0.1:8700` in your own browser (403 `edge_only`). Use the workers.dev URL for everything,
-  `/admin` included. The admin panel still needs an admin account with TOTP.
+  `http://127.0.0.1:8700` in your own browser (403 `edge_only`). Use `https://doomscroller-studio.pages.dev` for
+  everything, `/admin` included. The admin panel still needs an admin account with TOTP. The waitlist's own
+  dashboard is at `/waitlist-admin`.
 
 ### 8. Buy Me a Coffee webhook
 
 1. In BMC, open the webhooks settings and add a webhook with the URL
-   `https://doomscroller-app.<account>.workers.dev/webhooks/bmc`. Choose the events `membership.*`,
+   `https://doomscroller-studio.pages.dev/webhooks/bmc`. Choose the events `membership.*`,
    `extra_purchase.*` and `donation.*`. Copy the **Signing Secret**.
 2. Put the secret on the Worker, using the same JSON-file method so no newline gets into it:
 
@@ -207,9 +217,9 @@ secret in BMC invalidates the old one immediately, so update the Worker and `.en
 ### 9. Verify
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}\n" https://doomscroller-app.<account>.workers.dev/login    # 200 (laptop on) / 503 (off)
-curl.exe -s https://doomscroller-app.<account>.workers.dev/api/me                             # app JSON, or studio_offline
-curl.exe -s -H "Authorization: Bearer <SAAS_BMC_RELAY_TOKEN>" https://doomscroller-app.<account>.workers.dev/_relay/bmc/events
+curl.exe -s -o NUL -w "%{http_code}\n" https://doomscroller-studio.pages.dev/login    # 200 (laptop on) / 503 (off)
+curl.exe -s https://doomscroller-studio.pages.dev/api/me                             # app JSON (401), or studio_offline
+curl.exe -s -H "Authorization: Bearer <SAAS_BMC_RELAY_TOKEN>" https://doomscroller-studio.pages.dev/_relay/bmc/events
 npx wrangler d1 execute DB --remote --command "SELECT seq, type, live_mode, result, failures, last_error FROM bmc_events ORDER BY seq DESC LIMIT 10"
 npx wrangler tail                                                  # live Worker logs (Ctrl+C to stop)
 cd ..; .venv-saas\Scripts\python.exe -m saas.billing.bmc_relay --once   # repo root: one pull, JSON summary
@@ -221,7 +231,8 @@ What the errors mean:
 |---|---|
 | 403 `edge_only` through the Worker | `EDGE_SECRET` on the Worker differs from `SAAS_EDGE_SECRET` |
 | 403 `bad_client_ip` through the Worker | the laptop clock is more than 2 minutes off (the IP signature is per minute, accepted ±2). Keep Windows time sync on |
-| 403 `bad_origin` on sign-in | `SAAS_PUBLIC_URL` is not exactly the Worker's https origin |
+| 403 `bad_origin` on sign-in | `SAAS_PUBLIC_URL` is not exactly `https://doomscroller-studio.pages.dev` |
+| 400 `bad_client` on every app path | `CF-Connecting-IP` did not reach the Worker across the Pages binding (go-live.md Troubleshooting) |
 | offline page while the app runs | the tunnel or VPC service. `npx wrangler tail` shows `studio unreachable: <reason>`; the reasons are listed on the Workers VPC troubleshooting page |
 | `failures > 0`, `last_error` mentions `BMC_WEBHOOK_SECRET` | the Worker's and the laptop's BMC secrets differ. The event stays queued and is processed on the next poll after the fix |
 
@@ -231,17 +242,21 @@ What the errors mean:
   poll (30 s) of the app starting again.
 - **Rotate `EDGE_SECRET` or `RELAY_TOKEN`.** Change it in `.env.saas`, then `npx wrangler secret bulk <file>`,
   then restart the app. In between, requests are refused (403 `edge_only`) or polls fail; nothing is lost.
-- **Take the beta down.** Stop `saas_serve.py`. Users get the offline page and BMC still queues.
-- **Logs.** `npx wrangler tail` for the Worker. The poller prints `[saas] bmc relay: ...` lines in the
-  `saas_serve.py` console when it handles events or when its error changes.
+- **Take the studio down.** `edge-app\scripts\studio-autostart.ps1 stop` (or stop `saas_serve.py`). Users get the
+  offline page, the site and waitlist keep working, and BMC still queues.
+- **Logs.** `npx wrangler tail` for the Worker; `npx wrangler pages deployment tail --project-name doomscroller-studio`
+  (from `edge\`) for the Pages hop. The poller prints `[saas] bmc relay: ...` lines in `logs\saas_serve.log` (or the
+  `saas_serve.py` console) when it handles events or when its error changes.
 
 ## Budget and limits (free plan)
 
 - **Requests.** The Workers free plan allows 100,000 requests a day per account, reset at midnight UTC, and
-  answers Error 1027 when that is exceeded. This Worker shares the allowance with the live site's Pages
-  Functions. Every proxied request counts, including each CSS, JS and font file of an app page, each job-status
-  poll, and each relay poll (2,880 a day at 30 s). If the quota runs out, BMC deliveries fail too and count
-  toward the 10 failures that disable the webhook.
+  answers Error 1027 when that is exceeded. This Worker shares the allowance with the site's Pages Functions. Every
+  proxied request runs one Pages Function and one Worker call. The pricing page says service-binding calls "do not
+  incur additional request fees", but not whether they count separately against the free daily limit, so plan
+  for two. That includes each job-status poll and each relay poll (2,880 a day at 30 s). The app's CSS, JS and fonts
+  under `/static/*` are served by Pages from the export and count for nothing. If the quota runs out, BMC deliveries
+  fail too and count toward the 10 failures that disable the webhook.
 - **CPU.** 10 ms per request on the free plan. Proxying a stream and one HMAC use far less.
 - **Request bodies.** 100 MB on the free plan (see step 7). Response bodies have no limit.
 - **D1.** One small write per BMC delivery, a few row reads per poll, and an indexed delete on ack.
@@ -253,7 +268,7 @@ What the errors mean:
   the free Workers plan counts. This is the most defensible $0 route, not a guaranteed one. Nothing is cached,
   and media keeps the app's `Cache-Control: private, no-store`.
 
-## Sources (read 2026-11-27)
+## Sources (read 2026-11-27; the Pages and service-binding pages 2026-11-29, listed in go-live.md)
 
 - Workers VPC: https://developers.cloudflare.com/workers-vpc/ ·
   get started https://developers.cloudflare.com/workers-vpc/get-started/ ·
