@@ -171,7 +171,8 @@ files), indexed by a manifest the template versions through `asset()`.
 - **Rest:** a scroll that stops between two beats (film plateaus, the middle of each pinned scene, the way in) glides
   onto the nearest one after half a second without input, gently (420-1100 ms), preferring the direction of travel,
   and gives way to any wheel, touch, key or pointer input. A rest breathes from 0.12 s of stillness. Off under
-  reduced motion.
+  reduced motion. Behind scenes 4-7 the film is dimmed but never parked: scrolling through them sways its last camera
+  move there and back twice, so a scroll inside a pinned scene is always felt.
 - **Shorts media:** `scripts/landing_film/shorts.py` (job `shorts` in landing-film.yml) checks each source against
   the approved file's sha256, encodes 540x960 H.264 (GOP 60, so scrubbing stays cheap) with AAC, faststart, and
   posters, within 5.2 MB for all three. Videos load (preload auto) a little before their scene; posters are lazy

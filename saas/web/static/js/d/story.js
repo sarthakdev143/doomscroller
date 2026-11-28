@@ -56,6 +56,7 @@ export class Story {
     this.breath = { amp: 0, phase: 0 };
     this.after = 0; // 0..1: scene 4 is taking over; the film's lines step aside
     this.holdEnd = false; // scene 4's handoff: the film rests on its last frame, where the decks were measured
+    this.tail = 0; // 0..1: how far through scenes 4-7; the film's last camera move sways with it, so scroll is felt
     this.drag = { on: false, x0: 0, offset: 0, vel: 0 };
     this.light = { x: 0.5, y: 0.55, tx: 0.5, ty: 0.55, k: 0, tk: 0, moved: 0 };
     this.drawn = "";
@@ -190,6 +191,12 @@ export class Story {
     const b = this.beats;
     const p = this.progress();
     let scrollFrame = this.frameAt(p);
+    if (p >= 1 && this.tail > 0) {
+      // past the film's end: scrolling through scenes 4-7 sways the last camera move there and back, twice
+      const [a] = b.s3;
+      const sway = 0.5 - 0.5 * Math.cos(Math.PI * 2 * 2 * this.tail);
+      scrollFrame = this.F - (this.F - a) * 0.8 * sway;
+    }
 
     // the intro: frames 1 .. intro end at the film's own rate, unless the visitor scrolls first
     let introOn = false;

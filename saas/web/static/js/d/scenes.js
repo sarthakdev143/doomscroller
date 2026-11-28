@@ -401,6 +401,8 @@ export class Scenes {
       const take = reached4 ? smooth(q4 / 0.08) : 0;
       story.after = take;
       story.holdEnd = reached4 && q4 < 0.42;
+      const end = document.documentElement.scrollHeight - this.vh;
+      story.tail = reached4 && p4 ? clamp((y - p4.top) / Math.max(1, end - p4.top), 0, 1) : 0;
       // behind the Short the decks stay readable (it came from one); behind the shelf, the price and the way in the
       // film is only a breathing dark, so nothing competes with the cards or the number
       const past = p4 ? clamp((y - p4.top) / (this.vh * 0.5), 0, 1) : 0;
