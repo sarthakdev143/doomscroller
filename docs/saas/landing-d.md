@@ -182,5 +182,7 @@ files), indexed by a manifest the template versions through `asset()`.
   identical consecutive frames after the cut. A `gpu` job measures in real time on a macOS runner and reports the WebGL
   renderer string it really got. On `macos-latest` that is "ANGLE Metal Renderer: Apple Paravirtual device" (a
   virtualised Apple GPU, the only GPU-backed path on GitHub's hosted runners); headed Chrome there scrolled the whole
-  page at a median 16.7 ms per frame, p95 20.4 ms (desktop) and 18.8 ms (phone), run 46151540431. Headless Chrome on
-  the same machine is much slower and is not the visitor's path. The Ubuntu numbers are SwiftShader (software).
+  page at a median 16.7 ms per frame, p95 18.1 ms (desktop 1440x900) and 19.5 ms (phone 390x844 at 2x), about 57 fps
+  (run 46154610006). Headless Chrome on the same machine is much slower and is not the visitor's path. The Ubuntu
+  numbers are SwiftShader (software GL): since the film keeps moving behind scenes 4-7, a software-GL visitor pays for
+  a redraw there too (median 33 ms desktop, 67 ms phone in that run).
