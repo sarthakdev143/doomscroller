@@ -125,19 +125,37 @@ def test_crop_keeps_the_centre_of_the_picture():
     assert kept[0, 0].tolist() == [0, 0, 0]
 
 
-@pytest.mark.parametrize("count,rows", [(1, 1), (4, 1), (5, 2), (8, 2)])
-def test_sheet_has_a_numbered_tile_for_every_shot(tmp_path, count, rows):
+@pytest.mark.parametrize("layout,count,rows,columns", [
+    ("fill", 1, 1, 1), ("fill", 4, 1, 4), ("fill", 5, 2, 4), ("fill", 8, 2, 4),
+    ("framed", 1, 1, 1), ("framed", 3, 2, 2), ("framed", 8, 4, 2),
+])
+def test_sheet_has_a_numbered_tile_for_every_shot(tmp_path, monkeypatch, layout, count, rows, columns):
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    width, height, _ = shots._tile()
     path = str(tmp_path / "sheet.jpg")
     assert shots._write_sheet([_image() for _ in range(count)], path)
     with Image.open(path) as img:
         sheet = np.asarray(img)
-    assert sheet.shape[0] == rows * (shots._TILE_HEIGHT + shots._GAP)
-    assert sheet.shape[1] == shots._COLUMNS * (shots._TILE_WIDTH + shots._GAP)
+    assert sheet.shape[0] == rows * (height + shots._GAP)
+    assert sheet.shape[1] == columns * (width + shots._GAP)
     for index in range(count):
-        row, column = divmod(index, shots._COLUMNS)
-        badge = sheet[row * (shots._TILE_HEIGHT + shots._GAP):, column * (shots._TILE_WIDTH + shots._GAP):][:56, :64]
+        row, column = divmod(index, columns)
+        badge = sheet[row * (height + shots._GAP):, column * (width + shots._GAP):][:56, :64]
         assert badge.mean() < 120, "dark badge with a light number"
         assert badge.max() > 200, "the number itself"
+
+
+def test_a_framed_sheet_shows_each_shot_at_its_full_tile_not_letterboxed_into_a_stamp(tmp_path, monkeypatch):
+    """Portrait tiles for 16:9 shots left each one 270x152 with two thirds of the tile black."""
+    monkeypatch.setattr(settings, "clip_layout", "framed")
+    path = str(tmp_path / "sheet.jpg")
+    assert shots._write_sheet([_image(1280, 720, (200, 200, 200)) for _ in range(2)], path)
+    with Image.open(path) as img:
+        sheet = np.asarray(img).astype(int)
+    width, height, _ = shots._tile()
+    assert (width, height) == (480, 270)
+    picture = sheet[60:height - 4, 70:width - 4]  # below and beside the number badge
+    assert picture.mean() > 180, "the shot fills its tile: no black bars"
 
 
 # ---- reading the reply
@@ -147,6 +165,8 @@ def test_sheet_has_a_numbered_tile_for_every_shot(tmp_path, count, rows):
     ({"shots": []}, 3, []),
     ({"shots": [2, 2, 1]}, 3, [2, 1]),
     ({"shots": [9, 2, 0, -1]}, 3, [2]),
+    ({"shots": ["3", 1.0, "#2"]}, 3, [3, 1, 2]),  # how vision models write numbers is still an answer
+    ({"shots": [2.5]}, 3, None),
     ({"shots": [9]}, 3, None),
     ({"shots": ["junk"]}, 3, None),
     ({"shots": [True]}, 3, None),
@@ -482,6 +502,30 @@ def test_a_window_with_no_readable_frames_does_not_fit(monkeypatch, tmp_path):
     monkeypatch.undo()  # the real check, not the fixture's stand-in
     monkeypatch.setattr(ai, "ask_json", lambda *a, **k: pytest.fail("nothing to show, so nothing to ask"))
     assert shots.confirm(str(tmp_path / "missing.mp4"), 0.4, 2.0, "rain") is False
+
+
+@pytest.mark.parametrize("layout,shape", [("framed", (270, 480)), ("fill", (480, 270))])
+def test_the_window_is_cropped_the_way_the_render_crops_it_never_squashed(monkeypatch, layout, shape):
+    """Forcing every frame to 480x270 squashed a portrait stock clip to a third of its height."""
+    from app.clipper import media
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    asked = []
+    height, width = shape
+    monkeypatch.setattr(media, "read_ffmpeg", lambda args: asked.append(args) or bytes(width * height * 3))
+    frames = shots._window_frames("clip.mp4", 0.4, 2.0)
+    assert len(frames) == 3 and all(f.shape == (height, width, 3) for f in frames)
+    vf = asked[0][asked[0].index("-vf") + 1]
+    assert vf == f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+
+
+@pytest.mark.parametrize("raw,expected", [(True, True), ("true", True), ("Yes", True), (False, False), ("no", False),
+                                          ("maybe", None), (1, None)])
+def test_a_confirm_reply_written_as_a_word_is_still_an_answer(monkeypatch, tmp_path, raw, expected):
+    monkeypatch.undo()
+    monkeypatch.setattr(shots, "_window_frames", lambda path, offset, seconds: [_image()])
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"fits": raw})
+    assert shots.confirm("clip.mp4", 0.4, 2.0, "rain falling", "rain") is expected
 
 
 def test_only_the_judges_first_choice_is_used(monkeypatch):
