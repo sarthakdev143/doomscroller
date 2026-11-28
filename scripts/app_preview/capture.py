@@ -116,6 +116,11 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                             page.wait_for_function(SETTLED, timeout=10000)
                         except PlaywrightError:
                             errors.append("did not settle in 10 s (busy or skeleton left)")
+                    # The first-visit privacy choice (t.js): decline it once per account, as a returning visitor has.
+                    banner = page.locator(".ds-consent button")
+                    if banner.count():
+                        banner.first.click(timeout=3000)
+                        page.wait_for_timeout(300)
                     if sc.get("click"):
                         page.click(sc["click"], timeout=8000)
                     if sc.get("wait"):

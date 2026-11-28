@@ -1,12 +1,23 @@
-// /app/new: a link (estimated) or an upload (with progress), the options, the cost, then POST /api/jobs.
+// /app/new: a link (estimated), a file (uploaded with real progress: a 000-100 counter and a frame drawing
+// itself around the drop area), or several links at once (each estimated, then sent as its own job, one after
+// another, stopping at the first the account can't start). Then the options, the cost, POST /api/jobs.
 import { ApiError, api, busy, clock, el, minutes, plural, upload } from "./api.js";
 import { me } from "./app-shell.js";
 
 const form = document.querySelector("[data-new-form]");
 const maxBytes = Number(form.dataset.maxUploadMb || 2048) * 1024 * 1024;
 const $ = (sel) => form.querySelector(sel);
+const MAX_BATCH = 10;
 
-const state = { source: null, account: null, brand: { logo: null, memes: [] }, uploadAbort: null, uploadId: null };
+const state = {
+  mode: "link",
+  source: null,
+  batch: [],
+  account: null,
+  brand: { logo: null, memes: [] },
+  uploadAbort: null,
+  uploadId: null,
+};
 
 /* ---- options ---------------------------------------------------------------------------------- */
 
@@ -28,15 +39,60 @@ function options() {
   return out;
 }
 
+/** A range's filled share, for the hairline it draws. */
+function paintRange(input) {
+  const min = Number(input.min);
+  const max = Number(input.max);
+  const pct = max > min ? ((Number(input.value) - min) / (max - min)) * 100 : 0;
+  input.style.setProperty("--fill", `${pct}%`);
+}
+
+let reestimate = 0;
+function optionsChanged() {
+  // The charge depends on how many clips and how long (max(source minutes, 3 x finished minutes)), so a checked
+  // link is quoted again for the new numbers.
+  window.clearTimeout(reestimate);
+  reestimate = window.setTimeout(() => {
+    if (state.mode === "link" && state.source?.kind === "url") estimate(null, { quiet: true });
+    if (state.mode === "batch" && state.batch.length) checkBatch(null, { quiet: true });
+  }, 450);
+  summarise();
+}
+
 form.elements.clips.addEventListener("input", () => {
   form.querySelector('[data-out="clips"]').textContent = form.elements.clips.value;
-  summarise();
+  paintRange(form.elements.clips);
+  optionsChanged();
 });
 form.elements.max_clip_seconds.addEventListener("input", () => {
   form.querySelector('[data-out="max_clip_seconds"]').textContent = `${form.elements.max_clip_seconds.value} s`;
+  paintRange(form.elements.max_clip_seconds);
+  optionsChanged();
+});
+paintRange(form.elements.clips);
+paintRange(form.elements.max_clip_seconds);
+
+/* ---- which source --------------------------------------------------------------------------------- */
+
+form.querySelectorAll("[data-source-tab]").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    state.mode = tab.dataset.sourceTab;
+    sourceError("");
+    const result = $("[data-source-result]");
+    if (state.mode === "batch") {
+      result.hidden = true;
+    } else if (state.source && state.source.kind === (state.mode === "link" ? "url" : "upload")) {
+      result.hidden = false;
+    } else {
+      result.hidden = true;
+    }
+    summarise();
+  });
 });
 
-/* ---- the source -------------------------------------------------------------------------------- */
+function sourceError(message) {
+  $("[data-source-error]").textContent = message || "";
+}
 
 function showSource({ title, duration_s, credits, thumbnail }) {
   const box = $("[data-source-result]");
@@ -47,38 +103,46 @@ function showSource({ title, duration_s, credits, thumbnail }) {
     img.addEventListener("error", () => img.replaceWith(el("div", { class: "thumb-fallback", text: "No preview" })));
     thumb.append(img);
   } else {
-    thumb.append(el("div", { class: "thumb-fallback", text: "Video" }));
+    thumb.append(el("div", { class: "thumb-fallback", text: clock(duration_s) }));
   }
   $("[data-source-title]").textContent = title || "Untitled video";
-  $("[data-source-facts]").textContent = `${clock(duration_s)} · ${plural(credits, "minute", "minutes")} to process`;
+  $("[data-source-facts]").textContent = `${clock(duration_s)} long · ${plural(credits, "minute", "minutes")} to process`;
   box.hidden = false;
 }
 
-function sourceError(message) {
-  $("[data-source-error]").textContent = message || "";
+/* ---- one link --------------------------------------------------------------------------------------- */
+
+const LINK = /^https?:\/\/\S+\.\S+/;
+
+async function estimateOne(url) {
+  const o = options();
+  return api("/api/jobs/estimate", { method: "POST", body: { url, clips: o.clips, max_clip_seconds: o.max_clip_seconds } });
 }
 
-async function estimate(button) {
-  const url = form.elements.url.value.trim();
-  if (!/^https?:\/\/\S+\.\S+/.test(url)) {
+function takeAccount(res) {
+  if (!state.account) return;
+  state.account.balance = res.balance ?? state.account.balance;
+  if (res.free) state.account.free = res.free;
+}
+
+async function estimate(button, { quiet = false } = {}) {
+  const url = (state.source?.kind === "url" && quiet ? state.source.url : form.elements.url.value.trim());
+  if (!LINK.test(url)) {
     sourceError("Paste the full link, starting with https://");
     form.elements.url.focus();
     return;
   }
-  sourceError("");
+  if (!quiet) sourceError("");
   await busy(button, async () => {
     try {
-      const res = await api("/api/jobs/estimate", { method: "POST", body: { url } });
+      const res = await estimateOne(url);
       if (res.ok === false) {
         state.source = null;
         $("[data-source-result]").hidden = true;
         sourceError(res.message || "We can’t use that link. Try another, or upload the file.");
       } else {
         state.source = { kind: "url", url, credits: res.credits, duration_s: res.duration_s, funding: res.funding };
-        if (state.account) {
-          state.account.balance = res.balance ?? state.account.balance;
-          if (res.free) state.account.free = res.free;
-        }
+        takeAccount(res);
         showSource(res);
       }
     } catch (err) {
@@ -96,6 +160,20 @@ form.elements.url.addEventListener("keydown", (e) => {
   }
 });
 
+/* ---- a file ----------------------------------------------------------------------------------------- */
+
+const drop = $("[data-dropzone]");
+const digits = [...$("[data-upload-digits]").children];
+
+function showProgress(p) {
+  const pct = Math.max(0, Math.min(100, Math.round(p * 100)));
+  String(pct).padStart(3, "0").split("").forEach((d, i) => {
+    digits[i].textContent = d;
+  });
+  drop.style.setProperty("--p", String(p));
+  $("[data-upload-pct]").textContent = p >= 1 ? "checking the file" : `${pct}%`;
+}
+
 async function sendFile(file) {
   sourceError("");
   if (!file) return;
@@ -104,26 +182,18 @@ async function sendFile(file) {
     return;
   }
   if (file.size > maxBytes) {
-    sourceError(`That file is larger than ${Math.round(maxBytes / 1024 / 1024 / 1024 * 10) / 10} GB.`);
+    sourceError(`That file is larger than ${Math.round((maxBytes / 1024 / 1024 / 1024) * 10) / 10} GB.`);
     return;
   }
   const progress = $("[data-upload-progress]");
-  const bar = $("[data-upload-bar]");
-  const pct = $("[data-upload-pct]");
   $("[data-upload-name]").textContent = file.name;
   progress.hidden = false;
-  bar.style.width = "0%";
-  pct.textContent = "0%";
+  drop.dataset.state = "uploading";
+  showProgress(0);
   const controller = new AbortController();
   state.uploadAbort = controller;
   try {
-    const res = await upload("/api/uploads", file, {
-      signal: controller.signal,
-      onProgress: (p) => {
-        bar.style.width = `${Math.round(p * 100)}%`;
-        pct.textContent = p >= 1 ? "Checking the file…" : `${Math.round(p * 100)}%`;
-      },
-    });
+    const res = await upload("/api/uploads", file, { signal: controller.signal, onProgress: showProgress });
     if (state.uploadId) api(`/api/uploads/${encodeURIComponent(state.uploadId)}`, { method: "DELETE" }).catch(() => {});
     state.uploadId = res.upload_id;
     state.source = { kind: "upload", upload_id: res.upload_id, credits: res.credits, duration_s: res.duration_s };
@@ -132,26 +202,96 @@ async function sendFile(file) {
     if (err instanceof ApiError && err.code !== "aborted") sourceError(err.message);
   } finally {
     progress.hidden = true;
+    drop.dataset.state = "";
+    drop.style.setProperty("--p", "0");
     state.uploadAbort = null;
     summarise();
   }
 }
 
-const drop = $("[data-dropzone]");
 const fileInput = $("[data-file-input]");
 fileInput.addEventListener("change", () => sendFile(fileInput.files[0]));
 ["dragenter", "dragover"].forEach((name) => drop.addEventListener(name, (e) => {
   e.preventDefault();
-  drop.dataset.over = "true";
+  if (drop.dataset.state !== "uploading") drop.dataset.over = "true";
 }));
 ["dragleave", "drop"].forEach((name) => drop.addEventListener(name, (e) => {
   e.preventDefault();
   drop.dataset.over = "false";
 }));
-drop.addEventListener("drop", (e) => sendFile(e.dataTransfer?.files?.[0]));
+drop.addEventListener("drop", (e) => {
+  if (drop.dataset.state !== "uploading") sendFile(e.dataTransfer?.files?.[0]);
+});
 $("[data-upload-cancel]").addEventListener("click", () => state.uploadAbort?.abort());
 
-/* ---- brand kit -------------------------------------------------------------------------------- */
+/* ---- several links ------------------------------------------------------------------------------------ */
+
+function batchLinks() {
+  const seen = new Set();
+  return form.elements.urls.value.split(/\s+/).map((s) => s.trim()).filter((s) => {
+    if (!s || seen.has(s)) return false;
+    seen.add(s);
+    return true;
+  });
+}
+
+function drawBatch() {
+  const list = $("[data-batch-list]");
+  list.textContent = "";
+  state.batch.forEach((item, i) => {
+    let cost = "…";
+    if (item.sent) cost = "Sent";
+    else if (item.error) cost = "Can’t use";
+    else if (item.credits !== undefined) cost = item.funding === "free" ? "Free" : minutes(item.credits);
+    const li = el("li", { "data-state": item.sent ? "sent" : item.error ? "error" : "ok" },
+      el("span", { class: "batch__n", text: String(i + 1) }),
+      el("span", { class: "batch__title", text: item.error || item.title || item.url }),
+      el("span", { class: "batch__cost", text: cost }),
+      el("span", { class: "batch__url", text: item.duration_s ? `${clock(item.duration_s)} · ${item.url}` : item.url }));
+    if (item.job_id) {
+      li.querySelector(".batch__cost").replaceChildren(el("a", { href: `/app/jobs/${encodeURIComponent(item.job_id)}`, "data-track": "new-batch-job", text: "Open" }));
+    }
+    list.append(li);
+  });
+  list.hidden = !state.batch.length;
+}
+
+async function checkBatch(button, { quiet = false } = {}) {
+  const links = batchLinks();
+  if (!quiet) sourceError("");
+  if (!links.length) {
+    sourceError("Paste at least one link, one per line.");
+    return;
+  }
+  if (links.length > MAX_BATCH) {
+    sourceError(`Up to ${MAX_BATCH} links at a time. The first ${MAX_BATCH} are checked.`);
+  }
+  state.batch = links.slice(0, MAX_BATCH).map((url) => ({ url }));
+  drawBatch();
+  await busy(button, async () => {
+    for (const item of state.batch) {
+      if (!LINK.test(item.url)) {
+        item.error = "Not a full link (it should start with https://)";
+        drawBatch();
+        continue;
+      }
+      try {
+        const res = await estimateOne(item.url);
+        if (res.ok === false) item.error = res.message || "We can’t use that link.";
+        else Object.assign(item, { title: res.title, duration_s: res.duration_s, credits: res.credits, funding: res.funding });
+        takeAccount(res);
+      } catch (err) {
+        item.error = err.message;
+      }
+      drawBatch();
+    }
+  });
+  summarise();
+}
+
+$("[data-batch-check]").addEventListener("click", (e) => checkBatch(e.currentTarget));
+
+/* ---- brand kit -------------------------------------------------------------------------------------- */
 
 api("/api/brand").then((brand) => {
   state.brand = { logo: brand.logo, memes: brand.memes || [] };
@@ -177,23 +317,52 @@ api("/api/brand").then((brand) => {
   $("[data-brand-none]").hidden = false;
 });
 
-/* ---- cost and submit -------------------------------------------------------------------------- */
+/* ---- cost and submit -------------------------------------------------------------------------------- */
+
+function blockedReason(account) {
+  if (account && !account.email_verified) return "Confirm your email first, then you can start.";
+  if (account && account.billing_hold) return "New jobs are paused on this account. Contact support.";
+  return "";
+}
 
 function summarise() {
   const clips = Number(form.elements.clips.value);
-  $("[data-sum-clips]").textContent = String(clips);
-  $("[data-submit-label]").textContent = `Make ${plural(clips, "clip", "clips")}`;
   const submit = $("[data-submit]");
   const shortBox = $("[data-sum-short]");
   const note = $("[data-sum-note]");
-  shortBox.hidden = true;
   const account = state.account;
-  const source = state.source;
+  shortBox.hidden = true;
+  shortBox.textContent = "";
   if (account) $("[data-sum-balance]").textContent = minutes(account.balance);
+
+  if (state.mode === "batch") {
+    const ready = state.batch.filter((b) => !b.error && !b.sent && b.credits !== undefined);
+    const total = ready.reduce((n, b) => n + (b.credits || 0), 0);
+    const length = ready.reduce((n, b) => n + (b.duration_s || 0), 0);
+    $("[data-sum-clips]").textContent = ready.length ? `${clips} × ${ready.length}` : String(clips);
+    $("[data-sum-length]").textContent = ready.length ? clock(length) : "–";
+    $("[data-sum-cost]").textContent = ready.length ? minutes(total) : "–";
+    $("[data-submit-label]").textContent = ready.length ? `Start ${plural(ready.length, "job", "jobs")}` : "Start the jobs";
+    const cap = Number(account?.plan?.features?.concurrency || 1);
+    note.textContent = ready.length
+      ? `Sent one after another. Your plan runs ${plural(cap, "job", "jobs")} at a time; what doesn’t fit stays here to send later.`
+      : "Check the links to see what they cost.";
+    const blocked = blockedReason(account);
+    if (blocked) {
+      shortBox.textContent = blocked;
+      shortBox.hidden = false;
+    }
+    submit.disabled = !ready.length || Boolean(blocked);
+    return;
+  }
+
+  $("[data-sum-clips]").textContent = String(clips);
+  $("[data-submit-label]").textContent = `Make ${plural(clips, "clip", "clips")}`;
+  const source = state.source && state.source.kind === (state.mode === "upload" ? "upload" : "url") ? state.source : null;
   if (!source) {
     $("[data-sum-length]").textContent = "–";
     $("[data-sum-cost]").textContent = "–";
-    note.textContent = "Check a link or upload a file to see the cost.";
+    note.textContent = state.mode === "upload" ? "Upload a file to see the cost." : "Check a link to see the cost.";
     submit.disabled = true;
     return;
   }
@@ -202,40 +371,75 @@ function summarise() {
   const coveredByFree = free.minutes >= source.credits && free.shorts >= clips;
   if (coveredByFree) {
     $("[data-sum-cost]").textContent = "Free";
-    note.textContent = `Uses ${plural(source.credits, "free minute", "free minutes")} and up to ${plural(clips, "free Short", "free Shorts")}. Clips on the free tier carry a small watermark.`;
+    note.textContent = `Uses ${plural(source.credits, "free minute", "free minutes")} and up to ${plural(clips, "free Short", "free Shorts")}. Free clips carry a small watermark.`;
   } else {
     $("[data-sum-cost]").textContent = minutes(source.credits);
     note.textContent = clips > free.shorts && free.shorts > 0 && free.minutes >= source.credits
       ? `Ask for ${free.shorts} clips or fewer to use your free tier.`
-      : "Charged from your balance when the job finishes; failed jobs cost nothing.";
+      : "Charged when the job finishes; a job that fails costs nothing.";
   }
-  let blocked = "";
-  if (account && !account.email_verified) blocked = "Confirm your email first, then you can start.";
-  else if (account && account.billing_hold) blocked = "New jobs are paused on this account. Contact support.";
-  else if (!coveredByFree && account && account.balance < source.credits) {
-    shortBox.textContent = "";
+  const blocked = blockedReason(account);
+  if (blocked) {
+    shortBox.textContent = blocked;
+    shortBox.hidden = false;
+  } else if (!coveredByFree && account && account.balance < source.credits) {
     shortBox.append(`You need ${minutes(source.credits - account.balance)} more. `,
       el("a", { href: "/app/billing", "data-track": "new-buy-minutes", text: "Buy minutes" }));
     shortBox.hidden = false;
   }
-  if (blocked) {
-    shortBox.textContent = blocked;
-    shortBox.hidden = false;
-  }
-  submit.disabled = Boolean(blocked) || !shortBox.hidden;
+  submit.disabled = !shortBox.hidden;
 }
 
 me.then((account) => {
   state.account = account;
+  const cap = Number(account?.plan?.features?.max_clips || 0);
+  const range = form.elements.clips;
+  if (cap > 0 && cap < Number(range.max)) {
+    range.max = String(cap);
+    if (Number(range.value) > cap) range.value = String(cap);
+    form.querySelector('[data-out="clips"]').textContent = range.value;
+    $("[data-clips-cap]").textContent = `Your plan makes up to ${cap} per video.`;
+    paintRange(range);
+  }
   summarise();
 });
 
+async function sendBatch(button) {
+  const out = $("[data-submit-error]");
+  const body = { options: options() };
+  let sent = 0;
+  await busy(button, async () => {
+    for (const item of state.batch) {
+      if (item.error || item.sent || item.credits === undefined) continue;
+      try {
+        const job = await api("/api/jobs", { method: "POST", body: { ...body, source_url: item.url } });
+        item.sent = true;
+        item.job_id = job.id;
+        sent += 1;
+        drawBatch();
+      } catch (err) {
+        const left = state.batch.filter((b) => !b.sent && !b.error).length;
+        out.textContent = `${sent ? `Started ${plural(sent, "job", "jobs")}. ` : ""}${err.message} ${left ? `${plural(left, "link stays", "links stay")} here to send later.` : ""}`.trim();
+        break;
+      }
+    }
+  });
+  // What was sent leaves the box; what wasn't stays for later.
+  form.elements.urls.value = state.batch.filter((b) => !b.sent).map((b) => b.url).join("\n");
+  if (sent && !out.textContent) location.assign("/app");
+  summarise();
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const source = state.source;
-  if (!source) return;
   const out = $("[data-submit-error]");
   out.textContent = "";
+  if (state.mode === "batch") {
+    await sendBatch($("[data-submit]"));
+    return;
+  }
+  const source = state.source;
+  if (!source) return;
   const body = { options: options() };
   if (source.kind === "url") body.source_url = source.url;
   else body.upload_id = source.upload_id;
@@ -248,5 +452,15 @@ form.addEventListener("submit", async (e) => {
     }
   });
 });
+
+/* ---- arriving with a link (the dashboard's field) or for an upload ------------------------------------------ */
+
+const params = new URLSearchParams(location.search);
+if (location.hash === "#upload") {
+  document.getElementById("tab-upload")?.click();
+} else if (params.get("url")) {
+  form.elements.url.value = params.get("url").slice(0, 2000);
+  me.then(() => estimate($("[data-estimate]")));
+}
 
 summarise();

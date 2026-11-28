@@ -22,7 +22,7 @@
   <h1 id="auth-title">Sign-ups are invite-only for now.</h1>
   <p class="auth__lede">We’re opening in batches. Join the waitlist and we’ll send you an invite link. Already have an account? Sign in below.</p>
   {% else %}
-  <h1 id="auth-title">Create your account</h1>
+  <h1 id="auth-title">Create your account.</h1>
   <p class="auth__lede">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free. No card, no password: one click with Google.</p>
   {% endif %}
 
@@ -47,14 +47,14 @@
 </div>
 {% else %}
 <div data-signup-page>
-  <h1 id="auth-title">Create an account</h1>
+  <h1 id="auth-title">Create an account.</h1>
   <p class="auth__lede">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free, once you confirm your email.</p>
 
   <form data-signup-form novalidate>
     {% if launch_mode == "waitlist" %}
     <div class="field">
       <label class="label" for="signup-invite">Invite code</label>
-      <input class="input mono" id="signup-invite" name="invite" type="text" autocomplete="off" required maxlength="64" value="{{ invite }}">
+      <input class="input" id="signup-invite" name="invite" type="text" autocomplete="off" required maxlength="64" value="{{ invite }}">
       <p class="hint">We are opening in batches. Your code is in your invite email. <a href="/#join" data-track="signup-waitlist">No code yet? Join the waitlist.</a></p>
     </div>
     {% endif %}

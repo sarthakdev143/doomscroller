@@ -5,64 +5,58 @@
 {% block app %}
 <section data-track-section="app-dashboard" aria-labelledby="dash-title">
   {% if verified_now %}
-  <div class="app-notice"><p class="notice notice--ok">Email confirmed. Your free Shorts are ready: paste a link to start.</p></div>
+  <p class="notice notice--ok notice--wide">Email confirmed. Your free Shorts are ready: paste a link to start.</p>
   {% elif welcome_now %}
-  <div class="app-notice"><p class="notice notice--ok" data-welcome>{% if welcome_credits %}Welcome to {{ brand_name }}. Your free {{ free_grant.shorts }} Shorts or {{ free_grant.minutes }} minutes are ready: paste a link to start.{% else %}Welcome to {{ brand_name }}. Paste a link to start.{% endif %}</p></div>
+  <p class="notice notice--ok notice--wide" data-welcome>{% if welcome_credits %}Welcome to {{ brand_name }}. Your free {{ free_grant.shorts }} Shorts or {{ free_grant.minutes }} minutes are ready.{% else %}Welcome to {{ brand_name }}.{% endif %}</p>
   {% endif %}
 
-  <header class="app-head">
-    <div>
-      <h1 id="dash-title">Dashboard</h1>
-      <p>{% if user_name %}{{ user_name }}, here{% else %}Here{% endif %} is what you have left and what is running.</p>
+  <header class="head">
+    <div class="head__main">
+      {# The line is the account's state, written once the jobs and clips are in (app-dashboard.js). #}
+      <h1 class="line" id="dash-title" data-dash-line><span class="visually-hidden">Dashboard</span><span class="skeleton skeleton--line" aria-hidden="true"></span></h1>
     </div>
-    <a class="btn btn--accent" href="/app/new" data-track="dash-new-job">New job</a>
+    <div class="balance" data-dash-stats>
+      <p class="balance__num"><span class="tabular" data-stat-balance><span class="skeleton skeleton--title"></span></span><small>min left</small></p>
+      <p class="balance__free" data-free-note>&nbsp;</p>
+      <p class="balance__links"><span data-stat-plan></span><a href="/app/billing" data-track="dash-billing">Buy minutes</a></p>
+    </div>
   </header>
 
-  <div class="stats" data-dash-stats>
-    <div class="stat">
-      <span class="stat__label">Paid minutes</span>
-      <span class="stat__value tabular" data-stat-balance><span class="skeleton skeleton--text"></span></span>
-      <p class="stat__note">Each minute of video you send uses one, rounded up per job.</p>
-    </div>
-    <div class="stat">
-      <span class="stat__label">Free tier</span>
-      <div class="meter">
-        <div class="meter__row"><span>Shorts</span><span class="mono tabular" data-free-shorts-text>&nbsp;</span></div>
-        <div class="meter__track"><span class="meter__fill" data-free-shorts-bar></span></div>
-      </div>
-      <div class="meter">
-        <div class="meter__row"><span>Minutes of video</span><span class="mono tabular" data-free-minutes-text>&nbsp;</span></div>
-        <div class="meter__track"><span class="meter__fill" data-free-minutes-bar></span></div>
-      </div>
-      <p class="stat__note" data-free-note>Whichever runs out first ends the free tier.</p>
-    </div>
-    <div class="stat">
-      <span class="stat__label">Plan</span>
-      <span class="stat__value" data-stat-plan><span class="skeleton skeleton--text"></span></span>
-      <p class="stat__note"><a href="/app/billing" data-track="dash-billing">Buy minutes or change plan</a></p>
-    </div>
+  {# First run: the link field is the page. A plain GET, so it works before any script. #}
+  <div class="start" data-jobs-empty hidden>
+    <form class="inline-form" action="/app/new" method="get" data-track-form="dash-start">
+      <label class="visually-hidden" for="dash-url">Link to a long video</label>
+      <input class="input input--line" id="dash-url" name="url" type="url" inputmode="url" autocomplete="off" placeholder="Paste a link to a long video" maxlength="2000" required>
+      <button class="btn btn--accent btn--lg" type="submit" data-track="dash-empty-new">Check it</button>
+    </form>
+    <p class="start__or">Or <a href="/app/new#upload" data-track="dash-empty-upload">upload a file</a>. <span data-teach-free></span></p>
+    <ol class="steps" role="list">
+      <li><b>1</b><span>Paste a link, or drop in a file.</span></li>
+      <li><b>2</b><span>Pick how many Shorts, and how long.</span></li>
+      <li><b>3</b><span>Download each one with its title, hashtags and a time to post.</span></li>
+    </ol>
   </div>
 
-  <section class="app-section" aria-labelledby="recent-title" data-track-section="app-recent-jobs">
-    <div class="app-section__head">
-      <h2 id="recent-title">Recent jobs</h2>
-      <a class="small" href="/app/clips" data-track="dash-all-clips">All clips</a>
+  <section class="sec" aria-labelledby="ready-title" data-shelf-section data-track-section="app-dash-ready" hidden>
+    <div class="sec__head">
+      <h2 class="title" id="ready-title">Latest Shorts</h2>
+      <a href="/app/clips" data-track="dash-all-clips">All clips</a>
     </div>
-    <div data-jobs aria-busy="true">
+    <div class="sec__body"><div class="shelf" data-shelf></div></div>
+  </section>
+
+  <section class="sec" aria-labelledby="running-title" data-running-section data-track-section="app-dash-running" hidden>
+    <div class="sec__head"><h2 class="title" id="running-title">Running</h2><span>You can leave this page; jobs keep going.</span></div>
+    <div class="jobs" data-running></div>
+  </section>
+
+  <section class="sec" aria-labelledby="recent-title" data-recent-section data-track-section="app-recent-jobs">
+    <div class="sec__head">
+      <h2 class="title" id="recent-title">Jobs</h2>
+      <a href="/app/new" data-track="dash-new-job">New job</a>
+    </div>
+    <div class="jobs" data-jobs aria-busy="true">
       <span class="skeleton skeleton--text"></span><span class="skeleton skeleton--text"></span><span class="skeleton skeleton--text"></span>
-    </div>
-    <div class="teach" data-jobs-empty hidden>
-      <div>
-        <h2>Make your first Shorts.</h2>
-        <p>Paste a link to a long video, or upload one. You see the length and the cost before anything runs.</p>
-        <p class="small muted" data-teach-free></p>
-        <a class="btn btn--accent" href="/app/new" data-track="dash-empty-new">Start a job</a>
-      </div>
-      <ol role="list">
-        <li><span class="mono">01</span><span><strong>Send a video.</strong> A YouTube, Vimeo, Twitch or Loom link, or a file.</span></li>
-        <li><span class="mono">02</span><span><strong>Pick how many clips</strong> and how long each may run.</span></li>
-        <li><span class="mono">03</span><span><strong>Edit and download.</strong> Each Short comes with its title, hashtags, thumbnail and times to post.</span></li>
-      </ol>
     </div>
     <p class="notice notice--error" data-jobs-error hidden></p>
   </section>
