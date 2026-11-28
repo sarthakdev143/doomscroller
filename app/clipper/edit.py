@@ -63,6 +63,11 @@ _PLAN_CUTAWAY_SHARE = 0.45
 # Candidates searched per clip, at most: the prompt names one per concrete thing, and each try costs a search and
 # a look or two by the vision model, while the gap and share above leave room for only two or three shots anyway.
 _MAX_CUTAWAY_TRIES = 4
+# Cutaways placed per clip, at most. "B-roll is the exception, not the texture" was held by the prompt's "most clips
+# need none"; the prompt now names every concrete candidate, so the exception is held here instead.
+_MAX_PLACED_CUTAWAYS = 2
+# Judge failures an API backend may have before stock is left out for the rest of the job (a CLI gets one).
+_API_JUDGE_FAILURES = 2
 _MIN_CUTAWAY_SEC, _MAX_CUTAWAY_SEC = 1.5, 3.0
 _MAX_CUTAWAY_SHARE = 0.3
 # A cutaway never covers a beat, a reaction or the payoff: those are the speaker's moments.
@@ -607,9 +612,12 @@ class _ShotChooser:
             log.info("edit: no judged stock shot, so none: %s", exc)
             return []
         if verdict is None:
-            # A timeout costs minutes, so do not rediscover it for every shot.
-            self.session.picking_failed = True
-            self.warnings.append("the AI could not judge stock shots, so this job left them out")
+            # A CLI timeout costs minutes, so one is enough to stop asking for the rest of the job. An API call fails
+            # in seconds, often on a per-minute limit that has passed by the next shot, so it gets one more chance.
+            self.session.judge_failures += 1
+            if ai.backend() != "api" or self.session.judge_failures >= _API_JUDGE_FAILURES:
+                self.session.picking_failed = True
+                self.warnings.append("the AI could not judge stock shots, so this job left them out")
             return []
         # Best first; a later choice is only used when an earlier one will not download or is dark.
         return verdict.fit
@@ -673,7 +681,7 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
     last_end, used_sec = -_MIN_CUTAWAY_GAP_SEC, 0.0
     tried = 0
     for cutaway in plan.cutaways:
-        if session.stopped:
+        if session.stopped or len(kept) >= _MAX_PLACED_CUTAWAYS:
             break
         # The real spacing and share apply among shots that got footage, so a rejected one costs nothing.
         when = plan.to_output(cutaway.at)

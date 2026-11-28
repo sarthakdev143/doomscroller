@@ -89,6 +89,27 @@ def test_asking_again_keeps_every_rule_the_first_ask_had(monkeypatch):
     assert len([p for p in fake.prompts if p.startswith("You choose")]) == 2
 
 
+def test_an_outcome_already_told_by_another_clip_leaves_the_new_pick_as_it_was(monkeypatch):
+    """Extending a second-ask pick into a kept clip's sentences would get it dropped for repeating them."""
+    words = _neptune()
+    prompts = []
+
+    def fake(prompt, **kwargs):
+        prompts.append(prompt)
+        if prompt.startswith("Each clip below"):
+            # The first ask's clip (0-1) is complete; the second ask's (3-4) "needs" sentence 5... which is taken.
+            return {"clips": [{"clip": 0, "last": 1 if "already in other clips" not in prompts[-2] else 5}]}
+        if "already in other clips" in prompt:
+            return {"clips": [_clip(3, 4, 85, "Hubble Watches Neptune")]}
+        return {"clips": [_clip(0, 2, 92, "Storms"), _clip(5, 5, 80, "Seasons")]}
+
+    monkeypatch.setattr(ai, "ask_json", fake)
+    sentences = build_sentences(words)
+    got = moments.pick_speech(words, _signals(), count=4, min_score=75.0, min_sec=12, max_sec=45, target_sec=26)
+    assert [m.title for m in got] == ["Storms", "Seasons", "Hubble Watches Neptune"]
+    assert got[2].end <= sentences[5].start  # as picked: sentences 3-4, not extended over "Seasons"
+
+
 def test_the_asks_stop_after_two_more(monkeypatch):
     sentences = " ".join(f"Sentence number {i} says one complete thing about the planet here." for i in range(40))
     words = [Word(t, i * 0.4, i * 0.4 + 0.35) for i, t in enumerate(sentences.split())]

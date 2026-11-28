@@ -347,7 +347,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   runs. `edit.grounded_subject` drops ungrounded or generic subjects. Cutaways never cover a beat, a reaction or the
   final sentence (that rule alone leaves 8-41% of a typical clip open to one). Candidates are planned 1s apart; the 4s
   gap and 30% share apply among shots that actually get footage, so a rejected one never blocks the next; at most 4 are
-  searched per clip. Every drop is logged with its reason. Searches match tags rather than meaning, so `shots.py` shows
+  searched and at most 2 placed per clip (`_MAX_PLACED_CUTAWAYS`: with every candidate named, the cap is what keeps
+  B-roll the exception). Every drop is logged with its reason. A failed judge call stops stock for the rest of the job
+  on a CLI backend (a timeout costs minutes) and on the second failure with an API backend (a per-minute limit passes). Searches match tags rather than meaning, so `shots.py` shows
   the vision model the results in tiles of their on-screen shape (16:9 in the framed layout: portrait tiles shrank each
   shot to 270x152), cropped as they will render, with the subject and the words spoken over them. A reply naming shots
   as "3" or 3.0 is still an answer. When every result is rejected, one more search
@@ -434,16 +436,22 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   thinking with no `CLIP_AI_API_EFFORT` set, the call is re-asked at `reasoning_effort=low` (and so is every later call).
   A "request too large" on reply tokens alone (Groq's vision model: "OTPM: Limit 1000, Requested 2048") is fitted to
   limit - 256 even under the usual 1024 floor and remembered per endpoint and model; refused on every retry, it had
-  switched stock footage off for the whole job. A whole-request (TPM) limit keeps the 1024 floor.
+  switched stock footage off for the whole job. Only a request over the limit itself is fitted: one that is over what
+  is left of the minute waits like any 429. A whole-request (TPM) limit keeps the 1024 floor.
 - **Whisper timing** (`whisper_stt.align_to_speech`). Whisper's word timings are gapless, so each word is trimmed to
   the speaking frames (`sarvam.speech_frames`), or captions run seconds ahead across pauses. Trimming only shrinks a
   word inside its own span, so first the whole window's offset is measured (`timing_offset`: the shift, -0.15..+0.4s,
-  that lands Whisper's own pauses on the audio's, used only when clearly better than none). Groq timed NASA's black
-  holes narration 0.22s early throughout and Eye on Neptune not at all; uncorrected, captions led the voice and the
-  cuts clipped word endings. Words are put in order (`in_order`: Whisper once started "disk's" 0.68s inside "the"), and
-  a trimmed start leads its first speaking frame by 0.03s, not 0.08s (measured audible onsets came within 20ms). The fit
-  logs what it moved: one showcase run saved Whisper's timings unfitted and nothing said so. Deepgram's timings are
-  used as they come.
+  that lands Whisper's own pauses on the audio's). A wrong shift makes words late, so it needs real evidence: at least 6
+  pauses and 2s of pause time, a gain of 0.10 of pause time on silence, and both halves of the pauses finding the same
+  shift within 0.06s; anything less means no shift. Groq timed NASA's black holes narration 0.22s early throughout
+  (19 pauses, gain 0.22, halves +0.20/+0.24s) and Eye on Neptune not at all; uncorrected, captions led the voice and the
+  cuts dropped 2.3s of speech at word ends. After trimming, `snap_to_pauses` moves an edge that stops just short of a
+  pause out to it, never past a neighbour: an end up to 0.5s (an early end is a word clipped by the cut), a start only
+  when the shift is what made it late (a cut at a late start clips the word). A start Whisper itself put after the
+  speech began stays: the 0.24s before "Myth 3" that the mask calls speech is the narrator's breath. Words are put in order (`in_order`: Whisper once started "disk's" 0.68s inside "the"), and a trimmed start
+  leads its first speaking frame by 0.03s, not 0.08s (measured audible onsets came within 20ms). The fit logs what it
+  moved: one showcase run saved Whisper's timings unfitted and nothing said so. Deepgram's timings are used as they
+  come.
 - Changes to the filter graph need the `slow` tier in `tests/test_clipper_render.py`.
 
 ### Growth loop (`app/growth/`)

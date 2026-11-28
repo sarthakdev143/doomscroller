@@ -351,6 +351,45 @@ def test_a_reply_token_limit_under_the_usual_floor_is_fitted_and_remembered(groq
     assert ai.ask("x") == '{"shots": [2]}' and budgets == [2048, 744]
 
 
+@pytest.mark.parametrize("settles", [True, False])
+def test_one_cutaways_judge_and_confirms_fit_a_minutes_reply_budget(groq, monkeypatch, tmp_path, settles):
+    """Groq's vision model: 1000 reply tokens a minute. Whether a call holds its whole budget for the minute
+    (settles=False) or only what it used, the judge and two confirms of one cutaway all get an answer."""
+    from PIL import Image
+    monkeypatch.setattr(settings, "clip_ai_api_vision_model", "qwen/qwen3.8-27b")
+    monkeypatch.setattr(ai, "_reply_caps", {})
+    clock = {"now": 0.0}
+    monkeypatch.setattr(ai.time, "sleep", lambda s: clock.__setitem__("now", clock["now"] + s))
+    held = []  # (when, tokens) charged against the minute
+
+    def post(url, json=None, headers=None, timeout=None):
+        budget = json["max_tokens"]
+        held[:] = [(t, n) for t, n in held if clock["now"] - t < 60.0]
+        if budget > 1000:
+            return _Response(429, {"error": {"message": "Request too large for model `qwen/qwen3.8-27b` on output "
+                                                        f"tokens per minute (OTPM): Limit 1000, Requested {budget}."}})
+        used = sum(n for _, n in held)
+        if used + budget > 1000:
+            wait = 60.0 - (clock["now"] - held[0][0])
+            return _Response(429, {"error": {"message": f"Rate limit reached for model `qwen/qwen3.8-27b` on output "
+                                                        f"tokens per minute (OTPM): Limit 1000, Used {used}, Requested "
+                                                        f"{budget}. Please try again in {wait:.1f}s."}},
+                             headers={"retry-after": f"{wait:.0f}"})
+        held.append((clock["now"], 40 if settles else budget))
+        clock["now"] += 2.0
+        return _Response(200, {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}],
+                               "usage": {"completion_tokens": 40}})
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    sheet = tmp_path / "sheet.jpg"
+    Image.new("RGB", (8, 8)).save(sheet)
+    answers = [ai.ask_json("judge or confirm", files=[str(sheet)]) for _ in range(3)]
+    assert answers == [{"ok": True}] * 3  # never given up on
+    # Charged by use, nothing waits; charged by the whole budget, each later call waits about a minute (744 of 1000
+    # held), which is slow but still an answer: a refusal here is what switched stock footage off for a job.
+    assert clock["now"] < 15.0 if settles else clock["now"] < 130.0
+
+
 def _thinking_post(bodies, *, answer='{"clips": []}'):
     """gpt-oss-120b at Groq's default effort: the whole reply budget goes on reasoning and nothing is answered."""
     def post(url, json=None, headers=None, timeout=None):

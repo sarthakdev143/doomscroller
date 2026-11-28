@@ -519,6 +519,30 @@ def test_the_window_is_cropped_the_way_the_render_crops_it_never_squashed(monkey
     assert vf == f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("layout", ["framed", "fill"])
+@pytest.mark.parametrize("size", ["360x640", "640x360"])
+def test_real_frames_of_portrait_and_landscape_stock_keep_their_proportions(tmp_path, monkeypatch, layout, size):
+    """Through the real ffmpeg: a white square in the middle of the stock clip is still square in the frames the
+    vision model is shown, in both layouts and for both shapes of source."""
+    import subprocess
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    width, height = (int(n) for n in size.split("x"))
+    clip = tmp_path / f"stock_{size}.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    f"color=black:s={size}:d=2:r=10,drawbox=x={width // 2 - 50}:y={height // 2 - 50}:w=100:h=100:"
+                    "color=white:t=fill", "-pix_fmt", "yuv420p", str(clip)],
+                   check=True, stdin=subprocess.DEVNULL)
+    frames = shots._window_frames(str(clip), 0.4, 1.0)
+    tile_w, tile_h, _ = shots._tile()
+    assert len(frames) == 3 and frames[0].shape == (tile_h, tile_w, 3)
+    lit = frames[1].mean(axis=2) > 128
+    rows, cols = np.flatnonzero(lit.any(axis=1)), np.flatnonzero(lit.any(axis=0))
+    tall, wide = rows[-1] - rows[0] + 1, cols[-1] - cols[0] + 1
+    assert abs(wide / tall - 1.0) < 0.1, f"the square came out {wide}x{tall}"
+
+
 @pytest.mark.parametrize("raw,expected", [(True, True), ("true", True), ("Yes", True), (False, False), ("no", False),
                                           ("maybe", None), (1, None)])
 def test_a_confirm_reply_written_as_a_word_is_still_an_answer(monkeypatch, tmp_path, raw, expected):
@@ -571,6 +595,34 @@ def test_used_shot_is_not_offered_to_the_next_cutaway(monkeypatch):
     attach_stock(plan)
     assert offered == [["pixabay-1"], ["pixabay-3"]]
     assert [c.clip.video_id for c in plan.cutaways] == ["pixabay-1", "pixabay-3"]
+
+
+def test_an_api_judge_gets_a_second_chance_before_stock_is_left_out_for_the_job(monkeypatch):
+    """An API call fails in seconds, often on a per-minute limit that has passed by the next shot."""
+    from app.clipper import edit
+    monkeypatch.setattr(ai, "backend", lambda: "api")
+    monkeypatch.setattr(ai, "can_see", lambda: True)
+    _search_returns(monkeypatch, rain=[_candidate(1)], sun=[_candidate(2)], hail=[_candidate(3)])
+    verdicts = iter([None, shots.Verdict([_candidate(2)]), None])
+    calls = []
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": calls.append(spoken) or next(verdicts))
+    session = broll.StockSession()
+    plan = _plan((12.0, "rain"), (17.0, "sun"))
+    attach_stock(plan, session)
+    assert [c.clip.video_id for c in plan.cutaways] == ["pixabay-2"] and not session.picking_failed
+    attach_stock(_plan((12.0, "hail")), session)
+    assert session.picking_failed and session.judge_failures == edit._API_JUDGE_FAILURES
+
+
+def test_a_clip_gets_at_most_two_cutaways_however_many_candidates_fit(monkeypatch):
+    from app.clipper import edit
+    _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(("a", "b", "c", "d"), 1)})
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict(list(found)))
+    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
+                    segments=[(10.0, 60.0)], speed=1.0,
+                    cutaways=[Cutaway(at, 2.0, q) for at, q in ((14.0, "a"), (22.0, "b"), (30.0, "c"), (38.0, "d"))])
+    attach_stock(plan)
+    assert len(plan.cutaways) == edit._MAX_PLACED_CUTAWAYS == 2
 
 
 def test_when_the_ai_fails_no_unjudged_stock_is_used_and_it_is_not_asked_again(monkeypatch):

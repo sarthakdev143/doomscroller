@@ -15,9 +15,11 @@ Trimming only shrinks a word inside its own span, so it cannot fix a timeline th
 Whisper timed all of NASA's "Shedding Light on Black Holes" 0.22s early (both halves of the file agree, 0.21 and
 0.24s; "Eye on Neptune" was not off at all), and every caption led the voice by about that much, while words
 ending before a pause were cut 0.1-0.3s short at the clip's cuts. So before trimming, the offset is measured: the
-shift that lands Whisper's own pauses on the audio's pauses (see ``timing_offset``), applied only when it clearly
-fits better than none. Whisper also sometimes starts a word inside the one before it ("disk's" began 0.68s before
-"the" ended); words are spoken in order, so a word now starts no earlier than the previous one ends.
+shift that lands Whisper's own pauses on the audio's pauses (see ``timing_offset``), applied only when both halves
+of the evidence agree it fits clearly better than none. One shift leaves a few words a little late, so after the
+trim an edge stopping just short of a pause is moved out to it (``snap_to_pauses``). Whisper also sometimes starts a
+word inside the one before it ("disk's" began 0.68s before "the" ended); words are spoken in order, so a word now
+starts no earlier than the previous one ends.
 """
 from __future__ import annotations
 
@@ -104,11 +106,21 @@ _MIN_WORD_SEC = 0.05
 # How far the whole timeline may be moved (later, earlier) to line Whisper's pauses up with the audio's.
 _SHIFT_LATER_SEC, _SHIFT_EARLIER_SEC = 0.4, 0.15
 _SHIFT_MIN_PAUSE_SEC = 0.2  # only a gap this long between two of Whisper's words is evidence of a pause
-_SHIFT_MIN_PAUSES = 3
-# The shift must make clearly more of Whisper's pause time fall on silence than leaving it alone does. On the black
-# holes narration it took that share from 0.71 to 0.92; on "Eye on Neptune" no shift beat none.
-_SHIFT_MIN_GAIN = 0.05
+# A wrong shift makes words late, which nothing afterwards pulls back as far, so it needs plenty of evidence: enough
+# pauses that each half of them can be judged alone, enough pause time, and a clear gain, the same in both halves.
+# The black holes narration had 19 pauses (13.8s), a gain of 0.22 (0.69 to 0.92 of pause time on silence), and
+# halves at +0.20 and +0.24s; on "Eye on Neptune" no shift beat none.
+_SHIFT_MIN_PAUSES = 6
+_SHIFT_MIN_PAUSE_TIME_SEC = 2.0
+_SHIFT_MIN_GAIN = 0.10
+_SHIFT_HALVES_AGREE_SEC = 0.06
 _SHIFT_PLATEAU = 0.01
+# After the trim, an edge that stops just short of a pause is moved out to that pause's edge, never past a neighbour.
+# A start only by as much as the shift made it late: one offset for the window took "So", "Myth 1" and "nothing",
+# which Whisper had 0.1s early, 0.1s late, and a cut at a late start clips the word's first sound. Where Whisper's own
+# start came after the speech began, it stays: before "Myth 3" the first 0.24s of "speech" is the narrator's breath.
+# An end goes out up to this far (plus the shift): an end left early is a word clipped by the cut after it.
+_SNAP_END_SEC = 0.5
 
 
 def in_order(words: list[Word]) -> list[Word]:
@@ -124,44 +136,111 @@ def in_order(words: list[Word]) -> list[Word]:
     return out
 
 
-def timing_offset(words: list[Word], active, offset: float = 0.0) -> float:
-    """Seconds to move every word (positive = later) so Whisper's own pauses land on the audio's pauses, or 0.0.
-
-    Each gap of at least ``_SHIFT_MIN_PAUSE_SEC`` between two words is a pause Whisper heard. For every shift in
-    range, the share of those pause frames that fall on non-speech frames of ``active`` is counted; the best is used
-    only when it beats no shift by ``_SHIFT_MIN_GAIN``. Pauses are wider in the mask than in Whisper's words, so
-    several shifts can fit equally well: the middle of that run is taken, which centres Whisper's pauses in the
-    audio's rather than leaning on one edge. Too few pauses to judge by means no shift.
-    """
-    if active is None or not len(active) or len(words) < 2:
-        return 0.0
+def _best_shift(quiet, pauses: list) -> Optional[int]:
+    """The shift, in frames, that puts the most of these pause frames on silence, or None unless it beats no shift by
+    ``_SHIFT_MIN_GAIN``. Pauses are wider in the mask than in Whisper's words, so several shifts can fit equally well:
+    the middle of that run is taken, which centres Whisper's pauses in the audio's rather than leaning on one edge."""
     import numpy as np  # lazily, like the rest of the clipper's heavy imports
 
-    quiet = ~np.asarray(active, dtype=bool)
-    frames = []
-    for before, after in zip(words, words[1:]):
-        if after.start - before.end >= _SHIFT_MIN_PAUSE_SEC:
-            frames.append(np.arange(int(round((before.end - offset) / _FRAME_SEC)),
-                                    int(round((after.start - offset) / _FRAME_SEC))))
-    if len(frames) < _SHIFT_MIN_PAUSES:
-        return 0.0
-    pauses = np.concatenate(frames)
+    frames = np.concatenate(pauses)
     later, earlier = int(round(_SHIFT_LATER_SEC / _FRAME_SEC)), int(round(_SHIFT_EARLIER_SEC / _FRAME_SEC))
     shifts = list(range(-earlier, later + 1))
     scores = []
     for shift in shifts:
-        moved = pauses + shift
+        moved = frames + shift
         moved = moved[(moved >= 0) & (moved < len(quiet))]
         scores.append(float(quiet[moved].mean()) if len(moved) else 0.0)
     best = int(np.argmax(scores))
     if scores[best] - scores[shifts.index(0)] < _SHIFT_MIN_GAIN:
-        return 0.0
+        return None
     low = high = best
     while low > 0 and scores[low - 1] >= scores[best] - _SHIFT_PLATEAU:
         low -= 1
     while high + 1 < len(scores) and scores[high + 1] >= scores[best] - _SHIFT_PLATEAU:
         high += 1
-    return round(shifts[(low + high) // 2] * _FRAME_SEC, 3)
+    return shifts[(low + high) // 2]
+
+
+def timing_offset(words: list[Word], active, offset: float = 0.0) -> float:
+    """Seconds to move every word (positive = later) so Whisper's own pauses land on the audio's pauses, or 0.0.
+
+    Each gap of at least ``_SHIFT_MIN_PAUSE_SEC`` between two words is a pause Whisper heard. The shift that puts
+    most of that pause time on non-speech frames of ``active`` is used only when there is plenty of evidence (see
+    ``_SHIFT_MIN_PAUSES``): the first and second half of the pauses, judged alone, must each find the same shift
+    within ``_SHIFT_HALVES_AGREE_SEC``. Anything less means no shift, which is how the fit worked before.
+    """
+    if active is None or not len(active) or len(words) < 2:
+        return 0.0
+    import numpy as np
+
+    quiet = ~np.asarray(active, dtype=bool)
+    pauses = []
+    for before, after in zip(words, words[1:]):
+        if after.start - before.end >= _SHIFT_MIN_PAUSE_SEC:
+            pauses.append(np.arange(int(round((before.end - offset) / _FRAME_SEC)),
+                                    int(round((after.start - offset) / _FRAME_SEC))))
+    if len(pauses) < _SHIFT_MIN_PAUSES or sum(len(p) for p in pauses) * _FRAME_SEC < _SHIFT_MIN_PAUSE_TIME_SEC:
+        return 0.0
+    whole = _best_shift(quiet, pauses)
+    if whole is None:
+        return 0.0
+    agree = int(round(_SHIFT_HALVES_AGREE_SEC / _FRAME_SEC))
+    for half in (pauses[:len(pauses) // 2], pauses[len(pauses) // 2:]):
+        alone = _best_shift(quiet, half)
+        if alone is None or abs(alone - whole) > agree:
+            return 0.0
+    return round(whole * _FRAME_SEC, 3)
+
+
+def _speech_run(active, frame: int) -> tuple[int, int]:
+    """First and one-past-last frame of the speech run holding ``frame``."""
+    first, last = frame, frame
+    while first > 0 and active[first - 1]:
+        first -= 1
+    while last + 1 < len(active) and active[last + 1]:
+        last += 1
+    return first, last + 1
+
+
+def _quiet(active, a: int, b: int) -> bool:
+    """Whether frames [a, b) exist and are all non-speech."""
+    return 0 <= a < b <= len(active) and not any(active[a:b])
+
+
+def snap_to_pauses(words: list[Word], active, offset: float = 0.0, shift: float = 0.0) -> list[Word]:
+    """Move the edges of words that stop just short of a pause out to that pause's edge (``shift``: how far the
+    timeline was moved before this, positive = later).
+
+    A word that starts inside a run of speech beginning after a pause, when the word before it ended before that
+    pause, starts where the speech does (``_ONSET_LEAD_SEC`` ahead), but only when the shift is what made it late:
+    its start before the shift was at or before the speech's. A word that ends inside a run of speech ending in a
+    pause, when the next word starts after it, ends with the speech (plus ``_DECAY_SEC``), up to |shift| +
+    ``_SNAP_END_SEC`` later. Edges only move outward, never past a neighbour."""
+    if active is None or not len(active):
+        return list(words)
+    pause = int(round(_TRIM_MIN_SEC / _FRAME_SEC))
+    out = list(words)
+    for i, word in enumerate(out):
+        start, end = word.start, word.end
+        frame = int(round((start - offset) / _FRAME_SEC))
+        if shift > 0 and 0 <= frame < len(active) and active[frame]:
+            first, _ = _speech_run(active, frame)
+            onset = offset + first * _FRAME_SEC
+            before = out[i - 1].end if i else offset
+            if (_quiet(active, first - pause, first) and before <= onset and start - onset > _ONSET_LEAD_SEC
+                    and start - shift <= onset + _FRAME_SEC):
+                start = max(before, onset - _ONSET_LEAD_SEC)
+        frame = int(round((end - offset) / _FRAME_SEC)) - 1
+        if 0 <= frame < len(active) and active[frame]:
+            _, stop = _speech_run(active, frame)
+            spoken_to = offset + stop * _FRAME_SEC
+            after = out[i + 1].start if i + 1 < len(out) else math.inf
+            if (_quiet(active, stop, stop + pause) and after >= spoken_to
+                    and 0 < spoken_to - end <= abs(shift) + _SNAP_END_SEC):
+                end = min(after, spoken_to + _DECAY_SEC)
+        if (start, end) != (word.start, word.end):
+            out[i] = Word(word.text, round(start, 3), round(end, 3), word.confidence)
+    return out
 
 
 def shifted(words: list[Word], seconds: float, lowest: float = 0.0, highest: float = math.inf) -> list[Word]:
@@ -194,18 +273,22 @@ def fit_to_speech(words: list[Word], active, offset: float = 0.0) -> list[Word]:
     return out
 
 
-def align_to_speech(words: list[Word], active, offset: float = 0.0) -> tuple[list[Word], float]:
-    """Whisper's words put in order, moved by the timeline's measured offset, then trimmed to the speech.
-    Returns the words and the shift applied."""
+def align_to_speech(words: list[Word], active, offset: float = 0.0,
+                    end: float = math.inf) -> tuple[list[Word], float]:
+    """Whisper's words put in order, moved by the timeline's measured offset, trimmed to the speech, and their edges
+    at pauses moved out to the speech's. ``end`` is where the window's audio stops. Returns the words and the shift."""
     ordered = in_order(words)
     if active is None or not len(active):
         return ordered, 0.0
     shift = timing_offset(ordered, active, offset)
-    moved = shifted(ordered, shift, lowest=offset, highest=offset + len(active) * _FRAME_SEC)
-    return fit_to_speech(moved, active, offset), shift
+    moved = shifted(ordered, shift, lowest=offset, highest=min(end, offset + len(active) * _FRAME_SEC))
+    fitted = snap_to_pauses(fit_to_speech(moved, active, offset), active, offset, shift=shift)
+    if math.isfinite(end):  # kept inside the window's audio: a word past the source's end is dropped by every caller
+        fitted = [Word(w.text, min(w.start, end), min(w.end, end), w.confidence) for w in fitted]
+    return fitted, shift
 
 
-def _fitted(words: list[Word], piece: str, offset: float) -> list[Word]:
+def _fitted(words: list[Word], piece: str, offset: float, end: float = math.inf) -> list[Word]:
     """One window's words fitted to that window's own speech frames (a window at a time, so a 90-minute source
     never decodes into memory at once). Any failure keeps Whisper's timings: looser, never lost.
 
@@ -219,7 +302,7 @@ def _fitted(words: list[Word], piece: str, offset: float) -> list[Word]:
             log.warning("whisper: no clear speech/pause contrast in the audio at %.0fs, so its word timings are "
                         "Whisper's own", offset)
             return in_order(words)
-        fitted, shift = align_to_speech(words, active, offset)
+        fitted, shift = align_to_speech(words, active, offset, end)
         starts = sum(1 for a, b in zip(words, fitted) if abs(a.start - b.start) > 1e-6)
         ends = sum(1 for a, b in zip(words, fitted) if abs(a.end - b.end) > 1e-6)
         log.info("whisper: window at %.0fs: timeline moved %+.2fs to the speech; %d of %d word starts and %d ends "
@@ -280,7 +363,7 @@ def transcribe(audio_path: str, duration: float) -> Optional[Transcript]:
                 data = _request(piece)
                 metering.record("stt", provider="openai_compatible", model=settings.clip_stt_model,
                                 audio_seconds=round(length, 2))
-                words += _fitted(punctuated_words(data, start), piece, start)
+                words += _fitted(punctuated_words(data, start), piece, start, start + length)
                 if data.get("language"):
                     languages.append(language_code(data["language"]))
                 start += length

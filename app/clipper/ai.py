@@ -625,6 +625,8 @@ def _fitted_max_tokens(response: httpx.Response, current: object) -> Optional[in
         return None
     limit, requested = int(match.group(1)), int(match.group(2))
     if _output_limit(response):
+        if requested <= limit:
+            return None  # it fits the limit, just not what is left of this minute: wait, like any 429
         fitted = min(current, limit) - _REPLY_MARGIN
         return fitted if _MIN_LIMITED_REPLY_TOKENS <= fitted < current else None
     # A limit on the whole request (prompt and reply): only the reply part can shrink, and not into uselessness.
