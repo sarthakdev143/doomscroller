@@ -2506,6 +2506,10 @@ button.reel {
   color: var(--ink);
 }
 
+.summary__cost[data-empty="true"] {
+  color: var(--ink-3);
+}
+
 .summary dl {
   display: grid;
   gap: 0;
@@ -2615,16 +2619,29 @@ button.reel {
 }
 
 .stages li {
-  color: var(--ink-4);
+  color: var(--ink-3);
   transition: color 600ms var(--ease);
 }
 
 .stages li[data-state="done"] {
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .stages li[data-state="now"] {
   color: var(--ink);
+}
+
+.stages li[data-state="now"]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 8px var(--red-glow);
+  vertical-align: 0.1em;
+  animation: rec 1.8s ease-in-out infinite;
 }
 
 .live .hint {
@@ -3335,7 +3352,7 @@ body.auth-body {
 
 .auth__credit {
   max-width: 64ch;
-  color: rgba(237, 230, 217, 0.42);
+  color: var(--ink-3);
   font-size: 10px;
   line-height: 1.5;
   text-align: right;
