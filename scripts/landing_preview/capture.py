@@ -4,6 +4,11 @@ measurements.
 
     python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out/ [--only desktop]
     python scripts/landing_preview/capture.py --base ... --out gpu-out/ --gpu       # real-time only, the machine's GL
+    python scripts/landing_preview/capture.py --base ... --out out/ --path /preview/d-plus/   # the variant
+
+--path picks the page (default the approved /preview/d/). Where the page has D's optional screens (the publish package
+and the five questions), the recording plays them too: unpack, copy the title, pull it apart into the next Short,
+Next, and two questions opened. Files are named after the page: d2-* for /preview/d/, dplus-* for /preview/d-plus/.
 
 The browser is Google Chrome (channel "chrome"): Playwright's own Chromium has no H.264, and the Shorts are H.264.
 
@@ -52,7 +57,8 @@ FPS = 30
 STEP = 1000.0 / FPS
 LOADER_SECONDS = 3.0   # how long the loader should count in the video
 LOADER_STEP_REAL = 0.25  # real seconds per video frame while it counts (fixed, so the throttle can be derived)
-PATH = "/preview/d/"
+PATH = "/preview/d/"  # --path
+TAG = "d2"  # file names: d2-* for the approved page, dplus-* for /preview/d-plus/
 
 WATCH = """
 window.__csp = [];
@@ -159,6 +165,22 @@ def pin_y(page, n: int, q: float) -> float:
         return r.top + window.scrollY + {q} * Math.max(1, el.offsetHeight - window.innerHeight); }})()""")
 
 
+def plus_y(page, sid: str, q: float) -> float:
+    """Scroll position for progress q (0..1) through one of D's optional screens, as static/js/d/plus.js measures it."""
+    return page.evaluate(
+        f"""(() => {{ const el = document.querySelector('[data-d-plus="{sid}"]'); const r = el.getBoundingClientRect();
+        return r.top + window.scrollY + {q} * Math.max(1, el.offsetHeight - window.innerHeight); }})()""")
+
+
+def has(page, selector: str) -> bool:
+    return page.locator(selector).count() > 0
+
+
+def tap_center(hand, page, selector: str) -> None:
+    b = box(page, selector)
+    hand.tap(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+
+
 def box(page, selector: str) -> dict:
     b = page.locator(selector).first.bounding_box()
     if not b:
@@ -236,6 +258,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
         has_touch=phone,
         reduced_motion="no-preference",
     )
+    ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)  # the package's Copy title
     page = ctx.new_page()
     page.add_init_script(WATCH)
     page.on("console", lambda m: errors.append(f"{kind} console {m.type}: {m.text}") if m.type == "error" else None)
@@ -363,6 +386,40 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     rec.hold(1.4)
     rec.still(f"{kind}-18-shelf", stills_dir)
 
+    package = None
+    if has(page, '[data-d-plus="pack"]'):
+        # the publish package: it arrives packed behind the Short, and the scroll unpacks it
+        rec.scroll_to(plus_y(page, "pack", 0.03), 2.6)
+        rec.hold(0.8)
+        rec.still(f"{kind}-18a-packed", stills_dir)
+        rec.scroll_to(plus_y(page, "pack", 0.46), 3.8)
+        rec.hold(1.6)
+        rec.still(f"{kind}-18b-package", stills_dir)
+        first = page.evaluate("document.querySelector('.d-pack__set:not(.is-off)').dataset.title")
+        tap_center(hand, page, ".d-pack__set:not(.is-off) [data-d-copy]")
+        rec.hold(1.0)
+        rec.still(f"{kind}-18c-copied", stills_dir)
+        copied = page.evaluate("navigator.clipboard.readText().catch(() => null)")
+        label = page.text_content(".d-pack__set:not(.is-off) [data-d-copy-label]")
+        rec.hold(1.4)
+        # pull it apart, far enough to turn to the next Short
+        b = box(page, "[data-d-mp4]")
+        x0, y0 = b["x"] + b["width"] * 0.6, b["y"] + b["height"] * 0.5
+        hand.drag(x0, y0, x0 - w * 0.3, y0, 1.3, still=lambda: rec.still(f"{kind}-18d-pull", stills_dir),
+                  hold_end=0.25)
+        rec.hold(0.45)
+        rec.still(f"{kind}-18e-turn", stills_dir)
+        rec.hold(1.6)
+        rec.still(f"{kind}-18f-next", stills_dir)
+        second = page.evaluate("document.querySelector('.d-pack__set:not(.is-off)').dataset.title")
+        tap_center(hand, page, "[data-d-next]")
+        rec.hold(2.0)
+        rec.still(f"{kind}-18g-third", stills_dir)
+        third = page.evaluate("document.querySelector('.d-pack__set:not(.is-off)').dataset.title")
+        rec.hold(0.8)
+        package = {"titles_shown": [first, second, third], "copy_label": label, "clipboard": copied,
+                   "times": page.evaluate("[...document.querySelectorAll('[data-d-pack-when]')].map(e => e.textContent)")}
+
     # 6. the price: one control, red while a hand is on it
     rec.scroll_to(pin_y(page, 6, 0.5), 3.0)
     rec.hold(1.2)
@@ -376,6 +433,23 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     price = {"minutes": page.input_value("#d-minutes"), "amount": page.text_content("[data-d-amount]"),
              "shorts": page.text_content("[data-d-shorts]")}
     rec.hold(1.2)
+
+    faq = None
+    if has(page, '[data-d-plus="faq"]'):
+        # five questions; open one, then another (the first folds away)
+        rec.scroll_to(plus_y(page, "faq", 0.3), 2.8)
+        rec.hold(1.2)
+        rec.still(f"{kind}-20a-faq", stills_dir)
+        tap_center(hand, page, 'summary[data-track="d-faq-rights"]')
+        rec.hold(1.6)
+        rec.still(f"{kind}-20b-rights", stills_dir)
+        tap_center(hand, page, 'summary[data-track="d-faq-api"]')
+        rec.hold(0.3)
+        rec.still(f"{kind}-20c-switch", stills_dir)
+        rec.hold(1.4)
+        rec.still(f"{kind}-20d-api", stills_dir)
+        faq = page.evaluate("[...document.querySelectorAll('[data-d-q]')].map(d => d.open)")
+        rec.hold(0.8)
 
     # 7. the way in, then the footer
     rec.scroll_to(page.evaluate("document.querySelector('#join').getBoundingClientRect().top + window.scrollY"), 2.6)
@@ -396,7 +470,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     browser.close()
 
     still_frames = frozen_runs(rec.dir, cut_frame, rec.n)
-    video = out / f"d2-{kind}-{w}x{h}.mp4"
+    video = out / f"{TAG}-{kind}-{w}x{h}.mp4"
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(FPS),
                     "-i", str(rec.dir / "%05d.png"), "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                     "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p",
@@ -404,7 +478,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     work = (stats or {}).get("work") or [0]
     return {"frames": rec.n, "seconds": round(rec.n / FPS, 1), "video": video.name, "final_state": state,
             "identical_frames_after_cut": still_frames, "settle_between_beats": settle, "price_after_drag": price,
-            "post_times_shown": when, "videos": videos,
+            "post_times_shown": when, "videos": videos, "package": package, "faq_open": faq,
             "loader_throughput_bytes_per_s": throughput, "critical_bytes": critical, "holds": rec.holds,
             "stills": rec.stills,
             "js_ms_per_tick_stepped": {"p50": round(statistics.median(work), 2),
@@ -418,6 +492,7 @@ def measure(pw, base: str, kind: str, errors: list, args=None, headless: bool = 
     ctx = browser.new_context(
         viewport={"width": 390, "height": 844} if phone else {"width": 1440, "height": 900},
         device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
+    ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
     page = ctx.new_page()
     page.add_init_script(WATCH)
     page.on("console", lambda m: errors.append(f"{kind} rt console {m.type}: {m.text}") if m.type == "error" else None)
@@ -516,7 +591,11 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="", help="desktop or phone")
     ap.add_argument("--gpu", action="store_true", help="real-time passes only, on this machine's own GL")
+    ap.add_argument("--path", default="/preview/d/", help="the page: /preview/d/ (approved) or /preview/d-plus/")
     args = ap.parse_args()
+    global PATH, TAG
+    PATH = "/" + args.path.strip("/") + "/"
+    TAG = "d2" if PATH == "/preview/d/" else PATH.strip("/").split("/")[-1].replace("-", "")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
