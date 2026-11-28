@@ -44,8 +44,11 @@ function toStill(reason) {
   if (loaderEl) loaderEl.hidden = true;
   if (probe.loop) cancelAnimationFrame(probe.loop);
   probe.loop = null;
-  // the calm version keeps scenes 4-7 (the Shorts, the price, the way in), without the film or the glides
-  const scenes = new Scenes({ probe, filmMode: false, capture, reduce: reduce.matches });
+  // the calm version keeps scenes 4-7 (the Shorts, the price, the way in), without the film or the glides; if the film
+  // was already running, its scenes go calm rather than a second set binding the same controls
+  let scenes = probe.scenes;
+  if (scenes) scenes.calm();
+  else scenes = new Scenes({ probe, filmMode: false, capture, reduce: reduce.matches });
   probe.scenes = scenes;
   const loop = (t) => {
     scenes.tick(t);

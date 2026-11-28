@@ -137,7 +137,7 @@
     <div class="d-pin">
       <h2 class="d-line d-line--dom" id="d-line-6" data-d-dline="6"><span class="d-line__in">{{ d.per_minute }} a minute.</span></h2>
       <div class="d-price" data-d-price data-price='{{ d.price|tojson }}'>
-        <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ d.example.minutes }}</span> minutes</label>
+        <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ d.example.minutes }}</span> <span data-d-unit>{{ "minute" if d.example.minutes == 1 else "minutes" }}</span></label>
         <input class="d-price__range" id="d-minutes" type="range" min="1" max="{{ d.price.max_minutes }}" step="1"
                value="{{ d.example.minutes }}" data-track="d-price-minutes">
         <output class="d-price__out" for="d-minutes" data-d-price-out>

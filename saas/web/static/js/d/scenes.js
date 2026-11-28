@@ -104,6 +104,7 @@ export class Scenes {
     this.joinLine = this.join ? this.join.querySelector(".d-line__in") : null;
     this.credit = document.querySelector("[data-d-credit]");
     this.hero = document.querySelector("[data-d-hero]");
+    this.controls = document.querySelector("[data-d-controls]");
     this.heroVideo = this.hero ? this.hero.querySelector("video") : null;
     this.shelf = document.querySelector("[data-d-shelf]");
     this.track = document.querySelector("[data-d-track]");
@@ -210,7 +211,10 @@ export class Scenes {
       const seek = (e) => {
         const r = scrub.getBoundingClientRect();
         const v = this.heroVideo;
-        if (v.duration) v.currentTime = clamp((e.clientX - r.left) / r.width, 0, 0.999) * v.duration;
+        if (!v.duration) return;
+        v.currentTime = clamp((e.clientX - r.left) / r.width, 0, 0.999) * v.duration;
+        // under capture the video follows the page's clock: move the clock with it, or the next tick undoes the seek
+        if (this.clock.has(v)) this.clock.set(v, performance.now() - v.currentTime * 1000);
       };
       scrub.addEventListener("pointerdown", (e) => {
         this.load(this.heroVideo);
@@ -285,6 +289,8 @@ export class Scenes {
     box.querySelector("[data-d-amount]").textContent = `${p.symbol}${fmt.format(q.amount)}`;
     box.querySelector("[data-d-shorts]").textContent = String(q.shorts);
     box.querySelector("[data-d-minutes]").textContent = String(q.minutes);
+    const unit = box.querySelector("[data-d-unit]");
+    if (unit) unit.textContent = q.minutes === 1 ? "minute" : "minutes";
     range.style.setProperty("--d-fill", `${((q.minutes - 1) / (p.max_minutes - 1)) * 100}%`);
   }
 
@@ -358,7 +364,8 @@ export class Scenes {
       return;
     }
     const idle = now - this.lastInput;
-    if (idle < 520 || this.drag.on || document.activeElement?.matches?.("input, select, textarea")) return;
+    const typing = document.activeElement?.matches?.("input:not([type=range]), select, textarea");
+    if (idle < 520 || this.drag.on || typing) return;
     const y = window.scrollY;
     const rests = this.rests();
     if (!rests.length || rests.some(([a, b]) => y >= a - 2 && y <= b + 2)) return;
@@ -384,7 +391,9 @@ export class Scenes {
     const film = this.film;
     const q4 = this.q(4);
     const p4 = this.pin(4);
-    const reached4 = p4 ? y >= p4.top - 1 : false;
+    // strictly inside scene 4 (its top is where the film's last rest ends, and that rest still breathes)
+    const reached4 = p4 ? y > p4.top + 2 : false;
+    if (p4) p4.el.classList.toggle("is-ahead", this.filmMode && !reached4);
 
     // the film hands over to scene 4, and stays behind everything after it, dimmed but alive
     if (story && film) {
@@ -422,6 +431,12 @@ export class Scenes {
           this.hero.classList.toggle("is-handing", h < 0.999);
         }
         this.hero.style.opacity = show.toFixed(3);
+      }
+      if (this.controls) {
+        // the sound and the scrub belong to the Short: they arrive once it has landed
+        const k = this.filmMode ? smooth((q4 - 0.3) / 0.12) : 1;
+        this.controls.style.opacity = k.toFixed(3);
+        this.controls.style.visibility = k > 0.001 ? "visible" : "hidden";
       }
       const onStage = reached4 ? q4 < 1 || y < p4.top + p4.height - this.vh * 0.2 : false;
       this.run(this.heroVideo, (onStage && show > 0.02) || (!this.filmMode && this.visible(this.hero)), now);
@@ -474,6 +489,33 @@ export class Scenes {
     }
 
     if (this.filmMode && !this.reduce) this.settle(now);
+  }
+
+  /** Reduced motion switched on mid-film: the same scenes, calm (no film, no glides, no autoplay). */
+  calm() {
+    this.filmMode = false;
+    this.reduce = true;
+    this.story = null;
+    this.film = null;
+    this.glide = null;
+    if (this.hero) {
+      this.hero.style.transform = "";
+      this.hero.style.opacity = "";
+      this.hero.classList.remove("is-handing");
+    }
+    if (this.controls) {
+      this.controls.style.opacity = "";
+      this.controls.style.visibility = "";
+    }
+    for (const el of [...this.pins.map((p) => p.line), this.joinLine]) {
+      if (!el) continue;
+      el.style.transform = "";
+      delete el.dataset.y;
+      el.parentElement.classList.remove("is-on");
+    }
+    this.pins.forEach((p) => p.el.classList.remove("is-ahead"));
+    this.videos.forEach((v) => v.pause());
+    this.measure();
   }
 
   mask(el, inn, out) {

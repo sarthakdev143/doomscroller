@@ -327,8 +327,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
 
     hand = Hand(page, cdp, rec, phone)
     # 4. the left deck becomes the Short, and grows into the stage
-    rec.scroll_to(pin_y(page, 4, 0.0) + 2, 1.2)
-    rec.scroll_to(pin_y(page, 4, 0.13), 1.4)
+    rec.scroll_to(pin_y(page, 4, 0.13), 1.8)  # scene 4 starts where the film's last rest ends
     rec.still(f"{kind}-11-handoff", stills_dir)
     rec.scroll_to(pin_y(page, 4, 0.55), 2.2)
     rec.hold(2.0)
