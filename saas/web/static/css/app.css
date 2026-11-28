@@ -2091,6 +2091,7 @@ button.reel {
 /* a row of Shorts you can drag along */
 .shelf {
   display: grid;
+  align-items: start;
   grid-auto-flow: column;
   grid-auto-columns: clamp(150px, 15vw, 210px);
   gap: 22px;
@@ -3057,6 +3058,10 @@ input[type="file"].visually-hidden:focus-visible + label {
 
 /* ---- developers -------------------------------------------------------------------------------------------- */
 
+.keys-table {
+  margin-top: 48px;
+}
+
 .key-form {
   display: grid;
   gap: 22px;
@@ -3105,17 +3110,22 @@ body.auth-body {
   overflow: hidden;
 }
 
+/* the film is a band across the top that fades into the stage, so the words below stand on dark floor */
 .auth__film {
   position: absolute;
-  inset: -12% 0 12%;
+  inset: 0 0 auto;
+  height: 60vh;
   z-index: -2;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 52%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 52%, transparent 100%);
 }
 
 .auth__film img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 32%;
+  object-position: 50% 38%;
   transform-origin: 30% 40%;
   animation: drift 38s var(--ease) infinite alternate;
 }
@@ -3127,8 +3137,7 @@ body.auth-body {
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(180deg, rgba(7, 7, 10, 0.1) 0%, rgba(7, 7, 10, 0.05) 30%, rgba(7, 7, 10, 0.78) 62%, #07070a 92%),
-    linear-gradient(90deg, rgba(7, 7, 10, 0.55) 0%, rgba(7, 7, 10, 0) 60%);
+    linear-gradient(90deg, rgba(7, 7, 10, 0.5) 0%, rgba(7, 7, 10, 0) 55%);
   pointer-events: none;
 }
 
@@ -3174,14 +3183,14 @@ body.auth-body {
 
 .auth__main {
   align-self: end;
-  width: min(100%, 36rem);
-  padding: 0 clamp(18px, 6.4vw, 104px) clamp(36px, 8svh, 96px);
+  width: min(100%, 44rem);
+  padding: 0 clamp(18px, 6.4vw, 104px) clamp(28px, 6svh, 72px);
   animation: rise 900ms var(--ease) both;
 }
 
 .auth__main h1 {
-  margin-bottom: 22px;
-  font: 400 clamp(48px, 6vw, 92px) / 0.95 var(--display);
+  margin-bottom: 20px;
+  font: 400 clamp(48px, 5.6vw, 86px) / 0.95 var(--display);
   letter-spacing: -0.012em;
   text-wrap: balance;
 }
@@ -3268,6 +3277,14 @@ body.auth-body {
   margin-bottom: 18px;
 }
 
+.auth-error h1 {
+  font-size: clamp(40px, 4.6vw, 70px);
+}
+
+.auth-error .auth__lede {
+  max-width: 40ch;
+}
+
 .auth-error__detail {
   margin-top: 14px;
   color: var(--ink-3);
@@ -3328,17 +3345,37 @@ body.auth-body {
   min-height: 65px;
 }
 
-@media (max-width: 699px) {
+@media (max-width: 699px), (orientation: portrait) and (max-width: 900px) {
+  /* on a phone the film is its own band at the top, in the flow, and the words follow it */
+  .auth {
+    grid-template-rows: auto 1fr auto;
+  }
+
+  .auth__film {
+    position: relative;
+    inset: auto;
+    height: 44svh;
+  }
+
   .auth__film img {
-    object-position: 50% 40%;
+    object-position: 50% 42%;
+  }
+
+  .auth__top {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
   }
 
   .auth::before {
-    background: linear-gradient(180deg, rgba(7, 7, 10, 0.05) 0%, rgba(7, 7, 10, 0.1) 38%, rgba(7, 7, 10, 0.86) 62%, #07070a 84%);
+    display: none;
   }
 
   .auth__main {
-    padding-bottom: 28px;
+    align-self: start;
+    margin-top: -5svh;
+    padding-bottom: 32px;
   }
 
   .auth__foot {
