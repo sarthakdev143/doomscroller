@@ -90,6 +90,7 @@ async function loadJobs() {
     rest.forEach((j) => box.append(jobRow(j, "dash-job-row")));
     $("[data-recent-section]").hidden = !rest.length;
     $("[data-jobs-empty]").hidden = Boolean(jobs.length);
+    if (!jobs.length) showExamples();
     writeLine();
     if (running.length) setTimeout(loadJobs, document.hidden ? 10000 : 4000);
   } catch (err) {
@@ -113,6 +114,26 @@ async function loadShelf() {
     state.clips = [];
   }
   writeLine();
+}
+
+/** A new account sees what comes out: the Shorts this product cut for its own landing page, credits beside them. */
+let examplesShown = false;
+async function showExamples() {
+  if (examplesShown) return;
+  examplesShown = true;
+  try {
+    const res = await fetch("/static/media/d/shorts.json", { credentials: "same-origin" });
+    if (!res.ok) return;
+    const { shorts } = await res.json();
+    const shelf = $("[data-examples-shelf]");
+    shorts.forEach((s) => shelf.append(reel({
+      title: s.title, duration_s: s.duration,
+      thumbnail_url: `/static/media/d/${s.poster}?v=${s.poster_v}`, video_url: `/static/media/d/${s.file}?v=${s.v}`,
+    }, { href: null, track: "dash-example-play", credit: `Footage: ${s.credit}` })));
+    $("[data-examples]").hidden = !shorts.length;
+  } catch (_) {
+    /* no examples: the field and the steps still guide */
+  }
 }
 
 loadJobs();

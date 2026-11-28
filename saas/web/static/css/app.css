@@ -448,6 +448,7 @@ main:focus {
   color: var(--ink-3);
   font: 500 14px / 1 var(--text);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .bar__nav a:hover {
@@ -560,15 +561,24 @@ main:focus {
   transform: rotate(-32deg);
 }
 
+.bar__balance span {
+  display: none;
+}
+
 @media (max-width: 1279px) {
-  .bar__email,
-  .bar__balance span {
+  .bar__email {
     display: none;
   }
 }
 
 /* phones and narrow windows: the nav becomes a full-screen sheet with the names set large */
 @media (max-width: 999px) {
+  .bar {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   .bar__menu {
     display: inline-flex;
   }
@@ -689,7 +699,7 @@ main:focus {
 
 .head__sub {
   margin-top: 18px;
-  max-width: 52ch;
+  max-width: 64ch;
   color: var(--ink-2);
   font-size: 1.0625rem;
   line-height: 1.5;
@@ -964,6 +974,7 @@ main:focus {
 
 .field {
   display: grid;
+  align-content: start;
   gap: 8px;
   min-width: 0;
 }
@@ -1125,6 +1136,20 @@ legend.label {
 .inline-form .input {
   flex: 1;
   min-width: 0;
+}
+
+@media (max-width: 599px) {
+  .inline-form {
+    flex-wrap: wrap;
+  }
+
+  .inline-form .input {
+    flex-basis: 100%;
+  }
+
+  .inline-form .btn {
+    flex: 1;
+  }
 }
 
 .form-row {
@@ -1948,6 +1973,7 @@ input[type="checkbox"].check__box {
 
 .reel__frame {
   position: relative;
+  display: block;
   aspect-ratio: 9 / 16;
   overflow: hidden;
   background: var(--bg-2);
@@ -2012,9 +2038,30 @@ input[type="checkbox"].check__box {
 }
 
 .reel__meta {
+  display: block;
   margin-top: 4px;
   color: var(--ink-3);
   font-size: 13px;
+}
+
+button.reel {
+  appearance: none;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reel__credit {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .reel:focus-visible {
@@ -2410,7 +2457,12 @@ input[type="checkbox"].check__box {
 .options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 36px 48px;
+}
+
+.options > .field + .field {
+  margin-top: 0;
 }
 
 .options .span-2 {
@@ -2604,6 +2656,12 @@ input[type="checkbox"].check__box {
   border-top: 1px solid var(--hair);
 }
 
+.cut__media {
+  position: sticky;
+  top: calc(var(--bar-h) + 28px);
+  align-self: start;
+}
+
 .player {
   position: relative;
   aspect-ratio: 9 / 16;
@@ -2708,6 +2766,10 @@ input[type="checkbox"].check__box {
 @media (max-width: 799px) {
   .cut {
     grid-template-columns: 1fr;
+  }
+
+  .cut__media {
+    position: static;
   }
 
   .cut .player {
@@ -3045,7 +3107,7 @@ body.auth-body {
 
 .auth__film {
   position: absolute;
-  inset: 0;
+  inset: -12% 0 12%;
   z-index: -2;
 }
 
