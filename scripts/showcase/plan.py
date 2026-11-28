@@ -44,7 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     if on_push not in ("skip", "vet", "cut"):
         raise SystemExit(f"{args.source_id}: on_push must be skip, vet or cut, not {on_push!r}")
     if args.event == "workflow_dispatch":
-        selected = wanted in ("all", args.source_id)
+        # "all" leaves out a private source: each run of it risks YouTube's bot check, so it has to be named.
+        selected = wanted == args.source_id or (wanted == "all" and not src.get("private_source"))
         asked = not vet_only
     else:
         selected = on_push != "skip"
@@ -55,8 +56,9 @@ def main(argv: list[str] | None = None) -> int:
     run_cut = selected and asked and approved and pinned
 
     if not selected:
-        reason = (f"not selected (dispatch asked for {wanted})" if args.event == "workflow_dispatch"
-                  else "not selected (on_push is skip)")
+        reason = ((f"not selected (dispatch asked for {wanted}"
+                   + ("; a private source must be named" if wanted == "all" else "") + ")")
+                  if args.event == "workflow_dispatch" else "not selected (on_push is skip)")
     elif run_cut:
         reason = "vetting pack, then cut"
     elif not approved:

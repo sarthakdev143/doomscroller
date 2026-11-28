@@ -95,7 +95,16 @@ def quiet_point(path: Path, lo: float, hi: float, audio_stream: int = 0, frame_m
         levels.append((20 * math.log10(max(rms, 1.0) / 32768), i))
     if not levels:
         return {"at": round((lo + hi) / 2, 3), "db": None, "median_db": None}
-    db, i = min(levels)
+    k = min(range(len(levels)), key=lambda j: levels[j][0])
+    db = levels[k][0]
+    # The middle of the quiet stretch around the minimum (within 3 dB of it), not its first frame: a cut belongs in
+    # the middle of the pause.
+    a = b = k
+    while a > 0 and levels[a - 1][0] <= db + 3.0:
+        a -= 1
+    while b < len(levels) - 1 and levels[b + 1][0] <= db + 3.0:
+        b += 1
+    i = (levels[a][1] + levels[b][1]) / 2
     median = sorted(v for v, _ in levels)[len(levels) // 2]
     return {"at": round(max(0.0, lo) + (i + size / 2) / rate, 3), "db": round(db, 1), "median_db": round(median, 1)}
 

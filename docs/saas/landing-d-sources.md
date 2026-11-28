@@ -278,8 +278,10 @@ The repository is public, and so are its Actions artifacts and logs. So:
   The artifact holds only finished Shorts, posters, contact sheets and JSON (manifests, the judge's evidence, a
   sentence outline that keeps only each sentence's first words). The scrub step's media gate deletes any video or
   audio file longer than a clip (`--max-media-seconds`) before upload.
-- The landing film's stills use the same rules: the tile atlases and the decks' vertical faces are made and rendered
-  in one job, and only the rendered stills are uploaded (no `film-inputs` artifact for this source).
+- **Not built yet:** the landing film's stills must follow the same rules. Today `landing-film.yml` uploads its
+  tile atlases and the decks' vertical face frames as the `film-inputs` artifact, so it must not be pointed at this
+  source. For this source, the atlases and faces have to be made and rendered in one job, and only the rendered
+  stills uploaded.
 - Shorts, stills and caption text are never committed; reviewed copies go only to the owner's gitignored
   `content/site-previews/D/`.
 
@@ -287,8 +289,9 @@ The repository is public, and so are its Actions artifacts and logs. So:
 
 No compliance crop: the permission covers the picture as it is. Only sponsor reads and channel housekeeping are cut.
 The video has no sponsor read (checked against its captions; SponsorBlock lists none either). Times are original
-seconds; the cut points sit in the quietest moment between two sentences (the soundtrack has a music bed, so it is
-never silent), with a 30 ms audio fade either side of each join so the music does not click.
+seconds. **They are provisional estimates from the captions' cue times**, and so is the 605.6 s working copy: the vet
+step that measures them never ran (see the status below). A 30 ms audio fade either side of each join keeps the
+music bed from clicking.
 
 | Original | Treatment | Why |
 |---|---|---|
@@ -297,8 +300,9 @@ never silent), with a 30 ms audio fade either side of each join so the music doe
 | 615.3-630.94 | cut | "So, if you wanna fly on the most expensive jet ... subscribe." (SponsorBlock: interaction 615.34-620.74) and the outro (620.51-630.94) |
 
 SponsorBlock's rows had no votes, so they were only hints; the boundaries come from the captions and the audio.
-The vet run pins the final cut points: it reports the quietest moment within 0.35 s of each one, and the edit list
-then takes those numbers literally (no runtime snapping), so the Shorts and the landing film rebuild the same copy.
+Pinning them is the vet run's job: it reports the quietest moment within 0.35 s of each cut (the soundtrack has a
+music bed, so it is never silent), and the edit list then takes those numbers literally (no runtime snapping), so the
+Shorts and the landing film rebuild the same copy. Until then the source stays `approved: false`.
 
 ### Status: blocked by YouTube (2026-11-28)
 

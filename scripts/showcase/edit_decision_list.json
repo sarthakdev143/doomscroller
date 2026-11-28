@@ -147,7 +147,7 @@
       ],
       "expected_duration": 605.6,
       "dark_joins": false,
-      "approved": true,
+      "approved": false,
       "on_push": "skip",
       "count": 8,
       "max_clip_seconds": 45,
@@ -156,6 +156,12 @@
       "caption_detector_override": false,
       "run_history": [
         "run 46182190727 (2026-11-28, vet only): BLOCKED. YouTube answered the runner with 'Sign in to confirm you're not a bot' before any format was listed (fetch_youtube.py exit 3). Nothing was downloaded. on_push is skip so no push retries it; a fallback (cookies, a proxy, another client, or a file from the owner) needs the owner's approval."
+      ],
+      "open_items": [
+        "YouTube blocks the runner (run 46182190727): the owner must approve a fallback before any download",
+        "the vet step has not run: the cut points and expected_duration are caption-based estimates, not pinned",
+        "caption_detector_override is undecided: set it from the vet pack's contact sheets",
+        "the landing film's private-source path (atlases and faces rendered in one job, no film-inputs artifact) is not built"
       ]
     }
   }
