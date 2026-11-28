@@ -297,6 +297,24 @@ never silent), with a 30 ms audio fade either side of each join so the music doe
 | 615.3-630.94 | cut | "So, if you wanna fly on the most expensive jet ... subscribe." (SponsorBlock: interaction 615.34-620.74) and the outro (620.51-630.94) |
 
 SponsorBlock's rows had no votes, so they were only hints; the boundaries come from the captions and the audio.
+The vet run pins the final cut points: it reports the quietest moment within 0.35 s of each one, and the edit list
+then takes those numbers literally (no runtime snapping), so the Shorts and the landing film rebuild the same copy.
+
+### Status: blocked by YouTube (2026-11-28)
+
+Run 46182190727 (vet only, commit on `team/footage`): YouTube answered the GitHub runner with "Sign in to confirm
+you're not a bot" before listing any format (`fetch_youtube.py` exit 3; deno and node were on PATH and the
+`ejs:github` solver was set, so this is the IP-level bot check, not the JavaScript challenge). Nothing was
+downloaded and nothing was uploaded. `on_push` is now `skip`, so no push retries it.
+
+No cut and no film stills exist yet. Every way past the block needs the owner's approval:
+
+| Fallback | What it takes | Risk |
+|---|---|---|
+| The file from MrBeast's team (or the owner's own download) | a private URL to the original as a repository secret; the job fetches it and checks a pinned sha256 (a stable master, unlike a YouTube mux) | none to the repo; the file must not be hosted anywhere public |
+| Cookies | a `cookies.txt` from a throwaway YouTube account as a secret, passed to yt-dlp (`COOKIES_FILE`) | the account can be flagged; cookies are a credential |
+| A residential proxy | `PROXY_URL` as a secret (ingest already passes it) | a paid service; the proxy sees the traffic |
+| Another player client | yt-dlp `player_client` options | works intermittently; still the same IP |
 
 ## Open items
 

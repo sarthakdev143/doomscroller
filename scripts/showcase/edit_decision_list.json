@@ -148,12 +148,15 @@
       "expected_duration": 605.6,
       "dark_joins": false,
       "approved": true,
-      "on_push": "vet",
+      "on_push": "skip",
       "count": 8,
       "max_clip_seconds": 45,
       "broll": false,
       "broll_why": "the source's own picture is the subject (the people on the planes); a stock cutaway would replace them",
-      "caption_detector_override": false
+      "caption_detector_override": false,
+      "run_history": [
+        "run 46182190727 (2026-11-28, vet only): BLOCKED. YouTube answered the runner with 'Sign in to confirm you're not a bot' before any format was listed (fetch_youtube.py exit 3). Nothing was downloaded. on_push is skip so no push retries it; a fallback (cookies, a proxy, another client, or a file from the owner) needs the owner's approval."
+      ]
     }
   }
 }
