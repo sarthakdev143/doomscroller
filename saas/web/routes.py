@@ -467,9 +467,10 @@ def og_png(brand: str) -> bytes:
     mono = ImageFont.truetype(mono_path, 26)
     draw.text((72, 520), "Long video in. Finished vertical clips out. Priced per source minute.", font=mono,
               fill="#45453f")
-    # A 9:16 frame with a caption bar: the same mark as the favicon.
-    draw.rounded_rectangle((1040, 60, 1128, 216), radius=10, fill="#111111")
-    draw.rectangle((1052, 168, 1116, 182), fill="#ffe500")
+    # The logo's mark, as on the favicon (saas/web/icons.py): the strip in the card's ink, the blade red.
+    from .icons import draw as draw_mark
+
+    img = draw_mark(156, box=1.0, ground=None, ink="#111111", canvas=img.convert("RGBA"), at=(990, 56)).convert("RGB")
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()

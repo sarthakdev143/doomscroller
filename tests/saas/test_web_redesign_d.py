@@ -89,8 +89,12 @@ def test_the_brand_comes_from_config(html):
     assert "Zebracut" in html and "doomscroller" not in html.lower()
     for f in [TEMPLATE, CSS_D, *JS_D.glob("*.js")]:
         assert "doomscroller" not in f.read_text(encoding="utf-8").lower(), f.name
-    # the brand is a corner label, and nowhere in the copy
-    assert '<p class="d-corner d-corner--tl d-brand">Zebracut</p>' in html
+    # the brand is a corner label, and nowhere in the copy: the logo's mark (decorative, no name in it), then the
+    # name from config
+    corner = re.search(r'<p class="d-corner d-corner--tl d-brand">(<svg [^>]*>.*?</svg>)<span>Zebracut</span></p>', html)
+    assert corner, "the brand corner: the mark, then the configured name"
+    assert 'aria-hidden="true"' in corner.group(1) and "Zebracut" not in corner.group(1)
+    assert "#e8352c" in corner.group(1), "the blade is the recording red"
 
 
 def _per_minute() -> str:

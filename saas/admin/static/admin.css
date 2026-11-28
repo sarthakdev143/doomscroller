@@ -32,7 +32,7 @@
 }
 .adm-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; font-weight: 800; letter-spacing: 0.01em; }
 .adm-brand em { font-style: normal; color: var(--a-night-muted); font-weight: 600; }
-.adm-brand-mark { width: 14px; height: 22px; border-radius: 3px; background: var(--a-accent); flex: none; }
+.adm-brand svg { width: 23px; height: 22px; flex: none; }  /* the logo's mark (partials/marks.html) */
 .adm-nav { display: flex; flex-direction: column; gap: 2px; }
 .adm-nav a {
   display: block; padding: 8px 10px; border-radius: var(--a-r2); color: var(--a-night-muted); text-decoration: none;

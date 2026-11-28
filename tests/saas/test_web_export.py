@@ -73,6 +73,45 @@ def test_every_page_and_extra_is_written(site):
     assert not (out / "styleguide").exists() and not (out / "app").exists()
 
 
+ICONS = ("icon.svg", "favicon-16.png", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png",
+         "icon-maskable-512.png")
+
+
+def test_the_logo_icons_ship_and_every_page_links_them(site):
+    """The live site carries the whole icon set (logo "Fall", saas/web/icons.py), and every page's head points at it."""
+    exporter, out = site
+    for name in ICONS:
+        assert (out / "static" / "icons" / name).is_file(), name
+    assert (out / "favicon.ico").read_bytes() == (out / "static" / "icons" / "favicon.ico").read_bytes()
+    for icon in json.loads((out / "site.webmanifest").read_text(encoding="utf-8"))["icons"]:
+        assert (out / icon["src"].lstrip("/")).is_file(), icon["src"]
+    for _template, file, _path in exporter.PAGES:
+        head = (out / file).read_text(encoding="utf-8").split("</head>")[0]
+        for needle in ('href="/favicon.ico"', 'href="/static/icons/icon.svg?v=', 'href="/static/icons/favicon-32.png?v=',
+                       'href="/static/icons/favicon-16.png?v=', 'rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=',
+                       'href="/site.webmanifest"'):
+            assert needle in head, (file, needle)
+
+
+def test_the_icons_are_what_the_generator_draws():
+    """The committed favicon SVG and the inline header mark are the generator's geometry, so they cannot drift."""
+    from saas.web import icons
+
+    static = ROOT / "saas" / "web" / "static" / "icons"
+    svg = (static / "icon.svg").read_text(encoding="utf-8")
+    assert svg == icons.favicon_svg()
+    assert "@media (prefers-color-scheme:dark)" in svg, "the SVG favicon follows the browser theme"
+    marks = (ROOT / "saas" / "web" / "templates" / "partials" / "marks.html").read_text(encoding="utf-8")
+    assert icons.mark_svg_paths(icons.HEADER) in marks
+    from PIL import Image
+
+    for name, size in (("favicon-16.png", 16), ("favicon-32.png", 32), ("apple-touch-icon.png", 180),
+                       ("icon-192.png", 192), ("icon-512.png", 512), ("icon-maskable-512.png", 512)):
+        assert Image.open(static / name).size == (size, size), name
+    with Image.open(static / "favicon.ico") as ico:
+        assert ico.info["sizes"] == {(16, 16), (32, 32), (48, 48)}
+
+
 def test_app_assets_ship_but_app_pages_never_do(site):
     """The beta serves app pages through the site, so their CSS and JS are published; the pages themselves are not."""
     exporter, out = site

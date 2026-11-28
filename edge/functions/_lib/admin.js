@@ -159,7 +159,8 @@ export async function dashboard(request, env) {
   const stat = (label, v, sub = "") => `<div class="stat"><span>${esc(label)}</span><b>${esc(v ?? 0)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
-<title>Waitlist admin</title><style nonce="${nonce}">${CSS}</style></head><body>
+<title>Waitlist admin</title><link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+<style nonce="${nonce}">${CSS}</style></head><body>
 <header><h1>Waitlist</h1><nav><a href="/admin">Refresh</a><a href="/admin/export.csv">Export CSV</a></nav></header>
 <main>
 <section class="stats">${stat("Total", t.total)}${stat("Today (UTC)", t.today)}${stat("Last 7 days", t.week)}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/google_button.html" import google_button, google_start %}
+{% from "partials/marks.html" import mark %}
 
 {#
   Direction D, "the cut" (docs/saas/landing-d.md). A preview: never linked, never in the sitemap.
@@ -55,7 +56,9 @@
   <p class="d-loader__count" aria-hidden="true"><span data-d-digit>0</span><span data-d-digit>0</span><span data-d-digit>0</span></p>
   <p class="d-corner d-corner--br">Loading footage</p>
 </div>
-<p class="d-corner d-corner--tl d-brand">{{ brand_name }}</p>
+{# The lockup: the mark, then the name from config in the corner's tracked caps. It steps aside while the blades
+   fall (story.js), as the label did. #}
+<p class="d-corner d-corner--tl d-brand">{{ mark() }}<span>{{ brand_name }}</span></p>
 
 {# The film. Decorative: everything it shows is said in the words below. #}
 <div class="d-stage" data-d-stage aria-hidden="true">

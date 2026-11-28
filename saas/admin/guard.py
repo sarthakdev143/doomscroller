@@ -64,7 +64,8 @@ def admin_user(request: Request, _gate: None = Depends(ip_gate), user: Any = Dep
 # ---- errors -------------------------------------------------------------------------------------
 _DENIED_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>Admin</title><link rel="stylesheet" href="/static/css/tokens.css">
+<title>Admin</title><link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/admin-static/public.css"></head><body class="pub"><main class="pub-card">
 <p class="pub-brand">Admin</p><h1>{title}</h1><p class="pub-lead">{message}</p>
 {actions}</main></body></html>"""

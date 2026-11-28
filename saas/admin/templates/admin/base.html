@@ -1,4 +1,5 @@
 <!doctype html>
+{% from "partials/marks.html" import mark %}
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -7,6 +8,8 @@
   <meta name="referrer" content="same-origin">
   <meta name="theme-color" content="#141413">
   <title>{% block title %}Admin{% endblock %} · {{ brand }}</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="{{ asset('/static/icons/icon.svg') }}" type="image/svg+xml">
   {% if tokens_css %}<link rel="stylesheet" href="{{ asset('/static/css/tokens.css') }}">{% endif %}
   <link rel="stylesheet" href="{{ asset('/admin-static/admin.css') }}">
   {% block head %}{% endblock %}
@@ -16,7 +19,7 @@
   <a class="adm-skip" href="#main">Skip to content</a>
   <header class="adm-side">
     <div class="adm-brand">
-      <span class="adm-brand-mark" aria-hidden="true"></span>
+      {{ mark() }}
       <span>{{ brand }} <em>admin</em></span>
     </div>
     <nav class="adm-nav" aria-label="Admin sections">

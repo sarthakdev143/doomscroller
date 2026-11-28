@@ -126,6 +126,21 @@ body.page-d {
   bottom: calc(var(--d-edge) + 18px);
 }
 
+/* the lockup (logo "Fall"): the mark about twice the caps' height, centred on them; raised so the name stays
+   where the plain label sat */
+.d-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -5px;
+}
+
+.d-brand svg {
+  width: 23px;
+  height: 22px;
+  flex: none;
+}
+
 /* no script: no loader; motion off: no loader either (the stills need none) */
 @media (prefers-reduced-motion: reduce) {
   .d-loader {
@@ -356,6 +371,11 @@ html[data-d="film"] .d-cue.is-on {
   .d-corner--tl {
     top: calc(var(--d-edge) + 14px);
     left: calc(var(--d-edge) + 14px);
+  }
+
+  .d-brand svg {
+    width: 21px;
+    height: 20px;
   }
 
   .d-corner--br {
