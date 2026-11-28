@@ -8,6 +8,9 @@ The direction D footage comes from two public NASA videos, cut by this product's
   inside the footage", and "Black Holes: cut results".
 - Source 2, "Eye on Neptune" (`eye_on_neptune`): "Source 2: Eye on Neptune" (vetting evidence, edits, credits).
 - The NASA licence decision ("Licence decision") covers both.
+- Source 3, "$1 vs $500,000 Plane Ticket!" by MrBeast (`mrbeast_plane`): "Source 3: MrBeast" (permission, the
+  private-source rules, edits, cut results). Not NASA material: none of the NASA rules apply to it, and its own rules
+  are stricter about where the file may go.
 
 ## Source
 
@@ -252,6 +255,48 @@ The working-copy times above are measured from the original's credit bands; re-r
   across the video.
 - Caption detector: the source has no burned-in speech captions in the kept ranges (only credits and year labels),
   so the driver keeps our captions if the detector misfires; its real verdict is logged.
+
+## Source 3: MrBeast, "$1 vs $500,000 Plane Ticket!" (`mrbeast_plane`)
+
+| | |
+|---|---|
+| Video | https://www.youtube.com/watch?v=1WEAJ-DFkHE, channel MrBeast (`UCX6OQ3DkcsbYNE6H8uQQuVA`), published 2023-04-01, 630.94 s. Found with a yt-dlp search; the video and channel ids are pinned in the edit list and checked in the job before anything downloads. |
+| Permission | **used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email.** Nothing from the email is in this repository. |
+| Credit (placeholder) | "Footage: MrBeast, used with permission", until the owner gives the wording from the email. It goes on the page beside the footage, not into the pixels: the Shorts carry no burned-in credit, so a change of wording needs no re-cut. |
+| Scope | The landing website only. |
+
+### The source never becomes public
+
+The repository is public, and so are its Actions artifacts and logs. So:
+
+- The video is downloaded only inside the job, from its public YouTube URL, by `scripts/showcase/fetch_youtube.py`
+  with the clipper's own yt-dlp options (`app.clipper.ingest._ydl_options`: H.264, the original audio ahead of dubs,
+  a JavaScript runtime and yt-dlp's official challenge solver). It checks the video id, channel id, duration and
+  audio track, and stops with exit 3 if YouTube asks the runner to sign in or prove it is not a bot: any workaround
+  (cookies, a proxy, another client) needs the owner's approval.
+- It is never uploaded, committed or cached, and neither is the working copy, the transcript or the job's own log.
+  The artifact holds only finished Shorts, posters, contact sheets and JSON (manifests, the judge's evidence, a
+  sentence outline that keeps only each sentence's first words). The scrub step's media gate deletes any video or
+  audio file longer than a clip (`--max-media-seconds`) before upload.
+- The landing film's stills use the same rules: the tile atlases and the decks' vertical faces are made and rendered
+  in one job, and only the rendered stills are uploaded (no `film-inputs` artifact for this source).
+- Shorts, stills and caption text are never committed; reviewed copies go only to the owner's gitignored
+  `content/site-previews/D/`.
+
+### What was changed before cutting (working copy)
+
+No compliance crop: the permission covers the picture as it is. Only sponsor reads and channel housekeeping are cut.
+The video has no sponsor read (checked against its captions; SponsorBlock lists none either). Times are original
+seconds; the cut points sit in the quietest moment between two sentences (the soundtrack has a music bed, so it is
+never silent), with a 30 ms audio fade either side of each join so the music does not click.
+
+| Original | Treatment | Why |
+|---|---|---|
+| 66.55-74.15 | cut | "And if you guys think this is crazy, wait until later in the video when we have the world's most expensive plane ticket on the planet." and the pilot's reply: a teaser for the long video, which is wrong in a Short |
+| 143.85-145.95 | cut | "This isn't Feastables chocolate. I want a refund.": a plug for the creator's own chocolate brand (SponsorBlock: selfpromo 143.82-145.89) |
+| 615.3-630.94 | cut | "So, if you wanna fly on the most expensive jet ... subscribe." (SponsorBlock: interaction 615.34-620.74) and the outro (620.51-630.94) |
+
+SponsorBlock's rows had no votes, so they were only hints; the boundaries come from the captions and the audio.
 
 ## Open items
 

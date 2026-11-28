@@ -1,5 +1,5 @@
 {
-  "_about": "Showcase sources for this project's website (landing direction D), cut by .github/workflows/showcase.yml. Times are seconds in the NASA original. Licences and the reasons for every cut: docs/saas/landing-d-sources.md. A source is cut only when approved is true and sha256 is pinned; every source gets a vetting pack. cut_on_push controls whether a push spends an AI run on it.",
+  "_about": "Showcase sources for this project's website (landing direction D), cut by .github/workflows/showcase.yml. Times are seconds in the original (the NASA file, or the YouTube video). Licences and the reasons for every cut: docs/saas/landing-d-sources.md. A source is cut only when approved is true and it is pinned (sha256, or a YouTube source's video and channel ids); every source gets a vetting pack. on_push (skip, vet or cut; default from the older cut_on_push) says what a push does with it.",
   "sources": {
     "black_holes": {
       "title": "Shedding Light on Black Holes",
@@ -109,6 +109,51 @@
         "run 46092113147 (fdac9f4): 1 clip. Its stat was '3,000 MILES', correct; a contact-sheet still caught the count-up animation at 1,500 and was misread as an invented number. Re-cut anyway after e155f30/3f3f975.",
         "run 46095409250 (93cb66c): 2 clips. KEEP clip_01_0_29 'Neptune's Monster Storms Revealed' (stat 3,000, card VORTEX). REJECT clip_02_30_59: ends 'right here on' - segment 3 ends before 'Earth.' because the next shot is the Stellarium chart (not licensed for commercial use)."
       ]
+    },
+    "mrbeast_plane": {
+      "title": "$1 vs $500,000 Plane Ticket!",
+      "platform": "youtube",
+      "private_source": true,
+      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only; the repository and its artifacts are public, so the source, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
+      "video_id": "1WEAJ-DFkHE",
+      "url": "https://www.youtube.com/watch?v=1WEAJ-DFkHE",
+      "channel": "MrBeast",
+      "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+      "published": "2023-04-01",
+      "duration": 630.94,
+      "permission": "used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email",
+      "credit": "Footage: MrBeast, used with permission",
+      "audio_stream": 0,
+      "crop": null,
+      "snap_to_silence": false,
+      "snap_window": 0.35,
+      "join_fade_ms": 30,
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 66.55,
+          "why": "the opening and the $1 plane up to 'That guy pays my bills. Be careful.' Drops 66.55-74.15: 'And if you guys think this is crazy, wait until later in the video when we have the world's most expensive plane ticket on the planet.' (a teaser for the long video, wrong in a Short) and the pilot's reply to it"
+        },
+        {
+          "start": 74.15,
+          "end": 143.85,
+          "why": "'Oh my god, he's coming in hot.' through the $1,000 seat to '... my own in-seat drink bar, snacks.' Drops 143.85-145.95: 'This isn't Feastables chocolate. I want a refund.' (a plug for the creator's own chocolate brand; SponsorBlock selfpromo 143.82-145.89)"
+        },
+        {
+          "start": 145.95,
+          "end": 615.3,
+          "why": "'We're getting connected to the Wi-Fi.' to '... two days of all expense paid trips to do whatever you want.' / 'No way.' Drops 615.3-630.94: 'So, if you wanna fly on the most expensive jet ... subscribe.' (SponsorBlock interaction 615.34-620.74) and the outro (620.51-630.94)"
+        }
+      ],
+      "expected_duration": 605.6,
+      "dark_joins": false,
+      "approved": true,
+      "on_push": "vet",
+      "count": 8,
+      "max_clip_seconds": 45,
+      "broll": false,
+      "broll_why": "the source's own picture is the subject (the people on the planes); a stock cutaway would replace them",
+      "caption_detector_override": false
     }
   }
 }

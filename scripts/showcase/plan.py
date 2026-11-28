@@ -3,10 +3,14 @@
     python scripts/showcase/plan.py --source-id black_holes [--event push|workflow_dispatch]
                                     [--dispatch-source all|<id>] [--vet-only true|false]
 
-Outputs (to $GITHUB_OUTPUT on Actions): selected, run_cut, and the source's url, captions_url, sha256, bytes,
-title, count, max_clip_seconds, caption_override. A source is cut only when it is approved, its sha256 is
-pinned and the trigger asks for it (dispatch without vet_only, or a push with cut_on_push). Every selected
-source still gets the vetting pack. No secrets are read here.
+Outputs (to $GITHUB_OUTPUT on Actions): selected, run_cut, and the source's platform, private, url, captions_url,
+sha256, bytes, title, count, max_clip_seconds, caption_override, broll. A source is cut only when it is approved,
+pinned (its sha256, or for a YouTube source its video and channel ids: a YouTube download is muxed on the runner,
+so its bytes are not stable) and the trigger asks for it. Every selected source still gets the vetting pack.
+
+On a push, a source's ``on_push`` says what to do: "skip", "vet" or "cut" (without it, "cut" when the older
+``cut_on_push`` is true, else "vet"). A YouTube source should normally say "skip": every download from a runner
+risks YouTube's bot check. No secrets are read here.
 """
 from __future__ import annotations
 
@@ -35,30 +39,41 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"unknown source id {args.source_id!r}; known: {', '.join(sources)}")
     src = sources[args.source_id]
     wanted = (args.dispatch_source or "all").strip()
-    selected = args.event != "workflow_dispatch" or wanted in ("all", args.source_id)
     vet_only = args.vet_only.strip().lower() == "true"
-    asked = (not vet_only) if args.event == "workflow_dispatch" else bool(src.get("cut_on_push"))
+    on_push = src.get("on_push") or ("cut" if src.get("cut_on_push") else "vet")
+    if on_push not in ("skip", "vet", "cut"):
+        raise SystemExit(f"{args.source_id}: on_push must be skip, vet or cut, not {on_push!r}")
+    if args.event == "workflow_dispatch":
+        selected = wanted in ("all", args.source_id)
+        asked = not vet_only
+    else:
+        selected = on_push != "skip"
+        asked = on_push == "cut"
     approved = bool(src.get("approved"))
-    pinned = bool(src.get("sha256"))
+    youtube = src.get("platform") == "youtube"
+    pinned = bool(src.get("video_id") and src.get("channel_id")) if youtube else bool(src.get("sha256"))
     run_cut = selected and asked and approved and pinned
 
     if not selected:
-        reason = f"not selected (dispatch asked for {wanted})"
+        reason = (f"not selected (dispatch asked for {wanted})" if args.event == "workflow_dispatch"
+                  else "not selected (on_push is skip)")
     elif run_cut:
         reason = "vetting pack, then cut"
     elif not approved:
         reason = "vetting pack only: not approved in the edit list yet"
     elif not pinned:
-        reason = "vetting pack only: sha256 not pinned in the edit list"
+        reason = "vetting pack only: " + ("video and channel ids" if youtube else "sha256") + " not pinned"
     else:
         reason = "vetting pack only: " + ("dispatch asked for vet_only" if args.event == "workflow_dispatch"
-                                          else "cut_on_push is false for this source")
+                                          else "on_push is vet for this source")
     print(f"[plan] {args.source_id}: {reason}")
     if src.get("open_items") and not approved:
         for item in src["open_items"]:
             print(f"[plan]   open: {item}")
     github_output(
-        selected=selected, run_cut=run_cut, url=src["url"], captions_url=src.get("captions_url") or "",
+        selected=selected, run_cut=run_cut, platform=src.get("platform") or "nasa",
+        private=bool(src.get("private_source")), broll=src.get("broll", True), url=src["url"],
+        captions_url=src.get("captions_url") or "",
         sha256=src.get("sha256") or "", bytes=src.get("bytes") or "", title=src["title"],
         count=int(src.get("count", 8)), max_clip_seconds=int(src.get("max_clip_seconds", 45)),
         caption_override=bool(src.get("caption_detector_override")),

@@ -103,11 +103,20 @@ def build(src_doc: dict, src_path: Path, plan: dict, out: Path) -> None:
     if output and (int(output["w"]) % 2 or int(output["h"]) % 2):
         raise SystemExit("output size must be even")
     parts, labels = [], []
+    # Over a music bed a join is never silent, so a hard audio cut clicks; a few ms of fade either side of each join
+    # removes the click without changing any timing (the edit list's join_fade_ms; none for narration-only sources).
+    fade = float(src_doc.get("join_fade_ms") or 0) / 1000
+    last = len(plan["segments"]) - 1
     for i, seg in enumerate(plan["segments"]):
         a, b = seg["orig_start"], seg["orig_end"]
         extra = _segment_filters(src_doc["segments"][i], width, height, output)
         parts.append(f"[0:v]trim=start={a}:end={b},setpts=PTS-STARTPTS{extra}[v{i}]")
-        parts.append(f"[0:a:{audio}]atrim=start={a}:end={b},asetpts=PTS-STARTPTS[a{i}]")
+        afades = ""
+        if fade and i > 0:
+            afades += f",afade=t=in:st=0:d={fade}"
+        if fade and i < last:
+            afades += f",afade=t=out:st={max(0.0, b - a - fade):.3f}:d={fade}"
+        parts.append(f"[0:a:{audio}]atrim=start={a}:end={b},asetpts=PTS-STARTPTS{afades}[a{i}]")
         labels.append(f"[v{i}][a{i}]")
     graph = ";".join(parts) + ";" + "".join(labels) + f"concat=n={len(labels)}:v=1:a=1[v][a]"
     crop = src_doc.get("crop")
