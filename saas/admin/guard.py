@@ -54,7 +54,7 @@ def ip_gate(request: Request) -> None:
 
 def admin_user(request: Request, _gate: None = Depends(ip_gate), user: Any = Depends(require_admin)) -> Any:
     if user is None or getattr(user, "role", None) != "admin":
-        raise AdminDenied(403, "forbidden", "Admins only.")
+        raise AdminDenied(403, "forbidden", "Sign in with an admin account.")
     if getattr(user, "status", "active") not in ("active", None):
         raise AdminDenied(403, "forbidden", "This admin account is not active.")
     request.state.admin = user
@@ -115,7 +115,7 @@ def denied_response(request: Request, status: int, code: str, message: str) -> R
         return Response(status_code=303, headers={"Location": "/login?next=/admin"})
     import html
 
-    title = "Two-factor needed" if code == "mfa_required" else "Admins only"
+    title = "Two-factor needed." if code == "mfa_required" else "Admins only."
     return HTMLResponse(_DENIED_HTML.format(title=title, message=html.escape(message),
                                             actions=_ACTIONS.get(code, _DEFAULT_ACTIONS)), status_code=status)
 

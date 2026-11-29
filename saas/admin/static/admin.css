@@ -986,20 +986,25 @@ a.adm-stat:hover .adm-stat-value {
     overflow-wrap: anywhere;
   }
 
+  /* the column's name sits beside the cell's content, which flows as it does in a table (a status and its invite
+     code stay together, not one per grid cell with the second under the name) */
   .adm-table td[data-label] {
-    display: grid;
-    grid-template-columns: 6.5rem minmax(0, 1fr);
-    gap: 12px;
+    position: relative;
+    padding-left: calc(6.5rem + 12px);
   }
 
   .adm-table td[data-label]::before {
     content: attr(data-label);
+    position: absolute;
+    left: 0;
+    width: 6.5rem;
     color: var(--ink-3);
     font-size: 12px;
     line-height: 1.6;
   }
 
-  .adm-table td:empty {
+  .adm-table td:empty,
+  .adm-table td[data-empty] {
     display: none;
   }
 }
@@ -1041,19 +1046,22 @@ a.adm-stat:hover .adm-stat-value {
 }
 
 .adm-table-wrap[data-stack] .adm-table td[data-label] {
-  display: grid;
-  grid-template-columns: 8rem minmax(0, 1fr);
-  gap: 16px;
+  position: relative;
+  padding-left: calc(8rem + 16px);
 }
 
 .adm-table-wrap[data-stack] .adm-table td[data-label]::before {
   content: attr(data-label);
+  position: absolute;
+  left: 0;
+  width: 8rem;
   color: var(--ink-3);
   font-size: 12px;
   line-height: 1.6;
 }
 
-.adm-table-wrap[data-stack] .adm-table td:empty {
+.adm-table-wrap[data-stack] .adm-table td:empty,
+.adm-table-wrap[data-stack] .adm-table td[data-empty] {
   display: none;
 }
 

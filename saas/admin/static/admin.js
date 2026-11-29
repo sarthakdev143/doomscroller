@@ -182,6 +182,9 @@
       Array.prototype.forEach.call(tr.children, function (td) {
         var span = Number(td.getAttribute('colspan')) || 1;
         if (span === 1 && heads[i] && !td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i]);
+        // nothing to show (only whitespace): a stacked row leaves its name out rather than print it over a blank
+        if (!td.textContent.trim() && !td.querySelector('button, a, img, input, svg')) td.setAttribute('data-empty', '');
+        else td.removeAttribute('data-empty');
         i += span;
       });
     });

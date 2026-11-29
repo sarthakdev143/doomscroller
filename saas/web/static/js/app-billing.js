@@ -230,7 +230,8 @@ async function loadLedger(reset = false) {
       const what = el("td", { class: "t-what" }, label);
       const note = ledgerNote(e.note, label);
       if (note) what.append(el("span", { class: "table__note", text: note }));
-      if (e.job_id) what.append(" ", el("a", { href: `/app/jobs/${encodeURIComponent(e.job_id)}`, "data-track": "billing-ledger-job", class: "small", text: "Job" }));
+      // the job link on a line of its own, whether or not a note sits above it ("Set aside for a job Job" otherwise)
+      if (e.job_id) what.append(el("span", { class: "table__note" }, el("a", { href: `/app/jobs/${encodeURIComponent(e.job_id)}`, "data-track": "billing-ledger-job", class: "small", text: "Job" })));
       const free = [e.free_shorts ? `${signed(e.free_shorts)} Shorts` : "", e.free_minutes ? `${signed(e.free_minutes)} min` : ""].filter(Boolean).join(" · ");
       body.append(el("tr", {},
         el("td", { class: "t-when", text: dateTime(e.created_at) }), what,
