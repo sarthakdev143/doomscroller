@@ -226,6 +226,8 @@ class Settings(BaseSettings):
     # Finished clips skip review and go straight to the publish queue.
     clip_auto_queue: bool = False
     clip_font: str = ""
+    # The word-caption look (app/clipper/caption_styles.py): bold, minimal, karaoke, pop, boxed or twotone.
+    clip_caption_style: str = "bold"
     clip_ai_timeout_sec: int = 240
     # Where the clipper's AI calls go. "cli" (default) uses the local OpenCode CLI with the Claude CLI as the
     # fallback, on whatever accounts they are logged in to. "api" calls an HTTP API instead, for hosts with no

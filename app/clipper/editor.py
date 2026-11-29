@@ -50,7 +50,7 @@ MANIFEST_VERSION = 1
 EXCERPT_PAD_SEC = 2.0
 _KIND_SOUNDS = (IMPACT, POP, WHOOSH, NO_SOUND)
 # Settings the render reads, kept so a later re-render looks like the first one.
-_RENDER_SETTINGS = ("clip_backdrop_blur", "clip_layout", "clip_loop_ending", "clip_music_db",
+_RENDER_SETTINGS = ("clip_backdrop_blur", "clip_caption_style", "clip_layout", "clip_loop_ending", "clip_music_db",
                     "clip_music_synth_fallback", "clip_silence_gap_sec", "clip_sfx")
 # Limits the spec is held to.
 MAX_CAPTION_CHARS = 40
@@ -65,7 +65,7 @@ MUSIC_DB_RANGE = (-30.0, -6.0)
 _MEME_SEC_RANGE, _LOGO_SCALE_RANGE, _MUSIC_DB_RANGE = MEME_SEC_RANGE, LOGO_SCALE_RANGE, MUSIC_DB_RANGE
 _SPEC_SHAPE = {
     "trim": {"start_s", "end_s"},
-    "captions": {"enabled", "edits"},
+    "captions": {"enabled", "edits", "style"},
     "hook": {"enabled", "text"},
     "logo": {"enabled", "position", "scale"},
     "memes": None,
@@ -378,7 +378,13 @@ def validate_spec(spec: object, manifest: dict, available_ids: Sequence[str]) ->
                     _fail(f"captions.edits[{n}].i is not a caption word of this clip")
                 edits[index] = _text(item.get("text"), f"captions.edits[{n}].text", MAX_CAPTION_CHARS)
             checked["edits"] = edits
-        elif key == "hook" and "text" in part:
+        if key == "captions" and "style" in part:
+            from .caption_styles import NAMES
+
+            if part["style"] not in NAMES:
+                _fail(f"captions.style must be one of {', '.join(NAMES)}")
+            checked["style"] = part["style"]
+        if key == "hook" and "text" in part:
             checked["text"] = _text(part["text"], "hook.text", MAX_HOOK_CHARS, allow_empty=True)
         elif key == "logo":
             if "position" in part:
@@ -617,13 +623,15 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
         cache = (Path(cache_dir).expanduser().resolve() if cache_dir
                  else Path(scratch.enter_context(tempfile.TemporaryDirectory(prefix="rerender_"))))
         return _render(manifest, manifest_path, excerpt, edit, moment, source_words, out_path, cache,
+                       caption_style=spec.get("captions", {}).get("style"),
                        timed=timed, captions_on=captions_on, summary=summary, logo=logo, logo_spec=logo_spec,
                        watermark=watermark, music_spec=music_spec, music_on=music_on, track=track, sfx_on=sfx_on,
                        sting=sting, sfx_pack_dir=sfx_pack_dir, music_dir=music_dir, report=report)
 
 
 def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[EditPlan], moment: Moment,
-            source_words: list[Word], out_path: Path, cache: Path, *, timed: bool, captions_on: bool, summary: bool,
+            source_words: list[Word], out_path: Path, cache: Path, *, caption_style: Optional[str] = None,
+            timed: bool, captions_on: bool, summary: bool,
             logo: str, logo_spec: dict, watermark: str, music_spec: dict, music_on: bool, track: Optional[str],
             sfx_on: bool, sting: Optional[str], sfx_pack_dir: Optional[Path], music_dir: Optional[Path],
             report: Callable[[str, float], None]) -> dict:
@@ -642,6 +650,8 @@ def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[Ed
     })
     if "volume_db" in music_spec:
         values["clip_music_db"] = music_spec["volume_db"]
+    if caption_style:
+        values["clip_caption_style"] = caption_style
     with standalone._lock, standalone._overrides(values), standalone._meter() as meter:
         if music_on and track is None:
             from . import music as music_mod
