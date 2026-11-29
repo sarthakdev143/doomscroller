@@ -6,17 +6,19 @@ import logging
 import os
 import re
 import shutil
+import threading
 import time
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app.config import settings
 from app.logging_config import scrub_secrets
 from app.scrapers.yt_dlp_scraper import YtDlpScraper
 
-from . import metering
+from . import metering, netguard
 from .media import content_id
 
 log = logging.getLogger(__name__)
@@ -220,6 +222,25 @@ def _validate_single_video(info: Optional[dict]) -> dict:
     return info
 
 
+_customer = threading.local()
+
+
+@contextmanager
+def customer_source() -> Iterator[None]:
+    """Fetch links inside this block as a customer's (app.clipper.standalone, i.e. the SaaS): only the supported
+    platforms' extractors run, and no connection may reach a non-public address (app.clipper.netguard), because
+    this runs on the owner's machine and a customer's link must never reach its loopback services or LAN."""
+    _customer.depth = getattr(_customer, "depth", 0) + 1
+    try:
+        yield
+    finally:
+        _customer.depth -= 1
+
+
+def _for_customer() -> bool:
+    return getattr(_customer, "depth", 0) > 0
+
+
 def _from_url(url: str) -> SourceVideo:
     import yt_dlp
 
@@ -229,9 +250,13 @@ def _from_url(url: str) -> SourceVideo:
     # Look before downloading: noplaylist only covers watch?v=...&list= links, so a
     # channel link would otherwise download every video before being refused.
     options = {**_ydl_options(out_dir), "extract_flat": "in_playlist", "playlist_items": "1"}
+    customer = _for_customer()
+    if customer:
+        options["allowed_extractors"] = netguard.extractors_for(url)
+    guard = netguard.public_only(allow=[options.get("proxy")]) if customer else nullcontext()
     started = time.monotonic()
     try:
-        with yt_dlp.YoutubeDL(options) as ydl:
+        with guard, yt_dlp.YoutubeDL(options) as ydl:
             info = _validate_single_video(ydl.extract_info(url, download=False))
             info = _validate_single_video(ydl.process_ie_result(info, download=True))
     except IngestError:
