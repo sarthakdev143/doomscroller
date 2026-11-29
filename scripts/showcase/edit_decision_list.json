@@ -275,7 +275,9 @@
           "faults": [
             "captions disagree with the owner's own (Deepgram) transcript in three places, and only a listen settles which is right: 'At this point, y'all got to survive' / owner 'One of y'all gotta survive' (about 7.5 s); 'Come on, babe' / 'Hold on, babe' (about 12.8 s); 'Oh my god, serious, I can't look' / 'I'm serious. I can't work.' (about 21 s)",
             "caption grab at 15.14 s shows 'THREE,' where 'countdown' was expected: one word ahead, 7 of 8 grabs on the word (cut before the Whisper timing fix)"
-          ]
+          ],
+          "status": "dropped",
+          "dropped_why": "refine evidence (run 46255363549): Deepgram and Whisper large-v3 agree on no alternative for the disputed words ('At this point' -> 'One of' / 'You all'), both hear 'ball' where the picture is a mechanical bull, and the ride's captions ('serious, I can't look' twice) are confirmed by neither (crowd noise). Its captions cannot be verified, so it is not clean; mrbeast_6c_b replaces it"
         },
         {
           "run": "46242384501",
@@ -334,6 +336,57 @@
           "why": "'But, you see, that plane actually leaves in two weeks' has no antecedent (the edit dropped the line that introduces the plane); set-up only, 13.8 s"
         }
       ]
+    },
+    "mrbeast_6c_b": {
+      "title": "Drive Around Earth In Lamborghini, Keep It!",
+      "platform": "release",
+      "private_source": true,
+      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only. The source is the owner's own copy, encrypted (AES-256-CBC, PBKDF2, 200000 iterations) as an asset of this repository's release showcase-src-mrbeast and decrypted on the runner with the SHOWCASE_SOURCE_KEY secret. The decrypted file, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
+      "url": "https://www.youtube.com/watch?v=6C-xmYnZ_Rc",
+      "url_note": "provenance only: the job never downloads from YouTube",
+      "video_id": "6C-xmYnZ_Rc",
+      "channel": "MrBeast",
+      "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+      "published": "2026-11-28",
+      "release_tag": "showcase-src-mrbeast",
+      "release_asset": "mrbeast_6C-xmYnZ_Rc.mp4.enc",
+      "encrypted_bytes": 438634704,
+      "sha256": "0d4a331c0e1f9fb9f46be26ce3667c8ba32464c2b378d7002bf7d477adda0629",
+      "bytes": 438634686,
+      "duration": 2979.09,
+      "language": "en",
+      "permission": "used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email",
+      "credit": "Footage: MrBeast, used with permission",
+      "audio_stream": 0,
+      "crop": null,
+      "snap_to_silence": false,
+      "snap_window": 0.35,
+      "join_fade_ms": 30,
+      "dark_joins": false,
+      "approved": true,
+      "on_push": "cut",
+      "count": 4,
+      "max_clip_seconds": 45,
+      "broll": false,
+      "broll_why": "the source's own picture is the subject (the couple, the car, the challenges); a stock cutaway would replace them",
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the video's on-screen text is titles and graphics, not running speech captions; a false positive would strip our captions from every clip, and scene 4 of the page is 'Every word, captioned'. The detector's real verdict is still logged to already_captioned_verdict.json, and the judge's caption grabs show any double captions",
+      "fast_vet": true,
+      "fast_vet_why": "50 minutes of 720p: the vetting pack's whole-source sheets decode keyframes only",
+      "snap": "quiet",
+      "snap_why": "the window's edges come from the owner's transcript gaps; the rebuild snaps them to the quietest moment within 0.35 s (4 dB dip or the job stops before any AI call)",
+      "segments": [
+        {
+          "start": 858.925,
+          "end": 1034.1,
+          "why": "'We are in Chicago now.' through the stadium baseball catch, the drive through Texas and the state trooper stop, to 'Are we there yet? / No.' Ends in the 1.2 s gap before 'This is Texas, baby.'"
+        }
+      ],
+      "expected_duration": 175.175,
+      "stt": "deepgram",
+      "stt_why": "Deepgram is the product's default speech-to-text; on this video Groq's Whisper turbo mis-heard words in three kept captions (refine evidence run 46255363549), Deepgram matched a second engine more often",
+      "purpose": "a third clean Short for the landing page: the trooper stop is a self-contained story in clear speech. mrbeast_6c's working copy (and the film) are unchanged",
+      "run_history": []
     }
   }
 }

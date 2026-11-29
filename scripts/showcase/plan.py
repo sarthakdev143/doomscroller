@@ -5,7 +5,8 @@
 
 Outputs (to $GITHUB_OUTPUT on Actions): selected, run_cut, and the source's platform ("nasa" or "release": an
 encrypted asset on this repository's release), private, url, captions_url, release_tag, release_asset,
-encrypted_bytes, sha256, bytes, title, count, max_clip_seconds, caption_override, broll. A source is cut only when
+encrypted_bytes, sha256, bytes, title, count, max_clip_seconds, caption_override, broll, stt (the cut's
+speech-to-text: "openai_compatible", Groq's Whisper, unless the source says "deepgram"). A source is cut only when
 it is approved, its sha256 is pinned and the trigger asks for it. Every selected source still gets the vetting pack.
 
 On a push, a source's ``on_push`` says what to do: "skip", "vet" or "cut" (without it, "cut" when the older
@@ -73,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     github_output(
         selected=selected, run_cut=run_cut, platform=src.get("platform") or "nasa",
         private=bool(src.get("private_source")), broll=src.get("broll", True), url=src["url"],
+        stt=src.get("stt") or "openai_compatible",
         captions_url=src.get("captions_url") or "", release_tag=src.get("release_tag") or "",
         release_asset=src.get("release_asset") or "", encrypted_bytes=src.get("encrypted_bytes") or "",
         sha256=src.get("sha256") or "", bytes=src.get("bytes") or "", title=src["title"],

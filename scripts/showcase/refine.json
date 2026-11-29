@@ -6,7 +6,7 @@
   "marked rerender with their caption edits; 'skip' does nothing. A caption word changes only where two independent",
   "sources agree against it; each decision is recorded here and in the owner's kept.json."
  ],
- "on_push": "evidence",
+ "on_push": "rerender",
  "source_id": "mrbeast_6c",
  "clips": [
   {
@@ -28,7 +28,9 @@
      1132.2
     ]
    ],
-   "working_copy_note": "run 46239937891's own working copy (its snapped plan.json), not today's pinned one"
+   "working_copy_note": "run 46239937891's own working copy (its snapped plan.json), not today's pinned one",
+   "rerender": false,
+   "why": "dropped: its captions cannot be verified (see the edit list's mrbeast_6c kept entry)"
   },
   {
    "name": "02_grocery_10000_calories",
@@ -56,7 +58,23 @@
      1262.14,
      1307.325
     ]
-   ]
+   ],
+   "rerender": true,
+   "edits": [
+    {
+     "i": 57,
+     "text": "I can"
+    },
+    {
+     "i": 58,
+     "text": "make"
+    },
+    {
+     "i": 61,
+     "text": "it's"
+    }
+   ],
+   "why": "evidence run 46255363549: 'I'm having' -> 'I can make' (Deepgram and Whisper large-v3 both); 'is' -> \"it's\" (Deepgram, on the excerpt and in the owner's full transcript, and run 46239937891's own transcript of the same line; Whisper large-v3 heard \"that's\": all three reject 'is'). Not changed: 'Mmm.' and 'Oh,' (both engines omit them, but they are interjections and the editor cannot delete a caption word), 'from'/'in', 'want to'/'wanna', '130'/'One thirty' (no agreement or style only)"
   },
   {
    "name": "03_lambo_to_china",
@@ -84,7 +102,9 @@
      1262.14,
      1307.325
     ]
-   ]
+   ],
+   "rerender": false,
+   "why": "clean: no two sources agree against any caption word (only 'All right'/'Alright', 'freaking'/'freakin')"
   }
  ]
 }

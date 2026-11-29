@@ -34,7 +34,7 @@ on:
       source:
         description: Source to process
         type: choice
-        options: [all, mrbeast_6c, mrbeast_plane, black_holes, eye_on_neptune]
+        options: [all, mrbeast_6c, mrbeast_6c_b, mrbeast_plane, black_holes, eye_on_neptune]
         default: all
       vet_only:
         description: Only build the vetting pack (no AI calls, no secrets needed)
@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       max-parallel: 1  # one AI run at a time on a free tier
       matrix:
-        source: [mrbeast_6c, mrbeast_plane, black_holes, eye_on_neptune]
+        source: [mrbeast_6c, mrbeast_6c_b, mrbeast_plane, black_holes, eye_on_neptune]
     env:
       SOURCE_ID: ${{ matrix.source }}
       DOOMSCROLLER_ENV_FILE: ""
@@ -234,6 +234,7 @@ jobs:
           MAX_CLIP_SECONDS: ${{ steps.plan.outputs.max_clip_seconds }}
           CAPTION_OVERRIDE: ${{ steps.plan.outputs.caption_override }}
           BROLL: ${{ steps.plan.outputs.broll }}
+          CLIP_STT_PROVIDER: ${{ steps.plan.outputs.stt }}
         run: |
           flags=""
           if [ "$CAPTION_OVERRIDE" = "true" ]; then flags="--caption-detector-override"; fi
