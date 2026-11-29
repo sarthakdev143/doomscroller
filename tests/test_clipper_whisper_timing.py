@@ -85,9 +85,9 @@ def test_a_timeline_whisper_put_early_is_moved_onto_the_voice():
     ends, starts = _pause_edges(words, words, active)
     assert np.median(starts) < -0.25 and np.median(ends) < -0.18  # as recorded: captions ahead, word ends clipped
     assert _speech_cut(words, active) > 2.0  # 2.33s of speech in 15 places, cut at word ends Whisper put early
-    assert whisper_stt.timing_offset(whisper_stt.in_order(words), active) == pytest.approx(0.22, abs=0.02)
+    assert whisper_stt.timing_offset(whisper_stt.in_order(words), active) == pytest.approx(0.24, abs=0.02)
     fitted, shift = whisper_stt.align_to_speech(words, active)
-    assert shift == pytest.approx(0.22, abs=0.02)
+    assert shift == pytest.approx(0.24, abs=0.02)
     ends, starts = _pause_edges(fitted, words, active)
     assert abs(np.median(starts)) <= 0.06
     assert not [e for e in ends if e < -0.10], "a word still ends before its sound does"
@@ -96,7 +96,8 @@ def test_a_timeline_whisper_put_early_is_moved_onto_the_voice():
     # noise-like) and the voice comes in at 65.10s, where Whisper's own time plus the shift puts it. The shift did
     # not make it late, so it is not pulled back over the breath, and the cut drops only that breath.
     myth = next(w for w in fitted if w.text == "Myth" and w.start > 60)
-    assert [round(s, 2) for s in starts if s > 0.06] == [0.28] and myth.start == pytest.approx(65.117, abs=0.01)
+    late = [s for s in starts if s > 0.06]
+    assert len(late) == 1 and late[0] == pytest.approx(0.3, abs=0.03) and 65.10 <= myth.start <= 65.16
     assert _speech_cut(fitted, active) == pytest.approx(0.23, abs=0.02)
     assert [w.text for w in fitted] == [w.text for w in words]
 
@@ -105,7 +106,7 @@ def test_the_offset_holds_across_the_file_so_half_of_it_predicts_the_other_half(
     words, active = _recorded("black_holes")
     first = whisper_stt.timing_offset(whisper_stt.in_order([w for w in words if w.end < 62.5]), active)
     second = whisper_stt.timing_offset(whisper_stt.in_order([w for w in words if w.start >= 62.5]), active)
-    assert first == pytest.approx(0.21, abs=0.03) and second == pytest.approx(0.24, abs=0.03)
+    assert first == pytest.approx(0.21, abs=0.03) and second == pytest.approx(0.25, abs=0.03)
 
 
 def test_a_timeline_already_on_the_voice_is_not_shifted_and_its_edges_only_move_outward():
@@ -170,6 +171,46 @@ def test_no_offset_is_guessed_from_too_little_evidence_or_halves_that_disagree()
     assert whisper_stt.timing_offset(early[:10] + on_time[10:], active) == 0.0
     far, active = _early_words(1.2)  # a second out is not a timing offset: leave it to the trim
     assert abs(whisper_stt.timing_offset(far, active)) <= whisper_stt._SHIFT_LATER_SEC
+
+
+@pytest.mark.parametrize("early_end,stretch", [(0.05, 0.3), (0.05, 0.4), (0.08, 0.35), (0.0, 0.45)])
+def test_words_stretched_back_over_a_pause_are_no_offset_so_an_on_time_transcript_stays_on_time(early_end, stretch):
+    """Whisper often starts the word after a pause early, over the pause, while every other word is on time. Only the
+    start edges move, so the edges disagree and there is no shift: shifting made every on-time word late (review)."""
+    words, spans = [], []
+    for n in range(10):
+        a = 0.5 + n * 2.2
+        spans.append((a, a + 1.6))
+        for k in range(4):
+            start, end = a + k * 0.4, a + (k + 1) * 0.4
+            words.append(Word(f"w{n}_{k}", start - (stretch if k == 0 and n else 0.0),
+                              end - (early_end if k == 3 else 0.0)))
+    active = _mask(0.5 + 10 * 2.2 + 1.0, *spans)
+    assert whisper_stt.timing_offset(whisper_stt.in_order(words), active) == 0.0
+    fitted, shift = whisper_stt.align_to_speech(words, active)
+    middle = [(a.start, b.start) for a, b in zip(words, fitted) if a.text.endswith(("_1", "_2"))]
+    assert shift == 0.0 and all(abs(a - b) < 1e-6 for a, b in middle)
+
+
+def test_long_runs_of_speech_are_fitted_in_well_under_a_second():
+    """Finding the run around each word used to walk along it: ~12s a window on 60s runs, ~58s on 300s runs."""
+    import time
+    active = np.ones(60000, dtype=bool)
+    for k in range(1, 10):
+        active[k * 6000:k * 6000 + 30] = False
+    words = [Word(f"w{i}", i * 0.4, i * 0.4 + 0.4) for i in range(1500)]
+    began = time.perf_counter()
+    whisper_stt.snap_to_pauses(words, active, shift=0.2)
+    whisper_stt.align_to_speech(words, active)
+    assert time.perf_counter() - began < 2.0
+
+
+def test_no_word_is_squeezed_to_nothing_against_the_end_of_the_window():
+    moved = whisper_stt.shifted([Word("a", 9.0, 9.5), Word("b", 9.9, 10.2), Word("c", 10.3, 10.6)], 0.3, 0.0, 10.0)
+    assert all(w.end - w.start >= whisper_stt._MIN_WORD_SEC - 1e-9 for w in moved[:2])
+    assert moved[-1].end <= 10.0 and all(b.start >= a.end - 1e-9 for a, b in zip(moved, moved[1:]))
+    fitted, _ = whisper_stt.align_to_speech([Word("x", 0.5, 1.0), Word("y", 5.9, 6.4)], _mask(6, (0.5, 1.0)), end=6.0)
+    assert fitted[-1].end <= 6.0 and fitted[-1].end - fitted[-1].start >= whisper_stt._MIN_WORD_SEC - 1e-9
 
 
 def test_an_edge_left_short_of_a_pause_moves_out_to_it_and_never_past_a_neighbour():

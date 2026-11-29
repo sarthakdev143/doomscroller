@@ -89,8 +89,8 @@ def test_asking_again_keeps_every_rule_the_first_ask_had(monkeypatch):
     assert len([p for p in fake.prompts if p.startswith("You choose")]) == 2
 
 
-def test_an_outcome_already_told_by_another_clip_leaves_the_new_pick_as_it_was(monkeypatch):
-    """Extending a second-ask pick into a kept clip's sentences would get it dropped for repeating them."""
+def test_a_pick_whose_outcome_another_clip_already_tells_is_dropped_as_unfinished(monkeypatch, caplog):
+    """Extended, it would repeat the other clip; as picked, it would end before its outcome. Neither ships."""
     words = _neptune()
     prompts = []
 
@@ -104,10 +104,10 @@ def test_an_outcome_already_told_by_another_clip_leaves_the_new_pick_as_it_was(m
         return {"clips": [_clip(0, 2, 92, "Storms"), _clip(5, 5, 80, "Seasons")]}
 
     monkeypatch.setattr(ai, "ask_json", fake)
-    sentences = build_sentences(words)
-    got = moments.pick_speech(words, _signals(), count=4, min_score=75.0, min_sec=12, max_sec=45, target_sec=26)
-    assert [m.title for m in got] == ["Storms", "Seasons", "Hubble Watches Neptune"]
-    assert got[2].end <= sentences[5].start  # as picked: sentences 3-4, not extended over "Seasons"
+    with caplog.at_level(logging.INFO, logger="app.clipper.moments"):
+        got = moments.pick_speech(words, _signals(), count=4, min_score=75.0, min_sec=12, max_sec=45, target_sec=26)
+    assert [m.title for m in got] == ["Storms", "Seasons"]
+    assert any("1 unfinished: its outcome is in another clip" in r.getMessage() for r in caplog.records)
 
 
 def test_the_asks_stop_after_two_more(monkeypatch):

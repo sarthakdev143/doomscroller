@@ -447,6 +447,9 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
         if min_score > 0 and score < min_score:
             dropped("under the score floor")
             continue
+        if clip.get("_unfinished"):
+            dropped("unfinished: its outcome is in another clip")
+            continue
         if not 0 <= first <= last < len(sentences):
             dropped("not real sentence numbers")
             continue
@@ -585,8 +588,11 @@ def _complete_payoffs(reply: dict | None, sentences: Sequence[Sentence], words: 
             continue
         if any(clashes(Moment(sentences[i].start, sentences[i].end), other)
                for i in range(last + 1, wanted + 1) for other in used):
-            # Another clip already tells that part, and the extended clip would be dropped for repeating it.
-            log.info("moments: clip %d's outcome (sentence %d) is already in another clip; kept as picked", key, wanted)
+            # Another clip already tells how it ends: extended, this clip would repeat that one, and as picked it
+            # would end before its outcome, which the picking rules never allow. So it is not cut at all.
+            log.info("moments: clip %d's outcome (sentence %d) is already in another clip; dropped as unfinished",
+                     key, wanted)
+            clips[key]["_unfinished"] = True
             continue
         picked_dur = _spoken_length(first, last, sentences, words, limit)
         extended_dur = _spoken_length(first, wanted, sentences, words, limit)

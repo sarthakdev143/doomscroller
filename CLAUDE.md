@@ -312,7 +312,8 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   two takes on one story, the dedupe keeps one, and the sentences the other covered were never offered again (Eye on
   Neptune cut 1 of its 2 possible clips that way). While fewer than `count` are found and an unused run of sentences in
   one passage holds `min_sec` of speech (`_room_left`), the AI is asked again, at most twice, with the taken sentences
-  named; floor, whole sentences, payoff check and limits are unchanged, and an ask that adds nothing stops it. Each
+  named; floor, whole sentences, payoff check and limits are unchanged, and an ask that adds nothing stops it. A pick
+  whose outcome another clip already tells is dropped as unfinished (extended it would repeat that clip). Each
   ask logs how many clips were proposed and why each dropped one was. Expect few clips from a short source: the full
   set of non-overlapping whole-sentence 15-45s clips was 5 on a 125s narration and 2 on a 59s one.
 - **Claude is the fallback** (`ai.py`). When OpenCode fails or times out, the call goes to the `claude` CLI and
@@ -408,10 +409,12 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   set, does the same for the channel.
 - **Memes.** Memes go only on reaction beats the edit pass marks by meaning (`reactions`, a mood from
   `reactions.py`), at most one per 20s; Hindi clean-vlog edits get `mark_reactions`, never fixed points. Each mood is
-  defined by what the line itself must be (`reactions.GUIDE`, in both marking prompts), and when memes are on every
-  mark is checked once more on its own (`edit._confirmed_reactions`, one call per clip with marks): only the marks
-  that check keeps get a meme, and no answer means no meme, because one pass alone put a "mind blown" GIF on a fact
-  about cabbage. An interesting fact, a number or a definition gets no reaction. Each meme
+  defined by what the line itself must be (`reactions.GUIDE`, in both marking prompts), and when a meme is about to
+  be placed (in `attach_memes`, so never with memes off or no meme library) each new mark is checked once more on its
+  own (`edit._check_reactions`, one call per clip): only marks that check keeps get a meme (`Reaction.meme`), and no
+  answer means no meme, because one pass alone put a "mind blown" GIF on a fact about cabbage. Every mark stays on the
+  plan whatever the check says: marks also keep stock footage off the speaker's moments, and dropping the rejected
+  ones let a cutaway cover a punchline. An interesting fact, a number or a definition gets no reaction. Each meme
   searches its mood and skips memes this job or the last 30 placed memes used (`content/meme_history.json`, identity =
   canonical id plus content hash). A small pool means fewer memes, never a repeat. Every meme carries sound: its own
   audio, else a mood-matched pack sting (`sfx.mood_sting`), else a synthesised hit, at half peak under the voice. Clips
@@ -432,19 +435,27 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   Never "fix" such a line by deleting a key that fails a quick test: a separator left on it is the usual cause.
 - **The API backend adapts to the provider instead of failing safe** (`ai.py`, found running the SaaS on Groq). A 400
   naming a per-request picture cap ("supports up to 3 images") is learned per endpoint and model, and the pictures go
-  as that many numbered sheets; a reply cut off at `max_tokens` is never an answer, and when a reasoning model spent it
-  thinking with no `CLIP_AI_API_EFFORT` set, the call is re-asked at `reasoning_effort=low` (and so is every later call).
+  as that many numbered sheets; a reply cut off at `max_tokens` is never an answer. Effort is per model:
+  `CLIP_AI_API_EFFORT` is the text model's and `CLIP_AI_API_VISION_EFFORT` the vision model's (Groq's qwen3.8-27b takes
+  none | default | low | medium | high; gpt-oss only low | medium | high). Sent `low` for gpt-oss, qwen spent its whole
+  reply budget reasoning on every frame-ranking call and a no-speech source had no clips. An effort nobody chose for
+  the model a call goes to (none set, or the vision model inheriting the text model's) steps down one level when the
+  reply is cut off while reasoning ("" / medium -> low -> none), and every later call to that model starts there; a
+  model that refuses "none" is remembered and never sent it again. An effort the operator chose is never overridden.
   A "request too large" on reply tokens alone (Groq's vision model: "OTPM: Limit 1000, Requested 2048") is fitted to
-  limit - 256 even under the usual 1024 floor and remembered per endpoint and model; refused on every retry, it had
-  switched stock footage off for the whole job. Only a request over the limit itself is fitted: one that is over what
-  is left of the minute waits like any 429. A whole-request (TPM) limit keeps the 1024 floor.
+  half the limit (two calls a minute even when each is charged its whole budget) even under the usual 1024 floor, and
+  remembered per endpoint and model; refused on every retry, it had switched stock footage off for the whole job. Only
+  a request over the limit itself is fitted: one over what is left of the minute waits, and a per-minute 429's
+  retry-after is honoured up to 65s, not the usual 30s. A whole-request (TPM) limit keeps the 1024 floor.
 - **Whisper timing** (`whisper_stt.align_to_speech`). Whisper's word timings are gapless, so each word is trimmed to
   the speaking frames (`sarvam.speech_frames`), or captions run seconds ahead across pauses. Trimming only shrinks a
   word inside its own span, so first the whole window's offset is measured (`timing_offset`: the shift, -0.15..+0.4s,
   that lands Whisper's own pauses on the audio's). A wrong shift makes words late, so it needs real evidence: at least 6
-  pauses and 2s of pause time, a gain of 0.10 of pause time on silence, and both halves of the pauses finding the same
-  shift within 0.06s; anything less means no shift. Groq timed NASA's black holes narration 0.22s early throughout
-  (19 pauses, gain 0.22, halves +0.20/+0.24s) and Eye on Neptune not at all; uncorrected, captions led the voice and the
+  pauses and 2s of pause time; both edges of the pauses calling for the same shift within 0.10s (a real offset moves
+  the word before a pause and the word after it alike, while Whisper stretching the word after back over the pause
+  moves only one, and shifting for that made on-time words late); both halves of the pauses agreeing within 0.06s;
+  and a gain of 0.10 of pause time on silence. Anything less means no shift. Groq timed NASA's black holes narration
+  0.24s early throughout (ends 0.21s, starts 0.27s) and Eye on Neptune not at all; uncorrected, captions led the voice and the
   cuts dropped 2.3s of speech at word ends. After trimming, `snap_to_pauses` moves an edge that stops just short of a
   pause out to it, never past a neighbour: an end up to 0.5s (an early end is a word clipped by the cut), a start only
   when the shift is what made it late (a cut at a late start clips the word). A start Whisper itself put after the

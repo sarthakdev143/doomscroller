@@ -433,7 +433,7 @@ def test_hindi_clean_vlog_edits_get_memes_only_where_the_ai_marks_a_reaction(mon
     edit.mark_reactions(plan, Moment(10.0, 40.0), words, title="t")
     assert [(r.mood, round(r.at, 2)) for r in plan.reactions] == [("fail", round(words[-1].end - 0.05, 2))]
     assert "most clips have zero or one" in prompts[0]
-    assert prompts[1].startswith("A reaction GIF")  # the mark was checked against its mood before a meme
+    assert len(prompts) == 1  # its mood is checked when a meme is about to go on it, not before
     monkeypatch.setattr(ai, "available", lambda: False)
     quiet = EditPlan(words=[], segments=[(10.0, 40.0)], speed=1.0)
     edit.mark_reactions(quiet, Moment(10.0, 40.0), words)

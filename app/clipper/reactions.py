@@ -84,7 +84,7 @@ def kept_numbers(reply: object, count: int) -> Optional[set[int]]:
             continue
         if isinstance(item, float) and item.is_integer():
             item = int(item)
-        if isinstance(item, str) and item.strip().isdigit():
+        if isinstance(item, str) and item.strip().isdecimal():
             item = int(item.strip())
         if isinstance(item, int) and 1 <= item <= count:
             kept.add(item)

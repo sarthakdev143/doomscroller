@@ -129,6 +129,11 @@ class Reaction:
 
     at: float  # source time: the end of the punchline, so the meme follows it rather than talking over it
     mood: str
+    # Whether a meme may go here: None until the mood check has looked (marks the edit pass just made), True for marks
+    # from elsewhere (a stored edit), False once the check found the line does not earn its mood. Every mark, checked
+    # or not, keeps stock footage off its line: a rejected mood still marks a moment that belongs on the speaker.
+    meme: Optional[bool] = True
+    line: tuple = ()  # (mood, punchline, its sentence), what the check is shown
 
 
 @dataclass
@@ -157,6 +162,8 @@ class EditPlan:
     # Seconds the render will hold the last frame after the edit (under an ending sting). A reaction on
     # the final line can play its meme there instead of being dropped for running past the end.
     tail_room: float = 0.0
+    # The clip's sentences, numbered, for the mood check (``_check_reactions``).
+    reaction_context: str = ""
 
     @property
     def _effective_speed(self) -> float:
@@ -425,9 +432,9 @@ def _reply_cutaways(reply: Optional[dict], sentences: Sequence[Sentence], words:
 
 
 def _reply_reactions(reply: Optional[dict], sentences: Sequence[Sentence], words: Sequence[Word],
-                     kept: set[int], lines: Optional[list] = None) -> list[Reaction]:
-    """The reply's reactions that land on kept words. ``lines``, when given, gets each one's (mood, punchline,
-    sentence), in the same order, for the check in ``_confirmed_reactions``."""
+                     kept: set[int]) -> list[Reaction]:
+    """The reply's reactions that land on kept words, each waiting for the mood check (``meme=None``) with the line
+    it will be shown."""
     raw = (reply or {}).get("reactions")
     if not isinstance(raw, list):
         return []
@@ -445,31 +452,35 @@ def _reply_reactions(reply: Optional[dict], sentences: Sequence[Sentence], words
             continue
         last = words[span[1]]
         # Just inside the last word, so the moment maps onto the edit even when a cut follows it.
-        found.append(Reaction(max(last.start, last.end - 0.05), mood))
-        if lines is not None:
-            lines.append((mood, " ".join(w.text for w in words[span[0]:span[1] + 1]), sentence.text))
+        phrase = " ".join(w.text for w in words[span[0]:span[1] + 1])
+        found.append(Reaction(max(last.start, last.end - 0.05), mood, meme=None, line=(mood, phrase, sentence.text)))
     return found
 
 
-def _confirmed_reactions(found: list[Reaction], lines: Sequence[tuple[str, str, str]],
-                         sentences: Sequence[Sentence]) -> list[Reaction]:
-    """Only the reactions a second, stricter look agrees earn their mood, when a meme would be placed on them.
+def _context(sentences: Sequence[Sentence]) -> str:
+    return "\n".join(f"[{s.index}] {s.text}" for s in sentences)
 
-    One pass marking reactions alongside the whole edit called a fact about cabbage "mindblown". Each mark is now
-    checked on its own against what its mood requires (``reactions.GUIDE``): a mark the check does not keep, or any
-    mark when the check gives no answer, gets no meme, because a wrong GIF is worse than none. With memes off the
-    marks are kept as they are, since then they only keep stock footage off those moments."""
-    if not found or not (settings.clip_memes and memes.available()):
-        return found
-    context = "\n".join(f"[{s.index}] {s.text}" for s in sentences)
-    kept = reactions.kept_numbers(ai.ask_json(reactions.confirm_prompt(context, lines)), len(found))
+
+def _check_reactions(plan: EditPlan, marks: Sequence[Reaction]) -> None:
+    """Decide ``meme`` for the marks not yet checked: only those a second, stricter look agrees earn their mood.
+
+    One pass marking reactions alongside the whole edit called a fact about cabbage "mindblown". So each mark is
+    checked on its own against what its mood requires (``reactions.GUIDE``), in one call per clip, and only when a
+    meme is about to be placed: a mark the check does not keep, or every mark when it gives no answer, gets no meme,
+    because a wrong GIF is worse than none. The marks themselves stay, so stock footage still keeps off those lines."""
+    unchecked = [r for r in marks if r.meme is None]
+    if not unchecked:
+        return
+    lines = [r.line or (r.mood, "", "") for r in unchecked]
+    kept = (reactions.kept_numbers(ai.ask_json(reactions.confirm_prompt(plan.reaction_context, lines)), len(lines))
+            if ai.available() else None)
     if kept is None:
-        log.info("edit: the reaction check gave no answer, so this clip's %d reaction(s) get no meme", len(found))
-        return []
-    for number, (mood, phrase, _) in enumerate(lines, 1):
-        if number not in kept:
-            log.info("edit: no %s meme on %r: the check found the line does not earn that mood", mood, phrase[:60])
-    return [reaction for number, reaction in enumerate(found, 1) if number in kept]
+        log.info("edit: the reaction check gave no answer, so %d reaction(s) get no meme", len(unchecked))
+    for number, reaction in enumerate(unchecked, 1):
+        reaction.meme = kept is not None and number in kept
+        if kept is not None and not reaction.meme:
+            log.info("edit: no %s meme on %r: the check found the line does not earn that mood", reaction.mood,
+                     str(reaction.line[1] if reaction.line else "")[:60])
 
 
 def _rule_beats(words: Sequence[Word], kept: Sequence[int]) -> list[Beat]:
@@ -601,6 +612,9 @@ class _ShotChooser:
     def __init__(self, spoken: str, session: broll.StockSession, warnings: list[str], subject: str = ""):
         self.spoken, self.session, self.warnings, self.subject = spoken, session, warnings, subject
         self.seen: set[str] = set()
+        # The judge could not answer (as opposed to rejecting what it saw): asking again about this cutaway's
+        # subject would spend an API backend's second chance on the same moment.
+        self.failed = False
 
     def __call__(self, found: list[broll.Candidate]) -> list[broll.Candidate]:
         self.seen.update(c.video_id for c in found)
@@ -614,6 +628,7 @@ class _ShotChooser:
         if verdict is None:
             # A CLI timeout costs minutes, so one is enough to stop asking for the rest of the job. An API call fails
             # in seconds, often on a per-minute limit that has passed by the next shot, so it gets one more chance.
+            self.failed = True
             self.session.judge_failures += 1
             if ai.backend() != "api" or self.session.judge_failures >= _API_JUDGE_FAILURES:
                 self.session.picking_failed = True
@@ -646,7 +661,7 @@ def _fetch_fitting_shot(cutaway: Cutaway, used: set[str], chooser: _ShotChooser)
     clip = broll.fetch(cutaway.query, cutaway.seconds, exclude=used, choose=chooser)
     subject = " ".join(str(cutaway.subject or "").split())
     if (clip is not None or not subject or subject.lower() == cutaway.query.lower()
-            or chooser.session.picking_failed or chooser.session.stopped):
+            or chooser.failed or chooser.session.picking_failed or chooser.session.stopped):
         return clip
     clip = broll.fetch(subject, cutaway.seconds, exclude=used | chooser.seen, choose=chooser)
     if clip is not None:
@@ -776,6 +791,12 @@ def attach_memes(
     session = session or memes.MemeSession()
     if (not settings.clip_memes_allow_stills and memes.provider() == memes.MEMEGEN
             and not memes.has_local_pack(language) and not session.custom):
+        plan.meme_overlays = []
+        return []
+    # Only now, with a meme really possible, is each new mark's mood checked; the marks all stay on the plan.
+    _check_reactions(plan, marks)
+    marks = [r for r in marks if r.meme]
+    if not marks:
         plan.meme_overlays = []
         return []
     warnings: list[str] = []
@@ -964,11 +985,9 @@ def mark_reactions(plan: EditPlan, moment: Moment, words: Sequence[Word], *, tit
     if not sentences or not ai.available():
         return
     reply = ai.ask_json(_reaction_prompt(sentences, title))
-    lines: list = []
-    found = _reply_reactions(reply, sentences, inside, set(range(len(inside))), lines)
-    on_screen = [(r, line) for r, line in zip(found, lines) if plan.to_output(r.at) is not None]
-    found = _confirmed_reactions([r for r, _ in on_screen], [line for _, line in on_screen], sentences)
-    plan.reactions = sorted(found, key=lambda r: r.at)
+    found = _reply_reactions(reply, sentences, inside, set(range(len(inside))))
+    plan.reactions = sorted((r for r in found if plan.to_output(r.at) is not None), key=lambda r: r.at)
+    plan.reaction_context = _context(sentences)
 
 
 def build_clean_vlog_edit(
@@ -1051,9 +1070,8 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
     beats = _reply_beats(reply, sentences, inside, set(kept)) or _rule_beats(inside, kept)
     plan.beats = _spaced(beats, plan)
     # Spaced later, in attach_memes, once the render's held ending (tail_room) is known.
-    lines: list = []
-    found = _reply_reactions(reply, sentences, inside, set(kept), lines)
-    plan.reactions = sorted(_confirmed_reactions(found, lines, sentences), key=lambda r: r.at)
+    plan.reactions = sorted(_reply_reactions(reply, sentences, inside, set(kept)), key=lambda r: r.at)
+    plan.reaction_context = _context(sentences)
     if kept:
         last_sentence = next((s for s in reversed(sentences) if s.first_word <= kept[-1] <= s.last_word), None)
         first_kept = next((i for i in kept if last_sentence and i >= last_sentence.first_word), None)

@@ -166,7 +166,7 @@ def _shot_number(raw: object) -> Optional[int]:
         return raw
     if isinstance(raw, float) and raw.is_integer():
         return int(raw)
-    if isinstance(raw, str) and raw.strip().lstrip("#").isdigit():
+    if isinstance(raw, str) and raw.strip().lstrip("#").isdecimal():
         return int(raw.strip().lstrip("#"))
     return None
 

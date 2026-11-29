@@ -295,6 +295,12 @@ def _api_scrub(text: object) -> str:
     return out
 
 
+# A per-minute limit frees up within the minute, so its retry-after is honoured that long: capped at 30s, both retries
+# could land before the minute turned and the call was lost.
+_PER_MINUTE_RE = re.compile(r"per minute|\b[OTR]PM\b", re.IGNORECASE)
+_PER_MINUTE_MAX_WAIT_SEC = 65.0
+
+
 def _retry_wait(response: Optional[httpx.Response], attempt: int) -> float:
     try:
         wait = float(response.headers.get("retry-after", "")) if response is not None else 0.0
@@ -302,7 +308,11 @@ def _retry_wait(response: Optional[httpx.Response], attempt: int) -> float:
         wait = 0.0
     if not math.isfinite(wait) or wait <= 0:
         wait = 2.0 * (attempt + 1)
-    return min(_API_MAX_WAIT_SEC, wait)
+    try:
+        per_minute = response is not None and response.status_code == 429 and bool(_PER_MINUTE_RE.search(response.text))
+    except Exception:
+        per_minute = False
+    return min(_PER_MINUTE_MAX_WAIT_SEC if per_minute else _API_MAX_WAIT_SEC, wait)
 
 
 def _anthropic_request(prompt: str, files: Sequence[str], model: str, key: str, base: str) -> tuple[str, dict, dict]:
@@ -675,7 +685,9 @@ def _fitted_max_tokens(response: httpx.Response, current: object) -> Optional[in
     if _output_limit(response):
         if requested <= limit:
             return None  # it fits the limit, just not what is left of this minute: wait, like any 429
-        fitted = min(current, limit) - _REPLY_MARGIN
+        # Half the minute's allowance, so two calls fit in one minute even where each is charged its whole budget
+        # until the minute is out: one stock shot is a judge and a confirm or two, seconds apart.
+        fitted = min(current, limit // 2)
         return fitted if _MIN_LIMITED_REPLY_TOKENS <= fitted < current else None
     # A limit on the whole request (prompt and reply): only the reply part can shrink, and not into uselessness.
     fitted = current - (requested - limit) - _REPLY_MARGIN

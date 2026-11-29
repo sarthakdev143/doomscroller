@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -342,13 +343,13 @@ def test_a_reply_token_limit_under_the_usual_floor_is_fitted_and_remembered(groq
     sheet = tmp_path / "sheet.jpg"
     Image.new("RGB", (8, 8)).save(sheet)
     assert ai.ask_json("Which shots fit?", files=[str(sheet)]) == {"shots": [2]}
-    assert budgets == [2048, 1000 - 256]
+    assert budgets == [2048, 1000 // 2]
     budgets.clear()
     # The next call to that model starts inside the limit instead of paying a refusal first.
-    assert ai.ask_json("Which shots fit?", files=[str(sheet)]) == {"shots": [2]} and budgets == [744]
+    assert ai.ask_json("Which shots fit?", files=[str(sheet)]) == {"shots": [2]} and budgets == [500]
     # The text model keeps its own budget: what one model is allowed says nothing about another.
     budgets.clear()
-    assert ai.ask("x") == '{"shots": [2]}' and budgets == [2048, 744]
+    assert ai.ask("x") == '{"shots": [2]}' and budgets == [2048, 500]
 
 
 @pytest.mark.parametrize("settles", [True, False])
@@ -374,9 +375,9 @@ def test_one_cutaways_judge_and_confirms_fit_a_minutes_reply_budget(groq, monkey
             return _Response(429, {"error": {"message": f"Rate limit reached for model `qwen/qwen3.8-27b` on output "
                                                         f"tokens per minute (OTPM): Limit 1000, Used {used}, Requested "
                                                         f"{budget}. Please try again in {wait:.1f}s."}},
-                             headers={"retry-after": f"{wait:.0f}"})
+                             headers={"retry-after": str(math.ceil(wait))})
         held.append((clock["now"], 40 if settles else budget))
-        clock["now"] += 2.0
+        clock["now"] += 2.3  # calls take time: the clock does not land on the minute
         return _Response(200, {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}],
                                "usage": {"completion_tokens": 40}})
 
@@ -385,9 +386,9 @@ def test_one_cutaways_judge_and_confirms_fit_a_minutes_reply_budget(groq, monkey
     Image.new("RGB", (8, 8)).save(sheet)
     answers = [ai.ask_json("judge or confirm", files=[str(sheet)]) for _ in range(3)]
     assert answers == [{"ok": True}] * 3  # never given up on
-    # Charged by use, nothing waits; charged by the whole budget, each later call waits about a minute (744 of 1000
-    # held), which is slow but still an answer: a refusal here is what switched stock footage off for a job.
-    assert clock["now"] < 15.0 if settles else clock["now"] < 130.0
+    # Charged by use, nothing waits. Charged by the whole budget, the fitted 500 lets two calls into a minute and the
+    # third waits out the rest of it (retry-after honoured past the usual 30s cap): slow, but still an answer.
+    assert clock["now"] < 15.0 if settles else 55.0 < clock["now"] < 70.0
 
 
 def _thinking_post(bodies, *, answer='{"clips": []}'):

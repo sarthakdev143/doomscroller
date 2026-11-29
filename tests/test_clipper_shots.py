@@ -614,6 +614,38 @@ def test_an_api_judge_gets_a_second_chance_before_stock_is_left_out_for_the_job(
     assert session.picking_failed and session.judge_failures == edit._API_JUDGE_FAILURES
 
 
+def test_a_judge_that_failed_is_not_asked_again_about_the_same_cutaways_subject(monkeypatch):
+    """Review: the subject-only retry of the first cutaway used up the API judge's second chance, so the next
+    cutaway was never judged."""
+    monkeypatch.setattr(ai, "backend", lambda: "api")
+    monkeypatch.setattr(ai, "can_see", lambda: True)
+    searches = _search_returns(monkeypatch, messy_kitchen=[_candidate(1)], kitchen=[_candidate(2)],
+                               red_car=[_candidate(3)], car=[_candidate(4)])
+    verdicts = iter([None, shots.Verdict([_candidate(3)])])
+    judged = []
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": judged.append(subject) or next(verdicts))
+    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
+                    segments=[(10.0, 60.0)], speed=1.0,
+                    cutaways=[Cutaway(14.0, 2.0, "messy kitchen", subject="kitchen"),
+                              Cutaway(30.0, 2.0, "red car", subject="car")])
+    session = broll.StockSession()
+    attach_stock(plan, session)
+    assert searches == ["messy kitchen", "red car"] and judged == ["kitchen", "car"]
+    assert [c.clip.video_id for c in plan.cutaways] == ["pixabay-3"] and not session.picking_failed
+
+
+def test_a_clip_searches_at_most_four_candidates(monkeypatch):
+    from app.clipper import edit
+    queries = ("a", "b", "c", "d", "e", "f")
+    searches = _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(queries, 1)})
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict([]))
+    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
+                    segments=[(10.0, 60.0)], speed=1.0,
+                    cutaways=[Cutaway(12.0 + 5 * n, 2.0, q) for n, q in enumerate(queries)])
+    attach_stock(plan)
+    assert searches == list(queries[:edit._MAX_CUTAWAY_TRIES]) and plan.cutaways == []
+
+
 def test_a_clip_gets_at_most_two_cutaways_however_many_candidates_fit(monkeypatch):
     from app.clipper import edit
     _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(("a", "b", "c", "d"), 1)})
