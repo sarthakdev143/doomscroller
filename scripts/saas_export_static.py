@@ -442,7 +442,10 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
             if template == "landing.html":
                 ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
             elif template == "pricing.html":
-                ctx.update(routes.pricing_context(pricing=None))
+                # The published catalog, in rupees (deploy_site.ps1 sets SAAS_DEFAULT_CURRENCY=INR). The home page
+                # quotes the same catalog, so the two pages can never disagree on price.
+                ctx.update(routes.pricing_context(pricing=routes.normalise_catalog(
+                    json.loads(routes.SEED_CATALOG.read_text(encoding="utf-8")))))
             elif template == "waitlist_thanks.html":
                 ctx["code"] = ""  # thanks.js reads ?code= in the browser
             elif template.startswith("legal/"):
