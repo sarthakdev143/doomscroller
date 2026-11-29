@@ -624,6 +624,316 @@ def keys(pw, base: str, out: Path, kind: str, errors: list) -> dict:
             "console": notes[:40], "stills": [f"{kind}-keys-consent.png", f"{kind}-keys-join.png"]}
 
 
+# ---- the checks pass (--perf): performance under 4x CPU throttling, scroll sync, the header, the hero CTA, pricing -----
+
+# Viewports for the header and hero checks: phones upright and on their side, tablets, short laptops (Windows scaling
+# makes 1280x600-720 common), and large desktops.
+VIEWPORTS = [(360, 640), (375, 667), (390, 844), (414, 896), (844, 390), (768, 1024), (1024, 600), (1280, 600),
+             (1280, 720), (1366, 768), (1440, 900), (1920, 1080)]
+# What can sit on the stage: every element a scene draws, plus the stage itself (the film's canvas). The header's
+# wordmark must never share a pixel with any of them while they are visible.
+SCENE_BOXES = (".d-stage, .d-line, .d-cta, .d-cue, .d-credit, .d-hero, .d-hero__controls, .d-card, .d-shelf__hint, "
+               ".d-price, .d-pack [data-d-piece], .d-pack__mp4, .d-pack__next, .d-pack__hint, .d-faq__item, .d-join, "
+               ".d-foot")
+
+LONGTASKS = """(() => { window.__lt = []; try { new PerformanceObserver(l => { for (const e of l.getEntries())
+  window.__lt.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({type: 'longtask'}); } catch (e) {}
+  window.__iv = []; let last = 0; const f = (t) => { if (last) window.__iv.push(t - last); last = t;
+  window.__ivraf = requestAnimationFrame(f); }; window.__ivraf = requestAnimationFrame(f); })()"""
+
+# The wordmark and what overlaps it, at the current scroll position. A box counts only where it is really visible:
+# its own opacity/visibility and every ancestor's, clipped by any ancestor that clips (overflow other than visible).
+OVERLAP = """((sel) => {
+  const mark = document.querySelector('[data-d-wordmark]') || document.querySelector('.d-brand');
+  if (!mark) return {mark: null, hits: []};
+  const m = mark.getBoundingClientRect();
+  const shown = (el) => { for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.02) return false; } return true; };
+  const clip = (el) => { let r = el.getBoundingClientRect(); let box = {l: r.left, t: r.top, r: r.right, b: r.bottom};
+    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) { const cs = getComputedStyle(e);
+      if (cs.overflow !== 'visible' || cs.overflowX !== 'visible' || cs.overflowY !== 'visible') { const p = e.getBoundingClientRect();
+        box = {l: Math.max(box.l, p.left), t: Math.max(box.t, p.top), r: Math.min(box.r, p.right), b: Math.min(box.b, p.bottom)}; } }
+    return box; };
+  const hits = [];
+  for (const el of document.querySelectorAll(sel)) {
+    if (mark.contains(el) || el.contains(mark) || !shown(el)) continue;
+    const c = clip(el); const w = Math.min(c.r, m.right) - Math.max(c.l, m.left); const h = Math.min(c.b, m.bottom) - Math.max(c.t, m.top);
+    if (w > 0.5 && h > 0.5) hits.push((el.className && el.className.baseVal === undefined ? String(el.className) : el.tagName).split(' ')[0]);
+  }
+  return {mark: [Math.round(m.left), Math.round(m.top), Math.round(m.right), Math.round(m.bottom)], hits};
+})"""
+
+# A primary call to action in the first screen: a visible link or button that leads to the way in.
+HERO_CTA = """(() => { const vh = innerHeight; const out = [];
+  for (const el of document.querySelectorAll('a[href], button')) {
+    const href = el.getAttribute('href') || ''; const txt = (el.textContent || '').trim();
+    if (!(/#join|signup|\\/app|auth\\//.test(href) || /join the waitlist|start free/i.test(txt))) continue;
+    if (el.closest('#join, .d-foot')) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= vh) continue;
+    let ok = true; for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.5) { ok = false; break; } }
+    if (ok) out.push({text: txt.slice(0, 40), href, box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]});
+  } return out; })()"""
+
+
+def _q(values: list, p: float):
+    if not values:
+        return None
+    v = sorted(values)
+    return round(v[min(len(v) - 1, int(len(v) * p))], 1)
+
+
+def _page_for(pw, base: str, kind: str, errors: list, size=None, args=None, reduced_motion="no-preference"):
+    phone = kind == "phone"
+    w, h = size or ((390, 844) if phone else (1440, 900))
+    browser = pw.chromium.launch(args=ARGS if args is None else args, channel=CHANNEL)
+    ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if phone else 1,
+                              is_mobile=phone, has_touch=phone, reduced_motion=reduced_motion)
+    page = ctx.new_page()
+    page.add_init_script(WATCH)
+    page.on("console", lambda m: errors.append(f"{kind} checks console {m.type}: {m.text}") if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(f"{kind} checks pageerror: {e}"))
+    return browser, page
+
+
+def _open(page, base: str) -> None:
+    page.goto(base + PATH, wait_until="load")
+    wait_js(page, "window.__d && (window.__d.phase === 'film' || window.__d.mode === 'still')", timeout=90)
+    page.wait_for_timeout(2600)  # the intro, then the first line and its call to action
+
+
+def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, throttle: int = 4) -> dict:
+    """Real time, real input, the CPU throttled 4x: long tasks and frame intervals over a scroll through the whole
+    page (wheel notches on desktop, touch scroll gestures on the phone), plus a Chrome trace of the first 8 seconds."""
+    phone = kind == "phone"
+    browser, page = _page_for(pw, base, kind, errors, args=args)
+    try:
+        _open(page, base)
+        wait_js(page, "!window.__d.marks || window.__d.marks['film-loaded'] !== undefined || window.__d.mode === 'still'",
+                timeout=60)
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": throttle})
+        gl = page.evaluate(RENDERER)
+        trace = out / f"{TAG}-{kind}-trace.json"
+        browser.start_tracing(page=page, path=str(trace), screenshots=False,
+                              categories=["devtools.timeline", "disabled-by-default-devtools.timeline", "v8.execute",
+                                          "blink.user_timing", "gpu"])
+        tracing = True
+        page.evaluate(LONGTASKS)
+        page.evaluate("window.__d && window.__d.perf && window.__d.perf(true)")  # reset the page's own counters
+        end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+        t0 = time.time()
+        w, h = (390, 844) if phone else (1440, 900)
+        while time.time() - t0 < 75:
+            y = page.evaluate("window.scrollY")
+            if y >= end - 4:
+                break
+            if phone:
+                cdp.send("Input.synthesizeScrollGesture", {"x": w / 2, "y": h * 0.7, "yDistance": -int(h * 0.45),
+                                                           "speed": 900, "gestureSourceType": "touch",
+                                                           "preventFling": False})
+            else:
+                page.mouse.move(w / 2, h / 2)
+                page.mouse.wheel(0, 100)
+                page.wait_for_timeout(60)
+            if tracing and time.time() - t0 > 8:
+                browser.stop_tracing()
+                tracing = False
+        if tracing:
+            browser.stop_tracing()
+        page.wait_for_timeout(1200)
+        data = page.evaluate("""(() => ({iv: window.__iv.slice(), lt: window.__lt.slice(), y: scrollY,
+            end: document.documentElement.scrollHeight - innerHeight,
+            own: window.__d && window.__d.perf ? window.__d.perf() :
+                 (window.__d && window.__d.story ? {work: window.__d.story.stats.work.slice()} : null)}))()""")
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+    finally:
+        browser.close()
+    iv = data["iv"]
+    lt = data["lt"]
+    own = data.get("own") or {}
+    work = own.get("work") or []
+    seconds = round(time.time() - t0, 1)
+    return {
+        "throttle": f"{throttle}x CPU", "webgl": gl, "input": "touch scroll gestures" if phone else "wheel notches of 100 px",
+        "seconds": seconds, "reached_end": data["y"] >= data["end"] - 8, "scrolled_px": round(data["y"]),
+        "long_tasks": {"count": len(lt), "over_50ms": sum(1 for _s, d in lt if d > 50), "total_ms": sum(d for _s, d in lt),
+                       "worst_ms": max([d for _s, d in lt] or [0]), "first": lt[:12]},
+        "frame_ms": {"p50": _q(iv, 0.5), "p95": _q(iv, 0.95), "p99": _q(iv, 0.99),
+                     "over_20ms_pct": round(100 * sum(1 for x in iv if x > 20) / max(1, len(iv)), 1),
+                     "over_34ms_pct": round(100 * sum(1 for x in iv if x > 34) / max(1, len(iv)), 1),
+                     "over_50ms_pct": round(100 * sum(1 for x in iv if x > 50) / max(1, len(iv)), 1), "samples": len(iv)},
+        "page_js_ms_per_frame": {"p50": _q(work, 0.5), "p95": _q(work, 0.95), "p99": _q(work, 0.99),
+                                 "max": round(max(work or [0]), 1)},
+        "page_reports": {k: v for k, v in own.items() if k != "work"},
+        "trace": trace.name,
+    }
+
+
+def sync_check(pw, base: str, kind: str, errors: list) -> dict:
+    """Does the page go with the scroll? Stop at a series of positions and look: the page must stay where it was left
+    (nothing scrolls it by itself), and what it shows must be a function of the scroll position (the same place
+    reached from above and from below shows the same frame). Also: how long each line of copy is fully readable."""
+    browser, page = _page_for(pw, base, kind, errors)
+    try:
+        _open(page, base)
+        end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+        vh = page.evaluate("innerHeight")
+        head = "(() => { const s = window.__d.snapshot(); return s.head === null || s.head === undefined ? null : s.head; })()"
+        expect = "((y) => window.__d.expect ? window.__d.expect(y) : null)"
+        samples = [round(end * k / 24) for k in range(1, 24)]
+        drift, mismatch, moved = [], [], []
+        for direction in (1, -1):
+            for y in (samples if direction == 1 else list(reversed(samples))):
+                page.evaluate(f"window.scrollTo(0, {y})")
+                page.wait_for_timeout(1400)
+                now = page.evaluate("window.scrollY")
+                if abs(now - y) > 3:
+                    moved.append({"left_at": y, "now": round(now)})
+                h_ = page.evaluate(head)
+                want = page.evaluate(f"{expect}({now})")
+                if direction == 1:
+                    drift.append([y, h_])
+                else:
+                    up = next((d for d in drift if d[0] == y), None)
+                    if up and up[1] is not None and h_ is not None and abs(up[1] - h_) > 1.0:
+                        mismatch.append({"y": y, "from_above": round(up[1], 2), "from_below": round(h_, 2)})
+                if want is not None and h_ is not None and abs(want - h_) > 1.0:
+                    mismatch.append({"y": y, "expected": round(want, 2), "head": round(h_, 2)})
+        # each line: the stretch of scroll over which it is fully in (its words inside their mask, visible)
+        lines = page.evaluate("""[...document.querySelectorAll('.d-line')].map((l, i) => l.id || ('line-' + i))""")
+        readable = {k: 0 for k in lines}
+        step = max(40, round(vh * 0.05))
+        y = 0
+        while y <= end:
+            page.evaluate(f"window.scrollTo(0, {y})")
+            page.wait_for_timeout(260)
+            full = page.evaluate("""[...document.querySelectorAll('.d-line')].map((l, i) => { const inn = l.querySelector('.d-line__in');
+                if (!inn) return null; const a = l.getBoundingClientRect(), b = inn.getBoundingClientRect();
+                const cs = getComputedStyle(l); let o = 1; for (let e = l; e && e.nodeType === 1; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+                const fully = cs.visibility !== 'hidden' && o > 0.95 && b.top >= a.top - 1 && b.bottom <= a.bottom + 1 && b.height > 4 &&
+                  a.bottom > 0 && a.top < innerHeight;
+                return fully ? (l.id || ('line-' + i)) : null; }).filter(Boolean)""")
+            for k in full:
+                readable[k] = readable.get(k, 0) + step
+            y += step
+    finally:
+        browser.close()
+    return {"page_moved_by_itself": moved, "frame_not_a_function_of_scroll": mismatch,
+            "readable_vh_per_line": {k: round(v / vh, 2) for k, v in readable.items()},
+            "shortest_readable_vh": round(min(readable.values() or [0]) / vh, 2), "viewport_h": vh}
+
+
+def header_check(pw, base: str, errors: list) -> dict:
+    """At every viewport: nothing a scene draws (the film's canvas included) shares a pixel with the header's wordmark,
+    at 40 scroll positions through the page; and a primary call to action is visible in the first screen."""
+    report = {}
+    for w, h in VIEWPORTS:
+        kind = "phone" if w < 900 and h > w else ("tablet" if w < 1100 and h > w else "desktop")
+        browser, page = _page_for(pw, base, "phone" if kind == "phone" else "desktop", errors, size=(w, h))
+        try:
+            _open(page, base)
+            cta = page.evaluate(HERO_CTA)
+            end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+            hits = {}
+            mark = None
+            for k in range(41):
+                y = round(end * k / 40)
+                page.evaluate(f"window.scrollTo(0, {y})")
+                page.wait_for_timeout(180)
+                r = page.evaluate(f"{OVERLAP}({json.dumps(SCENE_BOXES)})")
+                mark = mark or r["mark"]
+                for name in r["hits"]:
+                    hits.setdefault(name, []).append(y)
+        finally:
+            browser.close()
+        report[f"{w}x{h}"] = {"wordmark": mark, "overlaps": {k: v[:6] for k, v in hits.items()},
+                              "overlap_positions": sum(len(v) for v in hits.values()), "hero_cta": cta[:3]}
+    report["viewports_with_overlap"] = [k for k, v in report.items() if isinstance(v, dict) and v["overlap_positions"]]
+    report["viewports_without_hero_cta"] = [k for k, v in report.items() if isinstance(v, dict) and not v["hero_cta"]]
+    return report
+
+
+def price_sweep(pw, base: str, kind: str, errors: list) -> dict:
+    """Drive the estimator through its whole range and read back what it shows, minute by minute."""
+    browser, page = _page_for(pw, base, kind, errors)
+    try:
+        _open(page, base)
+        rows = page.evaluate("""(() => { const r = document.querySelector('#d-minutes'); if (!r) return null; const out = [];
+            for (let m = Number(r.min); m <= Number(r.max); m++) { r.value = String(m); r.dispatchEvent(new Event('input', {bubbles: true}));
+              const t = (s) => { const e = document.querySelector(s); return e ? e.textContent.trim() : null; };
+              const cap = document.querySelector('[data-d-cap]'); const capOn = !!cap && !cap.hidden && cap.getClientRects().length > 0;
+              out.push([m, t('[data-d-amount]'), t('[data-d-shorts]'), t('[data-d-minutes]'), capOn]); } return out; })()""")
+    finally:
+        browser.close()
+    if not rows:
+        return {"rows": None}
+    shorts = [r[2] for r in rows]
+    flat_from = None
+    for i in range(len(shorts) - 1, 0, -1):
+        if shorts[i] != shorts[i - 1]:
+            flat_from = rows[i][0]
+            break
+    # where the count stops changing, the page must say it is the most a video gives (a cap nobody names reads as a bug)
+    plateau = [r for r in rows if flat_from is not None and r[0] >= flat_from]
+    return {"first": rows[:3], "at_30": next((r for r in rows if r[0] == 30), None), "last": rows[-1],
+            "distinct_shorts_values": len(set(shorts)), "shorts_stop_changing_at_minute": flat_from,
+            "cap_named_on_plateau": bool(plateau) and all(r[4] for r in plateau),
+            "cap_named_off_plateau": [r[0] for r in rows if r[4] and flat_from is not None and r[0] < flat_from - 1],
+            "minutes_label_matches": all(str(r[0]) == r[3] for r in rows)}
+
+
+def checks(args, out: Path, errors: list) -> int:
+    """--perf: the measurements and checks above, into checks.json (no frame-stepped recording, so minutes, not an
+    hour). The verdict lists what failed; the run itself fails only on page errors, so a baseline can be recorded."""
+    report: dict = {"page": PATH}
+    kinds = [args.only] if args.only else ["desktop", "phone"]
+    gl_args = ["--ignore-gpu-blocklist"] if args.gpu_checks else None
+    with sync_playwright() as pw:
+        for kind in kinds:
+            parts = [("perf_4x", lambda k: perf_scroll(pw, args.base, k, errors, out, args=gl_args)),
+                     ("sync", lambda k: sync_check(pw, args.base, k, errors)),
+                     ("price", lambda k: price_sweep(pw, args.base, k, errors))]
+            for part, fn in parts[:1] if args.perf_only else parts:
+                try:
+                    report.setdefault(kind, {})[part] = fn(kind)
+                except Exception as exc:
+                    errors.append(f"{kind} {part} failed: {type(exc).__name__}: {exc}")
+        if not args.perf_only and (not args.only or args.only == "desktop"):
+            try:
+                report["header"] = header_check(pw, args.base, errors)
+            except Exception as exc:
+                errors.append(f"header failed: {type(exc).__name__}: {exc}")
+    fails = []
+    for kind in kinds:
+        p = report.get(kind, {}).get("perf_4x") or {}
+        if p.get("long_tasks", {}).get("over_50ms"):
+            fails.append(f"{kind}: {p['long_tasks']['over_50ms']} long tasks over 50 ms during the scroll (4x CPU)")
+        s = report.get(kind, {}).get("sync") or {}
+        if s.get("page_moved_by_itself"):
+            fails.append(f"{kind}: the page scrolled by itself after a stop ({len(s['page_moved_by_itself'])} of 46 stops)")
+        if s.get("frame_not_a_function_of_scroll"):
+            fails.append(f"{kind}: the film's frame did not follow the scroll position at {len(s['frame_not_a_function_of_scroll'])} stops")
+        if s and s.get("shortest_readable_vh", 0) < 0.9:
+            fails.append(f"{kind}: a line of copy is fully readable for only {s.get('shortest_readable_vh')} screens of scroll")
+        pr = report.get(kind, {}).get("price") or {}
+        if pr.get("shorts_stop_changing_at_minute") and pr["shorts_stop_changing_at_minute"] < 100                 and not pr.get("cap_named_on_plateau"):
+            fails.append(f"{kind}: the Shorts count stops changing at minute {pr['shorts_stop_changing_at_minute']} "
+                         "and nothing on the page says that is the most per video")
+        if pr and not pr.get("minutes_label_matches"):
+            fails.append(f"{kind}: the minutes shown do not follow the slider")
+    hd = report.get("header") or {}
+    for v in hd.get("viewports_with_overlap", []):
+        fails.append(f"header: a scene overlaps the wordmark at {v}")
+    for v in hd.get("viewports_without_hero_cta", []):
+        fails.append(f"hero: no call to action in the first screen at {v}")
+    report["verdict"] = {"failed": fails, "ok": not fails}
+    report["errors"] = errors
+    (out / "checks.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(json.dumps(report, indent=1)[:8000])
+    return 1 if errors else 0
+
+
 def gpu(args, out: Path, errors: list) -> int:
     """Whatever GL this machine has: headless and headed Chrome, no SwiftShader flags."""
     report: dict = {"note": "real-time passes without SwiftShader; 'webgl.renderer' says what actually drew"}
@@ -651,6 +961,10 @@ def main() -> int:
     ap.add_argument("--gpu", action="store_true", help="real-time passes only, on this machine's own GL")
     ap.add_argument("--path", default="/preview/d/", help="the page: / (D as the home page) or /preview/d/")
     ap.add_argument("--keys", action="store_true", help="the consent banner and Turnstile pass (see the docstring)")
+    ap.add_argument("--perf", action="store_true",
+                    help="the checks pass: 4x CPU perf, scroll sync, header overlap, hero CTA, price sweep (checks.json)")
+    ap.add_argument("--gpu-checks", action="store_true", help="with --perf: use this machine's GL, not SwiftShader")
+    ap.add_argument("--perf-only", action="store_true", help="with --perf: only the 4x CPU performance pass")
     args = ap.parse_args()
     global PATH, TAG
     PATH = page_path(args.path)
@@ -658,6 +972,8 @@ def main() -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
+    if args.perf:
+        return checks(args, out, errors)
     if args.gpu:
         return gpu(args, out, errors)
     if args.keys:
