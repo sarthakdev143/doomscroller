@@ -1006,6 +1006,25 @@ html[data-d="film"] .d-scene--7 {
   cursor: auto;
 }
 
+/* What the product is, in plain words (partials/seo/summary.html): visible, small and quiet, above the links. */
+.seo-summary {
+  max-width: 68ch;
+  margin: 0 0 22px;
+}
+
+.seo-summary__title {
+  margin: 0 0 6px;
+  color: var(--d-ink-2);
+  font: 500 12px / 1.4 var(--d-text);
+  letter-spacing: 0.02em;
+}
+
+.seo-summary__text {
+  margin: 0;
+  color: var(--d-ink-3);
+  font: 400 12px / 1.65 var(--d-text);
+}
+
 .d-foot__legal {
   display: flex;
   flex-wrap: wrap;

@@ -1013,7 +1013,7 @@ def join_states(pw, base: str, out: Path, errors: list) -> dict:
         for case, (status, body) in answers.items():
             browser, page = _page_for(pw, base, kind, errors)
             try:
-                def answer(route, st=status, b=body):
+                def answer(route, request=None, st=status, b=body):  # Playwright passes (route, request)
                     route.fulfill(status=st, content_type="application/json", body=json.dumps(b))
                 page.route("**/api/waitlist", answer)
                 _open(page, base)

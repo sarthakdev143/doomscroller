@@ -434,7 +434,8 @@ def test_the_footer_links_pricing_beside_the_legal_pages(plus):
 
     foot = plus[plus.index('<footer class="d-foot">'):]
     links = re.findall(r'<a href="([^"]+)" data-track="(d-footer-[a-z]+)">([^<]+)</a>', foot)
-    assert links[0] == ("/pricing", "d-footer-pricing", "Pricing")
+    # Trailing slashes: the export's canonical URLs (/pricing/), so no link costs a 308 (SEO audit, 2026-11-30).
+    assert links[0] == ("/pricing/", "d-footer-pricing", "Pricing")
     assert [t for _h, t, _x in links] == ["d-footer-pricing", "d-footer-privacy", "d-footer-terms", "d-footer-refunds",
                                           "d-footer-cookies"]
     assert 'aria-label="Pricing and legal"' in foot
@@ -444,7 +445,7 @@ def test_the_footer_links_pricing_beside_the_legal_pages(plus):
                                                                      site_url="https://site.example"))
     foot = page[page.index('<footer class="d-foot">'):]
     for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
-        assert f'href="https://site.example/{path}"' in foot, path
+        assert f'href="https://site.example/{path}/"' in foot, path
 
 
 def test_csp_clean_tracked_and_branded(plus):

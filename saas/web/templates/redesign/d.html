@@ -79,7 +79,7 @@
    "a": "Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."},
 ] %}
 
-{% block title %}{{ brand_name }}: long video in, Shorts out{% endblock %}
+{% block title %}{% if d_plus %}{{ brand_name }}: long videos into Shorts, Reels and TikToks{% else %}{{ brand_name }}: long video in, Shorts out{% endif %}{% endblock %}
 {% block robots %}{% if not d_home %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -280,7 +280,7 @@
   </section>
   {%- if d_plus %}
   {# Five questions that open on a tap: <details>, so they work with no script at all; plus.js animates them. #}
-  <section class="d-scene d-scene--faq d-pinned" data-d-plus="faq" data-track-section="faq" aria-labelledby="d-line-faq">
+  <section class="d-scene d-scene--faq d-pinned" id="faq" data-d-plus="faq" data-track-section="faq" aria-labelledby="d-line-faq">
     <div class="d-pin">
       <h2 class="d-line d-line--dom" id="d-line-faq" data-d-pline><span class="d-line__in">Before you ask.</span></h2>
       <div class="d-faq" data-d-faq>
@@ -331,12 +331,13 @@
 {% block site_footer %}
 <footer class="d-foot">
   {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
+  {%- if d_plus %}{% include "partials/seo/summary.html" %}{% endif %}
   <nav class="d-foot__legal" aria-label="{{ 'Pricing and legal' if d_plus else 'Legal' }}">
-    {% if d_plus %}<a href="{{ site_url }}/pricing" data-track="d-footer-pricing">Pricing</a>
-    {% endif %}<a href="{{ site_url }}/privacy" data-track="d-footer-privacy">Privacy</a>
-    <a href="{{ site_url }}/terms" data-track="d-footer-terms">Terms</a>
-    <a href="{{ site_url }}/refunds" data-track="d-footer-refunds">Refunds</a>
-    <a href="{{ site_url }}/cookies" data-track="d-footer-cookies">Cookies</a>
+    {% if d_plus %}<a href="{{ site_url }}/pricing/" data-track="d-footer-pricing">Pricing</a>
+    {% endif %}<a href="{{ site_url }}/privacy{{ '/' if d_plus }}" data-track="d-footer-privacy">Privacy</a>
+    <a href="{{ site_url }}/terms{{ '/' if d_plus }}" data-track="d-footer-terms">Terms</a>
+    <a href="{{ site_url }}/refunds{{ '/' if d_plus }}" data-track="d-footer-refunds">Refunds</a>
+    <a href="{{ site_url }}/cookies{{ '/' if d_plus }}" data-track="d-footer-cookies">Cookies</a>
     <span>&copy; {{ year }} {{ brand_name }}</span>
   </nav>
 </footer>
