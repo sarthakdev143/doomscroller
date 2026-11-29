@@ -338,8 +338,8 @@ def test_legal_pages_name_the_operator_and_date(tmp_path, monkeypatch):
     exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test")
     privacy = (out / "privacy" / "index.html").read_text(encoding="utf-8")
     terms = (out / "terms" / "index.html").read_text(encoding="utf-8")
-    assert "The controller of your personal data is Asha Rao, an individual based in India." in privacy
-    assert "between you and Asha Rao, an individual based in India" in terms
+    assert "Zebracut is run by Asha Rao in India." in " ".join(privacy.split())
+    assert "These terms are between you and Asha Rao, who runs Zebracut from India." in " ".join(terms.split())
     for page in ("privacy", "terms", "refunds", "cookies"):
         assert "Last updated: 1 December 2026" in (out / page / "index.html").read_text(encoding="utf-8"), page
 
