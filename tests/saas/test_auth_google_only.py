@@ -307,7 +307,7 @@ def test_first_google_sign_in_lands_in_the_app_with_credits(client, gonly, saas_
     assert r.headers["location"] == "/app?welcome=1"
     me = client.get("/api/me").json()
     assert me["email_verified"] and me["free"] == {"minutes": 10, "shorts": 10} and not me["has_password"]
-    assert "Your free 10 Shorts or 10 minutes are ready" in client.get("/app?welcome=1").text
+    assert "Your 10 free Shorts are ready" in client.get("/app?welcome=1").text
 
 
 # ---- the admin ----------------------------------------------------------------------------------------

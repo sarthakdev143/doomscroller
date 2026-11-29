@@ -29,7 +29,7 @@ async function loadKeys() {
       });
       body.append(el("tr", {},
         el("td", { class: "t-name", text: k.name }),
-        el("td", { class: "mono t-key", text: `${k.prefix}…` }),
+        el("td", { class: "mono t-key", text: `${String(k.prefix || "").replace(/…$/, "")}…` }), // the API already ends it with one
         el("td", { class: "mono small t-scopes", text: (k.scopes || []).join(" ") }),
         el("td", { class: "t-used", "data-label": "Last used", text: k.last_used_at ? dateTime(k.last_used_at) : "Never" }),
         el("td", { class: "actions t-actions" }, revoke)));

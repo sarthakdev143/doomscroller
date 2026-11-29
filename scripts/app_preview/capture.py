@@ -71,7 +71,8 @@ OVERFLOW = """() => {
   const W = document.documentElement.clientWidth;
   const name = (n) => n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') +
     [...n.classList].slice(0, 3).map((c) => '.' + c).join('');
-  const SKIP = '.visually-hidden, .skip-link, [aria-hidden="true"], .deck__stage, .skeleton, option, dialog:not([open])';
+  const SKIP = '.visually-hidden, .skip-link, .adm-skip, [aria-hidden="true"], .deck__stage, .skeleton, option, ' +
+    'dialog:not([open]), details:not([open]) > :not(summary)';
   const CONTROL = 'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=tab]';
   const ownText = (n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
   const clipper = (n) => {

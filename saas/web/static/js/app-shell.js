@@ -1,6 +1,6 @@
 // The signed-in shell: the bar (the full-screen menu on phones), the balance in it, sign out, resend the
 // confirmation link. Page modules import `me` from here so the account is fetched once per page.
-import { api, busy, fail } from "./api.js";
+import { api, busy, fail, plural } from "./api.js";
 import { toast } from "./site.js";
 
 export const me = api("/api/me").catch((err) => {
@@ -23,18 +23,42 @@ export function freeLeft(account) {
   return account.free.minutes > 0 && account.free.shorts > 0;
 }
 
-export function freeLine(account) {
-  if (!account || !account.free) return "";
-  const { minutes: m, shorts: s } = account.free;
-  if (!account.free_credits_granted) return account.email_verified ? "" : "Free tier unlocks when you confirm your email";
-  if (m <= 0 || s <= 0) return "Free tier used";
-  const grant = freeGrant();
-  return `Free: ${s} of ${grant.shorts || s} Shorts · ${m} of ${grant.minutes || m} min left`;
-}
-
 /** "241 min", the way the bar and the pages show a balance. */
 export function balanceText(n) {
   return `${(Number(n) || 0).toLocaleString()} min`;
+}
+
+/**
+ * The account's balance, said once and the same way on the bar, the dashboard and billing, in /pricing's words:
+ * free Shorts while the free tier is what pays for the next job (both meters, "Shorts or minutes, whichever comes
+ * first"), minutes once there are bought ones.
+ *   figure, unit  the big number and its label: 7 "free Shorts left", or 230 "min left"
+ *   short         the bar's few words: "7 free Shorts", "230 min"
+ *   note          the one line that goes with it, or "": the free tier's other meter, or free Shorts beside minutes
+ */
+export function balanceParts(account) {
+  const paid = Math.max(0, Number(account?.balance) || 0);
+  const free = freeLeft(account) ? account.free : null;
+  if (free && paid === 0) {
+    return {
+      figure: free.shorts,
+      unit: free.shorts === 1 ? "free Short left" : "free Shorts left",
+      short: plural(free.shorts, "free Short", "free Shorts"),
+      note: `from up to ${balanceText(free.minutes)} of video`,
+    };
+  }
+  return {
+    figure: paid,
+    unit: "min left",
+    short: balanceText(paid),
+    note: free ? `plus ${plural(free.shorts, "free Short", "free Shorts")}` : "",
+  };
+}
+
+/** The free tier in one line ("7 free Shorts, from up to 2 min of video"), or "" when it pays for nothing now. */
+export function freeLine(account) {
+  if (!freeLeft(account)) return "";
+  return `${plural(account.free.shorts, "free Short", "free Shorts")}, from up to ${balanceText(account.free.minutes)} of video`;
 }
 
 const side = document.querySelector("[data-app-side]");
@@ -64,8 +88,9 @@ if (side && !window.__dsShellReady) {
 
   me.then((account) => {
     if (!account) return;
-    side.querySelector("[data-shell-minutes]").textContent = balanceText(account.balance);
-    side.querySelector("[data-shell-free]").textContent = freeLeft(account) ? freeLine(account).replace(/^Free: /, "Free ") : "";
+    const b = balanceParts(account);
+    side.querySelector("[data-shell-minutes]").textContent = b.short;
+    side.querySelector("[data-shell-free]").textContent = b.note; // shown in the phone menu only
   });
 
   side.querySelector("[data-sign-out]")?.addEventListener("click", async (e) => {

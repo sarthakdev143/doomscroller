@@ -46,7 +46,7 @@
 
 .ed-head__clip {
   max-width: 40rem;
-  margin-top: var(--space-1);
+  margin-top: 12px; /* clear of the title's descenders (its line-height is under 1) */
   overflow: hidden;
   color: var(--ink-2);
   font-size: var(--text-sm);
@@ -420,6 +420,13 @@
   position: relative;
 }
 
+/* keyboard shortcuts mean nothing on a touch screen, and on a phone the list opened past the left edge */
+@media (hover: none) and (pointer: coarse) {
+  .ed-keys {
+    display: none;
+  }
+}
+
 .ed-keys summary {
   display: inline-flex;
   align-items: center;
@@ -475,11 +482,6 @@
   font-size: 0.8em;
   line-height: 1.5;
   text-align: center;
-}
-
-.ed-stage__note {
-  margin-top: var(--space-2);
-  max-width: 40rem;
 }
 
 /* ---- timeline ------------------------------------------------------------------------------------ */
