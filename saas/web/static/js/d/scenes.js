@@ -11,6 +11,9 @@
 //
 // Rest: a scroll that stops between two beats glides onto the nearest one, gently and only after the hand has let
 // go, so the page never stops on a half-finished move.
+//
+// The optional screens (the publish package and five questions, d.html's d_plus) live in plus.js, loaded only when
+// they are on the page; this file calls it from measure, rests, tick and calm.
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (t) => {
@@ -121,6 +124,14 @@ export class Scenes {
     this.bind();
     this.price();
     this.times();
+    this.plus = null;
+    if (document.querySelector("[data-d-plus]")) {
+      import("./plus.js")
+        .then(({ Plus }) => {
+          this.plus = new Plus(this, { nextWindows });
+        })
+        .catch(() => {});
+    }
   }
 
   measure() {
@@ -148,6 +159,7 @@ export class Scenes {
       this.heroRest = { x: r.left - pin.left, y: r.top - pin.top, w: r.width, h: r.height };
       this.hero.style.transform = t;
     }
+    if (this.plus) this.plus.measure();
   }
 
   layoutKey() {
@@ -352,6 +364,7 @@ export class Scenes {
     if (p4) out.push(span(p4, 0.42, 0.9));
     if (p5) out.push(span(p5, 0.12, 0.88));
     if (p6) out.push(span(p6, 0.15, 0.85));
+    if (this.plus) out.push(...this.plus.rests());
     if (this.join) out.push([this.joinTop - this.vh * 0.05, document.documentElement.scrollHeight]);
     return out;
   }
@@ -366,7 +379,7 @@ export class Scenes {
     }
     const idle = now - this.lastInput;
     const typing = document.activeElement?.matches?.("input:not([type=range]), select, textarea");
-    if (idle < 520 || this.drag.on || typing) return;
+    if (idle < 520 || this.drag.on || typing || (this.plus && this.plus.holding())) return;
     const y = window.scrollY;
     const rests = this.rests();
     if (!rests.length || rests.some(([a, b]) => y >= a - 2 && y <= b + 2)) return;
@@ -507,6 +520,7 @@ export class Scenes {
       const r = this.join.getBoundingClientRect();
       this.mask(this.joinLine, smooth((this.vh * 0.85 - r.top) / (this.vh * 0.3)), 0);
     }
+    if (this.plus) this.plus.tick(now, y, dt);
 
     if (this.filmMode && !this.reduce) this.settle(now);
   }
@@ -542,6 +556,7 @@ export class Scenes {
       }
     });
     this.videos.forEach((v) => v.pause());
+    if (this.plus) this.plus.calm();
     this.measure();
   }
 

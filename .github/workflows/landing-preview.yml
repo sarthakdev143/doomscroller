@@ -9,6 +9,10 @@
 # repo (saas/web/static/media/d/, once accepted) or, while the look is still changing, from a landing-film run's
 # "film-web" artifact, so iterations do not pile up in git history: set scripts/landing_preview/preview.json's
 # film_run, or pass it when dispatching. The Shorts always come from the repo.
+#
+# Which pages: the dispatch input "page" (comma-separated), else preview.json's "pages", else the approved /preview/d/.
+# /preview/d-plus/ is D with its two optional screens (the publish package and five questions); each page is recorded
+# on desktop and phone, and its artifacts carry its name (landing-preview-<page>-<kind>).
 name: landing-preview
 
 on:
@@ -18,6 +22,10 @@ on:
         description: landing-film run id to take the frames from (blank = preview.json, then the repo's own)
         type: string
         default: ""
+      page:
+        description: pages to record, comma-separated, e.g. /preview/d-plus/ (blank = preview.json's pages)
+        type: string
+        default: ""
   push:
     paths:
       - "saas/web/templates/redesign/d.html"
@@ -25,6 +33,7 @@ on:
       - "saas/web/static/js/d/**"
       - "saas/web/static/media/d/**"
       - "scripts/landing_preview/**"
+      - "scripts/saas_export_static.py"
       - ".github/workflows/landing-preview.yml"
 
 permissions:
@@ -39,6 +48,8 @@ jobs:
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      pages: ${{ steps.pages.outputs.pages }}
     env:
       DOOMSCROLLER_ENV_FILE: ""
       SAAS_ENV_FILE: ""
@@ -83,6 +94,25 @@ jobs:
       - name: Export the preview site
         run: python scripts/saas_export_static.py --previews --allow-placeholder --out "$RUNNER_TEMP/site"
 
+      - name: Pages to record
+        id: pages
+        env:
+          INPUT_PAGE: ${{ inputs.page }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          raw = os.environ.get("INPUT_PAGE", "").strip()
+          pages = [p for p in raw.split(",") if p.strip()] if raw else None
+          if not pages:
+              pages = json.load(open("scripts/landing_preview/preview.json", encoding="utf-8")).get("pages")
+          pages = ["/" + p.strip().strip("/") + "/" for p in (pages or ["/preview/d/"])]
+          pages = list(dict.fromkeys(pages))  # a page named twice is recorded once (artifact names must be unique)
+          for p in pages:
+              assert p.startswith("/preview/") and all(c.isalnum() or c in "/-" for c in p), p
+          print("pages=" + json.dumps(pages))
+          PY
+          cat "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v4
         with:
           name: landing-site
@@ -97,10 +127,16 @@ jobs:
       fail-fast: false
       matrix:
         kind: [desktop, phone]
+        page: ${{ fromJSON(needs.site.outputs.pages) }}
     env:
       PYTHONUTF8: "1"
+      PAGE: ${{ matrix.page }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Page name
+        id: name
+        run: echo "slug=$(basename "$PAGE")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
@@ -122,12 +158,12 @@ jobs:
         run: |
           python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
           sleep 1
-          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out --only ${{ matrix.kind }}
+          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out --only ${{ matrix.kind }} --path "$PAGE"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: landing-preview-${{ matrix.kind }}
+          name: landing-preview-${{ steps.name.outputs.slug }}-${{ matrix.kind }}
           path: preview-out
           retention-days: 14
 
@@ -160,10 +196,18 @@ jobs:
           path: ${{ runner.temp }}/site
 
       - name: Measure
+        env:
+          PAGES: ${{ needs.site.outputs.pages }}
         run: |
           python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
           sleep 1
-          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out gpu-out --gpu
+          # every page gets its pass even if an earlier one fails; the step fails at the end if any did
+          status=0
+          for page in $(python -c "import json, os; print(' '.join(json.loads(os.environ['PAGES'])))"); do
+            python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out "gpu-out/$(basename "$page")" --gpu --path "$page" \
+              || { echo "::warning::gpu pass on $page failed"; status=1; }
+          done
+          exit $status
 
       - uses: actions/upload-artifact@v4
         if: always()
