@@ -57,6 +57,11 @@ class Engine(Protocol):
         ("invalid_spec" with a customer-safe message for a spec the engine cannot apply)."""
         ...
 
+    # Optional, for saas.render (rendering on another machine): `prepare(source=, work_dir=)` fetches the source
+    # here and describes it -> app.clipper.standalone.prepare_source's dict ({"path", "title", ...,
+    # "duration_s", "size_bytes"}) plus "meter" and "capabilities". `run(..., prepared=that dict)` then renders
+    # from the fetched file with the source's own title and keywords.
+
 
 # A tiny but structurally valid MP4 header ("ftyp" box) so magic-byte sniffers accept mock output.
 _MOCK_MP4 = (b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 2048)
@@ -67,19 +72,39 @@ class MockEngine:
     name = "mock"
 
     def __init__(self, *, fail_with: Optional[EngineError] = None, source_duration_s: Optional[float] = None,
-                 rerender_fail_with: Optional[EngineError] = None):
+                 rerender_fail_with: Optional[EngineError] = None, prepare_fail_with: Optional[EngineError] = None):
         self.fail_with = fail_with
         self.source_duration_s = source_duration_s
         self.rerender_fail_with = rerender_fail_with
+        self.prepare_fail_with = prepare_fail_with
+        self.capabilities = {"ai": True, "vision": True, "deepgram": True, "whisper": False, "sarvam": False,
+                             "stock": False, "giphy": False}
         self.calls: list[dict] = []
         self.rerenders: list[dict] = []
+        self.prepares: list[dict] = []
+
+    def prepare(self, *, source: str, work_dir: Path) -> dict:
+        """A placeholder source file in the job's scratch dir, described as prepare_source would."""
+        self.prepares.append({"source": source, "work_dir": str(work_dir)})
+        if self.prepare_fail_with is not None:
+            raise self.prepare_fail_with
+        work = Path(work_dir) / "long"
+        work.mkdir(parents=True, exist_ok=True)
+        path = work / "source.mp4"
+        path.write_bytes(_MOCK_MP4 * 4)
+        return {"path": str(path), "title": "Mock source", "description": "A mock source.", "author": "",
+                "author_name": "mock", "url": source if "://" in source else "", "source": "mock",
+                "source_id": "mock-source", "keywords": ["mock"], "title_from_filename": False,
+                "duration_s": self.source_duration_s or 300.0, "size_bytes": path.stat().st_size,
+                "meter": {"wall_seconds": 0.01, "download": {"mock_bytes": float(path.stat().st_size)}},
+                "capabilities": dict(self.capabilities)}
 
     def run(self, *, source: str, out_dir: Path, options: dict, brand_name: Optional[str],
             watermark_text: Optional[str], recent_memes: Sequence[str], on_stage: StageCallback,
-            logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
+            logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), prepared: Optional[dict] = None) -> dict:
         self.calls.append({"source": source, "options": dict(options), "watermark_text": watermark_text,
                            "recent_memes": list(recent_memes), "logo_path": logo_path,
-                           "custom_memes": list(custom_memes)})
+                           "custom_memes": list(custom_memes), "prepared": prepared})
         for stage, progress in (("fetching", 0.1), ("transcribing", 0.3), ("selecting", 0.5), ("rendering", 0.7)):
             on_stage(stage, progress)
         if self.fail_with is not None:
@@ -163,9 +188,35 @@ def _mock_bundle(video: Path, length: float, *, options: Optional[dict] = None, 
 class ClipperEngine:
     name = "clipper"
 
+    def prepare(self, *, source: str, work_dir: Path) -> dict:
+        """Fetch the source into the job's scratch dir (where `run` would download it) and describe it, for a render
+        on another machine (saas.render). Raises EngineError as `run` would for a source it cannot fetch."""
+        os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")
+        if os.environ.get("DOOMSCROLLER_ENV_FILE"):
+            raise EngineError("engine_misconfigured", "The clip engine is misconfigured.")
+        try:
+            from app.clipper import metering
+            from app.clipper import standalone
+        except ImportError as exc:
+            log.error("clipper engine unavailable: %s", exc)
+            raise EngineError("engine_unavailable", "The clip engine is not available right now.", retryable=True)
+        with metering.metered() as meter:
+            try:
+                prepared = standalone.prepare_source(source, Path(work_dir))
+            except Exception as exc:
+                clip_error = getattr(standalone, "ClipError", None)
+                if clip_error is not None and isinstance(exc, clip_error):
+                    raise EngineError(str(getattr(exc, "code", "fetch_failed")), str(getattr(exc, "message", exc))[:300],
+                                      meter=meter.summary())
+                log.exception("clip engine crashed while fetching")
+                raise EngineError("engine_crashed", "Something went wrong while fetching your video.", retryable=True,
+                                  meter=meter.summary())
+            summary = meter.summary()
+        return {**prepared, "meter": summary, "capabilities": standalone.capabilities()}
+
     def run(self, *, source: str, out_dir: Path, options: dict, brand_name: Optional[str],
             watermark_text: Optional[str], recent_memes: Sequence[str], on_stage: StageCallback,
-            logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
+            logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), prepared: Optional[dict] = None) -> dict:
         # The owner's growth-loop .env must never configure a customer job (it carries their cookies,
         # keys and turns real uploads on). saas_serve.py sets this before anything imports app.*; this
         # is the second lock on the same door.
@@ -185,6 +236,11 @@ class ClipperEngine:
         from ..config import settings as saas_settings
 
         shared_cache = Path(saas_settings.data_dir) / "_shared_cache"
+        fetched = str((prepared or {}).get("path") or "")
+        if prepared and fetched and Path(fetched).is_file():
+            source = fetched  # already fetched (saas.render): render that file, never download the link again
+        else:
+            prepared = None
         with metering.metered() as meter:
             try:
                 result = standalone.clip_to_directory(
@@ -195,7 +251,8 @@ class ClipperEngine:
                     max_clip_seconds=int(options.get("max_clip_seconds", 60)), brand_name=brand_name,
                     watermark_text=watermark_text, recent_memes=tuple(recent_memes), on_stage=on_stage,
                     logo_path=logo_path, custom_memes=tuple(custom_memes),
-                    cache_dir=Path(out_dir).parent / "work", shared_cache_dir=shared_cache)
+                    cache_dir=Path(out_dir).parent / "work", shared_cache_dir=shared_cache,
+                    **({"prepared": prepared_fields(prepared)} if prepared else {}))
             except JobCanceled:
                 raise
             except Exception as exc:
@@ -246,6 +303,12 @@ class ClipperEngine:
         result = dict(result)
         result["meter"] = result.get("meter") or summary
         return result
+
+
+def prepared_fields(prepared: dict) -> dict:
+    """The source description clip_to_directory takes: prepare()'s dict without its bookkeeping."""
+    return {k: v for k, v in (prepared or {}).items()
+            if k not in ("meter", "capabilities", "path", "size_bytes", "duration_s")}
 
 
 def get_engine() -> Engine:

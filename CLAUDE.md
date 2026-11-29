@@ -112,8 +112,16 @@ Clarity, and a script on the app's origin could act as the signed-in user.
   brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`.
   Run: `.venv-saas/Scripts/python.exe scripts/saas_serve.py --workers 1`; tests:
   `.venv-saas/Scripts/python.exe -m pytest tests/saas -q -m "not slow"` (separate venv: `requirements-saas.txt`).
-- Never render customer jobs on GitHub Actions: its terms forbid serverless use unrelated to the repo's software.
-  The render worker is the owner's own machine.
+- **Customer renders on GitHub Actions: the owner's decision (2026-11-30), temporary until a VPS.** GitHub's terms
+  forbid Actions as compute unrelated to the repo's software. The owner accepted the risk to a separate render
+  account so that a viral launch does not land on his laptop. `SAAS_RENDER_BACKEND=gha` (default `local`, `saas/render/`,
+  docs/saas/gha-render.md). Safeguards, keep all of them:
+  - Runs happen only in render repos on that other account, never in this repo's `.github/workflows/`. The kit
+    lives in `render/gha/`.
+  - The laptop still fetches every link, because YouTube blocks runner addresses. Runners only render.
+  - Every failed hand-off falls back to a local render, never a failed job or a second charge.
+  - Dispatch inputs carry only a ticket sealed per repo. Runner logs print stages, percentages and sizes only. No
+    artifacts.
 
 ## Architecture
 
@@ -485,6 +493,11 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   leads its first speaking frame by 0.03s, not 0.08s (measured audible onsets came within 20ms). The fit logs what it
   moved: one showcase run saved Whisper's timings unfitted and nothing said so. Deepgram's timings are used as they
   come.
+- **Remote renders** (`remote.py`, `CLIP_RENDER_BACKEND=gha`, default `local`). Only `render_moment` moves, to the
+  SaaS app's GitHub Actions runners, through its authenticated `/_render/v1` API (this app's :8000 is never exposed).
+  Everything else (fetch, AI edit, recipe, stock, memes, rows) stays in `clip_source`. Any failure renders here. A
+  new `render_moment` argument must be a type `remote_codec` can carry, or remote clips will fall back.
+  docs/saas/gha-render.md.
 - Changes to the filter graph need the `slow` tier in `tests/test_clipper_render.py`.
 
 ### Growth loop (`app/growth/`)

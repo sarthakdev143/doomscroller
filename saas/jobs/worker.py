@@ -10,6 +10,9 @@
 * Finishing goes through one guarded transition (`WHERE status IN running`), and the ledger allows
   one finalisation per job, so a recovered job and a late-finishing worker can't both charge.
 * SIGINT/SIGTERM: stop claiming, finish (or cancel at the next stage boundary) the current job, exit.
+* SAAS_RENDER_BACKEND=gha (saas.render): after the claim the job is fetched here and handed to a GitHub Actions
+  runner, which finishes it through /_render/v1; this worker moves on. Hand-offs that fail come back here
+  (`run_fallback`), and a full backend holds new claims back (`may_claim`).
 """
 from __future__ import annotations
 
@@ -103,11 +106,13 @@ class Worker:
 
     # ---- queue ------------------------------------------------------------------------------------
 
-    def claim(self) -> Optional[str]:
+    def claim(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
         db: Session = self.sessions()
         try:
-            candidates = (db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
-                          .order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all())
+            q = db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
+            if kinds:
+                q = q.filter(Job.kind.in_(kinds))
+            candidates = q.order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all()
             now = utcnow()
             for (job_id,) in candidates:
                 res = db.execute(update(Job).where(Job.id == job_id, Job.status == "queued")
@@ -121,8 +126,8 @@ class Worker:
         finally:
             db.close()
 
-    def run_one(self) -> Optional[str]:
-        job_id = self.claim()
+    def run_one(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
+        job_id = self.claim(kinds)
         if job_id is not None:
             self.process(job_id)
         return job_id
@@ -146,7 +151,9 @@ class Worker:
         finally:
             db.close()
 
-    def process(self, job_id: str) -> None:
+    def process(self, job_id: str, *, local_only: bool = False, prepared: Optional[dict] = None) -> None:
+        """Run one claimed job. `local_only` (a remote hand-off that fell back) renders here, from `prepared`, the
+        source the hand-off already fetched, when it is still on disk."""
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
@@ -184,12 +191,22 @@ class Worker:
 
         hb_stop, hb = self._start_heartbeat(job_id, started)
         on_stage = self._stage_callback(job_id)
+        handed_off = False
 
         try:
-            result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
-                                     watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
-                                     logo_path=logo_path, custom_memes=custom_memes)
-            self._succeed(job_id, result, out_dir)
+            if not local_only:
+                from ..render import dispatcher as render_dispatcher
+
+                offered = render_dispatcher.offer(self, job_id, source=source, options=options, watermark_text=watermark,
+                                                  recent_memes=memes, logo_path=logo_path, custom_memes=custom_memes,
+                                                  work_dir=jdir / "work", on_stage=on_stage)
+                handed_off, prepared = offered.dispatched, offered.prepared or prepared
+            if not handed_off:  # a runner owns it otherwise, and finishes it through /_render/v1
+                result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
+                                         watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
+                                         logo_path=logo_path, custom_memes=custom_memes,
+                                         **({"prepared": prepared} if prepared else {}))
+                self._succeed(job_id, result, out_dir)
         except JobCanceled:
             self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
         except EngineError as exc:
@@ -200,7 +217,8 @@ class Worker:
         finally:
             hb_stop.set()
             hb.join(timeout=5)
-            self._release_inputs(job_id)
+            if not handed_off:  # the runner is still downloading the fetched source
+                self._release_inputs(job_id)
 
     def _start_heartbeat(self, job_id: str, started: float) -> tuple[threading.Event, threading.Thread]:
         stop = threading.Event()
@@ -547,10 +565,18 @@ class Worker:
                 db.close()
 
     def run_forever(self) -> None:
+        from ..render import dispatcher as render_dispatcher
+
         log.info("worker %s started (engine=%s)", self.worker_id, getattr(self.engine, "name", "?"))
         while not self.stop.is_set():
             try:
                 self.maintenance()
+                if render_dispatcher.run_fallback(self):
+                    continue
+                if not render_dispatcher.may_claim(self):  # the remote backend is full: clip jobs wait in the queue,
+                    if self.run_one(kinds=("rerender",)) is None:  # editor re-renders (always local) do not
+                        self.stop.wait(settings.worker_poll_s)
+                    continue
                 if self.run_one() is None:
                     self.stop.wait(settings.worker_poll_s)
             except Exception:
