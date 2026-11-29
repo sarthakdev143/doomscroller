@@ -41,7 +41,7 @@ from ..common import utcnow
 from ..db import SessionLocal, get_db
 from ..jobs import storage
 from ..models.jobs import RUNNING_STATUSES, Job
-from ..models.render import REMOTE_ACTIVE, RenderDispatch
+from ..models.render import REMOTE_ACTIVE, RenderDispatch, RenderRequest
 from ..security import limits
 from . import dispatcher, tokens
 from .config import render_settings
@@ -52,6 +52,8 @@ log = logging.getLogger("saas.render.routes")
 router = APIRouter(prefix="/_render/v1")
 
 PROTOCOL = dispatcher.PROTOCOL
+OWNER_PROTOCOL = 1  # the owner-session format (app/clipper/remote.py <-> render/gha/run_job.py)
+OWNER = "_owner"  # the owner sessions' folder under SAAS_DATA_DIR (it is never a customer id)
 # Failures that a second render would only repeat: the job fails. Anything else renders here instead.
 DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
 _SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$")
@@ -92,6 +94,7 @@ class Ctx:
     target: str
     state: str
     bytes_received: int
+    origin: str = "saas"
 
 
 def _bearer(request: Request) -> Optional[str]:
@@ -101,7 +104,8 @@ def _bearer(request: Request) -> Optional[str]:
     return raw[7:].strip() or None
 
 
-def authorize(db: Session, request: Request, job_id: str, states: tuple[str, ...]) -> RenderDispatch:
+def authorize(db: Session, request: Request, job_id: str, states: tuple[str, ...], *,
+              owner: Optional[bool] = None) -> RenderDispatch:
     """The live dispatch this token belongs to, or Denied. The signature is checked before anything about the
     job is revealed, so the answers cannot be used to probe ids."""
     raw = _bearer(request)
@@ -115,11 +119,14 @@ def authorize(db: Session, request: Request, job_id: str, states: tuple[str, ...
         raise Denied(401, "token_expired", "This render token has expired.")
     if d.job_id != job_id:
         raise Denied(403, "wrong_job", "This token belongs to another job.")
-    job = db.get(Job, job_id)
-    if job is None or job.status not in RUNNING_STATUSES:
-        raise Denied(410, "job_finished", "This job has finished; stop working on it.")
-    if job.cancel_requested:  # the monitor finishes it as canceled and returns the credits
-        raise Denied(410, "job_canceled", "The customer canceled this job; stop working on it.")
+    if (d.origin == "owner") != (owner is True) and owner is not None:
+        raise Denied(404, "not_found", "No such endpoint for this hand-off.")
+    if d.origin != "owner":  # an owner session has no customer job: its app ends it by ending the hand-off
+        job = db.get(Job, job_id)
+        if job is None or job.status not in RUNNING_STATUSES:
+            raise Denied(410, "job_finished", "This job has finished; stop working on it.")
+        if job.cancel_requested:  # the monitor finishes it as canceled and returns the credits
+            raise Denied(410, "job_canceled", "The customer canceled this job; stop working on it.")
     if d.state not in states:
         raise Denied(409, "dispatch_inactive", "This hand-off is no longer live; stop working on it.",
                      state=d.state)
@@ -132,7 +139,7 @@ def authorize(db: Session, request: Request, job_id: str, states: tuple[str, ...
 
 
 def _ctx(d: RenderDispatch) -> Ctx:
-    return Ctx(d.id, d.job_id, d.user_id, d.target, d.state, int(d.bytes_received or 0))
+    return Ctx(d.id, d.job_id, d.user_id, d.target, d.state, int(d.bytes_received or 0), d.origin or "saas")
 
 
 def clean_rel(raw: object) -> Optional[str]:
@@ -194,12 +201,21 @@ def _lock(key: str) -> asyncio.Lock:
         return lock
 
 
-def _auth_ctx(request: Request, job_id: str, states: tuple[str, ...]) -> Ctx:
+def _auth_ctx(request: Request, job_id: str, states: tuple[str, ...], owner: Optional[bool] = None) -> Ctx:
     db = SessionLocal()
     try:
-        return _ctx(authorize(db, request, job_id, states))
+        return _ctx(authorize(db, request, job_id, states, owner=owner))
     finally:
         db.close()
+
+
+def owner_spool(job_id: str) -> Path:
+    """An owner session's files: the source, session assets, each request's assets and the runner's uploads."""
+    return storage.user_dir(OWNER) / job_id
+
+
+def request_staging(ctx: Ctx, request_id: str) -> Path:
+    return owner_spool(ctx.job_id) / f"out_{request_id}"
 
 
 def _add_bytes(dispatch_id: str, n: int) -> None:
@@ -246,6 +262,19 @@ def get_spec(request: Request, job_id: str, db: Session = Depends(get_db)):
     suffix = suffix if _SOURCE_SUFFIX.match(suffix) else ".mp4"
     spec = dict(d.spec or {})
     part = max(1, render_settings.render_part_mb) * 1024 * 1024
+    if d.origin == "owner":
+        return {
+            "protocol": PROTOCOL, "kind": "owner", "owner_protocol": OWNER_PROTOCOL, "job_id": job_id,
+            "dispatch_id": d.id, "source": {"url": f"{base}/source", "size": int(d.source_size or 0),
+                                            "name": f"source{suffix}"},
+            "session": dict(spec.get("session") or {}),
+            "assets": [{"id": a["id"], "kind": a["kind"], "name": a["name"], "size": a.get("size", 0),
+                        "url": f"{base}/assets/{a['id']}"} for a in (d.assets or [])],
+            "limits": {"part_bytes": part, "max_file_bytes": render_settings.render_max_file_mb * 1024 * 1024,
+                       "max_job_bytes": render_settings.render_max_job_mb * 1024 * 1024,
+                       "max_files": render_settings.render_max_files},
+            "poll_s": 20, "expires_at": int(d.token_exp),
+        }
     return {
         "protocol": PROTOCOL,
         "job_id": job_id,
@@ -317,9 +346,13 @@ def post_progress(request: Request, job_id: str, body: dict = Body(default_facto
 @router.put("/jobs/{job_id}/files")
 async def put_file(request: Request, job_id: str, path: str = "", offset: int = 0, total: int = -1, sha256: str = ""):
     try:
-        ctx = await anyio.to_thread.run_sync(_auth_ctx, request, job_id, ("running",))
+        ctx = await anyio.to_thread.run_sync(_auth_ctx, request, job_id, ("running",), False)
     except Denied as exc:
         return await anyio.to_thread.run_sync(_denied, request, exc)
+    return await _receive(request, ctx, staging(ctx), path, offset, total, sha256)
+
+
+async def _receive(request: Request, ctx: Ctx, stage: Path, path: str, offset: int, total: int, sha256: str):
     rel = clean_rel(path)
     if rel is None:
         return _err(400, "bad_path", "That file name is not accepted.")
@@ -334,7 +367,6 @@ async def put_file(request: Request, job_id: str, path: str = "", offset: int = 
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > part_cap:
         return _err(413, "payload_too_large", f"Send at most {part_cap} bytes per request.")
-    stage = staging(ctx)
     final = stage / "out" / rel
     part = final.with_name(final.name + ".part")
     async with _lock(f"{ctx.dispatch_id}:{rel}"):
@@ -416,7 +448,7 @@ def _merge_meter(a: object, b: object) -> dict:
 @router.post("/jobs/{job_id}/result")
 def post_result(request: Request, job_id: str, body: dict = Body(...), db: Session = Depends(get_db)):
     try:
-        d = authorize(db, request, job_id, ("running",))
+        d = authorize(db, request, job_id, ("running",), owner=False)
     except Denied as exc:
         return _denied(request, exc)
     ctx = _ctx(d)
@@ -499,7 +531,7 @@ def post_failure(request: Request, job_id: str, body: dict = Body(default_factor
     if not _CODE.match(code):
         code = "runner_failed"
     message = str(body.get("message") or "")[:300]
-    if kind == "job" and code in DEFINITIVE:
+    if kind == "job" and code in DEFINITIVE and d.origin != "owner":
         if dispatcher._guarded(db, d.id, REMOTE_ACTIVE, state="failed", finished_at=utcnow(), reason=code):
             fin = finalizer(SessionLocal)
             fin._fail(job_id, code, message or "No clips could be made from this video. Your credits were returned.")
@@ -510,3 +542,129 @@ def post_failure(request: Request, job_id: str, body: dict = Body(default_factor
         return {"ok": True, "action": "failed"}
     dispatcher.to_fallback(db, d, f"runner: {code}"[:300])
     return {"ok": True, "action": "fallback"}
+
+
+# ---- owner sessions (app/clipper/remote.py) --------------------------------------------------------------
+# One runner renders many clips of one source for the owner's own channel pipeline: it waits on /next, takes a
+# request (guarded), fetches that request's files, renders, uploads under out_<request>/ and reports. The owner's app,
+# on this machine, adds the requests, collects the results and ends the session.
+
+def _take_next(dispatch_id: str, job_id: str) -> Optional[dict]:
+    db = SessionLocal()
+    try:
+        d = db.get(RenderDispatch, dispatch_id)
+        if d is None or d.state != "running":
+            return {"request": None, "done": True}
+        row = (db.query(RenderRequest).filter(RenderRequest.dispatch_id == dispatch_id, RenderRequest.state == "pending")
+               .order_by(RenderRequest.seq.asc()).first())
+        if row is None:
+            return None
+        res = db.execute(update(RenderRequest).where(RenderRequest.id == row.id, RenderRequest.state == "pending")
+                         .values(state="taken", taken_at=utcnow()))
+        db.commit()
+        if res.rowcount != 1:
+            return None
+        base = f"/_render/v1/jobs/{job_id}/requests/{row.id}"
+        return {"request": {"id": row.id, "seq": row.seq, "payload": row.payload,
+                            "assets": [{"id": a["id"], "name": a["name"], "size": a.get("size", 0),
+                                        "url": f"{base}/assets/{a['id']}"} for a in (row.assets or [])]}}
+    finally:
+        db.close()
+
+
+@router.get("/jobs/{job_id}/next")
+async def next_request(request: Request, job_id: str, wait: int = 20):
+    try:
+        ctx = await anyio.to_thread.run_sync(_auth_ctx, request, job_id, ("running",), True)
+    except Denied as exc:
+        return await anyio.to_thread.run_sync(_denied, request, exc)
+    deadline = anyio.current_time() + max(0, min(25, int(wait)))
+    while True:
+        found = await anyio.to_thread.run_sync(_take_next, ctx.dispatch_id, job_id)
+        if found is not None:
+            return found
+        if anyio.current_time() >= deadline:
+            return {"request": None, "done": False}
+        await anyio.sleep(1.0)
+
+
+def _owner_request(db: Session, request: Request, job_id: str, request_id: str) -> tuple[RenderDispatch, RenderRequest]:
+    d = authorize(db, request, job_id, ("running",), owner=True)
+    row = db.get(RenderRequest, request_id)
+    if row is None or row.dispatch_id != d.id:
+        raise Denied(404, "not_found", "No such request in this session.")
+    if row.state != "taken":
+        raise Denied(409, "request_inactive", "This request is no longer being rendered.", state=row.state)
+    return d, row
+
+
+@router.get("/jobs/{job_id}/requests/{request_id}/assets/{asset_id}")
+def get_request_asset(request: Request, job_id: str, request_id: str, asset_id: str, db: Session = Depends(get_db)):
+    try:
+        d, row = _owner_request(db, request, job_id, request_id)
+    except Denied as exc:
+        return _denied(request, exc)
+    asset = next((a for a in (row.assets or []) if a.get("id") == asset_id), None)
+    path = storage.resolve(asset.get("path")) if asset else None
+    if path is None or not path.is_file() or not storage.within(path, owner_spool(job_id)):
+        return _err(404, "not_found", "No such asset.")
+    return FileResponse(path, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+def _request_ctx(request: Request, job_id: str, request_id: str) -> Ctx:
+    db = SessionLocal()
+    try:
+        d, _row = _owner_request(db, request, job_id, request_id)
+        return _ctx(d)
+    finally:
+        db.close()
+
+
+@router.put("/jobs/{job_id}/requests/{request_id}/files")
+async def put_request_file(request: Request, job_id: str, request_id: str, path: str = "", offset: int = 0,
+                           total: int = -1, sha256: str = ""):
+    try:
+        ctx = await anyio.to_thread.run_sync(_request_ctx, request, job_id, request_id)
+    except Denied as exc:
+        return await anyio.to_thread.run_sync(_denied, request, exc)
+    return await _receive(request, ctx, request_staging(ctx, request_id), path, offset, total, sha256)
+
+
+@router.post("/jobs/{job_id}/requests/{request_id}/result")
+def post_request_result(request: Request, job_id: str, request_id: str, body: dict = Body(...),
+                        db: Session = Depends(get_db)):
+    try:
+        d, row = _owner_request(db, request, job_id, request_id)
+    except Denied as exc:
+        return _denied(request, exc)
+    ctx = _ctx(d)
+    index = _read_index(request_staging(ctx, request_id))
+    files = []
+    for f in body.get("files") or []:
+        rel = clean_rel((f or {}).get("path")) if isinstance(f, dict) else None
+        if rel is None or index.get(rel, {}).get("sha256") != f.get("sha256") or index[rel].get("size") != f.get("size"):
+            return _err(400, "missing_file", "A listed file was not uploaded completely.")
+        files.append({"path": rel, "size": f["size"], "sha256": f["sha256"]})
+    if not files or not isinstance(body.get("plan"), dict):
+        return _err(400, "bad_result", "A result needs the rendered file and its plan.")
+    res = db.execute(update(RenderRequest).where(RenderRequest.id == request_id, RenderRequest.state == "taken")
+                     .values(state="done", finished_at=utcnow(), result={"plan": body["plan"], "files": files}))
+    db.commit()
+    if res.rowcount != 1:
+        return _err(409, "request_inactive", "This request is no longer being rendered.")
+    return {"ok": True}
+
+
+@router.post("/jobs/{job_id}/requests/{request_id}/failure")
+def post_request_failure(request: Request, job_id: str, request_id: str, body: dict = Body(default_factory=dict),
+                         db: Session = Depends(get_db)):
+    try:
+        _d, _row = _owner_request(db, request, job_id, request_id)
+    except Denied as exc:
+        return _denied(request, exc)
+    kind = "media" if body.get("kind") == "media" else "infra"
+    db.execute(update(RenderRequest).where(RenderRequest.id == request_id, RenderRequest.state == "taken")
+               .values(state="failed", finished_at=utcnow(), error_kind=kind,
+                       error=str(body.get("message") or "")[:500]))
+    db.commit()
+    return {"ok": True, "kind": kind}

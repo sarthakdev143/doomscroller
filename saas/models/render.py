@@ -42,6 +42,10 @@ class RenderDispatch(Base):
     job_id: Mapped[str] = mapped_column(String(40), index=True)
     user_id: Mapped[str] = mapped_column(String(40), index=True)
     backend: Mapped[str] = mapped_column(String(12), default="gha")
+    # saas: a customer's job (`jobs` row `job_id`). owner: a render session of the owner's own channel pipeline
+    # (app/clipper/remote.py), whose clips come back as render_requests; `job_id` is then only a session id.
+    origin: Mapped[str] = mapped_column(String(8), default="saas", index=True)
+    owner_seen_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)  # the owner app's beat
     target: Mapped[str] = mapped_column(String(200), default="")  # owner/repo
     account: Mapped[str] = mapped_column(String(100), default="")  # owner (GitHub concurrency is per account)
     state: Mapped[str] = mapped_column(String(16), default="dispatching", index=True)
@@ -108,6 +112,27 @@ class RenderEvent(Base):
     dispatch_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     detail: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
+class RenderRequest(Base):
+    """One clip of an owner session: the owner's app adds it, the session's runner takes it (guarded), renders it and
+    reports. `payload` is app.clipper.remote_codec's encoding of render_moment's arguments plus the settings to use;
+    `assets` the files it names, staged under the session's spool folder."""
+
+    __tablename__ = "render_requests"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("rrq_"))
+    dispatch_id: Mapped[str] = mapped_column(String(40), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    state: Mapped[str] = mapped_column(String(12), default="pending", index=True)  # pending taken done failed canceled
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    assets: Mapped[list] = mapped_column(JSON, default=list)  # [{id, path (relative to SAAS_DATA_DIR), name, size}]
+    result: Mapped[dict] = mapped_column(JSON, default=dict)  # {plan, files: [{path, size, sha256}]}
+    error_kind: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)  # media | infra
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    taken_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
 
 
 class RenderLease(Base):

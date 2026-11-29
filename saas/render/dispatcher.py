@@ -351,52 +351,68 @@ def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, wat
         meta = {k: v for k, v in prepared.items() if k not in ("path", "meter", "capabilities")}
         spec = {"options": dict(options or {}), "watermark_text": watermark_text,
                 "recent_memes": [str(m)[:200] for m in list(recent_memes or [])[:60]]}
-        assets = _assets(user_id, logo_path, custom_memes)
-        tried: list[str] = []
-        last_reason = "no_target"
-        gh = github()
-        while True:
-            p = plan(db, exclude=tuple(tried), ignore_cap=True)
-            if p.action != "remote" or not p.target:
-                last_reason = p.reason if not tried else last_reason
-                break
-            target = p.target
-            tried.append(target)
-            minutes = render_settings.gha_pickup_minutes + render_settings.gha_run_timeout_minutes + _TOKEN_SLACK_MIN
-            exp = int(time.time()) + minutes * 60
-            row = RenderDispatch(job_id=job_id, user_id=user_id, target=target, account=account_of(target),
-                                 state="dispatching", code_ref=render_settings.gha_code_ref.strip(), token_exp=exp,
-                                 source_path=source_rel, source_meta=meta, source_size=int(prepared.get("size_bytes") or 0),
-                                 assets=assets, spec=spec, capabilities=dict(prepared.get("capabilities") or {}),
-                                 prepare_meter=dict(prepared.get("meter") or {}))
-            db.add(row)
-            db.commit()
-            token = tokens.mint_job_token(row.id, job_id, exp)
-            ticket = tokens.seal_ticket(target, {"v": PROTOCOL, "m": "render", "t": token, "u": app_url(),
-                                                 "j": job_id, "d": row.id})
-            inputs = {"corr": row.id, "job": job_id, "ticket": ticket, "code_ref": row.code_ref, "mode": "render"}
-            try:
-                gh.dispatch(target, render_settings.gha_workflow, render_settings.gha_ref, inputs)
-            except GitHubError as exc:
-                _guarded(db, row.id, ("dispatching",), state="undelivered", finished_at=utcnow(),
-                         reason=f"{exc.kind}: {exc.message}"[:300])
-                event(db, "dispatch_failed", target=target, job_id=job_id, dispatch_id=row.id,
-                      detail=f"{exc.kind}: {exc.message}")
-                record_failure(db, target, exc, job_id=job_id)
-                last_reason = f"dispatch_{exc.kind}"
-                continue
-            if not _guarded(db, row.id, ("dispatching",), state="dispatched", dispatched_at=utcnow()):
-                # Superseded meanwhile (the job was claimed again): the monitor cancels the run.
-                return Outcome(False, prepared, reason="superseded")
-            record_success(db, target, dispatched=True)
-            event(db, "dispatched", target=target, job_id=job_id, dispatch_id=row.id)
-            db.commit()
+        row, reason = start_run(db, origin="saas", job_id=job_id, user_id=user_id, source_rel=source_rel,
+                                source_size=int(prepared.get("size_bytes") or 0), meta=meta, spec=spec,
+                                assets=_assets(user_id, logo_path, custom_memes),
+                                capabilities=dict(prepared.get("capabilities") or {}),
+                                prepare_meter=dict(prepared.get("meter") or {}))
+        if row is not None:
             return Outcome(True, prepared)
-        event(db, "fallback", job_id=job_id, detail=f"rendering here: {last_reason}")
+        if reason == "superseded":  # the job was claimed again meanwhile: the monitor cancels the run
+            return Outcome(False, prepared, reason=reason)
+        event(db, "fallback", job_id=job_id, detail=f"rendering here: {reason}")
         db.commit()
-        return Outcome(False, prepared, reason=last_reason)
+        return Outcome(False, prepared, reason=reason)
     finally:
         db.close()
+
+
+def start_run(db: Session, *, origin: str, job_id: str, user_id: str, source_rel: str, source_size: int, meta: dict,
+              spec: dict, assets: list, capabilities: dict, prepare_meter: Optional[dict] = None,
+              code_ref: Optional[str] = None) -> tuple[Optional[RenderDispatch], str]:
+    """Dispatch one run to the best target, trying the next one when GitHub refuses. Shared by customer jobs
+    (`origin="saas"`) and the owner's channel pipeline (`origin="owner"`, app/clipper/remote.py), so both draw on the
+    same targets, caps and health. -> (the dispatched row, "") or (None, why nothing was dispatched)."""
+    tried: list[str] = []
+    last_reason = "no_target"
+    gh = github()
+    while True:
+        p = plan(db, exclude=tuple(tried), ignore_cap=True)
+        if p.action != "remote" or not p.target:
+            return None, (p.reason if not tried else last_reason)
+        target = p.target
+        tried.append(target)
+        minutes = render_settings.gha_pickup_minutes + render_settings.gha_run_timeout_minutes + _TOKEN_SLACK_MIN
+        exp = int(time.time()) + minutes * 60
+        row = RenderDispatch(job_id=job_id, user_id=user_id, origin=origin, target=target, account=account_of(target),
+                             state="dispatching", code_ref=(code_ref or render_settings.gha_code_ref).strip(),
+                             token_exp=exp, source_path=source_rel, source_meta=meta, source_size=int(source_size or 0),
+                             assets=assets, spec=spec, capabilities=dict(capabilities or {}),
+                             prepare_meter=dict(prepare_meter or {}), owner_seen_at=utcnow() if origin == "owner" else None)
+        db.add(row)
+        db.commit()
+        token = tokens.mint_job_token(row.id, job_id, exp)
+        ticket = tokens.seal_ticket(target, {"v": PROTOCOL, "m": "render", "t": token, "u": app_url(),
+                                             "j": job_id, "d": row.id})
+        inputs = {"corr": row.id, "job": job_id, "ticket": ticket, "code_ref": row.code_ref, "mode": "render"}
+        try:
+            gh.dispatch(target, render_settings.gha_workflow, render_settings.gha_ref, inputs)
+        except GitHubError as exc:
+            _guarded(db, row.id, ("dispatching",), state="undelivered", finished_at=utcnow(),
+                     reason=f"{exc.kind}: {exc.message}"[:300])
+            event(db, "dispatch_failed", target=target, job_id=job_id, dispatch_id=row.id,
+                  detail=f"{exc.kind}: {exc.message}")
+            record_failure(db, target, exc, job_id=job_id)
+            last_reason = f"dispatch_{exc.kind}"
+            continue
+        if not _guarded(db, row.id, ("dispatching",), state="dispatched", dispatched_at=utcnow()):
+            return None, "superseded"
+        record_success(db, target, dispatched=True)
+        event(db, "dispatched", target=target, job_id=job_id, dispatch_id=row.id,
+              detail="owner channel" if origin == "owner" else "")
+        db.commit()
+        db.refresh(row)
+        return row, ""
 
 
 # ---- fallbacks ------------------------------------------------------------------------------------
@@ -428,7 +444,7 @@ def run_fallback(worker) -> bool:
     is logged and reported as "nothing to do", so it can never stop the worker from claiming jobs."""
     db = worker.sessions()
     try:
-        row = (db.query(RenderDispatch).filter(RenderDispatch.state == "fallback")
+        row = (db.query(RenderDispatch).filter(RenderDispatch.state == "fallback", RenderDispatch.origin == "saas")
                .order_by(RenderDispatch.created_at.asc()).first())
         if row is None:
             return False

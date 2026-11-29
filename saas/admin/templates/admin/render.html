@@ -36,7 +36,7 @@
   {% if r.active %}<div class="adm-table-wrap"><table class="adm-table">
     <thead><tr><th>Job</th><th>State</th><th>Target</th><th>Run</th><th>Since</th><th>Uploaded</th><th>Note</th></tr></thead>
     <tbody>{% for d in r.active %}
-      <tr><td class="adm-mono">{{ d.job }}</td><td><span class="chip chip-plain">{{ d.state }}</span></td><td class="adm-mono">{{ d.target }}</td>
+      <tr><td class="adm-mono">{{ d.job }}{% if d.origin == 'owner' %} <span class="chip chip-warm">owner</span>{% endif %}</td><td><span class="chip chip-plain">{{ d.state }}</span></td><td class="adm-mono">{{ d.target }}</td>
         <td>{% if d.run_url %}<a href="{{ d.run_url }}" rel="noopener noreferrer" target="_blank">{{ d.run_status or 'run' }}</a>{% else %}{{ d.run_status or '—' }}{% endif %}</td>
         <td class="adm-muted">{{ (d.dispatched_at or d.created_at or '')[:19] }}</td><td>{{ h.num((d.bytes_received or 0) / 1048576, 1) }} MB</td>
         <td class="adm-small">{{ d.reason or '' }}</td></tr>

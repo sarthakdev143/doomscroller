@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from ..common import utcnow
 from ..db import SessionLocal
 from ..models.jobs import FINAL_STATUSES, RUNNING_STATUSES, Job
-from ..models.render import HELD, ORPHANED, REMOTE_ACTIVE, RenderDispatch, RenderLease
+from ..models.render import HELD, ORPHANED, REMOTE_ACTIVE, TERMINAL, RenderDispatch, RenderLease
 from . import dispatcher
 from .config import render_settings
 from .github import ACTIVE_STATUSES, GitHubError, correlation_of
@@ -41,6 +41,7 @@ APPEAR_S = 180  # a dispatched run that has not shown up in this long never will
 COMPLETE_GRACE_S = 90  # a finished run's result request may still be in flight
 DEADLINE_SLACK_MIN = 15
 ORPHAN_WINDOW_H = 12
+OWNER_STALE_MIN = 10  # an owner session whose app has not beaten this long is given up (its runner cancelled)
 
 
 def _parse_time(value) -> Optional[datetime]:
@@ -86,6 +87,7 @@ class Monitor:
         self.holder = holder or f"{socket.gethostname()}:{os.getpid()}:monitor"
         self._capacity_at: Optional[datetime] = None
         self._canceled: dict[int, datetime] = {}  # run id -> when this monitor asked GitHub to cancel it
+        self._swept_at: Optional[datetime] = None
 
     # ---- one tick ---------------------------------------------------------------------------------
 
@@ -109,15 +111,51 @@ class Monitor:
                 self._github(db, live, orphans, out)
             if dispatcher.enabled():
                 self._capacity(db)
+            self._sweep_owner_spools(db)
         finally:
             db.close()
         return out
+
+    def _sweep_owner_spools(self, db: Session) -> None:
+        """Owner sessions' files whose session ended over 6 h ago (the owner's app normally removes them itself)."""
+        now = utcnow()
+        if self._swept_at and now - self._swept_at < timedelta(hours=1):
+            return
+        self._swept_at = now
+        from ..jobs import storage
+
+        root = storage.root() / "_owner"
+        if not root.is_dir():
+            return
+        for folder in list(root.iterdir())[:500]:
+            if not folder.is_dir() or not folder.name.startswith("job_"):
+                continue
+            d = (db.query(RenderDispatch).filter(RenderDispatch.job_id == folder.name)
+                 .order_by(RenderDispatch.created_at.desc()).first())
+            if d is not None and d.state not in TERMINAL:
+                continue
+            try:
+                old = now.timestamp() - folder.stat().st_mtime > 6 * 3600
+            except OSError:
+                continue
+            if old:
+                storage.remove_tree(folder)
 
     def _jobs(self, db: Session, held: list[RenderDispatch], out: dict) -> list[RenderDispatch]:
         """Settle hand-offs whose job moved on; heartbeat the rest. Returns the ones still owned by a runner."""
         now = utcnow()
         live = []
         for d in held:
+            if d.origin == "owner":  # the owner's app owns the session; it beats while it waits
+                if d.owner_seen_at is None or now - d.owner_seen_at > timedelta(minutes=OWNER_STALE_MIN):
+                    dispatcher._guarded(db, d.id, HELD, state="abandoned", finished_at=now,
+                                        reason="the owner's app stopped waiting")
+                    dispatcher.event(db, "abandoned", target=d.target, job_id=d.job_id, dispatch_id=d.id,
+                                     detail="owner session went quiet")
+                    db.commit()
+                elif d.state in REMOTE_ACTIVE:
+                    live.append(d)
+                continue
             job = db.get(Job, d.job_id)
             if job is None or job.status in FINAL_STATUSES:
                 dispatcher._guarded(db, d.id, HELD, state="abandoned", finished_at=now, reason="the job had ended")

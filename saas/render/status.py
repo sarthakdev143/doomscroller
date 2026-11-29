@@ -90,7 +90,8 @@ def snapshot(db: Session, *, events: int = 40) -> dict:
         } for name in names],
         "last_24h": {"by_state": {k: int(v) for k, v in states.items()}, "fallbacks": int(fallbacks)},
         "active": [{
-            "dispatch": d.id, "job": d.job_id, "target": d.target, "state": d.state, "run_url": d.run_url,
+            "dispatch": d.id, "job": d.job_id, "origin": d.origin or "saas", "target": d.target, "state": d.state,
+            "run_url": d.run_url,
             "run_status": d.run_status, "created_at": _t(d.created_at), "dispatched_at": _t(d.dispatched_at),
             "started_at": _t(d.started_at), "last_contact_at": _t(d.last_contact_at),
             "bytes_received": int(d.bytes_received or 0), "reason": d.reason,

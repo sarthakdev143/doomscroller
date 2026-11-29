@@ -118,6 +118,66 @@ staged per hand-off, so a stale runner can never write into a render the laptop 
    - The admin panel's **Render** page shows the same.
    - Then make one small job. The admin page shows it dispatched and running, with a link to its run.
 
+## The owner's own channels (`CLIP_RENDER_BACKEND=gha`)
+
+The single-owner app uses the same runners: the `clip_queue` job, the growth loop's `growth_supply` and
+`growth_watch`, and `scripts/clip.py`. They all cut clips through `job.clip_source`.
+
+**What moves.** Only `render.render_moment` moves, the ffmpeg encode that costs most of a clip's CPU. Everything
+else stays in `clip_source` and runs exactly as before:
+- fetching (YouTube blocks runners), transcription and moment picking;
+- the growth recipe, the AI edit pass, stock footage and memes;
+- titles, metadata and audio QA;
+- the `Video` row, with `meta.clip_rendered`, the recipe and the opening line.
+
+The same code records these from the same plan, so a clip saved after a remote render is saved as a local one is.
+
+**How it travels.** `app/clipper/remote.py` opens one session per source. Its first clip dispatches one run through
+the shared dispatcher (`saas.render.dispatcher.start_run`, origin `owner`), with the same targets, caps, token
+failover, sealed ticket, signed per-hand-off token and monitor as customer jobs. The runner downloads the source
+once, then waits on `/_render/v1/jobs/{id}/next`. For each clip it gets:
+- the encoded `render_moment` arguments (`app/clipper/remote_codec.py`: plain dataclasses, nothing else can be built);
+- the clipper's render settings as they were at that moment (recipe applied, no secrets or paths);
+- the files the render reads: stock clips, memes, music, sting, plus the owner's sound pack and fonts, sent once.
+
+It renders, uploads the clip and returns the plan. The clip is moved to the path a local render writes, and
+`produce_clip` carries on.
+
+**Why through the SaaS app.** The owner app's API (127.0.0.1:8000) has no login and is never exposed, and the runner
+can reach only the public origin. The SaaS app's `/_render/v1` is already authenticated, rate-limited, size-checked
+and behind the Cloudflare edge, so owner sessions use it. A second public endpoint would need its own auth and
+tunnel. The two apps meet on this machine:
+- the owner app opens the SaaS app's database (render tables only: `render_dispatches`, `render_requests`) and its
+  data folder (`SAAS_DATA_DIR/_owner/<session>/`, hard links where possible);
+- the SaaS app serves those files to the runner and stages what it uploads.
+
+The SaaS app never reads or writes the owner's database or `.env`. Files a render names are sent only from
+`content/`, the shared cache, the sound pack and the music folder. Anything else makes that clip render locally.
+
+**What renders locally instead.** All of these render on the laptop:
+- no runner: the backend is off on the SaaS side, every target refuses, or nobody picks the run up within
+  `SAAS_GHA_PICKUP_MINUTES`;
+- a run that dies;
+- a clip not back within `CLIP_RENDER_WAIT_MINUTES` (45);
+- a runner error.
+
+After the first such failure, the rest of that source's clips render locally too. A `MediaError` from the runner
+(ffmpeg refused the graph) is raised locally as one. `produce_clip` then retries without B-roll and memes, as it
+would locally. The monitor gives up a session whose app stopped beating for 10 minutes.
+
+**Turning it on:**
+1. The SaaS app runs with `SAAS_RENDER_BACKEND=gha`, set up as above.
+2. In the owner's `.env`, set `CLIP_RENDER_BACKEND=gha`.
+   - `CLIP_RENDER_SAAS_ENV_FILE` points at the SaaS app's `.env.saas`. The default is `.env.saas` in this checkout.
+     A relative `SAAS_DATABASE_URL` or `SAAS_DATA_DIR` is read relative to that file's folder, so the SaaS app must
+     run from there, as `scripts/saas_serve.py` and the start scripts do.
+   - `CLIP_RENDER_CODE_REF` is the pushed commit of the owner's checkout. The default is `SAAS_GHA_CODE_REF`.
+     Runners render with that commit's code, so keep it equal to what the owner app runs.
+3. Restart the owner app (`scripts/run.py --stop`, then start it).
+4. The admin's Render page marks owner sessions with an "owner" chip.
+
+Switch back with `CLIP_RENDER_BACKEND=local`.
+
 ## Day to day
 
 - **After pulling or changing code:** push, set the new `SAAS_GHA_CODE_REF`, and restart. If
@@ -160,6 +220,9 @@ on the laptop. Nothing else needs undoing. The render repos can stay or be delet
 
 - **Editor re-renders stay on the laptop.** They are one clip and fast, and their inputs (manifest, excerpt,
   assets) live there.
+- **Owner clips render one after another.** The owner's queue cuts one source at a time and plans each clip (AI,
+  stock, memes) on the laptop before the runner renders it. The runner idles while the laptop plans. The laptop's
+  CPU is freed, but a source does not finish faster.
 - **The laptop's connection carries every byte twice.** Each source goes up to a runner once, and each result
   comes back down: clips, thumbnails and the editor's bundle, whose near-lossless excerpt is often the largest
   file. Home upload speed sets how fast long sources start.

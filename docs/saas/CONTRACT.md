@@ -604,7 +604,8 @@ Settings (`saas/render/config.py`, SAAS_ prefix, same env file):
   (150, equal to render.yml's `timeout-minutes`), `GHA_POLL_S` (30), `GHA_FAILURES_TO_DISABLE` (3),
   `GHA_DISABLE_MINUTES` (30).
 
-Tables: `render_dispatches` (one per hand-off; states and guarded transitions in `saas/models/render.py`),
+Tables: `render_dispatches` (one per hand-off, `origin` saas|owner; states and guarded transitions in
+`saas/models/render.py`), `render_requests` (an owner session's clips),
 `render_targets` (health, load, GitHub's count), `render_events` (the admin's log) and `render_leases` (one monitor).
 
 Runner endpoints (`saas/render/routes.py`):
@@ -627,6 +628,28 @@ Runner endpoints (`saas/render/routes.py`):
   body at 1 MB.
 - The edge: `/_render` is a machine path on the marketing site (`edge/functions/_lib/app.js`, 404 `moved`) and a
   JSON path on the app's Worker.
+
+Owner sessions (`origin="owner"`; `app/clipper/remote.py`, the owner's `CLIP_RENDER_BACKEND=gha`):
+- The single-owner app renders its own clips on the same runners. Only `render.render_moment` moves; everything
+  else stays in `job.clip_source`.
+- It opens the SaaS database's render tables and `SAAS_DATA_DIR/_owner/<session job id>/`, and nothing else of the
+  SaaS. The SaaS never touches its database.
+- A session is one dispatch (`user_id="_owner"`, no `jobs` row). Its clips are `render_requests` rows
+  (`pending -> taken -> done | failed | canceled`, guarded).
+- The owner app beats `owner_seen_at`. The monitor abandons a session silent for 10 minutes. Customer workers never
+  take an owner fallback (`run_fallback` filters `origin="saas"`), and the owner app renders it itself.
+- The spec for an owner session is `{kind: "owner", owner_protocol: 1, source, session: {latin_font,
+  devanagari_font, sfx_pack: [{id, name}]}, assets, limits, poll_s}`.
+- Routes, owner tokens only:
+  - `GET /_render/v1/jobs/{id}/next?wait=` (async long poll, ≤25 s) -> `{request: {id, seq, payload, assets}}`,
+    `{request: null, done: false}`, or `{done: true}`;
+  - `GET .../requests/{rid}/assets/{aid}`;
+  - `PUT .../requests/{rid}/files` (the same resumable, sha256-checked parts);
+  - `POST .../requests/{rid}/result {plan, files}`;
+  - `POST .../requests/{rid}/failure {kind: media|infra, message}`.
+- `payload` = `{format: 1, settings, args}` (`app/clipper/remote_codec.py`: allowlisted dataclasses; absolute paths
+  become asset ids). Files are sent only from `content/`, the shared cache, the sound pack and the music folder.
+  Customer routes refuse owner tokens and owner routes refuse customer tokens.
 
 Monitor (`saas/render/monitor.py`, started by `saas_serve.py`, one holder by lease):
 - Heartbeats held jobs.

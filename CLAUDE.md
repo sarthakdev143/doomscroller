@@ -485,6 +485,11 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   leads its first speaking frame by 0.03s, not 0.08s (measured audible onsets came within 20ms). The fit logs what it
   moved: one showcase run saved Whisper's timings unfitted and nothing said so. Deepgram's timings are used as they
   come.
+- **Remote renders** (`remote.py`, `CLIP_RENDER_BACKEND=gha`, default `local`). Only `render_moment` moves, to the
+  SaaS app's GitHub Actions runners, through its authenticated `/_render/v1` API (this app's :8000 is never exposed).
+  Everything else (fetch, AI edit, recipe, stock, memes, rows) stays in `clip_source`. Any failure renders here. A
+  new `render_moment` argument must be a type `remote_codec` can carry, or remote clips will fall back.
+  docs/saas/gha-render.md.
 - Changes to the filter graph need the `slow` tier in `tests/test_clipper_render.py`.
 
 ### Growth loop (`app/growth/`)

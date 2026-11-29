@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 PROTOCOL = 1
+OWNER_PROTOCOL = 1  # owner sessions: app/clipper/remote.py on the owner's machine, render_owner() here
 DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -249,7 +250,7 @@ class Api:
                 have = 0
         raise Infra("download_failed", "the source never arrived whole")
 
-    def upload(self, path: Path, rel: str, part_bytes: int) -> dict:
+    def upload(self, path: Path, rel: str, part_bytes: int, endpoint: str = "/files") -> dict:
         total = path.stat().st_size
         sha = sha256_of(path)
         offset, mismatches = 0, 0
@@ -258,7 +259,7 @@ class Api:
             with path.open("rb") as f:
                 f.seek(offset)
                 data = f.read(n)
-            r = self.call("PUT", "/files", params={"path": rel, "offset": offset, "total": total, "sha256": sha},
+            r = self.call("PUT", endpoint, params={"path": rel, "offset": offset, "total": total, "sha256": sha},
                           content=data, headers={"Content-Type": "application/octet-stream"}, tries=12)
             body = {}
             try:
@@ -370,10 +371,14 @@ def _clip_error(exc: BaseException) -> Optional[tuple[str, str]]:
     return None
 
 
-def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=None, quiet_logs: bool = False) -> int:
+def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=None, quiet_logs: bool = False,
+           owner_renderer=None, owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None) -> int:
     spec = api.json("GET", "/spec")
     if int(spec.get("protocol") or 0) != PROTOCOL:
         raise Infra("protocol_mismatch", f"app speaks {spec.get('protocol')}, runner {PROTOCOL}")
+    if spec.get("kind") == "owner":
+        return render_owner(api, say, workspace, spec, renderer=owner_renderer, quiet_logs=quiet_logs,
+                            poll=owner_poll, max_requests=owner_max_requests)
     have = (capabilities or _local_capabilities)()
     missing = sorted(k for k, v in (spec.get("capabilities") or {}).items() if v and not have.get(k))
     if missing:
@@ -456,6 +461,118 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
     return 0
 
 
+def _safe_rel(name: str) -> Optional[str]:
+    parts = str(name or "").split("/")
+    if not 1 <= len(parts) <= 2 or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()&'+-]{0,150}", p) for p in parts):
+        return None
+    return "/".join(parts)
+
+
+def render_owner(api: Api, say: Say, workspace: Path, spec: dict, *, renderer=None, quiet_logs: bool = False,
+                 poll: Optional[int] = None, max_requests: Optional[int] = None) -> int:
+    """An owner session: download the source and the session's fonts and sound pack once, then render each clip the
+    owner's app hands over (render.render_moment with its own settings), until the app ends the session."""
+    if int(spec.get("owner_protocol") or 0) != OWNER_PROTOCOL:
+        raise Infra("protocol_mismatch", f"owner session {spec.get('owner_protocol')}, runner {OWNER_PROTOCOL}")
+    source = spec["source"]
+    src_path = workspace / "source" / re.sub(r"[^A-Za-z0-9._-]", "_", str(source.get("name") or "source.mp4"))[:40]
+    src_path.parent.mkdir(parents=True, exist_ok=True)
+    say(f"downloading source ({int(source.get('size') or 0) / 1e6:.1f} MB)")
+    api.download(source["url"], src_path, int(source.get("size") or 0))
+    session = spec.get("session") or {}
+    by_id = {a["id"]: a for a in spec.get("assets") or []}
+    got: dict[str, Path] = {}
+    for a in by_id.values():
+        dest = workspace / "session" / re.sub(r"[^A-Za-z0-9._-]", "_", str(a.get("name") or a["id"]))[-80:]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        api.download(a["url"], dest, int(a.get("size") or 0))
+        got[a["id"]] = dest
+    pack = workspace / "content" / "sfx_pack"
+    pack.mkdir(parents=True, exist_ok=True)
+    for item in session.get("sfx_pack") or []:
+        rel = _safe_rel(item.get("name"))
+        if rel and item.get("id") in got:
+            (pack / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(got[item["id"]], pack / rel)
+    say(f"session: {len(got)} files")
+
+    from app.clipper import remote_codec
+    from app.clipper.media import MediaError
+    from app.config import settings
+    from app.transformers import fonts
+
+    latin = str(got[session["latin_font"]]) if session.get("latin_font") in got else ""
+    deva = str(got[session["devanagari_font"]]) if session.get("devanagari_font") in got else ""
+    if deva:
+        fonts.devanagari_font = lambda: deva  # the owner's own Devanagari font, so Hindi text looks the same
+    fixed = {"content_dir": str(workspace / "content"), "clip_shared_cache_dir": "", "clip_sfx_pack_dir": str(pack),
+             "clip_font": latin, "transform_caption_font": latin}
+    if renderer is None:
+        from app.clipper.render import render_moment as renderer
+    wait = int(spec.get("poll_s") or 20) if poll is None else int(poll)
+    done_clips = handled = 0
+    while max_requests is None or handled < max_requests:
+        found = api.json("GET", "/next", params={"wait": wait}, tries=8)
+        if found.get("done"):
+            break
+        req = found.get("request")
+        if not req:
+            if wait == 0:
+                api.sleep(0.05)
+            continue
+        rid, seq = str(req["id"]), int(req.get("seq") or 0)
+        handled += 1
+        base = f"/requests/{rid}"
+        rdir = workspace / f"req_{seq}"
+        try:
+            assets = {}
+            for a in req.get("assets") or []:
+                dest = rdir / "assets" / re.sub(r"[^A-Za-z0-9._-]", "_", str(a.get("name") or a["id"]))[-80:]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                api.download(a["url"], dest, int(a.get("size") or 0))
+                assets[a["id"]] = str(dest)
+            payload = req.get("payload") or {}
+            if int(payload.get("format") or 0) != remote_codec.FORMAT:
+                raise Infra("protocol_mismatch", "unknown request format")
+            args = remote_codec.decode(payload.get("args") or {}, assets)
+            for name, value in (payload.get("settings") or {}).items():
+                if name in type(settings).model_fields:
+                    setattr(settings, name, value)
+            for name, value in fixed.items():
+                setattr(settings, name, value)
+            out = rdir / "clip.mp4"
+            say(f"clip {seq}: rendering")
+            if quiet_logs:
+                with quiet(workspace / "clipper.log") as real:
+                    say.stream = real
+                    try:
+                        plan = renderer(str(src_path), args["info"], args["signals"], args["moment"], args["words"],
+                                        str(out), **args["kwargs"])
+                    finally:
+                        say.stream = sys.stdout
+            else:
+                plan = renderer(str(src_path), args["info"], args["signals"], args["moment"], args["words"], str(out),
+                                **args["kwargs"])
+        except Stop:
+            raise
+        except MediaError as exc:
+            say(f"clip {seq}: render failed")
+            api.json("POST", f"{base}/failure", json={"kind": "media", "message": str(exc)[:400]}, tries=4)
+            continue
+        except Exception as exc:
+            say(f"clip {seq}: runner error {type(exc).__name__}")
+            api.json("POST", f"{base}/failure", json={"kind": "infra", "message": type(exc).__name__}, tries=4)
+            continue
+        part = max(1024 * 1024, int((spec.get("limits") or {}).get("part_bytes") or 90 * 1024 * 1024))
+        sent = api.upload(out, "clip.mp4", part, endpoint=f"{base}/files")
+        api.json("POST", f"{base}/result", json={"plan": remote_codec.encode(plan), "files": [sent]}, tries=15)
+        shutil.rmtree(rdir, ignore_errors=True)
+        done_clips += 1
+        say(f"clip {seq}: delivered")
+    say(f"session over: {done_clips} clips")
+    return 0
+
+
 def selftest(say: Say, ticket: dict, http_factory, *, capabilities=None) -> int:
     ok = True
     for tool in ("ffmpeg", "ffprobe"):
@@ -493,7 +610,8 @@ def _http_factory(base_url: str):
 
 
 def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, clipper=None, capabilities=None,
-        workspace_root: Optional[Path] = None, say: Optional[Say] = None, sleep=time.sleep) -> int:
+        workspace_root: Optional[Path] = None, say: Optional[Say] = None, sleep=time.sleep, owner_renderer=None,
+        owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None) -> int:
     environ = os.environ if environ is None else environ
     say = say or Say()
     actions = environ.get("GITHUB_ACTIONS") == "true"
@@ -520,7 +638,9 @@ def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, cl
         with http_factory(opened["u"]) as http:
             api = Api(http, opened["t"], opened["j"], say, sleep=sleep)
             try:
-                return render(api, say, workspace, clipper=clipper, capabilities=capabilities, quiet_logs=actions)
+                return render(api, say, workspace, clipper=clipper, capabilities=capabilities, quiet_logs=actions,
+                              owner_renderer=owner_renderer, owner_poll=owner_poll,
+                              owner_max_requests=owner_max_requests)
             except Stop as exc:
                 say(f"stopped: {exc}")
                 return 0
