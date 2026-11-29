@@ -1,6 +1,6 @@
 """Scrub a folder before it is uploaded as a workflow artifact, then prove no key is left in it.
 
-    python scripts/showcase/scrub_artifacts.py <folder> [--max-media-seconds 75]
+    python scripts/showcase/scrub_artifacts.py <folder> [--max-media-seconds 75] [--private]
 
 1. Every text file (.log .json .txt .srt .vtt .ass .md .csv) is rewritten through
    ``app.logging_config.scrub_secrets``, which redacts the configured keys and token-shaped strings.
@@ -10,6 +10,12 @@
 3. With ``--max-media-seconds``, every video or audio file is probed, and one that is longer than that, or that
    cannot be probed, is deleted and the script exits 1: a gate that keeps a private source, or any long working
    copy of it, out of a public artifact even if a later change to the collect step lets one through.
+4. With ``--private`` (a ``private_source``), every picture outside ``clips/`` and ``judge/`` is deleted. The vetting
+   pack and the working-copy checks are frame grabs of the source itself (``vet/sheet_*.jpg`` is a frame every 2 s
+   of the whole video, the corner and credit-band strips cover all of it), so they would publish the private source
+   as a storyboard: the repository is public, and so are its artifacts. ``clips/`` and ``judge/`` hold only the
+   finished Shorts and pictures taken from them. The JSON reports stay; vet a private source's pictures locally
+   (``scripts/showcase/vet.py`` on the owner's copy).
 Run it with the same secrets in the environment as the cut, or step 2 has nothing to compare against.
 """
 from __future__ import annotations
@@ -25,6 +31,21 @@ import envload  # noqa: E402  (sets DOOMSCROLLER_ENV_FILE before app.* is import
 TEXT_SUFFIXES = {".log", ".json", ".txt", ".srt", ".vtt", ".ass", ".md", ".csv"}
 MEDIA_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".m4a", ".m4v", ".mp3", ".wav", ".aac", ".ogg", ".opus",
                   ".flac", ".ts", ".avi", ".gif"}
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif", ".heic"}
+# The only folders of a private source's artifact that may hold pictures: the finished Shorts and the judge's grabs
+# of them.
+RENDERED_DIRS = {"clips", "judge"}
+
+
+def private_frames(root: Path) -> list[Path]:
+    """Pictures outside clips/ and judge/: frame grabs of a private source, never uploaded."""
+    out = []
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES:
+            top = path.relative_to(root).parts[0]
+            if top not in RENDERED_DIRS or len(path.relative_to(root).parts) == 1:
+                out.append(path)
+    return out
 
 
 def _media_seconds(path: Path):
@@ -39,18 +60,26 @@ def _media_seconds(path: Path):
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     limit = None
+    private = "--private" in args
+    args = [a for a in args if a != "--private"]
     if "--max-media-seconds" in args:
         k = args.index("--max-media-seconds")
         limit = float(args[k + 1])
         del args[k:k + 2]
     if len(args) != 1:
-        raise SystemExit("usage: scrub_artifacts.py <folder> [--max-media-seconds N]")
+        raise SystemExit("usage: scrub_artifacts.py <folder> [--max-media-seconds N] [--private]")
     root = Path(args[0])
     if not root.is_dir():
         print(f"[scrub] nothing to scrub: {root} does not exist")
         return 0
     from app.logging_config import scrub_secrets
 
+    if private:
+        frames = private_frames(root)
+        for path in frames:
+            path.unlink()
+        print(f"[scrub] private source: {len(frames)} frame grabs of the source removed from the upload (only clips/ "
+              "and judge/ keep pictures)")
     files = [p for p in root.rglob("*") if p.is_file()]
     scrubbed = 0
     for path in files:

@@ -27,10 +27,12 @@ function build() {
   built = true;
 }
 
-export async function makeSite() {
+// `upstream: SITE` makes every request.url read as the configured address. Pass {asSent: true} to keep the URL a
+// test dispatches, host included (a deployment's own <id>.doomscroller-studio.pages.dev address, localhost ...).
+export async function makeSite({ asSent = false } = {}) {
   build();
   const mf = new Miniflare(convertV4MiniflareOptions({
-    upstream: SITE,
+    ...(asSent ? {} : { upstream: SITE }),
     workers: [{
       name: "site", modules: true, scriptPath: join(PAGES_OUT, "index.js"), compatibilityDate: COMPAT,
       bindings: { PUBLIC_URL: SITE, REFERRAL_BUMP: "5", IP_HASH_SALT: SALT, ADMIN_PASSWORD },

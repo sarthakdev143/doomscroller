@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { APP_ORIGIN, isAppPath, isMachinePath, routePath } from "../functions/_lib/app.js";
+import { scriptRead } from "../functions/_lib/admin.js";
 import { ADMIN_PASSWORD, PUBLIC_DIR, REPO, SITE, makeSite } from "./site-helpers.mjs";
 import sitePages from "../../saas/web/site_pages.json" with { type: "json" };
 
@@ -187,5 +188,119 @@ describe("the marketing site on the real runtime", () => {
     const csv = await get("/waitlist-admin/export.csv", { headers: auth });
     assert.equal(csv.status, 200);
     assert.match(await csv.text(), /routing@company\.io/);
+  });
+
+  test("the waitlist reads at most 16 KB of a body, with or without a Content-Length", async () => {
+    const big = JSON.stringify({ email: "big@company.io", ts: Date.now() - 6000, website: "", role: "x".repeat(40 * 1024) });
+    const chunked = () => new ReadableStream({
+      start(c) {
+        const bytes = new TextEncoder().encode(big);
+        for (let i = 0; i < bytes.length; i += 4096) c.enqueue(bytes.subarray(i, i + 4096));
+        c.close();
+      },
+    });
+    for (const [label, body, ip] of [["chunked", chunked(), "198.51.100.70"], ["with a length", big, "198.51.100.71"]]) {
+      const r = await mf.dispatchFetch(`${SITE}/api/waitlist`, {
+        method: "POST", body, duplex: "half",
+        headers: { "Content-Type": "application/json", Origin: SITE, "CF-Connecting-IP": ip,
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
+      });
+      assert.equal(r.status, 413, label);
+      assert.equal((await r.json()).error, "payload_too_large", label);
+    }
+  });
+
+  // Every deployment also answers on <id>.doomscroller-studio.pages.dev for as long as it exists, outside a
+  // Cloudflare Access application on the configured host. None of them may serve the dashboard or the waitlist.
+  test("a deployment's own address and branch aliases send everything to the configured address", async (t) => {
+    const hosts = await makeSite({ asSent: true });
+    t.after(() => hosts.dispose());
+    for (const [method, url, location] of [
+      ["GET", "https://f8f8609a.doomscroller-studio.pages.dev/waitlist-admin/", `${SITE}/waitlist-admin/`],
+      ["GET", "https://f8f8609a.doomscroller-studio.pages.dev/waitlist-admin/export.csv", `${SITE}/waitlist-admin/export.csv`],
+      ["HEAD", "https://main.doomscroller-studio.pages.dev/waitlist-admin", `${SITE}/waitlist-admin`],
+      ["GET", "https://preview-x.doomscroller-studio.pages.dev/?ref=abc23456", `${SITE}/?ref=abc23456`],
+      ["GET", "https://bb290a74.doomscroller-studio.pages.dev/api/waitlist/me?code=abc23456", `${SITE}/api/waitlist/me?code=abc23456`],
+      ["POST", "https://bb290a74.doomscroller-studio.pages.dev/api/waitlist", `${SITE}/api/waitlist`],
+      // The configured host with a trailing dot is the same project but another origin and Access hostname.
+      ["GET", "https://doomscroller-studio.pages.dev./waitlist-admin/", `${SITE}/waitlist-admin/`],
+      ["GET", "https://f8f8609a.doomscroller-studio.pages.dev../waitlist-admin/export.csv", `${SITE}/waitlist-admin/export.csv`],
+    ]) {
+      const auth = { Authorization: `Basic ${Buffer.from(`admin:${ADMIN_PASSWORD}`).toString("base64")}` };
+      const r = await hosts.dispatchFetch(url, { method, redirect: "manual", headers: { ...BROWSER, ...auth },
+        body: method === "POST" ? "{}" : undefined });
+      assert.equal(r.status, 307, `${method} ${url}`);
+      assert.equal(r.headers.get("location"), location, `${method} ${url}`);
+      assert.equal(r.headers.get("www-authenticate"), null, `${method} ${url}`);
+      assert.equal(r.headers.get("cache-control"), "no-store");
+      assert.equal((await r.text()).includes("@"), false, `${method} ${url}: nothing from the waitlist`);
+    }
+    // The configured host itself and local development are served as before.
+    for (const url of [`${SITE}/`, "http://127.0.0.1:8788/", "http://localhost:8788/pricing/"]) {
+      const r = await hosts.dispatchFetch(url, { redirect: "manual", headers: BROWSER });
+      assert.equal(r.status, 200, url);
+      await r.arrayBuffer();
+    }
+    const dash = await hosts.dispatchFetch(`${SITE}/waitlist-admin/`, { redirect: "manual", headers: BROWSER });
+    assert.equal(dash.status, 401);
+    await dash.arrayBuffer();
+  });
+
+  test("only a top-level navigation may read the dashboard: a script on a site page gets nothing", async () => {
+    // Fetch Metadata as browsers send it (page scripts cannot set or remove these headers).
+    const meta = (site, mode, dest) => new Request(`${SITE}/waitlist-admin/`, {
+      headers: { "Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode, "Sec-Fetch-Dest": dest } });
+    for (const [site, mode, dest] of [["none", "navigate", "document"], ["same-origin", "navigate", "document"],
+      ["cross-site", "navigate", "document"]]) {
+      assert.equal(scriptRead(meta(site, mode, dest)), false, `${site} ${mode} ${dest}: the owner opening it`);
+    }
+    for (const [site, mode, dest] of [["same-origin", "cors", "empty"], ["same-origin", "same-origin", "empty"],
+      ["same-origin", "no-cors", "empty"], ["same-origin", "no-cors", "image"], ["same-origin", "no-cors", "script"],
+      ["same-origin", "navigate", "iframe"], ["same-origin", "navigate", "frame"], ["same-origin", "no-cors", "style"],
+      ["same-origin", "cors", "document"], ["same-origin", "navigate", "empty"]]) {
+      assert.equal(scriptRead(meta(site, mode, dest)), true, `${site} ${mode} ${dest}: a script's read`);
+    }
+    // Programs send no Sec-Fetch-Site (Node's fetch adds only Sec-Fetch-Mode: cors): the password decides.
+    assert.equal(scriptRead(new Request(`${SITE}/waitlist-admin/`)), false);
+    assert.equal(scriptRead(new Request(`${SITE}/waitlist-admin/`, { headers: { "Sec-Fetch-Mode": "cors" } })), false);
+
+    // On the runtime: fetch("/waitlist-admin/export.csv") from a site page, with the owner's cached password.
+    const auth = { Authorization: `Basic ${Buffer.from(`admin:${ADMIN_PASSWORD}`).toString("base64")}`, "CF-Connecting-IP": "198.51.100.60" };
+    for (const path of ["/waitlist-admin/", "/waitlist-admin/export.csv", "/waitlist-admin/?q=routing"]) {
+      const r = await get(path, { headers: { ...auth, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "empty" } });
+      const body = await r.text();
+      assert.equal(r.status, 403, path);
+      assert.equal(r.headers.get("www-authenticate"), null, path);
+      assert.doesNotMatch(body, /@/, path);
+      assert.equal(r.headers.get("cross-origin-opener-policy"), "same-origin", path);
+      assert.equal(r.headers.get("cache-control"), "no-store", path);
+    }
+    // A refused read is not a failed sign-in: wrong passwords sent that way never lock the owner out.
+    const wrong = { Authorization: `Basic ${Buffer.from("admin:wrong-password-guess").toString("base64")}`, "CF-Connecting-IP": "198.51.100.61" };
+    for (let i = 0; i < 12; i++) {
+      const r = await get("/waitlist-admin/", { headers: { ...wrong, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "empty" } });
+      assert.equal(r.status, 403);
+      await r.arrayBuffer();
+    }
+    const owner = await get("/waitlist-admin/", { headers: { ...auth, "CF-Connecting-IP": "198.51.100.61" } });
+    assert.equal(owner.status, 200);
+    await owner.arrayBuffer();
+
+    // Every dashboard response, the challenge included, is cut off from a window a site page opened on it.
+    const anon = await get("/waitlist-admin/");
+    assert.equal(anon.status, 401);
+    assert.equal(anon.headers.get("cross-origin-opener-policy"), "same-origin");
+    await anon.arrayBuffer();
+    for (const path of ["/waitlist-admin/", "/waitlist-admin/export.csv"]) {
+      const r = await get(path, { headers: auth });
+      assert.equal(r.status, 200, path);
+      assert.equal(r.headers.get("cross-origin-opener-policy"), "same-origin", path);
+      assert.equal(r.headers.get("cross-origin-resource-policy"), "same-origin", path);
+      await r.arrayBuffer();
+    }
+    // The marketing pages keep their own, looser policy.
+    const page = await get("/");
+    assert.equal(page.headers.get("cross-origin-opener-policy"), "same-origin-allow-popups");
+    await page.arrayBuffer();
   });
 });

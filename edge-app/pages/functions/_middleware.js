@@ -1,8 +1,8 @@
 // The app's own address. This Pages project (name in edge-app/app-origin.json, served at https://<name>.pages.dev)
 // has one job: hand every request, unchanged, to the doomscroller-app-edge Worker (edge-app/src/) over the service
-// binding APP, except the marketing site's own pages, which are sent to the site (SITE_PAGES below). That Worker
-// signs each request (X-DS-Edge-Auth / Client-IP / Client-Sig), strips client-forged headers and reaches the laptop
-// through Workers VPC. Nothing is served from this project's own files and no site middleware
+// binding APP, except the marketing site's own pages and its waitlist dashboard, which are sent to the site
+// (SITE_PAGES, SITE_ADMIN below). That Worker signs each request (X-DS-Edge-Auth / Client-IP / Client-Sig), strips
+// client-forged headers and reaches the laptop through Workers VPC. Nothing is served from this project's own files and no site middleware
 // runs here, so the app's pages carry the app's own CSP and no third-party script ever shares this origin
 // (the marketing site, with Google Analytics and Clarity, is https://doomscroller-studio.pages.dev).
 //
@@ -40,6 +40,15 @@ const ORIGIN = new URL(APP_ORIGIN);
 // saas/web/site_pages.json, which the app and the export's tests read too.
 const SITE_PAGES = new Set(sitePages.pages);
 const SITE_API = "/api/waitlist";
+// The live waitlist's dashboard (edge/functions/waitlist-admin/), on the site only. Matched on the decoded,
+// slash-collapsed path and without regard to case, so /Waitlist-Admin/, /waitlist%2Dadmin/ and //waitlist-admin all
+// go to the site, which challenges only its own exact /waitlist-admin/ spelling.
+const SITE_ADMIN = "/waitlist-admin";
+
+function isSiteAdmin(path) {
+  const p = path.toLowerCase();
+  return p === SITE_ADMIN || p.startsWith(`${SITE_ADMIN}/`);
+}
 
 function siteOrigin(env) {
   try {
@@ -60,8 +69,11 @@ function sitePath(request, url, path, site) {
     });
   }
   const method = request.method.toUpperCase();
-  if (SITE_PAGES.has(path) && (method === "GET" || method === "HEAD")) {
+  if ((SITE_PAGES.has(path) || isSiteAdmin(path)) && (method === "GET" || method === "HEAD")) {
     // 302, not 301: a permanent redirect would sit in browsers' caches if either address ever moves.
+    // The Location is the site's fixed origin plus the request's own raw path (it always starts with "/", so the
+    // host can never change) and query; never the decoded path, where %3F, %23 or %0D%0A would turn into a query,
+    // a fragment or a header break.
     return new Response(null, { status: 302, headers: { Location: `${site}${url.pathname}${url.search}`, "Cache-Control": "no-store" } });
   }
   return null;
