@@ -218,7 +218,11 @@
         {
           "start": 858.62,
           "end": 1132.2,
-          "why": "'We are in Chicago now.' through the stadium baseball catch, the state trooper stop and the Texas bull ride, to 'Hopefully, they make it to their flight in town.' Ends before the drive to LA. The video's later ads (MrBeast Lab toys at 2546-2553, Whatnot at 2681-2701) and the proposal finale are outside the window"
+          "why": "'We are in Chicago now.' through the stadium baseball catch, the state trooper stop and the Texas bull ride, to 'Hopefully, they make it to their flight in town.' Ends before the drive to LA. The video's later ads (MrBeast Lab toys at 2546-2553, Whatnot at 2681-2701) and the proposal finale are outside the window",
+          "no_snap": [
+            "end"
+          ],
+          "no_snap_why": "1132.2 is the middle of a 5.0 s gap in the owner's transcript ('town.' ends 1129.72, the next word starts 1134.74), music only: the quiet snap measured a 3.5 dB dip (-18.8 against -15.3 dB), because the 1.5 s around it is no-speech music too"
         }
       ],
       "expected_duration": 539.27,
@@ -235,7 +239,8 @@
       "fast_vet": true,
       "fast_vet_why": "50 minutes of 720p: the vetting pack's whole-source sheets decode keyframes only",
       "run_history": [
-        "run 46239455423 (2026-11-29): decrypted and verified; the language gate heard en, en, en (one stream, eng); the rebuild refused the cut at 720.84 (a 2.3 dB dip under loud music, inside a 0.96 s transcript gap). That edge now keeps its transcript position (no_snap); the other five snapped with 5.8-18.3 dB dips."
+        "run 46239455423 (2026-11-29): decrypted and verified; the language gate heard en, en, en (one stream, eng); the rebuild refused the cut at 720.84 (a 2.3 dB dip under loud music, inside a 0.96 s transcript gap). That edge now keeps its transcript position (no_snap); the other five snapped with 5.8-18.3 dB dips.",
+        "run 46239703747 (2026-11-29): the rebuild refused 1132.2 (a 3.5 dB dip inside a 5 s music-only gap); it keeps its transcript position too. The four snapped edges dip 5.8-16.0 dB."
       ]
     }
   }
