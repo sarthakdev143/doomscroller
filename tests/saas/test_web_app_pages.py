@@ -260,7 +260,8 @@ def test_app_and_sign_in_pages_load_only_the_app_sheet(signed_in, client):
         assert "/static/css/components.css" not in html and 'content="#07070a"' in html, path
     html = client.get("/login").text
     assert "/static/css/app.css" in html and "/static/css/tokens.css" not in html
-    assert "Footage:" in html, "the film still on the sign-in page carries its credit"
+    # Owner, 2026-11-29: no footage credit or "used with permission" line anywhere.
+    assert "Footage:" not in html and "used with permission" not in html
 
 
 def test_sign_in_film_is_a_small_loop_laid_over_its_still(client):
@@ -274,7 +275,7 @@ def test_sign_in_film_is_a_small_loop_laid_over_its_still(client):
     assert re.search(r'data-film-desk="/static/media/app/signin-desk\.mp4\?v=\w+"', html)
     assert re.search(r'data-film-phone="/static/media/app/signin-phone\.mp4\?v=\w+"', html)
     assert "<video" not in html, "the loop is added after load, never in the first paint"
-    assert "NASA" not in html and "Footage: MrBeast" in html, "the credit is the film's own (film.json)"
+    assert "NASA" not in html and "Footage:" not in html and "used with permission" not in html
     media = Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "media" / "app"
     budget = {"signin-desk.mp4": 1_200_000, "signin-phone.mp4": 500_000}
     for name, most in budget.items():
