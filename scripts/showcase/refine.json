@@ -6,7 +6,7 @@
   "marked rerender with their caption edits; 'skip' does nothing. A caption word changes only where two independent",
   "sources agree against it; each decision is recorded here and in the owner's kept.json."
  ],
- "on_push": "evidence",
+ "on_push": "rerender",
  "source_id": "mrbeast_6c",
  "clips": [
   {
@@ -19,7 +19,19 @@
      858.975,
      1034.1
     ]
-   ]
+   ],
+   "rerender": true,
+   "edits": [
+    {
+     "i": 44,
+     "text": "ahead and"
+    },
+    {
+     "i": 82,
+     "text": "so."
+    }
+   ],
+   "why": "evidence run 46259310082 (Deepgram on the excerpt, Whisper large-v3; the captions are Deepgram's): 'go ahead step' -> 'go ahead and step' (both engines and the owner's transcript hear 'and'; the editor cannot insert a word, so 'ahead' carries it); 'He said something.' -> 'He said so.' (Whisper large-v3 and the owner's transcript). Kept: 'this'/'the', 'It's alright.'/'I'm sorry,', 'You were', 'we'/'you', and single-engine insertions (no two independent sources agree against them)"
   }
  ],
  "done": [
