@@ -1,10 +1,15 @@
 """Metadata without downloading: yt-dlp for links, ffprobe for uploads. Both run as subprocesses.
 
 yt-dlp runs out of process so a hung extractor can be killed at the timeout and never holds the web
-server. It runs with `--ignore-config` (no user config can add options), `--use-extractors
-default,-generic` (the generic extractor would fetch any URL a page points at), no playlists, no
-download, and the URL after `--` so it can never be read as an option. yt-dlp refuses file:// unless
-told otherwise, and the URL was already validated by ssrf.validate_url.
+server. It runs with `--ignore-config` (no user config can add options), no playlists, no download, and
+the URL after `--` so it can never be read as an option. yt-dlp refuses file:// unless told otherwise,
+and the URL was already validated by ssrf.validate_url.
+
+Validating the pasted URL is not enough: yt-dlp's extractors hop to other URLs (facebook.com/flx/warn/?u=
+<anything> becomes a fetch of <anything>), follow redirects and resolve names again. So yt-dlp is started
+through `python -m app.clipper.netguard`, which refuses every connection to a non-public address (this
+runs on the owner's machine: its loopback services and LAN must stay out of reach) and limits the
+extractors to the supported platforms' own (generic and any-host extractors off).
 
 ffprobe runs with `-protocol_whitelist file` and a demuxer whitelist, so an uploaded HLS/concat
 playlist cannot make it open network URLs or other local files.
@@ -28,6 +33,8 @@ from . import ssrf
 log = logging.getLogger("saas.jobs.probe")
 
 FFPROBE_FORMATS = "mov,mp4,matroska,webm,avi"
+# The repo root: subprocesses run from here so `-m app.clipper.netguard` resolves to this checkout.
+ROOT = Path(__file__).resolve().parents[2]
 _cache: dict[str, tuple[float, dict]] = {}
 _cache_lock = threading.Lock()
 
@@ -41,7 +48,8 @@ def background_kwargs() -> dict:
 
 
 def _run(cmd: list[str], timeout: float) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, timeout=timeout, check=False, **background_kwargs())
+    return subprocess.run(cmd, capture_output=True, timeout=timeout, check=False, cwd=str(ROOT),
+                          **background_kwargs())
 
 
 class ProbeError(ApiError):
@@ -56,10 +64,10 @@ def ytdlp_metadata(url: str) -> dict:
         hit = _cache.get(safe)
         if hit and hit[0] > now:
             return dict(hit[1])
-    cmd = [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-cache-dir", "--dump-single-json",
+    # netguard adds --use-extractors for this URL and refuses non-public connections (module docstring).
+    cmd = [sys.executable, "-m", "app.clipper.netguard", "--ignore-config", "--no-cache-dir", "--dump-single-json",
            "--skip-download", "--no-playlist", "--flat-playlist", "--playlist-items", "1", "--no-warnings",
-           "--socket-timeout", "10", "--retries", "1", "--use-extractors", "default,-generic",
-           "--ignore-no-formats-error", "--no-progress"]
+           "--socket-timeout", "10", "--retries", "1", "--ignore-no-formats-error", "--no-progress"]
     if settings.ytdlp_proxy:
         cmd += ["--proxy", settings.ytdlp_proxy]
     cmd += ["--", safe]
