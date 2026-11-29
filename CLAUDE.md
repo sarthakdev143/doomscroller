@@ -112,15 +112,23 @@ Clarity, and a script on the app's origin could act as the signed-in user.
   brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`.
   Run: `.venv-saas/Scripts/python.exe scripts/saas_serve.py --workers 1`; tests:
   `.venv-saas/Scripts/python.exe -m pytest tests/saas -q -m "not slow"` (separate venv: `requirements-saas.txt`).
-- Never render customer jobs on GitHub Actions: its terms forbid serverless use unrelated to the repo's software.
-  The render worker is the owner's own machine.
+- **Customer renders on GitHub Actions: the owner's decision (2026-11-30), temporary until a VPS.** GitHub's terms
+  forbid Actions as compute unrelated to the repo's software. The owner accepted the risk to a separate render
+  account so that a viral launch does not land on his laptop. `SAAS_RENDER_BACKEND=gha` (default `local`, `saas/render/`,
+  docs/saas/gha-render.md). Safeguards, keep all of them:
+  - Runs happen only in render repos on that other account, never in this repo's `.github/workflows/`. The kit
+    lives in `render/gha/`.
+  - The laptop still fetches every link, because YouTube blocks runner addresses. Runners only render.
+  - Every failed hand-off falls back to a local render, never a failed job or a second charge.
+  - Dispatch inputs carry only a ticket sealed per repo. Runner logs print stages, percentages and sizes only. No
+    artifacts.
 
 ## Architecture
 
 ### Single unified slim process (`scripts/serve_slim.py`), one SQLite file
 
 - **Private FastAPI API (`app/main.py`, `127.0.0.1:8000`)** — internal REST API *and* host of the APScheduler `BackgroundScheduler`, started/stopped in the `lifespan` context manager. Never exposed to the public internet.
-- **Authenticated Control Panel (`app/review.py` + `app/review_ui.py`, `127.0.0.1:8600`)** — mobile-first & desktop-responsive dark-mode PWA gated by `REVIEW_TOKEN` (`?key=` -> `HttpOnly` cookie). Kept as a thin HTTP shell delegating to `app/growth/approval.py`, `app/growth/channels.py`, `app/growth/controls.py`, `app/clipper/job.py`, and `app/scheduler.py`. When `CLOUDFLARE_TUNNEL=true`, `serve_slim.py` supervises `cloudflared` pointing strictly at port `8600`.
+- **Authenticated Control Panel (`app/review.py` + `app/review_ui.py`, `127.0.0.1:8600`)** — mobile-first & desktop-responsive dark-mode PWA gated by `REVIEW_TOKEN` (`?key=` -> `HttpOnly` cookie). Kept as a thin HTTP shell delegating to `app/growth/approval.py`, `app/growth/channels.py`, `app/growth/controls.py`, `app/clipper/job.py`, and `app/scheduler.py`. On Windows `serve_slim.py` supervises a `cloudflared` quick tunnel pointing strictly at port `8600` by default (the owner's phone review link); `DOOMSCROLLER_EMBED_TUNNEL=0` turns it off, `=1` turns it on elsewhere. The panel's only gate is the `REVIEW_TOKEN` (32+ random chars, constant-time compare), so keep it long.
 - **Low-overhead resource profile (`app/winproc.py`)** — runs at `BELOW_NORMAL_PRIORITY_CLASS` on Windows with `CREATE_NO_WINDOW` and `stdin=DEVNULL` on every background subprocess (`ffmpeg`, `ffprobe`, `yt-dlp`, `opencode`, `claude`, `z-ai`, `earshot`, `cloudflared`), SQLite WAL mode with bounded cache, and lazy heavy imports (`numpy` is never imported at idle server startup; `cv2` is not used in `shots.py`).
 
 ### Pipeline and status machine
@@ -485,6 +493,11 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   leads its first speaking frame by 0.03s, not 0.08s (measured audible onsets came within 20ms). The fit logs what it
   moved: one showcase run saved Whisper's timings unfitted and nothing said so. Deepgram's timings are used as they
   come.
+- **Remote renders** (`remote.py`, `CLIP_RENDER_BACKEND=gha`, default `local`). Only `render_moment` moves, to the
+  SaaS app's GitHub Actions runners, through its authenticated `/_render/v1` API (this app's :8000 is never exposed).
+  Everything else (fetch, AI edit, recipe, stock, memes, rows) stays in `clip_source`. Any failure renders here. A
+  new `render_moment` argument must be a type `remote_codec` can carry, or remote clips will fall back.
+  docs/saas/gha-render.md.
 - Changes to the filter graph need the `slow` tier in `tests/test_clipper_render.py`.
 
 ### Growth loop (`app/growth/`)

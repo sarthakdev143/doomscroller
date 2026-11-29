@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from ..billing import ledger
 from ..config import settings
 from ..models.jobs import Job
-from .service import charge_for, finished_credits
+from .service import charge_for, clip_ceiling, finished_credits, shorts_covered
 
 log = logging.getLogger("saas.jobs.budget")
 
@@ -69,7 +69,9 @@ class ClipGate:
             self.stopped = "time"
             return False
         # A Short runs at most max_clip_seconds, and never longer than the video (as job_quote assumes).
-        longest = min(float(self.max_clip_seconds), self.source_s) if self.source_s > 0 else float(self.max_clip_seconds)
+        longest = float(self.max_clip_seconds)
+        if self.source_s > 0:
+            longest = min(longest, self.source_s)
         minutes = charge_for(self.source_s, max(0.0, float(finished_s or 0)) + max(1.0, longest))[0]
         held = self._hold(minutes, int(index) if self.free else 0)
         if held is None:
@@ -101,6 +103,23 @@ class ClipGate:
             finally:
                 db.close()
         return None
+
+
+def affordable(db: Session, job: Job, max_clip_seconds: int) -> int:
+    """How many Shorts at their longest the job can pay for now: what it holds plus what is left in whatever funds
+    it (free meters for a free job). For a render elsewhere, which can't ask before each Short: it is sent this many
+    at most, so it does not make Shorts that `fit` would then drop. At least 1 (the reservation covers the first)."""
+    now = ledger.held(db, job.id)
+    if now["source"] == "free":
+        free_m, free_s = ledger.free_balance(db, job.user_id)
+        minutes, shorts = now["minutes"] + free_m, now["shorts"] + free_s
+    else:
+        minutes, shorts = now["minutes"] + ledger.balance(db, job.user_id), None
+    source_s = float(job.source_duration_s or 0)
+    k = shorts_covered(source_s, max_clip_seconds, minutes, limit=clip_ceiling(source_s))
+    if shorts is not None:
+        k = min(k, shorts)
+    return max(1, k)
 
 
 def fit(db: Session, job_id: str, durations: Sequence[float], source_s: float, *, free: bool) -> tuple[int, int, str]:

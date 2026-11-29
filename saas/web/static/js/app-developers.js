@@ -60,7 +60,7 @@ $("[data-key-form]").addEventListener("submit", async (e) => {
       $("[data-key-value]").select();
       form.reset();
       form.querySelectorAll('[name="scopes"]').forEach((c) => {
-        c.checked = true;
+        c.checked = !c.value.startsWith("publish:"); // posting scopes are opt-in every time
       });
       loadKeys();
     } catch (err) {

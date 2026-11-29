@@ -2,7 +2,7 @@
 // A visitor never sees a raw Cloudflare error from this Worker: browsers get a small branded page,
 // API and MCP clients get the app's own error envelope {"error", "message"} (docs/saas/CONTRACT.md).
 
-const JSON_PREFIXES = ["/api/", "/mcp", "/files/", "/webhooks/", "/_relay/"];
+const JSON_PREFIXES = ["/api/", "/mcp", "/files/", "/webhooks/", "/_relay/", "/_render/"];
 
 export function json(status, body, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {

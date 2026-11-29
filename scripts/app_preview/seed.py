@@ -133,7 +133,7 @@ def main(out_dir: str) -> int:
                 m["moment"] = {"hook": s["hook"], "title": s["title"]}
                 manifest.write_text(json.dumps(m), encoding="utf-8")
                 clip.update(duration_s=s["duration"], end_s=clip["start_s"] + s["duration"], title=s["title"],
-                            description=f"{s['hook']}.\n\nCredit: {s['credit']}",
+                            description=f"{s['hook']}." + (f"\n\nCredit: {s['credit']}" if s.get("credit") else ""),
                             hashtags=self.source["tags"] + ["#shorts"])
             result["source"] = {"title": self.source["title"], "duration_s": self.source["duration_s"],
                                 "author": "MrBeast"}

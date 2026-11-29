@@ -91,7 +91,15 @@ def build(clip: Clip, tz: Optional[str], *, signed: bool = False) -> dict:
             "hashtags": _hashtags(clip), "duration_s": clip.duration_s, "format": "1080x1920 MP4 (9:16)",
             "timezone": times["timezone"], "schedule_model": times["model"], "schedule_note": times["note"],
             "platforms": platforms, "files": _links(clip, signed),
-            "posting": "We don't post for you: download the MP4 and paste the copy for each platform."}
+            "posting": _posting_line()}
+
+
+def _posting_line() -> str:
+    from ..publish import service as publish_service
+
+    if publish_service.public_platforms():
+        return "Post it from the clip's page, or download the MP4 and paste the copy for each platform."
+    return "We don't post for you: download the MP4 and paste the copy for each platform."
 
 
 def _safe_stem(clip: Clip) -> str:

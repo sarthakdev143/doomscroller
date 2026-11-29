@@ -48,6 +48,7 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | Auth, billing, credits, jobs, API keys, public API v1, MCP | core agent | `saas/auth/**`, `saas/billing/**`, `saas/jobs/**`, `saas/mcp/**`, `saas/models/{core,billing,jobs}.py`, `scripts/saas_*.py` |
 | Tracking, consent, fingerprinting, security/abuse, waitlist backend, admin panel | tracking agent | `saas/tracking/**`, `saas/security/**`, `saas/waitlist/**`, `saas/admin/**`, `saas/models/{tracking,security,waitlist}.py` |
 | Costs & pricing research | research agent | `docs/saas/costs-and-pricing.md` |
+| Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/publishing-review-kit.md` |
 
 ## Cross-module interfaces
 
@@ -115,7 +116,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /api/keys` | `{name, scopes?}` (verified; plan must include `api`) | 201 `{id, key, prefix, scopes}`; `key` is shown once |
 | `DELETE /api/keys/{id}` | – | `{ok}` |
 
-API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing:read`. Default: all.
+API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing:read`. Default: all of those.
+Opt-in, never in the default set: `publish:read`, `publish:write` (see Publishing).
 
 **Production mode** (core agent). `scripts/saas_manage.py init-prod` writes a persistent
 `SAAS_SECRET_KEY` (64 url-safe chars) into the SaaS env file (`SAAS_ENV_FILE`, default `.env.saas`,
@@ -251,7 +253,13 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   bodies stay queued.
 
 **Edge waitlist -> app invites** (core agent, `saas/auth/waitlist_bridge.py`). The live waitlist is D1
-(edge/); app signup redeems invites against the app's `waitlist_entries`. The owner bridges them with
+(edge/); app signup redeems invites against the app's `waitlist_entries`. **Automatic since 2026-11-30:**
+`saas/waitlist/edge_sync.py` pulls edge `GET /api/waitlist/sync` (bearer `SAAS_WAITLIST_SYNC_TOKEN` = the site's
+`WAITLIST_SYNC_TOKEN`; `SAAS_WAITLIST_SYNC_URL`) every 5 minutes in the web process and on opening `/admin/waitlist`
+(at most once a minute), with `import_rows(..., include_flagged=True, preserve_app_state=True)`: new people are added
+(flagged ones marked), existing ones keep their app status, flag and invite, canonical duplicates are skipped. The
+cursor (`seq`) is in `waitlist_sync_state`; a full pass from 0 runs hourly for referral counts. The edge dashboard
+is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 `scripts/saas_manage.py import-waitlist <export.csv> [--invite N] [--include-flagged] [--dry-run] [--out invites.csv]`
 (and `--outstanding` to re-export every issued, unredeemed invite):
 - Reads exactly what edge `/waitlist-admin/export.csv` writes (admin.js `toCsv`: BOM, CRLF, quoting, and the
@@ -320,7 +328,8 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   `bad_request`, 403 `bad_origin` / `blocked`, 413 `payload_too_large`, 429 `rate_limited` (+`Retry-After`),
   503 `misconfigured`. A filled honeypot gets a fake `200 {ok: true, position: null}`. `GET
   /api/waitlist/me?code=` → `{ok, status, position, total, referrals, referral_url, referral_code}`.
-  Admin: `GET /waitlist-admin/` (the bare path 308s there, before any challenge, so Basic credentials cover only
+  Sync: `GET /api/waitlist/sync?after=&limit=` (bearer `WAITLIST_SYNC_TOKEN`, edge `functions/_lib/sync.js`).
+  Admin (404 unless `WAITLIST_ADMIN_ENABLED=true`): `GET /waitlist-admin/` (the bare path 308s there, before any challenge, so Basic credentials cover only
   that directory), `GET /waitlist-admin/export.csv` (HTTP Basic `ADMIN_PASSWORD`, behind Cloudflare
   Access; it was `/admin` until the app's admin panel took that path on the same address).
   Site-wide security headers and the page CSP (per-response nonce, Turnstile + GA4 + Clarity hosts)
@@ -350,7 +359,8 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   Shorts, so the job stopped there."); it also stops starting Shorts `SAAS_JOB_CLIP_MARGIN_MINUTES` before
   `SAAS_JOB_TIMEOUT_MINUTES`, so a long job keeps its Shorts instead of timing out with none. At the end
   `budget.fit` makes the hold cover the real charge, topping it up as far as the balance goes or keeping only the
-  Shorts it pays for, in order (a render elsewhere that never asked is safe too), with 2 s per Short of tolerance
+  Shorts it pays for, in order (a render on GitHub Actions can't ask, so it is sent at most the Shorts the balance
+  pays for, `budget.affordable`, and is trimmed the same way), with 2 s per Short of tolerance
   for an ending sting; then one settlement charges exactly `charge_for(source, finished)` of what was kept, never
   above the hold. A failed or canceled job releases every hold. `Job.credits_reserved` / `shorts_reserved` track
   the hold as it grows.
@@ -486,7 +496,8 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   language, created_at, video_url, download_url, thumbnail_url}`.
 - Clips: `GET /api/clips?job_id=&limit=&before=`, `GET/PATCH/DELETE /api/clips/{id}` (`title`, `description`, `hashtags`),
   `GET /api/clips/{id}/video` (inline, ranged), `GET /api/clips/{id}/download`, `.../thumbnail`.
-- **No auto-posting.** Each finished clip has a publish-ready package:
+- **No auto-posting unless a publishing flag is on** (see Publishing below). Each finished clip has a publish-ready
+  package (its `posting` line says "Post it from the clip's page, ..." once some platform's flag is `on`):
   `GET /api/clips/{id}/package?tz=` → `{clip_id, job_id, title, description, hashtags, duration_s, format,
   timezone, schedule_model: "rules-v1", schedule_note, posting, files: {video_url, download_url,
   thumbnail_url, zip_url}, platforms: {youtube_shorts: {label, title (≤100), description (≤5000, with
@@ -611,7 +622,171 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   job each). It forces `DOOMSCROLLER_ENV_FILE=""` before any `app.*` import and exports the non-`SAAS_`
   lines of `SAAS_ENV_FILE` (default `.env.saas`) to the workers: that is where the operator's AI/STT
   keys go (`CLIP_AI_*`, `CLIP_STT_*`, `DEEPGRAM_API_KEY`, `SARVAM_API_KEY`, ...). Never the owner's `.env`.
-  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim.
+  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim, render-status.
+
+### Remote rendering (saas.render) — `SAAS_RENDER_BACKEND=local|gha`
+**The owner's decision (2026-11-30), temporary until a VPS:** customer jobs may render on GitHub Actions, in render
+repos on a separate GitHub account, despite GitHub's terms (docs/saas/costs-and-pricing.md 9.1). The owner accepted
+the risk to that account so that a viral launch does not land on his laptop. Default `local`; setup, operation and the
+way back are in docs/saas/gha-render.md. Safeguards that must hold:
+- Runs happen only in render repos (`render/gha/render.yml`, pushed by `scripts/gha_render_setup.py`), never in this
+  repo's `.github/workflows/`.
+- The laptop fetches every link (YouTube blocks runner addresses). Runners only render, and download the fetched
+  source from the app.
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`.
+- Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
+  repo from `SAAS_SECRET_KEY`.
+- No artifacts. Runner logs show stage names, percentages and sizes only.
+
+How it fits the worker:
+- `Worker.process` calls `saas.render.dispatcher.offer` after the claim. It always supersedes the job's earlier
+  hand-offs. With `gha` it calls `engine.prepare(source=, work_dir=)`, picks a target and dispatches; when that
+  succeeds the worker returns without releasing the job's inputs.
+- `run_forever` also renders fallen-back hand-offs (`run_fallback`, which calls `process(job_id, local_only=True,
+  prepared=...)`). It holds new claims while every healthy target is at its cap (`may_claim`; backpressure, not a
+  fallback).
+- Engine seam additions (additive):
+  - `Engine.prepare(*, source, work_dir) -> dict`: `ClipperEngine` uses `standalone.prepare_source` plus `meter`
+    and `capabilities`; `MockEngine` writes a placeholder.
+  - `run(..., prepared=None)`.
+- Clipper seam additions:
+  - `standalone.prepare_source(source, cache_dir) -> {path, title, description, author, author_name, url, source,
+    source_id, keywords, title_from_filename, duration_s, size_bytes}` (`ClipError` as a run would raise). It uses
+    `ingest.customer_source` when that exists.
+  - `clip_to_directory(..., prepared=None)`: a copy of a fetched source keeps that source's title and keywords.
+  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, sarvam, stock, giphy}`.
+
+Settings (`saas/render/config.py`, SAAS_ prefix, same env file):
+- `RENDER_BACKEND`, `RENDER_APP_URL` (default `PUBLIC_URL`).
+- Upload bounds: `RENDER_PART_MB` (90), `RENDER_MAX_FILE_MB`, `RENDER_MAX_JOB_MB`, `RENDER_MAX_FILES`.
+- `GHA_TARGETS` (owner/repo list, JSON or commas).
+- `GHA_TOKEN` (comma-separated failover: a 401 drops a token for 30 minutes, a 403 or 404 skips it for that repo
+  only, and a rate limit rests it until GitHub's reset without switching).
+- `GHA_WORKFLOW` (`render.yml`), `GHA_REF` (`main`), `GHA_CODE_REPO`, `GHA_CODE_REF` (a pushed commit; checked
+  hourly without a token).
+- `GHA_ACCOUNT_CAP` (15), `GHA_OVERFLOW` (`wait`|`local`), `GHA_PICKUP_MINUTES` (15), `GHA_RUN_TIMEOUT_MINUTES`
+  (150, equal to render.yml's `timeout-minutes`), `GHA_POLL_S` (30), `GHA_FAILURES_TO_DISABLE` (3),
+  `GHA_DISABLE_MINUTES` (30).
+
+Tables: `render_dispatches` (one per hand-off, `origin` saas|owner; states and guarded transitions in
+`saas/models/render.py`), `render_requests` (an owner session's clips),
+`render_targets` (health, load, GitHub's count), `render_events` (the admin's log) and `render_leases` (one monitor).
+
+Runner endpoints (`saas/render/routes.py`):
+- Every route but `/ping` takes `Authorization: Bearer rt1.<dispatch>.<exp>.<sig>`, an HMAC over dispatch, job and
+  expiry. The token is accepted only for its own job, only while that job runs and is not canceled, and only while
+  the hand-off is live. Anything else gets 401 / 403 `wrong_job` / 410 `job_finished` | `job_canceled` / 409
+  `dispatch_inactive`. Failed tokens are limited per IP, and each hand-off is limited to 2,400 requests per
+  10 minutes.
+- Routes:
+  - `GET /_render/v1/jobs/{id}/spec`: options, watermark, recent memes, the source description, assets,
+    capabilities, limits, `protocol: 1`.
+  - `GET .../source` and `GET .../assets/{asset_id}`: streamed, with Range.
+  - `POST .../progress {stage, progress}` -> `{ok, cancel}`.
+  - `PUT .../files?path=&offset=&total=&sha256=` (raw body ≤ `RENDER_PART_MB`) -> `{have, complete}`, or 409
+    `offset_mismatch` with `have`. Names are allowlisted, and files are staged per hand-off.
+  - `POST .../result {result, files}`: the files move to `<job>/out/` and are saved by `Worker._succeed`.
+  - `POST .../failure {kind: job|infra, code, message}`.
+  - `GET /_render/v1/ping` (a selftest or job token).
+- The security middleware caps `/_render/*/files` bodies at `RENDER_PART_MB + 2` MB and every other `/_render/*`
+  body at 1 MB.
+- The edge: `/_render` is a machine path on the marketing site (`edge/functions/_lib/app.js`, 404 `moved`) and a
+  JSON path on the app's Worker.
+
+Owner sessions (`origin="owner"`; `app/clipper/remote.py`, the owner's `CLIP_RENDER_BACKEND=gha`):
+- The single-owner app renders its own clips on the same runners. Only `render.render_moment` moves; everything
+  else stays in `job.clip_source`.
+- It opens the SaaS database's render tables and `SAAS_DATA_DIR/_owner/<session job id>/`, and nothing else of the
+  SaaS. The SaaS never touches its database.
+- A session is one dispatch (`user_id="_owner"`, no `jobs` row). Its clips are `render_requests` rows
+  (`pending -> taken -> done | failed | canceled`, guarded).
+- The owner app beats `owner_seen_at`. The monitor abandons a session silent for 10 minutes. Customer workers never
+  take an owner fallback (`run_fallback` filters `origin="saas"`), and the owner app renders it itself.
+- The spec for an owner session is `{protocol: 2, kind: "owner", owner_protocol: 1, source, session: {latin_font,
+  devanagari_font, sfx_pack: [{id, name}]}, assets, limits, poll_s}`. Protocol 2 makes a runner from before
+  owner sessions refuse it, so the clip renders here instead of being read as a customer job.
+- Routes, owner tokens only:
+  - `GET /_render/v1/jobs/{id}/next?wait=` (async long poll, ≤25 s) -> `{request: {id, seq, payload, assets}}`,
+    `{request: null, done: false}`, or `{done: true}`;
+  - `GET .../requests/{rid}/assets/{aid}`;
+  - `PUT .../requests/{rid}/files` (the same resumable, sha256-checked parts);
+  - `POST .../requests/{rid}/result {plan, files}`;
+  - `POST .../requests/{rid}/failure {kind: media|infra, message}`.
+- `payload` = `{format: 1, settings, args}` (`app/clipper/remote_codec.py`: allowlisted dataclasses; absolute paths
+  become asset ids). Files are sent only from `content/`, the shared cache, the sound pack and the music folder.
+  Customer routes refuse owner tokens and owner routes refuse customer tokens.
+
+Monitor (`saas/render/monitor.py`, started by `saas_serve.py`, one holder by lease):
+- Heartbeats held jobs.
+- Finishes canceled jobs as canceled.
+- Falls back when a run is not picked up, missing, finished without a result, or past its deadline.
+- Cancels the runs of hand-offs that ended on our side.
+- Refreshes each target's GitHub count once a minute.
+
+Admin: `/admin/render` and `/admin/api/render` (`saas/render/admin.py`). CLI: `saas_manage.py render-status [--json]`.
+
+### Publishing (publishing agent) — `saas.publish`
+Posting a finished clip to the customer's own YouTube channel, Instagram professional account or TikTok account,
+now or at a time. Review requirements and owner steps: docs/saas/publishing-review-kit.md.
+- **Flags, all off by default** (`saas/publish/config.py`, its own `SAAS_PUBLISH_*` settings, same env file):
+  `SAAS_PUBLISH_YOUTUBE|INSTAGRAM|TIKTOK = off|beta|on`; `beta` = admins and `SAAS_PUBLISH_BETA_EMAILS` only.
+  Off for a user: every route below answers 404 `publishing_disabled`, the pages render exactly as before (the
+  Jinja global `publish_ui(request)` is falsy), the MCP server registers no posting tools, and `saas_serve.py`
+  starts no runner. `SAAS_PUBLISH_PROVIDER=mock` swaps in a network-free provider (refused in prod).
+  Credentials: `SAAS_PUBLISH_YOUTUBE_CLIENT_ID/_SECRET` (an OAuth client of its own, never the sign-in client),
+  `SAAS_PUBLISH_INSTAGRAM_APP_ID/_APP_SECRET`, `SAAS_PUBLISH_TIKTOK_CLIENT_KEY/_SECRET`.
+- **Tables** (new only): `publish_connections` (one per user + platform + platform account; tokens AES-GCM sealed
+  with a purpose naming user, row and field, so a copied blob does not decrypt), `publish_posts`,
+  `publish_oauth_states`, `publish_quota` (YouTube's project-wide videos.insert count per Pacific day),
+  `publish_deletions` (Meta data-deletion confirmations).
+- **Connect** (browser): `GET /auth/connect/{platform}/start?next=` → 303 to the platform with a single-use state
+  bound to this browser (`pub_state` cookie, path `/auth/connect`) and to the signed-in user; `GET
+  /auth/connect/{platform}/callback` → 303 to `next` with `?publish=connected&platform=` or
+  `?publish_error=<code>&platform=` (`connect_cancelled`, `connect_failed`, `connect_state_mismatch`,
+  `connect_expired`, `connect_other_user`, `scope_missing`, `no_channel`, `not_professional`, `oauth_exchange`,
+  `publishing_disabled`, `publishing_not_configured`, `rate_limited`). Redirect URIs to register:
+  `<SAAS_PUBLIC_URL>/auth/connect/{youtube|instagram|tiktok}/callback`.
+- **Signed-in JSON** (CSRF on writes): `GET /api/publish/platforms`; `GET /api/publish/connections` → `{enabled,
+  platforms, connections: [{id, platform, label, status: active|needs_reconnect|mismatch, account: {id, name, handle,
+  avatar_url}, scopes, created_at, last_used_at, needs_reconnect, reconnect_url}]}`; `DELETE
+  /api/publish/connections/{id}` → `{ok, canceled_posts}` (revokes at the platform where it can, deletes the
+  tokens and the account's data, cancels waiting posts); `GET /api/publish/connections/{id}/creator` → TikTok
+  `creator_info` (nickname, privacy options, disabled interactions, max duration); `GET /api/publish/clips/{clip_id}`
+  → per-platform defaults, connections and this clip's posts; `GET/POST /api/publish/posts`,
+  `GET/PATCH /api/publish/posts/{id}`, `POST /api/publish/posts/{id}/cancel|retry`.
+  - `POST /api/publish/posts {clip_id, connection_id, at?: ISO with offset | null, title?, caption?, tags?, options,
+    mode?: direct|inbox}` → 201 post. Options: YouTube `{privacy: public|unlisted|private, made_for_kids: bool,
+    guidelines: true, synthetic_media?, paid_promotion?}` (all sent to YouTube explicitly); Instagram
+    `{share_to_feed?}`; TikTok direct `{privacy_level (one of creator_info's), allow_comment|duet|stitch?,
+    brand_organic?, brand_content?, is_aigc?, consent: true}`. Errors: 409 `already_posted` (one live or published
+    post per clip and account), 409 `reconnect_required`, 400 `invalid_options` / `guidelines_required` /
+    `consent_required` / `invalid_text` / `invalid_time` / `time_in_past` / `time_too_far` (28 days) /
+    `time_after_retention` / `clip_too_long` / `watermarked` (TikTok refuses free-tier clips), 429 `too_many_posts`.
+  - Post object: `{id, clip_id, platform, label, connection_id, status: scheduled|uploading|processing|checking|
+    published|failed|canceled, mode, scheduled_for, native_schedule, title, caption, tags, options, remote_id,
+    remote_url, notice, error: {code, message}|null, attempts, via, created_at, published_at, finished_at,
+    can_cancel, can_retry, connection}`.
+- **Runner** (`saas/publish/runner.py`; a thread in the web process, or `python -m saas.publish.runner --once|--loop`):
+  claims with `UPDATE ... WHERE status='scheduled' AND lease free AND due` (rowcount decides), one post per connection
+  at a time (connection lease), saves the platform's handle (resumable session sealed / container id / publish id)
+  before the irreversible step, and settles a dropped upload by asking the platform, never by uploading again
+  (`checking` → `published` | back to `scheduled` | `failed: unknown_outcome`). Failure kinds: content → failed;
+  account → connection `needs_reconnect`, post held; transient/quota → retried without counting an attempt; all
+  inside the post's window (`run_at + SAAS_PUBLISH_LATE_GRACE_HOURS`=6, else `missed_window`; YouTube posts for
+  later upload at once with `publishAt` when they are public; unlisted and private ones go out at the time, since
+  YouTube turns a `publishAt` video public). Before any token is unsealed the post, clip and connection must share one
+  user. Hourly: Instagram tokens renewed, account data rechecked every 25 days, connections broken for 30 days
+  forgotten, posts of deleted clips canceled, tokens of deleted accounts wiped (`delete_account` also calls
+  `saas.publish.service.forget_user`; `export_account` adds `connected_accounts` and `posts`, never tokens).
+- **Platform callbacks** (CSRF-exempt, signature-checked): `POST /webhooks/instagram/deauthorize` and
+  `POST /webhooks/instagram/data-deletion` (Meta `signed_request`, HMAC-SHA256 with the Instagram app secret; the
+  latter answers `{url, confirmation_code}`), `GET /webhooks/instagram/deletion/{code}` (status), `POST
+  /webhooks/tiktok` (`TikTok-Signature: t=..,s=..`; `authorization.removed` forgets the connection).
+- **API v1 / MCP**: `GET /api/v1/publish/accounts`, `GET /api/v1/publish/posts[/{id}]` (`publish:read`),
+  `POST /api/v1/publish/posts {clip_id, account_id, at?, title?, caption?, tags?, options}`,
+  `POST /api/v1/publish/posts/{id}/cancel` (`publish:write`). MCP tools, registered only when a flag is on:
+  list_social_accounts, post_clip, get_post, list_posts, cancel_post. From a program, TikTok always goes to the
+  creator's TikTok inbox (`mode: inbox`): TikTok's direct-post rules need our posting screen in front of a person.
 
 ### Clipper seam (pipeline agent) — `app.clipper.standalone`
 The SaaS must not go through `job.clip_source` (it writes the growth DB and reads per-channel state).

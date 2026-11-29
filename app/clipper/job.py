@@ -21,7 +21,7 @@ from app.models import ClipJob, Video, VideoStatus
 
 from app.growth import learn, recipes
 
-from . import ai, audio_qa, memes, music, sfx, subtitles
+from . import ai, audio_qa, memes, music, remote, sfx, subtitles
 from .broll import StockSession
 from .edit import attach_memes, attach_stock, build_clean_vlog_edit, build_edit, first_sentence_text, opening_line
 from .memes import MemeSession
@@ -291,6 +291,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
     clips: list[dict] = []
     statuses: list[VideoStatus] = []
     label, kind = str(source), "visual"
+    remote_session = None  # CLIP_RENDER_BACKEND=gha: renders go to a runner (app/clipper/remote.py)
 
     def outcome(ok: bool, error: Optional[str] = None, *, permanent: bool = False) -> dict:
         result = {
@@ -424,6 +425,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         stock = StockSession()
         # Memes recent clips used are never offered again, so consecutive videos do not share a GIF.
         mstock = MemeSession(recent=memes.load_history())
+        # Only the ffmpeg render can move to a runner; every decision and every row stays here.
+        remote_session = remote.session_for(render_moment)
         for number, moment in enumerate(fresh, 1):
             status, row_id, saved = _existing_row(src, moment)
             if status in (VideoStatus.REJECTED, VideoStatus.PUBLISHED):
@@ -456,7 +459,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                                         warn=lambda message: None if message in warnings else warn(message),
                                         steps=Steps(build_edit=build_edit, build_clean_vlog_edit=build_clean_vlog_edit,
                                                     attach_stock=attach_stock, attach_memes=attach_memes,
-                                                    render_moment=render_moment))
+                                                    render_moment=(remote_session.render_moment if remote_session
+                                                                   else render_moment)))
                 plan, edit, credit = made.plan, made.edit, made.credit
                 for keys in made.meme_keys:
                     memes.record_history(keys)
@@ -503,6 +507,9 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
     except Exception as exc:
         log.exception("clipper: unexpected failure")
         return outcome(bool(clips), str(exc))
+    finally:
+        if remote_session is not None:
+            remote_session.close()
 
 
 def clip_existing_video(video_id: str) -> dict:

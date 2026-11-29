@@ -70,6 +70,20 @@ class WaitlistEntry(Base):
     notes: Mapped[str | None] = mapped_column(Text)
 
 
+class WaitlistSyncState(Base):
+    """Where saas.waitlist.edge_sync is in the website's waitlist (one row, id "edge"). Counts only, never emails."""
+
+    __tablename__ = "waitlist_sync_state"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default="edge")
+    cursor: Mapped[int] = mapped_column(Integer, default=0)  # the highest website `seq` read so far
+    last_full_at: Mapped[datetime | None] = mapped_column(UTCDateTime())  # last completed pass from seq 0
+    last_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_ok_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_error: Mapped[str | None] = mapped_column(String(200))
+    last_stats: Mapped[dict | None] = mapped_column(JSON)
+
+
 class InviteBatch(Base):
     __tablename__ = "waitlist_invite_batches"
 

@@ -31,6 +31,7 @@ from ..templating import SAAS_DIR, templates
 from ..tracking import consent
 from ..tracking import replay as replay_mod
 from ..tracking import retention
+from ..waitlist import edge_sync
 from ..waitlist import emails as wl_emails
 from ..waitlist import service as wl
 from . import charts, core_adapter, csvutil, guard, queries
@@ -41,7 +42,8 @@ PAGE = 50
 NAV = [("overview", "/admin", "Overview"), ("live", "/admin/live", "Live"), ("visitors", "/admin/visitors", "Visitors"),
        ("pages", "/admin/pages", "Pages"), ("funnel", "/admin/funnel", "Funnel"), ("sources", "/admin/sources", "Sources"),
        ("waitlist", "/admin/waitlist", "Waitlist"), ("users", "/admin/users", "Users"),
-       ("security", "/admin/security", "Security"), ("audit", "/admin/audit", "Audit log")]
+       ("security", "/admin/security", "Security"), ("render", "/admin/render", "Render"),
+       ("audit", "/admin/audit", "Audit log")]
 # The screens fed only by the first-party tracker. While it is off (the default) they leave the nav and 404.
 ANALYTICS_SCREENS = {"live", "visitors", "pages", "funnel", "sources"}
 
@@ -265,6 +267,9 @@ def _waitlist_query(q: str, status: str, flagged: str):
 @router.get("/admin/waitlist", response_class=HTMLResponse)
 def waitlist(request: Request, q: str = "", status: str = "", flagged: str = "", sort: str = "rank",
              page: int = Query(1, ge=1, le=1000), db: Session = Depends(get_db)):
+    # The website's waitlist comes in by itself (saas.waitlist.edge_sync); opening the page pulls the newest
+    # sign-ups first, at most once a minute and for a few seconds at most.
+    edge_sync.sync_on_view()
     stmt = _waitlist_query(q, status, flagged)
     total = int(db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one())
     order = (WaitlistEntry.created_at.desc(),) if sort == "recent" else (WaitlistEntry.rank_key, WaitlistEntry.seq)
@@ -276,7 +281,7 @@ def waitlist(request: Request, q: str = "", status: str = "", flagged: str = "",
         "positions": positions, "counts": queries.waitlist_counts(db), "batches": batches,
         "f": {"q": q, "status": status, "flagged": flagged, "sort": sort},
         # Google-only mode sends no email: invites become links the admin copies to each person.
-        "mail_enabled": wl_emails.mail_allowed(), "invite_url": wl.invite_url})
+        "mail_enabled": wl_emails.mail_allowed(), "invite_url": wl.invite_url, "site_sync": edge_sync.status(db)})
 
 
 @router.get("/admin/waitlist/export.csv")

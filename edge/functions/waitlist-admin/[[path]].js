@@ -9,7 +9,10 @@
 // dashboard and the CSV are only ever given to a top-level navigation (scriptRead in _lib/admin.js: no fetch(), XHR, iframe,
 // <img>/<script> or prefetch), and they carry Cross-Origin-Opener-Policy: same-origin, which takes a window that a
 // marketing page opened onto them out of that page's reach.
-import { ADMIN_HOME, dashboard, exportCsv, guard, scriptRead } from "../_lib/admin.js";
+//
+// Off by default (WAITLIST_ADMIN_ENABLED, _lib/admin.js): the waitlist lives in the app's admin panel now, and
+// every path here answers 404 before anything else runs.
+import { ADMIN_HOME, adminEnabled, dashboard, exportCsv, guard, scriptRead } from "../_lib/admin.js";
 
 // On every response from here, the challenge and the refusals included.
 const ISOLATE = {
@@ -25,6 +28,13 @@ function isolate(response) {
 
 async function handle(context) {
   const { request, env, params } = context;
+  if (!adminEnabled(env)) {
+    // Before the redirect, the Fetch Metadata check and the password: a switched-off dashboard asks for nothing.
+    return new Response("Not found", {
+      status: 404,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
+    });
+  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET", "Cache-Control": "no-store" } });
   }
