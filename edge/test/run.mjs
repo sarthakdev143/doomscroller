@@ -8,6 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SYNC_COLUMNS } from "../functions/_lib/sync.js";
 
 const EDGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WRANGLER = resolve(EDGE, "node_modules/wrangler/bin/wrangler.js");
@@ -287,8 +288,9 @@ async function scenarios() {
     frows.length > 10 && frows.every((x, i) => i === 0 || x.seq > frows[i - 1].seq) && fx("alice@company.io").seq === 1 &&
     fx("burst3@company.io").flagged === 1 && fx("friend1@company.io").referral_status === "counted" &&
     fx("referrer@company.io").referrals_counted === 1 && fbody.more === false, `${feed.status} ${JSON.stringify(fbody).slice(0, 300)}`);
+  // Keys, not text: a risk value such as "crawler_user_agent" is fine to send.
   check("/api/waitlist/sync keeps hashes, user agents and places in D1, is no-store, sends no CORS",
-    !/ip_hash|net_hash|user_agent|as_org|"city"|"asn"/.test(JSON.stringify(fbody)) &&
+    frows.every((x) => Object.keys(x).sort().join() === [...SYNC_COLUMNS].sort().join()) &&
     feed.headers.get("cache-control") === "no-store" && !feed.headers.get("access-control-allow-origin"));
   const tail = await (await sync(`?after=${frows.length ? frows[frows.length - 2].seq : 0}`, { Authorization: `Bearer ${SYNC_TOKEN}` })).json();
   check("/api/waitlist/sync pages by seq", tail.rows?.length === 1 && tail.rows[0].seq === frows[frows.length - 1].seq,
