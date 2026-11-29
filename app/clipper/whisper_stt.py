@@ -270,13 +270,17 @@ def shifted(words: list[Word], seconds: float, lowest: float = 0.0, highest: flo
     """Every word moved by ``seconds`` and kept inside [lowest, highest]. A word pushed against the far edge keeps
     ``_MIN_WORD_SEC`` of length where the word before leaves room, rather than becoming a zero-length caption."""
     out: list[Word] = []
-    for w in words:
+    for i, w in enumerate(words):
         start = min(highest, max(lowest, w.start + seconds))
         end = min(highest, max(start, w.end + seconds))
-        if end - start < _MIN_WORD_SEC and w.end > w.start:
+        # Only a word the edge squeezed gets its length back: one Whisper timed short is left as it is, or it would
+        # run into the word after it.
+        squeezed = end - start < (w.end - w.start) - 1e-9
+        if squeezed and end - start < _MIN_WORD_SEC:
             if start >= highest - _MIN_WORD_SEC:
                 start = max(out[-1].end if out else lowest, lowest, min(start, highest - _MIN_WORD_SEC))
-            end = min(highest, max(end, start + _MIN_WORD_SEC))
+            following = min(highest, max(lowest, words[i + 1].start + seconds)) if i + 1 < len(words) else highest
+            end = max(end, min(highest, following, start + _MIN_WORD_SEC))
         out.append(Word(w.text, round(start, 3), round(end, 3), w.confidence))
     return out
 
