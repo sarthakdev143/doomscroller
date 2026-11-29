@@ -167,7 +167,7 @@ def test_app_pages_render_for_a_signed_in_user(signed_in, path, nav):
     expected = {"dashboard": "/app", "new": "/app/new"}.get(nav, f"/app/{nav}")
     assert expected in page.current_nav, (path, page.current_nav)
     assert '<meta name="robots" content="noindex, nofollow">' in r.text
-    assert len(page.scripts) and all("/ts/t.js" in s or "/static/js/" in s for s in page.scripts)
+    assert len(page.scripts) and all("/ts/fp.js" in s or "/static/js/" in s for s in page.scripts)
     assert 'data-free-minutes="10"' in r.text and 'data-free-shorts="10"' in r.text
 
 

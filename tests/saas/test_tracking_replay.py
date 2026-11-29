@@ -14,6 +14,14 @@ H = {"Origin": "http://testserver", "User-Agent": CHROME}
 PV = "p_" + "c" * 24
 
 
+@pytest.fixture(autouse=True)
+def _first_party_analytics_on(monkeypatch):
+    """These are the tracker's own tests; the tracker is off by default (SAAS_FIRST_PARTY_ANALYTICS)."""
+    from saas.config import settings as s
+
+    monkeypatch.setattr(s, "first_party_analytics", True)
+
+
 def rr_events(n=3):
     t = int(time.time() * 1000)
     evs = [{"type": 4, "timestamp": t, "data": {"href": "http://testserver/reset/" + "Q" * 30 + "?x=1",

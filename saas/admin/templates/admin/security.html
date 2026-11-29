@@ -72,7 +72,7 @@
         <td class="adm-mono">{% if ev.ip %}<a href="/admin/security?ip={{ ev.ip|urlencode }}">{{ ev.ip }}</a>{% endif %}</td>
         <td class="adm-mono adm-small">{{ ev.path or '' }}</td>
         <td class="adm-small adm-break">{% for k, val in (ev.detail or {}).items() %}<span class="adm-kv">{{ k }}=<b>{{ val if val is string else (val|tojson) }}</b></span> {% endfor %}
-          {% if ev.visitor_id %}<a href="/admin/visitors/{{ ev.visitor_id }}">visitor</a>{% endif %}</td></tr>
+          {% if analytics and ev.visitor_id %}<a href="/admin/visitors/{{ ev.visitor_id }}">visitor</a>{% endif %}</td></tr>
     {% else %}<tr class="adm-empty-row"><td colspan="6">No events match.</td></tr>{% endfor %}
     </tbody></table></div>
 </section>

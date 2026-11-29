@@ -12,7 +12,9 @@
 {% block core_styles %}{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/app.css') }}">{% endblock %}
 {% block head_extra %}
-{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{# Turnstile (security, not analytics) only where a password-mode form uses its token; Google-only pages load no
+   third-party script at all. #}
+{% if turnstile_site_key and not google_only %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}<script type="module" src="{{ asset('/static/js/auth.js') }}"></script>{% endblock %}
 {% block body_class %}auth-body{% endblock %}

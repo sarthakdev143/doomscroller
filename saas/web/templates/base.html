@@ -52,8 +52,11 @@
   {% if analytics.ga4 %}<meta name="ds:ga4" content="{{ analytics.ga4 }}">{% endif %}
   {% if analytics.clarity %}<meta name="ds:clarity" content="{{ analytics.clarity }}">{% endif %}
   {% if analytics.ga4 or analytics.clarity %}<script type="module" src="{{ asset('/static/js/consent.js') }}"></script>{% endif %}
-  {% else %}
+  {% elif first_party_analytics %}
   <script src="{{ asset('/ts/t.js') }}" defer></script>
+  {% else %}
+  {# First-party analytics are off (the default): only the device fingerprint the abuse checks use. #}
+  <script src="{{ asset('/ts/fp.js') }}" defer></script>
   {% endif %}
   <script type="module" src="{{ asset('/static/js/site.js') }}"></script>
   {% block scripts %}{% endblock %}

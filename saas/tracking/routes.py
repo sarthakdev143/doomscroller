@@ -42,10 +42,10 @@ def tracker_config(request: Request):
     country = consent.country_of(request)
     required = consent.required(request, country)
     state = consent.state(request, country)
-    allowed = settings.tracking_enabled and state in ("granted", "implied")
+    allowed = consent.analytics_on() and state in ("granted", "implied")
     vid = identity.visitor_id(request)
     body = {
-        "tracking": settings.tracking_enabled,
+        "tracking": consent.analytics_on(),
         "consent_required": required,
         "consent": state,  # granted | implied | denied | pending
         "notice": not required,
@@ -79,7 +79,7 @@ def _parse_json(body: bytes, limit: int):
 
 @router.post("/api/t", status_code=202)
 async def track(request: Request, db: Session = Depends(get_db)):
-    if not settings.tracking_enabled:
+    if not consent.analytics_on():
         return {"ok": True, "stored": 0}
     if not origin_ok(request, require=True):
         return _err(403, "bad_origin", "Beacon from an unknown origin.")
@@ -111,7 +111,7 @@ async def track(request: Request, db: Session = Depends(get_db)):
 @router.post("/api/t/replay", status_code=202)
 async def track_replay(request: Request, pv: str, seq: int, vid: str | None = None,
                        db: Session = Depends(get_db)):
-    if not settings.tracking_enabled:
+    if not consent.analytics_on():
         return {"ok": True, "stored": False}
     if not origin_ok(request, require=True):
         return _err(403, "bad_origin", "Upload from an unknown origin.")
@@ -159,7 +159,7 @@ async def set_consent(request: Request, db: Session = Depends(get_db)):
 
     def work():
         nonlocal vid, set_vid, clear_vid
-        if choice == "granted" and settings.tracking_enabled:
+        if choice == "granted" and consent.analytics_on():
             if not vid:
                 vid = identity.new_visitor_id()
                 set_vid = True

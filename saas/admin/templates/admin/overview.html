@@ -5,6 +5,7 @@
 {% block tools %}{{ ui.range_picker(o.range, qs) }}{% endblock %}
 {% block content %}
 {% set w = o.windows %}
+{% if analytics %}
 <section class="adm-kpis" aria-label="Right now">
   <a class="adm-stat adm-stat-live" href="/admin/live">
     <div class="adm-stat-label"><span class="adm-pulse" aria-hidden="true"></span> On the site now</div>
@@ -22,6 +23,7 @@
   <div class="adm-card-head"><h2>Last 30 days</h2></div>
   {{ ui.series(o.chart, h, 'Daily visitors and waitlist joins, last 30 days') }}
 </section>
+{% endif %}
 
 <section class="adm-kpis" aria-label="Business in the selected range">
   {{ ui.stat('Waitlist joins', h.num(o.waitlist.joins), h.num(o.waitlist.confirms) ~ ' confirmed' ~ ((' · ' ~ h.num(o.waitlist.confirm_rate, 1) ~ '%') if o.waitlist.confirm_rate is not none else '')) }}
@@ -48,6 +50,7 @@
              ('$' ~ '%.4f'|format(j.cost_per_source_min) ~ ' per source min') if j and j.cost_per_source_min else 'estimate from job meters') }}
 </section>
 
+{% if analytics %}
 <div class="adm-grid adm-grid-3">
   <section class="adm-card"><div class="adm-card-head"><h2>Top pages</h2><a href="/admin/pages">All</a></div>
     {{ ui.bars(o.pages, h, link='/admin/pages/view?path=') }}</section>
@@ -70,6 +73,7 @@
     {% else %}<p class="adm-empty">No scored visitors yet.</p>{% endif %}
   </section>
 </div>
+{% endif %}
 
 <div class="adm-grid adm-grid-2">
   <section class="adm-card"><div class="adm-card-head"><h2>Latest waitlist joins</h2><a href="/admin/waitlist?sort=recent">All</a></div>

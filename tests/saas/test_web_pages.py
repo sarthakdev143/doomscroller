@@ -115,12 +115,15 @@ def test_tracking_hooks_on_every_section_and_control(client, path):
 
 
 @pytest.mark.parametrize("path", PAGES)
-def test_pages_are_csp_safe_and_load_the_tracker(client, path):
+def test_pages_are_csp_safe_and_load_the_fingerprint_not_the_tracker(client, path):
     html = client.get(path).text
     page = parse(html)
     assert page.inline_scripts == 0, "inline scripts break the CSP"
     assert page.style_attrs == 0, "inline style attributes break a strict CSP"
-    assert re.search(r'<script src="/ts/t\.js(\?v=[0-9a-f]+)?" defer></script>', html)
+    # First-party analytics are off by default: only the abuse-check fingerprint loads (t.js comes back with
+    # SAAS_FIRST_PARTY_ANALYTICS=true; tests/saas/test_web_app_analytics_off.py covers both).
+    assert re.search(r'<script src="/ts/fp\.js(\?v=[0-9a-f]+)?" defer></script>', html)
+    assert "/ts/t.js" not in html
 
 
 def test_every_referenced_static_asset_exists(client):
