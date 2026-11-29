@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
@@ -269,6 +269,7 @@ def common_context(path: str, public_url: str) -> dict:
         "is_dev": not settings.is_prod,
         "static_export": False,
         "analytics": {},
+        "site_url": "",  # the marketing site's origin when it is not this one (_base_context); "" = links stay relative
     }
 
 
@@ -328,10 +329,25 @@ def legal_context(slug: str) -> dict:
             "operator_country": settings.operator_country.strip(), "legal_date": legal_date()}
 
 
+def site_url() -> str:
+    """SAAS_SITE_URL without a trailing slash: the marketing site's origin when it is not this app's, else ""."""
+    return settings.site_url.strip().rstrip("/")
+
+
+# The marketing site's own pages. The app still renders them (local development, and the edge redirects them away
+# from the app's origin), but when the site has its own origin they belong there.
+MARKETING_PATHS = frozenset({"/", "/pricing", "/waitlist/thanks", *(f"/{slug}" for slug in LEGAL)})
+
+
 def _base_context(request: Request, **extra: Any) -> dict:
     from ..auth import policy  # late: the auth package imports the db layer
 
     ctx = common_context(request.url.path, settings.public_url)
+    site = site_url()
+    if site:
+        ctx["site_url"] = site
+        if (request.url.path.rstrip("/") or "/") in MARKETING_PATHS:
+            ctx["canonical"] = f"{site}{request.url.path}"
     ctx["request"] = request
     # Google-only sign-in (SAAS_AUTH_GOOGLE_ONLY). Read per request, never a frozen template global; the static
     # export has no request, so its pages keep their plain /login and /signup links.
@@ -425,8 +441,15 @@ def robots_txt(public_url: str) -> str:
     ])
 
 
+# With the marketing site on its own origin (SAAS_SITE_URL), this origin is the app only: nothing here is for a
+# search engine, and the site's own robots.txt and sitemap.xml describe the pages that are.
+APP_ONLY_ROBOTS = "User-agent: *\nDisallow: /\n"
+
+
 @router.get("/robots.txt")
 def robots():
+    if site_url():
+        return PlainTextResponse(APP_ONLY_ROBOTS)
     return PlainTextResponse(robots_txt(settings.public_url))
 
 
@@ -438,6 +461,8 @@ def sitemap_xml(public_url: str, paths: list[str]) -> str:
 
 @router.get("/sitemap.xml")
 def sitemap():
+    if site_url():
+        raise HTTPException(status_code=404)  # the site serves the sitemap; this origin lists nothing
     xml = sitemap_xml(settings.public_url, ["/", "/pricing", *(f"/{s}" for s in LEGAL)])
     return Response(xml, media_type="application/xml")
 

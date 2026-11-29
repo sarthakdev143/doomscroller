@@ -202,6 +202,12 @@ call the API as the signed-in user.
   laptop with `Cache-Control: no-cache` and validators (`saas.main._RevalidatingStaticFiles`), never from an export.
   On any other host (a preview deployment) requests 307 to the production origin. When the binding is missing or the
   Worker throws, the Function serves the Worker's own offline page and JSON envelope (`edge_error` for a throw).
+  The marketing site's own pages are not the app's: GET/HEAD of `/`, `/pricing`, `/privacy`, `/terms`, `/refunds`,
+  `/cookies` and `/waitlist/thanks` get a 302 to the same path and query on the site, and `/api/waitlist*` a 404
+  `moved` naming it, before the Worker is called. `SAAS_SITE_URL` (the site's origin) tells the app the same:
+  `robots.txt` becomes `Disallow: /`, `/sitemap.xml` a 404, marketing pages it renders name the site as canonical,
+  and `partials/header.html` / `partials/footer.html` link to the site (`saas.web.routes._base_context`). Unset,
+  the app is its own marketing site, as in local development.
 - **The marketing site: `https://doomscroller-studio.pages.dev`** (`edge/`) has no binding to the app. Its first
   middleware (`edge/functions/_lib/app.js`) recognises the app's paths, matched decoded, with slashes collapsed and
   no trailing slash: exactly `/app`, `/login`, `/signup`, `/logout`, `/settings`, `/admin`, `/mcp`, `/verify-email`,
@@ -213,7 +219,9 @@ call the API as the signed-in user.
   cross-origin redirect and must not re-send bodies. `edge/test/site-routing.test.mjs` fails when `saas.main:app`
   has a route the site neither recognises nor serves itself, so **a new top-level app path must be added to
   `app.js`**. The static export points its links into the app (`href="/login"`, `/signup`, `/app...`, `/auth/...`) at
-  the app origin (`SAAS_APP_URL`, default from `app-origin.json`).
+  the app origin (`SAAS_APP_URL`, default from `app-origin.json`) and ships none of the app's own CSS or JS
+  (`APP_ONLY` in `scripts/saas_export_static.py`); `scripts/deploy_site.ps1` sets `SAAS_API_BASE_URL` to the app
+  origin, so the landing page's API and MCP examples are real.
 
 **Edge Worker and BMC relay** (`edge-app/`, `saas/billing/bmc_relay.py`; details in docs/saas/beta-edge.md).
 The proxy above is a Worker (`doomscroller-app`) with no public URL (`workers_dev = false`, `preview_urls = false`).

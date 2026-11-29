@@ -15,7 +15,10 @@ The app origin is set in one place, `edge-app/app-origin.json` (`"pages_project"
 browser, API/MCP client, Buy Me a Coffee
         |  https://doomscroller-app.pages.dev
         v
-Pages project "doomscroller-app" (edge-app/pages/): one Function, every path -- env.APP.fetch() -->
+Pages project "doomscroller-app" (edge-app/pages/): one Function
+  /, /pricing, the legal pages, /waitlist/thanks   302 to the same path on the marketing site
+  /api/waitlist*                                   404 {"error":"moved"} naming the marketing site
+  every other path -- env.APP.fetch() -->
         Worker "doomscroller-app" (edge-app/, no public URL)
           /webhooks/bmc, /_relay/*    BMC relay, D1 "doomscroller-relay"
           everything else             + X-DS-Edge-Auth / Client-IP / Client-Sig
@@ -101,12 +104,16 @@ Add to `.env.saas`. If an older value is there (a workers.dev or `doomscroller-s
 SAAS_TRUST_PROXY=edge
 SAAS_PUBLIC_URL=https://doomscroller-app.pages.dev
 SAAS_BMC_RELAY_URL=https://doomscroller-app.pages.dev
+SAAS_SITE_URL=https://doomscroller-studio.pages.dev
 SAAS_MAX_UPLOAD_MB=95
 ```
 
 - `SAAS_PUBLIC_URL` must be exactly the app origin, the one in `edge-app/app-origin.json`. Google's redirect URI is
   built from it (step 9), the app's CSRF check compares each form's `Origin` with it, and the session cookies
   belong to this host.
+- `SAAS_SITE_URL` is the marketing site's origin. With it, the app's own `robots.txt` disallows everything, it
+  serves no `sitemap.xml`, marketing pages it still renders name the site as canonical, and the site header and
+  footer on its sign-in pages link there.
 - `SAAS_MAX_UPLOAD_MB=95`: Cloudflare's free plan refuses request bodies over 100 MB with its own 413 page, so the
   app's cap stays under it. Long videos go in as links.
 - Google sign-in (`SAAS_GOOGLE_CLIENT_ID`, `SAAS_GOOGLE_CLIENT_SECRET`) is set up as in `docs/saas/google-sign-in.md`.
@@ -260,6 +267,8 @@ curl.exe -s $A/api/me
 curl.exe -s -o NUL -w "%{http_code}\n" $A/login                           # 200 (503: tunnel or VPC service, see Troubleshooting)
 curl.exe -sI $A/static/js/app-shell.js | findstr /i "cache-control etag"  # no-cache, and an ETag: from the app
 curl.exe -sI $A/login | findstr /i "content-security-policy"              # the app's own policy: no googletagmanager, no clarity
+curl.exe -sI $A/pricing | findstr /i "^HTTP location"                     # 302 to https://doomscroller-studio.pages.dev/pricing
+curl.exe -s $A/robots.txt                                                 # User-agent: * / Disallow: /
 ```
 
 **Roll back:** Cloudflare dashboard → **Workers & Pages** → `doomscroller-app` → **Deployments** → the previous
@@ -333,6 +342,8 @@ curl.exe -sI $S/ | findstr /i "content-security-policy"      # one line, with 'n
 curl.exe -s $S/api/waitlist                                  # {"ok":false,"error":"method_not_allowed",...}: the waitlist
 curl.exe -sI "$S/login?next=%2Fapp" | findstr /i "^HTTP location"    # 302 to https://doomscroller-app.pages.dev/login?next=%2Fapp
 curl.exe -s $S/api/me                                        # {"error":"moved","message":"... https://doomscroller-app.pages.dev/api/me"}
+curl.exe -s $S/ | findstr /c:"https://doomscroller-app.pages.dev/api/v1"   # the landing page's API examples name the app
+curl.exe -s -o NUL -w "%{http_code}\n" $S/static/js/app-shell.js            # 404: the site ships no app assets
 ```
 
 Access must hold for every spelling of the dashboard's path, not only the plain one. Each of these must answer with
@@ -422,30 +433,16 @@ Microsoft's script, or of how it is delivered.
 lost its binding to it. Cookies are host-only, so the marketing site's scripts can neither read the app's cookies nor
 make credentialed same-origin calls to it.
 
-### The app origin also serves the laptop's copy of the marketing pages: open
+### The app origin and the marketing pages: decided, sent to the site
 
-The app's Pages project hands **every** path to the laptop, as specified. The laptop's app still has its own `/`,
-`/pricing`, legal pages, `robots.txt`, `sitemap.xml` and `POST /api/waitlist`. So `https://doomscroller-app.pages.dev/`
-shows the laptop-rendered landing page, and the app header's wordmark links there.
-- That page's waitlist form writes to the app's own database, not to the live waitlist in D1. Someone who joins
-  there is not on the waitlist you export from `/waitlist-admin/`.
-- With `SAAS_PUBLIC_URL` set to the app origin, those pages name the app origin as their canonical URL. The app's
-  `robots.txt` disallows only `/app`, `/api/`, `/admin` and `/auth/`, and its `sitemap.xml` lists `/`, `/pricing` and
-  the legal pages on the app origin. Search engines can therefore index a second copy of the marketing site there
-  (`saas/web/routes.py`: `common_context`, `robots_txt`, `sitemap_xml`).
-
-**Options.**
-
-1. **The app origin sends the site's own pages to the site.** In the app project's Function, a GET or HEAD of `/`,
-   `/pricing`, `/privacy`, `/terms`, `/refunds`, `/cookies` or `/waitlist/thanks` gets a 302 to the same path on
-   `https://doomscroller-studio.pages.dev`. `/api/waitlist*` gets a 404 naming the site. This mirrors what the site
-   does for app paths, and is about 20 lines with tests in `edge-app/`.
-2. **The app stops serving them** when it runs behind the edge (a change in `saas/web/routes.py`, the web agent's).
-3. **Leave it**, and disallow everything but `/login` and `/signup` in the app's `robots.txt`.
-
-**Recommendation: option 1.** It closes the duplicate waitlist and the duplicate index in one place, needs no app
-change, and keeps the two origins' jobs separate. It is not built yet because the app project was specified to hand
-on every path.
+The laptop's app still renders its own `/`, `/pricing`, legal pages and `/waitlist/thanks`, and runs a waitlist of its
+own that is not the live one. **Decided (2026-11-29) and built:**
+- The app origin's Function sends those pages to the same path and query on the marketing site (302), and answers
+  `/api/waitlist*` with a 404 naming it. Nobody joins the wrong waitlist, and the site's own pages work there even
+  when the laptop is off.
+- With `SAAS_SITE_URL` set (step 3), the app's `robots.txt` says `Disallow: /` and its `sitemap.xml` is a 404, so
+  search engines index only the marketing site. Any marketing page the app still renders names the site as its
+  canonical URL, and the site header and footer on the app's sign-in pages link to the site.
 
 ### Later: your own domain
 
@@ -558,7 +555,10 @@ Tested locally on the real runtime (workerd through Miniflare: each Pages projec
 bundle, and a stand-in or the real app).
 
 - **App origin** (`edge-app/test/pages.test.mjs`, `pages-e2e.test.mjs`):
-  - every path is proxied, static files included, with the app's own CSP and no analytics hosts;
+  - every app path is proxied, static files included, with the app's own CSP and no analytics hosts;
+  - the site's own pages 302 to the site and `/api/waitlist*` is a 404, even with the laptop off;
+  - with `SAAS_SITE_URL`, `robots.txt` disallows everything, no sitemap, and the sign-in pages link home to the
+    site (also `tests/saas/test_web_site_url.py`: canonical URLs, header and footer);
   - the Google start-to-callback cookie round trip through both hops, with the real app too;
   - header stripping and signing, and Basic credentials dropped;
   - streaming uploads and downloads, Range, manual redirects and every `Set-Cookie`;
@@ -571,7 +571,8 @@ bundle, and a stand-in or the real app).
   - app pages 302 to the app origin with path and query, and programs and writes get a 404 naming it;
   - every FastAPI route is either recognised or the site's own;
   - the waitlist and `/waitlist-admin/`, which challenges only under its own path;
-  - the export's links into the app (`tests/saas/test_export_app_links.py`).
+  - the export's links into the app (`tests/saas/test_export_app_links.py`), and that it ships no app pages or
+    app-only assets (`tests/saas/test_web_export.py`).
 
 Only your Cloudflare account can show:
 

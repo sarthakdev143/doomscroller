@@ -14,7 +14,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { APP_ORIGIN as PUBLIC, EDGE_SECRET, REPO, makeAppSite } from "./pages-helpers.mjs";
+import { APP_ORIGIN as PUBLIC, EDGE_SECRET, REPO, SITE_ORIGIN, makeAppSite } from "./pages-helpers.mjs";
 
 const PY = [join(REPO, ".venv-saas", "Scripts", "python.exe"), join(REPO, ".venv-saas", "bin", "python")].find(existsSync);
 const skip = PY ? false : "no .venv-saas in the repo";
@@ -37,7 +37,7 @@ before(async () => {
   const env = {
     ...process.env,
     DOOMSCROLLER_ENV_FILE: "", SAAS_ENV_FILE: "", SAAS_ENV: "prod", SAAS_ENGINE: "mock",
-    SAAS_TRUST_PROXY: "edge", SAAS_EDGE_SECRET: EDGE_SECRET, SAAS_PUBLIC_URL: PUBLIC,
+    SAAS_TRUST_PROXY: "edge", SAAS_EDGE_SECRET: EDGE_SECRET, SAAS_PUBLIC_URL: PUBLIC, SAAS_SITE_URL: SITE_ORIGIN,
     SAAS_DATABASE_URL: `sqlite:///${join(dir, "e2e.db").replace(/\\/g, "/")}`, SAAS_DATA_DIR: join(dir, "data"),
     SAAS_SECRET_KEY: "e2e-secret-key-not-for-production-0123456789", SAAS_HIBP_ENABLED: "false",
     SAAS_TURNSTILE_SECRET_KEY: "", SAAS_SMTP_HOST: "",
@@ -94,6 +94,20 @@ test("on the app origin the app accepts the signed visitor and renders its pages
   assert.doesNotMatch(csp, /googletagmanager|google-analytics|analytics\.google|clarity\.ms|c\.bing\.com/);
   const html = await login.text();
   assert.doesNotMatch(html, /googletagmanager|clarity\.ms/); // and the page loads no third-party analytics script
+});
+
+test("the app origin is the app only: the site's pages go to the site, and search engines are told nothing", { skip }, async () => {
+  const home = await visit("/", { headers: browser("203.0.113.73") });
+  assert.equal(home.status, 302);
+  assert.equal(home.headers.get("location"), `${SITE_ORIGIN}/`);
+  const robots = await visit("/robots.txt", { headers: { "CF-Connecting-IP": "203.0.113.73" } });
+  assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
+  const sitemap = await visit("/sitemap.xml", { headers: { "CF-Connecting-IP": "203.0.113.73" } });
+  assert.equal(sitemap.status, 404);
+  await sitemap.arrayBuffer();
+  const login = await (await visit("/login", { headers: browser("203.0.113.73") })).text();
+  assert.ok(login.includes(`class="wordmark" href="${SITE_ORIGIN}/"`), "the site header's wordmark links to the site");
+  assert.ok(login.includes(`<link rel="canonical" href="${PUBLIC}/login">`));
 });
 
 // The app's own static files come from the app, revalidating, so a page never runs against a stale module: the fix for

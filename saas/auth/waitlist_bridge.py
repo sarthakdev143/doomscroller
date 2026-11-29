@@ -1,7 +1,7 @@
 """Bridge the live waitlist (Cloudflare D1, edge/) into the app's waitlist table and issue invites.
 
 The public waitlist runs at the edge; app signup (launch_mode=waitlist) redeems invites against the
-app's own `waitlist_entries` (saas.waitlist). The owner exports `/admin/export.csv` from the edge and runs
+app's own `waitlist_entries` (saas.waitlist). The owner exports `/waitlist-admin/export.csv` from the edge and runs
 
     python scripts/saas_manage.py import-waitlist waitlist-YYYYMMDDHHMM.csv [--invite N] [--dry-run]
 

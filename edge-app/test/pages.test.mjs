@@ -74,13 +74,14 @@ describe("the app origin is one config value", () => {
 });
 
 // ---- everything goes to the app ------------------------------------------------------------------------
-describe("the app origin proxies every path", () => {
-  test("pages, the app's static files, its API and even the marketing paths reach the laptop intact", async () => {
+describe("the app origin proxies the app's paths", () => {
+  test("pages, the app's static files, its API, robots.txt and icons reach the laptop intact", async () => {
     laptop.requests.length = 0;
-    const cases = [["GET", "/"], ["GET", "/app?tab=1"], ["GET", "/login"], ["GET", "/admin/users"], ["GET", "/static/js/app-shell.js?v=abc"],
+    const cases = [["GET", "/app?tab=1"], ["GET", "/login"], ["GET", "/admin/users"], ["GET", "/static/js/app-shell.js?v=abc"],
       ["GET", "/static/css/app.css?v=def"], ["GET", "/admin-static/admin.css"], ["GET", "/ts/t.js"], ["GET", "/favicon.ico"],
       ["GET", "/robots.txt"], ["GET", "/api/v1/jobs?limit=5"], ["POST", "/api/t"], ["POST", "/mcp"], ["GET", "/files/clips/c1/video"],
-      ["POST", "/webhooks/stripe"], ["GET", "/billing/return?payment=p1"], ["GET", "/api/waitlist/me?code=x"], ["GET", "/%61pp"]];
+      ["POST", "/webhooks/stripe"], ["GET", "/billing/return?payment=p1"], ["GET", "/%61pp"], ["GET", "/sitemap.xml"],
+      ["POST", "/"]];
     for (const [method, path] of cases) {
       const res = await get(path, { method, body: method === "POST" ? "{}" : undefined });
       assert.equal(res.status, 200, path);
@@ -89,6 +90,30 @@ describe("the app origin proxies every path", () => {
     }
     assert.deepEqual(laptop.requests.map((r) => `${r.method} ${r.url}`), cases.map(([m, p]) => `${m} ${p}`));
     for (const r of laptop.requests) assert.equal(r.headers.host, "doomscroller-app.pages.dev");
+  });
+
+  test("the marketing site's own pages are sent there (302, path and query kept); its waitlist API is closed here", async () => {
+    laptop.requests.length = 0;
+    for (const p of ["/", "/pricing", "/pricing/", "/privacy?x=1", "/terms", "/refunds", "/cookies", "/waitlist/thanks?code=AB12"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const res = await get(p, { method });
+        assert.equal(res.status, 302, `${method} ${p}`);
+        assert.equal(res.headers.get("location"), `${SITE_ORIGIN}${p}`, `${method} ${p}`);
+        await res.arrayBuffer();
+      }
+    }
+    for (const [method, p] of [["POST", "/api/waitlist"], ["GET", "/api/waitlist/me?code=x"], ["GET", "/api/waitlist/"]]) {
+      const res = await get(p, { method, body: method === "POST" ? "{}" : undefined });
+      assert.equal(res.status, 404, p);
+      const body = await res.json();
+      assert.equal(body.error, "moved");
+      assert.ok(body.message.includes(SITE_ORIGIN), body.message);
+    }
+    assert.equal(laptop.requests.length, 0);
+    // They do not depend on the Worker or the laptop.
+    const offline = await (await site("pages-offline")).fetch(`${PUBLIC}/pricing`, { headers: BROWSER, redirect: "manual" });
+    assert.equal(offline.status, 302);
+    assert.equal(offline.headers.get("location"), `${SITE_ORIGIN}/pricing`);
   });
 
   test("the Worker's own endpoints answer on the app origin, without the laptop", async () => {

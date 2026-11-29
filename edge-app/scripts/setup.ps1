@@ -43,6 +43,7 @@ $Utf8 = New-Object System.Text.UTF8Encoding $false
 $AppProject = ([IO.File]::ReadAllText((Join-Path $EdgeApp "app-origin.json")) | ConvertFrom-Json).pages_project
 if ($AppProject -notmatch "^[a-z0-9][a-z0-9-]{0,56}[a-z0-9]$") { throw "edge-app\app-origin.json: not a Pages project name: $AppProject" }
 $Public = "https://$AppProject.pages.dev"
+$Site = "https://doomscroller-studio.pages.dev"      # the marketing site (edge\wrangler.toml PUBLIC_URL)
 
 if ([IO.Path]::GetFileName($EnvSaas) -eq ".env") { throw "Refusing to use the owner's .env as the SaaS env file." }
 
@@ -231,11 +232,12 @@ if ((Get-TomlId "service_id") -eq $Zero -or (Get-TomlId "database_id") -eq $Zero
 }
 
 # ---- 7. laptop env -------------------------------------------------------------------------------
-Write-Step "7" "Point the laptop app at the public address" "Sets SAAS_TRUST_PROXY=edge, SAAS_PUBLIC_URL and SAAS_BMC_RELAY_URL (= $Public, the app origin; an older workers.dev or doomscroller-studio value is replaced) and SAAS_MAX_UPLOAD_MB=95 (Cloudflare's free plan refuses request bodies over 100 MB) in $EnvName. Restart scripts\saas_serve.py afterwards (go-live.md step 3 has the start-at-boot task). From then on the app answers only through $Public, /admin included. Done before step 8, so the app is never public outside edge mode."
-if (Confirm-Run "set the four settings in $EnvName") {
+Write-Step "7" "Point the laptop app at the public address" "Sets SAAS_TRUST_PROXY=edge, SAAS_PUBLIC_URL and SAAS_BMC_RELAY_URL (= $Public, the app origin; an older workers.dev or doomscroller-studio value is replaced), SAAS_SITE_URL (= $Site, the marketing site) and SAAS_MAX_UPLOAD_MB=95 (Cloudflare's free plan refuses request bodies over 100 MB) in $EnvName. Restart scripts\saas_serve.py afterwards (go-live.md step 3 has the start-at-boot task). From then on the app answers only through $Public, /admin included. Done before step 8, so the app is never public outside edge mode."
+if (Confirm-Run "set the five settings in $EnvName") {
   Add-EnvValue "SAAS_TRUST_PROXY" "edge"
   Add-EnvValue "SAAS_PUBLIC_URL" $Public -Replace
   Add-EnvValue "SAAS_BMC_RELAY_URL" $Public -Replace
+  Add-EnvValue "SAAS_SITE_URL" $Site -Replace
   Add-EnvValue "SAAS_MAX_UPLOAD_MB" "95"
 }
 

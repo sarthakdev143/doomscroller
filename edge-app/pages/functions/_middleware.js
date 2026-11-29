@@ -1,7 +1,8 @@
 // The app's own address. This Pages project (name in edge-app/app-origin.json, served at https://<name>.pages.dev)
-// has one job: hand EVERY request, unchanged, to the doomscroller-app Worker (edge-app/src/) over the service
-// binding APP. That Worker signs it (X-DS-Edge-Auth / Client-IP / Client-Sig), strips client-forged headers and
-// reaches the laptop through Workers VPC. Nothing is served from this project's own files and no site middleware
+// has one job: hand every request, unchanged, to the doomscroller-app Worker (edge-app/src/) over the service
+// binding APP, except the marketing site's own pages, which are sent to the site (SITE_PAGES below). That Worker
+// signs each request (X-DS-Edge-Auth / Client-IP / Client-Sig), strips client-forged headers and reaches the laptop
+// through Workers VPC. Nothing is served from this project's own files and no site middleware
 // runs here, so the app's pages carry the app's own CSP and no third-party script ever shares this origin
 // (the marketing site, with Google Analytics and Clarity, is https://doomscroller-studio.pages.dev).
 //
@@ -28,6 +29,39 @@ import { APP_ORIGIN } from "../../src/origin.js";
 
 const ORIGIN = new URL(APP_ORIGIN);
 
+// The marketing site's own pages. The laptop's app still renders copies of them, and runs a waitlist of its own that
+// is not the live one (D1, on the site), but they belong to the site: a browser asking for one here is sent to the
+// same path and query there, and the app's waitlist API is closed here. The mirror image of the site sending app
+// paths here (edge/functions/_lib/app.js). Everything else, robots.txt included, is the app's.
+const SITE_PAGES = new Set(["/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies", "/waitlist/thanks"]);
+const SITE_API = "/api/waitlist";
+
+function siteOrigin(env) {
+  try {
+    const u = new URL(env.SITE_URL || "");
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+// A response for the site's own paths, or null for the app's.
+function sitePath(request, url, path, site) {
+  if (!site) return null;
+  if (path === SITE_API || path.startsWith(`${SITE_API}/`)) {
+    return new Response(JSON.stringify({ error: "moved", message: `The waitlist is on ${site}${url.pathname}` }), {
+      status: 404,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+    });
+  }
+  const method = request.method.toUpperCase();
+  if (SITE_PAGES.has(path) && (method === "GET" || method === "HEAD")) {
+    // 302, not 301: a permanent redirect would sit in browsers' caches if either address ever moves.
+    return new Response(null, { status: 302, headers: { Location: `${site}${url.pathname}${url.search}`, "Cache-Control": "no-store" } });
+  }
+  return null;
+}
+
 // The offline page's brand and its link home (the marketing site).
 function pageEnv(env) {
   return { BRAND_NAME: env.BRAND_NAME || "doomscroller", PUBLIC_SITE_URL: env.SITE_URL || "" };
@@ -45,6 +79,9 @@ export async function onRequest(context) {
       headers: { Location: `${ORIGIN.origin}${url.pathname}${url.search}`, "Cache-Control": "no-store" },
     });
   }
+  // The site's own pages work even when the Worker or the laptop does not.
+  const site = sitePath(request, url, path, siteOrigin(env));
+  if (site) return site;
   if (!env.APP || typeof env.APP.fetch !== "function") {
     console.error("app project misconfigured: the APP service binding (Worker doomscroller-app) is missing");
     return unavailable(request, pageEnv(env), path, "offline");

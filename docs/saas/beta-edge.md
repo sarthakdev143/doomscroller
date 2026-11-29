@@ -9,7 +9,8 @@ the details behind those steps.
 browser / API / MCP client / Buy Me a Coffee
         |  https://doomscroller-app.pages.dev           (the app's own origin, edge-app/app-origin.json)
         v
-Pages project "doomscroller-app" (edge-app/pages/)  -- every path:  env.APP.fetch(request)  (service binding)
+Pages project "doomscroller-app" (edge-app/pages/)  -- every app path:  env.APP.fetch(request)  (service binding)
+                                                        (the site's own pages: 302 to the marketing site)
         v
 Cloudflare Worker  edge-app/  (no public URL: workers_dev = false) -+
   /webhooks/bmc        verify BMC signature, store in D1             |  D1 "doomscroller-relay"
@@ -181,6 +182,7 @@ Add to `.env.saas`:
 SAAS_TRUST_PROXY=edge
 SAAS_PUBLIC_URL=https://doomscroller-app.pages.dev
 SAAS_BMC_RELAY_URL=https://doomscroller-app.pages.dev
+SAAS_SITE_URL=https://doomscroller-studio.pages.dev
 SAAS_MAX_UPLOAD_MB=95
 ```
 

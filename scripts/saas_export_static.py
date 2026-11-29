@@ -92,9 +92,10 @@ TURNSTILE_KEY = re.compile(r"^[0-9A-Za-z_-]{10,100}$")
 JS_IMPORT = re.compile(
     r"""((?:\bfrom\s*|^[ \t]*import\s*|\bimport\s*\(\s*)["'])((?:\.\.?/)+(?:[\w.-]+/)*[\w.-]+\.js)(\?v=[0-9a-f]+)?(["'])""",
     re.MULTILINE)
-# Assets only the signed-in app and the sign-in pages load (paths relative to saas/web/static). They ARE published
-# with the site, because the beta serves app pages through it; no app or sign-in PAGE is ever exported.
-APP_ONLY = re.compile(r"^(css/app\.css|js/api\.js|js/auth\.js|js/app-[\w-]+\.js)$")
+# Assets only the signed-in app, its editor and the sign-in pages load (paths relative to saas/web/static). The app
+# serves them itself on its own origin (edge-app/pages/), so they are NOT published with the site, and no app or
+# sign-in PAGE is ever exported either.
+APP_ONLY = re.compile(r"^(css/(?:app|editor)\.css|js/(?:api|auth)\.js|js/app-[\w-]+\.js|js/editor/.+)$")
 # Media only a landing preview uses (static/media/d: the D film and Shorts, ~13 MB). Exported with --previews only, so
 # the live site never carries it until the owner approves the design.
 PREVIEW_ONLY = re.compile(r"^media/d/")
@@ -201,6 +202,8 @@ def _copy_static(src: Path, dst: Path, previews: bool = False) -> list[Path]:
         if not f.is_file() or f.suffix == ".md" or "__pycache__" in f.parts:
             continue
         if not previews and PREVIEW_ONLY.match(f.relative_to(src).as_posix()):
+            continue
+        if app_only(f.relative_to(src).as_posix()):
             continue
         target = dst / f.relative_to(src)
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -822,10 +822,15 @@ tens a day, need a stable URL.
   usage" [S63]. The page does not name the payment method. Recent third-party guides say a card or PayPal is
   required at that checkout [S48]. Plan on adding PayPal; usage stays $0 inside 10 GB.
 
-**Recommendation:** `app.<sub>.workers.dev` (Worker) → Workers VPC → `cloudflared` on the laptop → FastAPI.
+**Recommendation (built, 2026-11-29):** `doomscroller-app.pages.dev` (a Pages project whose one Function calls the
+Worker over a service binding) → Worker (no public URL) → Workers VPC → `cloudflared` on the laptop → FastAPI. The
+marketing site stays on its own origin, `doomscroller-studio.pages.dev`, because it loads Google Analytics and
+Clarity and those scripts must never share an origin with the app. Setup: `docs/saas/go-live.md`.
 - The Worker also serves clip downloads: from R2 once a PayPal account is attached, otherwise streamed from the
   laptop.
 - Drop the Quick Tunnel and `localhost.run` route from the user path.
+- Earlier plans put the app on the Worker's own `*.workers.dev` address; that address is now switched off
+  (`workers_dev = false`).
 
 ### 10.2 Other $0 options
 
