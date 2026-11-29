@@ -9,10 +9,6 @@
 </a>
 {%- endmacro %}
 
-{# The one line about what we get from Google: the scopes are openid, email and profile, and we keep two of the fields. #}
-{% macro google_note() -%}
-<p class="auth__note">We keep only your name and email address from Google, and we never see your Google password.</p>
-{%- endmacro %}
 
 {# /auth/google/start with the attempt's destination, invite and re-auth flag. #}
 {% macro google_start(next_path="/app", invite="", reauth=false) -%}

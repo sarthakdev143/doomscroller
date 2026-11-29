@@ -1,5 +1,5 @@
 {% extends "auth/_layout.html" %}
-{% from "partials/google_button.html" import google_button, google_note, google_start %}
+{% from "partials/google_button.html" import google_button, google_start %}
 {% block title %}Create an account | {{ brand_name }}{% endblock %}
 {% block description %}Create a {{ brand_name }} account. Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes are free.{% endblock %}
 
@@ -23,7 +23,7 @@
   <p class="auth__lede">We’re opening in batches. Join the waitlist and we’ll send you an invite link. Already have an account? Sign in below.</p>
   {% else %}
   <h1 id="auth-title">Create your account.</h1>
-  <p class="auth__lede">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free. No card, no password: one click with Google.</p>
+  <p class="auth__lede">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free. No card needed.</p>
   {% endif %}
 
   {% if launch_mode == "waitlist" and invite_state in ("expired", "invalid", "") %}
@@ -35,7 +35,6 @@
     <input type="hidden" name="fp" value="">{# t.js fills it; auth.js adds it to the Google link #}
     {% set use_invite = invite if invite_state == "ok" else "" %}
     {{ google_button(google_start(next_path, use_invite), "signup-google") }}
-    {{ google_note() }}
     {% else %}
     <p class="notice notice--error">Sign-in isn’t set up on this server yet. Try again later, or email <a href="mailto:{{ support_email }}" data-track="signup-unavailable-support">{{ support_email }}</a>.</p>
     {% endif %}

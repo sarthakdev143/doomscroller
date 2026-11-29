@@ -194,7 +194,9 @@ def test_sign_in_pages_show_only_the_official_google_button(client, gonly):
         html = client.get(path).text
         page = parse(html)
         assert "/static/vendor/google-signin/light-1x.png" in html and 'alt="Sign in with Google"' in html
-        assert "We keep only your name and email address from Google" in html
+        # Owner decision (2026-11-29): no reassurance copy about Google or passwords on a normal sign-in; it reads
+        # as suspicious. Google's own button is the whole story.
+        assert "Google password" not in html and "We keep only your name" not in html
         assert "password" not in page.names and "email" not in page.names
         assert "data-magic-link" not in html and 'href="/forgot"' not in html
     assert "/auth/google/start?next=/app/billing" in parse(client.get("/login?next=/app/billing").text).hrefs

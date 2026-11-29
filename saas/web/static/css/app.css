@@ -3293,13 +3293,6 @@ body.auth-body {
   margin-top: 34px;
 }
 
-.auth__note {
-  max-width: 38ch;
-  color: var(--ink-3);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
 .auth__alt {
   display: grid;
   gap: 8px;

@@ -1,5 +1,5 @@
 {% extends "auth/_layout.html" %}
-{% from "partials/google_button.html" import google_button, google_note, google_start %}
+{% from "partials/google_button.html" import google_button, google_start %}
 {% block title %}{{ problem.title }} | {{ brand_name }}{% endblock %}
 {% block description %}Sign in to {{ brand_name }}.{% endblock %}
 
@@ -15,7 +15,6 @@
     <p class="auth-error__retry-label">{{ problem.retry }}</p>
     <input type="hidden" name="fp" value="">{# t.js fills it; auth.js adds it to the Google link #}
     {{ google_button(google_start(retry_next, retry_invite, retry_reauth), "auth-error-retry-" ~ problem.code) }}
-    {{ google_note() }}
     {% endif %}
     <div class="cluster auth-error__links">
       {% for link in problem.links %}
