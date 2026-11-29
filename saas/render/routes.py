@@ -263,7 +263,7 @@ def get_spec(request: Request, job_id: str, db: Session = Depends(get_db)):
         "limits": {"part_bytes": part, "max_file_bytes": render_settings.render_max_file_mb * 1024 * 1024,
                    "max_job_bytes": render_settings.render_max_job_mb * 1024 * 1024,
                    "max_files": render_settings.render_max_files},
-        "heartbeat_s": 45,
+        "heartbeat_s": 60,
         "expires_at": int(d.token_exp),
     }
 

@@ -167,4 +167,9 @@ on the laptop. Nothing else needs undoing. The render repos can stay or be delet
   nothing derived from a customer's video is kept on GitHub after the run. Pixabay asks API users to cache
   searches for 24 hours, and Giphy's quota is small. Many runs repeat searches the laptop would have cached. If
   either provider complains, cache searches on the app's side and send them in the spec.
+- **The edge's request quota.** Every runner call passes through the app's Pages Function and Worker. A job makes
+  roughly 50 to 100 of them: spec, source, a progress beat every 60 s, one or more PUTs per output file, and the
+  result. That comes on top of customers' own traffic. Cloudflare's free Workers plan allows 100,000 requests a day
+  across Pages Functions and Workers (check whether service-binding hops count separately). Watch the dashboard's
+  usage during a launch. Workers Paid ($5/month, 10 million requests) lifts the cap.
 - **GitHub's terms.** Unchanged: this is the risk the owner accepted, confined to the render account.

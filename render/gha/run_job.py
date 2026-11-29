@@ -289,10 +289,11 @@ def sha256_of(path: Path) -> str:
 
 
 class Progress:
-    """Reports stages to the app: at once on a new stage, at most every 5 s otherwise, and a heartbeat every 45 s
-    (which is also when a cancel is noticed during a long clip)."""
+    """Reports stages to the app: at once on a new stage, at most every 5 s otherwise, and a heartbeat every 60 s
+    (which is also when a cancel is noticed during a long clip). Few requests, because each one crosses the
+    Cloudflare edge and counts against its daily request quota."""
 
-    def __init__(self, api: Api, say: Say, heartbeat_s: float = 45.0):
+    def __init__(self, api: Api, say: Say, heartbeat_s: float = 60.0):
         self.api, self.say, self.heartbeat_s = api, say, heartbeat_s
         self.stage, self.progress = "transcribing", 0.15
         self.sent_at, self.sent_stage = 0.0, ""
@@ -399,7 +400,7 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
     say(f"brand assets: {len(spec.get('assets') or [])}")
 
     options = spec.get("options") or {}
-    progress = Progress(api, say, float(spec.get("heartbeat_s") or 45))
+    progress = Progress(api, say, float(spec.get("heartbeat_s") or 60))
     progress.start()
     clip = clipper or _default_clipper()
     kwargs = dict(count=int(options.get("clips", 3)), language=options.get("language", "auto"),
