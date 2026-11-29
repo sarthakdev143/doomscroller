@@ -1485,6 +1485,15 @@ input[type="checkbox"].check__box {
   display: none;
 }
 
+/* on a phone the tabs wrap onto a second line rather than hiding off the edge */
+@media (max-width: 699px) {
+  .tabs__list {
+    flex-wrap: wrap;
+    gap: 0 22px;
+    overflow: visible;
+  }
+}
+
 .tabs__tab {
   position: relative;
   flex: none;
@@ -1553,9 +1562,14 @@ input[type="checkbox"].check__box {
   color: var(--ink);
 }
 
-.badge--ok::before,
 .badge--ink::before {
   background: var(--ink);
+}
+
+/* done means ready: the caption yellow */
+.badge--ok::before {
+  background: var(--cap);
+  box-shadow: 0 0 8px var(--cap-glow);
 }
 
 .badge--live {
@@ -2022,6 +2036,8 @@ ul.notes {
 .code pre {
   padding: 18px 16px 20px;
   overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--ink);
   font: 400 13px / 1.7 var(--mono);
   tab-size: 2;
@@ -2424,7 +2440,7 @@ button.reel {
 .hero__glow {
   position: absolute;
   z-index: -1;
-  inset: -14% -10% -16% 30%;
+  inset: -14% calc(var(--gut) * -1) -16% 30%;
   pointer-events: none;
   -webkit-mask-image: radial-gradient(closest-side, #000 22%, transparent 100%);
   mask-image: radial-gradient(closest-side, #000 22%, transparent 100%);
@@ -2816,8 +2832,42 @@ button.reel {
     filter: blur(40px) saturate(1.7);
   }
 
-  .hero__deck {
+  /* the words' parts join the hero's own column, so the deck can come before the balance */
+  .hero__words {
+    display: contents;
+  }
+
+  .hero__words > * {
+    justify-self: start;
+  }
+
+  .hero__words > .start,
+  .hero__words > .feature {
+    justify-self: stretch;
+  }
+
+  .hero__kicker {
+    order: 1;
+    margin-bottom: -16px;
+  }
+
+  .hero__line {
     order: 2;
+  }
+
+  .hero .start,
+  .hero .feature {
+    order: 3;
+    margin-top: 0;
+  }
+
+  .hero .balance {
+    order: 5;
+    justify-self: stretch;
+  }
+
+  .hero__deck {
+    order: 4;
     margin: 0 calc(var(--gut) * -1);
     overflow: hidden;
     overflow-x: clip;
@@ -2841,7 +2891,13 @@ button.reel {
   }
 
   .hero .balance {
-    margin-top: 28px;
+    grid-template-columns: auto minmax(0, 1fr);
+    margin-top: 0;
+  }
+
+  .hero .balance__free,
+  .hero .balance__links {
+    grid-column: 2;
   }
 }
 
@@ -3399,24 +3455,26 @@ button.reel {
 }
 
 /* a reaction meme, in the band above the picture (where the renderer puts them in the framed layout) */
+/* the reaction is drawn from the picture itself (a close crop), framed like a sticker */
 .preview__meme {
   position: absolute;
-  left: 34%;
-  top: 11%;
-  display: grid;
-  place-items: center;
-  width: 32%;
+  left: 33%;
+  top: 9%;
+  width: 34%;
   aspect-ratio: 1;
-  background: linear-gradient(140deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  overflow: hidden;
+  background: #111;
+  box-shadow: 0 0 0 2px #fff, 0 10px 24px rgba(0, 0, 0, 0.6);
   transition: opacity 500ms var(--ease), transform 600ms var(--ease);
   animation: meme 4.2s var(--ease) infinite;
 }
 
-.preview__meme span {
-  color: rgba(255, 255, 255, 0.85);
-  font: 700 9px / 1 var(--text);
-  letter-spacing: 0.14em;
+.preview__meme img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% 46%;
+  transform: scale(2.4);
 }
 
 .preview[data-memes="off"] .preview__meme {
@@ -4615,7 +4673,17 @@ body.auth-body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 34%;
+  object-position: 50% 22%;
+}
+
+/* a little shade at the very top, so the brand reads over a bright tile when the camera swings under it */
+.auth__film::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 140px;
+  background: linear-gradient(180deg, rgba(7, 7, 10, 0.62), rgba(7, 7, 10, 0));
+  pointer-events: none;
 }
 
 .auth__loop {

@@ -18,7 +18,7 @@ export function reel(clip, { track = "clip-open", meta = "", href, credit = "" }
   const title = el("span", { class: "reel__title", text: clip.title || `Clip ${(clip.index ?? 0) + 1}` });
   const extra = [meta ? el("span", { class: "reel__meta", text: meta }) : null,
     credit ? el("span", { class: "reel__credit", text: credit }) : null];
-  const body = [el("span", { class: "reel__stage" }, glow, frame), title, extra];
+  const body = [el("span", { class: "reel__stage" }, glow, frame), title, ...extra];
   const link = href === null
     ? el("button", { class: "reel", type: "button", "data-track": track, "aria-label": `Play: ${clip.title}` }, body)
     : el("a", { class: "reel", href: href || `/app/jobs/${encodeURIComponent(clip.job_id)}#clip-${clip.id}`, "data-track": track },
