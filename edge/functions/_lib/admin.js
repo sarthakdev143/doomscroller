@@ -48,6 +48,20 @@ async function recordFailure(env, key, ws) {
   ).bind(key, ws).run();
 }
 
+/**
+ * True when a browser says this request is not a top-level navigation (Fetch Metadata,
+ * https://www.w3.org/TR/fetch-metadata/: every current browser sends Sec-Fetch-Site, -Mode and -Dest on every
+ * request, and page scripts cannot set or remove them). Requests without Sec-Fetch-Site (curl, Python, browsers
+ * too old to send it) go on to the password check as before. Sec-Fetch-Site is the marker because Node's fetch()
+ * sends "Sec-Fetch-Mode: cors" on its own, and a program holds no cookie or cached password of the owner's.
+ */
+export function scriptRead(request) {
+  if (!request.headers.has("Sec-Fetch-Site")) return false;
+  const mode = request.headers.get("Sec-Fetch-Mode");
+  const dest = request.headers.get("Sec-Fetch-Dest");
+  return (mode !== null && mode !== "navigate") || (dest !== null && dest !== "document");
+}
+
 /** Returns null when the request carries the admin password, else the Response to send. */
 export async function guard(request, env) {
   const password = env.ADMIN_PASSWORD || "";

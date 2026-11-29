@@ -489,7 +489,7 @@ own that is not the live one. **Decided (2026-11-29) and built:**
   search engines index only the marketing site. Any marketing page the app still renders names the site as its
   canonical URL, and the site header and footer on the app's sign-in pages link to the site.
 
-### The waitlist dashboard shares its origin with the analytics: open
+### The waitlist dashboard shares its origin with the analytics: script reads closed, option 1 still open
 
 `/waitlist-admin/` (every email on the waitlist, and its CSV export) is on `doomscroller-studio.pages.dev`, the origin
 that loads GA4 and Clarity after consent. A compromised analytics script running on a marketing page in **your**
@@ -510,6 +510,33 @@ neither, so this is about the owner's own browser.
 **Recommendation: option 2 now, option 1 before the waitlist grows past a few hundred people.** Option 2 closes the
 path at once. Option 1 removes it for good, and it is small: one Function and one D1 binding in `edge-app/pages`,
 with the handler unchanged. Not built.
+
+**Built since (2026-11-30): a script on the site can no longer read the dashboard.** `/waitlist-admin/*` answers only
+a top-level navigation: a request whose Fetch Metadata says `fetch()`, XHR, an iframe, an image, a script or a
+prefetch gets a 403 before the password is checked (`scriptRead` in `edge/functions/_lib/admin.js`). Every response
+there carries `Cross-Origin-Opener-Policy: same-origin`, so a window a marketing page opens on the dashboard is cut off
+from that page (checked in Chrome: the opener's handle reads as closed, `window.opener` is null). Programs that send no
+Fetch Metadata (curl, `saas_manage.py`) still just need the password. Option 1 remains the clean end state.
+
+### Every deployment keeps its own address
+
+A Pages deployment also answers at `https://<id>.doomscroller-studio.pages.dev` for as long as it exists, with the code
+and secrets it was deployed with and the production D1, and an Access application on `doomscroller-studio.pages.dev`
+does not cover that host. From 2026-11-30 the site's middleware sends every request on such a host to the same path on
+`PUBLIC_URL` (307), so deployments made from now on serve nothing there. Deployments made before that still serve
+their own code (the old `/admin` dashboard, the waitlist without the Turnstile hostname/action check):
+
+```powershell
+cd edge
+npx wrangler pages deployment list --project-name doomscroller-studio
+# for every Id except the newest production deployment:
+npx wrangler pages deployment delete <Id> --project-name doomscroller-studio
+```
+
+Also turn on Pages → `doomscroller-studio` → Settings → **Access policy for preview deployments** (an Access
+application on `*.doomscroller-studio.pages.dev`). **Verify:** for each Id still listed,
+`curl.exe -sI https://<Id-prefix>.doomscroller-studio.pages.dev/waitlist-admin/ | findstr /i "^HTTP location www-auth"`
+shows a 307 to `doomscroller-studio.pages.dev` or a redirect to `*.cloudflareaccess.com`, never a Basic challenge.
 
 ### `robots.txt` on the app origin: a trade-off kept on purpose
 

@@ -125,10 +125,16 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
    - Then `https://doomscroller-studio.pages.dev/waitlist-admin/` first asks Access for an emailed code, then the Basic
      password.
 
-9. **Preview deployments.** Every non-`main` branch deploy gets a `*.doomscroller-studio.pages.dev` URL and
-   uses the **same D1 database**. Either deploy only `main`, or in Pages → Settings → General turn on
-   **Access policy for preview deployments** so strangers cannot write to production data through a
-   preview URL.
+9. **Preview deployments and deployment addresses.** Every deployment, production ones included, keeps its own
+   `https://<id>.doomscroller-studio.pages.dev` address for as long as it exists, and every non-`main` branch deploy
+   gets a `*.doomscroller-studio.pages.dev` alias; all of them use the **same D1 database**, and an Access application
+   on `doomscroller-studio.pages.dev` does not cover them. `functions/_middleware.js` (canonicalHost) sends every
+   request on such a host to the same path on `PUBLIC_URL`, so a deployment made with this code serves nothing there.
+   Older deployments still serve their own code: delete them (`npx wrangler pages deployment list` /
+   `npx wrangler pages deployment delete <id> --project-name doomscroller-studio`), and in Pages → Settings → General
+   turn on **Access policy for preview deployments** (an Access application on `*.doomscroller-studio.pages.dev`).
+   Check: `curl -sI https://<id>.doomscroller-studio.pages.dev/waitlist-admin/` must never answer with a Basic
+   challenge (`www-authenticate`).
 
 ## Free-tier budget
 

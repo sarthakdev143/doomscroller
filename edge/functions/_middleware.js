@@ -1,9 +1,15 @@
-// Two middlewares, in order (https://developers.cloudflare.com/pages/functions/middleware/):
+// Three middlewares, in order (https://developers.cloudflare.com/pages/functions/middleware/):
 //
 // 1. appRoute (functions/_lib/app.js): the product app's paths (/app, /auth/*, /api/* except the waitlist,
 //    /admin*, /mcp, /files/*, /webhooks/*, /_relay/* ...) do not live here. Pages a browser opens are redirected
 //    to the app's own origin; machine endpoints get a 404 naming it. This project cannot reach the app.
-// 2. securityHeaders: security headers for every other response on the site, static pages from public/ and
+// 2. canonicalHost: every deployment also answers on its own <id>.doomscroller-studio.pages.dev address (and each
+//    branch alias), for as long as the deployment exists, with the code and bindings it was deployed with and the
+//    production D1. A Cloudflare Access application on doomscroller-studio.pages.dev does not cover those hosts.
+//    So nothing is served on them: every request to a host under the configured address (PUBLIC_URL) is sent to
+//    the same path there (307), and an older deployment left behind cannot be reached around this code. Local
+//    hosts (wrangler pages dev, tests) are left alone.
+// 3. securityHeaders: security headers for every other response on the site, static pages from public/ and
 //    the waitlist Functions.
 //
 // HTML pages get a strict CSP with a fresh per-response nonce, and HTMLRewriter stamps that nonce on
@@ -115,4 +121,33 @@ async function securityHeaders(context) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-export const onRequest = [appRoute, securityHeaders];
+// The configured site address (PUBLIC_URL) as a URL, or null when it is unset or not https (then nothing is redirected).
+function canonicalOrigin(env) {
+  try {
+    const u = new URL(env.PUBLIC_URL || "");
+    return u.protocol === "https:" ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export async function canonicalHost(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const canon = canonicalOrigin(env);
+  if (!canon || url.host === canon.host || LOCAL_HOSTS.has(url.hostname)) return context.next();
+  if (url.hostname.endsWith(`.${canon.hostname}`)) {
+    // A deployment's own address or a branch alias: same path and query on the configured address. 307 keeps the
+    // method (a form post then meets the waitlist's same-origin check there); never cached, the alias is not ours
+    // to pin. Nothing is challenged or answered here, so no Basic password is ever typed on a deployment host.
+    return new Response(null, {
+      status: 307,
+      headers: { Location: `${canon.origin}${url.pathname}${url.search}`, "Cache-Control": "no-store" },
+    });
+  }
+  return context.next();
+}
+
+export const onRequest = [appRoute, canonicalHost, securityHeaders];
