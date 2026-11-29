@@ -158,7 +158,7 @@
       "expected_duration_note": "before snapping; a snapped plan is checked against its own length",
       "dark_joins": false,
       "approved": true,
-      "on_push": "vet",
+      "on_push": "skip",
       "count": 8,
       "max_clip_seconds": 45,
       "broll": false,
@@ -168,7 +168,8 @@
       "run_history": [
         "run 46182190727 (2026-11-28, vet only): BLOCKED. YouTube answered the runner with 'Sign in to confirm you're not a bot' before any format was listed (fetch_youtube.py exit 3). Nothing was downloaded. on_push is skip so no push retries it; a fallback (cookies, a proxy, another client, or a file from the owner) needs the owner's approval.",
         "run 46234309020 (2026-11-29): 'bad decrypt'. The secret lacks the carriage return that `-pass file:` kept from the key file's CRLF line; decrypt_source.sh now tries that form (and others) and keeps only the pinned sha256.",
-        "run 46234618796 (2026-11-29): decrypted and verified; quiet snaps found 10-20 dB dips at every cut; the cut failed with no_moments. The owner's first copy carries a Japanese dub (one audio stream, tagged und): the clipper heard ja, skipped its speech path, and the visual ranker's reply ran out of tokens. The release asset is being replaced with the English original; language_check.py now stops a wrong-language source before any clip is cut."
+        "run 46234618796 (2026-11-29): decrypted and verified; quiet snaps found 10-20 dB dips at every cut; the cut failed with no_moments. The owner's first copy carries a Japanese dub (one audio stream, tagged und): the clipper heard ja, skipped its speech path, and the visual ranker's reply ran out of tokens. The release asset is being replaced with the English original; language_check.py now stops a wrong-language source before any clip is cut.",
+        "run 46237181657 (2026-11-29, vet only): the language gate heard Japanese in all three samples (one audio stream, tagged und) and stopped the job before any clip was cut. on_push is skip until the English original's sha256, bytes and encrypted size are pinned here."
       ]
     }
   }
