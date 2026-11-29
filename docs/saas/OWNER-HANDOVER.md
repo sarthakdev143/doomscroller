@@ -42,7 +42,7 @@ The app starts by itself 1 minute after Windows boots and is restarted within 5 
 Admin PowerShell (pulls the launch branch, stops the app, upgrades packages, starts it, checks it):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "D:\Sarthak\Coding\My Codes\Vibe-coding\doomscroller-live\update-live.ps1"
+powershell -ExecutionPolicy Bypass -File "D:\Sarthak\Coding\My Codes\Vibe-coding\doomscroller-live\scripts\update-live.ps1"
 ```
 
 ## Let people in
