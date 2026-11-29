@@ -1,0 +1,4 @@
+{
+ "_about": "Which film config a push to scripts/landing_film renders (a workflow_dispatch input overrides it). film.json is the approved NASA film; a private source (film_mrbeast.json) renders stills only, in one job. Set it back to film.json when a private run is done.",
+ "config": "film.json"
+}

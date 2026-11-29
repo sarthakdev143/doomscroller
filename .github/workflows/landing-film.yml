@@ -1,11 +1,15 @@
 # Renders the opening film of landing direction D (scenes 1-3) in Blender Cycles on GitHub's runners.
 #
 # These are assets for this project's own website, never customer work: customer jobs render only on the owner's
-# machine (CLAUDE.md, "SaaS"). The footage is the public NASA video the showcase uses, rebuilt here from
+# machine (CLAUDE.md, "SaaS"). The footage is a showcase source, rebuilt here from
 # scripts/showcase/edit_decision_list.json (read only) and checked against its pinned sha256.
 #
-#   plan    reads scripts/landing_film/film.json: mode "stills" renders a few frames of each camera to judge the
-#           look (one job per frame, in parallel); "full" renders every frame, split into chunks.
+#   plan    reads a config in scripts/landing_film/ (film.json, the approved NASA film, unless the dispatch input
+#           or scripts/landing_film/push.json names another): mode "stills" renders a few frames of each camera to
+#           judge the look (one job per frame, in parallel); "full" renders every frame, split into chunks.
+#   private a config whose source is a "private_source" (the MrBeast footage, used with permission, never public)
+#           renders stills only, in ONE job: decrypt the release asset, prep, render both cameras and a small look
+#           bracket, and upload only the rendered stills. Its atlases and faces are never uploaded (no film-inputs).
 #   prep    downloads the source, rebuilds the working copy, writes the tile atlases and the vertical faces.
 #   render  Blender 4.2.3 LTS (the version film.py was tested with), CPU.
 #   patch   render.patch in film.json ({"base_runs": [full run, earlier patches...], "ranges": {"desk": [a, b]}})
@@ -23,10 +27,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: What to render (config = whatever film.json says)
+        description: What to render (config = whatever the config says)
         type: choice
         options: [config, stills, full]
         default: config
+      config:
+        description: Film config in scripts/landing_film (empty = push.json's, else film.json)
+        type: string
+        default: ""
   push:
     paths:
       - "scripts/landing_film/**"
@@ -49,21 +57,38 @@ jobs:
       matrix: ${{ steps.p.outputs.matrix }}
       atlas_frames: ${{ steps.p.outputs.atlas_frames }}
       base_runs: ${{ steps.p.outputs.base_runs }}
+      config: ${{ steps.p.outputs.config }}
+      private: ${{ steps.p.outputs.private }}
+      stills: ${{ steps.p.outputs.stills }}
+      compare_run: ${{ steps.p.outputs.compare_run }}
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/landing_film
+          sparse-checkout: |
+            scripts/landing_film
+            scripts/showcase
       - id: p
         env:
           INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CONFIG: ${{ inputs.config }}
         run: |
           python3 - <<'EOF'
           import json, os
-          cfg = json.load(open("scripts/landing_film/film.json"))
+          name = (os.environ.get("INPUT_CONFIG") or "").strip()
+          if not name and os.path.isfile("scripts/landing_film/push.json"):
+              name = json.load(open("scripts/landing_film/push.json")).get("config") or ""
+          name = name or "film.json"
+          if "/" in name or "\\" in name or not name.endswith(".json"):
+              raise SystemExit(f"config must be a .json file in scripts/landing_film, not {name!r}")
+          cfg = json.load(open(f"scripts/landing_film/{name}"))
+          src = json.load(open("scripts/showcase/edit_decision_list.json"))["sources"][cfg["source_id"]]
+          private = bool(src.get("private_source"))
           r, F = cfg["render"], cfg["film"]["frames"]
           mode = os.environ.get("INPUT_MODE") or "config"
           if mode == "config":
               mode = r["mode"]
+          if private and mode != "stills":
+              raise SystemExit(f"{name}: a private source renders stills only (the owner approves them first)")
           items = []
           # a draft: the whole film small and noisy, to exercise the page and the recorder while the look settles
           draft = bool(r.get("draft"))
@@ -88,17 +113,25 @@ jobs:
                       b = min(F, a + chunk - 1)
                       items.append({"camera": cam, "frames": f"{a}-{b}", "name": f"{cam}-{a:04d}", "res": res(cam), "samples": samples})
           atlas = ",".join(str(s) for s in r["stills"]) if mode == "stills" else ""
+          if private:  # one job renders it all (private_stills); the matrix jobs are skipped
+              items = [{"camera": "none", "frames": "0", "name": "none", "res": "", "samples": 0}]
           with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
               fh.write(f"mode={mode}\n")
               fh.write("matrix=" + json.dumps({"include": items}) + "\n")
               fh.write(f"atlas_frames={atlas}\n")
               fh.write(f"base_runs={' '.join(bases) if mode == 'full' else ''}\n")
-          print(mode, len(items), "jobs")
+              fh.write(f"config={name}\n")
+              fh.write(f"private={'true' if private else 'false'}\n")
+              fh.write(f"stills={atlas}\n")
+              fh.write(f"compare_run={r.get('compare_run') or ''}\n")
+          print(name, "private" if private else "", mode, len(items), "jobs")
           EOF
 
   # The approved Shorts for scenes 4-5, web-encoded from the showcase artifacts (sha256-checked against the copies the
   # owner approved; scripts/landing_film/shorts.json). Cheap, so it runs with every film run.
   shorts:
+    needs: plan
+    if: needs.plan.outputs.private != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -128,8 +161,11 @@ jobs:
 
   prep:
     needs: plan
+    if: needs.plan.outputs.private != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      CONFIG: ${{ needs.plan.outputs.config }}
     steps:
       - uses: actions/checkout@v4
       - name: ffmpeg and Pillow
@@ -138,7 +174,7 @@ jobs:
           python3 -m pip install --quiet pillow
       - name: Download the NASA source and check it
         run: |
-          read -r url srt sha bytes < <(python3 -c "import json; d=json.load(open('scripts/showcase/edit_decision_list.json'))['sources']['black_holes']; print(d['url'], d['captions_url'], d['sha256'], d['bytes'])")
+          read -r url srt sha bytes < <(python3 -c "import json; c=json.load(open('scripts/landing_film/$CONFIG')); d=json.load(open('scripts/showcase/edit_decision_list.json'))['sources'][c['source_id']]; print(d['url'], d['captions_url'], d['sha256'], d['bytes'])")
           mkdir -p "$RUNNER_TEMP/src"
           curl -fsSL --retry 3 --retry-delay 5 -A "Mozilla/5.0" -o "$RUNNER_TEMP/src/source.mp4" "$url"
           curl -fsSL --retry 3 --retry-delay 5 -A "Mozilla/5.0" -o "$RUNNER_TEMP/src/source.srt" "$srt" || true
@@ -150,7 +186,7 @@ jobs:
           FRAMES: ${{ needs.plan.outputs.atlas_frames }}
         run: |
           python3 scripts/landing_film/prep.py --src "$RUNNER_TEMP/src/source.mp4" --srt "$RUNNER_TEMP/src/source.srt" \
-            --out "$RUNNER_TEMP/inputs" --frames "$FRAMES"
+            --out "$RUNNER_TEMP/inputs" --frames "$FRAMES" --config "scripts/landing_film/$CONFIG"
           rm -rf "$RUNNER_TEMP/inputs/_frames" "$RUNNER_TEMP"/inputs/_face* "$RUNNER_TEMP/inputs/work.mp4"
           du -sh "$RUNNER_TEMP/inputs"
       - uses: actions/upload-artifact@v4
@@ -183,6 +219,7 @@ jobs:
 
   render:
     needs: [plan, prep, blender]
+    if: needs.plan.outputs.private != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -220,6 +257,7 @@ jobs:
           FR: ${{ matrix.frames }}
           RES: ${{ matrix.res }}
           SAMPLES: ${{ matrix.samples }}
+          CONFIG: ${{ needs.plan.outputs.config }}
         run: |
           if [[ "$FR" == *-* ]]; then
             sel="--start ${FR%-*} --end ${FR#*-}"; want=$(( ${FR#*-} - ${FR%-*} + 1 ))
@@ -231,7 +269,8 @@ jobs:
           [ -n "$SAMPLES" ] && [ "$SAMPLES" != "0" ] && extra="$extra --samples $SAMPLES"
           set +e
           ./blender/blender -b --python-exit-code 1 -P scripts/landing_film/film.py -- \
-            --inputs inputs --camera "$CAM" $sel $extra --out "out/$CAM" > blender.log 2>&1
+            --config "scripts/landing_film/$CONFIG" --inputs inputs --camera "$CAM" $sel $extra --out "out/$CAM" \
+            > blender.log 2>&1
           status=$?
           set -e
           grep -E "look:|tiles|encoding|rendered|Error|error|Traceback" blender.log || true
@@ -244,8 +283,105 @@ jobs:
           path: out
           retention-days: 3
 
+  # A private source: decrypt, prep, render and upload only the stills, all in this one job. The decrypted file, the
+  # working copy, the atlases and the faces never leave the runner, and the key is mapped into one step only.
+  private_stills:
+    needs: [plan, blender]
+    if: needs.plan.outputs.private == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      CONFIG: ${{ needs.plan.outputs.config }}
+      STILLS: ${{ needs.plan.outputs.stills }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/landing_film
+            scripts/showcase
+      - name: ffmpeg, Pillow and the libraries Blender needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 \
+            libxkbcommon0 libsm6 libegl1 > /dev/null
+          python3 -m pip install --quiet pillow
+      - uses: actions/cache/restore@v4
+        with:
+          path: blender
+          key: blender-4.2.3-linux-x64
+      - name: Blender 4.2.3 LTS
+        run: |
+          if [ ! -x blender/blender ]; then
+            for base in https://download.blender.org/release https://mirrors.ocf.berkeley.edu/blender/release                         https://mirror.clarkson.edu/blender/release https://ftp.nluug.nl/pub/graphics/blender/release; do
+              for try in 1 2 3; do
+                if curl -fsSL "$base/Blender4.2/blender-4.2.3-linux-x64.tar.xz" -o blender.tar.xz; then break 2; fi
+                sleep $((try * 10))
+              done
+            done
+            tar -xJf blender.tar.xz && rm blender.tar.xz && mv blender-4.2.3-linux-x64 blender
+          fi
+          ./blender/blender --version | head -1
+      - name: Download the encrypted source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r tag asset enc < <(python3 -c "import json; c=json.load(open('scripts/landing_film/$CONFIG')); d=json.load(open('scripts/showcase/edit_decision_list.json'))['sources'][c['source_id']]; print(d['release_tag'], d['release_asset'], d['encrypted_bytes'])")
+          mkdir -p "$RUNNER_TEMP/enc" "$RUNNER_TEMP/src"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p "$asset" -D "$RUNNER_TEMP/enc" --clobber
+          mv "$RUNNER_TEMP/enc/$asset" "$RUNNER_TEMP/enc/source.enc"
+          got=$(stat -c %s "$RUNNER_TEMP/enc/source.enc")
+          [ "$got" = "$enc" ] || { echo "::error title=Encrypted source changed::expected $enc bytes, got $got"; exit 1; }
+      - name: Decrypt the source
+        env:
+          SHOWCASE_SOURCE_KEY: ${{ secrets.SHOWCASE_SOURCE_KEY }}
+        run: |
+          [ -n "$SHOWCASE_SOURCE_KEY" ] || { echo "::error title=Missing repository secret::SHOWCASE_SOURCE_KEY"; exit 1; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/enc/source.enc" \
+            -out "$RUNNER_TEMP/src/source.mp4" -pass env:SHOWCASE_SOURCE_KEY
+          rm -rf "$RUNNER_TEMP/enc"
+      - name: Verify the source
+        run: |
+          read -r sha bytes < <(python3 -c "import json; c=json.load(open('scripts/landing_film/$CONFIG')); d=json.load(open('scripts/showcase/edit_decision_list.json'))['sources'][c['source_id']]; print(d['sha256'], d['bytes'])")
+          got=$(sha256sum "$RUNNER_TEMP/src/source.mp4" | cut -d' ' -f1)
+          size=$(stat -c %s "$RUNNER_TEMP/src/source.mp4")
+          echo "source: $size bytes, sha256 $got"
+          [ "$got" = "$sha" ] && [ "$size" = "$bytes" ] || { echo "::error title=Source changed::sha256 or size differs from the edit list"; exit 1; }
+      - name: Atlases and faces for the stills
+        run: |
+          python3 scripts/landing_film/prep.py --src "$RUNNER_TEMP/src/source.mp4" --out "$RUNNER_TEMP/inputs" \
+            --frames "$STILLS" --config "scripts/landing_film/$CONFIG"
+          rm -rf "$RUNNER_TEMP/src" "$RUNNER_TEMP/inputs/_frames" "$RUNNER_TEMP"/inputs/_face* "$RUNNER_TEMP/inputs/work.mp4"
+      - name: Render the stills (both cameras) and the look bracket
+        run: |
+          render() {  # camera, frames, out, extra look
+            ./blender/blender -b --python-exit-code 1 -P scripts/landing_film/film.py -- \
+              --config "scripts/landing_film/$CONFIG" --inputs "$RUNNER_TEMP/inputs" --camera "$1" --stills "$2" \
+              --out "$3" --look "$4" > blender.log 2>&1 || { tail -40 blender.log; exit 1; }
+            grep -E "look:|emit:|tiles|rendered|Error|Traceback" blender.log || true
+            want=$(tr ',' '\n' <<< "$2" | wc -l); got=$(ls "$3"/f*.png | wc -l)
+            [ "$got" -eq "$want" ] || { echo "::error::rendered $got of $want frames in $3"; exit 1; }
+          }
+          render desk "$STILLS" out/desk '{}'
+          render phone "$STILLS" out/phone '{}'
+          read -r bframes bscales < <(python3 -c "import json; b=json.load(open('scripts/landing_film/$CONFIG'))['render'].get('bracket') or {}; print(','.join(map(str, b.get('frames', []))) or '-', ','.join(map(str, b.get('emit_scale', []))) or '-')")
+          if [ "$bframes" != "-" ] && [ "$bscales" != "-" ]; then
+            for s in ${bscales//,/ }; do
+              render desk "$bframes" "out/bracket-desk-emit$s" "{\"emit_scale\": $s}"
+            done
+          fi
+          find out -name 'f*.png' | sort
+      - name: Remove the inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/src" "$RUNNER_TEMP/enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-private
+          path: out
+          retention-days: 3
+
   encode:
-    needs: [plan, render]
+    needs: [plan, render, private_stills]
+    if: ${{ !cancelled() && (needs.render.result == 'success' || needs.private_stills.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -279,12 +415,38 @@ jobs:
         run: |
           echo "patch frames: $(find patch -name 'f*.png' | wc -l)"
           cp -a patch/. rendered/
+      - name: The approved film's frames at the same beats (for the side-by-side page)
+        if: needs.plan.outputs.compare_run != '' && needs.plan.outputs.mode == 'stills'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.plan.outputs.compare_run }}
+          STILLS: ${{ needs.plan.outputs.stills }}
+        run: |
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts" --paginate --jq '.artifacts[] | select(.expired == false) | .name')
+          for cam in desk phone; do
+            mkdir -p "compare/$cam"
+            for f in ${STILLS//,/ }; do
+              # the chunk that holds frame f: the largest start at or before it
+              art=$(grep -E "^frames-$cam-[0-9]{4}$" <<< "$names" | awk -F- -v f="$f" '$3+0 <= f+0 {print $3+0, $0}' | sort -n | tail -1 | cut -d' ' -f2)
+              [ -n "$art" ] || { echo "no approved frame $f for $cam"; continue; }
+              [ -d "dl/$art" ] || gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name "$art" --dir "dl/$art" || continue
+              cp "dl/$art/$cam/f$(printf %04d "$f").png" "compare/$cam/" 2>/dev/null || echo "frame $f not in $art"
+            done
+          done
+          rm -rf dl
+          find compare -name 'f*.png' | wc -l
       - name: ffmpeg and Pillow
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
           python3 -m pip install --quiet pillow
       - name: Encode
-        run: python3 scripts/landing_film/encode.py --frames rendered --web web --review review --mode "${{ needs.plan.outputs.mode }}"
+        env:
+          CONFIG: ${{ needs.plan.outputs.config }}
+          COMPARE_RUN: ${{ needs.plan.outputs.compare_run }}
+        run: |
+          python3 scripts/landing_film/encode.py --frames rendered --web web --review review \
+            --mode "${{ needs.plan.outputs.mode }}" --config "scripts/landing_film/$CONFIG" \
+            --compare compare --note "approved: full run $COMPARE_RUN (NASA footage); new: $CONFIG"
       - uses: actions/upload-artifact@v4
         if: needs.plan.outputs.mode == 'full'
         with:

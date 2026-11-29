@@ -15,7 +15,9 @@ from film.py. For each camera, writes to web/ (copied into saas/web/static/media
                                       hash per file (the page fetches file?v=hash: /static/ is cached immutable).
 
 and to review/: an MP4 of each camera's film, a contact sheet, and the stills as rendered.
-Mode "stills" only makes the review sheet of whatever frames were rendered.
+Mode "stills" only makes the review sheet of whatever frames were rendered, plus, with ``--compare`` (a folder of
+the approved film's frames, <camera>/f0001.png ...), one page that sets every still beside the approved frame at the
+same beat, and a sheet of any look bracket (rendered/bracket-<name>/f0001.png ...).
 """
 from __future__ import annotations
 
@@ -60,6 +62,46 @@ def sheet(paths: list[Path], out: Path, width: int = 2400, cols: int = 5) -> Non
     canvas.save(out, quality=88)
 
 
+BEAT_NAMES = {1: "loader end", 24: "intro", 40: "scene 1", 48: "scene 1", 90: "hairlines", 128: "scene 2",
+              141: "first blade", 150: "blades", 159: "last blade", 176: "pieces drop", 200: "decks gather",
+              224: "decks roll", 250: "scene 3 decks"}
+
+
+def _fit(path: Path, w: int, h: int) -> Image.Image:
+    if not path.is_file():
+        im = Image.new("RGB", (w, h), (36, 36, 36))
+        ImageDraw.Draw(im).text((8, h // 2 - 6), "not rendered", fill=(150, 150, 150))
+        return im
+    return Image.open(path).convert("RGB").resize((w, h), Image.LANCZOS)
+
+
+def compare_page(src: Path, ref: Path, out: Path, frames: list[int], title: str, note: str) -> None:
+    """One page: for each still, the approved frame and the new one, desk then phone, labelled with its beat."""
+    dw, dh, pw = 480, 270, 152
+    gap, head, label_w = 10, 64, 120
+    width = label_w + 2 * dw + 2 * pw + 5 * gap
+    height = head + len(frames) * (dh + gap) + gap + 30
+    page = Image.new("RGB", (width, height), (10, 10, 11))
+    d = ImageDraw.Draw(page)
+    d.text((gap, 10), title, fill=(235, 235, 235))
+    d.text((gap, 28), note, fill=(160, 160, 160))
+    cols = [("desk", ref, dw, "approved (NASA)"), ("desk", src, dw, "new"), ("phone", ref, pw, "approved"),
+            ("phone", src, pw, "new")]
+    x = label_w + gap
+    for _, _, w, name in cols:
+        d.text((x, head - 16), name, fill=(255, 80, 60) if name == "new" else (170, 170, 170))
+        x += w + gap
+    for r, f in enumerate(frames):
+        y = head + r * (dh + gap)
+        d.text((gap, y + 8), f"frame {f}", fill=(235, 235, 235))
+        d.text((gap, y + 24), BEAT_NAMES.get(f, ""), fill=(255, 80, 60))
+        x = label_w + gap
+        for cam, root, w, _ in cols:
+            page.paste(_fit(root / cam / f"f{f:04d}.png", w, dh), (x, y))
+            x += w + gap
+    page.save(out, quality=90)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--frames", required=True)
@@ -67,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--review", required=True)
     ap.add_argument("--mode", default="full", choices=["full", "stills"])
     ap.add_argument("--config", default=str(HERE / "film.json"))
+    ap.add_argument("--compare", default="", help="stills: the approved film's frames, for a side-by-side page")
+    ap.add_argument("--note", default="", help="stills: a line printed under the side-by-side page's title")
     args = ap.parse_args(argv)
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
@@ -86,6 +130,17 @@ def main(argv: list[str] | None = None) -> int:
             for p in pngs:
                 Image.open(p).convert("RGB").save(review / f"{cam}-{p.stem}.jpg", quality=92)
             print(f"{cam}: {len(pngs)} stills", flush=True)
+        for folder in sorted(x for x in src.iterdir() if x.is_dir() and x.name.startswith("bracket-")):
+            pngs = sorted(folder.glob("f*.png"))
+            sheet(pngs, review / f"{folder.name}.jpg", cols=max(1, len(pngs)))
+            for p in pngs:
+                Image.open(p).convert("RGB").save(review / f"{folder.name}-{p.stem}.jpg", quality=92)
+            print(f"{folder.name}: {len(pngs)} stills", flush=True)
+        if args.compare and Path(args.compare).is_dir():
+            frames = sorted({int(p.stem[1:]) for cam in cams for p in (src / cam).glob("f*.png")})
+            compare_page(src, Path(args.compare), review / "contact.jpg", frames,
+                         f"Landing film stills: {Path(args.config).name} beside the approved film", args.note)
+            print(f"contact.jpg: {len(frames)} beats beside the approved frames", flush=True)
         return 0
 
     manifest = {"fps": film["fps"], "frames": F, "beats": beats, "face_from": film["face_from"],

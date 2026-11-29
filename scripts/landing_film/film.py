@@ -61,6 +61,9 @@ LOOK = {
     "air": 6000.0,        # soft spots that light only the haze, from behind toward the camera (forward scatter)
     "blade": 140.0,
     "warm": [1.0, 0.86, 0.7],
+    "sat": 1.0,           # footage saturation (bright, saturated footage would compete with the one red)
+    "emit_match": None,   # {"reference_linear": L}: scale emit by sqrt(L / this footage's), never above 1
+    "emit_scale": 1.0,    # a final multiplier on emit (a bracket renders a few)
 }
 LOOK.update(CFG.get("look") or {})
 LOOK.update(json.loads(args.look or "{}"))
@@ -83,6 +86,16 @@ else:  # smoke test without prep: the same layout rule, no pictures
               "cells": cells_, "clips": CFG["clips"], "face_from": FACE_FROM}
 CELLS = LAYOUT["cells"]
 N = len(CELLS)
+
+# Bright footage lights the near-black stage (haze, lacquer, glare) far more than the approved dark footage did, so a
+# config can match the screens' light to a reference: emit scales by sqrt(reference / this footage's mean linear
+# luminance), as measured by prep.py over the atlases, and never up.
+_footage = (LAYOUT.get("footage") or {}).get("mean_linear")
+if LOOK.get("emit_match") and _footage:
+    _ratio = float(LOOK["emit_match"]["reference_linear"]) / float(_footage)
+    LOOK["emit"] = LOOK["emit"] * min(1.0, _ratio) ** float(LOOK["emit_match"].get("power", 0.5))
+LOOK["emit"] = LOOK["emit"] * float(LOOK.get("emit_scale", 1.0))
+print(f"emit: {LOOK['emit']:.3f} (footage mean linear luminance {_footage})", flush=True)
 
 # ── Geometry ───────────────────────────────────────────────────────────────────────────────────────
 W, H, D = 1.6, 0.9, 0.05          # a tile: 16:9 face, 5 cm of glass
@@ -509,7 +522,14 @@ def screen_mat(name, face=None):
         col = osock(fm, "Result_Color")
     hs = nt.nodes.new("ShaderNodeHueSaturation")
     nt.links.new(col, hs.inputs["Color"])
-    nt.links.new(sep.outputs["Blue"], hs.inputs["Saturation"])
+    if LOOK["sat"] != 1.0:
+        sm = nt.nodes.new("ShaderNodeMath")
+        sm.operation = "MULTIPLY"
+        sm.inputs[1].default_value = float(LOOK["sat"])
+        nt.links.new(sep.outputs["Blue"], sm.inputs[0])
+        nt.links.new(sm.outputs[0], hs.inputs["Saturation"])
+    else:
+        nt.links.new(sep.outputs["Blue"], hs.inputs["Saturation"])
     tint = nt.nodes.new("ShaderNodeMix")
     tint.data_type = "RGBA"
     tint.blend_type = "MULTIPLY"
