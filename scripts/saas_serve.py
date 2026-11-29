@@ -192,6 +192,13 @@ def main() -> int:
         threading.Thread(target=bmc_relay.run_forever, args=(pool.stop,), daemon=True, name="saas-bmc-relay").start()
         print(f"[saas] pulling Buy Me a Coffee events from the edge relay every "
               f"{max(5, bmc_relay.relay_settings.poll_seconds)}s", flush=True)
+    from saas.publish import runner as publish_runner
+
+    if not args.no_web and publish_runner.should_run():
+        # Social posting (docs/saas/CONTRACT.md, "Publishing"): off unless a SAAS_PUBLISH_<PLATFORM> flag is on.
+        threading.Thread(target=publish_runner.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-publish").start()
+        print("[saas] posting runner on (social publishing)", flush=True)
     try:
         if args.no_web:
             while True:

@@ -116,8 +116,11 @@ def _job_summary(db, job, *, clips: bool) -> dict:
 
 
 def build_server() -> MCPServer:
+    from ..publish import mcp_tools, service as publish_service
+
+    instructions = INSTRUCTIONS + (mcp_tools.INSTRUCTIONS if publish_service.any_flag_on() else "")
     server = MCPServer(settings.brand_name.lower().replace(" ", "-") + "-clips", title=f"{settings.brand_name} Clips",
-                       instructions=INSTRUCTIONS, version="1.0.0", website_url=settings.public_url)
+                       instructions=instructions, version="1.0.0", website_url=settings.public_url)
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
     @server.tool(description="Get the remaining credit balance (1 credit = 1 minute of source video) and the plan.",
@@ -229,7 +232,7 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("clips:read",), fn)
 
     @server.tool(description=(
-        "Everything needed to post one clip by hand (we never post for the user): per-platform copy already cut "
+        "Everything needed to post one clip by hand: per-platform copy already cut "
         "to each platform's limits (YouTube Shorts title/description/tags, Instagram Reels caption, TikTok caption), "
         "suggested posting times per platform in the user's time zone, and signed links to the MP4, thumbnail and "
         "a zip of it all."), annotations=read_only)
@@ -254,6 +257,7 @@ def build_server() -> MCPServer:
             return _job_summary(db, service.cancel_job(db, user.id, job_id), clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 
+    mcp_tools.register(server, _call)  # only when a publishing flag is on
     return server
 
 

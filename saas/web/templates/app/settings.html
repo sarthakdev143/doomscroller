@@ -32,6 +32,19 @@
       </form>
     </div>
   </section>
+  {%- set publish = publish_ui(request) if publish_ui is defined else {} %}
+  {%- if publish %}
+
+  {# Posting to the customer's own accounts (saas/publish). Rendered only when a platform is switched on. #}
+  <section class="row" id="connections" aria-labelledby="connections-title" data-track-section="app-settings-connections" data-connections>
+    <div class="row__head"><h2 class="title" id="connections-title">Connected accounts</h2><p>Where your clips can be posted. Disconnecting removes our access and cancels anything waiting to go out.</p></div>
+    <div class="row__body">
+      <ul class="sessions" data-connection-list aria-label="Connected accounts"><li class="sessions__item"><span class="skeleton skeleton--text"></span></li></ul>
+      <p class="cluster" data-connect-buttons></p>
+    </div>
+  </section>
+  <script type="module" src="{{ asset('/static/js/app-connections.js') }}"></script>
+  {%- endif %}
 
   {% if google_only %}
   <section class="row" aria-labelledby="signin-title" data-track-section="app-settings-sign-in">
