@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -319,6 +320,77 @@ def test_groq_request_too_large_retries_once_with_a_reply_budget_that_fits(groq,
     assert ai.ask("x") is None and budgets == [2048]
 
 
+def test_a_reply_token_limit_under_the_usual_floor_is_fitted_and_remembered(groq, monkeypatch, tmp_path):
+    """Groq's vision model allows 1000 reply tokens a minute. The stock-shot judge asked for 2048, was refused on
+    every retry, and the one failure switched B-roll off for the whole job (showcase run, Eye on Neptune)."""
+    from PIL import Image
+    monkeypatch.setattr(settings, "clip_ai_api_vision_model", "qwen/qwen3.8-27b")
+    monkeypatch.setattr(ai, "_reply_caps", {})
+    monkeypatch.setattr(ai.time, "sleep", lambda s: None)
+    otpm = ("Request too large for model `qwen/qwen3.8-27b` in organization `org_x` service tier `on_demand` on "
+            "output tokens per minute (OTPM): Limit 1000, Requested 2048. The request's expected output tokens exceed "
+            "the enforced limit; reduce max_tokens (or the request's expected output")
+    budgets = []
+
+    def post(url, json=None, headers=None, timeout=None):
+        budgets.append(json["max_tokens"])
+        if json["max_tokens"] > 1000:
+            return _Response(429, {"error": {"message": otpm, "type": "tokens", "code": "rate_limit_exceeded"}})
+        return _Response(200, {"choices": [{"message": {"content": '{"shots": [2]}'}, "finish_reason": "stop"}],
+                               "usage": {}})
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    sheet = tmp_path / "sheet.jpg"
+    Image.new("RGB", (8, 8)).save(sheet)
+    assert ai.ask_json("Which shots fit?", files=[str(sheet)]) == {"shots": [2]}
+    assert budgets == [2048, 1000 // 2]
+    budgets.clear()
+    # The next call to that model starts inside the limit instead of paying a refusal first.
+    assert ai.ask_json("Which shots fit?", files=[str(sheet)]) == {"shots": [2]} and budgets == [500]
+    # The text model keeps its own budget: what one model is allowed says nothing about another.
+    budgets.clear()
+    assert ai.ask("x") == '{"shots": [2]}' and budgets == [2048, 500]
+
+
+@pytest.mark.parametrize("settles", [True, False])
+def test_one_cutaways_judge_and_confirms_fit_a_minutes_reply_budget(groq, monkeypatch, tmp_path, settles):
+    """Groq's vision model: 1000 reply tokens a minute. Whether a call holds its whole budget for the minute
+    (settles=False) or only what it used, the judge and two confirms of one cutaway all get an answer."""
+    from PIL import Image
+    monkeypatch.setattr(settings, "clip_ai_api_vision_model", "qwen/qwen3.8-27b")
+    monkeypatch.setattr(ai, "_reply_caps", {})
+    clock = {"now": 0.0}
+    monkeypatch.setattr(ai.time, "sleep", lambda s: clock.__setitem__("now", clock["now"] + s))
+    held = []  # (when, tokens) charged against the minute
+
+    def post(url, json=None, headers=None, timeout=None):
+        budget = json["max_tokens"]
+        held[:] = [(t, n) for t, n in held if clock["now"] - t < 60.0]
+        if budget > 1000:
+            return _Response(429, {"error": {"message": "Request too large for model `qwen/qwen3.8-27b` on output "
+                                                        f"tokens per minute (OTPM): Limit 1000, Requested {budget}."}})
+        used = sum(n for _, n in held)
+        if used + budget > 1000:
+            wait = 60.0 - (clock["now"] - held[0][0])
+            return _Response(429, {"error": {"message": f"Rate limit reached for model `qwen/qwen3.8-27b` on output "
+                                                        f"tokens per minute (OTPM): Limit 1000, Used {used}, Requested "
+                                                        f"{budget}. Please try again in {wait:.1f}s."}},
+                             headers={"retry-after": str(math.ceil(wait))})
+        held.append((clock["now"], 40 if settles else budget))
+        clock["now"] += 2.3  # calls take time: the clock does not land on the minute
+        return _Response(200, {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}],
+                               "usage": {"completion_tokens": 40}})
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    sheet = tmp_path / "sheet.jpg"
+    Image.new("RGB", (8, 8)).save(sheet)
+    answers = [ai.ask_json("judge or confirm", files=[str(sheet)]) for _ in range(3)]
+    assert answers == [{"ok": True}] * 3  # never given up on
+    # Charged by use, nothing waits. Charged by the whole budget, the fitted 500 lets two calls into a minute and the
+    # third waits out the rest of it (retry-after honoured past the usual 30s cap): slow, but still an answer.
+    assert clock["now"] < 15.0 if settles else 55.0 < clock["now"] < 70.0
+
+
 def _thinking_post(bodies, *, answer='{"clips": []}'):
     """gpt-oss-120b at Groq's default effort: the whole reply budget goes on reasoning and nothing is answered."""
     def post(url, json=None, headers=None, timeout=None):
@@ -388,6 +460,125 @@ def test_low_effort_is_remembered_only_once_the_model_accepts_it(groq, monkeypat
     bodies.clear()
     ai.ask("Again.")
     assert bodies[0].get("reasoning_effort") is None  # later calls are not poisoned by the refused parameter
+
+
+def _qwen_post(bodies, *, answer='{"ok": true}', refuses_none=False):
+    """Groq's qwen3.8-27b as a showcase run met it: at reasoning_effort=low it spent its whole reply budget (1432 of
+    1432) reasoning and answered nothing. Only "none" turns that off. gpt-oss answers at any effort it accepts."""
+    def post(url, json=None, headers=None, timeout=None):
+        bodies.append(dict(json))
+        effort = json.get("reasoning_effort")
+        if json["model"].startswith("qwen/") and effort != "none":
+            return _Response(200, {"model": json["model"], "choices": [{"message": {"content": "<think>The frames"},
+                                                                         "finish_reason": "length"}],
+                                   "usage": {"completion_tokens": 1432,
+                                             "completion_tokens_details": {"reasoning_tokens": 1432}}})
+        if effort == "none" and (refuses_none or json["model"].startswith("openai/")):
+            return _Response(400, {"error": {"message": "`reasoning_effort` must be one of low, medium, high"}})
+        return _Response(200, {"model": json["model"], "choices": [{"message": {"content": answer},
+                                                                     "finish_reason": "stop"}],
+                               "usage": {"completion_tokens": 30}})
+    return post
+
+
+@pytest.fixture
+def efforts(monkeypatch):
+    for name in ("_low_effort_models", "_reasoning_off_models", "_reasoning_required"):
+        monkeypatch.setattr(ai, name, set())
+    monkeypatch.setattr(ai, "_reply_caps", {})
+
+
+def test_a_vision_model_reasoning_itself_out_at_the_text_models_effort_is_asked_again_without_reasoning(
+        groq_vision, efforts, monkeypatch, tmp_path, caplog):
+    assert settings.clip_ai_api_effort == "low" and not settings.clip_ai_api_vision_effort
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies))
+    frame = _jpegs(tmp_path, 1)
+    with caplog.at_level(logging.WARNING, logger="app.clipper.ai"):
+        assert ai.ask_json("Rank these frames.", files=frame) == {"ok": True}
+    assert [b.get("reasoning_effort") for b in bodies] == ["low", "none"]
+    assert any("CLIP_AI_API_VISION_EFFORT=none" in r.getMessage() for r in caplog.records)
+    # Later vision calls start without reasoning; the text model keeps the effort the operator chose for it.
+    bodies.clear()
+    assert ai.ask_json("Rank again.", files=frame) == {"ok": True}
+    assert ai.ask_json("Pick the moments.") == {"ok": True}
+    assert [(b["model"], b.get("reasoning_effort")) for b in bodies] == [
+        ("qwen/qwen3.8-27b", "none"), ("openai/gpt-oss-120b", "low")]
+
+
+def test_the_vision_model_takes_its_own_effort_and_one_the_operator_chose_is_never_overridden(
+        groq_vision, efforts, monkeypatch, tmp_path):
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies))
+    frame = _jpegs(tmp_path, 1)
+    monkeypatch.setattr(settings, "clip_ai_api_vision_effort", "none")
+    assert ai.ask_json("Rank.", files=frame) == {"ok": True} and bodies[-1]["reasoning_effort"] == "none"
+    assert len(bodies) == 1  # no wasted call first
+    # Chosen as "low" for the vision model itself: the cut-off reply is handed back flagged, never re-asked lower.
+    bodies.clear()
+    monkeypatch.setattr(settings, "clip_ai_api_vision_effort", "low")
+    assert ai.ask("Rank.", files=frame) == "<think>The frames"
+    assert [b.get("reasoning_effort") for b in bodies] == ["low"]
+
+
+def test_a_model_that_will_not_run_without_reasoning_is_never_asked_to_again(groq_vision, efforts, monkeypatch, tmp_path):
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies, refuses_none=True))
+    frame = _jpegs(tmp_path, 1)
+    # The step down is refused: the cut-off reply comes back as it was, so ask_json's stricter retry still has a go.
+    assert ai.ask("Rank.", files=frame) == "<think>The frames"
+    assert [b.get("reasoning_effort") for b in bodies] == ["low", "none"]
+    assert ai._reasoning_off_models == set() and len(ai._reasoning_required) == 1
+    bodies.clear()
+    ai.ask("Rank again.", files=frame)
+    assert [b.get("reasoning_effort") for b in bodies] == ["low"]
+
+
+def test_gpt_oss_with_no_effort_set_still_steps_to_low_and_never_to_none(groq, efforts, monkeypatch):
+    monkeypatch.setattr(settings, "clip_ai_api_effort", "")
+    bodies = []
+    replies = iter([("length", 2048, 2046)] * 3 + [("stop", 40, 10)])
+
+    def post(url, json=None, headers=None, timeout=None):
+        bodies.append(json.get("reasoning_effort"))
+        if json.get("reasoning_effort") == "none":
+            return _Response(400, {"error": {"message": "`reasoning_effort` must be one of low, medium, high"}})
+        finish, used, reasoning = next(replies)
+        return _Response(200, {"model": json["model"], "choices": [{"message": {"content": '{"clips": []}'
+                                                                                 if finish == "stop" else "{"},
+                                                                     "finish_reason": finish}],
+                               "usage": {"completion_tokens": used,
+                                         "completion_tokens_details": {"reasoning_tokens": reasoning}}})
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    assert ai.ask("Pick.") == "{"  # stepped to low, still cut off: handed back flagged
+    assert bodies == [None, "low"]
+    bodies.clear()
+    assert ai.ask("Pick.") == "{"  # starts at low; "none" refused once, then never tried again
+    assert bodies == ["low", "none"]
+    bodies.clear()
+    assert ai.ask("Pick.") == '{"clips": []}' and bodies == ["low"]
+
+
+def test_a_source_with_no_speech_gets_its_frames_ranked_when_the_vision_model_reasons_itself_out(
+        groq_vision, efforts, monkeypatch, tmp_path):
+    """The defect as it reached a customer: every frame-ranking call came back empty, so the job ended no_moments."""
+    from PIL import Image
+    from app.clipper import moments
+    from app.clipper.signals import Signals
+    import numpy as np
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies, answer=json.dumps({"clips": [
+        {"candidate": 1, "title": "The plane lands on the beach", "hook": "It actually landed", "description": "d",
+         "tags": ["plane"], "score": 88}]})))
+    monkeypatch.setattr(moments, "_frame_strip", lambda path, moment, out: Image.new("RGB", (64, 16)).save(out))
+    seconds = 120
+    signals = Signals(duration=float(seconds), motion=np.linspace(0, 1, seconds), loudness=np.full(seconds, -20.0),
+                      brightness=np.full(seconds, 0.5), centroid=np.full(seconds, 0.5),
+                      centroid_weight=np.ones(seconds), cuts=[])
+    got = moments.pick_visual(str(tmp_path / "plane.mp4"), INFO, signals, count=1, title="Plane", min_score=75.0)
+    assert [m.title for m in got] == ["The plane lands on the beach"]
+    assert [b.get("reasoning_effort") for b in bodies] == ["low", "none"]
 
 
 def test_transient_retries_are_not_used_up_by_one_time_adjustments(groq_vision, monkeypatch, tmp_path):
@@ -677,7 +868,7 @@ def test_whisper_words_are_trimmed_to_the_speech_not_stretched_over_a_pause():
     got = whisper_stt.fit_to_speech(words, _mask(12, (3.0, 3.8), (8.9, 9.4)))
     assert [w.text for w in got] == ["Australia.", "Oh", "they're", "hmm"]
     assert got[0].start == 3.0 and got[0].end == pytest.approx(3.88)  # the pause after it is no longer its own
-    assert got[1].start == pytest.approx(8.82) and got[1].end == 9.0  # starts just before the sound, not 4.9s early
+    assert got[1].start == pytest.approx(8.87) and got[1].end == 9.0  # starts a frame before the sound, not 4.9s early
     assert (got[2].start, got[2].end) == (9.0, 9.4)  # already on speech: untouched
     assert (got[3].start, got[3].end) == (9.4, 9.9)  # no speech frames in its span: kept as Whisper had it
     # Short dips (under 0.15s) are syllables, not pauses; no mask means no change.
@@ -685,7 +876,7 @@ def test_whisper_words_are_trimmed_to_the_speech_not_stretched_over_a_pause():
     assert whisper_stt.fit_to_speech(words, None) == words
     # A later ten-minute window's mask starts at its own offset.
     later = whisper_stt.fit_to_speech([Word("Oh", 604.0, 609.0)], _mask(12, (8.9, 9.4)), offset=600.0)
-    assert later[0].start == pytest.approx(608.82) and later[0].end == 609.0
+    assert later[0].start == pytest.approx(608.87) and later[0].end == 609.0
 
 
 def test_whisper_transcripts_are_fitted_to_the_audio_they_came_from(monkeypatch, tmp_path):
@@ -702,7 +893,7 @@ def test_whisper_transcripts_are_fitted_to_the_audio_they_came_from(monkeypatch,
     monkeypatch.setattr(sarvam, "speech_frames", lambda path: seen.append(path) or _mask(6, (0.2, 0.6), (4.7, 5.4)))
     got = whisper_stt.transcribe(str(tmp_path / "audio.mp3"), 6.0)
     assert len(seen) == 1 and Path(seen[0]).name == "part_0.mp3"  # each upload window's own audio, never the whole file
-    assert [(w.text, w.start) for w in got.words] == [("Well.", 0.2), ("Oh", pytest.approx(4.62)), ("nice.", 5.0)]
+    assert [(w.text, w.start) for w in got.words] == [("Well.", 0.2), ("Oh", pytest.approx(4.67)), ("nice.", 5.0)]
     # A mask that cannot be read leaves Whisper's timings as they were, never the transcript lost.
     monkeypatch.setattr(sarvam, "speech_frames", lambda path: (_ for _ in ()).throw(ValueError("bad audio")))
     assert whisper_stt.transcribe(str(tmp_path / "audio.mp3"), 6.0).words[1].start == 0.6

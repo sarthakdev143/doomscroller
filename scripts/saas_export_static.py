@@ -19,6 +19,7 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   SAAS_TURNSTILE_SITE_KEY  Cloudflare Turnstile widget on the waitlist forms
   SAAS_APP_URL             the app's own origin, which links into the app (sign in, start, Google) name; default
                            https://<pages_project>.pages.dev from edge-app/app-origin.json
+  SAAS_MAX_UPLOAD_MB       the deployed app's upload cap (the beta edge: 95); D's questions name each plan's real cap
 The owner's .env and .env.saas are not read: the build depends on these variables only.
 """
 from __future__ import annotations
@@ -56,7 +57,29 @@ PREVIEWS = [
     ("redesign/b.html", "preview/b/index.html", "/preview/b/"),
     ("redesign/c.html", "preview/c/index.html", "/preview/c/"),
     ("redesign/d.html", "preview/d/index.html", "/preview/d/"),
+    ("redesign/d.html", "preview/d-plus/index.html", "/preview/d-plus/"),
 ]
+# Template flags per preview path. /preview/d-plus/ is the approved D with its two optional screens switched on (the
+# publish package and five questions); /preview/d/ stays the approved page exactly.
+PREVIEW_FLAGS = {"/preview/d-plus/": {"d_plus": True}}
+SEED_CATALOG = ROOT / "saas" / "billing" / "seed_catalog.json"
+
+
+def _size(mb: int) -> str:
+    """500 -> '500 MB', 2048 -> '2 GB' (as routes.landing_context writes the upload cap)."""
+    return f"{mb / 1024:g} GB" if mb >= 1024 else f"{mb} MB"
+
+
+def d_uploads(max_upload_mb: int, catalog: Path = SEED_CATALOG) -> dict:
+    """The upload cap a visitor really gets, free and on the paid plans: saas/jobs/uploads.py takes the smaller of the
+    plan's max_upload_mb and SAAS_MAX_UPLOAD_MB (the beta edge sets 95, Cloudflare's free request-body limit), so the
+    export must run with the deployed app's SAAS_MAX_UPLOAD_MB. Paid is the smallest public paid plan's cap, so
+    "up to" holds on every paid plan."""
+    plans = json.loads(Path(catalog).read_text(encoding="utf-8"))["plans"]
+    free = next(p for p in plans if p["slug"] == "free")["features"]["max_upload_mb"]
+    paid = min(p["features"]["max_upload_mb"] for p in plans
+               if p.get("public") and p.get("published") and p["slug"] != "free")
+    return {"free": _size(min(int(free), max_upload_mb)), "paid": _size(min(int(paid), max_upload_mb))}
 
 GA4_ID = re.compile(r"^G-[A-Z0-9]{4,20}$")
 CLARITY_ID = re.compile(r"^[a-z0-9]{6,20}$", re.IGNORECASE)
@@ -242,6 +265,11 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
             if template.startswith("redesign/"):
                 ctx.update(routes.landing_context(pricing=None, static=True))
                 ctx.update(redesign.context(routes.STATIC_DIR, exported_asset(out)))
+                ctx.update(PREVIEW_FLAGS.get(path, {}))
+                if template == "redesign/d.html":
+                    from saas.config import settings
+
+                    ctx["d_uploads"] = d_uploads(int(settings.max_upload_mb))
             ctx.update(static_export=True, analytics={"ga4": ga4, "clarity": clarity})
             if template == "landing.html":
                 ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
@@ -282,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-placeholder", action="store_true",
                         help="build even though SAAS_SUPPORT_EMAIL is unset or an example address (preview only)")
     parser.add_argument("--previews", action="store_true",
-                        help="also write the landing directions to preview/{a,b,c}/ (scratch --out only)")
+                        help="also write the landing directions to preview/{a,b,c,d,d-plus}/ (scratch --out only)")
     args = parser.parse_args(argv)
     support = os.environ.get("SAAS_SUPPORT_EMAIL", "").strip()
     if is_placeholder_email(support) and not args.allow_placeholder:

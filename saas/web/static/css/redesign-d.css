@@ -1034,3 +1034,583 @@ html[data-d="film"] .d-scene--7 {
     transition: none;
   }
 }
+
+/* ---- the optional screens (d_plus): the publish package, then five questions ----------------------------------
+   Nothing here matches the approved page's markup. Every movement is written by static/js/d/plus.js on its tick
+   (the recordings step a fake clock, which a CSS transition would not follow). */
+
+html[data-d="film"] .d-scene--pack { height: 260vh; }
+html[data-d="film"] .d-scene--faq { height: 170vh; }
+
+/* one line on a wide screen: the package needs the room under it */
+html[data-d="film"] .d-scene--pack .d-line--dom {
+  max-width: none;
+  white-space: nowrap;
+}
+
+/* the pill controls, as scene 4's sound button; the dot turns recording red at the live moment (copied) */
+.d-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border: 1px solid rgba(237, 230, 217, 0.22);
+  border-radius: 999px;
+  background: rgba(7, 7, 10, 0.4);
+  color: var(--d-ink);
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.d-pill:hover {
+  border-color: rgba(237, 230, 217, 0.5);
+}
+
+.d-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--d-ink-3);
+}
+
+.d-pill.is-done .d-pill__dot {
+  background: var(--d-red);
+  box-shadow: 0 0 10px var(--d-red);
+}
+
+/* the package: thumbnail | MP4 | words. A set is display: contents, so the three Shorts' pieces share the same
+   cells and only the shown one is visible. */
+.d-pack {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 430px);
+  grid-template-areas:
+    "thumb mp4 fields"
+    ". next credit";
+  column-gap: clamp(28px, 4vw, 64px);
+  row-gap: 16px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6svh;
+}
+
+html[data-d="film"] .d-pack {
+  position: absolute;
+  left: 6.4vw;
+  right: 6.4vw;
+  top: 27vh;
+  bottom: 4vh;
+  margin: 0;
+  align-content: center;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+html.d-dragging .d-pack {
+  cursor: grabbing;
+}
+
+.d-pack__set {
+  display: contents;
+}
+
+/* without a script only the first Short's package shows (display: contents would otherwise beat [hidden]) */
+.d-pack__set[hidden] {
+  display: none;
+}
+
+.d-pack__set.is-off > * {
+  visibility: hidden;
+}
+
+.d-pack__mp4 {
+  grid-area: mp4;
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  transform-origin: 50% 50%;
+}
+
+.d-pack__frame {
+  position: relative;
+  width: min(60vw, 30vh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1), 0 40px 120px rgba(0, 0, 0, 0.6);
+}
+
+.d-pack__video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.d-pack__video.is-live {
+  opacity: 1;
+}
+
+.d-pack__cap {
+  margin-top: 12px;
+  font: 400 12px / 1.4 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+.d-pack__cap .d-pack__label {
+  display: inline;
+  margin-right: 8px;
+}
+
+.d-pack__next {
+  grid-area: next;
+  justify-self: start;
+}
+
+.d-pack__hint {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  font: 520 10px / 1 var(--d-text);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+}
+
+html:not([data-d="film"]) .d-pack__hint {
+  display: none;
+}
+
+/* what a tap did (copied, which Short is showing), for screen readers; the buttons keep their names */
+.d-pack__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* a piece: plain type at rest; while it travels (packed behind the Short, or pulled apart) it is a sheet of dark
+   glass, --k from plus.js. The padding and the equal negative margin give the sheet room without moving the type. */
+.d-pack [data-d-piece] {
+  --k: 0;
+  --t: 1;
+  position: relative;
+  z-index: 1;
+  padding: 14px 16px;
+  margin: -14px -16px;
+  border-radius: 2px;
+  background: rgba(17, 17, 22, calc(var(--k) * 0.94));
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, calc(var(--k) * 0.16)), 0 24px 60px rgba(0, 0, 0, calc(var(--k) * 0.5));
+  transform-origin: 50% 50%;
+}
+
+.d-pack [data-d-piece] > * {
+  opacity: var(--t);
+}
+
+html[data-d="film"] .d-pack [data-d-piece],
+html[data-d="film"] .d-pack__mp4 {
+  will-change: transform;
+}
+
+.d-pack__thumb {
+  grid-area: thumb;
+}
+
+.d-pack__thumb img {
+  display: block;
+  width: min(30vw, 15vh);
+  height: auto;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1);
+}
+
+.d-pack__thumb figcaption {
+  margin-top: 10px;
+}
+
+.d-pack__fields {
+  grid-area: fields;
+  display: grid;
+  gap: 24px;
+  margin: 0;
+}
+
+.d-pack__field dd {
+  margin: 0;
+  font: 400 15px / 1.5 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+.d-pack__label {
+  display: block;
+  margin: 0 0 8px;
+  font: 520 10px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+}
+
+.d-pack .d-pack__title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 18px;
+  font: 600 20px / 1.3 var(--d-text);
+  color: var(--d-ink);
+}
+
+.d-pack .d-pack__tags {
+  font-size: 14px;
+  word-spacing: 0.3em;
+}
+
+.d-pack__credit {
+  grid-area: credit;
+  align-self: start;
+  margin: 0;
+  font: 400 10px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+/* five questions */
+.d-faq {
+  margin-top: 6svh;
+  max-width: 820px;
+  border-bottom: 1px solid rgba(237, 230, 217, 0.12);
+}
+
+html[data-d="film"] .d-faq {
+  position: absolute;
+  left: 6.4vw;
+  right: 6.4vw;
+  top: 31vh;
+  margin: 0;
+}
+
+.d-faq__item {
+  border-top: 1px solid rgba(237, 230, 217, 0.12);
+}
+
+.d-faq__q {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 0;
+  list-style: none;
+  font: 400 clamp(24px, 2.5vw, 38px) / 1.12 var(--d-display);
+  color: var(--d-ink-2);
+  cursor: pointer;
+}
+
+.d-faq__q::-webkit-details-marker {
+  display: none;
+}
+
+.d-faq__q:hover,
+.d-faq__item.is-open > .d-faq__q,
+html:not([data-d]) .d-faq__item[open] > .d-faq__q {
+  color: var(--d-ink);
+}
+
+.d-faq__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--d-ink-3);
+}
+
+/* the open question is the live moment */
+.d-faq__item.is-open .d-faq__dot,
+html:not([data-d]) .d-faq__item[open] .d-faq__dot {
+  background: var(--d-red);
+  box-shadow: 0 0 10px var(--d-red);
+}
+
+.d-faq__a {
+  overflow: hidden;
+}
+
+.d-faq__in {
+  margin: 0;
+  padding: 0 0 22px 28px;
+  max-width: 60ch;
+  font: 400 16px / 1.55 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+/* phones: the Short and its thumbnail side by side, the words under them */
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom {
+    white-space: normal;
+  }
+
+  .d-pack {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "mp4 thumb"
+      "mp4 next"
+      "fields fields"
+      "credit credit";
+    column-gap: 6vw;
+    row-gap: 12px;
+    align-items: end;
+    justify-content: start;
+  }
+
+  html[data-d="film"] .d-pack {
+    left: 7vw;
+    right: 7vw;
+    top: calc(10svh + 2.3 * clamp(36px, 10.8vw, 64px));
+    bottom: 3svh;
+    align-content: start;
+  }
+
+  .d-pack__frame {
+    width: 30vw;
+  }
+
+  .d-pack__thumb {
+    align-self: start;
+  }
+
+  .d-pack__thumb img {
+    width: 21vw;
+  }
+
+  .d-pack__next {
+    align-self: end;
+  }
+
+  .d-pack__cap {
+    margin-top: 8px;
+    font-size: 11px;
+  }
+
+  .d-pack__fields {
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .d-pack .d-pack__title {
+    display: block;
+    font-size: 16px;
+  }
+
+  .d-pack__copy {
+    margin-top: 8px;
+    padding: 7px 12px;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .d-pack__label {
+    margin-bottom: 6px;
+  }
+
+  .d-pack__credit {
+    font-size: 9px;
+  }
+
+  .d-pack__hint {
+    display: none;
+  }
+
+  html[data-d="film"] .d-faq {
+    left: 7vw;
+    right: 7vw;
+    top: calc(10svh + 1.6 * clamp(36px, 10.8vw, 64px));
+  }
+
+  .d-faq__q {
+    gap: 14px;
+    padding: 15px 0;
+    font-size: clamp(21px, 6.2vw, 28px);
+  }
+
+  .d-faq__in {
+    padding: 0 0 18px 22px;
+    font-size: 14px;
+  }
+}
+
+/* short screens (a 1280x600 laptop, a phone on its side): the package and the questions shrink to the height they
+   have, so nothing is cut by the 100vh stage. Only the optional screens' own lines are touched, never scenes 1-7. */
+@media (orientation: landscape) and (max-height: 720px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom,
+  html[data-d="film"] .d-scene--faq .d-line--dom {
+    top: 8vh;
+    font-size: min(6.2vw, 11vh);
+    white-space: nowrap;
+  }
+
+  .d-pack {
+    grid-template-columns: auto auto minmax(0, 430px);
+    grid-template-areas:
+      "thumb mp4 fields"
+      ". next credit";
+    column-gap: clamp(20px, 3.4vw, 56px);
+    row-gap: 10px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  html[data-d="film"] .d-pack {
+    left: 6.4vw;
+    right: 6.4vw;
+    top: 25vh;
+    bottom: 3vh;
+    align-content: center;
+  }
+
+  /* the Short takes what the height leaves after its caption and the Next row */
+  .d-pack__frame {
+    width: calc((72vh - 76px) * 0.5625);
+  }
+
+  .d-pack__thumb {
+    align-self: center;
+  }
+
+  .d-pack__thumb img {
+    width: calc((72vh - 76px) * 0.3);
+  }
+
+  .d-pack__next {
+    align-self: start;
+    justify-self: start;
+  }
+
+  .d-pack__cap {
+    margin-top: 6px;
+    font-size: 11px;
+  }
+
+  .d-pack__fields {
+    gap: 10px;
+    margin-top: 0;
+  }
+
+  .d-pack .d-pack__title {
+    display: grid;
+    gap: 12px;
+    font-size: 15px;
+  }
+
+  .d-pack__copy {
+    margin-top: 0;
+    padding: 7px 12px;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .d-pack__desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  .d-pack__label {
+    margin-bottom: 4px;
+    font-size: 9px;
+  }
+
+  .d-pack__credit {
+    align-self: start;
+    font-size: 9px;
+  }
+
+  .d-pack__hint {
+    display: none;
+  }
+
+  html[data-d="film"] .d-faq {
+    left: 6.4vw;
+    right: 6.4vw;
+    top: 25vh;
+  }
+
+  .d-faq__q {
+    gap: 14px;
+    padding: 1.5vh 0;
+    font-size: min(2.5vw, 5vh);
+  }
+
+  .d-faq__in {
+    padding: 0 0 1.6vh 22px;
+    font-size: 13px;
+  }
+}
+
+/* short phones held upright (a 375x667 screen): a smaller line, Short and thumbnail, so the words still fit */
+@media (orientation: portrait) and (max-width: 900px) and (max-height: 740px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom,
+  html[data-d="film"] .d-scene--faq .d-line--dom {
+    top: 8svh;
+    font-size: 9vw;
+  }
+
+  html[data-d="film"] .d-pack {
+    top: calc(8svh + 2.3 * 9vw);
+    bottom: 2svh;
+  }
+
+  .d-pack__frame {
+    width: 26vw;
+  }
+
+  .d-pack__thumb img {
+    width: 16vw;
+  }
+
+  .d-pack__fields {
+    gap: 9px;
+  }
+
+  .d-pack .d-pack__title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    font-size: 15px;
+  }
+
+  .d-pack__copy {
+    margin-top: 0;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 12.5px;
+  }
+
+  .d-pack__desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  html[data-d="film"] .d-faq {
+    top: calc(8svh + 1.6 * 9vw);
+  }
+}
