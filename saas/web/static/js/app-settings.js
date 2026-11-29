@@ -170,27 +170,30 @@ async function loadSessions() {
   try {
     const { sessions } = await api("/api/me/sessions");
     body.textContent = "";
+    // A list, not a table: an IPv6 address in a fixed column pushed the box into a sideways scroll.
     sessions.forEach((s) => {
-      const name = el("td", {}, device(s.user_agent));
+      const name = el("p", { class: "sessions__device" }, device(s.user_agent));
       if (s.current) name.append(" ", el("span", { class: "badge badge--ink", text: "this device" }));
-      const action = el("td", { class: "actions" });
+      const meta = el("p", { class: "sessions__meta" }, dateTime(s.last_seen_at || s.created_at));
+      if (s.ip) meta.append(el("span", { class: "sessions__ip mono", text: s.ip }));
+      const action = el("div", { class: "sessions__action" });
       if (!s.current) {
         const btn = el("button", { class: "btn btn--ghost btn--sm", type: "button", "data-track": "settings-revoke-session", text: "Sign out" });
         btn.addEventListener("click", () => busy(btn, async () => {
           try {
             await api(`/api/me/sessions/${encodeURIComponent(s.id)}`, { method: "DELETE" });
-            btn.closest("tr").remove();
+            btn.closest("li").remove();
           } catch (err) {
             fail(err);
           }
         }));
         action.append(btn);
       }
-      body.append(el("tr", {}, name, el("td", { text: dateTime(s.last_seen_at || s.created_at) }), el("td", { class: "mono", text: s.ip || "" }), action));
+      body.append(el("li", { class: "sessions__item" }, el("div", { class: "sessions__who" }, name, meta), action));
     });
   } catch (err) {
     body.textContent = "";
-    body.append(el("tr", {}, el("td", { colspan: "4", class: "error-text", text: err.message })));
+    body.append(el("li", { class: "sessions__item error-text", text: err.message }));
   }
 }
 

@@ -1733,6 +1733,51 @@ ul.notes {
   aspect-ratio: 9 / 16;
 }
 
+/* ---- signed-in sessions (settings): rows that wrap, never a sideways scroll ---- */
+
+.sessions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--hair);
+}
+
+.sessions__item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.sessions__who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sessions__device {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.sessions__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 4px 0 0;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.sessions__ip {
+  overflow-wrap: anywhere;
+}
+
+.sessions__action {
+  flex: 0 0 auto;
+}
+
 /* ---- tables, code, secrets -------------------------------------------------------------------------------- */
 
 .table-wrap {

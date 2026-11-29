@@ -115,12 +115,7 @@
       <p><button class="btn btn--sm" type="button" data-revoke-others data-track="settings-revoke-others">Sign out everywhere else</button></p>
     </div>
     <div class="row__body">
-      <div class="table-wrap">
-        <table class="table">
-          <thead><tr><th scope="col">Device</th><th scope="col">Last seen</th><th scope="col">IP</th><th scope="col" class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
-          <tbody data-sessions><tr><td colspan="4"><span class="skeleton skeleton--text"></span></td></tr></tbody>
-        </table>
-      </div>
+      <ul class="sessions" data-sessions aria-label="Signed-in browsers"><li class="sessions__item"><span class="skeleton skeleton--text"></span></li></ul>
     </div>
   </section>
 
