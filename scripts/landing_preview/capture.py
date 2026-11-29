@@ -605,7 +605,13 @@ def keys(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     page.evaluate("window.scrollTo(0, document.querySelector('#join').getBoundingClientRect().top + window.scrollY)")
     page.wait_for_timeout(4000)  # the rest glide, and Turnstile drawing its widget
     page.screenshot(path=str(stills / f"{kind}-keys-join.png"))
-    widget = page.evaluate("!!document.querySelector('.cf-turnstile iframe')")
+    # Turnstile draws its iframe inside a shadow root, so querySelector('.cf-turnstile iframe') never sees it (it read
+    # false while the stills showed "Success!"). Judge what matters: the widget takes space, and it issued a token
+    # into the form's hidden cf-turnstile-response field (the test key issues a dummy one).
+    widget = page.evaluate("""(() => { const c = document.querySelector('#join .cf-turnstile');
+        return !!c && c.getBoundingClientRect().height > 0; })()""")
+    token = page.evaluate("""(() => { const t = document.querySelector('#join input[name="cf-turnstile-response"]');
+        return !!(t && t.value); })()""")
     overlap = page.evaluate("""(() => { const b = document.querySelector('[data-consent]');
         const f = document.querySelector('#wl-end input[name=email]'); if (!b || b.hidden || !f) return null;
         const r1 = b.getBoundingClientRect(), r2 = f.getBoundingClientRect();
@@ -613,7 +619,8 @@ def keys(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     csp = page.evaluate("window.__csp")
     errors.extend(f"{kind} keys csp: {c}" for c in csp)
     browser.close()
-    return {"consent_banner_shown": banner, "turnstile_widget": widget, "banner_covers_email": overlap,
+    return {"consent_banner_shown": banner, "turnstile_widget": widget, "turnstile_token": token,
+            "banner_covers_email": overlap,
             "console": notes[:40], "stills": [f"{kind}-keys-consent.png", f"{kind}-keys-join.png"]}
 
 
