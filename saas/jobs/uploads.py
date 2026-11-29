@@ -42,11 +42,20 @@ MIN_BYTES_PER_SECOND = 2_000  # ~16 kbit/s: below this a long "video" is a craft
 MAX_PENDING_UPLOADS = 10
 _FLUSH_AT = 1024 * 1024
 _OTHER_PARTS_CAP = 64 * 1024
+# The multipart parser (python-multipart <0.0.27) puts no bound on part headers, preamble or epilogue
+# (CVE-2026-42561, CVE-2026-40347), so this module bounds them itself: header bytes, parts, and every byte read.
+_HEADER_CAP = 16 * 1024
+_MAX_PARTS = 16
+_SLACK = 256 * 1024  # boundaries, a preamble, an epilogue
 _inflight: dict[str, int] = {}  # user id -> uploads still streaming in this process
 _inflight_lock = threading.Lock()
 
 
 class _TooLarge(Exception):
+    pass
+
+
+class _BadMultipart(Exception):
     pass
 
 
@@ -87,16 +96,26 @@ async def stream_file(request: Request, folder: Path, cap: int, too_large_messag
     folder.mkdir(parents=True, exist_ok=True)
     tmp = folder / f".{secrets.token_hex(16)}.part"
     state: dict = {"headers": {}, "field": b"", "value": b"", "is_file": False, "written": 0, "filename": None,
-                   "seen_file": False, "buf": bytearray(), "other_bytes": 0}
+                   "seen_file": False, "buf": bytearray(), "other_bytes": 0, "header_bytes": 0, "parts": 0}
+
+    def _header_bytes(n: int) -> None:
+        state["header_bytes"] += n
+        if state["header_bytes"] > _HEADER_CAP:
+            raise _BadMultipart()
 
     def on_part_begin() -> None:
         state["headers"] = {}
         state["is_file"] = False
+        state["parts"] += 1
+        if state["parts"] > _MAX_PARTS:
+            raise _BadMultipart()
 
     def on_header_field(data: bytes, start: int, end: int) -> None:
+        _header_bytes(end - start)
         state["field"] += data[start:end]
 
     def on_header_value(data: bytes, start: int, end: int) -> None:
+        _header_bytes(end - start)
         state["value"] += data[start:end]
 
     def on_header_end() -> None:
@@ -138,7 +157,11 @@ async def stream_file(request: Request, folder: Path, cap: int, too_large_messag
                 await anyio.to_thread.run_sync(fh.write, chunk)
 
         try:
+            total = 0
             async for chunk in request.stream():
+                total += len(chunk)
+                if total > cap + _OTHER_PARTS_CAP + _HEADER_CAP + _SLACK:
+                    raise _TooLarge()  # bytes the parser never reports (preamble, epilogue) count too
                 parser.write(chunk)
                 if len(state["buf"]) >= _FLUSH_AT:
                     await flush()
@@ -146,6 +169,8 @@ async def stream_file(request: Request, folder: Path, cap: int, too_large_messag
             await flush()
         except _TooLarge:
             raise ApiError(413, "upload_too_large", too_large_message)
+        except _BadMultipart:
+            raise ApiError(400, "invalid_multipart", "The upload was malformed. Try again.")
         except ClientDisconnect:
             raise ApiError(400, "upload_interrupted", "The upload was interrupted. Try again.")
         except ApiError:

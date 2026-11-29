@@ -199,3 +199,55 @@ def test_admin_pages_may_not_load_outside_images(client):
     admin = content_security_policy("n", "/admin/replay/p_1")
     assert "img-src 'self' data: blob:;" in admin and "https:" not in admin.split("img-src", 1)[1].split(";")[0]
     assert "img-src 'self' data: blob: https:" in content_security_policy("n", "/app")
+
+
+# ---- dependency advisories reachable here, bounded in our own code ----------------------------------------------
+
+def test_backslash_paths_never_reach_static_files(client):
+    """Starlette 0.50's StaticFiles on Windows resolves a UNC path (two backslashes, host, share) before checking
+    containment, so /static/%5C%5Chost%5Cshare would open SMB to that host with the owner's NTLM credentials."""
+    for path in ("/static/%5C%5Cexample.invalid%5Cshare%5Cx.css", "/static/css%5C..%5C..%5Capp.css",
+                 "/admin-static/%5C%5C10.0.0.1%5Cc$%5Cx", "/api/me%00"):
+        r = client.get(path)
+        assert r.status_code == 400 and "Invalid path" in r.text, path
+    assert client.get("/static/css/tokens.css").status_code == 200
+
+
+class _FakeUpload:
+    def __init__(self, body: bytes, boundary: str = "XyZ"):
+        self.headers = {"content-type": f"multipart/form-data; boundary={boundary}"}
+        self._body = body
+
+    async def stream(self):
+        for i in range(0, len(self._body), 65536):
+            yield self._body[i:i + 65536]
+
+
+def _run_stream(body: bytes, tmp_path, cap: int = 10_000):
+    import anyio
+
+    from saas.jobs import uploads
+
+    return anyio.run(uploads.stream_file, _FakeUpload(body), tmp_path, cap, "too large")
+
+
+def test_multipart_headers_parts_and_preamble_are_bounded(core, tmp_path):
+    from saas.auth.errors import ApiError
+
+    def part(headers: str, data: bytes = b"x") -> bytes:
+        return b"--XyZ\r\n" + headers.encode() + b"\r\n\r\n" + data + b"\r\n"
+
+    file_part = part('Content-Disposition: form-data; name="file"; filename="a.mp4"', b"abc")
+    end = b"--XyZ--\r\n"
+    tmp, name, size = _run_stream(file_part + end, tmp_path)  # a normal body still works
+    assert name == "a.mp4" and size == 3 and tmp.read_bytes() == b"abc"
+
+    huge_header = part('Content-Disposition: form-data; name="file"; filename="a.mp4"\r\nX-Pad: ' + "a" * 40_000)
+    many_parts = b"".join(part(f'Content-Disposition: form-data; name="f{i}"') for i in range(40)) + file_part
+    epilogue = file_part + end + b"e" * 600_000  # after the closing boundary the parser reads and drops it
+    for body, code in ((huge_header + end, "invalid_multipart"), (many_parts + end, "invalid_multipart"),
+                       (epilogue, "upload_too_large")):
+        with pytest.raises(ApiError) as exc:
+            _run_stream(body, tmp_path)
+        assert exc.value.code == code
+    assert not list(tmp_path.glob(".*.part"))[1:]  # only the first (accepted) temp file is left

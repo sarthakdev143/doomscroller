@@ -295,6 +295,14 @@ class SecurityMiddleware:
 
         ip = client_ip(request)
 
+        # No route has a backslash or NUL in its path. On Windows, Starlette's StaticFiles (0.50) joins the rest of a
+        # /static/ path onto its folder and resolves it before checking containment, and "\\host\share" is an absolute
+        # UNC path: /static/%5C%5Chost%5Cshare%5Cx would make this machine open an SMB connection to that host and
+        # hand it the owner's NTLM credentials (CVE-2026-48818, fixed in Starlette 1.1). Refused before any route.
+        if "\\" in path or "\x00" in path:
+            await reject(400, "bad_path", "Invalid path.")
+            return
+
         if not is_static(path):
             # 1. bans
             vid = request.cookies.get("vid")
