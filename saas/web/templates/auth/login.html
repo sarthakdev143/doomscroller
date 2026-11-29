@@ -6,10 +6,10 @@
 {% block auth %}
 <div data-login-page data-next="{{ next_path }}" data-mfa-token="{{ mfa_token }}"{% if stepup %} data-stepup{% endif %}>
   {% if stepup %}
-  <h1 id="auth-title">Enter your code</h1>
+  <h1 id="auth-title">Enter your code.</h1>
   <p class="auth__lede">This page needs a second step. Open your authenticator app.</p>
   {% else %}
-  <h1 id="auth-title">Sign in</h1>
+  <h1 id="auth-title">Sign in.</h1>
   <p class="auth__lede">Welcome back. Your clips are where you left them.</p>
   {% endif %}
 
@@ -48,7 +48,7 @@
   <form data-mfa-form hidden novalidate>
     <div class="field">
       <label class="label" for="login-code">Code from your authenticator app</label>
-      <input class="input mono" id="login-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="32" required>
+      <input class="input input--code" id="login-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="32" required>
       <p class="hint">Six digits. Lost your phone? Enter one of your recovery codes instead.</p>
     </div>
     <p class="error-text" data-form-error role="alert"></p>

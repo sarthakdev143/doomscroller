@@ -68,6 +68,11 @@ def state(request: Request, country: str | None = None) -> str:
     return "pending" if required(request, country) else "implied"
 
 
+def analytics_on() -> bool:
+    """First-party visitor analytics are switched on at all (both settings); the owner keeps them off."""
+    return bool(settings.tracking_enabled and settings.first_party_analytics)
+
+
 def analytics_allowed(request: Request, country: str | None = None) -> bool:
     return state(request, country) in ("granted", "implied")
 

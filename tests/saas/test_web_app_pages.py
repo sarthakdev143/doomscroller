@@ -167,7 +167,7 @@ def test_app_pages_render_for_a_signed_in_user(signed_in, path, nav):
     expected = {"dashboard": "/app", "new": "/app/new"}.get(nav, f"/app/{nav}")
     assert expected in page.current_nav, (path, page.current_nav)
     assert '<meta name="robots" content="noindex, nofollow">' in r.text
-    assert len(page.scripts) and all("/ts/t.js" in s or "/static/js/" in s for s in page.scripts)
+    assert len(page.scripts) and all("/ts/fp.js" in s or "/static/js/" in s for s in page.scripts)
     assert 'data-free-minutes="10"' in r.text and 'data-free-shorts="10"' in r.text
 
 
@@ -218,3 +218,56 @@ def test_every_app_script_and_stylesheet_exists(signed_in, client):
         seen.update(re.findall(r'(?:src|href)="(/static/[^"?]+)', html))
     for url in sorted(seen):
         assert signed_in.get(url).status_code == 200, url
+
+
+# ---- the D theme (app.css) ------------------------------------------------------------------------------
+
+def _hex_tokens(css: str) -> dict:
+    root = css[css.index(":root {"):]
+    root = root[:root.index("\n}")]
+    return dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b", root))
+
+
+def _contrast(a: str, b: str) -> float:
+    def lum(h: str) -> float:
+        rgb = [int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        rgb = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_app_theme_meets_wcag_aa():
+    from pathlib import Path
+
+    css = (Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    tok = _hex_tokens(css)
+    for fg in ("ink", "ink-2", "ink-3", "error"):
+        for bg in ("bg", "bg-1", "bg-2", "bg-3"):
+            assert _contrast(tok[fg], tok[bg]) >= 4.5, (fg, bg, round(_contrast(tok[fg], tok[bg]), 2))
+    assert _contrast(tok["bg"], tok["ink"]) >= 4.5  # the primary button: stage-coloured text on an ink fill
+    # Non-text: field borders and the live red need 3:1 against the stage.
+    assert _contrast(tok["field"], tok["bg"]) >= 3.0
+    assert _contrast(tok["red"], tok["bg"]) >= 3.0
+
+
+def test_app_and_sign_in_pages_load_only_the_app_sheet(signed_in, client):
+    for path in ["/app", "/app/new", "/app/billing"]:
+        html = signed_in.get(path).text
+        assert "/static/css/app.css" in html and "/static/css/tokens.css" not in html, path
+        assert "/static/css/components.css" not in html and 'content="#07070a"' in html, path
+    html = client.get("/login").text
+    assert "/static/css/app.css" in html and "/static/css/tokens.css" not in html
+    assert "Footage:" in html, "the film still on the sign-in page carries its credit"
+
+
+def test_dashboard_first_run_field_posts_to_the_new_job_page(signed_in):
+    html = signed_in.get("/app").text
+    assert 'action="/app/new" method="get"' in html and 'name="url"' in html
+
+
+def test_new_job_page_takes_several_links(signed_in):
+    html = signed_in.get("/app/new").text
+    assert 'name="urls"' in html and "data-batch-check" in html and 'id="tab-batch"' in html
+    assert "data-upload-digits" in html and 'data-side="t"' in html

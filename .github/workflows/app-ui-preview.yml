@@ -1,0 +1,89 @@
+# Screenshots of every signed-in, sign-in and admin screen of the SaaS app, for design review: desktop (1440x900)
+# and phone (390x844), at the fold and as full pages, plus report.json (console errors, failed requests).
+#
+# Nothing here is deployed and no customer work runs: the app starts on a scratch SQLite database seeded by
+# scripts/app_preview/seed.py with the mock engine, whose clips are the three committed Shorts
+# (saas/web/static/media/d), and Google sign-in is configured with dummy values so the Google-only pages render as
+# they do in production. Sessions are minted directly; nothing signs in to Google.
+name: app-ui-preview
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "saas/web/templates/app/**"
+      - "saas/web/templates/auth/**"
+      - "saas/web/templates/base.html"
+      - "saas/web/templates/partials/**"
+      - "saas/web/static/css/app.css"
+      - "saas/web/static/css/editor.css"
+      - "saas/web/static/js/app*.js"
+      - "saas/web/static/js/auth.js"
+      - "saas/web/static/js/editor/**"
+      - "saas/admin/templates/**"
+      - "saas/admin/static/**"
+      - "scripts/app_preview/**"
+      - ".github/workflows/app-ui-preview.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-ui-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      SAAS_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      SAAS_ENV: dev
+      SAAS_ENGINE: mock
+      SAAS_SECRET_KEY: app-ui-preview-not-a-secret-0123456789
+      SAAS_PUBLIC_URL: http://127.0.0.1:8765
+      SAAS_LAUNCH_MODE: waitlist
+      SAAS_GOOGLE_CLIENT_ID: preview.apps.googleusercontent.com
+      SAAS_GOOGLE_CLIENT_SECRET: preview-only
+      SAAS_BACKGROUND_MAINTENANCE: "false"
+      SAAS_HIBP_ENABLED: "false"
+      SAAS_RATE_LIMIT_GLOBAL_PER_MIN: "6000"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-saas.txt
+
+      - name: Python packages, Google Chrome
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet -r requirements-saas.txt playwright==1.62.0
+          google-chrome --version || python -m playwright install --with-deps chrome
+
+      - name: Seed a scratch database
+        run: |
+          echo "SAAS_DATABASE_URL=sqlite:///$RUNNER_TEMP/preview.db" >> "$GITHUB_ENV"
+          echo "SAAS_DATA_DIR=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
+          SAAS_DATABASE_URL="sqlite:///$RUNNER_TEMP/preview.db" SAAS_DATA_DIR="$RUNNER_TEMP/data" \
+            python scripts/app_preview/seed.py "$RUNNER_TEMP/out"
+
+      - name: Serve and capture
+        run: |
+          mkdir -p app-shots
+          python -m uvicorn saas.main:app --host 127.0.0.1 --port 8765 > app-shots/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8765/login && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8765/api/billing/catalog -b "sid=$(python -c "import json,os;print(json.load(open(os.environ['RUNNER_TEMP']+'/out/seed.json'))['cookies']['main'])")" \
+            | python -c "import json,sys; c=json.load(sys.stdin); print('catalog', c.get('currency'), len(c.get('packs',[])), 'packs', len(c.get('plans',[])), 'plans')"
+          python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed "$RUNNER_TEMP/out/seed.json" --out app-shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-ui-shots
+          path: app-shots
+          retention-days: 14

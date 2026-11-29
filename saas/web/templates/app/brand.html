@@ -4,15 +4,16 @@
 
 {% block app %}
 <section data-track-section="app-brand" aria-labelledby="brand-title">
-  <header class="app-head">
-    <div>
-      <h1 id="brand-title">Brand kit</h1>
-      <p>Your logo goes on every clip. Your memes are offered first on reaction beats. Both can be switched off per job.</p>
+  <header class="head">
+    <div class="head__main">
+      <h1 class="line" id="brand-title">Your brand, on every clip.</h1>
+      <p class="head__sub">Your logo goes on every clip; your memes come first on reaction beats. Both can be switched off per job.</p>
     </div>
   </header>
 
-  <section class="app-section panel" aria-labelledby="logo-title" data-track-section="app-brand-logo">
-    <h2 class="panel__title" id="logo-title">Logo</h2>
+  <section class="row" aria-labelledby="logo-title" data-track-section="app-brand-logo">
+    <div class="row__head"><h2 class="title" id="logo-title">Logo</h2><p>Shown at the top of every clip; move it to a corner in the editor.</p></div>
+    <div class="row__body">
     <div class="logo-box">
       <div class="logo-box__preview" data-logo-preview><span class="muted small">No logo yet</span></div>
       <div>
@@ -25,16 +26,19 @@
         <p class="error-text" data-logo-error role="alert"></p>
       </div>
     </div>
+    </div>
   </section>
 
-  <section class="app-section panel" aria-labelledby="memes-title" data-track-section="app-brand-memes">
-    <div class="app-section__head">
-      <h2 class="panel__title" id="memes-title">Your memes <span class="muted small" data-meme-count></span></h2>
-      <div>
+  <section class="row" aria-labelledby="memes-title" data-track-section="app-brand-memes">
+    <div class="row__head">
+      <h2 class="title" id="memes-title">Your memes <span class="muted small" data-meme-count></span></h2>
+      <p>Offered first when a clip lands on a reaction beat.</p>
+      <p>
         <input type="file" id="meme-file" accept="image/gif,image/png,video/mp4,video/quicktime,video/webm" multiple class="visually-hidden" data-meme-input>
         <label class="btn btn--sm" for="meme-file" data-track="brand-meme-choose">Add memes</label>
-      </div>
+      </p>
     </div>
+    <div class="row__body">
     <div class="dropzone" data-meme-drop>
       <p class="dropzone__title">Drop GIFs or short videos here</p>
       <p class="hint" data-meme-rules>GIF, PNG, MP4, MOV or WebM.</p>
@@ -45,6 +49,7 @@
     </div>
     <p class="error-text" data-meme-error role="alert"></p>
     <div class="meme-grid" data-meme-grid></div>
+    </div>
   </section>
 </section>
 {% endblock %}

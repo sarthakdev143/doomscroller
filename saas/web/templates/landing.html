@@ -106,7 +106,7 @@
           <span class="step__n mono">01</span>
           <h3 class="step__title">Paste a link, or upload the file.</h3>
           <div class="step__body">
-            <p>Links from {{ sources[:-1]|join(", ") }} and {{ sources[-1] }}, or a file up to {{ max_upload }}.
+            <p>Links from {{ sources[:-1]|join(", ") }} and {{ sources[-1] }}, or a file up to {{ upload.free }} on the free plan{% if not upload.same %}, {{ upload.paid }} once you buy minutes or a plan{% endif %}.
               Before anything runs you see the length and what it will cost.</p>
             <p class="step__detail">Only send video you made or have permission to use.</p>
           </div>
@@ -319,7 +319,7 @@
         </details>
         <details class="disclosure">
           <summary data-track="faq-sources">Which links work?</summary>
-          <div class="disclosure__body"><p>{{ sources|join(", ") }}. Or upload the file directly, up to {{ max_upload }}. Private videos need to be uploaded.</p></div>
+          <div class="disclosure__body"><p>{{ sources|join(", ") }}. Or upload the file: up to {{ upload.free }} on the free plan{% if not upload.same %}, {{ upload.paid }} once you buy minutes or a plan{% endif %}. For a longer video, paste its link. Private videos need to be uploaded.</p></div>
         </details>
         <details class="disclosure">
           <summary data-track="faq-languages">Which languages are captioned?</summary>

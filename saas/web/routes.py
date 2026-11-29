@@ -269,7 +269,18 @@ def common_context(path: str, public_url: str) -> dict:
         "is_dev": not settings.is_prod,
         "static_export": False,
         "analytics": {},
+        # The first-party tracker (t.js) or, while it is off, only the fingerprint script (fp.js).
+        "first_party_analytics": _analytics_on(),
     }
+
+
+def _analytics_on() -> bool:
+    try:
+        from ..tracking import consent  # late: keeps the web package importable on its own
+
+        return consent.analytics_on()
+    except Exception:  # tracking module unavailable: the safe answer is off
+        return False
 
 
 API_PLACEHOLDER = "https://<app-host>/api/v1"  # the static site, before the app has an address
@@ -294,9 +305,45 @@ def legal_date(today=None) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
-def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False) -> dict:
+def _size(mb: int) -> str:
+    gb = mb / 1024
+    return f"{gb:g} GB" if gb >= 1 else f"{mb} MB"
+
+
+def upload_limits(db: Session | None = None) -> dict:
+    """The upload cap per plan, as saas.jobs.uploads enforces it: the plan's features.max_upload_mb, never above
+    SAAS_MAX_UPLOAD_MB. `free` is the free plan's, `paid` the largest paid plan's. Live plans when a session is
+    given, else the seed catalog (the static export)."""
+    plans: list[tuple[str, dict]] = []
+    if db is not None:
+        try:
+            from ..models.billing import Plan
+
+            plans = [(p.slug, p.features or {}) for p in db.query(Plan).filter(Plan.active.is_(True))]
+        except Exception:  # billing tables not there: fall back to the seed
+            db.rollback()
+            plans = []
+    if not plans and SEED_CATALOG.is_file():
+        try:
+            seed = json.loads(SEED_CATALOG.read_text(encoding="utf-8"))
+            plans = [(str(p.get("slug")), p.get("features") or {}) for p in seed.get("plans", [])]
+        except (OSError, ValueError):
+            plans = []
+    cap = int(settings.max_upload_mb)
+    free_mb, paid_mb = min(500, cap), cap
+    paid_seen = [int(f["max_upload_mb"]) for slug, f in plans if slug != "free" and f.get("max_upload_mb")]
+    for slug, f in plans:
+        if slug == "free" and f.get("max_upload_mb"):
+            free_mb = min(int(f["max_upload_mb"]), cap)
+    if paid_seen:
+        paid_mb = min(max(paid_seen), cap)
+    return {"free": _size(free_mb), "paid": _size(paid_mb), "same": free_mb == paid_mb}
+
+
+def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False, db: Session | None = None) -> dict:
     max_upload_gb = settings.max_upload_mb / 1024
     return {
+        "upload": upload_limits(db),
         **api_links(static),
         "pricing": pricing,
         "demo": _demo(),
@@ -349,7 +396,7 @@ def _render(request: Request, template: str, status_code: int = 200, **extra: An
 @router.get("/")
 def landing(request: Request, db: Session = Depends(get_db)):
     pricing = load_pricing(db, client_country(request))
-    return _render(request, "landing.html", **landing_context(pricing, request.query_params.get("ref") or ""))
+    return _render(request, "landing.html", **landing_context(pricing, request.query_params.get("ref") or "", db=db))
 
 
 @router.get("/pricing")
