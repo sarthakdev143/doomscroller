@@ -3,7 +3,7 @@
  * Loaded instead of t.js while first-party analytics are off (SAAS_FIRST_PARTY_ANALYTICS, the default). It fills
  * input[name=fp] / input[name=ts] on identity forms and exposes window.dsFingerprint() -> Promise<string>, so
  * one-free-tier-per-device, signup risk and fingerprint bans keep working. The fingerprint code between the
- * markers is t.js's own, byte for byte (tests/saas/test_tracking_assets.py holds them equal), so a device gets
+ * markers is t.js's own, byte for byte (tests/saas/test_web_app_analytics_off.py holds them equal), so a device gets
  * the same value whichever script ran.
  */
 (function () {

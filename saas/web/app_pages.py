@@ -285,7 +285,8 @@ def app_brand(request: Request, user: User = Depends(require_user), db: Session 
 def app_billing(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     status = request.query_params.get("status") or ""
     return _app_page(request, db, user, "app/billing.html", "billing",
-                     pay_status=status if status in ("paid", "pending", "failed") else "")
+                     pay_status=status if status in ("paid", "pending", "failed") else "",
+                     finished_multiplier=int(settings.finished_minute_multiplier))
 
 
 @router.get("/app/settings")

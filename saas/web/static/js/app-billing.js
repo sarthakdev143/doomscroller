@@ -71,10 +71,11 @@ function renderCatalog() {
   const hasYear = (catalog.plans || []).some((p) => p.prices?.year);
   $("[data-interval]").hidden = !hasYear;
   // "Yearly, 2 months free" only when the prices say so: twelve months against the yearly price.
-  const both = (catalog.plans || []).find((p) => p.prices?.year?.amount_minor && p.prices?.month?.amount_minor);
-  if (both) {
-    const free = Math.round(12 - both.prices.year.amount_minor / both.prices.month.amount_minor);
-    if (free >= 1) $("[data-year-label]").textContent = `Yearly, ${plural(free, "month", "months")} free`;
+  // Every plan priced both ways has to agree, or the label says only "Yearly".
+  const saved = (catalog.plans || []).filter((p) => p.prices?.year?.amount_minor && p.prices?.month?.amount_minor)
+    .map((p) => Math.round(12 - p.prices.year.amount_minor / p.prices.month.amount_minor));
+  if (saved.length && saved.every((n) => n === saved[0]) && saved[0] >= 1) {
+    $("[data-year-label]").textContent = `Yearly, ${plural(saved[0], "month", "months")} free`;
   }
   const draw = () => {
     plans.textContent = "";

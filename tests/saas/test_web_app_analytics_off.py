@@ -160,3 +160,55 @@ def test_new_job_defaults_fit_the_free_grant(signed_in):
     html = signed_in.get("/app/new").text
     assert re.search(r'name="clips"[^>]*value="3"', html)
     assert re.search(r'name="max_clip_seconds"[^>]*value="60"', html)
+
+
+# ---- the reviewer's follow-ups ------------------------------------------------------------------------------
+
+def test_a_leftover_visitor_cookie_links_nothing_while_off(client, saas_db):
+    """A vid cookie from before the switch-off is not an identity: no visitor link, no visitor stats."""
+    from saas.models.tracking import Visitor, VisitorLink
+    from saas.tracking import identity
+
+    vid = "v_" + "a" * 32
+    saas_db.add(Visitor(id=vid))
+    saas_db.commit()
+    client.cookies.set("vid", vid)
+    assert identity.link(saas_db, vid, user_id="usr_x") is False
+    r = client.post("/api/waitlist", headers={"Origin": "http://testserver"},
+                    json={"email": "left@example.com", "fp": "ab" * 16, "ts": 1, "website": ""})
+    assert r.status_code in (200, 201, 202), r.text
+    assert saas_db.query(VisitorLink).count() == 0
+    saas_db.expire_all()
+    assert "waitlist" not in (saas_db.get(Visitor, vid).stats or {})
+
+
+def test_the_estimate_shortfall_names_the_free_tier(saas_db, monkeypatch):
+    """Free minutes cover the job but free Shorts don't: API and MCP callers get create_job's hint up front."""
+    from saas.billing import catalog, ledger
+    from saas.jobs import probe, service
+    from saas.models.core import User
+
+    catalog.seed_catalog(saas_db)
+    u = User(email="s@example.com", email_canonical="s@example.com", referral_code="refs0001", flags={},
+             signup_risk={})
+    saas_db.add(u)
+    saas_db.flush()
+    ledger.ensure_account(saas_db, u.id)
+    ledger.grant_free(saas_db, u.id, 10, 2, idempotency_key="t:free2")
+    saas_db.commit()
+    monkeypatch.setattr(probe, "ytdlp_metadata", lambda url: {"title": "T", "duration_s": 120.0, "thumbnail": None})
+    out = service.estimate_url(saas_db, u, "https://x.example/v", clips=3, max_clip_seconds=30)
+    assert out["ok"] is False and out["reason"] == "insufficient_credits"
+    assert "free tier has 10 minutes and 2 shorts left" in out["message"]
+
+
+def test_the_charge_rule_multiplier_comes_from_settings(signed_in, monkeypatch):
+    from saas.config import settings
+    from saas.mcp import server
+
+    assert f"{settings.finished_minute_multiplier} x finished minutes" in server.INSTRUCTIONS
+    html = signed_in.get("/app/billing").text
+    assert f"or {settings.finished_minute_multiplier} times what it cuts" in html
+    monkeypatch.setattr(settings, "finished_minute_multiplier", 0)
+    html = signed_in.get("/app/billing").text
+    assert "times what it cuts" not in html and "A job costs its length in minutes." in html
