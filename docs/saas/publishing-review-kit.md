@@ -38,9 +38,9 @@ Two facts changed in 2026 and the old numbers are wrong now:
      not be hosted on a third-party platform where you can't verify that you own your subdomain"
      ([support.google.com/cloud/answer/13807376](https://support.google.com/cloud/answer/13807376)).
    - **The free test.** Developers on `web.app`, `vercel.app`, `github.io` and `pages.dev` report the same failure,
-     "the homepage is not registered to you", even with Search Console URL-prefix verification (for example
-     [discuss.google.dev thread 406441](https://discuss.google.dev/), Oct 2026). Google's automated brand check runs in
-     minutes, so try `doomscroller-app.pages.dev` once before buying anything (YouTube step 3).
+     "the homepage is not registered to you", even with Search Console URL-prefix verification (community threads on
+     Google's developer forum, discuss.google.dev, Feb to Oct 2026; none got a Google answer). Google's automated brand
+     check runs in minutes, so try `doomscroller-app.pages.dev` once before buying anything (YouTube step 3).
    - **The other two.** Meta and TikTok accept `pages.dev`. TikTok's URL-prefix check works with a `.txt` signature
      file; an `.html` one gets redirected by Pages.
    - **What moving involves.** Cloudflare Pages custom domains are free

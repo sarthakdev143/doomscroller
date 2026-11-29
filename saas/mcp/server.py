@@ -218,7 +218,7 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("clips:read",), fn)
 
     @server.tool(description=(
-        "Everything needed to post one clip by hand (we never post for the user): per-platform copy already cut "
+        "Everything needed to post one clip by hand: per-platform copy already cut "
         "to each platform's limits (YouTube Shorts title/description/tags, Instagram Reels caption, TikTok caption), "
         "suggested posting times per platform in the user's time zone, and signed links to the MP4, thumbnail and "
         "a zip of it all."), annotations=read_only)

@@ -68,8 +68,9 @@ class PublishSettings(BaseSettings):
     runner_enabled: bool = True  # scripts/saas_serve.py starts it in the web process when any platform is on
     poll_seconds: float = 20.0
     lease_minutes: int = 45  # an upload that holds its claim longer than this is checked with the platform
-    late_grace_hours: int = 6  # a post that came due while the studio was offline goes out this late, no later
-    give_up_hours: int = 24  # transient failures (network, quota, rate limits) retry until this long after run_at
+    # A post that came due while the studio was offline goes out this late, no later; retries and holds (network,
+    # quota, rate limits, a reconnect) end at the same deadline (`missed_window` / the last error).
+    late_grace_hours: int = 6
     max_content_attempts: int = 3  # attempts that reached the platform and failed for an unclear reason
     processing_timeout_hours: int = 6  # a platform still "processing" after this is reported as failed
     max_schedule_days: int = 28  # never schedule past this (clips are kept SAAS_CLIP_RETENTION_DAYS)
