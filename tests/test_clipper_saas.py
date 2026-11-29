@@ -461,6 +461,125 @@ def test_low_effort_is_remembered_only_once_the_model_accepts_it(groq, monkeypat
     assert bodies[0].get("reasoning_effort") is None  # later calls are not poisoned by the refused parameter
 
 
+def _qwen_post(bodies, *, answer='{"ok": true}', refuses_none=False):
+    """Groq's qwen3.8-27b as a showcase run met it: at reasoning_effort=low it spent its whole reply budget (1432 of
+    1432) reasoning and answered nothing. Only "none" turns that off. gpt-oss answers at any effort it accepts."""
+    def post(url, json=None, headers=None, timeout=None):
+        bodies.append(dict(json))
+        effort = json.get("reasoning_effort")
+        if json["model"].startswith("qwen/") and effort != "none":
+            return _Response(200, {"model": json["model"], "choices": [{"message": {"content": "<think>The frames"},
+                                                                         "finish_reason": "length"}],
+                                   "usage": {"completion_tokens": 1432,
+                                             "completion_tokens_details": {"reasoning_tokens": 1432}}})
+        if effort == "none" and (refuses_none or json["model"].startswith("openai/")):
+            return _Response(400, {"error": {"message": "`reasoning_effort` must be one of low, medium, high"}})
+        return _Response(200, {"model": json["model"], "choices": [{"message": {"content": answer},
+                                                                     "finish_reason": "stop"}],
+                               "usage": {"completion_tokens": 30}})
+    return post
+
+
+@pytest.fixture
+def efforts(monkeypatch):
+    for name in ("_low_effort_models", "_reasoning_off_models", "_reasoning_required"):
+        monkeypatch.setattr(ai, name, set())
+    monkeypatch.setattr(ai, "_reply_caps", {})
+
+
+def test_a_vision_model_reasoning_itself_out_at_the_text_models_effort_is_asked_again_without_reasoning(
+        groq_vision, efforts, monkeypatch, tmp_path, caplog):
+    assert settings.clip_ai_api_effort == "low" and not settings.clip_ai_api_vision_effort
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies))
+    frame = _jpegs(tmp_path, 1)
+    with caplog.at_level(logging.WARNING, logger="app.clipper.ai"):
+        assert ai.ask_json("Rank these frames.", files=frame) == {"ok": True}
+    assert [b.get("reasoning_effort") for b in bodies] == ["low", "none"]
+    assert any("CLIP_AI_API_VISION_EFFORT=none" in r.getMessage() for r in caplog.records)
+    # Later vision calls start without reasoning; the text model keeps the effort the operator chose for it.
+    bodies.clear()
+    assert ai.ask_json("Rank again.", files=frame) == {"ok": True}
+    assert ai.ask_json("Pick the moments.") == {"ok": True}
+    assert [(b["model"], b.get("reasoning_effort")) for b in bodies] == [
+        ("qwen/qwen3.8-27b", "none"), ("openai/gpt-oss-120b", "low")]
+
+
+def test_the_vision_model_takes_its_own_effort_and_one_the_operator_chose_is_never_overridden(
+        groq_vision, efforts, monkeypatch, tmp_path):
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies))
+    frame = _jpegs(tmp_path, 1)
+    monkeypatch.setattr(settings, "clip_ai_api_vision_effort", "none")
+    assert ai.ask_json("Rank.", files=frame) == {"ok": True} and bodies[-1]["reasoning_effort"] == "none"
+    assert len(bodies) == 1  # no wasted call first
+    # Chosen as "low" for the vision model itself: the cut-off reply is handed back flagged, never re-asked lower.
+    bodies.clear()
+    monkeypatch.setattr(settings, "clip_ai_api_vision_effort", "low")
+    assert ai.ask("Rank.", files=frame) == "<think>The frames"
+    assert [b.get("reasoning_effort") for b in bodies] == ["low"]
+
+
+def test_a_model_that_will_not_run_without_reasoning_is_never_asked_to_again(groq_vision, efforts, monkeypatch, tmp_path):
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies, refuses_none=True))
+    frame = _jpegs(tmp_path, 1)
+    # The step down is refused: the cut-off reply comes back as it was, so ask_json's stricter retry still has a go.
+    assert ai.ask("Rank.", files=frame) == "<think>The frames"
+    assert [b.get("reasoning_effort") for b in bodies] == ["low", "none"]
+    assert ai._reasoning_off_models == set() and len(ai._reasoning_required) == 1
+    bodies.clear()
+    ai.ask("Rank again.", files=frame)
+    assert [b.get("reasoning_effort") for b in bodies] == ["low"]
+
+
+def test_gpt_oss_with_no_effort_set_still_steps_to_low_and_never_to_none(groq, efforts, monkeypatch):
+    monkeypatch.setattr(settings, "clip_ai_api_effort", "")
+    bodies = []
+    replies = iter([("length", 2048, 2046)] * 3 + [("stop", 40, 10)])
+
+    def post(url, json=None, headers=None, timeout=None):
+        bodies.append(json.get("reasoning_effort"))
+        if json.get("reasoning_effort") == "none":
+            return _Response(400, {"error": {"message": "`reasoning_effort` must be one of low, medium, high"}})
+        finish, used, reasoning = next(replies)
+        return _Response(200, {"model": json["model"], "choices": [{"message": {"content": '{"clips": []}'
+                                                                                 if finish == "stop" else "{"},
+                                                                     "finish_reason": finish}],
+                               "usage": {"completion_tokens": used,
+                                         "completion_tokens_details": {"reasoning_tokens": reasoning}}})
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    assert ai.ask("Pick.") == "{"  # stepped to low, still cut off: handed back flagged
+    assert bodies == [None, "low"]
+    bodies.clear()
+    assert ai.ask("Pick.") == "{"  # starts at low; "none" refused once, then never tried again
+    assert bodies == ["low", "none"]
+    bodies.clear()
+    assert ai.ask("Pick.") == '{"clips": []}' and bodies == ["low"]
+
+
+def test_a_source_with_no_speech_gets_its_frames_ranked_when_the_vision_model_reasons_itself_out(
+        groq_vision, efforts, monkeypatch, tmp_path):
+    """The defect as it reached a customer: every frame-ranking call came back empty, so the job ended no_moments."""
+    from PIL import Image
+    from app.clipper import moments
+    from app.clipper.signals import Signals
+    import numpy as np
+    bodies = []
+    monkeypatch.setattr(ai.httpx, "post", _qwen_post(bodies, answer=json.dumps({"clips": [
+        {"candidate": 1, "title": "The plane lands on the beach", "hook": "It actually landed", "description": "d",
+         "tags": ["plane"], "score": 88}]})))
+    monkeypatch.setattr(moments, "_frame_strip", lambda path, moment, out: Image.new("RGB", (64, 16)).save(out))
+    seconds = 120
+    signals = Signals(duration=float(seconds), motion=np.linspace(0, 1, seconds), loudness=np.full(seconds, -20.0),
+                      brightness=np.full(seconds, 0.5), centroid=np.full(seconds, 0.5),
+                      centroid_weight=np.ones(seconds), cuts=[])
+    got = moments.pick_visual(str(tmp_path / "plane.mp4"), INFO, signals, count=1, title="Plane", min_score=75.0)
+    assert [m.title for m in got] == ["The plane lands on the beach"]
+    assert [b.get("reasoning_effort") for b in bodies] == ["low", "none"]
+
+
 def test_transient_retries_are_not_used_up_by_one_time_adjustments(groq_vision, monkeypatch, tmp_path):
     """A refused picture count, then two 429s, then an answer: still answered (three transient retries are not needed)."""
     frames = _jpegs(tmp_path, 5)
