@@ -8,9 +8,11 @@ The direction D footage comes from two public NASA videos, cut by this product's
   inside the footage", and "Black Holes: cut results".
 - Source 2, "Eye on Neptune" (`eye_on_neptune`): "Source 2: Eye on Neptune" (vetting evidence, edits, credits).
 - The NASA licence decision ("Licence decision") covers both.
-- Source 3, "$1 vs $500,000 Plane Ticket!" by MrBeast (`mrbeast_plane`): "Source 3: MrBeast" (permission, the
-  private-source rules, edits, cut results). Not NASA material: none of the NASA rules apply to it, and its own rules
-  are stricter about where the file may go.
+- Source 3, "$1 vs $500,000 Plane Ticket!" by MrBeast (`mrbeast_plane`): **dropped** (the only copy is a Japanese
+  dub). "Source 3" keeps the permission, the private-source rules and its runs.
+- Source 4, "Drive Around Earth In Lamborghini, Keep It!" by MrBeast (`mrbeast_6c`): "Source 4" (window, edits, cut
+  results). The MrBeast sources are not NASA material: none of the NASA rules apply to them, and their own rules are
+  stricter about where the file may go.
 
 ## Source
 
@@ -319,6 +321,30 @@ detector is overridden (logged, not obeyed): the video's on-screen text is price
 
 The release asset is being replaced with the English original; the edit list takes its new sha256, size and
 encrypted size, and the cut runs again from there.
+
+## Source 4: MrBeast, "Drive Around Earth In Lamborghini, Keep It!" (`mrbeast_6c`)
+
+| | |
+|---|---|
+| Video | https://www.youtube.com/watch?v=6C-xmYnZ_Rc, channel MrBeast (`UCX6OQ3DkcsbYNE6H8uQQuVA`), published 2026-11-28, 2979 s. Chosen by the owner after `mrbeast_plane` was dropped. |
+| File used | The owner's own copy: 1280x720, audio tagged `eng`, 2979.09 s, 438,634,686 bytes, sha256 `0d4a331c0e1f9fb9f46be26ce3667c8ba32464c2b378d7002bf7d477adda0629` (pinned). Encrypted as `mrbeast_6C-xmYnZ_Rc.mp4.enc` (438,634,704 bytes) on the release `showcase-src-mrbeast`, same key and parameters as Source 3. |
+| Permission, credit, private-source rules | As Source 3: written permission from MrBeast's team (on file with the owner), credit wording TBD, placeholder "Footage: MrBeast, used with permission"; never uploaded, committed or cached. |
+
+### The working window (original seconds)
+
+The video runs 50 minutes, so the working copy is a 9-minute window (539 s before snapping): the $100,000 briefcase
+run across the USA, chosen from the owner's own transcript (never committed). Each cut snaps to the quietest moment
+within 0.35 s, as for Source 3.
+
+| Original | Treatment | Why |
+|---|---|---|
+| 0-507.9 | not used | the Europe leg; the opening teaser ("... at the end of this video"); the Beast Games season 3 date plug (373-379) |
+| 507.9-720.84 | kept | Jimmy's offer, the grocery store 10,000-calorie challenge, the couple's talk, the drive to Chicago |
+| 720.84-793.0 | cut | the Starbucks scene: a brand integration with a sponsor read (its Cannonball drink, "order from Starbucks right now") |
+| 793.0-845.75 | kept | the ring store and the practice proposal (the jeweller is named once, in passing) |
+| 845.75-858.62 | cut | the return to Starbucks ("Your shift is over") |
+| 858.62-1132.2 | kept | the stadium baseball catch, the state trooper stop, the Texas bull ride |
+| 1132.2-2979.09 | not used | the rest of the trip, the MrBeast Lab toys ad (2546-2553), the Whatnot ad (2681-2701) and the proposal finale |
 
 ## Open items
 
