@@ -10,9 +10,12 @@
 # "film-web" artifact, so iterations do not pile up in git history: set scripts/landing_preview/preview.json's
 # film_run, or pass it when dispatching. The Shorts always come from the repo.
 #
-# Which pages: the dispatch input "page" (comma-separated), else preview.json's "pages", else the approved /preview/d/.
-# /preview/d-plus/ is D with its two optional screens (the publish package and five questions); each page is recorded
-# on desktop and phone, and its artifacts carry its name (landing-preview-<page>-<kind>).
+# Which pages: the dispatch input "page" (comma-separated), else preview.json's "pages", else /preview/d/. preview.json's
+# "landing" is the export's go-live switch (scripts/saas_export_static.py --landing): with "d", / is direction D exactly
+# as it would go live, and "/" can be recorded. Each page is recorded on desktop and phone, its artifacts named after it
+# (landing-preview-home-<kind> for /, landing-preview-d-<kind> for /preview/d/). A second export with analytics and
+# Turnstile keys (dummy ids, Turnstile's always-pass test key) gets a short real-time pass for stills of the consent
+# banner and the way in with the Turnstile widget (keys.json, stills/*-keys-*.png).
 name: landing-preview
 
 on:
@@ -23,7 +26,7 @@ on:
         type: string
         default: ""
       page:
-        description: pages to record, comma-separated, e.g. /preview/d-plus/ (blank = preview.json's pages)
+        description: pages to record, comma-separated, e.g. / or /preview/d/ (blank = preview.json's pages)
         type: string
         default: ""
   push:
@@ -92,7 +95,13 @@ jobs:
           du -sh "$media"
 
       - name: Export the preview site
-        run: python scripts/saas_export_static.py --previews --allow-placeholder --out "$RUNNER_TEMP/site"
+        run: |
+          landing=$(python -c "import json; print(json.load(open('scripts/landing_preview/preview.json')).get('landing') or 'classic')")
+          echo "home page: $landing"
+          python scripts/saas_export_static.py --previews --allow-placeholder --landing "$landing" --out "$RUNNER_TEMP/site"
+          # the same site with analytics and Turnstile keys, for the consent banner and the widget (never deployed)
+          GA4_MEASUREMENT_ID=G-PREVIEW00 CLARITY_PROJECT_ID=preview00 SAAS_TURNSTILE_SITE_KEY=1x00000000000000000000AA \
+            python scripts/saas_export_static.py --previews --allow-placeholder --landing "$landing" --out "$RUNNER_TEMP/site-keys"
 
       - name: Pages to record
         id: pages
@@ -105,10 +114,11 @@ jobs:
           pages = [p for p in raw.split(",") if p.strip()] if raw else None
           if not pages:
               pages = json.load(open("scripts/landing_preview/preview.json", encoding="utf-8")).get("pages")
-          pages = ["/" + p.strip().strip("/") + "/" for p in (pages or ["/preview/d/"])]
+          # "/" stays "/" (the home page); anything else becomes "/a/b/"
+          pages = [("/" + p.strip().strip("/") + "/") if p.strip().strip("/") else "/" for p in (pages or ["/preview/d/"])]
           pages = list(dict.fromkeys(pages))  # a page named twice is recorded once (artifact names must be unique)
           for p in pages:
-              assert p.startswith("/preview/") and all(c.isalnum() or c in "/-" for c in p), p
+              assert (p == "/" or p.startswith("/preview/")) and all(c.isalnum() or c in "/-" for c in p), p
           print("pages=" + json.dumps(pages))
           PY
           cat "$GITHUB_OUTPUT"
@@ -117,6 +127,12 @@ jobs:
         with:
           name: landing-site
           path: ${{ runner.temp }}/site
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: landing-site-keys
+          path: ${{ runner.temp }}/site-keys
           retention-days: 3
 
   record:
@@ -136,7 +152,8 @@ jobs:
 
       - name: Page name
         id: name
-        run: echo "slug=$(basename "$PAGE")" >> "$GITHUB_OUTPUT"
+        # "/" -> home, "/preview/d/" -> d (an artifact name cannot hold a slash)
+        run: echo "slug=$(python3 -c "import os; p = os.environ['PAGE'].strip('/'); print(p.split('/')[-1] if p else 'home')")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
@@ -154,11 +171,23 @@ jobs:
           name: landing-site
           path: ${{ runner.temp }}/site
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site-keys
+          path: ${{ runner.temp }}/site-keys
+
       - name: Record
         run: |
           python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
           sleep 1
           python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out --only ${{ matrix.kind }} --path "$PAGE"
+
+      - name: Consent banner and Turnstile
+        if: always()
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site-keys" 8081 &
+          sleep 1
+          python scripts/landing_preview/capture.py --base http://127.0.0.1:8081 --out preview-out --only ${{ matrix.kind }} --path "$PAGE" --keys
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -204,7 +233,8 @@ jobs:
           # every page gets its pass even if an earlier one fails; the step fails at the end if any did
           status=0
           for page in $(python -c "import json, os; print(' '.join(json.loads(os.environ['PAGES'])))"); do
-            python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out "gpu-out/$(basename "$page")" --gpu --path "$page" \
+            slug=$(python -c "import sys; p = sys.argv[1].strip('/'); print(p.split('/')[-1] if p else 'home')" "$page")
+            python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out "gpu-out/$slug" --gpu --path "$page" \
               || { echo "::warning::gpu pass on $page failed"; status=1; }
           done
           exit $status
