@@ -1,6 +1,9 @@
 {% extends "app/_layout.html" %}
 {% block title %}Job | {{ brand_name }}{% endblock %}
-{% block page_script %}<script type="module" src="{{ asset('/static/js/app-job.js') }}"></script>{% endblock %}
+{% block page_script %}<script type="module" src="{{ asset('/static/js/app-job.js') }}"></script>
+{%- if publish_ui is defined and publish_ui(request) %}
+<script type="module" src="{{ asset('/static/js/app-publish.js') }}"></script>
+{%- endif %}{% endblock %}
 
 {% block app %}
 <section data-track-section="app-job" aria-labelledby="job-title" data-job="{{ job_id }}">

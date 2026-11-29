@@ -460,7 +460,10 @@ def export_account(db: Session, user: User) -> dict:
     def rows(q, fields):
         return [{f: _jsonable(getattr(r, f)) for f in fields} for r in q]
 
+    from ..publish import service as publish_service
+
     return {
+        **publish_service.export_rows(db, user.id),
         "exported_at": utcnow().isoformat(),
         "user": public_user(db, user),
         "sessions": rows(db.query(AuthSession).filter(AuthSession.user_id == user.id),
@@ -495,6 +498,9 @@ def delete_account(db: Session, user: User) -> None:
 
     now = utcnow()
     job_service.purge_user_content(db, user)
+    from ..publish import service as publish_service
+
+    publish_service.forget_user(db, user.id)  # revoke and wipe social tokens, cancel waiting posts
     sess_mod.revoke_all(db, user.id, reason="account_deleted")
     db.execute(update(ApiKey).where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).values(revoked_at=now))
     db.query(TotpSecret).filter(TotpSecret.user_id == user.id).delete()
