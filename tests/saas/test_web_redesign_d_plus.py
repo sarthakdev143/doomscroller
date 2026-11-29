@@ -275,7 +275,9 @@ def test_the_nasa_packages_match_the_pipeline_manifests():
     dirs = _footage_dirs()
     if not dirs:
         pytest.skip("the showcase manifests are not on this machine")
-    titles = {s["id"]: s["title"] for s in json.loads(SHORTS_CFG.read_text(encoding="utf-8"))["shorts"]}
+    # The NASA Shorts' own config: shorts.json is whatever the page ships (the MrBeast Shorts replaced them).
+    nasa_cfg = SHORTS_CFG.with_name("shorts_nasa.json")
+    titles = {s["id"]: s["title"] for s in json.loads(nasa_cfg.read_text(encoding="utf-8"))["shorts"]}
     for sid, entry in _exporter().NASA_SHORTS.items():
         manifest = dirs[0] / entry["manifest"]
         m = json.loads(manifest.read_text(encoding="utf-8"))

@@ -3,9 +3,10 @@
     python scripts/showcase/rebuild_working_copy.py --source-id black_holes --src source.mp4 \
         --out-dir work/ --checks checks/ [--plan-only]
 
-Steps: plan the kept segments (snapping each cut to the nearest pause when ``snap_to_silence`` is set), cut and
-crop them into one near-lossless file named after the source's title (the clipper titles a local file from its
-name), then verify it: the duration, dark joins where the edit list expects them, and frame grabs for a person
+Steps: plan the kept segments (snapping each cut to the nearest pause when ``snap_to_silence`` is set, or, with
+``"snap": "quiet"``, to the quietest moment within ``snap_window`` seconds of it, for a soundtrack with a music bed),
+cut and crop them into one near-lossless file named after the source's title (the clipper titles a local file from
+its name), then verify it: the duration, dark joins where the edit list expects them, and frame grabs for a person
 to look at (first frames, every join, the last frame, both top corners and the bottom credit band).
 Exits non-zero when a check fails. Heavy work: run it on GitHub Actions, not the owner's laptop.
 """
@@ -17,11 +18,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import (duration, ffmpeg, frame_luma, github_output, label, probe, silences, stamp,  # noqa: E402
-                     write_json)
+from _common import (duration, ffmpeg, frame_luma, github_output, label, probe, quiet_point, silences,  # noqa: E402
+                     stamp, write_json)
 
 EDL = Path(__file__).resolve().parent / "edit_decision_list.json"
 SNAP_TOLERANCE_SEC = 1.5
+QUIET_DIP_DB = 4.0  # a "quiet" snap must land this far under the level around it, or the cut is on sound
 DARK_LUMA_MAX = 40.0  # 8-bit mean luma; limited-range black is 16
 
 
@@ -54,6 +56,29 @@ def plan_segments(src_doc: dict, src_path: Path, snap_to_silence: bool | None = 
         for start, end in segments:
             snapped.append((snap(start), snap(end)))
         segments = snapped
+    snaps = []
+    if src_doc.get("snap") == "quiet" and snap_to_silence is not False:
+        window = float(src_doc.get("snap_window", 0.35))
+        total = duration(src_path)
+        audio = int(src_doc.get("audio_stream", 0))
+
+        def quiet(t: float, seg: dict, edge: str) -> float:
+            if t <= 0.05 or t >= total - 0.05:
+                return t
+            if edge in (seg.get("no_snap") or []):
+                # Loud music under a real gap between two sentences (the transcript's own word times show it): the
+                # cut stays where the edit list puts it, in the middle of that gap. The reason is in the edit list.
+                snaps.append({"planned": t, "at": t, "kept": seg.get("no_snap_why", "")})
+                return t
+            q = quiet_point(src_path, t - window, t + window, audio_stream=audio)
+            snaps.append({"planned": t, "at": q["at"], "db": q["db"], "around_db": q["median_db"]})
+            if q["db"] is None or q["median_db"] is None or q["db"] > q["median_db"] - QUIET_DIP_DB:
+                raise ValueError(f"no pause within {window}s of cut point {t:.2f}s (quietest {q['db']} dB against "
+                                 f"{q['median_db']} dB around it); fix the edit list")
+            return q["at"]
+
+        segments = [(quiet(start, seg, "start"), quiet(end, seg, "end"))
+                    for (start, end), seg in zip(segments, src_doc["segments"])]
     for start, end in segments:
         if end <= start:
             raise ValueError(f"empty segment {start}-{end}")
@@ -64,7 +89,7 @@ def plan_segments(src_doc: dict, src_path: Path, snap_to_silence: bool | None = 
         work += end - start
         if i < len(segments) - 1:
             joins.append(round(work, 3))
-    return {"segments": table, "joins": joins, "planned_duration": round(work, 3),
+    return {"segments": table, "joins": joins, "planned_duration": round(work, 3), "snaps": snaps,
             "work_to_orig": "orig = work + offset of the segment whose [work_start, work_end) holds work"}
 
 
@@ -103,11 +128,20 @@ def build(src_doc: dict, src_path: Path, plan: dict, out: Path) -> None:
     if output and (int(output["w"]) % 2 or int(output["h"]) % 2):
         raise SystemExit("output size must be even")
     parts, labels = [], []
+    # Over a music bed a join is never silent, so a hard audio cut clicks; a few ms of fade either side of each join
+    # removes the click without changing any timing (the edit list's join_fade_ms; none for narration-only sources).
+    fade = float(src_doc.get("join_fade_ms") or 0) / 1000
+    last = len(plan["segments"]) - 1
     for i, seg in enumerate(plan["segments"]):
         a, b = seg["orig_start"], seg["orig_end"]
         extra = _segment_filters(src_doc["segments"][i], width, height, output)
         parts.append(f"[0:v]trim=start={a}:end={b},setpts=PTS-STARTPTS{extra}[v{i}]")
-        parts.append(f"[0:a:{audio}]atrim=start={a}:end={b},asetpts=PTS-STARTPTS[a{i}]")
+        afades = ""
+        if fade and i > 0:
+            afades += f",afade=t=in:st=0:d={fade}"
+        if fade and i < last:
+            afades += f",afade=t=out:st={max(0.0, b - a - fade):.3f}:d={fade}"
+        parts.append(f"[0:a:{audio}]atrim=start={a}:end={b},asetpts=PTS-STARTPTS{afades}[a{i}]")
         labels.append(f"[v{i}][a{i}]")
     graph = ";".join(parts) + ";" + "".join(labels) + f"concat=n={len(labels)}:v=1:a=1[v][a]"
     crop = src_doc.get("crop")
@@ -171,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     build(src_doc, src_path, plan, work)
     report: dict = {"working_copy": work.name, "plan": plan, "problems": []}
     actual = duration(work)
-    expected = src_doc.get("expected_duration") or plan["planned_duration"]
+    # A snapped plan moves its cuts, so the plan's own length is what the file must match.
+    expected = plan["planned_duration"] if plan["snaps"] else (src_doc.get("expected_duration")
+                                                               or plan["planned_duration"])
     report["duration"] = {"actual": round(actual, 3), "expected": expected}
     if abs(actual - float(expected)) > 0.15:
         report["problems"].append(f"duration {actual:.3f}s, expected {expected}s")

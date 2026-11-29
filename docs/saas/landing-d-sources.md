@@ -8,6 +8,11 @@ The direction D footage comes from two public NASA videos, cut by this product's
   inside the footage", and "Black Holes: cut results".
 - Source 2, "Eye on Neptune" (`eye_on_neptune`): "Source 2: Eye on Neptune" (vetting evidence, edits, credits).
 - The NASA licence decision ("Licence decision") covers both.
+- Source 3, "$1 vs $500,000 Plane Ticket!" by MrBeast (`mrbeast_plane`): **dropped** (the only copy is a Japanese
+  dub). "Source 3" keeps the permission, the private-source rules and its runs.
+- Source 4, "Drive Around Earth In Lamborghini, Keep It!" by MrBeast (`mrbeast_6c`): "Source 4" (window, edits, cut
+  results). The MrBeast sources are not NASA material: none of the NASA rules apply to them, and their own rules are
+  stricter about where the file may go.
 
 ## Source
 
@@ -252,6 +257,184 @@ The working-copy times above are measured from the original's credit bands; re-r
   across the video.
 - Caption detector: the source has no burned-in speech captions in the kept ranges (only credits and year labels),
   so the driver keeps our captions if the detector misfires; its real verdict is logged.
+
+## Source 3: MrBeast, "$1 vs $500,000 Plane Ticket!" (`mrbeast_plane`)
+
+| | |
+|---|---|
+| Video | https://www.youtube.com/watch?v=1WEAJ-DFkHE, channel MrBeast (`UCX6OQ3DkcsbYNE6H8uQQuVA`), published 2023-04-01. Found with a yt-dlp metadata search. |
+| File used | The owner's own copy: 1280x720, 631.01 s (the YouTube listing says 630.94 s), 90,636,907 bytes, sha256 `514aebbba45ae4b91a72d9a5c3c1d631e8a62b514b5e0b6eb347b144ec998e59` (pinned; the job fails on any mismatch). |
+| Permission | **used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email.** Nothing from the email is in this repository. |
+| Credit (placeholder) | "Footage: MrBeast, used with permission", until the owner gives the wording from the email. It goes on the page beside the footage, not into the pixels: the Shorts carry no burned-in credit, so a change of wording needs no re-cut. |
+| Scope | The landing website only. |
+
+### The source never becomes public
+
+The repository is public, and so are its Actions artifacts, releases and logs. So:
+
+- The job never downloads from YouTube. A GitHub runner got YouTube's bot check (run 46182190727: "Sign in to
+  confirm you're not a bot", before any format was listed), and the owner chose his own copy instead.
+- That copy is stored **encrypted** as the asset `mrbeast_plane.mp4.enc` (90,636,928 bytes) of this repository's
+  release `showcase-src-mrbeast`: `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt`, with the key in the
+  repository secret `SHOWCASE_SOURCE_KEY`. The asset is public but useless without the key. The job downloads it
+  with `gh release download`, checks its size, decrypts it in a step that is the only one to see the key, and checks
+  the plaintext's sha256 and size.
+- The decrypted file is never uploaded, committed or cached, and neither is the working copy, the transcript or the
+  job's own log. The artifact holds only finished Shorts, posters, contact sheets and JSON (manifests, the judge's
+  evidence, a sentence outline that keeps only each sentence's first words). The scrub step's media gate deletes any
+  video or audio file longer than a clip (`--max-media-seconds`) before upload.
+- The landing film's stills follow the same rules: for this source the atlases and the decks' faces are made and
+  rendered in one job, and only the rendered stills are uploaded (no `film-inputs` artifact).
+- Shorts, stills and caption text are never committed; reviewed copies go only to the owner's gitignored
+  `content/site-previews/D/`.
+
+### What was changed before cutting (working copy)
+
+No compliance crop: the permission covers the picture as it is. Only sponsor reads and channel housekeeping are cut.
+The video has no sponsor read (checked against its YouTube captions; SponsorBlock lists none either). Times are
+original seconds, estimated from the caption cue times. The soundtrack has a music bed, so it is never silent: the
+rebuild (`"snap": "quiet"`) moves each cut to the quietest moment within 0.35 s and refuses a cut with no dip of
+4 dB under the level around it. The cut run's `checks/plan.json` records where each cut landed; those numbers are
+then pinned in the edit list, so the landing film rebuilds the same copy. A 30 ms audio fade either side of each join
+keeps the music from clicking.
+
+| Original (before snapping) | Treatment | Why |
+|---|---|---|
+| 66.55-74.15 | cut | "And if you guys think this is crazy, wait until later in the video when we have the world's most expensive plane ticket on the planet." and the pilot's reply: a teaser for the long video, which is wrong in a Short |
+| 143.85-145.95 | cut | "This isn't Feastables chocolate. I want a refund.": a plug for the creator's own chocolate brand (SponsorBlock: selfpromo 143.82-145.89) |
+| 615.3-631.01 | cut | "So, if you wanna fly on the most expensive jet ... subscribe." (SponsorBlock: interaction 615.34-620.74) and the outro (620.51-630.94) |
+
+SponsorBlock's rows had no votes, so they were only hints; the boundaries come from the captions and the audio.
+
+Cut options: 8 clips asked, at most 45 s each, memes off, music off, no watermark, no brand. B-roll is off for this
+source: the people on the planes are the picture, and a stock cutaway would replace them. The burned-in caption
+detector is overridden (logged, not obeyed): the video's on-screen text is price tags and titles, not speech captions.
+
+### Runs so far
+
+| Run | What happened |
+|---|---|
+| 46182190727 | YouTube's bot check refused the runner ("Sign in to confirm you're not a bot"). Nothing downloaded. The owner then chose his own encrypted copy. |
+| 46234309020 | "bad decrypt". The key file was written with a CRLF line and `openssl -pass file:` kept the carriage return; the secret holds the key without it. `scripts/showcase/decrypt_source.sh` now tries that form (and a stripped, BOM-prefixed or BOM-less one) and keeps a result only when its sha256 and size match. |
+| 46234618796 | Decrypted and verified. The quiet snaps found 10-20 dB dips at every cut (66.21, 74.375, 144.15, 145.99, 615.395). The cut returned no clips: the copy's only audio stream (tagged `und`) is a **Japanese dub**, so the clipper heard Japanese and skipped its speech path. No Shorts were made. |
+| 46237181657 | `scripts/showcase/language_check.py` (three 25 s samples through the pipeline's own speech-to-text, before any clip is cut) heard Japanese, Japanese, Japanese and stopped the job. The NASA black_holes copy, as the control, heard English three times. |
+
+The release asset is being replaced with the English original; the edit list takes its new sha256, size and
+encrypted size, and the cut runs again from there.
+
+## Source 4: MrBeast, "Drive Around Earth In Lamborghini, Keep It!" (`mrbeast_6c`)
+
+| | |
+|---|---|
+| Video | https://www.youtube.com/watch?v=6C-xmYnZ_Rc, channel MrBeast (`UCX6OQ3DkcsbYNE6H8uQQuVA`), published 2026-11-28, 2979 s. Chosen by the owner after `mrbeast_plane` was dropped. |
+| File used | The owner's own copy: 1280x720, audio tagged `eng`, 2979.09 s, 438,634,686 bytes, sha256 `0d4a331c0e1f9fb9f46be26ce3667c8ba32464c2b378d7002bf7d477adda0629` (pinned). Encrypted as `mrbeast_6C-xmYnZ_Rc.mp4.enc` (438,634,704 bytes) on the release `showcase-src-mrbeast`, same key and parameters as Source 3. |
+| Permission, credit, private-source rules | As Source 3: written permission from MrBeast's team (on file with the owner), credit wording TBD, placeholder "Footage: MrBeast, used with permission"; never uploaded, committed or cached. |
+
+### The working window (original seconds)
+
+The video runs 50 minutes, so the working copy is an 11.6-minute window (695.39 s): the $100,000 briefcase run across
+the USA and Monica's injury, chosen from the owner's own transcript (never committed). The cut points were snapped to
+the quietest moment within 0.35 s on the runner (run 46242384501) and are now pinned as literal numbers; two that sit
+in the middle of transcript gaps under loud music (720.84, and the first window's 1132.2) kept their positions.
+
+| Original | Treatment | Why |
+|---|---|---|
+| 0-507.77 | not used | the Europe leg; the opening teaser ("... at the end of this video"); the Beast Games season 3 date plug (373-379) |
+| 507.77-592.405 | kept | Jimmy's offer and the grocery store 10,000-calorie challenge, to its "$10,000." |
+| 592.405-602.31 | cut | "take a picture of the map and throw it into Gemini and ask it to plot a short route" and the answer: a product placement for Google's Gemini |
+| 602.31-720.84 | kept | the couple's talk in the car, the drive to Chicago |
+| 720.84-792.935 | cut | the Starbucks scene: a brand integration with a sponsor read (its Cannonball drink, "order from Starbucks right now") |
+| 792.935-845.705 | kept | the ring store and the practice proposal (the jeweller is named once, in passing) |
+| 845.705-858.925 | cut | the return to Starbucks ("Your shift is over") |
+| 858.925-1253.195 | kept | the stadium baseball catch, the state trooper stop, the Texas bull ride, Las Vegas, Santa Monica, shipping the car to China, Monica's broken fibula |
+| 1253.195-1262.14 | cut | "Well, I did say at the start of the video that ..." (a line about the long video) |
+| 1262.14-1307.325 | kept | "And I think we should probably give them space ..." to "I'll pretend like I am." |
+| 1307.325-2979.09 | not used | the rest of the trip, the MrBeast Lab toys ad (2546-2553), the Whatnot ad (2681-2701) and the proposal finale |
+
+Cut options: 8 clips asked, at most 45 s, memes, music and B-roll off, no watermark, caption detector overridden (it
+said False on both runs, so the override changed nothing). The language gate heard English in all three samples.
+
+### mrbeast_6c: cut results
+
+Two cuts: run 46239937891 (the pipeline before the 7fe4174 fixes, the first 9-minute window) gave 4 clips, run
+46242384501 (merged pipeline, the window above, `CLIP_AI_API_VISION_EFFORT=none`) gave 6. Every clip was judged from
+the judge's contact sheet, caption grabs, first and last seconds, beat grabs, sentence checks and black/flash scan.
+
+| Clip | Title | Decision | Why |
+|---|---|---|---|
+| 46239937891 `clip_03_473_518` | Mechanical Bull Ride Wins $10,000 | **Keep, with faults** (39.1 s) | the whole arc (the bull, the countdown, the ride, the $10,000); whole sentences; faces framed; no black or flash frames. Faults: its captions and the owner's transcript disagree three times ("At this point, y'all got to" / "One of y'all gotta"; "Come on" / "Hold on"; "I can't look" / "I can't work"), a listen decides; one grab of 8 shows the caption a word ahead (cut before the Whisper timing fix) |
+| 46242384501 `clip_01_42_84` | Eating 10,000 Calories for a $10,000 Reward | **Keep, with faults** (36.2 s) | set-up, eating, final bite, "$10,000!"; whole sentences; captions on the word in all 8 grabs; faces framed. Faults: caption "I'm having a smoothie is about 5,000 calories" where two transcripts have "I can make a smoothie, it's"; the last ~2.5 s hold a frozen frame of the next scene, because the 0.45 s end-hold ran past the working-copy join (the Gemini cut; music only, no speech) |
+| 46242384501 `clip_04_579_610` | Shipping the Lamborghini to China | **Keep, clean** (24.8 s) | from "the challenge of driving across America has finally come to a close" to "I'm excited to see China."; card LAMBO TO CHINA is said; captions match the owner's transcript word for word and sit on the word in all 8 grabs; faces framed |
+| 46239937891 `clip_01_51_90` | Eating 10,000 Calories ... | Reject | ends on the Gemini placement (captioned "Jim and I"), a topic change after the payoff |
+| 46239937891 `clip_02_302_337` | Catching Baseballs ... | Reject | set-up with no payoff; caption "a couple dits" for "dents" |
+| 46239937891 `clip_04_264_296` | Grand Canyon Arrival ... | Reject | ends mid-sentence on "It"; spans the Starbucks join; the title does not match the clip |
+| 46242384501 `clip_02_292_327` | Baseball Catch Challenge ... | Reject | mis-captions ("a couple deaths", "I Pull in three hit the ground"); no payoff; brightness jumps at 12.4 and 13.2 s |
+| 46242384501 `clip_03_467_482` | Mechanical Bull 10-Second ... | Reject | set-up only; the first run's bull clip has the whole arc |
+| 46242384501 `clip_05_615_631` | Injury Halts the Road Trip | Reject | caption "lead this challenge" where she says "leave"; a contestant crying in a hospital bed is the wrong tone for a product page |
+| 46242384501 `clip_06_0_25` | Map to $100,000 Across the USA | Reject | "that plane" has no antecedent (the edit dropped its introduction); set-up only |
+
+The kept Shorts are in the owner's `content/site-previews/D/mrbeast-shorts/` (never committed). Every clip's captions
+come from Groq's Whisper. The kept clips' captions were diffed against the owner's own transcript (Deepgram, never
+committed): the shipping clip matches; the other two disagree where listed, and a listen decides. A clean fix is the
+product's editor (correct the words, re-render from the manifest), which needs each clip's source excerpt, made only on
+the runner: a small job would rebuild it from the pinned working copy. That, or another cut, is the owner's call. Background brand signage (stadium boards, the Cardinals' uniforms) and other people (contestants,
+a state trooper, rodeo staff) appear as they do in MrBeast's video; the permission is for his video as published.
+
+### mrbeast_6c: the second round (three clean Shorts)
+
+The owner's review of round one found two real faults, and both were fixed at the root.
+
+**The held ending.** The grocery Short closed on a frozen frame of the next scene: its last kept stretch ended at a
+working-copy join (the Gemini cut), and the renderer's 0.45 s run-on past the last word, plus the frame held under the
+ending sting, came from across it. The pipeline now stops the run-on at the next word and at the first hard cut after
+the last word, found frame by frame (`app.clipper.render.hold_stops`, `with_end_hold`), and shortens a last segment
+whose own tail crosses a cut, so the held frame is always the clip's own. A customer clip cut from a stretch that ends
+where the edit removed something can no longer close on what was removed. Tests: `tests/test_clipper_end_hold.py`
+(the reported numbers) and a slow render of navy-then-yellow footage (`tests/test_clipper_render.py`). The judge now
+counts the hold when it checks joins, and reports any hard cut after a clip's last caption (`ending_cut`).
+
+**Captions, by evidence.** The refine job (`scripts/showcase/refine.py`, `refine.json`, on the decrypted source) sends
+what each kept clip says to two transcribers that did not write its captions (Deepgram on the excerpt, Whisper
+large-v3) and aligns both with the captions. A word changed only where two independent sources agreed against it,
+then the clip was rendered again through the product's own editor (`app.clipper.editor.rerender_clip`), with the
+fixed held ending.
+
+| Short | Result | Evidence and changes |
+|---|---|---|
+| grocery, `clip_01_42_84` (re-rendered in run 46256324015) | **clean** | run 46255363549: "I'm having" -> "I can make" (both engines); "is" -> "it's" (Deepgram, the owner's transcript and run 46239937891's transcript; Whisper large-v3 heard "that's"). The ending now holds its own shot. Kept: "Mmm." and "Oh," (both engines omit these interjections; the editor cannot delete a caption word) |
+| shipping, `clip_04_579_610` (run 46242384501) | **clean** | run 46255363549: no two sources agree against any word |
+| trooper stop, `clip_04_126_152` (cut from `mrbeast_6c_b` in run 46256781695, re-rendered in run 46260272131) | **clean** | run 46259310082: "go ahead and step back" ("and" heard by both engines and the owner's transcript; the editor cannot insert a word, so "ahead" carries it); "He said something." -> "He said so." (Whisper large-v3 and the owner's transcript) |
+| bull ride, `clip_03_473_518` | **dropped** | no two sources agree on any alternative for its disputed words, both engines hear "ball" where the picture is a mechanical bull, and the ride's captions are confirmed by neither (crowd noise): they cannot be verified |
+
+`mrbeast_6c_b` is a second window of the same file (858.975-1034.1 s: Chicago, the stadium catch, the drive into
+Texas and the state trooper stop), cut with Deepgram, the product's default speech-to-text, for the third Short. Its
+end, and two of `mrbeast_6c`'s cuts, sit in transcript gaps under loud music, where the quiet snap finds no dip; they
+keep their transcript positions (`no_snap`, with the measurement in the edit list).
+
+### mrbeast_6c: landing film (stills approved by the owner on 2026-11-29; full film rendered)
+
+Run 46249920083 (`scripts/landing_film/film_mrbeast.json`, written by `config_from_cut.py` from run 46242384501):
+stills only, in one job that decrypted the source (sha256 verified), prepped and rendered both cameras, and uploaded
+only the rendered frames (`frames-private`) and the review sheets (`film-review`). The strip is working-copy
+25.355-650.24 s; the four blades fall on the grocery and shipping clips' own edges, and the decks show those two
+kept Shorts. Tile counts per piece are the approved film's (6/8/3/5/9), so camera, blades and decks land where they
+did; the stretch between the two clips (495 s) is compressed into the three middle tiles.
+
+The footage measures 0.229 mean linear luminance against the NASA footage's 0.069, so the screens' light was
+scaled to emit 1.26 (from 2.3) by the square-root rule, with footage saturation 0.8 so the blade stays the one red.
+A desk bracket at emit x0.6 and x1.5 on frames 128 and 159 is in the same review. Copies (never committed):
+`content/site-previews/D/mrbeast-stills/` (`contact.jpg` sets every still beside the approved full run 46145120281
+at the same beat).
+
+**Shipped (2026-11-29).** The owner approved those stills, at that light. The full film was rendered by run 46256694862
+(32 chunk jobs, each decrypting the source and prepping only its own frames; no atlas or face left a runner) and
+encoded as the NASA film was (desk: critical pack 2.11 MB, all frames 5.65 MB at WebP q86; phone: 1.54 / 4.01 MB).
+The three clean Shorts were web-encoded by run 46260729346 (4.55 MB together). Both replace the NASA media in
+`saas/web/static/media/d/`. `film.json` carries the credit ("Footage: MrBeast, used with permission.", until the
+owner gives the wording from the email), the three stills' descriptions and the source; `shorts.json` carries each
+Short's description, hashtags and index in its own job, and the grocery Short's `handoff_s` (4.09 s, its own clock at
+the frame deck 0 shows when the film ends). `scripts/landing_film/shorts.json` is the page's Shorts (the MrBeast
+three); the NASA three are kept in `shorts_nasa.json`, and `film.json` (the NASA film's config) points at it.
 
 ## Open items
 

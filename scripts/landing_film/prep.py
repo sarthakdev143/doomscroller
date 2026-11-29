@@ -5,16 +5,22 @@
 Assets for this project's own website only (never customer work). Runs on GitHub Actions
 (.github/workflows/landing-film.yml), not the owner's laptop.
 
-1. Rebuilds the black_holes working copy from scripts/showcase/edit_decision_list.json (its kept segments, then its
-   crop), scaled down: the film needs tile textures, not the full picture.
-2. Lays the strip out (cells.json): each sentence of film.json is split into cells of about `cell_seconds`, so every
-   sentence boundary falls in a gap between two tiles and the four cuts can part the strip cleanly.
+1. Rebuilds the config's source's working copy from scripts/showcase/edit_decision_list.json (its kept segments,
+   then its crop), scaled down: the film needs tile textures, not the full picture. A config's ``window`` (working
+   copy seconds) takes the strip from part of a long copy; the strip's own clock starts at the window's start.
+2. Lays the strip out (cells.json, layout.cells_from): every sentence boundary the strip uses falls in a gap between
+   two tiles, and the four cuts can part the strip cleanly.
 3. Writes one atlas per film frame (atlas/a0001.jpg ...): every tile's picture at that frame. Each tile plays its
    own seconds of the source, slowed to last the whole film, so the footage moves whenever the film does and a
    tile's picture is a pure function of the frame (any frame range renders identically alone).
 4. Writes each kept clip's vertical face (faces/c0/v0001.jpg ...): the 9:16 framed layout the clipper renders
    (the source at full width over a zoomed, dimmed copy of itself), without captions, for the upright decks.
 5. Logs where every cut sits against the audio's silences and NASA's .srt, for a person to check.
+6. Measures the footage's mean linear luminance over the atlases it wrote (cells.json "footage"): film.py can match
+   the screens' light to the approved film's, so bright footage does not light up the near-black stage.
+
+A private source (``private_source`` in the edit list) is prepped and rendered in the same job: nothing written here
+may be uploaded for it (.github/workflows/landing-film.yml).
 """
 from __future__ import annotations
 
@@ -57,6 +63,22 @@ def build_working_copy(src: Path, doc: dict, out: Path, size: str) -> None:
     graph += f";[v]{crop}scale={w}:{h}:flags=lanczos,fps=30,format=yuv420p[vc]"
     run(["ffmpeg", "-hide_banner", "-y", "-i", str(src), "-filter_complex", graph, "-map", "[vc]", "-an",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", str(out)])
+
+
+def _linear(v: int) -> float:
+    c = v / 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+_LIN = [_linear(v) for v in range(256)]
+
+
+def mean_linear_luminance(img: Image.Image) -> float:
+    """Mean Rec.709 luminance of an sRGB image in linear light, exactly, from its channel histograms."""
+    hist = img.convert("RGB").histogram()
+    n = img.width * img.height
+    means = [sum(h * _LIN[v] for v, h in enumerate(hist[c * 256:(c + 1) * 256])) / n for c in range(3)]
+    return 0.2126 * means[0] + 0.7152 * means[1] + 0.0722 * means[2]
 
 
 def duration(path: Path) -> float:
@@ -127,7 +149,7 @@ def to_orig(doc: dict, t: float) -> float:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--src", required=True, help="the NASA original (sha256 checked by the workflow)")
+    ap.add_argument("--src", required=True, help="the source original (sha256 checked by the workflow)")
     ap.add_argument("--srt", default="", help="NASA's captions, for the cut report only")
     ap.add_argument("--out", required=True)
     ap.add_argument("--config", default=str(CONFIG))
@@ -145,15 +167,20 @@ def main(argv: list[str] | None = None) -> int:
     F = cfg["film"]["frames"]
     face_from = cfg["film"]["face_from"]
 
-    # 1. working copy
+    # 1. working copy, and the window of it the strip shows (strip time 0 = working-copy time w0)
     work = out / "work.mp4"
     build_working_copy(src, doc, work, "1024x576")
     got = duration(work)
     print(f"working copy: {got:.2f} s (edit list expects {doc['expected_duration']})", flush=True)
     if abs(got - doc["expected_duration"]) > 0.25:
         raise SystemExit("working copy duration differs from the edit list")
-    if abs(got - cfg["duration"]) > 0.25:
-        raise SystemExit("film.json duration differs from the working copy")
+    w0, w1 = (float(x) for x in cfg.get("window") or (0.0, got))
+    if not (0.0 <= w0 < w1 <= got + 0.25):
+        raise SystemExit(f"window {w0}-{w1} does not fit the {got:.2f} s working copy")
+    if abs((w1 - w0) - cfg["duration"]) > 0.25:
+        raise SystemExit("the config's duration differs from its window of the working copy")
+    if w0 or cfg.get("window"):
+        print(f"strip window: working copy {w0:.3f}-{w1:.3f} s", flush=True)
 
     # 2. the strip
     cells = cells_from(cfg)
@@ -168,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 3. atlases
     frames_dir = out / "_frames"
-    n = decode(work, frames_dir, args.tile)
+    n = decode(work, frames_dir, args.tile, start=w0, length=(w1 - w0) if cfg.get("window") else None)
     cache: dict[int, Image.Image] = {}
 
     def frame_at(t: float) -> Image.Image:
@@ -182,6 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     atlas_dir = out / "atlas"
     atlas_dir.mkdir(exist_ok=True)
     wanted = [int(x) for x in args.frames.split(",") if x] or list(range(1, F + 1))
+    lum = []
     for f in wanted:
         u = (f - 1) / (F - 1)
         atlas = Image.new("RGB", (COLS * tw, rows * th))
@@ -189,22 +217,27 @@ def main(argv: list[str] | None = None) -> int:
             t = c["a"] + (c["b"] - c["a"]) * (0.02 + 0.96 * u)
             atlas.paste(frame_at(t), ((c["i"] % COLS) * tw, (c["i"] // COLS) * th))
         atlas.save(atlas_dir / f"a{f:04d}.jpg", quality=90)
+        if len(wanted) <= 32 or f % 8 == 1:
+            lum.append(mean_linear_luminance(atlas.crop((0, 0, COLS * tw, (len(cells) - 1) // COLS * th + th))))
     print(f"atlases: {len(wanted)} at {COLS * tw}x{rows * th}", flush=True)
+    layout["footage"] = {"mean_linear": round(sum(lum) / len(lum), 5) if lum else None, "atlases_measured": len(lum)}
+    (out / "cells.json").write_text(json.dumps(layout, indent=1), encoding="utf-8")
+    print(f"footage: mean linear luminance {layout['footage']['mean_linear']} over {len(lum)} atlases", flush=True)
 
     # 4. faces
     fw, fh = (int(x) for x in args.face.split("x"))
     for ci, clip in enumerate(cfg["clips"]):
-        w0, w1 = clip["face"]
+        f0, f1 = clip["face"]
         folder = out / f"_face{ci}"
-        m = decode(work, folder, "1024x576", start=w0, length=w1 - w0 + 0.1)
+        m = decode(work, folder, "1024x576", start=w0 + f0, length=f1 - f0 + 0.1)
         face_dir = out / "faces" / f"c{ci}"
         face_dir.mkdir(parents=True, exist_ok=True)
         count = F - face_from + 1
         for j in range(count):
-            k = min(m, 1 + round(j / max(1, count - 1) * (w1 - w0) * 30))
+            k = min(m, 1 + round(j / max(1, count - 1) * (f1 - f0) * 30))
             framed(Image.open(folder / f"w{k:05d}.jpg").convert("RGB"), fw, fh).save(
                 face_dir / f"v{j + 1:04d}.jpg", quality=90)
-        print(f"face {ci} ({clip['id']}): {count} frames from {w0}-{w1} s", flush=True)
+        print(f"face {ci} ({clip['id']}): {count} frames from strip {f0}-{f1} s", flush=True)
 
     # 5. the cut report
     stream = int(doc.get("audio_stream", 0))
@@ -213,8 +246,11 @@ def main(argv: list[str] | None = None) -> int:
     for at, is_cut in cfg["bounds"]:
         if not is_cut:
             continue
-        o = to_orig(doc, at)
+        o = to_orig(doc, w0 + at)
         inside = [s for s in quiet if s[0] - 0.1 <= o <= s[1]]
+        if not quiet:  # a music bed never falls to -45 dB; the showcase rebuild placed these cuts by level
+            print(f"cut {at:7.2f} s (original {o:7.2f}): no -45 dB silence anywhere (music bed)", flush=True)
+            continue
         near = min(quiet, key=lambda s: min(abs(o - s[0]), abs(o - s[1])))
         cue = next((c for c in cues if c[0] <= o <= c[1] + 0.3), None)
         print(f"cut {at:7.2f} s (original {o:7.2f}): "

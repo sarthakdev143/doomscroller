@@ -190,6 +190,8 @@ def test_the_home_page_never_ships_footage_without_its_words(tmp_path, monkeypat
     film = json.loads((MEDIA / "film.json").read_text(encoding="utf-8"))
     for cam in film["cams"].values():
         cam["packs"][0]["v"] = "0000000000"  # another film: no NASA words to fall back on
+    for key in ("credit", "alts", "source", "source_url"):
+        film.pop(key, None)  # and none of its own (encode.py writes them into a film's manifest)
     (media / "film.json").write_text(json.dumps(film), encoding="utf-8")
     (media / "shorts.json").write_text((MEDIA / "shorts.json").read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(exporter, "MEDIA_D", media)

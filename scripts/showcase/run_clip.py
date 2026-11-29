@@ -1,10 +1,12 @@
 """One showcase cutting run through the SaaS seam ``app.clipper.standalone.clip_to_directory``.
 
     python scripts/showcase/run_clip.py --src "work/Shedding Light on Black Holes.mp4" --run-dir run/ \
-        [--count 8] [--max-clip-seconds 45] [--caption-detector-override]
+        [--count 8] [--max-clip-seconds 45] [--caption-detector-override] [--no-broll]
 
 Fixed options for the website's showcase: memes off (Giphy content is third-party), music off, no watermark,
-no brand, framed layout, captions, B-roll and the CC0 sound pack on, English. Writes into ``--run-dir``:
+no brand, framed layout, captions, B-roll and the CC0 sound pack on, English. ``--no-broll`` (the edit list's
+``"broll": false``) is for a source whose own picture is the subject: a stock cutaway would replace the people the
+clip is about. Writes into ``--run-dir``:
 ``clips/`` (the pipeline's output), ``result.json`` or ``error.json``, ``transcript.json`` (the pipeline's own
 word timings, captured by wrapping the module-level ``transcribe``), ``already_captioned_verdict.json`` and
 ``run.log`` (INFO; httpx and friends at WARNING because a stock-footage key can travel in a URL). Keys come
@@ -33,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-clip-seconds", type=int, default=45)
     ap.add_argument("--caption-detector-override", action="store_true",
                     help="log subtitles.already_captioned's verdict but keep our word captions (see the edit list)")
+    ap.add_argument("--no-broll", action="store_true", help="no stock cutaways (the edit list's \"broll\": false)")
     args = ap.parse_args(argv)
 
     names = envload.load()
@@ -92,8 +95,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = standalone.clip_to_directory(
             str(Path(args.src).resolve()), run / "clips", count=args.count, language="en", layout="framed",
-            captions=True, broll=True, memes=False, sfx=True, music=False, max_clip_seconds=args.max_clip_seconds,
-            brand_name=None, watermark_text=None, on_stage=stage, cache_dir=run / "cache",
+            captions=True, broll=not args.no_broll, memes=False, sfx=True, music=False,
+            max_clip_seconds=args.max_clip_seconds, brand_name=None, watermark_text=None, on_stage=stage, cache_dir=run / "cache",
             shared_cache_dir=run / "shared_cache")
     except Exception as exc:
         info = {"type": type(exc).__name__, "code": getattr(exc, "code", None),

@@ -1,30 +1,49 @@
 {
  "_about": [
-  "The three approved Shorts shown in landing-D scenes 4-5: this product's own output (app.clipper, run by the showcase",
-  "workflow), web-encoded by .github/workflows/landing-film.yml (job 'shorts') into saas/web/static/media/d/. Assets for",
-  "this project's own website only. Each source is the showcase artifact's file, checked against the sha256 of the copy",
-  "the owner approved (content/site-previews/D/shorts/). Titles are the pipeline's own AI titles (result.json); credits",
-  "come from docs/saas/landing-d-sources.md for the working-copy range each clip covers. Yellow word captions are the",
-  "product's real caption style, burned in by the renderer: they are output, not page chrome."
+  "The three Shorts shown in landing-D scenes 4-5 with the MrBeast film (the page's Shorts; film_mrbeast.json's shorts_config): this product's",
+  "own output (app.clipper, run by the showcase workflow on the owner's copy, used with written permission from MrBeast's",
+  "team), web-encoded by .github/workflows/landing-film.yml (job 'shorts') into saas/web/static/media/d/. Each source is",
+  "the artifact's file, checked against the sha256 of the copy the owner has (content/site-previews/D/mrbeast-shorts/).",
+  "Titles and hooks are the pipeline's own; descriptions and hashtags come from each clip's manifest. Two were re-rendered",
+  "through the product's editor with evidence-backed caption fixes (scripts/showcase/refine.json). The first is the Short",
+  "deck 0 of the film grows into: handoff_s is its own clock at the frame the deck shows when the film ends."
  ],
  "size": "540x960",
  "budget_bytes": 5200000,
  "shorts": [
-  {"id": "clip_01_20_50", "run": "46085200172", "artifact": "showcase-black_holes", "path": "clips/clip_01_20_50.mp4",
-   "sha256": "8cf00a994357a25a12c9e9f5c5e6510c7b413e6de4840b6dca165e5d8b46e25a",
-   "poster": "clips/clip_01_20_50.jpg",
-   "title": "Myth Busted: Black Holes Emit Light", "hook": "Black holes aren't completely black",
-   "handoff_s": 2.6,
-   "credit": "NASA ScienceCasts, “Shedding Light on Black Holes” (2019). Image: Event Horizon Telescope Collaboration (CC BY 4.0); artist rendering: NASA/GSFC."},
-  {"id": "clip_02_64_85", "run": "46085200172", "artifact": "showcase-black_holes", "path": "clips/clip_02_64_85.mp4",
-   "sha256": "56650e17c917d7cb3b445f8e02fcfa2c23078ec7c1186ecc828a168fae3034ec",
-   "poster": "clips/clip_02_64_85.jpg",
-   "title": "How Close Can You Get to a Black Hole?", "hook": "You could orbit a black hole",
-   "credit": "NASA ScienceCasts, “Shedding Light on Black Holes” (2019). Artist rendering: NASA."},
-  {"id": "neptune_clip_01_0_29", "run": "46095409250", "artifact": "showcase-eye_on_neptune", "path": "clips/clip_01_0_29.mp4",
-   "sha256": "4d8a81172012e08676a4ee9b35576e309ebe3f93ca275e8b829689eef21e57a5",
-   "poster": "clips/clip_01_0_29.jpg",
-   "title": "Neptune's Monster Storms Revealed", "hook": "A dark vortex like Jupiter's",
-   "credit": "NASA ScienceCasts, “Eye on Neptune” (2019). Artist renderings and Voyager 2 images: NASA/JPL."}
+  {
+   "id": "mb_clip_01_42_84",
+   "run": "46256324015",
+   "artifact": "refine-mrbeast_6c",
+   "path": "clips/clip_01_42_84.mp4",
+   "sha256": "4f9366153444c05ebf8f79d5cb98da7506fa7d6b4e9d406dc1783ea2be85c884",
+   "poster": "clips/clip_01_42_84.jpg",
+   "title": "Eating 10,000 Calories for a $10,000 Reward",
+   "hook": "Can you eat 10,000 calories?",
+   "handoff_s": 4.09,
+   "credit": "Footage: MrBeast, used with permission."
+  },
+  {
+   "id": "mb_clip_04_579_610",
+   "run": "46242384501",
+   "artifact": "showcase-mrbeast_6c",
+   "path": "clips/clip_04_579_610.mp4",
+   "sha256": "87dca76099da003860165fba1fdd8911da90c67545173db1e08a808a7663b6ed",
+   "poster": "clips/clip_04_579_610.jpg",
+   "title": "Shipping the Lamborghini to China",
+   "hook": "Lamborghini heads to Asia",
+   "credit": "Footage: MrBeast, used with permission."
+  },
+  {
+   "id": "mb_clip_04_126_152",
+   "run": "46260272131",
+   "artifact": "refine-mrbeast_6c",
+   "path": "clips/clip_04_126_152.mp4",
+   "sha256": "ab0b9158245aab57f4c9f426eea28a29adb32b32b734dff792f42de8f58b94f7",
+   "poster": "clips/clip_04_126_152.jpg",
+   "title": "Getting Pulled Over in a Lamborghini",
+   "hook": "Officer spots our supercar",
+   "credit": "Footage: MrBeast, used with permission."
+  }
  ]
 }

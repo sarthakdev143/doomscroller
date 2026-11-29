@@ -2,16 +2,20 @@
 
     python scripts/landing_film/shorts.py --src downloaded/ --out web/
 
-Assets for this project's own website only. --src holds the showcase artifacts as `gh run download` leaves them
-(<artifact>/<path>); every source must match the sha256 of the copy the owner approved (shorts.json). The quality is the
-best that keeps all three within the budget. Writes the MP4s, JPEG posters and shorts.json (a manifest the page reads,
-with each file's content hash: /static/ is cached as immutable).
+Assets for this project's own website only. --src holds the showcase artifacts as `gh run download` leaves them,
+under <run>/<artifact>/<path> (two runs can share an artifact name) or <artifact>/<path>; every source must match the
+sha256 of the copy the owner approved (shorts.json). The quality is the best that keeps all three within the budget.
+Writes the MP4s, JPEG posters and shorts.json (a manifest the page reads, with each file's content hash: /static/ is
+cached as immutable). Each Short carries its publish package as the pipeline wrote it, from the clip's own manifest
+beside it in the artifact (or the config, where that manifest is gone): "description", "hashtags" and "idx" (its index
+in its own job, from clip_NN). A Short without them fails here: the exported page prints them.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +42,26 @@ def encode(src: Path, out: Path, w: int, h: int, crf: int) -> None:
                     "-movflags", "+faststart", str(out)], check=True)
 
 
+def located(src: Path, s: dict, rel: str) -> Path:
+    """A file of a Short's artifact: <run>/<artifact>/<rel> when the run has its own folder, else <artifact>/<rel>."""
+    keyed = src / str(s.get("run", "")) / s["artifact"] / rel
+    return keyed if keyed.is_file() else src / s["artifact"] / rel
+
+
+def package(src: Path, s: dict) -> dict:
+    """The Short's publish package: the pipeline's description and hashtags, and its index in its own job."""
+    stem = Path(s["path"]).stem
+    manifest = located(src, s, str(Path(s["path"]).with_name(f"{stem}_manifest.json")))
+    doc = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+    number = re.match(r"clip_(\d+)_", stem)
+    out = {"description": s.get("description") or doc.get("description") or "",
+           "hashtags": list(s.get("hashtags") or doc.get("hashtags") or []),
+           "idx": int(s["idx"]) if "idx" in s else (int(number.group(1)) - 1 if number else 0)}
+    if not out["description"].strip() or not out["hashtags"]:
+        raise SystemExit(f"{s['id']}: no description or hashtags (neither {manifest.name} nor shorts.json has them)")
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--src", required=True)
@@ -51,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sources = []
     for s in cfg["shorts"]:
-        f = src / s["artifact"] / s["path"]
+        f = located(src, s, s["path"])
         got = digest(f.read_bytes())
         if got != s["sha256"]:
             raise SystemExit(f"{s['id']}: sha256 {got[:16]} is not the approved file's {s['sha256'][:16]}")
@@ -72,12 +96,13 @@ def main(argv: list[str] | None = None) -> int:
     for s, f in sources:
         video = out / f"short-{s['id']}.mp4"
         poster = out / f"short-{s['id']}.jpg"
-        Image.open(src / s["artifact"] / s["poster"]).convert("RGB").resize((w, h), Image.LANCZOS).save(
+        Image.open(located(src, s, s["poster"])).convert("RGB").resize((w, h), Image.LANCZOS).save(
             poster, quality=82, optimize=True, progressive=True)
         manifest["shorts"].append({
             "id": s["id"], "file": video.name, "bytes": video.stat().st_size, "v": digest(video.read_bytes())[:10],
             "poster": poster.name, "poster_v": digest(poster.read_bytes())[:10], "duration": duration(video),
-            "title": s["title"], "hook": s["hook"], "credit": s["credit"], "handoff_s": s.get("handoff_s", 0.0)})
+            "title": s["title"], "hook": s["hook"], "credit": s["credit"], "handoff_s": s.get("handoff_s", 0.0),
+            **package(src, s)})
     (out / "shorts.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(manifest, indent=1, ensure_ascii=False), flush=True)
     return 0

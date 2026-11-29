@@ -1,0 +1,4 @@
+{
+ "_about": "Which film config a push to scripts/landing_film renders (a workflow_dispatch input overrides it), and optionally a mode (stills, full or shorts: shorts runs only the Shorts encode). film.json is the approved NASA film; film_mrbeast.json is the MrBeast film. Set it back to film.json when a private run is done.",
+ "config": "film.json"
+}
