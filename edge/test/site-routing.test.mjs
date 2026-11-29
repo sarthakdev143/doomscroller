@@ -222,6 +222,9 @@ describe("the marketing site on the real runtime", () => {
       ["GET", "https://preview-x.doomscroller-studio.pages.dev/?ref=abc23456", `${SITE}/?ref=abc23456`],
       ["GET", "https://bb290a74.doomscroller-studio.pages.dev/api/waitlist/me?code=abc23456", `${SITE}/api/waitlist/me?code=abc23456`],
       ["POST", "https://bb290a74.doomscroller-studio.pages.dev/api/waitlist", `${SITE}/api/waitlist`],
+      // The configured host with a trailing dot is the same project but another origin and Access hostname.
+      ["GET", "https://doomscroller-studio.pages.dev./waitlist-admin/", `${SITE}/waitlist-admin/`],
+      ["GET", "https://f8f8609a.doomscroller-studio.pages.dev../waitlist-admin/export.csv", `${SITE}/waitlist-admin/export.csv`],
     ]) {
       const auth = { Authorization: `Basic ${Buffer.from(`admin:${ADMIN_PASSWORD}`).toString("base64")}` };
       const r = await hosts.dispatchFetch(url, { method, redirect: "manual", headers: { ...BROWSER, ...auth },

@@ -138,10 +138,13 @@ export async function canonicalHost(context) {
   const url = new URL(request.url);
   const canon = canonicalOrigin(env);
   if (!canon || url.host === canon.host || LOCAL_HOSTS.has(url.hostname)) return context.next();
-  if (url.hostname.endsWith(`.${canon.hostname}`)) {
-    // A deployment's own address or a branch alias: same path and query on the configured address. 307 keeps the
-    // method (a form post then meets the waitlist's same-origin check there); never cached, the alias is not ours
-    // to pin. Nothing is challenged or answered here, so no Basic password is ever typed on a deployment host.
+  // "doomscroller-studio.pages.dev." (a trailing dot) reaches this same project, but it is another origin to a
+  // browser and another hostname to an Access application, so it is treated like an alias.
+  const host = url.hostname.replace(/\.+$/, "");
+  if (host === canon.hostname || host.endsWith(`.${canon.hostname}`)) {
+    // A deployment's own address, a branch alias or the dotted spelling: same path and query on the configured
+    // address. 307 keeps the method (a form post then meets the waitlist's same-origin check there); never cached,
+    // the alias is not ours to pin. Nothing is challenged or answered here, so no Basic password is ever typed there.
     return new Response(null, {
       status: 307,
       headers: { Location: `${canon.origin}${url.pathname}${url.search}`, "Cache-Control": "no-store" },

@@ -485,6 +485,8 @@ own that is not the live one. **Decided (2026-11-29) and built:**
 - The app origin's Function sends those pages to the same path and query on the marketing site (302), and answers
   `/api/waitlist*` with a 404 naming it. Nobody joins the wrong waitlist, and the site's own pages work there even
   when the laptop is off.
+- `/waitlist-admin` and everything under it, in any case or encoded spelling, is sent the same way (302 to the same
+  raw path and query on the site, never off it), so the dashboard opens from either address.
 - With `SAAS_SITE_URL` set (step 3), the app's `robots.txt` says `Disallow: /` and its `sitemap.xml` is a 404, so
   search engines index only the marketing site. Any marketing page the app still renders names the site as its
   canonical URL, and the site header and footer on the app's sign-in pages link to the site.
