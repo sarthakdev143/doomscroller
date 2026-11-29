@@ -213,6 +213,19 @@ def test_no_word_is_squeezed_to_nothing_against_the_end_of_the_window():
     assert fitted[-1].end <= 6.0 and fitted[-1].end - fitted[-1].start >= whisper_stt._MIN_WORD_SEC - 1e-9
 
 
+def test_a_word_whisper_timed_short_stays_short_and_never_runs_into_the_next():
+    """Review: the edge clamp gave every word under 50ms its minimum, even with no shift and no edge near it, so "a"
+    grew into "cat"."""
+    words = [Word("so", 1.00, 1.20), Word("a", 1.20, 1.23), Word("cat", 1.23, 1.50)]
+    assert whisper_stt.shifted(words, 0.0, lowest=0.0, highest=10.0) == words
+    fitted, shift = whisper_stt.align_to_speech(words, _mask(3, (1.0, 1.5)), end=3.0)
+    assert shift == 0.0 and fitted[1] == Word("a", 1.20, 1.23)
+    assert all(b.start >= a.end - 1e-9 for a, b in zip(fitted, fitted[1:]))
+    # Squeezed by the edge, a word gets its length back only up to the next word's start.
+    squeezed = whisper_stt.shifted([Word("x", 0.0, 0.2), Word("y", 0.21, 0.5)], -0.18, lowest=0.0, highest=5.0)
+    assert squeezed[0].end <= squeezed[1].start
+
+
 def test_an_edge_left_short_of_a_pause_moves_out_to_it_and_never_past_a_neighbour():
     active = _mask(6, (1.0, 2.0), (3.0, 4.0))
     # After a 0.25s shift: "one" ends 0.3s early, and "two" starts 0.2s late although Whisper had it 0.05s early.

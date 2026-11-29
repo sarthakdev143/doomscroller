@@ -441,7 +441,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   reply budget reasoning on every frame-ranking call and a no-speech source had no clips. An effort nobody chose for
   the model a call goes to (none set, or the vision model inheriting the text model's) steps down one level when the
   reply is cut off while reasoning ("" / medium -> low -> none), and every later call to that model starts there; a
-  model that refuses "none" is remembered and never sent it again. An effort the operator chose is never overridden.
+  model that refuses "none", or takes it and still reasons, stays at "low" and is never sent "none" again (pinning an
+  ignored "none" would pin the provider's default). An effort the operator chose is never overridden. On Groq, set
+  `CLIP_AI_API_VISION_EFFORT=none` for qwen3.8-27b to skip the one wasted call per process the step-down costs;
+  `docs/saas/CONTRACT.md` does not list this setting yet.
   A "request too large" on reply tokens alone (Groq's vision model: "OTPM: Limit 1000, Requested 2048") is fitted to
   half the limit (two calls a minute even when each is charged its whole budget) even under the usual 1024 floor, and
   remembered per endpoint and model; refused on every retry, it had switched stock footage off for the whole job. Only
