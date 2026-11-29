@@ -180,15 +180,16 @@ async function loadLedger(reset = false) {
       body.append(el("tr", {}, el("td", { colspan: "5", class: "muted", text: "Nothing yet. Purchases, jobs and returns show up here." })));
     }
     res.entries.forEach((e) => {
-      const what = el("td", {}, KIND[e.kind] || e.kind.replace(/_/g, " "));
+      const what = el("td", { class: "t-what" }, KIND[e.kind] || e.kind.replace(/_/g, " "));
       if (e.note) what.append(el("span", { class: "table__note", text: e.note }));
       if (e.job_id) what.append(" ", el("a", { href: `/app/jobs/${encodeURIComponent(e.job_id)}`, "data-track": "billing-ledger-job", class: "small", text: "Job" }));
       const free = [e.free_shorts ? `${signed(e.free_shorts)} Shorts` : "", e.free_minutes ? `${signed(e.free_minutes)} min` : ""].filter(Boolean).join(" · ");
       body.append(el("tr", {},
-        el("td", { text: dateTime(e.created_at) }), what,
-        el("td", { class: `num ${e.amount > 0 ? "amount-pos" : e.amount < 0 ? "amount-neg" : ""}`, text: e.amount ? signed(e.amount) : "" }),
-        el("td", { class: "num", text: free }),
-        el("td", { class: "num", text: e.balance_after ?? "" })));
+        el("td", { class: "t-when", text: dateTime(e.created_at) }), what,
+        el("td", { class: `num t-amount ${e.amount > 0 ? "amount-pos" : e.amount < 0 ? "amount-neg" : ""}`, "data-label": "Minutes",
+          text: e.amount ? signed(e.amount) : "" }),
+        el("td", { class: "num t-free", "data-label": free ? "Free" : null, text: free }),
+        el("td", { class: "num t-balance", "data-label": "Balance", text: e.balance_after ?? "" })));
     });
     cursor = res.next;
     $("[data-ledger-more]").hidden = !res.next || res.entries.length < 25;

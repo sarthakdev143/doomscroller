@@ -25,12 +25,18 @@ os.environ.setdefault("SAAS_ENV_FILE", "")
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# The real source pages the committed Shorts were cut from (docs/saas/landing-d-sources.md).
+# The real source the committed Shorts were cut from (film.json's "source"; docs/saas/landing-d-sources.md), used
+# with permission. Two jobs cut the same video with different options, as a customer re-running one would. The
+# thumbnail is the one a YouTube link really carries (yt-dlp's "thumbnail"), so the job pages show what they will
+# in production: a remote image, drawn with no referrer.
+_MB = "6C-xmYnZ_Rc"
+_MB_TITLE = "Drive Around Earth In Lamborghini, Keep It!"
+_MB_THUMB = f"https://i.ytimg.com/vi/{_MB}/maxresdefault.jpg"
 SOURCES = [
-    {"url": "https://www.youtube.com/watch?v=preview-black-holes", "title": "ScienceCast: Shedding Light on Black Holes",
-     "duration_s": 194.0, "shorts": [0, 1], "tags": ["#blackholes", "#space", "#astronomy", "#science"]},
-    {"url": "https://www.youtube.com/watch?v=preview-neptune", "title": "ScienceCast: Eye on Neptune",
-     "duration_s": 212.0, "shorts": [2], "tags": ["#neptune", "#space", "#voyager", "#science"]},
+    {"url": f"https://www.youtube.com/watch?v={_MB}", "title": _MB_TITLE, "thumbnail": _MB_THUMB,
+     "duration_s": 1110.0, "shorts": [0, 1], "tags": ["#lamborghini", "#challenge", "#roadtrip", "#mrbeast"]},
+    {"url": f"https://youtu.be/{_MB}", "title": _MB_TITLE, "thumbnail": _MB_THUMB,
+     "duration_s": 1110.0, "shorts": [2], "tags": ["#lamborghini", "#police", "#roadtrip", "#mrbeast"]},
 ]
 
 
@@ -99,8 +105,8 @@ def main(out_dir: str) -> int:
 
     def fake_meta(url: str) -> dict:
         src = by_url.get(url) or SOURCES[0]
-        return {"title": src["title"], "duration_s": src["duration_s"], "thumbnail": None, "webpage_url": url,
-                "extractor": "Youtube", "uploader": "NASA ScienceCasts"}
+        return {"title": src["title"], "duration_s": src["duration_s"], "thumbnail": src["thumbnail"], "webpage_url": url,
+                "extractor": "Youtube", "uploader": "MrBeast"}
 
     probe.ytdlp_metadata = fake_meta
 
@@ -130,7 +136,7 @@ def main(out_dir: str) -> int:
                             description=f"{s['hook']}.\n\nCredit: {s['credit']}",
                             hashtags=self.source["tags"] + ["#shorts"])
             result["source"] = {"title": self.source["title"], "duration_s": self.source["duration_s"],
-                                "author": "NASA ScienceCasts"}
+                                "author": "MrBeast"}
             return result
 
     def user(email: str, name: str, *, role: str = "user", plan: str = "free") -> User:

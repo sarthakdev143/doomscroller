@@ -1,13 +1,19 @@
-// /app: the balance, the latest Shorts on a shelf, what is running (with its blade), and every job; or, on a new
-// account, the link field and three steps. The page's one line says which of those states the account is in.
+// /app: one line that says what the account has, beside a deck of Shorts (its latest three, or on a new account
+// the three this product cut from a MrBeast video) whose front one plays and lights the page; then what is being
+// cut right now, more Shorts, and every job with its source's picture.
 import { ago, api, clock, el, minutes, plural, statusBadge } from "./api.js";
 import { balanceText, freeGrant, freeLeft, me } from "./app-shell.js";
+import { deck, sampleShorts } from "./app-deck.js";
 import { reel } from "./app-reel.js";
+import { followView } from "./app-media.js";
 
 const $ = (sel) => document.querySelector(sel);
 const FINAL = ["done", "failed", "canceled"];
+const STAGE = { queued: "Waiting its turn", fetching: "Fetching the video", transcribing: "Listening",
+  selecting: "Choosing moments", rendering: "Rendering" };
 const state = { jobs: null, clips: null };
 let lastRunning = null;
+let deckFor = "";
 
 /** The big figure and its label: paid minutes, or the free Shorts while there are no paid minutes yet. */
 function showBalance(account) {
@@ -44,41 +50,132 @@ me.then((account) => {
   }
 });
 
-/** The one line: what the account has, in the plainest words. */
+/** The line and its kicker: what the account has, in the plainest words. */
 function writeLine() {
   if (!state.jobs || !state.clips) return;
   const running = state.jobs.filter((j) => !FINAL.includes(j.status)).length;
+  const n = state.clips.length;
   let line = "Long video in.";
-  if (state.clips.length) line = "Ready to post.";
-  else if (running) line = "Your first Shorts are on the way.";
-  else if (state.jobs.length) line = "Try another video.";
+  let kicker = "";
+  let tone = "";
+  if (n) {
+    line = "Ready to post.";
+    kicker = `${n >= 10 ? "10+" : n} ${n === 1 ? "Short" : "Shorts"} ready`;
+    tone = "ready";
+  } else if (running) {
+    line = "Your first Shorts are on the way.";
+    kicker = "Cutting now";
+    tone = "live";
+  } else if (state.jobs.length) {
+    line = "Try another video.";
+  }
+  if (running && n) {
+    kicker = `${kicker} · ${running} cutting`;
+    tone = "live";
+  }
   const h1 = $("[data-dash-line]");
   h1.textContent = line;
-  h1.dataset.state = state.clips.length ? "ready" : running ? "running" : state.jobs.length ? "tried" : "new";
+  h1.dataset.state = n ? "ready" : running ? "running" : state.jobs.length ? "tried" : "new";
+  const k = $("[data-dash-kicker]");
+  k.textContent = kicker;
+  k.dataset.tone = tone;
+  k.hidden = !kicker;
+  $("[data-steps]").hidden = Boolean(state.jobs.length);
+  showDeck();
 }
+
+/* ---- the deck ------------------------------------------------------------------------------------------ */
+
+async function showDeck() {
+  const own = state.clips.slice(0, 3);
+  const key = own.length ? own.map((c) => c.id).join() : "samples";
+  if (key === deckFor) return;
+  deckFor = key;
+  const items = own.length
+    ? own.map((c) => ({ clip: c, title: c.title || `Clip ${(c.index ?? 0) + 1}`, duration: c.duration_s,
+      poster: c.thumbnail_url, video: c.video_url }))
+    : await sampleShorts();
+  const box = $("[data-deck-box]");
+  if (!items.length) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.dataset.kind = own.length ? "own" : "samples";
+  $("[data-feature]").hidden = !own.length;
+  deck($("[data-deck]"), items, {
+    glow: $("[data-hero-glow]"),
+    track: own.length ? "dash-deck" : "dash-sample",
+    onFront: (item) => (own.length ? feature(item.clip) : sample(item)),
+  });
+}
+
+function sample(item) {
+  $("[data-deck-title]").textContent = item.title;
+  $("[data-deck-credit]").textContent = ["A sample Short.", item.credit].filter(Boolean).join(" ");
+}
+
+function feature(clip) {
+  $("[data-deck-title]").textContent = "";
+  $("[data-deck-credit]").textContent = "";
+  $("[data-feature-title]").textContent = clip.title || `Clip ${(clip.index ?? 0) + 1}`;
+  $("[data-feature-meta]").textContent = [clock(clip.duration_s), ago(clip.created_at)].filter(Boolean).join(" · ");
+  const dl = $("[data-feature-download]");
+  dl.href = clip.download_url;
+  const open = $("[data-feature-open]");
+  open.href = `/app/jobs/${encodeURIComponent(clip.job_id)}#clip-${clip.id}`;
+  const edit = $("[data-feature-edit]");
+  edit.href = `/app/clips/${encodeURIComponent(clip.id)}/edit`;
+}
+
+// The download button answers: a tick and "Saved" for a moment, then back to what it was.
+$("[data-feature-download]").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (!b.href) return;
+  b.classList.remove("is-done");
+  void b.offsetWidth;
+  b.classList.add("is-done");
+  window.setTimeout(() => b.classList.remove("is-done"), 1800);
+});
+
+/* ---- jobs ---------------------------------------------------------------------------------------------- */
 
 function costText(job) {
   if (job.funding === "free") return plural(job.shorts_charged || job.shorts_reserved || 0, "free Short", "free Shorts");
   return minutes(job.status === "done" ? job.credits_charged : job.credits_reserved);
 }
 
+/** The source's own picture (a remote image: no referrer, never drawn onto a canvas), or a quiet tile. */
+function thumb(job) {
+  const box = el("span", { class: "job__thumb", "aria-hidden": "true" });
+  const src = job.source?.thumbnail;
+  if (src && /^https:\/\//.test(src)) {
+    const img = el("img", { src, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => img.remove());
+    box.append(img);
+  } else {
+    box.append(el("span", { class: "job__file", text: job.source?.kind === "upload" ? "File" : "Link" }));
+  }
+  return box;
+}
+
 function jobRow(job, track) {
   const title = job.source.title || job.source.url || "Uploaded video";
   const live = !FINAL.includes(job.status);
-  const meta = [
-    ago(job.created_at),
-    job.source.duration_s ? clock(job.source.duration_s) : null,
-    job.options?.clips ? plural(job.options.clips, "clip", "clips") + " asked" : null,
-  ].filter(Boolean).join(" · ");
+  const pct = Math.round((job.progress || 0) * 100);
+  const meta = live
+    ? [STAGE[job.stage] || STAGE[job.status] || "Working", `${pct}%`].join(" · ")
+    : [ago(job.created_at), job.source.duration_s ? clock(job.source.duration_s) : null,
+      job.options?.clips ? plural(job.options.clips, "clip", "clips") + " asked" : null].filter(Boolean).join(" · ");
   const status = statusBadge(job.status);
-  if (live) status.textContent = `${status.textContent} · ${Math.round((job.progress || 0) * 100)}%`;
-  const row = el("a", { class: "job", href: `/app/jobs/${encodeURIComponent(job.id)}`, "data-track": track },
-    el("div", {}, el("div", { class: "job__title", text: title }), el("div", { class: "job__meta", text: meta })),
+  const row = el("a", { class: `job${live ? " job--live" : ""}`, href: `/app/jobs/${encodeURIComponent(job.id)}`, "data-track": track },
+    thumb(job),
+    el("div", { class: "job__text" }, el("div", { class: "job__title", text: title }), el("div", { class: "job__meta", text: meta })),
     el("div", { class: "job__cost", text: costText(job) }),
     status);
   if (live) {
     const fill = el("span", { class: "strip__fill" });
-    fill.style.width = `${Math.max(2, Math.round((job.progress || 0) * 100))}%`;
+    fill.style.width = `${Math.max(2, pct)}%`;
     row.append(el("span", { class: "strip", "aria-hidden": "true" }, fill));
   }
   return row;
@@ -105,7 +202,6 @@ async function loadJobs() {
     rest.forEach((j) => box.append(jobRow(j, "dash-job-row")));
     $("[data-recent-section]").hidden = !rest.length;
     $("[data-jobs-empty]").hidden = Boolean(jobs.length);
-    if (!jobs.length) showExamples();
     writeLine();
     if (running.length) setTimeout(loadJobs, document.hidden ? 10000 : 4000);
   } catch (err) {
@@ -114,6 +210,8 @@ async function loadJobs() {
     const out = $("[data-jobs-error]");
     out.textContent = `Couldn’t load your jobs. ${err.message}`;
     out.hidden = false;
+    state.jobs = state.jobs || [];
+    writeLine();
   }
 }
 
@@ -123,32 +221,15 @@ async function loadShelf() {
     state.clips = clips;
     const shelf = $("[data-shelf]");
     shelf.textContent = "";
-    clips.forEach((c) => shelf.append(reel(c, { track: "dash-shelf-clip", meta: ago(c.created_at) })));
-    $("[data-shelf-section]").hidden = !clips.length;
+    const more = clips.slice(3);
+    const reels = more.map((c) => reel(c, { track: "dash-shelf-clip", meta: ago(c.created_at) }));
+    shelf.append(...reels);
+    $("[data-shelf-section]").hidden = !more.length;
+    followView(reels.map((r) => r.media).filter(Boolean));
   } catch (_) {
     state.clips = [];
   }
   writeLine();
-}
-
-/** A new account sees what comes out: the Shorts this product cut for its own landing page, credits beside them. */
-let examplesShown = false;
-async function showExamples() {
-  if (examplesShown) return;
-  examplesShown = true;
-  try {
-    const res = await fetch("/static/media/d/shorts.json", { credentials: "same-origin" });
-    if (!res.ok) return;
-    const { shorts } = await res.json();
-    const shelf = $("[data-examples-shelf]");
-    shorts.forEach((s) => shelf.append(reel({
-      title: s.title, duration_s: s.duration,
-      thumbnail_url: `/static/media/d/${s.poster}?v=${s.poster_v}`, video_url: `/static/media/d/${s.file}?v=${s.v}`,
-    }, { href: null, track: "dash-example-play", credit: `Footage: ${s.credit}` })));
-    $("[data-examples]").hidden = !shorts.length;
-  } catch (_) {
-    /* no examples: the field and the steps still guide */
-  }
 }
 
 loadJobs();

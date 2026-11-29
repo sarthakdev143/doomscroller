@@ -2,6 +2,7 @@
 // In Google-only mode (SAAS_AUTH_GOOGLE_ONLY) the login page has no email/password form and no magic link, only
 // Google's button and the 2FA step, so every hook below is optional.
 import { api, busy, safeNext } from "./api.js";
+import { filmStage } from "./app-film.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -267,28 +268,6 @@ if (resend) {
   });
 }
 
-/* ---- the stage: the pointer is a light grazing the film still ------------------------------------------------ */
+/* ---- the stage: landing D's film, moving behind the words (app-film.js) ------------------------------------ */
 
-const stage = document.querySelector("[data-auth-stage]");
-const light = stage?.querySelector("[data-auth-light]");
-if (stage && light && window.matchMedia("(hover: hover) and (pointer: fine)").matches
-    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  let frame = 0;
-  let x = 0;
-  let y = 0;
-  stage.addEventListener("pointermove", (e) => {
-    const box = stage.getBoundingClientRect();
-    x = e.clientX - box.left;
-    y = e.clientY - box.top;
-    if (frame) return;
-    frame = window.requestAnimationFrame(() => {
-      frame = 0;
-      light.style.setProperty("--lx", `${Math.round(x)}px`);
-      light.style.setProperty("--ly", `${Math.round(y)}px`);
-      stage.dataset.light = "on";
-    });
-  });
-  stage.addEventListener("pointerleave", () => {
-    stage.dataset.light = "off";
-  });
-}
+filmStage(document.querySelector("[data-auth-stage]"));

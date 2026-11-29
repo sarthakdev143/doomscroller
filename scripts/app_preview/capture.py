@@ -3,14 +3,17 @@
 Drives Google Chrome (channel "chrome": the clips are H.264) against a server started on a scratch database by
 scripts/app_preview/seed.py, at 1440x900 and 390x844. Each screen is saved at the fold and as a full page, and
 report.json lists console errors, failed requests and how long each screen took to settle, so a broken script
-shows up even when the picture looks fine.
+shows up even when the picture looks fine. Each screen is also checked for sideways overflow (`overflow` in the
+report): the page wider than the window, or a box that scrolls sideways. With --record, the screens that move (the
+sign-in film, the dashboards' Shorts, a job walking its stages) are recorded for a few seconds each as .webm.
 
-    python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed out/seed.json --out shots
+    python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed out/seed.json --out shots [--record]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -29,6 +32,34 @@ SETTLED = """() => {
   const sk = [...document.querySelectorAll('.skeleton')].filter((n) => n.offsetParent !== null);
   if (sk.length) return false;
   return document.fonts ? document.fonts.status === 'loaded' : true;
+}"""
+
+
+# Sideways overflow: the page itself wider than the window (the bug the owner caught), any box sticking out past
+# the window's right edge, and every box that scrolls sideways (fine for a shelf of Shorts someone drags, marked
+# data-hscroll; never for a table or a form).
+OVERFLOW = """() => {
+  const W = document.documentElement.clientWidth;
+  const name = (n) => n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') +
+    [...n.classList].slice(0, 3).map((c) => '.' + c).join('');
+  const scrollers = [];
+  const wide = [];
+  for (const n of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(n);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && n.scrollWidth > n.clientWidth + 1) {
+      scrollers.push({ box: name(n), by: n.scrollWidth - n.clientWidth, shelf: n.closest('[data-hscroll]') !== null });
+    }
+    const r = n.getBoundingClientRect();
+    if (r.width > 0 && r.right > W + 1) {
+      let clipped = false;
+      for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (getComputedStyle(p).overflowX !== 'visible') { clipped = true; break; }
+      }
+      if (!clipped) wide.push({ box: name(n), right: Math.round(r.right), width: W });
+    }
+  }
+  return { page: document.documentElement.scrollWidth - W, scrollers, wide: wide.slice(0, 12) };
 }"""
 
 
@@ -57,8 +88,8 @@ def screens(seed: dict) -> list[dict]:
             ['0', '6', '2'].forEach((v, i) => { cells[i].textContent = v; });
         }"""},
         {"name": "app-new-batch", "path": "/app/new", "as": "main", "click": "#tab-batch", "eval": """() => {
-            document.querySelector('[name=urls]').value = ['https://www.youtube.com/watch?v=preview-black-holes',
-              'https://www.youtube.com/watch?v=preview-neptune'].join(String.fromCharCode(10));
+            document.querySelector('[name=urls]').value = ['https://www.youtube.com/watch?v=6C-xmYnZ_Rc',
+              'https://youtu.be/6C-xmYnZ_Rc?t=579'].join(String.fromCharCode(10));
         }"""},
         {"name": "app-job-running", "path": f"/app/jobs/{j['running']}", "as": "main", "settle": False},
         {"name": "app-job-done", "path": f"/app/jobs/{j['done']}", "as": "main"},
@@ -160,6 +191,15 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                 except PlaywrightError as exc:
                     errors.append(f"capture: {exc}".splitlines()[0])
                 settle_ms = round((time.monotonic() - started) * 1000)
+                overflow = None
+                try:
+                    overflow = page.evaluate(OVERFLOW)
+                    loose = [x for x in overflow["scrollers"] if not x["shelf"]]
+                    if overflow["page"] > 0 or overflow["wide"] or loose:
+                        errors.append(f"overflow: page +{overflow['page']}px, {len(overflow['wide'])} past the edge, "
+                                      f"{len(loose)} sideways boxes")
+                except PlaywrightError as exc:
+                    errors.append(f"overflow check: {exc}".splitlines()[0])
                 stem = f"{sc['name']}--{kind}"
                 try:
                     page.screenshot(path=str(out / f"{stem}.png"))
@@ -168,7 +208,7 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                     errors.append(f"screenshot: {exc}".splitlines()[0])
                 report["screens"].append({"name": sc["name"], "kind": kind, "path": sc["path"], "status": status,
                                           "final_url": page.url.replace(base, ""), "settle_ms": settle_ms,
-                                          "errors": errors, "failed_requests": failed})
+                                          "errors": errors, "failed_requests": failed, "overflow": overflow})
                 print(f"{stem:42s} {status} {settle_ms:6d} ms  {len(errors)} errors  {len(failed)} failed", flush=True)
                 page.close()
             for ctx in contexts.values():
@@ -178,15 +218,117 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
     return report
 
 
+def motion(seed: dict) -> list[dict]:
+    """The screens that move, each recorded for a few seconds. `walk` steps the running job through its stages by
+    rewriting the API's answer inside the browser (page.route): the app code itself has no demo mode."""
+    j = seed["jobs"]
+    return [
+        {"name": "auth-login", "path": "/login", "as": None, "ms": 12000, "pointer": True},
+        {"name": "app-dashboard-empty", "path": "/app", "as": "fresh", "ms": 11000, "scroll": 0.55},
+        {"name": "app-dashboard", "path": "/app", "as": "main", "ms": 10000, "hover": "[data-shelf] .reel"},
+        {"name": "app-job-running", "path": f"/app/jobs/{j['running']}", "as": "main", "ms": 25000, "walk": j["running"]},
+        {"name": "app-job-done", "path": f"/app/jobs/{j['done']}", "as": "main", "ms": 6000, "click": "[data-download]"},
+        {"name": "app-new", "path": "/app/new", "as": "main", "ms": 9000,
+         "type": ("#new-url", "https://www.youtube.com/watch?v=6C-xmYnZ_Rc"), "then": "[data-estimate]"},
+        {"name": "app-clips", "path": "/app/clips", "as": "main", "ms": 7000, "hover": "[data-clips] .reel"},
+    ]
+
+
+# (seconds into the recording, stage, progress): queued to rendering, held near the end.
+WALK = [(0.0, "queued", 0.0), (2.5, "fetching", 0.08), (5.0, "fetching", 0.2), (7.5, "transcribing", 0.3),
+        (10.5, "transcribing", 0.42), (13.0, "selecting", 0.5), (16.0, "selecting", 0.62), (18.0, "rendering", 0.74),
+        (20.5, "rendering", 0.84), (23.0, "rendering", 0.94)]
+
+
+def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
+    made: list[str] = []
+    tmp = out / "_video"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required"])
+        for kind, opts in VIEWPORTS.items():
+            if only and kind != only:
+                continue
+            for m in motion(seed):
+                ctx = browser.new_context(**opts, locale="en-IN", timezone_id="Asia/Kolkata", color_scheme="dark",
+                                          reduced_motion="no-preference", record_video_dir=str(tmp),
+                                          record_video_size=opts["viewport"])
+                if m["as"] and m["as"] in seed["cookies"]:
+                    ctx.add_cookies([{"name": "sid", "value": seed["cookies"][m["as"]], "url": base}])
+                page = ctx.new_page()
+                try:
+                    if m.get("walk"):
+                        t0 = time.monotonic()
+
+                        def walk(route, _t0=t0):
+                            resp = route.fetch()
+                            data = resp.json()
+                            if data.get("status") not in ("done", "failed", "canceled"):
+                                at = time.monotonic() - _t0
+                                _, stage, progress = [w for w in WALK if w[0] <= at][-1]
+                                data["status"] = data["stage"] = stage
+                                data["progress"] = progress
+                            route.fulfill(response=resp, json=data)
+
+                        page.route(f"**/api/jobs/{m['walk']}", walk)
+                    page.goto(base + m["path"], wait_until="load", timeout=30000)
+                    banner = page.locator(".ds-consent button")
+                    if banner.count():
+                        banner.first.click(timeout=3000)
+                    page.wait_for_timeout(1500)
+                    if m.get("pointer") and kind == "desktop":
+                        for x, y in ((300, 500), (700, 400), (1100, 380), (900, 600)):
+                            page.mouse.move(x, y, steps=30)
+                            page.wait_for_timeout(500)
+                    if m.get("type"):
+                        sel, text = m["type"]
+                        page.click(sel, timeout=5000)
+                        page.keyboard.type(text, delay=18)
+                        page.wait_for_timeout(400)
+                    if m.get("then"):
+                        page.click(m["then"], timeout=5000)
+                    if m.get("hover") and kind == "desktop":
+                        target = page.locator(m["hover"]).first
+                        if target.count():
+                            target.scroll_into_view_if_needed(timeout=5000)
+                            page.wait_for_timeout(400)
+                            target.hover(timeout=5000)
+                    if m.get("click"):
+                        page.wait_for_timeout(1200)
+                        page.locator(m["click"]).first.click(timeout=5000, no_wait_after=True)
+                    if m.get("scroll") or (m.get("hover") and kind == "phone"):
+                        page.wait_for_timeout(m["ms"] * 0.45)
+                        page.mouse.wheel(0, int(opts["viewport"]["height"] * (m.get("scroll") or 0.6)))
+                    page.wait_for_timeout(m["ms"] * 0.55)
+                except PlaywrightError as exc:
+                    print(f"[record] {m['name']} {kind}: {exc}".splitlines()[0], flush=True)
+                video = page.video
+                page.close()
+                ctx.close()
+                if video:
+                    target = out / f"{m['name']}--{kind}.webm"
+                    try:
+                        video.save_as(str(target))
+                        made.append(target.name)
+                        print(f"recorded {target.name}", flush=True)
+                    except PlaywrightError as exc:
+                        print(f"[record] save {target.name}: {exc}".splitlines()[0], flush=True)
+        browser.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+    return made
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8765")
     ap.add_argument("--seed", required=True)
     ap.add_argument("--out", default="app-shots")
     ap.add_argument("--only", choices=list(VIEWPORTS))
+    ap.add_argument("--record", action="store_true", help="also record the screens that move, as .webm")
     args = ap.parse_args()
     seed = json.loads(Path(args.seed).read_text(encoding="utf-8"))
     report = shoot(args.base.rstrip("/"), seed, Path(args.out), args.only)
+    if args.record:
+        record(args.base.rstrip("/"), seed, Path(args.out), args.only)
     bad = [s for s in report["screens"] if s["errors"]]
     print(f"{len(report['screens'])} screens, {len(bad)} with errors")
     return 0

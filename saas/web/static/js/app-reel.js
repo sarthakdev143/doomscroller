@@ -1,40 +1,51 @@
-// A finished Short as a 9:16 frame: its poster, and on a pointer that can hover, the clip itself playing muted
-// while the pointer rests on it. Used by the dashboard's shelf and the clips page.
+// A finished Short as a 9:16 frame: its poster, and the clip itself playing muted while a pointer rests on it.
+// On a touch screen there is no hover, so the page hands `link.media` to followView (app-media.js), which plays
+// the one most in view. The poster's colours glow under the frame while it plays. Used by the dashboard and the
+// clips page.
 import { clock, el } from "./api.js";
-
-const canHover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+import { calm, canHover, playOne, shortVideo } from "./app-media.js";
 
 /** `href: null` makes a frame that is not a link (an example): a tap or Enter plays it, on any device. */
 export function reel(clip, { track = "clip-open", meta = "", href, credit = "" } = {}) {
   const frame = el("span", { class: "reel__frame" });
-  const img = el("img", { src: clip.thumbnail_url, alt: "", loading: "lazy", decoding: "async" });
-  img.addEventListener("error", () => img.replaceWith(el("span", { class: "thumb-fallback", text: "No preview" })));
+  const glow = el("img", { class: "reel__glow", src: clip.thumbnail_url, alt: "", loading: "lazy", decoding: "async", "aria-hidden": "true" });
+  const img = el("img", { class: "reel__poster", src: clip.thumbnail_url, alt: "", loading: "lazy", decoding: "async" });
+  img.addEventListener("error", () => {
+    glow.remove();
+    img.replaceWith(el("span", { class: "thumb-fallback", text: "No preview" }));
+  });
   frame.append(img, el("span", { class: "reel__dur", text: clock(clip.duration_s) }));
   const title = el("span", { class: "reel__title", text: clip.title || `Clip ${(clip.index ?? 0) + 1}` });
   const extra = [meta ? el("span", { class: "reel__meta", text: meta }) : null,
     credit ? el("span", { class: "reel__credit", text: credit }) : null];
+  const body = [el("span", { class: "reel__stage" }, glow, frame), title, extra];
   const link = href === null
-    ? el("button", { class: "reel", type: "button", "data-track": track, "aria-label": `Play: ${clip.title}` }, frame, title, extra)
+    ? el("button", { class: "reel", type: "button", "data-track": track, "aria-label": `Play: ${clip.title}` }, body)
     : el("a", { class: "reel", href: href || `/app/jobs/${encodeURIComponent(clip.job_id)}#clip-${clip.id}`, "data-track": track },
-      frame, title, extra);
+      body);
 
   let video = null;
   const play = () => {
+    if (!clip.video_url) return;
     if (!video) {
-      video = el("video", { muted: true, loop: true, playsinline: true, preload: "auto", "aria-hidden": "true" });
-      video.muted = true;
-      video.src = clip.video_url;
+      video = shortVideo(clip.video_url, clip.thumbnail_url);
+      video.preload = "auto";
+      video.addEventListener("playing", () => link.classList.add("is-playing"));
+      video.addEventListener("error", () => {
+        video?.remove();
+        video = null;
+        link.classList.remove("is-playing");
+      }, { once: true });
       frame.insertBefore(video, frame.lastChild);
     }
     video.currentTime = 0;
-    video.play().then(() => link.classList.add("is-playing")).catch(() => {});
+    playOne(video);
   };
   const stop = () => {
     link.classList.remove("is-playing");
     video?.pause();
   };
-  if (canHover && !calm && clip.video_url) {
+  if (canHover && !calm() && clip.video_url) {
     let timer = 0;
     link.addEventListener("pointerenter", () => {
       timer = window.setTimeout(play, 140);
@@ -43,9 +54,14 @@ export function reel(clip, { track = "clip-open", meta = "", href, credit = "" }
       window.clearTimeout(timer);
       stop();
     });
+    link.addEventListener("focus", () => {
+      if (link.matches(":focus-visible")) play();
+    });
+    link.addEventListener("blur", stop);
   }
   if (href === null && clip.video_url) {
     link.addEventListener("click", () => (link.classList.contains("is-playing") ? stop() : play()));
   }
+  link.media = clip.video_url ? { node: link, start: play, stop } : null;
   return link;
 }

@@ -3,6 +3,8 @@
 // another, stopping at the first the account can't start). Then the options, the cost, POST /api/jobs.
 import { ApiError, api, busy, clock, el, minutes, plural, upload } from "./api.js";
 import { me } from "./app-shell.js";
+import { sampleShorts } from "./app-deck.js";
+import { frameOf, preview } from "./app-preview.js";
 
 const form = document.querySelector("[data-new-form]");
 const MB = 1024 * 1024;
@@ -18,7 +20,25 @@ const state = {
   brand: { logo: null, memes: [] },
   uploadAbort: null,
   uploadId: null,
+  frame: "", // a frame of the chosen file (data URL), handed to the job page, which has no picture for an upload
 };
+
+/* ---- the preview --------------------------------------------------------------------------------- */
+
+const look = preview(document.querySelector("[data-preview]"));
+let ownPicture = false;
+sampleShorts().then((items) => {
+  const pick = items[2] || items[0];
+  if (pick && !ownPicture) look.set({ src: pick.poster, sample: true });
+});
+
+function syncPreview() {
+  const f = form.elements;
+  look.set({ layout: f.layout.value, captions: f.captions.checked, memes: f.memes.checked, clips: Number(f.clips.value),
+    logo: state.brand.logo && f.logo.checked ? state.brand.logo.url : "" });
+}
+form.addEventListener("change", syncPreview);
+form.elements.clips.addEventListener("input", syncPreview);
 
 /* ---- options ---------------------------------------------------------------------------------- */
 
@@ -134,6 +154,10 @@ function showSource({ title, duration_s, credits, thumbnail }) {
   const box = $("[data-source-result]");
   const thumb = $("[data-source-thumb]");
   thumb.textContent = "";
+  if (thumbnail && /^https:\/\//.test(thumbnail)) {
+    ownPicture = true;
+    look.set({ src: thumbnail, remote: true });
+  }
   if (thumbnail) {
     const img = el("img", { src: thumbnail, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
     img.addEventListener("error", () => img.replaceWith(el("div", { class: "thumb-fallback", text: "No preview" })));
@@ -228,6 +252,13 @@ async function sendFile(file) {
     sourceError(`That file is larger than ${sizeText(maxBytes)} on your plan. For a longer video, paste its link.`);
     return;
   }
+  state.frame = "";
+  frameOf(file).then((data) => {
+    if (!data) return;
+    state.frame = data;
+    ownPicture = true;
+    look.set({ src: data });
+  });
   const progress = $("[data-upload-progress]");
   $("[data-upload-name]").textContent = file.name;
   progress.hidden = false;
@@ -380,6 +411,7 @@ api("/api/brand").then((brand) => {
   } else {
     $("[data-brand-memes-row]").hidden = true;
   }
+  syncPreview();
 }).catch(() => {
   $("[data-brand-none]").hidden = false;
 });
@@ -539,6 +571,13 @@ form.addEventListener("submit", async (e) => {
   await busy($("[data-submit]"), async () => {
     try {
       const job = await api("/api/jobs", { method: "POST", body });
+      if (source.kind === "upload" && state.frame) {
+        try {
+          sessionStorage.setItem(`ds:frame:${job.id}`, state.frame);
+        } catch (_) {
+          /* storage full or off: the job page shows the title instead */
+        }
+      }
       location.assign(`/app/jobs/${encodeURIComponent(job.id)}`);
     } catch (err) {
       out.textContent = err.message;
@@ -556,4 +595,5 @@ if (location.hash === "#upload") {
   me.then(() => estimate($("[data-estimate]")));
 }
 
+syncPreview();
 summarise();
