@@ -229,7 +229,7 @@
       "expected_duration_note": "before snapping; a snapped plan is checked against its own length",
       "dark_joins": false,
       "approved": true,
-      "on_push": "cut",
+      "on_push": "skip",
       "count": 8,
       "max_clip_seconds": 45,
       "broll": false,

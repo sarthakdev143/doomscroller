@@ -75,6 +75,9 @@ jobs:
       CLIP_AI_API_VISION_MODEL: qwen/qwen3.8-27b
       CLIP_AI_API_MAX_TOKENS: "2048"
       CLIP_AI_API_EFFORT: low
+      # Groq's qwen3.8-27b otherwise spends a whole reasoning call per picture request (run 46234618796: 1432 of
+      # its reply tokens were reasoning and the visual ranking came back empty).
+      CLIP_AI_API_VISION_EFFORT: none
       CLIP_STT_PROVIDER: openai_compatible
       CLIP_STT_BASE_URL: https://api.groq.com/openai/v1
       CLIP_STT_MODEL: whisper-large-v3-turbo
