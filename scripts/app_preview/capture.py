@@ -240,6 +240,19 @@ WALK = [(0.0, "queued", 0.0), (2.5, "fetching", 0.08), (5.0, "fetching", 0.2), (
         (20.5, "rendering", 0.84), (23.0, "rendering", 0.94)]
 
 
+def walker(t0: float):
+    """A route handler (Playwright passes it the route only) that rewrites the job's stage by the clock."""
+    def walk(route):
+        resp = route.fetch()
+        data = resp.json()
+        if data.get("status") not in ("done", "failed", "canceled"):
+            _, stage, progress = [w for w in WALK if w[0] <= time.monotonic() - t0][-1]
+            data["status"] = data["stage"] = stage
+            data["progress"] = progress
+        route.fulfill(response=resp, json=data)
+    return walk
+
+
 def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
     made: list[str] = []
     tmp = out / "_video"
@@ -257,19 +270,7 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
                 page = ctx.new_page()
                 try:
                     if m.get("walk"):
-                        t0 = time.monotonic()
-
-                        def walk(route, _t0=t0):
-                            resp = route.fetch()
-                            data = resp.json()
-                            if data.get("status") not in ("done", "failed", "canceled"):
-                                at = time.monotonic() - _t0
-                                _, stage, progress = [w for w in WALK if w[0] <= at][-1]
-                                data["status"] = data["stage"] = stage
-                                data["progress"] = progress
-                            route.fulfill(response=resp, json=data)
-
-                        page.route(f"**/api/jobs/{m['walk']}", walk)
+                        page.route(f"**/api/jobs/{m['walk']}", walker(time.monotonic()))
                     page.goto(base + m["path"], wait_until="load", timeout=30000)
                     banner = page.locator(".ds-consent button")
                     if banner.count():
@@ -299,7 +300,7 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
                         page.wait_for_timeout(m["ms"] * 0.45)
                         page.mouse.wheel(0, int(opts["viewport"]["height"] * (m.get("scroll") or 0.6)))
                     page.wait_for_timeout(m["ms"] * 0.55)
-                except PlaywrightError as exc:
+                except Exception as exc:  # noqa: BLE001 - one bad recording never loses the others
                     print(f"[record] {m['name']} {kind}: {exc}".splitlines()[0], flush=True)
                 video = page.video
                 page.close()

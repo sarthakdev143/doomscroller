@@ -3498,6 +3498,18 @@ button.reel {
   opacity: 0.92;
 }
 
+.preview__slot {
+  position: absolute;
+  right: 6%;
+  top: 4%;
+  padding: 4px 6px;
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.8);
+  font: 600 8px / 1 var(--text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .preview__label {
   max-width: 22ch;
   color: var(--ink-3);

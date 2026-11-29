@@ -50,6 +50,7 @@ export function preview(root) {
   const imgs = [...root.querySelectorAll("[data-preview-img]")];
   const stack = root.querySelector("[data-preview-stack]");
   const logo = root.querySelector("[data-preview-logo]");
+  const slot = root.querySelector("[data-preview-slot]"); // where a logo will sit, until there is one
   const label = root.parentElement?.querySelector("[data-preview-label]");
   let src = imgs[0]?.getAttribute("src") || "";
 
@@ -71,6 +72,7 @@ export function preview(root) {
       if (o.logo !== undefined) {
         logo.hidden = !o.logo;
         if (o.logo) logo.src = o.logo;
+        if (slot) slot.hidden = Boolean(o.logo);
       }
       if (o.clips !== undefined) {
         const n = Math.max(0, Math.min(MAX_STACK, Number(o.clips) - 1));
