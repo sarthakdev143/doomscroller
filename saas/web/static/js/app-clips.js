@@ -1,5 +1,8 @@
-// /app/clips: every clip as a 9:16 frame (its poster, playing on hover), paged with the API's `next` cursor.
+// /app/clips: every clip as a 9:16 frame (its poster, playing on hover, or on a phone the one most in view), paged
+// with the API's `next` cursor. With nothing cut yet, the sample deck shows what will land here.
 import { ago, api, busy } from "./api.js";
+import { deck, sampleShorts } from "./app-deck.js";
+import { followView } from "./app-media.js";
 import { reel } from "./app-reel.js";
 import "./app-shell.js";
 
@@ -7,6 +10,21 @@ const grid = document.querySelector("[data-clips]");
 const more = document.querySelector("[data-clips-more]");
 let cursor = null;
 let first = true;
+let stopFollowing = () => {};
+const shown = [];
+
+async function showSamples() {
+  const items = await sampleShorts();
+  if (!items.length) return;
+  deck(document.querySelector("[data-clips-deck]"), items, {
+    glow: document.querySelector("[data-clips-glow]"),
+    track: "clips-sample",
+    onFront: (item) => {
+      document.querySelector("[data-clips-deck-title]").textContent = item.title;
+      document.querySelector("[data-clips-deck-credit]").textContent = ["A sample Short.", item.credit].filter(Boolean).join(" ");
+    },
+  });
+}
 
 async function load() {
   const query = new URLSearchParams({ limit: "24" });
@@ -21,9 +39,16 @@ async function load() {
         grid.hidden = true;
         document.querySelector("[data-clips-empty]").hidden = false;
         document.querySelector("[data-clips-head-new]").hidden = true; // the empty state has its own way in
+        showSamples();
       }
     }
-    clips.forEach((c) => grid.append(reel(c, { track: "clips-open", meta: ago(c.created_at) })));
+    clips.forEach((c) => {
+      const r = reel(c, { track: "clips-open", meta: ago(c.created_at) });
+      grid.append(r);
+      if (r.media) shown.push(r.media);
+    });
+    stopFollowing();
+    stopFollowing = followView(shown);
     cursor = next;
     more.hidden = !next;
   } catch (err) {

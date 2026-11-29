@@ -24,7 +24,7 @@
       {{ mark() }}
       <span>{{ brand }} <em>admin</em></span>
     </div>
-    <nav class="adm-nav" aria-label="Admin sections">
+    <nav class="adm-nav" aria-label="Admin sections" data-hscroll>
       {% for key, href, label in nav %}
         <a href="{{ href }}" class="{{ 'is-active' if active == key else '' }}"{% if active == key %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}

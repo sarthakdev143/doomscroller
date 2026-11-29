@@ -25,6 +25,21 @@
         </div>
         <p class="error-text" data-logo-error role="alert"></p>
       </div>
+      {# the logo on a Short, where the renderer puts it (app-preview.js), so an upload shows at once how it sits #}
+      <figure class="logo-box__short">
+        <div class="preview preview--sm" data-preview data-layout="framed" data-captions="on" data-memes="off" data-source="none" aria-hidden="true">
+          <span class="preview__stack" data-preview-stack></span>
+          <span class="preview__frame">
+            <span class="preview__back"><img alt="" data-preview-img></span>
+            <span class="preview__pic"><img alt="" data-preview-img></span>
+            <span class="preview__bar"></span>
+            <span class="preview__meme"><img alt="" data-preview-img></span>
+            <img class="preview__logo" alt="" data-preview-logo hidden>
+            <span class="preview__slot" data-preview-slot>Your logo</span>
+            <span class="preview__caps"><i></i><i></i><i></i></span>
+          </span>
+        </div>
+      </figure>
     </div>
     </div>
   </section>

@@ -949,6 +949,61 @@ a.adm-stat:hover .adm-stat-value {
   -webkit-overflow-scrolling: touch;
 }
 
+/* On a phone a table never scrolls sideways: each row stacks as its columns' names and values (admin.js copies
+   each header into its cells as data-label). */
+@media (max-width: 699px) {
+  .adm-table-wrap {
+    overflow: visible;
+  }
+
+  .adm-table,
+  .adm-table tbody,
+  .adm-table tr {
+    display: block;
+    width: 100%;
+  }
+
+  .adm-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .adm-table tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  .adm-table td {
+    display: block;
+    padding: 3px 0;
+    border: 0;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-table td[data-label] {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .adm-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .adm-table td:empty {
+    display: none;
+  }
+}
+
 .adm-table {
   width: 100%;
   border-collapse: collapse;

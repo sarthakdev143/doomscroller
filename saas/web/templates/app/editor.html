@@ -49,6 +49,7 @@
   <div class="ed-body" data-ed-body>
     <div class="ed-stage">
       <div class="ed-monitor">
+        <canvas class="ed-glow" width="18" height="32" aria-hidden="true" data-ed-glow></canvas>
         <div class="ed-player" data-player>
           <video playsinline preload="auto" data-video aria-label="Clip preview"></video>
           <div class="ed-ov" data-overlay aria-hidden="true">
@@ -114,7 +115,7 @@
           <span class="ed-tl__label ed-tl__label--words">Words</span>
           <span class="ed-tl__label ed-tl__label--memes">Memes</span>
         </div>
-        <div class="ed-tl__scroll" data-tl-scroll>
+        <div class="ed-tl__scroll" data-tl-scroll data-hscroll>
           <div class="ed-tl__track" data-tl-track>
             <div class="ed-tl__canvas" data-tl-canvas>
               <div class="ed-tl__ruler" data-tl-ruler></div>

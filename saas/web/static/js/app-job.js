@@ -1,7 +1,9 @@
-// /app/jobs/{id}: while it runs, the real progress counted 000-100 over the strip and its blade; once done, each
-// clip as a row (the Short playing, its words to fix, when to post it, the downloads), and its publish package.
+// /app/jobs/{id}: while it runs, the source's picture going through the stages (app-theatre.js) beside the real
+// progress counted 000-100 over the strip and its blade; once done, each clip as a row (the Short playing, its
+// words to fix, when to post it, the downloads), and its publish package.
 import { api, browserTimeZone, busy, clock, dateTime, el, fail, minutes, plural, statusBadge } from "./api.js";
 import { me } from "./app-shell.js";
+import { theatre } from "./app-theatre.js";
 import { copyText, toast } from "./site.js";
 
 const root = document.querySelector("[data-job]");
@@ -9,6 +11,7 @@ const jobId = root.dataset.job;
 const STAGES = ["queued", "fetching", "transcribing", "selecting", "rendering", "done"];
 const FINAL = ["done", "failed", "canceled"];
 const rendered = new Map();
+const stageShow = theatre(root.querySelector("[data-theatre]"));
 let accountTz = "";
 let clipCount = 0;
 
@@ -41,6 +44,7 @@ function stages(job) {
   const running = !FINAL.includes(job.status);
   live.hidden = !running;
   if (!running) return;
+  stageShow.update(job);
   const now = Math.max(0, STAGES.indexOf(job.stage || job.status));
   root.querySelectorAll("[data-stage]").forEach((li) => {
     const i = STAGES.indexOf(li.dataset.stage);
@@ -180,6 +184,11 @@ function clipCard(clip) {
   const video = node.querySelector("[data-video]");
   video.src = clip.video_url;
   video.poster = clip.thumbnail_url;
+  const glow = node.querySelector("[data-glow]");
+  glow.src = clip.thumbnail_url;
+  glow.addEventListener("error", () => glow.remove(), { once: true });
+  video.addEventListener("play", () => node.classList.add("is-playing"));
+  video.addEventListener("pause", () => node.classList.remove("is-playing"));
   video.setAttribute("aria-label", `Clip ${n}: ${clip.title || ""}`);
   video.addEventListener("error", () => {
     node.querySelector("[data-player-fallback]").hidden = false;
@@ -228,6 +237,12 @@ function clipCard(clip) {
   const download = node.querySelector("[data-download]");
   download.href = clip.download_url;
   download.setAttribute("download", "");
+  download.addEventListener("click", () => {
+    download.classList.remove("is-done");
+    void download.offsetWidth;
+    download.classList.add("is-done");
+    window.setTimeout(() => download.classList.remove("is-done"), 1800);
+  });
   const zip = node.querySelector("[data-zip]");
   zip.href = `/api/clips/${encodeURIComponent(clip.id)}/package.zip?tz=${encodeURIComponent(zone())}`;
   zip.setAttribute("download", "");

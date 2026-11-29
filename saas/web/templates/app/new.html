@@ -72,6 +72,23 @@
 
       <section class="step" aria-labelledby="opt-title" data-track-section="app-new-options">
         <h2 class="step__title" id="opt-title">The clips</h2>
+        <div class="look">
+        {# The preview: a Short laid out as the renderer will, from the video's own picture, redrawn as the options
+           move (app-preview.js). Until there is a source, a picture from the sample Shorts. #}
+        <figure class="look__preview">
+          <div class="preview" data-preview data-layout="framed" data-captions="on" data-memes="on" data-source="none" aria-hidden="true">
+            <span class="preview__stack" data-preview-stack></span>
+            <span class="preview__frame">
+              <span class="preview__back"><img alt="" data-preview-img></span>
+              <span class="preview__pic"><img alt="" data-preview-img></span>
+              <span class="preview__bar"></span>
+              <span class="preview__meme"><img alt="" data-preview-img></span>
+              <img class="preview__logo" alt="" data-preview-logo hidden>
+              <span class="preview__caps"><i></i><i></i><i></i></span>
+            </span>
+          </div>
+          <figcaption class="preview__label" data-preview-label>Framed · word captions · memes</figcaption>
+        </figure>
         <div class="options">
           <div class="field">
             <label class="label" for="opt-clips">How many clips</label>
@@ -124,6 +141,7 @@
             </div>
             <p class="hint" data-brand-none hidden>No logo or memes yet. <a href="/app/brand" data-track="new-brand-link">Add them in your brand kit</a>.</p>
           </div>
+        </div>
         </div>
       </section>
     </div>

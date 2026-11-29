@@ -181,11 +181,31 @@
 }
 
 .ed-monitor {
+  position: relative;
   display: grid;
   place-items: center;
   padding: var(--space-3);
+  overflow: hidden;
   border-radius: var(--radius-3);
   background: var(--night);
+  isolation: isolate;
+}
+
+/* the clip's own colours, blown up and blurred behind the player (app-media.js draws it) */
+.ed-glow {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  filter: blur(64px) saturate(1.6);
+  transition: opacity 1200ms ease;
+  pointer-events: none;
+}
+
+.ed-glow[data-lit] {
+  opacity: 0.5;
 }
 
 .ed-player {

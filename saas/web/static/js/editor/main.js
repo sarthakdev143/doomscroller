@@ -15,6 +15,7 @@
 // from the first render ({} = as first made).
 import { STATUS_LABEL, ago, api, plural } from "../api.js";
 import "../app-shell.js";
+import { ambient } from "../app-media.js";
 import { toast } from "../site.js";
 import { Panels } from "./panels.js";
 import { Player } from "./player.js";
@@ -74,6 +75,8 @@ let selected = null;
 let labels = new Map();
 
 const player = new Player($("[data-player]"), { onTime, onPlayState });
+// the clip's own colours on the monitor behind it, as on the dashboard (app-media.js)
+if ($("[data-ed-glow]") && player.video) ambient($("[data-ed-glow]")).follow(player.video);
 let timeline = null;
 let panels = null;
 

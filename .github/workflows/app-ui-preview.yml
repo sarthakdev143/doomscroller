@@ -1,5 +1,6 @@
 # Screenshots of every signed-in, sign-in and admin screen of the SaaS app, for design review: desktop (1440x900)
-# and phone (390x844), at the fold and as full pages, plus report.json (console errors, failed requests).
+# and phone (390x844), at the fold and as full pages, plus report.json (console errors, failed requests, sideways
+# overflow) and a few seconds of video of the screens that move (*.webm).
 #
 # Nothing here is deployed and no customer work runs: the app starts on a scratch SQLite database seeded by
 # scripts/app_preview/seed.py with the mock engine, whose clips are the three committed Shorts
@@ -20,6 +21,7 @@ on:
       - "saas/web/static/js/app*.js"
       - "saas/web/static/js/auth.js"
       - "saas/web/static/js/editor/**"
+      - "saas/web/static/media/app/**"
       - "saas/admin/templates/**"
       - "saas/admin/static/**"
       - "scripts/app_preview/**"
@@ -35,7 +37,7 @@ concurrency:
 jobs:
   shoot:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       DOOMSCROLLER_ENV_FILE: ""
       SAAS_ENV_FILE: ""
@@ -59,11 +61,12 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-saas.txt
 
-      - name: Python packages, Google Chrome
+      - name: Python packages, Google Chrome, Playwright's ffmpeg
         run: |
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r requirements-saas.txt playwright==1.62.0
           google-chrome --version || python -m playwright install --with-deps chrome
+          python -m playwright install ffmpeg  # the recordings (--record) are encoded with Playwright's own ffmpeg
 
       - name: Seed a scratch database
         run: |
@@ -79,7 +82,7 @@ jobs:
           for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8765/login && break; sleep 1; done
           curl -fsS http://127.0.0.1:8765/api/billing/catalog -b "sid=$(python -c "import json,os;print(json.load(open(os.environ['RUNNER_TEMP']+'/out/seed.json'))['cookies']['main'])")" \
             | python -c "import json,sys; c=json.load(sys.stdin); print('catalog', c.get('currency'), len(c.get('packs',[])), 'packs', len(c.get('plans',[])), 'plans')"
-          python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed "$RUNNER_TEMP/out/seed.json" --out app-shots
+          python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed "$RUNNER_TEMP/out/seed.json" --out app-shots --record
 
       - uses: actions/upload-artifact@v4
         if: always()
