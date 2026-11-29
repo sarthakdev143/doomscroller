@@ -1553,6 +1553,14 @@ input[type="checkbox"].check__box {
   color: var(--error);
 }
 
+/* engine notes: a list, so it needs its padding back from the list reset */
+ul.notes {
+  display: grid;
+  justify-content: start;
+  gap: 6px;
+  padding: 14px 18px;
+}
+
 .notice--wide {
   margin-bottom: clamp(32px, 4vw, 48px);
 }
@@ -1725,6 +1733,17 @@ input[type="checkbox"].check__box {
 .table th:last-child,
 .table td:last-child {
   padding-right: 0;
+}
+
+.table td:first-child {
+  white-space: nowrap;
+}
+
+/* on a phone a table keeps its columns and scrolls sideways inside its hairlines */
+@media (max-width: 699px) {
+  .table {
+    min-width: 36rem;
+  }
 }
 
 .table .num {

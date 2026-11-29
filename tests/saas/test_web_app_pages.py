@@ -262,7 +262,7 @@ def test_app_and_sign_in_pages_load_only_the_app_sheet(signed_in, client):
     assert "Footage:" in html, "the film still on the sign-in page carries its credit"
 
 
-def test_dashboard_first_run_field_needs_no_script(signed_in):
+def test_dashboard_first_run_field_posts_to_the_new_job_page(signed_in):
     html = signed_in.get("/app").text
     assert 'action="/app/new" method="get"' in html and 'name="url"' in html
 

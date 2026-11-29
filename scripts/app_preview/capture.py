@@ -47,16 +47,35 @@ def screens(seed: dict) -> list[dict]:
         # the app, as an account with history
         {"name": "app-dashboard", "path": "/app", "as": "main"},
         {"name": "app-new", "path": "/app/new", "as": "main"},
+        # the file tab mid-upload (state set by hand: the preview has no file to send) and the several-links tab
+        {"name": "app-new-upload", "path": "/app/new", "as": "main", "click": "#tab-upload", "eval": """() => {
+            const d = document.querySelector('[data-dropzone]');
+            d.dataset.state = 'uploading';
+            d.style.setProperty('--p', '0.62');
+            document.querySelector('[data-upload-progress]').hidden = false;
+            document.querySelector('[data-upload-name]').textContent = 'podcast-episode-41.mp4';
+            document.querySelector('[data-upload-pct]').textContent = '62%';
+            const cells = document.querySelector('[data-upload-digits]').children;
+            ['0', '6', '2'].forEach((v, i) => { cells[i].textContent = v; });
+        }"""},
+        {"name": "app-new-batch", "path": "/app/new", "as": "main", "click": "#tab-batch", "eval": """() => {
+            document.querySelector('[name=urls]').value =
+              'https://www.youtube.com/watch?v=preview-black-holes
+https://www.youtube.com/watch?v=preview-neptune';
+        }"""},
         {"name": "app-job-running", "path": f"/app/jobs/{j['running']}", "as": "main", "settle": False},
         {"name": "app-job-done", "path": f"/app/jobs/{j['done']}", "as": "main"},
         {"name": "app-job-package", "path": f"/app/jobs/{j['done']}", "as": "main",
          "click": "[data-package-toggle]", "wait": "[data-package] [role=tablist]"},
         {"name": "app-job-failed", "path": f"/app/jobs/{j['failed']}", "as": "main"},
+        {"name": "app-job-notes", "path": f"/app/jobs/{j['done_b']}", "as": "main"},
         {"name": "app-clips", "path": "/app/clips", "as": "main"},
         {"name": "app-editor", "path": f"/app/clips/{clips[0]}/edit", "as": "main", "settle": False,
          "wait": "[data-edit-state]"},
         {"name": "app-billing", "path": "/app/billing", "as": "main"},
         {"name": "app-settings", "path": "/app/settings", "as": "main"},
+        {"name": "app-settings-2fa", "path": "/app/settings", "as": "main", "click": "[data-mfa-start]",
+         "wait": "[data-mfa-setup]:not([hidden])"},
         {"name": "app-developers", "path": "/app/developers", "as": "main"},
         {"name": "app-brand", "path": "/app/brand", "as": "main"},
         {"name": "app-menu", "path": "/app", "as": "main", "click": "[data-app-menu]", "only": "phone"},
@@ -179,6 +198,8 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                             errors.append(f"nothing to follow: {sc['follow']}")
                     if sc.get("click"):
                         page.click(sc["click"], timeout=8000)
+                    if sc.get("eval"):
+                        page.evaluate(sc["eval"])
                     if sc.get("wait"):
                         page.wait_for_selector(sc["wait"], timeout=10000)
                     page.wait_for_timeout(sc.get("wait_ms", 900))  # transitions, posters, the first poll

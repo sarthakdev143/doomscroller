@@ -146,7 +146,7 @@ def main(out_dir: str) -> int:
                  note="250 minutes (₹99)")
     db.commit()
     done_a = run_job(main_user, SOURCES[0], clips=2)
-    done_b = run_job(main_user, SOURCES[1], clips=1)
+    done_b = run_job(main_user, SOURCES[1], clips=3)  # one strong moment: the job carries the "only 1 of 3" note
     failed = run_job(main_user, SOURCES[1], clips=1,
                      fail=EngineError("no_speech", "We couldn't find any speech to cut on in that video."))
     # A job frozen mid-render: created for real (credits reserved), then left at a stage with no worker.
