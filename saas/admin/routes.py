@@ -28,6 +28,7 @@ from ..models.waitlist import InviteBatch, WaitlistEntry
 from ..security import bans as bans_mod
 from ..security import events
 from ..templating import SAAS_DIR, templates
+from ..tracking import consent
 from ..tracking import replay as replay_mod
 from ..tracking import retention
 from ..waitlist import emails as wl_emails
@@ -41,6 +42,24 @@ NAV = [("overview", "/admin", "Overview"), ("live", "/admin/live", "Live"), ("vi
        ("pages", "/admin/pages", "Pages"), ("funnel", "/admin/funnel", "Funnel"), ("sources", "/admin/sources", "Sources"),
        ("waitlist", "/admin/waitlist", "Waitlist"), ("users", "/admin/users", "Users"),
        ("security", "/admin/security", "Security"), ("audit", "/admin/audit", "Audit log")]
+# The screens fed only by the first-party tracker. While it is off (the default) they leave the nav and 404.
+ANALYTICS_SCREENS = {"live", "visitors", "pages", "funnel", "sources"}
+
+
+def analytics_on() -> bool:
+    return consent.analytics_on()
+
+
+def _analytics_gate() -> None:
+    if not analytics_on():
+        raise guard.AdminDenied(404, "not_found", "Not found.")
+
+
+ANALYTICS = Depends(_analytics_gate)
+
+
+def nav_items() -> list:
+    return NAV if analytics_on() else [n for n in NAV if n[0] not in ANALYTICS_SCREENS]
 
 
 # ---- rendering helpers ---------------------------------------------------------------------------
@@ -108,7 +127,8 @@ def _tokens_css() -> bool:
 
 
 def render(request: Request, name: str, ctx: dict, status: int = 200) -> HTMLResponse:
-    base = {"h": H, "nav": NAV, "admin": getattr(request.state, "admin", None), "tokens_css": _tokens_css(),
+    base = {"h": H, "nav": nav_items(), "analytics": analytics_on(), "admin": getattr(request.state, "admin", None),
+            "tokens_css": _tokens_css(),
             "qs": lambda **c: _qs(request, **c), "brand": settings.brand_name, "now": utcnow()}
     resp = templates.TemplateResponse(request, f"admin/{name}", base | ctx, status_code=status)
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -136,19 +156,19 @@ def overview(request: Request, range: str = "30d", db: Session = Depends(get_db)
     return render(request, "overview.html", {"active": "overview", "o": queries.overview(db, range)})
 
 
-@router.get("/admin/live", response_class=HTMLResponse)
+@router.get("/admin/live", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def live(request: Request, bots: int = 0, db: Session = Depends(get_db)):
     return render(request, "live.html", {"active": "live", "rows": queries.live_sessions(db, include_bots=bool(bots)),
                                          "bots": bots})
 
 
-@router.get("/admin/api/live")
+@router.get("/admin/api/live", dependencies=[ANALYTICS])
 def live_json(bots: int = 0, db: Session = Depends(get_db)):
     rows = queries.live_sessions(db, include_bots=bool(bots))
     return {"count": len({r["visitor"] for r in rows}), "rows": rows}
 
 
-@router.get("/admin/visitors", response_class=HTMLResponse)
+@router.get("/admin/visitors", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def visitors(request: Request, range: str = "30d", country: str = "", device: str = "", source: str = "",
              label: str = "", min_score: int = 0, consent: str = "", bots: str = "no", q: str = "",
              sort: str = "recent", page: int = Query(1, ge=1, le=500), db: Session = Depends(get_db)):
@@ -169,7 +189,7 @@ def visitors(request: Request, range: str = "30d", country: str = "", device: st
                                                    "bots": bots, "q": q, "sort": sort}})
 
 
-@router.get("/admin/visitors/{vid}", response_class=HTMLResponse)
+@router.get("/admin/visitors/{vid}", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def visitor(request: Request, vid: str, db: Session = Depends(get_db)):
     d = queries.visitor_detail(db, vid)
     if d is None:
@@ -179,7 +199,7 @@ def visitor(request: Request, vid: str, db: Session = Depends(get_db)):
     return render(request, "visitor.html", {"active": "visitors", "d": d, "notes": notes})
 
 
-@router.get("/admin/replay/{page_id}", response_class=HTMLResponse)
+@router.get("/admin/replay/{page_id}", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def replay_page(request: Request, page_id: str, db: Session = Depends(get_db)):
     from ..models.tracking import PageView
 
@@ -192,7 +212,7 @@ def replay_page(request: Request, page_id: str, db: Session = Depends(get_db)):
                                            "player_css": replay_mod.PLAYER_CSS})
 
 
-@router.get("/admin/api/replay/{page_id}")
+@router.get("/admin/api/replay/{page_id}", dependencies=[ANALYTICS])
 def replay_events(page_id: str, db: Session = Depends(get_db)):
     events_ = replay_mod.load_events(db, page_id)
     if not events_:
@@ -200,26 +220,26 @@ def replay_events(page_id: str, db: Session = Depends(get_db)):
     return Response(json.dumps(events_, separators=(",", ":")), media_type="application/json")
 
 
-@router.get("/admin/pages", response_class=HTMLResponse)
+@router.get("/admin/pages", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def pages(request: Request, range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "pages.html", {"active": "pages", "rows": queries.pages(db, since), "range": key})
 
 
-@router.get("/admin/pages/view", response_class=HTMLResponse)
+@router.get("/admin/pages/view", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def page_view(request: Request, path: str = "/", range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "page.html", {"active": "pages", "p": queries.page_detail(db, path[:512], since),
                                          "range": key})
 
 
-@router.get("/admin/funnel", response_class=HTMLResponse)
+@router.get("/admin/funnel", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def funnel(request: Request, range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "funnel.html", {"active": "funnel", "f": queries.funnel(db, since), "range": key})
 
 
-@router.get("/admin/sources", response_class=HTMLResponse)
+@router.get("/admin/sources", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def sources(request: Request, range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "sources.html", {"active": "sources", "s": queries.sources(db, since), "range": key})

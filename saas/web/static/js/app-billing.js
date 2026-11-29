@@ -1,5 +1,5 @@
 // /app/billing: balance, plan and subscription, buy buttons from the catalog, promo code, the ledger.
-import { api, busy, dateTime, el, fail, minutes, plural } from "./api.js";
+import { api, busy, dateTime, el, fail, plural } from "./api.js";
 import { freeLine, me } from "./app-shell.js";
 import { toast } from "./site.js";
 
@@ -29,12 +29,25 @@ async function checkout(button, kind, slug, interval) {
   });
 }
 
+/** A row of the price list: what you get, what it costs, what that comes to, the button. */
 function offer({ name, price, note, button, current, onBuy, track }) {
-  const btn = el("button", { class: `btn ${current ? "btn--ghost" : ""}`, type: "button", "data-track": track, disabled: current },
+  const btn = el("button", { class: `btn ${current ? "btn--ghost" : "btn--accent"}`, type: "button", "data-track": track, disabled: current },
     el("span", { class: "spinner", "aria-hidden": "true" }), current ? "Your plan" : button);
   btn.addEventListener("click", () => onBuy(btn));
-  return el("div", { class: "offer", "data-current": String(Boolean(current)) },
-    el("p", { class: "offer__name", text: name }), price, el("p", { class: "offer__note", text: note }), btn);
+  return el("div", { class: "price", "data-current": String(Boolean(current)) },
+    el("p", { class: "price__name", text: name }), price, el("p", { class: "price__note", text: note }), btn);
+}
+
+/** "₹0.40 a minute", from the pack's own paise per credit. */
+function perMinute(pack) {
+  const minor = Number(pack.per_credit_minor);
+  if (!Number.isFinite(minor) || !pack.price?.currency) return "";
+  try {
+    const fmt = new Intl.NumberFormat(undefined, { style: "currency", currency: pack.price.currency, minimumFractionDigits: 2 });
+    return `${fmt.format(minor / 100)} a minute`;
+  } catch (_) {
+    return "";
+  }
 }
 
 function renderCatalog() {
@@ -45,18 +58,25 @@ function renderCatalog() {
   (catalog.packs || []).forEach((p) => {
     packs.append(offer({
       name: p.credits ? plural(p.credits, "minute", "minutes") : p.name,
-      price: el("p", { class: "offer__price" }, p.price?.display || ""),
-      note: p.description || plural(p.credits, "minute of video", "minutes of video"),
-      button: `Buy ${plural(p.credits, "minute", "minutes")}`,
+      price: el("p", { class: "price__amount" }, p.price?.display || ""),
+      note: [perMinute(p), p.description].filter(Boolean).join(". "),
+      button: "Buy",
       track: `billing-buy-${p.slug}`,
       onBuy: (btn) => checkout(btn, "pack", p.slug),
     }));
   });
-  if (!(catalog.packs || []).length) packs.append(el("p", { class: "muted", text: "Nothing to buy right now." }));
+  if (!(catalog.packs || []).length) packs.append(el("p", { class: "muted price__note", text: "Nothing to buy right now." }));
 
   const interval = () => document.querySelector('[name="interval"]:checked')?.value || "month";
   const hasYear = (catalog.plans || []).some((p) => p.prices?.year);
   $("[data-interval]").hidden = !hasYear;
+  // "Yearly, 2 months free" only when the prices say so: twelve months against the yearly price.
+  // Every plan priced both ways has to agree, or the label says only "Yearly".
+  const saved = (catalog.plans || []).filter((p) => p.prices?.year?.amount_minor && p.prices?.month?.amount_minor)
+    .map((p) => Math.round(12 - p.prices.year.amount_minor / p.prices.month.amount_minor));
+  if (saved.length && saved.every((n) => n === saved[0]) && saved[0] >= 1) {
+    $("[data-year-label]").textContent = `Yearly, ${plural(saved[0], "month", "months")} free`;
+  }
   const draw = () => {
     plans.textContent = "";
     const per = interval();
@@ -66,7 +86,7 @@ function renderCatalog() {
       const current = account?.plan?.slug === p.slug && subscription && subscription.status !== "canceled";
       plans.append(offer({
         name: p.name,
-        price: el("p", { class: "offer__price" }, price.display, el("small", { text: per === "year" ? " a year" : " a month" })),
+        price: el("p", { class: "price__amount" }, price.display, el("small", { text: per === "year" ? "a year" : "a month" })),
         note: `${plural(p.monthly_credits, "minute", "minutes")} every month. ${p.description || ""}`.trim(),
         button: "Subscribe",
         current,
@@ -74,7 +94,7 @@ function renderCatalog() {
         onBuy: (btn) => checkout(btn, "plan", p.slug, per),
       }));
     });
-    if (!plans.children.length) plans.append(el("p", { class: "muted", text: "No monthly plans right now." }));
+    if (!plans.children.length) plans.append(el("p", { class: "muted price__note", text: "No monthly plans right now." }));
   };
   document.querySelectorAll('[name="interval"]').forEach((r) => r.addEventListener("change", draw));
   draw();
@@ -87,11 +107,11 @@ function renderCatalog() {
 }
 
 function renderPlan() {
-  $("[data-bill-plan]").textContent = account?.plan?.name || "Free";
+  $("[data-bill-plan]").textContent = `${account?.plan?.name || "Free"} plan.`;
   const subLine = $("[data-bill-sub]");
   const cancel = $("[data-bill-cancel]");
   if (!subscription) {
-    subLine.textContent = "No monthly plan. You pay as you go.";
+    subLine.textContent = "You pay as you go.";
     cancel.hidden = true;
     return;
   }
@@ -132,7 +152,7 @@ $("[data-promo-form]").addEventListener("submit", async (e) => {
       form.reset();
       if (res.credits_granted) {
         toast(`${plural(res.credits_granted, "minute", "minutes")} added.`);
-        $("[data-bill-balance]").textContent = minutes(res.balance ?? (account.balance + res.credits_granted));
+        $("[data-bill-balance]").textContent = plural(res.balance ?? (account.balance + res.credits_granted), "minute", "minutes");
         cursor = null;
         loadLedger(true);
       } else if (res.percent_off) {
@@ -189,8 +209,9 @@ Promise.all([
   catalog = cat;
   subscription = sub.subscription;
   if (account) {
-    $("[data-bill-balance]").textContent = minutes(account.balance);
-    $("[data-bill-free]").textContent = freeLine(account);
+    $("[data-bill-balance]").textContent = plural(account.balance, "minute", "minutes");
+    const free = freeLine(account);
+    $("[data-bill-free]").textContent = free && free !== "Free tier used" ? `${free}.` : "";
   }
   renderPlan();
   renderCatalog();

@@ -1,30 +1,54 @@
 {% extends "base.html" %}
 {% from "partials/auth_fields.html" import identity_fields with context %}
+{% from "partials/marks.html" import mark %}
+{# The way in, staged like landing D: a still from its film, drifting, with the pointer as a light on it; one
+   line, Google's own button, and the footage credit beside the footage (docs/saas/landing-d-sources.md). #}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
-{% block styles %}{{ super() }}<link rel="stylesheet" href="{{ asset('/static/css/app.css') }}">{% endblock %}
+{% block theme_color %}#07070a{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block core_styles %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/app.css') }}">{% endblock %}
 {% block head_extra %}
-{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{# Turnstile (security, not analytics) only where a password-mode form uses its token; Google-only pages load no
+   third-party script at all. #}
+{% if turnstile_site_key and not google_only %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}<script type="module" src="{{ asset('/static/js/auth.js') }}"></script>{% endblock %}
-{% block site_footer %}{% include "partials/footer_slim.html" %}{% endblock %}
+{% block body_class %}auth-body{% endblock %}
+{% block site_header %}{% endblock %}
+{% block site_footer %}{% endblock %}
 
 {% block content %}
-<section class="auth" data-track-section="{{ auth_section }}" aria-labelledby="auth-title">
-  <div class="wrap auth__grid">
-    <div class="auth__main">
-      {% block auth %}{% endblock %}
-    </div>
-    <aside class="auth__aside" aria-label="What you get">
-      {% block aside %}
-      <h2>What an account gets you</h2>
-      <ul role="list">
-        <li><strong>Free to start.</strong> {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first. No card.</li>
-        <li><strong>Cuts on sentence boundaries,</strong> captioned word by word, framed on the speaker.</li>
-        <li><strong>A package for every Short:</strong> the MP4, thumbnail, title, description, hashtags and suggested times to post.</li>
-        <li><strong>Pay as you go, or monthly.</strong> You pay for minutes of video you send, nothing else.</li>
-      </ul>
-      {% endblock %}
-    </aside>
-  </div>
-</section>
+<div class="auth" data-auth-stage>
+  <picture class="auth__film" aria-hidden="true">
+    <source media="(orientation: portrait)" srcset="{{ asset('/static/media/d/phone-s1.jpg') }}">
+    <img src="{{ asset('/static/media/d/desk-s1.jpg') }}" alt="" width="1280" height="720" decoding="async" fetchpriority="high">
+  </picture>
+  <span class="auth__light" aria-hidden="true" data-auth-light></span>
+
+  <header class="auth__top">
+    <a class="auth__brand" href="{{ site_url }}/" data-track="auth-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+  </header>
+
+  <section class="auth__main" data-track-section="{{ auth_section }}" aria-labelledby="auth-title">
+    {% block auth %}{% endblock %}
+  </section>
+
+  <footer class="auth__foot">
+    <nav class="auth__legal" aria-label="Legal">
+      <span>&copy; {{ year }} {{ brand_name }}</span>
+      <a href="{{ site_url }}/privacy" data-track="auth-footer-privacy">Privacy</a>
+      <a href="{{ site_url }}/terms" data-track="auth-footer-terms">Terms</a>
+      <a href="{{ site_url }}/refunds" data-track="auth-footer-refunds">Refunds</a>
+      <a href="mailto:{{ support_email }}" data-track="auth-footer-support">{{ support_email }}</a>
+    </nav>
+    <p class="auth__credit">Footage: &ldquo;Shedding Light on Black Holes&rdquo;, NASA ScienceCasts (2019). Imagery in it:
+      Event Horizon Telescope Collaboration (CC BY 4.0); NASA/NRAO/AUI/NSF (CC BY 4.0); ESO/WFI (Optical),
+      MPIfR/ESO/APEX/A. Weiss et al. (Submillimetre), NASA/CXC/CfA/R. Kraft et al. (X-ray) (CC BY 4.0); NASA, ESA,
+      D. Coe, J. Anderson, R. van der Marel (STScI); NASA/JPL-Caltech; NASA/GSFC; NASA/Swift/Aurore Simonnet, Sonoma State Univ.</p>
+  </footer>
+</div>
 {% endblock %}

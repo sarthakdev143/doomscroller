@@ -357,9 +357,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   shows the thing, while "most clips need none" in the prompt left all but one cutaway unproposed across the showcase
   runs. `edit.grounded_subject` drops ungrounded or generic subjects. Cutaways never cover a beat, a reaction or the
   final sentence (that rule alone leaves 8-41% of a typical clip open to one). Candidates are planned 1s apart; the 4s
-  gap and 30% share apply among shots that actually get footage, so a rejected one never blocks the next; at most 4 are
-  searched and at most 2 placed per clip (`_MAX_PLACED_CUTAWAYS`: with every candidate named, the cap is what keeps
-  B-roll the exception). Every drop is logged with its reason. A failed judge call stops stock for the rest of the job
+  gap and 30% share apply among shots that actually get footage, so a rejected one never blocks the next. There is no
+  cap on how many a clip gets (owner, Nov 2026: "quality should be A+, no B-roll limit"): only those quality rules
+  place them. What is budgeted is the searching, about one search per 7s of clip (`edit.search_budget`), because each
+  costs a library search and a look or two by the vision model. Every drop is logged with its reason. A failed judge call stops stock for the rest of the job
   on a CLI backend (a timeout costs minutes) and on the second failure with an API backend (a per-minute limit passes). Searches match tags rather than meaning, so `shots.py` shows
   the vision model the results in tiles of their on-screen shape (16:9 in the framed layout: portrait tiles shrank each
   shot to 270x152), cropped as they will render, with the subject and the words spoken over them. A reply naming shots
@@ -451,7 +452,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   reply budget reasoning on every frame-ranking call and a no-speech source had no clips. An effort nobody chose for
   the model a call goes to (none set, or the vision model inheriting the text model's) steps down one level when the
   reply is cut off while reasoning ("" / medium -> low -> none), and every later call to that model starts there; a
-  model that refuses "none" is remembered and never sent it again. An effort the operator chose is never overridden.
+  model that refuses "none", or takes it and still reasons, stays at "low" and is never sent "none" again (pinning an
+  ignored "none" would pin the provider's default). An effort the operator chose is never overridden. On Groq, set
+  `CLIP_AI_API_VISION_EFFORT=none` for qwen3.8-27b to skip the one wasted call per process the step-down costs;
+  `docs/saas/CONTRACT.md` does not list this setting yet.
   A "request too large" on reply tokens alone (Groq's vision model: "OTPM: Limit 1000, Requested 2048") is fitted to
   half the limit (two calls a minute even when each is charged its whole budget) even under the usual 1024 floor, and
   remembered per endpoint and model; refused on every retry, it had switched stock footage off for the whole job. Only

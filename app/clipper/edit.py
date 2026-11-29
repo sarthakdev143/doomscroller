@@ -60,12 +60,19 @@ _MIN_CUTAWAY_GAP_SEC = 4.0
 # that really get footage, so a shot the judge rejects never blocks the next concrete thing named.
 _PLAN_CUTAWAY_GAP_SEC = 1.0
 _PLAN_CUTAWAY_SHARE = 0.45
-# Candidates searched per clip, at most: the prompt names one per concrete thing, and each try costs a search and
-# a look or two by the vision model, while the gap and share above leave room for only two or three shots anyway.
-_MAX_CUTAWAY_TRIES = 4
-# Cutaways placed per clip, at most. "B-roll is the exception, not the texture" was held by the prompt's "most clips
-# need none"; the prompt now names every concrete candidate, so the exception is held here instead.
-_MAX_PLACED_CUTAWAYS = 2
+# No cap on how many cutaways a clip gets (owner, Nov 2026: "quality should be A+, no B-roll limit"): only the quality
+# rules place them (a grounded subject, the judge and the confirm, never over a beat, a reaction or the final
+# sentence, the 4s gap, the 30% share). What is budgeted is the searching, one per this many seconds of clip, since
+# each costs a library search and a look or two by the vision model; a rate limit still stops all of it.
+_SEARCH_EVERY_SEC = 7.0
+
+
+def search_budget(plan: "EditPlan") -> int:
+    """Stock searches this clip may make: about one per ``_SEARCH_EVERY_SEC`` of it, at least one."""
+    duration = plan.duration if math.isfinite(plan.duration) and plan.duration > 0 else 0.0
+    return max(1, math.ceil(duration / _SEARCH_EVERY_SEC))
+
+
 # Judge failures an API backend may have before stock is left out for the rest of the job (a CLI gets one).
 _API_JUDGE_FAILURES = 2
 _MIN_CUTAWAY_SEC, _MAX_CUTAWAY_SEC = 1.5, 3.0
@@ -694,17 +701,18 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
     kept: list[Cutaway] = []
     allowance = plan.duration * _MAX_CUTAWAY_SHARE
     last_end, used_sec = -_MIN_CUTAWAY_GAP_SEC, 0.0
-    tried = 0
+    tried, budget = 0, search_budget(plan)
     for cutaway in plan.cutaways:
-        if session.stopped or len(kept) >= _MAX_PLACED_CUTAWAYS:
+        if session.stopped:  # a rate limit or a dead CDN: no more searches this job
             break
         # The real spacing and share apply among shots that got footage, so a rejected one costs nothing.
         when = plan.to_output(cutaway.at)
         if when is not None and (when < last_end + _MIN_CUTAWAY_GAP_SEC or used_sec + cutaway.seconds > allowance):
             continue
-        if tried >= _MAX_CUTAWAY_TRIES:
+        if tried >= budget:
             # Each try is a search and one or more looks by the vision model: on the owner's machine a minute or more.
-            log.info("edit: %d stock searches tried for this clip; the rest of its candidates are left out", tried)
+            log.info("edit: %d stock searches tried for this %.0fs clip; the rest of its candidates are left out",
+                     tried, plan.duration)
             break
         tried += 1
         try:

@@ -95,7 +95,8 @@ JS_IMPORT = re.compile(
 # Assets only the signed-in app, its editor and the sign-in pages load (paths relative to saas/web/static). The app
 # serves them itself on its own origin (edge-app/pages/), so they are NOT published with the site, and no app or
 # sign-in PAGE is ever exported either.
-APP_ONLY = re.compile(r"^(css/(?:app|editor)\.css|js/(?:api|auth)\.js|js/app-[\w-]+\.js|js/editor/.+)$")
+# css/app.css is not app-only: the exported 404.html (errors/404.html) is styled with it.
+APP_ONLY = re.compile(r"^(css/editor\.css|js/(?:api|auth)\.js|js/app-[\w-]+\.js|js/editor/.+)$")
 # Media only a landing preview uses (static/media/d: the D film and Shorts, ~13 MB). Exported with --previews only, so
 # the live site never carries it until the owner approves the design.
 PREVIEW_ONLY = re.compile(r"^media/d/")

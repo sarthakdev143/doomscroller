@@ -128,20 +128,28 @@ def origin_ok(request: Request, *, require: bool = False) -> bool:
 
 
 # ---- CSP ----------------------------------------------------------------------------------------
-def _extra(csv: str) -> str:
-    return " ".join(x.strip() for x in (csv or "").split(",") if x.strip())
+# GA4 and Clarity belong to the static marketing site (its own CSP, edge/functions/_middleware.js). The app, sign-in
+# and admin pages never load them, so their hosts are dropped here even if an extra-source setting lists one.
+_ANALYTICS_HOSTS = ("googletagmanager.com", "google-analytics.com", "analytics.google.com", "clarity.ms")
+
+
+def _extra(csv: str, *, scripts: bool = False) -> str:
+    items = [x.strip() for x in (csv or "").split(",") if x.strip()]
+    if scripts:
+        items = [x for x in items if not any(h in x.lower() for h in _ANALYTICS_HOSTS)]
+    return " ".join(items)
 
 
 def content_security_policy(nonce: str, path: str = "/") -> str:
     style = "'self'" if settings.csp_strict_style and not path.startswith("/admin") else "'self' 'unsafe-inline'"
     directives = [
         "default-src 'self'",
-        f"script-src 'self' 'nonce-{nonce}' {TURNSTILE} {_extra(settings.csp_extra_script_src)}".strip(),
+        f"script-src 'self' 'nonce-{nonce}' {TURNSTILE} {_extra(settings.csp_extra_script_src, scripts=True)}".strip(),
         f"style-src {style}",
         f"img-src 'self' data: blob: https: {_extra(settings.csp_extra_img_src)}".strip(),
         "font-src 'self' data:",
         "media-src 'self' blob:",
-        f"connect-src 'self' {TURNSTILE} {_extra(settings.csp_extra_connect_src)}".strip(),
+        f"connect-src 'self' {TURNSTILE} {_extra(settings.csp_extra_connect_src, scripts=True)}".strip(),
         f"frame-src {TURNSTILE} {_extra(settings.csp_extra_frame_src)}".strip(),
         "worker-src 'self' blob:",
         "manifest-src 'self'",

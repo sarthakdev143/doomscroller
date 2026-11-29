@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% block html_attrs %}{% endblock %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,7 @@
   <meta name="description" content="{% block description %}Turn a long video into publish-ready Shorts: cut on sentence boundaries, captioned word by word, framed on the speaker, with title, description, hashtags and thumbnail. Priced per minute of source video.{% endblock %}">
   <link rel="canonical" href="{{ canonical }}">
   {% block robots %}{% endblock %}
-  <meta name="theme-color" content="#f4f4f0">
+  <meta name="theme-color" content="{% block theme_color %}#f4f4f0{% endblock %}">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{{ brand_name }}">
@@ -38,9 +38,12 @@
   <link rel="preload" href="/static/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   {% endblock %}
+  {# The signed-in app and the sign-in pages bring their own complete sheet (app.css) and empty this block. #}
+  {% block core_styles %}
   <link rel="stylesheet" href="{{ asset('/static/css/tokens.css') }}">
   <link rel="stylesheet" href="{{ asset('/static/css/base.css') }}">
   <link rel="stylesheet" href="{{ asset('/static/css/components.css') }}">
+  {% endblock %}
   {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/pages.css') }}">{% endblock %}
   {% block head_extra %}{% endblock %}
 
@@ -49,8 +52,11 @@
   {% if analytics.ga4 %}<meta name="ds:ga4" content="{{ analytics.ga4 }}">{% endif %}
   {% if analytics.clarity %}<meta name="ds:clarity" content="{{ analytics.clarity }}">{% endif %}
   {% if analytics.ga4 or analytics.clarity %}<script type="module" src="{{ asset('/static/js/consent.js') }}"></script>{% endif %}
-  {% else %}
+  {% elif first_party_analytics %}
   <script src="{{ asset('/ts/t.js') }}" defer></script>
+  {% else %}
+  {# First-party analytics are off (the default): only the device fingerprint the abuse checks use. #}
+  <script src="{{ asset('/ts/fp.js') }}" defer></script>
   {% endif %}
   <script type="module" src="{{ asset('/static/js/site.js') }}"></script>
   {% block scripts %}{% endblock %}

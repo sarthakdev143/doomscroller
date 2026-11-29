@@ -534,6 +534,32 @@ def test_a_model_that_will_not_run_without_reasoning_is_never_asked_to_again(gro
     assert [b.get("reasoning_effort") for b in bodies] == ["low"]
 
 
+def test_none_that_a_provider_accepts_but_ignores_is_never_remembered(groq, efforts, monkeypatch, caplog):
+    """Review: an endpoint that takes reasoning_effort=none and reasons at its own default anyway would have pinned
+    "none", which is that default: the failure "low" was the cure for."""
+    monkeypatch.setattr(settings, "clip_ai_api_effort", "")
+    bodies = []
+
+    def post(url, json=None, headers=None, timeout=None):
+        bodies.append(json.get("reasoning_effort"))
+        reasoning = 2000 if json.get("reasoning_effort") == "low" else 2046
+        return _Response(200, {"model": json["model"], "choices": [{"message": {"content": "{"},
+                                                                     "finish_reason": "length"}],
+                               "usage": {"completion_tokens": 2048,
+                                         "completion_tokens_details": {"reasoning_tokens": reasoning}}})
+
+    monkeypatch.setattr(ai.httpx, "post", post)
+    with caplog.at_level(logging.WARNING, logger="app.clipper.ai"):
+        ai.ask("Pick.")
+        ai.ask("Pick.")
+    assert bodies == [None, "low", "low", "none"]
+    assert any("took reasoning_effort=none but still reasoned" in r.getMessage() for r in caplog.records)
+    assert ai._reasoning_off_models == set() and len(ai._low_effort_models) == 1 and len(ai._reasoning_required) == 1
+    bodies.clear()
+    ai.ask("Pick.")
+    assert bodies == ["low"]  # stays at low, and "none" is not tried again
+
+
 def test_gpt_oss_with_no_effort_set_still_steps_to_low_and_never_to_none(groq, efforts, monkeypatch):
     monkeypatch.setattr(settings, "clip_ai_api_effort", "")
     bodies = []

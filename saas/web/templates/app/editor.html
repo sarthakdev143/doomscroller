@@ -7,7 +7,7 @@
 <section class="ed" aria-labelledby="ed-title" data-editor data-clip="{{ clip_id }}" data-job="{{ job_id }}" data-track-section="app-editor">
   <header class="ed-head">
     <div class="ed-head__title">
-      <p class="small"><a href="/app/jobs/{{ job_id }}#clip-{{ clip_id }}" data-track="editor-back">Back to the job</a></p>
+      <a class="back" href="/app/jobs/{{ job_id }}#clip-{{ clip_id }}" data-track="editor-back">Back to the job</a>
       <h1 id="ed-title">Edit clip {{ clip_number }}</h1>
       {% if clip_title %}<p class="ed-head__clip" title="{{ clip_title }}">{{ clip_title }}</p>{% endif %}
     </div>
@@ -129,7 +129,7 @@
           </div>
         </div>
       </div>
-      <p class="hint">Drag the yellow handles to trim<span data-trim-words-hint>; they snap to the edges of words, so no cut lands mid-word (hold <kbd>Alt</kbd> to place them freely)</span>. Click anywhere on the timeline to jump there.</p>
+      <p class="hint">Drag the handles at either end to trim<span data-trim-words-hint>; they snap to the edges of words, so no cut lands mid-word (hold <kbd>Alt</kbd> to place them freely)</span>. Click anywhere on the timeline to jump there.</p>
     </div>
 
     <div class="ed-inspector">

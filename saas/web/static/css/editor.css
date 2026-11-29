@@ -1,5 +1,10 @@
 /*
- * The clip editor (/app/clips/{id}/edit). Same tokens and components as the rest of the app.
+ * The clip editor (/app/clips/{id}/edit), on app.css's palette (landing D: near-black, warm ink, hairlines). The
+ * legacy token names below resolve to that palette through app.css's aliases. The recording red marks only what
+ * is live: the playhead and a render in progress. The hook box keeps the renderer's caption yellow, because it is
+ * a preview of the real output, not page chrome.
+ *
+ * The notes that follow predate the dark theme and describe the old light layout:
  *
  * The preview and the timeline are dark objects (the clip's own surface, like the player on the job page);
  * the inspector is paper. Yellow marks what you can grab: the trim handles and memes on the timeline, and the
@@ -23,9 +28,9 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-4);
-  padding-bottom: var(--space-3);
-  margin-bottom: var(--space-4);
-  border-bottom: 2px solid var(--ink);
+  padding-bottom: var(--space-5);
+  margin-bottom: var(--space-5);
+  border-bottom: 1px solid var(--hair);
 }
 
 .ed-head__title {
@@ -35,10 +40,8 @@
 
 .ed-head h1 {
   margin-top: var(--space-1);
-  font-size: var(--text-xl);
-  font-stretch: var(--stretch-heading);
-  font-weight: 800;
-  line-height: 1.05;
+  font: 400 clamp(36px, 4vw, 60px) / 0.98 var(--display);
+  letter-spacing: -0.01em;
 }
 
 .ed-head__clip {
@@ -212,8 +215,7 @@
   border-radius: var(--radius-1);
   background: rgba(17, 17, 17, 0.82);
   color: var(--night-text);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font: 500 var(--text-xs) / 1.4 var(--text);
   pointer-events: none;
 }
 
@@ -263,8 +265,8 @@
 
 .ed-ov__hook span {
   padding: 0.12em 0.32em;
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: #ffe500; /* the renderer's caption yellow (app/clipper/captions.py): a preview of the output */
+  color: #111111;
   font-size: 6.2cqw;
   font-weight: 800;
   font-stretch: 80%;
@@ -477,9 +479,7 @@
 }
 
 .ed-tl__title {
-  font-size: var(--text-md);
-  font-stretch: var(--stretch-heading);
-  font-weight: 750;
+  font: 400 24px / 1 var(--display);
 }
 
 .ed-tl__trim {
@@ -585,8 +585,8 @@
   bottom: 10px;
   left: 3px;
   color: var(--night-muted);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font: 500 0.75rem / 1 var(--text);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -720,18 +720,12 @@
 
 .ed-tl__handle--start {
   transform: translateX(-100%);
-  border-radius: 5px 0 0 5px;
-}
-
-.ed-tl__handle--end {
-  border-radius: 0 5px 5px 0;
 }
 
 .ed-tl__handle:focus-visible,
 .ed-tl__handle[data-dragging="true"] {
-  outline: 2px solid #fff;
-  outline-offset: 1px;
-  border-radius: 5px;
+  outline: 1px solid #fff;
+  outline-offset: 2px;
 }
 
 .ed-tl__grip {
@@ -750,9 +744,10 @@
   z-index: 3;
   top: 0;
   bottom: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: #fff;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--red);
+  box-shadow: 0 0 8px 1px var(--red-glow);
   pointer-events: none;
 }
 
@@ -761,14 +756,19 @@
   position: absolute;
   top: 0;
   left: -5px;
-  border: 6px solid transparent;
-  border-top-color: #fff;
+  border: 5px solid transparent;
+  border-top-color: var(--red);
 }
 
 /* ---- inspector ----------------------------------------------------------------------------------- */
 
+.ed-inspector .tabs__list {
+  gap: 0;
+}
+
 .ed-inspector .tabs__tab {
-  padding: 0 var(--space-3);
+  padding: 14px var(--space-3) 15px;
+  font-size: 14px;
 }
 
 .ed-inspector .tabs__tab[aria-selected="true"]::after {
@@ -1218,4 +1218,42 @@
     grid-column: 2;
     justify-self: start;
   }
+}
+
+/* ---- the dark theme's own adjustments ------------------------------------------------------------------- */
+
+/* times are read, not typed: the text face with even figures, never a monospace readout */
+.ed .mono,
+.ed-line__time,
+.ed-transport__time {
+  font-family: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ed-transport__time {
+  font-size: 15px;
+}
+
+.ed .back {
+  margin-bottom: 14px;
+}
+
+.ed-progress {
+  border-color: var(--hair-2);
+}
+
+.ed-progress .progress {
+  margin: 10px 0 4px;
+}
+
+/* a render running is live: the blade rides its progress */
+.ed-progress .progress__fill::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: -8px;
+  width: 1px;
+  height: 17px;
+  background: var(--red);
+  box-shadow: 0 0 8px 1px var(--red-glow);
 }

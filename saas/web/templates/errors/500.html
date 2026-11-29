@@ -1,22 +1,27 @@
 {% extends "base.html" %}
+{% from "partials/stop.html" import stop_page with context %}
 {% block title %}Something broke | {{ brand_name }}{% endblock %}
 {% block description %}An error on our side.{% endblock %}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block theme_color %}#07070a{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block core_styles %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/app.css') }}">{% endblock %}
+{% block body_class %}stop-body{% endblock %}
+{% block site_header %}{% endblock %}
+{% block site_footer %}{% endblock %}
 
 {% block content %}
-<section class="section error-page" data-track-section="error-500" aria-labelledby="error-title">
-  <div class="wrap grid">
-    <p class="rubric">Server error</p>
-    <div class="story">
-      <p class="error-page__code mono" aria-hidden="true">500</p>
-      <h1 id="error-title">Something broke on our side.</h1>
-      <p class="lede">It’s not something you did. We log every error like this one. Try again in a minute; if it keeps happening, tell us what you were doing.</p>
-      <div class="cluster error-page__actions">
-        <a class="btn" href="" data-track="error-500-retry">Try again</a>
-        <a class="btn btn--ghost" href="/" data-track="error-500-home">Go to the home page</a>
-        <a class="btn btn--ghost" href="mailto:{{ support_email }}" data-track="error-500-support">Email support</a>
-      </div>
-    </div>
-  </div>
-</section>
+{% call stop_page("500", "Server error", "error-500") %}
+<h1 class="line line--md" id="error-title">Something broke on our side.</h1>
+<p class="lede">It’s not something you did, and we log every error like this one. Try again in a minute; if it keeps happening, tell us what you were doing.</p>
+<div class="cluster stop__actions">
+  <a class="btn btn--accent" href="" data-track="error-500-retry">Try again</a>
+  <a class="btn btn--ghost" href="/" data-track="error-500-home">Go to the home page</a>
+  <a class="btn btn--ghost" href="mailto:{{ support_email }}" data-track="error-500-support">Email support</a>
+</div>
+{% endcall %}
 {% endblock %}

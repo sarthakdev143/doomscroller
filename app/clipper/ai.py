@@ -624,11 +624,22 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
             return None
         text, counts = parse(data)
         served = str(data.get("model") or "")
+        truncated, reasoning = _cut_short(data) if provider != ANTHROPIC else (False, 0)
         if lowered:
             # Remembered only once the provider has accepted the lower effort for this model: one that refuses the
             # parameter must not have every later call sent with it.
-            (_reasoning_off_models if body.get("reasoning_effort") == "none" else _low_effort_models).add((base, model))
-        truncated, reasoning = _cut_short(data) if provider != ANTHROPIC else (False, 0)
+            if body.get("reasoning_effort") != "none":
+                _low_effort_models.add((base, model))
+            elif truncated and reasoning:
+                # Accepted but not honoured: an OpenAI-compatible endpoint may take "none" and reason at its own
+                # default anyway. Pinning "none" would pin that default, the failure "low" was the cure for, so the
+                # model keeps "low" and is never sent "none" again.
+                log.warning("%s api: %s took reasoning_effort=none but still reasoned (%s tokens); keeping it at low",
+                            provider, model, reasoning)
+                _low_effort_models.add((base, model))
+                _reasoning_required.add((base, model))
+            else:
+                _reasoning_off_models.add((base, model))
         if truncated:
             spent(False, counts, served)
             budget = body.get("max_tokens")

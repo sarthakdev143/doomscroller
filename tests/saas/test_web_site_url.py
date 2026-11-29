@@ -36,9 +36,10 @@ def test_marketing_pages_point_canonically_at_the_site(client, split):
 def test_app_pages_keep_their_own_canonical_and_link_home_to_the_site(client, split):
     html = client.get("/login").text
     assert _canonical(html) == f"{APP}/login"
-    assert f'class="wordmark" href="{SITE}/"' in html
-    assert f'href="{SITE}/pricing"' in html and f'href="{SITE}/privacy"' in html
-    assert 'href="/pricing"' not in html
+    # The redesigned sign-in layout (auth/_layout.html): its brand and legal links go to the site.
+    assert f'class="auth__brand" href="{SITE}/"' in html
+    assert f'href="{SITE}/privacy"' in html and f'href="{SITE}/terms"' in html
+    assert 'href="/privacy"' not in html and 'href="/#join"' not in html
 
 
 def test_this_origin_advertises_nothing_to_search_engines(client, split):
@@ -81,7 +82,7 @@ def test_unset_everything_stays_as_it_was(client):
 
     assert settings.site_url == ""
     html = client.get("/login").text
-    assert 'class="wordmark" href="/"' in html and 'href="/pricing"' in html
+    assert 'class="auth__brand" href="/"' in html and 'href="/privacy"' in html
     assert _canonical(client.get("/pricing").text).endswith("/pricing")
     assert "Sitemap:" in client.get("/robots.txt").text
     assert client.get("/sitemap.xml").status_code == 200

@@ -5,7 +5,7 @@
 
 {% block auth %}
 <div class="auth-error" data-auth-error="{{ problem.code }}">
-  <p class="auth-error__kicker mono">{{ problem.kicker }}</p>
+  <p class="auth-error__kicker kicker">{{ problem.kicker }}</p>
   <h1 id="auth-title">{{ problem.title }}</h1>
   <p class="auth__lede">{{ problem.message }}</p>
   {% if problem.detail %}<p class="auth-error__detail">{{ problem.detail }}</p>{% endif %}
@@ -24,14 +24,4 @@
     </div>
   </div>
 </div>
-{% endblock %}
-
-{% block aside %}
-<h2>Signing in, step by step</h2>
-<ul role="list">
-  <li><strong>One button.</strong> It opens Google’s own account chooser, on Google’s site.</li>
-  <li><strong>Pick your account.</strong> Google asks you to confirm, then sends you straight back here.</li>
-  <li><strong>We get your name and email.</strong> Never your password, your contacts or your files.</li>
-  <li><strong>Nothing is lost on the way.</strong> An attempt that fails changes nothing; just start again.</li>
-</ul>
 {% endblock %}

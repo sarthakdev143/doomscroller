@@ -32,7 +32,12 @@ def valid(vid: object) -> bool:
 
 
 def visitor_id(request: Request) -> str | None:
-    """The browser's visitor id from its cookie, or None (no consent yet, cookies off, forged)."""
+    """The browser's visitor id from its cookie, or None (no consent yet, cookies off, forged). Always None while
+    first-party analytics are off: a cookie left from before is not an identity to link or score."""
+    from .consent import analytics_on  # late: consent imports nothing from here, but keep the edge explicit
+
+    if not analytics_on():
+        return None
     vid = request.cookies.get(COOKIE)
     return vid if valid(vid) else None
 
@@ -53,7 +58,9 @@ def link(db: Session, visitor_id: str | None, *, user_id: str | None = None,
     The core agent calls this on signup and login so the admin panel shows a user's whole journey,
     across every device they used.
     """
-    if not valid(visitor_id) or not (user_id or waitlist_id):
+    from .consent import analytics_on
+
+    if not analytics_on() or not valid(visitor_id) or not (user_id or waitlist_id):
         return False
     try:
         exists = db.execute(select(VisitorLink.id).where(
