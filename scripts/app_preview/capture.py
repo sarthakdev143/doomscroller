@@ -59,9 +59,8 @@ def screens(seed: dict) -> list[dict]:
             ['0', '6', '2'].forEach((v, i) => { cells[i].textContent = v; });
         }"""},
         {"name": "app-new-batch", "path": "/app/new", "as": "main", "click": "#tab-batch", "eval": """() => {
-            document.querySelector('[name=urls]').value =
-              'https://www.youtube.com/watch?v=preview-black-holes
-https://www.youtube.com/watch?v=preview-neptune';
+            document.querySelector('[name=urls]').value = ['https://www.youtube.com/watch?v=preview-black-holes',
+              'https://www.youtube.com/watch?v=preview-neptune'].join(String.fromCharCode(10));
         }"""},
         {"name": "app-job-running", "path": f"/app/jobs/{j['running']}", "as": "main", "settle": False},
         {"name": "app-job-done", "path": f"/app/jobs/{j['done']}", "as": "main"},
