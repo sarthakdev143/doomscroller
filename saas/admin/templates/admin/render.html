@@ -1,0 +1,55 @@
+{% extends "admin/base.html" %}
+{% import "admin/_ui.html" as ui %}
+{% block title %}Render{% endblock %}
+{% block heading %}Render{% endblock %}
+{% block content %}
+<section class="adm-kpis" aria-label="Render backend">
+  {{ ui.stat('Backend', r.backend|upper, 'SAAS_RENDER_BACKEND') }}
+  {{ ui.stat('Next job', r.plan.action, (r.plan.target or r.plan.reason or '')) }}
+  {{ ui.stat('In flight', h.num(r.active|length), 'held, running or rendering here') }}
+  {{ ui.stat('Fallbacks · 24h', h.num(r.last_24h.fallbacks), 'rendered on this machine instead', 'adm-stat-warn' if r.last_24h.fallbacks else '') }}
+</section>
+
+{% if r.problems %}
+<section class="adm-card">
+  <div class="adm-card-head"><h2>Configuration</h2></div>
+  <ul class="adm-list">{% for p in r.problems %}<li><span class="chip chip-bad">problem</span> {{ p }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if r.backend == 'gha' %}
+<section class="adm-card">
+  <div class="adm-card-head"><h2>Targets</h2><span class="adm-muted">cap {{ r.account_cap }} per account · overflow {{ r.overflow }} · {{ r.tokens }} token(s) · code {{ r.code.repo or '?' }}@{{ (r.code.ref or '?')[:12] }}</span></div>
+  {% if r.targets %}<div class="adm-table-wrap"><table class="adm-table">
+    <thead><tr><th>Target</th><th>Load</th><th>GitHub</th><th>State</th><th>Sent</th><th>Fell back</th><th>Last error</th></tr></thead>
+    <tbody>{% for t in r.targets %}
+      <tr><td class="adm-mono">{{ t.target }}</td><td>{{ t.load }}</td><td>{{ t.gh_active }}</td>
+        <td>{% if t.ready %}<span class="chip chip-ok">ready</span>{% elif t.disabled_until %}<span class="chip chip-bad" title="{{ t.disabled_reason or '' }}">disabled</span>{% else %}<span class="chip chip-warm">resting</span>{% endif %}</td>
+        <td>{{ t.dispatched_total }}</td><td>{{ t.fallbacks_total }}</td><td class="adm-small adm-break">{{ t.last_error or '' }}</td></tr>
+    {% endfor %}</tbody></table></div>{% else %}<p class="adm-empty">No targets configured.</p>{% endif %}
+  {% if r.accounts %}<ul class="adm-list">{% for a in r.accounts %}<li><b>{{ a.account }}</b> {{ a.load }} / {{ a.cap }} concurrent</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endif %}
+
+<section class="adm-card">
+  <div class="adm-card-head"><h2>In flight <span class="adm-count">{{ r.active|length }}</span></h2></div>
+  {% if r.active %}<div class="adm-table-wrap"><table class="adm-table">
+    <thead><tr><th>Job</th><th>State</th><th>Target</th><th>Run</th><th>Since</th><th>Uploaded</th><th>Note</th></tr></thead>
+    <tbody>{% for d in r.active %}
+      <tr><td class="adm-mono">{{ d.job }}</td><td><span class="chip chip-plain">{{ d.state }}</span></td><td class="adm-mono">{{ d.target }}</td>
+        <td>{% if d.run_url %}<a href="{{ d.run_url }}" rel="noopener noreferrer" target="_blank">{{ d.run_status or 'run' }}</a>{% else %}{{ d.run_status or '—' }}{% endif %}</td>
+        <td class="adm-muted">{{ (d.dispatched_at or d.created_at or '')[:19] }}</td><td>{{ h.num((d.bytes_received or 0) / 1048576, 1) }} MB</td>
+        <td class="adm-small">{{ d.reason or '' }}</td></tr>
+    {% endfor %}</tbody></table></div>{% else %}<p class="adm-empty">Nothing is being rendered remotely.</p>{% endif %}
+</section>
+
+<section class="adm-card">
+  <div class="adm-card-head"><h2>Recent events</h2><span class="adm-muted">{% for k, v in r.last_24h.by_state.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
+  {% if r.events %}<div class="adm-table-wrap"><table class="adm-table">
+    <thead><tr><th>When</th><th>Kind</th><th>Target</th><th>Job</th><th>Detail</th></tr></thead>
+    <tbody>{% for e in r.events %}
+      <tr><td class="adm-muted">{{ (e.at or '')[:19] }}</td><td><span class="chip {{ 'chip-bad' if e.kind in ('fallback', 'target_disabled', 'dispatch_failed') else 'chip-plain' }}">{{ e.kind }}</span></td>
+        <td class="adm-mono">{{ e.target or '' }}</td><td class="adm-mono">{{ e.job or '' }}</td><td class="adm-small adm-break">{{ e.detail }}</td></tr>
+    {% endfor %}</tbody></table></div>{% else %}<p class="adm-empty">No render events yet.</p>{% endif %}
+</section>
+{% endblock %}

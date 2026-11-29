@@ -41,7 +41,8 @@ PAGE = 50
 NAV = [("overview", "/admin", "Overview"), ("live", "/admin/live", "Live"), ("visitors", "/admin/visitors", "Visitors"),
        ("pages", "/admin/pages", "Pages"), ("funnel", "/admin/funnel", "Funnel"), ("sources", "/admin/sources", "Sources"),
        ("waitlist", "/admin/waitlist", "Waitlist"), ("users", "/admin/users", "Users"),
-       ("security", "/admin/security", "Security"), ("audit", "/admin/audit", "Audit log")]
+       ("security", "/admin/security", "Security"), ("render", "/admin/render", "Render"),
+       ("audit", "/admin/audit", "Audit log")]
 # The screens fed only by the first-party tracker. While it is off (the default) they leave the nav and 404.
 ANALYTICS_SCREENS = {"live", "visitors", "pages", "funnel", "sources"}
 

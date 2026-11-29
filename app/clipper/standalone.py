@@ -127,6 +127,77 @@ def rerender_clip(manifest_path, spec, out_path, *, custom_memes: Sequence[str] 
                                 on_stage=on_stage)
 
 
+_PREPARED_FIELDS = ("title", "description", "author", "author_name", "url", "source", "source_id", "keywords",
+                    "title_from_filename")
+
+
+def capabilities() -> dict:
+    """What this process's configuration lets a run do, for a caller that renders on another machine.
+
+    A remote renderer compares its own answer with the dispatcher's: a runner without the transcription or AI
+    keys the laptop has would quietly make worse clips (no captions, rule titles), so a mismatch is a reason to
+    render elsewhere, not to ship them.
+    """
+    from . import broll, whisper_stt
+
+    return {
+        "ai": bool(ai.available()),
+        "vision": bool(ai.can_see()),
+        "deepgram": bool(str(settings.deepgram_api_key or "").strip()),
+        "whisper": bool(whisper_stt.available()),
+        "sarvam": bool(str(settings.sarvam_api_key or "").strip()),
+        "stock": bool(broll.provider()),
+        "giphy": bool(str(getattr(settings, "giphy_api_key", "") or "").strip()),
+    }
+
+
+def prepare_source(source: str, cache_dir: Path) -> dict:
+    """Fetch ``source`` (a link or a file) into ``cache_dir`` and describe it, without cutting anything.
+
+    For a caller that fetches on one machine and renders on another (the SaaS fetches links from the owner's
+    connection, because hosted runners' addresses are blocked by YouTube): pass the result back as
+    ``clip_to_directory(path, ..., prepared=<this dict>)`` and the run uses this title, description and
+    keywords instead of the file name. Raises :class:`ClipError` (``fetch_failed``, ``media_error``,
+    ``unreadable_source``) as ``clip_to_directory`` would.
+    """
+    from . import ingest
+
+    cache = Path(cache_dir).expanduser().resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    # A customer's link: on a build with the network guard (app.clipper.netguard), the same guard a direct run uses.
+    guard = getattr(ingest, "customer_source", None)
+    with _lock, _overrides({"content_dir": str(cache)}), _meter():
+        try:
+            with (guard() if callable(guard) else nullcontext()):
+                src = fetch(source)
+            require_tools()
+            info = probe(src.path)
+        except ClipError:
+            raise
+        except IngestError as exc:
+            raise ClipError("fetch_failed", scrub_secrets(str(exc))) from None
+        except MediaError as exc:
+            raise ClipError("media_error", scrub_secrets(str(exc))) from None
+    if not math.isfinite(info.duration) or info.duration <= 0:
+        raise ClipError("unreadable_source", "the video has no playable length")
+    path = Path(src.path)
+    out = {name: getattr(src, name) for name in _PREPARED_FIELDS}
+    out["keywords"] = [str(k)[:100] for k in list(out.get("keywords") or [])[:20]]
+    out.update({"path": str(path), "duration_s": round(info.duration, 2),
+                "size_bytes": path.stat().st_size if path.is_file() else 0})
+    return out
+
+
+def _prepared_source(path: str, prepared: dict) -> SourceVideo:
+    """The source as :func:`prepare_source` described it, read from ``path`` (a copy on this machine)."""
+    fields = {name: prepared.get(name) for name in _PREPARED_FIELDS if name in prepared}
+    keywords = [str(k)[:100] for k in list(fields.pop("keywords", None) or [])[:20]]
+    text = {k: str(v or "")[:4000 if k == "description" else 500] for k, v in fields.items()
+            if k != "title_from_filename"}
+    return SourceVideo(path=path, keywords=keywords, title_from_filename=bool(fields.get("title_from_filename")),
+                       **text)
+
+
 def make_thumbnail(clip_path: Path, duration: float) -> Optional[Path]:
     """A JPEG of one frame a third of the way in, after the hook has left the screen. None if it fails."""
     target = clip_path.with_suffix(".jpg")
@@ -148,7 +219,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
                       on_stage: Optional[Callable[[str, float], None]] = None,
                       logo_path: Optional[str] = None, custom_memes: Sequence[str] = (),
                       cache_dir: Optional[Path] = None, sfx_pack_dir: Optional[Path] = None,
-                      music_dir: Optional[Path] = None, shared_cache_dir: Optional[Path] = None) -> dict:
+                      music_dir: Optional[Path] = None, shared_cache_dir: Optional[Path] = None,
+                      prepared: Optional[dict] = None) -> dict:
     """Cut ``count`` finished clips from ``source`` into ``out_dir``. Raises :class:`ClipError` if none can be made.
 
     Returns ``{"source": {...}, "clips": [...], "warnings": [...], "meter": <metering summary>}``. Each clip's
@@ -169,6 +241,9 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
     ``shared_cache_dir`` holds only stock-footage and meme searches and downloads, so jobs share them
     (Pixabay asks for 24h caching; Giphy's quota is small). The source, transcript and everything else
     stay private under ``cache_dir``. Without it those caches live under ``cache_dir`` too.
+
+    ``prepared`` is :func:`prepare_source`'s description of ``source`` (then a file already fetched, possibly on
+    another machine): the run takes its title, description and keywords from it rather than the file name.
     """
     out = Path(out_dir).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -203,7 +278,7 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
             result = _run(source, out, count=count, wanted_language=wanted_language, captions=captions,
                           max_clip_seconds=max_clip_seconds, brand=(brand_name or "").strip(),
                           watermark=(watermark_text or "").strip(), recent_memes=recent_memes, report=report,
-                          logo=str(logo_path or "").strip(), custom_memes=custom_memes)
+                          logo=str(logo_path or "").strip(), custom_memes=custom_memes, prepared=prepared)
         except (ClipError, Interrupted):
             raise
         except IngestError as exc:
@@ -216,7 +291,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
 
 def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: bool, max_clip_seconds: int,
          brand: str, watermark: str, recent_memes: Sequence[str],
-         report: Callable[[str, float], None], logo: str = "", custom_memes: Sequence[str] = ()) -> dict:
+         report: Callable[[str, float], None], logo: str = "", custom_memes: Sequence[str] = (),
+         prepared: Optional[dict] = None) -> dict:
     warnings: list[str] = []
 
     def warn(message: str) -> None:
@@ -229,6 +305,8 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
     report("fetching", 0.02)
     src = fetch(source)
     info = probe(src.path)
+    if prepared:  # fetched elsewhere (prepare_source): its own title and keywords, not the file name's
+        src = _prepared_source(src.path, prepared)
     if not math.isfinite(info.duration) or info.duration <= 0:
         raise ClipError("unreadable_source", "the video has no playable length")
 

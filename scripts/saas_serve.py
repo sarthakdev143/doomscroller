@@ -185,6 +185,14 @@ def main() -> int:
     sup = threading.Thread(target=pool.supervise, daemon=True, name="saas-workers")
     sup.start()
     threading.Thread(target=_backup_loop, args=(pool.stop,), daemon=True, name="saas-backup").start()
+    from saas.render import monitor as render_monitor
+    from saas.render.config import render_settings
+
+    # Remote rendering's GitHub monitor (docs/saas/gha-render.md). Always started: with SAAS_RENDER_BACKEND=local and
+    # nothing in flight a tick is one query, and in-flight hand-offs still finish after a switch back to local.
+    # A database lease keeps a second server from polling too.
+    render_monitor.start(pool.stop)
+    print(f"[saas] render backend: {'gha' if render_settings.gha_enabled else 'local'}", flush=True)
     from saas.billing import bmc_relay
 
     if not args.no_web and bmc_relay.configured():

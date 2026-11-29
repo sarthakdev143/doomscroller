@@ -65,8 +65,11 @@ def create_app() -> FastAPI:
     from .web.editor_routes import router as editor_router
     from .web.routes import router as web_router
 
+    from .render.admin import router as render_admin_router
+    from .render.routes import router as render_router
+
     for router in (auth_router, billing_router, jobs_router, tracking_router, waitlist_router, admin_router,
-                   editor_router, web_router):
+                   render_admin_router, render_router, editor_router, web_router):
         app.include_router(router)
 
     from . import mcp as mcp_server
