@@ -49,34 +49,58 @@ _YELLOW = "&H00E5FF&"
 
 
 _LOWEST_CAPTION_Y = 1440  # lower than this, a second line runs under the title Shorts draws
+# Lower than this, the credit runs into the channel name and title Shorts draws over the bottom of the frame.
+_LOWEST_CREDIT_Y = 1530
+# How far a caption's ink reaches from its centre (\an5) when it runs to two lines: outline, shadow and the
+# 112% highlighted word included. Measured through libass over Arial Bold and Nirmala UI Bold (Windows, where clips
+# render) and DejaVu Sans Bold and Noto Sans Devanagari Bold 2.00x (Ubuntu, where CI renders); the slow render tier
+# re-measures whatever the machine draws with. Devanagari's vowel signs reach highest (98 up, Ubuntu's Noto), a Latin
+# comma and the shadow lowest (93 down, Arial), so each keeps a couple of pixels in hand.
+_CAPTION_REACH_UP, _CAPTION_REACH_DOWN = 100, 96
+# The same for the one-line credit at its own size (Devanagari 20 up, Latin descenders 19 down).
+_CREDIT_REACH = 22
+# Clear space from the picture's lower edge to a two-line caption, and from that caption to the credit.
+_PICTURE_GAP, _CREDIT_GAP = 24, 16
+# Centre to centre, so the credit sits just under the lowest a two-line caption reaches.
+_CAPTION_TO_CREDIT = _CAPTION_REACH_DOWN + _CREDIT_GAP + _CREDIT_REACH
+# A credit with no captions above it keeps its old place, just under the picture.
+_CREDIT_ALONE_GAP = 34
+_CREDIT_SIZE, _CREDIT_MIN_SIZE = 40, 30
+# Centred steady text stays this far from each side, clear of the like/comment/share column Shorts draws on the right.
+_STEADY_PAD = 140
 
 
 @dataclass(frozen=True)
 class Layout:
-    """Where each kind of text sits on the canvas."""
+    """Where each kind of text sits on the canvas. Every y is the centre of that text."""
 
     caption_y: int = 1240
     hook_y: int = 250
-    # Above the title and buttons Shorts draws over the bottom of the frame.
+    # Under the captions, above the title and buttons Shorts draws over the bottom of the frame.
     credit_y: int = 1480
     brand_y: int = 175
     beat_y: int = 720
+    # Where the credit goes when the clip draws no captions; 0 means credit_y.
+    credit_alone_y: int = 0
 
 
 def framed_layout(picture_height: int) -> Layout:
-    """Text in the bands around a centred picture. A tall picture leaves little room, so text may overlap it."""
-    top = (_HEIGHT - picture_height) // 2
-    bottom = top + picture_height
-    credit_y = min(bottom + 34, 1530)
-    # Two caption lines need this much room below the credit. Without it they go over the picture's lower edge.
-    below = credit_y + 136
-    caption_y = below if below <= _LOWEST_CAPTION_Y else min(bottom, credit_y) - 150
+    """Text in the bands around a centred picture: captions directly under it, the credit under the captions.
+
+    Below a 16:9 picture there is room for both. A taller one (3:2, 4:3, square) leaves too little, so the credit
+    stays on its lowest safe line and the captions sit as low as a two-line caption can without touching it: only
+    as much of the picture's lower edge is covered as that takes, never more than when the credit sat above them.
+    """
+    top = max(0, (_HEIGHT - picture_height) // 2)
+    bottom = min(_HEIGHT, top + picture_height)
+    caption_y = min(bottom + _PICTURE_GAP + _CAPTION_REACH_UP, _LOWEST_CAPTION_Y, _LOWEST_CREDIT_Y - _CAPTION_TO_CREDIT)
     return Layout(
         caption_y=caption_y,
         hook_y=max(200, top - 300),
-        credit_y=credit_y,
+        credit_y=caption_y + _CAPTION_TO_CREDIT,
         brand_y=max(160, top - 48),
         beat_y=_HEIGHT // 2 - 85,
+        credit_alone_y=min(bottom + _CREDIT_ALONE_GAP, _LOWEST_CREDIT_Y),
     )
 
 
@@ -352,15 +376,62 @@ def font_family(path: str) -> str:
     return fallback
 
 
-def _steady_text(style: str, text: str, duration: float, y: int) -> list[str]:
-    """Small text on screen for the whole clip. A name in a script the font lacks is left out."""
+def _line_width(text: str, size: int, font_path: Optional[str]) -> Optional[float]:
+    """Width in canvas pixels of one line at ``size``, in libass's units; None when it cannot be measured."""
+    if not font_path:
+        return None
+    try:
+        face = _measuring_face(font_path)
+    except OSError:
+        return None
+    height = sum(face.getmetrics())
+    return face.getlength(text) / height * size if height > 0 else None
+
+
+def _fit_steady(text: str, base: int, smallest: int, font_path: Optional[str]) -> tuple[str, int]:
+    """One line that fits between the Shorts buttons: shrunk first, and only past ``smallest`` cut short."""
+    room = _WIDTH - 2 * _STEADY_PAD
+    width = _line_width(text, base, font_path)
+    if width is None or width <= room:
+        return text, base
+    size = max(smallest, int(base * room / width))
+    if (_line_width(text, size, font_path) or 0) <= room:
+        return text, size
+    words = text.split(" ")
+    while len(words) > 2:
+        words.pop()
+        while len(words) > 2 and len(words[-1]) <= 2:
+            words.pop()  # never end on a dangling "Of A..."
+        shorter = " ".join(words).rstrip(",.;:-") + "..."
+        if (_line_width(shorter, size, font_path) or 0) <= room:
+            return shorter, size
+    # One unbroken word: cut by characters.
+    for end in range(len(text) - 1, 0, -1):
+        shorter = text[:end].rstrip() + "..."
+        if (_line_width(shorter, size, font_path) or 0) <= room:
+            return shorter, size
+    return text, size
+
+
+def _steady_text(style: str, text: str, duration: float, y: int,
+                 font_path: Optional[str] = None, size: int = 0, smallest: int = 0) -> list[str]:
+    """Small text on screen for the whole clip. A name in a script the font lacks is left out.
+
+    With ``size`` (the style's own size) and a font to measure, a line too wide for the space between the Shorts
+    buttons is drawn smaller, down to ``smallest``, and past that cut short, so a long name is never clipped.
+    """
     if not math.isfinite(duration) or duration <= 0:
         return []
     style = _safe_style_token(style, "Default")
     text = _safe(text)
     if not text or not is_renderable(text):
         return []
-    return [f"Dialogue: 0,{_clock(0)},{_clock(duration)},{style},,0,0,0,,{{\\an5\\pos({_WIDTH // 2},{y})}}{text}"]
+    fitted = ""
+    if size > 0:
+        text, drawn = _fit_steady(text, size, smallest or size, font_path)
+        fitted = f"\\fs{drawn}" if drawn != size else ""
+    return [f"Dialogue: 0,{_clock(0)},{_clock(duration)},{style},,0,0,0,,"
+            f"{{\\an5\\pos({_WIDTH // 2},{y}){fitted}}}{text}"]
 
 
 def _summary_cue_events(
@@ -405,7 +476,10 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
         if words
         else _summary_cue_events(summary_cues, font_path, layout.caption_y)
     )
-    events = (_steady_text("Credit", f"Credit: {creator}" if creator else "", duration, layout.credit_y)
+    # The credit sits under the captions; with none drawn it keeps the layout's place for a credit alone.
+    credit_y = layout.credit_y if caption_lines else (layout.credit_alone_y or layout.credit_y)
+    events = (_steady_text("Credit", f"Credit: {creator}" if creator else "", duration, credit_y,
+                           font_path, _CREDIT_SIZE, _CREDIT_MIN_SIZE)
               + _steady_text("Brand", _safe(brand), duration, layout.brand_y)
               + mark
               + _beat_events(beats, font_path, layout.beat_y)
@@ -426,7 +500,7 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
         f"Style: Caption,{font},92,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,8,3,5,40,40,0,1",
         f"Style: Hook,{font},72,&H00111111,&H000000FF,&H0000E5FF,&H0000E5FF,-1,0,0,0,100,100,0,0,3,20,0,8,60,60,0,1",
         f"Style: Brand,{font},48,&H00FFFFFF,&H000000FF,&H66000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,5,40,40,0,1",
-        f"Style: Credit,{font},40,&H30FFFFFF,&H000000FF,&H99000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,40,40,0,1",
+        f"Style: Credit,{font},{_CREDIT_SIZE},&H30FFFFFF,&H000000FF,&H99000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,40,40,0,1",
         # Only declared when a watermark is drawn, so every other clip's ASS stays exactly as it was.
         *([f"Style: Watermark,{font},36,&H50FFFFFF,&H000000FF,&HA0000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,5,40,40,0,1"]
           if mark else []),
