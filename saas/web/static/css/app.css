@@ -3137,7 +3137,7 @@ body.auth-body {
 .auth__film {
   position: absolute;
   inset: 0 0 auto;
-  height: 60vh;
+  height: 52vh;
   z-index: -2;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(180deg, #000 52%, transparent 100%);
@@ -3148,7 +3148,7 @@ body.auth-body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 64%;
+  object-position: 50% 74%;
   transform-origin: 30% 40%;
   animation: drift 38s var(--ease) infinite alternate;
 }
