@@ -3310,7 +3310,7 @@ def test_framed_captions_cover_no_more_of_the_picture_than_the_old_layout(height
     covered = max(0, bottom - (layout.caption_y - captions._CAPTION_REACH_UP))
     old_covered = max(0, bottom - (old_caption - captions._CAPTION_REACH_UP))
     assert covered <= old_covered
-    if bottom + 24 + captions._CAPTION_REACH_UP <= 1400:
+    if bottom + captions._PICTURE_GAP + captions._CAPTION_REACH_UP <= 1530 - captions._CAPTION_TO_CREDIT:
         assert covered == 0, "with room below the picture, captions never cover it"
 
 
@@ -3401,6 +3401,9 @@ def test_an_absurdly_long_credit_is_cut_short_rather_than_clipped():
     unbroken = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator="X" * 200)).split("}", 1)[1]
     assert unbroken.endswith("...")
     assert captions._line_width(unbroken, captions._CREDIT_MIN_SIZE, font) <= 1080 - 2 * captions._STEADY_PAD
+    wordy = " ".join(["Channel", "Of", "A"] * 10)
+    cut = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator=wordy)).split("}", 1)[1]
+    assert cut.endswith("Channel..."), "a cut never ends on a dangling 'Of A...'"
 
 
 def test_a_devanagari_credit_fits_without_being_cut():

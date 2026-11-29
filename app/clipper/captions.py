@@ -52,12 +52,13 @@ _LOWEST_CAPTION_Y = 1440  # lower than this, a second line runs under the title 
 # Lower than this, the credit runs into the channel name and title Shorts draws over the bottom of the frame.
 _LOWEST_CREDIT_Y = 1530
 # How far a caption's ink reaches from its centre (\an5) when it runs to two lines: outline, shadow and the
-# 112% highlighted word included. Measured through libass, the worst of Arial Bold and Nirmala UI Bold (the slow
-# render tier re-measures whatever this machine draws with): Devanagari's vowel signs reach highest (95 up), a Latin
-# comma and the shadow lowest (93 down).
-_CAPTION_REACH_UP, _CAPTION_REACH_DOWN = 96, 94
+# 112% highlighted word included. Measured through libass over Arial Bold and Nirmala UI Bold (Windows, where clips
+# render) and DejaVu Sans Bold and Noto Sans Devanagari Bold 2.00x (Ubuntu, where CI renders); the slow render tier
+# re-measures whatever the machine draws with. Devanagari's vowel signs reach highest (98 up, Ubuntu's Noto), a Latin
+# comma and the shadow lowest (93 down, Arial), so each keeps a couple of pixels in hand.
+_CAPTION_REACH_UP, _CAPTION_REACH_DOWN = 100, 96
 # The same for the one-line credit at its own size (Devanagari 20 up, Latin descenders 19 down).
-_CREDIT_REACH = 20
+_CREDIT_REACH = 22
 # Clear space from the picture's lower edge to a two-line caption, and from that caption to the credit.
 _PICTURE_GAP, _CREDIT_GAP = 24, 16
 # Centre to centre, so the credit sits just under the lowest a two-line caption reaches.
@@ -399,6 +400,8 @@ def _fit_steady(text: str, base: int, smallest: int, font_path: Optional[str]) -
     words = text.split(" ")
     while len(words) > 2:
         words.pop()
+        while len(words) > 2 and len(words[-1]) <= 2:
+            words.pop()  # never end on a dangling "Of A..."
         shorter = " ".join(words).rstrip(",.;:-") + "..."
         if (_line_width(shorter, size, font_path) or 0) <= room:
             return shorter, size
