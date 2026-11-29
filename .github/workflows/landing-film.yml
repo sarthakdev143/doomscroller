@@ -331,21 +331,14 @@ jobs:
           mv "$RUNNER_TEMP/enc/$asset" "$RUNNER_TEMP/enc/source.enc"
           got=$(stat -c %s "$RUNNER_TEMP/enc/source.enc")
           [ "$got" = "$enc" ] || { echo "::error title=Encrypted source changed::expected $enc bytes, got $got"; exit 1; }
-      - name: Decrypt the source
+      - name: Decrypt and verify the source
         env:
           SHOWCASE_SOURCE_KEY: ${{ secrets.SHOWCASE_SOURCE_KEY }}
         run: |
-          [ -n "$SHOWCASE_SOURCE_KEY" ] || { echo "::error title=Missing repository secret::SHOWCASE_SOURCE_KEY"; exit 1; }
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/enc/source.enc" \
-            -out "$RUNNER_TEMP/src/source.mp4" -pass env:SHOWCASE_SOURCE_KEY
-          rm -rf "$RUNNER_TEMP/enc"
-      - name: Verify the source
-        run: |
           read -r sha bytes < <(python3 -c "import json; c=json.load(open('scripts/landing_film/$CONFIG')); d=json.load(open('scripts/showcase/edit_decision_list.json'))['sources'][c['source_id']]; print(d['sha256'], d['bytes'])")
-          got=$(sha256sum "$RUNNER_TEMP/src/source.mp4" | cut -d' ' -f1)
-          size=$(stat -c %s "$RUNNER_TEMP/src/source.mp4")
-          echo "source: $size bytes, sha256 $got"
-          [ "$got" = "$sha" ] && [ "$size" = "$bytes" ] || { echo "::error title=Source changed::sha256 or size differs from the edit list"; exit 1; }
+          bash scripts/showcase/decrypt_source.sh "$RUNNER_TEMP/enc/source.enc" "$RUNNER_TEMP/src/source.mp4" "$sha" "$bytes"
+          rm -rf "$RUNNER_TEMP/enc"
+          ls -l "$RUNNER_TEMP/src"
       - name: Atlases and faces for the stills
         run: |
           python3 scripts/landing_film/prep.py --src "$RUNNER_TEMP/src/source.mp4" --out "$RUNNER_TEMP/inputs" \
