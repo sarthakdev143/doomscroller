@@ -362,9 +362,9 @@ the judge's contact sheet, caption grabs, first and last seconds, beat grabs, se
 
 | Clip | Title | Decision | Why |
 |---|---|---|---|
-| 46239937891 `clip_03_473_518` | Mechanical Bull Ride Wins $10,000 | **Keep** (39.1 s) | the whole arc: the bull, "survive 10 seconds to win 10 grand", the countdown, the ride, the $10,000; whole sentences; captions on the spoken word; faces framed; no black or flash frames |
-| 46242384501 `clip_01_42_84` | Eating 10,000 Calories for a $10,000 Reward | **Keep** (36.2 s) | set-up, eating, final bite, "$10,000!"; whole sentences; captions in sync; faces framed; the calorie counter is the source's own graphic |
-| 46242384501 `clip_04_579_610` | Shipping the Lamborghini to China | **Keep** (24.8 s) | from "the challenge of driving across America has finally come to a close" to "I'm excited to see China."; card LAMBO TO CHINA is said; captions in sync; faces framed |
+| 46239937891 `clip_03_473_518` | Mechanical Bull Ride Wins $10,000 | **Keep, with faults** (39.1 s) | the whole arc (the bull, the countdown, the ride, the $10,000); whole sentences; faces framed; no black or flash frames. Faults: its captions and the owner's transcript disagree three times ("At this point, y'all got to" / "One of y'all gotta"; "Come on" / "Hold on"; "I can't look" / "I can't work"), a listen decides; one grab of 8 shows the caption a word ahead (cut before the Whisper timing fix) |
+| 46242384501 `clip_01_42_84` | Eating 10,000 Calories for a $10,000 Reward | **Keep, with faults** (36.2 s) | set-up, eating, final bite, "$10,000!"; whole sentences; captions on the word in all 8 grabs; faces framed. Faults: caption "I'm having a smoothie is about 5,000 calories" where two transcripts have "I can make a smoothie, it's"; the last ~2.5 s hold a frozen frame of the next scene, because the 0.45 s end-hold ran past the working-copy join (the Gemini cut; music only, no speech) |
+| 46242384501 `clip_04_579_610` | Shipping the Lamborghini to China | **Keep, clean** (24.8 s) | from "the challenge of driving across America has finally come to a close" to "I'm excited to see China."; card LAMBO TO CHINA is said; captions match the owner's transcript word for word and sit on the word in all 8 grabs; faces framed |
 | 46239937891 `clip_01_51_90` | Eating 10,000 Calories ... | Reject | ends on the Gemini placement (captioned "Jim and I"), a topic change after the payoff |
 | 46239937891 `clip_02_302_337` | Catching Baseballs ... | Reject | set-up with no payoff; caption "a couple dits" for "dents" |
 | 46239937891 `clip_04_264_296` | Grand Canyon Arrival ... | Reject | ends mid-sentence on "It"; spans the Starbucks join; the title does not match the clip |
@@ -374,8 +374,10 @@ the judge's contact sheet, caption grabs, first and last seconds, beat grabs, se
 | 46242384501 `clip_06_0_25` | Map to $100,000 Across the USA | Reject | "that plane" has no antecedent (the edit dropped its introduction); set-up only |
 
 The kept Shorts are in the owner's `content/site-previews/D/mrbeast-shorts/` (never committed). Every clip's captions
-come from Groq's Whisper; the three kept ones were read word by word against the grabs, but a full listen is still the
-owner's (open item). Background brand signage (stadium boards, the Cardinals' uniforms) and other people (contestants,
+come from Groq's Whisper. The kept clips' captions were diffed against the owner's own transcript (Deepgram, never
+committed): the shipping clip matches; the other two disagree where listed, and a listen decides. A clean fix is the
+product's editor (correct the words, re-render from the manifest), which needs each clip's source excerpt, made only on
+the runner: a small job would rebuild it from the pinned working copy. That, or another cut, is the owner's call. Background brand signage (stadium boards, the Cardinals' uniforms) and other people (contestants,
 a state trooper, rodeo staff) appear as they do in MrBeast's video; the permission is for his video as published.
 
 ### mrbeast_6c: landing film stills (for the owner's approval; no full render yet)

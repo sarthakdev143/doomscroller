@@ -271,21 +271,30 @@
           "clip": "clip_03_473_518",
           "title": "Mechanical Bull Ride Wins $10,000",
           "seconds": 39.1,
-          "why": "the whole arc (the bull is sent in, 'survive 10 seconds to win 10 grand', the countdown, the ride, 'Six seconds, seven, eight, nine, ten', the $10,000 briefcase); whole sentences; captions on the spoken word in every grab; faces framed; no black or flash frames. Cut on the pipeline before 7fe4174, from that run's working copy"
+          "why": "the whole arc (the bull is sent in, 'survive 10 seconds to win 10 grand', the countdown, the ride, 'six seconds, seven, eight, nine, ten', the $10,000); whole sentences; faces framed; no black or flash frames. Cut on the pipeline before 7fe4174, from that run's working copy",
+          "faults": [
+            "captions disagree with the owner's own (Deepgram) transcript in three places, and only a listen settles which is right: 'At this point, y'all got to survive' / owner 'One of y'all gotta survive' (about 7.5 s); 'Come on, babe' / 'Hold on, babe' (about 12.8 s); 'Oh my god, serious, I can't look' / 'I'm serious. I can't work.' (about 21 s)",
+            "caption grab at 15.14 s shows 'THREE,' where 'countdown' was expected: one word ahead, 7 of 8 grabs on the word (cut before the Whisper timing fix)"
+          ]
         },
         {
           "run": "46242384501",
           "clip": "clip_01_42_84",
           "title": "Eating 10,000 Calories for a $10,000 Reward",
           "seconds": 36.2,
-          "why": "set-up ('You can only have this $10,000 if you eat 10,000 calories'), the eating, the final bite and '$10,000!'; whole sentences; captions in sync; faces framed; no black or flash frames; the calorie counter on screen is the source's own graphic"
+          "why": "set-up ('You can only have this $10,000 if you eat 10,000 calories'), the eating, the final bite and '$10,000!'; whole sentences; captions on the word in all 8 grabs; faces framed; no black or flash frames; the calorie counter on screen is the source's own graphic. It is deck 0 of the film stills",
+          "faults": [
+            "caption 'I'm having a smoothie is about 5,000 calories' (about 12.7 s) where the owner's transcript and run 46239937891's Whisper both have 'I can make a smoothie, it's about 5,000 calories'",
+            "the last ~2.5 s hold a frozen frame of the next scene (the Lambo driving): the pipeline's 0.45 s end-hold ran past the working-copy join at 84.635 (the Gemini cut). No speech in it (measured: -15.9 dB music through the hold, then the ending sting and silence). The judge's join check compares word times, so it missed this"
+          ]
         },
         {
           "run": "46242384501",
           "clip": "clip_04_579_610",
           "title": "Shipping the Lamborghini to China",
           "seconds": 24.8,
-          "why": "a complete beat from 'the challenge of driving across America has finally come to a close' to 'I'm excited to see China.'; card 'LAMBO TO CHINA' is said; captions in sync; faces framed; no black or flash frames"
+          "why": "a complete beat from 'the challenge of driving across America has finally come to a close' to 'I'm excited to see China.'; card 'LAMBO TO CHINA' is said; captions match the owner's transcript word for word (only 'All right' / 'Alright'); captions in sync in all 8 grabs; faces framed; no black or flash frames. The one clean keep; deck 1 of the film stills",
+          "faults": []
         }
       ],
       "rejected": [
