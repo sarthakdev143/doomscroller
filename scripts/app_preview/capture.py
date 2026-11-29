@@ -228,11 +228,19 @@ def motion(seed: dict) -> list[dict]:
         {"name": "app-dashboard", "path": "/app", "as": "main", "ms": 10000, "hover": "[data-shelf] .reel"},
         {"name": "app-job-running", "path": f"/app/jobs/{j['running']}", "as": "main", "ms": 25000, "walk": j["running"]},
         {"name": "app-job-done", "path": f"/app/jobs/{j['done']}", "as": "main", "ms": 6000, "click": "[data-download]"},
-        {"name": "app-new", "path": "/app/new", "as": "main", "ms": 9000,
-         "type": ("#new-url", "https://www.youtube.com/watch?v=6C-xmYnZ_Rc"), "then": "[data-estimate]"},
+        {"name": "app-new", "path": "/app/new", "as": "main", "ms": 4000, "estimate": True,
+         "type": ("#new-url", "https://www.youtube.com/watch?v=6C-xmYnZ_Rc"), "then": "[data-estimate]",
+         "play": ["[data-preview]", '[data-track="new-opt-layout-fill"]', '[data-track="new-opt-layout-framed"]',
+                  'label.switch:has([name="captions"])', '[data-track="new-opt-clips"]']},
         {"name": "app-clips", "path": "/app/clips", "as": "main", "ms": 7000, "hover": "[data-clips] .reel"},
     ]
 
+
+# The preview server has no network, so a link's estimate is answered here, as the API answers for that video.
+ESTIMATE = {"ok": True, "title": "Drive Around Earth In Lamborghini, Keep It!", "duration_s": 596.0,
+            "thumbnail": "https://i.ytimg.com/vi/6C-xmYnZ_Rc/maxresdefault.jpg", "credits": 10, "basis": "source",
+            "clips": 3, "max_clip_seconds": 60, "source": "Youtube", "balance": 230,
+            "free": {"minutes": 0, "shorts": 0}, "funding": "credits"}
 
 # (seconds into the recording, stage, progress): queued to rendering, held near the end.
 WALK = [(0.0, "queued", 0.0), (2.5, "fetching", 0.08), (5.0, "fetching", 0.2), (7.5, "transcribing", 0.3),
@@ -271,6 +279,8 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
                 try:
                     if m.get("walk"):
                         page.route(f"**/api/jobs/{m['walk']}", walker(time.monotonic()))
+                    if m.get("estimate"):
+                        page.route("**/api/jobs/estimate", lambda route: route.fulfill(json=ESTIMATE))
                     page.goto(base + m["path"], wait_until="load", timeout=30000)
                     banner = page.locator(".ds-consent button")
                     if banner.count():
@@ -287,6 +297,19 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
                         page.wait_for_timeout(400)
                     if m.get("then"):
                         page.click(m["then"], timeout=5000)
+                    for sel in m.get("play", []):  # bring the first into view, then use each control in turn
+                        target = page.locator(sel).first
+                        if sel == m["play"][0]:
+                            page.wait_for_timeout(900)
+                            target.scroll_into_view_if_needed(timeout=5000)
+                        elif "range" in (target.get_attribute("class") or "") or "opt-clips" in sel:
+                            target.focus()
+                            for _ in range(2):
+                                page.keyboard.press("ArrowRight")
+                                page.wait_for_timeout(500)
+                        else:
+                            target.click(timeout=5000)
+                        page.wait_for_timeout(1800)
                     if m.get("hover") and kind == "desktop":
                         target = page.locator(m["hover"]).first
                         if target.count():
@@ -299,7 +322,7 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
                     if m.get("scroll") or (m.get("hover") and kind == "phone"):
                         page.wait_for_timeout(m["ms"] * 0.45)
                         page.mouse.wheel(0, int(opts["viewport"]["height"] * (m.get("scroll") or 0.6)))
-                    page.wait_for_timeout(m["ms"] * 0.55)
+                    page.wait_for_timeout(m["ms"] if m.get("walk") else m["ms"] * 0.55)
                 except Exception as exc:  # noqa: BLE001 - one bad recording never loses the others
                     print(f"[record] {m['name']} {kind}: {exc}".splitlines()[0], flush=True)
                 video = page.video
