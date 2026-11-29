@@ -60,11 +60,13 @@ class Worker:
 
     # ---- queue ------------------------------------------------------------------------------------
 
-    def claim(self) -> Optional[str]:
+    def claim(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
         db: Session = self.sessions()
         try:
-            candidates = (db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
-                          .order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all())
+            q = db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
+            if kinds:
+                q = q.filter(Job.kind.in_(kinds))
+            candidates = q.order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all()
             now = utcnow()
             for (job_id,) in candidates:
                 res = db.execute(update(Job).where(Job.id == job_id, Job.status == "queued")
@@ -78,8 +80,8 @@ class Worker:
         finally:
             db.close()
 
-    def run_one(self) -> Optional[str]:
-        job_id = self.claim()
+    def run_one(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
+        job_id = self.claim(kinds)
         if job_id is not None:
             self.process(job_id)
         return job_id
@@ -522,8 +524,9 @@ class Worker:
                 self.maintenance()
                 if render_dispatcher.run_fallback(self):
                     continue
-                if not render_dispatcher.may_claim(self):  # the remote backend is full: jobs wait in the queue
-                    self.stop.wait(settings.worker_poll_s)
+                if not render_dispatcher.may_claim(self):  # the remote backend is full: clip jobs wait in the queue,
+                    if self.run_one(kinds=("rerender",)) is None:  # editor re-renders (always local) do not
+                        self.stop.wait(settings.worker_poll_s)
                     continue
                 if self.run_one() is None:
                     self.stop.wait(settings.worker_poll_s)

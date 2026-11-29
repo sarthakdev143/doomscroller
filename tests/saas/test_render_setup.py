@@ -82,7 +82,8 @@ def _env(tmp_path, monkeypatch):
         "SAAS_SECRET_KEY=test-secret-key-not-for-production-0123456789", "SAAS_PUBLIC_URL=https://app.example", "SAAS_GHA_TARGETS=acct/render-1",
         "SAAS_GHA_CODE_REPO=owner/doomscroller", f"SAAS_GHA_CODE_REF={'b' * 40}",
         f"DEEPGRAM_API_KEY={SECRET}", f"CLIP_AI_API_KEY={SECRET}-2", "CLIP_AI_BACKEND=api",
-        "CLIP_AI_API_MODEL=openai/gpt-oss-120b", "CLIP_MUSIC_DIR=C:/Users/owner/music", "MYSTERY_TOKEN=abc",
+        "CLIP_AI_API_MODEL=openai/gpt-oss-120b", "CLIP_AI_API_MAX_TOKENS=2048", "CLIP_MUSIC_DIR=C:/Users/owner/music",
+        "MYSTERY_TOKEN=abc", "SOME_COOKIE_JAR=x",
         "GROWTH_ENABLED=true", ""]), encoding="utf-8")
     monkeypatch.setenv("SAAS_ENV_FILE", str(env))
     for name in ("SAAS_GHA_TARGETS", "SAAS_GHA_CODE_REPO", "SAAS_GHA_CODE_REF", "SAAS_RENDER_APP_URL", "SAAS_PUBLIC_URL"):
@@ -108,7 +109,8 @@ def test_setup_creates_pushes_sets_secrets_on_stdin_and_selftests(setup_mod, tmp
     assert gh.variables[(repo, "RENDER_CODE_REPO")] == "owner/doomscroller"
     render_env = gh.variables[(repo, "RENDER_ENV")]
     assert "CLIP_AI_BACKEND=api" in render_env and "CLIP_AI_API_MODEL=openai/gpt-oss-120b" in render_env
-    for absent in ("SAAS_", "GROWTH_", "CLIP_MUSIC_DIR", "MYSTERY_TOKEN", SECRET):
+    assert "CLIP_AI_API_MAX_TOKENS=2048" in render_env  # a number, not a secret: Groq needs the cap
+    for absent in ("SAAS_", "GROWTH_", "CLIP_MUSIC_DIR", "MYSTERY_TOKEN", "SOME_COOKIE_JAR", SECRET):
         assert absent not in render_env
     for call in gh.calls:  # never a secret on a command line
         assert not any(SECRET in a for a in call)

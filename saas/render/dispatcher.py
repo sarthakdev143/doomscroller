@@ -250,7 +250,7 @@ def plan(db: Session, *, exclude: tuple[str, ...] = (), ignore_cap: bool = False
 
 
 def may_claim(worker) -> bool:
-    """Before a claim: False only when the backend is healthy but full (or resting), so jobs stay queued."""
+    """Before a claim: False only when the backend is healthy but full (or resting), so clip jobs stay queued."""
     if not enabled():
         return True
     db = worker.sessions()
@@ -322,6 +322,10 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
             db.commit()
             return Outcome(False, reason=first.reason)
         user_id = job.user_id
+    except Exception:  # remote rendering must never be the reason a job fails: render it here
+        db.rollback()
+        log.exception("render hand-off check for %s failed; rendering locally", job_id)
+        return Outcome(False, reason="handoff_error")
     finally:
         db.close()
 
@@ -420,7 +424,8 @@ def prepared_from(dispatch: RenderDispatch) -> Optional[dict]:
 
 
 def run_fallback(worker) -> bool:
-    """Render one fallen-back job here. True when there was one (taken by this worker or by another)."""
+    """Render one fallen-back job here. True when there was one (taken by this worker or by another). An error here
+    is logged and reported as "nothing to do", so it can never stop the worker from claiming jobs."""
     db = worker.sessions()
     try:
         row = (db.query(RenderDispatch).filter(RenderDispatch.state == "fallback")
@@ -435,6 +440,10 @@ def run_fallback(worker) -> bool:
             return True
         prepared = prepared_from(row)
         dispatch_id, job_id = row.id, row.job_id
+    except Exception:
+        db.rollback()
+        log.exception("looking for fallen-back render hand-offs failed")
+        return False
     finally:
         db.close()
     try:

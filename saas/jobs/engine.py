@@ -236,6 +236,11 @@ class ClipperEngine:
         from ..config import settings as saas_settings
 
         shared_cache = Path(saas_settings.data_dir) / "_shared_cache"
+        fetched = str((prepared or {}).get("path") or "")
+        if prepared and fetched and Path(fetched).is_file():
+            source = fetched  # already fetched (saas.render): render that file, never download the link again
+        else:
+            prepared = None
         with metering.metered() as meter:
             try:
                 result = standalone.clip_to_directory(

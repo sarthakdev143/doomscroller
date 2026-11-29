@@ -5,7 +5,8 @@
 # code at the commit the app pinned, renders the job with render/gha/run_job.py and uploads the clips back to the
 # app. Inputs carry no readable secret: `ticket` is sealed with this repo's RENDER_TICKET_KEY secret, so a public
 # repo's visible inputs and logs give nobody the job's token or the app's address. No input is ever expanded inside
-# a script (they travel as environment variables), nothing is uploaded as an artifact, and the workspace is removed.
+# a script (they travel as environment variables), nothing is uploaded as an artifact or kept in a cache (only the
+# pip cache of public packages), and the workspace is removed.
 name: render
 run-name: render ${{ inputs.corr }}
 
@@ -85,17 +86,6 @@ jobs:
       - name: Python packages
         run: python -m pip install --quiet -r code/requirements-saas.txt
 
-      # Stock-footage and meme SEARCH results only (small JSON; their 24 h freshness is enforced on read), so
-      # Pixabay's caching rule and Giphy's quota hold across runs. Footage itself is not cached.
-      - name: Restore search caches
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ${{ runner.temp }}/shared/broll/search-*.json
-            ${{ runner.temp }}/shared/memes/meme-*.json
-          key: render-search-${{ github.run_id }}
-          restore-keys: render-search-
-
       - name: Render
         working-directory: code
         env:
@@ -113,16 +103,6 @@ jobs:
           FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: python render/gha/run_job.py
-
-      - name: Save search caches
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ runner.temp }}/shared/broll/search-*.json
-            ${{ runner.temp }}/shared/memes/meme-*.json
-          key: render-search-${{ github.run_id }}
-        continue-on-error: true
 
       - name: Remove the workspace
         if: always()

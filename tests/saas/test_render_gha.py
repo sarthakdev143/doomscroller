@@ -454,3 +454,114 @@ def test_admin_render_page_and_api(client, core, saas_db, sources, gha):
     assert snap["backend"] == "gha" and snap["active"][0]["dispatch"] == d.id
     client.app.dependency_overrides.clear()
     assert client.get("/admin/api/render").status_code in (401, 403)
+
+
+def test_clipper_engine_prepares_and_renders_from_the_fetched_file(core, tmp_path, monkeypatch):
+    """The real engine seam with a stubbed pipeline: prepare() describes the fetch, and run(prepared=) renders that
+    file (never the link again) with the source's own description."""
+    import sys
+    import types
+
+    import app.clipper as clipper_pkg
+
+    from saas.jobs.engine import ClipperEngine, EngineError
+
+    seen: dict = {}
+    fetched = tmp_path / "work" / "long" / "abc.mp4"
+
+    class ClipError(RuntimeError):
+        def __init__(self, code, message):
+            super().__init__(message)
+            self.code, self.message = code, message
+
+    def prepare_source(source, cache_dir):
+        if source == "bad":
+            raise ClipError("fetch_failed", "download failed")
+        fetched.parent.mkdir(parents=True, exist_ok=True)
+        fetched.write_bytes(b"v")
+        return {"path": str(fetched), "title": "Big Talk", "keywords": ["k"], "duration_s": 61.0, "size_bytes": 1}
+
+    def clip_to_directory(source, out_dir, **kw):
+        seen.update(source=source, **kw)
+        return {"source": {"title": "Big Talk"}, "clips": []}
+
+    fake = types.ModuleType("app.clipper.standalone")
+    fake.prepare_source, fake.clip_to_directory, fake.ClipError = prepare_source, clip_to_directory, ClipError
+    fake.capabilities = lambda: {"ai": True}
+    monkeypatch.setitem(sys.modules, "app.clipper.standalone", fake)
+    monkeypatch.setattr(clipper_pkg, "standalone", fake, raising=False)
+    eng = ClipperEngine()
+    prepared = eng.prepare(source="https://www.youtube.com/watch?v=abc", work_dir=tmp_path / "work")
+    assert prepared["title"] == "Big Talk" and prepared["capabilities"] == {"ai": True} and "meter" in prepared
+    eng.run(source="https://www.youtube.com/watch?v=abc", out_dir=tmp_path / "out", options={}, brand_name=None,
+            watermark_text=None, recent_memes=(), on_stage=lambda s, p: None, prepared=prepared)
+    assert seen["source"] == str(fetched)  # not the link: a fallback must not depend on a second download
+    assert seen["prepared"] == {"title": "Big Talk", "keywords": ["k"]}
+    fetched.unlink()
+    eng.run(source="https://www.youtube.com/watch?v=abc", out_dir=tmp_path / "out", options={}, brand_name=None,
+            watermark_text=None, recent_memes=(), on_stage=lambda s, p: None, prepared=prepared)
+    assert seen["source"].startswith("https://")  # the fetched file is gone: the link, fetched again
+    with pytest.raises(EngineError) as err:
+        eng.prepare(source="bad", work_dir=tmp_path / "work")
+    assert err.value.code == "fetch_failed"
+
+
+def test_a_full_backend_still_runs_editor_rerenders(client, core, saas_db, sources, gha, monkeypatch):
+    import threading
+
+    from saas.models.jobs import Job
+    from saas.render import dispatcher
+    from saas.render.config import render_settings
+
+    monkeypatch.setattr(render_settings, "gha_account_cap", 1)
+    u = make_user(saas_db, "rr@example.com", plan="studio", credits=50)
+    h = login(client, "rr@example.com")
+    w = worker()
+    for _ in range(2):
+        create_job(client, h)
+        w.run_one()
+    waiting = create_job(client, h)
+    rerender = Job(user_id=u.id, kind="rerender", clip_id="clp_gone", source_kind="clip", status="queued",
+                   options={"spec": {}})
+    saas_db.add(rerender)
+    saas_db.commit()
+    assert dispatcher.may_claim(w) is False
+    w.stop = threading.Event()
+    w.maintenance = lambda **k: None
+    waits = []
+    w.stop.wait = lambda s=None: (waits.append(s), w.stop.set())[-1] or True
+    w.run_forever()
+    saas_db.expire_all()
+    assert saas_db.get(Job, waiting["id"]).status == "queued"  # the clip job waits for GitHub capacity
+    assert saas_db.get(Job, rerender.id).status == "failed"  # the edit was taken (its clip is gone in this test)
+
+
+def test_local_mode_survives_a_broken_render_module(client, core, saas_db, sources, gha, monkeypatch):
+    from saas.render import dispatcher
+    from saas.render.config import render_settings
+
+    monkeypatch.setattr(render_settings, "render_backend", "local")
+
+    def boom(*a, **k):
+        raise RuntimeError("render tables missing")
+
+    monkeypatch.setattr(dispatcher, "supersede_active", boom)
+    make_user(saas_db, "brk@example.com", plan="pro", credits=20)
+    h = login(client, "brk@example.com")
+    job = create_job(client, h)
+    worker().run_one()
+    assert client.get(f"/api/jobs/{job['id']}", headers=h).json()["status"] == "done"
+
+    class Broken:
+        def query(self, *a, **k):
+            raise RuntimeError("render tables missing")
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    w = worker()
+    w.sessions = Broken
+    assert dispatcher.run_fallback(w) is False  # logged, never in the way of claiming

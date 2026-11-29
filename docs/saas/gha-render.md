@@ -163,6 +163,8 @@ on the laptop. Nothing else needs undoing. The render repos can stay or be delet
 - **The laptop's connection carries every byte twice.** Each source goes up to a runner once, and each result
   comes back down: clips, thumbnails and the editor's bundle, whose near-lossless excerpt is often the largest
   file. Home upload speed sets how fast long sources start.
-- **Stock footage and meme files are not cached across runs.** Only the search results are, through `actions/cache`,
-  so Pixabay's 24-hour search caching rule and Giphy's quota hold. Each run downloads the clips it uses.
+- **Stock-footage and meme searches are not cached across runs.** Each run starts with an empty cache, because
+  nothing derived from a customer's video is kept on GitHub after the run. Pixabay asks API users to cache
+  searches for 24 hours, and Giphy's quota is small. Many runs repeat searches the laptop would have cached. If
+  either provider complains, cache searches on the app's side and send them in the spec.
 - **GitHub's terms.** Unchanged: this is the risk the owner accepted, confined to the render account.

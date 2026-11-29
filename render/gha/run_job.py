@@ -259,7 +259,7 @@ class Api:
                 f.seek(offset)
                 data = f.read(n)
             r = self.call("PUT", "/files", params={"path": rel, "offset": offset, "total": total, "sha256": sha},
-                          content=data, headers={"Content-Type": "application/octet-stream"})
+                          content=data, headers={"Content-Type": "application/octet-stream"}, tries=12)
             body = {}
             try:
                 body = r.json()
@@ -449,7 +449,8 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
         clips.append(c)
     body = {"result": {"source": result.get("source") or {}, "clips": clips, "warnings": result.get("warnings") or [],
                        "meter": result.get("meter") or {}}, "files": files}
-    out = api.json("POST", "/result", json=body)
+    # The finished work is worth waiting for: ~13 minutes of retries ride out a laptop restart or a dropped tunnel.
+    out = api.json("POST", "/result", json=body, tries=15)
     say(f"result accepted: {out.get('status')}")
     return 0
 
