@@ -196,46 +196,61 @@
       "audio_stream": 0,
       "crop": null,
       "snap_to_silence": false,
-      "snap": "quiet",
-      "snap_why": "a 9-minute working window of a 50-minute video (the Groq free tier and the job's time). Cut points come from the owner's own Deepgram transcript; the soundtrack has a music bed, so the rebuild moves each to the quietest moment within snap_window s and refuses one with no dip of 4 dB under the level around it. Pin the snapped numbers from the cut run's checks/plan.json before the landing film rebuilds the copy",
+      "snap_why": "pinned 2026-11-29 from run 46242384501's checks/plan.json: each cut moved to the quietest moment within 0.35 s of the transcript estimate (\"planned\"), except 720.84 and the old 1132.2, which sit in the middle of transcript gaps under loud music. Literal numbers now, so the landing film rebuilds the same copy",
       "snap_window": 0.35,
       "join_fade_ms": 30,
       "segments": [
         {
-          "start": 507.9,
-          "end": 592.66,
-          "why": "the $100,000 briefcase run across the USA: Jimmy's offer ('I'm gonna need you by the Lambo.') and the grocery store 10,000-calorie challenge, to its '$10,000.' Drops 0-507.9 (the Europe leg, the opening teaser that says 'at the end of this video', and the Beast Games season 3 date plug at 373-379). Drops 592.66-602.31: 'Do you think you could take a picture of the map and throw it into Gemini and ask it to plot a short route?' and the assistant's answer (a product placement for Google's Gemini; run 46239937891's clip_01 ended on it, mis-captioned 'Jim and I')"
+          "start": 507.77,
+          "end": 592.405,
+          "why": "the $100,000 briefcase run across the USA: Jimmy's offer ('I'm gonna need you by the Lambo.') and the grocery store 10,000-calorie challenge, to its '$10,000.' Drops 0-507.9 (the Europe leg, the opening teaser that says 'at the end of this video', and the Beast Games season 3 date plug at 373-379). Drops 592.66-602.31: 'Do you think you could take a picture of the map and throw it into Gemini and ask it to plot a short route?' and the assistant's answer (a product placement for Google's Gemini; run 46239937891's clip_01 ended on it, mis-captioned 'Jim and I')",
+          "planned": [
+            507.9,
+            592.66
+          ]
         },
         {
           "start": 602.31,
           "end": 720.84,
-          "no_snap": [
-            "end"
-          ],
           "no_snap_why": "720.84 is the middle of a 0.96 s gap in the owner's transcript ('Chicago.' ends 720.36, 'Alright.' starts 721.32) under loud music: run 46239455423 measured only a 2.3 dB dip there (-13.0 against -10.7 dB), so the quiet snap refused it although no word is cut",
-          "why": "'You know, Jimmy's trying to tempt us with the briefcases ...', the couple's talk in the car, the drive to Chicago, to '... Chicago.'"
+          "why": "'You know, Jimmy's trying to tempt us with the briefcases ...', the couple's talk in the car, the drive to Chicago, to '... Chicago.'",
+          "planned": [
+            602.31,
+            720.84
+          ]
         },
         {
-          "start": 793.0,
-          "end": 845.75,
-          "why": "the ring store: 'We're pulling into Gage Diamonds.' to 'He's got what he needs.' Drops 720.84-793.0 and 845.75-858.62: the Starbucks scene, a brand integration with a sponsor read ('Do you remember the Cannonball drink ... Go on your favorite delivery app, and you can order from Starbucks right now.') and its return ('Let's head back to Starbucks ... Your shift is over.')"
+          "start": 792.935,
+          "end": 845.705,
+          "why": "the ring store: 'We're pulling into Gage Diamonds.' to 'He's got what he needs.' Drops 720.84-793.0 and 845.75-858.62: the Starbucks scene, a brand integration with a sponsor read ('Do you remember the Cannonball drink ... Go on your favorite delivery app, and you can order from Starbucks right now.') and its return ('Let's head back to Starbucks ... Your shift is over.')",
+          "planned": [
+            793.0,
+            845.75
+          ]
         },
         {
-          "start": 858.62,
-          "end": 1253.4,
-          "why": "'We are in Chicago now.' through the stadium baseball catch, the state trooper stop, the Texas bull ride, the desert, Las Vegas, Santa Monica, shipping the car to China and Monica's broken fibula, to 'So what are we doing in the meantime?' Drops 1253.4-1261.8: 'Well, I did say at the start of the video that you two had to drive around the world together, but ...' (a line about the long video)"
+          "start": 858.925,
+          "end": 1253.195,
+          "why": "'We are in Chicago now.' through the stadium baseball catch, the state trooper stop, the Texas bull ride, the desert, Las Vegas, Santa Monica, shipping the car to China and Monica's broken fibula, to 'So what are we doing in the meantime?' Drops 1253.4-1261.8: 'Well, I did say at the start of the video that you two had to drive around the world together, but ...' (a line about the long video)",
+          "planned": [
+            858.62,
+            1253.4
+          ]
         },
         {
-          "start": 1261.8,
-          "end": 1307.4,
-          "why": "'And I think we should probably give them space ...' to 'Are you gonna be okay alone?' / 'I'll pretend like I am.' Ends in the gap before 'Eleven hour flight to China.' The video's later ads (MrBeast Lab toys at 2546-2553, Whatnot at 2681-2701) and the proposal finale are outside the window"
+          "start": 1262.14,
+          "end": 1307.325,
+          "why": "'And I think we should probably give them space ...' to 'Are you gonna be okay alone?' / 'I'll pretend like I am.' Ends in the gap before 'Eleven hour flight to China.' The video's later ads (MrBeast Lab toys at 2546-2553, Whatnot at 2681-2701) and the proposal finale are outside the window",
+          "planned": [
+            1261.8,
+            1307.4
+          ]
         }
       ],
-      "expected_duration": 696.42,
-      "expected_duration_note": "before snapping; a snapped plan is checked against its own length",
+      "expected_duration": 695.39,
       "dark_joins": false,
       "approved": true,
-      "on_push": "cut",
+      "on_push": "skip",
       "count": 8,
       "max_clip_seconds": 45,
       "broll": false,
@@ -247,7 +262,68 @@
       "run_history": [
         "run 46239455423 (2026-11-29): decrypted and verified; the language gate heard en, en, en (one stream, eng); the rebuild refused the cut at 720.84 (a 2.3 dB dip under loud music, inside a 0.96 s transcript gap). That edge now keeps its transcript position (no_snap); the other five snapped with 5.8-18.3 dB dips.",
         "run 46239703747 (2026-11-29): the rebuild refused 1132.2 (a 3.5 dB dip inside a 5 s music-only gap); it keeps its transcript position too. The four snapped edges dip 5.8-16.0 dB.",
-        "run 46239937891 (2026-11-29, pipeline before 7fe4174): 4 clips for 8 asked. Kept clip_03_473_518 'Mechanical Bull Ride Wins $10,000'. Rejected clip_01_51_90 (ends on the Gemini product placement, mis-captioned 'Jim and I', a topic change after the payoff), clip_04_264_296 (ends mid-sentence on 'It', spans the Starbucks join, title says Grand Canyon but it shows the stadium arrival); clip_02_302_337 is marginal (18.9 s of set-up with no payoff). Re-cut on the merged pipeline with the Gemini placement cut and the window extended to Monica's injury (11.6 min)."
+        "run 46239937891 (2026-11-29, pipeline before 7fe4174): 4 clips for 8 asked. Kept clip_03_473_518 'Mechanical Bull Ride Wins $10,000'. Rejected clip_01_51_90 (ends on the Gemini product placement, mis-captioned 'Jim and I', a topic change after the payoff), clip_04_264_296 (ends mid-sentence on 'It', spans the Starbucks join, title says Grand Canyon but it shows the stadium arrival); clip_02_302_337 is marginal (18.9 s of set-up with no payoff). Re-cut on the merged pipeline with the Gemini placement cut and the window extended to Monica's injury (11.6 min).",
+        "run 46242384501 (2026-11-29, merged pipeline 7fe4174, window 695.4 s): 6 clips for 8 asked; kept 2 (with run 46239937891's bull ride: 3 kept). Snapped cuts pinned; on_push skip."
+      ],
+      "kept": [
+        {
+          "run": "46239937891",
+          "clip": "clip_03_473_518",
+          "title": "Mechanical Bull Ride Wins $10,000",
+          "seconds": 39.1,
+          "why": "the whole arc (the bull is sent in, 'survive 10 seconds to win 10 grand', the countdown, the ride, 'Six seconds, seven, eight, nine, ten', the $10,000 briefcase); whole sentences; captions on the spoken word in every grab; faces framed; no black or flash frames. Cut on the pipeline before 7fe4174, from that run's working copy"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_01_42_84",
+          "title": "Eating 10,000 Calories for a $10,000 Reward",
+          "seconds": 36.2,
+          "why": "set-up ('You can only have this $10,000 if you eat 10,000 calories'), the eating, the final bite and '$10,000!'; whole sentences; captions in sync; faces framed; no black or flash frames; the calorie counter on screen is the source's own graphic"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_04_579_610",
+          "title": "Shipping the Lamborghini to China",
+          "seconds": 24.8,
+          "why": "a complete beat from 'the challenge of driving across America has finally come to a close' to 'I'm excited to see China.'; card 'LAMBO TO CHINA' is said; captions in sync; faces framed; no black or flash frames"
+        }
+      ],
+      "rejected": [
+        {
+          "run": "46239937891",
+          "clip": "clip_01_51_90",
+          "why": "ends on 'take a picture of the map and throw it into Gemini' (a product placement, captioned 'Jim and I'), a topic change after the payoff; that stretch is now cut from the working copy"
+        },
+        {
+          "run": "46239937891",
+          "clip": "clip_02_302_337",
+          "why": "18.9 s of set-up with no payoff (ends 'drop another and you get nothing!'); caption 'a couple dits' for 'dents'"
+        },
+        {
+          "run": "46239937891",
+          "clip": "clip_04_264_296",
+          "why": "ends mid-sentence on 'It'; spans the Starbucks join; title says Grand Canyon, the clip shows the drive to the stadium"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_02_292_327",
+          "why": "mis-captions ('a couple deaths' for 'dents', 'I Pull in three hit the ground'); no payoff; brightness jumps at 12.4 and 13.2 s"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_03_467_482",
+          "why": "set-up only (ends 'Come on, babe, you got this.' before the ride); run 46239937891's bull clip has the whole arc"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_05_615_631",
+          "why": "caption 'the last thing that I want to do is lead this challenge' where she says 'leave' (changes the meaning); a contestant crying in a hospital bed with her X-ray is the wrong tone for a product page"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_06_0_25",
+          "why": "'But, you see, that plane actually leaves in two weeks' has no antecedent (the edit dropped the line that introduces the plane); set-up only, 13.8 s"
+        }
       ]
     }
   }
