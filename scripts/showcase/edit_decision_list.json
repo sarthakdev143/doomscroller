@@ -364,7 +364,7 @@
       "join_fade_ms": 30,
       "dark_joins": false,
       "approved": true,
-      "on_push": "skip",
+      "on_push": "cut",
       "count": 4,
       "max_clip_seconds": 45,
       "broll": false,
@@ -379,7 +379,11 @@
         {
           "start": 858.925,
           "end": 1034.1,
-          "why": "'We are in Chicago now.' through the stadium baseball catch, the drive through Texas and the state trooper stop, to 'Are we there yet? / No.' Ends in the 1.2 s gap before 'This is Texas, baby.'"
+          "why": "'We are in Chicago now.' through the stadium baseball catch, the drive through Texas and the state trooper stop, to 'Are we there yet? / No.' Ends in the 1.2 s gap before 'This is Texas, baby.'",
+          "no_snap": [
+            "end"
+          ],
+          "no_snap_why": "1034.1 is the middle of a 1.2 s gap in the owner's transcript ('No.' ends 1033.16, 'This is Texas, baby.' starts 1034.36) under music: run 46256088062 measured no dip there (-13.7 against -13.5 dB)"
         }
       ],
       "expected_duration": 175.175,
@@ -387,7 +391,7 @@
       "stt_why": "Deepgram is the product's default speech-to-text; on this video Groq's Whisper turbo mis-heard words in three kept captions (refine evidence run 46255363549), Deepgram matched a second engine more often",
       "purpose": "a third clean Short for the landing page: the trooper stop is a self-contained story in clear speech. mrbeast_6c's working copy (and the film) are unchanged",
       "run_history": [
-        "run 46256088062 (2026-11-29): the cut, on push of 1817fe1; on_push skip afterwards so a fix-up push does not cut it again"
+        "run 46256088062 (2026-11-29): the language gate passed (en x3); the rebuild refused the end at 1034.1 (music-only transcript gap, no dip); no AI call was made. That edge now keeps its transcript position"
       ]
     }
   }
