@@ -125,7 +125,7 @@ try {
     long_tasks: { count: data.lt.length, total_ms: data.lt.reduce((s, x) => s + x[1], 0), worst_ms: Math.max(0, ...data.lt.map((x) => x[1])) },
     js_ms_per_tick: work ? { p50: q(work, 0.5), p95: q(work, 0.95) } : null, js_heap_mb: data.mem,
     snapshot_at_rest: snap0 ? JSON.parse(snap0) : null,
-    page_perf: data.work && !Array.isArray(data.work) ? { quality: data.work.quality, renderer: data.work.renderer, film: data.work.film,
+    page_perf: data.work && !Array.isArray(data.work) ? { quality: data.work.quality, layouts: data.work.layouts, slow: data.work.slow, lt: data.lt, renderer: data.work.renderer, film: data.work.film,
       work: (() => { const w = (data.work.work || []).slice().sort((a, b) => a - b); return { p50: q(w, 0.5), p95: q(w, 0.95), p99: q(w, 0.99), max: w[w.length - 1] }; })() } : null,
     problems: problems.slice(0, 20),
   }, null, 1));

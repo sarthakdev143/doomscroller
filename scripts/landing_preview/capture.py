@@ -762,9 +762,9 @@ def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, th
         if tracing:
             browser.stop_tracing()
         page.wait_for_timeout(1200)
-        data = page.evaluate("""(() => ({iv: window.__iv.slice(), lt: window.__lt.slice(), y: scrollY,
+        data = page.evaluate("""(async () => ({iv: window.__iv.slice(), lt: window.__lt.slice(), y: scrollY,
             end: document.documentElement.scrollHeight - innerHeight,
-            own: window.__d && window.__d.perf ? window.__d.perf() :
+            own: window.__d && window.__d.perf ? await window.__d.perf() :
                  (window.__d && window.__d.story ? {work: window.__d.story.stats.work.slice()} : null)}))()""")
         cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
     finally:
@@ -787,7 +787,7 @@ def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, th
                      "over_50ms_pct": round(100 * sum(1 for x in iv if x > 50) / max(1, len(iv)), 1), "samples": len(iv)},
         "page_js_ms_per_frame": {"p50": _q(work, 0.5), "p95": _q(work, 0.95), "p99": _q(work, 0.99),
                                  "max": round(max(work or [0]), 1)},
-        "page_reports": {k: v for k, v in own.items() if k != "work"},
+        "page_reports": {k: v for k, v in own.items() if k not in ("work", "intervals")},
         "trace": trace.name,
     }
 
@@ -825,6 +825,7 @@ def sync_check(pw, base: str, kind: str, errors: list) -> dict:
         # each line: the stretch of scroll over which it is fully in (its words inside their mask, visible)
         lines = page.evaluate("""[...document.querySelectorAll('.d-line')].map((l, i) => l.id || ('line-' + i))""")
         readable = {k: 0 for k in lines}
+        at_end = set()
         step = max(40, round(vh * 0.05))
         y = 0
         while y <= end:
@@ -838,12 +839,19 @@ def sync_check(pw, base: str, kind: str, errors: list) -> dict:
                 return fully ? (l.id || ('line-' + i)) : null; }).filter(Boolean)""")
             for k in full:
                 readable[k] = readable.get(k, 0) + step
+            if y >= end:
+                at_end = set(full)
             y += step
+            if y > end and y - step < end:
+                y = end  # always look at the very end of the page too
     finally:
         browser.close()
+    # a line still on screen where the page ends can be read for as long as anyone likes: the page stops there
+    held = {k: v for k, v in readable.items() if k not in at_end}
     return {"page_moved_by_itself": moved, "frame_not_a_function_of_scroll": mismatch,
             "readable_vh_per_line": {k: round(v / vh, 2) for k, v in readable.items()},
-            "shortest_readable_vh": round(min(readable.values() or [0]) / vh, 2), "viewport_h": vh}
+            "readable_where_the_page_ends": sorted(at_end),
+            "shortest_readable_vh": round(min(held.values() or [0]) / vh, 2), "viewport_h": vh}
 
 
 def header_check(pw, base: str, errors: list) -> dict:

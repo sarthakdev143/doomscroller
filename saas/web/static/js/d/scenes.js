@@ -138,6 +138,8 @@ export class Scenes {
     this.drag = { on: false, offset: 0, base: 0, x0: 0, vel: 0, lastX: 0, lastT: 0 };
     this.videos = [...document.querySelectorAll("[data-d-video]")];
     this.clock = new Map(); // capture mode: each video's own clock (start time on the page's clock)
+    this.queue = []; // videos waiting to start loading, one at a time
+    this.lastLoad = -1e9;
     this.lastInput = 0;
     this.written = new Map();
     this.seen = new Set(); // calm layout: what is on screen (an IntersectionObserver keeps it)
@@ -244,7 +246,7 @@ export class Scenes {
     if (sound && this.heroVideo) {
       sound.addEventListener("click", () => {
         const v = this.heroVideo;
-        this.load(v);
+        this.loadNow(v);
         v.muted = !v.muted;
         sound.setAttribute("aria-pressed", String(!v.muted));
         sound.querySelector("[data-d-sound-label]").textContent = v.muted ? "Sound off" : "Sound on";
@@ -252,7 +254,7 @@ export class Scenes {
       });
       this.hero.addEventListener("click", () => {
         const v = this.heroVideo;
-        this.load(v);
+        this.loadNow(v);
         if (v.paused) {
           this.userPaused = false;
           if (!this.capture) v.play().catch(() => {});
@@ -273,7 +275,7 @@ export class Scenes {
         if (this.clock.has(v)) this.clock.set(v, performance.now() - v.currentTime * 1000);
       };
       scrub.addEventListener("pointerdown", (e) => {
-        this.load(this.heroVideo);
+        this.loadNow(this.heroVideo);
         box = scrub.getBoundingClientRect(); // measured once per drag, not per move
         scrub.setPointerCapture(e.pointerId);
         this.scrubbing = true;
@@ -396,7 +398,21 @@ export class Scenes {
 
   // ---- videos -------------------------------------------------------------------------------------------------
 
+  /** A video coming near: queued, and started one at a time (creating several media players in one frame was a
+   *  long task on a slow machine). One that must play now (on screen, or tapped) starts at once. */
   load(v) {
+    if (v && !v.getAttribute("src") && v.dataset.src && !this.queue.includes(v)) this.queue.push(v);
+  }
+
+  pumpVideos(now) {
+    if (!this.queue.length || now - this.lastLoad < 220) return;
+    this.lastLoad = now;
+    this.loadNow(this.queue.shift());
+  }
+
+  loadNow(v) {
+    const i = this.queue.indexOf(v);
+    if (i >= 0) this.queue.splice(i, 1);
     if (v && !v.getAttribute("src") && v.dataset.src) {
       v.preload = "auto";
       // the Short starts on the frame the deck showed when the film ended
@@ -416,7 +432,7 @@ export class Scenes {
       if (v !== this.heroVideo || !this.userPaused) v.classList.remove("is-live");
       return;
     }
-    this.load(v);
+    this.loadNow(v);
     if (v.readyState >= 2 && !v.classList.contains("is-live")) v.classList.add("is-live");
     if (this.capture) {
       if (!this.clock.has(v)) this.clock.set(v, now - (v === this.heroVideo ? Number(v.dataset.handoff || 0) * 1000 : 0));
@@ -470,6 +486,7 @@ export class Scenes {
 
   update(y, now, dt) {
     this.y = y;
+    this.pumpVideos(now);
     const story = this.story;
     const stage = this.stage;
     const p4 = this.pin(4);
@@ -589,7 +606,7 @@ export class Scenes {
       }
       if (this.joinLine && this.join) {
         const a = clamp((y - (this.joinTop - this.vh)) / this.vh, 0, 1);
-        this.mask(this.joinLine, smooth((a - 0.35) / 0.5), 0);
+        this.mask(this.joinLine, smooth((a - 0.15) / 0.4), 0);
       }
     }
     if (this.plus) this.plus.tick(now, y, dt);

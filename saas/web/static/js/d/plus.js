@@ -275,8 +275,9 @@ export class Plus {
     const pk = this.pack;
     const sc = this.screen("pack");
     const vh = s.vh;
-    // until the package is on screen, it is the Short the shelf settled on
-    if (sc && y < sc.top - vh * 0.6 && !pk.flip && s.cards.length) {
+    // until the package is on screen, it is the Short the shelf settled on (decided as it comes near, so the one
+    // video element is not switched back and forth while the shelf is still moving far above it)
+    if (sc && y < sc.top - vh * 0.6 && y > sc.top - vh * 2.2 && !pk.flip && s.cards.length) {
       const card = s.cards.findIndex((c) => c.classList.contains("is-active"));
       const i = pk.sets.findIndex((st) => st.card === card);
       if (i >= 0) this.show(i);

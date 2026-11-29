@@ -25,7 +25,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 const probe = { mode: null, phase: null, error: null, marks: {}, bytes: { critical: 0, all: 0, light: 0 } };
 window.__d = probe;
-const perf = { work: [], intervals: [], quality: 0, steps: [] };
+const perf = { work: [], intervals: [], quality: 0, steps: [], layouts: [], slow: [] };
 
 function mark(name) {
   try {
@@ -206,15 +206,18 @@ async function boot() {
 
   // layout: measured when it changes (a resize, the page's height, fonts), at the start of a frame, never mid-frame
   let dirty = true;
-  const relayout = () => {
+  let why = "start";
+  const relayout = (reason) => () => {
     dirty = true;
+    why = why ? `${why},${reason}` : reason;
   };
-  window.addEventListener("resize", relayout);
-  window.addEventListener("load", relayout);
-  document.fonts?.ready?.then(relayout).catch(() => {});
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(relayout).observe(document.body);
+  window.addEventListener("resize", relayout("resize"));
+  window.addEventListener("load", relayout("load"));
+  document.fonts?.ready?.then(relayout("fonts")).catch(() => {});
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(relayout("body")).observe(document.body);
   const layout = () => {
     dirty = false;
+    const l0 = performance.now();
     const y = window.scrollY;
     scroller.measure();
     story.layout(y);
@@ -226,6 +229,9 @@ async function boot() {
       stage.swap(want);
       probe.cam = want;
     }
+    perf.layouts.push([Math.round(l0), Math.round((performance.now() - l0) * 10) / 10, why]);
+    if (perf.layouts.length > 60) perf.layouts.shift();
+    why = "";
   };
 
   // quality: a machine that cannot hold its display's frame rate while the page moves drops the pointer light, then
@@ -284,16 +290,25 @@ async function boot() {
       if (moving) story.input(now);
       lastY = y;
       // scene 4 decides how far it has taken over (and the film's hold, dim and sway) before the film's frame is set
+      const ta = performance.now();
       scenes.update(y, now, dt);
+      const tb = performance.now();
       story.update(y, now, dt);
+      const tc = performance.now();
       stage.post({ ...story.filmState(), dim: scenes.dim, quality, light: hover && quality < 1 });
       stage.tick();
       veil(now);
+      const td = performance.now();
+      if (td - t0 > 16 && perf.slow.length < 40) {
+        perf.slow.push({ at: Math.round(t0), y: Math.round(y), pre: Math.round(ta - t0), scenes: Math.round(tb - ta),
+          story: Math.round(tc - tb), post: Math.round(td - tc) });
+      }
       govern(now, perf.intervals[perf.intervals.length - 1] || 16.7, moving);
     } catch (err) {
       if (!probe.error) probe.error = String(err && err.stack ? err.stack : err);
     }
-    perf.work.push(performance.now() - t0);
+    const spent = performance.now() - t0;
+    perf.work.push(spent);
     if (perf.work.length > 1800) perf.work.shift();
   };
 
@@ -384,6 +399,7 @@ probe.perf = async (reset) => {
   }
   const worker = probe.stage ? await probe.stage.report() : null;
   return { work: perf.work.slice(), intervals: perf.intervals.slice(), quality: perf.quality,
+    layouts: perf.layouts.slice(), slow: perf.slow.slice(),
     renderer: probe.stage ? probe.stage.mode : null, film: worker };
 };
 

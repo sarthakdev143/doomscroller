@@ -68,7 +68,7 @@
 {% endif %}
 {% set d_faq = [
   {"id": "rights", "q": "Whose videos can I clip?",
-   "a": "Your own, or ones you have permission to use. A credit line on a clip is not permission."},
+   "a": "Your own, or ones you have the rights to edit and publish."},
   {"id": "sources", "q": "Which links work?",
    "a": "Links from " ~ d_links ~ ": send anything long as a link. " ~ d_upload},
   {"id": "time", "q": "How long does a job take?",
@@ -237,7 +237,7 @@
               <dd data-d-pack-when="{{ loop.index0 }}">{{ d.schedule.label }}, its next three windows</dd>
             </div>
           </dl>
-          <p class="d-pack__credit">{{ s.credit }}</p>
+          {% if s.credit %}<p class="d-pack__credit">{{ s.credit }}</p>{% endif %}
         </div>
         {% endfor %}
         <button class="d-pill d-pack__next" type="button" data-d-next data-track="d-pack-next"><span class="d-pill__dot" aria-hidden="true"></span><span>Next Short</span></button>

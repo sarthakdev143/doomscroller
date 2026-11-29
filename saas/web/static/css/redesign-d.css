@@ -1130,14 +1130,14 @@ html[data-d-phase="load"] .d-cta--head {
 .d-cta--hero i::after {
   content: "";
   position: absolute;
-  right: 0;
+  right: 0.5px;
   top: 50%;
   width: 7px;
   height: 7px;
   border-top: 1.5px solid currentColor;
   border-right: 1.5px solid currentColor;
   transform: translate(0, -50%) rotate(45deg);
-  transform-origin: 100% 0;
+  transform-origin: 50% 50%;
 }
 
 .d-scene--1 {
@@ -1200,8 +1200,13 @@ html[data-d="film"] .d-pinned .d-pin {
   height: calc(100svh - var(--d-head));
 }
 
+/* line 2 sits in the dark above the strip, on one line where the screen is wide enough, so its words never touch the
+   tiles (the stage now starts below the header, which moved the strip down) */
 html[data-d="film"] .d-scene--2 .d-line {
-  top: calc(var(--d-head) + 6vh);
+  top: calc(var(--d-head) + 4vh);
+  max-width: none;
+  white-space: nowrap;
+  font-size: clamp(36px, 4.6vw, 88px);
 }
 
 html[data-d="film"] .d-line--dom {
@@ -1380,6 +1385,12 @@ html[data-d="film"] .d-card {
   html[data-d="film"] .d-scene--2 .d-line,
   html[data-d="film"] .d-scene--3 .d-line {
     top: calc(var(--d-head) + 4svh);
+  }
+
+  html[data-d="film"] .d-scene--2 .d-line {
+    max-width: 20ch;
+    white-space: normal;
+    font-size: clamp(36px, 10.8vw, 64px);
   }
 
   html[data-d="film"] .d-line--dom {
