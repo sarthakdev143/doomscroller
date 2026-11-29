@@ -70,6 +70,12 @@ function renderCatalog() {
   const interval = () => document.querySelector('[name="interval"]:checked')?.value || "month";
   const hasYear = (catalog.plans || []).some((p) => p.prices?.year);
   $("[data-interval]").hidden = !hasYear;
+  // "Yearly, 2 months free" only when the prices say so: twelve months against the yearly price.
+  const both = (catalog.plans || []).find((p) => p.prices?.year?.amount_minor && p.prices?.month?.amount_minor);
+  if (both) {
+    const free = Math.round(12 - both.prices.year.amount_minor / both.prices.month.amount_minor);
+    if (free >= 1) $("[data-year-label]").textContent = `Yearly, ${plural(free, "month", "months")} free`;
+  }
   const draw = () => {
     plans.textContent = "";
     const per = interval();

@@ -34,11 +34,33 @@ SOURCES = [
 ]
 
 
+def _scratch_roots() -> list[Path]:
+    """Where a scratch database may live: the runner's temp dir on Actions, else the system temp dir."""
+    import tempfile
+
+    roots = [Path(tempfile.gettempdir())]
+    if os.environ.get("RUNNER_TEMP"):
+        roots.insert(0, Path(os.environ["RUNNER_TEMP"]))
+    return [r.resolve() for r in roots]
+
+
+def _inside(path: Path, roots: list[Path]) -> bool:
+    path = path.resolve()
+    return any(path == r or r in path.parents for r in roots)
+
+
 def _guard() -> None:
+    """Only ever a fresh database in a temp dir: never the owner's saas.db, never an existing file."""
     url = os.environ.get("SAAS_DATABASE_URL", "")
     data = os.environ.get("SAAS_DATA_DIR", "")
-    if not url.startswith("sqlite:///") or url.endswith("/saas.db") or not data:
-        raise SystemExit("refusing: set SAAS_DATABASE_URL=sqlite:///<scratch>/x.db and SAAS_DATA_DIR=<scratch>")
+    if not url.startswith("sqlite:///") or not data:
+        raise SystemExit("refusing: set SAAS_DATABASE_URL=sqlite:///<temp>/x.db and SAAS_DATA_DIR=<temp>/data")
+    db_file = Path(url[len("sqlite:///"):])
+    roots = _scratch_roots()
+    if not _inside(db_file, roots) or not _inside(Path(data), roots):
+        raise SystemExit(f"refusing: the database and data dir must be under {', '.join(map(str, roots))}")
+    if db_file.exists():
+        raise SystemExit(f"refusing: {db_file} already exists; the preview seeds a new database only")
     if os.environ.get("SAAS_ENGINE", "mock") != "mock":
         raise SystemExit("refusing: the preview runs the mock engine only")
 

@@ -36,7 +36,7 @@
               <span class="drop__frame" aria-hidden="true"><i data-side="t"></i><i data-side="r"></i><i data-side="b"></i><i data-side="l"></i></span>
               <div class="drop__idle">
                 <p class="drop__title">Drop a video file here</p>
-                <p class="hint">MP4, MOV, MKV or WebM, up to {{ max_upload }}.</p>
+                <p class="hint" data-upload-limit>MP4, MOV, MKV or WebM, up to {{ max_upload }}.</p>
               </div>
               <input class="visually-hidden" type="file" id="new-file" accept="video/*" data-file-input>
               <label class="btn btn--sm drop__idle" for="new-file" data-track="new-choose-file">Choose a file</label>
@@ -76,8 +76,8 @@
           <div class="field">
             <label class="label" for="opt-clips">How many clips</label>
             <div class="range-row">
-              <input class="range" id="opt-clips" name="clips" type="range" min="1" max="20" step="1" value="5" data-track="new-opt-clips">
-              <output for="opt-clips" data-out="clips">5</output>
+              <input class="range" id="opt-clips" name="clips" type="range" min="1" max="20" step="1" value="3" data-track="new-opt-clips">
+              <output for="opt-clips" data-out="clips">3</output>
             </div>
             <p class="hint" data-clips-cap></p>
           </div>
@@ -133,12 +133,12 @@
       <p class="summary__cost" data-sum-cost>&ndash;</p>
       <dl>
         <div><dt>Video length</dt><dd data-sum-length>&ndash;</dd></div>
-        <div><dt>Clips asked</dt><dd data-sum-clips>5</dd></div>
+        <div><dt>Clips asked</dt><dd data-sum-clips>3</dd></div>
         <div><dt>You have</dt><dd data-sum-balance>&ndash;</dd></div>
       </dl>
       <p class="hint" data-sum-note>Check a link or upload a file to see the cost.</p>
       <p class="notice notice--error" data-sum-short hidden></p>
-      <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 5 clips</span></button>
+      <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 3 clips</span></button>
       <p class="error-text" data-submit-error role="alert"></p>
     </aside>
   </form>

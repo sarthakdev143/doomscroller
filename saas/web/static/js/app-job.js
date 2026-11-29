@@ -251,7 +251,13 @@ function clipCard(clip) {
     await busy(e.currentTarget, async () => {
       try {
         await api(`/api/clips/${encodeURIComponent(clip.id)}`, { method: "DELETE" });
+        // Focus goes to the next clip (or the one before it), else the heading, never to the top of the page.
+        const after = node.nextElementSibling || node.previousElementSibling || root.querySelector("[data-clips-heading]");
         node.remove();
+        if (after) {
+          after.setAttribute("tabindex", "-1");
+          after.focus({ preventScroll: false });
+        }
         rendered.delete(clip.id);
         clipCount = rendered.size;
         heading();

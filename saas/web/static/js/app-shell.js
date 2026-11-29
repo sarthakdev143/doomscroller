@@ -47,6 +47,10 @@ if (side && !window.__dsShellReady) {
     side.setAttribute("data-menu", open ? "open" : "closed");
     document.documentElement.classList.toggle("is-sheet-open", open);
     if (label) label.textContent = open ? "Close" : "Menu";
+    // The page behind the sheet is out of reach while it is open: Tab stays in the menu.
+    document.querySelectorAll("main, .toasts").forEach((n) => {
+      n.inert = open;
+    });
   };
   toggle?.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
   side.querySelectorAll(".bar__wrap a").forEach((a) => a.addEventListener("click", () => setOpen(false)));

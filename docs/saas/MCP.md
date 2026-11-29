@@ -25,7 +25,7 @@ responses) and authenticates with the same API keys as the REST API.
 | `get_publish_package(clip_id, timezone?)` | per-platform copy (YouTube Shorts, Reels, TikTok) + suggested posting times + zip link | `clips:read` |
 | `cancel_job(job_id)` | cancels a queued/running job; reserved credits return in full | `jobs:write` |
 
-Jobs usually take 2-15 minutes; assistants should poll `get_job` every 30-60 seconds. We never post to
+A typical video with three Shorts takes about 20-30 minutes, longer when other jobs are queued ahead; assistants should poll `get_job` every 30-60 seconds. We never post to
 social platforms for you: download the MP4 (or the package zip) and post it yourself.
 
 Errors come back as tool errors with a JSON body, e.g.

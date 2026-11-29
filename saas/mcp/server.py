@@ -46,7 +46,8 @@ INSTRUCTIONS = (
     "Shorts (1080x1920) with captions, framing, B-roll, sound effects and AI titles. Billing is in credits: "
     "a job costs max(source minutes, 3 x finished minutes), each rounded up. Typical flow: get_balance -> estimate_video(url) "
     "-> create_clips(url) -> poll get_job(job_id) every 30-60 s until status is done/failed/canceled -> "
-    "get_clip_links(clip_id) for download URLs. Jobs usually take 2-15 minutes. Always tell the user the "
+    "get_clip_links(clip_id) for download URLs. A typical video with three Shorts takes about 20-30 minutes, "
+    "longer when other jobs are queued ahead; it keeps running if the user goes away. Always tell the user the "
     "credit cost from estimate_video before calling create_clips."
 )
 

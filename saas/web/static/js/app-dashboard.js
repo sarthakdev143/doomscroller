@@ -9,9 +9,24 @@ const FINAL = ["done", "failed", "canceled"];
 const state = { jobs: null, clips: null };
 let lastRunning = null;
 
+/** The big figure and its label: paid minutes, or the free Shorts while there are no paid minutes yet. */
+function showBalance(account) {
+  const figure = $("[data-stat-balance]");
+  const label = figure.nextElementSibling;
+  if (Number(account.balance) <= 0 && freeLeft(account)) {
+    figure.textContent = String(account.free.shorts);
+    label.textContent = "free Shorts left";
+    figure.removeAttribute("aria-label");
+  } else {
+    figure.textContent = (Number(account.balance) || 0).toLocaleString();
+    label.textContent = "min left";
+    figure.setAttribute("aria-label", balanceText(account.balance));
+  }
+}
+
 me.then((account) => {
   if (!account) return;
-  $("[data-stat-balance]").textContent = (Number(account.balance) || 0).toLocaleString();
+  showBalance(account);
   $("[data-stat-plan]").textContent = `${account.plan?.name || "Free"} plan`;
   const grant = freeGrant();
   const free = account.free || { minutes: 0, shorts: 0 };
@@ -26,12 +41,6 @@ me.then((account) => {
   } else {
     note.textContent = `Free: ${free.shorts} of ${grant.shorts} Shorts, ${free.minutes} of ${grant.minutes} min`;
     if (teach) teach.textContent = `Your first ${grant.shorts} Shorts or ${grant.minutes} minutes are free.`;
-  }
-  if (Number(account.balance) <= 0 && freeLeft(account)) {
-    $("[data-stat-balance]").textContent = String(free.shorts);
-    $("[data-stat-balance]").nextElementSibling.textContent = "free Shorts left";
-  } else {
-    $("[data-stat-balance]").setAttribute("aria-label", balanceText(account.balance));
   }
 });
 
@@ -86,9 +95,7 @@ async function loadJobs() {
     const rest = jobs.filter((j) => FINAL.includes(j.status));
     if (lastRunning !== null && running.length < lastRunning) {
       loadShelf();
-      api("/api/me").then((a) => {
-        $("[data-stat-balance]").textContent = (Number(a.balance) || 0).toLocaleString();
-      }).catch(() => {});
+      api("/api/me").then(showBalance).catch(() => {});
     }
     lastRunning = running.length;
     const runBox = $("[data-running]");

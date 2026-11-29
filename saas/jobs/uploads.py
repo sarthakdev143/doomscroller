@@ -223,6 +223,11 @@ def _accept(db: Session, user: User, tmp: Path, original: str, ext: str, size: i
 
 
 def public(u: Upload) -> dict:
+    """`credits` is the source term alone; `quote` is what a job would reserve under the charge rule at the default
+    options (3 clips of up to 60 s), with the terms a client needs to re-price other options itself."""
+    from .service import job_quote  # late: service imports this module's neighbours
+
+    quote = {**job_quote(u.duration_s, 3, 60), "clips": 3, "max_clip_seconds": 60}
     return {"upload_id": u.id, "name": u.original_name, "size_bytes": u.size_bytes, "duration_s": u.duration_s,
-            "credits": u.credits, "width": u.width, "height": u.height,
+            "credits": u.credits, "quote": quote, "width": u.width, "height": u.height,
             "expires_at": u.expires_at.isoformat() if u.expires_at else None}

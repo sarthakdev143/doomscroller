@@ -166,6 +166,43 @@
   border-radius: 0 !important;
 }
 
+/* The static site's analytics choice (base.html, consent.js): the exported 404 uses this sheet, so it is drawn
+   here too. Reject and Accept are the same size on purpose. */
+.consent {
+  position: fixed;
+  z-index: 95;
+  right: 16px;
+  bottom: 16px;
+  width: min(26rem, calc(100vw - 32px));
+  padding: 22px;
+  border: 1px solid var(--hair-2);
+  background: var(--bg-2);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+
+.consent__title {
+  font: 400 22px / 1.1 var(--display);
+}
+
+.consent__text {
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+
+.consent__text a {
+  color: var(--ink);
+}
+
+.consent__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 18px;
+}
+
 /* ---- reset & base ------------------------------------------------------------------------------------------ */
 
 *,
