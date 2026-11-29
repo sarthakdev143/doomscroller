@@ -25,8 +25,10 @@ responses) and authenticates with the same API keys as the REST API.
 | `get_publish_package(clip_id, timezone?)` | per-platform copy (YouTube Shorts, Reels, TikTok) + suggested posting times + zip link | `clips:read` |
 | `cancel_job(job_id)` | cancels a queued/running job; reserved credits return in full | `jobs:write` |
 
-Jobs usually take 2-15 minutes; assistants should poll `get_job` every 30-60 seconds. We never post to
-social platforms for you: download the MP4 (or the package zip) and post it yourself.
+A typical job (a ~20-minute video, 3 clips) takes about 20-30 minutes, longer with more clips or a queue ahead
+of it (measured medians: ~25 min English, ~19 min Hindi; docs/saas/costs-and-pricing.md). Assistants should poll
+`get_job` every 30-60 seconds. We never post to social platforms for you: download the MP4 (or the package zip)
+and post it yourself.
 
 Errors come back as tool errors with a JSON body, e.g.
 `{"error":"insufficient_credits","message":"This video needs 12 credits; you have 5."}`. Every call is

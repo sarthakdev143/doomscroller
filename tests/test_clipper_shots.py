@@ -125,19 +125,37 @@ def test_crop_keeps_the_centre_of_the_picture():
     assert kept[0, 0].tolist() == [0, 0, 0]
 
 
-@pytest.mark.parametrize("count,rows", [(1, 1), (4, 1), (5, 2), (8, 2)])
-def test_sheet_has_a_numbered_tile_for_every_shot(tmp_path, count, rows):
+@pytest.mark.parametrize("layout,count,rows,columns", [
+    ("fill", 1, 1, 1), ("fill", 4, 1, 4), ("fill", 5, 2, 4), ("fill", 8, 2, 4),
+    ("framed", 1, 1, 1), ("framed", 3, 2, 2), ("framed", 8, 4, 2),
+])
+def test_sheet_has_a_numbered_tile_for_every_shot(tmp_path, monkeypatch, layout, count, rows, columns):
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    width, height, _ = shots._tile()
     path = str(tmp_path / "sheet.jpg")
     assert shots._write_sheet([_image() for _ in range(count)], path)
     with Image.open(path) as img:
         sheet = np.asarray(img)
-    assert sheet.shape[0] == rows * (shots._TILE_HEIGHT + shots._GAP)
-    assert sheet.shape[1] == shots._COLUMNS * (shots._TILE_WIDTH + shots._GAP)
+    assert sheet.shape[0] == rows * (height + shots._GAP)
+    assert sheet.shape[1] == columns * (width + shots._GAP)
     for index in range(count):
-        row, column = divmod(index, shots._COLUMNS)
-        badge = sheet[row * (shots._TILE_HEIGHT + shots._GAP):, column * (shots._TILE_WIDTH + shots._GAP):][:56, :64]
+        row, column = divmod(index, columns)
+        badge = sheet[row * (height + shots._GAP):, column * (width + shots._GAP):][:56, :64]
         assert badge.mean() < 120, "dark badge with a light number"
         assert badge.max() > 200, "the number itself"
+
+
+def test_a_framed_sheet_shows_each_shot_at_its_full_tile_not_letterboxed_into_a_stamp(tmp_path, monkeypatch):
+    """Portrait tiles for 16:9 shots left each one 270x152 with two thirds of the tile black."""
+    monkeypatch.setattr(settings, "clip_layout", "framed")
+    path = str(tmp_path / "sheet.jpg")
+    assert shots._write_sheet([_image(1280, 720, (200, 200, 200)) for _ in range(2)], path)
+    with Image.open(path) as img:
+        sheet = np.asarray(img).astype(int)
+    width, height, _ = shots._tile()
+    assert (width, height) == (480, 270)
+    picture = sheet[60:height - 4, 70:width - 4]  # below and beside the number badge
+    assert picture.mean() > 180, "the shot fills its tile: no black bars"
 
 
 # ---- reading the reply
@@ -147,6 +165,8 @@ def test_sheet_has_a_numbered_tile_for_every_shot(tmp_path, count, rows):
     ({"shots": []}, 3, []),
     ({"shots": [2, 2, 1]}, 3, [2, 1]),
     ({"shots": [9, 2, 0, -1]}, 3, [2]),
+    ({"shots": ["3", 1.0, "#2"]}, 3, [3, 1, 2]),  # how vision models write numbers is still an answer
+    ({"shots": [2.5]}, 3, None),
     ({"shots": [9]}, 3, None),
     ({"shots": ["junk"]}, 3, None),
     ({"shots": [True]}, 3, None),
@@ -484,6 +504,54 @@ def test_a_window_with_no_readable_frames_does_not_fit(monkeypatch, tmp_path):
     assert shots.confirm(str(tmp_path / "missing.mp4"), 0.4, 2.0, "rain") is False
 
 
+@pytest.mark.parametrize("layout,shape", [("framed", (270, 480)), ("fill", (480, 270))])
+def test_the_window_is_cropped_the_way_the_render_crops_it_never_squashed(monkeypatch, layout, shape):
+    """Forcing every frame to 480x270 squashed a portrait stock clip to a third of its height."""
+    from app.clipper import media
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    asked = []
+    height, width = shape
+    monkeypatch.setattr(media, "read_ffmpeg", lambda args: asked.append(args) or bytes(width * height * 3))
+    frames = shots._window_frames("clip.mp4", 0.4, 2.0)
+    assert len(frames) == 3 and all(f.shape == (height, width, 3) for f in frames)
+    vf = asked[0][asked[0].index("-vf") + 1]
+    assert vf == f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("layout", ["framed", "fill"])
+@pytest.mark.parametrize("size", ["360x640", "640x360"])
+def test_real_frames_of_portrait_and_landscape_stock_keep_their_proportions(tmp_path, monkeypatch, layout, size):
+    """Through the real ffmpeg: a white square in the middle of the stock clip is still square in the frames the
+    vision model is shown, in both layouts and for both shapes of source."""
+    import subprocess
+    monkeypatch.undo()
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    width, height = (int(n) for n in size.split("x"))
+    clip = tmp_path / f"stock_{size}.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    f"color=black:s={size}:d=2:r=10,drawbox=x={width // 2 - 50}:y={height // 2 - 50}:w=100:h=100:"
+                    "color=white:t=fill", "-pix_fmt", "yuv420p", str(clip)],
+                   check=True, stdin=subprocess.DEVNULL)
+    frames = shots._window_frames(str(clip), 0.4, 1.0)
+    tile_w, tile_h, _ = shots._tile()
+    assert len(frames) == 3 and frames[0].shape == (tile_h, tile_w, 3)
+    lit = frames[1].mean(axis=2) > 128
+    rows, cols = np.flatnonzero(lit.any(axis=1)), np.flatnonzero(lit.any(axis=0))
+    tall, wide = rows[-1] - rows[0] + 1, cols[-1] - cols[0] + 1
+    assert abs(wide / tall - 1.0) < 0.1, f"the square came out {wide}x{tall}"
+
+
+@pytest.mark.parametrize("raw,expected", [(True, True), ("true", True), ("Yes", True), (False, False), ("no", False),
+                                          ("maybe", None), (1, None)])
+def test_a_confirm_reply_written_as_a_word_is_still_an_answer(monkeypatch, tmp_path, raw, expected):
+    monkeypatch.undo()
+    monkeypatch.setattr(shots, "_window_frames", lambda path, offset, seconds: [_image()])
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"fits": raw})
+    assert shots.confirm("clip.mp4", 0.4, 2.0, "rain falling", "rain") is expected
+
+
 def test_only_the_judges_first_choice_is_used(monkeypatch):
     _search_returns(monkeypatch, rain=[_candidate(1), _candidate(2), _candidate(3)])
     monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict([found[2], found[0]]))
@@ -527,6 +595,66 @@ def test_used_shot_is_not_offered_to_the_next_cutaway(monkeypatch):
     attach_stock(plan)
     assert offered == [["pixabay-1"], ["pixabay-3"]]
     assert [c.clip.video_id for c in plan.cutaways] == ["pixabay-1", "pixabay-3"]
+
+
+def test_an_api_judge_gets_a_second_chance_before_stock_is_left_out_for_the_job(monkeypatch):
+    """An API call fails in seconds, often on a per-minute limit that has passed by the next shot."""
+    from app.clipper import edit
+    monkeypatch.setattr(ai, "backend", lambda: "api")
+    monkeypatch.setattr(ai, "can_see", lambda: True)
+    _search_returns(monkeypatch, rain=[_candidate(1)], sun=[_candidate(2)], hail=[_candidate(3)])
+    verdicts = iter([None, shots.Verdict([_candidate(2)]), None])
+    calls = []
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": calls.append(spoken) or next(verdicts))
+    session = broll.StockSession()
+    plan = _plan((12.0, "rain"), (17.0, "sun"))
+    attach_stock(plan, session)
+    assert [c.clip.video_id for c in plan.cutaways] == ["pixabay-2"] and not session.picking_failed
+    attach_stock(_plan((12.0, "hail")), session)
+    assert session.picking_failed and session.judge_failures == edit._API_JUDGE_FAILURES
+
+
+def test_a_judge_that_failed_is_not_asked_again_about_the_same_cutaways_subject(monkeypatch):
+    """Review: the subject-only retry of the first cutaway used up the API judge's second chance, so the next
+    cutaway was never judged."""
+    monkeypatch.setattr(ai, "backend", lambda: "api")
+    monkeypatch.setattr(ai, "can_see", lambda: True)
+    searches = _search_returns(monkeypatch, messy_kitchen=[_candidate(1)], kitchen=[_candidate(2)],
+                               red_car=[_candidate(3)], car=[_candidate(4)])
+    verdicts = iter([None, shots.Verdict([_candidate(3)])])
+    judged = []
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": judged.append(subject) or next(verdicts))
+    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
+                    segments=[(10.0, 60.0)], speed=1.0,
+                    cutaways=[Cutaway(14.0, 2.0, "messy kitchen", subject="kitchen"),
+                              Cutaway(30.0, 2.0, "red car", subject="car")])
+    session = broll.StockSession()
+    attach_stock(plan, session)
+    assert searches == ["messy kitchen", "red car"] and judged == ["kitchen", "car"]
+    assert [c.clip.video_id for c in plan.cutaways] == ["pixabay-3"] and not session.picking_failed
+
+
+def test_a_clip_searches_at_most_four_candidates(monkeypatch):
+    from app.clipper import edit
+    queries = ("a", "b", "c", "d", "e", "f")
+    searches = _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(queries, 1)})
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict([]))
+    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
+                    segments=[(10.0, 60.0)], speed=1.0,
+                    cutaways=[Cutaway(12.0 + 5 * n, 2.0, q) for n, q in enumerate(queries)])
+    attach_stock(plan)
+    assert searches == list(queries[:edit._MAX_CUTAWAY_TRIES]) and plan.cutaways == []
+
+
+def test_a_clip_gets_at_most_two_cutaways_however_many_candidates_fit(monkeypatch):
+    from app.clipper import edit
+    _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(("a", "b", "c", "d"), 1)})
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict(list(found)))
+    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
+                    segments=[(10.0, 60.0)], speed=1.0,
+                    cutaways=[Cutaway(at, 2.0, q) for at, q in ((14.0, "a"), (22.0, "b"), (30.0, "c"), (38.0, "d"))])
+    attach_stock(plan)
+    assert len(plan.cutaways) == edit._MAX_PLACED_CUTAWAYS == 2
 
 
 def test_when_the_ai_fails_no_unjudged_stock_is_used_and_it_is_not_asked_again(monkeypatch):

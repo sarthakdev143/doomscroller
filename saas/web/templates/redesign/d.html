@@ -27,6 +27,67 @@
    "alt": "The two stretches, cut free at sentence boundaries, stand upright as vertical clips while the rest lies dark on the floor."},
 ] %}
 {% set d_live = launch_mode != "waitlist" %}
+{#
+  d_plus: two optional screens, the publish package (after "Ready to post.") and five questions (after the price).
+  Off, the page is the approved D byte for byte (tests/saas/test_web_redesign_d_plus.py renders it against the
+  approved source). scripts/saas_export_static.py turns it on for /preview/d-plus/; approving the screens means
+  passing d_plus=True wherever D is rendered, or changing the default below.
+#}
+{% set d_plus = d_plus|default(false) %}
+{#
+  Each Short's publish package beside its MP4 and thumbnail, as saas/jobs/package.py hands it over: the pipeline's
+  own description and hashtags, copied from the clip's manifest (<clip>_manifest.json of the showcase run, the copy
+  under content/site-previews/d-footage/) and bound to the approved file by its sha256 (scripts/landing_film/
+  shorts.json). A Short with no entry here gets no package: a description never sits under another video.
+  idx is the clip's index in its own job (clip_NN -> NN - 1): package.py starts its suggested times idx windows later.
+#}
+{% set d_packages = {
+  "clip_01_20_50": {"sha256": "8cf00a994357a25a12c9e9f5c5e6510c7b413e6de4840b6dca165e5d8b46e25a",
+    "manifest": "run1/clips/clip_01_20_50_manifest.json", "idx": 0,
+    "description": "We debunk the myth that black holes are totally dark and show how the Event Horizon Telescope captured light from around a black hole.",
+    "hashtags": ["#blackholes", "#myths", "#eventhorizontelescope", "#astronomy", "#shorts"]},
+  "clip_02_64_85": {"sha256": "56650e17c917d7cb3b445f8e02fcfa2c23078ec7c1186ecc828a168fae3034ec",
+    "manifest": "run1/clips/clip_02_64_85_manifest.json", "idx": 1,
+    "description": "We explore the myth that a black hole will instantly pull you in and reveal that you can safely approach within just tens of miles.",
+    "hashtags": ["#blackholes", "#myths", "#gravity", "#spacefacts", "#shorts"]},
+  "neptune_clip_01_0_29": {"sha256": "4d8a81172012e08676a4ee9b35576e309ebe3f93ca275e8b829689eef21e57a5",
+    "manifest": "run3-neptune/clips/clip_01_0_29_manifest.json", "idx": 0,
+    "description": "The video opens with a vivid description of Neptune's massive storms and then reveals a dark vortex that mirrors Jupiter's famous Great Red Spot.",
+    "hashtags": ["#neptune", "#storm", "#vortex", "#space", "#shorts"]},
+} %}
+{% set d_pack = (d.shorts or [])|selectattr("id", "in", d_packages)|list %}
+{#
+  Five questions, one line each. Every answer is what the code, the docs and config say:
+  - rights: the terms;
+  - links and uploads: the sources from config, and each plan's upload cap (d_uploads: the exporter takes the smaller
+    of the catalog's max_upload_mb and SAAS_MAX_UPLOAD_MB, free and paid; without it, no size is named);
+  - time: the whole-job medians measured on the render worker (docs/saas/costs-and-pricing.md: ~25 min English,
+    ~19 min Hindi, ~3 clips), plus the queue; jobs run in the worker, not the browser;
+  - languages: word captions are English only (app/clipper/standalone.py: timed = language != "hi"; CONTRACT.md:
+    Hindi clips carry no word-by-word captions, only the hook and summary lines; for other speech standalone.py keeps
+    no words at all);
+  - API and MCP: on every paid plan in the catalog.
+#}
+{% set d_links = (sources[0] ~ " and " ~ (sources|length - 1) ~ " other sites such as " ~ sources[1:3]|join(" and "))
+                 if sources|length > 2 else sources|join(" and ") %}
+{% if d_uploads is defined and d_uploads %}
+{% set d_upload = ("Or upload a file, up to " ~ d_uploads.free ~ ".") if d_uploads.free == d_uploads.paid else
+                  ("Or upload a file: up to " ~ d_uploads.free ~ " free, " ~ d_uploads.paid ~ " on paid plans.") %}
+{% else %}
+{% set d_upload = "Or upload a file." %}
+{% endif %}
+{% set d_faq = [
+  {"id": "rights", "q": "Whose videos can I clip?",
+   "a": "Your own, or ones you have permission to use. A credit line on a clip is not permission."},
+  {"id": "sources", "q": "Which links work?",
+   "a": "Links from " ~ d_links ~ ": send anything long as a link. " ~ d_upload},
+  {"id": "time", "q": "How long does a job take?",
+   "a": "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."},
+  {"id": "languages", "q": "Which languages are captioned?",
+   "a": "English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions."},
+  {"id": "api", "q": "Can my AI tools use it?",
+   "a": "Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."},
+] %}
 
 {% block title %}{{ brand_name }}: long video in, Shorts out{% endblock %}
 {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
@@ -134,6 +195,58 @@
       </div>
     </div>
   </section>
+  {%- if d_plus and d_pack %}
+  {% set p0 = d_pack[0] %}
+  {# The package: one Short's MP4 at the centre, its thumbnail and its words around it. Scrolling unpacks them from
+     behind the Short; a drag pulls them apart, and far enough flips to the next Short (static/js/d/plus.js). #}
+  <section class="d-scene d-scene--pack d-pinned" data-d-plus="pack" data-track-section="package" aria-labelledby="d-line-pack">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-pack" data-d-pline><span class="d-line__in">Everything you need to post.</span></h2>
+      <div class="d-pack" data-d-pack data-schedule='{{ d.schedule|tojson }}'>
+        <figure class="d-pack__mp4" data-d-mp4>
+          <div class="d-pack__frame">
+            <img class="d-poster" src="{{ p0.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async" data-d-pack-poster>
+            <video class="d-pack__video" data-d-video data-d-pack-video data-src="{{ p0.src }}" muted playsinline loop preload="none"
+                   width="540" height="960" aria-label="{{ p0.title }}: the MP4 in its package"></video>
+          </div>
+          <figcaption class="d-pack__cap"><span class="d-pack__label">MP4</span> 1080 &times; 1920, <span data-d-pack-dur>{{ p0.duration|round|int }}</span> s</figcaption>
+        </figure>
+        {% for s in d_pack %}{% set k = d_packages[s.id] %}
+        <div class="d-pack__set" data-d-set="{{ loop.index0 }}" data-card="{{ d.shorts.index(s) }}" data-idx="{{ k.idx }}" data-src="{{ s.src }}"
+             data-poster="{{ s.poster_src }}" data-title="{{ s.title }}" data-dur="{{ s.duration|round|int }}"{% if not loop.first %} hidden{% endif %}>
+          <figure class="d-pack__thumb" data-d-piece>
+            <img src="{{ s.poster_src }}" alt="The thumbnail for {{ s.title }}" width="540" height="960" loading="lazy" decoding="async">
+            <figcaption class="d-pack__label">Thumbnail</figcaption>
+          </figure>
+          <dl class="d-pack__fields">
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Title</dt>
+              <dd class="d-pack__title"><span data-d-title>{{ s.title }}</span>
+                <button class="d-pill d-pack__copy" type="button" data-d-copy data-track="d-pack-copy" aria-label="Copy title"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy title</span></button></dd>
+            </div>
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Description</dt>
+              <dd class="d-pack__desc">{{ k.description }}</dd>
+            </div>
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Hashtags</dt>
+              <dd class="d-pack__tags">{{ k.hashtags|join(" ") }}</dd>
+            </div>
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Suggested times</dt>
+              <dd data-d-pack-when="{{ loop.index0 }}">{{ d.schedule.label }}, its next three windows</dd>
+            </div>
+          </dl>
+          <p class="d-pack__credit">{{ s.credit }}</p>
+        </div>
+        {% endfor %}
+        <button class="d-pill d-pack__next" type="button" data-d-next data-track="d-pack-next"><span class="d-pill__dot" aria-hidden="true"></span><span>Next Short</span></button>
+        <p class="d-pack__hint" aria-hidden="true">Drag</p>
+        <p class="d-pack__status" role="status" data-d-status></p>
+      </div>
+    </div>
+  </section>
+  {%- endif %}
   {% endif %}
 
   <section class="d-scene d-scene--6 d-pinned" data-d-pin="6" data-track-section="price" aria-labelledby="d-line-6">
@@ -151,6 +264,22 @@
       </div>
     </div>
   </section>
+  {%- if d_plus %}
+  {# Five questions that open on a tap: <details>, so they work with no script at all; plus.js animates them. #}
+  <section class="d-scene d-scene--faq d-pinned" data-d-plus="faq" data-track-section="faq" aria-labelledby="d-line-faq">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-faq" data-d-pline><span class="d-line__in">Before you ask.</span></h2>
+      <div class="d-faq" data-d-faq>
+        {% for q in d_faq %}
+        <details class="d-faq__item" name="d-faq" data-d-q>
+          <summary class="d-faq__q" data-track="d-faq-{{ q.id }}"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">{{ q.q }}</span></summary>
+          <div class="d-faq__a" data-d-a><p class="d-faq__in">{{ q.a }}</p></div>
+        </details>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  {%- endif %}
 
   <section class="d-scene d-scene--7" id="join" data-track-section="join" aria-labelledby="d-line-7">
     <div class="d-join">

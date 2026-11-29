@@ -98,6 +98,7 @@ class StockSession:
     stopped: bool = False
     failed_files: int = 0
     picking_failed: bool = False
+    judge_failures: int = 0
 
 
 @dataclass(frozen=True)

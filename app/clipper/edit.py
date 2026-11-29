@@ -60,6 +60,14 @@ _MIN_CUTAWAY_GAP_SEC = 4.0
 # that really get footage, so a shot the judge rejects never blocks the next concrete thing named.
 _PLAN_CUTAWAY_GAP_SEC = 1.0
 _PLAN_CUTAWAY_SHARE = 0.45
+# Candidates searched per clip, at most: the prompt names one per concrete thing, and each try costs a search and
+# a look or two by the vision model, while the gap and share above leave room for only two or three shots anyway.
+_MAX_CUTAWAY_TRIES = 4
+# Cutaways placed per clip, at most. "B-roll is the exception, not the texture" was held by the prompt's "most clips
+# need none"; the prompt now names every concrete candidate, so the exception is held here instead.
+_MAX_PLACED_CUTAWAYS = 2
+# Judge failures an API backend may have before stock is left out for the rest of the job (a CLI gets one).
+_API_JUDGE_FAILURES = 2
 _MIN_CUTAWAY_SEC, _MAX_CUTAWAY_SEC = 1.5, 3.0
 _MAX_CUTAWAY_SHARE = 0.3
 # A cutaway never covers a beat, a reaction or the payoff: those are the speaker's moments.
@@ -121,6 +129,11 @@ class Reaction:
 
     at: float  # source time: the end of the punchline, so the meme follows it rather than talking over it
     mood: str
+    # Whether a meme may go here: None until the mood check has looked (marks the edit pass just made), True for marks
+    # from elsewhere (a stored edit), False once the check found the line does not earn its mood. Every mark, checked
+    # or not, keeps stock footage off its line: a rejected mood still marks a moment that belongs on the speaker.
+    meme: Optional[bool] = True
+    line: tuple = ()  # (mood, punchline, its sentence), what the check is shown
 
 
 @dataclass
@@ -149,6 +162,8 @@ class EditPlan:
     # Seconds the render will hold the last frame after the edit (under an ending sting). A reaction on
     # the final line can play its meme there instead of being dropped for running past the end.
     tail_room: float = 0.0
+    # The clip's sentences, numbered, for the mood check (``_check_reactions``).
+    reaction_context: str = ""
 
     @property
     def _effective_speed(self) -> float:
@@ -235,9 +250,10 @@ Then mark only the words where something lands: a reveal, a real number, a turn 
 
 On-screen text, for stat and card only, must be 1-3 words, or a number such as 40°C, and must come from what was said. Do not invent facts.
 
-Reactions: mark a reaction only where a viewer would genuinely laugh or react out loud: a punchline, a fail, an awkward or absurd moment, a shocking reveal. A reaction meme pops up as the phrase finishes. Never on setup, explanation, or anything serious, sincere or sad. At most one every 20 seconds of kept speech, and most clips have zero or one. Give its mood: "shock", "laugh", "fail", "awkward", "hype" or "mindblown".
+Reactions: mark a reaction only where a viewer would genuinely laugh or react out loud. A reaction meme pops up as the phrase finishes. Never on setup, explanation, or anything serious, sincere or sad. At most one every 20 seconds of kept speech, and most clips have zero or one. Give its mood.
+{reactions.GUIDE}
 
-B-roll is optional, and most clips need none. Stock footage replaces the speaker for 2-3 seconds while the voice continues. Add a shot only where the speaker names a concrete, physical thing that any stock library would show exactly as meant: an object, an animal, a vehicle, food, a place, weather. Never for an abstract idea, a feeling, a game or its rules, a person or their name, a brand, or anything only this video can show (the people here, their room, this event, what they are holding). Never over a punchline, a reaction, a "punch" or "card", or the final sentence: those belong on the speaker's face. When in doubt, leave it out: no B-roll is better than B-roll that does not match. At most one shot per 10 seconds of kept speech. "subject" is the exact word or words from that sentence naming the thing; "query" is a 2-3 word stock video search that contains the subject.
+B-roll: stock footage can replace the speaker for 2-3 seconds while the voice continues. Name a candidate wherever a kept sentence, other than the final one, names a concrete, physical thing that any stock library would show exactly as meant: an object, an animal, a vehicle, food, a place, weather, a landscape, a machine, something in the sky. These are only candidates: each is searched for and checked by eye against the real footage, and dropped unless that footage plainly shows the thing, so a candidate costs nothing when no shot fits, while a thing you do not name can never be shown. Never for an abstract idea, a feeling, a game or its rules, a person or their name, a brand, or anything only this video can show (the people here, their room, this event, what they are holding). Never over a punchline, a reaction, a "punch" or "card", or the final sentence: those belong on the speaker's face. When in doubt whether the thing is concrete and filmable, leave it out. At most one candidate per sentence. "subject" is the exact word or words from that sentence naming the thing; "query" is a 2-3 word stock video search that contains the subject.
 
 Reply with JSON only:
 {{"keep": [<sentence numbers>], "beats": [{{"sentence": <number>, "phrase": "<exact words from that sentence where it lands>", "text": "<on-screen text, empty for punch>", "label": "<for stat only, 1-3 words>", "style": "stat|punch|card"}}], "reactions": [{{"sentence": <number>, "phrase": "<exact words of the punchline>", "mood": "shock|laugh|fail|awkward|hype|mindblown"}}], "broll": [{{"sentence": <number>, "phrase": "<exact words where the shot starts>", "subject": "<exact words naming the thing>", "query": "<2-3 word stock video search>", "seconds": <2-3>}}]}}
@@ -404,6 +420,8 @@ def _reply_cutaways(reply: Optional[dict], sentences: Sequence[Sentence], words:
         query = re.sub(r"\s+", " ", str(item.get("query") or "")).strip()
         subject = re.sub(r"\s+", " ", str(item.get("subject") or "")).strip()
         if at is None or at not in kept or not query or len(query) > _MAX_QUERY_CHARS or not math.isfinite(seconds):
+            log.info("edit: no cutaway for %r: its phrase is not in a kept sentence, or the search is unusable",
+                     query[:_MAX_QUERY_CHARS])
             continue
         if not grounded_subject(subject, query, sentence.text):
             log.info("edit: no cutaway for %r: %r is not a concrete thing the speaker named", query, subject)
@@ -415,6 +433,8 @@ def _reply_cutaways(reply: Optional[dict], sentences: Sequence[Sentence], words:
 
 def _reply_reactions(reply: Optional[dict], sentences: Sequence[Sentence], words: Sequence[Word],
                      kept: set[int]) -> list[Reaction]:
+    """The reply's reactions that land on kept words, each waiting for the mood check (``meme=None``) with the line
+    it will be shown."""
     raw = (reply or {}).get("reactions")
     if not isinstance(raw, list):
         return []
@@ -432,8 +452,35 @@ def _reply_reactions(reply: Optional[dict], sentences: Sequence[Sentence], words
             continue
         last = words[span[1]]
         # Just inside the last word, so the moment maps onto the edit even when a cut follows it.
-        found.append(Reaction(max(last.start, last.end - 0.05), mood))
+        phrase = " ".join(w.text for w in words[span[0]:span[1] + 1])
+        found.append(Reaction(max(last.start, last.end - 0.05), mood, meme=None, line=(mood, phrase, sentence.text)))
     return found
+
+
+def _context(sentences: Sequence[Sentence]) -> str:
+    return "\n".join(f"[{s.index}] {s.text}" for s in sentences)
+
+
+def _check_reactions(plan: EditPlan, marks: Sequence[Reaction]) -> None:
+    """Decide ``meme`` for the marks not yet checked: only those a second, stricter look agrees earn their mood.
+
+    One pass marking reactions alongside the whole edit called a fact about cabbage "mindblown". So each mark is
+    checked on its own against what its mood requires (``reactions.GUIDE``), in one call per clip, and only when a
+    meme is about to be placed: a mark the check does not keep, or every mark when it gives no answer, gets no meme,
+    because a wrong GIF is worse than none. The marks themselves stay, so stock footage still keeps off those lines."""
+    unchecked = [r for r in marks if r.meme is None]
+    if not unchecked:
+        return
+    lines = [r.line or (r.mood, "", "") for r in unchecked]
+    kept = (reactions.kept_numbers(ai.ask_json(reactions.confirm_prompt(plan.reaction_context, lines)), len(lines))
+            if ai.available() else None)
+    if kept is None:
+        log.info("edit: the reaction check gave no answer, so %d reaction(s) get no meme", len(unchecked))
+    for number, reaction in enumerate(unchecked, 1):
+        reaction.meme = kept is not None and number in kept
+        if kept is not None and not reaction.meme:
+            log.info("edit: no %s meme on %r: the check found the line does not earn that mood", reaction.mood,
+                     str(reaction.line[1] if reaction.line else "")[:60])
 
 
 def _rule_beats(words: Sequence[Word], kept: Sequence[int]) -> list[Beat]:
@@ -517,14 +564,28 @@ def _spaced_cutaways(cutaways: Sequence[Cutaway], plan: EditPlan, *, gap: float 
     allowance = plan.duration * share
     kept: list[Cutaway] = []
     last_end, used = -gap, 0.0
+
+    def skip(cutaway: Cutaway, why: str) -> None:
+        # These used to vanish without a word, so a run with no B-roll could not say whether any was proposed.
+        log.info("edit: no cutaway for %r: %s", cutaway.query, why)
+
     for cutaway in sorted(cutaways, key=lambda c: c.at):
         when = plan.to_output(cutaway.at)
-        if when is None or when < _FIRST_CUTAWAY_SEC or when < last_end + gap:
+        if when is None or when < _FIRST_CUTAWAY_SEC:
+            skip(cutaway, "it would open the clip, which stays on the speaker")
+            continue
+        if when < last_end + gap:
+            skip(cutaway, "too close to the shot before it")
             continue
         seconds = min(cutaway.seconds, plan.duration - _LAST_CUTAWAY_MARGIN_SEC - when)
-        if seconds < _MIN_CUTAWAY_SEC or used + seconds > allowance:
+        if seconds < _MIN_CUTAWAY_SEC:
+            skip(cutaway, "too near the end")
+            continue
+        if used + seconds > allowance:
+            skip(cutaway, "the clip already has its share of stock footage")
             continue
         if any(start < when + seconds and when < end for start, end in blocked):
+            skip(cutaway, "it would cover a beat, a reaction or the final sentence")
             continue
         cutaway.seconds = seconds
         kept.append(cutaway)
@@ -551,6 +612,9 @@ class _ShotChooser:
     def __init__(self, spoken: str, session: broll.StockSession, warnings: list[str], subject: str = ""):
         self.spoken, self.session, self.warnings, self.subject = spoken, session, warnings, subject
         self.seen: set[str] = set()
+        # The judge could not answer (as opposed to rejecting what it saw): asking again about this cutaway's
+        # subject would spend an API backend's second chance on the same moment.
+        self.failed = False
 
     def __call__(self, found: list[broll.Candidate]) -> list[broll.Candidate]:
         self.seen.update(c.video_id for c in found)
@@ -562,9 +626,13 @@ class _ShotChooser:
             log.info("edit: no judged stock shot, so none: %s", exc)
             return []
         if verdict is None:
-            # A timeout costs minutes, so do not rediscover it for every shot.
-            self.session.picking_failed = True
-            self.warnings.append("the AI could not judge stock shots, so this job left them out")
+            # A CLI timeout costs minutes, so one is enough to stop asking for the rest of the job. An API call fails
+            # in seconds, often on a per-minute limit that has passed by the next shot, so it gets one more chance.
+            self.failed = True
+            self.session.judge_failures += 1
+            if ai.backend() != "api" or self.session.judge_failures >= _API_JUDGE_FAILURES:
+                self.session.picking_failed = True
+                self.warnings.append("the AI could not judge stock shots, so this job left them out")
             return []
         # Best first; a later choice is only used when an earlier one will not download or is dark.
         return verdict.fit
@@ -593,7 +661,7 @@ def _fetch_fitting_shot(cutaway: Cutaway, used: set[str], chooser: _ShotChooser)
     clip = broll.fetch(cutaway.query, cutaway.seconds, exclude=used, choose=chooser)
     subject = " ".join(str(cutaway.subject or "").split())
     if (clip is not None or not subject or subject.lower() == cutaway.query.lower()
-            or chooser.session.picking_failed or chooser.session.stopped):
+            or chooser.failed or chooser.session.picking_failed or chooser.session.stopped):
         return clip
     clip = broll.fetch(subject, cutaway.seconds, exclude=used | chooser.seen, choose=chooser)
     if clip is not None:
@@ -626,13 +694,19 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
     kept: list[Cutaway] = []
     allowance = plan.duration * _MAX_CUTAWAY_SHARE
     last_end, used_sec = -_MIN_CUTAWAY_GAP_SEC, 0.0
+    tried = 0
     for cutaway in plan.cutaways:
-        if session.stopped:
+        if session.stopped or len(kept) >= _MAX_PLACED_CUTAWAYS:
             break
         # The real spacing and share apply among shots that got footage, so a rejected one costs nothing.
         when = plan.to_output(cutaway.at)
         if when is not None and (when < last_end + _MIN_CUTAWAY_GAP_SEC or used_sec + cutaway.seconds > allowance):
             continue
+        if tried >= _MAX_CUTAWAY_TRIES:
+            # Each try is a search and one or more looks by the vision model: on the owner's machine a minute or more.
+            log.info("edit: %d stock searches tried for this clip; the rest of its candidates are left out", tried)
+            break
+        tried += 1
         try:
             chooser = _ShotChooser(_words_around(plan, cutaway), session, warnings, cutaway.subject)
             clip = _fetch_fitting_shot(cutaway, used, chooser)
@@ -665,6 +739,7 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
         kept.append(cutaway)
         if when is not None:
             last_end, used_sec = when + cutaway.seconds, used_sec + cutaway.seconds
+    log.info("edit: stock footage for %d of %d planned cutaways (%d searched)", len(kept), len(plan.cutaways), tried)
     plan.cutaways = kept
     return warnings
 
@@ -716,6 +791,12 @@ def attach_memes(
     session = session or memes.MemeSession()
     if (not settings.clip_memes_allow_stills and memes.provider() == memes.MEMEGEN
             and not memes.has_local_pack(language) and not session.custom):
+        plan.meme_overlays = []
+        return []
+    # Only now, with a meme really possible, is each new mark's mood checked; the marks all stay on the plan.
+    _check_reactions(plan, marks)
+    marks = [r for r in marks if r.meme]
+    if not marks:
         plan.meme_overlays = []
         return []
     warnings: list[str] = []
@@ -879,7 +960,8 @@ def _reaction_prompt(sentences: Sequence[Sentence], title: str) -> str:
     lines = "\n".join(f"[{s.index}] {s.text}" for s in sentences)
     return f"""You are a short-form video editor. These are the sentences of one finished clip, in order (they may be Hindi or Hinglish).
 
-Mark a reaction only where a viewer would genuinely laugh or react out loud: a punchline, a fail, an awkward or absurd moment, a shocking reveal. A reaction meme pops up as the phrase finishes. Never on setup, explanation, or anything serious, sincere or sad. At most one every 20 seconds, and most clips have zero or one. Give its mood: "shock", "laugh", "fail", "awkward", "hype" or "mindblown".
+Mark a reaction only where a viewer would genuinely laugh or react out loud. A reaction meme pops up as the phrase finishes. Never on setup, explanation, or anything serious, sincere or sad. At most one every 20 seconds, and most clips have zero or one. Give its mood.
+{reactions.GUIDE}
 
 Reply with JSON only: {{"reactions": [{{"sentence": <number>, "phrase": "<exact words of the punchline, copied from that sentence>", "mood": "shock|laugh|fail|awkward|hype|mindblown"}}]}}
 An empty list is fine and often right.
@@ -905,6 +987,7 @@ def mark_reactions(plan: EditPlan, moment: Moment, words: Sequence[Word], *, tit
     reply = ai.ask_json(_reaction_prompt(sentences, title))
     found = _reply_reactions(reply, sentences, inside, set(range(len(inside))))
     plan.reactions = sorted((r for r in found if plan.to_output(r.at) is not None), key=lambda r: r.at)
+    plan.reaction_context = _context(sentences)
 
 
 def build_clean_vlog_edit(
@@ -988,6 +1071,7 @@ def build_edit(moment: Moment, words: Sequence[Word], *, title: str = "") -> Edi
     plan.beats = _spaced(beats, plan)
     # Spaced later, in attach_memes, once the render's held ending (tail_room) is known.
     plan.reactions = sorted(_reply_reactions(reply, sentences, inside, set(kept)), key=lambda r: r.at)
+    plan.reaction_context = _context(sentences)
     if kept:
         last_sentence = next((s for s in reversed(sentences) if s.first_word <= kept[-1] <= s.last_word), None)
         first_kept = next((i for i in kept if last_sentence and i >= last_sentence.first_word), None)

@@ -1,4 +1,5 @@
 {
- "_about": "Which landing-film run the preview takes its frames from (its film-web artifact), while the look is still changing. Empty: the frames committed in saas/web/static/media/d/.",
- "film_run": ""
+ "_about": "Which landing-film run the preview takes its frames from (its film-web artifact), while the look is still changing. Empty: the frames committed in saas/web/static/media/d/. pages: what landing-preview.yml records on a push (the approved /preview/d/, and /preview/d-plus/, D with its two optional screens).",
+ "film_run": "",
+ "pages": ["/preview/d-plus/", "/preview/d/"]
 }
