@@ -1,51 +1,43 @@
 {% extends "legal/_layout.html" %}
+{# The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30): refunds only for failed jobs (automatic) and
+   billing mistakes; credits back on request for a finished clip that is not usable. #}
 {% block toc %}
 <nav class="legal__toc" aria-label="On this page">
   <p>On this page</p>
   <ol role="list">
-    <li><a href="#short" data-track="toc-short">The short version</a></li>
-    <li><a href="#failed" data-track="toc-failed">Failed jobs</a></li>
-    <li><a href="#packs" data-track="toc-packs">Pay as you go</a></li>
-    <li><a href="#plans" data-track="toc-plans">Monthly</a></li>
-    <li><a href="#quality" data-track="toc-quality">Clips you are unhappy with</a></li>
-    <li><a href="#chargebacks" data-track="toc-chargebacks">Chargebacks</a></li>
-    <li><a href="#how" data-track="toc-how">How to ask</a></li>
+    <li><a href="#failed" data-track="toc-failed">Failed jobs cost nothing</a></li>
+    <li><a href="#quality" data-track="toc-quality">A clip came out wrong?</a></li>
+    <li><a href="#final" data-track="toc-final">Purchases are final</a></li>
+    <li><a href="#mistakes" data-track="toc-mistakes">Billing mistakes are always fixed</a></li>
+    <li><a href="#plans" data-track="toc-plans">Monthly plans</a></li>
+    <li><a href="#chargebacks" data-track="toc-chargebacks">If a payment is reversed</a></li>
+    <li><a href="#how" data-track="toc-how">How to reach us</a></li>
   </ol>
 </nav>
 {% endblock %}
 
 {% block legal %}
-<h2 id="short">1. The short version</h2>
-<ul>
-  <li>A job that fails costs nothing: its minutes come back automatically.</li>
-  <li>Unused pay-as-you-go minutes can be refunded within 14 days of purchase.{# OWNER + LAWYER REVIEW: 14 days comes from docs/saas/costs-and-pricing.md 5.8 (packs: 14 days if untouched) #}</li>
-  <li>Monthly payments can be cancelled at any time and run until the end of the month you paid for.</li>
-</ul>
+<p id="failed"><strong>Failed jobs cost nothing.</strong> If a job fails, or you cancel it before it finishes, its credits
+  go straight back to your balance. You don’t have to ask.</p>
 
-<h2 id="failed">2. Failed and cancelled jobs</h2>
-<p>Minutes are reserved when a job starts. If it fails, or you cancel it before it finishes, the reserved minutes
-  return to your balance without you asking. You can see each reservation and return in your billing history.</p>
+<p id="quality"><strong>A clip came out wrong?</strong> If a finished clip isn’t usable (say the captions drift from the
+  voice), email us the job ID and we’ll take a look. When it’s on our side, we put the credits back.</p>
 
-<h2 id="packs">3. Pay as you go</h2>
-<p>If you have not used any of the minutes you bought, you can ask for a full refund within
-  14 days of buying them. Once some have been used, that purchase is not
-  refundable.{# OWNER: partial refunds of partly used purchases? #}</p>
+<p id="final"><strong>Purchases are final.</strong> Credit packs never expire, so we don’t refund unused credits. On a
+  monthly plan, unused credits roll over up to your plan’s limit.</p>
 
-<h2 id="plans">4. Monthly</h2>
-<p>Cancel any time. You keep the month you paid for, and its minutes, until it ends, and you are not charged again.{# OWNER + LAWYER REVIEW: refunds for a renewal you did not mean to keep; how cancelling works with the payment provider #}</p>
+<p id="mistakes"><strong>Billing mistakes are always fixed.</strong> Charged twice, or the wrong amount? Email us and we
+  refund the difference in full.</p>
 
-<h2 id="quality">5. Clips you are unhappy with</h2>
-<p>If a job finished but the clips are unusable (for example, the captions are out of sync with the voice), write to
-  us with the job ID. We look at each case and may return the minutes.{# OWNER: decide how unusable-clip claims are handled #}</p>
+<p id="plans"><strong>Monthly plans</strong> can be cancelled any time. You keep the month you paid for, and you won’t be
+  charged again.</p>
 
-<h2 id="chargebacks">6. Chargebacks and reversed payments</h2>
-<p>If a payment is refunded or disputed with your bank, the minutes it bought are removed from your balance (never
-  below zero) and new jobs are paused until the dispute is resolved. Please contact us first; it is faster for both
-  of us.</p>
+<p id="chargebacks"><strong>If a payment is reversed</strong> through your bank, the credits it bought come off your
+  balance.</p>
 
-<h2 id="how">7. How to ask</h2>
-<p>Email <a href="mailto:{{ support_email }}" data-track="refunds-email">{{ support_email }}</a> from your account’s
-  address with the payment reference from your billing history. Refunds go back to the original payment method;
-  how long they take to arrive depends on the payment provider and your bank.</p>{# OWNER: a typical number of business days, once the provider is final #}
-<p>This policy does not take away any refund rights the law gives you where you live.</p>{# LAWYER REVIEW: statutory rights, e.g. the EU/UK 14-day right of withdrawal for digital content and how it ends once a job starts with your consent #}
+<p id="how"><strong>How to reach us:</strong> email <a href="mailto:{{ support_email }}" data-track="refunds-email">{{ support_email }}</a>
+  from your account’s address, with the payment reference from your billing page. Refunds go back to the way you
+  paid.</p>
+
+<p>This doesn’t affect any rights the law gives you where you live.</p>{# LAWYER REVIEW: statutory rights, e.g. the EU/UK 14-day right of withdrawal for digital content and how it ends once a job starts with your consent #}
 {% endblock %}

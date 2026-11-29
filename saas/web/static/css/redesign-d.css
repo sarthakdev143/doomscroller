@@ -271,10 +271,11 @@ html[data-d="film"] .d-scene {
   overflow: visible;
 }
 
-/* the scroll each beat gets; together 640 viewport heights */
-html[data-d="film"] .d-scene--1 { height: 140vh; }
-html[data-d="film"] .d-scene--2 { height: 165vh; }
-html[data-d="film"] .d-scene--3 { height: 335vh; }
+/* the scroll the opening gets: 790 viewport heights of travel (static/js/d/story.js maps it onto the film; every rest
+   holds for a screen or more) */
+html[data-d="film"] .d-scene--1 { height: 160vh; }
+html[data-d="film"] .d-scene--2 { height: 300vh; }
+html[data-d="film"] .d-scene--3 { height: 430vh; }
 
 /* a line is a mask; its words rise into it and leave upward, keyed to film frames by story.js */
 html[data-d="film"] .d-line {
@@ -472,9 +473,10 @@ html[data-d="film"] .d-pinned {
   padding: 0;
 }
 
-html[data-d="film"] .d-scene--4 { height: 250vh; }
-html[data-d="film"] .d-scene--5 { height: 240vh; }
-html[data-d="film"] .d-scene--6 { height: 170vh; }
+/* each pinned screen holds for its height less one screen: the Short 2, the shelf 2.2 (a card each), the price 1.2 */
+html[data-d="film"] .d-scene--4 { height: 300vh; }
+html[data-d="film"] .d-scene--5 { height: 320vh; }
+html[data-d="film"] .d-scene--6 { height: 220vh; }
 
 html[data-d="film"] .d-pinned .d-pin {
   position: sticky;
@@ -539,8 +541,9 @@ html[data-d="film"] .d-scene--7 .d-line--dom {
 
 html[data-d="film"] .d-after {
   cursor: auto;
-  /* scene 4 begins where the film's last rest ends, not a screen later: no dead scroll between them */
-  margin-top: -100vh;
+  /* scene 4 begins where the film's last rest ends, not a screen later: no dead scroll between them (its pin sticks
+     under the header, so it starts the header's height higher) */
+  margin-top: calc(var(--d-head) - 100vh);
 }
 
 /* while the film's last rest is still on screen, scene 4 (rising under it) takes no pointer: drag still scrubs */
@@ -1035,12 +1038,401 @@ html[data-d="film"] .d-scene--7 {
   }
 }
 
+/* ---- the header, the way in, and the stage under them (the live page, d_plus) -----------------------------------
+   The header is a band of the stage's own black: the film's stage and every pinned screen start below it, so nothing
+   a scene draws (the film's light lines included) ever passes under the name. On the approved page (no header)
+   --d-head is 0 and nothing here applies. The header comes right before <main>, so a sibling selector sets the offset
+   for everything in it, in every browser (no :has()). */
+
+:root {
+  --d-head: 0px;
+}
+
+.d-head ~ main {
+  --d-head: calc(clamp(16px, 2.6vw, 40px) + 44px);
+}
+
+.d-head {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 62;
+  height: calc(clamp(16px, 2.6vw, 40px) + 44px);
+  background: var(--d-bg);
+  pointer-events: none;
+}
+
+/* while the loader counts, the header is only the name in its corner, inside the loader's frame */
+html[data-d-phase="load"] .d-head {
+  background: transparent;
+}
+
+.d-head .d-brand {
+  position: absolute;
+}
+
+.d-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* the header's: small, always there once the film is */
+.d-cta--head {
+  position: absolute;
+  right: calc(var(--d-edge) + 8px);
+  top: calc(var(--d-edge) + 24px);
+  transform: translateY(-50%);
+  padding: 10px 16px;
+  border: 1px solid rgba(237, 230, 217, 0.28);
+  color: var(--d-ink);
+  font: 600 13px / 1 var(--d-text);
+  letter-spacing: 0.01em;
+}
+
+.d-cta--head:hover,
+.d-cta--head:focus-visible {
+  border-color: var(--d-ink);
+}
+
+html[data-d-phase="load"] .d-cta--head {
+  visibility: hidden;
+}
+
+/* the first screen's: the primary, under its line */
+.d-cta--hero {
+  margin-top: 30px;
+  padding: 17px 24px 17px 26px;
+  background: var(--d-ink);
+  color: var(--d-bg);
+  font: 650 16px / 1 var(--d-text);
+  letter-spacing: 0.005em;
+}
+
+.d-cta--hero:hover,
+.d-cta--hero:focus-visible {
+  background: #fff;
+}
+
+/* an arrow drawn in two strokes, so it needs no icon font or image */
+.d-cta--hero i {
+  position: relative;
+  width: 16px;
+  height: 1.5px;
+  background: currentColor;
+}
+
+.d-cta--hero i::after {
+  content: "";
+  position: absolute;
+  right: 0.5px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: translate(0, -50%) rotate(45deg);
+  transform-origin: 50% 50%;
+}
+
+.d-scene--1 {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+/* in the film it rides with line 1: it rises a beat after the words and leaves with them (story.js), and takes a click
+   only while it is really there */
+html[data-d="film"] .d-cta--hero {
+  position: fixed;
+  z-index: 3;
+  left: 6.4vw;
+  bottom: 10.5vh;
+  margin: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+html[data-d="film"] .d-cta--hero.is-on {
+  visibility: visible;
+}
+
+html[data-d="film"] .d-cta--hero.is-live {
+  pointer-events: auto;
+}
+
+html[data-d="film"] .d-head ~ main .d-scene--1 .d-line {
+  bottom: calc(10.5vh + 82px);
+}
+
+/* the cut to the way in: down to black, jump, back up (main.js) */
+.d-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: var(--d-bg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.d-veil.is-on {
+  visibility: visible;
+}
+
+/* the stage and the pins start below the header */
+html[data-d="film"] .d-stage {
+  top: var(--d-head);
+  height: calc(100vh - var(--d-head));
+  height: calc(100lvh - var(--d-head));
+}
+
+html[data-d="film"] .d-pinned .d-pin {
+  top: var(--d-head);
+  height: calc(100vh - var(--d-head));
+  height: calc(100svh - var(--d-head));
+}
+
+/* line 2 sits in the dark above the strip, on one line where the screen is wide enough, so its words never touch the
+   tiles (the stage now starts below the header, which moved the strip down) */
+html[data-d="film"] .d-scene--2 .d-line {
+  top: calc(var(--d-head) + 4vh);
+  max-width: none;
+  white-space: nowrap;
+  font-size: clamp(36px, 4.6vw, 88px);
+}
+
+html[data-d="film"] .d-line--dom {
+  top: 7vh;
+}
+
+html[data-d="film"] .d-hero {
+  top: 4vh;
+  width: calc((100svh - var(--d-head) - 9vh) * 9 / 16);
+  left: calc(64vw - (100svh - var(--d-head) - 9vh) * 9 / 32);
+}
+
+html[data-d="film"] .d-hero__controls {
+  top: calc(7vh + 2 * clamp(44px, 6.2vw, 112px) + 3vh);
+}
+
+/* the calm layout: the first screen clears the header */
+.d-head ~ main .d-scene--1 {
+  padding-top: calc(var(--d-head) + 6svh);
+}
+
+/* the price names the cap where the count stops rising */
+.d-price__cap[hidden] {
+  display: none;
+}
+
+/* the cards carry their own layer: the shelf rescales them every frame it moves */
+html[data-d="film"] .d-card {
+  will-change: transform, opacity;
+}
+
+/* scene 7: the form, its states, and what joining shows, in place */
+.page-d .waitlist[hidden] {
+  display: none;
+}
+
+.page-d .waitlist.is-busy .btn {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.page-d .waitlist .btn .spinner {
+  display: none;
+}
+
+.page-d .waitlist.is-busy .btn .spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 10px;
+  border: 1.5px solid rgba(7, 7, 10, 0.25);
+  border-top-color: var(--d-bg);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: d-spin 0.8s linear infinite;
+}
+
+@keyframes d-spin {
+  to { transform: rotate(360deg); }
+}
+
+.page-d .waitlist.is-error .input {
+  border-color: var(--d-red);
+  box-shadow: 0 0 0 1px var(--d-red);
+}
+
+.page-d .waitlist .error-text {
+  color: var(--d-ink);
+}
+
+.page-d .waitlist.is-error .error-text:not(:empty)::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: var(--d-red);
+  vertical-align: 1px;
+}
+
+.d-joined {
+  display: grid;
+  gap: 18px;
+}
+
+.d-joined[hidden] {
+  display: none;
+}
+
+.d-joined__title {
+  margin: 0;
+  font: 400 clamp(34px, 4.2vw, 60px) / 1 var(--d-display);
+  color: var(--d-ink);
+  outline: none;
+}
+
+.d-joined__pos {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.d-joined__label {
+  font: 520 11px / 1.4 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-2);
+}
+
+.d-joined__n {
+  font: 400 clamp(40px, 5vw, 72px) / 1 var(--d-display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.d-joined__ref {
+  display: grid;
+  gap: 10px;
+}
+
+.d-joined__ref[hidden],
+.d-joined__pos[hidden] {
+  display: none;
+}
+
+.d-joined__ref .d-joined__label {
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-size: 14px;
+}
+
+.d-joined__row {
+  display: flex;
+  gap: 10px;
+}
+
+.d-joined__url {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  background: rgba(7, 7, 10, 0.55);
+  color: var(--d-ink);
+  font: 400 14px / 1 var(--d-text);
+}
+
+.d-joined__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  .d-head .d-brand {
+    top: calc(var(--d-edge) + 14px);
+    left: calc(var(--d-edge) + 14px);
+  }
+
+  .d-cta--head {
+    right: calc(var(--d-edge) + 4px);
+    top: calc(var(--d-edge) + 19px);
+    padding: 9px 14px;
+    font-size: 12px;
+  }
+
+  html[data-d="film"] .d-cta--hero {
+    left: 7vw;
+    bottom: 12svh;
+  }
+
+  html[data-d="film"] .d-head ~ main .d-scene--1 .d-line {
+    bottom: calc(12svh + 76px);
+  }
+
+  html[data-d="film"] .d-scene--2 .d-line,
+  html[data-d="film"] .d-scene--3 .d-line {
+    top: calc(var(--d-head) + 4svh);
+  }
+
+  html[data-d="film"] .d-scene--2 .d-line {
+    max-width: 20ch;
+    white-space: normal;
+    font-size: clamp(36px, 10.8vw, 64px);
+  }
+
+  html[data-d="film"] .d-line--dom {
+    top: 5svh;
+  }
+
+  html[data-d="film"] .d-hero {
+    top: calc(5svh + 2.3 * clamp(36px, 10.8vw, 64px));
+    width: min(64vw, calc((100svh - var(--d-head) - 5svh - 2.3 * clamp(36px, 10.8vw, 64px) - 14svh) * 9 / 16));
+    left: calc(50vw - min(32vw, calc((100svh - var(--d-head) - 5svh - 2.3 * clamp(36px, 10.8vw, 64px) - 14svh) * 9 / 32)));
+  }
+
+  html[data-d="film"] .d-hero__controls {
+    top: auto;
+  }
+
+  html[data-d="film"] .d-shelf {
+    top: calc(5svh + 1.4 * clamp(36px, 10.8vw, 64px) + 4svh);
+  }
+
+  .d-joined__row {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-d .waitlist.is-busy .btn .spinner {
+    animation: none;
+  }
+}
+
 /* ---- the optional screens (d_plus): the publish package, then five questions ----------------------------------
    Nothing here matches the approved page's markup. Every movement is written by static/js/d/plus.js on its tick
    (the recordings step a fake clock, which a CSS transition would not follow). */
 
-html[data-d="film"] .d-scene--pack { height: 260vh; }
-html[data-d="film"] .d-scene--faq { height: 170vh; }
+html[data-d="film"] .d-scene--pack { height: 300vh; }
+html[data-d="film"] .d-scene--faq { height: 240vh; }
 
 /* one line on a wide screen: the package needs the room under it */
 html[data-d="film"] .d-scene--pack .d-line--dom {
@@ -1208,9 +1600,25 @@ html:not([data-d="film"]) .d-pack__hint {
   padding: 14px 16px;
   margin: -14px -16px;
   border-radius: 2px;
-  background: rgba(17, 17, 22, calc(var(--k) * 0.94));
-  box-shadow: 0 0 0 1px rgba(237, 230, 217, calc(var(--k) * 0.16)), 0 24px 60px rgba(0, 0, 0, calc(var(--k) * 0.5));
   transform-origin: 50% 50%;
+}
+
+/* the sheet is drawn once at full strength and faded by --k: an opacity the compositor applies, where a shadow whose
+   alpha changed every frame was repainted every frame */
+.d-pack [data-d-piece]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 2px;
+  background: rgba(17, 17, 22, 0.94);
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.16), 0 24px 60px rgba(0, 0, 0, 0.5);
+  opacity: var(--k);
+  pointer-events: none;
+}
+
+html[data-d="film"] .d-pack [data-d-piece]::before {
+  will-change: opacity;
 }
 
 .d-pack [data-d-piece] > * {

@@ -107,6 +107,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def main() -> int:
     root = sys.argv[1]
     port = int(sys.argv[2]) if len(sys.argv) > 2 else 8080
+    # a browser opens a burst of connections at once; Windows refuses past the default backlog of 5
+    http.server.ThreadingHTTPServer.request_queue_size = 128
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Handler, directory=root))
     print(f"serving {root} on http://127.0.0.1:{port}", flush=True)
     server.serve_forever()
