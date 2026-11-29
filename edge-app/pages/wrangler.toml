@@ -4,9 +4,10 @@
 # app origin is set (a test checks); SAAS_PUBLIC_URL in .env.saas is that origin.
 # Run wrangler for this project from edge-app/pages/. Order and rollback: docs/saas/go-live.md.
 #
-# A Pages project and a Worker may share a name (they are different resources in "Workers & Pages":
-# https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/). If Cloudflare refuses this one,
-# change the name here and in ../app-origin.json, then follow docs/saas/go-live.md with the new origin.
+# It is the Worker's name too. Cloudflare's migration guide lets a Worker take an existing Pages project's name
+# (https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/); the reverse is not documented. If
+# Cloudflare refuses this one, change the name here and in ../app-origin.json, then follow docs/saas/go-live.md with
+# the new origin.
 name = "doomscroller-app"
 pages_build_output_dir = "public"
 compatibility_date = "2026-11-01"

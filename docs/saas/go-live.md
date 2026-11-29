@@ -39,8 +39,9 @@ https://doomscroller-studio.pages.dev   Pages project "doomscroller-studio" (edg
 2. The app is never public outside edge mode: the laptop switches to `SAAS_TRUST_PROXY=edge` in step 3.
 3. Cloudflare Access covers `/waitlist-admin` before the marketing deploy publishes it (step 10 before step 11).
 
-Run commands in **PowerShell** from the folder each step names. `<...>` is a value you paste in. Steps 2 and 4 to 7
-are also what `edge-app\scripts\setup.ps1` walks through, one confirmation at a time.
+Run commands in **PowerShell** from the folder each step names. `<...>` is a value you paste in. Steps 1, 2, 4 to 8
+and 12, and step 3's `.env.saas` lines, are also what `edge-app\scripts\setup.ps1` walks through, one confirmation at
+a time.
 
 Already running the old workers.dev beta Worker? Follow
 [Moving from the workers.dev beta](#moving-from-the-workersdev-beta) instead.
@@ -109,6 +110,9 @@ SAAS_MAX_UPLOAD_MB=95
 - `SAAS_MAX_UPLOAD_MB=95`: Cloudflare's free plan refuses request bodies over 100 MB with its own 413 page, so the
   app's cap stays under it. Long videos go in as links.
 - Google sign-in (`SAAS_GOOGLE_CLIENT_ID`, `SAAS_GOOGLE_CLIENT_SECRET`) is set up as in `docs/saas/google-sign-in.md`.
+- Only if `.env.saas` sets Turnstile keys (`SAAS_TURNSTILE_SITE_KEY`, `SAAS_TURNSTILE_SECRET_KEY`): add
+  `doomscroller-app.pages.dev` to that widget's hostnames in the Cloudflare dashboard (Turnstile → the widget →
+  Hostname management). The app checks each token's hostname against `SAAS_PUBLIC_URL`.
 
 Stop any copy of `saas_serve.py` running in a console (Ctrl+C), then in an **Administrator** PowerShell at the repo root:
 
@@ -240,9 +244,11 @@ npx wrangler pages deploy public --project-name doomscroller-app --branch main
 cd ..\..
 ```
 
-A Pages project and a Worker may share a name. If Cloudflare refuses `doomscroller-app` anyway (or it is taken), pick
-another name and set it in both `edge-app\app-origin.json` and `edge-app\pages\wrangler.toml` (a test checks they
-agree). Then use `https://<name>.pages.dev` wherever this runbook says `doomscroller-app.pages.dev`.
+The Pages project gets the Worker's name. Cloudflare's migration guide lets a Worker take an existing Pages project's
+name, so the two should coexist, but creating a Pages project named like an existing Worker is not documented either
+way. If Cloudflare refuses `doomscroller-app` (or the name is taken), pick another name and set it in both
+`edge-app\app-origin.json` and `edge-app\pages\wrangler.toml` (a test checks they agree). Then use
+`https://<name>.pages.dev` wherever this runbook says `doomscroller-app.pages.dev`.
 
 **Verify**, in this order. The first check is the one the local tests could not show:
 
@@ -416,6 +422,33 @@ Microsoft's script, or of how it is delivered.
 lost its binding to it. Cookies are host-only, so the marketing site's scripts can neither read the app's cookies nor
 make credentialed same-origin calls to it.
 
+### The app origin also serves the laptop's copy of the marketing pages: open
+
+The app's Pages project hands **every** path to the laptop, as specified. The laptop's app still has its own `/`,
+`/pricing`, legal pages, `robots.txt`, `sitemap.xml` and `POST /api/waitlist`. So `https://doomscroller-app.pages.dev/`
+shows the laptop-rendered landing page, and the app header's wordmark links there.
+- That page's waitlist form writes to the app's own database, not to the live waitlist in D1. Someone who joins
+  there is not on the waitlist you export from `/waitlist-admin/`.
+- With `SAAS_PUBLIC_URL` set to the app origin, those pages name the app origin as their canonical URL. The app's
+  `robots.txt` disallows only `/app`, `/api/`, `/admin` and `/auth/`, and its `sitemap.xml` lists `/`, `/pricing` and
+  the legal pages on the app origin. Search engines can therefore index a second copy of the marketing site there
+  (`saas/web/routes.py`: `common_context`, `robots_txt`, `sitemap_xml`).
+
+**Options.**
+
+1. **The app origin sends the site's own pages to the site.** In the app project's Function, a GET or HEAD of `/`,
+   `/pricing`, `/privacy`, `/terms`, `/refunds`, `/cookies` or `/waitlist/thanks` gets a 302 to the same path on
+   `https://doomscroller-studio.pages.dev`. `/api/waitlist*` gets a 404 naming the site. This mirrors what the site
+   does for app paths, and is about 20 lines with tests in `edge-app/`.
+2. **The app stops serving them** when it runs behind the edge (a change in `saas/web/routes.py`, the web agent's).
+3. **Leave it**, and disallow everything but `/login` and `/signup` in the app's `robots.txt`.
+
+**Recommendation: option 1.** It closes the duplicate waitlist and the duplicate index in one place, needs no app
+change, and keeps the two origins' jobs separate. It is not built yet because the app project was specified to hand
+on every path.
+
+### Later: your own domain
+
 **Left for later.** A domain of your own, with the app on `app.<domain>` (a custom domain on the `doomscroller-app`
 project) and the site on the apex, keeps the same separation. It also lets Google verify the brand (logo on the consent
 screen, `docs/saas/google-sign-in.md`). Changing the app's address then means `edge-app/app-origin.json`, `.env.saas`,
@@ -568,7 +601,8 @@ command line it registers (app piped through `rotate_log.py`) was run once by ha
   workers.dev https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ ·
   Version (preview) URLs https://developers.cloudflare.com/workers/configuration/previews/ ·
   Wrangler configuration https://developers.cloudflare.com/workers/wrangler/configuration/ ·
-  a Worker may share a Pages project's name https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/
+  migrating from Pages ("can be the same as your existing Pages project name")
+  https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/
 - HTTP Basic credentials' protection space: RFC 7617 section 2.2.
 - Workers VPC, Tunnel, limits, BMC: the list in `docs/saas/beta-edge.md`.
 - The installed `wrangler 4.161.0`: `wrangler pages functions build --help`, `wrangler pages deployment --help`,
