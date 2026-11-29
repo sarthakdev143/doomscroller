@@ -103,6 +103,17 @@ export function ambient(canvas) {
     if (src instanceof HTMLVideoElement && src.paused) draw();
   };
   return {
+    /** Stop drawing and let go of the source (the deck calls this when it is rebuilt). */
+    stop() {
+      if (raf) window.cancelAnimationFrame(raf);
+      raf = 0;
+      if (src instanceof HTMLVideoElement) {
+        src.removeEventListener("playing", wake);
+        src.removeEventListener("loadeddata", still);
+        src.removeEventListener("seeked", still);
+      }
+      src = null;
+    },
     follow(next) {
       if (!next || next === src) return;
       if (src instanceof HTMLVideoElement) {

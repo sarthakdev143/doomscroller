@@ -29,6 +29,8 @@ export function deck(root, items, { glow, onFront, track = "dash-deck" } = {}) {
   root.textContent = "";
   if (!list.length) return null;
   const light = glow ? ambient(glow) : null;
+  const off = new AbortController(); // every listener on long-lived nodes goes when the deck is destroyed
+  let io = null;
   let front = 0;
   let sound = false;
   let swiped = false;
@@ -146,7 +148,7 @@ export function deck(root, items, { glow, onFront, track = "dash-deck" } = {}) {
     e.preventDefault();
     bring(front + (e.key === "ArrowRight" ? 1 : -1));
     cards[front].card.focus({ preventScroll: true });
-  });
+  }, { signal: off.signal });
 
   // a swipe on the stage brings the next (or the previous) one forward
   let x0 = null;
@@ -171,7 +173,7 @@ export function deck(root, items, { glow, onFront, track = "dash-deck" } = {}) {
 
   // off screen, nothing plays; back in view, the front one carries on
   if ("IntersectionObserver" in window) {
-    new IntersectionObserver(([e]) => {
+    io = new IntersectionObserver(([e]) => {
       if (e.isIntersecting && !seen) {
         seen = true;
         layout();
@@ -185,5 +187,23 @@ export function deck(root, items, { glow, onFront, track = "dash-deck" } = {}) {
   }
 
   layout();
-  return { bring, get front() { return front; } };
+  return {
+    bring,
+    get front() {
+      return front;
+    },
+    /** Stop everything this deck started: its videos (and their downloads), its light, its observers. */
+    destroy() {
+      off.abort();
+      io?.disconnect();
+      light?.stop();
+      cards.forEach((c) => {
+        if (!c.video) return;
+        c.video.pause();
+        c.video.removeAttribute("src");
+        c.video.load();
+      });
+      root.textContent = "";
+    },
+  };
 }

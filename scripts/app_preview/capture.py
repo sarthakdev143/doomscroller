@@ -1,7 +1,7 @@
 """Screenshot every signed-in, sign-in and admin screen of the SaaS app for review (app-ui-preview.yml).
 
 Drives Google Chrome (channel "chrome": the clips are H.264) against a server started on a scratch database by
-scripts/app_preview/seed.py, at 1440x900 and 390x844. Each screen is saved at the fold and as a full page, and
+scripts/app_preview/seed.py, at 1440x900 and 390x844 (and the sign-in pages at 1366x768). Each screen is saved at the fold and as a full page, and
 report.json lists console errors, failed requests and how long each screen took to settle, so a broken script
 shows up even when the picture looks fine. Each screen is also checked for sideways overflow (`overflow` in the
 report): the page wider than the window, or a box that scrolls sideways. With --record, the screens that move (the
@@ -24,6 +24,8 @@ VIEWPORTS = {
     "desktop": {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1},
     "phone": {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True,
               "has_touch": True},
+    # a short laptop window, only for the screens marked "laptop": the sign-in words must clear the film there too
+    "laptop": {"viewport": {"width": 1366, "height": 768}, "device_scale_factor": 1},
 }
 
 # Settled = nothing busy, no skeleton left, fonts in. Pages fetch their data after load.
@@ -67,12 +69,12 @@ def screens(seed: dict) -> list[dict]:
     j, clips = seed["jobs"], seed["clips"]
     s = [
         # signed out: Google-only sign-in, the code step, an ending of the Google round trip, the invite states
-        {"name": "auth-login", "path": "/login", "as": None},
+        {"name": "auth-login", "path": "/login", "as": None, "laptop": True},
         {"name": "auth-2fa", "path": "/login?mfa=preview-mfa-token&next=/app", "as": None},
         {"name": "auth-error", "path": "/login?error=google_failed", "as": None},
-        {"name": "auth-error-invite", "path": "/login?error=invite_required", "as": None},
+        {"name": "auth-error-invite", "path": "/login?error=invite_required", "as": None, "laptop": True},
         {"name": "auth-signup-waitlist", "path": "/signup", "as": None},
-        {"name": "auth-signup-invalid", "path": "/signup?invite=NOPE-NOPE", "as": None},
+        {"name": "auth-signup-invalid", "path": "/signup?invite=NOPE-NOPE", "as": None, "laptop": True},
         # the app, as an account with history
         {"name": "app-dashboard", "path": "/app", "as": "main"},
         {"name": "app-new", "path": "/app/new", "as": "main"},
@@ -108,7 +110,7 @@ def screens(seed: dict) -> list[dict]:
         {"name": "app-brand", "path": "/app/brand", "as": "main"},
         {"name": "app-menu", "path": "/app", "as": "main", "click": "[data-app-menu]", "only": "phone"},
         # a brand-new account: the first-run states
-        {"name": "app-dashboard-empty", "path": "/app", "as": "fresh"},
+        {"name": "app-dashboard-empty", "path": "/app", "as": "fresh", "laptop": True},
         {"name": "app-clips-empty", "path": "/app/clips", "as": "fresh"},
         {"name": "app-new-empty", "path": "/app/new", "as": "fresh"},
         # the owner's console (first-party analytics are off by default, so its visitor screens are not there)
@@ -149,6 +151,8 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
 
             for sc in screens(seed):
                 if sc.get("only") and sc["only"] != kind:
+                    continue
+                if kind == "laptop" and not sc.get("laptop"):
                     continue
                 page = context(sc["as"]).new_page()
                 errors: list[str] = []
@@ -267,7 +271,7 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required"])
         for kind, opts in VIEWPORTS.items():
-            if only and kind != only:
+            if (only and kind != only) or kind == "laptop":
                 continue
             for m in motion(seed):
                 ctx = browser.new_context(**opts, locale="en-IN", timezone_id="Asia/Kolkata", color_scheme="dark",

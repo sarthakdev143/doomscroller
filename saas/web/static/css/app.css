@@ -4639,9 +4639,10 @@ input[type="file"].visually-hidden:focus-visible + label {
 
 /* ---- sign-in ------------------------------------------------------------------------------------------------ */
 
-/* Landing D's film fills the top of the stage, its camera swaying slowly along the strip of tiles (a muted loop
-   app-film.js lays over the still once the page has loaded); the pointer is a light grazing it and leans it a few
-   pixels. The words sit low and to the left, on the dark floor the film fades into. */
+/* Landing D's film, its camera swaying slowly along the strip of tiles (a muted loop app-film.js lays over the still
+   once the page has loaded); the pointer is a light grazing it and leans it a few pixels. On a wide screen the film
+   fills the right of the stage, full height, and fades in from the left, so the words (however many lines a page
+   has, on however short a laptop) always stand on the dark stage; on a phone it is a band above them. */
 body.auth-body {
   overflow-x: hidden;
 }
@@ -4656,21 +4657,21 @@ body.auth-body {
   overflow: hidden;
 }
 
-/* the film is a band across the top that fades into the stage, so the words below stand on dark floor */
 .auth__film {
   position: absolute;
-  inset: 0 0 auto;
-  height: 64vh;
+  inset: 0;
   z-index: -2;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
+  mask-composite: intersect;
 }
 
 /* the camera: the still and the loop move as one, so they stay locked when the loop takes over */
 .auth__cam {
   position: absolute;
-  inset: -2%;
+  inset: -2% -2% -2% 30%;
   translate: var(--px, 0) var(--py, 0);
   transform-origin: 30% 40%;
   animation: drift 38s var(--ease) infinite alternate;
@@ -4685,7 +4686,7 @@ body.auth-body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 22%;
+  object-position: 6% 42%;
 }
 
 /* a little shade at the very top, so the brand reads over a bright tile when the camera swings under it */
@@ -4760,7 +4761,7 @@ body.auth-body {
 
 .auth__main {
   align-self: end;
-  width: min(100%, 44rem);
+  width: min(100%, 40rem);
   padding: 0 clamp(18px, 6.4vw, 104px) clamp(28px, 6svh, 72px);
   animation: rise 900ms var(--ease) both;
 }
@@ -4937,6 +4938,12 @@ body.auth-body {
     position: relative;
     inset: auto;
     height: 50svh;
+    -webkit-mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
+  }
+
+  .auth__cam {
+    inset: -2%;
   }
 
   .auth__cam img,

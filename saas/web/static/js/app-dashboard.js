@@ -14,6 +14,8 @@ const STAGE = { queued: "Waiting its turn", fetching: "Fetching the video", tran
 const state = { jobs: null, clips: null };
 let lastRunning = null;
 let deckFor = "";
+let deckNow = null;
+let unfollow = () => {};
 
 /** The big figure and its label: paid minutes, or the free Shorts while there are no paid minutes yet. */
 function showBalance(account) {
@@ -95,6 +97,7 @@ async function showDeck() {
     ? own.map((c) => ({ clip: c, title: c.title || `Clip ${(c.index ?? 0) + 1}`, duration: c.duration_s,
       poster: c.thumbnail_url, video: c.video_url }))
     : await sampleShorts();
+  if (deckFor !== key) return; // the account's own clips arrived while the samples were loading
   const box = $("[data-deck-box]");
   if (!items.length) {
     box.hidden = true;
@@ -103,7 +106,8 @@ async function showDeck() {
   box.hidden = false;
   box.dataset.kind = own.length ? "own" : "samples";
   $("[data-feature]").hidden = !own.length;
-  deck($("[data-deck]"), items, {
+  deckNow?.destroy();
+  deckNow = deck($("[data-deck]"), items, {
     glow: $("[data-hero-glow]"),
     track: own.length ? "dash-deck" : "dash-sample",
     onFront: (item) => (own.length ? feature(item.clip) : sample(item)),
@@ -225,7 +229,8 @@ async function loadShelf() {
     const reels = more.map((c) => reel(c, { track: "dash-shelf-clip", meta: ago(c.created_at) }));
     shelf.append(...reels);
     $("[data-shelf-section]").hidden = !more.length;
-    followView(reels.map((r) => r.media).filter(Boolean));
+    unfollow();
+    unfollow = followView(reels.map((r) => r.media).filter(Boolean));
   } catch (_) {
     state.clips = [];
   }

@@ -205,7 +205,7 @@ export function dateTime(iso) {
 export const STATUS_LABEL = {
   queued: "Queued",
   fetching: "Fetching",
-  transcribing: "Transcribing",
+  transcribing: "Listening",
   selecting: "Choosing moments",
   rendering: "Rendering",
   done: "Done",
