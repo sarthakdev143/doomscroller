@@ -81,6 +81,7 @@ def screens(seed: dict) -> list[dict]:
         # the doors: the admin as a customer sees it, and the public waitlist link with a bad token
         {"name": "admin-denied", "path": "/admin", "as": "main"},
         {"name": "waitlist-confirm", "path": "/waitlist/confirm/not-a-real-token", "as": None},
+        {"name": "error-404", "path": "/no-such-page", "as": None},
     ]
     if seed.get("invite"):
         s.insert(5, {"name": "auth-signup-invited", "path": f"/signup?invite={seed['invite']}", "as": None})

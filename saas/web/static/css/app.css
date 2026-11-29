@@ -3148,7 +3148,7 @@ body.auth-body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 38%;
+  object-position: 50% 64%;
   transform-origin: 30% 40%;
   animation: drift 38s var(--ease) infinite alternate;
 }
@@ -3213,6 +3213,7 @@ body.auth-body {
 
 .auth__main h1 {
   margin-bottom: 20px;
+  text-shadow: 0 2px 28px rgba(7, 7, 10, 0.7);
   font: 400 clamp(44px, 5vw, 78px) / 0.96 var(--display);
   letter-spacing: -0.012em;
   text-wrap: balance;
@@ -3330,6 +3331,17 @@ body.auth-body {
   margin-top: 8px;
 }
 
+/* the quiet links line up with the words above them */
+.auth-error__links .btn--ghost {
+  padding: 0 28px 0 0;
+}
+
+.auth-error__links .btn--ghost:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 .auth__foot {
   display: flex;
   flex-wrap: wrap;
@@ -3409,6 +3421,98 @@ body.auth-body {
   .auth__credit {
     text-align: left;
     font-size: 9px;
+  }
+}
+
+/* ---- pages that stop you (404, 500): the landing's loader frame, drawn once ------------------------------ */
+
+.stop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 96px clamp(28px, 7vw, 120px);
+}
+
+.stop__frame {
+  position: fixed;
+  inset: clamp(12px, 2.6vw, 40px);
+  pointer-events: none;
+}
+
+.stop__frame i {
+  position: absolute;
+  background: var(--hair-3);
+  animation-duration: 420ms;
+  animation-timing-function: var(--ease);
+  animation-fill-mode: both;
+}
+
+.stop__frame [data-side="t"] { left: 0; right: 0; top: 0; height: 1px; transform-origin: left; animation-name: edge-x; }
+.stop__frame [data-side="r"] { top: 0; bottom: 0; right: 0; width: 1px; transform-origin: top; animation-name: edge-y; animation-delay: 360ms; }
+.stop__frame [data-side="b"] { left: 0; right: 0; bottom: 0; height: 1px; transform-origin: right; animation-name: edge-x; animation-delay: 720ms; }
+.stop__frame [data-side="l"] { top: 0; bottom: 0; left: 0; width: 1px; transform-origin: bottom; animation-name: edge-y; animation-delay: 1080ms; }
+
+.stop__brand {
+  position: fixed;
+  top: calc(clamp(12px, 2.6vw, 40px) + 18px);
+  left: calc(clamp(12px, 2.6vw, 40px) + 20px);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font: 560 11px / 1 var(--text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.stop__brand svg {
+  width: 24px;
+  height: 23px;
+}
+
+.stop__corner {
+  position: fixed;
+  right: calc(clamp(12px, 2.6vw, 40px) + 20px);
+  bottom: calc(clamp(12px, 2.6vw, 40px) + 18px);
+}
+
+.stop__main {
+  display: grid;
+  justify-items: start;
+  gap: 22px;
+  width: min(100%, 46rem);
+  animation: rise 900ms var(--ease) 300ms both;
+}
+
+.stop__code {
+  margin-bottom: 8px;
+  color: var(--ink);
+}
+
+.stop__actions {
+  margin-top: 10px;
+}
+
+@keyframes edge-x {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes edge-y {
+  from {
+    transform: scaleY(0);
+  }
+
+  to {
+    transform: scaleY(1);
   }
 }
 
