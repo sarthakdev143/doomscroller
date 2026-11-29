@@ -1187,6 +1187,17 @@ html:not([data-d="film"]) .d-pack__hint {
   display: none;
 }
 
+/* what a tap did (copied, which Short is showing), for screen readers; the buttons keep their names */
+.d-pack__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* a piece: plain type at rest; while it travels (packed behind the Short, or pulled apart) it is a sheet of dark
    glass, --k from plus.js. The padding and the equal negative margin give the sheet room without moving the type. */
 .d-pack [data-d-piece] {
@@ -1435,5 +1446,171 @@ html:not([data-d]) .d-faq__item[open] .d-faq__dot {
   .d-faq__in {
     padding: 0 0 18px 22px;
     font-size: 14px;
+  }
+}
+
+/* short screens (a 1280x600 laptop, a phone on its side): the package and the questions shrink to the height they
+   have, so nothing is cut by the 100vh stage. Only the optional screens' own lines are touched, never scenes 1-7. */
+@media (orientation: landscape) and (max-height: 720px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom,
+  html[data-d="film"] .d-scene--faq .d-line--dom {
+    top: 8vh;
+    font-size: min(6.2vw, 11vh);
+    white-space: nowrap;
+  }
+
+  .d-pack {
+    grid-template-columns: auto auto minmax(0, 430px);
+    grid-template-areas:
+      "thumb mp4 fields"
+      ". next credit";
+    column-gap: clamp(20px, 3.4vw, 56px);
+    row-gap: 10px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  html[data-d="film"] .d-pack {
+    left: 6.4vw;
+    right: 6.4vw;
+    top: 25vh;
+    bottom: 3vh;
+    align-content: center;
+  }
+
+  /* the Short takes what the height leaves after its caption and the Next row */
+  .d-pack__frame {
+    width: calc((72vh - 76px) * 0.5625);
+  }
+
+  .d-pack__thumb {
+    align-self: center;
+  }
+
+  .d-pack__thumb img {
+    width: calc((72vh - 76px) * 0.3);
+  }
+
+  .d-pack__next {
+    align-self: start;
+    justify-self: start;
+  }
+
+  .d-pack__cap {
+    margin-top: 6px;
+    font-size: 11px;
+  }
+
+  .d-pack__fields {
+    gap: 10px;
+    margin-top: 0;
+  }
+
+  .d-pack .d-pack__title {
+    display: grid;
+    gap: 12px;
+    font-size: 15px;
+  }
+
+  .d-pack__copy {
+    margin-top: 0;
+    padding: 7px 12px;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .d-pack__desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  .d-pack__label {
+    margin-bottom: 4px;
+    font-size: 9px;
+  }
+
+  .d-pack__credit {
+    align-self: start;
+    font-size: 9px;
+  }
+
+  .d-pack__hint {
+    display: none;
+  }
+
+  html[data-d="film"] .d-faq {
+    left: 6.4vw;
+    right: 6.4vw;
+    top: 25vh;
+  }
+
+  .d-faq__q {
+    gap: 14px;
+    padding: 1.5vh 0;
+    font-size: min(2.5vw, 5vh);
+  }
+
+  .d-faq__in {
+    padding: 0 0 1.6vh 22px;
+    font-size: 13px;
+  }
+}
+
+/* short phones held upright (a 375x667 screen): a smaller line, Short and thumbnail, so the words still fit */
+@media (orientation: portrait) and (max-width: 900px) and (max-height: 740px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom,
+  html[data-d="film"] .d-scene--faq .d-line--dom {
+    top: 8svh;
+    font-size: 9vw;
+  }
+
+  html[data-d="film"] .d-pack {
+    top: calc(8svh + 2.3 * 9vw);
+    bottom: 2svh;
+  }
+
+  .d-pack__frame {
+    width: 26vw;
+  }
+
+  .d-pack__thumb img {
+    width: 16vw;
+  }
+
+  .d-pack__fields {
+    gap: 9px;
+  }
+
+  .d-pack .d-pack__title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    font-size: 15px;
+  }
+
+  .d-pack__copy {
+    margin-top: 0;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 12.5px;
+  }
+
+  .d-pack__desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  html[data-d="film"] .d-faq {
+    top: calc(8svh + 1.6 * 9vw);
   }
 }

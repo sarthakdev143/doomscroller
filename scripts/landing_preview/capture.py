@@ -390,7 +390,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     if has(page, '[data-d-plus="pack"]'):
         # the publish package: it arrives packed behind the Short, and the scroll unpacks it
         rec.scroll_to(plus_y(page, "pack", 0.03), 2.6)
-        rec.hold(0.8)
+        rec.hold(0.25)  # the page glides on to the unpacked rest after half a second still: catch the deck first
         rec.still(f"{kind}-18a-packed", stills_dir)
         rec.scroll_to(plus_y(page, "pack", 0.46), 3.8)
         rec.hold(1.6)

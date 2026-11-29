@@ -106,6 +106,7 @@ jobs:
           if not pages:
               pages = json.load(open("scripts/landing_preview/preview.json", encoding="utf-8")).get("pages")
           pages = ["/" + p.strip().strip("/") + "/" for p in (pages or ["/preview/d/"])]
+          pages = list(dict.fromkeys(pages))  # a page named twice is recorded once (artifact names must be unique)
           for p in pages:
               assert p.startswith("/preview/") and all(c.isalnum() or c in "/-" for c in p), p
           print("pages=" + json.dumps(pages))
@@ -200,9 +201,13 @@ jobs:
         run: |
           python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
           sleep 1
+          # every page gets its pass even if an earlier one fails; the step fails at the end if any did
+          status=0
           for page in $(python -c "import json, os; print(' '.join(json.loads(os.environ['PAGES'])))"); do
-            python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out "gpu-out/$(basename "$page")" --gpu --path "$page"
+            python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out "gpu-out/$(basename "$page")" --gpu --path "$page" \
+              || { echo "::warning::gpu pass on $page failed"; status=1; }
           done
+          exit $status
 
       - uses: actions/upload-artifact@v4
         if: always()
