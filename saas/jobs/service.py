@@ -104,8 +104,12 @@ def estimate_url(db: Session, user: Optional[User], url: str, *, clips: int = 3,
             out.update(ok=False, reason="source_too_long",
                        message=f"Videos can be up to {max_s // 60} minutes on your plan.")
         elif out["funding"] == "credits" and bal < credits:
+            hint = ""
+            if free_m or free_s:  # the same hint create_job's 402 gives, so API and MCP callers see it before
+                hint = (f" Your free tier has {free_m} minutes and {free_s} shorts left, which doesn't cover "
+                        f"{credits} minutes and {clips} shorts.")
             out.update(ok=False, reason="insufficient_credits",
-                       message=f"This video needs {credits} credits; you have {bal}.")
+                       message=f"This video needs {credits} credits; you have {bal}.{hint}")
     return out
 
 

@@ -19,7 +19,7 @@
   <section class="sec" aria-labelledby="buy-title" data-track-section="app-billing-buy">
     <div class="sec__head">
       <h2 class="title" id="buy-title">Buy minutes</h2>
-      <span>A job costs its length in minutes, or three times what it cuts if that is more. Bought minutes never expire.</span>
+      <span>A job costs its length in minutes{% if finished_multiplier > 0 %}, or {{ finished_multiplier }} times what it cuts if that is more{% endif %}. Bought minutes never expire.</span>
     </div>
     <div class="prices" data-packs><span class="skeleton skeleton--text"></span><span class="skeleton skeleton--text"></span></div>
     <p class="hint" data-pay-note hidden></p>

@@ -418,7 +418,7 @@ function summarise() {
     setCost(!ready.length ? "–" : paid ? minutes(paid) : "Free");
     if (ready.length && account && paid > account.balance) {
       shortBox.append(`${freeCount ? `${plural(freeCount, "job is", "jobs are")} free; the rest need` : "These need"} `
-        + `${minutes(paid - account.balance)} more than you have. What fits is sent; the rest stays here. `,
+        + `${minutes(paid - account.balance)} more than you have. Links go in order until one can’t start; the rest stay here. `,
       el("a", { href: "/app/billing", "data-track": "new-batch-buy-minutes", text: "Buy minutes" }));
       shortBox.hidden = false;
     }
