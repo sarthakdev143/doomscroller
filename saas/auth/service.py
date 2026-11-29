@@ -497,10 +497,11 @@ def delete_account(db: Session, user: User) -> None:
     from ..models.core import RecoveryCode
 
     now = utcnow()
-    job_service.purge_user_content(db, user)
     from ..publish import service as publish_service
 
+    # First, before this transaction writes anything: it calls each platform's revoke endpoint over the network.
     publish_service.forget_user(db, user.id)  # revoke and wipe social tokens, cancel waiting posts
+    job_service.purge_user_content(db, user)
     sess_mod.revoke_all(db, user.id, reason="account_deleted")
     db.execute(update(ApiKey).where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).values(revoked_at=now))
     db.query(TotpSecret).filter(TotpSecret.user_id == user.id).delete()

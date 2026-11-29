@@ -58,9 +58,11 @@ def seal_session(post: PublishPost, url: str) -> str:
 
 
 def open_session(post: PublishPost) -> Optional[str]:
+    """The saved upload session, or None when none was saved. An unreadable one raises TokenUnreadable: "can't
+    read it" must never be taken for "never started", or a finished upload could be sent again."""
     if not post.upload_session:
         return None
     try:
         return unseal(f"publish-session:{post.user_id}:{post.id}", post.upload_session)
     except Exception:
-        return None
+        raise TokenUnreadable("upload session") from None

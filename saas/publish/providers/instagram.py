@@ -202,7 +202,8 @@ class InstagramProvider:
                                kind="account")
         return Account(account_id=account_id, name=str(me.get("name") or me.get("username") or "")[:200],
                        handle=str(me.get("username") or "")[:200], avatar_url=me.get("profile_picture_url"),
-                       meta={"account_type": kind})
+                       meta={"account_type": kind, "app_user_id": str(me.get("id") or ""),
+                             "token_user_id": str(hint or "")})
 
     def revoke(self, tokens: TokenSet) -> bool:
         # Instagram Login has no token-revoke call: we delete the token here, and the person can remove the app

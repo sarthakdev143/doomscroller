@@ -87,7 +87,7 @@ def note_account(db: Session, conn: PublishConnection, acct) -> None:
     meta = {**{k: v for k, v in (conn.meta or {}).items() if k != "broken_since"}, **(acct.meta or {}),
             "checked_at": utcnow().isoformat()}
     avatar = acct.avatar_url if (acct.avatar_url or "").startswith("https://") else None
-    db.execute(update(PublishConnection).where(PublishConnection.id == conn.id)
+    db.execute(update(PublishConnection).where(PublishConnection.id == conn.id, PublishConnection.status == "active")
                .values(account_name=acct.name or conn.account_name, account_handle=acct.handle or conn.account_handle,
                        avatar_url=avatar, meta=meta).execution_options(synchronize_session=False))
     db.commit()
@@ -110,6 +110,9 @@ def fresh_tokens(db: Session, conn: PublishConnection, provider: Provider, *, ma
     """The connection's tokens, refreshed if they are about to expire. The caller holds the lease when
     `may_refresh` is true. Account-level failures mark the connection and are re-raised."""
     now = now or utcnow()
+    db.refresh(conn)  # the row as it is now, under the lease: never refresh with a token someone already rotated
+    if conn.status != "active":
+        raise PublishError("reconnect_required", "Connect this account again.", kind="account")
     try:
         current = tokens_mod.load(conn)
     except tokens_mod.TokenUnreadable:
@@ -130,11 +133,14 @@ def fresh_tokens(db: Session, conn: PublishConnection, provider: Provider, *, ma
             mark(db, conn, "needs_reconnect", exc.code)
         raise
     res = db.execute(update(PublishConnection)
-                     .where(PublishConnection.id == conn.id, PublishConnection.token_version == version)
+                     .where(PublishConnection.id == conn.id, PublishConnection.token_version == version,
+                            PublishConnection.status == "active")
                      .values(token_version=version + 1, **_sealed(conn, new))
                      .execution_options(synchronize_session=False))
     db.commit()
     db.refresh(conn)
-    if res.rowcount != 1:  # someone else refreshed in between; theirs is the live one
+    if res.rowcount != 1:  # disconnected meanwhile, or someone else refreshed; never write over either
+        if conn.status != "active" or not conn.access_token:
+            raise PublishError("reconnect_required", "Connect this account again.", kind="account")
         return tokens_mod.load(conn)
     return new

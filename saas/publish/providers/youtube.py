@@ -45,6 +45,7 @@ UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 READ_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 SCOPES = [UPLOAD_SCOPE, READ_SCOPE]
 PRIVACY = ("public", "unlisted", "private")
+UPLOAD_HOSTS = ("www.googleapis.com",)  # where resumable sessions live; never any *.googleapis.com (e.g. storage)
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
 _ANGLE = re.compile(r"[<>]")
@@ -107,7 +108,18 @@ def _reasons(resp: httpx.Response) -> set[str]:
 
 
 def classify(resp: httpx.Response, *, sent: bool, now: Optional[datetime] = None) -> PublishError:
-    """An HTTP error from Google as one of the runner's outcomes (the classify_publish_error idea, per tenant)."""
+    """An HTTP error from Google as one of the runner's outcomes (the classify_publish_error idea, per tenant).
+
+    Once the bytes are on their way (`sent`), only a named fault in the video is final: anything else (a 5xx, a 429,
+    a backendError) does not say whether YouTube kept the file, so it is "unknown" and the session is asked."""
+    err = _classify(resp, now=now)
+    if sent and err.kind != "content":
+        return PublishError("outcome_unknown", "YouTube didn't confirm the upload.", kind="unknown",
+                            detail=f"{resp.status_code} {err.code}")
+    return err
+
+
+def _classify(resp: httpx.Response, *, now: Optional[datetime] = None) -> PublishError:
     status = resp.status_code
     reasons = _reasons(resp)
     said = json.dumps(body(resp).get("error", ""))[:300].lower()
@@ -133,9 +145,6 @@ def classify(resp: httpx.Response, *, sent: bool, now: Optional[datetime] = None
         return PublishError("reconnect_required", "YouTube no longer accepts this connection. Connect your channel "
                             "again.", kind="account", detail=",".join(sorted(reasons)) or str(status))
     if status >= 500:
-        if sent:
-            return PublishError("outcome_unknown", "YouTube didn't confirm the upload.", kind="unknown",
-                                detail=str(status))
         return PublishError("youtube_unavailable", "YouTube had a problem on its side. We'll try again shortly.",
                             kind="transient", detail=str(status))
     if reasons & _CONTENT_REASONS or status in (400, 413, 415):
@@ -306,7 +315,7 @@ class YouTubeProvider:
             raise network_error(exc, sent=False, platform="YouTube")
         if r.status_code not in (200, 201) or not r.headers.get("location"):
             raise classify(r, sent=False)
-        session = pinned(r.headers["location"], ("googleapis.com",), "upload address")
+        session = pinned(r.headers["location"], UPLOAD_HOSTS, "upload address")
         ctx.save(upload_session=session)  # before a single byte goes
         return self._send(ctx, session)
 
@@ -341,7 +350,7 @@ class YouTubeProvider:
             return Reconciled("not_posted", message="The upload never started.")
         size = ctx.file.size if ctx.file else 0
         try:
-            session = pinned(upload_session, ("googleapis.com",), "upload address")
+            session = pinned(upload_session, UPLOAD_HOSTS, "upload address")
             with self.http.client(30) as c:
                 r = c.put(session, content=b"", headers={"Content-Length": "0", "Content-Range": f"bytes */{size}"})
         except PublishError:
@@ -354,5 +363,11 @@ class YouTubeProvider:
             except PublishError:
                 return Reconciled("unknown", message="YouTube didn't say which video it made.")
         if r.status_code == 308:
+            if r.headers.get("range"):
+                # Part of the file arrived. Either the upload was cut off (nothing published) or another worker is
+                # still sending it; the runner tells the two apart by how long ago this attempt started.
+                return Reconciled("partial", message="YouTube holds part of the upload.")
             return Reconciled("not_posted", message="The upload didn't finish, so nothing was published.")
+        if r.status_code == 404:
+            return Reconciled("unknown", message="YouTube no longer knows that upload session.")
         return Reconciled("unknown", message=f"YouTube answered {r.status_code} about the upload.")

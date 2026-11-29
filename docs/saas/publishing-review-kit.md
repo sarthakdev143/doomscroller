@@ -168,8 +168,9 @@ Google's demo-video rules are in
    - the synthetic-content and paid-promotion switches;
    - the Community Guidelines box being ticked.
 7. **(1:50)** Click **Post now**. The status goes from Uploading to Posted. Click **Open**: the Short plays on YouTube.
-8. **(2:15)** On another clip choose **Later**, pick tomorrow 19:00 and click **Schedule**. In YouTube Studio the video
-   shows as Scheduled for that time.
+8. **(2:15)** On another clip choose **Public**, then **Later**, pick tomorrow 19:00 and click **Schedule**. In YouTube
+   Studio the video shows as Scheduled for that time. (A public post for later is uploaded at once with publishAt;
+   unlisted and private ones are uploaded at the chosen time, because YouTube makes a publishAt video public.)
 9. **(2:40)** Settings → **Disconnect**. Open
    [Google's permissions page](https://security.google.com/settings/security/permissions) to show doomscroller is no
    longer listed. That page is the revocation link the privacy policy gives.
@@ -189,6 +190,8 @@ Sources: [developer policies](https://developers.google.com/youtube/terms/develo
 - **Data refresh.** Account details are refreshed at least every 25 days. A connection that can't refresh for 30 days is
   forgotten.
 - **Scheduled posts.** Each one is a specific choice the person made for that clip. Nothing posts on its own.
+- **Never posted twice.** Once the bytes are on their way, any reply but a named fault in the video is "unknown",
+  and the saved upload session is asked what it holds before anything is sent again.
 
 ### Product notes from the research
 

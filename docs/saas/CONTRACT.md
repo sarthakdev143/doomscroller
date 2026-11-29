@@ -611,7 +611,8 @@ now or at a time. Review requirements and owner steps: docs/saas/publishing-revi
   (`checking` → `published` | back to `scheduled` | `failed: unknown_outcome`). Failure kinds: content → failed;
   account → connection `needs_reconnect`, post held; transient/quota → retried without counting an attempt; all
   inside the post's window (`run_at + SAAS_PUBLISH_LATE_GRACE_HOURS`=6, else `missed_window`; YouTube posts for
-  later upload at once with `publishAt`). Before any token is unsealed the post, clip and connection must share one
+  later upload at once with `publishAt` when they are public; unlisted and private ones go out at the time, since
+  YouTube turns a `publishAt` video public). Before any token is unsealed the post, clip and connection must share one
   user. Hourly: Instagram tokens renewed, account data rechecked every 25 days, connections broken for 30 days
   forgotten, posts of deleted clips canceled, tokens of deleted accounts wiped (`delete_account` also calls
   `saas.publish.service.forget_user`; `export_account` adds `connected_accounts` and `posts`, never tokens).

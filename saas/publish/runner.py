@@ -59,6 +59,10 @@ UNKNOWN = ("We couldn't confirm whether it went out. Check your account before t
            "twice.")
 
 
+class _LostClaim(Exception):
+    """This runner's claim on the post is gone (its lease ran out and another worker took over)."""
+
+
 @dataclass
 class _Stop(Exception):
     """End this step: `to` is failed (final) or a hold (back to the step's own status, retried later)."""
@@ -121,31 +125,56 @@ class Runner:
     def sweep(self) -> dict:
         """Cancel what can no longer go out (deleted clips), wipe tokens of deleted accounts, keep tokens alive."""
         db = self.sessions()
-        out = {"canceled": 0, "forgotten": 0, "refreshed": 0}
+        out = {"canceled": 0, "forgotten": 0, "wiped": 0}
+        now = self.now()
+        steps = [("canceled", self._cancel_deleted_clips), ("forgotten", self._forget_closed_accounts),
+                 ("wiped", self._wipe_revoked)]
+        if self._last_maintenance is None or now - self._last_maintenance >= timedelta(hours=1):
+            self._last_maintenance = now
+            steps += [("refreshed", self._keep_alive), ("rechecked", self._recheck), ("expired", self._expire_broken)]
         try:
-            now = self.now()
-            gone = select(Clip.id).where(Clip.deleted_at.is_not(None))
-            res = db.execute(update(PublishPost)
-                             .where(PublishPost.status == "scheduled", PublishPost.clip_id.in_(gone),
-                                    or_(PublishPost.lease_until.is_(None), PublishPost.lease_until < now))
-                             .values(status="canceled", dedupe_key=None, finished_at=now, error_code="clip_deleted",
-                                     error_message="The clip was deleted.")
-                             .execution_options(synchronize_session=False))
-            out["canceled"] = int(res.rowcount or 0)
-            db.commit()
-            closed = (db.query(PublishConnection.user_id).join(User, User.id == PublishConnection.user_id)
-                      .filter(User.status == "deleted", PublishConnection.access_token.is_not(None)).distinct().all())
-            for (uid,) in closed:
-                out["forgotten"] += service.forget_user(db, uid)
-                db.commit()
-            if self._last_maintenance is None or now - self._last_maintenance >= timedelta(hours=1):
-                self._last_maintenance = now
-                out["refreshed"] = self._keep_alive(db, now)
-                out["rechecked"] = self._recheck(db, now)
-                out["expired"] = self._expire_broken(db, now)
+            for name, step in steps:  # one failing step never stops the others, or the posting after them
+                try:
+                    out[name] = step(db, now)
+                except Exception:
+                    db.rollback()
+                    log.exception("publish sweep step %s failed", name)
         finally:
             db.close()
         return out
+
+    def _cancel_deleted_clips(self, db: Session, now: datetime) -> int:
+        gone = select(Clip.id).where(Clip.deleted_at.is_not(None))
+        res = db.execute(update(PublishPost)
+                         .where(PublishPost.status == "scheduled", PublishPost.clip_id.in_(gone),
+                                or_(PublishPost.lease_until.is_(None), PublishPost.lease_until < now))
+                         .values(status="canceled", dedupe_key=None, finished_at=now, error_code="clip_deleted",
+                                 error_message="The clip was deleted.")
+                         .execution_options(synchronize_session=False))
+        db.commit()
+        return int(res.rowcount or 0)
+
+    def _forget_closed_accounts(self, db: Session, now: datetime) -> int:
+        n = 0
+        closed = (db.query(PublishConnection.user_id).join(User, User.id == PublishConnection.user_id)
+                  .filter(User.status == "deleted", PublishConnection.access_token.is_not(None)).distinct().all())
+        for (uid,) in closed:
+            n += service.forget_user(db, uid)
+            db.commit()
+        return n
+
+    def _wipe_revoked(self, db: Session, now: datetime) -> int:
+        """Backstop: a revoked row never keeps a token (e.g. one written by a refresh racing a disconnect)."""
+        n = 0
+        for conn in (db.query(PublishConnection)
+                     .filter(PublishConnection.status == "revoked", PublishConnection.access_token.is_not(None))
+                     .limit(100).all()):
+            service.revoke_at_platform(conn)
+            tokens_mod.wipe(conn)
+            conn.token_version = (conn.token_version or 0) + 1
+            db.commit()
+            n += 1
+        return n
 
     def _keep_alive(self, db: Session, now: datetime) -> int:
         """Instagram's long-lived tokens die after 60 days unless renewed; renew them in their last 10."""
@@ -158,6 +187,9 @@ class Runner:
             if not service.visible_to(db.get(User, conn.user_id), "instagram"):
                 continue
             provider = providers.get("instagram")
+            db.refresh(conn)
+            if conn.status != "active":
+                continue
             if conn.access_expires_at and conn.access_expires_at <= now:
                 access.mark(db, conn, "needs_reconnect", "token expired")
                 continue
@@ -207,6 +239,9 @@ class Runner:
         n = 0
         for conn in (db.query(PublishConnection)
                      .filter(PublishConnection.status.in_(("needs_reconnect", "mismatch"))).limit(200).all()):
+            db.refresh(conn)  # reconnected during this pass? then it's active again and left alone
+            if conn.status not in ("needs_reconnect", "mismatch"):
+                continue
             since = access.broken_since(conn)
             if since is not None and now - since >= timedelta(days=30):
                 service.forget_connection(db, conn, reason="reconnect_expired",
@@ -246,7 +281,7 @@ class Runner:
                   "tries": PublishPost.tries + 1}
         if frm == "scheduled":
             q = q.where(PublishPost.run_at <= now)
-            values.update(status="uploading", started_at=post.started_at or now)
+            values.update(status="uploading", started_at=now)  # each attempt's own clock (timeouts)
         res = db.execute(q.values(**values).execution_options(synchronize_session=False))
         db.commit()
         if res.rowcount != 1:
@@ -270,11 +305,17 @@ class Runner:
                 units = self._reserve(db, provider)
                 try:
                     result = provider.publish(ctx)
-                except PublishError as exc:
+                except _LostClaim:
+                    if units:
+                        quota.refund(db, provider.quota_platform, units)
+                    raise
+                except Exception as exc:
+                    db.rollback()
                     db.refresh(post)
-                    if units and exc.kind == "quota" and exc.code == "youtube_quota":
+                    if units and isinstance(exc, PublishError) and exc.kind == "quota" and exc.code == "youtube_quota":
                         quota.exhaust(db, provider.quota_platform)  # Google's count wins over ours
-                    elif units and exc.kind in ("transient", "account") and not post.upload_session:
+                    elif units and not post.upload_session and (not isinstance(exc, PublishError)
+                                                                or exc.kind in ("transient", "account")):
                         quota.refund(db, provider.quota_platform, units)  # the upload never started
                     raise
                 return self._step(db, post, cur, result, first=True)
@@ -283,8 +324,14 @@ class Runner:
                     raise _Stop("failed", "processing_timeout", f"{service.LABELS[post.platform]} didn't finish "
                                 "processing the video. Check your account; if it isn't there, try again.")
                 return self._step(db, post, cur, provider.poll(ctx, post.remote_ref or ""))
-            return self._reconciled(db, post, cur, provider.reconcile(ctx, post.remote_ref,
-                                                                      tokens_mod.open_session(post)))
+            try:
+                session = tokens_mod.open_session(post)
+            except tokens_mod.TokenUnreadable:
+                return self._reconciled(db, post, cur, Reconciled("unknown", message="The saved upload is unreadable."))
+            return self._reconciled(db, post, cur, provider.reconcile(ctx, post.remote_ref, session))
+        except _LostClaim:
+            log.warning("publish %s: another worker took this post over; stopping before sending", post.id)
+            return "lost"
         except _Stop as stop:
             return self._stop(db, post, cur, frm, stop)
         except PublishError as exc:
@@ -374,21 +421,29 @@ class Runner:
                               save=self._saver(db, post))
 
     def _saver(self, db: Session, post: PublishPost):
+        """Called by the provider right before the irreversible step. Saves the handle, renews the post's and the
+        connection's leases for the upload ahead, and stops the step if this runner no longer holds the post."""
         def save(remote_ref: Optional[str] = None, upload_session: Optional[str] = None) -> None:
-            values = {}
+            until = self.now() + timedelta(minutes=publish_settings.lease_minutes)
+            values: dict = {"lease_until": until}
             if remote_ref is not None:
                 values["remote_ref"] = str(remote_ref)[:200]
             if upload_session is not None:
                 values["upload_session"] = tokens_mod.seal_session(post, upload_session)
-            if values:
-                self._write(db, post, **values)
+            if not self._write(db, post, **values):
+                raise _LostClaim(post.id)
+            db.execute(update(PublishConnection)
+                       .where(PublishConnection.id == post.connection_id, PublishConnection.leased_by == self.id)
+                       .values(lease_until=until).execution_options(synchronize_session=False))
+            db.commit()
         return save
 
-    def _write(self, db: Session, post: PublishPost, **values) -> None:
-        db.execute(update(PublishPost).where(PublishPost.id == post.id, PublishPost.leased_by == self.id)
-                   .values(**values).execution_options(synchronize_session=False))
+    def _write(self, db: Session, post: PublishPost, **values) -> bool:
+        res = db.execute(update(PublishPost).where(PublishPost.id == post.id, PublishPost.leased_by == self.id)
+                         .values(**values).execution_options(synchronize_session=False))
         db.commit()
         db.refresh(post)
+        return res.rowcount == 1
 
     def _move(self, db: Session, post: PublishPost, cur: str, **values) -> bool:
         values.setdefault("lease_until", None)
@@ -420,6 +475,16 @@ class Runner:
 
     def _published(self, db: Session, post: PublishPost, cur: str, result: StepResult) -> str:
         now = self.now()
+        conn = db.get(PublishConnection, post.connection_id) if post.connection_id else None
+        if conn is not None:
+            db.refresh(conn)
+        if conn is None or conn.status == "revoked":
+            # Disconnected while it went out: it is live, but we keep nothing from that account.
+            self._move(db, post, cur, status="published", remote_id=None, remote_url=None, remote_ref=None,
+                       notice="Posted. You disconnected the account meanwhile, so we kept no link to it.",
+                       published_at=now, finished_at=now, error_code=None, error_message=None, next_attempt_at=None,
+                       upload_session=None)
+            return "published"
         self._move(db, post, cur, status="published", remote_id=result.remote_id or post.remote_id,
                    remote_url=result.remote_url or post.remote_url, notice=result.notice, published_at=now,
                    finished_at=now, error_code=None, error_message=None, next_attempt_at=None, upload_session=None)
@@ -455,6 +520,13 @@ class Runner:
         if rec.state == "failed":
             return self._end(db, post, cur, "failed", "rejected", rec.message or "The platform refused it.")
         started = post.started_at or post.created_at or now
+        if rec.state == "partial":
+            # Part of the file is there. Past two leases since this attempt began, no worker can still be sending
+            # it, so the upload was cut off and nothing was published: start again. Until then, wait.
+            if now - started > timedelta(minutes=2 * publish_settings.lease_minutes):
+                return self._reconciled(db, post, cur, Reconciled("not_posted", message=rec.message))
+            self._move(db, post, cur, next_attempt_at=now + timedelta(minutes=5), notice="Checking whether it went out.")
+            return "checking"
         if now - started > timedelta(hours=publish_settings.processing_timeout_hours):
             return self._end(db, post, cur, "failed", "unknown_outcome", UNKNOWN)
         self._move(db, post, cur, next_attempt_at=now + self._backoff(post), notice="Checking whether it went out.")
@@ -499,6 +571,9 @@ class Runner:
             return self._end(db, post, cur, "failed", exc.code, exc.message)
         if exc.kind == "unknown":
             now = self.now()
+            started = post.started_at or post.created_at or now
+            if frm != "scheduled" and now - started > timedelta(hours=publish_settings.processing_timeout_hours):
+                return self._end(db, post, cur, "failed", "unknown_outcome", UNKNOWN)
             self._move(db, post, cur, status="checking", attempts=post.attempts + 1, next_attempt_at=now +
                        timedelta(seconds=60), error_code=exc.code, error_message=exc.message,
                        notice="Checking whether it went out.")

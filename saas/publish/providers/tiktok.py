@@ -90,6 +90,14 @@ def classify(resp: httpx.Response, *, sent: bool) -> PublishError:
                         kind="content", detail=code)
 
 
+def _pull_unknown(detail: str) -> PublishError:
+    """With PULL_FROM_URL the init call is itself the irreversible step: TikTok may have started pulling the file
+    though we never saw its publish_id. There is nothing to ask TikTok with, so the post stops here for the person
+    to check, never a second init."""
+    return PublishError("unknown_outcome", "We couldn't confirm whether TikTok took this video. Check your TikTok "
+                        "account before trying again, so it isn't posted twice.", kind="content", detail=detail)
+
+
 def chunk_plan(size: int) -> tuple[int, int]:
     """(chunk_size, total_chunk_count): one chunk up to 64 MB, else 10 MB chunks with the remainder in the last
     (total_chunk_count = floor(video_size / chunk_size), TikTok's media transfer guide)."""
@@ -181,7 +189,7 @@ class TikTokProvider:
         if r.status_code != 200 or (code and code != "ok"):
             raise classify(r, sent=False)
         user = (body(r).get("data") or {}).get("user") or {}
-        open_id = str(user.get("open_id") or hint or "")
+        open_id = str(user.get("open_id") or "")  # never the hint: the mismatch check would compare it with itself
         if not open_id:
             raise PublishError("oauth_exchange", "TikTok didn't say which account this is.", kind="account")
         return Account(account_id=open_id, name=str(user.get("display_name") or "")[:200], handle="",
@@ -246,9 +254,13 @@ class TikTokProvider:
         try:
             r = self._post(path, ctx.access_token, payload)
         except httpx.HTTPError as exc:
+            if pull:
+                raise _pull_unknown(type(exc).__name__)
             raise network_error(exc, sent=False, platform="TikTok")
         code, _msg = _error(r)
         data = body(r).get("data") or {}
+        if pull and r.status_code >= 500:
+            raise _pull_unknown(str(r.status_code))
         if r.status_code != 200 or (code and code != "ok") or not data.get("publish_id"):
             raise classify(r, sent=False)
         publish_id = str(data["publish_id"])

@@ -240,12 +240,12 @@ def forget_connection(db: Session, conn: PublishConnection, *, revoke: bool = Tr
     """Revoke at the platform (best effort), then delete what it gave us: the tokens, the account's name and
     picture, its id (kept only as a hash, so a reconnect starts a fresh row) and the ids of what we posted there.
     YouTube's developer policies want authorised data gone within 7 days of a revocation; this does it at once.
-    Cancels what was waiting to go out and returns how many. Flushes; the caller commits."""
-    if revoke and conn.access_token:
-        try:
-            providers.get(conn.platform).revoke(tokens_mod.load(conn))
-        except Exception as exc:  # revocation is best effort; the token is gone from here either way
-            log.info("revoke at %s failed for %s: %s", conn.platform, conn.id, type(exc).__name__)
+    Cancels what was waiting to go out and returns how many. Flushes; the caller commits.
+
+    The platform call comes before any write, so no database lock is held across the network. `token_version` is
+    bumped, so a refresh that was in flight when this ran can't write fresh tokens back onto the forgotten row."""
+    if revoke:
+        revoke_at_platform(conn)
     canceled = _cancel_scheduled(db, reason=reason, message=message, connection_id=conn.id)
     db.execute(update(PublishPost).where(PublishPost.connection_id == conn.id)
                .values(remote_id=None, remote_url=None, remote_ref=None, upload_session=None)
@@ -262,8 +262,20 @@ def forget_connection(db: Session, conn: PublishConnection, *, revoke: bool = Tr
     conn.revoked_at = conn.revoked_at or utcnow()
     conn.lease_until = None
     conn.leased_by = None
+    conn.token_version = (conn.token_version or 0) + 1
     db.flush()
     return canceled
+
+
+def revoke_at_platform(conn: PublishConnection) -> bool:
+    """Best effort: the token is deleted here whatever the platform says."""
+    if not conn.access_token:
+        return False
+    try:
+        return bool(providers.get(conn.platform).revoke(tokens_mod.load(conn)))
+    except Exception as exc:
+        log.info("revoke at %s failed for %s: %s", conn.platform, conn.id, type(exc).__name__)
+        return False
 
 
 def disconnect(db: Session, user: User, conn_id: str) -> dict:
@@ -276,10 +288,13 @@ def disconnect(db: Session, user: User, conn_id: str) -> dict:
 def forget_user(db: Session, user_id: str) -> int:
     """Account deletion: revoke and forget every connection, cancel what was waiting. Flushes; the caller commits."""
     n = 0
-    for conn in db.query(PublishConnection).filter(PublishConnection.user_id == user_id).all():
-        if conn.access_token or not conn.account_id.startswith("forgotten:"):
-            forget_connection(db, conn, reason="account_deleted", message="Account deleted.")
-            n += 1
+    rows = [c for c in db.query(PublishConnection).filter(PublishConnection.user_id == user_id).all()
+            if c.access_token or not c.account_id.startswith("forgotten:")]
+    for conn in rows:  # every platform call first, then the writes
+        revoke_at_platform(conn)
+    for conn in rows:
+        forget_connection(db, conn, revoke=False, reason="account_deleted", message="Account deleted.")
+        n += 1
     _cancel_scheduled(db, reason="account_deleted", message="Account deleted.", user_id=user_id)
     db.query(PublishOAuthState).filter(PublishOAuthState.user_id == user_id).delete(synchronize_session=False)
     db.flush()
@@ -319,7 +334,12 @@ def creator_info(db: Session, user: User, conn_id: str) -> dict:
     finally:
         if leased:
             access.release(db, conn.id, who)
-    conn.meta = {**(conn.meta or {}), "creator": info, "creator_at": utcnow().isoformat()}
+    db.refresh(conn)
+    values = {"meta": {**(conn.meta or {}), "creator": info, "creator_at": utcnow().isoformat()}}
+    if info.get("username"):
+        values["account_handle"] = info["username"][:200]  # user.info.basic has no username; links need it
+    db.execute(update(PublishConnection).where(PublishConnection.id == conn.id, PublishConnection.status == "active")
+               .values(**values).execution_options(synchronize_session=False))
     db.commit()
     return info
 
@@ -452,15 +472,17 @@ def _texts(platform: str, defaults: dict, title: Optional[str], caption: Optiona
     return t[:200], c, g
 
 
-def _check_time(clip: Clip, platform: str, at: Optional[datetime], now: datetime) -> tuple[datetime, Optional[datetime]]:
-    """(run_at, publish_at). YouTube later than 15 minutes out is uploaded now with publishAt."""
+def _check_time(clip: Clip, platform: str, at: Optional[datetime], now: datetime, *,
+                native: bool = False) -> tuple[datetime, Optional[datetime]]:
+    """(run_at, publish_at). A public YouTube post 15+ minutes out is uploaded now with publishAt (`native`), which
+    YouTube turns public at that time; unlisted and private posts go out at the time instead, so they stay so."""
     if at is None or at <= now + timedelta(minutes=1):
         if at is not None and at < now - timedelta(minutes=5):
             raise ApiError(400, "time_in_past", "That time has passed. Pick a time from now on.")
         return now, None
     if at > now + timedelta(days=publish_settings.max_schedule_days):
         raise ApiError(400, "time_too_far", f"Schedule at most {publish_settings.max_schedule_days} days ahead.")
-    if platform == "youtube" and at >= now + NATIVE_SCHEDULE_MIN:
+    if native and platform == "youtube" and at >= now + NATIVE_SCHEDULE_MIN:
         return now, at
     keep_until = (clip.created_at or now) + timedelta(days=settings.clip_retention_days) - timedelta(hours=1)
     if at > keep_until:
@@ -468,6 +490,10 @@ def _check_time(clip: Clip, platform: str, at: Optional[datetime], now: datetime
                        f"{settings.clip_retention_days} days, so pick a time before "
                        f"{keep_until.strftime('%d %b %Y %H:%M')} UTC.")
     return at, None
+
+
+def _native(platform: str, opts: Optional[dict]) -> bool:
+    return platform == "youtube" and (opts or {}).get("privacy") == "public"
 
 
 def _watermarked(db: Session, clip: Clip) -> bool:
@@ -511,7 +537,7 @@ def create_post(db: Session, user: User, *, clip_id: str, connection_id: str, at
         raise ApiError(409, "reconnect_required", "Connect TikTok again to allow sending to your inbox.")
     if platform == "tiktok" and mode == "direct" and "video.publish" not in (conn.scopes or []):
         raise ApiError(409, "reconnect_required", "Connect TikTok again to allow posting.")
-    run_at, publish_at = _check_time(clip, platform, _parse_at(at), now)
+    run_at, publish_at = _check_time(clip, platform, _parse_at(at), now, native=_native(platform, opts))
     t, c, g = _texts(platform, _defaults(clip, platform), title, caption, tags)
     if platform == "youtube":
         clean = _youtube_options(opts)
@@ -595,9 +621,12 @@ def update_post(db: Session, user: User, post_id: str, *, at: Any = None, title:
         raise ApiError(409, "not_editable", "This post can't be changed any more.")
     now = utcnow()
     values: dict = {}
-    if at_given:
-        run_at, publish_at = _check_time(clip, post.platform, _parse_at(at), now)
-        values.update(run_at=run_at, publish_at=publish_at, requested_at=_parse_at(at) or now)
+    if at_given or options is not None:
+        when = _parse_at(at) if at_given else (post.requested_at or post.run_at)
+        native = _native(post.platform, options if options is not None else post.options)
+        run_at, publish_at = _check_time(clip, post.platform, when, now, native=native)
+        values.update(run_at=run_at, publish_at=publish_at, requested_at=when or now, next_attempt_at=None,
+                      error_code=None, error_message=None, notice=None)
     if title is not None or caption is not None or tags is not None:
         t, c, g = _texts(post.platform, {"title": post.title, "caption": post.caption, "tags": post.tags or []},
                          title, caption, tags)
@@ -636,15 +665,16 @@ def retry_post(db: Session, user: User, post_id: str, *, at: Any = None) -> Publ
         raise ApiError(409, "reconnect_required", "Connect the account again first.")
     require_platform(user, post.platform)
     now = utcnow()
-    run_at, publish_at = _check_time(clip, post.platform, _parse_at(at), now)
-    res = db.execute(update(PublishPost)
-                     .where(PublishPost.id == post.id, PublishPost.status == "failed")
-                     .values(status="scheduled", run_at=run_at, publish_at=publish_at, requested_at=_parse_at(at) or now,
-                             dedupe_key=f"{post.clip_id}:{post.connection_id}", attempts=0, tries=0,
-                             next_attempt_at=None, lease_until=None, leased_by=None, remote_ref=None,
-                             upload_session=None, error_code=None, error_message=None, notice=None, finished_at=None)
-                     .execution_options(synchronize_session=False))
+    run_at, publish_at = _check_time(clip, post.platform, _parse_at(at), now, native=_native(post.platform, post.options))
     try:
+        res = db.execute(update(PublishPost)
+                         .where(PublishPost.id == post.id, PublishPost.status == "failed")
+                         .values(status="scheduled", run_at=run_at, publish_at=publish_at,
+                                 requested_at=_parse_at(at) or now, dedupe_key=f"{post.clip_id}:{post.connection_id}",
+                                 attempts=0, tries=0, next_attempt_at=None, lease_until=None, leased_by=None,
+                                 remote_ref=None, upload_session=None, error_code=None, error_message=None, notice=None,
+                                 finished_at=None, started_at=None)
+                         .execution_options(synchronize_session=False))
         db.commit()
     except IntegrityError:
         db.rollback()

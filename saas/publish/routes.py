@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 import hmac
 import json
 import logging
@@ -252,7 +253,10 @@ def parse_signed_request(raw: Optional[str]) -> Optional[dict]:
 def _ig_connections(db: Session, ig_user_id: str) -> list[PublishConnection]:
     rows = (db.query(PublishConnection)
             .filter(PublishConnection.platform == "instagram", PublishConnection.status != "revoked").all())
-    return [c for c in rows if c.account_id == ig_user_id or str((c.meta or {}).get("app_user_id")) == ig_user_id]
+    # Meta's signed_request names the user by an id we may hold as the professional account id, the app-scoped id
+    # from /me, or the id the token exchange returned: match any of them.
+    return [c for c in rows if ig_user_id in (c.account_id, str((c.meta or {}).get("app_user_id") or ""),
+                                              str((c.meta or {}).get("token_user_id") or ""))]
 
 
 async def _signed(request: Request) -> Optional[dict]:
@@ -307,7 +311,7 @@ def tiktok_signature_ok(raw: bytes, header: Optional[str], *, now: Optional[floa
         return False
     parts = dict(p.strip().split("=", 1) for p in header.split(",") if "=" in p)
     t, s = parts.get("t", ""), parts.get("s", "")
-    if not t.isdigit() or not s:
+    if not re.fullmatch(r"[0-9]{1,12}", t) or not re.fullmatch(r"[0-9a-fA-F]{64}", s):
         return False
     if abs((now or time.time()) - int(t)) > 3600:
         return False
