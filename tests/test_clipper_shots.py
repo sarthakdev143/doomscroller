@@ -634,27 +634,54 @@ def test_a_judge_that_failed_is_not_asked_again_about_the_same_cutaways_subject(
     assert [c.clip.video_id for c in plan.cutaways] == ["pixabay-3"] and not session.picking_failed
 
 
-def test_a_clip_searches_at_most_four_candidates(monkeypatch):
+def _long_plan(seconds, cutaways):
+    words = [Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(int(seconds * 2))]
+    return EditPlan(words=words, segments=[(10.0, 10.0 + seconds)], speed=1.0,
+                    cutaways=[Cutaway(at, 2.0, q) for at, q in cutaways])
+
+
+@pytest.mark.parametrize("seconds,budget", [(14.0, 2), (50.0, 8), (90.0, 13)])
+def test_the_search_budget_grows_with_the_clip_about_one_search_per_seven_seconds(monkeypatch, seconds, budget):
     from app.clipper import edit
-    queries = ("a", "b", "c", "d", "e", "f")
+    queries = [f"q{n}" for n in range(20)]
     searches = _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(queries, 1)})
-    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict([]))
-    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
-                    segments=[(10.0, 60.0)], speed=1.0,
-                    cutaways=[Cutaway(12.0 + 5 * n, 2.0, q) for n, q in enumerate(queries)])
+    monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict([]))  # every shot rejected
+    plan = _long_plan(seconds, [(10.5 + n * 0.5, q) for n, q in enumerate(queries)])
+    assert edit.search_budget(plan) == budget
     attach_stock(plan)
-    assert searches == list(queries[:edit._MAX_CUTAWAY_TRIES]) and plan.cutaways == []
+    assert searches == queries[:budget] and plan.cutaways == []
 
 
-def test_a_clip_gets_at_most_two_cutaways_however_many_candidates_fit(monkeypatch):
+def test_a_clip_gets_every_cutaway_the_quality_rules_allow_with_no_count_cap(monkeypatch):
+    """Owner, Nov 2026: "quality should be A+, no B-roll limit". Only the gap and the share stop good shots."""
     from app.clipper import edit
-    _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(("a", "b", "c", "d"), 1)})
+    queries = [f"q{n}" for n in range(7)]
+    _search_returns(monkeypatch, **{q: [_candidate(n)] for n, q in enumerate(queries, 1)})
     monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict(list(found)))
-    plan = EditPlan(words=[Word(f"w{i}", 10 + i * 0.5, 10.4 + i * 0.5, 0.99) for i in range(100)],
-                    segments=[(10.0, 60.0)], speed=1.0,
-                    cutaways=[Cutaway(at, 2.0, q) for at, q in ((14.0, "a"), (22.0, "b"), (30.0, "c"), (38.0, "d"))])
+    plan = _long_plan(60.0, [(13.0 + 8 * n, q) for n, q in enumerate(queries)])
     attach_stock(plan)
-    assert len(plan.cutaways) == edit._MAX_PLACED_CUTAWAYS == 2
+    assert [c.query for c in plan.cutaways] == queries  # seven, 8s apart: inside the gap and the 30% share
+    # Where the share binds, it is what stops them: 2s shots every 6s of a 30s clip, 9s allowed, so four.
+    _search_returns(monkeypatch, **{q: [_candidate(n + 10)] for n, q in enumerate(queries, 1)})
+    short = _long_plan(30.0, [(13.0 + 6 * n, q) for n, q in enumerate(queries[:5])])
+    attach_stock(short)
+    assert len(short.cutaways) == 4
+    assert sum(c.seconds for c in short.cutaways) <= short.duration * edit._MAX_CUTAWAY_SHARE + 1e-9
+    gaps = [short.to_output(b.at) - (short.to_output(a.at) + a.seconds) for a, b in zip(short.cutaways, short.cutaways[1:])]
+    assert all(g >= edit._MIN_CUTAWAY_GAP_SEC - 1e-9 for g in gaps)
+
+
+def test_a_rate_limit_still_stops_every_search_whatever_the_budget(monkeypatch):
+    searches = []
+
+    def search(query):
+        searches.append(query)
+        raise broll.RateLimited("Pixabay rate limit reached")
+
+    monkeypatch.setattr(broll, "search", search)
+    plan = _long_plan(90.0, [(13.0 + 8 * n, f"q{n}") for n in range(9)])
+    warnings = attach_stock(plan)
+    assert searches == ["q0"] and plan.cutaways == [] and "rate limit" in warnings[0]
 
 
 def test_when_the_ai_fails_no_unjudged_stock_is_used_and_it_is_not_asked_again(monkeypatch):
@@ -727,7 +754,8 @@ def test_four_bad_files_in_a_row_still_mean_a_dead_cdn(monkeypatch):
     monkeypatch.setattr(shots, "judge", lambda found, spoken, subject="": shots.Verdict(list(found)))
     _failing_downloads(monkeypatch, {1, 2, 3, 4, 5})
     session = broll.StockSession()
-    plan = _plan((11.0, "a"), (13.0, "b"), (15.0, "c"), (17.0, "d"), (19.0, "e"))
+    # Long enough (35s, five searches) that the search budget is not what stops it.
+    plan = _long_plan(35.0, [(11.0, "a"), (13.0, "b"), (15.0, "c"), (17.0, "d"), (19.0, "e")])
     attach_stock(plan, session)
     assert session.stopped and searches == ["a", "b", "c", "d"] and plan.cutaways == []
 
