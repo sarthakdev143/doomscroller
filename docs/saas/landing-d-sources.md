@@ -308,6 +308,18 @@ Cut options: 8 clips asked, at most 45 s each, memes off, music off, no watermar
 source: the people on the planes are the picture, and a stock cutaway would replace them. The burned-in caption
 detector is overridden (logged, not obeyed): the video's on-screen text is price tags and titles, not speech captions.
 
+### Runs so far
+
+| Run | What happened |
+|---|---|
+| 46182190727 | YouTube's bot check refused the runner ("Sign in to confirm you're not a bot"). Nothing downloaded. The owner then chose his own encrypted copy. |
+| 46234309020 | "bad decrypt". The key file was written with a CRLF line and `openssl -pass file:` kept the carriage return; the secret holds the key without it. `scripts/showcase/decrypt_source.sh` now tries that form (and a stripped, BOM-prefixed or BOM-less one) and keeps a result only when its sha256 and size match. |
+| 46234618796 | Decrypted and verified. The quiet snaps found 10-20 dB dips at every cut (66.21, 74.375, 144.15, 145.99, 615.395). The cut returned no clips: the copy's only audio stream (tagged `und`) is a **Japanese dub**, so the clipper heard Japanese and skipped its speech path. No Shorts were made. |
+| 46237181657 | `scripts/showcase/language_check.py` (three 25 s samples through the pipeline's own speech-to-text, before any clip is cut) heard Japanese, Japanese, Japanese and stopped the job. The NASA black_holes copy, as the control, heard English three times. |
+
+The release asset is being replaced with the English original; the edit list takes its new sha256, size and
+encrypted size, and the cut runs again from there.
+
 ## Open items
 
 - **Credit times on the built copies.** Re-read both sources' credits from the job's `checks/credit_band_*.jpg`
