@@ -50,6 +50,7 @@ MEME_MAX_PIXELS = 4096
 MEME_IMAGE_OUT_PX = 720
 MEME_GIF_OUT_PX = 480
 MEME_MAX_FRAMES = 300
+MEME_GIF_PIXEL_BUDGET = 150_000_000  # canvas pixels x frames decoded (480x480 x 300 frames is 69M)
 MAX_MEMES = 50
 _PIL_PIXEL_LIMIT = 40_000_000
 
@@ -152,6 +153,10 @@ def process_image_meme(data: bytes, kind: str) -> tuple[bytes, str, int, int, fl
         for i, frame in enumerate(ImageSequence.Iterator(im)):
             if i >= MEME_MAX_FRAMES:
                 raise ApiError(415, "meme_too_long", f"Animated memes can be up to {int(MEME_MAX_SECONDS)} seconds.")
+            # Every frame is decoded at the full canvas: a 15 MB GIF of 300 near-empty 4096x4096 frames would
+            # otherwise hold a server thread for a minute of CPU.
+            if (i + 1) * im.width * im.height > MEME_GIF_PIXEL_BUDGET:
+                raise ApiError(415, "image_too_large", "That animation is too large. Make it smaller or shorter.")
             f = frame.convert("RGBA")
             f.thumbnail((MEME_GIF_OUT_PX, MEME_GIF_OUT_PX))
             frames.append(f)

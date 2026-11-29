@@ -547,6 +547,19 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
     list_clips, get_clip_links, get_publish_package, cancel_job.
   - Per-key rate limit `SAAS_API_RATE_PER_MINUTE`; 401 `invalid_api_key`, 403 `insufficient_scope` /
     `plan_required`.
+- **Customer links never reach this machine's loopback or LAN** (`app/clipper/netguard.py`). `ssrf.validate_url`
+  checks only the pasted URL; yt-dlp then follows extractor hand-offs (`facebook.com/flx/warn/?u=<anything>`),
+  redirects and fresh DNS. So the estimate runs yt-dlp as `python -m app.clipper.netguard` and
+  `app.clipper.standalone` wraps the job's download in `ingest.customer_source()`: every TCP connect is checked
+  against the address actually connected to (non-public refused), and only the supported platforms' extractors run
+  (`netguard.PLATFORM_MODULES`; a domain added to `SAAS_ALLOWED_SOURCE_DOMAINS` without an entry gets yt-dlp's
+  defaults minus generic, still behind the socket guard). A proxy for customer fetches defeats the socket guard.
+  At most `probe.MAX_CONCURRENT_PROBES` (4) estimates run yt-dlp at once (503 `busy` past a 5 s wait).
+- **Failure text is the worker's, not the engine's.** Engine messages for `fetch_failed`, `media_error`,
+  `unreadable_source` and `render_failed` carry paths, ffmpeg stderr and operator hints, so customers get a fixed
+  sentence per code (`worker.customer_failure`) and notes go through `worker.customer_note`; the raw text is logged.
+- Job objects from `/api/v1/jobs*` and MCP `get_job` include `clips` (with signed links) only for a key with
+  `clips:read`. MCP `estimate_video` / `create_clips` share the per-user `estimate` and `job_create` limits.
 - Status machine: `queued → fetching → transcribing → selecting → rendering → done | failed | canceled`.
 - Engine: `saas.jobs.engine.Engine` protocol; `MockEngine` for tests, `ClipperEngine` wraps
   `app.clipper` in a per-job working directory and wraps the run in `app.clipper.metering.metered()`,

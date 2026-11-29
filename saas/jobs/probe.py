@@ -37,6 +37,12 @@ FFPROBE_FORMATS = "mov,mp4,matroska,webm,avi"
 ROOT = Path(__file__).resolve().parents[2]
 _cache: dict[str, tuple[float, dict]] = {}
 _cache_lock = threading.Lock()
+# At most this many yt-dlp probes run at once in this process. Each is a Python process on the owner's laptop and
+# holds a server thread for up to SAAS_YTDLP_TIMEOUT_S, so a burst of estimates (one user, or many keys) must not
+# take every worker thread and the CPU; past the short wait the caller gets a 503 to retry.
+MAX_CONCURRENT_PROBES = 4
+SLOT_WAIT_S = 5.0
+_probe_slots = threading.BoundedSemaphore(MAX_CONCURRENT_PROBES)
 
 
 def background_kwargs() -> dict:
@@ -71,10 +77,14 @@ def ytdlp_metadata(url: str) -> dict:
     if settings.ytdlp_proxy:
         cmd += ["--proxy", settings.ytdlp_proxy]
     cmd += ["--", safe]
+    if not _probe_slots.acquire(timeout=SLOT_WAIT_S):
+        raise ProbeError(503, "busy", "We're checking a lot of links right now. Try again in a minute.")
     try:
         proc = _run(cmd, settings.ytdlp_timeout_s)
     except subprocess.TimeoutExpired:
         raise ProbeError(504, "source_timeout", "That site took too long to answer. Try again in a minute.")
+    finally:
+        _probe_slots.release()
     if proc.returncode != 0 or not proc.stdout.strip():
         err = proc.stderr.decode("utf-8", "replace").lower()
         if "unsupported url" in err or "no suitable" in err:

@@ -15,6 +15,7 @@ import math
 import os
 import re
 import secrets
+import threading
 from datetime import timedelta
 from pathlib import Path
 from typing import Optional
@@ -41,6 +42,8 @@ MIN_BYTES_PER_SECOND = 2_000  # ~16 kbit/s: below this a long "video" is a craft
 MAX_PENDING_UPLOADS = 10
 _FLUSH_AT = 1024 * 1024
 _OTHER_PARTS_CAP = 64 * 1024
+_inflight: dict[str, int] = {}  # user id -> uploads still streaming in this process
+_inflight_lock = threading.Lock()
 
 
 class _TooLarge(Exception):
@@ -170,9 +173,24 @@ async def receive(request: Request, db: Session, user: User) -> Upload:
     cap_mb = min(int(feats.get("max_upload_mb", 500)), settings.max_upload_mb)
     pending = db.query(Upload).filter(Upload.user_id == user.id, Upload.job_id.is_(None),
                                       Upload.deleted_at.is_(None)).count()
-    if pending >= MAX_PENDING_UPLOADS:
-        raise ApiError(429, "too_many_uploads", "You have too many unused uploads. Start a job or delete some first.")
+    # Uploads still streaming count too: the rows above only exist once a file is accepted, so parallel requests
+    # would otherwise all pass this check and fill the owner's disk with MAX_PENDING_UPLOADS x N files.
+    with _inflight_lock:
+        if pending + _inflight.get(user.id, 0) >= MAX_PENDING_UPLOADS:
+            raise ApiError(429, "too_many_uploads", "You have too many unused uploads. Start a job or delete some first.")
+        _inflight[user.id] = _inflight.get(user.id, 0) + 1
+    try:
+        return await _receive(request, db, user, feats, cap_mb)
+    finally:
+        with _inflight_lock:
+            left = _inflight.get(user.id, 1) - 1
+            if left > 0:
+                _inflight[user.id] = left
+            else:
+                _inflight.pop(user.id, None)
 
+
+async def _receive(request: Request, db: Session, user: User, feats: dict, cap_mb: int) -> Upload:
     tmp, filename, size = await stream_file(request, storage.uploads_dir(user.id), cap_mb * 1024 * 1024,
                                             f"Files can be up to {cap_mb} MB on your plan.")
     ok = False

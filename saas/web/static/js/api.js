@@ -272,6 +272,8 @@ export function browserTimeZone() {
 }
 
 export function safeNext(raw, fallback = "/app") {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return fallback;
+  // Same rule as the server's safe_next: browsers drop tabs/newlines and read "\" as "/", so "/%09/evil.com"
+  // or "/\evil.com" would leave the site.
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(raw)) return fallback;
   return raw;
 }

@@ -59,7 +59,7 @@ def create_job(body: JobIn, request: Request, p: ApiPrincipal = Depends(require_
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{p.user_id}")
     job = service.create_job(db, p.user, source_url=body.source_url, options=body.options, via="api",
                              api_key_id=p.key.id)
-    return service.job_view(db, job, signed=True)
+    return service.job_view(db, job, signed=True, include_clips=p.has("clips:read"))
 
 
 @router.get("/jobs")
@@ -72,12 +72,14 @@ def list_jobs(status: Optional[str] = None, limit: int = 20, before: Optional[st
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
-    return service.job_view(db, service.get_job(db, p.user_id, job_id), signed=True)
+    # Clips come with signed download links, so they need clips:read like /clips does, not just jobs:read.
+    return service.job_view(db, service.get_job(db, p.user_id, job_id), signed=True, include_clips=p.has("clips:read"))
 
 
 @router.post("/jobs/{job_id}/cancel")
 def cancel_job(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:write")), db: Session = Depends(get_db)):
-    return service.job_view(db, service.cancel_job(db, p.user_id, job_id), signed=True)
+    return service.job_view(db, service.cancel_job(db, p.user_id, job_id), signed=True,
+                            include_clips=p.has("clips:read"))
 
 
 @router.get("/clips")

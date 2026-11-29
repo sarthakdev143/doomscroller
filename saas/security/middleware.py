@@ -142,11 +142,15 @@ def _extra(csv: str, *, scripts: bool = False) -> str:
 
 def content_security_policy(nonce: str, path: str = "/") -> str:
     style = "'self'" if settings.csp_strict_style and not path.startswith("/admin") else "'self' 'unsafe-inline'"
+    # The admin panel loads no outside image, and its session-replay player rebuilds visitor-supplied DOM in a
+    # same-origin frame that inherits this policy: an <img> or CSS url() there must not beacon to an outside host.
+    img = "'self' data: blob:" if path.startswith("/admin") else \
+        f"'self' data: blob: https: {_extra(settings.csp_extra_img_src)}".strip()
     directives = [
         "default-src 'self'",
         f"script-src 'self' 'nonce-{nonce}' {TURNSTILE} {_extra(settings.csp_extra_script_src, scripts=True)}".strip(),
         f"style-src {style}",
-        f"img-src 'self' data: blob: https: {_extra(settings.csp_extra_img_src)}".strip(),
+        f"img-src {img}",
         "font-src 'self' data:",
         "media-src 'self' blob:",
         f"connect-src 'self' {TURNSTILE} {_extra(settings.csp_extra_connect_src, scripts=True)}".strip(),
