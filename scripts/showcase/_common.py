@@ -71,42 +71,46 @@ def silences(path: Path, noise_db: int = -50, min_sec: float = 0.25, audio_strea
     return pairs
 
 
-def quiet_point(path: Path, lo: float, hi: float, audio_stream: int = 0, frame_ms: int = 30) -> dict:
+def quiet_point(path: Path, lo: float, hi: float, audio_stream: int = 0, frame_ms: int = 30,
+                context: float = 1.5) -> dict:
     """The quietest ``frame_ms`` stretch of one audio stream inside [lo, hi], for placing a cut over a music bed.
 
     A soundtrack with music never falls silent, so silencedetect finds nothing; the gap between two spoken
-    sentences is still its quietest moment. Returns ``{"at": centre seconds, "db": level, "median_db": the
-    window's median}``: a dip well under the median is a pause, a flat window means the cut lands on speech."""
+    sentences is still its quietest moment. Returns ``{"at": the middle of the quiet stretch, "db": its level,
+    "median_db": the median level over [lo - context, hi + context]}``. The context matters: a window that falls
+    wholly inside a long pause has no dip against itself, but has one against the speech around it. A dip of several
+    dB under that median is a pause; none means the cut lands on sound."""
     import array
     import math
 
     rate = 16000
-    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-ss", f"{max(0.0, lo):.3f}",
-                           "-t", f"{hi - lo:.3f}", "-i", str(path), "-map", f"0:a:{audio_stream}", "-ac", "1",
-                           "-ar", str(rate), "-f", "s16le", "-"], capture_output=True, stdin=subprocess.DEVNULL,
-                          check=True)
+    start = max(0.0, lo - context)
+    proc = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-ss", f"{start:.3f}",
+                           "-t", f"{hi + context - start:.3f}", "-i", str(path), "-map", f"0:a:{audio_stream}",
+                           "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"], capture_output=True,
+                          stdin=subprocess.DEVNULL, check=True)
     pcm = array.array("h")
     pcm.frombytes(proc.stdout[: len(proc.stdout) // 2 * 2])
     size, hop = rate * frame_ms // 1000, rate * 10 // 1000
-    levels = []
+    levels = []  # (dB, centre seconds)
     for i in range(0, max(0, len(pcm) - size) + 1, hop):
         chunk = pcm[i:i + size]
         rms = math.sqrt(sum(s * s for s in chunk) / max(1, len(chunk)))
-        levels.append((20 * math.log10(max(rms, 1.0) / 32768), i))
-    if not levels:
+        levels.append((20 * math.log10(max(rms, 1.0) / 32768), start + (i + size / 2) / rate))
+    inside = [j for j, (_, t) in enumerate(levels) if lo <= t <= hi]
+    if not inside:
         return {"at": round((lo + hi) / 2, 3), "db": None, "median_db": None}
-    k = min(range(len(levels)), key=lambda j: levels[j][0])
+    k = min(inside, key=lambda j: levels[j][0])
     db = levels[k][0]
-    # The middle of the quiet stretch around the minimum (within 3 dB of it), not its first frame: a cut belongs in
-    # the middle of the pause.
+    # The middle of the quiet stretch around the minimum (within 3 dB of it, inside the window), not its first
+    # frame: a cut belongs in the middle of the pause.
     a = b = k
-    while a > 0 and levels[a - 1][0] <= db + 3.0:
+    while a - 1 in inside and levels[a - 1][0] <= db + 3.0:
         a -= 1
-    while b < len(levels) - 1 and levels[b + 1][0] <= db + 3.0:
+    while b + 1 in inside and levels[b + 1][0] <= db + 3.0:
         b += 1
-    i = (levels[a][1] + levels[b][1]) / 2
     median = sorted(v for v, _ in levels)[len(levels) // 2]
-    return {"at": round(max(0.0, lo) + (i + size / 2) / rate, 3), "db": round(db, 1), "median_db": round(median, 1)}
+    return {"at": round((levels[a][1] + levels[b][1]) / 2, 3), "db": round(db, 1), "median_db": round(median, 1)}
 
 
 def frame_luma(path: Path, start: float, seconds: float) -> list[float]:

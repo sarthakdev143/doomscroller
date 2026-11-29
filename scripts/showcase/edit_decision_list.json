@@ -112,20 +112,28 @@
     },
     "mrbeast_plane": {
       "title": "$1 vs $500,000 Plane Ticket!",
-      "platform": "youtube",
+      "platform": "release",
       "private_source": true,
-      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only; the repository and its artifacts are public, so the source, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
-      "video_id": "1WEAJ-DFkHE",
+      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only. The source is the owner's own copy, encrypted (AES-256-CBC, PBKDF2, 200000 iterations) as an asset of this repository's release showcase-src-mrbeast and decrypted on the runner with the SHOWCASE_SOURCE_KEY secret. The repository and its artifacts are public, so the decrypted file, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
       "url": "https://www.youtube.com/watch?v=1WEAJ-DFkHE",
+      "url_note": "provenance only: the job never downloads from YouTube (a runner got the bot check, run 46182190727)",
+      "video_id": "1WEAJ-DFkHE",
       "channel": "MrBeast",
       "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
       "published": "2023-04-01",
-      "duration": 630.94,
+      "release_tag": "showcase-src-mrbeast",
+      "release_asset": "mrbeast_plane.mp4.enc",
+      "encrypted_bytes": 90636928,
+      "sha256": "514aebbba45ae4b91a72d9a5c3c1d631e8a62b514b5e0b6eb347b144ec998e59",
+      "bytes": 90636907,
+      "duration": 631.01,
       "permission": "used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email",
       "credit": "Footage: MrBeast, used with permission",
       "audio_stream": 0,
       "crop": null,
       "snap_to_silence": false,
+      "snap": "quiet",
+      "snap_why": "the cut points are estimates from YouTube's caption cue times; the soundtrack has a music bed, so the rebuild moves each to the quietest moment within snap_window s and refuses one with no dip of 4 dB under the level around it. Pin the snapped numbers from the cut run's checks/plan.json before the landing film rebuilds the copy",
       "snap_window": 0.35,
       "join_fade_ms": 30,
       "segments": [
@@ -146,22 +154,18 @@
         }
       ],
       "expected_duration": 605.6,
+      "expected_duration_note": "before snapping; a snapped plan is checked against its own length",
       "dark_joins": false,
-      "approved": false,
-      "on_push": "skip",
+      "approved": true,
+      "on_push": "cut",
       "count": 8,
       "max_clip_seconds": 45,
       "broll": false,
       "broll_why": "the source's own picture is the subject (the people on the planes); a stock cutaway would replace them",
-      "caption_detector_override": false,
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the video's on-screen text is price tags and titles, not running speech captions (its captions are YouTube's closed captions, with speaker tags); a false positive would strip our captions from every clip, and scene 4 of the page is 'Every word, captioned'. The detector's real verdict is still logged to already_captioned_verdict.json, and the judge's caption grabs show any double captions",
       "run_history": [
         "run 46182190727 (2026-11-28, vet only): BLOCKED. YouTube answered the runner with 'Sign in to confirm you're not a bot' before any format was listed (fetch_youtube.py exit 3). Nothing was downloaded. on_push is skip so no push retries it; a fallback (cookies, a proxy, another client, or a file from the owner) needs the owner's approval."
-      ],
-      "open_items": [
-        "YouTube blocks the runner (run 46182190727): the owner must approve a fallback before any download",
-        "the vet step has not run: the cut points and expected_duration are caption-based estimates, not pinned",
-        "caption_detector_override is undecided: set it from the vet pack's contact sheets",
-        "the landing film's private-source path (atlases and faces rendered in one job, no film-inputs artifact) is not built"
       ]
     }
   }

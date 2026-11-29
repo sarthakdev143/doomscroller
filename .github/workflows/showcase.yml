@@ -2,15 +2,16 @@
 #
 # This workflow publishes the project: it makes the real Shorts and footage shown on the doomscroller landing page
 # (direction D), cut by this repository's own clip pipeline (app.clipper.standalone.clip_to_directory) from public
-# NASA footage, and from one YouTube video used with its owner's written permission (mrbeast_plane). It never renders
-# customer jobs; those run only on the owner's machine (CLAUDE.md, "SaaS").
+# NASA footage, and from the owner's own copy of one MrBeast video, used with written permission (mrbeast_plane). It
+# never renders customer jobs; those run only on the owner's machine (CLAUDE.md, "SaaS").
 #
 # What it does per source in scripts/showcase/edit_decision_list.json:
-#   1. downloads the original (never committed): a NASA file from images-assets.nasa.gov, checked by size and
-#      sha256; a YouTube source with yt-dlp through the clipper's own options (scripts/showcase/fetch_youtube.py),
-#      checked by video id, channel id and duration. A "private_source" never becomes public: only finished Shorts,
-#      posters, contact sheets and JSON are uploaded, never its transcript or log, and a media gate in the scrub step
-#      deletes any video or audio longer than a clip;
+#   1. downloads the original (never committed) and checks its size and sha256: a NASA file from
+#      images-assets.nasa.gov, or a "release" source: an AES-256 encrypted asset on this repository's own release
+#      (public, but useless without the key), decrypted on the runner with the SHOWCASE_SOURCE_KEY secret, which is
+#      mapped into that one step only. A "private_source" never becomes public: the decrypted file and its working
+#      copy stay on the runner, only finished Shorts, posters, contact sheets and JSON are uploaded (never its
+#      transcript or log), and a media gate in the scrub step deletes any video or audio longer than a clip;
 #   2. builds a vetting pack (contact sheets, corner and credit-band strips, silence profile, dated/NASA wording);
 #   3. only for sources marked "approved" (with a pinned sha256): rebuilds the compliance-edited working copy,
 #      verifies its duration and joins, runs ONE cutting run (memes off, music off, no watermark) and gathers
@@ -21,7 +22,7 @@
 #
 # Triggers: workflow_dispatch (pick a source, or vet only), and push to scripts/showcase/** or this file. A push does
 # what each source's "on_push" says (skip, vet or cut; default: vet, or cut with "cut_on_push": true), because every
-# cut spends the AI provider's free-tier quota and every YouTube download risks the bot check.
+# cut spends the AI provider's free-tier quota.
 #
 # Repository secrets (Settings > Secrets and variables > Actions): CLIP_AI_API_KEY, CLIP_STT_API_KEY,
 # DEEPGRAM_API_KEY, PIXABAY_API_KEY. They are mapped only into the steps that need them and never printed.
@@ -127,25 +128,27 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      # yt-dlp lists YouTube's formats only after solving a JavaScript challenge: deno (its default runtime) runs the
-      # official solver that ingest.network_options asks for (remote_components ejs:github). Node is a fallback.
-      - name: JavaScript runtime for YouTube
-        if: steps.plan.outputs.selected == 'true' && steps.plan.outputs.platform == 'youtube'
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-
       - name: Download the source
         if: steps.plan.outputs.selected == 'true'
         env:
           PLATFORM: ${{ steps.plan.outputs.platform }}
           SRC_URL: ${{ steps.plan.outputs.url }}
           SRT_URL: ${{ steps.plan.outputs.captions_url }}
+          RELEASE_TAG: ${{ steps.plan.outputs.release_tag }}
+          RELEASE_ASSET: ${{ steps.plan.outputs.release_asset }}
+          ENC_BYTES: ${{ steps.plan.outputs.encrypted_bytes }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/showcase/src"
-          if [ "$PLATFORM" = "youtube" ]; then
-            # Exit 3 means YouTube blocked the runner: stop here, the fallback needs the owner's approval.
-            python scripts/showcase/fetch_youtube.py --source-id "$SOURCE_ID" --out-dir "$RUNNER_TEMP/showcase/src"
+          if [ "$PLATFORM" = "release" ]; then
+            mkdir -p "$RUNNER_TEMP/showcase/enc"
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p "$RELEASE_ASSET" \
+              -D "$RUNNER_TEMP/showcase/enc" --clobber
+            got=$(stat -c %s "$RUNNER_TEMP/showcase/enc/$RELEASE_ASSET")
+            echo "encrypted asset: $got bytes"
+            if [ -n "$ENC_BYTES" ] && [ "$got" != "$ENC_BYTES" ]; then
+              echo "::error title=Encrypted source changed::expected $ENC_BYTES bytes, got $got"; exit 1
+            fi
           else
             curl -fsSL --retry 3 --retry-delay 5 -A "Mozilla/5.0" -o "$RUNNER_TEMP/showcase/src/source.mp4" "$SRC_URL"
             if [ -n "$SRT_URL" ]; then
@@ -154,8 +157,24 @@ jobs:
           fi
           ls -l "$RUNNER_TEMP/showcase/src"
 
+      # The only step that sees the key. The plaintext goes to the runner's temp folder, which nothing uploads.
+      - name: Decrypt the source
+        if: steps.plan.outputs.selected == 'true' && steps.plan.outputs.platform == 'release'
+        env:
+          SHOWCASE_SOURCE_KEY: ${{ secrets.SHOWCASE_SOURCE_KEY }}
+          RELEASE_ASSET: ${{ steps.plan.outputs.release_asset }}
+        run: |
+          if [ -z "$SHOWCASE_SOURCE_KEY" ]; then
+            echo "::error title=Missing repository secret::add SHOWCASE_SOURCE_KEY under Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/showcase/enc/$RELEASE_ASSET" \
+            -out "$RUNNER_TEMP/showcase/src/source.mp4" -pass env:SHOWCASE_SOURCE_KEY
+          rm -rf "$RUNNER_TEMP/showcase/enc"
+          ls -l "$RUNNER_TEMP/showcase/src"
+
       - name: Verify source size and hash
-        if: steps.plan.outputs.selected == 'true' && steps.plan.outputs.platform != 'youtube'
+        if: steps.plan.outputs.selected == 'true'
         env:
           EXPECTED_SHA256: ${{ steps.plan.outputs.sha256 }}
           EXPECTED_BYTES: ${{ steps.plan.outputs.bytes }}
@@ -180,7 +199,7 @@ jobs:
         run: |
           python scripts/showcase/vet.py --source-id "$SOURCE_ID" \
             --src "$RUNNER_TEMP/showcase/src/source.mp4" --srt "$RUNNER_TEMP/showcase/src/source.srt" \
-            --info "$RUNNER_TEMP/showcase/src/source_info.json" --out "$RUNNER_TEMP/upload/$SOURCE_ID/vet"
+            --out "$RUNNER_TEMP/upload/$SOURCE_ID/vet"
 
       - name: Rebuild and verify the working copy
         id: rebuild

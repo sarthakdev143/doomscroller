@@ -3,9 +3,10 @@
     python scripts/showcase/rebuild_working_copy.py --source-id black_holes --src source.mp4 \
         --out-dir work/ --checks checks/ [--plan-only]
 
-Steps: plan the kept segments (snapping each cut to the nearest pause when ``snap_to_silence`` is set), cut and
-crop them into one near-lossless file named after the source's title (the clipper titles a local file from its
-name), then verify it: the duration, dark joins where the edit list expects them, and frame grabs for a person
+Steps: plan the kept segments (snapping each cut to the nearest pause when ``snap_to_silence`` is set, or, with
+``"snap": "quiet"``, to the quietest moment within ``snap_window`` seconds of it, for a soundtrack with a music bed),
+cut and crop them into one near-lossless file named after the source's title (the clipper titles a local file from
+its name), then verify it: the duration, dark joins where the edit list expects them, and frame grabs for a person
 to look at (first frames, every join, the last frame, both top corners and the bottom credit band).
 Exits non-zero when a check fails. Heavy work: run it on GitHub Actions, not the owner's laptop.
 """
@@ -17,11 +18,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import (duration, ffmpeg, frame_luma, github_output, label, probe, silences, stamp,  # noqa: E402
-                     write_json)
+from _common import (duration, ffmpeg, frame_luma, github_output, label, probe, quiet_point, silences,  # noqa: E402
+                     stamp, write_json)
 
 EDL = Path(__file__).resolve().parent / "edit_decision_list.json"
 SNAP_TOLERANCE_SEC = 1.5
+QUIET_DIP_DB = 4.0  # a "quiet" snap must land this far under the level around it, or the cut is on sound
 DARK_LUMA_MAX = 40.0  # 8-bit mean luma; limited-range black is 16
 
 
@@ -54,6 +56,23 @@ def plan_segments(src_doc: dict, src_path: Path, snap_to_silence: bool | None = 
         for start, end in segments:
             snapped.append((snap(start), snap(end)))
         segments = snapped
+    snaps = []
+    if src_doc.get("snap") == "quiet" and snap_to_silence is not False:
+        window = float(src_doc.get("snap_window", 0.35))
+        total = duration(src_path)
+        audio = int(src_doc.get("audio_stream", 0))
+
+        def quiet(t: float) -> float:
+            if t <= 0.05 or t >= total - 0.05:
+                return t
+            q = quiet_point(src_path, t - window, t + window, audio_stream=audio)
+            snaps.append({"planned": t, "at": q["at"], "db": q["db"], "around_db": q["median_db"]})
+            if q["db"] is None or q["median_db"] is None or q["db"] > q["median_db"] - QUIET_DIP_DB:
+                raise ValueError(f"no pause within {window}s of cut point {t:.2f}s (quietest {q['db']} dB against "
+                                 f"{q['median_db']} dB around it); fix the edit list")
+            return q["at"]
+
+        segments = [(quiet(start), quiet(end)) for start, end in segments]
     for start, end in segments:
         if end <= start:
             raise ValueError(f"empty segment {start}-{end}")
@@ -64,7 +83,7 @@ def plan_segments(src_doc: dict, src_path: Path, snap_to_silence: bool | None = 
         work += end - start
         if i < len(segments) - 1:
             joins.append(round(work, 3))
-    return {"segments": table, "joins": joins, "planned_duration": round(work, 3),
+    return {"segments": table, "joins": joins, "planned_duration": round(work, 3), "snaps": snaps,
             "work_to_orig": "orig = work + offset of the segment whose [work_start, work_end) holds work"}
 
 
@@ -180,7 +199,9 @@ def main(argv: list[str] | None = None) -> int:
     build(src_doc, src_path, plan, work)
     report: dict = {"working_copy": work.name, "plan": plan, "problems": []}
     actual = duration(work)
-    expected = src_doc.get("expected_duration") or plan["planned_duration"]
+    # A snapped plan moves its cuts, so the plan's own length is what the file must match.
+    expected = plan["planned_duration"] if plan["snaps"] else (src_doc.get("expected_duration")
+                                                               or plan["planned_duration"])
     report["duration"] = {"actual": round(actual, 3), "expected": expected}
     if abs(actual - float(expected)) > 0.15:
         report["problems"].append(f"duration {actual:.3f}s, expected {expected}s")

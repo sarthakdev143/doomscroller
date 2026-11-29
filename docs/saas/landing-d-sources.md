@@ -260,65 +260,53 @@ The working-copy times above are measured from the original's credit bands; re-r
 
 | | |
 |---|---|
-| Video | https://www.youtube.com/watch?v=1WEAJ-DFkHE, channel MrBeast (`UCX6OQ3DkcsbYNE6H8uQQuVA`), published 2023-04-01, 630.94 s. Found with a yt-dlp search; the video and channel ids are pinned in the edit list and checked in the job before anything downloads. |
+| Video | https://www.youtube.com/watch?v=1WEAJ-DFkHE, channel MrBeast (`UCX6OQ3DkcsbYNE6H8uQQuVA`), published 2023-04-01. Found with a yt-dlp metadata search. |
+| File used | The owner's own copy: 1280x720, 631.01 s (the YouTube listing says 630.94 s), 90,636,907 bytes, sha256 `514aebbba45ae4b91a72d9a5c3c1d631e8a62b514b5e0b6eb347b144ec998e59` (pinned; the job fails on any mismatch). |
 | Permission | **used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email.** Nothing from the email is in this repository. |
 | Credit (placeholder) | "Footage: MrBeast, used with permission", until the owner gives the wording from the email. It goes on the page beside the footage, not into the pixels: the Shorts carry no burned-in credit, so a change of wording needs no re-cut. |
 | Scope | The landing website only. |
 
 ### The source never becomes public
 
-The repository is public, and so are its Actions artifacts and logs. So:
+The repository is public, and so are its Actions artifacts, releases and logs. So:
 
-- The video is downloaded only inside the job, from its public YouTube URL, by `scripts/showcase/fetch_youtube.py`
-  with the clipper's own yt-dlp options (`app.clipper.ingest._ydl_options`: H.264, the original audio ahead of dubs,
-  a JavaScript runtime and yt-dlp's official challenge solver). It checks the video id, channel id, duration and
-  audio track, and stops with exit 3 if YouTube asks the runner to sign in or prove it is not a bot: any workaround
-  (cookies, a proxy, another client) needs the owner's approval.
-- It is never uploaded, committed or cached, and neither is the working copy, the transcript or the job's own log.
-  The artifact holds only finished Shorts, posters, contact sheets and JSON (manifests, the judge's evidence, a
-  sentence outline that keeps only each sentence's first words). The scrub step's media gate deletes any video or
-  audio file longer than a clip (`--max-media-seconds`) before upload.
-- **Not built yet:** the landing film's stills must follow the same rules. Today `landing-film.yml` uploads its
-  tile atlases and the decks' vertical face frames as the `film-inputs` artifact, so it must not be pointed at this
-  source. For this source, the atlases and faces have to be made and rendered in one job, and only the rendered
-  stills uploaded.
+- The job never downloads from YouTube. A GitHub runner got YouTube's bot check (run 46182190727: "Sign in to
+  confirm you're not a bot", before any format was listed), and the owner chose his own copy instead.
+- That copy is stored **encrypted** as the asset `mrbeast_plane.mp4.enc` (90,636,928 bytes) of this repository's
+  release `showcase-src-mrbeast`: `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt`, with the key in the
+  repository secret `SHOWCASE_SOURCE_KEY`. The asset is public but useless without the key. The job downloads it
+  with `gh release download`, checks its size, decrypts it in a step that is the only one to see the key, and checks
+  the plaintext's sha256 and size.
+- The decrypted file is never uploaded, committed or cached, and neither is the working copy, the transcript or the
+  job's own log. The artifact holds only finished Shorts, posters, contact sheets and JSON (manifests, the judge's
+  evidence, a sentence outline that keeps only each sentence's first words). The scrub step's media gate deletes any
+  video or audio file longer than a clip (`--max-media-seconds`) before upload.
+- The landing film's stills follow the same rules: for this source the atlases and the decks' faces are made and
+  rendered in one job, and only the rendered stills are uploaded (no `film-inputs` artifact).
 - Shorts, stills and caption text are never committed; reviewed copies go only to the owner's gitignored
   `content/site-previews/D/`.
 
 ### What was changed before cutting (working copy)
 
 No compliance crop: the permission covers the picture as it is. Only sponsor reads and channel housekeeping are cut.
-The video has no sponsor read (checked against its captions; SponsorBlock lists none either). Times are original
-seconds. **They are provisional estimates from the captions' cue times**, and so is the 605.6 s working copy: the vet
-step that measures them never ran (see the status below). A 30 ms audio fade either side of each join keeps the
-music bed from clicking.
+The video has no sponsor read (checked against its YouTube captions; SponsorBlock lists none either). Times are
+original seconds, estimated from the caption cue times. The soundtrack has a music bed, so it is never silent: the
+rebuild (`"snap": "quiet"`) moves each cut to the quietest moment within 0.35 s and refuses a cut with no dip of
+4 dB under the level around it. The cut run's `checks/plan.json` records where each cut landed; those numbers are
+then pinned in the edit list, so the landing film rebuilds the same copy. A 30 ms audio fade either side of each join
+keeps the music from clicking.
 
-| Original | Treatment | Why |
+| Original (before snapping) | Treatment | Why |
 |---|---|---|
 | 66.55-74.15 | cut | "And if you guys think this is crazy, wait until later in the video when we have the world's most expensive plane ticket on the planet." and the pilot's reply: a teaser for the long video, which is wrong in a Short |
 | 143.85-145.95 | cut | "This isn't Feastables chocolate. I want a refund.": a plug for the creator's own chocolate brand (SponsorBlock: selfpromo 143.82-145.89) |
-| 615.3-630.94 | cut | "So, if you wanna fly on the most expensive jet ... subscribe." (SponsorBlock: interaction 615.34-620.74) and the outro (620.51-630.94) |
+| 615.3-631.01 | cut | "So, if you wanna fly on the most expensive jet ... subscribe." (SponsorBlock: interaction 615.34-620.74) and the outro (620.51-630.94) |
 
 SponsorBlock's rows had no votes, so they were only hints; the boundaries come from the captions and the audio.
-Pinning them is the vet run's job: it reports the quietest moment within 0.35 s of each cut (the soundtrack has a
-music bed, so it is never silent), and the edit list then takes those numbers literally (no runtime snapping), so the
-Shorts and the landing film rebuild the same copy. Until then the source stays `approved: false`.
 
-### Status: blocked by YouTube (2026-11-28)
-
-Run 46182190727 (vet only, commit on `team/footage`): YouTube answered the GitHub runner with "Sign in to confirm
-you're not a bot" before listing any format (`fetch_youtube.py` exit 3; deno and node were on PATH and the
-`ejs:github` solver was set, so this is the IP-level bot check, not the JavaScript challenge). Nothing was
-downloaded and nothing was uploaded. `on_push` is now `skip`, so no push retries it.
-
-No cut and no film stills exist yet. Every way past the block needs the owner's approval:
-
-| Fallback | What it takes | Risk |
-|---|---|---|
-| The file from MrBeast's team (or the owner's own download) | a private URL to the original as a repository secret; the job fetches it and checks a pinned sha256 (a stable master, unlike a YouTube mux) | none to the repo; the file must not be hosted anywhere public |
-| Cookies | a `cookies.txt` from a throwaway YouTube account as a secret, passed to yt-dlp (`COOKIES_FILE`) | the account can be flagged; cookies are a credential |
-| A residential proxy | `PROXY_URL` as a secret (ingest already passes it) | a paid service; the proxy sees the traffic |
-| Another player client | yt-dlp `player_client` options | works intermittently; still the same IP |
+Cut options: 8 clips asked, at most 45 s each, memes off, music off, no watermark, no brand. B-roll is off for this
+source: the people on the planes are the picture, and a stock cutaway would replace them. The burned-in caption
+detector is overridden (logged, not obeyed): the video's on-screen text is price tags and titles, not speech captions.
 
 ## Open items
 

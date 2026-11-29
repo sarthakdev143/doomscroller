@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import re
 import sys
 from pathlib import Path
@@ -73,7 +72,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source-id", required=True)
     ap.add_argument("--src", required=True)
     ap.add_argument("--srt", default="")
-    ap.add_argument("--info", default="", help="fetch_youtube.py's source_info.json, embedded in the report")
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
@@ -87,8 +85,6 @@ def main(argv: list[str] | None = None) -> int:
                     "pinned_sha256": doc.get("sha256"), "pinned_bytes": doc.get("bytes"),
                     "streams": info["streams"], "duration": float(info["format"]["duration"]),
                     "approved": bool(doc.get("approved")), "open_items": doc.get("open_items", [])}
-    if args.info and Path(args.info).is_file():
-        report["source_info"] = json.loads(Path(args.info).read_text(encoding="utf-8"))
     private = bool(doc.get("private_source"))
     try:
         plan = plan_segments(doc, src)
