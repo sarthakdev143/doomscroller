@@ -10,7 +10,7 @@
   It works only on:
     edge-app\wrangler.toml      (fills in the D1 database id and the VPC service id)
     the SaaS env file           ($env:SAAS_ENV_FILE, default .env.saas at the repo root; never the owner's .env)
-    the Cloudflare account      (new D1 database "doomscroller-relay", new VPC service, new Worker "doomscroller-app",
+    the Cloudflare account      (new D1 database "doomscroller-relay", new VPC service, new Worker "doomscroller-app-edge",
                                  new Pages project named in edge-app\app-origin.json)
 
   The Worker has no public URL (workers_dev = false). Visitors, BMC and the laptop reach it only through the app's
@@ -69,9 +69,9 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments, [string]$Dir = $EdgeA
   } finally { Pop-Location }
 }
 
-function Invoke-Captured([string]$Exe, [string[]]$Arguments) {
+function Invoke-Captured([string]$Exe, [string[]]$Arguments, [string]$Dir = $EdgeApp) {
   # For commands whose output carries an id we need. Not for anything that may prompt.
-  Push-Location $EdgeApp
+  Push-Location $Dir
   $previous = $ErrorActionPreference
   $ErrorActionPreference = "Continue"  # wrangler writes notices to stderr; that is not a failure
   try {
@@ -89,13 +89,18 @@ function Invoke-Captured([string]$Exe, [string[]]$Arguments) {
 # Pages gives a project a suffixed subdomain (<name>-xyz.pages.dev) when its name is taken, without failing. Then
 # https://<name>.pages.dev, which everything else is configured with, belongs to someone else. So the address the
 # project really got is read back, and nothing goes on unless it is exactly the configured one.
-function Assert-AppHost {
-  $out = Invoke-Captured "npx" @("wrangler", "pages", "project", "list", "--json")
+function Get-AppProject {
+  # This account's Pages project named $AppProject, or $null. Run from edge-app\pages, which holds a Pages config.
+  $out = Invoke-Captured "npx" @("wrangler", "pages", "project", "list", "--json") (Join-Path $EdgeApp "pages")
   $m = [regex]::Match($out, "(?s)\[\s*(\{.*\})?\s*\]")
   if (-not $m.Success) { throw "Could not read 'wrangler pages project list --json'." }
   $list = $m.Value | ConvertFrom-Json  # assigned first: Windows PowerShell passes a parsed array down a pipe as one object
-  $project = $list | Where-Object { $_."Project Name" -eq $AppProject } | Select-Object -First 1
-  if (-not $project) { throw "This account has no Pages project named $AppProject yet: run step 1's create command." }
+  return $list | Where-Object { $_."Project Name" -eq $AppProject } | Select-Object -First 1
+}
+
+function Assert-AppHost([object]$Project = $null) {
+  $project = if ($Project) { $Project } else { Get-AppProject }
+  if (-not $project) { throw "This account has no Pages project named $AppProject yet: run step 1b." }
   $domains = @(("" + $project."Project Domains") -split ",\s*" | Where-Object { $_ })
   if ($domains -notcontains "$AppProject.pages.dev") {
     throw ("Cloudflare gave the project '$AppProject' the address $($domains -join ', '), not $AppProject.pages.dev: " +
@@ -185,11 +190,22 @@ if (Confirm-Run "npx wrangler login") { Invoke-Native "npx" @("wrangler", "login
 if (Confirm-Run "npx wrangler whoami") { Invoke-Native "npx" @("wrangler", "whoami") }
 
 # ---- 1b. claim the app's address ---------------------------------------------------------------------
-Write-Step "1b" "Claim the app's address ($Public)" "Creates the empty Pages project '$AppProject' (name from edge-app\app-origin.json), which reserves $Public before anyone else can take it, then reads back the address Cloudflare really assigned. Nothing later in this script runs until that address is exactly $Public."
-if (Confirm-Run "npx wrangler pages project create $AppProject --production-branch main   (in edge-app\pages)") {
-  Invoke-Native "npx" @("wrangler", "pages", "project", "create", $AppProject, "--production-branch", "main") (Join-Path $EdgeApp "pages")
+Write-Step "1b" "Claim the app's address ($Public)" "Makes sure the Pages project '$AppProject' (name from edge-app\app-origin.json) is this account's and answers at exactly $Public. Already claimed with that address: nothing to do. Claimed with another address: stop. Not there yet: create it (run in edge-app\pages, whose functions\ folder keeps wrangler from turning the command into a Workers deploy), then check the address it really got."
+if ($ShowOnly) {
+  Write-Host "   > npx wrangler pages project list --json   (must list $AppProject.pages.dev for $AppProject)" -ForegroundColor Yellow
+  Write-Host "   > npx wrangler pages project create $AppProject --production-branch main   (only if it is not listed)" -ForegroundColor Yellow
+} else {
+  $existing = Get-AppProject
+  if ($existing) {
+    Assert-AppHost $existing
+    Write-Host "   Already claimed; nothing to create."
+  } elseif (Confirm-Run "npx wrangler pages project create $AppProject --production-branch main   (in edge-app\pages)") {
+    Invoke-Native "npx" @("wrangler", "pages", "project", "create", $AppProject, "--production-branch", "main") (Join-Path $EdgeApp "pages")
+    Assert-AppHost
+  } else {
+    throw "The app's address is not claimed yet. Nothing below may use $Public until it is: run step 1b again."
+  }
 }
-if (-not $ShowOnly) { Assert-AppHost } else { Write-Host "   > npx wrangler pages project list --json   (must list $AppProject.pages.dev for $AppProject)" -ForegroundColor Yellow }
 
 # ---- 2. laptop secrets ---------------------------------------------------------------------------
 Write-Step "2" "Shared secrets" "Generates SAAS_EDGE_SECRET (the Worker signs every request with it) and SAAS_BMC_RELAY_TOKEN (the laptop's key to the relay), 64 random hex characters each, and appends them to $EnvName unless already set. Step 6 uploads the same values to the Worker."
@@ -248,7 +264,7 @@ if (Confirm-Run "npm test") { Invoke-Native "npm" @("test") }
 if (Confirm-Run "npx wrangler deploy --dry-run --outdir .wrangler\dry-run") { Invoke-Native "npx" @("wrangler", "deploy", "--dry-run", "--outdir", ".wrangler\dry-run") }
 
 # ---- 6. deploy -----------------------------------------------------------------------------------
-Write-Step "6" "Deploy the Worker with its secrets" "Uploads Worker 'doomscroller-app' with EDGE_SECRET and RELAY_TOKEN taken from $EnvName (through a temporary file, deleted afterwards). It gets no public URL (workers_dev = false), so nobody can reach it until the app's Pages project is deployed with its APP binding (step 8). /webhooks/bmc answers 503 until step 9."
+Write-Step "6" "Deploy the Worker with its secrets" "Uploads Worker 'doomscroller-app-edge' with EDGE_SECRET and RELAY_TOKEN taken from $EnvName (through a temporary file, deleted afterwards). It gets no public URL (workers_dev = false), so nobody can reach it until the app's Pages project is deployed with its APP binding (step 8). /webhooks/bmc answers 503 until step 9."
 if ((Get-TomlId "service_id") -eq $Zero -or (Get-TomlId "database_id") -eq $Zero) {
   Write-Warning "wrangler.toml still has a placeholder id: finish steps 3 and 4 first."
 } elseif (Confirm-Run "npx wrangler deploy --secrets-file <temporary file>") {
