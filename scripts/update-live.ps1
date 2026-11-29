@@ -1,0 +1,36 @@
+# Update the live doomscroller app to the latest launch-branch code, then restart it. Run as Administrator:
+#   powershell -ExecutionPolicy Bypass -File "D:\Sarthak\Coding\My Codes\Vibe-coding\doomscroller-live\update-live.ps1"
+# It pulls origin/worktree-saas-launch (fast-forward only), stops the app, upgrades its Python packages, starts it,
+# and checks it answers through Cloudflare.
+$ErrorActionPreference = "Stop"
+$Live = Split-Path -Parent $PSScriptRoot
+$Auto = Join-Path $Live "edge-app\scripts\studio-autostart.ps1"
+$me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Run this from an Administrator PowerShell." }
+
+Write-Host "[1/4] Latest code" -ForegroundColor Cyan
+git -C $Live fetch origin worktree-saas-launch
+git -C $Live merge --ff-only origin/worktree-saas-launch
+if ($LASTEXITCODE -ne 0) { throw "Could not fast-forward the live folder. Nothing was changed." }
+git -C $Live log --oneline -1
+
+Write-Host "`n[2/4] Stopping the app" -ForegroundColor Cyan
+& powershell -NoProfile -ExecutionPolicy Bypass -File $Auto stop
+
+Write-Host "`n[3/4] Python packages" -ForegroundColor Cyan
+& (Join-Path $Live ".venv-saas\Scripts\python.exe") -m pip install -q --disable-pip-version-check -r (Join-Path $Live "requirements-saas.txt")
+$pipOk = ($LASTEXITCODE -eq 0)
+
+Write-Host "`n[4/4] Starting the app" -ForegroundColor Cyan
+& powershell -NoProfile -ExecutionPolicy Bypass -File $Auto start
+if (-not $pipOk) { Write-Host "pip reported a problem (see above). The app was started anyway." -ForegroundColor Yellow }
+
+$ok = $false
+foreach ($i in 1..12) {
+  try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 "https://doomscroller-app.pages.dev/api/me" } catch { $r = $_.Exception.Response }
+  $body = ""
+  try { $body = (New-Object IO.StreamReader($r.GetResponseStream())).ReadToEnd() } catch { try { $body = $r.Content } catch {} }
+  if ($body -match "unauthenticated") { $ok = $true; break }
+  Start-Sleep -Seconds 10
+}
+if ($ok) { Write-Host "`nLive and answering. Done." -ForegroundColor Green } else { Write-Host "`nNot answering yet. Run: $Auto status" -ForegroundColor Red }
