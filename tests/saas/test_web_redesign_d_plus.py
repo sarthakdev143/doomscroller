@@ -1,4 +1,4 @@
-"""Landing direction D's two kept screens: the publish package after "Ready to post." and five questions after the
+"""Landing direction D's two kept screens: the publish package after "Ready to post." and six questions after the
 price. The owner kept them, so d.html's d_plus is on by default and /preview/d/ shows them.
 
 What must hold:
@@ -15,6 +15,7 @@ What must hold:
   rules, filled in the browser (no clock time in the HTML);
 - every answer is what the code, the measurements and config say, checked against them rather than against another
   page's wording: the sources from config; each plan's real upload cap (the catalog, capped by SAAS_MAX_UPLOAD_MB);
+  no cap on Shorts per job (no plan carries one) and billing's own charge rule;
   the job time bracketing the whole-job medians in docs/saas/costs-and-pricing.md; word captions for English only
   (Hindi gets its hook and summary lines, per standalone.py and the contract); API and MCP on every paid plan;
 - the package's suggested times start at the clip's index in its own job, as package.py offsets them;
@@ -305,13 +306,13 @@ def _answers(page: str) -> dict:
     return {key: (_text(q), _text(a)) for key, q, a in items}
 
 
-def test_five_questions_say_only_what_is_true(plus):
+def test_six_questions_say_only_what_is_true(plus):
     """Each answer against the code, the measurements or config it rests on, not against another page's wording."""
     from saas.config import settings
     from saas.web import routes
 
     qa = _answers(plus)
-    assert list(qa) == ["rights", "sources", "time", "languages", "api"]
+    assert list(qa) == ["rights", "sources", "shorts", "time", "languages", "api"]
     answers = {k: a for k, (_q, a) in qa.items()}
     for q, a in qa.values():
         assert len(q.split()) <= 8 and q.endswith("?")
@@ -332,6 +333,16 @@ def test_five_questions_say_only_what_is_true(plus):
     assert "send anything long as a link" in answers["sources"]
     caps = _exporter().d_uploads(int(settings.max_upload_mb))
     assert f"up to {caps['free']} free, {caps['paid']} on paid plans." in answers["sources"]
+
+    # Shorts: no cap per job (owner, 2026-11-30), and the price is billing's own rule, max(source, 3 x finished)
+    from saas.jobs.service import charge_for
+
+    cat = json.loads(SEED.read_text(encoding="utf-8"))
+    assert not any("max_clips" in p["features"] for p in cat["plans"]), "no plan caps the Shorts per job"
+    assert answers["shorts"].startswith("As many as you want, up to what the video holds.")
+    assert "three times the Shorts’ minutes if that is more" in answers["shorts"]
+    assert settings.finished_minute_multiplier == 3, "the answer says three times"
+    assert charge_for(20 * 60, 6 * 60) == (20, "source") and charge_for(5 * 60, 10 * 60) == (30, "finished")
 
     # time: the whole-job medians measured on the render worker (~3 clips), plus the queue
     row = re.search(r"\*\*whole job, ~3 clips\*\* \| \*\*([\d,]+) s \(n=\d+\)\*\* \| \*\*([\d,]+) s", costs)

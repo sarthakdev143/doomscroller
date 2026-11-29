@@ -50,9 +50,10 @@ INSTRUCTIONS = (
     "Shorts (1080x1920) with captions, framing, B-roll, sound effects and AI titles. Billing is in credits: "
     f"{_RULE}. Typical flow: get_balance -> estimate_video(url) "
     "-> create_clips(url) -> poll get_job(job_id) every 30-60 s until status is done/failed/canceled -> "
-    "get_clip_links(clip_id) for download URLs. A typical video with three Shorts takes about 20-30 minutes, "
-    "longer when other jobs are queued ahead; it keeps running if the user goes away. Always tell the user the "
-    "credit cost from estimate_video before calling create_clips."
+    "get_clip_links(clip_id) for download URLs. clips is a number of Shorts or \"auto\" (as many as the video "
+    "holds); there is no cap beyond what the video holds. A typical video with three Shorts takes about 20-30 "
+    "minutes, longer with more Shorts or when other jobs are queued ahead; it keeps running if the user goes away. "
+    "Always tell the user the cost range from estimate_video (credits to credits_max) before calling create_clips."
 )
 
 
@@ -129,16 +130,19 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("billing:read",), fn)
 
     @server.tool(description=(
-        "Check a video link before clipping it: returns title, duration_s and the credit cost (credits = the most "
-        "the job can cost: max(source minutes, 3 x finished minutes); basis says which applied), and ok=false with a "
-        "reason (e.g. insufficient_credits, source_too_long, source_private) if it can't be clipped. Costs nothing. "
+        "Check a video link before clipping it: returns title, duration_s and the cost range in credits: credits is "
+        "what the job needs to start and costs at least (the video's minutes, for one of 3 minutes or more), "
+        "credits_max the most it can cost if every Short it may make (clips_max) runs to max_clip_seconds; a job "
+        "costs max(source minutes, 3 x finished minutes). covers says how many Shorts the balance pays for. ok=false "
+        "with a reason (e.g. insufficient_credits, source_too_long, source_private) if it can't be clipped. Costs nothing. "
         "Supported: YouTube, Vimeo, Twitch, Loom, X/Twitter, TikTok, Instagram, Facebook, Google Drive, Dropbox, "
         "Rumble, Kick. One video per link (no playlists or live streams)."),
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     async def estimate_video(
         ctx: Context,
         url: Annotated[str, Field(description="Full https link to one video.", max_length=2000)],
-        clips: Annotated[int, Field(ge=1, le=20, description="Shorts you plan to ask for (affects the cost).")] = 3,
+        clips: Annotated[service.ClipCount, Field(description='Shorts you plan to ask for: a number, or "auto" for as '
+                                                             'many as the video holds (affects the cost).')] = 3,
         max_clip_seconds: Annotated[int, Field(ge=15, le=90, description="Longest clip length you plan.")] = 60,
     ) -> str:
         def fn(db, user, _key):
@@ -152,14 +156,17 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("jobs:read",), fn)
 
     @server.tool(description=(
-        "Start a clipping job for one video link. Reserves the most the job can cost (estimate_video's credits) "
-        "immediately; what the finished clips don't use is returned, and all of it if the job fails or is canceled. Returns the job (status 'queued'); poll get_job. "
-        "Ask the user to confirm the cost from estimate_video first."),
+        "Start a clipping job for one video link. Reserves what it needs to start (estimate_video's credits), then "
+        "sets aside each further Short's cost before making it; if the balance runs out the job stops there and keeps "
+        "the Shorts made, and its notes say so. It is charged for the Shorts it delivers, and nothing if it fails or "
+        "is canceled. Returns the job (status 'queued'); poll get_job. Ask the user to confirm the cost range from "
+        "estimate_video first."),
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
     async def create_clips(
         ctx: Context,
         url: Annotated[str, Field(description="Full https link to one video the user has rights to.", max_length=2000)],
-        clips: Annotated[int, Field(ge=1, le=20, description="How many Shorts to cut (plan limits apply).")] = 3,
+        clips: Annotated[service.ClipCount, Field(description='How many Shorts to cut: a number, or "auto" for as many '
+                                                             'as the video holds.')] = 3,
         language: Annotated[Literal["auto", "en", "hi"], Field(description="Spoken language; auto-detect by default.")] = "auto",
         layout: Annotated[Literal["framed", "fill"], Field(description="framed: whole frame over a blurred backdrop; fill: crop to fill 9:16.")] = "framed",
         captions: Annotated[bool, Field(description="Burn in word-by-word captions.")] = True,

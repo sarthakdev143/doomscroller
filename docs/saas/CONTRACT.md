@@ -329,17 +329,41 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
 ### Billing (core agent) — `saas.billing`
 - Credits are **minutes of source video**; 1 credit = 1 source minute. **A job costs
   max(ceil(source minutes), 3 x ceil(finished minutes))** (`SAAS_FINISHED_MINUTE_MULTIPLIER`=3; 0 = source
-  minutes only). It reserves the most the options allow (finished = clips x max_clip_seconds) and settles on
-  the real finished length, never above the reservation; `job.charge_basis` records which term won. Normal jobs
-  pay source minutes (23 min, 3 x 25 s -> 23); a short source cut into many long clips pays for the output
-  (5 min, 10 x 60 s -> 30). The free meters use the same number. See docs/saas/pricing.md.
+  minutes only); `job.charge_basis` records which term won. Normal jobs pay source minutes (23 min, 3 x 25 s ->
+  23); a short source cut into many long clips pays for the output (5 min, 10 x 60 s -> 30). The free meters use
+  the same number. See docs/saas/pricing.md.
+- **No cap on Shorts per job** (owner decision, 2026-11-30). `clips` is a number (1 or more) or `"auto"` ("As many
+  as possible"); no plan carries a Shorts limit (the retired `features.max_clips` is stripped from live rows by
+  `catalog.ensure_seeded` and never served). The video decides: moments never overlap, each runs between the
+  configured min and max seconds, and only moments the AI scores at or above its threshold are cut. A number N gets
+  up to N of those; fewer means the job's first note says so ("This video had 7 strong moments."). The one limit is
+  an abuse guard that scales with length, not a product cap: **at most one Short per
+  `SAAS_SECONDS_PER_SHORT_GUARD`=30 seconds of source** (`service.clip_ceiling`; the clipper applies the same 30 s in
+  `standalone.clip_target`). Where nothing scores moments (no AI, or frames with a text-only model), `"auto"` takes
+  `standalone.AUTO_WITHOUT_A_JUDGE`=3 rather than tiling the video.
+- **Paying per Short** (`saas.jobs.budget`). Creating a job reserves what it needs to start: its first Short at its
+  longest, `charge_for(source, min(max_clip_seconds, source length))` (for a video of 3 minutes or more, its length
+  in minutes); `job_quote`'s `credits`. Before rendering each further Short the engine calls `allow_clip(index,
+  finished_s)`; the worker's `ClipGate` tops the hold up (`ledger.hold`, one guarded debit of the difference) to
+  `charge_for(source, finished so far + one more Short at its longest)`, and for a free job one more free Short. If
+  the balance (or a free meter) can't cover it, the run stops and keeps the Shorts made ("Your balance covered 4
+  Shorts, so the job stopped there."); it also stops starting Shorts `SAAS_JOB_CLIP_MARGIN_MINUTES` before
+  `SAAS_JOB_TIMEOUT_MINUTES`, so a long job keeps its Shorts instead of timing out with none. At the end
+  `budget.fit` makes the hold cover the real charge, topping it up as far as the balance goes or keeping only the
+  Shorts it pays for, in order (a render elsewhere that never asked is safe too), with 2 s per Short of tolerance
+  for an ending sting; then one settlement charges exactly `charge_for(source, finished)` of what was kept, never
+  above the hold. A failed or canceled job releases every hold. `Job.credits_reserved` / `shorts_reserved` track
+  the hold as it grows.
 - **Free tier**: once per verified identity (one inbox after Gmail dot/+tag folding, one device
   fingerprint, and the risk verdict must allow it), **10 shorts OR 10 source minutes, whichever runs out
   first**, watermarked. Two meters on the account (`free_minutes`, `free_shorts`), separate from paid
   credits; numbers live in the free plan's features (`free_grant_minutes`, `free_grant_shorts`), so
-  they are admin-editable. A job is funded entirely by the free meters when they cover its minutes
-  *and* its requested clip count, otherwise entirely by paid credits; settling a free job charges the
-  minutes used and the clips actually produced and returns the rest. Granted when the email is verified.
+  they are admin-editable. A job is funded entirely by the free meters or entirely by paid credits, in this
+  order: the free meters when they cover the whole job (`credits_max` minutes and every Short it may make), else
+  paid credits when they cover its start, else the free meters when they cover its start, in which case the job
+  stops where they run out. So a paying customer with free Shorts left is never held back by them, and someone
+  with only the free tier gets every Short it pays for. Settling a free job charges the minutes used and the
+  clips actually produced and returns the rest. Granted when the email is verified.
 - **Prices (owner-approved, published, rupees only)** in `seed_catalog.json`, comparison in
   docs/saas/pricing.md:
   - Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
@@ -362,10 +386,15 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
     bucket="other") -> CreditEntry | None` (None = that key was already applied). Admin adjustments use
     `kind="admin_adjust"` with `actor_id`; a negative adjustment goes through `ledger.debit(...)`, which
     clamps at the balance and records the shortfall in `meta`.
-  - `ledger.reserve(db, user_id, job_id, amount, *, shorts=0)` raises `ledger.InsufficientCredits`
-    (with `shorts>0` the free meters are tried first; `entry.meta["source"]` is `"free"` or `"credits"`);
-    `ledger.settle(db, job_id, actual, *, shorts=None)` / `ledger.release(db, job_id)` share one
-    finalisation key per job, so a second settle, a settle after a release, or a release after a settle
+  - `ledger.reserve(db, user_id, job_id, amount, *, shorts=0, cover=None)` raises `ledger.InsufficientCredits`
+    (with `shorts>0` the free meters can fund it, in the order above, `cover` = (minutes, Shorts) being the whole
+    job; `entry.meta["source"]` is `"free"` or `"credits"`). `ledger.hold(db, job_id, minutes, *, shorts=0) ->
+    bool` makes the job hold at least that much, debiting only the difference from whatever funds it (never
+    both); False when it can't, or once the job is finalised. `ledger.held(db, job_id) -> {"minutes", "shorts",
+    "source"}`. Every hold is a `reserve` row with the job's id; `hold` and the finalisation take the account row
+    lock before reading them, so a top-up and a settle/release of the same job serialise.
+    `ledger.settle(db, job_id, actual, *, shorts=None)` / `ledger.release(db, job_id)` sum every hold and share
+    one finalisation key per job, so a second settle, a settle after a release, or a release after a settle
     are no-ops. `ledger.grant_free(db, user_id, minutes, shorts, *, idempotency_key)` fills the free
     meters; `ledger.free_balance(db, user_id) -> (minutes, shorts)`. Ledger rows carry the meter changes
     in `free_minutes` / `free_shorts` (`amount` is only ever paid credits).
@@ -422,23 +451,34 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   and a `flags["chargeback"|"refund"]` note, and new jobs are refused until an admin clears the hold.
 
 ### Jobs (core agent) — `saas.jobs`
-- `POST /api/jobs/estimate {url, clips?=3, max_clip_seconds?=60}` → `{ok, title, duration_s, thumbnail,
-  credits, basis: "source"|"finished", credits_source, credits_finished_max, clips, max_clip_seconds, balance,
-  free: {minutes, shorts}, funding: "free"|"credits", reason?, message?}`. `credits` is what the job would
-  reserve under the charge rule (see Billing); a refused link answers 200 with `ok:false`. Same body and
-  fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job objects carry `charge_basis`.
-- `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits}`.
+- `POST /api/jobs/estimate {url, clips?=3 (a number or "auto"), max_clip_seconds?=60}` → `{ok, title, duration_s,
+  thumbnail, credits, basis: "source"|"finished", credits_source, credits_max, basis_max, credits_finished_max,
+  clips, clips_max, multiplier, seconds_per_short_guard, max_clip_seconds, balance, free: {minutes, shorts},
+  funding: "free"|"credits", covers, reason?, message?}`. The price range: `credits` is what the job needs to start
+  and costs at least (its first Short; the video's length for one of 3 minutes or more), `credits_max` the most it
+  can cost (`clips_max` Shorts, the count asked for or for "auto" the length guard, each at max_clip_seconds).
+  Past a third of the source minutes, each further finished minute costs `multiplier`. `covers` is how many Shorts
+  at their longest the funding pays for. `insufficient_credits` means the account can't start it; a refused link
+  answers 200 with `ok:false`. Same body and fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job
+  objects carry `charge_basis`.
+- `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits,
+  quote}` (`quote`: the estimate's price fields for the default options).
 - `POST /api/jobs {source_url | upload_id, options}` with options
-  `{clips: 1-20, language: "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool,
-  memes: bool, sfx: bool, music: bool, max_clip_seconds: 15-90, logo: bool (default true: use the
-  brand-kit logo), custom_memes: bool (default true: offer the brand-kit memes)}` → job. Reserves
-  credits (or the free meters, see Billing). Unknown option keys are a 400.
+  `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
+  "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool, memes: bool, sfx: bool, music: bool,
+  max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
+  offer the brand-kit memes)}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
+  guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
+  one Short at a time. Unknown option keys, and a `clips` that is not a whole number of 1 or more or "auto", are a
+  400.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
   created_at, started_at, finished_at, cancel_requested, notes: [str], clips: [...], error: {code, message} | null}`;
-  `notes` are customer-safe engine warnings, led by "Only N of the M clips you asked for met our quality
-  bar" when the engine finds fewer strong moments than requested (credits are still per source minute).
+  `notes` are customer-safe engine warnings, led by one plain sentence when there is something to say: "This video
+  had N strong moments." (fewer than asked, or any "auto" job), "Your balance covered N Shorts, so the job stopped
+  there.", "Your free tier covered N Shorts, so the job stopped there." or "The job stopped at N Shorts to finish
+  inside its time limit."
   `POST /api/jobs/{id}/cancel` → job.
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
   429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
@@ -577,7 +617,7 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
 The SaaS must not go through `job.clip_source` (it writes the growth DB and reads per-channel state).
 The pipeline agent provides:
 ```python
-def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: str = "auto",
+def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"] = 3, language: str = "auto",
                       layout: str = "framed", captions: bool = True, broll: bool = True,
                       memes: bool = True, sfx: bool = True, music: bool = False,
                       max_clip_seconds: int = 60, brand_name: str | None = None,
@@ -585,10 +625,15 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
                       on_stage: Callable[[str, float], None] | None = None,
                       logo_path: str | None = None, custom_memes: Sequence[str] = (),
                       cache_dir: Path | None = None, sfx_pack_dir: Path | None = None,
-                      music_dir: Path | None = None, shared_cache_dir: Path | None = None) -> dict
+                      music_dir: Path | None = None, shared_cache_dir: Path | None = None,
+                      allow_clip: Callable[[int, float], bool] | None = None) -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
 #     "start_s", "end_s", "title", "description", "hashtags", "score", "language", "memes_used",
-#     "kind", "hook", "manifest_path", "source_excerpt_path"}], "warnings": [str], "meter": <metering summary>}
+#     "kind", "hook", "manifest_path", "source_excerpt_path"}], "warnings": [str], "moments_found": int,
+#     "stopped_early": bool, "meter": <metering summary>}
+# count: up to that many moments the judge passes, or "auto" for all of them; at most one per 30 s of source.
+# allow_clip(index, finished_s) is asked before each render (index counts clips made, 1 for the first); False stops
+# the run and keeps the clips made. saas.jobs.engine passes the worker's ClipGate through it.
 
 def rerender_clip(manifest_path: str | Path, spec: dict | None, out_path: str | Path, *,
                   custom_memes: Sequence[str] = (), logo_path: str | None = None,

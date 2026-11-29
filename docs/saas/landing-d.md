@@ -170,10 +170,12 @@ files), indexed by a manifest the template versions through `asset()`.
   moves the shelf card by card; a drag or flick moves it too, and it always settles on a whole card.
 - **6, "₹0.30 a minute."** The per-minute price is the cheapest published pack's paise per credit (₹1,499 / 5,000 =
   29.98 paise, so 120 minutes reads ₹35.98); the range input (1-120 minutes) runs billing's charge rule (`charge_for`:
-  max(source minutes, 3 x ceil(finished minutes))) with the most 30-second Shorts the source minutes pay for, up to the
-  most any plan cuts from one video (20). The server renders the whole range as a table (`redesign.d_quotes`, on the
-  page as `data-quotes`) and `scenes.js` only looks rows up; where the count reaches 20 (from 30 minutes) the page
-  says ", the most from one video". The slider starts at 20 minutes, where both numbers move. The free-tier line comes
+  max(source minutes, 3 x ceil(finished minutes))) with the most 30-second Shorts the source minutes pay for. There is
+  no cap on Shorts per job (owner, 2026-11-30; until then the count stopped at 20, from 30 minutes, labelled ", the
+  most from one video"), so the count keeps rising with the video (80 at 120 minutes), and a line under the price says
+  more cost extra: "Or as many as the video holds: each extra minute of Shorts adds ₹0.90" (`redesign.d_more`: the
+  multiplier times the price per credit). The server renders the whole range as a table (`redesign.d_quotes`, on the
+  page as `data-quotes`) and `scenes.js` only looks rows up. The slider starts at 20 minutes. The free-tier line comes
   from the free plan's grant. (Until 2026-11-30 the count was floor(minutes x 60 / 90), which skips billing's rounding
   of finished minutes: at two minutes in three it named a Short more than the minutes pay for and a credit more than
   the minutes, e.g. 20 minutes as "₹6.30 for 13"; and it started at 30 minutes, on the unlabelled cap.)

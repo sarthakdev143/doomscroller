@@ -91,12 +91,18 @@
         </figure>
         <div class="options">
           <div class="field">
-            <label class="label" for="opt-clips">How many clips</label>
-            <div class="range-row">
-              <input class="range" id="opt-clips" name="clips" type="range" min="1" max="20" step="1" value="3" data-track="new-opt-clips">
-              <output for="opt-clips" data-out="clips">3</output>
+            {# No cap on Shorts per job: a number, or as many as the video holds (sent as clips: "auto"). #}
+            <span class="label" id="opt-count-label">How many Shorts</span>
+            <div class="seg" role="radiogroup" aria-labelledby="opt-count-label">
+              <label data-track="new-opt-count-number"><input type="radio" name="clips_mode" value="number" checked><span>A number</span></label>
+              <label data-track="new-opt-count-auto"><input type="radio" name="clips_mode" value="auto"><span>As many as possible</span></label>
             </div>
-            <p class="hint" data-clips-cap></p>
+            <div class="count" data-count>
+              <button class="count__step" type="button" data-count-step="-1" aria-label="One fewer" data-track="new-opt-clips-less">&minus;</button>
+              <input class="count__input" id="opt-clips" name="clips" type="number" inputmode="numeric" min="1" step="1" value="3" aria-labelledby="opt-count-label" data-track="new-opt-clips">
+              <button class="count__step" type="button" data-count-step="1" aria-label="One more" data-track="new-opt-clips-more">+</button>
+            </div>
+            <p class="hint" data-clips-hint>As many as you want, up to what the video holds.</p>
           </div>
           <div class="field">
             <label class="label" for="opt-length">Longest a clip may run</label>
@@ -151,12 +157,12 @@
       <p class="summary__cost" data-sum-cost>&ndash;</p>
       <dl>
         <div><dt>Video length</dt><dd data-sum-length>&ndash;</dd></div>
-        <div><dt>Clips asked</dt><dd data-sum-clips>3</dd></div>
+        <div><dt>Shorts</dt><dd data-sum-clips>3</dd></div>
         <div><dt>You have</dt><dd data-sum-balance>&ndash;</dd></div>
       </dl>
       <p class="hint" data-sum-note>Check a link or upload a file to see the cost.</p>
       <p class="notice notice--error" data-sum-short hidden></p>
-      <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 3 clips</span></button>
+      <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 3 Shorts</span></button>
       <p class="error-text" data-submit-error role="alert"></p>
     </aside>
   </form>

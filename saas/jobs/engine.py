@@ -7,6 +7,12 @@
 
 `on_stage(stage, progress)` may raise JobCanceled (the worker raises it when the customer cancels),
 which aborts the run between stages.
+
+`options["clips"]` is a number of Shorts or "auto" (as many as the video holds). `allow_clip(index, finished_s)`,
+when given, is asked before each Short is rendered (`index`: 1 for the job's first Short, counting Shorts made;
+`finished_s`: seconds of Shorts made so far). False means stop there and return the Shorts already made: that is how
+the worker stops a job its balance no longer covers (saas.jobs.budget). An engine that renders elsewhere and can't ask
+is still safe: the worker keeps only the Shorts the job's hold pays for.
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ from ..config import settings
 log = logging.getLogger("saas.jobs.engine")
 
 StageCallback = Callable[[str, float], None]
+AllowClip = Callable[[int, float], bool]
 
 
 class EngineError(Exception):
@@ -43,11 +50,12 @@ class Engine(Protocol):
 
     def run(self, *, source: str, out_dir: Path, options: dict, brand_name: Optional[str],
             watermark_text: Optional[str], recent_memes: Sequence[str], on_stage: StageCallback,
-            logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
+            logo_path: Optional[str] = None, custom_memes: Sequence[str] = (),
+            allow_clip: Optional[AllowClip] = None) -> dict:
         """-> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
         "start_s", "end_s", "title", "description", "hashtags", "score", "language", "memes_used"}],
-        "meter": {...}}. Paths must be inside out_dir. Editable clips also carry "manifest_path" and
-        "source_excerpt_path" (app.clipper.editor's bundle beside the clip)."""
+        "moments_found": int, "meter": {...}}. Paths must be inside out_dir. Editable clips also carry
+        "manifest_path" and "source_excerpt_path" (app.clipper.editor's bundle beside the clip)."""
         ...
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
@@ -67,16 +75,18 @@ class MockEngine:
     name = "mock"
 
     def __init__(self, *, fail_with: Optional[EngineError] = None, source_duration_s: Optional[float] = None,
-                 rerender_fail_with: Optional[EngineError] = None):
+                 rerender_fail_with: Optional[EngineError] = None, moments: int = 5):
         self.fail_with = fail_with
         self.source_duration_s = source_duration_s
         self.rerender_fail_with = rerender_fail_with
+        self.moments = moments  # how many strong moments the mock "finds" when asked for as many as possible
         self.calls: list[dict] = []
         self.rerenders: list[dict] = []
 
     def run(self, *, source: str, out_dir: Path, options: dict, brand_name: Optional[str],
             watermark_text: Optional[str], recent_memes: Sequence[str], on_stage: StageCallback,
-            logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
+            logo_path: Optional[str] = None, custom_memes: Sequence[str] = (),
+            allow_clip: Optional[AllowClip] = None) -> dict:
         self.calls.append({"source": source, "options": dict(options), "watermark_text": watermark_text,
                            "recent_memes": list(recent_memes), "logo_path": logo_path,
                            "custom_memes": list(custom_memes)})
@@ -85,8 +95,13 @@ class MockEngine:
         if self.fail_with is not None:
             raise self.fail_with
         out_dir.mkdir(parents=True, exist_ok=True)
+        wanted = options.get("clips", 3)
+        found = int(self.moments) if wanted == "auto" else int(wanted)
         clips = []
-        for i in range(int(options.get("clips", 3))):
+        finished = 0.0
+        for i in range(found):
+            if allow_clip is not None and not allow_clip(i + 1, finished):
+                break
             video = out_dir / f"clip_{i + 1:02d}.mp4"
             thumb = out_dir / f"clip_{i + 1:02d}.jpg"
             video.write_bytes(_MOCK_MP4 + i.to_bytes(4, "big"))
@@ -100,9 +115,10 @@ class MockEngine:
                           "score": round(0.9 - i * 0.1, 2), "language": "en",
                           "memes_used": [f"meme-{i}"] if options.get("memes") else [],
                           "manifest_path": str(manifest), "source_excerpt_path": str(excerpt)})
-            on_stage("rendering", 0.7 + 0.3 * (i + 1) / max(1, int(options.get("clips", 3))))
+            finished += length
+            on_stage("rendering", 0.7 + 0.3 * (i + 1) / max(1, found))
         return {"source": {"title": "Mock source", "duration_s": self.source_duration_s, "author": "mock"},
-                "clips": clips,
+                "clips": clips, "moments_found": found,
                 "meter": {"wall_seconds": 0.01, "stt_seconds": {}, "llm": {}, "render": {"calls": len(clips)},
                           "download": {}, "api_requests": {}, "entries": 0}}
 
@@ -165,7 +181,8 @@ class ClipperEngine:
 
     def run(self, *, source: str, out_dir: Path, options: dict, brand_name: Optional[str],
             watermark_text: Optional[str], recent_memes: Sequence[str], on_stage: StageCallback,
-            logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
+            logo_path: Optional[str] = None, custom_memes: Sequence[str] = (),
+            allow_clip: Optional[AllowClip] = None) -> dict:
         # The owner's growth-loop .env must never configure a customer job (it carries their cookies,
         # keys and turns real uploads on). saas_serve.py sets this before anything imports app.*; this
         # is the second lock on the same door.
@@ -188,14 +205,15 @@ class ClipperEngine:
         with metering.metered() as meter:
             try:
                 result = standalone.clip_to_directory(
-                    source, out_dir, count=int(options.get("clips", 3)), language=options.get("language", "auto"),
+                    source, out_dir, count=options.get("clips", 3), language=options.get("language", "auto"),
                     layout=options.get("layout", "framed"), captions=bool(options.get("captions", True)),
                     broll=bool(options.get("broll", True)), memes=bool(options.get("memes", True)),
                     sfx=bool(options.get("sfx", True)), music=bool(options.get("music", False)),
                     max_clip_seconds=int(options.get("max_clip_seconds", 60)), brand_name=brand_name,
                     watermark_text=watermark_text, recent_memes=tuple(recent_memes), on_stage=on_stage,
                     logo_path=logo_path, custom_memes=tuple(custom_memes),
-                    cache_dir=Path(out_dir).parent / "work", shared_cache_dir=shared_cache)
+                    cache_dir=Path(out_dir).parent / "work", shared_cache_dir=shared_cache,
+                    allow_clip=allow_clip)
             except JobCanceled:
                 raise
             except Exception as exc:

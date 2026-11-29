@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
 
 class EstimateIn(BaseModel):
     url: str = Field(max_length=2000)
-    clips: int = Field(default=3, ge=1, le=20)
+    clips: service.ClipCount = 3  # a number of Shorts, or "auto": as many as the video holds
     max_clip_seconds: int = Field(default=60, ge=15, le=90)
 
 

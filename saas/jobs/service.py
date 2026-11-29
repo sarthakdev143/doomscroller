@@ -1,17 +1,22 @@
 """Job and clip logic shared by the web API, the public API v1 and the MCP server.
 
 Every query takes the caller's user id and filters on it, so an id from another account is simply
-"not found" (no IDOR, no existence oracle). Credits are reserved when the job is created (ceil of
-source minutes) inside the same transaction as the job row; the worker settles or releases.
+"not found" (no IDOR, no existence oracle).
+
+How many Shorts: `clips` is a number or "auto" (as many as the video holds). There is no plan cap; the video's
+length and its strong moments decide, and the only limit is the abuse guard `clip_ceiling` (one Short per
+SAAS_SECONDS_PER_SHORT_GUARD seconds of source). Credits: the job reserves what it needs to start (one Short at
+its longest, `job_quote`'s `credits`) inside the same transaction as the job row; the worker tops the hold up before
+each further Short (saas.jobs.budget) and settles on the real output, or releases it all.
 """
 from __future__ import annotations
 
 import logging
 import math
 from datetime import timedelta
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
@@ -26,10 +31,30 @@ from . import probe, ssrf, storage
 log = logging.getLogger("saas.jobs")
 
 
+def clip_count(value):
+    """`clips` as the API takes it: a whole number of Shorts (1 or more), or "auto". Raises ValueError otherwise."""
+    if isinstance(value, str) and value.strip().lower() == "auto":
+        return "auto"
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError('must be a whole number of Shorts or "auto"')
+    if value < 1:
+        raise ValueError("must be at least 1")
+    return value
+
+
+# How many Shorts: a number, or "auto" for as many as the video holds. No upper limit: clip_ceiling bounds it by
+# the video's length (the abuse guard), and the moments worth posting decide the rest.
+ClipCount = Annotated[Union[Literal["auto"], Annotated[int, Field(ge=1)]], BeforeValidator(clip_count)]
+
+
 class JobOptions(BaseModel):
     model_config = {"extra": "forbid"}
 
-    clips: int = Field(default=3, ge=1, le=20)
+    clips: ClipCount = 3
     language: Literal["auto", "en", "hi"] = "auto"
     layout: Literal["framed", "fill"] = "framed"
     captions: bool = True
@@ -72,20 +97,87 @@ def charge_for(source_s: float, finished_s: float) -> tuple[int, str]:
     return (fin, "finished") if fin > src else (src, "source")
 
 
-def job_quote(source_s: float, clips: int, max_clip_seconds: int) -> dict:
-    """What a job reserves: the charge with the longest finished output the options allow
-    (clips x max_clip_seconds). Settlement charges the real finished length, never more than this."""
-    worst_finished = int(clips) * int(max_clip_seconds)
-    credits, basis = charge_for(source_s, worst_finished)
+def clip_ceiling(source_s: float) -> int:
+    """The abuse guard, not a product cap: at most one Short per SAAS_SECONDS_PER_SHORT_GUARD seconds of source (and
+    always at least one). Shorts never overlap and run 15 s or more, so a real video rarely reaches it."""
+    per = max(1, int(settings.seconds_per_short_guard))
+    try:
+        return max(1, int(float(source_s) // per))
+    except (TypeError, ValueError):
+        return 1
+
+
+def wanted_clips(clips, source_s: float) -> int:
+    """The most Shorts a job may make: the number asked for, or for "auto" the guard; never above the guard."""
+    ceiling = clip_ceiling(source_s)
+    if clips == "auto":
+        return ceiling
+    try:
+        return max(1, min(int(clips), ceiling))
+    except (TypeError, ValueError):
+        return min(3, ceiling)
+
+
+def job_quote(source_s: float, clips, max_clip_seconds: int) -> dict:
+    """The price range of a job, under charge_for:
+    * `credits`: what it reserves to start, the job with one Short at its longest (for a video of three minutes or
+      more, its length in minutes). Every job that delivers a Short costs at least this.
+    * `credits_max`: the most it can cost, every Short it may make (`clips_max`) at its longest.
+    Settlement charges the real finished length, never more than the holds the worker took for it."""
+    want = wanted_clips(clips, source_s)
+    first = min(float(max_clip_seconds), max(1.0, float(source_s)))
+    credits, basis = charge_for(source_s, first)
+    most, most_basis = charge_for(source_s, want * int(max_clip_seconds))
     return {"credits": credits, "basis": basis, "credits_source": credits_for(source_s),
-            "credits_finished_max": finished_credits(worst_finished)}
+            "credits_max": most, "basis_max": most_basis,
+            "credits_finished_max": finished_credits(want * int(max_clip_seconds)), "clips_max": want,
+            # what a client needs to re-price other options itself, with charge_for's own numbers
+            "multiplier": int(settings.finished_minute_multiplier),
+            "seconds_per_short_guard": int(settings.seconds_per_short_guard)}
+
+
+def shorts_covered(source_s: float, max_clip_seconds: int, minutes: int, *, limit: int) -> int:
+    """How many Shorts at their longest (max_clip_seconds, or the whole video if shorter: what the worker holds for
+    each) `minutes` credits pay for, at most `limit`; 0 when not even one."""
+    longest = min(float(max_clip_seconds), max(1.0, float(source_s)))
+    out = 0
+    for k in range(1, max(0, int(limit)) + 1):
+        if charge_for(source_s, k * longest)[0] > minutes:
+            break
+        out = k
+    return out
+
+
+def funding_for(db: Session, user_id: str, quote: dict, max_clip_seconds: int, source_s: float) -> dict:
+    """ledger.reserve's funding order, worked out ahead for an estimate:
+    {"funding": "free" | "credits" | None, "covers": Shorts that funding pays for at their longest}."""
+    bal = ledger.balance(db, user_id)
+    free_m, free_s = ledger.free_balance(db, user_id)
+    want, low, most = quote["clips_max"], quote["credits"], quote["credits_max"]
+    if free_m >= most and free_s >= want:
+        return {"funding": "free", "covers": want}
+    if bal >= low:
+        return {"funding": "credits", "covers": shorts_covered(source_s, max_clip_seconds, bal, limit=want)}
+    if free_m >= low and free_s >= 1:
+        return {"funding": "free",
+                "covers": shorts_covered(source_s, max_clip_seconds, free_m, limit=min(want, free_s))}
+    return {"funding": None, "covers": 0}
 
 
 # ---- estimate -------------------------------------------------------------------------------------
 
-def estimate_url(db: Session, user: Optional[User], url: str, *, clips: int = 3, max_clip_seconds: int = 60) -> dict:
-    """`credits` is what the job would reserve: max(ceil(source minutes), 3 x ceil(clips x max_clip_seconds / 60)),
-    with `basis` naming the term that won. The real charge uses the real finished length, so it can be lower."""
+def _short_hint(free_m: int, free_s: int, credits: int) -> str:
+    if not (free_m or free_s):
+        return ""
+    return (f" Your free tier has {free_m} minutes and {free_s} Shorts left, which doesn't cover the "
+            f"{credits} minutes this video needs to start.")
+
+
+def estimate_url(db: Session, user: Optional[User], url: str, *, clips=3, max_clip_seconds: int = 60) -> dict:
+    """The price range. `credits` is what the job needs to start and costs at least (for a video of three minutes or
+    more, its length); `credits_max` is the most it can cost, every Short it may make (`clips_max`) at its longest.
+    Past a third of the video's length, each further minute of Shorts costs `multiplier` credits. With an account:
+    its balance, which pool funds the job (ledger.reserve's order) and how many Shorts that pays for (`covers`)."""
     meta = probe.ytdlp_metadata(url)
     quote = job_quote(meta["duration_s"], clips, max_clip_seconds)
     credits = quote["credits"]
@@ -98,18 +190,16 @@ def estimate_url(db: Session, user: Optional[User], url: str, *, clips: int = 3,
         free_m, free_s = ledger.free_balance(db, user.id)
         out["balance"] = bal
         out["free"] = {"minutes": free_m, "shorts": free_s}
-        # Free meters fund a job only when they cover the minutes and every Short asked for (ledger.reserve's rule).
-        out["funding"] = "free" if (free_m >= credits and free_s >= max(1, clips)) else "credits"
+        fund = funding_for(db, user.id, quote, max_clip_seconds, meta["duration_s"])
+        out["funding"] = fund["funding"] or "credits"
+        out["covers"] = fund["covers"]  # Shorts the funding pays for at their longest (shorter ones cost less)
         if meta["duration_s"] > max_s:
             out.update(ok=False, reason="source_too_long",
                        message=f"Videos can be up to {max_s // 60} minutes on your plan.")
-        elif out["funding"] == "credits" and bal < credits:
-            hint = ""
-            if free_m or free_s:  # the same hint create_job's 402 gives, so API and MCP callers see it before
-                hint = (f" Your free tier has {free_m} minutes and {free_s} shorts left, which doesn't cover "
-                        f"{credits} minutes and {clips} shorts.")
+        elif fund["funding"] is None:
             out.update(ok=False, reason="insufficient_credits",
-                       message=f"This video needs {credits} credits; you have {bal}.{hint}")
+                       message=f"This video needs {credits} credits to start; you have {bal}."
+                               f"{_short_hint(free_m, free_s, credits)}")
     return out
 
 
@@ -122,8 +212,6 @@ def _check_caps(db: Session, user: User, feats: dict, options: JobOptions) -> No
         raise ApiError(403, "email_unverified", "Confirm your email address first.")
     if user.billing_hold:
         raise ApiError(403, "billing_hold", f"Your account has a billing hold. Contact {settings.support_email}.")
-    if options.clips > int(feats.get("max_clips", 3)):
-        raise ApiError(400, "invalid_options", f"Your plan allows up to {feats.get('max_clips')} clips per job.")
     active = db.query(func.count(Job.id)).filter(Job.user_id == user.id, Job.kind == "clip",
                                                  Job.status.in_(ACTIVE_STATUSES)).scalar()
     if active >= int(feats.get("concurrency", 1)):
@@ -171,7 +259,7 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
         raise ApiError(400, "source_too_long", f"Videos can be up to {max_s // 60} minutes on your plan.")
     job.source_duration_s = float(duration)
     quote = job_quote(duration, opts.clips, opts.max_clip_seconds)
-    credits = quote["credits"]
+    credits = quote["credits"]  # the job with its first Short; the worker holds more before each further one
     job.credits_reserved = credits
     job.charge_basis = quote["basis"]
     db.add(job)
@@ -184,19 +272,17 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
             raise ApiError(409, "upload_used", "That upload already has a job.")
     free_m, free_s = ledger.free_balance(db, user.id)
     try:
-        entry = ledger.reserve(db, user.id, job.id, credits, shorts=opts.clips)
+        entry = ledger.reserve(db, user.id, job.id, credits, shorts=1,
+                               cover=(quote["credits_max"], quote["clips_max"]))
     except ledger.InsufficientCredits as exc:
         db.rollback()
-        hint = ""
-        if free_m or free_s:
-            hint = (f" Your free tier has {free_m} minutes and {free_s} shorts left, which doesn't cover "
-                    f"{credits} minutes and {opts.clips} shorts.")
         raise ApiError(402, "insufficient_credits",
-                       f"This video needs {exc.needed} credits; you have {exc.available}.{hint}",
+                       f"This video needs {exc.needed} credits to start; you have {exc.available}."
+                       f"{_short_hint(free_m, free_s, credits)}",
                        needed=exc.needed, balance=exc.available, free_minutes=free_m, free_shorts=free_s)
     if (entry.meta or {}).get("source") == "free":
         job.funding = "free"
-        job.shorts_reserved = opts.clips
+        job.shorts_reserved = 1
     db.commit()
     return job
 

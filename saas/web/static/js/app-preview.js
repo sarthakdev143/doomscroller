@@ -56,7 +56,7 @@ export function preview(root) {
 
   return {
     /** Any of: src (+ remote: a third-party image, drawn with no referrer; sample: not the user's), layout,
-     *  captions, memes, logo (a URL, or "" for none), clips. */
+     *  captions, memes, logo (a URL, or "" for none), clips (a number, or "auto": the whole stack). */
     set(o = {}) {
       if (o.src && o.src !== src) {
         src = o.src;
@@ -75,7 +75,7 @@ export function preview(root) {
         if (slot) slot.hidden = Boolean(o.logo);
       }
       if (o.clips !== undefined) {
-        const n = Math.max(0, Math.min(MAX_STACK, Number(o.clips) - 1));
+        const n = o.clips === "auto" ? MAX_STACK : Math.max(0, Math.min(MAX_STACK, (Number(o.clips) || 1) - 1));
         while (stack.children.length < n) {
           const card = document.createElement("i");
           card.style.setProperty("--k", String(stack.children.length + 1));

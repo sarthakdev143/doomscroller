@@ -103,10 +103,15 @@ The market leader, Opus Clip, is ₹4.48 (Pro yearly) to ₹9.27 (Starter monthl
 ## The charge rule
 
 A finished minute costs us about 16× a source minute (memo §4.3), so the rule charges
-**max(ceil(source minutes), 3 × ceil(finished minutes))**. The job reserves the most it can cost: the source, or 3 ×
-clips × the longest clip the options allow, whichever is larger. The estimate (`POST /api/jobs/estimate`, also
-`/api/v1/estimate` and the MCP `estimate_video` tool) returns that number as `credits`, with `basis: "source" |
-"finished"`. The job is then settled on the real finished length, never above what was reserved.
+**max(ceil(source minutes), 3 × ceil(finished minutes))**. There is no cap on Shorts per job (owner, 2026-11-30): the
+customer names a number or picks "As many as possible", and the video's length and its strong moments decide. The
+only limit is a guard against abuse that scales with length: at most one Short per 30 s of source
+(`SAAS_SECONDS_PER_SHORT_GUARD`). A job sets aside what one Short at its longest would cost when it starts (for a
+normal video, its source minutes), and before each further Short it sets aside enough to cover it; when the balance
+can't, the job keeps the Shorts already paid for and says so. The estimate (`POST /api/jobs/estimate`, also
+`/api/v1/estimate` and the MCP `estimate_video` tool) returns the starting cost as `credits` (with `basis: "source" |
+"finished"`) and the most the count asked for can cost as `credits_max` (`clips_max` Shorts at their longest), plus
+`covers`: how many Shorts the balance pays for. The job is settled on the real finished length (saas.jobs.budget).
 
 **How it lands:**
 - **Normal jobs pay source minutes.** A 23-minute talk cut into 3 × 25 s Shorts costs max(23, 3) = 23. Thirty

@@ -72,3 +72,28 @@ def test_rupee_checkout_and_unpublished_items(client, saas_db, real_catalog):
     saas_db.commit()
     assert "pack-l" not in [k["slug"] for k in client.get("/api/billing/catalog").json()["packs"]]
     assert client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-l"}, headers=h).status_code == 404
+
+
+def test_no_plan_caps_shorts_and_a_live_database_loses_the_old_cap(saas_db, monkeypatch):
+    """Owner decision 2026-11-30: no cap on Shorts per job. A database seeded before it keeps its rows (seeding never
+    overwrites), so ensure_seeded strips the retired key from them once, and nothing serves it meanwhile."""
+    import json
+
+    from saas.billing import catalog
+    from saas.models.billing import Plan
+
+    seed = json.loads(catalog.SEED_PATH.read_text(encoding="utf-8"))
+    assert all("max_clips" not in p["features"] for p in seed["plans"])
+    assert "max_clips" not in catalog.DEFAULT_FEATURES
+    # A live database from before: the old caps are in its rows, beside a value an admin edited.
+    saas_db.add(Plan(slug="free", name="Free", features={"max_clips": 5, "watermark": True, "daily_jobs": 7},
+                     published=True, public=False))
+    saas_db.add(Plan(slug="studio", name="Studio", features={"max_clips": 20, "priority": 10}, published=True))
+    saas_db.commit()
+    assert "max_clips" not in catalog.public_catalog(saas_db, None)["free"]["features"]
+    monkeypatch.setattr(catalog, "_retired_done", False)
+    catalog.ensure_seeded(saas_db)
+    saas_db.expire_all()
+    rows = {p.slug: p.features for p in saas_db.query(Plan)}
+    assert rows == {"free": {"watermark": True, "daily_jobs": 7}, "studio": {"priority": 10}}
+    assert catalog.retire_features(saas_db) == 0  # idempotent
