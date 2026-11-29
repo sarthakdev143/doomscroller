@@ -12,8 +12,9 @@ screen), ``<clip>_ends.jpg`` (the first and the last second, ten frames each: do
 beats, black stretches, big brightness jumps, and three checks against the pipeline's own transcript: whether the
 clip starts and ends on a whole sentence, whether every number a beat shows was spoken, and which working-copy
 joins (``--plan``) it spans. ``sentences.json`` lists the transcript's sentences (the clipper's own splitter) for
-laying out the landing film; with ``--private`` each carries only its first words, never the whole transcript.
-The verdict (keep or reject) is a person's: this only gathers the evidence.
+laying out the landing film; with ``--private`` each carries only its first two words, never the transcript.
+One clip's failure (or one grab's) is recorded in its entry and never costs the others: judge.json is rewritten
+after every clip. The verdict (keep or reject) is a person's: this only gathers the evidence.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from _common import ffmpeg, font_arg, frame_luma, stamp, write_json  # noqa: E40
 
 FLASH_JUMP = 45.0  # mean-luma change between consecutive frames that reads as a flash
 SNAP = 0.06        # seconds: a clip edge this close to a sentence edge sits on it
-PREVIEW_WORDS = 6  # a private source's sentence outline keeps only this many words of each sentence
+PREVIEW_WORDS = 2  # a private source's outline keeps only this many words of each sentence (the film needs times)
 
 
 def _label(text: str, n: int = 48) -> str:
@@ -119,8 +120,19 @@ def judge_clip(manifest_path: Path, out: Path, sentences: list = (), joins: list
             (out / f"{stem}_cap{k}.png").unlink(missing_ok=True)
     entry["caption_grabs"] = grabbed
 
-    # The first and the last second: a clip that opens or closes on a stray frame shows it here.
     dur = float(m.get("duration_s") or 0)
+    for name, step in (("ends", lambda: _ends(clip, out, stem, dur)),
+                       ("beats", lambda: _beats(clip, out, stem, dur, m.get("beats") or [], font)),
+                       ("sentences", lambda: _sentence_checks(entry, m, words, lo, sentences, joins))):
+        try:
+            step()
+        except Exception as exc:  # the rest of the evidence still counts
+            entry.setdefault("errors", []).append(f"{name}: {type(exc).__name__}: {str(exc)[-300:]}")
+    return entry
+
+
+def _ends(clip: Path, out: Path, stem: str, dur: float) -> None:
+    """The first and the last second: a clip that opens or closes on a stray frame shows it here."""
     ffmpeg(["-y", "-ss", "0", "-t", "1.0", "-i", str(clip), "-vf", "fps=10,scale=216:-2,tile=10x1", "-frames:v", "1",
             str(out / f"{stem}_first.png")])
     ffmpeg(["-y", "-ss", f"{max(0.0, dur - 1.0):.3f}", "-i", str(clip), "-vf", "fps=10,scale=216:-2,tile=10x1",
@@ -130,8 +142,9 @@ def judge_clip(manifest_path: Path, out: Path, sentences: list = (), joins: list
     for tail in ("first", "last"):
         (out / f"{stem}_{tail}.png").unlink(missing_ok=True)
 
-    # Every on-screen beat, a second in (a stat counts up from zero, so its number lands late), with its text.
-    beats = m.get("beats") or []
+
+def _beats(clip: Path, out: Path, stem: str, dur: float, beats: list, font: str) -> None:
+    """Every on-screen beat, a second in (a stat counts up from zero, so its number lands late), with its text."""
     shot = min(len(beats), 8)
     for k, b in enumerate(beats[:shot]):
         t = min(max(0.0, dur - 0.05), float(b.get("start_s") or 0) + 1.0)
@@ -147,12 +160,14 @@ def judge_clip(manifest_path: Path, out: Path, sentences: list = (), joins: list
                if shot > 1 else ["-y", *inputs, str(out / f"{stem}_beats.jpg")])
         for k in range(shot):
             (out / f"{stem}_beat{k}.png").unlink(missing_ok=True)
+
+
+def _sentence_checks(entry: dict, m: dict, words: list, lo: float, sentences: list, joins: list) -> None:
+    """Spoken numbers, and whole sentences judged on the pipeline's own transcript (working-copy seconds)."""
     said = entry["says"]
     entry["numbers_spoken"] = [{"style": b.get("style"), "text": b.get("text"),
                                 "spoken": _number_spoken(str(b.get("text") or ""), said)}
-                               for b in beats if re.search(r"[0-9]", str(b.get("text") or ""))]
-
-    # Whole sentences, judged on the pipeline's own transcript (working-copy seconds).
+                               for b in m.get("beats") or [] if re.search(r"[0-9]", str(b.get("text") or ""))]
     if words:
         first = float(words[0]["start"]) + lo
         last = float(words[-1]["end"]) + lo
@@ -166,7 +181,6 @@ def judge_clip(manifest_path: Path, out: Path, sentences: list = (), joins: list
             entry["last_sentence"] = ends[0].index if ends else None
         entry["last_word"] = _word_text(words[-1])
         entry["joins_spanned"] = [j for j in joins if first < j < last]
-    return entry
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -200,16 +214,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     report = []
     for manifest in manifests:
-        entry = judge_clip(manifest, out, sentences, joins)
+        try:
+            entry = judge_clip(manifest, out, sentences, joins)
+        except Exception as exc:  # one clip's evidence failing never costs the others'
+            entry = {"clip": manifest.name.replace("_manifest.json", ".mp4"),
+                     "errors": [f"judge: {type(exc).__name__}: {str(exc)[-300:]}"]}
+            print(f"::warning::judging {manifest.name} failed: {type(exc).__name__}")
         report.append(entry)
-        print(f"[judge] {entry['clip']} {entry['duration_s']}s | {entry['title']} | hook: {entry['hook']}")
-        print(f"[judge]   says: {entry['says'][:300]}")
-        print(f"[judge]   black: {entry['black']} | flashes: {entry['flash_jumps'][:5]} | cutaways: "
-              f"{[c['query'] for c in entry['cutaways']]}")
+        write_json(out / "judge.json", report)
+        print(f"[judge] {entry['clip']} {entry.get('duration_s')}s | {entry.get('title')} | hook: {entry.get('hook')}")
+        print(f"[judge]   says: {(entry.get('says') or '')[:300]}")
+        print(f"[judge]   black: {entry.get('black')} | flashes: {(entry.get('flash_jumps') or [])[:5]} | cutaways: "
+              f"{[c['query'] for c in entry.get('cutaways') or []]}")
         print(f"[judge]   sentences: starts {entry.get('starts_on_sentence')} ends {entry.get('ends_on_sentence')} "
               f"(last word {entry.get('last_word')!r}) | joins spanned {entry.get('joins_spanned')} | numbers "
-              f"{[(n['text'], n['spoken']) for n in entry.get('numbers_spoken') or []]}")
-    write_json(out / "judge.json", report)
+              f"{[(n['text'], n['spoken']) for n in entry.get('numbers_spoken') or []]} | errors {entry.get('errors')}")
     return 0
 
 
