@@ -12,7 +12,11 @@ from film.py. For each camera, writes to web/ (copied into saas/web/static/media
                                       second frame, for the pointer light.
   <camera>-s1.jpg .. -s3.jpg           one still per beat, for reduced motion and browsers without WebGL.
   film.json                            the manifest: beats, sizes, each frame's pack/offset/length, and a content
-                                      hash per file (the page fetches file?v=hash: /static/ is cached immutable).
+                                      hash per file (the page fetches file?v=hash: /static/ is cached immutable),
+                                      plus the footage's words the page prints, from the config: "credit", "alts"
+                                      ({"1","2","3"}: what each still shows), "source" (what the Shorts were cut
+                                      from, read out in their label) and "source_url". A config without them fails
+                                      here, before any encoding, because the exported page needs them.
 
 and to review/: an MP4 of each camera's film, a contact sheet, and the stills as rendered.
 Mode "stills" only makes the review sheet of whatever frames were rendered, plus, with ``--compare`` (a folder of
@@ -102,6 +106,21 @@ def compare_page(src: Path, ref: Path, out: Path, frames: list[int], title: str,
     page.save(out, quality=90)
 
 
+def footage_words(cfg: dict, name: str) -> dict:
+    """The words the page prints with the footage, checked: scripts/saas_export_static.py refuses a film.json without
+    them when D is the home page."""
+    alts = {str(k): str(v).strip() for k, v in (cfg.get("alts") or {}).items()}
+    missing = [k for k in ("credit", "source") if not str(cfg.get(k) or "").strip()]
+    if sorted(alts) != ["1", "2", "3"] or not all(alts.values()):
+        missing.append('alts ("1", "2", "3": what each still shows)')
+    if missing:
+        raise SystemExit(f"{name} needs {', '.join(missing)}: the page reads the footage's words from film.json")
+    out = {"credit": str(cfg["credit"]).strip(), "alts": alts, "source": str(cfg["source"]).strip()}
+    if cfg.get("source_url"):
+        out["source_url"] = str(cfg["source_url"]).strip()
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--frames", required=True)
@@ -143,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"contact.jpg: {len(frames)} beats beside the approved frames", flush=True)
         return 0
 
+    words = footage_words(cfg, Path(args.config).name)
     manifest = {"fps": film["fps"], "frames": F, "beats": beats, "face_from": film["face_from"],
-                "deck_faces": film.get("deck_faces", {}), "cams": {}}
+                "deck_faces": film.get("deck_faces", {}), **words, "cams": {}}
     # pack order: the critical pack first (intro, then every 4th frame), the rest in film order
     intro_end = beats["intro"][1]
     critical = list(range(1, intro_end + 1)) + [f for f in range(intro_end + 1, F + 1) if f % 4 == 0]

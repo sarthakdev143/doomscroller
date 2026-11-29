@@ -12,6 +12,14 @@
   "after the last word ('miles.', ends 85.62)."
  ],
  "source_id": "black_holes",
+ "credit": "Footage: “Shedding Light on Black Holes”, NASA ScienceCasts (2019). Imagery in it: Event Horizon Telescope Collaboration (CC BY 4.0); NASA/NRAO/AUI/NSF (CC BY 4.0); ESO/WFI (Optical), MPIfR/ESO/APEX/A. Weiss et al. (Submillimetre), NASA/CXC/CfA/R. Kraft et al. (X-ray) (CC BY 4.0); NASA, ESA, D. Coe, J. Anderson, R. van der Marel (STScI); NASA/JPL-Caltech; NASA/GSFC; NASA/Swift/Aurore Simonnet, Sonoma State Univ.",
+ "source": "a NASA video",
+ "source_url": "https://images.nasa.gov/details/301_BlackHoles",
+ "alts": {
+  "1": "A long strip of glass tiles floating in the dark, each lit by a few seconds of a NASA video about black holes.",
+  "2": "Thin lines of light between the tiles where each sentence ends; two stretches of the strip glow warmer than the rest.",
+  "3": "The two stretches, cut free at sentence boundaries, stand upright as vertical clips while the rest lies dark on the floor."
+ },
  "run": "46085200172",
  "duration": 125.05,
  "sentences": [

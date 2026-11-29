@@ -16,6 +16,8 @@ window's start, ``window`` holds it in working-copy seconds.
 * ``layout.tiles_per_piece`` is the approved film's (6/8/3/5/9), so camera, blades and decks land as choreographed.
 * A clip's ``face`` (seconds into the clip, default its middle 5 s) is the stretch the upright deck shows.
 * The sentence text is cut to two words (``sentences.json`` of a private source holds no more).
+* The words the page prints with the footage (``credit``, ``alts``, ``source``, ``source_url``) are not known here:
+  add them to the config before a full render (encode.py refuses a config without them).
 """
 from __future__ import annotations
 
@@ -118,7 +120,8 @@ def main(argv: list[str] | None = None) -> int:
         "render": {**base["render"], "mode": "stills", "draft": False, **json.loads(args.render)},
         "look": json.loads(args.look),
     }
-    Path(args.out).write_text(json.dumps(cfg, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    # Bytes, so the file has LF line ends on Windows too.
+    Path(args.out).write_bytes((json.dumps(cfg, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     print(f"window {w0}-{w1} ({cfg['duration']} s), {len(inside)} sentences, {len(bounds)} bounds, clips "
           + ", ".join(f"{c['id']} {c['start']}-{c['end']} face {c['face']}" for c in clips))
     return 0

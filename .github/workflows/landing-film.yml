@@ -148,7 +148,7 @@ jobs:
         run: |
           python3 -c "import json; [print(s['run'], s['artifact']) for s in json.load(open('scripts/landing_film/shorts.json'))['shorts']]" | sort -u |
           while read -r run art; do
-            [ -d "src/$art" ] || gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$art" --dir "src/$art"
+            [ -d "src/$run/$art" ] || gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$art" --dir "src/$run/$art"
           done
           find src -name '*.mp4' | sort
       - name: Encode
