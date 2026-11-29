@@ -256,13 +256,13 @@ class GitHub:
             raise
 
     def commit_exists(self, repo: str, ref: str) -> bool:
+        """Whether the (public) code repo has this commit. Asked without a token, so the answer does not depend on
+        what the dispatch tokens may see; anything but a clear 404/422 counts as yes."""
         try:
-            self.request("GET", repo, f"/repos/{repo}/commits/{ref}")
+            resp = self.http.get(f"{self.api_base}/repos/{repo}/commits/{ref}")
+        except httpx.HTTPError:
             return True
-        except GitHubError as exc:
-            if exc.kind in ("not_found", "invalid"):
-                return False
-            raise
+        return resp.status_code not in (404, 422)
 
 
 def correlation_of(run: dict) -> Optional[str]:

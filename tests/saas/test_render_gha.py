@@ -437,3 +437,20 @@ def test_render_status_cli(gha, saas_db, monkeypatch, capsys):
 
     snap = json.loads(capsys.readouterr().out)
     assert snap["backend"] == "gha" and rc in (0, 1)
+
+
+def test_admin_render_page_and_api(client, core, saas_db, sources, gha):
+    from types import SimpleNamespace
+
+    from saas.admin import guard
+
+    job, _, d = _dispatched(client, saas_db, "adm@example.com")
+    client.app.dependency_overrides[guard.require_admin] = lambda: SimpleNamespace(
+        id="admin1", email="owner@example.com", role="admin", status="active")
+    r = client.get("/admin/render")
+    assert r.status_code == 200 and "acct-a/render-1" in r.text and job["id"] in r.text and "Render" in r.text
+    assert 'href="/admin/render"' in client.get("/admin").text  # in the nav
+    snap = client.get("/admin/api/render").json()
+    assert snap["backend"] == "gha" and snap["active"][0]["dispatch"] == d.id
+    client.app.dependency_overrides.clear()
+    assert client.get("/admin/api/render").status_code in (401, 403)

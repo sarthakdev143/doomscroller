@@ -558,7 +558,84 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   job each). It forces `DOOMSCROLLER_ENV_FILE=""` before any `app.*` import and exports the non-`SAAS_`
   lines of `SAAS_ENV_FILE` (default `.env.saas`) to the workers: that is where the operator's AI/STT
   keys go (`CLIP_AI_*`, `CLIP_STT_*`, `DEEPGRAM_API_KEY`, `SARVAM_API_KEY`, ...). Never the owner's `.env`.
-  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim.
+  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim, render-status.
+
+### Remote rendering (saas.render) — `SAAS_RENDER_BACKEND=local|gha`
+**The owner's decision (2026-11-30), temporary until a VPS:** customer jobs may render on GitHub Actions, in render
+repos on a separate GitHub account, despite GitHub's terms (docs/saas/costs-and-pricing.md 9.1). The owner accepted
+the risk to that account so that a viral launch does not land on his laptop. Default `local`; setup, operation and the
+way back are in docs/saas/gha-render.md. Safeguards that must hold:
+- Runs happen only in render repos (`render/gha/render.yml`, pushed by `scripts/gha_render_setup.py`), never in this
+  repo's `.github/workflows/`.
+- The laptop fetches every link (YouTube blocks runner addresses). Runners only render, and download the fetched
+  source from the app.
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`.
+- Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
+  repo from `SAAS_SECRET_KEY`.
+- No artifacts. Runner logs show stage names, percentages and sizes only.
+
+How it fits the worker:
+- `Worker.process` calls `saas.render.dispatcher.offer` after the claim. It always supersedes the job's earlier
+  hand-offs. With `gha` it calls `engine.prepare(source=, work_dir=)`, picks a target and dispatches; when that
+  succeeds the worker returns without releasing the job's inputs.
+- `run_forever` also renders fallen-back hand-offs (`run_fallback`, which calls `process(job_id, local_only=True,
+  prepared=...)`). It holds new claims while every healthy target is at its cap (`may_claim`; backpressure, not a
+  fallback).
+- Engine seam additions (additive):
+  - `Engine.prepare(*, source, work_dir) -> dict`: `ClipperEngine` uses `standalone.prepare_source` plus `meter`
+    and `capabilities`; `MockEngine` writes a placeholder.
+  - `run(..., prepared=None)`.
+- Clipper seam additions:
+  - `standalone.prepare_source(source, cache_dir) -> {path, title, description, author, author_name, url, source,
+    source_id, keywords, title_from_filename, duration_s, size_bytes}` (`ClipError` as a run would raise). It uses
+    `ingest.customer_source` when that exists.
+  - `clip_to_directory(..., prepared=None)`: a copy of a fetched source keeps that source's title and keywords.
+  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, sarvam, stock, giphy}`.
+
+Settings (`saas/render/config.py`, SAAS_ prefix, same env file):
+- `RENDER_BACKEND`, `RENDER_APP_URL` (default `PUBLIC_URL`).
+- Upload bounds: `RENDER_PART_MB` (90), `RENDER_MAX_FILE_MB`, `RENDER_MAX_JOB_MB`, `RENDER_MAX_FILES`.
+- `GHA_TARGETS` (owner/repo list, JSON or commas).
+- `GHA_TOKEN` (comma-separated failover: a 401 drops a token for 30 minutes, a 403 or 404 skips it for that repo
+  only, and a rate limit rests it until GitHub's reset without switching).
+- `GHA_WORKFLOW` (`render.yml`), `GHA_REF` (`main`), `GHA_CODE_REPO`, `GHA_CODE_REF` (a pushed commit; checked
+  hourly without a token).
+- `GHA_ACCOUNT_CAP` (15), `GHA_OVERFLOW` (`wait`|`local`), `GHA_PICKUP_MINUTES` (15), `GHA_RUN_TIMEOUT_MINUTES`
+  (150, equal to render.yml's `timeout-minutes`), `GHA_POLL_S` (30), `GHA_FAILURES_TO_DISABLE` (3),
+  `GHA_DISABLE_MINUTES` (30).
+
+Tables: `render_dispatches` (one per hand-off; states and guarded transitions in `saas/models/render.py`),
+`render_targets` (health, load, GitHub's count), `render_events` (the admin's log) and `render_leases` (one monitor).
+
+Runner endpoints (`saas/render/routes.py`):
+- Every route but `/ping` takes `Authorization: Bearer rt1.<dispatch>.<exp>.<sig>`, an HMAC over dispatch, job and
+  expiry. The token is accepted only for its own job, only while that job runs and is not canceled, and only while
+  the hand-off is live. Anything else gets 401 / 403 `wrong_job` / 410 `job_finished` | `job_canceled` / 409
+  `dispatch_inactive`. Failed tokens are limited per IP, and each hand-off is limited to 2,400 requests per
+  10 minutes.
+- Routes:
+  - `GET /_render/v1/jobs/{id}/spec`: options, watermark, recent memes, the source description, assets,
+    capabilities, limits, `protocol: 1`.
+  - `GET .../source` and `GET .../assets/{asset_id}`: streamed, with Range.
+  - `POST .../progress {stage, progress}` -> `{ok, cancel}`.
+  - `PUT .../files?path=&offset=&total=&sha256=` (raw body ≤ `RENDER_PART_MB`) -> `{have, complete}`, or 409
+    `offset_mismatch` with `have`. Names are allowlisted, and files are staged per hand-off.
+  - `POST .../result {result, files}`: the files move to `<job>/out/` and are saved by `Worker._succeed`.
+  - `POST .../failure {kind: job|infra, code, message}`.
+  - `GET /_render/v1/ping` (a selftest or job token).
+- The security middleware caps `/_render/*/files` bodies at `RENDER_PART_MB + 2` MB and every other `/_render/*`
+  body at 1 MB.
+- The edge: `/_render` is a machine path on the marketing site (`edge/functions/_lib/app.js`, 404 `moved`) and a
+  JSON path on the app's Worker.
+
+Monitor (`saas/render/monitor.py`, started by `saas_serve.py`, one holder by lease):
+- Heartbeats held jobs.
+- Finishes canceled jobs as canceled.
+- Falls back when a run is not picked up, missing, finished without a result, or past its deadline.
+- Cancels the runs of hand-offs that ended on our side.
+- Refreshes each target's GitHub count once a minute.
+
+Admin: `/admin/render` and `/admin/api/render` (`saas/render/admin.py`). CLI: `saas_manage.py render-status [--json]`.
 
 ### Clipper seam (pipeline agent) — `app.clipper.standalone`
 The SaaS must not go through `job.clip_source` (it writes the growth DB and reads per-channel state).
