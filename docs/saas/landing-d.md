@@ -69,7 +69,12 @@ Short carries its own credit line under it.
   family throughout. 60fps target on a mid laptop; adaptive quality on phones; a calm, beautiful static version under
   `prefers-reduced-motion` and without WebGL (stills from the real footage, not drawings).
 
-## Footage (real, licensed for commercial use — never the owner's MrBeast download)
+## Footage (real, and licensed for this use)
+
+Owner decision, 2026-11-29: the launch site uses MrBeast footage under written permission from MrBeast's team
+for this launch (the email is kept by the owner, not in the repo). The English original is used (the owner's
+first copy carried a Japanese dub). Faces appear because the permission covers them; the credit line comes from
+that email. The NASA footage below is the fallback and the current preview until the MrBeast stills are approved.
 - Source: public-domain NASA video, or CC-BY with attribution — but first read NASA's media usage guidelines on
   recognisable people in commercial/advertising use. If that rules out identifiable people, use narrated footage
   with nobody identifiable on screen (which also fits the no-faces rule). No NASA insignia emphasis, no implied
