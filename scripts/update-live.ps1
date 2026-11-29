@@ -9,6 +9,8 @@ $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]:
 if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Run this from an Administrator PowerShell." }
 
 Write-Host "[1/4] Latest code" -ForegroundColor Cyan
+# A site deploy from this folder rewrites edge\public; the committed copy comes back so the update fast-forwards.
+git -C $Live checkout -- edge/public 2>$null
 git -C $Live fetch origin worktree-saas-launch
 git -C $Live merge --ff-only origin/worktree-saas-launch
 if ($LASTEXITCODE -ne 0) { throw "Could not fast-forward the live folder. Nothing was changed." }
