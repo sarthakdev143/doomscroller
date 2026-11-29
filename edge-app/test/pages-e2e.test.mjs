@@ -106,7 +106,7 @@ test("the app origin is the app only: the site's pages go to the site, and searc
   assert.equal(sitemap.status, 404);
   await sitemap.arrayBuffer();
   const login = await (await visit("/login", { headers: browser("203.0.113.73") })).text();
-  assert.ok(login.includes(`class="wordmark" href="${SITE_ORIGIN}/"`), "the site header's wordmark links to the site");
+  assert.ok(login.includes(`class="auth__brand" href="${SITE_ORIGIN}/"`), "the sign-in layout's brand links to the site");
   assert.ok(login.includes(`<link rel="canonical" href="${PUBLIC}/login">`));
 });
 
