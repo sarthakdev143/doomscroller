@@ -61,11 +61,12 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-saas.txt
 
-      - name: Python packages, Google Chrome
+      - name: Python packages, Google Chrome, Playwright's ffmpeg
         run: |
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r requirements-saas.txt playwright==1.62.0
           google-chrome --version || python -m playwright install --with-deps chrome
+          python -m playwright install ffmpeg  # the recordings (--record) are encoded with Playwright's own ffmpeg
 
       - name: Seed a scratch database
         run: |

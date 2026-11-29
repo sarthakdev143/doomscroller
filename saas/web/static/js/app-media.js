@@ -99,10 +99,17 @@ export function ambient(canvas) {
   const wake = () => {
     if (!raf) raf = window.requestAnimationFrame(tick);
   };
+  const still = () => {
+    if (src instanceof HTMLVideoElement && src.paused) draw();
+  };
   return {
     follow(next) {
       if (!next || next === src) return;
-      if (src instanceof HTMLVideoElement) src.removeEventListener("playing", wake);
+      if (src instanceof HTMLVideoElement) {
+        src.removeEventListener("playing", wake);
+        src.removeEventListener("loadeddata", still);
+        src.removeEventListener("seeked", still);
+      }
       src = next;
       if (src instanceof HTMLImageElement) {
         if (src.complete && src.naturalWidth) draw();
@@ -110,6 +117,8 @@ export function ambient(canvas) {
         return;
       }
       src.addEventListener("playing", wake);
+      src.addEventListener("loadeddata", still);
+      src.addEventListener("seeked", still);
       if (src.readyState >= 2) draw();
       if (!src.paused) wake();
     },

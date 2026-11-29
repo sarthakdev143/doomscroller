@@ -4407,9 +4407,28 @@ button.reel {
 
 .logo-box {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr) auto;
   gap: 28px;
   align-items: center;
+}
+
+.logo-box__short {
+  margin: 0;
+}
+
+.preview--sm {
+  width: 132px;
+}
+
+@media (max-width: 699px) {
+  .logo-box {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .logo-box > div:not(.logo-box__preview) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 .logo-box__preview {
@@ -4510,12 +4529,6 @@ input[type="file"].visually-hidden:focus-visible + .btn,
 input[type="file"].visually-hidden:focus-visible + label {
   outline: 1px solid var(--ink);
   outline-offset: 3px;
-}
-
-@media (max-width: 599px) {
-  .logo-box {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ---- developers -------------------------------------------------------------------------------------------- */
