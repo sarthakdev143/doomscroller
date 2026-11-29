@@ -163,13 +163,11 @@ jobs:
         env:
           SHOWCASE_SOURCE_KEY: ${{ secrets.SHOWCASE_SOURCE_KEY }}
           RELEASE_ASSET: ${{ steps.plan.outputs.release_asset }}
+          EXPECTED_SHA256: ${{ steps.plan.outputs.sha256 }}
+          EXPECTED_BYTES: ${{ steps.plan.outputs.bytes }}
         run: |
-          if [ -z "$SHOWCASE_SOURCE_KEY" ]; then
-            echo "::error title=Missing repository secret::add SHOWCASE_SOURCE_KEY under Settings > Secrets and variables > Actions"
-            exit 1
-          fi
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/showcase/enc/$RELEASE_ASSET" \
-            -out "$RUNNER_TEMP/showcase/src/source.mp4" -pass env:SHOWCASE_SOURCE_KEY
+          bash scripts/showcase/decrypt_source.sh "$RUNNER_TEMP/showcase/enc/$RELEASE_ASSET" \
+            "$RUNNER_TEMP/showcase/src/source.mp4" "$EXPECTED_SHA256" "$EXPECTED_BYTES"
           rm -rf "$RUNNER_TEMP/showcase/enc"
           ls -l "$RUNNER_TEMP/showcase/src"
 
