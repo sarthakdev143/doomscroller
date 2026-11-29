@@ -98,6 +98,10 @@ Clarity, and a script on the app's origin could act as the signed-in user.
   app origin), and `edge/functions/` (Pages Functions + D1) serve `/api/waitlist`, `/api/waitlist/me` and a
   Basic-auth `/waitlist-admin/`. It has no binding to the app: app pages there 302 to the app origin, app API paths
   answer 404 `moved` (`edge/functions/_lib/app.js`). Deploy: `scripts/deploy_site.ps1`. Tests: `cd edge && npm test`.
+  The export's search layer (`saas/web/seo.py`) reads the pages it just rendered: JSON-LD on every indexable page
+  (FAQPage from the `<details>` under `data-track-section="faq"`; an Offer only for a price the page shows), and
+  robots.txt (AI crawlers named), sitemap.xml, `llms.txt` and `llms-full.txt`. A page added to `PAGES` is listed in all
+  of them unless its head says noindex; never hand-write those files.
 - **The app's origin, https://doomscroller-app.pages.dev** (`edge-app/pages/`; the name is set once, in
   `edge-app/app-origin.json`): one Function hands every path to the Worker in `edge-app/` (no public URL), which
   signs the request and reaches the laptop through Workers VPC and `cloudflared`, except the site's own pages (302 to
