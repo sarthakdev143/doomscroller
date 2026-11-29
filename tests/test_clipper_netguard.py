@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
 from urllib.parse import quote
 
 import pytest
@@ -16,6 +17,14 @@ import pytest
 from app.clipper import ingest, netguard
 
 MEDIASITE_ID = "0123456789abcdef0123456789abcdef1d"
+
+
+def _wait_for(hits: list, n: int, timeout: float = 5.0) -> int:
+    """The listener records a connection on its own thread, a moment after connect() returns."""
+    end = time.monotonic() + timeout
+    while len(hits) < n and time.monotonic() < end:
+        time.sleep(0.02)
+    return len(hits)
 
 
 @pytest.fixture()
@@ -95,7 +104,7 @@ def test_public_addresses_and_a_configured_proxy_pass(listener, monkeypatch):
     monkeypatch.setattr(netguard, "_allowed", set())
     with netguard.public_only(allow=[f"http://127.0.0.1:{port}"]):
         socket.create_connection(("127.0.0.1", port), timeout=2).close()
-    assert len(hits) == 1
+    assert _wait_for(hits, 1) == 1
 
 
 def test_a_name_is_connected_to_the_address_that_was_checked(monkeypatch):
@@ -167,7 +176,7 @@ def test_customer_download_is_guarded_and_limited(listener, monkeypatch, tmp_pat
     # The owner's own clipper (not through standalone) is unchanged: every extractor, no guard.
     with pytest.raises(ingest.IngestError):  # the fake returns no file
         ingest._from_url("https://www.youtube.com/watch?v=abc")
-    assert "allowed_extractors" not in seen["options"] and len(hits) == 1
+    assert "allowed_extractors" not in seen["options"] and _wait_for(hits, 1) == 1
 
 
 def test_real_ytdlp_cannot_reach_a_private_host_from_a_customer_link(listener, monkeypatch, tmp_path):
