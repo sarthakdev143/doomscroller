@@ -2,7 +2,7 @@
 // `wrangler pages functions build`, nothing uploaded) and this Worker (the `wrangler deploy --dry-run` bundle from
 // helpers.mjs), in ONE Miniflare instance (one workerd process):
 //
-//   test -> "app-pages" (pages/functions)  --APP service binding-->  "doomscroller-app" (src/, relay D1)
+//   test -> "app-pages" (pages/functions)  --APP service binding-->  "doomscroller-app-edge" (src/, relay D1)
 //        --STUDIO (stands in for Workers VPC)-->  a Node HTTP server, or the real app
 //
 // STUDIO is a service binding to a real HTTP address, so streaming is real; a closed port makes env.STUDIO.fetch()
@@ -71,7 +71,7 @@ async function migrate(mf, worker) {
 //   appBindings: overrides for the Worker's vars (e.g. the production UPSTREAM_HEADERS_TIMEOUT_MS for the real app)
 export async function makeAppSite({ laptopPort, offlinePort, noBinding = false, broken = false, appBindings = {} }) {
   build();
-  const workers = [pagesWorker("app-pages", "doomscroller-app"), appWorker("doomscroller-app", laptopPort, appBindings)];
+  const workers = [pagesWorker("app-pages", "doomscroller-app-edge"), appWorker("doomscroller-app-edge", laptopPort, appBindings)];
   if (offlinePort) workers.push(pagesWorker("pages-offline", "app-offline"), appWorker("app-offline", offlinePort));
   if (noBinding) workers.push(pagesWorker("pages-unbound", null));
   if (broken) {

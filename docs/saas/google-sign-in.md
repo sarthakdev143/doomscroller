@@ -72,7 +72,7 @@ Check the result with `.venv-saas\Scripts\python.exe scripts\saas_serve.py --che
 **Why the app has its own origin (2026-11-29).** `doomscroller-studio.pages.dev` is the marketing site (`edge/`).
 It loads Google Analytics and Microsoft Clarity, and a script on the app's origin could act as the signed-in user,
 so the app is not served there. It is served at `https://doomscroller-app.pages.dev`, a second Pages project
-(`edge-app/pages/`, name in `edge-app/app-origin.json`) in front of the `doomscroller-app` Worker. The marketing
+(`edge-app/pages/`, name in `edge-app/app-origin.json`) in front of the `doomscroller-app-edge` Worker. The marketing
 site sends `/login`, `/signup`, `/auth/...` and `/app` there with a redirect. The sign-in cookie is tied to the
 host, so the whole round trip (start, Google, callback) stays on the app origin.
 
