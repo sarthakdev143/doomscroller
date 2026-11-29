@@ -291,7 +291,8 @@ def test_saas_environment_resolves_the_saas_apps_own_paths(tmp_path):
     env.write_text("SAAS_SECRET_KEY=x\nSAAS_DATA_DIR=saas_data\nOTHER=1\n", encoding="utf-8")
     values = remote.saas_environment(env)
     assert values["SAAS_DATABASE_URL"] == "sqlite:///" + (env.parent / "saas.db").resolve().as_posix()
-    assert Path(values["SAAS_DATA_DIR"]) == (env.parent / "saas_data").resolve() and "OTHER" not in values
+    assert Path(values["SAAS_DATA_DIR"]) == (env.parent / "saas_data").resolve()
+    assert set(values) == {"SAAS_ENV_FILE", "SAAS_DATABASE_URL", "SAAS_DATA_DIR"}  # never a secret
     env.write_text(f"SAAS_DATABASE_URL=sqlite:///{(tmp_path / 'abs.db').as_posix()}\n", encoding="utf-8")
     assert remote.saas_environment(env)["SAAS_DATABASE_URL"].endswith("abs.db")
 
@@ -305,3 +306,124 @@ def test_settings_snapshot_carries_render_settings_and_no_secrets(owner, monkeyp
     assert snap["clip_layout"] == "fill" and "brand_name" in snap
     assert not [k for k in snap if any(w in k for w in ("key", "token", "secret", "_dir", "_path"))]
     assert "clip_render_backend" not in snap and "clip_font" not in snap
+
+
+_RENDER_MODULES = ("app/clipper/render.py", "app/clipper/captions.py", "app/clipper/sfx.py", "app/clipper/faces.py",
+                   "app/clipper/timeline.py", "app/clipper/media.py", "app/transformers/fonts.py")
+# Set on the runner itself (run_job.render_owner's `fixed`), or the runner's own business.
+_RUNNER_SETS = {"clip_font", "clip_sfx_pack_dir", "content_path", "content_dir", "transform_caption_font"}
+_RUNNER_OWN = {"ffmpeg_threads"}
+
+
+def test_every_setting_the_render_reads_reaches_the_runner(owner):
+    """A render setting the snapshot misses would make remote clips quietly differ from local ones."""
+    import re
+
+    from app.clipper import remote
+
+    root = Path(__file__).resolve().parents[2]
+    read = set()
+    for module in _RENDER_MODULES:
+        text = (root / module).read_text(encoding="utf-8")
+        read |= set(re.findall(r"settings\.([a-z_][a-z0-9_]*)", text))
+        read |= set(re.findall(r"getattr\(settings, \"([a-z_][a-z0-9_]*)\"", text))
+    snap = remote.settings_snapshot()
+    missing = sorted(n for n in read if n not in snap and n not in _RUNNER_SETS and n not in _RUNNER_OWN)
+    assert not missing, f"render settings the runner would not get: {missing}"
+
+
+def test_boot_finds_the_saas_apps_files_and_exports_no_secret(tmp_path):
+    """The owner app's process is not the test suite: _boot() must point saas.* at the SaaS app's database and
+    data folder from its env file, and leave no secret in this process's environment for children to inherit."""
+    import os
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    env_file = tmp_path / "saasroot" / ".env.saas"
+    env_file.parent.mkdir()
+    env_file.write_text("SAAS_SECRET_KEY=boot-secret-0123456789-0123456789-0123\nSAAS_GHA_TOKEN=ghp_bootsecret\n"
+                        "SAAS_DATA_DIR=data\n", encoding="utf-8")
+    code = (
+        "import os, sys\n"
+        "from app.config import settings\n"
+        "settings.clip_render_saas_env_file = sys.argv[1]\n"
+        "from app.clipper import remote\n"
+        "remote._boot()\n"
+        "from saas import db\n"
+        "from saas.config import settings as s\n"
+        "from saas.render.config import render_settings as r\n"
+        "print(db.engine.url.database)\n"
+        "print(s.data_dir)\n"
+        "print(len(s.secret_key), r.gha_token == 'ghp_bootsecret')\n"
+        "print(any('boot-secret' in v or 'ghp_bootsecret' in v for v in os.environ.values()))\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SAAS_")}
+    env["DOOMSCROLLER_ENV_FILE"] = ""
+    out = subprocess.run([sys.executable, "-c", code, str(env_file)], cwd=str(root), env=env, capture_output=True,
+                         text=True, timeout=180)
+    assert out.returncode == 0, out.stderr[-2000:]
+    lines = out.stdout.strip().splitlines()
+    assert Path(lines[0]) == (env_file.parent / "saas.db").resolve()
+    assert Path(lines[1]) == (env_file.parent / "data").resolve()
+    assert lines[2] == "38 True" and lines[3] == "False"  # read from the file, never exported
+
+
+@pytest.mark.slow
+def test_a_decoded_request_renders_with_the_real_renderer(tmp_path):
+    """The real render_moment accepts what the codec rebuilds from relocated files (CI's slow tier)."""
+    import json
+    import shutil
+    import subprocess
+
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        pytest.skip("ffmpeg/ffprobe not on PATH")
+    from app.clipper import remote_codec
+    from app.clipper.broll import StockClip
+    from app.clipper.edit import Cutaway, EditPlan
+    from app.clipper.media import probe
+    from app.clipper.moments import Moment
+    from app.clipper.render import render_moment
+    from app.clipper.signals import analyse
+    from app.clipper.transcribe import Word
+
+    def make(path, seconds, size="1280x720"):
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                        f"testsrc2=size={size}:rate=25:duration={seconds}", "-f", "lavfi", "-i",
+                        f"sine=frequency=300:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True, capture_output=True)
+        return path
+
+    here = tmp_path / "laptop"
+    here.mkdir()
+    source = make(here / "source.mp4", 20)
+    stock = make(here / "stock.mp4", 6, "1080x1920")
+    info = probe(str(source))
+    signals = analyse(str(source), info)
+    words = [Word(t, 2.0 + i * 0.5, 2.4 + i * 0.5) for i, t in enumerate("this is the moment that matters most".split())]
+    edit = EditPlan(words=words, segments=[(2.0, 5.6)],
+                    cutaways=[Cutaway(3.0, 1.2, "city", StockClip("px", str(stock), 6.0, "Ana", "u", 0.5, "pixabay"))])
+    moment = Moment(2.0, 5.6, hook="Watch", kind="speech")
+    sent = {}
+
+    def ref(path):
+        sent[path] = f"f{len(sent)}"
+        return sent[path]
+
+    data = json.loads(json.dumps(remote_codec.encode(
+        {"info": info, "signals": signals, "moment": moment, "words": words, "kwargs": {"edit": edit}}, ref)))
+    there = tmp_path / "runner"
+    there.mkdir()
+    assets = {}
+    for path, aid in sent.items():
+        assets[aid] = str(there / f"{aid}.mp4")
+        shutil.copy(path, assets[aid])
+    (here / "stock.mp4").unlink()  # the runner has only its own copies
+    args = remote_codec.decode(data, assets)
+    out = there / "clip.mp4"
+    plan = render_moment(str(source), args["info"], args["signals"], args["moment"], args["words"], str(out),
+                         **args["kwargs"])
+    got = probe(str(out))
+    assert (got.width, got.height) == (1080, 1920) and abs(got.duration - plan.duration) < 0.5
+    back = remote_codec.decode(json.loads(json.dumps(remote_codec.encode(plan))))
+    assert back.duration == plan.duration and back.segments == plan.segments

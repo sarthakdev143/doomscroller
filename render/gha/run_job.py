@@ -35,6 +35,7 @@ from typing import Callable, Optional
 
 PROTOCOL = 1
 OWNER_PROTOCOL = 1  # owner sessions: app/clipper/remote.py on the owner's machine, render_owner() here
+OWNER_SPEC_PROTOCOL = 2  # an owner session's spec; runners from before owner sessions refuse it
 DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -374,8 +375,9 @@ def _clip_error(exc: BaseException) -> Optional[tuple[str, str]]:
 def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=None, quiet_logs: bool = False,
            owner_renderer=None, owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None) -> int:
     spec = api.json("GET", "/spec")
-    if int(spec.get("protocol") or 0) != PROTOCOL:
-        raise Infra("protocol_mismatch", f"app speaks {spec.get('protocol')}, runner {PROTOCOL}")
+    expected = OWNER_SPEC_PROTOCOL if spec.get("kind") == "owner" else PROTOCOL
+    if int(spec.get("protocol") or 0) != expected:
+        raise Infra("protocol_mismatch", f"app speaks {spec.get('protocol')}, runner {expected}")
     if spec.get("kind") == "owner":
         return render_owner(api, say, workspace, spec, renderer=owner_renderer, quiet_logs=quiet_logs,
                             poll=owner_poll, max_requests=owner_max_requests)
@@ -462,9 +464,14 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
 
 
 def _safe_rel(name: str) -> Optional[str]:
+    """A sound pack file's place: one or two exact names (the render picks sounds by name, so none is changed),
+    nothing that climbs out of the pack folder."""
     parts = str(name or "").split("/")
-    if not 1 <= len(parts) <= 2 or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()&'+-]{0,150}", p) for p in parts):
+    if not 1 <= len(parts) <= 2:
         return None
+    for p in parts:
+        if not p or len(p) > 200 or p in (".", "..") or "\\" in p or "\x00" in p:
+            return None
     return "/".join(parts)
 
 
@@ -491,9 +498,10 @@ def render_owner(api: Api, say: Say, workspace: Path, spec: dict, *, renderer=No
     pack.mkdir(parents=True, exist_ok=True)
     for item in session.get("sfx_pack") or []:
         rel = _safe_rel(item.get("name"))
-        if rel and item.get("id") in got:
-            (pack / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(got[item["id"]], pack / rel)
+        if not rel or item.get("id") not in got:
+            raise Infra("sound_pack", "a sound pack file could not be placed")  # a partial pack changes the sounds
+        (pack / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(got[item["id"]], pack / rel)
     say(f"session: {len(got)} files")
 
     from app.clipper import remote_codec

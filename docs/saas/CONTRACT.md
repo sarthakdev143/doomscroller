@@ -638,8 +638,9 @@ Owner sessions (`origin="owner"`; `app/clipper/remote.py`, the owner's `CLIP_REN
   (`pending -> taken -> done | failed | canceled`, guarded).
 - The owner app beats `owner_seen_at`. The monitor abandons a session silent for 10 minutes. Customer workers never
   take an owner fallback (`run_fallback` filters `origin="saas"`), and the owner app renders it itself.
-- The spec for an owner session is `{kind: "owner", owner_protocol: 1, source, session: {latin_font,
-  devanagari_font, sfx_pack: [{id, name}]}, assets, limits, poll_s}`.
+- The spec for an owner session is `{protocol: 2, kind: "owner", owner_protocol: 1, source, session: {latin_font,
+  devanagari_font, sfx_pack: [{id, name}]}, assets, limits, poll_s}`. Protocol 2 makes a runner from before
+  owner sessions refuse it, so the clip renders here instead of being read as a customer job.
 - Routes, owner tokens only:
   - `GET /_render/v1/jobs/{id}/next?wait=` (async long poll, ≤25 s) -> `{request: {id, seq, payload, assets}}`,
     `{request: null, done: false}`, or `{done: true}`;

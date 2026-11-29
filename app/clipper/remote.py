@@ -67,23 +67,23 @@ def saas_env_file() -> Path:
 
 
 def saas_environment(env_file: Path) -> dict:
-    """The SAAS_* values this process needs to reach the SaaS app's render tables and files: the env file's own,
-    with a relative SQLite database and data folder resolved against the env file's folder, where the SaaS app runs."""
+    """The three variables this process exports so its ``saas.*`` imports find the SaaS app: the env file itself, and
+    its database and data folder with a relative path resolved against the env file's folder (where the SaaS app
+    runs). Nothing else is exported: the SaaS settings read their secrets from the file, so no child process here
+    (ffmpeg, yt-dlp, the AI CLIs) ever inherits SAAS_SECRET_KEY or a GitHub token."""
     from dotenv import dotenv_values
 
     env_file = Path(env_file).expanduser().resolve()
-    values = {k: v for k, v in dotenv_values(env_file).items() if v is not None and k.startswith("SAAS_")}
+    values = {k: v for k, v in dotenv_values(env_file).items() if v is not None}
     base = env_file.parent
     url = values.get("SAAS_DATABASE_URL") or "sqlite:///saas.db"
     if url.startswith("sqlite:///") and ":memory:" not in url:
         rel = url[len("sqlite:///"):]
         if not (rel.startswith("/") or os.path.isabs(rel)):
             url = "sqlite:///" + (base / rel).as_posix()
-    values["SAAS_DATABASE_URL"] = url
     data = values.get("SAAS_DATA_DIR") or "saas_data"
-    values["SAAS_DATA_DIR"] = data if os.path.isabs(data) else str(base / data)
-    values["SAAS_ENV_FILE"] = str(env_file)
-    return values
+    return {"SAAS_ENV_FILE": str(env_file), "SAAS_DATABASE_URL": url,
+            "SAAS_DATA_DIR": data if os.path.isabs(data) else str(base / data)}
 
 
 _boot_lock = threading.Lock()
@@ -163,25 +163,34 @@ def _fonts() -> tuple[Optional[str], Optional[str]]:
     return latin, (str(deva) if deva else None)
 
 
-_SOUND = (".wav", ".mp3", ".ogg", ".m4a", ".aac", ".flac", ".opus")
+_PACK_MAX_FILES = 2000
+
+
+def _pack_name_ok(name: str) -> bool:
+    return bool(name) and len(name) <= 200 and name not in (".", "..") and not any(c in name for c in "/\\\x00")
 
 
 def _sfx_pack() -> list[tuple[str, Path]]:
-    """The owner's sound pack (its top folder and the en/ hi/ trending/ folders under it) as (relative name, file):
-    the render picks cue sounds from it by file name, so the runner gets the same files in the same places."""
+    """The owner's sound pack (its top folder and the en/ hi/ trending/ folders under it) as (relative name, file),
+    every file the render could pick, under its exact name: ``sfx.pack_pick`` indexes into the sorted files, so one
+    missing or renamed file would change which sound a cue gets. A pack that cannot be sent whole raises."""
     from . import sfx
 
     root = Path(sfx.pack_dir())
     if not root.is_dir():
         return []
+    usable = getattr(sfx, "_usable_pack_file", lambda p: p.is_file() and not p.name.startswith("."))
     out: list[tuple[str, Path]] = []
     for folder in [root] + sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         for f in sorted(folder.iterdir()):
-            if f.is_file() and f.suffix.lower() in _SOUND and not f.name.startswith("."):
-                rel = f.name if folder == root else f"{folder.name}/{f.name}"
-                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()&'+-]{0,150}(/[A-Za-z0-9][A-Za-z0-9 ._()&'+-]{0,150})?", rel):
-                    out.append((rel, f))
-    return out[:400]
+            if not f.is_file() or not usable(f):
+                continue
+            if not (_pack_name_ok(f.name) and _pack_name_ok(folder.name)):
+                raise Unavailable("a sound pack file name cannot be sent as it is")
+            out.append((f.name if folder == root else f"{folder.name}/{f.name}", f))
+    if len(out) > _PACK_MAX_FILES:
+        raise Unavailable(f"the sound pack has more than {_PACK_MAX_FILES} files")
+    return out
 
 
 # ---- one source's session -------------------------------------------------------------------------------

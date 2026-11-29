@@ -53,6 +53,7 @@ router = APIRouter(prefix="/_render/v1")
 
 PROTOCOL = dispatcher.PROTOCOL
 OWNER_PROTOCOL = 1  # the owner-session format (app/clipper/remote.py <-> render/gha/run_job.py)
+OWNER_SPEC_PROTOCOL = 2
 OWNER = "_owner"  # the owner sessions' folder under SAAS_DATA_DIR (it is never a customer id)
 # Failures that a second render would only repeat: the job fails. Anything else renders here instead.
 DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
@@ -264,7 +265,9 @@ def get_spec(request: Request, job_id: str, db: Session = Depends(get_db)):
     part = max(1, render_settings.render_part_mb) * 1024 * 1024
     if d.origin == "owner":
         return {
-            "protocol": PROTOCOL, "kind": "owner", "owner_protocol": OWNER_PROTOCOL, "job_id": job_id,
+            # protocol 2: a runner older than owner sessions refuses it (infra failure, so it renders here) instead
+            # of reading it as a customer job.
+            "protocol": OWNER_SPEC_PROTOCOL, "kind": "owner", "owner_protocol": OWNER_PROTOCOL, "job_id": job_id,
             "dispatch_id": d.id, "source": {"url": f"{base}/source", "size": int(d.source_size or 0),
                                             "name": f"source{suffix}"},
             "session": dict(spec.get("session") or {}),
@@ -325,7 +328,7 @@ def get_asset(request: Request, job_id: str, asset_id: str, db: Session = Depend
 @router.post("/jobs/{job_id}/progress")
 def post_progress(request: Request, job_id: str, body: dict = Body(default_factory=dict), db: Session = Depends(get_db)):
     try:
-        d = authorize(db, request, job_id, ("running",))
+        d = authorize(db, request, job_id, ("running",), owner=False)
     except Denied as exc:
         return _denied(request, exc)
     stage = str(body.get("stage") or "rendering")
