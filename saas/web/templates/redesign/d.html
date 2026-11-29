@@ -26,9 +26,9 @@
 ] %}
 {% set d_live = launch_mode != "waitlist" %}
 {#
-  d_plus: the two screens added after approval, the publish package (after "Ready to post.") and five questions (after
-  the price). On: the owner kept them. Rendered with d_plus=False the page is the approved D byte for byte
-  (tests/saas/test_web_redesign_d_plus.py renders it against the approved source).
+  d_plus: what was added after approval: two screens, the publish package (after "Ready to post.") and five questions
+  (after the price), and a Pricing link in the footer. On: the owner kept them. Rendered with d_plus=False the page is
+  the approved D byte for byte (tests/saas/test_web_redesign_d_plus.py renders it against the approved source).
 #}
 {% set d_plus = d_plus|default(true) %}
 {#
@@ -282,11 +282,13 @@
 
 {% block site_footer %}
 <footer class="d-foot">
-  <nav class="d-foot__legal" aria-label="Legal">
-    <a href="/privacy" data-track="d-footer-privacy">Privacy</a>
-    <a href="/terms" data-track="d-footer-terms">Terms</a>
-    <a href="/refunds" data-track="d-footer-refunds">Refunds</a>
-    <a href="/cookies" data-track="d-footer-cookies">Cookies</a>
+  {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
+  <nav class="d-foot__legal" aria-label="{{ 'Pricing and legal' if d_plus else 'Legal' }}">
+    {% if d_plus %}<a href="{{ site_url }}/pricing" data-track="d-footer-pricing">Pricing</a>
+    {% endif %}<a href="{{ site_url }}/privacy" data-track="d-footer-privacy">Privacy</a>
+    <a href="{{ site_url }}/terms" data-track="d-footer-terms">Terms</a>
+    <a href="{{ site_url }}/refunds" data-track="d-footer-refunds">Refunds</a>
+    <a href="{{ site_url }}/cookies" data-track="d-footer-cookies">Cookies</a>
     <span>&copy; {{ year }} {{ brand_name }}</span>
   </nav>
 </footer>

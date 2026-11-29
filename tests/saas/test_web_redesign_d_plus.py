@@ -415,6 +415,26 @@ def test_short_screens_fit_and_touch_only_the_new_screens():
             assert all("d-scene--pack" in sel or "d-scene--faq" in sel for sel in line_rule.split(",")), line_rule
 
 
+def test_the_footer_links_pricing_beside_the_legal_pages(plus):
+    """Added after approval with the screens: a Pricing link first among the legal links, in their style, honouring
+    site_url (the site's origin when D is served from another; the export leaves links relative)."""
+    from saas.templating import templates
+
+    foot = plus[plus.index('<footer class="d-foot">'):]
+    links = re.findall(r'<a href="([^"]+)" data-track="(d-footer-[a-z]+)">([^<]+)</a>', foot)
+    assert links[0] == ("/pricing", "d-footer-pricing", "Pricing")
+    assert [t for _h, t, _x in links] == ["d-footer-pricing", "d-footer-privacy", "d-footer-terms", "d-footer-refunds",
+                                          "d-footer-cookies"]
+    assert 'aria-label="Pricing and legal"' in foot
+    css = CSS_D.read_text(encoding="utf-8")
+    assert re.search(r"\.d-foot__legal a \{", css), "every footer link takes the legal links' style"
+    page = templates.env.get_template("redesign/d.html").render(_ctx(launch_mode="waitlist", google_only=False,
+                                                                     site_url="https://site.example"))
+    foot = page[page.index('<footer class="d-foot">'):]
+    for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
+        assert f'href="https://site.example/{path}"' in foot, path
+
+
 def test_csp_clean_tracked_and_branded(plus):
     scripts = re.findall(r"<script\b([^>]*)>", plus)
     assert scripts and all('src="' in s for s in scripts), "no inline scripts"
