@@ -12,14 +12,15 @@ import { join } from "node:path";
 
 import { APP_ORIGIN, isAppPath, isMachinePath, routePath } from "../functions/_lib/app.js";
 import { scriptRead } from "../functions/_lib/admin.js";
-import { ADMIN_PASSWORD, PUBLIC_DIR, REPO, SITE, makeSite } from "./site-helpers.mjs";
+import { ADMIN_ON, ADMIN_PASSWORD, PUBLIC_DIR, REPO, SITE, makeSite } from "./site-helpers.mjs";
 import sitePages from "../../saas/web/site_pages.json" with { type: "json" };
 
 const BROWSER = { Accept: "text/html,application/xhtml+xml", "CF-Connecting-IP": "203.0.113.7" };
 let mf;
 const get = (path, init = {}) => mf.dispatchFetch(`${SITE}${path}`, { redirect: "manual", ...init, headers: { ...BROWSER, ...(init.headers || {}) } });
 
-before(async () => { mf = await makeSite(); });
+// The Basic-auth dashboard is off in production (wrangler.toml); these tests cover it switched on.
+before(async () => { mf = await makeSite({ bindings: ADMIN_ON }); });
 after(async () => { if (mf) await mf.dispose(); });
 
 // ---- the route table ---------------------------------------------------------------------------------
@@ -31,7 +32,7 @@ const APP_PATHS = ["/app", "/app/", "/app/new", "/app/clips/c1/edit", "/login", 
   "/waitlist/confirm/tok", "/%61pp", "//app", "/api/waitlistx"];
 const SITE_PATHS = ["/", "/pricing", "/pricing/", "/privacy/", "/terms/", "/refunds/", "/cookies/", "/waitlist/thanks/",
   "/static/css/base.css", "/static/js/site.js", "/favicon.ico", "/og.png", "/robots.txt", "/sitemap.xml",
-  "/site.webmanifest", "/api/waitlist", "/api/waitlist/", "/api/waitlist/me", "/waitlist-admin", "/waitlist-admin/",
+  "/site.webmanifest", "/api/waitlist", "/api/waitlist/", "/api/waitlist/me", "/api/waitlist/sync", "/waitlist-admin", "/waitlist-admin/",
   "/waitlist-admin/export.csv", "/waitlist%2Dadmin/", "/apple-touch-icon.png", "/application", "/administrator", "/apis",
   "/no-such-page"];
 
@@ -213,7 +214,7 @@ describe("the marketing site on the real runtime", () => {
   // Every deployment also answers on <id>.doomscroller-studio.pages.dev for as long as it exists, outside a
   // Cloudflare Access application on the configured host. None of them may serve the dashboard or the waitlist.
   test("a deployment's own address and branch aliases send everything to the configured address", async (t) => {
-    const hosts = await makeSite({ asSent: true });
+    const hosts = await makeSite({ asSent: true, bindings: ADMIN_ON });
     t.after(() => hosts.dispose());
     for (const [method, url, location] of [
       ["GET", "https://f8f8609a.doomscroller-studio.pages.dev/waitlist-admin/", `${SITE}/waitlist-admin/`],

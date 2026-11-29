@@ -199,6 +199,15 @@ def main() -> int:
         threading.Thread(target=publish_runner.run_forever, args=(pool.stop,), daemon=True,
                          name="saas-publish").start()
         print("[saas] posting runner on (social publishing)", flush=True)
+    from saas.waitlist import edge_sync
+
+    if not args.no_web and edge_sync.configured():
+        # The website's waitlist comes into the admin panel by itself (saas/waitlist/edge_sync.py).
+        threading.Thread(target=edge_sync.run_forever, args=(pool.stop,), daemon=True, name="saas-waitlist-sync").start()
+        print(f"[saas] syncing the website waitlist into the admin panel every {int(edge_sync.interval())}s", flush=True)
+    elif not args.no_web:
+        print("[saas] website waitlist sync is off (set SAAS_WAITLIST_SYNC_URL and SAAS_WAITLIST_SYNC_TOKEN; "
+              "scripts/waitlist_sync_setup.ps1 does both)", flush=True)
     try:
         if args.no_web:
             while True:
