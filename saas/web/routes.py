@@ -335,8 +335,10 @@ def site_url() -> str:
 
 
 # The marketing site's own pages. The app still renders them (local development, and the edge redirects them away
-# from the app's origin), but when the site has its own origin they belong there.
-MARKETING_PATHS = frozenset({"/", "/pricing", "/waitlist/thanks", *(f"/{slug}" for slug in LEGAL)})
+# from the app's origin), but when the site has its own origin they belong there. One list, shared with the edge
+# and checked against the export and the routes: site_pages.json.
+SITE_PAGES_FILE = Path(__file__).with_name("site_pages.json")
+MARKETING_PATHS = frozenset(json.loads(SITE_PAGES_FILE.read_text(encoding="utf-8"))["pages"])
 
 
 def _base_context(request: Request, **extra: Any) -> dict:

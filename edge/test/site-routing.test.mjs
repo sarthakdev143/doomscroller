@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { APP_ORIGIN, isAppPath, isMachinePath, routePath } from "../functions/_lib/app.js";
 import { ADMIN_PASSWORD, PUBLIC_DIR, REPO, SITE, makeSite } from "./site-helpers.mjs";
+import sitePages from "../../saas/web/site_pages.json" with { type: "json" };
 
 const BROWSER = { Accept: "text/html,application/xhtml+xml", "CF-Connecting-IP": "203.0.113.7" };
 let mf;
@@ -62,8 +63,8 @@ describe("route table", () => {
   const PY = [join(REPO, ".venv-saas", "Scripts", "python.exe"), join(REPO, ".venv-saas", "bin", "python")].find(existsSync);
   test("every route of saas.main:app is an app path here or deliberately the site's", { skip: PY ? false : "no .venv-saas in the repo" }, () => {
     const STATIC_ON_PURPOSE = new Set([
-      "/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies", "/waitlist/thanks", "/favicon.ico", "/site.webmanifest",
-      "/robots.txt", "/sitemap.xml", "/og.png",   // the marketing site, exported to public/ by scripts/saas_export_static.py
+      ...sitePages.pages,   // the marketing site's pages (saas/web/site_pages.json), exported to public/
+      "/favicon.ico", "/site.webmanifest", "/robots.txt", "/sitemap.xml", "/og.png",   // and its files
       "/static",            // the site's own CSS/JS/fonts (the app's pages load theirs from the app origin)
       "/styleguide",        // a design reference page for local work, not part of the product
       "/api/waitlist", "/api/waitlist/me",  // the live waitlist is this project's Functions + D1

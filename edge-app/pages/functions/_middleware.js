@@ -26,14 +26,16 @@
 import { unavailable } from "../../src/pages.js";
 import { routePath } from "../../src/paths.js";
 import { APP_ORIGIN } from "../../src/origin.js";
+import sitePages from "../../../saas/web/site_pages.json" with { type: "json" };
 
 const ORIGIN = new URL(APP_ORIGIN);
 
 // The marketing site's own pages. The laptop's app still renders copies of them, and runs a waitlist of its own that
 // is not the live one (D1, on the site), but they belong to the site: a browser asking for one here is sent to the
 // same path and query there, and the app's waitlist API is closed here. The mirror image of the site sending app
-// paths here (edge/functions/_lib/app.js). Everything else, robots.txt included, is the app's.
-const SITE_PAGES = new Set(["/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies", "/waitlist/thanks"]);
+// paths here (edge/functions/_lib/app.js). Everything else, robots.txt included, is the app's. The list is the one in
+// saas/web/site_pages.json, which the app and the export's tests read too.
+const SITE_PAGES = new Set(sitePages.pages);
 const SITE_API = "/api/waitlist";
 
 function siteOrigin(env) {

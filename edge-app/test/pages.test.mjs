@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { APP_ORIGIN as CONFIGURED_ORIGIN, APP_PAGES_PROJECT } from "../src/origin.js";
 import { APP_ORIGIN, BMC_SECRET, EDGE_SECRET, REPO, RELAY_TOKEN, SITE_ORIGIN, makeAppSite } from "./pages-helpers.mjs";
+import sitePages from "../../saas/web/site_pages.json" with { type: "json" };
 
 const PUBLIC = APP_ORIGIN;
 
@@ -94,7 +95,10 @@ describe("the app origin proxies the app's paths", () => {
 
   test("the marketing site's own pages are sent there (302, path and query kept); its waitlist API is closed here", async () => {
     laptop.requests.length = 0;
-    for (const p of ["/", "/pricing", "/pricing/", "/privacy?x=1", "/terms", "/refunds", "/cookies", "/waitlist/thanks?code=AB12"]) {
+    // Every page in the one list (saas/web/site_pages.json), plus a trailing slash and a query.
+    const pages = [...sitePages.pages, "/pricing/", "/privacy?x=1", "/waitlist/thanks?code=AB12"];
+    assert.ok(sitePages.pages.includes("/") && sitePages.pages.includes("/pricing"));
+    for (const p of pages) {
       for (const method of ["GET", "HEAD"]) {
         const res = await get(p, { method });
         assert.equal(res.status, 302, `${method} ${p}`);

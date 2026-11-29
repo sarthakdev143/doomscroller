@@ -48,6 +48,34 @@ def test_this_origin_advertises_nothing_to_search_engines(client, split):
     assert client.get("/sitemap.xml").status_code == 404
 
 
+def test_one_list_of_site_pages_matches_the_export_and_the_routes():
+    """saas/web/site_pages.json is the one list of the marketing site's pages. The app (MARKETING_PATHS) and the app
+    origin's edge Function read it; the export's PAGES and the app's routes are checked against it here, so a page
+    added in one place and not the others fails."""
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    from fastapi.routing import APIRoute
+
+    from saas.main import app
+    from saas.web import routes
+
+    root = Path(__file__).resolve().parents[2]
+    pages = json.loads((root / "saas" / "web" / "site_pages.json").read_text(encoding="utf-8"))["pages"]
+    assert len(pages) == len(set(pages)) and routes.MARKETING_PATHS == frozenset(pages)
+
+    spec = importlib.util.spec_from_file_location("saas_export_static", root / "scripts" / "saas_export_static.py")
+    exporter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exporter)
+    exported = {path.rstrip("/") or "/" for _template, _file, path in exporter.PAGES if path != "/404"}
+    assert exported == set(pages), "scripts/saas_export_static.py PAGES and saas/web/site_pages.json differ"
+
+    gets = {r.path for r in app.routes if isinstance(r, APIRoute) and "GET" in r.methods}
+    assert set(pages) <= gets, sorted(set(pages) - gets)  # every listed page is one the app really renders
+    assert {f"/{slug}" for slug in routes.LEGAL} <= set(pages)  # every legal page is in the list
+
+
 def test_unset_everything_stays_as_it_was(client):
     from saas.config import settings
 
