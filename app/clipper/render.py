@@ -30,7 +30,7 @@ from .media import MediaError, MediaInfo, probe, read_ffmpeg, run_ffmpeg
 from .moments import Moment
 from .sfx import IMPACT, MEME_STING_GAIN, POP, RATE, WHOOSH, Cue, build_track, sting as load_sting
 from .signals import Signals
-from .timeline import FPS, Segment, keep_segments, on_grid, output_time, source_time, total_duration
+from .timeline import FPS, TAIL_SEC, Segment, keep_segments, on_grid, output_time, source_time, total_duration
 from .transcribe import Word
 
 log = logging.getLogger(__name__)
@@ -85,6 +85,9 @@ _CUT_WIDTH, _CUT_HEIGHT = 64, 36
 # the window's median difference: a hard cut, not motion inside a shot.
 _HOLD_CUT_DIFF = 22.0
 _HOLD_CUT_RATIO = 3.0
+# How far before its own end a last segment may be shortened for a stop: its tail after the last word (TAIL_SEC) and a
+# frame of rounding. Never further, or a visual clip (no words) would end at its first shot change.
+_HOLD_TAIL_ROOM = TAIL_SEC + 2.0 / FPS
 # The edit's rhythm: how far each beat zooms, how soon the framing must change, and
 # the slow push between changes. The high anchor keeps a head in frame as it grows.
 _ZOOM_LEVELS = (1.0, 1.12, 1.26, 1.06, 1.18)
@@ -454,7 +457,7 @@ def with_end_hold(segments: Sequence[Segment], source_duration: float, stops: Se
         begin, finish = held[-1]
         limit = source_duration if math.isfinite(source_duration) and source_duration > 0 else finish + _END_HOLD
         target = min(finish + _END_HOLD, limit)
-        low = max(begin, floor) if floor is not None and math.isfinite(floor) else begin
+        low = _hold_low(begin, finish, floor)
         stop = min((t for t in stops if math.isfinite(t) and t > low), default=None)
         if stop is not None and stop < target:
             # The frame before the stop: frames before `end` are kept, and the one at the stop is the next shot's.
@@ -463,6 +466,13 @@ def with_end_hold(segments: Sequence[Segment], source_duration: float, stops: Se
             end = on_grid(target)
         held[-1] = (begin, max(begin, end))
     return held
+
+
+def _hold_low(begin: float, finish: float, floor: Optional[float]) -> float:
+    """Where the held ending's stops may start: after the last kept word, and never earlier than the last segment's
+    own tail (without a word, its end). A stop earlier than that is part of the clip, not after it."""
+    low = finish if floor is None or not math.isfinite(floor) else floor
+    return max(begin, low, finish - _HOLD_TAIL_ROOM)
 
 
 def _cut_after(source: str, start: float, end: float) -> Optional[float]:
@@ -507,7 +517,7 @@ def hold_stops(source: str, segments: Sequence[Segment], words: Sequence[Word],
     if not segments:
         return []
     begin, finish = segments[-1]
-    low = max(begin, floor) if floor is not None and math.isfinite(floor) else begin
+    low = _hold_low(begin, finish, floor)
     stops = [min((w.start for w in words if math.isfinite(w.start) and w.start > low + 1e-3), default=math.inf)]
     cut = _cut_after(source, low, finish + _END_HOLD)
     if cut is not None:

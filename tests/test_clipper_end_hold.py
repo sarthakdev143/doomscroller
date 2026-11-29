@@ -91,3 +91,23 @@ def test_a_failed_scan_never_stops_the_render(monkeypatch):
 
     monkeypatch.setattr(render, "read_ffmpeg", boom)
     assert render._cut_after("missing.mp4", 1.0, 1.5) is None
+
+
+def test_a_clip_without_words_is_never_cut_at_its_first_shot_change(monkeypatch):
+    """A visual clip has no last word: the scan starts at the segment's own end, and an earlier cut is the clip's."""
+    seen = {}
+
+    def fake_cut(source, start, end):
+        seen["window"] = (start, end)
+        return None
+
+    monkeypatch.setattr(render, "_cut_after", fake_cut)
+    assert render.hold_stops("x.mp4", [(5.0, 25.0)], [], floor=None) == []
+    assert seen["window"][0] >= 25.0 - render._HOLD_TAIL_ROOM
+    held = render.with_end_hold([(5.0, 25.0)], 100.0, stops=[7.97], floor=None)
+    assert held[0][1] >= 25.0, "a cut inside the clip never shortens it"
+
+
+def test_an_early_last_word_never_shortens_the_clip():
+    held = render.with_end_hold([(5.0, 25.0)], 100.0, stops=[12.0], floor=10.0)
+    assert held[0][1] == pytest.approx(25.0 + render._END_HOLD, abs=1 / FPS)

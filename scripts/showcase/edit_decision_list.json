@@ -265,7 +265,8 @@
         "run 46239455423 (2026-11-29): decrypted and verified; the language gate heard en, en, en (one stream, eng); the rebuild refused the cut at 720.84 (a 2.3 dB dip under loud music, inside a 0.96 s transcript gap). That edge now keeps its transcript position (no_snap); the other five snapped with 5.8-18.3 dB dips.",
         "run 46239703747 (2026-11-29): the rebuild refused 1132.2 (a 3.5 dB dip inside a 5 s music-only gap); it keeps its transcript position too. The four snapped edges dip 5.8-16.0 dB.",
         "run 46239937891 (2026-11-29, pipeline before 7fe4174): 4 clips for 8 asked. Kept clip_03_473_518 'Mechanical Bull Ride Wins $10,000'. Rejected clip_01_51_90 (ends on the Gemini product placement, mis-captioned 'Jim and I', a topic change after the payoff), clip_04_264_296 (ends mid-sentence on 'It', spans the Starbucks join, title says Grand Canyon but it shows the stadium arrival); clip_02_302_337 is marginal (18.9 s of set-up with no payoff). Re-cut on the merged pipeline with the Gemini placement cut and the window extended to Monica's injury (11.6 min).",
-        "run 46242384501 (2026-11-29, merged pipeline 7fe4174, window 695.4 s): 6 clips for 8 asked; kept 2 (with run 46239937891's bull ride: 3 kept). Snapped cuts pinned; on_push skip."
+        "run 46242384501 (2026-11-29, merged pipeline 7fe4174, window 695.4 s): 6 clips for 8 asked; kept 2 (with run 46239937891's bull ride: 3 kept). Snapped cuts pinned; on_push skip.",
+        "2026-11-29: the bull ride was dropped (captions unverifiable); the grocery and shipping Shorts ship with mrbeast_6c_b's trooper Short"
       ],
       "kept": [
         {
@@ -287,10 +288,9 @@
           "title": "Eating 10,000 Calories for a $10,000 Reward",
           "seconds": 36.2,
           "why": "set-up ('You can only have this $10,000 if you eat 10,000 calories'), the eating, the final bite and '$10,000!'; whole sentences; captions on the word in all 8 grabs; faces framed; no black or flash frames; the calorie counter on screen is the source's own graphic. It is deck 0 of the film stills",
-          "faults": [
-            "caption 'I'm having a smoothie is about 5,000 calories' (about 12.7 s) where the owner's transcript and run 46239937891's Whisper both have 'I can make a smoothie, it's about 5,000 calories'",
-            "the last ~2.5 s hold a frozen frame of the next scene (the Lambo driving): the pipeline's 0.45 s end-hold ran past the working-copy join at 84.635 (the Gemini cut). No speech in it (measured: -15.9 dB music through the hold, then the ending sting and silence). The judge's join check compares word times, so it missed this"
-          ]
+          "faults": [],
+          "status": "shipped (re-rendered)",
+          "fixed": "re-rendered through app.clipper.editor in refine run 46256324015 with the held-ending fix and the caption edits 'I'm having' -> 'I can make', 'is' -> \"it's\" (evidence run 46255363549); its last frame is now its own shot. Shipped as short-mb_clip_01_42_84 (the hero, deck 0)"
         },
         {
           "run": "46242384501",
@@ -298,7 +298,9 @@
           "title": "Shipping the Lamborghini to China",
           "seconds": 24.8,
           "why": "a complete beat from 'the challenge of driving across America has finally come to a close' to 'I'm excited to see China.'; card 'LAMBO TO CHINA' is said; captions match the owner's transcript word for word (only 'All right' / 'Alright'); captions in sync in all 8 grabs; faces framed; no black or flash frames. The one clean keep; deck 1 of the film stills",
-          "faults": []
+          "faults": [],
+          "status": "shipped",
+          "fixed": "evidence run 46255363549: clean as cut. Its render predates the hold fix but ends 0.08 s after its last caption, with no cut there"
         }
       ],
       "rejected": [
@@ -395,6 +397,34 @@
       "run_history": [
         "run 46256088062 (2026-11-29): the language gate passed (en x3); the rebuild refused the end at 1034.1 (music-only transcript gap, no dip); no AI call was made. That edge now keeps its transcript position",
         "run 46256781695 (2026-11-29): 4 clips. Candidate: clip_04_126_152 'Getting Pulled Over in a Lamborghini' (24.1 s), pending a second opinion on its captions; clip_01 (baseball payoff) drifts into the next leg; clip_02 and clip_03 (baseball set-up) carry 'a couple of deaths' for 'dents' and end without a payoff"
+      ],
+      "kept": [
+        {
+          "run": "46256781695",
+          "clip": "clip_04_126_152",
+          "title": "Getting Pulled Over in a Lamborghini",
+          "seconds": 24.1,
+          "status": "shipped (re-rendered)",
+          "why": "a self-contained story in clear speech; whole sentences; faces framed; no black or flash frames; its last frame is its own reaction shot",
+          "fixed": "re-rendered in refine run 46260272131 with 'ahead' -> 'ahead and' and 'something.' -> 'so.' (evidence run 46259310082)"
+        }
+      ],
+      "rejected": [
+        {
+          "run": "46256781695",
+          "clip": "clip_01_76_99",
+          "why": "the baseball payoff drifts into the next leg of the trip ('Jim and I think if we go down to Texas ...')"
+        },
+        {
+          "run": "46256781695",
+          "clip": "clip_02_33_49",
+          "why": "set-up with no payoff; caption 'a couple of deaths' for 'dents'"
+        },
+        {
+          "run": "46256781695",
+          "clip": "clip_03_49_72",
+          "why": "set-up with no payoff ('drop another and you get nothing'); brightness jumps at 2.0 and 3.0 s"
+        }
       ]
     }
   }
