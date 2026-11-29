@@ -35,9 +35,7 @@ SETTLED = """() => {
 def screens(seed: dict) -> list[dict]:
     j, clips = seed["jobs"], seed["clips"]
     s = [
-        # signed out: Google-only sign-in (first as a first visit, with the privacy choice still open), the code
-        # step, an ending of the Google round trip, the invite states
-        {"name": "auth-login-first-visit", "path": "/login", "as": "first", "consent": True},
+        # signed out: Google-only sign-in, the code step, an ending of the Google round trip, the invite states
         {"name": "auth-login", "path": "/login", "as": None},
         {"name": "auth-2fa", "path": "/login?mfa=preview-mfa-token&next=/app", "as": None},
         {"name": "auth-error", "path": "/login?error=google_failed", "as": None},
@@ -82,20 +80,13 @@ def screens(seed: dict) -> list[dict]:
         {"name": "app-dashboard-empty", "path": "/app", "as": "fresh"},
         {"name": "app-clips-empty", "path": "/app/clips", "as": "fresh"},
         {"name": "app-new-empty", "path": "/app/new", "as": "fresh"},
-        # the owner's console
+        # the owner's console (first-party analytics are off by default, so its visitor screens are not there)
         {"name": "admin-overview", "path": "/admin", "as": "admin"},
         {"name": "admin-users", "path": "/admin/users", "as": "admin"},
         {"name": "admin-user", "path": f"/admin/users/{seed['admin_user']}", "as": "admin"},
         {"name": "admin-waitlist", "path": "/admin/waitlist", "as": "admin"},
         {"name": "admin-security", "path": "/admin/security", "as": "admin"},
         {"name": "admin-audit", "path": "/admin/audit", "as": "admin"},
-        {"name": "admin-visitors", "path": "/admin/visitors", "as": "admin"},
-        {"name": "admin-live", "path": "/admin/live", "as": "admin", "settle": False},
-        {"name": "admin-funnel", "path": "/admin/funnel", "as": "admin"},
-        {"name": "admin-pages", "path": "/admin/pages", "as": "admin"},
-        {"name": "admin-page", "path": "/admin/pages/view?path=/login", "as": "admin"},
-        {"name": "admin-sources", "path": "/admin/sources", "as": "admin"},
-        {"name": "admin-visitor", "path": "/admin/visitors", "as": "admin", "follow": "main a[href^='/admin/visitors/']"},
         # the doors: the admin as a customer sees it, and the public waitlist link with a bad token
         {"name": "admin-denied", "path": "/admin", "as": "main"},
         {"name": "waitlist-confirm", "path": "/waitlist/confirm/not-a-real-token", "as": None},
@@ -106,46 +97,10 @@ def screens(seed: dict) -> list[dict]:
     return s
 
 
-AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 "
-    "Mobile/15E148 Safari/604.1",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
-]
-VISITS = [
-    ["/?utm_source=youtube&utm_medium=video", "/pricing", "/login"],
-    ["/?utm_source=hn", "/pricing"],
-    ["/", "/privacy"],
-]
-
-
-def warm_tracker(pw, base: str) -> None:
-    """A few visits through the tracker's own API (as tests/saas/test_admin_panel.py does), so the admin's
-    visitor, page and source screens have rows to show. Headless Chrome's own visits are flagged as automation."""
-    now = time.time() * 1000
-    for i, (agent, pages) in enumerate(zip(AGENTS, VISITS)):
-        req = pw.request.new_context(base_url=base, extra_http_headers={"Origin": base, "User-Agent": agent})
-        try:
-            req.get("/api/t/config")
-            req.post("/api/consent", data=json.dumps({"choice": "granted"}), headers={"Content-Type": "application/json"})
-            for j, url in enumerate(pages):
-                pv = "p_" + (f"{i}{j}" * 12)[:24]
-                events = [{"t": "pageview"}, {"t": "dwell", "n": "hero", "v": 12000 + 9000 * j},
-                          {"t": "click", "n": "cta-join", "x": 0.42, "y": 0.31}, {"t": "imp", "n": "cta-join"}]
-                req.post("/api/t", data=json.dumps({"v": 1, "pv": pv, "now": now - 60000 * (len(pages) - j), "url": url,
-                                                    "layout": [{"n": "hero", "t": 0, "h": 0.4}], "e": events}),
-                         headers={"Content-Type": "application/json"})
-        except PlaywrightError as exc:
-            print(f"[warm] {exc}".splitlines()[0])
-        finally:
-            req.dispose()
-
-
 def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     report: dict = {"screens": []}
     with sync_playwright() as pw:
-        warm_tracker(pw, base)
         browser = pw.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required"])
         for kind, opts in VIEWPORTS.items():
             if only and kind != only:
