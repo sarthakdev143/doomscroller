@@ -332,19 +332,51 @@ encrypted size, and the cut runs again from there.
 
 ### The working window (original seconds)
 
-The video runs 50 minutes, so the working copy is a 9-minute window (539 s before snapping): the $100,000 briefcase
-run across the USA, chosen from the owner's own transcript (never committed). Each cut snaps to the quietest moment
-within 0.35 s, as for Source 3.
+The video runs 50 minutes, so the working copy is an 11.6-minute window (695.39 s): the $100,000 briefcase run across
+the USA and Monica's injury, chosen from the owner's own transcript (never committed). The cut points were snapped to
+the quietest moment within 0.35 s on the runner (run 46242384501) and are now pinned as literal numbers; two that sit
+in the middle of transcript gaps under loud music (720.84, and the first window's 1132.2) kept their positions.
 
 | Original | Treatment | Why |
 |---|---|---|
-| 0-507.9 | not used | the Europe leg; the opening teaser ("... at the end of this video"); the Beast Games season 3 date plug (373-379) |
-| 507.9-720.84 | kept | Jimmy's offer, the grocery store 10,000-calorie challenge, the couple's talk, the drive to Chicago |
-| 720.84-793.0 | cut | the Starbucks scene: a brand integration with a sponsor read (its Cannonball drink, "order from Starbucks right now") |
-| 793.0-845.75 | kept | the ring store and the practice proposal (the jeweller is named once, in passing) |
-| 845.75-858.62 | cut | the return to Starbucks ("Your shift is over") |
-| 858.62-1132.2 | kept | the stadium baseball catch, the state trooper stop, the Texas bull ride |
-| 1132.2-2979.09 | not used | the rest of the trip, the MrBeast Lab toys ad (2546-2553), the Whatnot ad (2681-2701) and the proposal finale |
+| 0-507.77 | not used | the Europe leg; the opening teaser ("... at the end of this video"); the Beast Games season 3 date plug (373-379) |
+| 507.77-592.405 | kept | Jimmy's offer and the grocery store 10,000-calorie challenge, to its "$10,000." |
+| 592.405-602.31 | cut | "take a picture of the map and throw it into Gemini and ask it to plot a short route" and the answer: a product placement for Google's Gemini |
+| 602.31-720.84 | kept | the couple's talk in the car, the drive to Chicago |
+| 720.84-792.935 | cut | the Starbucks scene: a brand integration with a sponsor read (its Cannonball drink, "order from Starbucks right now") |
+| 792.935-845.705 | kept | the ring store and the practice proposal (the jeweller is named once, in passing) |
+| 845.705-858.925 | cut | the return to Starbucks ("Your shift is over") |
+| 858.925-1253.195 | kept | the stadium baseball catch, the state trooper stop, the Texas bull ride, Las Vegas, Santa Monica, shipping the car to China, Monica's broken fibula |
+| 1253.195-1262.14 | cut | "Well, I did say at the start of the video that ..." (a line about the long video) |
+| 1262.14-1307.325 | kept | "And I think we should probably give them space ..." to "I'll pretend like I am." |
+| 1307.325-2979.09 | not used | the rest of the trip, the MrBeast Lab toys ad (2546-2553), the Whatnot ad (2681-2701) and the proposal finale |
+
+Cut options: 8 clips asked, at most 45 s, memes, music and B-roll off, no watermark, caption detector overridden (it
+said False on both runs, so the override changed nothing). The language gate heard English in all three samples.
+
+### mrbeast_6c: cut results
+
+Two cuts: run 46239937891 (the pipeline before the 7fe4174 fixes, the first 9-minute window) gave 4 clips, run
+46242384501 (merged pipeline, the window above, `CLIP_AI_API_VISION_EFFORT=none`) gave 6. Every clip was judged from
+the judge's contact sheet, caption grabs, first and last seconds, beat grabs, sentence checks and black/flash scan.
+
+| Clip | Title | Decision | Why |
+|---|---|---|---|
+| 46239937891 `clip_03_473_518` | Mechanical Bull Ride Wins $10,000 | **Keep** (39.1 s) | the whole arc: the bull, "survive 10 seconds to win 10 grand", the countdown, the ride, the $10,000; whole sentences; captions on the spoken word; faces framed; no black or flash frames |
+| 46242384501 `clip_01_42_84` | Eating 10,000 Calories for a $10,000 Reward | **Keep** (36.2 s) | set-up, eating, final bite, "$10,000!"; whole sentences; captions in sync; faces framed; the calorie counter is the source's own graphic |
+| 46242384501 `clip_04_579_610` | Shipping the Lamborghini to China | **Keep** (24.8 s) | from "the challenge of driving across America has finally come to a close" to "I'm excited to see China."; card LAMBO TO CHINA is said; captions in sync; faces framed |
+| 46239937891 `clip_01_51_90` | Eating 10,000 Calories ... | Reject | ends on the Gemini placement (captioned "Jim and I"), a topic change after the payoff |
+| 46239937891 `clip_02_302_337` | Catching Baseballs ... | Reject | set-up with no payoff; caption "a couple dits" for "dents" |
+| 46239937891 `clip_04_264_296` | Grand Canyon Arrival ... | Reject | ends mid-sentence on "It"; spans the Starbucks join; the title does not match the clip |
+| 46242384501 `clip_02_292_327` | Baseball Catch Challenge ... | Reject | mis-captions ("a couple deaths", "I Pull in three hit the ground"); no payoff; brightness jumps at 12.4 and 13.2 s |
+| 46242384501 `clip_03_467_482` | Mechanical Bull 10-Second ... | Reject | set-up only; the first run's bull clip has the whole arc |
+| 46242384501 `clip_05_615_631` | Injury Halts the Road Trip | Reject | caption "lead this challenge" where she says "leave"; a contestant crying in a hospital bed is the wrong tone for a product page |
+| 46242384501 `clip_06_0_25` | Map to $100,000 Across the USA | Reject | "that plane" has no antecedent (the edit dropped its introduction); set-up only |
+
+The kept Shorts are in the owner's `content/site-previews/D/mrbeast-shorts/` (never committed). Every clip's captions
+come from Groq's Whisper; the three kept ones were read word by word against the grabs, but a full listen is still the
+owner's (open item). Background brand signage (stadium boards, the Cardinals' uniforms) and other people (contestants,
+a state trooper, rodeo staff) appear as they do in MrBeast's video; the permission is for his video as published.
 
 ## Open items
 
