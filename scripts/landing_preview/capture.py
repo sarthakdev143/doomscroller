@@ -168,25 +168,29 @@ class Recorder:
             self.frame()
 
 
-def scroll_for(page, p: float) -> float:
-    """Scroll position for story progress p (0..1), as static/js/d/story.js measures it."""
-    return page.evaluate(
-        f"""(() => {{ const s = document.querySelector('[data-d-story]'); const r = s.getBoundingClientRect();
-        const top = r.top + window.scrollY; return top + {p} * Math.max(1, s.offsetHeight - window.innerHeight); }})()""")
+def timeline(page) -> dict:
+    """Where everything is, in scroll positions, as the page itself measured it (window.__d.timeline())."""
+    return page.evaluate("window.__d.timeline()")
+
+
+def beat_y(page, a: int, b: int, t: float) -> float:
+    """A scroll position between two points of the opening's map (static/js/d/story.js storyMap): t of the way from
+    point a to point b. Point 0 is scene 1's rest; 2-3 scene 2's; 3-4 the blades; 4-6 the parting and the decks; 6-7
+    scene 3's rest."""
+    m = timeline(page)["story"]["map"]
+    return m[a][0] + (m[b][0] - m[a][0]) * t
 
 
 def pin_y(page, n: int, q: float) -> float:
-    """Scroll position for progress q (0..1) through pinned scene n, as static/js/d/scenes.js measures it."""
-    return page.evaluate(
-        f"""(() => {{ const el = document.querySelector('[data-d-pin="{n}"]'); const r = el.getBoundingClientRect();
-        return r.top + window.scrollY + {q} * Math.max(1, el.offsetHeight - window.innerHeight); }})()""")
+    """Scroll position for progress q (0..1) through pinned scene n (its pinned stretch, as scenes.js measures it)."""
+    p = timeline(page)["pins"][str(n)]
+    return p["start"] + q * (p["end"] - p["start"])
 
 
 def plus_y(page, sid: str, q: float) -> float:
-    """Scroll position for progress q (0..1) through one of D's optional screens, as static/js/d/plus.js measures it."""
-    return page.evaluate(
-        f"""(() => {{ const el = document.querySelector('[data-d-plus="{sid}"]'); const r = el.getBoundingClientRect();
-        return r.top + window.scrollY + {q} * Math.max(1, el.offsetHeight - window.innerHeight); }})()""")
+    """Scroll position for progress q (0..1) through one of D's optional screens' pinned stretch."""
+    p = timeline(page)["plus"][sid]
+    return p["start"] + q * (p["end"] - p["start"])
 
 
 def has(page, selector: str) -> bool:
@@ -333,7 +337,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
                 rec.still(f"{kind}-3-light", stills_dir)
 
     # 2. along the strip to scene 2, rest there
-    rec.scroll_to(scroll_for(page, 0.36), 3.4)
+    rec.scroll_to(beat_y(page, 2, 3, 0.45), 3.4)
     rec.hold(1.6)
     rec.still(f"{kind}-4-scene2", stills_dir)
     rec.hold(1.4)
@@ -350,24 +354,24 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     rec.hold(1.4)
 
     # 3. the cut, to scene 3
-    rec.scroll_to(scroll_for(page, 0.515), 3.0)  # the last blade, once line 3 has risen
+    rec.scroll_to(beat_y(page, 3, 4, 0.55), 3.0)  # the blades falling
     rec.still(f"{kind}-6-blade", stills_dir)
-    rec.scroll_to(scroll_for(page, 0.72), 3.4)
+    rec.scroll_to(beat_y(page, 5, 6, 0.5), 3.4)
     rec.still(f"{kind}-7-gather", stills_dir)
-    rec.scroll_to(scroll_for(page, 0.95), 2.8)
+    rec.scroll_to(beat_y(page, 6, 7, 0.55), 2.8)
     rec.hold(2.0)
     rec.still(f"{kind}-8-scene3", stills_dir)
     rec.hold(1.2)
 
     # scroll back: the strip re-joins; then forward again
-    rec.scroll_to(scroll_for(page, 0.46), 3.0)
+    rec.scroll_to(beat_y(page, 3, 4, 0.2), 3.0)
     rec.still(f"{kind}-9-rejoin", stills_dir)
-    rec.scroll_to(scroll_for(page, 1.0), 2.6)
+    rec.scroll_to(beat_y(page, 6, 7, 1.0), 2.6)
     rec.hold(0.8)
 
     hand = Hand(page, cdp, rec, phone)
     # 4. the left deck becomes the Short, and grows into the stage
-    rec.scroll_to(pin_y(page, 4, 0.13), 1.8)  # scene 4 starts where the film's last rest ends
+    rec.scroll_to(pin_y(page, 4, 0.14), 1.8)  # scene 4 starts where the film's last rest ends
     rec.still(f"{kind}-11-handoff", stills_dir)
     rec.scroll_to(pin_y(page, 4, 0.55), 2.2)
     rec.hold(2.0)
@@ -382,14 +386,15 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
               still=lambda: rec.still(f"{kind}-14-scrub", stills_dir))
     rec.hold(1.6)
 
-    # a stop between two beats: after a moment the page glides onto the nearest rest (scene 5's)
-    mid = (pin_y(page, 4, 0.9) + pin_y(page, 5, 0.12)) / 2
+    # a stop between two screens: the page stays exactly where the hand left it (nothing scrolls it by itself)
+    mid = (pin_y(page, 4, 1.0) + pin_y(page, 5, 0.0)) / 2
     rec.scroll_to(mid, 1.8)
     stop = page.evaluate("window.scrollY")
     rec.still(f"{kind}-15-between", stills_dir)
     rec.hold(2.6)
     settle = {"stopped_at": round(stop), "after_2_6s": round(page.evaluate("window.scrollY")),
-              "scene5_rest_from": round(pin_y(page, 5, 0.12)), "scene4_rest_to": round(pin_y(page, 4, 0.9))}
+              "moved_by_itself": abs(page.evaluate("window.scrollY") - stop) > 2}
+    rec.scroll_to(pin_y(page, 5, 0.04), 1.6)
 
     # 5. the shelf: drag it, then let the scroll carry it
     rec.hold(0.6)
@@ -482,8 +487,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     state = rec.state()
     csp = page.evaluate("window.__csp")
     errors.extend(f"{kind} csp: {c}" for c in csp)
-    stats = page.evaluate("""(() => { const s = window.__d.story; if (!s) return null;
-        return {work: s.stats.work.slice(), drawn: s.stats.frames}; })()""")
+    stats = page.evaluate("window.__d.perf ? window.__d.perf() : null")
     browser.close()
 
     still_frames = frozen_runs(rec.dir, cut_frame, rec.n)
@@ -494,7 +498,7 @@ def record(pw, base: str, out: Path, kind: str, errors: list) -> dict:
                     "-movflags", "+faststart", str(video)], check=True)
     work = (stats or {}).get("work") or [0]
     return {"frames": rec.n, "seconds": round(rec.n / FPS, 1), "video": video.name, "final_state": state,
-            "identical_frames_after_cut": still_frames, "settle_between_beats": settle, "price_after_drag": price,
+            "identical_frames_after_cut": still_frames, "stop_between_screens": settle, "price_after_drag": price,
             "post_times_shown": when, "videos": videos, "package": package, "faq_open": faq,
             "loader_throughput_bytes_per_s": throughput, "critical_bytes": critical, "holds": rec.holds,
             "stills": rec.stills,
@@ -524,7 +528,7 @@ def measure(pw, base: str, kind: str, errors: list, args=None, headless: bool = 
     # so the browser would otherwise keep counting the lines that appear later)
     lcp_before_scroll = page.evaluate("window.__lcps.slice()")
     gl = page.evaluate(RENDERER)
-    page.evaluate("window.__d.story.stats.intervals.length = 0; window.__d.story.stats.work.length = 0;")
+    page.evaluate("window.__d.perf(true)")
     page.evaluate("""() => { window.__iv = []; let last = 0;
         const f = (t) => { if (last) window.__iv.push(t - last); last = t; requestAnimationFrame(f); };
         requestAnimationFrame(f); }""")
@@ -533,12 +537,13 @@ def measure(pw, base: str, kind: str, errors: list, args=None, headless: bool = 
         const go = (t) => { const k = Math.min(1, (t - t0) / T); scrollTo(0, end * (0.5 - 0.5 * Math.cos(Math.PI * k)));
           if (k < 1) requestAnimationFrame(go); else setTimeout(done, 600); };
         requestAnimationFrame(go); })""")
-    data = page.evaluate("""(() => ({
+    data = page.evaluate("""(async () => { const own = await window.__d.perf(); return {
         lcp: window.__lcp, cls: window.__cls, marks: window.__d.marks, bytes: window.__d.bytes,
-        intervals: window.__iv.slice(), work: window.__d.story.stats.work.slice(),
+        intervals: window.__iv.slice(), work: own ? own.work : [], renderer: own ? own.renderer : null,
+        film: own ? own.film : null, quality: own ? own.quality : null,
         resources: performance.getEntriesByType('resource').map(r => [r.name.replace(location.origin, ''), r.encodedBodySize]),
-        canvas: [document.querySelector('[data-d-canvas]').width, document.querySelector('[data-d-canvas]').height],
-        csp: window.__csp }))()""")
+        canvas: own && own.film ? own.film.canvas : null,
+        csp: window.__csp }; })()""")
     browser.close()
     errors.extend(f"{kind} rt csp: {c}" for c in data.pop("csp"))
     iv = sorted(data.pop("intervals") or [16.7])
@@ -654,13 +659,20 @@ OVERLAP = """((sel) => {
       if (cs.overflow !== 'visible' || cs.overflowX !== 'visible' || cs.overflowY !== 'visible') { const p = e.getBoundingClientRect();
         box = {l: Math.max(box.l, p.left), t: Math.max(box.t, p.top), r: Math.min(box.r, p.right), b: Math.min(box.b, p.bottom)}; } }
     return box; };
+  // a header with an opaque background, drawn above the scenes, hides whatever scrolls under it: only what shows below
+  // its bottom edge can touch the name (a header that lets the film through hides nothing)
+  const head = mark.closest('header'); let cover = -Infinity;
+  if (head) { const cs = getComputedStyle(head); const a = cs.backgroundColor.match(/[\\d.]+/g);
+    if (a && (a.length < 4 || Number(a[3]) >= 0.99)) cover = head.getBoundingClientRect().bottom; }
   const hits = [];
   for (const el of document.querySelectorAll(sel)) {
-    if (mark.contains(el) || el.contains(mark) || !shown(el)) continue;
-    const c = clip(el); const w = Math.min(c.r, m.right) - Math.max(c.l, m.left); const h = Math.min(c.b, m.bottom) - Math.max(c.t, m.top);
+    if (mark.contains(el) || el.contains(mark) || (head && head.contains(el)) || !shown(el)) continue;
+    const c = clip(el); c.t = Math.max(c.t, cover); const w = Math.min(c.r, m.right) - Math.max(c.l, m.left); const h = Math.min(c.b, m.bottom) - Math.max(c.t, m.top);
     if (w > 0.5 && h > 0.5) hits.push((el.className && el.className.baseVal === undefined ? String(el.className) : el.tagName).split(' ')[0]);
   }
-  return {mark: [Math.round(m.left), Math.round(m.top), Math.round(m.right), Math.round(m.bottom)], hits};
+  const st = document.querySelector('[data-d-stage]'); const sr = st ? st.getBoundingClientRect() : null;
+  return {mark: [Math.round(m.left), Math.round(m.top), Math.round(m.right), Math.round(m.bottom)], hits,
+          band: cover === -Infinity ? null : Math.round(cover), stageTop: sr && sr.height ? Math.round(sr.top) : null};
 })"""
 
 # A primary call to action in the first screen: a visible link or button that leads to the way in.
@@ -706,6 +718,7 @@ def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, th
     """Real time, real input, the CPU throttled 4x: long tasks and frame intervals over a scroll through the whole
     page (wheel notches on desktop, touch scroll gestures on the phone), plus a Chrome trace of the first 8 seconds."""
     phone = kind == "phone"
+    gesture_failed = False
     browser, page = _page_for(pw, base, kind, errors, args=args)
     try:
         _open(page, base)
@@ -724,10 +737,17 @@ def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, th
         end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
         t0 = time.time()
         w, h = (390, 844) if phone else (1440, 900)
+        stuck = 0
+        last_y = -1
         while time.time() - t0 < 75:
             y = page.evaluate("window.scrollY")
             if y >= end - 4:
                 break
+            stuck = stuck + 1 if abs(y - last_y) < 1 else 0
+            last_y = y
+            if phone and stuck >= 2:
+                phone = False  # touch gestures do not reach this page here: wheel notches instead, and say so
+                gesture_failed = True
             if phone:
                 cdp.send("Input.synthesizeScrollGesture", {"x": w / 2, "y": h * 0.7, "yDistance": -int(h * 0.45),
                                                            "speed": 900, "gestureSourceType": "touch",
@@ -755,7 +775,9 @@ def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, th
     work = own.get("work") or []
     seconds = round(time.time() - t0, 1)
     return {
-        "throttle": f"{throttle}x CPU", "webgl": gl, "input": "touch scroll gestures" if phone else "wheel notches of 100 px",
+        "throttle": f"{throttle}x CPU", "webgl": gl,
+        "input": ("wheel notches of 100 px (touch gestures did not scroll)" if gesture_failed else
+                  "touch scroll gestures" if kind == "phone" else "wheel notches of 100 px"),
         "seconds": seconds, "reached_end": data["y"] >= data["end"] - 8, "scrolled_px": round(data["y"]),
         "long_tasks": {"count": len(lt), "over_50ms": sum(1 for _s, d in lt if d > 50), "total_ms": sum(d for _s, d in lt),
                        "worst_ms": max([d for _s, d in lt] or [0]), "first": lt[:12]},
@@ -837,17 +859,22 @@ def header_check(pw, base: str, errors: list) -> dict:
             end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
             hits = {}
             mark = None
+            band = stage_top = None
             for k in range(41):
                 y = round(end * k / 40)
                 page.evaluate(f"window.scrollTo(0, {y})")
                 page.wait_for_timeout(180)
                 r = page.evaluate(f"{OVERLAP}({json.dumps(SCENE_BOXES)})")
                 mark = mark or r["mark"]
+                band, stage_top = r.get("band"), r.get("stageTop")
+                if band is not None and stage_top is not None and stage_top < band - 0.5:
+                    r["hits"].append("d-stage (under the header)")
                 for name in r["hits"]:
                     hits.setdefault(name, []).append(y)
         finally:
             browser.close()
-        report[f"{w}x{h}"] = {"wordmark": mark, "overlaps": {k: v[:6] for k, v in hits.items()},
+        report[f"{w}x{h}"] = {"wordmark": mark, "header_band_bottom": band, "stage_top": stage_top,
+                              "overlaps": {k: v[:6] for k, v in hits.items()},
                               "overlap_positions": sum(len(v) for v in hits.values()), "hero_cta": cta[:3]}
     report["viewports_with_overlap"] = [k for k, v in report.items() if isinstance(v, dict) and v["overlap_positions"]]
     report["viewports_without_hero_cta"] = [k for k, v in report.items() if isinstance(v, dict) and not v["hero_cta"]]
@@ -883,6 +910,32 @@ def price_sweep(pw, base: str, kind: str, errors: list) -> dict:
             "minutes_label_matches": all(str(r[0]) == r[3] for r in rows)}
 
 
+def legal_stills(pw, base: str, out: Path, errors: list) -> dict:
+    """The legal pages in D's layout: a still of the privacy policy's first screen and of a section further down, on
+    desktop and phone (the consent banner is dismissed first, as a visitor who chose would see it)."""
+    shots = {}
+    stills = out / "stills"
+    stills.mkdir(parents=True, exist_ok=True)
+    for kind in ("desktop", "phone"):
+        browser, page = _page_for(pw, base, kind, errors)
+        try:
+            page.goto(base + "/privacy/", wait_until="load")
+            page.evaluate("""(() => { const b = document.querySelector('[data-consent]');
+                const no = b && b.querySelector('[data-consent-reject], [data-consent-decline], button');
+                if (b && !b.hidden && no) no.click(); })()""")
+            page.wait_for_timeout(600)
+            for name, y in (("top", 0), ("mid", 0.45)):
+                page.evaluate(f"window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * {y})")
+                page.wait_for_timeout(400)
+                path = stills / f"legal-privacy-{kind}-{name}.png"
+                page.screenshot(path=str(path))
+                shots[f"{kind}-{name}"] = path.name
+            shots[f"{kind}-overflow_x"] = page.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+        finally:
+            browser.close()
+    return shots
+
+
 def checks(args, out: Path, errors: list) -> int:
     """--perf: the measurements and checks above, into checks.json (no frame-stepped recording, so minutes, not an
     hour). The verdict lists what failed; the run itself fails only on page errors, so a baseline can be recorded."""
@@ -904,6 +957,10 @@ def checks(args, out: Path, errors: list) -> int:
                 report["header"] = header_check(pw, args.base, errors)
             except Exception as exc:
                 errors.append(f"header failed: {type(exc).__name__}: {exc}")
+            try:
+                report["legal"] = legal_stills(pw, args.base, out, errors)
+            except Exception as exc:
+                errors.append(f"legal stills failed: {type(exc).__name__}: {exc}")
     fails = []
     for kind in kinds:
         p = report.get(kind, {}).get("perf_4x") or {}
@@ -927,6 +984,10 @@ def checks(args, out: Path, errors: list) -> int:
         fails.append(f"header: a scene overlaps the wordmark at {v}")
     for v in hd.get("viewports_without_hero_cta", []):
         fails.append(f"hero: no call to action in the first screen at {v}")
+    lg = report.get("legal") or {}
+    for k in ("desktop", "phone"):
+        if lg.get(f"{k}-overflow_x"):
+            fails.append(f"legal: the privacy page scrolls sideways on {k}")
     report["verdict"] = {"failed": fails, "ok": not fails}
     report["errors"] = errors
     (out / "checks.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

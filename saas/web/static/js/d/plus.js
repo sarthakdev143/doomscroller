@@ -8,7 +8,8 @@
 //   faq   "Before you ask."  Five questions that open on a tap, one at a time.
 //
 // Every movement is written here on the page's tick, never left to a CSS transition: the review recordings step a
-// fake clock, and a transition would run on the real one.
+// fake clock, and a transition would run on the real one. Like every scene, a screen's place in its story is a function
+// of the scroll position it is given (y), and its layout is measured only when the page's layout changes.
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (t) => {
@@ -34,11 +35,11 @@ export class Plus {
       line: el.querySelector("[data-d-pline] .d-line__in"),
       top: 0,
       height: 0,
+      g: null,
     }));
+    this.y = window.scrollY;
     this.pack = this.initPack(document.querySelector("[data-d-pack]"));
     this.faq = this.initFaq(document.querySelector("[data-d-faq]"));
-    this.measure();
-    document.fonts?.ready?.then(() => this.measure()).catch(() => {});
   }
 
   screen(id) {
@@ -46,7 +47,7 @@ export class Plus {
   }
 
   q(sc) {
-    return clamp((window.scrollY - sc.top) / Math.max(1, sc.height - this.s.vh), 0, 1);
+    return sc.g ? this.s.at(sc.g, this.y).q : 0;
   }
 
   // ---- the package -------------------------------------------------------------------------------------------
@@ -400,6 +401,7 @@ export class Plus {
       want: d.open,
       key: "",
       riseKey: "",
+      full: 0, // the answer's height, measured when it opens (never per frame)
     }));
     for (const it of items) {
       // one open at a time is kept here rather than by the browser, so a closing answer can fold away
@@ -431,6 +433,7 @@ export class Plus {
       it.a.style.height = "0px";
       it.el.open = true;
     }
+    if (open) it.full = it.inner.offsetHeight; // once, as it opens
     this.s.lastInput = performance.now();
   }
 
@@ -462,7 +465,7 @@ export class Plus {
         it.inner.style.opacity = "";
         return;
       }
-      it.a.style.height = `${px(it.h * it.inner.offsetHeight)}px`;
+      it.a.style.height = `${px(it.h * (it.full || 0))}px`;
       it.inner.style.transform = `translate3d(0, ${px((1 - it.h) * 36)}%, 0)`;
       it.inner.style.opacity = it.h.toFixed(3);
     });
@@ -470,12 +473,13 @@ export class Plus {
 
   // ---- shared with scenes.js -------------------------------------------------------------------------------------
 
-  measure() {
+  measure(scrollY = window.scrollY) {
     for (const sc of this.screens) {
-      const r = sc.el.getBoundingClientRect();
-      sc.top = r.top + window.scrollY;
-      sc.height = sc.el.offsetHeight;
+      sc.g = this.s.geo(sc.el, scrollY);
+      sc.top = sc.g.top;
+      sc.height = sc.g.height;
     }
+    if (this.faq) for (const it of this.faq.items) if (it.el.open) it.full = it.inner.offsetHeight;
     const pk = this.pack;
     if (!pk || !pk.frame) return;
     // each piece's resting box, untransformed, in the package's own coordinates
@@ -499,44 +503,21 @@ export class Plus {
     pk.mp4Key = "";
   }
 
-  /** Where a stop may rest: the package unpacked, and the questions. */
-  rests() {
-    const vh = this.s.vh;
-    const span = (sc, a, b) => [sc.top + a * (sc.height - vh), sc.top + b * (sc.height - vh)];
-    const out = [];
-    const pack = this.screen("pack");
-    const faq = this.screen("faq");
-    if (pack) out.push(span(pack, 0.42, 0.88));
-    if (faq) out.push(span(faq, 0.08, 0.9));
-    return out;
-  }
-
-  /** A hand is on the package, or it is turning: the page must not glide away under it. */
+  /** A hand is on the package, or it is turning. */
   holding() {
     return !!(this.pack && (this.pack.drag.on || this.pack.flip));
   }
 
   tick(now, y, dt) {
     const s = this.s;
-    const vh = s.vh;
+    this.y = y;
     if (s.filmMode) {
-      // each screen comes up out of the dark and goes back into it before the next, as scenes 4-7 do
+      // each screen scrolls in, holds while pinned, and scrolls away, as scenes 4-7 do
       for (const sc of this.screens) {
-        const q = this.q(sc);
-        if (sc.box) {
-          const arrive = smooth((y - (sc.top - vh * 0.9)) / (vh * 0.8));
-          const k = arrive * (1 - smooth((q - 0.92) / 0.08));
-          const key = k.toFixed(3);
-          if (sc.box.dataset.k !== key) {
-            sc.box.dataset.k = key;
-            sc.box.style.opacity = key;
-            sc.box.style.visibility = k > 0.001 ? "visible" : "hidden";
-          }
-        }
-        if (sc.line) {
-          const enter = clamp((y - (sc.top - vh * 0.35)) / (vh * 0.35), 0, 1);
-          s.mask(sc.line, smooth(enter), smooth((q - 0.9) / 0.1));
-        }
+        if (!sc.g) continue;
+        const st = s.at(sc.g, y);
+        if (sc.box) s.boxIn(sc.box, st);
+        if (sc.line) s.mask(sc.line, smooth((st.a - 0.45) / 0.55), 0);
       }
     }
     if (this.pack) this.tickPack(now, y, dt);
@@ -569,11 +550,9 @@ export class Plus {
       if (sc.box) {
         sc.box.style.opacity = "";
         sc.box.style.visibility = "";
-        delete sc.box.dataset.k;
       }
       if (sc.line) {
         sc.line.style.transform = "";
-        delete sc.line.dataset.y;
         sc.line.parentElement.classList.remove("is-on");
       }
     }

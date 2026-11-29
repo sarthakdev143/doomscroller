@@ -47,8 +47,12 @@ const ws = new WebSocket(await target());
 await new Promise((r) => ws.addEventListener("open", r, { once: true }));
 let id = 0;
 const waiting = new Map();
+const problems = [];
 ws.addEventListener("message", (ev) => {
   const m = JSON.parse(ev.data);
+  if (m.method === "Runtime.exceptionThrown") problems.push("exception: " + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+  if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") problems.push("console: " + m.params.args.map((a) => a.value ?? a.description).join(" "));
+  if (m.method === "Log.entryAdded" && m.params.entry.level === "error") problems.push("log: " + m.params.entry.text);
   if (m.id && waiting.has(m.id)) {
     waiting.get(m.id)(m);
     waiting.delete(m.id);
@@ -72,6 +76,7 @@ const OBSERVE = `window.__lt = []; window.__iv = [];
 try {
   await send("Page.enable");
   await send("Runtime.enable");
+  await send("Log.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
   if (phone) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await send("Page.navigate", { url });
@@ -88,9 +93,11 @@ try {
   if (throttle > 1) await send("Emulation.setCPUThrottlingRate", { rate: throttle });
   await evaluate(OBSERVE);
   await evaluate(`(() => { let last = 0; const f = (t) => { if (last) window.__iv.push(t - last); last = t; requestAnimationFrame(f); };
-    requestAnimationFrame(f); if (window.__d && window.__d.story && window.__d.story.stats) { window.__d.story.stats.work.length = 0; } })()`);
+    requestAnimationFrame(f); if (window.__d && window.__d.story && window.__d.story.stats) { window.__d.story.stats.work.length = 0; }
+    if (window.__d && window.__d.perf) window.__d.perf(true); })()`);
   await sleep(3000); // idle: the film at rest (breathing), no input
   const idle = await evaluate("window.__iv.splice(0).sort((a, b) => a - b)");
+  const snap0 = await evaluate("window.__d && window.__d.snapshot ? JSON.stringify(window.__d.snapshot()) : null");
   const end = await evaluate("document.documentElement.scrollHeight - innerHeight");
   const T = 24000;
   const t0 = Date.now();
@@ -103,8 +110,8 @@ try {
     await sleep(phone ? 16 : 45);
   }
   await sleep(800);
-  const data = await evaluate(`(() => ({ iv: window.__iv.slice(), lt: window.__lt.slice(),
-    work: window.__d && window.__d.story && window.__d.story.stats ? window.__d.story.stats.work.slice() : (window.__d && window.__d.perf ? window.__d.perf() : null),
+  const data = await evaluate(`(async () => ({ iv: window.__iv.slice(), lt: window.__lt.slice(),
+    work: window.__d && window.__d.story && window.__d.story.stats ? window.__d.story.stats.work.slice() : (window.__d && window.__d.perf ? await window.__d.perf() : null),
     y: scrollY, end: document.documentElement.scrollHeight - innerHeight, mem: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null }))()`);
   const iv = data.iv.slice().sort((a, b) => a - b);
   const q = (a, p) => (a.length ? Math.round(a[Math.min(a.length - 1, Math.floor(a.length * p))] * 10) / 10 : null);
@@ -116,7 +123,11 @@ try {
     frames: iv.length, frame_ms: { p50: q(iv, 0.5), p95: q(iv, 0.95), p99: q(iv, 0.99), over20_pct: pct(20), over34_pct: pct(34), over50_pct: pct(50) },
     fps_mean: iv.length ? Math.round((10000 * iv.length) / iv.reduce((s, x) => s + x, 0)) / 10 : null,
     long_tasks: { count: data.lt.length, total_ms: data.lt.reduce((s, x) => s + x[1], 0), worst_ms: Math.max(0, ...data.lt.map((x) => x[1])) },
-    js_ms_per_tick: work ? { p50: q(work, 0.5), p95: q(work, 0.95) } : data.work, js_heap_mb: data.mem,
+    js_ms_per_tick: work ? { p50: q(work, 0.5), p95: q(work, 0.95) } : null, js_heap_mb: data.mem,
+    snapshot_at_rest: snap0 ? JSON.parse(snap0) : null,
+    page_perf: data.work && !Array.isArray(data.work) ? { quality: data.work.quality, renderer: data.work.renderer, film: data.work.film,
+      work: (() => { const w = (data.work.work || []).slice().sort((a, b) => a - b); return { p50: q(w, 0.5), p95: q(w, 0.95), p99: q(w, 0.99), max: w[w.length - 1] }; })() } : null,
+    problems: problems.slice(0, 20),
   }, null, 1));
 } finally {
   ws.close();

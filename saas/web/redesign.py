@@ -77,18 +77,40 @@ def demo_videos(static_dir: Path, asset) -> list[dict] | None:
 SEED_CATALOG = Path(__file__).resolve().parents[1] / "billing" / "seed_catalog.json"
 D_SHORT_SECONDS = 30  # what scene 6 assumes a Short runs: about half a minute (the showcase cuts run 20-27 s)
 D_MAX_MINUTES = 120   # scene 6's slider runs 1-120 minutes of source video (Creator's per-job limit)
+D_START_MINUTES = 20  # where the live page's slider starts: inside the range where both numbers move
 
 
 def d_quote(minutes: int, price: dict) -> dict:
-    """Scene 6's rule (static/js/d/scenes.js computes the same, from the same numbers): as many Shorts of about
-    short_seconds as the source minutes pay for under the charge rule, at most the largest plan's clips per job;
-    credits = max(minutes, N x ceil(finished minutes)); one credit costs per_credit_minor paise."""
-    n, per = int(price["multiplier"]), int(price["short_seconds"])
-    shorts = price["max_clips"] if n <= 0 else math.floor(minutes * 60 / (n * per))
-    shorts = max(1, min(int(price["max_clips"]), shorts))
+    """Scene 6's rule (the frozen approved page's static/js/d/scenes.js quote() computes the same; the live page reads
+    d_quotes' table): as many Shorts of about short_seconds as the source minutes pay for under billing's charge rule,
+    credits = max(minutes, N x ceil(finished minutes)), at most the largest plan's clips per job; one credit costs
+    per_credit_minor paise.
+
+    "As many as the minutes pay for" is the largest count whose finished minutes, rounded UP per job as billing rounds
+    them, still cost no more than the source: N x ceil(shorts x seconds / 60) <= minutes. (It used to be
+    floor(minutes x 60 / (N x seconds)), which skips that rounding: at two minutes in every three it named one Short
+    more than the minutes pay for, and priced the video a credit above its minutes, e.g. 20 minutes as 21 credits.)
+    A video under N minutes still gets one Short, at N credits."""
+    n, per, cap = int(price["multiplier"]), int(price["short_seconds"]), int(price["max_clips"])
+    shorts = 1
+    for k in range(1, cap + 1):
+        if n <= 0 or n * math.ceil(k * per / 60) <= minutes:
+            shorts = k
     credits = max(int(minutes), n * math.ceil(shorts * per / 60))
     amount = credits * price["per_credit_minor"] / 100
     return {"minutes": int(minutes), "shorts": shorts, "credits": credits, "amount": f"{price['symbol']}{amount:,.2f}"}
+
+
+def d_quotes(price: dict) -> dict:
+    """Scene 6's whole range, minute by minute, as the live page shows it: the page reads this table and does no price
+    arithmetic of its own, so what it shows is d_quote, which the tests hold to billing's charge_for. Each row is
+    [minutes, shorts, credits, amount, capped]; capped marks the Shorts count sitting at the most one video gives (the
+    largest plan's clips per job), which the page names so a count that stops rising never reads as a fault."""
+    rows = []
+    for m in range(1, int(price["max_minutes"]) + 1):
+        q = d_quote(m, price)
+        rows.append([m, q["shorts"], q["credits"], q["amount"], q["shorts"] >= int(price["max_clips"])])
+    return {"rows": rows, "cap": int(price["max_clips"])}
 
 
 def d_context(static_dir: Path, asset) -> dict:
@@ -124,6 +146,8 @@ def d_context(static_dir: Path, asset) -> dict:
         "per_minute": f"₹{per_credit / 100:.2f}",
         "price": price,
         "example": d_quote(30, price),
+        "start": d_quote(D_START_MINUTES, price),
+        "quotes": d_quotes(price),
         "free": {"minutes": int(free["free_grant_minutes"]), "shorts": int(free["free_grant_shorts"])},
         "schedule": {"label": rules["label"], "weekday": rules["weekday"], "weekend": rules["weekend"],
                      "model": schedule.MODEL},

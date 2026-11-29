@@ -150,8 +150,11 @@ def test_every_section_and_control_is_tracked(html):
 
 
 def test_the_loader(html):
-    loader = re.search(r'<div class="d-loader"[^>]*>(.*?)</div>\s*<p class="d-corner d-corner--tl', html, re.S)
-    assert loader, "the loader, then the brand corner"
+    # the brand corner is the header's on the live page (d_plus), right after the loader on the approved one
+    loader = re.search(r'<div class="d-loader"[^>]*>(.*?)</div>\s*(?:<p class="d-corner d-corner--tl|\{#|<div class="d-stage")',
+                       html, re.S)
+    assert loader, "the loader"
+    assert re.search(r'<header class="d-head"[^>]*>\s*<p class="d-corner d-corner--tl d-brand">', html), "the corner, in the header"
     tag = re.search(r'<div class="d-loader"[^>]*>', html).group(0)
     for attr in ('role="progressbar"', 'aria-valuemin="0"', 'aria-valuemax="100"', 'aria-valuenow="0"',
                  'aria-label="Loading footage"'):
@@ -220,9 +223,14 @@ def test_credits_sit_with_the_footage(html):
 
 
 def test_the_loader_counts_real_bytes():
+    """The renderer (in its worker) fetches the critical pack with byte progress and posts it; the loader counts it."""
     main = (JS_D / "main.js").read_text(encoding="utf-8")
+    film = (JS_D / "film.js").read_text(encoding="utf-8")
+    stage = (JS_D / "stage.js").read_text(encoding="utf-8")
     frames = (JS_D / "frames.js").read_text(encoding="utf-8")
-    assert "loader.set(n / critical)" in main and "store.packBytes(0)" in main
+    assert "loader.set(n / critical)" in main and "stage.bytes.total" in main
+    assert "store.packBytes(0)" in film and 't: "progress", pack: 0, bytes: n' in film
+    assert 'case "progress":' in stage and "this.onProgress?.(m.bytes, m.total)" in stage
     assert "getReader()" in frames and "onBytes?.(got)" in frames
 
 
@@ -272,18 +280,28 @@ def test_csp_clean_and_vendored_only(html):
 
 
 def test_imports_are_versioned_on_export(site):
-    main = (site / "static" / "js" / "d" / "main.js").read_text(encoding="utf-8")
-    for target in ("./frames.js", "./film.js", "./loader.js", "./story.js", "./scenes.js"):
+    d = site / "static" / "js" / "d"
+    main = (d / "main.js").read_text(encoding="utf-8")
+    for target in ("./loader.js", "./stage.js", "./story.js", "./scenes.js", "./scroll.js", "./join.js"):
         assert re.search(re.escape(target) + r"\?v=[0-9a-f]{10}", main), target
+    # the worker's script is versioned too, or a changed worker would sit behind the immutable cache
+    stage = (d / "stage.js").read_text(encoding="utf-8")
+    assert re.search(r'new URL\("\./film-worker\.js\?v=[0-9a-f]{10}", import\.meta\.url\)', stage)
+    assert re.search(r"\./film\.js\?v=[0-9a-f]{10}", stage)
+    for f in ("film-worker.js", "film.js"):
+        text = (d / f).read_text(encoding="utf-8")
+        assert re.search(r"\./(?:film|frames)\.js\?v=[0-9a-f]{10}", text), f
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_every_script_parses():
     files = sorted(JS_D.glob("*.js"))
-    assert {f.name for f in files} == {"main.js", "frames.js", "film.js", "loader.js", "story.js", "scenes.js",
-                                       "plus.js"}
+    assert {f.name for f in files} == {"main.js", "frames.js", "film.js", "film-worker.js", "stage.js", "scroll.js",
+                                       "loader.js", "story.js", "scenes.js", "plus.js", "join.js"}
     for f in files:
-        run = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
+        # as modules: a plain --check can let a module's own errors through (a name declared twice, say)
+        run = subprocess.run(["node", "--input-type=module", "--check"], input=f.read_text(encoding="utf-8"),
+                             capture_output=True, text=True, encoding="utf-8")
         assert run.returncode == 0, (f.name, run.stderr[-400:])
 
 

@@ -208,8 +208,10 @@ TURNSTILE_KEY = re.compile(r"^[0-9A-Za-z_-]{10,100}$")
 # rewriting that would make the module's hash depend on itself, so the rewrite never settles.
 # Parent paths count too: static/js/editor/*.js import "../api.js", which must carry the same ?v= as the page's
 # own api.js or the browser loads a second, unversioned copy that the immutable cache then pins.
+# A worker's script counts as an import: `new URL("./film-worker.js", import.meta.url)` (static/js/d/stage.js) is
+# versioned like a module, or a changed worker would sit behind the immutable cache.
 JS_IMPORT = re.compile(
-    r"""((?:\bfrom\s*|^[ \t]*import\s*|\bimport\s*\(\s*)["'])((?:\.\.?/)+(?:[\w.-]+/)*[\w.-]+\.js)(\?v=[0-9a-f]+)?(["'])""",
+    r"""((?:\bfrom\s*|^[ \t]*import\s*|\bimport\s*\(\s*|\bnew\s+URL\(\s*)["'])((?:\.\.?/)+(?:[\w.-]+/)*[\w.-]+\.js)(\?v=[0-9a-f]+)?(["'])""",
     re.MULTILINE)
 # Assets only the signed-in app, its editor and the sign-in pages load (paths relative to saas/web/static). The app
 # serves them itself on its own origin (edge-app/pages/), so they are NOT published with the site, and no app or

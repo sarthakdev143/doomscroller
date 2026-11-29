@@ -32,6 +32,13 @@
 #}
 {% set d_plus = d_plus|default(true) %}
 {#
+  The way in, said once for every place that offers it (the header, the first screen, scene 7): waitlist mode goes to
+  the form (#join; the script cuts there rather than flying through the film), a live site with Google-only sign-in
+  goes straight to Google's sign-in, otherwise to /signup.
+#}
+{% set d_cta_label = "Start free" if d_live else "Join the waitlist" %}
+{% set d_cta_href = (google_start("/app") if google_only else "/signup") if d_live else "#join" %}
+{#
   The footage's own words (the film's credit, the stills' descriptions, what the Shorts were cut from, each Short's
   publish package: the pipeline's description and hashtags, and its index in its own job) come from the media
   manifests through scripts/saas_export_static.py d_extras, so a footage swap is a data change. Missing (a render
@@ -94,7 +101,14 @@
 {% if not d_live %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endif %}
 {% endblock %}
 {% block body_class %}page-d{% endblock %}
-{% block site_header %}{% endblock %}
+{% block site_header %}{% if d_plus %}
+{#- The header: a band of the stage's own black, so nothing the film or a scene draws ever passes under the name.
+    The stage starts below it (redesign-d.css --d-head). -#}
+<header class="d-head" data-d-header>
+  <p class="d-corner d-corner--tl d-brand">{{ mark() }}<span>{{ brand_name }}</span></p>
+  <a class="d-cta d-cta--head" href="{{ d_cta_href }}" data-d-cta data-track="d-head-cta">{{ d_cta_label }}</a>
+</header>
+{%- endif %}{% endblock %}
 
 {% block content %}
 {# The loader: counts the bytes of the film's critical frames, while a 1 px frame draws itself round the screen. #}
@@ -105,7 +119,7 @@
 </div>
 {# The lockup: the mark, then the name from config in the corner's tracked caps. It steps aside while the blades
    fall (story.js), as the label did. #}
-<p class="d-corner d-corner--tl d-brand">{{ mark() }}<span>{{ brand_name }}</span></p>
+{% if not d_plus %}<p class="d-corner d-corner--tl d-brand">{{ mark() }}<span>{{ brand_name }}</span></p>{% endif %}
 
 {# The film. Decorative: everything it shows is said in the words below. #}
 <div class="d-stage" data-d-stage aria-hidden="true">
@@ -120,6 +134,9 @@
       <img src="{{ asset(media ~ 'desk-s' ~ s.n ~ '.jpg') }}" alt="{{ dm.alts[s.n|string] if dm.alts else '' }}" width="1280" height="720" loading="lazy" decoding="async">
     </picture>
     <{{ s.tag }} class="d-line" id="d-line-{{ s.n }}" data-d-line="{{ s.n }}"><span class="d-line__in">{{ s.line }}</span></{{ s.tag }}>
+    {%- if d_plus and s.n == 1 %}
+    <a class="d-cta d-cta--hero" href="{{ d_cta_href }}" data-d-cta data-track="d-hero-cta"><span>{{ d_cta_label }}</span><i aria-hidden="true"></i></a>
+    {%- endif %}
   </section>
   {% endfor %}
   <p class="d-cue" data-d-cue aria-hidden="true"><span>Scroll</span><i></i></p>
@@ -235,6 +252,19 @@
   <section class="d-scene d-scene--6 d-pinned" data-d-pin="6" data-track-section="price" aria-labelledby="d-line-6">
     <div class="d-pin">
       <h2 class="d-line d-line--dom" id="d-line-6" data-d-dline="6"><span class="d-line__in">{{ d.per_minute }} a minute.</span></h2>
+      {%- if d_plus %}
+      {#- Every number here is a row of d.quotes, rendered by the server from billing's own rule; scenes.js only
+          looks rows up. The count stops rising at the most one video gives, and from there the page says so. #}
+      {% set ex = d.start %}{% set ex_row = d.quotes.rows[ex.minutes - 1] %}
+      <div class="d-price" data-d-price data-price='{{ d.price|tojson }}' data-quotes='{{ d.quotes|tojson }}'>
+        <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ ex.minutes }}</span> <span data-d-unit>{{ "minute" if ex.minutes == 1 else "minutes" }}</span></label>
+        <input class="d-price__range" id="d-minutes" type="range" min="1" max="{{ d.price.max_minutes }}" step="1"
+               value="{{ ex.minutes }}" data-track="d-price-minutes">
+        <output class="d-price__out" for="d-minutes" data-d-price-out>
+          <span class="d-price__amount" data-d-amount>{{ ex.amount }}</span>
+          <span class="d-price__shorts">for up to <span data-d-shorts>{{ ex.shorts }}</span> Shorts<span class="d-price__cap" data-d-cap{% if not ex_row[4] %} hidden{% endif %}>, the most from one video</span></span>
+        </output>
+      {%- else %}
       <div class="d-price" data-d-price data-price='{{ d.price|tojson }}'>
         <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ d.example.minutes }}</span> <span data-d-unit>{{ "minute" if d.example.minutes == 1 else "minutes" }}</span></label>
         <input class="d-price__range" id="d-minutes" type="range" min="1" max="{{ d.price.max_minutes }}" step="1"
@@ -243,6 +273,7 @@
           <span class="d-price__amount" data-d-amount>{{ d.example.amount }}</span>
           <span class="d-price__shorts">for up to <span data-d-shorts>{{ d.example.shorts }}</span> Shorts</span>
         </output>
+      {%- endif %}
         <p class="d-price__free">Your first {{ d.free.shorts }} Shorts or {{ d.free.minutes }} minutes of video are free.</p>
       </div>
     </div>
@@ -268,7 +299,24 @@
     <div class="d-join">
       <h2 class="d-line d-line--dom" id="d-line-7" data-d-dline="7"><span class="d-line__in">{% if d_live %}Start free.{% else %}Join the waitlist.{% endif %}</span></h2>
       {% if not d_live %}
+      {%- if d_plus %}
+      <div class="d-join__form">{{ waitlist_form("end", button="Join", inline=true, theme="dark") }}</div>
+      {#- what joining shows, in place (static/js/d/join.js fills it from the answer) #}
+      <div class="d-joined" data-d-joined hidden>
+        <p class="d-joined__title" data-d-joined-title data-already="You were already on the list." tabindex="-1">You’re on the list.</p>
+        <p class="d-joined__pos" data-d-pos hidden><span class="d-joined__label">Your place in line</span> <span class="d-joined__n" data-d-pos-n></span></p>
+        <div class="d-joined__ref" data-d-ref hidden>
+          <label class="d-joined__label" for="d-ref-url">Every person who joins with your link moves you up.</label>
+          <div class="d-joined__row">
+            <input class="d-joined__url" id="d-ref-url" type="text" readonly value="" data-track-mask>
+            <button class="d-pill" type="button" data-d-ref-copy data-track="d-join-copy" aria-label="Copy your link"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy link</span></button>
+          </div>
+        </div>
+        <p class="d-joined__status" role="status" data-d-join-status></p>
+      </div>
+      {%- else %}
       <div class="d-join__form">{{ waitlist_form("end") }}</div>
+      {%- endif %}
       <p class="d-join__consent">By joining you agree to our <a href="/privacy" data-track="d-join-privacy">privacy policy</a>.</p>
       {% elif google_only %}
       <div class="d-join__google">{{ google_button(google_start("/app"), "d-join-google") }}</div>
