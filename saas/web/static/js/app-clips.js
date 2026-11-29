@@ -20,6 +20,7 @@ async function load() {
       if (!clips.length) {
         grid.hidden = true;
         document.querySelector("[data-clips-empty]").hidden = false;
+        document.querySelector("[data-clips-head-new]").hidden = true; // the empty state has its own way in
       }
     }
     clips.forEach((c) => grid.append(reel(c, { track: "clips-open", meta: ago(c.created_at) })));
