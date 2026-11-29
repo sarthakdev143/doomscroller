@@ -380,7 +380,38 @@ product's editor (correct the words, re-render from the manifest), which needs e
 the runner: a small job would rebuild it from the pinned working copy. That, or another cut, is the owner's call. Background brand signage (stadium boards, the Cardinals' uniforms) and other people (contestants,
 a state trooper, rodeo staff) appear as they do in MrBeast's video; the permission is for his video as published.
 
-### mrbeast_6c: landing film stills (for the owner's approval; no full render yet)
+### mrbeast_6c: the second round (three clean Shorts)
+
+The owner's review of round one found two real faults, and both were fixed at the root.
+
+**The held ending.** The grocery Short closed on a frozen frame of the next scene: its last kept stretch ended at a
+working-copy join (the Gemini cut), and the renderer's 0.45 s run-on past the last word, plus the frame held under the
+ending sting, came from across it. The pipeline now stops the run-on at the next word and at the first hard cut after
+the last word, found frame by frame (`app.clipper.render.hold_stops`, `with_end_hold`), and shortens a last segment
+whose own tail crosses a cut, so the held frame is always the clip's own. A customer clip cut from a stretch that ends
+where the edit removed something can no longer close on what was removed. Tests: `tests/test_clipper_end_hold.py`
+(the reported numbers) and a slow render of navy-then-yellow footage (`tests/test_clipper_render.py`). The judge now
+counts the hold when it checks joins, and reports any hard cut after a clip's last caption (`ending_cut`).
+
+**Captions, by evidence.** The refine job (`scripts/showcase/refine.py`, `refine.json`, on the decrypted source) sends
+what each kept clip says to two transcribers that did not write its captions (Deepgram on the excerpt, Whisper
+large-v3) and aligns both with the captions. A word changed only where two independent sources agreed against it,
+then the clip was rendered again through the product's own editor (`app.clipper.editor.rerender_clip`), with the
+fixed held ending.
+
+| Short | Result | Evidence and changes |
+|---|---|---|
+| grocery, `clip_01_42_84` (re-rendered in run 46256324015) | **clean** | run 46255363549: "I'm having" -> "I can make" (both engines); "is" -> "it's" (Deepgram, the owner's transcript and run 46239937891's transcript; Whisper large-v3 heard "that's"). The ending now holds its own shot. Kept: "Mmm." and "Oh," (both engines omit these interjections; the editor cannot delete a caption word) |
+| shipping, `clip_04_579_610` (run 46242384501) | **clean** | run 46255363549: no two sources agree against any word |
+| trooper stop, `clip_04_126_152` (cut from `mrbeast_6c_b` in run 46256781695, re-rendered in run 46260272131) | **clean** | run 46259310082: "go ahead and step back" ("and" heard by both engines and the owner's transcript; the editor cannot insert a word, so "ahead" carries it); "He said something." -> "He said so." (Whisper large-v3 and the owner's transcript) |
+| bull ride, `clip_03_473_518` | **dropped** | no two sources agree on any alternative for its disputed words, both engines hear "ball" where the picture is a mechanical bull, and the ride's captions are confirmed by neither (crowd noise): they cannot be verified |
+
+`mrbeast_6c_b` is a second window of the same file (858.975-1034.1 s: Chicago, the stadium catch, the drive into
+Texas and the state trooper stop), cut with Deepgram, the product's default speech-to-text, for the third Short. Its
+end, and two of `mrbeast_6c`'s cuts, sit in transcript gaps under loud music, where the quiet snap finds no dip; they
+keep their transcript positions (`no_snap`, with the measurement in the edit list).
+
+### mrbeast_6c: landing film (stills approved by the owner on 2026-11-29; full film rendered)
 
 Run 46249920083 (`scripts/landing_film/film_mrbeast.json`, written by `config_from_cut.py` from run 46242384501):
 stills only, in one job that decrypted the source (sha256 verified), prepped and rendered both cameras, and uploaded
@@ -393,7 +424,17 @@ The footage measures 0.229 mean linear luminance against the NASA footage's 0.06
 scaled to emit 1.26 (from 2.3) by the square-root rule, with footage saturation 0.8 so the blade stays the one red.
 A desk bracket at emit x0.6 and x1.5 on frames 128 and 159 is in the same review. Copies (never committed):
 `content/site-previews/D/mrbeast-stills/` (`contact.jpg` sets every still beside the approved full run 46145120281
-at the same beat). `saas/web/static/media/d/` is unchanged until the owner approves.
+at the same beat).
+
+**Shipped (2026-11-29).** The owner approved those stills, at that light. The full film was rendered by run 46256694862
+(32 chunk jobs, each decrypting the source and prepping only its own frames; no atlas or face left a runner) and
+encoded as the NASA film was (desk: critical pack 2.11 MB, all frames 5.65 MB at WebP q86; phone: 1.54 / 4.01 MB).
+The three clean Shorts were web-encoded by run 46260729346 (4.55 MB together). Both replace the NASA media in
+`saas/web/static/media/d/`. `film.json` carries the credit ("Footage: MrBeast, used with permission.", until the
+owner gives the wording from the email), the three stills' descriptions and the source; `shorts.json` carries each
+Short's description, hashtags and index in its own job, and the grocery Short's `handoff_s` (4.09 s, its own clock at
+the frame deck 0 shows when the film ends). `scripts/landing_film/shorts.json` is the page's Shorts (the MrBeast
+three); the NASA three are kept in `shorts_nasa.json`, and `film.json` (the NASA film's config) points at it.
 
 ## Open items
 
