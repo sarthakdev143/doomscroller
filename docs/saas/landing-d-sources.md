@@ -1,6 +1,10 @@
 # Direction D footage: sources and licences
 
-The direction D footage comes from two public NASA videos, cut by this product's own pipeline
+**Live (2026-11-29): the MrBeast film (Source 4) and its three Shorts**, landing-film run 46256694862 and Shorts encode
+46260729346, under written permission from MrBeast's team. Owner rule, 2026-11-29: **no credit or permission line on
+any page** (it invites doubt); the manifests ship without a `credit`. The NASA material below is the fallback.
+
+The direction D footage first came from two public NASA videos, cut by this product's own pipeline
 (`app.clipper.standalone.clip_to_directory`) on GitHub Actions (`.github/workflows/showcase.yml`, driven by
 `scripts/showcase/edit_decision_list.json`), never on the owner's laptop. Checked 2026-11-28.
 

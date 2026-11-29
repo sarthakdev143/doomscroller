@@ -13,9 +13,11 @@ $env:SAAS_PUBLIC_URL = "https://doomscroller-studio.pages.dev"
 $env:SAAS_SUPPORT_EMAIL = "doomscroller.ops@proton.me"
 $env:SAAS_OPERATOR_NAME = "Sarthak Parulekar"
 $env:SAAS_OPERATOR_COUNTRY = "India"
-$env:SAAS_LEGAL_EFFECTIVE_DATE = "27 November 2026"
+$env:SAAS_LEGAL_EFFECTIVE_DATE = "30 November 2026"  # the owner approved the short policies (docs/saas/policies-draft.md)
 # The home page is direction D (the MrBeast film), approved by the owner on 2026-11-29. "classic" brings back landing.html.
 $env:SAAS_LANDING = "d"
+# Prices are published in rupees (India first); /pricing and the home page read the same catalog.
+$env:SAAS_DEFAULT_CURRENCY = "INR"
 # The app caps uploads at 95 MB behind Cloudflare (docs/saas/go-live.md step 3); the page quotes the same number.
 $env:SAAS_MAX_UPLOAD_MB = "95"
 # The app has its own origin, set in one place (edge-app\app-origin.json; docs/saas/go-live.md). The landing page's

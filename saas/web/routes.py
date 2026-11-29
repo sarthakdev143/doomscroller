@@ -478,16 +478,10 @@ def manifest():
 
 
 def robots_txt(public_url: str) -> str:
-    base = public_url.rstrip("/")
-    return "\n".join([
-        "User-agent: *",
-        "Disallow: /app",
-        "Disallow: /api/",
-        "Disallow: /admin",
-        "Disallow: /auth/",
-        f"Sitemap: {base}/sitemap.xml",
-        "",
-    ])
+    """Every crawler, the AI assistants by name, may read the marketing pages; the app's paths stay closed (seo.py)."""
+    from . import seo
+
+    return seo.robots_txt(public_url)
 
 
 # With the marketing site on its own origin (SAAS_SITE_URL), this origin is the app only: nothing here is for a
@@ -503,9 +497,9 @@ def robots():
 
 
 def sitemap_xml(public_url: str, paths: list[str]) -> str:
-    base = public_url.rstrip("/")
-    urls = "".join(f"<url><loc>{base}{path}</loc></url>" for path in paths)
-    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+    from . import seo
+
+    return seo.sitemap_xml(public_url, paths)
 
 
 @router.get("/sitemap.xml")

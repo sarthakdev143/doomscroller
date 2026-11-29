@@ -235,7 +235,9 @@ def test_the_package_is_the_products_own(plus):
     data = _packages()
     nasa = _exporter().NASA_SHORTS
     pack = plus[plus.index('data-d-plus="pack"'):plus.index('data-track-section="price"')]
-    sets = re.findall(r'<div class="d-pack__set"[^>]*>.*?<p class="d-pack__credit">.*?</p>', pack, re.S)
+    sets = re.findall(r'<div class="d-pack__set"[^>]*>.*?(?=<div class="d-pack__set"|<button class="d-pill d-pack__next")',
+                      pack, re.S)
+    assert '<p class="d-pack__credit"></p>' not in pack, "no empty credit line where the footage carries none"
     assert len(sets) == len(shorts) == len(data), "every shipped Short has its package"
     for i, (short, block) in enumerate(zip(shorts, sets)):
         entry = data[short["id"]]
@@ -321,8 +323,8 @@ def test_five_questions_say_only_what_is_true(plus):
     terms = (WEB / "templates" / "legal" / "terms.html").read_text(encoding="utf-8")
 
     # rights: the terms
-    assert "permission to use" in terms and "A credit line on a clip is not permission" in terms
-    assert "permission to use" in answers["rights"] and "not permission" in answers["rights"]
+    assert "Only send videos you own or have the rights to edit and publish." in terms
+    assert "the rights to edit and publish" in answers["rights"], "the approved terms' own words (2026-11-30)"
 
     # links and uploads: the sources from config, each plan's real cap (catalog, capped by SAAS_MAX_UPLOAD_MB)
     names = routes.landing_context(pricing=None, static=True)["sources"]
@@ -432,7 +434,8 @@ def test_the_footer_links_pricing_beside_the_legal_pages(plus):
 
     foot = plus[plus.index('<footer class="d-foot">'):]
     links = re.findall(r'<a href="([^"]+)" data-track="(d-footer-[a-z]+)">([^<]+)</a>', foot)
-    assert links[0] == ("/pricing", "d-footer-pricing", "Pricing")
+    # Trailing slashes: the export's canonical URLs (/pricing/), so no link costs a 308 (SEO audit, 2026-11-30).
+    assert links[0] == ("/pricing/", "d-footer-pricing", "Pricing")
     assert [t for _h, t, _x in links] == ["d-footer-pricing", "d-footer-privacy", "d-footer-terms", "d-footer-refunds",
                                           "d-footer-cookies"]
     assert 'aria-label="Pricing and legal"' in foot
@@ -442,7 +445,7 @@ def test_the_footer_links_pricing_beside_the_legal_pages(plus):
                                                                      site_url="https://site.example"))
     foot = page[page.index('<footer class="d-foot">'):]
     for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
-        assert f'href="https://site.example/{path}"' in foot, path
+        assert f'href="https://site.example/{path}/"' in foot, path
 
 
 def test_csp_clean_tracked_and_branded(plus):

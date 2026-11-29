@@ -562,6 +562,52 @@ def test_creator_credit_is_really_on_screen(landscape, tmp_path):
     assert np.abs(band(credited) - band(plain)).mean() > 2
 
 
+def _ass_frame(tmp_path, ass_text, font, when):
+    """A black 1080x1920 frame with ``ass_text`` drawn by libass at ``when``, as grey levels."""
+    fonts = tmp_path / "fonts"
+    fonts.mkdir(exist_ok=True)
+    shutil.copy(font, fonts)
+    (tmp_path / "graphics.ass").write_text(ass_text, encoding="utf-8")
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:r=30:d=4",
+                          "-vf", "ass=graphics.ass:fontsdir=fonts", "-ss", f"{when:.2f}", "-frames:v", "1",
+                          "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                         cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(1920, 1080).astype(int)
+
+
+@pytest.mark.parametrize("height", [608, 810, 1080])  # 16:9, 4:3 and square pictures
+@pytest.mark.parametrize("script", ["latin", "devanagari"])
+def test_framed_two_line_captions_sit_over_the_credit_without_touching_it(tmp_path, height, script):
+    """The measured reach in captions.py holds for the fonts this machine really renders with."""
+    from app.clipper import captions
+    from app.transformers.fonts import devanagari_font, resolve_font
+
+    if script == "devanagari":
+        font, text, creator = devanagari_font(), "प्रधानमंत्री ने कहा", "प्रधानमंत्री कार्यालय"
+    else:
+        font, text, creator = resolve_font(), "EVERYBODY WANTS SOMETHING,", "Jaypee gQy"
+    if not font:
+        pytest.skip(f"no {script} font installed")
+    words = [Word(token, 0.5 + i * 0.5, 0.95 + i * 0.5, 0.99) for i, token in enumerate(text.split())]
+    assert len(captions._line_breaks(text.split())) == 2
+    layout = captions.framed_layout(height)
+    family = captions.font_family(font)
+    when = words[-1].start + 0.25  # the last word, on the second line, highlighted at full size
+    caption = _ass_frame(tmp_path, captions.build_ass(words, "", 4.0, family, font, layout=layout), font, when)
+    both = _ass_frame(tmp_path, captions.build_ass(words, "", 4.0, family, font, creator=creator, layout=layout),
+                      font, when)
+    caption_rows = np.where(caption.max(axis=1) > 12)[0]
+    credit_rows = np.where(np.abs(both - caption).max(axis=1) > 12)[0]
+    assert len(caption_rows) and len(credit_rows)
+    assert caption_rows.min() >= layout.caption_y - captions._CAPTION_REACH_UP
+    assert caption_rows.max() <= layout.caption_y + captions._CAPTION_REACH_DOWN
+    assert credit_rows.min() >= caption_rows.max() + 12, "the credit sits under the captions, clear of them"
+    assert credit_rows.max() <= 1552, "the credit stays above the title Shorts draws"
+    bottom = (1920 - height) // 2 + height
+    if height == 608:
+        assert caption_rows.min() >= bottom + 16, "on a 16:9 picture the captions sit under it, not on it"
+
+
 def _striped_source(path, seconds=25):
     """Red left edge, blue right edge: both are on screen only if the width is uncropped."""
     run_args = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x808080:s=1280x720:d={seconds}:r=30",

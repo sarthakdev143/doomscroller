@@ -2,7 +2,8 @@
 
 Short, friendly versions of the four policy pages. Owner decisions: refunds only for failed jobs (automatic) and
 billing mistakes; credits back on request for a finished clip that is not usable; plain, warm language with only what
-is legally needed. Nothing here goes live until the owner approves it.
+is legally needed. Approved by the owner on 2026-11-30 and now the text of `saas/web/templates/legal/` (effective
+30 November 2026); the templates take the operator, the support address and the free tier from config.
 
 ---
 

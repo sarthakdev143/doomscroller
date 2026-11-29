@@ -200,6 +200,22 @@ def main() -> int:
         threading.Thread(target=bmc_relay.run_forever, args=(pool.stop,), daemon=True, name="saas-bmc-relay").start()
         print(f"[saas] pulling Buy Me a Coffee events from the edge relay every "
               f"{max(5, bmc_relay.relay_settings.poll_seconds)}s", flush=True)
+    from saas.publish import runner as publish_runner
+
+    if not args.no_web and publish_runner.should_run():
+        # Social posting (docs/saas/CONTRACT.md, "Publishing"): off unless a SAAS_PUBLISH_<PLATFORM> flag is on.
+        threading.Thread(target=publish_runner.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-publish").start()
+        print("[saas] posting runner on (social publishing)", flush=True)
+    from saas.waitlist import edge_sync
+
+    if not args.no_web and edge_sync.configured():
+        # The website's waitlist comes into the admin panel by itself (saas/waitlist/edge_sync.py).
+        threading.Thread(target=edge_sync.run_forever, args=(pool.stop,), daemon=True, name="saas-waitlist-sync").start()
+        print(f"[saas] syncing the website waitlist into the admin panel every {int(edge_sync.interval())}s", flush=True)
+    elif not args.no_web:
+        print("[saas] website waitlist sync is off (set SAAS_WAITLIST_SYNC_URL and SAAS_WAITLIST_SYNC_TOKEN; "
+              "scripts/waitlist_sync_setup.ps1 does both)", flush=True)
     try:
         if args.no_web:
             while True:

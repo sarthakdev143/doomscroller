@@ -353,7 +353,8 @@ async function loadPackage(clip, box, tz) {
     const tab = el("button", { class: "tabs__tab", role: "tab", type: "button", id: tabId, "aria-controls": panelId,
       "aria-selected": String(i === 0), tabindex: i === 0 ? "0" : "-1", "data-track": `package-tab-${key}`, text: p.label || key });
     list.append(tab);
-    const panel = el("div", { class: "tabs__panel", role: "tabpanel", id: panelId, "aria-labelledby": tabId, hidden: i !== 0 });
+    const panel = el("div", { class: "tabs__panel", role: "tabpanel", id: panelId, "aria-labelledby": tabId, hidden: i !== 0,
+      "data-platform": key });
     if (p.title) panel.append(copyBlock("Title", p.title, `package-copy-title-${key}`));
     if (p.description) panel.append(copyBlock("Description", p.description, `package-copy-description-${key}`));
     if (p.caption) panel.append(copyBlock("Caption", p.caption, `package-copy-caption-${key}`));
@@ -368,6 +369,8 @@ async function loadPackage(clip, box, tz) {
     download: "", "data-track": "package-zip", text: "Download the package (.zip)" });
   box.append(el("div", { class: "clip-card__actions" }, zip,
     el("span", { class: "hint", text: "The MP4, its thumbnail, and the text for each platform." })));
+  // Posting from here (app-publish.js, only loaded when a platform is switched on) fills each platform's tab.
+  document.dispatchEvent(new CustomEvent("ds:package", { detail: { clip, box, data, tz: zoneNow } }));
 }
 
 /** Tabs built after load: the same keyboard behaviour as site.js gives server-rendered tabs. */

@@ -1,53 +1,39 @@
 {% extends "legal/_layout.html" %}
-{% block toc %}
-<nav class="legal__toc" aria-label="On this page">
-  <p>On this page</p>
-  <ol role="list">
-    <li><a href="#what" data-track="toc-what">What they are</a></li>
-    <li><a href="#site" data-track="toc-site">On this website</a></li>
-    <li><a href="#app" data-track="toc-app">In the app</a></li>
-    <li><a href="#choices" data-track="toc-choices">Your choices</a></li>
-  </ol>
-</nav>
-{% endblock %}
+{#
+  The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30), with the table held to what the code sets
+  (tests/saas/test_web_legal_d.py checks the names):
+  - sid: saas/auth/sessions.py, lasts session_days; csrf: saas/security/middleware.py, Max-Age one year;
+    g_state: saas/auth/google.py + auth/routes.py, ten minutes, while a Google sign-in is under way (not in the draft);
+  - ds_consent, ds_ref (localStorage) and ds_landing, ds_waitlist (sessionStorage): static/js/consent.js, site.js;
+    ds:frame:<job> (sessionStorage): static/js/app-new.js, a still from an uploaded file for its job page (not in the
+    draft).
+  Not listed because they are never set in the owner's set-up: su (password sign-up only; sign-in is Google-only) and
+  vid (first-party analytics, which are off).
+  The paragraph with id="choices" is where "Cookie settings" lands when the consent banner is not on the page (site.js).
+#}
 
 {% block legal %}
-<h2 id="what">1. What cookies are</h2>
-<p>Cookies are small files a website stores in your browser. Local storage and session storage are similar stores that
-  stay on your device. Analytics cookies are set only after you press Accept.</p>
+<p>We use a few small stores in your browser. Analytics cookies are only set after you press Accept.</p>
 
-<h2 id="site">2. On this website</h2>
 <div class="table-wrap">
   <table class="table">
-    <thead><tr><th scope="col">Name</th><th scope="col">Set by</th><th scope="col">Purpose</th><th scope="col">Lasts</th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Who</th><th scope="col">What it does</th><th scope="col">How long</th></tr></thead>
     <tbody>
-      <tr><td><code>ds_consent</code> (local storage)</td><td>Us</td><td>Remembers whether you accepted or rejected analytics</td><td>Until you clear it</td></tr>
-      <tr><td><code>ds_ref</code> (local storage)</td><td>Us</td><td>The referral code you arrived with, for the waitlist form</td><td>Until you clear it</td></tr>
-      <tr><td><code>ds_landing</code> (session storage)</td><td>Us</td><td>The first page you opened on this visit and the site that sent you, sent with the waitlist form</td><td>Until you close the tab</td></tr>
-      <tr><td><code>ds_waitlist</code> (session storage)</td><td>Us</td><td>Your waitlist result, for the page after you join</td><td>Until you close the tab</td></tr>
-      <tr><td><code>_ga</code>, <code>_ga_*</code></td><td>Google Analytics, after Accept</td><td>Tells visits apart, counts pages and clicks</td><td>Up to 2 years</td></tr>
-      <tr><td><code>_clck</code>, <code>_clsk</code></td><td>Microsoft Clarity, after Accept</td><td>Groups page views into a visit for recordings and heatmaps</td><td>1 year and 1 day</td></tr>
-      <tr><td><code>MUID</code>, <code>CLID</code>, <code>ANONCHK</code>, <code>SM</code>, <code>MR</code>{# OWNER: check this list against the cookies Clarity really sets on the live site #}</td><td>Microsoft, after Accept</td><td>Used by Clarity to identify the browser across Microsoft sites</td><td>Up to 1 year</td></tr>
-      <tr><td><code>cf_clearance</code>, only if Cloudflare shows you a challenge</td><td>Cloudflare</td><td>Remembers that you passed a bot check</td><td>As long as Cloudflare’s challenge setting allows</td></tr>{# OWNER: confirm whether Turnstile on our forms sets any cookie, and the cf_clearance lifetime (Challenge Passage) #}
-    </tbody>
-  </table>
-</div>
-<p>We use no advertising cookies.</p>
-
-<h2 id="app">3. In the app, when it opens</h2>
-<div class="table-wrap">
-  <table class="table">
-    <thead><tr><th scope="col">Name</th><th scope="col">Purpose</th><th scope="col">Type</th><th scope="col">Lasts</th></tr></thead>
-    <tbody>
-      <tr><td><code>sid</code></td><td>Keeps you signed in</td><td>Strictly necessary</td><td>{{ session_days }} days</td></tr>
-      <tr><td><code>csrf</code></td><td>Stops other sites submitting forms as you</td><td>Strictly necessary</td><td>1 year</td></tr>
+      <tr><td><code>sid</code></td><td>{{ brand_name }}</td><td>Keeps you signed in</td><td>{{ session_days }} days</td></tr>
+      <tr><td><code>csrf</code></td><td>{{ brand_name }}</td><td>Protects your forms</td><td>1 year</td></tr>
+      <tr><td><code>g_state</code></td><td>{{ brand_name }}</td><td>Finishes signing you in with Google</td><td>10 minutes</td></tr>
+      <tr><td><code>ds_consent</code></td><td>{{ brand_name }}</td><td>Remembers your analytics choice</td><td>Until you clear it</td></tr>
+      <tr><td><code>ds_ref</code></td><td>{{ brand_name }}</td><td>Remembers who referred you, for the waitlist</td><td>Until you clear it</td></tr>
+      <tr><td><code>ds_landing</code>, <code>ds_waitlist</code></td><td>{{ brand_name }}</td><td>Your first page this visit, and your waitlist result</td><td>Until you close the tab</td></tr>
+      <tr><td><code>ds:frame:*</code></td><td>{{ brand_name }}</td><td>A still from a video you uploaded, for its job page</td><td>Until you close the tab</td></tr>
+      <tr><td><code>_ga</code>, <code>_ga_*</code></td><td>Google Analytics, after Accept</td><td>Counts visits and clicks</td><td>Up to 2 years</td></tr>
+      <tr><td><code>_clck</code>, <code>_clsk</code>, <code>MUID</code> and similar{# OWNER: check against the cookies Clarity really sets on the live site #}</td><td>Microsoft Clarity, after Accept</td><td>Groups page views for heatmaps</td><td>Up to 1 year</td></tr>
+      <tr><td><code>cf_clearance</code></td><td>Cloudflare, only after a bot check</td><td>Remembers you passed it</td><td>Set by Cloudflare</td></tr>{# OWNER: confirm whether Turnstile on our forms sets any cookie #}
     </tbody>
   </table>
 </div>
 
-<h2 id="choices">4. Your choices</h2>
-<p>Change what you allow at any time:</p>
-<p><button type="button" class="btn btn--ghost" data-consent-open data-track="cookies-open-settings">Cookie settings</button></p>
-<p>Rejecting analytics stops Google Analytics and Clarity from loading on your next page. You can also clear or block
-  cookies in your browser.{# LAWYER REVIEW: consent wording per region #}</p>
+<p id="choices">No advertising cookies. Change your choice any time with
+  <button type="button" class="link-btn" data-consent-open data-track="cookies-open-settings">Cookie settings</button>,
+  or clear cookies in your browser.</p>{# LAWYER REVIEW: consent wording per region #}
 {% endblock %}

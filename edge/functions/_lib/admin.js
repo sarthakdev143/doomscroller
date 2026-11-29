@@ -1,4 +1,7 @@
 // /waitlist-admin: a read-only waitlist dashboard + CSV export behind HTTP Basic auth (ADMIN_PASSWORD).
+// OFF unless WAITLIST_ADMIN_ENABLED is "true" (wrangler.toml ships "false"): the owner manages the waitlist in the
+// app's admin panel (Google sign-in + authenticator), which pulls it from /api/waitlist/sync (_lib/sync.js). While
+// off, every /waitlist-admin* path is a plain 404: no challenge, no password, no CSV.
 // Put Cloudflare Access (free Zero Trust) in front of /waitlist-admin* as the first layer; this is the second.
 // (It lived at /admin. /admin* now redirects to the product app's own admin panel on the app origin, see
 // functions/_lib/app.js.)
@@ -18,6 +21,11 @@ export const ADMIN_HOME = `${ADMIN_PATH}/`;
 
 const FAIL_LIMIT = 10; // wrong passwords per IP per 15 minutes before a lockout
 const FAIL_WINDOW = 900;
+
+/** The dashboard exists only when WAITLIST_ADMIN_ENABLED is "true" (any case). Unset, "false" or anything else: off. */
+export function adminEnabled(env) {
+  return String(env.WAITLIST_ADMIN_ENABLED ?? "").trim().toLowerCase() === "true";
+}
 
 export function esc(v) {
   return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -46,6 +54,20 @@ async function recordFailure(env, key, ws) {
     "INSERT INTO rate_limits (bucket, key, window_start, count) VALUES ('admin_fail', ?1, ?2, 1) " +
     "ON CONFLICT (bucket, key, window_start) DO UPDATE SET count = count + 1",
   ).bind(key, ws).run();
+}
+
+/**
+ * True when a browser says this request is not a top-level navigation (Fetch Metadata,
+ * https://www.w3.org/TR/fetch-metadata/: every current browser sends Sec-Fetch-Site, -Mode and -Dest on every
+ * request, and page scripts cannot set or remove them). Requests without Sec-Fetch-Site (curl, Python, browsers
+ * too old to send it) go on to the password check as before. Sec-Fetch-Site is the marker because Node's fetch()
+ * sends "Sec-Fetch-Mode: cors" on its own, and a program holds no cookie or cached password of the owner's.
+ */
+export function scriptRead(request) {
+  if (!request.headers.has("Sec-Fetch-Site")) return false;
+  const mode = request.headers.get("Sec-Fetch-Mode");
+  const dest = request.headers.get("Sec-Fetch-Dest");
+  return (mode !== null && mode !== "navigate") || (dest !== null && dest !== "document");
 }
 
 /** Returns null when the request carries the admin password, else the Response to send. */

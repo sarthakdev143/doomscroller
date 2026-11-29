@@ -55,3 +55,21 @@ saas_data/
 # SaaS database backups (saas_serve writes them next to the DB): user data, never committed
 backups/
 saas-*.db
+
+# Secret-shaped files anywhere (the repo is public). Templates stay tracked.
+.env.*
+!.env*.example
+.dev.vars
+.dev.vars.*
+.venv-*/
+*.db
+*.db-wal
+*.db-shm
+*.db.bak*
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+client_secret*.json
+youtube_token*.json
+*cookies*.txt

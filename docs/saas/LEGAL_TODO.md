@@ -1,5 +1,9 @@
 # Legal pages: open items
 
+**2026-11-30:** the four pages now carry the owner's approved short wording (`docs/saas/policies-draft.md`) in
+landing D's layout, effective 30 November 2026. The section numbers in the table below refer to the earlier long
+version; the review comments that still apply sit as Jinja comments beside the sentences they concern.
+
 The public legal pages (privacy, terms, refunds, cookies; `saas/web/templates/legal/`) no longer show draft
 markers. Every marker that was visible is listed here, with what the page says in its place, so the owner can
 take this list to a lawyer. In the templates each one is now a Jinja comment (`{# LAWYER REVIEW: ... #}` or

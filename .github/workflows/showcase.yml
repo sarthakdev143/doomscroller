@@ -10,8 +10,10 @@
 #      images-assets.nasa.gov, or a "release" source: an AES-256 encrypted asset on this repository's own release
 #      (public, but useless without the key), decrypted on the runner with the SHOWCASE_SOURCE_KEY secret, which is
 #      mapped into that one step only. A "private_source" never becomes public: the decrypted file and its working
-#      copy stay on the runner, only finished Shorts, posters, contact sheets and JSON are uploaded (never its
-#      transcript or log), and a media gate in the scrub step deletes any video or audio longer than a clip;
+#      copy stay on the runner, only finished Shorts, their posters and contact sheets, and JSON are uploaded (never
+#      its transcript or log, and never a frame grab of the source: the scrub step's --private drops the vetting
+#      pack's and the working-copy checks' pictures), and a media gate in the scrub step deletes any video or audio
+#      longer than a clip;
 #   2. builds a vetting pack (contact sheets, corner and credit-band strips, silence profile, dated/NASA wording);
 #   3. only for sources marked "approved" (with a pinned sha256): rebuilds the compliance-edited working copy,
 #      verifies its duration and joins, runs ONE cutting run (memes off, music off, no watermark) and gathers
@@ -287,9 +289,12 @@ jobs:
           DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           MAX_CLIP_SECONDS: ${{ steps.plan.outputs.max_clip_seconds }}
+          PRIVATE: ${{ steps.plan.outputs.private }}
         run: |
+          private=""
+          if [ "$PRIVATE" = "true" ]; then private="--private"; fi
           python scripts/showcase/scrub_artifacts.py "$RUNNER_TEMP/upload/$SOURCE_ID" \
-            --max-media-seconds "$(( ${MAX_CLIP_SECONDS:-45} + 30 ))"
+            --max-media-seconds "$(( ${MAX_CLIP_SECONDS:-45} + 30 ))" $private
 
       - name: Upload artifacts
         if: always() && steps.plan.outputs.selected == 'true' && steps.scrub.outcome == 'success'

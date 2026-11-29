@@ -98,6 +98,10 @@ Clarity, and a script on the app's origin could act as the signed-in user.
   app origin), and `edge/functions/` (Pages Functions + D1) serve `/api/waitlist`, `/api/waitlist/me` and a
   Basic-auth `/waitlist-admin/`. It has no binding to the app: app pages there 302 to the app origin, app API paths
   answer 404 `moved` (`edge/functions/_lib/app.js`). Deploy: `scripts/deploy_site.ps1`. Tests: `cd edge && npm test`.
+  The export's search layer (`saas/web/seo.py`) reads the pages it just rendered: JSON-LD on every indexable page
+  (FAQPage from the `<details>` under `data-track-section="faq"`; an Offer only for a price the page shows), and
+  robots.txt (AI crawlers named), sitemap.xml, `llms.txt` and `llms-full.txt`. A page added to `PAGES` is listed in all
+  of them unless its head says noindex; never hand-write those files.
 - **The app's origin, https://doomscroller-app.pages.dev** (`edge-app/pages/`; the name is set once, in
   `edge-app/app-origin.json`): one Function hands every path to the Worker in `edge-app/` (no public URL), which
   signs the request and reaches the laptop through Workers VPC and `cloudflared`, except the site's own pages (302 to
@@ -391,8 +395,12 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Layout.** `CLIP_LAYOUT=framed` (the default, chosen by the owner after watching cropped clips) centres a wide
   source at full width over a zoomed, dimmed copy of itself, because a crop kept losing the subject. Zooms are halved,
   the crop's face tracking is skipped (speech clips use speaker focus instead), and cutaways replace only the picture, so the shape holds. Tall sources still fill the
-  canvas. `captions.framed_layout` keeps text in the bands and above the Shorts buttons, and moves captions onto the
-  picture when a 4:3 or square source leaves no room below it.
+  canvas. `captions.framed_layout` puts the word captions directly under the picture and the `Credit:` line under
+  them (owner, Nov 2026), spaced by the libass ink reach measured in `captions.py`, so a two-line caption never touches
+  the credit. The credit never goes below y=1530 (the title Shorts draws), so a 3:2, 4:3 or square picture keeps the
+  credit there and lifts the captions over the picture's lower edge only as far as that takes; nothing moves into the
+  top band, which the brand, hook and memes own. A clip with no captions keeps the credit just under the picture. A
+  credit too wide for the space between the Shorts buttons shrinks, then is cut short with "...", never clipped.
 - **Visual picks leave out the closing 15% of a long source.** Scrolling credits score as busy motion, and without AI
   nothing else rejects them. Any unattended clip no AI has titled stays `PENDING`: rule-based titles are a raw first
   sentence or "<source> - part N".

@@ -6,10 +6,11 @@ and youtube.com.evil.com fail), and every address that host resolves to must be 
 loopback, link-local (cloud metadata), CGNAT, multicast, reserved or IPv4-mapped/6to4/Teredo tricks.
 The URL handed on is rebuilt from the parsed parts, never the raw string.
 
-DNS rebinding: yt-dlp resolves the name again when it fetches, so the resolution check here is a
-belt; the allowlist is the braces. yt-dlp only ever runs allowlisted, non-generic extractors (see
-probe.py), and those only talk to their own platform's hosts, so a rebinding answer for an allowlisted
-domain is the only remaining path, which needs control of that platform's DNS.
+This check alone does not make a fetch safe: yt-dlp resolves the name again, follows redirects, and some
+extractors hand off to any URL (facebook.com/flx/warn/?u=<anything> did, straight into an any-host extractor
+that fetched 127.0.0.1). So every customer fetch also runs inside app.clipper.netguard (probe.py for the
+estimate, app.clipper.standalone for the job's download): each connection is checked against the address it
+actually goes to, and only the supported platforms' extractors run.
 """
 from __future__ import annotations
 

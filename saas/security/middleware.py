@@ -146,11 +146,15 @@ def _extra(csv: str, *, scripts: bool = False) -> str:
 
 def content_security_policy(nonce: str, path: str = "/") -> str:
     style = "'self'" if settings.csp_strict_style and not path.startswith("/admin") else "'self' 'unsafe-inline'"
+    # The admin panel loads no outside image, and its session-replay player rebuilds visitor-supplied DOM in a
+    # same-origin frame that inherits this policy: an <img> or CSS url() there must not beacon to an outside host.
+    img = "'self' data: blob:" if path.startswith("/admin") else \
+        f"'self' data: blob: https: {_extra(settings.csp_extra_img_src)}".strip()
     directives = [
         "default-src 'self'",
         f"script-src 'self' 'nonce-{nonce}' {TURNSTILE} {_extra(settings.csp_extra_script_src, scripts=True)}".strip(),
         f"style-src {style}",
-        f"img-src 'self' data: blob: https: {_extra(settings.csp_extra_img_src)}".strip(),
+        f"img-src {img}",
         "font-src 'self' data:",
         "media-src 'self' blob:",
         f"connect-src 'self' {TURNSTILE} {_extra(settings.csp_extra_connect_src, scripts=True)}".strip(),
@@ -294,6 +298,14 @@ class SecurityMiddleware:
             await resp(scope, receive, send_wrapper)
 
         ip = client_ip(request)
+
+        # No route has a backslash or NUL in its path. On Windows, Starlette's StaticFiles (0.50) joins the rest of a
+        # /static/ path onto its folder and resolves it before checking containment, and "\\host\share" is an absolute
+        # UNC path: /static/%5C%5Chost%5Cshare%5Cx would make this machine open an SMB connection to that host and
+        # hand it the owner's NTLM credentials (CVE-2026-48818, fixed in Starlette 1.1). Refused before any route.
+        if "\\" in path or "\x00" in path:
+            await reject(400, "bad_path", "Invalid path.")
+            return
 
         if not is_static(path):
             # 1. bans

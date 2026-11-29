@@ -1,16 +1,19 @@
 /*
  * The signed-in app and the sign-in pages, in landing direction D's language (docs/saas/landing-d.md):
  * a near-black stage, warm off-white ink, Gloock for the one line each screen says and Hanken Grotesk for
- * everything else, hairlines instead of boxes, and one recording red that means only "this is live" (a running
- * job, the blade on its progress, the playhead). Errors are a pale salmon with a rule, never the live red.
+ * everything else, hairlines instead of boxes. The colour comes from the footage: Shorts play on the pages and
+ * throw their own light on the stage around them. Two accents, each with one meaning: recording red is "this is
+ * live" (a running job, the blade on its progress, the playhead); caption yellow, the clipper's own word-highlight
+ * colour (#FFE500, app/clipper/captions.py), is "this is ready" (a finished Short, a download that went, the word
+ * being said). Errors are a pale salmon with a rule, never the live red.
  *
  * This sheet is complete on its own: the app and auth layouts do not load tokens/base/components/pages.css.
  * The legacy token names at the end of :root (paper, night-*, accent, space-*, ...) are aliases onto this palette
  * for editor.css and the tracker's consent banner (t.css), which read them.
  *
  * Contrast (WCAG 2.x, on --bg / --bg-2; asserted in tests/saas/test_web_app_pages.py):
- *   ink 16.2 / 14.5, ink-2 9.0 / 8.1, ink-3 6.2 / 5.5, error 9.1 / 8.2, bg on ink (primary button) 16.2,
- *   field border 3.5 (non-text, needs 3).
+ *   ink 16.2 / 14.5, ink-2 9.0 / 8.1, ink-3 6.2 / 5.5, error 9.1 / 8.2, cap 16.7 / 14.9, bg on ink (primary
+ *   button) 16.2, bg on cap 16.7, field border 3.5 (non-text, needs 3).
  */
 
 @font-face {
@@ -66,6 +69,8 @@
   --field: #6b665f;
   --red: #e8352c;
   --red-glow: rgba(232, 53, 44, 0.55);
+  --cap: #ffe500;
+  --cap-glow: rgba(255, 229, 0, 0.5);
   --error: #ff8f85;
 
   --display: "Gloock", "Iowan Old Style", Georgia, serif;
@@ -231,6 +236,11 @@ body {
 
 [hidden] {
   display: none !important;
+}
+
+/* the light a playing Short throws may spill past the page's edge; it is never something to scroll to */
+body.app-body {
+  overflow-x: clip;
 }
 
 h1,
@@ -873,6 +883,25 @@ main:focus {
   color: var(--bg);
 }
 
+/* a download that went (app pages add .is-done for a moment): a caption-yellow sweep, a tick, then the button */
+.btn.is-done {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn.is-done::after {
+  content: "\2713";
+  position: absolute;
+  inset: -1px;
+  display: grid;
+  place-items: center;
+  background: var(--cap);
+  color: #111;
+  font: 700 17px / 1 var(--text);
+  animation: sweep 1700ms var(--ease) both;
+  pointer-events: none;
+}
+
 .btn--accent:hover {
   border-color: #fff;
   background: #fff;
@@ -1456,6 +1485,15 @@ input[type="checkbox"].check__box {
   display: none;
 }
 
+/* on a phone the tabs wrap onto a second line rather than hiding off the edge */
+@media (max-width: 699px) {
+  .tabs__list {
+    flex-wrap: wrap;
+    gap: 0 22px;
+    overflow: visible;
+  }
+}
+
 .tabs__tab {
   position: relative;
   flex: none;
@@ -1524,9 +1562,14 @@ input[type="checkbox"].check__box {
   color: var(--ink);
 }
 
-.badge--ok::before,
 .badge--ink::before {
   background: var(--ink);
+}
+
+/* done means ready: the caption yellow */
+.badge--ok::before {
+  background: var(--cap);
+  box-shadow: 0 0 8px var(--cap-glow);
 }
 
 .badge--live {
@@ -1821,10 +1864,131 @@ ul.notes {
   white-space: nowrap;
 }
 
-/* on a phone a table keeps its columns and scrolls sideways inside its hairlines */
+/* On a phone a table never scrolls sideways: each row becomes a small block of its own, the main thing on the
+   left, the figure on the right, and the rest under it with its column's name (td[data-label]). */
 @media (max-width: 699px) {
-  .table {
-    min-width: 36rem;
+  .table-wrap {
+    overflow: visible;
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+    width: 100%;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 16px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  .table td {
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .table td:first-child {
+    white-space: normal;
+  }
+
+  .table td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  .table td.num {
+    text-align: left;
+  }
+
+  .table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--ink-3);
+  }
+
+  .table td:empty {
+    display: none;
+  }
+
+  /* the ledger: what happened and its minutes, then when and the balance after */
+  .table--ledger tr {
+    grid-template-areas: "what amount" "when balance" "free free";
+  }
+
+  .table--ledger .t-what {
+    grid-area: what;
+    color: var(--ink);
+  }
+
+  .table--ledger .t-amount {
+    grid-area: amount;
+    text-align: right;
+    font-size: 15px;
+  }
+
+  .table--ledger .t-amount::before {
+    display: none;
+  }
+
+  .table--ledger .t-when {
+    grid-area: when;
+    color: var(--ink-3);
+    font-size: 13px;
+  }
+
+  .table--ledger .t-balance {
+    grid-area: balance;
+    text-align: right;
+    font-size: 13px;
+  }
+
+  .table--ledger .t-free {
+    grid-area: free;
+    font-size: 13px;
+  }
+
+  /* API keys: the name and its revoke button, then the key, its scopes, when it was last used */
+  .table--keys tr {
+    grid-template-areas: "name actions" "key actions" "scopes scopes" "used used";
+    align-items: center;
+  }
+
+  .table--keys .t-name {
+    grid-area: name;
+  }
+
+  .table--keys .t-key {
+    grid-area: key;
+  }
+
+  .table--keys .t-scopes {
+    grid-area: scopes;
+    color: var(--ink-3);
+  }
+
+  .table--keys .t-used {
+    grid-area: used;
+    font-size: 13px;
+  }
+
+  .table--keys .t-actions {
+    grid-area: actions;
+    text-align: right;
   }
 }
 
@@ -1872,6 +2036,8 @@ ul.notes {
 .code pre {
   padding: 18px 16px 20px;
   overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--ink);
   font: 400 13px / 1.7 var(--mono);
   tab-size: 2;
@@ -2078,6 +2244,32 @@ ul.notes {
   text-decoration: none;
 }
 
+.reel__stage {
+  position: relative;
+  display: block;
+}
+
+/* the poster's own colours, blurred under the frame, lit while it plays */
+.reel__glow {
+  position: absolute;
+  inset: 10% 4% -6%;
+  width: 92%;
+  height: 96%;
+  object-fit: cover;
+  opacity: 0;
+  filter: blur(26px) saturate(1.8);
+  transform: scale(0.94);
+  transition: opacity 700ms var(--ease), transform 900ms var(--ease);
+  pointer-events: none;
+}
+
+.reel:hover .reel__glow,
+.reel.is-playing .reel__glow,
+.reel:focus-visible .reel__glow {
+  opacity: 0.75;
+  transform: scale(1.04);
+}
+
 .reel__frame {
   position: relative;
   display: block;
@@ -2088,6 +2280,7 @@ ul.notes {
 
 .reel__frame img,
 .reel__frame video {
+  z-index: 0;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2230,6 +2423,499 @@ button.reel {
 
 /* ---- dashboard -------------------------------------------------------------------------------------------- */
 
+/* The hero: the account's one line on the left; on the right a deck of Shorts, the front one playing, its own
+   colours thrown on the stage behind it (app-media.js draws it small onto a canvas; here it is blown up and
+   blurred, the way a screen lights a dark room). */
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 80px);
+  min-height: min(calc(100svh - var(--bar-h) - 72px), 740px);
+  margin-bottom: clamp(40px, 6vw, 88px);
+  isolation: isolate;
+}
+
+.hero__glow {
+  position: absolute;
+  z-index: -1;
+  inset: -14% calc(var(--gut) * -1) -16% 30%;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(closest-side, #000 22%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 22%, transparent 100%);
+}
+
+.hero__glow canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  filter: blur(56px) saturate(1.7);
+  transition: opacity 1400ms var(--ease);
+}
+
+.hero__glow canvas[data-lit] {
+  opacity: 0.62;
+}
+
+.hero__words {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  min-width: 0;
+}
+
+.hero__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 22px;
+  color: var(--ink);
+  font: 600 12px / 1 var(--text);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.hero__kicker::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cap);
+  box-shadow: 0 0 14px var(--cap-glow);
+}
+
+.hero__kicker[data-tone="live"]::before {
+  background: var(--red);
+  box-shadow: 0 0 10px var(--red-glow);
+  animation: rec 1.8s ease-in-out infinite;
+}
+
+.hero__line {
+  font-size: clamp(46px, 6.4vw, 104px);
+}
+
+.hero .start {
+  width: 100%;
+  margin-top: clamp(28px, 4vw, 44px);
+}
+
+/* the front Short of the account's own deck: its title, and what to do with it */
+.feature {
+  margin-top: clamp(24px, 3vw, 36px);
+}
+
+.feature__title {
+  max-width: 30ch;
+  color: var(--ink);
+  font: 500 clamp(18px, 1.5vw, 21px) / 1.35 var(--text);
+  text-wrap: balance;
+}
+
+.feature__meta {
+  margin-top: 8px;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.feature__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.hero .balance {
+  justify-items: start;
+  gap: 6px 18px;
+  margin-top: clamp(36px, 5vw, 64px);
+  padding-top: 20px;
+  border-top: 1px solid var(--hair);
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  text-align: left;
+}
+
+.hero .balance__num {
+  grid-row: span 2;
+  font-size: clamp(40px, 3.6vw, 56px);
+}
+
+.hero .balance__links {
+  justify-content: flex-start;
+}
+
+/* the deck: three Shorts fanned like phones on a table; the side ones bring themselves forward when tapped */
+.hero__deck {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+}
+
+.deck {
+  position: relative;
+  width: 100%;
+  outline: none;
+}
+
+.deck__stage {
+  position: relative;
+  height: min(62svh, 600px);
+  perspective: 1600px;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.deck__card {
+  appearance: none;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  aspect-ratio: 9 / 16;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--bg-2);
+  cursor: pointer;
+  translate: -50% 0;
+  transform-origin: 50% 70%;
+  box-shadow: 0 50px 90px -40px rgba(0, 0, 0, 0.95);
+  transition: transform 900ms var(--ease), filter 900ms var(--ease), opacity 900ms var(--ease);
+}
+
+.deck__card[data-pos="front"] {
+  z-index: 3;
+  transform: none;
+}
+
+.deck__card[data-pos="right"] {
+  z-index: 2;
+  transform: translateX(60%) scale(0.8) rotateY(-16deg);
+  filter: brightness(0.42) saturate(0.8);
+}
+
+.deck__card[data-pos="left"] {
+  z-index: 1;
+  transform: translateX(-60%) scale(0.8) rotateY(16deg);
+  filter: brightness(0.42) saturate(0.8);
+}
+
+.deck__card[data-pos="right"]:hover,
+.deck__card[data-pos="left"]:hover {
+  filter: brightness(0.62) saturate(0.9);
+}
+
+.deck__card img,
+.deck__card video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+.deck__card video {
+  opacity: 0;
+  transition: opacity 500ms var(--ease);
+}
+
+.deck__card.is-playing video {
+  opacity: 1;
+}
+
+.deck__card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  pointer-events: none;
+}
+
+.deck__card:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 5px;
+}
+
+.deck__dur {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 1;
+  padding: 4px 8px;
+  background: rgba(7, 7, 10, 0.72);
+  color: var(--ink);
+  font: 500 12px / 1 var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.deck__bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.deck__step {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: color 200ms var(--ease);
+}
+
+.deck__step span {
+  width: 9px;
+  height: 9px;
+  border-top: 1.5px solid currentColor;
+  border-left: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 300ms var(--ease);
+}
+
+.deck__step--next span {
+  transform: rotate(135deg);
+}
+
+.deck__step:hover {
+  color: var(--ink);
+}
+
+.deck__step--prev:hover span {
+  transform: translateX(-3px) rotate(-45deg);
+}
+
+.deck__step--next:hover span {
+  transform: translateX(3px) rotate(135deg);
+}
+
+.deck__dots {
+  display: inline-flex;
+  gap: 8px;
+  padding: 0 6px;
+}
+
+.deck__dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-4);
+  transition: background 400ms var(--ease), transform 400ms var(--ease);
+}
+
+.deck__dots i.is-on {
+  background: var(--ink);
+  transform: scale(1.25);
+}
+
+/* sound: three bars that dance while it is on */
+.deck__sound {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  margin-left: 14px;
+  padding: 0 16px;
+  border: 1px solid var(--hair-2);
+  background: rgba(7, 7, 10, 0.4);
+  color: var(--ink-2);
+  font: 600 13px / 1 var(--text);
+  cursor: pointer;
+  transition: border-color 220ms var(--ease), color 220ms var(--ease);
+}
+
+.deck__sound:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.deck__sound-icon {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.deck__sound-icon i {
+  width: 2px;
+  height: 4px;
+  background: currentColor;
+  transition: height 300ms var(--ease);
+}
+
+.deck__sound[aria-pressed="true"] {
+  border-color: var(--cap);
+  color: var(--ink);
+}
+
+.deck__sound[aria-pressed="true"] .deck__sound-icon i {
+  background: var(--cap);
+  animation: eq 900ms ease-in-out infinite alternate;
+}
+
+.deck__sound[aria-pressed="true"] .deck__sound-icon i:nth-child(2) {
+  animation-delay: -300ms;
+}
+
+.deck__sound[aria-pressed="true"] .deck__sound-icon i:nth-child(3) {
+  animation-delay: -600ms;
+}
+
+.deck__caption {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: 40ch;
+  min-height: 2.6em;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.deck__caption small {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+/* the steps under a new account's hero: three short lines */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 40px;
+  margin-bottom: clamp(40px, 6vw, 80px);
+  padding-top: 28px;
+  border-top: 1px solid var(--hair);
+}
+
+.steps li {
+  display: grid;
+  gap: 10px;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.steps b {
+  font: 400 40px / 1 var(--display);
+  color: var(--ink);
+}
+
+@media (max-width: 899px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    gap: 36px;
+  }
+
+  .hero__glow {
+    inset: 30% calc(var(--gut) * -1) -6%;
+  }
+
+  .hero__glow canvas {
+    filter: blur(40px) saturate(1.7);
+  }
+
+  /* the words' parts join the hero's own column, so the deck can come before the balance */
+  .hero__words {
+    display: contents;
+  }
+
+  .hero__words > * {
+    justify-self: start;
+  }
+
+  .hero__words > .start,
+  .hero__words > .feature {
+    justify-self: stretch;
+  }
+
+  .hero__kicker {
+    order: 1;
+    margin-bottom: -16px;
+  }
+
+  .hero__line {
+    order: 2;
+  }
+
+  .hero .start,
+  .hero .feature {
+    order: 3;
+    margin-top: 0;
+  }
+
+  .hero .balance {
+    order: 5;
+    justify-self: stretch;
+  }
+
+  .hero__deck {
+    order: 4;
+    margin: 0 calc(var(--gut) * -1);
+    overflow: hidden;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .deck__stage {
+    height: min(60svh, 520px);
+  }
+
+  .deck__card[data-pos="right"] {
+    transform: translateX(66%) scale(0.78) rotateY(-14deg);
+  }
+
+  .deck__card[data-pos="left"] {
+    transform: translateX(-66%) scale(0.78) rotateY(14deg);
+  }
+
+  .deck__caption {
+    padding: 0 var(--gut);
+  }
+
+  .hero .balance {
+    grid-template-columns: auto minmax(0, 1fr);
+    margin-top: 0;
+  }
+
+  .hero .balance__free,
+  .hero .balance__links {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 699px) {
+  .steps {
+    grid-template-columns: 1fr;
+  }
+
+  .steps li {
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: baseline;
+  }
+
+  .steps b {
+    font-size: 28px;
+  }
+}
+
 .balance {
   display: grid;
   justify-items: end;
@@ -2279,16 +2965,17 @@ button.reel {
   }
 }
 
+/* a job: its source's own picture, its title, what it cost, its status; a running one carries the blade */
 .jobs {
   display: grid;
 }
 
 .job {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 8px 32px;
-  padding: 20px 0;
+  gap: 8px 28px;
+  padding: 16px 0;
   border-bottom: 1px solid var(--hair);
   color: var(--ink);
   text-decoration: none;
@@ -2299,6 +2986,63 @@ button.reel {
   padding-left: 12px;
   padding-right: 12px;
   background: var(--bg-1);
+}
+
+.job__thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--bg-2);
+}
+
+.job__thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.82);
+  transition: transform 700ms var(--ease), filter 500ms var(--ease);
+}
+
+.job:hover .job__thumb img {
+  filter: brightness(1);
+  transform: scale(1.05);
+}
+
+.job__thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+.job__file {
+  color: var(--ink-3);
+  font: 600 10px / 1 var(--text);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.job--live .job__thumb::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 8px;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 10px var(--red-glow);
+  animation: rec 1.8s ease-in-out infinite;
+}
+
+.job__text {
+  min-width: 0;
 }
 
 .job__title {
@@ -2315,6 +3059,10 @@ button.reel {
   font-size: 13px;
 }
 
+.job--live .job__meta {
+  color: var(--ink-2);
+}
+
 .job__cost {
   color: var(--ink-2);
   font-size: 14px;
@@ -2323,8 +3071,8 @@ button.reel {
 }
 
 .job .strip {
-  grid-column: 1 / -1;
-  margin: 10px 0 4px;
+  grid-column: 2 / -1;
+  margin: 6px 0 4px;
 }
 
 .job .strip::before {
@@ -2333,7 +3081,12 @@ button.reel {
 
 @media (max-width: 599px) {
   .job {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px 14px;
+  }
+
+  .job__thumb {
+    width: 72px;
   }
 
   .job__cost {
@@ -2351,43 +3104,6 @@ button.reel {
 .start__or {
   color: var(--ink-3);
   font-size: 14px;
-}
-
-.steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px 40px;
-  margin-top: clamp(56px, 8vw, 104px);
-  padding-top: 28px;
-  border-top: 1px solid var(--hair);
-}
-
-.steps li {
-  display: grid;
-  gap: 10px;
-  color: var(--ink-2);
-  font-size: 15px;
-  line-height: 1.45;
-}
-
-.steps b {
-  font: 400 40px / 1 var(--display);
-  color: var(--ink);
-}
-
-@media (max-width: 699px) {
-  .steps {
-    grid-template-columns: 1fr;
-  }
-
-  .steps li {
-    grid-template-columns: 40px minmax(0, 1fr);
-    align-items: baseline;
-  }
-
-  .steps b {
-    font-size: 28px;
-  }
 }
 
 /* ---- new job ---------------------------------------------------------------------------------------------- */
@@ -2583,6 +3299,237 @@ button.reel {
   }
 }
 
+/* the clips step: the options beside a preview of the Short they make */
+.look {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "options preview";
+  align-items: start;
+  gap: 40px clamp(28px, 4vw, 56px);
+}
+
+.look > .options {
+  grid-area: options;
+}
+
+.look__preview {
+  grid-area: preview;
+  position: sticky;
+  top: calc(var(--bar-h) + 28px);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  margin: 0;
+}
+
+.preview {
+  position: relative;
+  width: clamp(150px, 15vw, 204px);
+  aspect-ratio: 9 / 16;
+}
+
+/* one card behind it per further clip asked for */
+.preview__stack i {
+  position: absolute;
+  inset: 0;
+  z-index: calc(10 - var(--k));
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  opacity: 0;
+  transform: translate(0, 0);
+  transition: opacity 420ms var(--ease), transform 520ms var(--ease);
+}
+
+.preview__stack i.is-on {
+  opacity: calc(1 - var(--k) * 0.12);
+  transform: translate(calc(var(--k) * 8px), calc(var(--k) * -8px));
+}
+
+.preview__frame {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 36px 70px -26px rgba(0, 0, 0, 0.95), inset 0 0 0 1px var(--hair-2);
+}
+
+.preview[data-source="none"] .preview__frame img {
+  opacity: 0;
+}
+
+.preview__frame img {
+  transition: opacity 600ms var(--ease);
+}
+
+/* framed: the picture at full width over a dimmed, zoomed copy of itself; fill: the picture cropped to the
+   screen. The picture is one image either way: its clip opens and it scales up, so the switch is a morph. */
+.preview__back {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transition: opacity 800ms var(--ease);
+}
+
+.preview__back img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(6px) brightness(0.45) saturate(1.2);
+  transform: scale(1.6);
+}
+
+.preview__pic {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: inset(34.18% 0 34.18% 0);
+  transition: clip-path 900ms var(--ease);
+}
+
+.preview__pic img {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  translate: 0 -50%;
+  transition: transform 900ms var(--ease), opacity 600ms var(--ease);
+}
+
+.preview[data-layout="fill"] .preview__pic {
+  clip-path: inset(0 0 0 0);
+}
+
+.preview[data-layout="fill"] .preview__pic img {
+  transform: scale(3.1605);
+}
+
+.preview[data-layout="fill"] .preview__back {
+  opacity: 0;
+}
+
+/* the Short's own progress bar, along the top */
+.preview__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--cap);
+  transform-origin: 0 50%;
+  animation: fill 14s linear infinite;
+}
+
+.preview__caps {
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 73%;
+  display: flex;
+  justify-content: center;
+  gap: 6%;
+  height: 2.6%;
+  transition: opacity 500ms var(--ease), transform 500ms var(--ease);
+}
+
+.preview__caps i {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.92);
+  animation: word 2.1s ease-in-out infinite;
+}
+
+.preview__caps i:nth-child(2) {
+  flex: 1.4;
+  animation-delay: 700ms;
+}
+
+.preview__caps i:nth-child(3) {
+  animation-delay: 1400ms;
+}
+
+.preview[data-captions="off"] .preview__caps {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+/* a reaction meme, in the band above the picture (where the renderer puts them in the framed layout) */
+/* the reaction is drawn from the picture itself (a close crop), framed like a sticker */
+.preview__meme {
+  position: absolute;
+  left: 33%;
+  top: 9%;
+  width: 34%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: #111;
+  box-shadow: 0 0 0 2px #fff, 0 10px 24px rgba(0, 0, 0, 0.6);
+  transition: opacity 500ms var(--ease), transform 600ms var(--ease);
+  animation: meme 4.2s var(--ease) infinite;
+}
+
+.preview__meme img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% 46%;
+  transform: scale(2.4);
+}
+
+.preview[data-memes="off"] .preview__meme {
+  opacity: 0;
+  animation: none;
+  transform: scale(0.6);
+}
+
+.preview[data-layout="fill"] .preview__meme {
+  top: 16%;
+}
+
+.preview__logo {
+  position: absolute;
+  right: 7%;
+  top: 4.5%;
+  width: 18%;
+  height: auto;
+  max-height: 9%;
+  object-fit: contain;
+  opacity: 0.92;
+}
+
+.preview__slot {
+  position: absolute;
+  right: 6%;
+  top: 4%;
+  padding: 4px 6px;
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.8);
+  font: 600 8px / 1 var(--text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.preview__label {
+  max-width: 22ch;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+@media (max-width: 1099px) {
+  .look {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "preview" "options";
+  }
+
+  .look__preview {
+    position: relative;
+    top: auto;
+  }
+}
+
 .brand-pick {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -2710,28 +3657,59 @@ button.reel {
   font-variant-numeric: tabular-nums;
 }
 
+/* While a job runs: the theatre (the source's picture going through the stages) beside the meter (the real
+   progress, counted like the landing's loader, and the stages). */
 .live {
-  margin: clamp(20px, 4vw, 48px) 0 clamp(48px, 6vw, 80px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(15rem, 1fr);
+  align-items: end;
+  gap: clamp(28px, 4.4vw, 72px);
+  margin: clamp(8px, 2vw, 24px) 0 clamp(48px, 6vw, 80px);
+}
+
+.live__meter {
+  min-width: 0;
+}
+
+.live .digits {
+  font-size: clamp(88px, 10vw, 168px);
 }
 
 .live .strip {
-  margin: 36px 0 18px;
+  margin: 30px 0 22px;
 }
 
 .stages {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-  font-size: 13px;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  font-size: 14px;
 }
 
 .stages li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--ink-3);
   transition: color 600ms var(--ease);
 }
 
+.stages li::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--ink-4);
+}
+
 .stages li[data-state="done"] {
   color: var(--ink-2);
+}
+
+.stages li[data-state="done"]::before {
+  border-color: var(--cap);
+  background: var(--cap);
 }
 
 .stages li[data-state="now"] {
@@ -2739,27 +3717,391 @@ button.reel {
 }
 
 .stages li[data-state="now"]::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 8px;
-  border-radius: 50%;
+  border-color: var(--red);
   background: var(--red);
   box-shadow: 0 0 8px var(--red-glow);
-  vertical-align: 0.1em;
   animation: rec 1.8s ease-in-out infinite;
 }
 
 .live .hint {
-  margin-top: 28px;
+  margin-top: 26px;
   font-size: 14px;
 }
 
-@media (max-width: 699px) {
+/* the theatre */
+.theatre {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  isolation: isolate;
+}
+
+.theatre__glow {
+  position: absolute;
+  z-index: -1;
+  inset: -10% -8% -4%;
+  opacity: 0.42;
+  filter: blur(54px) saturate(1.7);
+  -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 30%, transparent 100%);
+  pointer-events: none;
+  transition: opacity 1400ms var(--ease);
+}
+
+.theatre__glow img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.theatre[data-stage="queued"] .theatre__glow {
+  opacity: 0.18;
+}
+
+.theatre__screen {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 30% 20%, #23202a, var(--bg-1) 70%);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+
+.theatre__src {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.62);
+  transition: filter 1400ms var(--ease), transform 1600ms var(--ease);
+}
+
+.theatre__title {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 8%;
+  color: var(--ink-2);
+  font: 400 clamp(22px, 2.8vw, 42px) / 1.06 var(--display);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.theatre[data-picture="none"] .theatre__src,
+.theatre[data-picture="none"] img {
+  display: none;
+}
+
+.theatre[data-stage="queued"] .theatre__src {
+  filter: brightness(0.3) grayscale(0.7);
+}
+
+.theatre[data-stage="selecting"] .theatre__src {
+  filter: brightness(0.42);
+}
+
+.theatre[data-stage="rendering"] .theatre__src {
+  filter: brightness(0.22) blur(2px);
+  transform: scale(1.04);
+}
+
+/* fetching: a light passing down the picture as it arrives */
+.theatre__scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 34%;
+  opacity: 0;
+  background: linear-gradient(180deg, rgba(255, 236, 214, 0) 0%, rgba(255, 236, 214, 0.1) 78%, rgba(255, 236, 214, 0.72) 98.5%, rgba(255, 236, 214, 0) 100%);
+  mix-blend-mode: screen;
+  pointer-events: none;
+  transform: translateY(-100%);
+}
+
+.theatre[data-stage="fetching"] .theatre__scan {
+  opacity: 1;
+  animation: scan 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* listening: the sound along the bottom, a playhead crossing it, caption marks lighting up as it goes */
+.theatre__wave {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 7%;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22%;
+  opacity: 0;
+  transition: opacity 700ms var(--ease);
+}
+
+.theatre__wave i {
+  flex: 1;
+  height: calc(var(--h) * 100%);
+  background: rgba(237, 230, 217, 0.85);
+  transform-origin: 50% 50%;
+}
+
+.theatre[data-stage="transcribing"] .theatre__wave {
+  opacity: 1;
+}
+
+.theatre[data-stage="transcribing"] .theatre__wave i {
+  animation: bar var(--t) ease-in-out var(--d) infinite alternate;
+}
+
+.theatre__head {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theatre__head::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--red);
+  box-shadow: 0 0 10px 1px var(--red-glow);
+}
+
+.theatre[data-stage="transcribing"] .theatre__head {
+  opacity: 1;
+  animation: head 4.8s linear infinite;
+}
+
+.theatre__marks {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 46%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  opacity: 0;
+  transition: opacity 700ms var(--ease);
+}
+
+.theatre__marks i {
+  width: var(--w);
+  height: 10px;
+  background: rgba(237, 230, 217, 0.9);
+  opacity: 0.25;
+}
+
+.theatre[data-stage="transcribing"] .theatre__marks {
+  opacity: 1;
+}
+
+.theatre[data-stage="transcribing"] .theatre__marks i {
+  animation: word 2.94s ease-in-out var(--d) infinite;
+}
+
+/* choosing moments: the video as a strip of tiles, a bracket moving along it and stopping */
+.theatre__strip {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 3px;
+  height: clamp(36px, 5.4vw, 70px);
+  opacity: 0.22;
+  transition: opacity 900ms var(--ease);
+}
+
+.theatre__tile {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-2);
+}
+
+.theatre__tile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--x) var(--y);
+  filter: brightness(0.5) saturate(0.9);
+  transform: scale(var(--z));
+}
+
+.theatre[data-stage="selecting"] .theatre__strip {
+  opacity: 1;
+}
+
+.theatre[data-stage="rendering"] .theatre__strip {
+  opacity: 0.4;
+}
+
+.theatre[data-stage="selecting"] .theatre__tile img {
+  animation: tile 2.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 120ms);
+}
+
+.theatre__bracket {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  left: 0;
+  width: calc((100% - 39px) / 14 * 3 + 6px);
+  border: 1.5px solid var(--cap);
+  box-shadow: 0 0 18px var(--cap-glow), inset 0 0 12px rgba(255, 229, 0, 0.18);
+  opacity: 0;
+  transition: opacity 600ms var(--ease);
+}
+
+.theatre[data-stage="selecting"] .theatre__bracket {
+  opacity: 1;
+  animation: bracket 10s var(--ease) infinite;
+}
+
+/* rendering: one vertical frame per clip, standing up over the source, filling as each is cut */
+.theatre__cuts {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3cqw;
+  container-type: size;
+  pointer-events: none;
+}
+
+.tcut {
+  position: relative;
+  flex: none;
+  width: min(48cqh, calc((92cqw - (var(--n) - 1) * 3cqw) / var(--n)));
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #000;
+  opacity: 0;
+  transform: translateY(16%) scale(0.92);
+  box-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.95), inset 0 0 0 1px var(--hair-2);
+  transition: opacity 700ms var(--ease), transform 1000ms var(--ease), filter 700ms var(--ease);
+  transition-delay: calc(var(--i) * 150ms);
+}
+
+.theatre[data-stage="rendering"] .tcut {
+  opacity: 1;
+  transform: none;
+}
+
+.tcut[data-state="todo"] {
+  filter: brightness(0.42);
+}
+
+.tcut__back,
+.tcut__pic {
+  position: absolute;
+  overflow: hidden;
+}
+
+.tcut__back {
+  inset: 0;
+}
+
+.tcut__back img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(5px) brightness(0.42);
+  transform: scale(1.5);
+}
+
+.tcut__pic {
+  left: 0;
+  right: 0;
+  top: 50%;
+  aspect-ratio: 16 / 9;
+  translate: 0 -50%;
+}
+
+.tcut__pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.theatre[data-picture="none"] .tcut__pic {
+  background: linear-gradient(135deg, #2a2630, #15141a);
+}
+
+.tcut__words {
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  top: 74%;
+  display: flex;
+  justify-content: center;
+  gap: 6%;
+  height: 3.2%;
+}
+
+.tcut__words i {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.tcut__words i:nth-child(2) {
+  flex: 1.4;
+  background: var(--cap);
+}
+
+.tcut__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: var(--cap);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.tcut[data-state="now"] .tcut__bar {
+  animation: fill 7s linear infinite;
+}
+
+.tcut[data-state="done"] .tcut__bar {
+  transform: none;
+}
+
+.tcut[data-state="now"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 40%;
+  background: linear-gradient(180deg, rgba(255, 236, 214, 0) 0%, rgba(255, 236, 214, 0.08) 80%, rgba(255, 236, 214, 0.45) 99%, rgba(255, 236, 214, 0) 100%);
+  mix-blend-mode: screen;
+  animation: scan 2.6s linear infinite;
+}
+
+@media (max-width: 899px) {
+  .live {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .theatre__glow {
+    inset: -6% calc(var(--gut) * -1) -4%;
+  }
+
   .stages {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    row-gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
   }
 }
 
@@ -2785,6 +4127,32 @@ button.reel {
   position: sticky;
   top: calc(var(--bar-h) + 28px);
   align-self: start;
+  isolation: isolate;
+}
+
+/* the clip's own colours, blurred behind its player, brighter while it plays */
+.cut__glow {
+  position: absolute;
+  z-index: -1;
+  inset: 8% -10% -4%;
+  width: 120%;
+  height: 96%;
+  object-fit: cover;
+  opacity: 0.38;
+  filter: blur(46px) saturate(1.7);
+  transition: opacity 900ms var(--ease);
+  pointer-events: none;
+}
+
+.cut.is-playing .cut__glow {
+  opacity: 0.7;
+}
+
+@media (max-width: 699px) {
+  .cut__glow {
+    inset: 8% 0 -4%;
+    width: 100%;
+  }
 }
 
 .player {
@@ -3009,12 +4377,50 @@ button.reel {
 }
 
 .price {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 8px 32px;
   padding: 26px 0;
   border-bottom: 1px solid var(--hair);
+  transition: padding 360ms var(--ease), background 360ms var(--ease);
+}
+
+.price:hover {
+  padding-left: 14px;
+  padding-right: 14px;
+  background: linear-gradient(90deg, var(--bg-1), transparent 85%);
+}
+
+/* the best price a minute: one caption-yellow tag, and a rule down its edge */
+.price__tag {
+  display: inline-block;
+  margin-left: 14px;
+  padding: 5px 8px;
+  background: var(--cap);
+  color: #111;
+  font: 700 11px / 1 var(--text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.price[data-best="true"]::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 18px;
+  bottom: 18px;
+  width: 1px;
+  background: var(--cap);
+  box-shadow: 0 0 12px var(--cap-glow);
+  opacity: 0;
+  transition: opacity 360ms var(--ease);
+}
+
+.price[data-best="true"]:hover::before {
+  opacity: 1;
 }
 
 .price__name {
@@ -3043,7 +4449,9 @@ button.reel {
 .price[data-current="true"] .price__name::after {
   content: "Your plan";
   margin-left: 14px;
-  color: var(--ink-3);
+  padding-left: 14px;
+  background: radial-gradient(circle at 3px 50%, var(--cap) 0 3px, transparent 3.5px);
+  color: var(--ink-2);
   font: 500 13px / 1 var(--text);
   vertical-align: middle;
 }
@@ -3069,9 +4477,28 @@ button.reel {
 
 .logo-box {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr) auto;
   gap: 28px;
   align-items: center;
+}
+
+.logo-box__short {
+  margin: 0;
+}
+
+.preview--sm {
+  width: 132px;
+}
+
+@media (max-width: 699px) {
+  .logo-box {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .logo-box > div:not(.logo-box__preview) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 .logo-box__preview {
@@ -3174,12 +4601,6 @@ input[type="file"].visually-hidden:focus-visible + label {
   outline-offset: 3px;
 }
 
-@media (max-width: 599px) {
-  .logo-box {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* ---- developers -------------------------------------------------------------------------------------------- */
 
 .keys-table {
@@ -3218,8 +4639,10 @@ input[type="file"].visually-hidden:focus-visible + label {
 
 /* ---- sign-in ------------------------------------------------------------------------------------------------ */
 
-/* A still from the landing film fills the stage, drifting in slowly; the pointer is a light grazing it. The
-   words sit low and to the left, where the film leaves dark room for them. */
+/* Landing D's film, its camera swaying slowly along the strip of tiles (a muted loop app-film.js lays over the still
+   once the page has loaded); the pointer is a light grazing it and leans it a few pixels. On a wide screen the film
+   fills the right of the stage, full height, and fades in from the left, so the words (however many lines a page
+   has, on however short a laptop) always stand on the dark stage; on a phone it is a band above them. */
 body.auth-body {
   overflow-x: hidden;
 }
@@ -3234,24 +4657,55 @@ body.auth-body {
   overflow: hidden;
 }
 
-/* the film is a band across the top that fades into the stage, so the words below stand on dark floor */
 .auth__film {
   position: absolute;
-  inset: 0 0 auto;
-  height: 52vh;
+  inset: 0;
   z-index: -2;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, #000 52%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 52%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
+  mask-composite: intersect;
 }
 
-.auth__film img {
+/* the camera: the still and the loop move as one, so they stay locked when the loop takes over */
+.auth__cam {
+  position: absolute;
+  inset: -2% -2% -2% 30%;
+  translate: var(--px, 0) var(--py, 0);
+  transform-origin: 30% 40%;
+  animation: drift 38s var(--ease) infinite alternate;
+  will-change: transform;
+}
+
+.auth__cam picture,
+.auth__cam img,
+.auth__loop {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 74%;
-  transform-origin: 30% 40%;
-  animation: drift 38s var(--ease) infinite alternate;
+  object-position: 6% 42%;
+}
+
+/* a little shade at the very top, so the brand reads over a bright tile when the camera swings under it */
+.auth__film::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 140px;
+  background: linear-gradient(180deg, rgba(7, 7, 10, 0.62), rgba(7, 7, 10, 0));
+  pointer-events: none;
+}
+
+.auth__loop {
+  opacity: 0;
+  transition: opacity 900ms var(--ease);
+}
+
+.auth__film[data-film="on"] .auth__loop {
+  opacity: 1;
 }
 
 /* the scrim: the film stays bright up top, the words get a dark floor */
@@ -3307,7 +4761,7 @@ body.auth-body {
 
 .auth__main {
   align-self: end;
-  width: min(100%, 44rem);
+  width: min(100%, 40rem);
   padding: 0 clamp(18px, 6.4vw, 104px) clamp(28px, 6svh, 72px);
   animation: rise 900ms var(--ease) both;
 }
@@ -3483,10 +4937,17 @@ body.auth-body {
   .auth__film {
     position: relative;
     inset: auto;
-    height: 44svh;
+    height: 50svh;
+    -webkit-mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
   }
 
-  .auth__film img {
+  .auth__cam {
+    inset: -2%;
+  }
+
+  .auth__cam img,
+  .auth__loop {
     object-position: 50% 42%;
   }
 
@@ -3662,6 +5123,152 @@ body.auth-body {
   }
 }
 
+@keyframes eq {
+  from {
+    height: 3px;
+  }
+
+  to {
+    height: 12px;
+  }
+}
+
+/* a download that went: a caption-yellow sweep with a tick, then the button again */
+@keyframes sweep {
+  0% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 1;
+  }
+
+  28%,
+  72% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 0;
+  }
+}
+
+@keyframes scan {
+  from {
+    transform: translateY(-100%);
+  }
+
+  to {
+    transform: translateY(300%);
+  }
+}
+
+@keyframes bar {
+  from {
+    transform: scaleY(0.22);
+  }
+
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes head {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* a caption mark: the word being said lights caption yellow, then settles back */
+@keyframes word {
+  0%,
+  100% {
+    opacity: 0.22;
+    background: rgba(237, 230, 217, 0.9);
+  }
+
+  8%,
+  24% {
+    opacity: 1;
+    background: var(--cap);
+  }
+
+  40% {
+    opacity: 0.85;
+    background: rgba(237, 230, 217, 0.9);
+  }
+}
+
+@keyframes tile {
+  0%,
+  100% {
+    filter: brightness(0.42) saturate(0.85);
+  }
+
+  40% {
+    filter: brightness(1.05) saturate(1.2);
+  }
+}
+
+@keyframes bracket {
+  0%,
+  8% {
+    translate: 0 0;
+  }
+
+  22%,
+  34% {
+    translate: 150% 0;
+  }
+
+  50%,
+  62% {
+    translate: 330% 0;
+  }
+
+  76%,
+  88% {
+    translate: 210% 0;
+  }
+
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes meme {
+  0%,
+  18% {
+    opacity: 0;
+    transform: scale(0.7) rotate(-4deg);
+  }
+
+  28%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
 @keyframes drift {
   from {
     transform: scale(1.02) translate3d(0, 0, 0);
@@ -3682,9 +5289,14 @@ body.auth-body {
     scroll-behavior: auto !important;
   }
 
-  .auth__film img {
+  .auth__cam {
     animation: none;
     transform: none;
+    translate: none;
+  }
+
+  .auth__loop {
+    display: none;
   }
 
   .auth__light {

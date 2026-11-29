@@ -1,4 +1,6 @@
 // Waitlist forms: validate, post JSON to POST /api/waitlist, then show /waitlist/thanks.
+// A form marked data-waitlist-inline stays on its page instead: it hears "waitlist:state" ({state: busy | idle |
+// error}) and "waitlist:joined" (the result) events and shows the result itself (landing D's way in).
 import { RESULT_KEY, csrfHeaders, landing, track } from "./site.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -39,7 +41,12 @@ function setError(form, input, text) {
   if (input) input.setAttribute("aria-invalid", text ? "true" : "false");
 }
 
+function emit(form, name, detail) {
+  form.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
 function setBusy(form, busy) {
+  emit(form, "waitlist:state", { state: busy ? "busy" : "idle" });
   const btn = form.querySelector('button[type="submit"]');
   if (!btn) return;
   btn.disabled = busy;
@@ -79,6 +86,7 @@ async function submit(form) {
   const body = payload(form);
   if (!EMAIL.test(body.email)) {
     setError(form, email, "Enter your email address, like name@example.com.");
+    emit(form, "waitlist:state", { state: "error" });
     email.focus();
     return;
   }
@@ -120,6 +128,11 @@ async function submit(form) {
     } catch (_) {
       /* storage blocked: the thanks page falls back to the code in the URL */
     }
+    if (form.hasAttribute("data-waitlist-inline")) {
+      emit(form, "waitlist:joined", { position: data.position ?? null, referral_url: data.referral_url || "",
+        referral_code: code, already: Boolean(data.already) });
+      return;
+    }
     const query = code ? `?code=${encodeURIComponent(code)}` : "";
     location.assign(`/waitlist/thanks/${query}`); // trailing slash: the static site serves waitlist/thanks/index.html
     return;
@@ -128,6 +141,7 @@ async function submit(form) {
   const status = res ? res.status : 0;
   const message = messageFor(status, data, res ? res.headers.get("Retry-After") : null);
   setError(form, status === 422 || status === 400 ? email : null, message);
+  emit(form, "waitlist:state", { state: "error" });
   track("waitlist_error", { form: formId, status });
   if (window.turnstile && typeof window.turnstile.reset === "function") {
     try {

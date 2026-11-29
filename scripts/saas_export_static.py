@@ -9,7 +9,8 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   SAAS_SUPPORT_EMAIL       REQUIRED: the contact address on every page. Unset or @example.com fails the export,
                            unless --allow-placeholder is passed (a preview build, never a launch)
   SAAS_BRAND_NAME          default "doomscroller" (shown exactly as written)
-  SAAS_PUBLIC_URL          default https://doomscroller.pages.dev (canonical URLs, share image, sitemap)
+  SAAS_PUBLIC_URL          default: PUBLIC_URL in edge/wrangler.toml, the site's own origin (canonical URLs, share
+                           image, sitemap, structured data, llms.txt)
   SAAS_API_BASE_URL        the app's API base for the code examples; unset shows https://<app-host>/api/v1
   SAAS_OPERATOR_NAME       who runs the service, on the legal pages (default "the operator of <brand name>")
   SAAS_OPERATOR_COUNTRY    default "India"
@@ -33,6 +34,9 @@ The NASA film and Shorts that shipped before the manifests carried these words f
 below, bound to those exact files by content hash. With D as the home page, missing words fail the export; a preview
 leaves them out and warns.
 The owner's .env and .env.saas are not read: the build depends on these variables only.
+
+Search and AI answers (saas/web/seo.py): every indexable page gets its JSON-LD, and robots.txt, sitemap.xml, llms.txt
+and llms-full.txt are built from the pages just rendered, so a page added to PAGES is listed everywhere with no edit.
 """
 from __future__ import annotations
 
@@ -49,7 +53,18 @@ from markupsafe import Markup
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = ROOT / "edge" / "public"
-DEFAULT_PUBLIC_URL = "https://doomscroller.pages.dev"
+
+
+def _site_origin() -> str:
+    """The site's production origin as its Pages project declares it (edge/wrangler.toml [vars] PUBLIC_URL), so a
+    default export never names another origin in its canonical URLs."""
+    import tomllib
+
+    config = tomllib.loads((ROOT / "edge" / "wrangler.toml").read_text(encoding="utf-8"))
+    return config["vars"]["PUBLIC_URL"].rstrip("/")
+
+
+DEFAULT_PUBLIC_URL = _site_origin()
 MANIFEST = ".static-export.json"  # what the last export wrote, so a re-export never deletes anyone else's files
 
 # (template, file, URL path). Directories with index.html give /pricing/ and friends on Pages without rewrites.
@@ -63,7 +78,7 @@ PAGES = [
     ("legal/cookies.html", "cookies/index.html", "/cookies/"),
     ("errors/404.html", "404.html", "/404"),  # Pages serves it for every unknown path
 ]
-SITEMAP = ["/", "/pricing/", "/privacy/", "/terms/", "/refunds/", "/cookies/"]
+# The sitemap lists every page above whose head does not say noindex, read back from the export (search_layer).
 # Landing directions for the owner to choose between (saas/web/redesign.py). Only with --previews, never into the
 # default output folder, never in the sitemap; each page carries noindex. /preview/d/ is the approved D, its two extra
 # screens included (d.html's d_plus, on by default since the owner kept them).
@@ -208,8 +223,10 @@ TURNSTILE_KEY = re.compile(r"^[0-9A-Za-z_-]{10,100}$")
 # rewriting that would make the module's hash depend on itself, so the rewrite never settles.
 # Parent paths count too: static/js/editor/*.js import "../api.js", which must carry the same ?v= as the page's
 # own api.js or the browser loads a second, unversioned copy that the immutable cache then pins.
+# A worker's script counts as an import: `new URL("./film-worker.js", import.meta.url)` (static/js/d/stage.js) is
+# versioned like a module, or a changed worker would sit behind the immutable cache.
 JS_IMPORT = re.compile(
-    r"""((?:\bfrom\s*|^[ \t]*import\s*|\bimport\s*\(\s*)["'])((?:\.\.?/)+(?:[\w.-]+/)*[\w.-]+\.js)(\?v=[0-9a-f]+)?(["'])""",
+    r"""((?:\bfrom\s*|^[ \t]*import\s*|\bimport\s*\(\s*|\bnew\s+URL\(\s*)["'])((?:\.\.?/)+(?:[\w.-]+/)*[\w.-]+\.js)(\?v=[0-9a-f]+)?(["'])""",
     re.MULTILINE)
 # Assets only the signed-in app, its editor and the sign-in pages load (paths relative to saas/web/static). The app
 # serves them itself on its own origin (edge-app/pages/), so they are NOT published with the site, and no app or
@@ -349,6 +366,32 @@ def _copy_static(src: Path, dst: Path, previews: bool = False) -> list[Path]:
     return written
 
 
+def search_layer(rendered: list[tuple[str, Path, dict, str]], env, *, brand: str, public_url: str,
+                 email: str = "") -> tuple[list[str], dict[str, str]]:
+    """What search engines and AI assistants read, from the pages as rendered (saas/web/seo.py): each indexable page
+    gets its JSON-LD (its file is rewritten), and back come the sitemap's paths and llms.txt / llms-full.txt."""
+    from saas.web import seo
+
+    pages = [(path, target, ctx, html, seo.read_page(html)) for path, target, ctx, html in rendered]
+    pages = [p for p in pages if not p[4]["noindex"]]
+    home = next(p for p in pages if p[0] == "/")
+    site = seo.site_info(brand=brand, public_url=public_url, description=home[4]["description"], email=email)
+    home_offers: list[dict] = []
+    for path, target, ctx, html, page in pages:
+        if not page["canonical"]:
+            raise ValueError(f"{path} has no canonical URL")
+        found = seo.offers(ctx, page["text"])
+        if path == "/":
+            home_offers = found
+        data = seo.graph(page, site, home=path == "/", page_offers=found)
+        target.write_text(seo.with_structured_data(html, data), encoding="utf-8", newline="\n")
+    summary = seo.summary_text(env.get_template("partials/seo/summary.html").render(home[2]))
+    read = [p[4] for p in pages]
+    llms = {"llms.txt": seo.llms_txt(site, read, summary=summary, home=home[4], home_offers=home_offers),
+            "llms-full.txt": seo.llms_full_txt(site, read)}
+    return [p[0] for p in pages], llms
+
+
 def export(out: Path, *, brand: str, public_url: str, support_email: str = "", ga4: str = "", clarity: str = "",
            turnstile: str = "", previews: bool = False, app_url: str | None = None,
            landing: str = "classic") -> list[Path]:
@@ -389,6 +432,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
         from saas.web import redesign
 
         pages = [(LANDINGS[landing] if path == "/" else template, file, path) for template, file, path in PAGES]
+        rendered: list[tuple[str, Path, dict, str]] = []  # the site's own pages (never the previews), as written
         for template, file, path in pages + (PREVIEWS if previews else []):
             ctx = routes.common_context(path, public_url)
             if template.startswith("redesign/"):
@@ -400,15 +444,24 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
             if template == "landing.html":
                 ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
             elif template == "pricing.html":
-                ctx.update(routes.pricing_context(pricing=None))
+                # The published catalog, in rupees (deploy_site.ps1 sets SAAS_DEFAULT_CURRENCY=INR). The home page
+                # quotes the same catalog, so the two pages can never disagree on price.
+                ctx.update(routes.pricing_context(pricing=routes.normalise_catalog(
+                    json.loads(routes.SEED_CATALOG.read_text(encoding="utf-8")))))
             elif template == "waitlist_thanks.html":
                 ctx["code"] = ""  # thanks.js reads ?code= in the browser
             elif template.startswith("legal/"):
                 ctx.update(routes.legal_context(template[len("legal/"):-len(".html")]))
             target = out / file
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(app_links(env.get_template(template).render(ctx), app_url), encoding="utf-8", newline="\n")
+            html = app_links(env.get_template(template).render(ctx), app_url)
+            target.write_text(html, encoding="utf-8", newline="\n")
             written.append(target)
+            if (template, file, path) in pages:
+                rendered.append((path, target, ctx, html))
+        email = overrides["support_email"]
+        indexable, llms = search_layer(rendered, env, brand=brand, public_url=public_url,
+                                       email="" if is_placeholder_email(email) else email)
     finally:
         env.globals.update(saved)
 
@@ -417,7 +470,8 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
         "og.png": routes.og_png(brand),
         "site.webmanifest": json.dumps(routes.manifest_body(brand), indent=2).encode(),
         "robots.txt": routes.robots_txt(public_url).encode(),
-        "sitemap.xml": routes.sitemap_xml(public_url, SITEMAP).encode(),
+        "sitemap.xml": routes.sitemap_xml(public_url, indexable).encode(),
+        **{name: text.encode() for name, text in llms.items()},
         "_headers": headers_file().encode(),
     }
     for name, data in extras.items():

@@ -30,7 +30,7 @@ from . import ai, cc0_sfx, editor, metering, subtitles
 from . import music as music_mod
 from . import sfx as sfx_mod
 from .broll import StockSession
-from .ingest import IngestError, SourceVideo, fetch
+from .ingest import IngestError, SourceVideo, customer_source, fetch
 from .media import Interrupted, MediaError, probe, require_tools, run_ffmpeg
 from .memes import MemeSession, custom_candidates
 from .moments import Moment, pick_speech, pick_visual
@@ -303,7 +303,8 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
 
     require_tools()
     report("fetching", 0.02)
-    src = fetch(source)
+    with customer_source():  # a customer's link: supported platforms only, never a non-public address
+        src = fetch(source)
     info = probe(src.path)
     if prepared:  # fetched elsewhere (prepare_source): its own title and keywords, not the file name's
         src = _prepared_source(src.path, prepared)

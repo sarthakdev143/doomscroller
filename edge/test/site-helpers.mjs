@@ -27,13 +27,19 @@ function build() {
   built = true;
 }
 
-export async function makeSite() {
+// `upstream: SITE` makes every request.url read as the configured address. Pass {asSent: true} to keep the URL a
+// test dispatches, host included (a deployment's own <id>.doomscroller-studio.pages.dev address, localhost ...).
+// `bindings` adds or overrides vars and secrets: the Basic-auth dashboard is off unless they say
+// WAITLIST_ADMIN_ENABLED: "true" (ADMIN_ON), as in production (wrangler.toml).
+export const ADMIN_ON = { WAITLIST_ADMIN_ENABLED: "true" };
+
+export async function makeSite({ asSent = false, bindings = {} } = {}) {
   build();
   const mf = new Miniflare(convertV4MiniflareOptions({
-    upstream: SITE,
+    ...(asSent ? {} : { upstream: SITE }),
     workers: [{
       name: "site", modules: true, scriptPath: join(PAGES_OUT, "index.js"), compatibilityDate: COMPAT,
-      bindings: { PUBLIC_URL: SITE, REFERRAL_BUMP: "5", IP_HASH_SALT: SALT, ADMIN_PASSWORD },
+      bindings: { PUBLIC_URL: SITE, REFERRAL_BUMP: "5", IP_HASH_SALT: SALT, ADMIN_PASSWORD, ...bindings },
       d1Databases: { DB: "waitlist" },
       // Pages' asset server: Functions first (public/_routes.json includes /*), /foo/ -> foo/index.html, unknown
       // paths -> 404.html.

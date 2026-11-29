@@ -12,8 +12,9 @@ database. Everything here runs on Cloudflare's free plan. No Python runs on Clou
 |---|---|
 | `POST /api/waitlist` | join: `{email, role?, channel_url?, ref?, ts, website, cf_turnstile_response?, page_url?, referrer?}` → `{ok, already, position, referral_url, referral_code}`; errors `{ok:false, error, message}` |
 | `GET /api/waitlist/me?code=` | `{ok, status, position, total, referrals, referral_url}` (never the email) |
-| `GET /waitlist-admin/` | read-only dashboard (HTTP Basic, `ADMIN_PASSWORD`; was `/admin`). `/waitlist-admin` 308s here before any challenge, so the browser's Basic credentials cover only this directory |
-| `GET /waitlist-admin/export.csv` | every entry, spreadsheet-safe CSV (`saas_manage.py import-waitlist` reads it) |
+| `GET /api/waitlist/sync?after=<seq>&limit=<n>` | the app's server pulls the waitlist into its admin panel (`saas/waitlist/edge_sync.py`). `Authorization: Bearer <WAITLIST_SYNC_TOKEN>` (Pages secret, 32+ chars, else 503); 10 wrong tokens per host lock it out for 15 min; refuses browsers (Fetch Metadata); no CORS. `{ok, rows, next_after, more}`, only the columns the import reads. `scripts/waitlist_sync_setup.ps1` sets it up |
+| `GET /waitlist-admin/` | **off** (404) unless `WAITLIST_ADMIN_ENABLED = "true"` (wrangler.toml ships `"false"`): the waitlist is managed in the app's admin panel. When on: read-only dashboard (HTTP Basic, `ADMIN_PASSWORD`). `/waitlist-admin` 308s here before any challenge, so the browser's Basic credentials cover only this directory |
+| `GET /waitlist-admin/export.csv` | off with the dashboard; when on, every entry as a spreadsheet-safe CSV (`saas_manage.py import-waitlist` reads it) |
 | `functions/_middleware.js` | 1. app paths (`functions/_lib/app.js`); 2. security headers + per-response CSP nonce on every other page |
 | app paths: `/app*`, `/login`, `/signup`, `/auth/*`, `/admin*`, `/files/*`, ... (GET/HEAD) | 302 to the same path and query on the app origin |
 | `/api/*` except `/api/waitlist*`, `/mcp`, `/webhooks/*`, `/_relay/*`, and any other method on an app path | 404 `{"error":"moved","message":"... <app origin><path>"}` |
@@ -125,10 +126,16 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
    - Then `https://doomscroller-studio.pages.dev/waitlist-admin/` first asks Access for an emailed code, then the Basic
      password.
 
-9. **Preview deployments.** Every non-`main` branch deploy gets a `*.doomscroller-studio.pages.dev` URL and
-   uses the **same D1 database**. Either deploy only `main`, or in Pages → Settings → General turn on
-   **Access policy for preview deployments** so strangers cannot write to production data through a
-   preview URL.
+9. **Preview deployments and deployment addresses.** Every deployment, production ones included, keeps its own
+   `https://<id>.doomscroller-studio.pages.dev` address for as long as it exists, and every non-`main` branch deploy
+   gets a `*.doomscroller-studio.pages.dev` alias; all of them use the **same D1 database**, and an Access application
+   on `doomscroller-studio.pages.dev` does not cover them. `functions/_middleware.js` (canonicalHost) sends every
+   request on such a host to the same path on `PUBLIC_URL`, so a deployment made with this code serves nothing there.
+   Older deployments still serve their own code: delete them (`npx wrangler pages deployment list` /
+   `npx wrangler pages deployment delete <id> --project-name doomscroller-studio`), and in Pages → Settings → General
+   turn on **Access policy for preview deployments** (an Access application on `*.doomscroller-studio.pages.dev`).
+   Check: `curl -sI https://<id>.doomscroller-studio.pages.dev/waitlist-admin/` must never answer with a Basic
+   challenge (`www-authenticate`).
 
 ## Free-tier budget
 

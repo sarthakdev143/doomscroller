@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any, Callable, Literal, Optional
 
 import anyio
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -28,6 +28,7 @@ from starlette.requests import Request
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
+from ..auth import compat
 from ..auth import keys as keys_mod
 from ..auth.errors import ApiError
 from ..billing import catalog, ledger
@@ -87,10 +88,20 @@ async def _call(ctx: Context, scopes: tuple[str, ...], fn: Callable[[Any, User, 
             db.rollback()
             raise ToolError(_dump({"error": exc.code, "message": exc.message,
                                    **{k: v for k, v in exc.extra.items() if k != "supported"}}))
+        except HTTPException as exc:  # the rate limiter's 429
+            db.rollback()
+            detail = exc.detail if isinstance(exc.detail, dict) else {"error": "request_failed", "message": str(exc.detail)}
+            raise ToolError(_dump(detail))
         finally:
             db.close()
 
     return await anyio.to_thread.run_sync(work)
+
+
+def _user_limit(user: User, bucket: str, limit: int, window_s: int) -> None:
+    """The same per-user limits the web API and /api/v1 apply (an estimate or a job start spawns yt-dlp on the
+    owner's machine, so the per-key request limit alone, times ten keys, is far too loose)."""
+    compat.rate_limit(None, bucket, limit, window_s, key=f"user:{user.id}")
 
 
 def _job_summary(db, job, *, clips: bool) -> dict:
@@ -105,8 +116,11 @@ def _job_summary(db, job, *, clips: bool) -> dict:
 
 
 def build_server() -> MCPServer:
+    from ..publish import mcp_tools, service as publish_service
+
+    instructions = INSTRUCTIONS + (mcp_tools.INSTRUCTIONS if publish_service.any_flag_on() else "")
     server = MCPServer(settings.brand_name.lower().replace(" ", "-") + "-clips", title=f"{settings.brand_name} Clips",
-                       instructions=INSTRUCTIONS, version="1.0.0", website_url=settings.public_url)
+                       instructions=instructions, version="1.0.0", website_url=settings.public_url)
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
     @server.tool(description="Get the remaining credit balance (1 credit = 1 minute of source video) and the plan.",
@@ -131,6 +145,7 @@ def build_server() -> MCPServer:
         max_clip_seconds: Annotated[int, Field(ge=15, le=90, description="Longest clip length you plan.")] = 60,
     ) -> str:
         def fn(db, user, _key):
+            _user_limit(user, "estimate", settings.api_estimate_per_hour, 3600)
             try:
                 return service.estimate_url(db, user, url, clips=clips, max_clip_seconds=max_clip_seconds)
             except ApiError as exc:
@@ -161,6 +176,7 @@ def build_server() -> MCPServer:
                    "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds}
 
         def fn(db, user, key):
+            _user_limit(user, "job_create", 30, 3600)
             job = service.create_job(db, user, source_url=url, options=options, via="mcp", api_key_id=key.id)
             return _job_summary(db, job, clips=False)
         return await _call(ctx, ("jobs:write",), fn)
@@ -170,8 +186,9 @@ def build_server() -> MCPServer:
         "progress 0-1, credits charged and, when done, its clips with signed download URLs (valid ~1 hour)."),
         annotations=read_only)
     async def get_job(ctx: Context, job_id: Annotated[str, Field(description="Job id (job_...).", max_length=40)]) -> str:
-        def fn(db, user, _key):
-            return _job_summary(db, service.get_job(db, user.id, job_id), clips=True)
+        def fn(db, user, key):
+            # Clips carry signed download links: only for a key that may read clips.
+            return _job_summary(db, service.get_job(db, user.id, job_id), clips="clips:read" in (key.scopes or []))
         return await _call(ctx, ("jobs:read",), fn)
 
     @server.tool(description="List recent jobs, newest first. Optional status filter.", annotations=read_only)
@@ -215,7 +232,7 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("clips:read",), fn)
 
     @server.tool(description=(
-        "Everything needed to post one clip by hand (we never post for the user): per-platform copy already cut "
+        "Everything needed to post one clip by hand: per-platform copy already cut "
         "to each platform's limits (YouTube Shorts title/description/tags, Instagram Reels caption, TikTok caption), "
         "suggested posting times per platform in the user's time zone, and signed links to the MP4, thumbnail and "
         "a zip of it all."), annotations=read_only)
@@ -240,6 +257,7 @@ def build_server() -> MCPServer:
             return _job_summary(db, service.cancel_job(db, user.id, job_id), clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 
+    mcp_tools.register(server, _call)  # only when a publishing flag is on
     return server
 
 

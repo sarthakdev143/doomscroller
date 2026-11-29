@@ -73,8 +73,10 @@ Short carries its own credit line under it.
 
 Owner decision, 2026-11-29: the launch site uses MrBeast footage under written permission from MrBeast's team
 for this launch (the email is kept by the owner, not in the repo). The English original is used (the owner's
-first copy carried a Japanese dub). Faces appear because the permission covers them; the credit line comes from
-that email. The NASA footage below is the fallback and the current preview until the MrBeast stills are approved.
+first copy carried a Japanese dub). Faces appear because the permission covers them. **No credit or permission text on
+any page** (owner, 2026-11-29: a "used with permission" line invites doubt): the film and the Shorts carry none, and
+`film.json`/`shorts.json` ship without a `credit`. The shipped film is the MrBeast one (below); the NASA footage
+further down is kept as the fallback.
 - Source: public-domain NASA video, or CC-BY with attribution — but first read NASA's media usage guidelines on
   recognisable people in commercial/advertising use. If that rules out identifiable people, use narrated footage
   with nobody identifiable on screen (which also fits the no-faces rule). No NASA insignia emphasis, no implied
@@ -138,10 +140,10 @@ files), indexed by a manifest the template versions through `asset()`.
   `stills` to judge a look (one job per frame), `full` for the whole film (a few hundred frames, two cameras, about an
   hour), or `draft: true` for a small noisy whole film. To fix a few seconds without another hour, add
   `"patch": {"base_runs": [<full run id>], "ranges": {"desk": [a, b], "phone": [a, b]}}`: only those frames render,
-  laid over the base run's frames at encode (base frames expire after 3 days). The shipped film is full run
-  46145120281 (the polish round: glass slabs, scene 2 over the EHT tiles, brighter faces, measured `deck_faces`); a
-  fresh `full` render of the scripts as committed reproduces it. Its `film-web` artifact is what ships in
-  `saas/web/static/media/d/`.
+  laid over the base run's frames at encode (base frames expire after 3 days). The shipped film is the MrBeast
+  film, landing-film run 46256694862 (`scripts/landing_film/film_mrbeast.json`), with the three Shorts from the
+  `shorts` encode run 46260729346; their `film-web` and Shorts artifacts are what ship in `saas/web/static/media/d/`.
+  (The NASA polish round, run 46145120281, is the fallback.)
 - **Beats (film frames, 24 fps):** intro 1-40 runs on its own clock after the loader's cut; scene 1 rests on 40-58,
   scene 2 on 118-138, the blades fall on 138-162, the decks gather 180-212, roll upright 210-233, and scene 3 rests
   on 234-256. A rest is a slow camera drift, so the idle playhead can breathe across it.
@@ -149,8 +151,7 @@ files), indexed by a manifest the template versions through `asset()`.
   records desktop (1440x900) and phone (390x844) scroll-throughs frame by frame, plus stills and measurements
   (artifact `landing-preview`). `scripts/landing_preview/preview.json` can point it at a film run's frames instead of
   the committed ones.
-- **Known limits:** LCP is the loader's number until the cut, then the first line once it rises; the NASA title cards
-  inside the footage carry their own cyan numerals. (D overrides the base template's `font_preloads` block, so it no
+- **Known limits:** LCP is the loader's number until the cut, then the first line once it rises. (D overrides the base template's `font_preloads` block, so it no
   longer downloads Archivo or Plex.)
 - **Preview-only media:** `scripts/saas_export_static.py` copies `static/media/d/` only with `--previews`, so the live
   export never carries the film or the Shorts until D replaces the live page.
@@ -167,17 +168,20 @@ files), indexed by a manifest the template versions through `asset()`.
   product's own rules (`saas/jobs/schedule.py` RULES, rules-v1: weekdays 12:00/15:00/19:00, weekends
   10:00/14:00/19:00, at least 30 minutes ahead, one window per Short), in the visitor's own time zone. The scroll
   moves the shelf card by card; a drag or flick moves it too, and it always settles on a whole card.
-- **6, "₹0.30 a minute."** The per-minute price is the cheapest published pack's paise per credit; the range input
-  (1-120 minutes) runs billing's charge rule (`charge_for`: max(source minutes, 3 x finished minutes), with as many
-  30-second Shorts as fit, up to the plan cap), so a 1-minute video costs 3 credits, not 1. The server renders the
-  example and `scenes.js` recomputes it from the same `data-price` numbers; the tests check both against
-  `charge_for` and the catalog. The free-tier line comes from the free plan's grant.
+- **6, "₹0.30 a minute."** The per-minute price is the cheapest published pack's paise per credit (₹1,499 / 5,000 =
+  29.98 paise, so 120 minutes reads ₹35.98); the range input (1-120 minutes) runs billing's charge rule (`charge_for`:
+  max(source minutes, 3 x ceil(finished minutes))) with the most 30-second Shorts the source minutes pay for, up to the
+  most any plan cuts from one video (20). The server renders the whole range as a table (`redesign.d_quotes`, on the
+  page as `data-quotes`) and `scenes.js` only looks rows up; where the count reaches 20 (from 30 minutes) the page
+  says ", the most from one video". The slider starts at 20 minutes, where both numbers move. The free-tier line comes
+  from the free plan's grant. (Until 2026-11-30 the count was floor(minutes x 60 / 90), which skips billing's rounding
+  of finished minutes: at two minutes in three it named a Short more than the minutes pay for and a credit more than
+  the minutes, e.g. 20 minutes as "₹6.30 for 13"; and it started at 30 minutes, on the unlabelled cap.)
 - **7, the way in.** See story item 7.
-- **Rest:** a scroll that stops between two beats (film plateaus, the middle of each pinned scene, the way in) glides
-  onto the nearest one after half a second without input, gently (420-1100 ms), preferring the direction of travel,
-  and gives way to any wheel, touch, key or pointer input. A rest breathes from 0.12 s of stillness. Off under
-  reduced motion. Behind scenes 4-7 the film is dimmed but never parked: scrolling through them sways its last camera
-  move there and back twice, so a scroll inside a pinned scene is always felt.
+- **Rest:** nothing scrolls the page by itself (the half-second "glide" onto the nearest beat is gone: it read as the
+  page fighting the hand). Held still on a film rest for 0.7 s, the film drifts slowly across that rest and stops
+  drifting the moment the hand moves. Behind scenes 4-7 the film is dimmed but never parked: scrolling through them
+  sways its last 12 frames there and back twice, so a scroll inside a pinned scene is always felt.
 - **Shorts media:** `scripts/landing_film/shorts.py` (job `shorts` in landing-film.yml) checks each source against
   the approved file's sha256, encodes 540x960 H.264 (GOP 60, so scrubbing stays cheap) with AAC, faststart, and
   posters, within 5.2 MB for all three. Videos load (preload auto) a little before their scene; posters are lazy
@@ -193,3 +197,39 @@ files), indexed by a manifest the template versions through `asset()`.
   numbers are SwiftShader (software GL): since the film keeps moving behind scenes 4-7, a software-GL visitor pays for
   a redraw there too (median frame 33 ms desktop, 67 ms phone; JavaScript per tick p50 6.4 ms on the phone pass, against
   0.2 ms for the same page on the Metal-backed runner, so the cost is the software GL, not the page's script).
+
+### The execution pass (owner review, 2026-11-30)
+
+The owner liked the concept and gave the execution 0/100: it lagged on his laptop (an Intel HD Graphics 4000 with 8 GB,
+measured with `scripts/landing_preview/probe_local.mjs`), the scenes did not go with the scroll and were too fast to
+read, the film's light lines ran over the wordmark, the first screen had no call to action, the price estimator
+looked broken, and the waitlist and legal pages were weak. What changed, and why:
+
+- **One clock** (`main.js`): once per display frame the page reads one scroll position and every scene computes what it
+  shows from it; layout is measured only when it changes (resize, a ResizeObserver on the body, fonts). The old frame
+  read `scrollHeight`, client rects and `offsetHeight` after writing styles, forcing a layout every frame.
+- **Smooth, never hijacked** (`scroll.js`): wheel and keyboard set a target and the position follows it with a
+  critically damped spring (~140 ms), so a mouse wheel's 100 px jumps no longer step every scene; touch, the
+  scrollbar, find and anchors are the browser's own.
+- **Readable pacing** (`story.js` `storyMap`/`LINE_WINDOWS`, the CSS heights): every line is fully readable for a screen
+  of scroll or more (they had 0.6), every film rest gets a screen or more, the blades fall over a full screen. Each
+  of scenes 4-7 scrolls in, pins for its stretch, and scrolls away with the page; the shelf steps card by card with a
+  hold on each.
+- **The film off the main thread** (`stage.js`, `film-worker.js`, `film.js`): the renderer runs in a worker on an
+  OffscreenCanvas (the same code on the main thread where there is none). A frame is decoded once, uploaded once into
+  a ring of 14 GPU textures and closed: no cache of ~28 decoded bitmaps (~100 MB) any more, and no texture upload on
+  the scroll's thread. Behind scenes 4-7 the dimmed film renders at 60% of the pixels. A machine that cannot hold
+  its display's own frame rate while moving drops the pointer light, then pixels, never the motion.
+- **A header** (d_plus): a band of the stage's own black with the name and the way in; the stage and every pin start
+  below it, so nothing ever passes under the name.
+- **The way in from the first screen**: a primary button under "Long video in." and a small one in the header, with
+  the same target as scene 7 (the form, Google's sign-in or /signup, as the launch mode says). In waitlist mode it
+  cuts to the form (down to black, jump, back up) rather than flying through the film, and puts the cursor in it.
+- **The waitlist stays on the page**: the form (opted in with `data-waitlist-inline`; every other page keeps
+  `/waitlist/thanks`) shows working and error states in D's colours, then turns into its confirmation in place: your
+  place in line and your link to move up, with a copy button. Turnstile is drawn dark.
+- **Checks** (`landing-preview.yml` job `checks`, `capture.py --perf`): a scroll through the whole page with real
+  input and the CPU throttled 4x (long tasks, frame intervals, a Chrome trace), whether the page goes with the scroll,
+  the wordmark against every scene element at twelve viewports from 360x640 to 1920x1080, a call to action in the
+  first screen, and the price swept minute by minute. The live page before this pass failed every one of them
+  (run 46303404904).

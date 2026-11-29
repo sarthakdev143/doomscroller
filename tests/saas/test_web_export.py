@@ -296,7 +296,9 @@ def test_cli_reads_the_environment(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("CLARITY_PROJECT_ID", raising=False)
     assert exporter.main(["--out", str(tmp_path / "site")]) == 0
     landing = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
-    assert "https://doomscroller.pages.dev/" in landing and 'content="G-ENV1234"' in landing
+    # unset SAAS_PUBLIC_URL is the site's own origin (edge/wrangler.toml), test_web_seo.py
+    assert f'<link rel="canonical" href="{exporter.DEFAULT_PUBLIC_URL}/">' in landing
+    assert 'content="G-ENV1234"' in landing
     assert "ds:clarity" not in landing
     monkeypatch.setenv("GA4_MEASUREMENT_ID", "nonsense")
     assert exporter.main(["--out", str(tmp_path / "site")]) == 2
@@ -338,8 +340,8 @@ def test_legal_pages_name_the_operator_and_date(tmp_path, monkeypatch):
     exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test")
     privacy = (out / "privacy" / "index.html").read_text(encoding="utf-8")
     terms = (out / "terms" / "index.html").read_text(encoding="utf-8")
-    assert "The controller of your personal data is Asha Rao, an individual based in India." in privacy
-    assert "between you and Asha Rao, an individual based in India" in terms
+    assert "Zebracut is run by Asha Rao in India." in " ".join(privacy.split())
+    assert "These terms are between you and Asha Rao, who runs Zebracut from India." in " ".join(terms.split())
     for page in ("privacy", "terms", "refunds", "cookies"):
         assert "Last updated: 1 December 2026" in (out / page / "index.html").read_text(encoding="utf-8"), page
 

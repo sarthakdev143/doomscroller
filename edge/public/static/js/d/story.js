@@ -1,123 +1,132 @@
-// The opening's clock. One playhead (a fractional film frame) drives everything on screen: the film, and the
-// words, whose entrances are keyed to film frames rather than to the scroll, so they can never drift apart.
+// The opening's timeline (scenes 1-3): one playhead, a fractional film frame, that is a pure function of the scroll
+// position. The film and the words read the same number, so they can never drift apart, and scrolling back plays
+// everything backwards exactly.
 //
-//   after the loader's cut  the intro runs on its own clock (the strip lights up, the camera settles)
-//   scroll                  sets the target frame; the playhead follows it, spring-damped
-//   rest                    the moment the scroll stops on a beat, the playhead starts to breathe slowly across
-//                           that beat's plateau (the film was rendered with a slow drift there), so the picture
-//                           never freezes into a still; scenes.js glides a scroll that stops between beats onto one
-//   drag                    pulls the film forward or back, elastically; let go and it settles back
-//   pointer                 a small warm light on the glass (see film.js)
+//   after the loader's cut  the intro runs frames 1-40 on its own clock (the strip lights up), and any scroll made
+//                           meanwhile is added on top, so taking over is seamless
+//   scroll                  sets the playhead through MAP: each beat's rest gets a full screen of scroll or more,
+//                           with its line fully readable the whole time; the moves between them get their own
+//   rest                    held still for a moment on a rest, the film drifts slowly across that rest (it was
+//                           rendered with a slow camera drift there), and stops drifting the moment the hand moves
+//   drag                    pulls the film forward or back, elastically; let go and it springs home
+//   pointer                 a small warm light on the glass (film.js)
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (t) => {
   const x = clamp(t, 0, 1);
   return x * x * (3 - 2 * x);
 };
+// the page's one easing family: a soft cubic in and out
+export const ease = (t) => {
+  const x = clamp(t, 0, 1);
+  return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+};
+
+/** Scroll (in screens, from the top of the opening) -> film frame. Rests are flat-ish stretches of a screen or more. */
+export function storyMap(b) {
+  const part = b.cut[1] + Math.round(0.25 * (b.s3[0] - b.cut[1])); // the pieces have parted; the decks start to gather
+  return [
+    [0, b.s1[0]],
+    [1.0, b.s1[1]], //   scene 1 rests: "Long video in." and the way in
+    [2.5, b.s2[0]], //   along the strip
+    [3.6, b.s2[1]], //   scene 2 rests: "We find the moments worth posting."
+    [4.6, b.cut[1]], //  the four blades fall, slowly enough to follow
+    [5.3, part], //      the strip parts; the unchosen pieces drop
+    [6.7, b.s3[0]], //   the chosen stretches gather into decks and stand up
+    [7.9, b.s3[1]], //   scene 3 rests: "Cut on the sentence."
+  ];
+}
+
+/** Each line's [in from, in to, out from, out to], in the same screens as storyMap. Line 1 comes in with the intro. */
+export const LINE_WINDOWS = {
+  1: [null, null, 1.0, 1.3],
+  2: [2.15, 2.5, 3.6, 3.85],
+  3: [4.95, 5.3, Infinity, Infinity],
+};
 
 export class Story {
-  constructor({ film, store, manifest, story, lines, cue, hover, onFrame }) {
-    this.film = film;
-    this.store = store;
+  constructor({ manifest, story, lines, cta, cue, hover }) {
     this.m = manifest;
     this.F = manifest.frames;
-    const b = manifest.beats;
-    this.beats = b;
-    this.plateaus = [b.s1, b.s2, b.s3];
-    // scroll progress -> film frame: the beats' plateaus get short stretches of scroll, the cut the longest
-    this.map = [
-      [0, b.s1[0]],
-      [0.07, b.s1[1]],
-      [0.32, b.s2[0]],
-      [0.42, b.s2[1]],
-      [0.9, b.s3[0]],
-      [1, b.s3[1]],
-    ];
-    // each line's entrance and exit, in film frames
-    this.lineWindows = {
-      1: [b.intro[1] - 18, b.intro[1], b.s1[1] + 8, b.s1[1] + 24],
-      // line 2 leaves as the first blade falls; the four blades fall in silence; line 3 rises as the pieces part,
-      // after the last blade, so no blade ever crosses the words
-      2: [b.s2[0] - 18, b.s2[0], b.cut[0] - 1, b.cut[0] + 5],
-      3: [b.cut[1], b.cut[1] + 14, Infinity, Infinity],
-    };
-    this.story = story;
-    this.lines = lines;
+    this.beats = manifest.beats;
+    this.map = storyMap(manifest.beats);
+    this.units = this.map[this.map.length - 1][0];
+    this.plateaus = [manifest.beats.s1, manifest.beats.s2, manifest.beats.s3];
+    this.el = story;
+    this.lines = lines; // n -> .d-line__in
+    this.cta = cta; // the way in, under line 1 (d_plus)
     this.cue = cue;
-    this.brand = document.querySelector(".d-brand");
     this.hover = hover;
-    this.onFrame = onFrame;
-
-    this.head = 1;
-    this.target = 1;
+    this.top = 0;
+    this.range = 1;
     this.intro = null; // start time of the intro clock
-    this.scrolled = false;
+    this.introY = 0; // the scroll position when the intro started
     this.lastInput = 0;
-    this.breath = { amp: 0, phase: 0 };
-    this.after = 0; // 0..1: scene 4 is taking over; the film's lines step aside
+    this.drift = { amp: 0, phase: 0, value: 0 };
+    this.after = 0; // 0..1: scene 4 is taking over; the opening's lines step aside
     this.holdEnd = false; // scene 4's handoff: the film rests on its last frame, where the decks were measured
-    this.tail = 0; // 0..1: how far through scenes 4-7; the film's last camera move sways with it, so scroll is felt
-    this.drag = { on: false, x0: 0, offset: 0, vel: 0 };
+    this.tail = 0; // 0..1: how far through scenes 4-7; the film's last move sways with it, so the scroll is felt
+    this.drag = { on: false, x0: 0, y0: 0, base: 0, offset: 0, axis: null };
     this.light = { x: 0.5, y: 0.55, tx: 0.5, ty: 0.55, k: 0, tk: 0, moved: 0 };
-    this.drawn = "";
-    this.stats = { frames: 0, intervals: [], work: [] };
-    this.last = 0;
-    this.measure();
-    this.bind();
+    this.head = this.map[0][1];
+    this.scrollHead = this.head;
+    this.dir = 1;
+    this.written = new Map();
+    this.stage = null;
   }
 
-  measure() {
-    const r = this.story.getBoundingClientRect();
-    this.top = r.top + window.scrollY;
-    this.range = Math.max(1, this.story.offsetHeight - window.innerHeight);
+  /** On layout only: where the opening starts and how much scroll it has. */
+  layout(scrollY) {
+    const r = this.el.getBoundingClientRect();
+    this.top = r.top + scrollY;
+    this.range = Math.max(1, this.el.offsetHeight - window.innerHeight);
   }
 
-  progress() {
-    return clamp((window.scrollY - this.top) / this.range, 0, 1);
+  /** Scroll position -> screens into the opening (MAP's unit), from the layout measured on resize. */
+  units_(y) {
+    return (clamp((y - this.top) / this.range, 0, 1)) * this.units;
   }
 
-  frameAt(p) {
+  frameAtUnits(u) {
     const m = this.map;
     for (let i = 0; i < m.length - 1; i++) {
-      if (p <= m[i + 1][0]) {
-        const t = (p - m[i][0]) / (m[i + 1][0] - m[i][0]);
+      if (u <= m[i + 1][0]) {
+        const t = (u - m[i][0]) / (m[i + 1][0] - m[i][0]);
         return m[i][1] + (m[i + 1][1] - m[i][1]) * t;
       }
     }
     return m[m.length - 1][1];
   }
 
-  bind() {
-    const input = () => {
-      this.lastInput = performance.now();
-    };
-    window.addEventListener(
-      "scroll",
-      () => {
-        input();
-        if (window.scrollY > 2) this.scrolled = true;
-      },
-      { passive: true },
-    );
-    window.addEventListener("wheel", input, { passive: true });
-    window.addEventListener("keydown", input);
-    window.addEventListener("resize", () => {
-      this.measure();
-      this.film.resize();
-      this.drawn = "";
-    });
-    // drag to scrub: horizontal drags anywhere on the film (links and text selection keep their own behaviour)
+  /** The film frame the scroll alone puts on screen at y (the review checks the page against this). */
+  expect(y) {
+    return this.frameAtUnits(this.units_(y));
+  }
+
+  /** Scroll position for a point of MAP (screens), for anyone who needs to go there (the recordings). */
+  yAt(units) {
+    return this.top + (clamp(units, 0, this.units) / this.units) * this.range;
+  }
+
+  startIntro(now, y) {
+    this.intro = now;
+    this.introY = y;
+    this.lastInput = now;
+  }
+
+  input(now) {
+    this.lastInput = now;
+  }
+
+  bind(stage) {
+    this.stage = stage;
+    // drag to scrub: horizontal drags anywhere on the film (links, controls and the later scenes keep their own)
     const down = (e) => {
-      if (e.button !== 0 || e.target.closest("a, button, input, select, label, .d-foot, .d-after")) return;
-      this.drag.on = true;
-      this.drag.x0 = e.clientX;
-      this.drag.y0 = e.clientY;
-      this.drag.base = this.drag.offset;
-      this.drag.axis = e.pointerType === "mouse" ? "x" : null;
-      this.drag.lastX = e.clientX;
-      this.drag.lastT = performance.now();
+      if (e.button !== 0 || e.target.closest("a, button, input, select, label, summary, .d-foot, .d-after, .d-head")) return;
+      Object.assign(this.drag, { on: true, x0: e.clientX, y0: e.clientY, base: this.drag.offset,
+        axis: e.pointerType === "mouse" ? "x" : null });
       this.setLight(e.clientX, e.clientY, 1);
-      input();
+      this.lastInput = performance.now();
     };
     const move = (e) => {
       if (this.hover || this.drag.on) this.setLight(e.clientX, e.clientY, 1);
@@ -127,207 +136,169 @@ export class Story {
       if (!this.drag.axis && Math.hypot(dx, dy) > 8) this.drag.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
       if (this.drag.axis !== "x") return;
       document.documentElement.classList.add("d-dragging");
-      // pulling the strip left brings later footage in: forward in time
+      // pulling the strip left brings later footage in: forward in time; the further you pull, the harder it gets
       const raw = this.drag.base - (dx / window.innerWidth) * 64;
-      this.drag.offset = 28 * Math.tanh(raw / 28); // elastic: the further you pull, the harder it gets
-      const now = performance.now();
-      this.drag.vel = (e.clientX - this.drag.lastX) / Math.max(1, now - this.drag.lastT);
-      this.drag.lastX = e.clientX;
-      this.drag.lastT = now;
-      input();
+      this.drag.offset = 28 * Math.tanh(raw / 28);
+      this.lastInput = performance.now();
     };
     const up = () => {
       if (!this.drag.on) return;
       this.drag.on = false;
       document.documentElement.classList.remove("d-dragging");
       if (!this.hover) this.light.tk = 0;
-      input();
+      this.lastInput = performance.now();
     };
-    window.addEventListener("pointerdown", down);
+    window.addEventListener("pointerdown", down, { passive: true });
     window.addEventListener("pointermove", move, { passive: true });
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    window.addEventListener("mouseout", (e) => {
-      if (!e.relatedTarget && this.hover) this.light.tk = 0;
+    window.addEventListener("pointerup", up, { passive: true });
+    window.addEventListener("pointercancel", up, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => {
+      if (this.hover) this.light.tk = 0;
     });
   }
 
   setLight(x, y, k) {
-    const [u, v] = this.film.toFrame(x, y);
-    this.light.tx = u;
-    this.light.ty = v;
-    this.light.tk = k;
-    this.light.moved = performance.now();
-    if (this.light.k < 0.01) {
-      this.light.x = u;
-      this.light.y = v;
+    if (!this.stage) return;
+    const [u, v] = this.stage.toFrame(x, y);
+    const L = this.light;
+    L.tx = u;
+    L.ty = v;
+    L.tk = k;
+    L.moved = performance.now();
+    if (L.k < 0.01) {
+      L.x = u;
+      L.y = v;
     }
   }
 
-  startIntro(now) {
-    this.intro = now;
-    this.lastInput = now;
-  }
-
-  /** The beats' rests as scroll positions (for scenes.js, which glides a stopped scroll onto the nearest). */
-  restWindows() {
-    const m = this.map;
-    const y = (p) => this.top + p * this.range;
-    return [[y(m[0][0]), y(m[1][0])], [y(m[2][0]), y(m[3][0])], [y(m[4][0]), y(m[5][0])]];
-  }
-
-  inPlateau(x) {
-    return this.plateaus.find(([a, b]) => x >= a - 0.5 && x <= b + 0.5) || null;
-  }
-
-  tick(now) {
-    const t0 = performance.now();
-    const dt = this.last ? clamp((now - this.last) / 1000, 0, 0.1) : 1 / 60;
-    if (this.last) {
-      this.stats.intervals.push(now - this.last);
-      if (this.stats.intervals.length > 900) this.stats.intervals.shift();
-    }
-    this.last = now;
+  /** One frame: the playhead from the scroll, the drift, the drag; the lines; then the state for the film. */
+  update(y, now, dt) {
     const b = this.beats;
-    const p = this.progress();
-    let scrollFrame = this.frameAt(p);
-    if (p >= 1 && this.tail > 0) {
-      // past the film's end: scrolling through scenes 4-7 sways the last camera move there and back, twice
-      const [a] = b.s3;
+    const u = this.units_(y);
+    let frame = this.frameAtUnits(u);
+    if (u >= this.units && this.tail > 0) {
+      // past the opening: scrolling through scenes 4-7 sways the film's last camera move there and back, twice,
+      // within the frames the renderer already holds
       const sway = 0.5 - 0.5 * Math.cos(Math.PI * 2 * 2 * this.tail);
-      scrollFrame = this.F - (this.F - a) * 0.8 * sway;
+      frame = this.F - Math.min(12, this.F - b.s3[0]) * sway;
     }
+    if (this.holdEnd) frame = this.F;
 
-    // the intro: frames 1 .. intro end at the film's own rate, unless the visitor scrolls first
+    // the intro: frames 1 .. intro end on the film's own clock; a scroll meanwhile adds on top of it
     let introOn = false;
-    if (this.intro !== null && !this.scrolled) {
+    if (this.intro !== null) {
       const f = 1 + ((now - this.intro) / 1000) * this.m.fps;
       if (f < b.intro[1]) {
         introOn = true;
-        scrollFrame = f;
+        frame = Math.min(frame, f + Math.max(0, frame - b.intro[1]));
       }
     }
+    this.introOn = introOn;
+    this.scrollHead = frame;
 
-    // breathing across a plateau when nothing has moved for a moment
+    // drifting across a rest, once the hand has been still for a moment
     const idle = (now - this.lastInput) / 1000;
-    const plateau = !introOn && !this.drag.on ? this.inPlateau(scrollFrame) : null;
-    // it starts at once and is plainly moving within half a second (a slower onset read as a frozen frame)
-    const wantAmp = plateau && idle > 0.12 && !this.holdEnd ? smooth((idle - 0.12) / 0.9) : 0;
-    const rate = wantAmp > this.breath.amp ? 2.6 : 5.0;
-    this.breath.amp += (wantAmp - this.breath.amp) * (1 - Math.exp(-dt * rate));
-    if (this.breath.amp < 0.002) this.breath.phase = 0;
-    else this.breath.phase += dt * ((Math.PI * 2) / 9);
-    let target = this.holdEnd ? this.F : scrollFrame;
-    if (plateau && this.breath.amp > 0.002 && !this.holdEnd) {
-      // drift to the middle of the plateau and sway either side of it
-      const [a, z] = plateau;
-      const half = (z - a) / 2;
-      const base = clamp(scrollFrame, a, z);
-      const centre = base + (a + half - base) * this.breath.amp;
-      target = clamp(centre + Math.sin(this.breath.phase) * half * 0.75 * this.breath.amp, a, z);
+    const rest = !introOn && !this.drag.on && !this.holdEnd ? this.plateaus.find(([a, z]) => frame >= a - 0.5 && frame <= z + 0.5) : null;
+    const want = rest && idle > 0.7 ? smooth((idle - 0.7) / 1.4) : 0;
+    this.drift.amp += (want - this.drift.amp) * (1 - Math.exp(-dt * (want > this.drift.amp ? 2.2 : 7)));
+    if (this.drift.amp < 0.002) {
+      this.drift.amp = 0;
+      this.drift.phase = 0;
+    } else {
+      this.drift.phase += dt * ((Math.PI * 2) / 11);
     }
+    let drift = 0;
+    if (rest && this.drift.amp > 0) {
+      const [a, z] = rest;
+      const room = Math.min(frame - a, z - frame, (z - a) / 2) * 0.8 + (z - a) * 0.12;
+      drift = Math.sin(this.drift.phase) * room * this.drift.amp;
+      drift = clamp(frame + drift, a, z) - frame;
+    }
+    this.drift.value = drift;
 
-    // drag: elastic offset, springs home when let go
+    // the drag: an elastic offset that springs home when let go
     if (!this.drag.on && Math.abs(this.drag.offset) > 0.001) {
       this.drag.offset *= Math.exp(-dt * 4.2);
       if (Math.abs(this.drag.offset) < 0.01) this.drag.offset = 0;
     }
-    target = clamp(target + this.drag.offset, 1, this.F);
-    this.target = target;
+    const head = clamp(frame + drift + this.drag.offset, 1, this.F);
+    if (Math.abs(head - this.head) > 0.001) this.dir = head > this.head ? 1 : -1;
+    this.head = head;
 
-    if (introOn && Math.abs(this.drag.offset) < 0.01) this.head = target;
-    else this.head += (target - this.head) * (1 - Math.exp(-dt * 7.5));
-    if (Math.abs(this.head - target) < 0.002) this.head = target;
-
-    // the light trails the pointer a little, like something with mass
+    // the light trails the pointer a little, like something with mass; a held hand lets it settle to a glow
     const L = this.light;
     L.x += (L.tx - L.x) * (1 - Math.exp(-dt * 10));
     L.y += (L.ty - L.y) * (1 - Math.exp(-dt * 10));
-    // a held hand lets the light settle to a glow; moving it brings the light back
     const still = L.moved ? (now - L.moved) / 1000 : 0;
-    const want = L.tk * (this.drag.on ? 1 : 1 - 0.45 * smooth((still - 2.0) / 2.0));
-    L.k += (want - L.k) * (1 - Math.exp(-dt * (want > L.k ? 6 : 1.6)));
+    const wantK = L.tk * (this.drag.on ? 1 : 1 - 0.45 * smooth((still - 2.0) / 2.0));
+    L.k += (wantK - L.k) * (1 - Math.exp(-dt * (wantK > L.k ? 6 : 1.6)));
+    if (L.k < 0.003 && wantK === 0) L.k = 0;
 
-    this.updateLines();
-    if (this.cue) this.cue.classList.toggle("is-on", this.intro !== null && !introOn && p < 0.012);
-    this.render();
-    this.stats.work.push(performance.now() - t0);
-    if (this.stats.work.length > 900) this.stats.work.shift();
+    this.updateLines(u, introOn ? frame : null);
+    if (this.cue) this.set(this.cue, "on", this.intro !== null && !introOn && u < 0.06 ? 1 : 0);
   }
 
-  updateLines() {
-    const x = this.head;
-    for (const [n, el] of Object.entries(this.lines)) {
-      const [i0, i1, o0, o1] = this.lineWindows[n];
-      const inn = this.intro === null ? 0 : smooth((x - i0) / (i1 - i0));
-      const out = Math.max(o0 === Infinity ? 0 : smooth((x - o0) / (o1 - o0)), this.after);
-      const y = (1 - inn) * 108 - out * 108;
-      const key = `${y.toFixed(2)}`;
-      if (el.dataset.y !== key) {
-        el.dataset.y = key;
-        el.style.transform = `translate3d(0, ${y.toFixed(2)}%, 0)`;
-        el.parentElement.classList.toggle("is-on", inn > 0.001 && out < 0.999);
-      }
-    }
-    // the brand label steps aside while the blades fall, so no blade ever crosses it
-    if (this.brand) {
-      const b = this.beats;
-      const k = smooth((x - (b.cut[0] - 3)) / 3) * (1 - smooth((x - (b.cut[1] + 2)) / 4));
-      const o = (1 - k).toFixed(3);
-      if (this.brand.style.opacity !== o) this.brand.style.opacity = o;
-    }
+  /** Write a property only when it changes (no style churn on frames where nothing moved). */
+  set(el, key, value) {
+    const prev = this.written.get(el)?.[key];
+    if (prev === value) return false;
+    if (!this.written.has(el)) this.written.set(el, {});
+    this.written.get(el)[key] = value;
+    if (key === "on") el.classList.toggle("is-on", !!value);
+    else if (key === "y") el.style.transform = `translate3d(0, ${value}%, 0)`;
+    else if (key === "o") el.style.opacity = value;
+    else if (key === "pe") el.classList.toggle("is-live", !!value);
+    return true;
   }
 
-  render(force = false) {
-    const store = this.store;
-    const x = this.head;
-    const pair = store.around(x);
-    if (!pair) return;
-    const [lo, hi] = pair;
-    const mix = hi > lo ? clamp((x - lo) / (hi - lo), 0, 1) : 0;
-    const a = store.get(lo);
-    const bb = hi === lo ? a : store.get(hi);
-    let busy = 0;
-    if (!a) {
-      store.decode(lo);
-      busy++;
-    }
-    if (!bb) {
-      store.decode(hi);
-      busy++;
-    }
-    // look ahead in the direction of travel
-    const dir = this.target >= x ? 1 : -1;
-    for (let k = 1; k <= 5 && store.pending.size < 4; k++) {
-      const f = Math.round(x) + dir * k;
-      if (f >= 1 && f <= this.F && store.have[f] && !store.get(f)) store.decode(f);
-    }
-    if (a) this.film.frames(lo, a, bb ? hi : lo, bb || a, bb ? mix : 0);
-
-    const L = this.light;
-    let lightKey = "";
-    if (L.k > 0.004 && store.light) {
-      const lp = store.lightPair(x);
-      if (lp) {
-        const [i0, i1, t] = lp;
-        const b0 = store.get(-1 - i0);
-        const b1 = store.get(-1 - i1);
-        if (!b0) store.decodeLight(i0);
-        if (!b1) store.decodeLight(i1);
-        this.film.light(-1 - i0, b0, -1 - i1, b1, t, store.cam.light.encoding === "linear");
-        lightKey = `${i0}:${t.toFixed(3)}:${!!b0}`;
-      }
+  lineState(n, u, introFrame) {
+    const [i0, i1, o0, o1] = LINE_WINDOWS[n];
+    let inn;
+    if (i0 === null) {
+      // line 1 rises as the intro ends: keyed to the intro's own frames, then held
+      if (this.intro === null) inn = 0;
+      else if (introFrame !== null) inn = smooth((introFrame - (this.beats.intro[1] - 16)) / 16);
+      else inn = 1;
     } else {
-      this.film.light(null, null);
+      inn = smooth((u - i0) / (i1 - i0));
     }
-    this.film.pointer(L.x, L.y, L.k);
-    const key = `${lo}:${hi}:${mix.toFixed(4)}:${!!a}:${!!bb}:${L.x.toFixed(4)}:${L.y.toFixed(4)}:${L.k.toFixed(3)}:${lightKey}`;
-    if (force || key !== this.drawn) {
-      this.drawn = key;
-      this.film.draw();
-      this.stats.frames++;
+    const out = Math.max(o0 === Infinity ? 0 : smooth((u - o0) / (o1 - o0)), this.after);
+    return [inn, out];
+  }
+
+  updateLines(u, introFrame) {
+    for (const [n, el] of Object.entries(this.lines)) {
+      const [inn, out] = this.lineState(n, u, introFrame);
+      // a line is a mask: its words rise into it and leave upward
+      const y = ((1 - inn) * 108 - out * 108).toFixed(2);
+      this.set(el, "y", y);
+      this.set(el.parentElement, "on", inn > 0.001 && out < 0.999 ? 1 : 0);
     }
-    this.busy = busy;
-    this.onFrame?.(this);
+    if (this.cta) {
+      // the way in arrives with line 1, a beat after it, and leaves with it; live (clickable) only while it is there
+      const [inn, out] = this.lineState(1, u, introFrame);
+      const k = smooth((inn - 0.35) / 0.65) * (1 - smooth(out / 0.7));
+      this.set(this.cta, "o", k.toFixed(3));
+      this.set(this.cta, "y", ((1 - k) * 40).toFixed(2));
+      this.set(this.cta, "on", k > 0.001 ? 1 : 0);
+      this.set(this.cta, "pe", k > 0.6 ? 1 : 0);
+    }
+  }
+
+  /** The state the film needs this frame. */
+  filmState() {
+    const L = this.light;
+    return { head: this.head, dir: this.dir, pointer: [L.x, L.y, L.k] };
+  }
+
+  /** Every write this module made, undone (reduced motion switched on mid-film). */
+  calm() {
+    for (const [el, w] of this.written) {
+      if ("y" in w) el.style.transform = "";
+      if ("o" in w) el.style.opacity = "";
+      if ("on" in w) el.classList.remove("is-on");
+      if ("pe" in w) el.classList.remove("is-live");
+    }
+    this.written.clear();
   }
 }

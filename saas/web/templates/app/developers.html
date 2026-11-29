@@ -25,6 +25,12 @@
           {% for scope in ["jobs:read", "jobs:write", "clips:read", "clips:write", "billing:read"] %}
           <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" checked data-track="dev-scope-{{ scope|replace(':', '-') }}"> <span class="mono">{{ scope }}</span></label>
           {% endfor %}
+          {%- if publish_ui is defined and publish_ui(request) %}
+          {# Posting to connected social accounts: opt-in, never ticked by default (saas/publish). #}
+          {% for scope in ["publish:read", "publish:write"] %}
+          <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" data-track="dev-scope-{{ scope|replace(':', '-') }}"> <span class="mono">{{ scope }}</span></label>
+          {% endfor %}
+          {%- endif %}
         </div>
       </fieldset>
       <p class="cluster"><button class="btn btn--accent" type="submit" data-track="dev-key-create"><span class="spinner" aria-hidden="true"></span>Create key</button></p>

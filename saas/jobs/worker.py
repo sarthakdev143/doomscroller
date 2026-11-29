@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import signal
 import socket
 import threading
@@ -46,6 +47,51 @@ _SAFE_ERRORS = {"canceled", "source_unavailable", "source_private", "source_too_
                 "engine_crashed", "timeout", "worker_lost", "source_not_allowed", "clip_failed", "no_speech",
                 "download_failed", "invalid_media", "fetch_failed", "unreadable_source",
                 "no_moments", "render_failed", "media_error"}
+
+# The engine's failure text and warnings can carry internals: absolute paths (the owner's user name and folder
+# layout), ffmpeg's stderr, yt-dlp's own output and operator instructions ("set COOKIES_FROM_BROWSER in .env").
+# Customers get a fixed sentence for these codes and path-free notes; the engine's own text goes to the log only.
+_CUSTOMER_FAILURES = {
+    "fetch_failed": "We couldn't download that video. Check that the link is public, or upload the file instead.",
+    "media_error": "We couldn't read that video. Try another link, or export it again as an MP4 and upload it.",
+    "unreadable_source": "That video has no playable length.",
+    "render_failed": "Rendering failed on our side.",
+}
+_GONE = "That video isn't available: it may be private, removed or blocked where we are."
+_WIN_PATH = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s'\"<>|]*")
+_POSIX_PATH = re.compile(r"(?<![\w:/.])/(?:[^\s/'\"<>]+/)+[^\s'\"<>]*")
+_CLIP_NOTE = re.compile(r"^clip (\d+) (failed|cannot be edited later):", re.I)
+
+
+def scrub_internal(text: str) -> str:
+    """`text` with filesystem paths replaced, for anything engine-written that a customer sees."""
+    return _POSIX_PATH.sub("<file>", _WIN_PATH.sub("<file>", str(text or "")))
+
+
+def customer_failure(code: str, message: str) -> str:
+    """What a customer is told about a failed job."""
+    base = _CUSTOMER_FAILURES.get(code)
+    if base is None:
+        return scrub_internal(message)
+    if code == "fetch_failed" and str(message or "").lower().startswith("source is not available"):
+        base = _GONE
+    return f"{base} Your credits were returned."
+
+
+def customer_note(warning: str) -> str:
+    """An engine warning as a job note: the gist without the engine's internals."""
+    text = str(warning or "")
+    if text.lower().startswith("transcription failed"):
+        return "Transcription failed, so these clips have no captions."
+    text = scrub_internal(text)
+    m = _CLIP_NOTE.match(text)
+    if m:
+        reason = text[m.end():].strip()
+        if len(reason) > 120 or any(k in reason.lower() for k in ("ffmpeg", "ffprobe", "<file>", "traceback",
+                                                                    "exit code", "error:")):
+            verb = "couldn't be rendered" if m.group(2).lower() == "failed" else "can't be edited later"
+            return f"Clip {m.group(1)} {verb}."
+    return text
 
 
 class Worker:
@@ -397,7 +443,7 @@ class Worker:
             charge, basis = service.charge_for(actual_s if actual_s > 0 else job.source_duration_s, finished_s)
             charge = min(job.credits_reserved, charge)
             shorts = min(len(rows), job.shorts_reserved) if job.funding == "free" else 0
-            notes = [str(w)[:300] for w in (result.get("warnings") or []) if w][:10]
+            notes = list(dict.fromkeys(customer_note(w)[:300] for w in (result.get("warnings") or []) if w))[:10]
             asked = int((job.options or {}).get("clips", len(rows)))
             if len(rows) < asked:
                 notes.insert(0, f"Only {len(rows)} of the {asked} clips you asked for met our quality bar in this video.")
@@ -448,7 +494,10 @@ class Worker:
     def _fail(self, job_id: str, code: str, message: str, meter: Optional[dict] = None) -> None:
         if code not in _SAFE_ERRORS:
             log.info("job %s failed with engine code %s", job_id, code)
-        self._finish_without_clips(job_id, "failed", code[:40], message, meter)
+        shown = customer_failure(code, message)
+        if shown != message:
+            log.info("job %s failed (%s): %s", job_id, code, str(message)[:1000])
+        self._finish_without_clips(job_id, "failed", code[:40], shown, meter)
 
     # ---- maintenance ------------------------------------------------------------------------------
 

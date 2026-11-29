@@ -1,0 +1,29 @@
+# doomscroller
+
+> Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
+
+doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI. Send a podcast, interview, lecture or stream as a link or a file: it finds the moments worth posting, cuts each one on the sentence, captions it word by word in English and keeps the speaker in frame. Every Short comes with its title, description, hashtags, thumbnail and suggested times to post. Works with English and Hindi videos. ₹0.30 a minute of source video, and your first 10 Shorts are free.
+
+Prices:
+- Free: your first 10 Shorts or 10 minutes of video
+- ₹0.30 a minute of source video
+
+Questions:
+- Whose videos can I clip? Your own, or ones you have the rights to edit and publish.
+- Which links work? Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file, up to 95 MB.
+- How long does a job take? About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab.
+- Which languages are captioned? English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions.
+- Can my AI tools use it? Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan.
+
+## Pages
+
+- [doomscroller: long videos into Shorts, Reels and TikToks](https://doomscroller-studio.pages.dev/): Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
+- [Pricing | doomscroller](https://doomscroller-studio.pages.dev/pricing/): Pay per minute of source video, as you go or monthly. Free for your first 10 Shorts or 10 minutes of video.
+- [Privacy policy | doomscroller](https://doomscroller-studio.pages.dev/privacy/): What we collect, why, who processes it, how long we keep it, and your rights.
+- [Terms of service | doomscroller](https://doomscroller-studio.pages.dev/terms/): The agreement between you and us when you use the service.
+- [Refund policy | doomscroller](https://doomscroller-studio.pages.dev/refunds/): When payments can be refunded, and how.
+- [Cookie policy | doomscroller](https://doomscroller-studio.pages.dev/cookies/): Every cookie and similar technology we use, and how to change your choice.
+
+## Optional
+
+- [Every page as text](https://doomscroller-studio.pages.dev/llms-full.txt): the full text of each page above
