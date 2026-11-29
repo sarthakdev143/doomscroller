@@ -1,6 +1,7 @@
 """Fast tests for the clipper: everything except real rendering."""
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -3252,29 +3253,166 @@ def test_channel_branding_shows_only_when_named():
     assert line.endswith("@MyChannel") and "0:00:30.00" in line
 
 
-def test_framed_text_sits_in_the_bands_around_a_wide_picture():
+def _picture_band(height):
+    top = (1920 - height) // 2
+    return top, top + height
+
+
+def _two_line_caption(layout):
+    """Rows a two-line caption's ink can reach, and the credit's (measured libass reach, see captions.py)."""
+    from app.clipper import captions
+
+    return ((layout.caption_y - captions._CAPTION_REACH_UP, layout.caption_y + captions._CAPTION_REACH_DOWN),
+            (layout.credit_y - captions._CREDIT_REACH, layout.credit_y + captions._CREDIT_REACH))
+
+
+def test_framed_captions_sit_directly_under_a_wide_picture_and_the_credit_under_them():
     from app.clipper.captions import framed_layout
 
     layout = framed_layout(608)  # 16:9, so the picture spans y=656 to y=1264
-    assert 1264 < layout.credit_y < layout.caption_y <= 1440
+    (cap_top, cap_bottom), (credit_top, credit_bottom) = _two_line_caption(layout)
+    assert 1264 + 16 <= cap_top <= 1264 + 48, "captions start just under the picture"
+    assert cap_bottom + 12 <= credit_top, "the credit sits under a two-line caption, clear of it"
+    assert credit_bottom <= 1552 and layout.credit_y <= 1530, "the credit stays above the title Shorts draws"
     assert layout.hook_y < layout.brand_y < 656
 
 
-def test_framed_text_stays_clear_of_the_shorts_buttons_on_a_tall_picture():
-    from app.clipper.captions import framed_layout
-
-    layout = framed_layout(1080)  # square
-    assert layout.caption_y <= 1440 and layout.credit_y <= 1530 and layout.hook_y >= 200
+# 21:9, 16:9 with its own captions cut off, 16:9, 16:10, 3:2, 4:3, 1:1, 4:5, 3:4 and a full 9:16 picture.
+_PICTURE_HEIGHTS = [462, 486, 608, 676, 720, 810, 1080, 1350, 1440, 1920]
 
 
-@pytest.mark.parametrize("height", [452, 608, 720, 810, 1080, 1350])
-def test_framed_captions_never_land_on_the_credit(height):
+@pytest.mark.parametrize("height", _PICTURE_HEIGHTS)
+def test_framed_captions_always_sit_above_the_credit_and_never_touch_it(height):
     from app.clipper.captions import framed_layout
 
     layout = framed_layout(height)
-    assert abs(layout.caption_y - layout.credit_y) >= 130, "two caption lines would cover the credit"
-    assert layout.caption_y <= 1440
-    assert layout.hook_y < layout.brand_y
+    (cap_top, cap_bottom), (credit_top, credit_bottom) = _two_line_caption(layout)
+    assert layout.caption_y < layout.credit_y
+    assert cap_bottom + 12 <= credit_top, "two caption lines would cover the credit"
+    assert layout.caption_y <= 1440, "a second caption line would run under the title Shorts draws"
+    assert layout.credit_y <= 1530 and credit_bottom <= 1552
+    assert 0 < layout.credit_alone_y <= 1530
+    if height <= 1350:  # taller still, the top band is too thin for both (unchanged by the caption/credit order)
+        assert layout.hook_y < layout.brand_y
+
+
+@pytest.mark.parametrize("height", _PICTURE_HEIGHTS)
+def test_framed_captions_cover_no_more_of_the_picture_than_the_old_layout(height):
+    """Before the swap the credit sat under the picture and the captions under it, or over the picture's lower edge
+    when there was no room: the new order may never reach further up into the picture than that did."""
+    from app.clipper import captions
+    from app.clipper.captions import framed_layout
+
+    top, bottom = _picture_band(height)
+    old_credit = min(bottom + 34, 1530)
+    old_caption = old_credit + 136 if old_credit + 136 <= 1440 else min(bottom, old_credit) - 150
+    layout = framed_layout(height)
+    covered = max(0, bottom - (layout.caption_y - captions._CAPTION_REACH_UP))
+    old_covered = max(0, bottom - (old_caption - captions._CAPTION_REACH_UP))
+    assert covered <= old_covered
+    if bottom + 24 + captions._CAPTION_REACH_UP <= 1400:
+        assert covered == 0, "with room below the picture, captions never cover it"
+
+
+@pytest.mark.parametrize("height", [720, 810, 1080, 1350])
+def test_a_tall_picture_keeps_the_credit_on_its_lowest_safe_line_and_lifts_the_captions(height):
+    """3:2, 4:3 and square leave no room for both under the picture: the credit stays at 1530, the captions sit as low
+    as a two-line caption can over it, and nothing moves into the top band (brand, hook and memes live there)."""
+    from app.clipper import captions
+    from app.clipper.captions import framed_layout
+
+    layout = framed_layout(height)
+    top, _bottom = _picture_band(height)
+    assert layout.credit_y == 1530
+    assert layout.caption_y == 1530 - captions._CAPTION_TO_CREDIT
+    assert layout.caption_y > top and layout.credit_y > top
+
+
+def test_full_canvas_layout_keeps_captions_over_the_credit_inside_the_safe_bands():
+    from app.clipper.captions import Layout
+
+    layout = Layout()  # a 9:16 source fills the canvas
+    (cap_top, cap_bottom), (credit_top, credit_bottom) = _two_line_caption(layout)
+    assert layout.caption_y < layout.credit_y and cap_bottom + 12 <= credit_top
+    assert layout.caption_y <= 1440 and layout.credit_y <= 1530 and credit_bottom <= 1552
+    assert cap_top > layout.beat_y and layout.hook_y > 160
+
+
+def _credit_line(ass):
+    return next(line for line in ass.splitlines() if ",Credit,," in line)
+
+
+def test_the_credit_sits_under_the_captions_or_just_under_a_picture_without_them():
+    from app.clipper.captions import build_ass, framed_layout
+
+    layout = framed_layout(608)
+    words = [Word("hello", 0.2, 0.5), Word("there", 0.6, 0.9)]
+    with_captions = build_ass(words, "", 5.0, "Arial", creator="Some Creator", layout=layout)
+    alone = build_ass([], "", 5.0, "Arial", creator="Some Creator", layout=layout)
+    assert f"\\pos(540,{layout.caption_y})" in with_captions
+    assert f"\\pos(540,{layout.credit_y})" in _credit_line(with_captions)
+    assert f"\\pos(540,{1264 + 34})" in _credit_line(alone), "no captions: the credit stays just under the picture"
+    cues = build_ass([], "", 5.0, "Arial", creator="Some Creator", layout=layout, summary_cues=[(0.5, 2.0, "THE SETUP")])
+    assert f"\\pos(540,{layout.credit_y})" in _credit_line(cues), "summary cues take the captions' place"
+
+
+def _measuring_font():
+    from app.transformers.fonts import resolve_font
+
+    font = resolve_font()
+    if not font:
+        pytest.skip("no system font to measure with")
+    return font
+
+
+def test_a_short_credit_keeps_the_credit_style_size():
+    from app.clipper.captions import build_ass
+
+    line = _credit_line(build_ass([], "", 5.0, "Arial", _measuring_font(), creator="Some Creator"))
+    assert "\\fs" not in line and line.endswith("Credit: Some Creator")
+
+
+def test_a_long_credit_shrinks_to_fit_between_the_shorts_buttons():
+    from app.clipper import captions
+
+    font = _measuring_font()
+    room = 1080 - 2 * captions._STEADY_PAD
+    name = "The Official Channel"
+    while captions._line_width(f"Credit: {name}", captions._CREDIT_SIZE, font) <= room:
+        name += " Of Podcasts"  # just too wide at the credit's own size, whatever this machine's font is
+    line = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator=name))
+    size = int(re.search(r"\\fs(\d+)", line).group(1))
+    assert captions._CREDIT_MIN_SIZE <= size < captions._CREDIT_SIZE
+    text = line.split("}", 1)[1]
+    assert text == f"Credit: {name}", "shrinking is enough here, so nothing is cut"
+    assert captions._line_width(text, size, font) <= 1080 - 2 * captions._STEADY_PAD
+
+
+def test_an_absurdly_long_credit_is_cut_short_rather_than_clipped():
+    from app.clipper import captions
+
+    font = _measuring_font()
+    name = " ".join(["Neverending"] * 12)
+    line = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator=name))
+    assert f"\\fs{captions._CREDIT_MIN_SIZE}" in line
+    text = line.split("}", 1)[1]
+    assert text.startswith("Credit: Neverending") and text.endswith("...")
+    assert captions._line_width(text, captions._CREDIT_MIN_SIZE, font) <= 1080 - 2 * captions._STEADY_PAD
+    unbroken = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator="X" * 200)).split("}", 1)[1]
+    assert unbroken.endswith("...")
+    assert captions._line_width(unbroken, captions._CREDIT_MIN_SIZE, font) <= 1080 - 2 * captions._STEADY_PAD
+
+
+def test_a_devanagari_credit_fits_without_being_cut():
+    from app.clipper import captions
+    from app.transformers.fonts import devanagari_font
+
+    font = devanagari_font()
+    if not font:
+        pytest.skip("no Devanagari font installed")
+    name = "प्रधानमंत्री कार्यालय"
+    line = _credit_line(captions.build_ass([], "", 5.0, "Nirmala UI", font, creator=name))
+    assert line.endswith(f"Credit: {name}")
 
 
 def test_visual_picks_leave_out_the_closing_credits():
