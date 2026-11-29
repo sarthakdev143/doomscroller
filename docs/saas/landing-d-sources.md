@@ -378,6 +378,21 @@ come from Groq's Whisper; the three kept ones were read word by word against the
 owner's (open item). Background brand signage (stadium boards, the Cardinals' uniforms) and other people (contestants,
 a state trooper, rodeo staff) appear as they do in MrBeast's video; the permission is for his video as published.
 
+### mrbeast_6c: landing film stills (for the owner's approval; no full render yet)
+
+Run 46249920083 (`scripts/landing_film/film_mrbeast.json`, written by `config_from_cut.py` from run 46242384501):
+stills only, in one job that decrypted the source (sha256 verified), prepped and rendered both cameras, and uploaded
+only the rendered frames (`frames-private`) and the review sheets (`film-review`). The strip is working-copy
+25.355-650.24 s; the four blades fall on the grocery and shipping clips' own edges, and the decks show those two
+kept Shorts. Tile counts per piece are the approved film's (6/8/3/5/9), so camera, blades and decks land where they
+did; the stretch between the two clips (495 s) is compressed into the three middle tiles.
+
+The footage measures 0.229 mean linear luminance against the NASA footage's 0.069, so the screens' light was
+scaled to emit 1.26 (from 2.3) by the square-root rule, with footage saturation 0.8 so the blade stays the one red.
+A desk bracket at emit x0.6 and x1.5 on frames 128 and 159 is in the same review. Copies (never committed):
+`content/site-previews/D/mrbeast-stills/` (`contact.jpg` sets every still beside the approved full run 46145120281
+at the same beat). `saas/web/static/media/d/` is unchanged until the owner approves.
+
 ## Open items
 
 - **Credit times on the built copies.** Re-read both sources' credits from the job's `checks/credit_band_*.jpg`
