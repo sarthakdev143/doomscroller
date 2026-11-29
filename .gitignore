@@ -51,3 +51,7 @@ saas.db-wal
 saas.db-shm
 saas_data/
 .playwright-mcp/
+
+# SaaS database backups (saas_serve writes them next to the DB): user data, never committed
+backups/
+saas-*.db
