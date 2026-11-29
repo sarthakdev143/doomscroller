@@ -56,10 +56,14 @@ jobs:
           CORR: ${{ inputs.corr }}
           JOB: ${{ inputs.job }}
         run: |
-          [[ "$CODE_REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::RENDER_CODE_REPO is not set"; exit 1; }
-          [[ "$CODE_REF" =~ ^[0-9a-f]{40}$|^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || { echo "::error::bad code_ref"; exit 1; }
-          [[ "$CORR" =~ ^(rd_[0-9a-f]{32}|selftest-[0-9a-f]{8,32})$ ]] || { echo "::error::bad corr"; exit 1; }
-          [[ "$JOB" =~ ^(job_[0-9a-f]{32}|selftest-[0-9a-f]{8,32})$ ]] || { echo "::error::bad job"; exit 1; }
+          repo_re='^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$'
+          ref_re='^([0-9a-f]{40}|[A-Za-z0-9][A-Za-z0-9._/-]{0,99})$'
+          corr_re='^(rd_[0-9a-f]{32}|selftest-[0-9a-f]{8,32})$'
+          job_re='^(job_[0-9a-f]{32}|selftest-[0-9a-f]{8,32})$'
+          [[ "$CODE_REPO" =~ $repo_re ]] || { echo "::error::RENDER_CODE_REPO is not set"; exit 1; }
+          [[ "$CODE_REF" =~ $ref_re ]] || { echo "::error::bad code_ref"; exit 1; }
+          [[ "$CORR" =~ $corr_re ]] || { echo "::error::bad corr"; exit 1; }
+          [[ "$JOB" =~ $job_re ]] || { echo "::error::bad job"; exit 1; }
 
       - name: Check out the pinned doomscroller code
         uses: actions/checkout@v4
