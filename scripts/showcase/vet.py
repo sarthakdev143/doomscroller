@@ -134,13 +134,16 @@ def main(argv: list[str] | None = None) -> int:
                                 "captions_near": near})
     report["cut_suggestions"] = suggestions
     ts = stamp()
-    ffmpeg(["-y", "-i", str(src), "-vf", f"fps=0.5,scale=320:-2,{ts},tile=6x6", "-fps_mode", "vfr",
+    # A long source (fast_vet in the edit list) is sheeted from its keyframes only: a whole-source decode of 50 min
+    # of 720p, four times over, costs a quarter of an hour; the stamped times stay the frames' own.
+    fast = ["-skip_frame", "nokey"] if doc.get("fast_vet") else []
+    ffmpeg(["-y", *fast, "-i", str(src), "-vf", f"fps=0.5,scale=320:-2,{ts},tile=6x6", "-fps_mode", "vfr",
             str(out / "sheet_%02d.jpg")])
     for name, crop in (("corner_top_right", "crop=iw*0.32:ih*0.2:iw*0.68:0"),
                        ("corner_top_left", "crop=iw*0.32:ih*0.2:0:0")):
-        ffmpeg(["-y", "-i", str(src), "-vf", f"fps=0.25,{crop},scale=400:-2,{ts},tile=4x8", "-fps_mode", "vfr",
+        ffmpeg(["-y", *fast, "-i", str(src), "-vf", f"fps=0.25,{crop},scale=400:-2,{ts},tile=4x8", "-fps_mode", "vfr",
                 str(out / f"{name}_%02d.jpg")])
-    ffmpeg(["-y", "-i", str(src), "-vf", f"fps=0.5,crop=iw:ih*0.14:0:ih*0.86,scale=1280:-2,{ts},tile=1x20",
+    ffmpeg(["-y", *fast, "-i", str(src), "-vf", f"fps=0.5,crop=iw:ih*0.14:0:ih*0.86,scale=1280:-2,{ts},tile=1x20",
             "-fps_mode", "vfr", str(out / "credit_band_%02d.jpg")])
     for k, seg in enumerate(plan["segments"]):
         for edge in ("orig_start", "orig_end"):

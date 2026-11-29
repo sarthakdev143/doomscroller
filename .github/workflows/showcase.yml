@@ -2,7 +2,7 @@
 #
 # This workflow publishes the project: it makes the real Shorts and footage shown on the doomscroller landing page
 # (direction D), cut by this repository's own clip pipeline (app.clipper.standalone.clip_to_directory) from public
-# NASA footage, and from the owner's own copy of one MrBeast video, used with written permission (mrbeast_plane). It
+# NASA footage, and from the owner's own copies of MrBeast videos, used with written permission (mrbeast_6c). It
 # never renders customer jobs; those run only on the owner's machine (CLAUDE.md, "SaaS").
 #
 # What it does per source in scripts/showcase/edit_decision_list.json:
@@ -34,7 +34,7 @@ on:
       source:
         description: Source to process
         type: choice
-        options: [all, mrbeast_plane, black_holes, eye_on_neptune]
+        options: [all, mrbeast_6c, mrbeast_plane, black_holes, eye_on_neptune]
         default: all
       vet_only:
         description: Only build the vetting pack (no AI calls, no secrets needed)
@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       max-parallel: 1  # one AI run at a time on a free tier
       matrix:
-        source: [mrbeast_plane, black_holes, eye_on_neptune]
+        source: [mrbeast_6c, mrbeast_plane, black_holes, eye_on_neptune]
     env:
       SOURCE_ID: ${{ matrix.source }}
       DOOMSCROLLER_ENV_FILE: ""

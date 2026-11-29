@@ -157,7 +157,7 @@
       "expected_duration": 605.6,
       "expected_duration_note": "before snapping; a snapped plan is checked against its own length",
       "dark_joins": false,
-      "approved": true,
+      "approved": false,
       "on_push": "skip",
       "count": 8,
       "max_clip_seconds": 45,
@@ -170,7 +170,66 @@
         "run 46234309020 (2026-11-29): 'bad decrypt'. The secret lacks the carriage return that `-pass file:` kept from the key file's CRLF line; decrypt_source.sh now tries that form (and others) and keeps only the pinned sha256.",
         "run 46234618796 (2026-11-29): decrypted and verified; quiet snaps found 10-20 dB dips at every cut; the cut failed with no_moments. The owner's first copy carries a Japanese dub (one audio stream, tagged und): the clipper heard ja, skipped its speech path, and the visual ranker's reply ran out of tokens. The release asset is being replaced with the English original; language_check.py now stops a wrong-language source before any clip is cut.",
         "run 46237181657 (2026-11-29, vet only): the language gate heard Japanese in all three samples (one audio stream, tagged und) and stopped the job before any clip was cut. on_push is skip until the English original's sha256, bytes and encrypted size are pinned here."
-      ]
+      ],
+      "dropped": "2026-11-29: dropped by the owner. The only copy available carries a Japanese dub (one audio stream, tagged und); the showcase uses mrbeast_6c instead."
+    },
+    "mrbeast_6c": {
+      "title": "Drive Around Earth In Lamborghini, Keep It!",
+      "platform": "release",
+      "private_source": true,
+      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only. The source is the owner's own copy, encrypted (AES-256-CBC, PBKDF2, 200000 iterations) as an asset of this repository's release showcase-src-mrbeast and decrypted on the runner with the SHOWCASE_SOURCE_KEY secret. The decrypted file, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
+      "url": "https://www.youtube.com/watch?v=6C-xmYnZ_Rc",
+      "url_note": "provenance only: the job never downloads from YouTube",
+      "video_id": "6C-xmYnZ_Rc",
+      "channel": "MrBeast",
+      "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+      "published": "2026-11-28",
+      "release_tag": "showcase-src-mrbeast",
+      "release_asset": "mrbeast_6C-xmYnZ_Rc.mp4.enc",
+      "encrypted_bytes": 438634704,
+      "sha256": "0d4a331c0e1f9fb9f46be26ce3667c8ba32464c2b378d7002bf7d477adda0629",
+      "bytes": 438634686,
+      "duration": 2979.09,
+      "language": "en",
+      "permission": "used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email",
+      "credit": "Footage: MrBeast, used with permission",
+      "audio_stream": 0,
+      "crop": null,
+      "snap_to_silence": false,
+      "snap": "quiet",
+      "snap_why": "a 9-minute working window of a 50-minute video (the Groq free tier and the job's time). Cut points come from the owner's own Deepgram transcript; the soundtrack has a music bed, so the rebuild moves each to the quietest moment within snap_window s and refuses one with no dip of 4 dB under the level around it. Pin the snapped numbers from the cut run's checks/plan.json before the landing film rebuilds the copy",
+      "snap_window": 0.35,
+      "join_fade_ms": 30,
+      "segments": [
+        {
+          "start": 507.9,
+          "end": 720.84,
+          "why": "the $100,000 briefcase run across the USA: Jimmy's offer ('I'm gonna need you by the Lambo.'), the grocery store 10,000-calorie challenge, the couple's talk in the car, the drive to Chicago, to '... Chicago.' Drops 0-507.9 (the Europe leg, the opening teaser that says 'at the end of this video', and the Beast Games season 3 date plug at 373-379)"
+        },
+        {
+          "start": 793.0,
+          "end": 845.75,
+          "why": "the ring store: 'We're pulling into Gage Diamonds.' to 'He's got what he needs.' Drops 720.84-793.0 and 845.75-858.62: the Starbucks scene, a brand integration with a sponsor read ('Do you remember the Cannonball drink ... Go on your favorite delivery app, and you can order from Starbucks right now.') and its return ('Let's head back to Starbucks ... Your shift is over.')"
+        },
+        {
+          "start": 858.62,
+          "end": 1132.2,
+          "why": "'We are in Chicago now.' through the stadium baseball catch, the state trooper stop and the Texas bull ride, to 'Hopefully, they make it to their flight in town.' Ends before the drive to LA. The video's later ads (MrBeast Lab toys at 2546-2553, Whatnot at 2681-2701) and the proposal finale are outside the window"
+        }
+      ],
+      "expected_duration": 539.27,
+      "expected_duration_note": "before snapping; a snapped plan is checked against its own length",
+      "dark_joins": false,
+      "approved": true,
+      "on_push": "cut",
+      "count": 8,
+      "max_clip_seconds": 45,
+      "broll": false,
+      "broll_why": "the source's own picture is the subject (the couple, the car, the challenges); a stock cutaway would replace them",
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the video's on-screen text is titles and graphics, not running speech captions; a false positive would strip our captions from every clip, and scene 4 of the page is 'Every word, captioned'. The detector's real verdict is still logged to already_captioned_verdict.json, and the judge's caption grabs show any double captions",
+      "fast_vet": true,
+      "fast_vet_why": "50 minutes of 720p: the vetting pack's whole-source sheets decode keyframes only"
     }
   }
 }
