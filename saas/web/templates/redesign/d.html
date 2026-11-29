@@ -4,7 +4,8 @@
 {% from "partials/marks.html" import mark %}
 
 {#
-  Direction D, "the cut" (docs/saas/landing-d.md). A preview: never linked, never in the sitemap.
+  Direction D, "the cut" (docs/saas/landing-d.md). A preview at /preview/d/ (noindex, never linked), and the home page
+  when the export's go-live switch is on (scripts/saas_export_static.py --landing d / SAAS_LANDING=d, which sets d_home).
 
   Every line of copy is plain DOM, in reading order. static/js/d/ draws the film behind scenes 1-3: a pre-rendered
   Blender Cycles sequence of the real footage (scripts/landing_film/, rendered on GitHub Actions) scrubbed by scroll,
@@ -19,43 +20,25 @@
 #}
 {% set media = "/static/media/d/" %}
 {% set scenes = [
-  {"n": 1, "tag": "h1", "line": "Long video in.", "track": "open",
-   "alt": "A long strip of glass tiles floating in the dark, each lit by a few seconds of a NASA video about black holes."},
-  {"n": 2, "tag": "h2", "line": "We find the moments worth posting.", "track": "moments",
-   "alt": "Thin lines of light between the tiles where each sentence ends; two stretches of the strip glow warmer than the rest."},
-  {"n": 3, "tag": "h2", "line": "Cut on the sentence.", "track": "cut",
-   "alt": "The two stretches, cut free at sentence boundaries, stand upright as vertical clips while the rest lies dark on the floor."},
+  {"n": 1, "tag": "h1", "line": "Long video in.", "track": "open"},
+  {"n": 2, "tag": "h2", "line": "We find the moments worth posting.", "track": "moments"},
+  {"n": 3, "tag": "h2", "line": "Cut on the sentence.", "track": "cut"},
 ] %}
 {% set d_live = launch_mode != "waitlist" %}
 {#
-  d_plus: two optional screens, the publish package (after "Ready to post.") and five questions (after the price).
-  Off, the page is the approved D byte for byte (tests/saas/test_web_redesign_d_plus.py renders it against the
-  approved source). scripts/saas_export_static.py turns it on for /preview/d-plus/; approving the screens means
-  passing d_plus=True wherever D is rendered, or changing the default below.
+  d_plus: the two screens added after approval, the publish package (after "Ready to post.") and five questions (after
+  the price). On: the owner kept them. Rendered with d_plus=False the page is the approved D byte for byte
+  (tests/saas/test_web_redesign_d_plus.py renders it against the approved source).
 #}
-{% set d_plus = d_plus|default(false) %}
+{% set d_plus = d_plus|default(true) %}
 {#
-  Each Short's publish package beside its MP4 and thumbnail, as saas/jobs/package.py hands it over: the pipeline's
-  own description and hashtags, copied from the clip's manifest (<clip>_manifest.json of the showcase run, the copy
-  under content/site-previews/d-footage/) and bound to the approved file by its sha256 (scripts/landing_film/
-  shorts.json). A Short with no entry here gets no package: a description never sits under another video.
-  idx is the clip's index in its own job (clip_NN -> NN - 1): package.py starts its suggested times idx windows later.
+  The footage's own words (the film's credit, the stills' descriptions, what the Shorts were cut from, each Short's
+  publish package: the pipeline's description and hashtags, and its index in its own job) come from the media
+  manifests through scripts/saas_export_static.py d_extras, so a footage swap is a data change. Missing (a render
+  without the exporter), they are left out: never another film's words.
 #}
-{% set d_packages = {
-  "clip_01_20_50": {"sha256": "8cf00a994357a25a12c9e9f5c5e6510c7b413e6de4840b6dca165e5d8b46e25a",
-    "manifest": "run1/clips/clip_01_20_50_manifest.json", "idx": 0,
-    "description": "We debunk the myth that black holes are totally dark and show how the Event Horizon Telescope captured light from around a black hole.",
-    "hashtags": ["#blackholes", "#myths", "#eventhorizontelescope", "#astronomy", "#shorts"]},
-  "clip_02_64_85": {"sha256": "56650e17c917d7cb3b445f8e02fcfa2c23078ec7c1186ecc828a168fae3034ec",
-    "manifest": "run1/clips/clip_02_64_85_manifest.json", "idx": 1,
-    "description": "We explore the myth that a black hole will instantly pull you in and reveal that you can safely approach within just tens of miles.",
-    "hashtags": ["#blackholes", "#myths", "#gravity", "#spacefacts", "#shorts"]},
-  "neptune_clip_01_0_29": {"sha256": "4d8a81172012e08676a4ee9b35576e309ebe3f93ca275e8b829689eef21e57a5",
-    "manifest": "run3-neptune/clips/clip_01_0_29_manifest.json", "idx": 0,
-    "description": "The video opens with a vivid description of Neptune's massive storms and then reveals a dark vortex that mirrors Jupiter's famous Great Red Spot.",
-    "hashtags": ["#neptune", "#storm", "#vortex", "#space", "#shorts"]},
-} %}
-{% set d_pack = (d.shorts or [])|selectattr("id", "in", d_packages)|list %}
+{% set dm = d_media|default({}) %}
+{% set d_pack = (d.shorts or [])|selectattr("id", "in", dm.packages or {})|list %}
 {#
   Five questions, one line each. Every answer is what the code, the docs and config say:
   - rights: the terms;
@@ -90,7 +73,7 @@
 ] %}
 
 {% block title %}{{ brand_name }}: long video in, Shorts out{% endblock %}
-{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block robots %}{% if not d_home %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -131,17 +114,14 @@
   <section class="d-scene d-scene--{{ s.n }}" data-d-scene="{{ s.n }}" data-track-section="{{ s.track }}" aria-labelledby="d-line-{{ s.n }}">
     <picture class="d-still">
       <source media="(orientation: portrait)" srcset="{{ asset(media ~ 'phone-s' ~ s.n ~ '.jpg') }}">
-      <img src="{{ asset(media ~ 'desk-s' ~ s.n ~ '.jpg') }}" alt="{{ s.alt }}" width="1280" height="720" loading="lazy" decoding="async">
+      <img src="{{ asset(media ~ 'desk-s' ~ s.n ~ '.jpg') }}" alt="{{ dm.alts[s.n|string] if dm.alts else '' }}" width="1280" height="720" loading="lazy" decoding="async">
     </picture>
     <{{ s.tag }} class="d-line" id="d-line-{{ s.n }}" data-d-line="{{ s.n }}"><span class="d-line__in">{{ s.line }}</span></{{ s.tag }}>
   </section>
   {% endfor %}
   <p class="d-cue" data-d-cue aria-hidden="true"><span>Scroll</span><i></i></p>
   {# With the footage it credits (landing-d-sources.md: beside or directly under it). #}
-  <p class="d-credit" data-d-credit>Footage: &ldquo;Shedding Light on Black Holes&rdquo;, NASA ScienceCasts (2019). Imagery in it:
-    Event Horizon Telescope Collaboration (CC BY 4.0); NASA/NRAO/AUI/NSF (CC BY 4.0); ESO/WFI (Optical),
-    MPIfR/ESO/APEX/A. Weiss et al. (Submillimetre), NASA/CXC/CfA/R. Kraft et al. (X-ray) (CC BY 4.0); NASA, ESA,
-    D. Coe, J. Anderson, R. van der Marel (STScI); NASA/JPL-Caltech; NASA/GSFC; NASA/Swift/Aurore Simonnet, Sonoma State Univ.</p>
+  {% if dm.credit %}<p class="d-credit" data-d-credit>{{ dm.credit }}</p>{% endif %}
 </div>
 
 <div class="d-after" data-d-after>
@@ -156,7 +136,7 @@
           <img class="d-poster" src="{{ hero.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
           <video class="d-hero__video" data-d-video data-src="{{ hero.src }}" data-handoff="{{ hero.handoff_s }}"
                  muted playsinline loop preload="none" width="540" height="960"
-                 aria-label="{{ hero.title }}: a Short this product cut from a NASA video, with its word-by-word captions burned in"></video>
+                 aria-label="{{ hero.title }}: a Short this product cut from {{ dm.source or 'a long video' }}, with its word-by-word captions burned in"></video>
         </div>
         <figcaption class="d-hero__meta">
           <span class="d-hero__real">Real output, as delivered</span>
@@ -211,7 +191,7 @@
           </div>
           <figcaption class="d-pack__cap"><span class="d-pack__label">MP4</span> 1080 &times; 1920, <span data-d-pack-dur>{{ p0.duration|round|int }}</span> s</figcaption>
         </figure>
-        {% for s in d_pack %}{% set k = d_packages[s.id] %}
+        {% for s in d_pack %}{% set k = dm.packages[s.id] %}
         <div class="d-pack__set" data-d-set="{{ loop.index0 }}" data-card="{{ d.shorts.index(s) }}" data-idx="{{ k.idx }}" data-src="{{ s.src }}"
              data-poster="{{ s.poster_src }}" data-title="{{ s.title }}" data-dur="{{ s.duration|round|int }}"{% if not loop.first %} hidden{% endif %}>
           <figure class="d-pack__thumb" data-d-piece>

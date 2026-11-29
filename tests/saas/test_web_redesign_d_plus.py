@@ -1,14 +1,18 @@
-"""Landing direction D with its two optional screens (/preview/d-plus/): the publish package after "Ready to post."
-and five questions after the price. Both live behind d.html's d_plus flag, so approving them is flipping it.
+"""Landing direction D's two kept screens: the publish package after "Ready to post." and five questions after the
+price. The owner kept them, so d.html's d_plus is on by default and /preview/d/ shows them.
 
 What must hold:
-- the approved page is untouched: with the flag off, d.html renders exactly what the approved source renders
-  (tests/saas/fixtures/d_approved.html, commit b0d09b7), in every mode of the way in, and it never loads plus.js;
-- the variant is a noindex preview, never in the sitemap or a default export, with both screens, one line each;
-- the package is the product's own: the approved Shorts, their pipeline titles, descriptions and hashtags (bound to
-  the approved files by sha256, and checked against the manifests themselves when they are on this machine), the
-  hashtags exactly as saas/jobs/package.py would hand them over, and suggested times from the schedule rules,
-  filled in the browser (no clock time in the HTML);
+- the approved page is still reachable byte for byte: rendered with d_plus=False and the NASA film's words, d.html
+  gives exactly what the approved source (tests/saas/fixtures/d_approved.html, commit b0d09b7) gives, in every mode
+  of the way in, and then it never loads plus.js;
+- /preview/d/ is a noindex preview, never in the sitemap or a default export, with both screens, one line each;
+- the footage's words are data: d.html and the scripts name no footage, the credit, the stills' descriptions and the
+  packages come from the media manifests (or the NASA fallback, bound to those files by hash), and a page rendered
+  without them leaves them out rather than borrowing another film's;
+- the package is the product's own: the shipped Shorts, their pipeline titles, descriptions and hashtags (the NASA
+  ones bound to the approved files by sha256, and checked against the pipeline's manifests when they are on this
+  machine), the hashtags exactly as saas/jobs/package.py would hand them over, and suggested times from the schedule
+  rules, filled in the browser (no clock time in the HTML);
 - every answer is what the code, the measurements and config say, checked against them rather than against another
   page's wording: the sources from config; each plan's real upload cap (the catalog, capped by SAAS_MAX_UPLOAD_MB);
   the job time bracketing the whole-job medians in docs/saas/costs-and-pricing.md; word captions for English only
@@ -35,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "saas" / "web"
 JS_D = WEB / "static" / "js" / "d"
 CSS_D = WEB / "static" / "css" / "redesign-d.css"
+TEMPLATE = WEB / "templates" / "redesign" / "d.html"
 APPROVED = Path(__file__).resolve().parent / "fixtures" / "d_approved.html"
 MEDIA = WEB / "static" / "media" / "d"
 SHORTS_CFG = ROOT / "scripts" / "landing_film" / "shorts.json"
@@ -53,7 +58,7 @@ def _exporter():
 
 @pytest.fixture(scope="module")
 def site(tmp_path_factory):
-    out = tmp_path_factory.mktemp("preview-d-plus") / "public"
+    out = tmp_path_factory.mktemp("preview-d") / "public"
     _exporter().export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test",
                        turnstile="1x00000000000000000000AA", previews=True)
     return out
@@ -61,7 +66,7 @@ def site(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def plus(site):
-    return (site / "preview" / "d-plus" / "index.html").read_text(encoding="utf-8")
+    return (site / "preview" / "d" / "index.html").read_text(encoding="utf-8")
 
 
 def _text(page: str) -> str:
@@ -75,14 +80,10 @@ def _ctx(**extra):
     ctx = routes.common_context("/preview/d/", "https://z.pages.dev")
     ctx.update(routes.landing_context(pricing=None, static=True))
     ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
-    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""}, **extra)
+    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""})
+    ctx.update(_exporter().d_extras())
+    ctx.update(extra)
     return ctx
-
-
-def _module(**extra):
-    from saas.templating import templates
-
-    return templates.env.get_template("redesign/d.html").make_module(_ctx(**extra))
 
 
 def _shorts() -> list[dict]:
@@ -92,41 +93,49 @@ def _shorts() -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))["shorts"]
 
 
+def _packages() -> dict:
+    return _exporter().d_media()[0]["packages"]
+
+
 # ---- the approved page --------------------------------------------------------------------------------------------
 
 def test_the_approved_page_renders_exactly_as_approved():
-    """Flag off, every mode of the way in: the same bytes as the approved source, through the same env and context."""
+    """d_plus=False and the NASA film's words (given here, not read from the media), every mode of the way in: the
+    same bytes as the approved source, through the same env and context."""
     from saas.templating import templates
 
     env = templates.env
+    nasa = _exporter().NASA_FILM
+    words = {"credit": nasa["credit"], "alts": nasa["alts"], "source": nasa["source"], "packages": {}}
     approved = env.from_string(APPROVED.read_text(encoding="utf-8"))
     for mode, google in (("waitlist", False), ("live", True), ("live", False)):
-        ctx = _ctx(launch_mode=mode, google_only=google)
+        ctx = _ctx(launch_mode=mode, google_only=google, d_media=words, d_plus=False)
         now = env.get_template("redesign/d.html").render(ctx)
         assert now == approved.render(ctx), (mode, google)
         assert "data-d-plus" not in now and "d-pack" not in now and "d-faq" not in now
-        assert now != env.get_template("redesign/d.html").render({**ctx, "d_plus": True})
+        assert "data-d-plus" in env.get_template("redesign/d.html").render({**ctx, "d_plus": True})
+    default = env.get_template("redesign/d.html").render(_ctx(launch_mode="waitlist", google_only=False))
+    assert 'data-d-plus="pack"' in default and 'data-d-plus="faq"' in default, "the extras are on by default"
 
 
-def test_the_approved_page_never_loads_the_new_module(site):
+def test_plus_js_loads_only_where_the_screens_are(site):
     scenes = (JS_D / "scenes.js").read_text(encoding="utf-8")
     main = (JS_D / "main.js").read_text(encoding="utf-8")
-    assert "plus.js" not in main, "no static import: the approved page must not fetch it"
+    assert "plus.js" not in main, "no static import: a page without the screens never fetches it"
     guard = scenes[scenes.index('if (document.querySelector("[data-d-plus]"))'):]
     assert guard.index('import("./plus.js")') < 120, "the dynamic import sits behind the d_plus guard"
     exported = (site / "static" / "js" / "d" / "scenes.js").read_text(encoding="utf-8")
     assert re.search(r'import\("\./plus\.js\?v=[0-9a-f]{10}"\)', exported), "versioned like every module"
-    approved = (site / "preview" / "d" / "index.html").read_text(encoding="utf-8")
-    assert "data-d-plus" not in approved
 
 
-# ---- the variant --------------------------------------------------------------------------------------------------
+# ---- the preview --------------------------------------------------------------------------------------------------
 
-def test_the_variant_is_a_noindex_preview(site, plus, tmp_path):
+def test_the_preview_is_noindex_and_has_no_alias(site, plus, tmp_path):
     exporter = _exporter()
-    assert ("redesign/d.html", "preview/d-plus/index.html", "/preview/d-plus/") in exporter.PREVIEWS
+    assert ("redesign/d.html", "preview/d/index.html", "/preview/d/") in exporter.PREVIEWS
     assert all(len(p) == 3 for p in exporter.PREVIEWS)
-    assert exporter.PREVIEW_FLAGS == {"/preview/d-plus/": {"d_plus": True}}
+    assert not any("d-plus" in p[2] for p in exporter.PREVIEWS), "one D: the extras are part of it now"
+    assert not (site / "preview" / "d-plus").exists()
     assert '<meta name="robots" content="noindex, nofollow">' in plus
     for marker in ("{{", "{%", "{#", "Undefined"):
         assert marker not in plus, marker
@@ -156,20 +165,78 @@ def test_nine_screens_one_line_each(plus):
     assert not re.search(r"\b\d{1,2}:\d{2}\b", _text(main)), "no clock time in the HTML: the browser fills it in"
 
 
+# ---- the footage's words are data ----------------------------------------------------------------------------------
+
+FOOTAGE_WORDS = re.compile(r"nasa|black hole|neptune|event horizon|voyager|mrbeast", re.I)
+
+
+def test_the_code_names_no_footage():
+    """A footage swap is a data change: neither the page nor its scripts and styles name what the footage shows."""
+    for f in [TEMPLATE, CSS_D, *JS_D.glob("*.js")]:
+        found = FOOTAGE_WORDS.search(f.read_text(encoding="utf-8"))
+        assert not found, (f.name, found and found.group(0))
+
+
+def _media(tmp_path: Path, film: dict, shorts: list[dict]) -> Path:
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "film.json").write_text(json.dumps(film), encoding="utf-8")
+    (media / "shorts.json").write_text(json.dumps({"shorts": shorts}), encoding="utf-8")
+    return media
+
+
+def test_new_footage_brings_its_words_in_its_manifests(tmp_path):
+    exporter = _exporter()
+    cams = {"desk": {"packs": [{"v": "aaaaaaaaaa"}]}, "phone": {"packs": [{"v": "bbbbbbbbbb"}]}}
+    film = {"cams": cams, "credit": "Footage: a creator's own video (licensed).", "source": "a creator's video",
+            "alts": {"1": "One strip of light.", "2": "Two warm stretches.", "3": "Two clips standing up."}}
+    short = {"id": "clip_01_20_50", "v": "ffffffffff", "credit": "Their credit.", "title": "A title",
+             "description": "Their description.", "hashtags": ["#a", "#shorts"], "idx": 2}
+    words, gaps = exporter.d_media(_media(tmp_path, film, [short]), strict=True)
+    assert gaps == [] and words["credit"] == film["credit"] and words["alts"] == film["alts"]
+    assert words["packages"] == {"clip_01_20_50": {"description": "Their description.", "hashtags": ["#a", "#shorts"],
+                                                   "idx": 2}}
+    # the same ids without their words: never the NASA text, and the home page refuses to ship
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    no_words = {k: v for k, v in short.items() if k not in ("description", "hashtags")}
+    words, gaps = exporter.d_media(_media(bare, {"cams": cams}, [no_words]))
+    assert words["credit"] is None and words["alts"] == {} and words["packages"] == {}
+    assert len(gaps) == 4, gaps
+    with pytest.raises(ValueError, match="missing its words"):
+        exporter.d_media(bare / "media", strict=True)
+
+
+def test_the_nasa_words_are_bound_to_the_nasa_files():
+    exporter = _exporter()
+    film = json.loads((MEDIA / "film.json").read_text(encoding="utf-8"))
+    words, gaps = exporter.d_media()
+    if {n: c["packs"][0]["v"] for n, c in film["cams"].items()} == exporter.NASA_FILM["packs"]:
+        assert words["credit"] is exporter.NASA_FILM["credit"] and gaps == []
+    for short in _shorts():
+        fallback = exporter.NASA_SHORTS.get(short["id"])
+        if fallback and not short.get("description"):
+            assert (short["id"] in words["packages"]) == (fallback["v"] == short["v"]), "only the very file it described"
+
+
+# ---- the package --------------------------------------------------------------------------------------------------
+
 def test_the_package_is_the_products_own(plus):
     from saas.jobs import package
 
     shorts = _shorts()
     approved = {s["id"]: s for s in json.loads(SHORTS_CFG.read_text(encoding="utf-8"))["shorts"]}
-    data = _module().d_packages
+    data = _packages()
+    nasa = _exporter().NASA_SHORTS
     pack = plus[plus.index('data-d-plus="pack"'):plus.index('data-track-section="price"')]
     sets = re.findall(r'<div class="d-pack__set"[^>]*>.*?<p class="d-pack__credit">.*?</p>', pack, re.S)
-    assert len(sets) == len(shorts) == 3, "every approved Short has its package"
+    assert len(sets) == len(shorts) == len(data), "every shipped Short has its package"
     for i, (short, block) in enumerate(zip(shorts, sets)):
         entry = data[short["id"]]
-        assert entry["sha256"] == approved[short["id"]]["sha256"], "bound to the approved file"
+        if short["id"] in nasa and nasa[short["id"]]["v"] == short["v"]:
+            assert nasa[short["id"]]["sha256"] == approved[short["id"]]["sha256"], "bound to the approved file"
         assert htmllib.unescape(re.search(r'data-title="([^"]*)"', block).group(1)) == short["title"]
-        assert f'data-card="{i}"' in block
+        assert f'data-card="{i}"' in block and f'data-idx="{entry["idx"]}"' in block
         assert (' hidden>' in block[:block.index(">") + 1]) == (i > 0), "without a script only the first shows"
         text = _text(block)
         assert short["title"] in text and short["credit"] in text
@@ -184,8 +251,9 @@ def test_the_package_is_the_products_own(plus):
         yt = package.platform_copy(clip)["youtube_shorts"]
         assert yt["title"] == short["title"] and yt["description"].startswith(entry["description"])
         assert 'data-track="d-pack-copy"' in block and "Copy title" in block
+    first = round(shorts[0]["duration"])
     assert re.search(r'<figcaption class="d-pack__cap"><span class="d-pack__label">MP4</span> 1080 &times; 1920, '
-                     r'<span data-d-pack-dur>27</span> s</figcaption>', pack)
+                     rf'<span data-d-pack-dur>{first}</span> s</figcaption>', pack)
     assert pack.count("<video") == 1, "one video element: the shown Short's file"
     assert 'data-track="d-pack-next"' in pack
     rules = json.loads(re.search(r"data-schedule='([^']+)'", pack).group(1))
@@ -202,13 +270,13 @@ def _footage_dirs() -> list[Path]:
     return [d for d in dirs if d.is_dir()]
 
 
-def test_the_package_matches_the_pipeline_manifests():
+def test_the_nasa_packages_match_the_pipeline_manifests():
     """Only where the showcase runs' manifests are (content/ is runtime state, never in git or CI)."""
     dirs = _footage_dirs()
     if not dirs:
         pytest.skip("the showcase manifests are not on this machine")
     titles = {s["id"]: s["title"] for s in json.loads(SHORTS_CFG.read_text(encoding="utf-8"))["shorts"]}
-    for sid, entry in _module().d_packages.items():
+    for sid, entry in _exporter().NASA_SHORTS.items():
         manifest = dirs[0] / entry["manifest"]
         m = json.loads(manifest.read_text(encoding="utf-8"))
         assert m["title"] == titles[sid]
@@ -298,10 +366,10 @@ def test_upload_caps_are_each_plans_real_cap(tmp_path):
     from saas.templating import templates
 
     page = templates.env.get_template("redesign/d.html").render(
-        {**_ctx(launch_mode="waitlist", google_only=False), "d_plus": True, "d_uploads": exporter.d_uploads(95)})
+        _ctx(launch_mode="waitlist", google_only=False, d_uploads=exporter.d_uploads(95)))
     assert "Or upload a file, up to 95 MB." in _answers(page)["sources"][1]
     page = templates.env.get_template("redesign/d.html").render(
-        {**_ctx(launch_mode="waitlist", google_only=False), "d_plus": True})
+        {**_ctx(launch_mode="waitlist", google_only=False), "d_uploads": None})
     assert _answers(page)["sources"][1].endswith("Or upload a file."), "no cap known: no size named"
 
 
@@ -309,12 +377,13 @@ def test_package_times_start_at_the_clips_place_in_its_own_job(plus):
     """package.py offsets a clip's times by clip.idx, its index in its own job (clip_NN -> NN - 1), not the shelf's."""
     package = (ROOT / "saas" / "jobs" / "package.py").read_text(encoding="utf-8")
     assert "schedule.suggest(tz, offset=max(0, int(clip.idx or 0)))" in package
-    data = _module().d_packages
+    data = _exporter().NASA_SHORTS
     for sid, entry in data.items():
         assert entry["idx"] == int(re.search(r"clip_(\d+)_", entry["manifest"]).group(1)) - 1, sid
     assert data["neptune_clip_01_0_29"]["idx"] == 0, "the first clip of its own job, third on the shelf"
-    idxs =re.findall(r'data-d-set="\d" data-card="(\d)" data-idx="(\d)"', plus)
-    assert idxs == [("0", "0"), ("1", "1"), ("2", "0")]
+    packages = _packages()
+    idxs = re.findall(r'data-d-set="\d" data-card="(\d)" data-idx="(\d)"', plus)
+    assert [int(i) for _card, i in idxs] == [packages[s["id"]]["idx"] for s in _shorts()]
     js = (JS_D / "plus.js").read_text(encoding="utf-8")
     assert "slots.slice(st.idx, st.idx + 3)" in js
 
