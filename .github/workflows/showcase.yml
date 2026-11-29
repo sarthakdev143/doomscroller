@@ -199,6 +199,16 @@ jobs:
             --src "$RUNNER_TEMP/showcase/src/source.mp4" --srt "$RUNNER_TEMP/showcase/src/source.srt" \
             --out "$RUNNER_TEMP/upload/$SOURCE_ID/vet"
 
+      # A dubbed track makes the clipper skip its speech path and waste the AI run, so three 25 s samples of the
+      # source go through the pipeline's own speech-to-text first, and a wrong language stops the job here.
+      - name: Language check (three short speech-to-text samples)
+        if: steps.plan.outputs.selected == 'true'
+        env:
+          CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
+        run: |
+          python scripts/showcase/language_check.py --source-id "$SOURCE_ID" \
+            --src "$RUNNER_TEMP/showcase/src/source.mp4" --out "$RUNNER_TEMP/upload/$SOURCE_ID/checks/language.json"
+
       - name: Rebuild and verify the working copy
         id: rebuild
         if: steps.plan.outputs.run_cut == 'true'
