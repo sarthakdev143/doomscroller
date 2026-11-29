@@ -138,6 +138,7 @@ function priceOf(item, clips = clipsValue(), len = Number(form.elements.max_clip
 /** How many Shorts at their longest (the chosen length, or the whole video if shorter) `budget` minutes pay for,
  *  at most `limit`: service.shorts_covered. */
 function covered(price, budget, limit) {
+  if (!price.q) return limit; // nothing to re-price from: the server's own estimate stands
   const longest = Math.min(price.len, Math.max(1, price.d));
   let k = 0;
   while (k < limit && charge(price.q, (k + 1) * longest) <= budget) k += 1;

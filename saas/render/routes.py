@@ -53,6 +53,9 @@ log = logging.getLogger("saas.render.routes")
 router = APIRouter(prefix="/_render/v1")
 
 PROTOCOL = dispatcher.PROTOCOL
+# A customer job's spec. 3: `options.clips` may be "auto" (no cap on Shorts per job, 2026-11-30), so a runner from
+# before it refuses the spec (an infrastructure failure: the job renders here) instead of failing on int("auto").
+SPEC_PROTOCOL = 3
 OWNER_PROTOCOL = 1  # the owner-session format (app/clipper/remote.py <-> render/gha/run_job.py)
 OWNER_SPEC_PROTOCOL = 2
 OWNER = "_owner"  # the owner sessions' folder under SAAS_DATA_DIR (it is never a customer id)
@@ -280,7 +283,7 @@ def get_spec(request: Request, job_id: str, db: Session = Depends(get_db)):
             "poll_s": 20, "expires_at": int(d.token_exp),
         }
     return {
-        "protocol": PROTOCOL,
+        "protocol": SPEC_PROTOCOL,
         "job_id": job_id,
         "dispatch_id": d.id,
         "options": dict(spec.get("options") or {}),

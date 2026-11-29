@@ -36,6 +36,7 @@ from typing import Callable, Optional
 PROTOCOL = 1
 OWNER_PROTOCOL = 1  # owner sessions: app/clipper/remote.py on the owner's machine, render_owner() here
 OWNER_SPEC_PROTOCOL = 2  # an owner session's spec; runners from before owner sessions refuse it
+SPEC_PROTOCOL = 3  # a customer job's spec; 3: options.clips may be "auto", so runners from before refuse it
 DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -375,7 +376,7 @@ def _clip_error(exc: BaseException) -> Optional[tuple[str, str]]:
 def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=None, quiet_logs: bool = False,
            owner_renderer=None, owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None) -> int:
     spec = api.json("GET", "/spec")
-    expected = OWNER_SPEC_PROTOCOL if spec.get("kind") == "owner" else PROTOCOL
+    expected = OWNER_SPEC_PROTOCOL if spec.get("kind") == "owner" else SPEC_PROTOCOL
     if int(spec.get("protocol") or 0) != expected:
         raise Infra("protocol_mismatch", f"app speaks {spec.get('protocol')}, runner {expected}")
     if spec.get("kind") == "owner":

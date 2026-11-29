@@ -304,3 +304,25 @@ def test_a_runner_is_sent_only_the_shorts_the_balance_pays_for(rj, client, core,
     assert ledger.balance(saas_db, u.id) == 10
     audit = ledger.audit(saas_db, u.id)
     assert audit["ledger_sum"] == audit["balance"]
+
+
+def test_a_runner_from_before_auto_refuses_and_the_job_renders_here(rj, client, core, saas_db, sources, gha, tmp_path,
+                                                                   monkeypatch):
+    """A runner pinned to older code would read clips "auto" as a number and fail the job; the spec protocol says
+    otherwise, so it refuses (infrastructure) and the laptop renders the job with its own per-Short gate."""
+    from saas.jobs.engine import MockEngine
+    from saas.render import dispatcher
+
+    monkeypatch.setattr(rj, "SPEC_PROTOCOL", 1)  # what a runner from before this change expects
+    make_user(saas_db, "old-run@example.com", plan="studio", credits=50)
+    h = login(client, "old-run@example.com")
+    job = create_job(client, h, clips="auto")
+    worker().run_one()
+    calls: list = []
+    rc, log = _run(rj, client, gha, job["id"], tmp_path, clipper=_many_clipper(calls, 4))
+    assert not calls and "protocol_mismatch" in log
+    d = dispatch_of(saas_db, job["id"])
+    assert d.state == "fallback" and "protocol_mismatch" in d.reason
+    assert dispatcher.run_fallback(worker(MockEngine(moments=4)))
+    body = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert body["status"] == "done" and len(body["clips"]) == 4

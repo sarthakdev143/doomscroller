@@ -9,7 +9,8 @@ never from a query parameter: `?country=` on the public catalog only changes wha
 
 There is no cap on Shorts per job (owner decision, 2026-11-30): plans differ by credits, price and the features
 below, never by how many Shorts one video gives. `RETIRED_FEATURES` are keys earlier catalogs carried; they are never
-read, never served, and `ensure_seeded` removes them from rows already in a live database.
+read, never served, and `retire_features` (run at startup by saas.db.init_db, and by `saas_manage.py
+seed-catalog`) removes them from rows already in a live database.
 """
 from __future__ import annotations
 
@@ -34,7 +35,6 @@ DEFAULT_FEATURES: dict[str, Any] = {"api": False, "mcp": False, "priority": 0, "
                                     "max_source_minutes": 30, "concurrency": 1, "daily_jobs": 3,
                                     "max_upload_mb": 500}
 RETIRED_FEATURES = ("max_clips",)  # Shorts per job: no longer capped by plan
-_retired_done = False
 
 
 def _live(features: Optional[dict]) -> dict:
@@ -93,14 +93,7 @@ def retire_features(db: Session) -> int:
 
 
 def ensure_seeded(db: Session) -> None:
-    global _retired_done
     if db.query(Plan.id).first() is not None:
-        if not _retired_done:
-            with _seed_lock:
-                if not _retired_done:
-                    if retire_features(db):
-                        db.commit()
-                    _retired_done = True
         return
     with _seed_lock:
         if db.query(Plan.id).first() is None:

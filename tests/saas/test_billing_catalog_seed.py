@@ -76,7 +76,8 @@ def test_rupee_checkout_and_unpublished_items(client, saas_db, real_catalog):
 
 def test_no_plan_caps_shorts_and_a_live_database_loses_the_old_cap(saas_db, monkeypatch):
     """Owner decision 2026-11-30: no cap on Shorts per job. A database seeded before it keeps its rows (seeding never
-    overwrites), so ensure_seeded strips the retired key from them once, and nothing serves it meanwhile."""
+    overwrites), so startup (init_db) strips the retired key from them in a session of its own, and nothing serves it
+    meanwhile."""
     import json
 
     from saas.billing import catalog
@@ -91,8 +92,9 @@ def test_no_plan_caps_shorts_and_a_live_database_loses_the_old_cap(saas_db, monk
     saas_db.add(Plan(slug="studio", name="Studio", features={"max_clips": 20, "priority": 10}, published=True))
     saas_db.commit()
     assert "max_clips" not in catalog.public_catalog(saas_db, None)["free"]["features"]
-    monkeypatch.setattr(catalog, "_retired_done", False)
-    catalog.ensure_seeded(saas_db)
+    from saas.db import init_db
+
+    init_db()
     saas_db.expire_all()
     rows = {p.slug: p.features for p in saas_db.query(Plan)}
     assert rows == {"free": {"watermark": True, "daily_jobs": 7}, "studio": {"priority": 10}}
