@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest["shorts"].append({
             "id": s["id"], "file": video.name, "bytes": video.stat().st_size, "v": digest(video.read_bytes())[:10],
             "poster": poster.name, "poster_v": digest(poster.read_bytes())[:10], "duration": duration(video),
-            "title": s["title"], "hook": s["hook"], "credit": s["credit"], "handoff_s": s.get("handoff_s", 0.0),
+            "title": s["title"], "hook": s["hook"], "credit": s.get("credit"), "handoff_s": s.get("handoff_s", 0.0),
             **package(src, s)})
     (out / "shorts.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(manifest, indent=1, ensure_ascii=False), flush=True)

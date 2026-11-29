@@ -110,12 +110,14 @@ def footage_words(cfg: dict, name: str) -> dict:
     """The words the page prints with the footage, checked: scripts/saas_export_static.py refuses a film.json without
     them when D is the home page."""
     alts = {str(k): str(v).strip() for k, v in (cfg.get("alts") or {}).items()}
-    missing = [k for k in ("credit", "source") if not str(cfg.get(k) or "").strip()]
+    missing = [k for k in ("source",) if not str(cfg.get(k) or "").strip()]  # a credit line is optional
     if sorted(alts) != ["1", "2", "3"] or not all(alts.values()):
         missing.append('alts ("1", "2", "3": what each still shows)')
     if missing:
         raise SystemExit(f"{name} needs {', '.join(missing)}: the page reads the footage's words from film.json")
-    out = {"credit": str(cfg["credit"]).strip(), "alts": alts, "source": str(cfg["source"]).strip()}
+    out = {"alts": alts, "source": str(cfg["source"]).strip()}
+    if str(cfg.get("credit") or "").strip():
+        out["credit"] = str(cfg["credit"]).strip()
     if cfg.get("source_url"):
         out["source_url"] = str(cfg["source_url"]).strip()
     return out

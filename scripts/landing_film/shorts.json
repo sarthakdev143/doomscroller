@@ -20,8 +20,7 @@
    "poster": "clips/clip_01_42_84.jpg",
    "title": "Eating 10,000 Calories for a $10,000 Reward",
    "hook": "Can you eat 10,000 calories?",
-   "handoff_s": 4.09,
-   "credit": "Footage: MrBeast, used with permission."
+   "handoff_s": 4.09
   },
   {
    "id": "mb_clip_04_579_610",
@@ -31,8 +30,7 @@
    "sha256": "87dca76099da003860165fba1fdd8911da90c67545173db1e08a808a7663b6ed",
    "poster": "clips/clip_04_579_610.jpg",
    "title": "Shipping the Lamborghini to China",
-   "hook": "Lamborghini heads to Asia",
-   "credit": "Footage: MrBeast, used with permission."
+   "hook": "Lamborghini heads to Asia"
   },
   {
    "id": "mb_clip_04_126_152",
@@ -42,8 +40,7 @@
    "sha256": "ab0b9158245aab57f4c9f426eea28a29adb32b32b734dff792f42de8f58b94f7",
    "poster": "clips/clip_04_126_152.jpg",
    "title": "Getting Pulled Over in a Lamborghini",
-   "hook": "Officer spots our supercar",
-   "credit": "Footage: MrBeast, used with permission."
+   "hook": "Officer spots our supercar"
   }
  ]
 }

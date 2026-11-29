@@ -164,8 +164,7 @@ def d_media(media: Path = MEDIA_D, *, strict: bool = False) -> tuple[dict, list[
         out["credit"] = film.get("credit") or (NASA_FILM["credit"] if nasa else None)
         out["alts"] = dict(film.get("alts") or (NASA_FILM["alts"] if nasa else {}))
         out["source"] = film.get("source") or (NASA_FILM["source"] if nasa else None)
-        if not out["credit"]:
-            gaps.append("film.json has no \"credit\"")
+        # A credit line is optional (owner, 2026-11-29: a "used with permission" line on the page invites doubt).
         if sorted(out["alts"]) != ["1", "2", "3"] or not all(str(a).strip() for a in out["alts"].values()):
             gaps.append('film.json needs "alts" for its three stills ("1", "2", "3")')
         if not out["source"]:
@@ -184,8 +183,6 @@ def d_media(media: Path = MEDIA_D, *, strict: bool = False) -> tuple[dict, list[
                 out["packages"][sid] = {k: fallback[k] for k in ("description", "hashtags", "idx")}
             else:
                 gaps.append(f"shorts.json: {sid} has no \"description\" and \"hashtags\" (its publish package)")
-            if not short.get("credit"):
-                gaps.append(f"shorts.json: {sid} has no \"credit\"")
     else:
         gaps.append("there is no shorts.json")
     if gaps and strict:

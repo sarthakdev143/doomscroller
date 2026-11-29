@@ -202,7 +202,13 @@ def test_new_footage_brings_its_words_in_its_manifests(tmp_path):
     no_words = {k: v for k, v in short.items() if k not in ("description", "hashtags")}
     words, gaps = exporter.d_media(_media(bare, {"cams": cams}, [no_words]))
     assert words["credit"] is None and words["alts"] == {} and words["packages"] == {}
-    assert len(gaps) == 4, gaps
+    assert len(gaps) == 3, gaps  # alts, source, the package: a credit line is optional
+    # a footage with all its words but no credit line is complete
+    no_credit = {k: v for k, v in film.items() if k != "credit"}
+    (tmp_path / "nc").mkdir()
+    words, gaps = exporter.d_media(_media(tmp_path / "nc", no_credit, [{k: v for k, v in short.items() if k != "credit"}]),
+                                   strict=True)
+    assert gaps == [] and words["credit"] is None
     with pytest.raises(ValueError, match="missing its words"):
         exporter.d_media(bare / "media", strict=True)
 
@@ -239,7 +245,9 @@ def test_the_package_is_the_products_own(plus):
         assert f'data-card="{i}"' in block and f'data-idx="{entry["idx"]}"' in block
         assert (' hidden>' in block[:block.index(">") + 1]) == (i > 0), "without a script only the first shows"
         text = _text(block)
-        assert short["title"] in text and short["credit"] in text
+        assert short["title"] in text and (short.get("credit") or "") in text
+        if not short.get("credit"):
+            assert "used with permission" not in text
         assert entry["description"] in text
         assert " ".join(entry["hashtags"]) in text
         for label in ("Thumbnail", "Title", "Description", "Hashtags", "Suggested times"):

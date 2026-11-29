@@ -197,6 +197,11 @@ def test_credits_sit_with_the_footage(html):
     words = _words()
     film = html[html.index("data-d-story"):html.index('class="d-after"')]
     credit = re.search(r'<p class="d-credit"[^>]*>(.*?)</p>', film, re.S)
+    if not words["credit"]:
+        # Owner, 2026-11-29: no "used with permission" line on the page; a footage without a credit shows none.
+        assert credit is None and "used with permission" not in html
+        assert 'class="d-hero__credit"' not in html and 'class="d-card__credit"' not in html
+        return
     assert credit, "the film's credit is part of the film's own block"
     assert _text(htmllib.unescape(credit.group(1))) == _text(htmllib.unescape(str(words["credit"]))), "the manifest's"
     if words["credit"] is _exporter().NASA_FILM["credit"]:
@@ -404,7 +409,7 @@ def test_shipped_media_matches_its_manifest_and_budget():
         for s in shorts["shorts"]:
             for f, v in ((s["file"], s["v"]), (s["poster"], s["poster_v"])):
                 assert hashlib.sha256((MEDIA / f).read_bytes()).hexdigest()[:10] == v, f
-            assert s["title"] == approved[s["id"]]["title"] and s["credit"] == approved[s["id"]]["credit"]
+            assert s["title"] == approved[s["id"]]["title"] and s.get("credit") == approved[s["id"]].get("credit")
         shorts_bytes = sum(s["bytes"] for s in shorts["shorts"])
         assert shorts_bytes <= 5.2e6
         for name, cam in m["cams"].items():  # what one visitor downloads: one camera's film and the Shorts

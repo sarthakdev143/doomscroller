@@ -143,7 +143,7 @@
         </div>
         <figcaption class="d-hero__meta">
           <span class="d-hero__real">Real output, as delivered</span>
-          <span class="d-hero__credit">{{ hero.credit }}</span>
+          {% if hero.credit or not d_plus %}<span class="d-hero__credit">{{ hero.credit }}</span>{% endif %}
         </figcaption>
       </figure>
       <div class="d-hero__controls" data-d-controls>
@@ -170,7 +170,7 @@
             </div>
             <p class="d-card__title">{{ s.title }}</p>
             <p class="d-card__when" data-d-when="{{ loop.index0 }}">{{ d.schedule.label }}, at its next window</p>
-            <p class="d-card__credit">{{ s.credit }}</p>
+            {% if s.credit or not d_plus %}<p class="d-card__credit">{{ s.credit }}</p>{% endif %}
           </li>
           {% endfor %}
         </ol>
