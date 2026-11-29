@@ -62,8 +62,13 @@ def plan_segments(src_doc: dict, src_path: Path, snap_to_silence: bool | None = 
         total = duration(src_path)
         audio = int(src_doc.get("audio_stream", 0))
 
-        def quiet(t: float) -> float:
+        def quiet(t: float, seg: dict, edge: str) -> float:
             if t <= 0.05 or t >= total - 0.05:
+                return t
+            if edge in (seg.get("no_snap") or []):
+                # Loud music under a real gap between two sentences (the transcript's own word times show it): the
+                # cut stays where the edit list puts it, in the middle of that gap. The reason is in the edit list.
+                snaps.append({"planned": t, "at": t, "kept": seg.get("no_snap_why", "")})
                 return t
             q = quiet_point(src_path, t - window, t + window, audio_stream=audio)
             snaps.append({"planned": t, "at": q["at"], "db": q["db"], "around_db": q["median_db"]})
@@ -72,7 +77,8 @@ def plan_segments(src_doc: dict, src_path: Path, snap_to_silence: bool | None = 
                                  f"{q['median_db']} dB around it); fix the edit list")
             return q["at"]
 
-        segments = [(quiet(start), quiet(end)) for start, end in segments]
+        segments = [(quiet(start, seg, "start"), quiet(end, seg, "end"))
+                    for (start, end), seg in zip(segments, src_doc["segments"])]
     for start, end in segments:
         if end <= start:
             raise ValueError(f"empty segment {start}-{end}")

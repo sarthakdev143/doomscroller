@@ -204,7 +204,11 @@
         {
           "start": 507.9,
           "end": 720.84,
-          "why": "the $100,000 briefcase run across the USA: Jimmy's offer ('I'm gonna need you by the Lambo.'), the grocery store 10,000-calorie challenge, the couple's talk in the car, the drive to Chicago, to '... Chicago.' Drops 0-507.9 (the Europe leg, the opening teaser that says 'at the end of this video', and the Beast Games season 3 date plug at 373-379)"
+          "why": "the $100,000 briefcase run across the USA: Jimmy's offer ('I'm gonna need you by the Lambo.'), the grocery store 10,000-calorie challenge, the couple's talk in the car, the drive to Chicago, to '... Chicago.' Drops 0-507.9 (the Europe leg, the opening teaser that says 'at the end of this video', and the Beast Games season 3 date plug at 373-379)",
+          "no_snap": [
+            "end"
+          ],
+          "no_snap_why": "720.84 is the middle of a 0.96 s gap in the owner's transcript ('Chicago.' ends 720.36, 'Alright.' starts 721.32) under loud music: run 46239455423 measured only a 2.3 dB dip there (-13.0 against -10.7 dB), so the quiet snap refused it although no word is cut"
         },
         {
           "start": 793.0,
@@ -229,7 +233,10 @@
       "caption_detector_override": true,
       "caption_detector_override_why": "the video's on-screen text is titles and graphics, not running speech captions; a false positive would strip our captions from every clip, and scene 4 of the page is 'Every word, captioned'. The detector's real verdict is still logged to already_captioned_verdict.json, and the judge's caption grabs show any double captions",
       "fast_vet": true,
-      "fast_vet_why": "50 minutes of 720p: the vetting pack's whole-source sheets decode keyframes only"
+      "fast_vet_why": "50 minutes of 720p: the vetting pack's whole-source sheets decode keyframes only",
+      "run_history": [
+        "run 46239455423 (2026-11-29): decrypted and verified; the language gate heard en, en, en (one stream, eng); the rebuild refused the cut at 720.84 (a 2.3 dB dip under loud music, inside a 0.96 s transcript gap). That edge now keeps its transcript position (no_snap); the other five snapped with 5.8-18.3 dB dips."
+      ]
     }
   }
 }
