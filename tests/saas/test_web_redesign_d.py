@@ -15,10 +15,13 @@ What must hold:
 - no yellow in the palette, and the red is the recording red;
 - the film's committed cut data agrees with the kept clips, and its media (once shipped) fits the budget and its
   manifest's hashes;
-- scenes 4-7: one line each; the Shorts are the approved files with their pipeline titles and credits; the price,
+- scenes 4-7 and the two kept extras (tests/saas/test_web_redesign_d_plus.py): one line each; the Shorts are the
+  approved files with their pipeline titles and credits; the price,
   the charge rule, the free tier and the posting windows come from the catalog, config and the schedule rules, never
   from the page; the way in follows landing.html (waitlist form, else Google's button, else Start free);
-- the media is preview-only (the live export never carries it), and D does not download the base template's fonts.
+- the media is published only with the previews or with D as the home page (test_web_landing_switch.py), and D does
+  not download the base template's fonts;
+- the footage's words (credits, still descriptions) come from the media manifests, so these tests hold for any footage.
 """
 from __future__ import annotations
 
@@ -107,8 +110,9 @@ def _per_minute() -> str:
 
 def test_one_line_of_real_text_per_scene(html):
     sections = re.findall(r'<section class="d-scene[^"]*"[^>]*>(.*?)</section>', html, re.S)
-    lines = LINES + ("Every word, captioned.", "Ready to post.", f"{_per_minute()} a minute.", "Join the waitlist.")
-    assert len(sections) == 7, "the film's three scenes, then scenes 4-7"
+    lines = LINES + ("Every word, captioned.", "Ready to post.", "Everything you need to post.",
+                     f"{_per_minute()} a minute.", "Before you ask.", "Join the waitlist.")
+    assert len(sections) == 9, "the film's three scenes, scenes 4-7 and the two kept extras"
     for line, sec in zip(lines, sections):
         headings = re.findall(r"<h([12])[^>]*>(.*?)</h\1>", sec, re.S)
         assert len(headings) == 1, sec[:300]
@@ -178,20 +182,29 @@ def test_d_downloads_only_its_own_fonts(site, html):
 def test_media_is_preview_only(site, tmp_path):
     plain = tmp_path / "plain"
     _exporter().export(plain, brand="Zebracut", public_url="https://z.pages.dev")
-    assert not (plain / "static" / "media" / "d").exists(), "the live site never carries D's film or Shorts"
+    assert not (plain / "static" / "media" / "d").exists(), "the classic site never carries D's film or Shorts"
     if (MEDIA / "film.json").is_file():
         assert (site / "static" / "media" / "d" / "film.json").is_file()
 
 
+def _words():
+    return _exporter().d_media()[0]
+
+
 def test_credits_sit_with_the_footage(html):
+    import html as htmllib
+
+    words = _words()
     film = html[html.index("data-d-story"):html.index('class="d-after"')]
     credit = re.search(r'<p class="d-credit"[^>]*>(.*?)</p>', film, re.S)
     assert credit, "the film's credit is part of the film's own block"
-    for name in ("NASA ScienceCasts", "Event Horizon Telescope Collaboration (CC BY 4.0)", "NRAO/AUI/NSF",
-                 "MPIfR/ESO/APEX/A. Weiss et al.", "NASA/CXC/CfA/R. Kraft et al.", "R. van der Marel (STScI)"):
-        assert name in _text(credit.group(1)), name
+    assert _text(htmllib.unescape(credit.group(1))) == _text(htmllib.unescape(str(words["credit"]))), "the manifest's"
+    if words["credit"] is _exporter().NASA_FILM["credit"]:
+        for name in ("NASA ScienceCasts", "Event Horizon Telescope Collaboration (CC BY 4.0)", "NRAO/AUI/NSF",
+                     "MPIfR/ESO/APEX/A. Weiss et al.", "NASA/CXC/CfA/R. Kraft et al.", "R. van der Marel (STScI)"):
+            assert name in _text(credit.group(1)), name
     foot = html[html.index('<footer class="d-foot"'):]
-    assert "NASA" not in foot, "the footer is legal links only"
+    assert _text(htmllib.unescape(str(words["credit"])))[:24] not in _text(foot), "the footer is legal links only"
     if (MEDIA / "shorts.json").is_file():
         import html as htmllib
 
@@ -290,8 +303,6 @@ def test_no_yellow_and_one_red():
         assert not (40 / 360 <= h <= 70 / 360 and sat > 0.45 and light > 0.3), f"yellow #{c}"
     assert "var(--accent" not in css, "none of the site's yellow tokens"
     assert "--d-red: #e8352c" in css
-    footer = TEMPLATE.read_text(encoding="utf-8")
-    assert "NASA ScienceCasts" in footer and "Event Horizon Telescope Collaboration (CC BY 4.0)" in footer
 
 
 # ---- the film's inputs and media -------------------------------------------------------------------------------
