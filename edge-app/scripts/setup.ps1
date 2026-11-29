@@ -10,13 +10,15 @@
   It works only on:
     edge-app\wrangler.toml      (fills in the D1 database id and the VPC service id)
     the SaaS env file           ($env:SAAS_ENV_FILE, default .env.saas at the repo root; never the owner's .env)
-    the Cloudflare account      (new D1 database "doomscroller-relay", new VPC service, new Worker "doomscroller-app")
+    the Cloudflare account      (new D1 database "doomscroller-relay", new VPC service, new Worker "doomscroller-app",
+                                 new Pages project named in edge-app\app-origin.json)
 
-  The Worker has no public URL (workers_dev = false). Visitors, BMC and the laptop reach it only through the Pages
-  project at https://doomscroller-studio.pages.dev, whose APP service binding hands it the app's paths. This script
-  never deploys that Pages project (it is the live site): at step 7 it stops and points to go-live.md, which does.
-  It never touches the waitlist database "doomscroller-waitlist". Secrets are never printed; they reach wrangler
-  through a temporary JSON file that is deleted straight after.
+  The Worker has no public URL (workers_dev = false). Visitors, BMC and the laptop reach it only through the app's
+  own Pages project (edge-app\pages, https://<pages_project>.pages.dev from edge-app\app-origin.json), whose APP
+  service binding hands it every request; step 8 creates and deploys that project. This script never deploys the
+  marketing site (edge\, https://doomscroller-studio.pages.dev) and never touches the waitlist database
+  "doomscroller-waitlist". Secrets are never printed; they reach wrangler through a temporary JSON file that is
+  deleted straight after.
 
 .PARAMETER ShowOnly
   Print every step and command without running anything.
@@ -37,7 +39,10 @@ $EnvSaas = if ([IO.Path]::IsPathRooted($EnvName)) { $EnvName } else { Join-Path 
 $Zero = "00000000-0000-0000-0000-000000000000"
 $UuidRe = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 $Utf8 = New-Object System.Text.UTF8Encoding $false
-$Public = "https://doomscroller-studio.pages.dev"   # the single public address (edge\wrangler.toml PUBLIC_URL)
+# The app's own origin, from the one place it is set (edge-app\app-origin.json; edge-app\pages\wrangler.toml agrees).
+$AppProject = ([IO.File]::ReadAllText((Join-Path $EdgeApp "app-origin.json")) | ConvertFrom-Json).pages_project
+if ($AppProject -notmatch "^[a-z0-9][a-z0-9-]{0,56}[a-z0-9]$") { throw "edge-app\app-origin.json: not a Pages project name: $AppProject" }
+$Public = "https://$AppProject.pages.dev"
 
 if ([IO.Path]::GetFileName($EnvSaas) -eq ".env") { throw "Refusing to use the owner's .env as the SaaS env file." }
 
@@ -54,9 +59,9 @@ function Confirm-Run([string]$Command) {
   return ((Read-Host "   Run it? [y/N]") -eq "y")
 }
 
-function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+function Invoke-Native([string]$Exe, [string[]]$Arguments, [string]$Dir = $EdgeApp) {
   # Interactive: output goes straight to the console so wrangler's own prompts work.
-  Push-Location $EdgeApp
+  Push-Location $Dir
   try {
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments -join ' ') failed (exit $LASTEXITCODE)" }
@@ -148,7 +153,7 @@ function Read-Secret([string]$Prompt) {
 
 Write-Host "Beta edge setup. Worker dir: $EdgeApp"
 Write-Host "SaaS env file: $EnvSaas"
-Write-Host "Nothing here deploys edge\ (the live Pages site) or touches the doomscroller-waitlist database."
+Write-Host "App origin: $Public. Nothing here deploys edge\ (the marketing site) or touches the doomscroller-waitlist database."
 if ($ShowOnly) { Write-Host "-ShowOnly: printing steps, running nothing." -ForegroundColor Yellow }
 
 # ---- 1. tools ------------------------------------------------------------------------------------
@@ -215,7 +220,7 @@ if (Confirm-Run "npm test") { Invoke-Native "npm" @("test") }
 if (Confirm-Run "npx wrangler deploy --dry-run --outdir .wrangler\dry-run") { Invoke-Native "npx" @("wrangler", "deploy", "--dry-run", "--outdir", ".wrangler\dry-run") }
 
 # ---- 6. deploy -----------------------------------------------------------------------------------
-Write-Step "6" "Deploy the Worker with its secrets" "Uploads Worker 'doomscroller-app' with EDGE_SECRET and RELAY_TOKEN taken from $EnvName (through a temporary file, deleted afterwards). It gets no public URL (workers_dev = false), so nobody can reach it until the Pages project is deployed with its APP binding (step 8). /webhooks/bmc answers 503 until step 9."
+Write-Step "6" "Deploy the Worker with its secrets" "Uploads Worker 'doomscroller-app' with EDGE_SECRET and RELAY_TOKEN taken from $EnvName (through a temporary file, deleted afterwards). It gets no public URL (workers_dev = false), so nobody can reach it until the app's Pages project is deployed with its APP binding (step 8). /webhooks/bmc answers 503 until step 9."
 if ((Get-TomlId "service_id") -eq $Zero -or (Get-TomlId "database_id") -eq $Zero) {
   Write-Warning "wrangler.toml still has a placeholder id: finish steps 3 and 4 first."
 } elseif (Confirm-Run "npx wrangler deploy --secrets-file <temporary file>") {
@@ -226,7 +231,7 @@ if ((Get-TomlId "service_id") -eq $Zero -or (Get-TomlId "database_id") -eq $Zero
 }
 
 # ---- 7. laptop env -------------------------------------------------------------------------------
-Write-Step "7" "Point the laptop app at the public address" "Sets SAAS_TRUST_PROXY=edge, SAAS_PUBLIC_URL and SAAS_BMC_RELAY_URL (= $Public; an old workers.dev value is replaced) and SAAS_MAX_UPLOAD_MB=95 (Cloudflare's free plan refuses request bodies over 100 MB) in $EnvName. Restart scripts\saas_serve.py afterwards (go-live.md step 3 has the start-at-boot task). From then on the app answers only through $Public, /admin included. Done before step 8, so the app is never public outside edge mode."
+Write-Step "7" "Point the laptop app at the public address" "Sets SAAS_TRUST_PROXY=edge, SAAS_PUBLIC_URL and SAAS_BMC_RELAY_URL (= $Public, the app origin; an older workers.dev or doomscroller-studio value is replaced) and SAAS_MAX_UPLOAD_MB=95 (Cloudflare's free plan refuses request bodies over 100 MB) in $EnvName. Restart scripts\saas_serve.py afterwards (go-live.md step 3 has the start-at-boot task). From then on the app answers only through $Public, /admin included. Done before step 8, so the app is never public outside edge mode."
 if (Confirm-Run "set the four settings in $EnvName") {
   Add-EnvValue "SAAS_TRUST_PROXY" "edge"
   Add-EnvValue "SAAS_PUBLIC_URL" $Public -Replace
@@ -234,12 +239,15 @@ if (Confirm-Run "set the four settings in $EnvName") {
   Add-EnvValue "SAAS_MAX_UPLOAD_MB" "95"
 }
 
-# ---- 8. Pages project (not run here) -----------------------------------------------------------------
-Write-Step "8" "Deploy the Pages project with the APP binding" @"
-This is the live site, so this script does not deploy it. Follow docs\saas\go-live.md step 8 (it exports the site
-and runs scripts\deploy_site.ps1), check its verify lines, then come back here. Until then the app is not reachable.
-"@
-if (-not $ShowOnly) { [void](Read-Host "   Press Enter once $Public/login answers through the Pages project (Ctrl+C to stop here)") }
+# ---- 8. the app's Pages project ------------------------------------------------------------------------
+Write-Step "8" "Create and deploy the app's Pages project ($AppProject)" "Creates the Pages project '$AppProject' (name from edge-app\app-origin.json) and deploys edge-app\pages: one Function that hands every request on $Public to the Worker over its APP binding. No files, no third-party scripts. If Cloudflare refuses the name, change it in edge-app\app-origin.json and edge-app\pages\wrangler.toml and run this script again."
+if (Confirm-Run "npx wrangler pages project create $AppProject --production-branch main   (in edge-app\pages)") {
+  Invoke-Native "npx" @("wrangler", "pages", "project", "create", $AppProject, "--production-branch", "main") (Join-Path $EdgeApp "pages")
+}
+if (Confirm-Run "npx wrangler pages deploy public --project-name $AppProject --branch main   (in edge-app\pages)") {
+  Invoke-Native "npx" @("wrangler", "pages", "deploy", "public", "--project-name", $AppProject, "--branch", "main") (Join-Path $EdgeApp "pages")
+}
+Write-Host "   Then: Google sign-in on $Public (go-live.md step 9). The marketing site (go-live.md steps 10 and 11) is deployed separately."
 
 # ---- 9. BMC --------------------------------------------------------------------------------------
 $hookUrl = "$Public/webhooks/bmc"

@@ -10,7 +10,8 @@
       running the watchdog does nothing; after a crash it starts it again. (An app you started by hand in a
       console is not the task's: stop it before install, or the task's copy cannot bind port 8700.)
     * runs as you (S4U: no password is stored; the task cannot open network shares, which the app never needs),
-      from the repo root, output appended to logs\saas_serve.log.
+      from the repo root, output appended to logs\saas_serve.log through rotate_log.py (rotated at 10 MB,
+      saas_serve.log.1 to .5 kept).
   The cloudflared tunnel is a Windows service already (go-live.md step 4); this covers the app.
 
   status   is the task installed, and does 127.0.0.1:8700 answer 403 edge_only (up, edge mode)?
@@ -39,6 +40,7 @@ $TaskName = "doomscroller-studio-app"
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Python = Join-Path $Repo ".venv-saas\Scripts\python.exe"
 $Serve = Join-Path $Repo "scripts\saas_serve.py"
+$Rotate = Join-Path $PSScriptRoot "rotate_log.py"
 $LogDir = Join-Path $Repo "logs"
 $Log = Join-Path $LogDir "saas_serve.log"
 
@@ -115,10 +117,12 @@ switch ($Action) {
 
   "install" {
     if (-not (Test-Path $Python)) { throw "No SaaS venv at $Python (python -m venv .venv-saas; pip install -r requirements-saas.txt)." }
+    if (-not (Test-Path $Rotate)) { throw "Missing $Rotate (it rotates the log)." }
     if (-not (Test-Admin)) { throw "Run this from an Administrator PowerShell." }
     New-Item -ItemType Directory -Force $LogDir | Out-Null
     # cmd strips the outer quotes and keeps the inner ones, so paths with spaces survive; -u keeps the log live.
-    $arg = "/d /c `"`"$Python`" -u `"$Serve`" >> `"$Log`" 2>&1`""
+    # The output goes through rotate_log.py: the log turns over at 10 MB and the last 5 are kept.
+    $arg = "/d /c `"`"$Python`" -u `"$Serve`" 2>&1 | `"$Python`" -u `"$Rotate`" `"$Log`" --max-mb 10 --keep 5`""
     $taskAction = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument $arg -WorkingDirectory $Repo
     if ($AtLogOn) {
       $boot = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"

@@ -1,13 +1,20 @@
 // /waitlist-admin: a read-only waitlist dashboard + CSV export behind HTTP Basic auth (ADMIN_PASSWORD).
 // Put Cloudflare Access (free Zero Trust) in front of /waitlist-admin* as the first layer; this is the second.
-// (It lived at /admin until the product app moved onto this address: /admin* is now the app's own admin panel,
-// see functions/_lib/app.js.)
+// (It lived at /admin. /admin* now redirects to the product app's own admin panel on the app origin, see
+// functions/_lib/app.js.)
 // Read-only on purpose: Basic credentials ride along on cross-site requests, so any state-changing
 // admin action would need its own CSRF defence. Edits go through `wrangler d1 execute` for now.
 import { clientIp, hmacHex, hostKey, ipSalt, safeEqual } from "./http.js";
 
 /** Where the dashboard lives (functions/waitlist-admin/[[path]].js); the CSV is ADMIN_PATH + "/export.csv". */
 export const ADMIN_PATH = "/waitlist-admin";
+/**
+ * The dashboard's own URL ends in "/", and so does the URL the Basic challenge is answered on. A browser reuses
+ * Basic credentials for everything under the directory of the URL that asked for them (RFC 7617 section 2.2):
+ * for "/waitlist-admin" that directory is "/", the whole site (the waitlist API and every page); for
+ * "/waitlist-admin/" it is only the dashboard. functions/waitlist-admin/[[path]].js redirects the bare path here before any challenge.
+ */
+export const ADMIN_HOME = `${ADMIN_PATH}/`;
 
 const FAIL_LIMIT = 10; // wrong passwords per IP per 15 minutes before a lockout
 const FAIL_WINDOW = 900;
@@ -166,7 +173,7 @@ export async function dashboard(request, env) {
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
 <title>Waitlist admin</title><link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
 <style nonce="${nonce}">${CSS}</style></head><body>
-<header><h1>Waitlist</h1><nav><a href="${ADMIN_PATH}">Refresh</a><a href="${ADMIN_PATH}/export.csv">Export CSV</a></nav></header>
+<header><h1>Waitlist</h1><nav><a href="${ADMIN_HOME}">Refresh</a><a href="${ADMIN_PATH}/export.csv">Export CSV</a></nav></header>
 <main>
 <section class="stats">${stat("Total", t.total)}${stat("Today (UTC)", t.today)}${stat("Last 7 days", t.week)}
 ${stat("Referrals counted", t.referrals, `${t.rejected || 0} not counted`)}${stat("Flagged", t.flagged, "no referral credit")}
@@ -184,7 +191,7 @@ ${stat("Passed Turnstile", t.verified)}</section>
 <section class="card wide"><h2>Flagged (${flagged.length})</h2>${flagged.length ? `<table><tr><th>#</th><th>Email</th><th>When</th><th>Where</th><th>Network</th><th>Why</th></tr>${flagged.map((r) =>
     `<tr><td>${esc(r.seq)}</td><td>${esc(r.email)}</td><td>${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td>${esc(r.country)}</td><td>${esc(r.as_org)}</td><td>${esc(r.risk)}</td></tr>`).join("")}</table>` : '<p class="empty">Nothing flagged.</p>'}</section>
 <section class="card wide"><h2>${q ? `Search: ${esc(q)}` : "Latest 50"}</h2>
-<form method="get" action="${ADMIN_PATH}"><input type="search" name="q" value="${esc(q)}" placeholder="email contains, or referral code" aria-label="Search"><button>Search</button></form>
+<form method="get" action="${ADMIN_HOME}"><input type="search" name="q" value="${esc(q)}" placeholder="email contains, or referral code" aria-label="Search"><button>Search</button></form>
 <div class="scroll"><table><tr><th>#</th><th>Email</th><th>Role</th><th>Channel</th><th>When (UTC)</th><th>Where</th><th>Source</th><th class="n">Refs</th><th>Referred</th><th>Flags</th></tr>
 ${recent.map((r) => `<tr><td>${esc(r.seq)}</td><td>${esc(r.email)}</td><td>${esc(r.role)}</td><td class="u">${esc(r.channel_url)}</td>` +
     `<td>${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td>${esc([r.city, r.country].filter(Boolean).join(", "))}</td>` +

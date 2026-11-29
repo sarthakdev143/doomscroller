@@ -107,7 +107,7 @@ describe("app proxy", () => {
     assert.equal(r.method, "POST");
     assert.equal(r.url, "/api/jobs/estimate?x=1&y=two");
     assert.equal(r.body.toString(), JSON.stringify({ url: "https://www.youtube.com/watch?v=abc" }));
-    assert.equal(r.headers.host, "doomscroller-studio.pages.dev");
+    assert.equal(r.headers.host, "doomscroller-app.pages.dev");
     for (const h of ["x-ds-edge-auth", "x-ds-client-ip", "x-ds-client-sig"]) assert.equal(rawCount(r, h), 1, h);
     assert.equal(rawCount(r, "x-ds-extra"), 0);
     assert.equal(r.headers["x-ds-edge-auth"], EDGE_SECRET);
@@ -132,6 +132,15 @@ describe("app proxy", () => {
     const minute = Math.floor(Date.now() / 60000);
     const valid = [minute, minute - 1].map((m) => createHmac("sha256", EDGE_SECRET).update(`2001:db8::1:0:0:1|${m}`).digest("hex"));
     assert.ok(valid.includes(r.headers["x-ds-client-sig"]));
+  });
+
+  test("only Bearer credentials reach the app: a browser's Basic password for the waitlist dashboard is dropped", async () => {
+    for (const [value, kept] of [["Basic YWRtaW46c2VjcmV0", false], ["basic YWRtaW46c2VjcmV0", false], ["Digest x", false],
+      ["Bearer dsk_live_example", true], ["bearer dsk_live_example", true]]) {
+      laptop.requests.length = 0;
+      await (await mf.dispatchFetch(`${PUBLIC}/app/clips`, { headers: { ...BROWSER, Authorization: value } })).text();
+      assert.equal(laptop.requests.at(-1).headers.authorization, kept ? value : undefined, value);
+    }
   });
 
   test("a request without a usable client IP is refused, never forwarded unsigned", async () => {
@@ -222,7 +231,7 @@ describe("app proxy", () => {
       res.end();
     });
     laptop.handlers.set("GET /app/settings", (req, res) => {
-      res.writeHead(307, { Location: "http://doomscroller-studio.pages.dev/login?next=%2Fapp%2Fsettings" });
+      res.writeHead(307, { Location: "http://doomscroller-app.pages.dev/login?next=%2Fapp%2Fsettings" });
       res.end();
     });
     laptop.handlers.set("GET /app/old", (req, res) => { res.writeHead(308, { Location: "http://127.0.0.1:8700/app/new" }); res.end(); });

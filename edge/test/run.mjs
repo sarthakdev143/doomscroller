@@ -226,21 +226,26 @@ async function scenarios() {
   check("/api/waitlist/me malformed code is 404", (await me("<script>")).status === 404);
 
   // ---- admin ---------------------------------------------------------------------------------------
-  const anon = await admin("/waitlist-admin");
+  // The bare path never challenges: Basic credentials given on /waitlist-admin would cover the whole site.
+  const bare = await fetch(`${BASE}/waitlist-admin?q=x`, { redirect: "manual", headers: { "CF-Connecting-IP": "100.64.1.1" } });
+  check("/waitlist-admin redirects to /waitlist-admin/ before any challenge", bare.status === 308 &&
+    bare.headers.get("location") === "/waitlist-admin/?q=x" && !bare.headers.get("www-authenticate"),
+    `${bare.status} ${bare.headers.get("location")} ${bare.headers.get("www-authenticate")}`);
+  const anon = await admin("/waitlist-admin/");
   check("/waitlist-admin without password is 401 + Basic challenge", anon.status === 401 &&
     (anon.headers.get("www-authenticate") || "").startsWith("Basic"));
   check("/waitlist-admin/export.csv without password is 401", (await admin("/waitlist-admin/export.csv")).status === 401);
-  check("/waitlist-admin wrong password is 401", (await admin("/waitlist-admin", basic("wrong-password-123"))).status === 401);
-  const ok = await admin("/waitlist-admin", basic(ADMIN_PASSWORD));
+  check("/waitlist-admin wrong password is 401", (await admin("/waitlist-admin/", basic("wrong-password-123"))).status === 401);
+  const ok = await admin("/waitlist-admin/", basic(ADMIN_PASSWORD));
   check("/waitlist-admin works with the password", ok.status === 200 && ok.text.includes("Joins per day") &&
     ok.text.includes("alice@company.io") && ok.text.includes("Top referrers"));
   check("/waitlist-admin is no-store and noindex", ok.headers.get("cache-control") === "no-store" &&
     (ok.headers.get("x-robots-tag") || "").includes("noindex"));
   check("/waitlist-admin keeps its own strict CSP", (ok.headers.get("content-security-policy") || "").startsWith("default-src 'none'"));
-  const search = await admin("/waitlist-admin?q=friend1", basic(ADMIN_PASSWORD));
+  const search = await admin("/waitlist-admin/?q=friend1", basic(ADMIN_PASSWORD));
   check("/waitlist-admin search", search.text.includes("friend1@company.io") && !search.text.includes("early0@company.io"));
   const xss = await join("100.97.0.1", { email: "xss@company.io", channel_url: "https://x.io/<script>alert(1)</script>" });
-  const esc = await admin("/waitlist-admin?q=xss", basic(ADMIN_PASSWORD));
+  const esc = await admin("/waitlist-admin/?q=xss", basic(ADMIN_PASSWORD));
   check("/waitlist-admin escapes stored text", xss.status === 200 && !esc.text.includes("<script>alert(1)</script>"));
 
   // CSV formula injection: emails and UTM values that a spreadsheet would execute.
@@ -259,20 +264,24 @@ async function scenarios() {
     csvBytes[2] === 0xbf && (csvRes.headers.get("content-disposition") || "").startsWith("attachment"));
 
   // Lockout: 10 wrong passwords from one IP, then even the right one is refused for 15 minutes.
-  for (let i = 0; i < 10; i++) await admin("/waitlist-admin", basic(`wrong-${i}-password`), "100.99.0.1");
-  const locked = await admin("/waitlist-admin", basic(ADMIN_PASSWORD), "100.99.0.1");
+  for (let i = 0; i < 10; i++) await admin("/waitlist-admin/", basic(`wrong-${i}-password`), "100.99.0.1");
+  const locked = await admin("/waitlist-admin/", basic(ADMIN_PASSWORD), "100.99.0.1");
   check("/waitlist-admin locks out after repeated failures", locked.status === 429, String(locked.status));
-  check("lockout is per IP", (await admin("/waitlist-admin", basic(ADMIN_PASSWORD), "100.99.0.2")).status === 200);
+  check("lockout is per IP", (await admin("/waitlist-admin/", basic(ADMIN_PASSWORD), "100.99.0.2")).status === 200);
 
   // ---- the product app's paths (functions/_lib/app.js) ------------------------------------------------
-  // /admin is the app's admin panel now. Off the production host (this local server) app paths are sent to
-  // https://doomscroller-studio.pages.dev, never served here and never proxied; the two-hop tests in
-  // app-routing.test.mjs cover the proxy itself.
-  for (const path of ["/admin", "/app", "/auth/google/start?next=%2Fapp", "/api/me"]) {
+  // The app has its own origin; this site has no way to reach it. A browser opening an app page here is sent there,
+  // a program gets a 404 naming it. (site-routing.test.mjs covers the whole table.)
+  const APP = "https://doomscroller-app.pages.dev";
+  for (const path of ["/admin", "/app", "/auth/google/start?next=%2Fapp", "/signup?invite=ABC"]) {
     const r = await fetch(`${BASE}${path}`, { redirect: "manual", headers: { "CF-Connecting-IP": "100.64.2.1" } });
-    check(`${path} is an app path (sent to the production address)`, r.status === 307 &&
-      r.headers.get("location") === `https://doomscroller-studio.pages.dev${path}`, `${r.status} ${r.headers.get("location")}`);
+    check(`${path} is sent to the app origin`, r.status === 302 && r.headers.get("location") === `${APP}${path}`,
+      `${r.status} ${r.headers.get("location")}`);
   }
+  const api = await fetch(`${BASE}/api/me`, { redirect: "manual", headers: { "CF-Connecting-IP": "100.64.2.1" } });
+  const apiBody = await api.json().catch(() => ({}));
+  check("/api/me is a 404 naming the app origin", api.status === 404 && apiBody.error === "moved" &&
+    String(apiBody.message).includes(APP), `${api.status} ${JSON.stringify(apiBody)}`);
 }
 
 async function fixtureScenarios() {

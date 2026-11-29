@@ -1,9 +1,8 @@
 // Two middlewares, in order (https://developers.cloudflare.com/pages/functions/middleware/):
 //
 // 1. appRoute (functions/_lib/app.js): the product app's paths (/app, /auth/*, /api/* except the waitlist,
-//    /admin*, /mcp, /files/*, /webhooks/*, /_relay/* ...) go to the doomscroller-app Worker over the APP
-//    service binding and come back untouched. The app sets its own CSP and headers, so nothing below runs
-//    for them.
+//    /admin*, /mcp, /files/*, /webhooks/*, /_relay/* ...) do not live here. Pages a browser opens are redirected
+//    to the app's own origin; machine endpoints get a 404 naming it. This project cannot reach the app.
 // 2. securityHeaders: security headers for every other response on the site, static pages from public/ and
 //    the waitlist Functions.
 //

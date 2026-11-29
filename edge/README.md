@@ -1,4 +1,8 @@
-# Edge: static site + waitlist on Cloudflare Pages (free tier), and the app's public address
+# Edge: static site + waitlist on Cloudflare Pages (free tier)
+
+The marketing site, https://doomscroller-studio.pages.dev. The product app is **not** here: it has its own origin,
+https://doomscroller-app.pages.dev (the Pages project in `edge-app/pages/`, name in `edge-app/app-origin.json`),
+so the site's Google Analytics and Clarity never share an origin with it. This project has no binding to the app.
 
 The launch stack: the static site in `public/` (exported by `scripts/saas_export_static.py`),
 Pages Functions in `functions/` for the waitlist API and a small admin page, and one D1 (SQLite)
@@ -8,10 +12,11 @@ database. Everything here runs on Cloudflare's free plan. No Python runs on Clou
 |---|---|
 | `POST /api/waitlist` | join: `{email, role?, channel_url?, ref?, ts, website, cf_turnstile_response?, page_url?, referrer?}` → `{ok, already, position, referral_url, referral_code}`; errors `{ok:false, error, message}` |
 | `GET /api/waitlist/me?code=` | `{ok, status, position, total, referrals, referral_url}` (never the email) |
-| `GET /waitlist-admin` | read-only dashboard (HTTP Basic, `ADMIN_PASSWORD`; was `/admin`) |
+| `GET /waitlist-admin/` | read-only dashboard (HTTP Basic, `ADMIN_PASSWORD`; was `/admin`). `/waitlist-admin` 308s here before any challenge, so the browser's Basic credentials cover only this directory |
 | `GET /waitlist-admin/export.csv` | every entry, spreadsheet-safe CSV (`saas_manage.py import-waitlist` reads it) |
-| `functions/_middleware.js` | 1. the app's paths go to the Worker in `edge-app/` (`functions/_lib/app.js`); 2. security headers + per-response CSP nonce on every other page |
-| app paths: `/app*`, `/auth/*`, `/login`, `/signup`, `/api/*` except `/api/waitlist*`, `/admin*`, `/mcp`, `/files/*`, `/webhooks/*`, `/_relay/*`, ... | handed unchanged over the `APP` service binding to the Worker `doomscroller-app`, which signs them and reaches the laptop app. Setup and order: `docs/saas/go-live.md` |
+| `functions/_middleware.js` | 1. app paths (`functions/_lib/app.js`); 2. security headers + per-response CSP nonce on every other page |
+| app paths: `/app*`, `/login`, `/signup`, `/auth/*`, `/admin*`, `/files/*`, ... (GET/HEAD) | 302 to the same path and query on the app origin |
+| `/api/*` except `/api/waitlist*`, `/mcp`, `/webhooks/*`, `/_relay/*`, and any other method on an app path | 404 `{"error":"moved","message":"... <app origin><path>"}` |
 
 ## Deploy (first time)
 
@@ -105,10 +110,7 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
    Pages is sending both; browsers enforce both, which blocks Turnstile / GA / Clarity. Remove that line
    from the export (the middleware's CSP is the one that matters) and deploy again.
 
-   Open `https://doomscroller-studio.pages.dev`, join with your own email, then open `/waitlist-admin`.
-
-   With the `[[services]]` binding in `wrangler.toml`, the Worker `doomscroller-app` must exist before this deploy
-   (`docs/saas/go-live.md` step 7). Without it, app paths show the offline page; the site and waitlist are unaffected.
+   Open `https://doomscroller-studio.pages.dev`, join with your own email, then open `/waitlist-admin/`.
 
 8. **Put Cloudflare Access in front of `/waitlist-admin`** (free Zero Trust, up to 50 users). This is the
    first lock; the Basic password stays as the second.
@@ -116,11 +118,11 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
    - Cloudflare dashboard → **Zero Trust** (pick a team name, Free plan).
    - **Access → Applications → Add an application → Self-hosted.**
    - Application domain: `doomscroller-studio.pages.dev`, path `waitlist-admin` (add a second entry with path
-     `waitlist-admin/*`). `/admin` itself is the app's admin panel (Google + TOTP); a separate Access application
-     on `admin` / `admin/*` adds a lock there too.
+     `waitlist-admin/*`). `/admin` here only redirects to the app's admin panel on the app origin (Google + TOTP);
+     an Access application on `doomscroller-app.pages.dev` with `admin` / `admin/*` adds a lock there too.
    - Policy: **Allow**, *Include → Emails →* your email. Login method: **One-time PIN**.
    - Session duration: 24 hours.
-   - Then `https://doomscroller-studio.pages.dev/waitlist-admin` first asks Access for an emailed code, then the Basic
+   - Then `https://doomscroller-studio.pages.dev/waitlist-admin/` first asks Access for an emailed code, then the Basic
      password.
 
 9. **Preview deployments.** Every non-`main` branch deploy gets a `*.doomscroller-studio.pages.dev` URL and
@@ -137,9 +139,7 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
   headers from `public/_headers`). A page view then costs one Function request, not ~10.
 - D1 free: 5 GB, 5 million rows read and 100k rows written per day. A join reads a few hundred rows
   (position count) and writes ~3; the admin dashboard reads every row a few times per load.
-- App requests: each one runs a Function here and a call to the Worker over the binding. Whether that call counts
-  separately against the daily limit is not documented, so plan for two. The app's own CSS/JS/fonts live under
-  `/static/*` in the export and cost nothing. See `docs/saas/go-live.md` "Budget".
+- The app origin shares the same daily quota (its Functions and the Worker); see `docs/saas/go-live.md` "Budget".
 
 ## Day-to-day
 
@@ -208,13 +208,14 @@ npm test
 Runs `wrangler pages dev` (real workerd runtime + local D1) on the real `public/` site (or
 `test/fixtures/public` if it is not exported yet), applies the migrations to a fresh database, and
 checks joins, duplicates, every rejection, rate limits, referral rules, `/me`, admin auth + lockout,
-CSV formula escaping and the security headers over plain HTTP. It also checks that app paths are routed to the
-app (off the production host they redirect to it). No Cloudflare account needed.
+CSV formula escaping and the security headers over plain HTTP. It also checks that app pages are sent to the app
+origin and app API paths answer 404. No Cloudflare account needed.
 
-Then `npm run test:app` (part of `npm test`): one Miniflare runs the Pages Functions bundle (with `public/` as its
-assets) and the `edge-app` Worker bundle behind its `APP` binding, with a stand-in for the laptop app.
-`test/app-routing.test.mjs` covers routing app vs static, the route table against every `saas.main:app` route (needs
-`.venv-saas`), header stripping and signing, the Google start-to-callback cookie round trip, streaming both ways,
-Range, the offline pages (laptop off, binding missing, Worker crash), BMC deliveries while offline, preview-host
-redirects, and the waitlist and its dashboard. `test/app-e2e.test.mjs` does the same through the real app from
-`.venv-saas` (skipped without it).
+Then `npm run test:site` (part of `npm test`): `test/site-routing.test.mjs` runs the Pages Functions bundle in
+Miniflare, with `public/` as its assets, and checks:
+- the route table, also against every `saas.main:app` route (needs `.venv-saas`);
+- that there is no binding to the app;
+- the 302s (path and query kept) and the 404s;
+- the waitlist, and the dashboard's challenge staying under `/waitlist-admin/`.
+
+The app origin's own tests (proxying, Google round trip, streaming, offline) are in `edge-app/test/pages*.test.mjs`.

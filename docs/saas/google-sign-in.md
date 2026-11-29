@@ -21,6 +21,10 @@ Use a project of its own, separate from the YouTube projects in `channels.json`.
    - **User support email** and **Developer contact email:** your address.
    - **Logo:** leave it empty (see "Why there is no logo" below).
    - Home page, privacy policy and terms links are optional. Any you add must be on an **Authorized domain**.
+   - **Authorized domains:** add `doomscroller-app.pages.dev` (the app's own origin, where the redirect URI lives) and,
+     if you link the home page or privacy policy, `doomscroller-studio.pages.dev` (the marketing site, where
+     `/privacy/` and `/terms/` are). `pages.dev` is a public suffix, so each project's own host is the domain Google
+     accepts; you cannot authorize `pages.dev` itself.
 2. **Audience**
    - **User type:** External.
    - **Publish app**, so the status is **In production**.
@@ -31,21 +35,28 @@ Use a project of its own, separate from the YouTube projects in `channels.json`.
    - Add nothing else. A sensitive scope would bring back review and the warning screen.
 4. **Clients**
    - **Create client** → **Web application**. Name it `doomscroller web`.
+   - **Authorized JavaScript origins:**
+     - `https://doomscroller-app.pages.dev`
+     - `http://127.0.0.1:8700` (local development)
+
+     The exchange happens on the server, with PKCE, so Google does not strictly need these; listing the app's own
+     origin costs nothing and keeps the client describing exactly where the app runs.
    - **Authorized redirect URIs:**
-     - `https://doomscroller-app.<account>.workers.dev/auth/google/callback`: where the app is reachable today,
-       through the beta Worker (docs/saas/beta-edge.md).
-     - `https://doomscroller-studio.pages.dev/auth/google/callback`: only for once that host forwards the app's
-       routes (see below).
-     - `http://127.0.0.1:8700/auth/google/callback` (local development)
-   - **Authorized JavaScript origins:** none. The exchange happens on the server, with PKCE.
+     - `https://doomscroller-app.pages.dev/auth/google/callback`: the app's own origin (docs/saas/go-live.md).
+     - `http://127.0.0.1:8700/auth/google/callback`: local development.
+     - Remove any older entry for `doomscroller-studio.pages.dev` or `*.workers.dev` once the app answers on its own
+       origin (go-live.md "Google sign-in"). Those hosts no longer serve the app.
    - Copy the **Client ID** and **Client secret**.
+
+   Changes to a client can take a few minutes, occasionally hours, to apply; a `redirect_uri_mismatch` right after
+   an edit is usually that.
 
 ## 2. The app's settings (`.env.saas`, never `.env`)
 
 ```ini
 SAAS_GOOGLE_CLIENT_ID=<client id>.apps.googleusercontent.com
 SAAS_GOOGLE_CLIENT_SECRET=<client secret>
-SAAS_PUBLIC_URL=https://doomscroller-app.<account>.workers.dev   # exactly the origin of a registered redirect URI
+SAAS_PUBLIC_URL=https://doomscroller-app.pages.dev   # exactly the origin of a registered redirect URI
 # SAAS_AUTH_GOOGLE_ONLY=        # unset/auto: on, because Google is set and SMTP isn't. true/false to force it.
 # SAAS_SMTP_HOST=               # leave empty: Google-only mode sends no email at all
 SAAS_ADMIN_EMAILS=you@gmail.com # optional: this Google account becomes an admin and skips the invite gate
@@ -58,13 +69,12 @@ trailing slash.
 Check the result with `.venv-saas\Scripts\python.exe scripts\saas_serve.py --check`. It should print
 `sign-in=google-only mail=off`. In prod it refuses to start Google-only without a client ID and secret.
 
-**Why workers.dev and not pages.dev (as of 2026-11-28).** `doomscroller-studio.pages.dev` is the static marketing
-site (`edge/`). It has no `/auth`, `/login` or `/app` route, so a callback sent there would 404. The app runs
-behind the `doomscroller-app` Worker on workers.dev.
-
-Switch `SAAS_PUBLIC_URL` to the pages.dev origin only once that host forwards those routes to the app. Keep both
-redirect URIs registered, since one client can hold several. The sign-in cookie is tied to the host, so the whole
-round trip must stay on one origin.
+**Why the app has its own origin (2026-11-29).** `doomscroller-studio.pages.dev` is the marketing site (`edge/`).
+It loads Google Analytics and Microsoft Clarity, and a script on the app's origin could act as the signed-in user,
+so the app is not served there. It is served at `https://doomscroller-app.pages.dev`, a second Pages project
+(`edge-app/pages/`, name in `edge-app/app-origin.json`) in front of the `doomscroller-app` Worker. The marketing
+site sends `/login`, `/signup`, `/auth/...` and `/app` there with a redirect. The sign-in cookie is tied to the
+host, so the whole round trip (start, Google, callback) stays on the app origin.
 
 ## 3. Admin access (the owner can't be locked out)
 

@@ -1,6 +1,6 @@
-// doomscroller edge Worker, in front of the product app on the owner's laptop. It has no public URL: the Pages
-// project edge/ (https://doomscroller-studio.pages.dev) hands it the app's paths over the service binding APP
-// (edge/functions/_lib/app.js), unchanged, so request.url here is the visitor's https://doomscroller-studio.pages.dev URL.
+// doomscroller edge Worker, in front of the product app on the owner's laptop. It has no public URL: the app's Pages
+// project (pages/, https://doomscroller-app.pages.dev) hands it every request over the service binding APP, unchanged,
+// so request.url here is the visitor's own URL on the app origin.
 //
 //   /webhooks/bmc       Buy Me a Coffee relay (D1), answered here even when the laptop is off   -> relay.js
 //   /_relay/bmc/*       the laptop's authenticated pull/ack of relayed events                     -> relay.js
@@ -11,19 +11,7 @@
 import { proxy } from "./proxy.js";
 import { receiveBmc, relayApi } from "./relay.js";
 import { json, unavailable } from "./pages.js";
-
-// Route on the decoded, slash-collapsed path, so /webhooks/%62mc or //webhooks/bmc cannot sneak past the
-// relay. (The app's own /webhooks/bmc also verifies signatures, so this is tidiness, not a security gate.)
-function routePath(pathname) {
-  let p = pathname;
-  try {
-    p = decodeURIComponent(pathname);
-  } catch {
-    /* keep the raw path */
-  }
-  p = p.replace(/\/{2,}/g, "/");
-  return p.length > 1 ? p.replace(/\/$/, "") : p;
-}
+import { routePath } from "./paths.js";
 
 export default {
   async fetch(request, env) {

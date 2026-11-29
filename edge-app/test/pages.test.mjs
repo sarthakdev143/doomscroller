@@ -1,18 +1,18 @@
-// The site and the app on one address: https://doomscroller-studio.pages.dev. Both hops run on the real runtime
-// (see app-helpers.mjs): the Pages Functions bundle with public/ as its assets, its APP service binding to the
-// edge-app Worker bundle, and that Worker's STUDIO binding to a stand-in for the laptop (a Node HTTP server).
+// The app's own address, https://doomscroller-app.pages.dev: the app Pages project (pages/) in front of this Worker,
+// both on the real runtime (see pages-helpers.mjs), with a stand-in for the laptop (a Node HTTP server).
 //
-// Run: npm test   (from edge/; this file alone: node --test test/app-routing.test.mjs)
+// Run: npm test   (from edge-app/; this file alone: node --test test/pages.test.mjs)
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createHmac } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isAppPath, routePath } from "../functions/_lib/app.js";
-import { BMC_SECRET, EDGE_SECRET, PUBLIC, PUBLIC_DIR, REPO, RELAY_TOKEN, ADMIN_PASSWORD, makeSite } from "./app-helpers.mjs";
+import { APP_ORIGIN as CONFIGURED_ORIGIN, APP_PAGES_PROJECT } from "../src/origin.js";
+import { APP_ORIGIN, BMC_SECRET, EDGE_SECRET, REPO, RELAY_TOKEN, SITE_ORIGIN, makeAppSite } from "./pages-helpers.mjs";
+
+const PUBLIC = APP_ORIGIN;
 
 // ---- the stand-in laptop ---------------------------------------------------------------------------
 const laptop = { requests: [], handlers: new Map() };
@@ -31,6 +31,7 @@ const server = http.createServer((req, res) => {
 });
 
 const BROWSER = { Accept: "text/html,application/xhtml+xml", "CF-Connecting-IP": "203.0.113.7" };
+const GA_CLARITY = /googletagmanager|google-analytics|analytics\.google|clarity\.ms|c\.bing\.com/i;
 let mf, base, site, closedPort;
 
 function rawCount(record, name) {
@@ -51,7 +52,7 @@ before(async () => {
   await new Promise((r) => probe.listen(0, "127.0.0.1", r));
   closedPort = probe.address().port;
   await new Promise((r) => probe.close(r));
-  ({ mf, base, site } = await makeSite({ laptopPort: server.address().port, offlinePort: closedPort, noBinding: true, broken: true }));
+  ({ mf, base, site } = await makeAppSite({ laptopPort: server.address().port, offlinePort: closedPort, noBinding: true, broken: true }));
 });
 
 after(async () => {
@@ -59,86 +60,27 @@ after(async () => {
   await new Promise((r) => server.close(r));
 });
 
-// ---- the route table ---------------------------------------------------------------------------------
-const APP_PATHS = ["/app", "/app/", "/app/new", "/app/clips/c1/edit", "/login", "/signup", "/logout", "/settings", "/settings/x",
-  "/admin", "/admin/", "/admin/users", "/admin/api/live", "/admin-static/admin.css", "/auth/google/start",
-  "/auth/google/callback", "/auth/logout", "/api/me", "/api/jobs", "/api/v1/jobs", "/api/v1/clips/c1", "/api/t",
-  "/api/consent", "/api/billing/catalog", "/mcp", "/mcp/", "/files/clips/c1/video", "/webhooks/bmc", "/webhooks/stripe",
-  "/_relay", "/_relay/bmc/events", "/billing/return", "/verify-email", "/forgot", "/reset/tok", "/ts/t.js",
-  "/waitlist/confirm/tok", "/%61pp", "//app", "/api/waitlistx"];
-const SITE_PATHS = ["/", "/pricing", "/pricing/", "/privacy/", "/terms/", "/refunds/", "/cookies/", "/waitlist/thanks/",
-  "/static/css/base.css", "/static/js/app-shell.js", "/favicon.ico", "/og.png", "/robots.txt", "/sitemap.xml",
-  "/site.webmanifest", "/api/waitlist", "/api/waitlist/", "/api/waitlist/me", "/waitlist-admin", "/waitlist-admin/export.csv",
-  "/apple-touch-icon.png", "/application", "/administrator", "/apis", "/no-such-page"];
-
-describe("route table", () => {
-  test("app paths go to the app, everything else stays on the site", () => {
-    for (const p of APP_PATHS) assert.equal(isAppPath(routePath(p)), true, p);
-    for (const p of SITE_PATHS) assert.equal(isAppPath(routePath(p)), false, p);
-  });
-
-  // public/_routes.json decides which requests run Functions at all (exclude beats include, `*` spans segments:
-  // https://developers.cloudflare.com/pages/functions/routing/). An app path excluded there would be a static 404.
-  test("public/_routes.json lets every app path reach the Functions; /static/* is served from the export", () => {
-    const routes = JSON.parse(readFileSync(join(PUBLIC_DIR, "_routes.json"), "utf8"));
-    const re = (rule) => new RegExp(`^${rule.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
-    const runsFunctions = (p) => routes.include.some((r) => re(r).test(p)) && !routes.exclude.some((r) => re(r).test(p));
-    for (const p of APP_PATHS.filter((x) => !x.includes("%") && !x.startsWith("//"))) assert.equal(runsFunctions(p), true, p);
-    for (const p of ["/static/css/app.css", "/static/js/app-shell.js", "/static/js/auth.js"]) assert.equal(runsFunctions(p), false, p);
-  });
-
-  // Every route the FastAPI app serves is either proxied or deliberately left to the static site. A new app route
-  // that nobody routed would otherwise be a silent 404 on the public address.
-  const PY = [join(REPO, ".venv-saas", "Scripts", "python.exe"), join(REPO, ".venv-saas", "bin", "python")].find(existsSync);
-  test("every route of saas.main:app is proxied or deliberately static", { skip: PY ? false : "no .venv-saas in the repo" }, () => {
-    const STATIC_ON_PURPOSE = new Set([
-      "/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies", "/waitlist/thanks", "/favicon.ico", "/site.webmanifest",
-      "/robots.txt", "/sitemap.xml", "/og.png",   // the marketing site, exported to public/ by scripts/saas_export_static.py
-      "/static",            // exported too, the app's own CSS/JS included; excluded from Functions in _routes.json
-      "/styleguide",        // a design reference page for local work, not part of the product
-      "/api/waitlist", "/api/waitlist/me",  // the live waitlist is this project's Functions + D1
-    ]);
-    // A Mount (StaticFiles) is a prefix: "/ts" serves /ts/t.js, so it is checked as "/ts/x".
-    const script = "import json; from starlette.routing import Mount; from saas.main import app; " +
-      "print(json.dumps(sorted({r.path + ('/x' if isinstance(r, Mount) else '') for r in app.routes if getattr(r, 'path', '')})))";
-    const out = spawnSync(PY, ["-c", script], {
-      cwd: REPO, encoding: "utf8",
-      env: { ...process.env, DOOMSCROLLER_ENV_FILE: "", SAAS_ENV_FILE: "", SAAS_ENV: "prod", SAAS_DATABASE_URL: "sqlite://",
-        SAAS_SECRET_KEY: "route-dump-secret-key-not-for-production-0123456789" },
-    });
-    assert.equal(out.status, 0, out.stderr);
-    const paths = JSON.parse(out.stdout.trim().split("\n").pop()).filter(Boolean);
-    assert.ok(paths.includes("/app") && paths.includes("/mcp"), paths.join(" "));
-    const unrouted = paths.filter((p) => !STATIC_ON_PURPOSE.has(p.replace(/\/x$/, "")) &&
-      !isAppPath(routePath(p.replace(/\{[^}]+\}/g, "x"))));
-    assert.deepEqual(unrouted, [], `app routes nobody proxies: ${unrouted.join(", ")}`);
+// ---- the one config value ------------------------------------------------------------------------------
+describe("the app origin is one config value", () => {
+  test("app-origin.json names the Pages project in pages/wrangler.toml, and the origin is https://<name>.pages.dev", () => {
+    const toml = readFileSync(join(REPO, "edge-app", "pages", "wrangler.toml"), "utf8");
+    assert.equal(/^name\s*=\s*"([^"]+)"/m.exec(toml)[1], APP_PAGES_PROJECT);
+    assert.equal(CONFIGURED_ORIGIN, `https://${APP_PAGES_PROJECT}.pages.dev`);
+    assert.equal(CONFIGURED_ORIGIN, APP_ORIGIN); // what these tests dispatch to
+    assert.match(toml, /\[\[services\]\]\s*\nbinding\s*=\s*"APP"\s*\nservice\s*=\s*"doomscroller-app"/);
+    const routes = JSON.parse(readFileSync(join(REPO, "edge-app", "pages", "public", "_routes.json"), "utf8"));
+    assert.deepEqual([routes.include, routes.exclude], [["/*"], []]); // every path runs the proxy, /static/* included
   });
 });
 
-// ---- routing through both hops -----------------------------------------------------------------------
-describe("routing on the real runtime", () => {
-  test("site pages and files are served by Pages with the site's CSP, and never reach the laptop", async () => {
+// ---- everything goes to the app ------------------------------------------------------------------------
+describe("the app origin proxies every path", () => {
+  test("pages, the app's static files, its API and even the marketing paths reach the laptop intact", async () => {
     laptop.requests.length = 0;
-    for (const p of ["/", "/pricing/", "/static/css/base.css", "/robots.txt", "/no-such-page"]) {
-      const res = await get(p);
-      assert.notEqual(res.headers.get("x-from"), "laptop", p);
-      await res.arrayBuffer();
-    }
-    const page = await get("/");
-    assert.equal(page.status, 200);
-    assert.match(page.headers.get("content-security-policy") || "", /'nonce-[^']+'/);
-    await page.arrayBuffer();
-    const missing = await get("/no-such-page");
-    assert.equal(missing.status, 404);
-    await missing.arrayBuffer();
-    assert.equal(laptop.requests.length, 0);
-  });
-
-  test("app paths reach the laptop with the path, query and method intact", async () => {
-    laptop.requests.length = 0;
-    const cases = [["GET", "/app?tab=1"], ["GET", "/admin/users"], ["GET", "/admin-static/admin.css"], ["GET", "/ts/t.js"],
-      ["GET", "/api/v1/jobs?limit=5"], ["POST", "/api/t"], ["POST", "/mcp"], ["GET", "/files/clips/c1/video"],
-      ["POST", "/webhooks/stripe"], ["GET", "/billing/return?payment=p1"], ["GET", "/reset/tok"], ["GET", "/%61pp"]];
+    const cases = [["GET", "/"], ["GET", "/app?tab=1"], ["GET", "/login"], ["GET", "/admin/users"], ["GET", "/static/js/app-shell.js?v=abc"],
+      ["GET", "/static/css/app.css?v=def"], ["GET", "/admin-static/admin.css"], ["GET", "/ts/t.js"], ["GET", "/favicon.ico"],
+      ["GET", "/robots.txt"], ["GET", "/api/v1/jobs?limit=5"], ["POST", "/api/t"], ["POST", "/mcp"], ["GET", "/files/clips/c1/video"],
+      ["POST", "/webhooks/stripe"], ["GET", "/billing/return?payment=p1"], ["GET", "/api/waitlist/me?code=x"], ["GET", "/%61pp"]];
     for (const [method, path] of cases) {
       const res = await get(path, { method, body: method === "POST" ? "{}" : undefined });
       assert.equal(res.status, 200, path);
@@ -146,93 +88,59 @@ describe("routing on the real runtime", () => {
       await res.arrayBuffer();
     }
     assert.deepEqual(laptop.requests.map((r) => `${r.method} ${r.url}`), cases.map(([m, p]) => `${m} ${p}`));
-    for (const r of laptop.requests) assert.equal(r.headers.host, "doomscroller-studio.pages.dev");
+    for (const r of laptop.requests) assert.equal(r.headers.host, "doomscroller-app.pages.dev");
   });
 
-  test("the waitlist stays on Pages: its Functions and D1 answer, the laptop never sees it", async () => {
-    laptop.requests.length = 0;
-    const g = await get("/api/waitlist");
-    assert.equal(g.status, 405);
-    assert.equal((await g.json()).error, "method_not_allowed");
-    const join = await mf.dispatchFetch(`${PUBLIC}/api/waitlist`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: PUBLIC, "CF-Connecting-IP": "198.51.100.40",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
-      body: JSON.stringify({ email: "routing@company.io", ts: Date.now() - 6000, website: "" }),
-    });
-    const joined = await join.json();
-    assert.equal(join.status, 200, JSON.stringify(joined));
-    assert.equal(joined.ok, true);
-    const me = await get(`/api/waitlist/me?code=${joined.referral_code}`);
-    assert.equal(me.status, 200);
-    assert.equal((await me.json()).position, 1);
-    assert.equal(laptop.requests.length, 0);
-  });
-
-  test("the waitlist dashboard moved to /waitlist-admin; /admin is now the app's", async () => {
-    laptop.requests.length = 0;
-    const anon = await get("/waitlist-admin");
-    assert.equal(anon.status, 401);
-    assert.match(anon.headers.get("www-authenticate") || "", /^Basic/);
-    await anon.arrayBuffer();
-    const auth = { Authorization: `Basic ${Buffer.from(`admin:${ADMIN_PASSWORD}`).toString("base64")}`, "CF-Connecting-IP": "198.51.100.41" };
-    const dash = await get("/waitlist-admin", { headers: auth });
-    const html = await dash.text();
-    assert.equal(dash.status, 200);
-    assert.match(html, /routing@company\.io/);
-    assert.match(html, /href="\/waitlist-admin\/export\.csv"/);
-    assert.match(html, /action="\/waitlist-admin"/);
-    assert.equal(dash.headers.get("cache-control"), "no-store");
-    assert.match(dash.headers.get("content-security-policy") || "", /^default-src 'none'/);
-    const csv = await get("/waitlist-admin/export.csv", { headers: auth });
-    assert.equal(csv.status, 200);
-    assert.match(await csv.text(), /routing@company\.io/);
-    assert.equal(laptop.requests.length, 0);
-    const app = await get("/admin");
-    assert.equal(app.headers.get("x-from"), "laptop");
-    await app.arrayBuffer();
-  });
-
-  test("the Worker's own endpoints answer through the site, without the laptop", async () => {
+  test("the Worker's own endpoints answer on the app origin, without the laptop", async () => {
     laptop.requests.length = 0;
     const relay = await get("/_relay/bmc/events");
     assert.equal(relay.status, 401);
+    await relay.arrayBuffer();
     const authed = await get("/_relay/bmc/events", { headers: { Authorization: `Bearer ${RELAY_TOKEN}` } });
-    assert.equal(authed.status, 200);
     assert.equal((await authed.json()).ok, true);
     const bad = await get("/webhooks/bmc", { method: "POST", body: "{}", headers: { "x-signature-sha256": "0".repeat(64) } });
     assert.equal(bad.status, 400);
     assert.equal((await bad.json()).error, "invalid_signature");
-    await relay.arrayBuffer();
     assert.equal(laptop.requests.length, 0);
   });
 
-  test("app responses come back untouched: the app's CSP, validators, inline scripts and cache headers", async () => {
+  test("responses come back untouched: the app's own CSP (no analytics hosts), validators, inline scripts, caching", async () => {
     laptop.handlers.set("GET /app/clips", (req, res) => {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'self'; script-src 'self'",
         ETag: '"v1"', "Cache-Control": "private, no-cache", "X-Frame-Options": "SAMEORIGIN" });
       res.end("<!doctype html><script>window.app = 1</script>");
     });
+    laptop.handlers.set("GET /static/js/api.js", (req, res) => {
+      res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-cache", ETag: '"js1"' });
+      res.end("export const api = 1;");
+    });
+    laptop.handlers.set("GET /plain", (req, res) => { res.writeHead(200, { "Content-Type": "text/html" }); res.end("<p>plain</p>"); });
     const res = await get("/app/clips", { headers: { "If-None-Match": '"v0"' } });
-    laptop.handlers.delete("GET /app/clips");
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-security-policy"), "default-src 'self'; script-src 'self'");
     assert.equal(res.headers.get("etag"), '"v1"');
     assert.equal(res.headers.get("cache-control"), "private, no-cache");
     assert.equal(res.headers.get("x-frame-options"), "SAMEORIGIN");
     assert.equal(await res.text(), "<!doctype html><script>window.app = 1</script>"); // no nonce stamped in
-    assert.equal(laptop.requests.at(-1).headers["if-none-match"], '"v0"'); // conditional headers kept for the app
+    assert.equal(laptop.requests.at(-1).headers["if-none-match"], '"v0"');
+    // The app's static files keep its revalidating Cache-Control: a page and its modules are always the running app's.
+    const js = await get("/static/js/api.js?v=1234567890");
+    assert.equal(js.headers.get("cache-control"), "no-cache");
+    assert.equal(js.headers.get("etag"), '"js1"');
+    await js.arrayBuffer();
+    // Nothing on this origin adds a policy of its own: no CSP appears where the app sent none.
+    const plain = await get("/plain");
+    assert.equal(plain.headers.get("content-security-policy"), null);
+    await plain.arrayBuffer();
+    for (const k of ["GET /app/clips", "GET /static/js/api.js", "GET /plain"]) laptop.handlers.delete(k);
   });
 
-  test("a preview deployment's app paths are sent to the production address", async () => {
+  test("a preview deployment's requests are sent to the production app origin", async () => {
     laptop.requests.length = 0;
-    const pages = await site("pages");
-    const res = await pages.fetch("https://3f2a91c4.doomscroller-studio.pages.dev/auth/google/start?next=%2Fapp", { headers: BROWSER, redirect: "manual" });
+    const pages = await site("app-pages");
+    const res = await pages.fetch("https://3f2a91c4.doomscroller-app.pages.dev/auth/google/start?next=%2Fapp", { headers: BROWSER, redirect: "manual" });
     assert.equal(res.status, 307);
     assert.equal(res.headers.get("location"), `${PUBLIC}/auth/google/start?next=%2Fapp`);
-    const page = await pages.fetch("https://3f2a91c4.doomscroller-studio.pages.dev/", { headers: BROWSER });
-    assert.equal(page.status, 200); // the site itself still previews
-    await page.arrayBuffer();
     assert.equal(laptop.requests.length, 0);
   });
 });
@@ -266,11 +174,16 @@ describe("edge headers across both hops", () => {
     for (const h of ["x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded", "true-client-ip", "cf-connecting-ip"]) {
       assert.equal(r.headers[h], undefined, h);
     }
-    assert.equal(r.headers.host, "doomscroller-studio.pages.dev");
+    assert.equal(r.headers.host, "doomscroller-app.pages.dev");
     assert.equal(r.headers.origin, PUBLIC); // the app's CSRF check compares this with SAAS_PUBLIC_URL
     assert.equal(r.headers.cookie, "sid=abc; csrf=t");
-    assert.equal(r.headers["x-csrf-token"], "t");
     assert.equal(r.headers.authorization, "Bearer dsk_live_example");
+  });
+
+  test("a Basic Authorization header never reaches the app", async () => {
+    laptop.requests.length = 0;
+    await (await get("/app/clips", { headers: { Authorization: "Basic YWRtaW46c2VjcmV0" } })).arrayBuffer();
+    assert.equal(laptop.requests.at(-1).headers.authorization, undefined);
   });
 });
 
@@ -278,7 +191,7 @@ describe("edge headers across both hops", () => {
 // The stand-in follows the app's contract (saas/auth/routes.py google_start / google_callback): start sets the
 // HttpOnly g_state cookie on Path=/auth/google and 303s to Google; the callback signs in only when that cookie
 // comes back and equals ?state=. A browser-style cookie jar carries it between the two requests.
-describe("Google sign-in cookie round trip", () => {
+describe("Google sign-in cookie round trip on the app origin", () => {
   const STATE = "st_" + "a".repeat(40);
   const jar = new Map();
   function store(setCookies, path) {
@@ -286,9 +199,8 @@ describe("Google sign-in cookie round trip", () => {
       const [pair, ...attrs] = line.split(";").map((s) => s.trim());
       const [name, value] = [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)];
       const cookiePath = (attrs.find((a) => /^path=/i.test(a)) || `Path=${path}`).slice(5);
-      const expired = attrs.some((a) => /^max-age=0$/i.test(a));
-      if (expired) jar.delete(`${name}@${cookiePath}`);
-      else jar.set(`${name}@${cookiePath}`, { name, value, path: cookiePath, attrs: attrs.map((a) => a.toLowerCase()) });
+      if (attrs.some((a) => /^max-age=0$/i.test(a))) jar.delete(`${name}@${cookiePath}`);
+      else jar.set(`${name}@${cookiePath}`, { name, value, path: cookiePath });
     }
   }
   const cookieHeader = (path) => [...jar.values()].filter((c) => path === c.path || path.startsWith(c.path.endsWith("/") ? c.path : `${c.path}/`))
@@ -327,13 +239,12 @@ describe("Google sign-in cookie round trip", () => {
     assert.equal(res.status, 303);
     const location = new URL(res.headers.get("location"));
     assert.equal(location.origin, "https://accounts.google.com"); // not followed by either hop
-    assert.equal(location.searchParams.get("redirect_uri"), "https://doomscroller-studio.pages.dev/auth/google/callback");
+    assert.equal(location.searchParams.get("redirect_uri"), "https://doomscroller-app.pages.dev/auth/google/callback");
     assert.deepEqual(res.headers.getSetCookie(), [
       `g_state=${STATE}; HttpOnly; Max-Age=600; Path=/auth/google; SameSite=lax; Secure`,
       "csrf=c0ffee; Path=/; SameSite=lax; Secure",
     ]);
     store(res.headers.getSetCookie(), "/auth/google");
-    assert.equal(laptop.requests.at(-1).url, "/auth/google/start?next=%2Fapp");
   });
 
   test("callback: the browser's g_state cookie reaches the app, and the session cookie comes back", async () => {
@@ -357,9 +268,9 @@ describe("Google sign-in cookie round trip", () => {
     assert.equal(res.headers.get("location"), "/login?error=oauth_state_mismatch");
   });
 
-  test("an absolute http:// redirect from the app becomes https on the public address", async () => {
+  test("an absolute http:// redirect from the app becomes https on the app origin", async () => {
     laptop.handlers.set("GET /app/settings", (req, res) => {
-      res.writeHead(307, { Location: "http://doomscroller-studio.pages.dev/login?next=%2Fapp%2Fsettings" });
+      res.writeHead(307, { Location: "http://doomscroller-app.pages.dev/login?next=%2Fapp%2Fsettings" });
       res.end();
     });
     const res = await get("/app/settings");
@@ -442,18 +353,20 @@ describe("offline", () => {
   const OFFLINE_JSON = { error: "studio_offline", message: "The studio is offline right now. Try again in a few minutes." };
 
   for (const [label, name] of [["the laptop is off (the Worker answers)", "pages-offline"],
-    ["the Worker is not bound (Pages answers)", "pages-unbound"]]) {
-    test(`${label}: browsers get the branded page, API clients the JSON envelope, the site still works`, async () => {
+    ["the Worker is not bound (the Pages project answers)", "pages-unbound"]]) {
+    test(`${label}: browsers get the branded page, API clients the JSON envelope`, async () => {
       const w = await site(name);
       const page = await w.fetch(`${PUBLIC}/app`, { headers: BROWSER });
       assert.equal(page.status, 503);
       assert.equal(page.headers.get("retry-after"), "60");
       assert.equal(page.headers.get("cache-control"), "no-store");
-      assert.match(page.headers.get("content-security-policy"), /^default-src 'none'/);
+      const csp = page.headers.get("content-security-policy");
+      assert.match(csp, /^default-src 'none'/);
+      assert.doesNotMatch(csp, GA_CLARITY);
       const html = await page.text();
       assert.match(html, /The studio is offline/);
       assert.match(html, /http-equiv="refresh"/);
-      assert.match(html, /href="https:\/\/doomscroller-studio\.pages\.dev"/);
+      assert.ok(html.includes(`href="${SITE_ORIGIN}"`), "links home to the marketing site");
       for (const [method, path] of [["GET", "/api/me"], ["POST", "/api/v1/jobs"], ["POST", "/mcp"], ["GET", "/files/clips/c1/video"]]) {
         const res = await w.fetch(`${PUBLIC}${path}`, { method, headers: BROWSER, body: method === "POST" ? "{}" : undefined });
         assert.equal(res.status, 503, path);
@@ -462,16 +375,10 @@ describe("offline", () => {
       const head = await w.fetch(`${PUBLIC}/app`, { method: "HEAD", headers: BROWSER });
       assert.equal(head.status, 503);
       assert.equal((await head.arrayBuffer()).byteLength, 0);
-      const home = await w.fetch(`${PUBLIC}/`, { headers: BROWSER });
-      assert.equal(home.status, 200);
-      await home.arrayBuffer();
-      const wl = await w.fetch(`${PUBLIC}/api/waitlist`, { headers: BROWSER });
-      assert.equal(wl.status, 405);
-      await wl.arrayBuffer();
     });
   }
 
-  test("the Worker crashing: the site answers with its own error page", async () => {
+  test("the Worker crashing: the app origin answers with its own error page", async () => {
     const w = await site("pages-broken");
     const page = await w.fetch(`${PUBLIC}/app`, { headers: BROWSER });
     assert.equal(page.status, 503);
@@ -480,7 +387,7 @@ describe("offline", () => {
     assert.equal((await api.json()).error, "edge_error");
   });
 
-  test("Buy Me a Coffee deliveries to the public address are stored while the laptop is off", async () => {
+  test("Buy Me a Coffee deliveries to the app origin are stored while the laptop is off", async () => {
     const body = JSON.stringify({ type: "donation.created", live_mode: true, attempt: 1, created: Math.floor(Date.now() / 1000),
       event_id: 4242, data: { id: 4242, supporter_email: "fan@example.com", amount: 99 } });
     const sig = createHmac("sha256", BMC_SECRET).update(body).digest("hex");

@@ -1,48 +1,55 @@
-# Go live: one address for the site and the app
+# Go live: the app on its own origin, the marketing site beside it
 
-After this runbook, **https://doomscroller-studio.pages.dev** is the only public address. It serves the marketing
-site, the waitlist and the product app (`saas.main:app` on the laptop, `127.0.0.1:8700`). Visitors, Google
-sign-in, Buy Me a Coffee and API/MCP clients all use it. The Worker in `edge-app/` has no address of its own.
+After this runbook there are two public addresses, both free `*.pages.dev` hosts:
+
+| Address | What it serves | Pages project |
+|---|---|---|
+| **https://doomscroller-app.pages.dev** | the product app (`saas.main:app` on the laptop, `127.0.0.1:8700`): every page, its CSS/JS, the API, MCP, files, Google sign-in, the BMC webhook | `doomscroller-app` (`edge-app/pages/`) |
+| **https://doomscroller-studio.pages.dev** | the marketing site, Google Analytics and Clarity (after consent), the waitlist, `/waitlist-admin/` | `doomscroller-studio` (`edge/`) |
+
+The app has its own origin so that no third-party script ever shares one with it (see [Owner decisions](#owner-decisions)).
+The app origin is set in one place, `edge-app/app-origin.json` (`"pages_project": "doomscroller-app"`). The Worker in
+`edge-app/` has no address of its own.
 
 ```
 browser, API/MCP client, Buy Me a Coffee
-        |  https://doomscroller-studio.pages.dev
+        |  https://doomscroller-app.pages.dev
         v
-Pages project "doomscroller-studio" (edge/)
-  /, /pricing/, /privacy/, /static/* ...   static files from the export (app CSS/JS included)
-  /api/waitlist, /api/waitlist/me          waitlist Functions + D1 "doomscroller-waitlist"   (unchanged)
-  /waitlist-admin, /waitlist-admin/export.csv   waitlist dashboard (was /admin)
-  every app path  -- env.APP.fetch() -->  Worker "doomscroller-app" (edge-app/, no public URL)
-        /app*, /auth/*, /login, /signup,      /webhooks/bmc, /_relay/*   BMC relay, D1 "doomscroller-relay"
-        /api/* (not the waitlist), /admin*,   everything else  + X-DS-Edge-Auth / Client-IP / Client-Sig
-        /mcp, /files/*, /webhooks/*, ...            |  env.STUDIO.fetch()   (Workers VPC)
-                                                    v
-                         cloudflared (Windows service) -> 127.0.0.1:8700 (saas_serve.py, SAAS_TRUST_PROXY=edge)
+Pages project "doomscroller-app" (edge-app/pages/): one Function, every path -- env.APP.fetch() -->
+        Worker "doomscroller-app" (edge-app/, no public URL)
+          /webhooks/bmc, /_relay/*    BMC relay, D1 "doomscroller-relay"
+          everything else             + X-DS-Edge-Auth / Client-IP / Client-Sig
+                |  env.STUDIO.fetch()   (Workers VPC)
+                v
+        cloudflared (Windows service) -> 127.0.0.1:8700 (saas_serve.py, SAAS_TRUST_PROXY=edge)
+
+https://doomscroller-studio.pages.dev   Pages project "doomscroller-studio" (edge/), no binding to the app:
+  /, /pricing/, /privacy/, /static/* ...      static files from the export
+  /api/waitlist, /api/waitlist/me             waitlist Functions + D1 "doomscroller-waitlist"
+  /waitlist-admin/                            waitlist dashboard (was /admin)
+  /login, /signup, /app*, /auth/*, /admin* .. 302 to the same path on the app origin (GET/HEAD)
+  /api/*, /mcp, /webhooks/*, /_relay/* ...    404 {"error":"moved"} naming the app origin
 ```
 
-The full list of app paths is `edge/functions/_lib/app.js`. A test fails if the app grows a route nobody routed.
+**Time:** about 40 minutes the first time, most of it waiting for Cloudflare's dashboard and Google's settings.
 
-**Time:** about 30 minutes the first time, most of it waiting for Cloudflare's dashboard and Google's sign-in.
+**Three rules the order below keeps.**
 
-**Two rules the order below keeps.**
-
-1. The Worker must exist before the Pages project is deployed with its `APP` binding (step 7 before step 8).
-2. The app is never public outside edge mode. The laptop switches to `SAAS_TRUST_PROXY=edge` in step 3, before
-   anything can reach it.
+1. The Worker exists before the app's Pages project is deployed with its `APP` binding (step 7 before step 8).
+2. The app is never public outside edge mode: the laptop switches to `SAAS_TRUST_PROXY=edge` in step 3.
+3. Cloudflare Access covers `/waitlist-admin` before the marketing deploy publishes it (step 10 before step 11).
 
 Run commands in **PowerShell** from the folder each step names. `<...>` is a value you paste in. Steps 2 and 4 to 7
-are also what `edge-app\scripts\setup.ps1` walks through, one confirmation at a time. Its step 8 stops and sends you
-back here for the Pages deploy.
+are also what `edge-app\scripts\setup.ps1` walks through, one confirmation at a time.
 
 Already running the old workers.dev beta Worker? Follow
-[Moving from the workers.dev beta](#moving-from-the-workersdev-beta) instead. It reuses your tunnel, VPC service and
-database, and it changes the public URLs in a different order.
+[Moving from the workers.dev beta](#moving-from-the-workersdev-beta) instead.
 
 ---
 
 ## Step 1. Tools and sign-in
 
-**Does:** installs the pinned wrangler for both projects, then signs it in to the Cloudflare account that owns
+**Does:** installs the pinned wrangler for both folders, then signs it in to the Cloudflare account that owns
 `doomscroller-studio`. Nothing changes on Cloudflare.
 
 ```powershell
@@ -55,19 +62,16 @@ npm ci
 cd ..
 ```
 
-The local test suites (`npm test` in each folder: 39 tests in `edge-app\`, and in `edge\` the waitlist suite, 22
-routing tests and 6 real-app tests) run on GitHub Actions for every push. On a laptop short of memory, skip them and
-check that the branch's CI run is green. The dry run in step 7 is the check that has to pass on this machine.
+The local test suites (`npm test` in each folder) run on GitHub Actions for every push. On a laptop short of memory,
+skip them and check that the branch's CI run is green. The dry run in step 7 is the check that has to pass here.
 
 **Verify:** `whoami` names the account that has the Pages project `doomscroller-studio`.
-
-**Roll back:** nothing to undo.
 
 ## Step 2. Shared secrets
 
 **Does:** makes two random values the laptop and the Worker must share. `SAAS_EDGE_SECRET` lets the Worker sign
-requests and `SAAS_BMC_RELAY_TOKEN` lets the laptop pull payments. They go in `.env.saas` at the repo root (the SaaS env
-file; never the owner's `.env`).
+requests and `SAAS_BMC_RELAY_TOKEN` lets the laptop pull payments. They go in `.env.saas` at the repo root (the SaaS
+env file; never the owner's `.env`).
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # run twice
@@ -86,26 +90,25 @@ SAAS_BMC_RELAY_TOKEN=<second value>
 
 ## Step 3. The app on the laptop: edge mode, and start at boot
 
-**Does:** points the app at its public address, makes it refuse anything that did not come through the Worker, and
+**Does:** points the app at its own origin, makes it refuse anything that did not come through the Worker, and
 installs a Scheduled Task. The task starts the app 1 minute after Windows boots, before anyone signs in, and restarts
 it within 5 minutes if it dies.
 
-Add to `.env.saas`. If an old workers.dev value is there, replace it:
+Add to `.env.saas`. If an older value is there (a workers.dev or `doomscroller-studio` address), replace it:
 
 ```
 SAAS_TRUST_PROXY=edge
-SAAS_PUBLIC_URL=https://doomscroller-studio.pages.dev
-SAAS_BMC_RELAY_URL=https://doomscroller-studio.pages.dev
+SAAS_PUBLIC_URL=https://doomscroller-app.pages.dev
+SAAS_BMC_RELAY_URL=https://doomscroller-app.pages.dev
 SAAS_MAX_UPLOAD_MB=95
 ```
 
-- `SAAS_PUBLIC_URL` must be exactly this origin. Google's registered redirect is
-  `https://doomscroller-studio.pages.dev/auth/google/callback`, built from it. The app's CSRF check compares each
-  form's `Origin` with it, and the session cookies belong to this host.
+- `SAAS_PUBLIC_URL` must be exactly the app origin, the one in `edge-app/app-origin.json`. Google's redirect URI is
+  built from it (step 9), the app's CSRF check compares each form's `Origin` with it, and the session cookies
+  belong to this host.
 - `SAAS_MAX_UPLOAD_MB=95`: Cloudflare's free plan refuses request bodies over 100 MB with its own 413 page, so the
   app's cap stays under it. Long videos go in as links.
-- Google sign-in (`SAAS_GOOGLE_CLIENT_ID`, `SAAS_GOOGLE_CLIENT_SECRET`) is already set up as described in
-  `docs/saas/google-sign-in.md`.
+- Google sign-in (`SAAS_GOOGLE_CLIENT_ID`, `SAAS_GOOGLE_CLIENT_SECRET`) is set up as in `docs/saas/google-sign-in.md`.
 
 Stop any copy of `saas_serve.py` running in a console (Ctrl+C), then in an **Administrator** PowerShell at the repo root:
 
@@ -114,8 +117,9 @@ Stop any copy of `saas_serve.py` running in a console (Ctrl+C), then in an **Adm
 powershell -ExecutionPolicy Bypass -File edge-app\scripts\studio-autostart.ps1 install
 ```
 
-The task runs as you without storing a password (S4U). Output goes to `logs\saas_serve.log`. If the app needs
-something that is only on your own user `PATH` (ffmpeg, deno) and the log shows it missing, reinstall with
+The task runs as you without storing a password (S4U). Output goes to `logs\saas_serve.log`, which turns over at
+10 MB (`saas_serve.log.1` to `.5` are kept; `edge-app\scripts\rotate_log.py`). If the app needs something that is
+only on your own user `PATH` (ffmpeg, deno) and the log shows it missing, reinstall with
 `... studio-autostart.ps1 install -AtLogOn`, which starts the app when you sign in instead.
 
 A sleeping laptop is an offline studio. On mains power, stop it sleeping, and stop it sleeping when the lid closes:
@@ -215,69 +219,143 @@ Write `%TEMP%\edge-secrets.json` **outside the repo**, with the values from step
 ```powershell
 npx wrangler deploy --secrets-file $env:TEMP\edge-secrets.json
 Remove-Item $env:TEMP\edge-secrets.json
-cd ..
 ```
 
-**Verify:** `npx wrangler deployments list` (in `edge-app\`) shows one deployment. `npx wrangler secret list` names
-`EDGE_SECRET` and `RELAY_TOKEN`. The deploy prints no workers.dev URL.
+**Verify:** `npx wrangler deployments list` shows one deployment. `npx wrangler secret list` names `EDGE_SECRET` and
+`RELAY_TOKEN`. The deploy prints no workers.dev URL.
 
 **Roll back:** `npx wrangler rollback` returns to the previous version. `npx wrangler delete` removes the Worker; the
-site's app paths then show the offline page, and the rest of the site is unaffected.
+app origin then shows the offline page.
 
-## Step 8. Deploy the Pages project: the single public address
+## Step 8. Create and deploy the app's Pages project
 
-**Does:** exports the site and deploys it with the new routing and the `APP` binding to the Worker. The export
-includes the app's own CSS, JS and Google button images under `/static/`, which Pages serves straight from its
-files. The deploy republishes the **current** home page (`landing.html`); it does not change which design is live
-(see [Switching the live page to direction D](#switching-the-live-page-to-direction-d)).
+**Does:** creates the Pages project `doomscroller-app` and deploys its one Function, which hands every request on
+the app origin to the Worker. It serves no files of its own: the app's CSS and JS come from the laptop, with
+`Cache-Control: no-cache` and validators, so a page and the modules it loads always belong to the running app.
+
+```powershell
+cd pages                                                    # edge-app\pages
+npx wrangler pages project create doomscroller-app --production-branch main
+npx wrangler pages deploy public --project-name doomscroller-app --branch main
+cd ..\..
+```
+
+A Pages project and a Worker may share a name. If Cloudflare refuses `doomscroller-app` anyway (or it is taken), pick
+another name and set it in both `edge-app\app-origin.json` and `edge-app\pages\wrangler.toml` (a test checks they
+agree). Then use `https://<name>.pages.dev` wherever this runbook says `doomscroller-app.pages.dev`.
+
+**Verify**, in this order. The first check is the one the local tests could not show:
+
+```powershell
+$A = "https://doomscroller-app.pages.dev"
+curl.exe -s $A/api/me
+#   {"error":"unauthenticated",...}   the app answered through both hops with the visitor's IP
+#   {"error":"bad_client",...}        the visitor's IP did not cross the Pages -> Worker binding: roll back, see Troubleshooting
+curl.exe -s -o NUL -w "%{http_code}\n" $A/login                           # 200 (503: tunnel or VPC service, see Troubleshooting)
+curl.exe -sI $A/static/js/app-shell.js | findstr /i "cache-control etag"  # no-cache, and an ETag: from the app
+curl.exe -sI $A/login | findstr /i "content-security-policy"              # the app's own policy: no googletagmanager, no clarity
+```
+
+**Roll back:** Cloudflare dashboard → **Workers & Pages** → `doomscroller-app` → **Deployments** → the previous
+deployment's **⋯** menu → **Rollback to this deployment**. To take the app origin down entirely:
+`npx wrangler pages project delete doomscroller-app` (from `edge-app\pages`).
+
+## Step 9. Google sign-in on the app origin
+
+**Does:** registers the app origin with the Google OAuth client, so sign-in starts and finishes on
+`doomscroller-app.pages.dev`. Details and the rest of the client's settings: `docs/saas/google-sign-in.md`.
+
+In <https://console.cloud.google.com/auth/overview> (the project that holds the `doomscroller web` client):
+
+1. **Branding → Authorized domains:** add `doomscroller-app.pages.dev`. Keep `doomscroller-studio.pages.dev` if the
+   consent screen links the home page or privacy policy there. `pages.dev` is a public suffix, so each project's host
+   is its own domain.
+2. **Clients → doomscroller web → Authorized JavaScript origins:** add `https://doomscroller-app.pages.dev`. Keep
+   `http://127.0.0.1:8700` for local use.
+3. Same client, **Authorized redirect URIs:** add `https://doomscroller-app.pages.dev/auth/google/callback`
+   (exactly: https, no port, no trailing slash). Keep `http://127.0.0.1:8700/auth/google/callback` for local use.
+4. **Save.** It can take a few minutes, occasionally longer, to apply.
+
+**Verify:** in a browser, open `https://doomscroller-app.pages.dev/login`, sign in with Google and land on `/app`.
+Then **check that the app sees your real address.** Open `https://one.one.one.one/cdn-cgi/trace` in the **same**
+browser and note its `ip=` line. Open `/app/settings`: the session you are using must show that same IP. A
+`127.0.0.1`, a Cloudflare address or someone else's IP means the edge is not signing the visitor's own address. Per-IP
+limits and bans would then hit everyone at once, so roll back step 8 and report it.
+
+**Roll back:** nothing breaks by leaving the entries. Once the app works here, remove any older redirect URI for
+`doomscroller-studio.pages.dev` or `*.workers.dev`: those hosts no longer serve the app.
+
+## Step 10. Cloudflare Access on the waitlist dashboard, before the marketing deploy
+
+**Does:** puts Cloudflare Access (free Zero Trust, emailed one-time code) in front of the waitlist dashboard's new
+path **before** step 11 publishes it. After step 11 the dashboard is `/waitlist-admin/` (CSV at
+`/waitlist-admin/export.csv`) on the marketing site, and `/admin` there only redirects to the app. Until step 11 the
+old dashboard is still at `/admin`, so keep that covered too.
+
+Zero Trust → **Access** → **Applications** → the application for `doomscroller-studio.pages.dev` (or create it as in
+`edge/README.md` step 8). Make sure these paths are covered:
+
+- `waitlist-admin`
+- `waitlist-admin/*`
+- `admin` and `admin/*` (until step 11 is verified; then they only redirect, and may go)
+
+Policy **Allow**, *Include → Emails →* your address, login method **One-time PIN**. Optional: a second application
+on `doomscroller-app.pages.dev` with paths `admin` and `admin/*` puts the same lock in front of the app's admin panel,
+before its Google sign-in and TOTP.
+
+**Verify:** `curl.exe -sI https://doomscroller-studio.pages.dev/waitlist-admin/ | findstr /i location` names
+`*.cloudflareaccess.com`, even before step 11.
+
+**Roll back:** remove the paths you added.
+
+## Step 11. Deploy the marketing site, stripped back to marketing
+
+**Does:** exports the site and deploys it. The site no longer has any binding to the app. App pages a browser opens
+there are redirected to the same path on the app origin, programs get a 404 naming it, and the waitlist dashboard
+moves to `/waitlist-admin/`. The deploy republishes the **current** home page (`landing.html`); it does not change
+which design is live (see [Switching the live page to direction D](#switching-the-live-page-to-direction-d)).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1     # repo root: export, then wrangler pages deploy
 ```
 
-**Verify**, in this order. The first app check is the one this setup could not test locally:
+**Verify:**
 
 ```powershell
 $S = "https://doomscroller-studio.pages.dev"
-curl.exe -s $S/api/me
-#   {"error":"unauthenticated",...}   the app answered through both hops with the visitor's IP
-#   {"error":"bad_client",...}        the visitor's IP did not cross the Pages -> Worker binding: roll back, see Troubleshooting
-curl.exe -s -o NUL -w "%{http_code}\n" $S/login                     # 200 (503: tunnel or VPC service, see Troubleshooting)
-curl.exe -s -o NUL -w "%{http_code}\n" $S/static/js/app-shell.js    # 200: the app's JS is in the export
-curl.exe -sI $S/ | findstr /i "content-security-policy"             # one line, with 'nonce-: the site middleware runs
-curl.exe -s $S/api/waitlist                                         # {"ok":false,"error":"method_not_allowed",...}: the waitlist Function
-curl.exe -s -o NUL -w "%{http_code}\n" $S/waitlist-admin            # 401 (or Access's login if step 9 is done)
+curl.exe -sI $S/ | findstr /i "content-security-policy"      # one line, with 'nonce-: the site middleware runs
+curl.exe -s $S/api/waitlist                                  # {"ok":false,"error":"method_not_allowed",...}: the waitlist
+curl.exe -sI "$S/login?next=%2Fapp" | findstr /i "^HTTP location"    # 302 to https://doomscroller-app.pages.dev/login?next=%2Fapp
+curl.exe -s $S/api/me                                        # {"error":"moved","message":"... https://doomscroller-app.pages.dev/api/me"}
 ```
 
-Then in a browser, open `$S/login`, sign in with Google and land on `/app`.
+Access must hold for every spelling of the dashboard's path, not only the plain one. Each of these must answer with
+a redirect to `*.cloudflareaccess.com`, or with a redirect to a spelling that then does, or a 404. A `401` with a Basic
+challenge, or the dashboard itself, means that spelling gets past Access: roll back, or add an Access path for it,
+before you share the address.
 
-**Roll back:** Cloudflare dashboard → **Workers & Pages** → `doomscroller-studio` → **Deployments**. Find the
-previous production deployment, open its **⋯** menu and choose **Rollback to this deployment**. It takes effect at
-once: the site is back as it was, and app paths answer 404 again. If no rollback is offered, redeploy the previous
-commit: `git switch --detach <previous commit>`, `scripts\deploy_site.ps1`, `git switch -`.
+```powershell
+foreach ($p in "/waitlist-admin", "/waitlist-admin/", "/waitlist%2Dadmin/", "/Waitlist-admin/", "//waitlist-admin/",
+               "/waitlist-admin/export.csv", "/admin", "/%61dmin") {
+  "{0,-28} {1}" -f $p, ((curl.exe -sI "$S$p" | findstr /i "^location: ^www-authenticate: ^HTTP/") -join " | ")
+}
+```
 
-## Step 9. Cloudflare Access: follow the waitlist dashboard to its new path
+(`/admin` and `/%61dmin` on the marketing site only redirect to the app now, so a 302 to the app origin is right for
+them. The same list against `https://doomscroller-app.pages.dev` checks the optional Access application from step 10.)
 
-**Does:** `/admin*` is now the app's admin panel (Google + TOTP). The read-only waitlist dashboard moved to
-`/waitlist-admin`, and its CSV export to `/waitlist-admin/export.csv`. Skip this step if you never put Access in
-front of `/admin`.
+**Roll back:** Cloudflare dashboard → **Workers & Pages** → `doomscroller-studio` → **Deployments** → the previous
+production deployment's **⋯** menu → **Rollback to this deployment**. It takes effect at once. If no rollback is
+offered, redeploy the previous commit: `git switch --detach <previous commit>`, `scripts\deploy_site.ps1`,
+`git switch -`.
 
-Zero Trust → **Access** → **Applications**, then edit the waitlist application. Change its paths from `admin` and
-`admin/*` to `waitlist-admin` and `waitlist-admin/*`. To keep a second lock in front of the app's admin, add another
-application for `admin` and `admin/*`.
+## Step 12. Buy Me a Coffee webhook
 
-**Verify:** `curl.exe -sI https://doomscroller-studio.pages.dev/waitlist-admin` answers with a redirect to
-`*.cloudflareaccess.com`. `saas_manage.py import-waitlist` reads the CSV from the new address unchanged.
+**Does:** BMC sends payments to the app origin. The Worker stores them in D1 even while the laptop is off, and the
+laptop pulls them every 30 s.
 
-**Roll back:** put the paths back.
-
-## Step 10. Buy Me a Coffee webhook
-
-**Does:** BMC sends payments to the public address. The Worker stores them in D1 even while the laptop is off, and
-the laptop pulls them every 30 s.
-
-1. In BMC's webhooks settings, add a webhook with the URL `https://doomscroller-studio.pages.dev/webhooks/bmc` and
-   the events `membership.*`, `extra_purchase.*` and `donation.*`. Copy the **Signing Secret**.
+1. In BMC's webhooks settings, add a webhook with the URL `https://doomscroller-app.pages.dev/webhooks/bmc` and the
+   events `membership.*`, `extra_purchase.*` and `donation.*`. Copy the **Signing Secret**.
 2. Write `%TEMP%\bmc-secret.json` = `{"BMC_WEBHOOK_SECRET": "<signing secret>"}`, then:
 
    ```powershell
@@ -304,38 +382,57 @@ cd ..
 
 **Roll back:** disable the webhook in BMC. Prefer fixing it: while it is off, payments are not recorded anywhere.
 
-## Step 11. Check from a phone (5 minutes)
+## Step 13. Check from a phone (5 minutes)
 
 - `https://doomscroller-studio.pages.dev` loads, and joining the waitlist works.
-- **Sign in** → Google → `/app`. Start a job from a link, watch it finish, play and download a clip.
+- `https://doomscroller-app.pages.dev/login` → Google → `/app`. Start a job from a link, watch it finish, play and
+  download a clip.
 - `/app/settings` and `/app/billing` load. As an admin with TOTP, `/admin` loads.
-- API: `curl.exe -s -H "Authorization: Bearer <dsk_ key>" https://doomscroller-studio.pages.dev/api/v1/balance`.
-- Run `studio-autostart.ps1 stop`. `/app` shows "The studio is offline" and rechecks every 30 s, while the home page
-  and waitlist keep working. Then run `studio-autostart.ps1 start`.
+- API: `curl.exe -s -H "Authorization: Bearer <dsk_ key>" https://doomscroller-app.pages.dev/api/v1/balance`.
+- Run `studio-autostart.ps1 stop`. The app origin shows "The studio is offline" and rechecks every 30 s, while the
+  marketing site and waitlist keep working. Then run `studio-autostart.ps1 start`.
 
 ---
 
+## Owner decisions
+
+### Google Analytics and Clarity next to the app: decided, the app has its own origin
+
+**The risk.** The marketing pages load Google Analytics 4 and Microsoft Clarity after the visitor accepts. Any script
+on the app's origin can read the app's `csrf` cookie, which is not HttpOnly by design because the app's own JS reads
+it to send `X-CSRF-Token`. With it, the script can call any app API as the signed-in visitor (the session cookie rides
+along on same-origin requests) and read the answers: create an API key, change settings, start jobs, read clips. No
+header or token check inside one origin can stop a same-origin script. The exposure is a compromise of Google's or
+Microsoft's script, or of how it is delivered.
+
+**The options that were on the table.**
+
+1. **A separate origin for the app.** The only complete fix.
+2. **No third-party scripts on a shared origin:** drop GA4 and Clarity, perhaps for Cloudflare Web Analytics.
+3. **Accept the risk** with both consent-gated.
+
+**Decided (2026-11-29): option 1, built.** GA4 and Clarity stay on `doomscroller-studio.pages.dev`. The app moved to
+`doomscroller-app.pages.dev`, a second free Pages project that serves nothing but the app, and the marketing project
+lost its binding to it. Cookies are host-only, so the marketing site's scripts can neither read the app's cookies nor
+make credentialed same-origin calls to it.
+
+**Left for later.** A domain of your own, with the app on `app.<domain>` (a custom domain on the `doomscroller-app`
+project) and the site on the apex, keeps the same separation. It also lets Google verify the brand (logo on the consent
+screen, `docs/saas/google-sign-in.md`). Changing the app's address then means `edge-app/app-origin.json`, `.env.saas`,
+the Google client and the BMC webhook.
+
 ## Day to day
 
-- **Updating the app.** When a change touches `saas/web/static` (CSS, JS, images), keep the app stopped from the
-  moment the new files land until Pages has them:
-
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File edge-app\scripts\studio-autostart.ps1 stop
-  git pull
-  powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1
-  powershell -ExecutionPolicy Bypass -File edge-app\scripts\studio-autostart.ps1 start
-  ```
-
-  Pages serves `/static/*` from the export with a one-year immutable cache, keyed by the `?v=<hash>` the app prints.
-  The app hashes the file on disk each time it renders a page, so a running app prints the new hash the moment
-  `git pull` changes the file, before any restart. If Pages did not yet have the new file, browsers would cache the
-  old one under the new address for a year. Visitors see the offline page for the minute or two this takes. A
-  Python-only change needs only `git pull` and `studio-autostart.ps1 restart`.
+- **Updating the app:** `git pull`, then `studio-autostart.ps1 restart`. The app serves its own CSS and JS, so there is
+  no site deploy to keep in step.
+- **Updating the marketing site:** `scripts\deploy_site.ps1`.
 - **Updating the Worker:** `cd edge-app; npm test; npx wrangler deploy`.
-- **Logs:** app `logs\saas_serve.log`. Worker `cd edge-app; npx wrangler tail`. Pages Functions
-  `cd edge; npx wrangler pages deployment tail --project-name doomscroller-studio`.
-- **Taking the studio down:** `studio-autostart.ps1 stop`, which also keeps the watchdog and reboots from starting it,
+- **Updating the app's Pages project** (only when `edge-app/pages/` or the code it imports changes):
+  `cd edge-app\pages; npx wrangler pages deploy public --project-name doomscroller-app --branch main`.
+- **Logs:** app `logs\saas_serve.log`. Worker `cd edge-app; npx wrangler tail`. The app origin's Function
+  `npx wrangler pages deployment tail --project-name doomscroller-app`. The marketing site's Functions
+  `npx wrangler pages deployment tail --project-name doomscroller-studio`.
+- **Taking the studio down:** `studio-autostart.ps1 stop`, which also keeps the watchdog and reboots from starting it
   until `studio-autostart.ps1 start`. Visitors get the offline page and BMC still queues.
 - **Rotating `EDGE_SECRET` or `RELAY_TOKEN`:** change `.env.saas`, run `npx wrangler secret bulk <file>` in
   `edge-app\`, then `studio-autostart.ps1 restart`. In between, requests get 403 `edge_only`; nothing is lost.
@@ -349,92 +446,114 @@ exported only with `--previews`, only to `/preview/d/` in a scratch folder (neve
 
 Once that change is merged, going live with D is a normal site deploy:
 
-1. `powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1`. It exports the home page and D's media and
-   deploys. App paths are unaffected.
+1. `powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1`. The export points every link into the app
+   (sign in, start free, the Google button) at the app origin from `edge-app/app-origin.json`.
 2. Verify: `curl.exe -s https://doomscroller-studio.pages.dev/ | findstr /c:"/static/js/d/main.js"` prints a line.
    `curl.exe -s -o NUL -w "%{http_code}\n" https://doomscroller-studio.pages.dev/static/media/d/film.json` prints 200.
-   Load the page on a phone and join the waitlist from it.
-3. Roll back: the dashboard rollback in step 8.
-
-D's media are static files, so they are free and do not run Functions.
+   Load the page on a phone, join the waitlist from it, and follow its sign-in link to the app origin.
+3. Roll back: the dashboard rollback in step 11.
 
 ## Moving from the workers.dev beta
 
-Use this order only if `doomscroller-app` is already deployed on `*.workers.dev`, with the laptop and BMC pointing at
-it. The tunnel, VPC service, relay database and secrets already exist, so **skip steps 2, 4, 5 and 6**. Keep the
-`service_id` and `database_id` that `setup.ps1` wrote into `edge-app\wrangler.toml`: item 5 below redeploys with
-them. The binding works whether workers.dev is on or off, so the old address is switched off last:
+Use this only if `doomscroller-app` is already deployed on `*.workers.dev`, with the laptop and BMC pointing at it.
+The tunnel, VPC service, relay database and secrets already exist, so **skip steps 2, 4, 5 and 6**. Keep the
+`service_id` and `database_id` that `setup.ps1` wrote into `edge-app\wrangler.toml`: item 6 below redeploys with them.
+The new app origin works whether workers.dev is on or off, so the old address is switched off last:
 
 1. **Tools and the boot task.** Do step 1. In step 3, install the start-at-boot task, but leave `SAAS_PUBLIC_URL` and
    `SAAS_BMC_RELAY_URL` on the workers.dev address for now. The app is in edge mode already.
-2. **Pages.** Do step 8 with the Worker as it is now. Until the next item, sign-in through pages.dev is refused
+2. **App origin.** Do step 8 with the Worker as it is now. Until the next item, sign-in on the app origin is refused
    `bad_origin`. The workers.dev beta keeps working.
-3. **Laptop.** In `.env.saas`, set `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` to `https://doomscroller-studio.pages.dev`
-   (`setup.ps1` step 7 replaces them), then `studio-autostart.ps1 restart`. From here sign-in through workers.dev
-   fails `bad_origin`, which is intended.
-4. **BMC.** Edit the webhook URL to `https://doomscroller-studio.pages.dev/webhooks/bmc`. The secret is unchanged.
-5. **Worker last.** `cd edge-app; npx wrangler deploy` from this branch (`workers_dev = false`, `preview_urls = false`).
+3. **Google.** Do step 9's console changes (not yet its browser check).
+4. **Laptop.** In `.env.saas`, set `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` to `https://doomscroller-app.pages.dev`
+   (`setup.ps1` step 7 replaces them), then `studio-autostart.ps1 restart`. Now do step 9's browser check. From here
+   sign-in through workers.dev fails `bad_origin`, which is intended.
+5. **BMC.** Edit the webhook URL to `https://doomscroller-app.pages.dev/webhooks/bmc`. The secret is unchanged.
+6. **Worker last.** `cd edge-app; npx wrangler deploy` from this branch (`workers_dev = false`, `preview_urls = false`).
    The workers.dev address stops answering with the app.
-6. Do steps 9 and 11.
+7. Do steps 10, 11 and 13.
 
-**Verify:** step 8's checks, then a BMC test event (step 10). **Roll back:** reverse the order. Set
-`workers_dev = true` and deploy the Worker, put the BMC URL and `.env.saas` back, then roll back Pages.
+**Verify:** step 8's checks, then a BMC test event (step 12). **Roll back:** reverse the order. Set
+`workers_dev = true` and deploy the Worker, put the BMC URL and `.env.saas` back, then roll back the Pages projects.
 
 ## Rollback, all in one place
 
 | What | Undo |
 |---|---|
-| Pages deploy (the public routing) | dashboard → Deployments → previous → **Rollback to this deployment** (step 8) |
-| Worker | `npx wrangler rollback`, or `npx wrangler delete` (app paths then show the offline page) |
+| Marketing deploy | `doomscroller-studio` → Deployments → previous → **Rollback to this deployment** (step 11) |
+| App origin | `doomscroller-app` → Deployments → previous → **Rollback to this deployment**, or `npx wrangler pages project delete doomscroller-app` (step 8) |
+| Worker | `npx wrangler rollback`, or `npx wrangler delete` (the app origin then shows the offline page) |
 | Laptop edge mode | delete `SAAS_TRUST_PROXY=edge`, `studio-autostart.ps1 restart` |
 | Start at boot | `studio-autostart.ps1 uninstall` |
 | Tunnel | `cloudflared.exe service uninstall` (Administrator), delete the tunnel in the dashboard |
 | VPC service | `npx wrangler vpc service delete <SERVICE_ID>` |
 | Relay database | `npx wrangler d1 delete doomscroller-relay` |
+| Google client | leave the entries; remove ones for hosts that no longer serve the app |
 | BMC webhook | edit its URL back, or disable it |
-| Access paths | put `admin` / `admin/*` back |
+| Access paths | remove the paths step 10 added |
 
 ## Troubleshooting
 
 | You see | Cause | Do |
 |---|---|---|
-| `/api/me` → 400 `bad_client` | The visitor's `CF-Connecting-IP` did not reach the Worker across the Pages → Worker binding. Cloudflare's docs do not say whether it does, and local tests cannot show it. | Roll back Pages (step 8) and report it. The fix is a code change: the Pages hop would pass the IP in its own header, which is safe only because the Worker has no public URL. |
+| `/api/me` on the app origin → 400 `bad_client` | The visitor's `CF-Connecting-IP` did not reach the Worker across the Pages → Worker binding. Cloudflare's docs do not say whether it does, and local tests cannot show it. | Roll back step 8 and report it. The fix is a code change: the Pages hop would pass the IP in its own header, which is safe only because the Worker has no public URL. |
 | Offline page while the app runs | tunnel or VPC service | `cd edge-app; npx wrangler tail` shows `studio unreachable: <reason>`. The reasons are on the Workers VPC troubleshooting page. Also see step 5's `--hostname` note. |
-| "Something went wrong on our side" on every app page | the Worker crashed, or the binding names a Worker that does not exist | `cd edge; npx wrangler pages deployment tail --project-name doomscroller-studio` shows `app worker call failed` or `APP service binding ... missing`. Check step 7. |
+| "Something went wrong on our side" on every app page | the Worker crashed, or the binding names a Worker that does not exist | `npx wrangler pages deployment tail --project-name doomscroller-app` shows `app worker call failed` or `APP service binding ... missing`. Check step 7. |
 | 403 `edge_only` | `EDGE_SECRET` on the Worker differs from `SAAS_EDGE_SECRET` | step 7 secrets file, then `studio-autostart.ps1 restart` |
 | 403 `bad_client_ip` | the laptop clock is more than 2 minutes off | turn Windows time sync on |
-| 403 `bad_origin` on sign-in or a form | `SAAS_PUBLIC_URL` is not exactly `https://doomscroller-studio.pages.dev` | step 3 |
-| Google says `redirect_uri_mismatch` | the OAuth client lacks `https://doomscroller-studio.pages.dev/auth/google/callback` | Google Cloud console → the OAuth client → Authorized redirect URIs |
-| App pages unstyled or a JS 404 | the Pages deploy is older than the app's static files | `scripts\deploy_site.ps1` |
-| `/waitlist-admin` 404 | Pages is still on a deploy from before this change | step 8 |
+| 403 `bad_origin` on sign-in or a form | `SAAS_PUBLIC_URL` is not exactly `https://doomscroller-app.pages.dev` | step 3 |
+| Google says `redirect_uri_mismatch` | the OAuth client lacks `https://doomscroller-app.pages.dev/auth/google/callback`, or the change has not applied yet | step 9; wait a few minutes |
+| `/waitlist-admin/` 404 on the marketing site | it is still on a deploy from before this change | step 11 |
 | Cloudflare error 1027 | the free plan's daily request limit | see Budget |
 
 ## Budget (free plan)
 
-- **Requests.** Each app request runs one Pages Function, and that Function calls the Worker. Cloudflare's pricing
-  page says service-binding requests "do not incur additional request fees". It does not say whether they count
-  separately against the free plan's 100,000 requests a day, so plan for up to two per app request until the
-  dashboard's Workers metrics show otherwise. Static files, the app's CSS, JS and fonts included, are free and run no
-  Function (`_routes.json` excludes `/static/*`). So an app page costs fewer requests than it did through the
-  workers.dev beta. Each relay poll counts too: 2,880 a day at 30 s.
+- **Requests.** Every request to the app origin runs one Pages Function, and that Function calls the Worker. That
+  includes each CSS, JS, font and image file of an app page, because the app serves them itself, and each relay poll
+  (2,880 a day at 30 s). Cloudflare's pricing page says service-binding requests "do not incur additional request
+  fees". It does not say whether they count separately against the free plan's 100,000 requests a day, so plan for
+  two per app request until the dashboard's Workers metrics show otherwise. Repeat visits mostly get `304`s, which
+  still count. If the limit ever bites, the app's static files could be exported into the `doomscroller-app` project
+  instead, which serves them free, at the price of a deploy to keep in step with the app.
+- **The marketing site** is unchanged: static files are free, and each HTML page and waitlist call runs one Function.
 - **Request bodies:** 100 MB (hence `SAAS_MAX_UPLOAD_MB=95`). Response bodies stream with no limit.
 - **Workers VPC** is a beta, free on all plans while in beta. Details: `docs/saas/beta-edge.md`.
 
 ## What was tested before this runbook, and what only your account can show
 
-Tested locally on the real runtime (workerd through Miniflare: the Pages Functions bundle, the edge-app bundle and a
-stand-in or the real app). Covered: routing app vs static, the Google start-to-callback cookie round trip through
-both hops (with the real app too), header stripping and signing, streaming uploads and downloads, Range, manual
-redirects and every `Set-Cookie`, the offline page (laptop off, binding missing, Worker crash), BMC delivery while
-the laptop is off, CSRF with the pages.dev origin, and the unchanged waitlist suite under `wrangler pages dev`.
+Tested locally on the real runtime (workerd through Miniflare: each Pages project's Functions bundle, the Worker
+bundle, and a stand-in or the real app).
 
-Only your Cloudflare account can show: the tunnel, the VPC service, whether `CF-Connecting-IP` crosses the
-binding (step 8's first check), whether a `--ipv4 127.0.0.1` VPC service is accepted, whether `wrangler deploy`
-accepts a Worker with `workers_dev = false` and no routes (the dry run does), whether the Pages deploy accepts the
-`APP` binding, dashboard rollback for a direct-upload Pages project, and how binding calls count against the daily
-limit. The start-at-boot task was checked only as far as this machine allowed: the script parses, `status` runs,
-and the command line it registers was run once by hand, quoting and all. Installing it (S4U, at startup) and a
-reboot are yours.
+- **App origin** (`edge-app/test/pages.test.mjs`, `pages-e2e.test.mjs`):
+  - every path is proxied, static files included, with the app's own CSP and no analytics hosts;
+  - the Google start-to-callback cookie round trip through both hops, with the real app too;
+  - header stripping and signing, and Basic credentials dropped;
+  - streaming uploads and downloads, Range, manual redirects and every `Set-Cookie`;
+  - the offline page in three cases: laptop off, binding missing, Worker crash;
+  - BMC delivery while the laptop is off;
+  - CSRF with the app origin, and the app's static files revalidating (`no-cache`, ETag, `304`);
+  - the preview-host redirect, and that the one config value agrees with `pages/wrangler.toml`.
+- **Marketing origin** (`edge/test/site-routing.test.mjs`, `run.mjs`):
+  - no binding;
+  - app pages 302 to the app origin with path and query, and programs and writes get a 404 naming it;
+  - every FastAPI route is either recognised or the site's own;
+  - the waitlist and `/waitlist-admin/`, which challenges only under its own path;
+  - the export's links into the app (`tests/saas/test_export_app_links.py`).
+
+Only your Cloudflare account can show:
+
+- the tunnel and the VPC service, and whether a `--ipv4 127.0.0.1` VPC service is accepted;
+- whether `CF-Connecting-IP` crosses the binding (step 8's first check, and step 9's IP comparison);
+- whether `wrangler deploy` accepts a Worker with `workers_dev = false` and no routes (the dry run does);
+- whether a Pages project may be named like the Worker, and whether a Functions-only Pages deploy (no static files)
+  is accepted;
+- how Access treats encoded spellings of a path (step 11's list);
+- dashboard rollback for direct-upload Pages projects;
+- how binding calls count against the daily limit.
+
+The start-at-boot task was checked only as far as this machine allowed: the script parses, `status` runs, and the
+command line it registers (app piped through `rotate_log.py`) was run once by hand, quoting and all. Installing it
+(S4U, at startup) and a reboot are yours.
 
 ## Sources (read 2026-11-29)
 
@@ -442,13 +561,15 @@ reboot are yours.
   routing and `_routes.json` https://developers.cloudflare.com/pages/functions/routing/ ·
   middleware https://developers.cloudflare.com/pages/functions/middleware/ ·
   Wrangler config for Pages https://developers.cloudflare.com/pages/functions/wrangler-configuration/ ·
-  `_headers` does not apply to Functions https://developers.cloudflare.com/pages/configuration/headers/ ·
+  `_headers` (not applied to Functions; overlapping rules are joined) https://developers.cloudflare.com/pages/configuration/headers/ ·
   rollbacks https://developers.cloudflare.com/pages/configuration/rollbacks/
 - Service bindings https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/ ·
   pricing https://developers.cloudflare.com/workers/platform/pricing/ ·
   workers.dev https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ ·
   Version (preview) URLs https://developers.cloudflare.com/workers/configuration/previews/ ·
-  Wrangler configuration https://developers.cloudflare.com/workers/wrangler/configuration/
+  Wrangler configuration https://developers.cloudflare.com/workers/wrangler/configuration/ ·
+  a Worker may share a Pages project's name https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/
+- HTTP Basic credentials' protection space: RFC 7617 section 2.2.
 - Workers VPC, Tunnel, limits, BMC: the list in `docs/saas/beta-edge.md`.
 - The installed `wrangler 4.161.0`: `wrangler pages functions build --help`, `wrangler pages deployment --help`,
   `wrangler rollback --help`, `wrangler vpc service --help`.

@@ -1,6 +1,6 @@
-// The public address in front of the REAL product app: Pages Functions -> APP binding -> edge-app Worker ->
+// The app origin in front of the REAL product app: the app Pages project (pages/) -> APP binding -> this Worker ->
 // saas.main:app under uvicorn from the repo's .venv-saas, in edge mode (SAAS_TRUST_PROXY=edge) with
-// SAAS_PUBLIC_URL = https://doomscroller-studio.pages.dev, Google sign-in configured with a dummy client, and a
+// SAAS_PUBLIC_URL = https://doomscroller-app.pages.dev, Google sign-in configured with a dummy client, and a
 // throwaway SQLite file. Skipped when there is no .venv-saas at the repo root (CI builds one first).
 //
 // Google itself is never contacted: HTTPS_PROXY points at a closed port, so the app's code exchange fails at once
@@ -14,7 +14,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { EDGE_SECRET, PUBLIC, REPO, makeSite } from "./app-helpers.mjs";
+import { APP_ORIGIN as PUBLIC, EDGE_SECRET, REPO, makeAppSite } from "./pages-helpers.mjs";
 
 const PY = [join(REPO, ".venv-saas", "Scripts", "python.exe"), join(REPO, ".venv-saas", "bin", "python")].find(existsSync);
 const skip = PY ? false : "no .venv-saas in the repo";
@@ -58,7 +58,7 @@ before(async () => {
     }
   }
   // The production deadline (60 s): a refused connection to the dead proxy can take seconds on Windows.
-  ({ mf } = await makeSite({ laptopPort: port, appBindings: { UPSTREAM_HEADERS_TIMEOUT_MS: "60000" } }));
+  ({ mf } = await makeAppSite({ laptopPort: port, appBindings: { UPSTREAM_HEADERS_TIMEOUT_MS: "60000" } }));
 });
 
 after(async () => {
@@ -83,16 +83,31 @@ test("the raw app refuses anything that did not come through the edge", { skip }
   assert.equal((await res.json()).error, "edge_only");
 });
 
-test("through the public address the app accepts the signed visitor and renders its pages", { skip }, async () => {
+test("on the app origin the app accepts the signed visitor and renders its pages", { skip }, async () => {
   const me = await visit("/api/me", { headers: { "CF-Connecting-IP": "203.0.113.70" } });
   assert.equal(me.status, 401, logs); // signed in? no. Refused by the edge gate? also no (that would be 403)
   const login = await visit("/login", { headers: browser("203.0.113.70") });
   assert.equal(login.status, 200);
   assert.match(login.headers.get("content-type"), /text\/html/);
   const csp = login.headers.get("content-security-policy") || "";
-  assert.match(csp, /report-uri \/api\/t\/csp/); // the app's own CSP came through ...
-  assert.doesNotMatch(csp, /googletagmanager/);  // ... not replaced by the site's
-  await login.arrayBuffer();
+  assert.match(csp, /report-uri \/api\/t\/csp/); // the app's own CSP came through, and it allows no analytics host:
+  assert.doesNotMatch(csp, /googletagmanager|google-analytics|analytics\.google|clarity\.ms|c\.bing\.com/);
+  const html = await login.text();
+  assert.doesNotMatch(html, /googletagmanager|clarity\.ms/); // and the page loads no third-party analytics script
+});
+
+// The app's own static files come from the app, revalidating, so a page never runs against a stale module: the fix for
+// a module whose ?v= (the hash of its own file) stays the same while a module it imports changes.
+test("the app's static files come from the app itself, with no-cache and a validator", { skip }, async () => {
+  const js = await visit("/static/js/app-shell.js?v=0123456789", { headers: { "CF-Connecting-IP": "203.0.113.72" } });
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get("content-type"), /javascript/);
+  assert.equal(js.headers.get("cache-control"), "no-cache");
+  const etag = js.headers.get("etag");
+  assert.ok(etag, "a validator for the 304");
+  await js.arrayBuffer();
+  const again = await visit("/static/js/app-shell.js?v=0123456789", { headers: { "CF-Connecting-IP": "203.0.113.72", "If-None-Match": etag } });
+  assert.equal(again.status, 304);
 });
 
 test("forged X-DS-* headers through both hops never reach the app (it would answer 403 edge_headers)", { skip }, async () => {
@@ -106,7 +121,7 @@ test("Google sign-in: start sets g_state for /auth/google and sends the browser 
   assert.equal(res.status, 303, logs);
   const google = new URL(res.headers.get("location"));
   assert.equal(google.origin + google.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
-  assert.equal(google.searchParams.get("redirect_uri"), "https://doomscroller-studio.pages.dev/auth/google/callback");
+  assert.equal(google.searchParams.get("redirect_uri"), "https://doomscroller-app.pages.dev/auth/google/callback");
   const state = google.searchParams.get("state");
   const cookie = res.headers.getSetCookie().find((c) => c.startsWith("g_state="));
   assert.ok(cookie, res.headers.getSetCookie().join(" | "));

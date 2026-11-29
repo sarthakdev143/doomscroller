@@ -1,7 +1,7 @@
 // App proxy: every request the Worker does not own goes to the product app on the owner's laptop through
 // the Workers VPC service binding `STUDIO` (cloudflared tunnel -> 127.0.0.1:8700). Requests arrive from the
-// Pages project over its APP service binding with the visitor's own URL, headers (CF-Connecting-IP set by
-// Cloudflare's edge) and body; this file is the trust boundary that strips and signs.
+// app's Pages project (pages/) over its APP service binding with the visitor's own URL, headers (CF-Connecting-IP
+// set by Cloudflare's edge) and body; this file is the trust boundary that strips and signs.
 //
 // What the laptop expects (saas/auth/edge.py, SAAS_TRUST_PROXY=edge; docs/saas/CONTRACT.md "Edge trust"):
 //   X-DS-Edge-Auth:  EDGE_SECRET (= the laptop's SAAS_EDGE_SECRET)
@@ -35,11 +35,19 @@ const DROP = new Set(["host", "x-forwarded-for", "x-forwarded-proto", "x-forward
   "x-real-ip", "forwarded", "true-client-ip", "connection", "keep-alive", "proxy-connection", "te", "trailer",
   "upgrade", "proxy-authorization"]);
 
+// The app accepts only Bearer credentials (API keys, MCP). Anything else in Authorization is a credential meant for
+// someone else, such as a Basic password a browser keeps sending for a page that asked for one, and the app must
+// never receive it.
+function appCredential(value) {
+  return /^bearer\s/i.test(value.trim());
+}
+
 export function forwardHeaders(incoming) {
   const out = new Headers();
   for (const [name, value] of incoming) {
     const k = name.toLowerCase();
     if (k.startsWith("x-ds-") || k.startsWith("cf-") || DROP.has(k)) continue;
+    if (k === "authorization" && !appCredential(value)) continue;
     out.append(name, value);
   }
   return out;

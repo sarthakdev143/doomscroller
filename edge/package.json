@@ -2,7 +2,7 @@
   "name": "doomscroller-edge",
   "private": true,
   "version": "0.1.0",
-  "description": "Static site + waitlist backend on Cloudflare Pages Functions and D1 (free tier), and the public address of the product app (proxied to the edge-app Worker).",
+  "description": "Marketing site + waitlist backend on Cloudflare Pages Functions and D1 (free tier). The app has its own origin (edge-app/pages).",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -13,8 +13,8 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "gen:disposable": "node test/gen-disposable.mjs",
-    "test": "node test/run.mjs && npm run test:app",
-    "test:app": "node --test --test-concurrency=1 test/app-routing.test.mjs test/app-e2e.test.mjs"
+    "test": "node test/run.mjs && npm run test:site",
+    "test:site": "node --test --test-concurrency=1 test/site-routing.test.mjs"
   },
   "devDependencies": {
     "miniflare": "5.20261110.2-beta",

@@ -1,0 +1,21 @@
+# The app's public address: a Cloudflare Pages project whose only content is functions/_middleware.js, which hands
+# every request to the Worker `doomscroller-app` (../wrangler.toml) over a service binding.
+# Served at https://<name>.pages.dev. `name` must equal "pages_project" in ../app-origin.json, the one place the
+# app origin is set (a test checks); SAAS_PUBLIC_URL in .env.saas is that origin.
+# Run wrangler for this project from edge-app/pages/. Order and rollback: docs/saas/go-live.md.
+#
+# A Pages project and a Worker may share a name (they are different resources in "Workers & Pages":
+# https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/). If Cloudflare refuses this one,
+# change the name here and in ../app-origin.json, then follow docs/saas/go-live.md with the new origin.
+name = "doomscroller-app"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+
+[vars]
+BRAND_NAME = "doomscroller"                            # on the offline page shown when the Worker cannot be called
+SITE_URL = "https://doomscroller-studio.pages.dev"     # the marketing site, linked from that page
+
+# https://developers.cloudflare.com/pages/functions/bindings/#service-bindings
+[[services]]
+binding = "APP"
+service = "doomscroller-app"

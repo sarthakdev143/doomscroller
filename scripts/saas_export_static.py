@@ -17,6 +17,8 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   GA4_MEASUREMENT_ID       G-XXXXXXXXXX; Google Analytics 4, loaded only after the visitor accepts
   CLARITY_PROJECT_ID       Microsoft Clarity project id, loaded only after the visitor accepts
   SAAS_TURNSTILE_SITE_KEY  Cloudflare Turnstile widget on the waitlist forms
+  SAAS_APP_URL             the app's own origin, which links into the app (sign in, start, Google) name; default
+                           https://<pages_project>.pages.dev from edge-app/app-origin.json
 The owner's .env and .env.saas are not read: the build depends on these variables only.
 """
 from __future__ import annotations
@@ -77,6 +79,22 @@ PREVIEW_ONLY = re.compile(r"^media/d/")
 
 def app_only(rel: str) -> bool:
     return bool(APP_ONLY.match(rel))
+
+
+# The app is not on this site: it has its own origin (edge-app/pages/), set in one place, edge-app/app-origin.json.
+APP_ORIGIN_FILE = ROOT / "edge-app" / "app-origin.json"
+# A link into the app in a rendered page: href="/login", "/signup?...", "/app...", "/auth/...". Not "/apple-...".
+APP_LINK = re.compile(r'(\bhref=")(/(?:login|signup|app|auth)(?:[/?#][^"]*)?)(")')
+
+
+def default_app_url() -> str:
+    project = json.loads(APP_ORIGIN_FILE.read_text(encoding="utf-8"))["pages_project"]
+    return f"https://{project}.pages.dev"
+
+
+def app_links(html: str, app_url: str) -> str:
+    """Point the page's links into the app (sign in, start free, the Google button) at the app's origin."""
+    return APP_LINK.sub(lambda m: f"{m.group(1)}{app_url}{m.group(2)}{m.group(3)}", html)
 
 
 def is_placeholder_email(address: str) -> bool:
@@ -186,7 +204,7 @@ def _copy_static(src: Path, dst: Path, previews: bool = False) -> list[Path]:
 
 
 def export(out: Path, *, brand: str, public_url: str, support_email: str = "", ga4: str = "", clarity: str = "",
-           turnstile: str = "", previews: bool = False) -> list[Path]:
+           turnstile: str = "", previews: bool = False, app_url: str | None = None) -> list[Path]:
     """Write the site to `out` and return every file written. previews=True adds the landing directions."""
     if previews and Path(out).resolve() == DEFAULT_OUT.resolve():
         raise ValueError(f"previews are never written to {DEFAULT_OUT}; pass --out with a scratch folder")
@@ -196,6 +214,9 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
         raise ValueError("SAAS_BRAND_NAME is empty")
     if not re.match(r"^https?://[^\s/]+", public_url):
         raise ValueError(f"SAAS_PUBLIC_URL must be an absolute URL, got {public_url!r}")
+    app_url = (app_url or default_app_url()).strip().rstrip("/")
+    if not re.match(r"^https?://[^\s/\"]+$", app_url):
+        raise ValueError(f"SAAS_APP_URL must be an origin like https://doomscroller-app.pages.dev, got {app_url!r}")
     for value, pattern, name in ((ga4, GA4_ID, "GA4_MEASUREMENT_ID"), (clarity, CLARITY_ID, "CLARITY_PROJECT_ID"),
                                  (turnstile, TURNSTILE_KEY, "SAAS_TURNSTILE_SITE_KEY")):
         if value and not pattern.match(value):
@@ -232,7 +253,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
                 ctx.update(routes.legal_context(template[len("legal/"):-len(".html")]))
             target = out / file
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(env.get_template(template).render(ctx), encoding="utf-8", newline="\n")
+            target.write_text(app_links(env.get_template(template).render(ctx), app_url), encoding="utf-8", newline="\n")
             written.append(target)
     finally:
         env.globals.update(saved)
@@ -277,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
             ga4=os.environ.get("GA4_MEASUREMENT_ID", ""),
             clarity=os.environ.get("CLARITY_PROJECT_ID", ""),
             turnstile=os.environ.get("SAAS_TURNSTILE_SITE_KEY", ""),
+            app_url=os.environ.get("SAAS_APP_URL", "").strip() or None,
             previews=args.previews,
         )
     except ValueError as exc:
