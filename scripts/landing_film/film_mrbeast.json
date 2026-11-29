@@ -2606,7 +2606,7 @@
   }
  },
  "render": {
-  "mode": "stills",
+  "mode": "full",
   "draft": false,
   "draft_res": {
    "desk": "640x360",
@@ -2638,16 +2638,7 @@
   ],
   "chunk": 16,
   "compare_run": "46145120281",
-  "bracket": {
-   "frames": [
-    128,
-    159
-   ],
-   "emit_scale": [
-    0.6,
-    1.5
-   ]
-  }
+  "approved": "the owner approved the stills of run 46249920083 (emit 1.26, saturation 0.8) on 2026-11-29"
  },
  "look": {
   "emit_match": {
