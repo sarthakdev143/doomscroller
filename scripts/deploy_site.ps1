@@ -14,6 +14,10 @@ $env:SAAS_SUPPORT_EMAIL = "doomscroller.ops@proton.me"
 $env:SAAS_OPERATOR_NAME = "Sarthak Parulekar"
 $env:SAAS_OPERATOR_COUNTRY = "India"
 $env:SAAS_LEGAL_EFFECTIVE_DATE = "27 November 2026"
+# The home page is direction D (the MrBeast film), approved by the owner on 2026-11-29. "classic" brings back landing.html.
+$env:SAAS_LANDING = "d"
+# The app caps uploads at 95 MB behind Cloudflare (docs/saas/go-live.md step 3); the page quotes the same number.
+$env:SAAS_MAX_UPLOAD_MB = "95"
 # The app has its own origin, set in one place (edge-app\app-origin.json; docs/saas/go-live.md). The landing page's
 # API and MCP examples name it, and the export points every link into the app (sign in, start, Google) at it.
 $appProject = ([IO.File]::ReadAllText("$root\edge-app\app-origin.json") | ConvertFrom-Json).pages_project

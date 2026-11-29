@@ -544,19 +544,16 @@ the Google client and the BMC webhook.
 
 ## Switching the live page to direction D
 
-There is no switch yet. The export renders `landing.html` as the home page. Direction D (`redesign/d.html`) is
-exported only with `--previews`, only to `/preview/d/` in a scratch folder (never `edge/public`), and its media
-(`static/media/d/`, about 13 MB) is copied only with `--previews`. Making D the home page is a code change to
-`scripts/saas_export_static.py` and the templates, which is the main thread's decision.
+**Live since 2026-11-29.** `scripts/deploy_site.ps1` sets `SAAS_LANDING=d`, so every site deploy publishes direction D
+(the MrBeast film, its Shorts and the two extra screens) as the home page, with its media under `/static/media/d/`.
+The footage text comes from `static/media/d/film.json` and `shorts.json`; swapping footage is a data change.
 
-Once that change is merged, going live with D is a normal site deploy:
-
-1. `powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1`. The export points every link into the app
-   (sign in, start free, the Google button) at the app origin from `edge-app/app-origin.json`.
-2. Verify: `curl.exe -s https://doomscroller-studio.pages.dev/ | findstr /c:"/static/js/d/main.js"` prints a line.
-   `curl.exe -s -o NUL -w "%{http_code}\n" https://doomscroller-studio.pages.dev/static/media/d/film.json` prints 200.
-   Load the page on a phone, join the waitlist from it, and follow its sign-in link to the app origin.
-3. Roll back: the dashboard rollback in step 11.
+- Verify: `curl.exe -s https://doomscroller-studio.pages.dev/ | findstr /c:"/static/js/d/main.js"` prints a line, and
+  `/static/media/d/film.json` answers 200.
+- Back to the old page: set `$env:SAAS_LANDING = "classic"` in `deploy_site.ps1` and deploy, or use the dashboard
+  rollback in step 11.
+- Cloudflare Access (step 10) is not set up yet: the waitlist dashboard at `/waitlist-admin/` is protected by its
+  Basic password only, as `/admin` was before. Every spelling in step 11's list answers 401, 404, or a redirect.
 
 ## Moving from the workers.dev beta
 
