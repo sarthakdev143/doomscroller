@@ -200,10 +200,14 @@ call the API as the signed-in user.
   unchanged: URL, headers, body stream and `redirect: "manual"`. The response comes back unchanged too: status, every
   `Set-Cookie`, the app's CSP and cache headers, and the streamed body. So the app's own CSS and JS come from the
   laptop with `Cache-Control: no-cache` and validators (`saas.main._RevalidatingStaticFiles`), never from an export.
-  On any other host (a preview deployment) requests 307 to the production origin. When the binding is missing or the
-  Worker throws, the Function serves the Worker's own offline page and JSON envelope (`edge_error` for a throw).
-  The marketing site's own pages are not the app's: GET/HEAD of `/`, `/pricing`, `/privacy`, `/terms`, `/refunds`,
-  `/cookies` and `/waitlist/thanks` get a 302 to the same path and query on the site, and `/api/waitlist*` a 404
+  On a preview or branch alias of that origin (`*.<origin host>`) requests 307 to it. On any other host the Function
+  fails closed with 503 `edge_misconfigured` and never forwards or redirects, because Pages silently suffixes a taken
+  project name and the configured origin would then be someone else's (go-live.md step 1 claims and checks the
+  name). When the binding is missing or the Worker throws, the Function serves the Worker's own offline page and JSON
+  envelope (`edge_error` for a throw).
+  The marketing site's own pages are not the app's: GET/HEAD of the pages in `saas/web/site_pages.json` (`/`,
+  `/pricing`, the legal pages, `/waitlist/thanks`; the one list, also read by `routes.MARKETING_PATHS` and checked
+  against the export's `PAGES`) get a 302 to the same path and query on the site, and `/api/waitlist*` a 404
   `moved` naming it, before the Worker is called. `SAAS_SITE_URL` (the site's origin) tells the app the same:
   `robots.txt` becomes `Disallow: /`, `/sitemap.xml` a 404, marketing pages it renders name the site as canonical,
   and `partials/header.html` / `partials/footer.html` link to the site (`saas.web.routes._base_context`). Unset,

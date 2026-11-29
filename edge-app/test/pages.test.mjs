@@ -170,6 +170,34 @@ describe("the app origin proxies the app's paths", () => {
     const res = await pages.fetch("https://3f2a91c4.doomscroller-app.pages.dev/auth/google/start?next=%2Fapp", { headers: BROWSER, redirect: "manual" });
     assert.equal(res.status, 307);
     assert.equal(res.headers.get("location"), `${PUBLIC}/auth/google/start?next=%2Fapp`);
+    const branch = await pages.fetch("https://main.doomscroller-app.pages.dev/api/v1/jobs", { method: "POST", body: "{}", redirect: "manual" });
+    assert.equal(branch.status, 307); // a branch alias of our own project
+    assert.equal(branch.headers.get("location"), `${PUBLIC}/api/v1/jobs`);
+    assert.equal(laptop.requests.length, 0);
+  });
+
+  // Pages gives a project a suffixed subdomain when its name is taken. Then the configured origin is someone else's,
+  // and a redirect there would hand them our visitors' requests: every other host fails closed instead.
+  test("on any host that is not the app origin or one of its previews, nothing is forwarded or redirected", async () => {
+    laptop.requests.length = 0;
+    const pages = await site("app-pages");
+    for (const host of ["doomscroller-app-epy.pages.dev", "evildoomscroller-app.pages.dev", "doomscroller-app.pages.dev.evil.example",
+      "example.com"]) {
+      const page = await pages.fetch(`https://${host}/login`, { headers: BROWSER, redirect: "manual" });
+      assert.equal(page.status, 503, host);
+      assert.equal(page.headers.get("location"), null, host);
+      assert.equal(page.headers.get("retry-after"), null, host);
+      const html = await page.text();
+      assert.match(html, /This address is not set up/);
+      assert.doesNotMatch(html, /http-equiv="refresh"/);
+      const api = await pages.fetch(`https://${host}/api/v1/jobs`, { method: "POST", body: '{"url":"x"}', headers: BROWSER, redirect: "manual" });
+      assert.equal(api.status, 503, host);
+      assert.equal(api.headers.get("location"), null, host);
+      assert.equal((await api.json()).error, "edge_misconfigured");
+      const home = await pages.fetch(`https://${host}/`, { headers: BROWSER, redirect: "manual" });
+      assert.equal(home.headers.get("location"), null, `${host}: not even the site's pages are redirected`);
+      await home.arrayBuffer();
+    }
     assert.equal(laptop.requests.length, 0);
   });
 });

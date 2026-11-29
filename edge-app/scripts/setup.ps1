@@ -86,6 +86,26 @@ function Invoke-Captured([string]$Exe, [string[]]$Arguments) {
   return $out
 }
 
+# Pages gives a project a suffixed subdomain (<name>-xyz.pages.dev) when its name is taken, without failing. Then
+# https://<name>.pages.dev, which everything else is configured with, belongs to someone else. So the address the
+# project really got is read back, and nothing goes on unless it is exactly the configured one.
+function Assert-AppHost {
+  $out = Invoke-Captured "npx" @("wrangler", "pages", "project", "list", "--json")
+  $m = [regex]::Match($out, "(?s)\[\s*(\{.*\})?\s*\]")
+  if (-not $m.Success) { throw "Could not read 'wrangler pages project list --json'." }
+  $list = $m.Value | ConvertFrom-Json  # assigned first: Windows PowerShell passes a parsed array down a pipe as one object
+  $project = $list | Where-Object { $_."Project Name" -eq $AppProject } | Select-Object -First 1
+  if (-not $project) { throw "This account has no Pages project named $AppProject yet: run step 1's create command." }
+  $domains = @(("" + $project."Project Domains") -split ",\s*" | Where-Object { $_ })
+  if ($domains -notcontains "$AppProject.pages.dev") {
+    throw ("Cloudflare gave the project '$AppProject' the address $($domains -join ', '), not $AppProject.pages.dev: " +
+      "that name is taken by someone else. Stop here. Delete the project (npx wrangler pages project delete $AppProject), " +
+      "pick another name in edge-app\app-origin.json and edge-app\pages\wrangler.toml, and run this script again. " +
+      "Going on would point SAAS_PUBLIC_URL, Google sign-in, BMC and the marketing site at a stranger's host.")
+  }
+  Write-Host "   $AppProject.pages.dev is this account's project." -ForegroundColor Green
+}
+
 function Get-TomlId([string]$Key) {
   $m = [regex]::Match([IO.File]::ReadAllText($Toml), "(?m)^\s*$Key\s*=\s*""([^""]*)""")
   if ($m.Success) { return $m.Groups[1].Value }
@@ -163,6 +183,13 @@ if (Confirm-Run "npm install") { Invoke-Native "npm" @("install", "--no-audit", 
 if (Confirm-Run "npm test") { Invoke-Native "npm" @("test") }
 if (Confirm-Run "npx wrangler login") { Invoke-Native "npx" @("wrangler", "login") }
 if (Confirm-Run "npx wrangler whoami") { Invoke-Native "npx" @("wrangler", "whoami") }
+
+# ---- 1b. claim the app's address ---------------------------------------------------------------------
+Write-Step "1b" "Claim the app's address ($Public)" "Creates the empty Pages project '$AppProject' (name from edge-app\app-origin.json), which reserves $Public before anyone else can take it, then reads back the address Cloudflare really assigned. Nothing later in this script runs until that address is exactly $Public."
+if (Confirm-Run "npx wrangler pages project create $AppProject --production-branch main   (in edge-app\pages)") {
+  Invoke-Native "npx" @("wrangler", "pages", "project", "create", $AppProject, "--production-branch", "main") (Join-Path $EdgeApp "pages")
+}
+if (-not $ShowOnly) { Assert-AppHost } else { Write-Host "   > npx wrangler pages project list --json   (must list $AppProject.pages.dev for $AppProject)" -ForegroundColor Yellow }
 
 # ---- 2. laptop secrets ---------------------------------------------------------------------------
 Write-Step "2" "Shared secrets" "Generates SAAS_EDGE_SECRET (the Worker signs every request with it) and SAAS_BMC_RELAY_TOKEN (the laptop's key to the relay), 64 random hex characters each, and appends them to $EnvName unless already set. Step 6 uploads the same values to the Worker."
@@ -242,10 +269,8 @@ if (Confirm-Run "set the five settings in $EnvName") {
 }
 
 # ---- 8. the app's Pages project ------------------------------------------------------------------------
-Write-Step "8" "Create and deploy the app's Pages project ($AppProject)" "Creates the Pages project '$AppProject' (name from edge-app\app-origin.json) and deploys edge-app\pages: one Function that hands every request on $Public to the Worker over its APP binding. No files, no third-party scripts. If Cloudflare refuses the name, change it in edge-app\app-origin.json and edge-app\pages\wrangler.toml and run this script again."
-if (Confirm-Run "npx wrangler pages project create $AppProject --production-branch main   (in edge-app\pages)") {
-  Invoke-Native "npx" @("wrangler", "pages", "project", "create", $AppProject, "--production-branch", "main") (Join-Path $EdgeApp "pages")
-}
+Write-Step "8" "Deploy the app's Pages project ($AppProject)" "Checks again that the project claimed in step 1b answers at $Public, then deploys edge-app\pages: one Function that hands every request on $Public to the Worker over its APP binding. No files, no third-party scripts."
+if (-not $ShowOnly) { Assert-AppHost }
 if (Confirm-Run "npx wrangler pages deploy public --project-name $AppProject --branch main   (in edge-app\pages)") {
   Invoke-Native "npx" @("wrangler", "pages", "deploy", "public", "--project-name", $AppProject, "--branch", "main") (Join-Path $EdgeApp "pages")
 }

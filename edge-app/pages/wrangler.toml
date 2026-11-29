@@ -4,6 +4,9 @@
 # app origin is set (a test checks); SAAS_PUBLIC_URL in .env.saas is that origin.
 # Run wrangler for this project from edge-app/pages/. Order and rollback: docs/saas/go-live.md.
 #
+# Claim it first (docs/saas/go-live.md step 1): when a name is taken, `pages project create` quietly assigns
+# <name>-xyz.pages.dev instead, and the configured origin is then someone else's. The Function refuses to serve or
+# redirect on any host but the configured one and its previews.
 # It is the Worker's name too. Cloudflare's migration guide lets a Worker take an existing Pages project's name
 # (https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/); the reverse is not documented. If
 # Cloudflare refuses this one, change the name here and in ../app-origin.json, then follow docs/saas/go-live.md with

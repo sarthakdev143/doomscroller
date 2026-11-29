@@ -51,25 +51,53 @@ Already running the old workers.dev beta Worker? Follow
 
 ---
 
-## Step 1. Tools and sign-in
+## Step 1. Tools, sign-in, and claim the app's address
 
-**Does:** installs the pinned wrangler for both folders, then signs it in to the Cloudflare account that owns
-`doomscroller-studio`. Nothing changes on Cloudflare.
+**Does:** installs the pinned wrangler for both folders and signs it in to the Cloudflare account that owns
+`doomscroller-studio`. Then it creates the empty Pages project `doomscroller-app`, which reserves
+`doomscroller-app.pages.dev` for you, and checks that this is the address you got. **Do this first.** This repo is
+public, so anyone can read the name and take it. Claiming it before anything else is configured with it leaves
+nobody that chance.
 
 ```powershell
 cd edge-app
 npm ci
 npx wrangler login       # browser, once
 npx wrangler whoami
-cd ..\edge
+cd pages                 # edge-app\pages
+npx wrangler pages project create doomscroller-app --production-branch main
+npx wrangler pages project list --json
+cd ..\..\edge
 npm ci
 cd ..
 ```
 
+**The check that must pass.** When a name is taken, `pages project create` does not fail: it quietly gives your
+project a suffixed address (this repo's site once became `doomscroller-epy.pages.dev` that way). In the `list --json`
+output, the entry whose `"Project Name"` is `doomscroller-app` must have `doomscroller-app.pages.dev` in its
+`"Project Domains"`, exactly. The create command's own "It will be available at https://..." line should say the same.
+
+- **It matches:** go on to step 2.
+- **It does not** (for example `doomscroller-app-xyz.pages.dev`): **stop.** Everything below would point at
+  `doomscroller-app.pages.dev`: `SAAS_PUBLIC_URL`, the Google sign-in client, the BMC webhook, the marketing site's
+  redirects. That host would be someone else's. Delete the project
+  (`npx wrangler pages project delete doomscroller-app`), pick another name and put it in both
+  `edge-app\app-origin.json` and `edge-app\pages\wrangler.toml` (a test checks they agree), then run this step
+  again. Use `https://<name>.pages.dev` wherever this runbook says `doomscroller-app.pages.dev`.
+
+Even if this check is skipped, the app's project refuses to serve or redirect on any host but the configured one and
+its own previews; it shows "This address is not set up" instead. Steps 3, 9 and 12, which give the address to the
+app, Google and BMC, come only after this check.
+
+`edge-app\scripts\setup.ps1` runs the same check (its step 1b) and stops on a mismatch.
+
 The local test suites (`npm test` in each folder) run on GitHub Actions for every push. On a laptop short of memory,
 skip them and check that the branch's CI run is green. The dry run in step 7 is the check that has to pass here.
 
-**Verify:** `whoami` names the account that has the Pages project `doomscroller-studio`.
+**Verify:** `whoami` names the account that has the Pages project `doomscroller-studio`, and the address check above
+passed.
+
+**Roll back:** `npx wrangler pages project delete doomscroller-app` (from `edge-app\pages`) releases the name.
 
 ## Step 2. Shared secrets
 
@@ -238,24 +266,22 @@ Remove-Item $env:TEMP\edge-secrets.json
 **Roll back:** `npx wrangler rollback` returns to the previous version. `npx wrangler delete` removes the Worker; the
 app origin then shows the offline page.
 
-## Step 8. Create and deploy the app's Pages project
+## Step 8. Deploy the app's Pages project
 
-**Does:** creates the Pages project `doomscroller-app` and deploys its one Function, which hands every request on
-the app origin to the Worker. It serves no files of its own: the app's CSS and JS come from the laptop, with
-`Cache-Control: no-cache` and validators, so a page and the modules it loads always belong to the running app.
+**Does:** deploys the project claimed in step 1: its one Function hands every request on the app origin to the
+Worker. It serves no files of its own: the app's CSS and JS come from the laptop, with `Cache-Control: no-cache` and
+validators, so a page and the modules it loads always belong to the running app.
 
 ```powershell
 cd pages                                                    # edge-app\pages
-npx wrangler pages project create doomscroller-app --production-branch main
+npx wrangler pages project list --json                      # once more: doomscroller-app -> doomscroller-app.pages.dev
 npx wrangler pages deploy public --project-name doomscroller-app --branch main
 cd ..\..
 ```
 
-The Pages project gets the Worker's name. Cloudflare's migration guide lets a Worker take an existing Pages project's
-name, so the two should coexist, but creating a Pages project named like an existing Worker is not documented either
-way. If Cloudflare refuses `doomscroller-app` (or the name is taken), pick another name and set it in both
-`edge-app\app-origin.json` and `edge-app\pages\wrangler.toml` (a test checks they agree). Then use
-`https://<name>.pages.dev` wherever this runbook says `doomscroller-app.pages.dev`.
+The Pages project shares the Worker's name. Cloudflare's migration guide lets a Worker take an existing Pages
+project's name, so the two should coexist, but the order used here is not documented either way. If step 7's Worker
+deploy refuses the name, rename the Worker in `edge-app\wrangler.toml` and `service` in `edge-app\pages\wrangler.toml`.
 
 **Verify**, in this order. The first check is the one the local tests could not show:
 
@@ -444,6 +470,36 @@ own that is not the live one. **Decided (2026-11-29) and built:**
   search engines index only the marketing site. Any marketing page the app still renders names the site as its
   canonical URL, and the site header and footer on the app's sign-in pages link to the site.
 
+### The waitlist dashboard shares its origin with the analytics: open
+
+`/waitlist-admin/` (every email on the waitlist, and its CSV export) is on `doomscroller-studio.pages.dev`, the origin
+that loads GA4 and Clarity after consent. A compromised analytics script running on a marketing page in **your**
+browser could `fetch("/waitlist-admin/export.csv")`. Same-origin requests carry your Cloudflare Access cookie and the
+Basic credentials the browser keeps for that directory, so it would get the whole list. Visitors' browsers hold
+neither, so this is about the owner's own browser.
+
+**Options.**
+
+1. **Move the dashboard behind the app origin.** The app's Pages project would bind the waitlist's D1 database and
+   serve `/waitlist-admin/` itself, before the proxy, with the same handler. The origin that runs third-party
+   scripts would then hold no admin page.
+2. **Keep it, and open it only in a browser profile that has declined the cookie banner.** GA4 and Clarity load only
+   after consent, so in that profile no third-party script ever runs on the marketing origin. This costs nothing
+   today.
+3. **Accept it as is.**
+
+**Recommendation: option 2 now, option 1 before the waitlist grows past a few hundred people.** Option 2 closes the
+path at once. Option 1 removes it for good, and it is small: one Function and one D1 binding in `edge-app/pages`,
+with the handler unchanged. Not built.
+
+### `robots.txt` on the app origin: a trade-off kept on purpose
+
+With `SAAS_SITE_URL` set, the app origin's `robots.txt` is `Disallow: /`. Crawlers that obey it never fetch the app's
+pages, so they never see those pages' `noindex`. A page linked from elsewhere can then still be listed as a bare URL,
+without its content. That is kept: everything worth indexing is on the marketing site, the app's pages are sign-in
+and account screens, and a crawler fetching them would cost requests from the free daily limit. To have such URLs
+dropped from results instead, the app would allow crawling and rely on `noindex` alone.
+
 ### Later: your own domain
 
 **Left for later.** A domain of your own, with the app on `app.<domain>` (a custom domain on the `doomscroller-app`
@@ -534,6 +590,7 @@ The new app origin works whether workers.dev is on or off, so the old address is
 | 403 `bad_origin` on sign-in or a form | `SAAS_PUBLIC_URL` is not exactly `https://doomscroller-app.pages.dev` | step 3 |
 | Google says `redirect_uri_mismatch` | the OAuth client lacks `https://doomscroller-app.pages.dev/auth/google/callback`, or the change has not applied yet | step 9; wait a few minutes |
 | `/waitlist-admin/` 404 on the marketing site | it is still on a deploy from before this change | step 11 |
+| "This address is not set up" (503) on the app origin | the app's project answers on a host that is not the one in `edge-app/app-origin.json` (the name was suffixed, or a custom domain was added) | step 1's check; for a custom domain, give `app-origin.json` that origin first |
 | Cloudflare error 1027 | the free plan's daily request limit | see Budget |
 
 ## Budget (free plan)
@@ -565,7 +622,10 @@ bundle, and a stand-in or the real app).
   - the offline page in three cases: laptop off, binding missing, Worker crash;
   - BMC delivery while the laptop is off;
   - CSRF with the app origin, and the app's static files revalidating (`no-cache`, ETag, `304`);
-  - the preview-host redirect, and that the one config value agrees with `pages/wrangler.toml`.
+  - the preview and branch-alias redirect, and that any other host (a suffixed `doomscroller-app-xyz.pages.dev`,
+    a look-alike, a custom domain) gets "This address is not set up" with nothing forwarded or redirected;
+  - that the one config value agrees with `pages/wrangler.toml`, and that the four lists of the site's pages
+    agree (`saas/web/site_pages.json`, `tests/saas/test_web_site_url.py`);
 - **Marketing origin** (`edge/test/site-routing.test.mjs`, `run.mjs`):
   - no binding;
   - app pages 302 to the app origin with path and query, and programs and writes get a 404 naming it;

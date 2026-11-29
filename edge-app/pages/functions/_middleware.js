@@ -20,8 +20,11 @@
 // * /static/* is the app's too: the laptop serves it with Cache-Control: no-cache and validators, so a page and the
 //   modules it imports are always the running app's own (no export, no deploy to keep in step).
 // * The Worker unreachable (binding missing, not deployed, a thrown error): the Worker's own branded offline page.
-// * Any other host (a preview deployment, <hash>.<name>.pages.dev) is redirected to the production origin, because
-//   the app's sign-in, cookies and CSRF origin are tied to SAAS_PUBLIC_URL.
+// * A preview deployment or branch alias of the configured origin (<hash>.<name>.pages.dev) is redirected to it,
+//   because the app's sign-in, cookies and CSRF origin are tied to SAAS_PUBLIC_URL.
+// * Any other host fails closed: nothing is forwarded and nothing is redirected. Pages gives a project a suffixed
+//   subdomain when its name is taken (<name>-xyz.pages.dev), and then the configured origin belongs to a stranger: a
+//   307 there would hand them our visitors' requests, bodies included. go-live.md step 1 claims the name and checks it.
 
 import { unavailable } from "../../src/pages.js";
 import { routePath } from "../../src/paths.js";
@@ -75,11 +78,15 @@ export async function onRequest(context) {
   const path = routePath(url.pathname);
 
   if (url.host !== ORIGIN.host) {
-    // 307 keeps the method; nothing is cached, because a preview address is temporary.
-    return new Response(null, {
-      status: 307,
-      headers: { Location: `${ORIGIN.origin}${url.pathname}${url.search}`, "Cache-Control": "no-store" },
-    });
+    if (url.host.endsWith(`.${ORIGIN.host}`)) {
+      // A preview or branch alias of our own project. 307 keeps the method; nothing is cached, a preview is temporary.
+      return new Response(null, {
+        status: 307,
+        headers: { Location: `${ORIGIN.origin}${url.pathname}${url.search}`, "Cache-Control": "no-store" },
+      });
+    }
+    console.error(`app project misconfigured: served on ${url.host}, but the app origin is ${ORIGIN.host} (edge-app/app-origin.json)`);
+    return unavailable(request, pageEnv(env), path, "misconfigured");
   }
   // The site's own pages work even when the Worker or the laptop does not.
   const site = sitePath(request, url, path, siteOrigin(env));

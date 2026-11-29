@@ -45,6 +45,15 @@ const COPY = {
     message: "Something went wrong on our side. Try again in a minute.",
     detail: "Your clips and credits are safe.",
   },
+  // The app's Pages project answering on a host that is not the configured app origin (edge-app/app-origin.json):
+  // never forwarded and never redirected, because the configured host might not be ours (docs/saas/go-live.md step 1).
+  misconfigured: {
+    code: "edge_misconfigured",
+    title: "This address is not set up",
+    message: "This address is not set up for the studio.",
+    detail: "Nothing was sent anywhere. If you run this studio, check its app origin.",
+    once: true,
+  },
 };
 
 function page(env, copy) {
@@ -56,8 +65,7 @@ function page(env, copy) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="30">
-<meta name="robots" content="noindex">
+${copy.once ? "" : '<meta http-equiv="refresh" content="30">\n'}<meta name="robots" content="noindex">
 <title>${escapeHtml(copy.title)} · ${brand}</title>
 <style>
 :root{color-scheme:dark light;--bg:#0b0b0d;--fg:#f2f2f0;--muted:#9a9a96;--accent:#d7ff3a}
@@ -87,11 +95,12 @@ ${link}
 `;
 }
 
-// kind: "offline" (the laptop is unreachable), "timeout" (no answer in time), "error" (a bug in the Worker).
+// kind: "offline" (the laptop is unreachable), "timeout" (no answer in time), "error" (a bug in the Worker),
+// "misconfigured" (the app's Pages project on a host that is not the configured app origin).
 export function unavailable(request, env, path, kind = "offline") {
   const copy = COPY[kind] || COPY.offline;
   const status = kind === "timeout" ? 504 : 503;
-  const common = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Retry-After": "60" };
+  const common = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex", ...(copy.once ? {} : { "Retry-After": "60" }) };
   if (wantsJson(request, path)) {
     const res = json(status, { error: copy.code, message: copy.message }, common);
     return request.method === "HEAD" ? new Response(null, res) : res;
