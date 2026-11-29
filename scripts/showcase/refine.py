@@ -201,8 +201,9 @@ def rerender(args, plan: dict, doc: dict) -> int:
         result = editor.rerender_clip(local, spec, out / m["clip"], cache_dir=folder / "cache")
         shutil.copy(local, out / local.name)
         thumb = result.get("thumbnail_path")
-        if thumb and Path(thumb).is_file():
-            shutil.copy(thumb, out / f"{Path(m['clip']).stem}.jpg")
+        poster = out / f"{Path(m['clip']).stem}.jpg"
+        if thumb and Path(thumb).is_file() and Path(thumb).resolve() != poster.resolve():
+            shutil.copy(thumb, poster)  # the editor writes it beside the clip, which is usually already here
         write_json(out / f"{Path(m['clip']).stem}_refine.json",
                    {"name": clip["name"], "run": clip["run"], "edits": spec["captions"]["edits"],
                     "duration_s": result["duration_s"], "why": clip.get("why", "")})

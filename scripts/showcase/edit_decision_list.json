@@ -364,7 +364,7 @@
       "join_fade_ms": 30,
       "dark_joins": false,
       "approved": true,
-      "on_push": "cut",
+      "on_push": "skip",
       "count": 4,
       "max_clip_seconds": 45,
       "broll": false,
@@ -386,7 +386,9 @@
       "stt": "deepgram",
       "stt_why": "Deepgram is the product's default speech-to-text; on this video Groq's Whisper turbo mis-heard words in three kept captions (refine evidence run 46255363549), Deepgram matched a second engine more often",
       "purpose": "a third clean Short for the landing page: the trooper stop is a self-contained story in clear speech. mrbeast_6c's working copy (and the film) are unchanged",
-      "run_history": []
+      "run_history": [
+        "run 46256088062 (2026-11-29): the cut, on push of 1817fe1; on_push skip afterwards so a fix-up push does not cut it again"
+      ]
     }
   }
 }
