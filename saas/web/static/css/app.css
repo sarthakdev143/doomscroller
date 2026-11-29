@@ -4307,12 +4307,50 @@ button.reel {
 }
 
 .price {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 8px 32px;
   padding: 26px 0;
   border-bottom: 1px solid var(--hair);
+  transition: padding 360ms var(--ease), background 360ms var(--ease);
+}
+
+.price:hover {
+  padding-left: 14px;
+  padding-right: 14px;
+  background: linear-gradient(90deg, var(--bg-1), transparent 85%);
+}
+
+/* the best price a minute: one caption-yellow tag, and a rule down its edge */
+.price__tag {
+  display: inline-block;
+  margin-left: 14px;
+  padding: 5px 8px;
+  background: var(--cap);
+  color: #111;
+  font: 700 11px / 1 var(--text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.price[data-best="true"]::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 18px;
+  bottom: 18px;
+  width: 1px;
+  background: var(--cap);
+  box-shadow: 0 0 12px var(--cap-glow);
+  opacity: 0;
+  transition: opacity 360ms var(--ease);
+}
+
+.price[data-best="true"]:hover::before {
+  opacity: 1;
 }
 
 .price__name {
@@ -4341,7 +4379,9 @@ button.reel {
 .price[data-current="true"] .price__name::after {
   content: "Your plan";
   margin-left: 14px;
-  color: var(--ink-3);
+  padding-left: 14px;
+  background: radial-gradient(circle at 3px 50%, var(--cap) 0 3px, transparent 3.5px);
+  color: var(--ink-2);
   font: 500 13px / 1 var(--text);
   vertical-align: middle;
 }

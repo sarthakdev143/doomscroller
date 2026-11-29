@@ -28,15 +28,15 @@ if str(ROOT) not in sys.path:
 # The real source the committed Shorts were cut from (film.json's "source"; docs/saas/landing-d-sources.md), used
 # with permission. Two jobs cut the same video with different options, as a customer re-running one would. The
 # thumbnail is the one a YouTube link really carries (yt-dlp's "thumbnail"), so the job pages show what they will
-# in production: a remote image, drawn with no referrer.
+# in production: a remote image, drawn with no referrer. The length is kept under the free plan's 10-minute cap.
 _MB = "6C-xmYnZ_Rc"
 _MB_TITLE = "Drive Around Earth In Lamborghini, Keep It!"
 _MB_THUMB = f"https://i.ytimg.com/vi/{_MB}/maxresdefault.jpg"
 SOURCES = [
     {"url": f"https://www.youtube.com/watch?v={_MB}", "title": _MB_TITLE, "thumbnail": _MB_THUMB,
-     "duration_s": 1110.0, "shorts": [0, 1], "tags": ["#lamborghini", "#challenge", "#roadtrip", "#mrbeast"]},
+     "duration_s": 596.0, "shorts": [0, 1], "tags": ["#lamborghini", "#challenge", "#roadtrip", "#mrbeast"]},
     {"url": f"https://youtu.be/{_MB}", "title": _MB_TITLE, "thumbnail": _MB_THUMB,
-     "duration_s": 1110.0, "shorts": [2], "tags": ["#lamborghini", "#police", "#roadtrip", "#mrbeast"]},
+     "duration_s": 596.0, "shorts": [2], "tags": ["#lamborghini", "#police", "#roadtrip", "#mrbeast"]},
 ]
 
 

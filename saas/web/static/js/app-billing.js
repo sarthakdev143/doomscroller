@@ -30,12 +30,13 @@ async function checkout(button, kind, slug, interval) {
 }
 
 /** A row of the price list: what you get, what it costs, what that comes to, the button. */
-function offer({ name, price, note, button, current, onBuy, track }) {
+function offer({ name, price, note, button, current, best, onBuy, track }) {
   const btn = el("button", { class: `btn ${current ? "btn--ghost" : "btn--accent"}`, type: "button", "data-track": track, disabled: current },
     el("span", { class: "spinner", "aria-hidden": "true" }), current ? "Your plan" : button);
   btn.addEventListener("click", () => onBuy(btn));
-  return el("div", { class: "price", "data-current": String(Boolean(current)) },
-    el("p", { class: "price__name", text: name }), price, el("p", { class: "price__note", text: note }), btn);
+  return el("div", { class: "price", "data-current": String(Boolean(current)), "data-best": best ? "true" : null },
+    el("p", { class: "price__name" }, name, best ? el("span", { class: "price__tag", text: "Best value" }) : null),
+    price, el("p", { class: "price__note", text: note }), btn);
 }
 
 /** "₹0.40 a minute", from the pack's own paise per credit. */
@@ -55,8 +56,12 @@ function renderCatalog() {
   const plans = $("[data-plans]");
   packs.textContent = "";
   plans.textContent = "";
+  // the pack with the lowest price a minute, when there is a clear one
+  const rates = (catalog.packs || []).map((p) => Number(p.per_credit_minor)).filter(Number.isFinite);
+  const lowest = rates.length > 1 ? Math.min(...rates) : NaN;
   (catalog.packs || []).forEach((p) => {
     packs.append(offer({
+      best: Number(p.per_credit_minor) === lowest && rates.filter((r) => r === lowest).length === 1,
       name: p.credits ? plural(p.credits, "minute", "minutes") : p.name,
       price: el("p", { class: "price__amount" }, p.price?.display || ""),
       note: [perMinute(p), p.description].filter(Boolean).join(". "),
