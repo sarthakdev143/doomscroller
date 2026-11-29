@@ -68,7 +68,7 @@ describe("the app origin is one config value", () => {
     assert.equal(/^name\s*=\s*"([^"]+)"/m.exec(toml)[1], APP_PAGES_PROJECT);
     assert.equal(CONFIGURED_ORIGIN, `https://${APP_PAGES_PROJECT}.pages.dev`);
     assert.equal(CONFIGURED_ORIGIN, APP_ORIGIN); // what these tests dispatch to
-    assert.match(toml, /\[\[services\]\]\s*\nbinding\s*=\s*"APP"\s*\nservice\s*=\s*"doomscroller-app"/);
+    assert.match(toml, /\[\[services\]\]\s*\nbinding\s*=\s*"APP"\s*\nservice\s*=\s*"doomscroller-app-edge"/);
     const routes = JSON.parse(readFileSync(join(REPO, "edge-app", "pages", "public", "_routes.json"), "utf8"));
     assert.deepEqual([routes.include, routes.exclude], [["/*"], []]); // every path runs the proxy, /static/* included
   });

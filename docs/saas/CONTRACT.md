@@ -228,7 +228,7 @@ call the API as the signed-in user.
   origin, so the landing page's API and MCP examples are real.
 
 **Edge Worker and BMC relay** (`edge-app/`, `saas/billing/bmc_relay.py`; details in docs/saas/beta-edge.md).
-The proxy above is a Worker (`doomscroller-app`) with no public URL (`workers_dev = false`, `preview_urls = false`).
+The proxy above is a Worker (`doomscroller-app-edge`; deliberately not the Pages project's name) with no public URL (`workers_dev = false`, `preview_urls = false`).
 Only the app's Pages project reaches it, and it reaches the laptop through a Workers VPC binding. It is the trust boundary:
 it drops client `X-DS-*`, `X-Forwarded-*`, `Forwarded`, `X-Real-IP`, `True-Client-IP` and `CF-*` headers, and any
 `Authorization` that is not `Bearer` (the app accepts nothing else), and signs the visitor's `CF-Connecting-IP`, as it arrives over the binding, in its canonical form

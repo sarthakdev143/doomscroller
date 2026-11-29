@@ -1,6 +1,8 @@
 # doomscroller edge Worker: app proxy over Workers VPC + Buy Me a Coffee relay on D1.
 # It has NO public URL. The app's own Pages project, pages/ (https://doomscroller-app.pages.dev, from app-origin.json),
-# hands it every request over a service binding (pages/wrangler.toml [[services]] APP -> "doomscroller-app").
+# hands it every request over a service binding (pages/wrangler.toml [[services]] APP -> "doomscroller-app-edge").
+# Its name differs from the Pages project's on purpose: Pages projects are now part of Workers, and one name for
+# both would be one resource.
 # The marketing site (edge/, https://doomscroller-studio.pages.dev) has no binding to it.
 # Run every wrangler command for this Worker from edge-app/ so this file is the one in use.
 # Setup steps, in order: docs/saas/go-live.md (guided Worker steps: scripts/setup.ps1; details: docs/saas/beta-edge.md).
@@ -18,7 +20,7 @@
 #   https://www.cloudflare.com/service-specific-terms-application-services/    video must go through e.g. the Developer Platform
 #   https://cdn.buymeacoffee.com/assets/integrations/bmc-webhooks-openapi.json BMC signature, retries, 15 s deadline
 
-name = "doomscroller-app"
+name = "doomscroller-app-edge"
 main = "src/index.js"
 # The installed runtime (workerd 1.20261110) supports dates up to 2026-11-10; keep this at or below that.
 compatibility_date = "2026-11-01"

@@ -1,5 +1,5 @@
 // The app's own address. This Pages project (name in edge-app/app-origin.json, served at https://<name>.pages.dev)
-// has one job: hand every request, unchanged, to the doomscroller-app Worker (edge-app/src/) over the service
+// has one job: hand every request, unchanged, to the doomscroller-app-edge Worker (edge-app/src/) over the service
 // binding APP, except the marketing site's own pages, which are sent to the site (SITE_PAGES below). That Worker
 // signs each request (X-DS-Edge-Auth / Client-IP / Client-Sig), strips client-forged headers and reaches the laptop
 // through Workers VPC. Nothing is served from this project's own files and no site middleware
@@ -92,7 +92,7 @@ export async function onRequest(context) {
   const site = sitePath(request, url, path, siteOrigin(env));
   if (site) return site;
   if (!env.APP || typeof env.APP.fetch !== "function") {
-    console.error("app project misconfigured: the APP service binding (Worker doomscroller-app) is missing");
+    console.error("app project misconfigured: the APP service binding (Worker doomscroller-app-edge) is missing");
     return unavailable(request, pageEnv(env), path, "offline");
   }
   try {

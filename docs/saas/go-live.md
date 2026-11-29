@@ -19,7 +19,7 @@ Pages project "doomscroller-app" (edge-app/pages/): one Function
   /, /pricing, the legal pages, /waitlist/thanks   302 to the same path on the marketing site
   /api/waitlist*                                   404 {"error":"moved"} naming the marketing site
   every other path -- env.APP.fetch() -->
-        Worker "doomscroller-app" (edge-app/, no public URL)
+        Worker "doomscroller-app-edge" (edge-app/, no public URL)
           /webhooks/bmc, /_relay/*    BMC relay, D1 "doomscroller-relay"
           everything else             + X-DS-Edge-Auth / Client-IP / Client-Sig
                 |  env.STUDIO.fetch()   (Workers VPC)
@@ -53,24 +53,40 @@ Already running the old workers.dev beta Worker? Follow
 
 ## Step 1. Tools, sign-in, and claim the app's address
 
+> **The claim is done (2026-11-29).** The Pages project `doomscroller-app` exists on the account, and
+> `wrangler pages project list` shows it at exactly `doomscroller-app.pages.dev`. Nothing is deployed to it yet. Run
+> only the tools part of this step, plus the `list --json` check below. Creating the project again is needed only if
+> its name ever changes.
+
 **Does:** installs the pinned wrangler for both folders and signs it in to the Cloudflare account that owns
-`doomscroller-studio`. Then it creates the empty Pages project `doomscroller-app`, which reserves
-`doomscroller-app.pages.dev` for you, and checks that this is the address you got. **Do this first.** This repo is
-public, so anyone can read the name and take it. Claiming it before anything else is configured with it leaves
-nobody that chance.
+`doomscroller-studio`. Then it checks that the Pages project `doomscroller-app` answers at exactly
+`doomscroller-app.pages.dev`. For a new name it first creates that empty project, which reserves the address.
+**Do this first.** This repo is public, so anyone can read the name and take it. Claiming it before anything else is
+configured with it leaves nobody that chance.
 
 ```powershell
 cd edge-app
 npm ci
 npx wrangler login       # browser, once
 npx wrangler whoami
-cd pages                 # edge-app\pages
-npx wrangler pages project create doomscroller-app --production-branch main
+cd pages                 # edge-app\pages (a Pages config; see "Wrangler and Pages" below)
 npx wrangler pages project list --json
+# only for a name that is not claimed yet:
+#   npx wrangler pages project create <name> --production-branch main
 cd ..\..\edge
 npm ci
 cd ..
 ```
+
+**Wrangler and Pages.** Wrangler 4.161 can turn a Pages command into a Workers deploy ("Cloudflare Pages, now part of
+Cloudflare Workers"), using whatever `wrangler.toml` is in the folder. It does this only when it detects that an AI
+agent is running it, only for a project that does not exist yet, and never in a folder that has `functions/`,
+`_worker.js` or `_routes.json`. This is why the claim's first attempt from `edge-app\` failed: wrangler tried to deploy
+the Worker config there.
+- Run Pages commands from `edge-app\pages` (its `functions\` folder rules the delegation out), or from an empty
+  folder. Never run them from `edge-app\`, which holds the Worker's config.
+- Use `--force` only to create a new project from an empty folder (`pages project create <name> --force`). Once the
+  project exists, wrangler stops delegating, and no command needs `--force`.
 
 **The check that must pass.** When a name is taken, `pages project create` does not fail: it quietly gives your
 project a suffixed address (this repo's site once became `doomscroller-epy.pages.dev` that way). In the `list --json`
@@ -89,7 +105,8 @@ Even if this check is skipped, the app's project refuses to serve or redirect on
 its own previews; it shows "This address is not set up" instead. Steps 3, 9 and 12, which give the address to the
 app, Google and BMC, come only after this check.
 
-`edge-app\scripts\setup.ps1` runs the same check (its step 1b) and stops on a mismatch.
+`edge-app\scripts\setup.ps1` runs the same check (its step 1b): an existing project with the exact address
+passes, an existing one with another address stops it, and a missing one is created first, then checked.
 
 The local test suites (`npm test` in each folder) run on GitHub Actions for every push. On a laptop short of memory,
 skip them and check that the branch's CI run is green. The dry run in step 7 is the check that has to pass here.
@@ -240,7 +257,7 @@ npx wrangler d1 migrations apply DB --remote       # edge-app\migrations\0001_bm
 
 ## Step 7. Deploy the Worker with its secrets
 
-**Does:** uploads the Worker `doomscroller-app` with `EDGE_SECRET` and `RELAY_TOKEN`. It gets no public URL
+**Does:** uploads the Worker `doomscroller-app-edge` with `EDGE_SECRET` and `RELAY_TOKEN`. It gets no public URL
 (`workers_dev = false`, `preview_urls = false`), so nothing can reach it until step 8.
 
 ```powershell
@@ -279,9 +296,8 @@ npx wrangler pages deploy public --project-name doomscroller-app --branch main
 cd ..\..
 ```
 
-The Pages project shares the Worker's name. Cloudflare's migration guide lets a Worker take an existing Pages
-project's name, so the two should coexist, but the order used here is not documented either way. If step 7's Worker
-deploy refuses the name, rename the Worker in `edge-app\wrangler.toml` and `service` in `edge-app\pages\wrangler.toml`.
+The Worker is `doomscroller-app-edge` and the Pages project is `doomscroller-app`, different on purpose. Wrangler now
+treats Pages as part of Workers, so a Worker with the project's name would collide with it.
 
 **Verify**, in this order. The first check is the one the local tests could not show:
 
@@ -541,26 +557,30 @@ Once that change is merged, going live with D is a normal site deploy:
 
 ## Moving from the workers.dev beta
 
-Use this only if `doomscroller-app` is already deployed on `*.workers.dev`, with the laptop and BMC pointing at it.
-The tunnel, VPC service, relay database and secrets already exist, so **skip steps 2, 4, 5 and 6**. Keep the
-`service_id` and `database_id` that `setup.ps1` wrote into `edge-app\wrangler.toml`: item 6 below redeploys with them.
-The new app origin works whether workers.dev is on or off, so the old address is switched off last:
+Use this only if the old beta Worker (then named `doomscroller-app`) is deployed on `*.workers.dev`, with the laptop
+and BMC pointing at it. The edge Worker is now `doomscroller-app-edge`, a new Worker beside the old one. The tunnel,
+VPC service, relay database and the two shared secrets already exist, so **skip steps 2, 4, 5 and 6**. Keep the
+`service_id` and `database_id` that `setup.ps1` wrote into `edge-app\wrangler.toml`: the new Worker binds the same
+service and the same queue, so payments the old Worker stored are still there.
 
 1. **Tools and the boot task.** Do step 1. In step 3, install the start-at-boot task, but leave `SAAS_PUBLIC_URL` and
    `SAAS_BMC_RELAY_URL` on the workers.dev address for now. The app is in edge mode already.
-2. **App origin.** Do step 8 with the Worker as it is now. Until the next item, sign-in on the app origin is refused
-   `bad_origin`. The workers.dev beta keeps working.
-3. **Google.** Do step 9's console changes (not yet its browser check).
-4. **Laptop.** In `.env.saas`, set `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` to `https://doomscroller-app.pages.dev`
+2. **New Worker.** Do step 7 with the same `EDGE_SECRET` and `RELAY_TOKEN`, then put `BMC_WEBHOOK_SECRET` on it as in
+   step 12, item 2. The old Worker keeps serving the beta meanwhile.
+3. **App origin.** Do step 8. Until item 5, sign-in on the app origin is refused `bad_origin`.
+4. **Google.** Do step 9's console changes (not yet its browser check).
+5. **Laptop.** In `.env.saas`, set `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` to `https://doomscroller-app.pages.dev`
    (`setup.ps1` step 7 replaces them), then `studio-autostart.ps1 restart`. Now do step 9's browser check. From here
    sign-in through workers.dev fails `bad_origin`, which is intended.
-5. **BMC.** Edit the webhook URL to `https://doomscroller-app.pages.dev/webhooks/bmc`. The secret is unchanged.
-6. **Worker last.** `cd edge-app; npx wrangler deploy` from this branch (`workers_dev = false`, `preview_urls = false`).
-   The workers.dev address stops answering with the app.
-7. Do steps 10, 11 and 13.
+6. **BMC.** Edit the webhook URL to `https://doomscroller-app.pages.dev/webhooks/bmc`. The secret is unchanged.
+7. **Old Worker last.** After a BMC test event has arrived through the new address, delete the old Worker in the
+   dashboard: **Workers & Pages** → the entry `doomscroller-app` whose type is **Worker** (not the Pages project of
+   the same name) → **Settings** → **Delete**. Do not use `wrangler delete` for it: that name now also belongs to the
+   Pages project.
+8. Do steps 10, 11 and 13.
 
-**Verify:** step 8's checks, then a BMC test event (step 12). **Roll back:** reverse the order. Set
-`workers_dev = true` and deploy the Worker, put the BMC URL and `.env.saas` back, then roll back the Pages projects.
+**Verify:** step 8's checks, then a BMC test event (step 12). **Roll back:** until item 7, put the BMC URL and
+`.env.saas` back. The old Worker is still running and takes over again.
 
 ## Rollback, all in one place
 
@@ -639,8 +659,7 @@ Only your Cloudflare account can show:
 - the tunnel and the VPC service, and whether a `--ipv4 127.0.0.1` VPC service is accepted;
 - whether `CF-Connecting-IP` crosses the binding (step 8's first check, and step 9's IP comparison);
 - whether `wrangler deploy` accepts a Worker with `workers_dev = false` and no routes (the dry run does);
-- whether a Pages project may be named like the Worker, and whether a Functions-only Pages deploy (no static files)
-  is accepted;
+- whether a Functions-only Pages deploy (no static files) is accepted;
 - how Access treats encoded spellings of a path (step 11's list);
 - dashboard rollback for direct-upload Pages projects;
 - how binding calls count against the daily limit.
@@ -662,8 +681,10 @@ command line it registers (app piped through `rotate_log.py`) was run once by ha
   workers.dev https://developers.cloudflare.com/workers/configuration/routing/workers-dev/ ·
   Version (preview) URLs https://developers.cloudflare.com/workers/configuration/previews/ ·
   Wrangler configuration https://developers.cloudflare.com/workers/wrangler/configuration/ ·
-  migrating from Pages ("can be the same as your existing Pages project name")
+  Pages and Workers converging (why the Worker has a name of its own)
   https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/
+- The installed wrangler's Pages-to-Workers delegation (`src/pages/delegate-to-workers.ts` in `wrangler-dist/cli.js`):
+  agent-only, new projects only, skipped for `functions/`, `_worker.js` and `_routes.json`, and for `--force`.
 - HTTP Basic credentials' protection space: RFC 7617 section 2.2.
 - Workers VPC, Tunnel, limits, BMC: the list in `docs/saas/beta-edge.md`.
 - The installed `wrangler 4.161.0`: `wrangler pages functions build --help`, `wrangler pages deployment --help`,

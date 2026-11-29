@@ -55,7 +55,7 @@ event, not from now, so a laptop that was off for a week still credits last week
 ## Setup, in order
 
 `docs/saas/go-live.md` is the order to follow; the steps below are the Worker's part of it in more detail. Run every
-`npx wrangler` command **from `edge-app\`**, so that `edge-app\wrangler.toml` (Worker `doomscroller-app`, database
+`npx wrangler` command **from `edge-app\`**, so that `edge-app\wrangler.toml` (Worker `doomscroller-app-edge`, database
 `doomscroller-relay`) is the config in use. `edge-app\scripts\setup.ps1` walks through the same steps one at a time.
 It asks before each command and writes the two ids into `wrangler.toml`.
 
@@ -170,7 +170,7 @@ npx wrangler deploy --secrets-file $env:TEMP\edge-secrets.json
 Remove-Item $env:TEMP\edge-secrets.json
 ```
 
-This creates the Worker `doomscroller-app`. It prints no URL: `workers_dev = false` and `preview_urls = false` in
+This creates the Worker `doomscroller-app-edge`. It prints no URL: `workers_dev = false` and `preview_urls = false` in
 `wrangler.toml`, because a service binding needs neither. The app's Pages project reaches it as `APP` once go-live.md
 step 8 deploys it. Until `BMC_WEBHOOK_SECRET` is set (step 8 here), `/webhooks/bmc` answers 503 `not_configured`.
 
