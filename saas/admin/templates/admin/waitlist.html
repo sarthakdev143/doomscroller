@@ -11,6 +11,10 @@
   {{ ui.stat('Joined', h.num(counts.joined), 'redeemed an invite') }}
   {{ ui.stat('Flagged', h.num(counts.flagged), 'held from batches', 'tone-warn' if counts.flagged else '') }}
 </section>
+{% if site_sync %}<p class="adm-muted adm-small" data-site-sync>
+  {%- if site_sync.last_error %}<span class="adm-warn">Website sign-ups: the last sync failed {{ h.ago(site_sync.last_run_at) }} ({{ site_sync.last_error }}). It retries by itself.</span>
+  {%- elif site_sync.last_ok_at %}Website sign-ups sync in by themselves: last checked {{ h.ago(site_sync.last_ok_at) }}{% if site_sync.stats.get('created') %}, {{ h.num(site_sync.stats.get('created')) }} new{% endif %}.
+  {%- else %}Website sign-ups sync in by themselves: the first sync is under way.{% endif %}</p>{% endif %}
 
 <section class="adm-card">
   <div class="adm-card-head"><h2>Invite the next batch</h2></div>

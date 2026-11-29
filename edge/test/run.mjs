@@ -16,6 +16,10 @@ const PORT = Number(process.env.EDGE_TEST_PORT || 8799);
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_PASSWORD = "correct-horse-battery-staple";
 const SALT = "test-salt-0123456789abcdef0123";
+const SYNC_TOKEN = "ab".repeat(32);
+// The first server runs with the Basic-auth dashboard switched on (it is off in wrangler.toml) and a sync token; the
+// second one keeps wrangler.toml's defaults, so it shows the dashboard off and the sync failing closed.
+const DASHBOARD_ON = ["--binding", "WAITLIST_ADMIN_ENABLED=true", "--binding", `WAITLIST_SYNC_TOKEN=${SYNC_TOKEN}`];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PUBLIC = process.env.EDGE_PUBLIC || (existsSync(resolve(EDGE, "public/index.html")) ? "public" : "test/fixtures/public");
 
@@ -269,6 +273,27 @@ async function scenarios() {
   check("/waitlist-admin locks out after repeated failures", locked.status === 429, String(locked.status));
   check("lockout is per IP", (await admin("/waitlist-admin/", basic(ADMIN_PASSWORD), "100.99.0.2")).status === 200);
 
+  // ---- /api/waitlist/sync: the app's admin panel pulls the waitlist from here (waitlist-sync.test.mjs has the rest)
+  const sync = (q = "", extra = {}) => fetch(`${BASE}/api/waitlist/sync${q}`, { headers: { "CF-Connecting-IP": "100.64.3.1", ...extra } });
+  const noTok = await sync();
+  check("/api/waitlist/sync without the token is 401", noTok.status === 401, String(noTok.status));
+  const badTok = await sync("", { Authorization: `Bearer ${"cd".repeat(32)}` });
+  check("/api/waitlist/sync with a wrong token is 401", badTok.status === 401, String(badTok.status));
+  const feed = await sync("?after=0&limit=500", { Authorization: `Bearer ${SYNC_TOKEN}`, Origin: "https://evil.example" });
+  const fbody = await feed.json().catch(() => ({}));
+  const frows = fbody.rows || [];
+  const fx = (email) => frows.find((x) => x.email === email) || {};
+  check("/api/waitlist/sync returns the real joins in join order, flagged ones included", feed.status === 200 &&
+    frows.length > 10 && frows.every((x, i) => i === 0 || x.seq > frows[i - 1].seq) && fx("alice@company.io").seq === 1 &&
+    fx("burst3@company.io").flagged === 1 && fx("friend1@company.io").referral_status === "counted" &&
+    fx("referrer@company.io").referrals_counted === 1 && fbody.more === false, `${feed.status} ${JSON.stringify(fbody).slice(0, 300)}`);
+  check("/api/waitlist/sync keeps hashes, user agents and places in D1, is no-store, sends no CORS",
+    !/ip_hash|net_hash|user_agent|as_org|"city"|"asn"/.test(JSON.stringify(fbody)) &&
+    feed.headers.get("cache-control") === "no-store" && !feed.headers.get("access-control-allow-origin"));
+  const tail = await (await sync(`?after=${frows.length ? frows[frows.length - 2].seq : 0}`, { Authorization: `Bearer ${SYNC_TOKEN}` })).json();
+  check("/api/waitlist/sync pages by seq", tail.rows?.length === 1 && tail.rows[0].seq === frows[frows.length - 1].seq,
+    JSON.stringify(tail).slice(0, 200));
+
   // ---- the product app's paths (functions/_lib/app.js) ------------------------------------------------
   // The app has its own origin; this site has no way to reach it. A browser opening an app page here is sent there,
   // a program gets a 404 naming it. (site-routing.test.mjs covers the whole table.)
@@ -285,6 +310,15 @@ async function scenarios() {
 }
 
 async function fixtureScenarios() {
+  // wrangler.toml's defaults: the Basic-auth dashboard is off, and the sync has no token.
+  for (const path of ["/waitlist-admin", "/waitlist-admin/", "/waitlist-admin/export.csv"]) {
+    const r = await fetch(`${BASE}${path}`, { redirect: "manual", headers: { ...basic(ADMIN_PASSWORD), "CF-Connecting-IP": "100.64.4.1" } });
+    const body = await r.text();
+    check(`dashboard off by default: ${path} is a 404 with no challenge, even with the password`, r.status === 404 &&
+      !r.headers.get("www-authenticate") && !body.includes("@"), `${r.status} ${r.headers.get("www-authenticate")}`);
+  }
+  const off = await fetch(`${BASE}/api/waitlist/sync`, { headers: { Authorization: `Bearer ${SYNC_TOKEN}`, "CF-Connecting-IP": "100.64.4.1" } });
+  check("sync without a WAITLIST_SYNC_TOKEN secret fails closed (503)", off.status === 503, String(off.status));
   // The fixture page has an inline <script> (like a GA / Clarity bootstrap snippet).
   const r = await fetch(`${BASE}/`, { headers: { Accept: "text/html", "If-None-Match": "\"abc\"" } });
   const html = await r.text();
@@ -315,7 +349,7 @@ async function main() {
   check("migrations apply to a fresh local D1", mig.status === 0 && mig.stdout.includes("0001_waitlist.sql"),
     mig.stderr || mig.stdout);
   console.log(`serving ${PUBLIC}`);
-  let server = startServer();
+  let server = startServer(DASHBOARD_ON);
   try {
     await waitReady(server);
     await scenarios();

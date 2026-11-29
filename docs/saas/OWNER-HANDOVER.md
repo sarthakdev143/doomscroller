@@ -13,7 +13,7 @@ the quotes.
 |---|---|
 | The app (users sign in here) | https://doomscroller-app.pages.dev |
 | The website + waitlist sign-up | https://doomscroller-studio.pages.dev (send people to `/#join`) |
-| Waitlist dashboard | https://doomscroller-studio.pages.dev/waitlist-admin/ (user `admin`, your password) |
+| The waitlist (and everything else you manage) | https://doomscroller-app.pages.dev/admin/waitlist (Google sign-in + your authenticator app) |
 | Payments | your Buy Me a Coffee dashboard |
 | Code | https://github.com/sarthakdev143-lite/doomscroller, branch `worktree-saas-launch` |
 
@@ -56,14 +56,42 @@ $env:DOOMSCROLLER_ENV_FILE=""; .venv-saas\Scripts\python.exe scripts\saas_manage
 
 It prints the link to send them. It works only with that Google account, for 14 days.
 
-Many from the waitlist: on the waitlist dashboard, download the CSV, then:
+Many from the waitlist: in the app's admin panel (below, "Waitlist: in the app admin").
+
+Open the doors for everyone instead: set `SAAS_LAUNCH_MODE=live` in `doomscroller-live\.env.saas`, then restart.
+
+## Waitlist: in the app admin
+
+The waitlist lives in the app's admin panel: https://doomscroller-app.pages.dev/admin/waitlist (Google sign-in,
+then your authenticator app). There is no website dashboard and no website password any more: the old
+`doomscroller-studio.pages.dev/waitlist-admin/` page is switched off and answers "Not found".
+
+- **New sign-ups arrive by themselves.** People still join on the website (`/#join`); the app pulls them in every
+  5 minutes, and again whenever you open the waitlist page (at most once a minute). The line under the counters
+  says when it last checked, or why it failed (it retries by itself).
+- **Invite people:** "Invite the next batch" (how many, then "Create invite links"), or a row's own invite button.
+  Each link works only for that person's Google account, for 14 days. Nothing is emailed: copy each link from the row
+  (status `invited`) and send it yourself.
+- **Remove, restore, flag, unflag** a person with the buttons on their row. Your decisions stick: the sync never
+  changes a status, a flag or an invite you set here. It only refreshes what the website knows (referral counts and
+  place in line, role, channel, country, source).
+- **Flagged** people (VPN or datacenter networks, scripted sign-ups, bursts from one address) come in marked
+  `flagged` and stay out of invite batches until you unflag them, or tick "include flagged".
+- **Export:** "Export CSV" on the same page.
+
+Set up once (already done if the page says "Website sign-ups sync in by themselves"). Normal PowerShell, from the
+live folder after it has the latest code:
 
 ```powershell
-$env:DOOMSCROLLER_ENV_FILE=""; .venv-saas\Scripts\python.exe scripts\saas_manage.py import-waitlist waitlist.csv --invite 50 --out invites.csv
+cd "D:\Sarthak\Coding\My Codes\Vibe-coding\doomscroller-live"
+powershell -ExecutionPolicy Bypass -File scripts\waitlist_sync_setup.ps1
 ```
 
-`invites.csv` has one link per person. Open the doors for everyone instead: set `SAAS_LAUNCH_MODE=live` in
-`doomscroller-live\.env.saas`, then restart.
+It makes a new secret token, stores it in Cloudflare and in `.env.saas` (it never shows it), redeploys the website
+(which also switches the old dashboard off) and checks both. Then restart the app (above). Running it again just
+replaces the token. If the waitlist page says the sync failed with `401`, run it again and restart.
+
+Old way, if you ever have a CSV of the website waitlist: `saas_manage.py import-waitlist <file.csv>` still imports it.
 
 ## Deploy the website (after changing its pages)
 
@@ -73,15 +101,6 @@ Normal PowerShell:
 cd "D:\Sarthak\Coding\My Codes\Vibe-coding\doomscroller-live"
 powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1
 ```
-
-## Change the waitlist dashboard password
-
-```powershell
-cd "D:\Sarthak\Coding\My Codes\Vibe-coding\doomscroller-live\edge"
-npx --no-install wrangler pages secret put ADMIN_PASSWORD --project-name doomscroller-studio
-```
-
-Then deploy the website (above): a new password applies from the next deploy.
 
 ## Payments
 

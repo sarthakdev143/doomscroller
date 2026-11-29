@@ -251,7 +251,13 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   bodies stay queued.
 
 **Edge waitlist -> app invites** (core agent, `saas/auth/waitlist_bridge.py`). The live waitlist is D1
-(edge/); app signup redeems invites against the app's `waitlist_entries`. The owner bridges them with
+(edge/); app signup redeems invites against the app's `waitlist_entries`. **Automatic since 2026-11-30:**
+`saas/waitlist/edge_sync.py` pulls edge `GET /api/waitlist/sync` (bearer `SAAS_WAITLIST_SYNC_TOKEN` = the site's
+`WAITLIST_SYNC_TOKEN`; `SAAS_WAITLIST_SYNC_URL`) every 5 minutes in the web process and on opening `/admin/waitlist`
+(at most once a minute), with `import_rows(..., include_flagged=True, preserve_app_state=True)`: new people are added
+(flagged ones marked), existing ones keep their app status, flag and invite, canonical duplicates are skipped. The
+cursor (`seq`) is in `waitlist_sync_state`; a full pass from 0 runs hourly for referral counts. The edge dashboard
+is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 `scripts/saas_manage.py import-waitlist <export.csv> [--invite N] [--include-flagged] [--dry-run] [--out invites.csv]`
 (and `--outstanding` to re-export every issued, unredeemed invite):
 - Reads exactly what edge `/waitlist-admin/export.csv` writes (admin.js `toCsv`: BOM, CRLF, quoting, and the
@@ -320,7 +326,8 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   `bad_request`, 403 `bad_origin` / `blocked`, 413 `payload_too_large`, 429 `rate_limited` (+`Retry-After`),
   503 `misconfigured`. A filled honeypot gets a fake `200 {ok: true, position: null}`. `GET
   /api/waitlist/me?code=` → `{ok, status, position, total, referrals, referral_url, referral_code}`.
-  Admin: `GET /waitlist-admin/` (the bare path 308s there, before any challenge, so Basic credentials cover only
+  Sync: `GET /api/waitlist/sync?after=&limit=` (bearer `WAITLIST_SYNC_TOKEN`, edge `functions/_lib/sync.js`).
+  Admin (404 unless `WAITLIST_ADMIN_ENABLED=true`): `GET /waitlist-admin/` (the bare path 308s there, before any challenge, so Basic credentials cover only
   that directory), `GET /waitlist-admin/export.csv` (HTTP Basic `ADMIN_PASSWORD`, behind Cloudflare
   Access; it was `/admin` until the app's admin panel took that path on the same address).
   Site-wide security headers and the page CSP (per-response nonce, Turnstile + GA4 + Clarity hosts)
