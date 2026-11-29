@@ -82,8 +82,11 @@
 <link rel="stylesheet" href="{{ asset('/static/css/redesign-d.css') }}">
 <noscript><style>.d-loader{display:none}.d-still{display:block}</style></noscript>
 {% endblock %}
+{# As the home page, the one theme-color is D's near-black (a phone's browser takes the first one it finds, and
+   base.html's comes first); the preview keeps its approved head. #}
+{% block theme_color %}{% if d_home %}#07070a{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block head_extra %}
-<meta name="theme-color" content="#07070a">
+{% if not d_home %}<meta name="theme-color" content="#07070a">{% endif %}
 {% if turnstile_site_key and not d_live %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}

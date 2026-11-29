@@ -104,6 +104,7 @@ def test_d_is_the_indexable_home_page(home_d, classic):
     index = (home_d / "index.html").read_text(encoding="utf-8")
     assert 'class="page-d"' in index
     assert 'name="robots"' not in index, "the home page is indexable"
+    assert re.findall(r'<meta name="theme-color" content="([^"]+)">', index) == ["#07070a"], "one, D's near-black"
     assert '<link rel="canonical" href="https://z.pages.dev/">' in index
     assert 'data-d-plus="pack"' in index and 'data-d-plus="faq"' in index, "with the two kept screens"
     for marker in ("{{", "{%", "{#", "Undefined"):
