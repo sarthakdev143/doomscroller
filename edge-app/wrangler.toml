@@ -47,7 +47,7 @@ RELAY_RETENTION_DAYS = "90"                                 # acknowledged BMC e
 # `remote = true` makes `wrangler dev` reach the real service; the tests never use this file.
 [[vpc_services]]
 binding = "STUDIO"
-service_id = "00000000-0000-0000-0000-000000000000"
+service_id = "01a2270d-2da2-79e2-a919-de10e20a0480"
 remote = true
 
 # A NEW database for the relay. Never put the waitlist database id from edge/wrangler.toml here.
@@ -55,5 +55,5 @@ remote = true
 [[d1_databases]]
 binding = "DB"
 database_name = "doomscroller-relay"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "5ed37d10-24d3-4cee-8770-5082e64dcfb0"
 migrations_dir = "migrations"
