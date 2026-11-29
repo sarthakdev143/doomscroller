@@ -1,0 +1,90 @@
+{
+ "_about": [
+  "Second opinions on the kept mrbeast_6c Shorts' captions, and their re-renders through the product's own editor,",
+  "run by the 'refine' job of .github/workflows/showcase.yml on the decrypted private source (scripts/showcase/refine.py).",
+  "on_push: 'evidence' transcribes what each clip says with Deepgram and Whisper large-v3; 'rerender' renders the clips",
+  "marked rerender with their caption edits; 'skip' does nothing. A caption word changes only where two independent",
+  "sources agree against it; each decision is recorded here and in the owner's kept.json."
+ ],
+ "on_push": "evidence",
+ "source_id": "mrbeast_6c",
+ "clips": [
+  {
+   "name": "01_bull_ride",
+   "run": "46239937891",
+   "artifact": "showcase-mrbeast_6c",
+   "clip": "clip_03_473_518",
+   "working_copy": [
+    [
+     507.77,
+     720.84
+    ],
+    [
+     792.935,
+     845.705
+    ],
+    [
+     858.925,
+     1132.2
+    ]
+   ],
+   "working_copy_note": "run 46239937891's own working copy (its snapped plan.json), not today's pinned one"
+  },
+  {
+   "name": "02_grocery_10000_calories",
+   "run": "46242384501",
+   "artifact": "showcase-mrbeast_6c",
+   "clip": "clip_01_42_84",
+   "working_copy": [
+    [
+     507.77,
+     592.405
+    ],
+    [
+     602.31,
+     720.84
+    ],
+    [
+     792.935,
+     845.705
+    ],
+    [
+     858.925,
+     1253.195
+    ],
+    [
+     1262.14,
+     1307.325
+    ]
+   ]
+  },
+  {
+   "name": "03_lambo_to_china",
+   "run": "46242384501",
+   "artifact": "showcase-mrbeast_6c",
+   "clip": "clip_04_579_610",
+   "working_copy": [
+    [
+     507.77,
+     592.405
+    ],
+    [
+     602.31,
+     720.84
+    ],
+    [
+     792.935,
+     845.705
+    ],
+    [
+     858.925,
+     1253.195
+    ],
+    [
+     1262.14,
+     1307.325
+    ]
+   ]
+  }
+ ]
+}

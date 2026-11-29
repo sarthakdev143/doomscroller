@@ -298,3 +298,126 @@ jobs:
           path: ${{ runner.temp }}/upload/${{ matrix.source }}
           if-no-files-found: warn
           retention-days: 14
+
+  # Second opinions on a cut's captions and re-renders through the product's own editor (scripts/showcase/refine.py,
+  # driven by scripts/showcase/refine.json: on_push evidence | rerender | skip). The source is decrypted here and never
+  # leaves the runner; the excerpts the editor needs are made in a work folder nothing uploads.
+  refine:
+    name: Refine (caption evidence and re-renders)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      SAAS_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      CLIP_AI_API_BACKEND: api
+      CLIP_STT_PROVIDER: openai_compatible
+      CLIP_STT_BASE_URL: https://api.groq.com/openai/v1
+      CLIP_STT_MODEL: whisper-large-v3-turbo
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Plan
+        id: plan
+        run: |
+          python3 - <<'PY'
+          import json, os
+          plan = json.load(open("scripts/showcase/refine.json", encoding="utf-8"))
+          mode = plan.get("on_push") or "skip"
+          if os.environ.get("GITHUB_EVENT_NAME") != "push":
+              mode = "skip"
+          src = json.load(open("scripts/showcase/edit_decision_list.json", encoding="utf-8"))["sources"][plan["source_id"]]
+          runs = sorted({(c["run"], c["artifact"]) for c in plan["clips"]})
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"mode={mode}\nsource_id={plan['source_id']}\n")
+              for key in ("release_tag", "release_asset", "encrypted_bytes", "sha256", "bytes"):
+                  fh.write(f"{key}={src.get(key) or ''}\n")
+              fh.write("runs=" + " ".join(f"{r}:{a}" for r, a in runs) + "\n")
+          print("refine:", mode, runs)
+          PY
+
+      - name: Set up Python 3.11
+        if: steps.plan.outputs.mode != 'skip'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg, fonts and Python dependencies
+        if: steps.plan.outputs.mode != 'skip'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Download the encrypted source and the clips' artifacts
+        if: steps.plan.outputs.mode != 'skip'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.plan.outputs.release_tag }}
+          RELEASE_ASSET: ${{ steps.plan.outputs.release_asset }}
+          ENC_BYTES: ${{ steps.plan.outputs.encrypted_bytes }}
+          RUNS: ${{ steps.plan.outputs.runs }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/refine/enc" "$RUNNER_TEMP/refine/src" "$RUNNER_TEMP/refine/dl"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p "$RELEASE_ASSET" -D "$RUNNER_TEMP/refine/enc" --clobber
+          got=$(stat -c %s "$RUNNER_TEMP/refine/enc/$RELEASE_ASSET")
+          [ "$got" = "$ENC_BYTES" ] || { echo "::error title=Encrypted source changed::expected $ENC_BYTES bytes, got $got"; exit 1; }
+          for pair in $RUNS; do
+            run="${pair%%:*}"; art="${pair#*:}"
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$art" --dir "$RUNNER_TEMP/refine/dl/$run/$art"
+            find "$RUNNER_TEMP/refine/dl/$run/$art" -name '*.mp4' -delete   # only the manifests are needed
+          done
+
+      # The only step that sees the key.
+      - name: Decrypt the source
+        if: steps.plan.outputs.mode != 'skip'
+        env:
+          SHOWCASE_SOURCE_KEY: ${{ secrets.SHOWCASE_SOURCE_KEY }}
+          RELEASE_ASSET: ${{ steps.plan.outputs.release_asset }}
+          EXPECTED_SHA256: ${{ steps.plan.outputs.sha256 }}
+          EXPECTED_BYTES: ${{ steps.plan.outputs.bytes }}
+        run: |
+          bash scripts/showcase/decrypt_source.sh "$RUNNER_TEMP/refine/enc/$RELEASE_ASSET" \
+            "$RUNNER_TEMP/refine/src/source.mp4" "$EXPECTED_SHA256" "$EXPECTED_BYTES"
+          rm -rf "$RUNNER_TEMP/refine/enc"
+
+      - name: Second opinions (Deepgram and Whisper large-v3 on what each clip says)
+        if: steps.plan.outputs.mode == 'evidence'
+        env:
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
+        run: |
+          python scripts/showcase/refine.py evidence --src "$RUNNER_TEMP/refine/src/source.mp4" \
+            --artifacts "$RUNNER_TEMP/refine/dl" --out "$RUNNER_TEMP/upload/refine"
+
+      - name: Re-render through the product's editor, then judge
+        if: steps.plan.outputs.mode == 'rerender'
+        run: |
+          python scripts/showcase/refine.py rerender --src "$RUNNER_TEMP/refine/src/source.mp4" \
+            --artifacts "$RUNNER_TEMP/refine/dl" --work "$RUNNER_TEMP/refine/work" --out "$RUNNER_TEMP/upload/refine"
+          python scripts/showcase/judge.py --run-dir "$RUNNER_TEMP/upload/refine" --private
+
+      - name: Scrub and leak-check artifacts
+        id: scrub
+        if: always() && steps.plan.outputs.mode != 'skip'
+        env:
+          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          rm -rf "$RUNNER_TEMP/refine"
+          mkdir -p "$RUNNER_TEMP/upload/refine"
+          python scripts/showcase/scrub_artifacts.py "$RUNNER_TEMP/upload/refine" --max-media-seconds 75
+
+      - name: Upload artifacts
+        if: always() && steps.plan.outputs.mode != 'skip' && steps.scrub.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: refine-${{ steps.plan.outputs.source_id }}
+          path: ${{ runner.temp }}/upload/refine
+          if-no-files-found: warn
+          retention-days: 14
