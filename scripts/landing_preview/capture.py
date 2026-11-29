@@ -6,9 +6,15 @@ measurements.
     python scripts/landing_preview/capture.py --base ... --out gpu-out/ --gpu       # real-time only, the machine's GL
     python scripts/landing_preview/capture.py --base ... --out out/ --path /preview/d-plus/   # the variant
 
---path picks the page (default the approved /preview/d/). Where the page has D's optional screens (the publish package
-and the five questions), the recording plays them too: unpack, copy the title, pull it apart into the next Short,
-Next, and two questions opened. Files are named after the page: d2-* for /preview/d/, dplus-* for /preview/d-plus/.
+--path picks the page: /preview/d/ (default) or / when the export made D the home page (--landing d). Where the page
+has D's two kept screens (the publish package and the five questions), the recording plays them too: unpack, copy the
+title, pull it apart into the next Short, Next, and two questions opened. Files are named after the page: home-* for
+/, d-* for /preview/d/.
+
+--keys is a short real-time pass over an export made with analytics and Turnstile keys (dummy GA4/Clarity ids and
+Turnstile's always-pass test key): a still of the consent banner as it first appears, and of the way in with the
+Turnstile widget, into keys.json and stills/. Third-party console noise is recorded there, not failed on; a CSP
+violation or a page error still fails.
 
 The browser is Google Chrome (channel "chrome"): Playwright's own Chromium has no H.264, and the Shorts are H.264.
 
@@ -58,7 +64,18 @@ STEP = 1000.0 / FPS
 LOADER_SECONDS = 3.0   # how long the loader should count in the video
 LOADER_STEP_REAL = 0.25  # real seconds per video frame while it counts (fixed, so the throttle can be derived)
 PATH = "/preview/d/"  # --path
-TAG = "d2"  # file names: d2-* for the approved page, dplus-* for /preview/d-plus/
+TAG = "d"  # file names: home-* for /, d-* for /preview/d/
+
+
+def page_path(raw: str) -> str:
+    """'/', 'preview/d' or '/preview/d/' -> '/' or '/preview/d/' (never '//')."""
+    inner = raw.strip().strip("/")
+    return f"/{inner}/" if inner else "/"
+
+
+def page_tag(path: str) -> str:
+    inner = path.strip("/")
+    return inner.split("/")[-1].replace("-", "") if inner else "home"
 
 WATCH = """
 window.__csp = [];
@@ -566,6 +583,40 @@ def reduced(pw, base: str, out: Path, kind: str, errors: list) -> dict:
     return {"mode": mode, "still": shot.name}
 
 
+def keys(pw, base: str, out: Path, kind: str, errors: list) -> dict:
+    """Real time, an export with analytics and Turnstile keys: the consent banner as it first shows, and the way in."""
+    phone = kind == "phone"
+    browser = pw.chromium.launch(args=ARGS, channel=CHANNEL)
+    ctx = browser.new_context(
+        viewport={"width": 390, "height": 844} if phone else {"width": 1440, "height": 900},
+        device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
+    page = ctx.new_page()
+    page.add_init_script(WATCH)
+    notes: list[str] = []
+    page.on("console", lambda m: notes.append(f"{m.type}: {m.text}") if m.type in ("error", "warning") else None)
+    page.on("pageerror", lambda e: errors.append(f"{kind} keys pageerror: {e}"))
+    stills = out / "stills"
+    stills.mkdir(parents=True, exist_ok=True)
+    page.goto(base + PATH, wait_until="load")
+    wait_js(page, "window.__d && (window.__d.phase === 'film' || window.__d.mode === 'still')", timeout=90)
+    page.wait_for_timeout(1500)
+    banner = page.evaluate("(() => { const b = document.querySelector('[data-consent]'); return !!b && !b.hidden; })()")
+    page.screenshot(path=str(stills / f"{kind}-keys-consent.png"))
+    page.evaluate("window.scrollTo(0, document.querySelector('#join').getBoundingClientRect().top + window.scrollY)")
+    page.wait_for_timeout(4000)  # the rest glide, and Turnstile drawing its widget
+    page.screenshot(path=str(stills / f"{kind}-keys-join.png"))
+    widget = page.evaluate("!!document.querySelector('.cf-turnstile iframe')")
+    overlap = page.evaluate("""(() => { const b = document.querySelector('[data-consent]');
+        const f = document.querySelector('#wl-end input[name=email]'); if (!b || b.hidden || !f) return null;
+        const r1 = b.getBoundingClientRect(), r2 = f.getBoundingClientRect();
+        return !(r1.right < r2.left || r1.left > r2.right || r1.bottom < r2.top || r1.top > r2.bottom); })()""")
+    csp = page.evaluate("window.__csp")
+    errors.extend(f"{kind} keys csp: {c}" for c in csp)
+    browser.close()
+    return {"consent_banner_shown": banner, "turnstile_widget": widget, "banner_covers_email": overlap,
+            "console": notes[:40], "stills": [f"{kind}-keys-consent.png", f"{kind}-keys-join.png"]}
+
+
 def gpu(args, out: Path, errors: list) -> int:
     """Whatever GL this machine has: headless and headed Chrome, no SwiftShader flags."""
     report: dict = {"note": "real-time passes without SwiftShader; 'webgl.renderer' says what actually drew"}
@@ -591,16 +642,29 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="", help="desktop or phone")
     ap.add_argument("--gpu", action="store_true", help="real-time passes only, on this machine's own GL")
-    ap.add_argument("--path", default="/preview/d/", help="the page: /preview/d/ (approved) or /preview/d-plus/")
+    ap.add_argument("--path", default="/preview/d/", help="the page: / (D as the home page) or /preview/d/")
+    ap.add_argument("--keys", action="store_true", help="the consent banner and Turnstile pass (see the docstring)")
     args = ap.parse_args()
     global PATH, TAG
-    PATH = "/" + args.path.strip("/") + "/"
-    TAG = "d2" if PATH == "/preview/d/" else PATH.strip("/").split("/")[-1].replace("-", "")
+    PATH = page_path(args.path)
+    TAG = page_tag(PATH)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
     if args.gpu:
         return gpu(args, out, errors)
+    if args.keys:
+        report = {}
+        with sync_playwright() as pw:
+            for kind in ([args.only] if args.only else ["desktop", "phone"]):
+                try:
+                    report[kind] = keys(pw, args.base, out, kind, errors)
+                except Exception as exc:
+                    errors.append(f"{kind} keys failed: {type(exc).__name__}: {exc}")
+        report["errors"] = errors
+        (out / "keys.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+        print(json.dumps(report, indent=1)[:4000])
+        return 1 if errors else 0
     report: dict = {"note": "frame timings are from GitHub's CPU-only runner (SwiftShader WebGL); they show the "
                             "page's JavaScript cost per frame, not a visitor's GPU"}
     kinds = [args.only] if args.only else ["desktop", "phone"]

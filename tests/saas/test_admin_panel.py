@@ -74,6 +74,7 @@ def test_all_pages_render_with_data(client, monkeypatch, saas_db):
     from saas.models.tracking import Visitor
 
     monkeypatch.setattr(settings, "consent_mode", "notice_only")
+    monkeypatch.setattr(settings, "first_party_analytics", True)  # the visitor screens exist only with it on
     client.app.dependency_overrides[guard.require_admin] = lambda: ADMIN
     h = {"Origin": "http://testserver", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
          "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
@@ -92,3 +93,25 @@ def test_all_pages_render_with_data(client, monkeypatch, saas_db):
         assert r.status_code == 200, (url, r.text[:500])
     csv = client.get("/admin/waitlist/export.csv").text
     assert "'=cmd@company.io" in csv
+
+
+ANALYTICS_PAGES = ["/admin/live", "/admin/api/live", "/admin/visitors", "/admin/visitors/v_x", "/admin/pages",
+                   "/admin/pages/view?path=/", "/admin/funnel", "/admin/sources", "/admin/replay/p_x",
+                   "/admin/api/replay/p_x"]
+
+
+def test_analytics_screens_are_gone_while_first_party_analytics_are_off(client):
+    """The owner's default: no tracker, so its screens leave the nav and answer 404; the rest still works."""
+    from saas.admin import guard
+
+    client.app.dependency_overrides[guard.require_admin] = lambda: ADMIN
+    for url in ANALYTICS_PAGES:
+        assert client.get(url).status_code == 404, url
+    html = client.get("/admin").text
+    for gone in ('href="/admin/live"', 'href="/admin/visitors"', 'href="/admin/pages"', 'href="/admin/funnel"',
+                 'href="/admin/sources"', "On the site now"):
+        assert gone not in html, gone
+    for kept in ('href="/admin/waitlist"', 'href="/admin/users"', 'href="/admin/security"', 'href="/admin/audit"'):
+        assert kept in html, kept
+    for url in ("/admin/waitlist", "/admin/users", "/admin/security", "/admin/audit"):
+        assert client.get(url).status_code == 200, url

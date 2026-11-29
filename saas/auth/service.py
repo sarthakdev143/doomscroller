@@ -421,6 +421,13 @@ def public_user(db: Session, user: User) -> dict:
     google = db.query(Identity.id).filter(Identity.user_id == user.id, Identity.provider == "google").first() is not None
     plan = plan_of(db, user)
     free_minutes, free_shorts = ledger.free_balance(db, user.id)
+    try:  # the features the account really gets (a paid customer on the free plan gets more), as jobs enforce them
+        from ..billing import catalog
+
+        features = catalog.features_for(db, user)
+    except Exception:  # billing not seeded: the plan row's own, as before
+        db.rollback()
+        features = dict(plan.features or {}) if plan else {}
     return {
         "id": user.id,
         "email": user.email,
@@ -429,7 +436,7 @@ def public_user(db: Session, user: User) -> dict:
         "role": user.role,
         "status": user.status,
         "plan": {"slug": plan.slug if plan else user.plan_slug, "name": plan.name if plan else user.plan_slug,
-                 "features": (plan.features if plan else {})},
+                 "features": features},
         "balance": ledger.balance(db, user.id),
         "free": {"minutes": free_minutes, "shorts": free_shorts},
         "timezone": user.timezone or "UTC",

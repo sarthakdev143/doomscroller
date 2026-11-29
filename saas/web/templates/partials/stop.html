@@ -1,0 +1,14 @@
+{% from "partials/marks.html" import mark %}
+{# A page that stops you (404, 500), staged like landing D's loader: a 1px frame draws itself around the
+   screen edge by edge, the brand in one corner, a word in the other, the number set large in the middle. #}
+{% macro stop_page(code, kicker, section) -%}
+<section class="stop" data-track-section="{{ section }}" aria-labelledby="error-title">
+  <span class="stop__frame" aria-hidden="true"><i data-side="t"></i><i data-side="r"></i><i data-side="b"></i><i data-side="l"></i></span>
+  <a class="stop__brand" href="/" data-track="{{ section }}-brand" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+  <p class="stop__corner kicker">{{ kicker }}</p>
+  <div class="stop__main">
+    <p class="digits stop__code" aria-hidden="true">{% for ch in code %}<span>{{ ch }}</span>{% endfor %}</p>
+    {{ caller() }}
+  </div>
+</section>
+{%- endmacro %}

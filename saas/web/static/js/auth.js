@@ -88,7 +88,7 @@ if (loginPage) {
   const askForCode = (token) => {
     mfaToken = token;
     if (!stepUp) {
-      loginPage.querySelector("h1").textContent = "Enter your code";
+      loginPage.querySelector("h1").textContent = "Enter your code.";
       loginPage.querySelector(".auth__lede").textContent = "Your account asks for a second step. Open your authenticator app.";
     }
     if (form) form.hidden = true;
@@ -264,5 +264,31 @@ if (resend) {
         out.textContent = err.message;
       }
     });
+  });
+}
+
+/* ---- the stage: the pointer is a light grazing the film still ------------------------------------------------ */
+
+const stage = document.querySelector("[data-auth-stage]");
+const light = stage?.querySelector("[data-auth-light]");
+if (stage && light && window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  let frame = 0;
+  let x = 0;
+  let y = 0;
+  stage.addEventListener("pointermove", (e) => {
+    const box = stage.getBoundingClientRect();
+    x = e.clientX - box.left;
+    y = e.clientY - box.top;
+    if (frame) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      light.style.setProperty("--lx", `${Math.round(x)}px`);
+      light.style.setProperty("--ly", `${Math.round(y)}px`);
+      stage.dataset.light = "on";
+    });
+  });
+  stage.addEventListener("pointerleave", () => {
+    stage.dataset.light = "off";
   });
 }

@@ -333,7 +333,7 @@ def test_admin_grant_google_sign_in_totp_then_admin_and_next_survives_2fa(client
     secret = client.post("/api/me/mfa/totp/setup", headers=h).json()["secret"]  # fresh session counts as recent
     assert client.post("/api/me/mfa/totp/confirm", json={"code": pyotp.TOTP(secret).now()},
                        headers=csrf(client)).status_code == 200
-    assert client.get("/admin/api/live").status_code == 200
+    assert client.get("/admin/api/bans").status_code == 200  # any admin API: the live view is off with analytics
 
     client.cookies.clear()  # a later visit straight to the panel
     r = round_trip(client, monkeypatch, email="owner@gmail.com", sub="g-owner", query="?next=/admin")
@@ -344,7 +344,7 @@ def test_admin_grant_google_sign_in_totp_then_admin_and_next_survives_2fa(client
     token = parse_qs(urlparse(loc).query)["mfa"][0]
     r = client.post("/auth/login/mfa", json={"mfa_token": token, "code": pyotp.TOTP(secret).at(time.time() + 30)})
     assert r.status_code == 200 and r.json()["next"] == "/admin"
-    assert client.get("/admin/api/live").status_code == 200
+    assert client.get("/admin/api/bans").status_code == 200  # any admin API: the live view is off with analytics
 
 
 def test_granted_gmail_admin_is_claimed_whichever_way_the_address_was_typed(client, gonly, saas_db, monkeypatch):

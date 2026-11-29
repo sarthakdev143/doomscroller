@@ -1,6 +1,6 @@
 """Render the marketing site to static files for Cloudflare Pages (edge/public/).
 
-    .venv-saas/Scripts/python.exe scripts/saas_export_static.py [--out edge/public] [--allow-placeholder]
+    .venv-saas/Scripts/python.exe scripts/saas_export_static.py [--out edge/public] [--allow-placeholder] [--landing d]
 
 Python never runs on Pages: these files are the whole site. The waitlist form posts JSON to
 /api/waitlist and the thanks page reads /api/waitlist/me, both Cloudflare Pages Functions in edge/functions.
@@ -17,7 +17,21 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   GA4_MEASUREMENT_ID       G-XXXXXXXXXX; Google Analytics 4, loaded only after the visitor accepts
   CLARITY_PROJECT_ID       Microsoft Clarity project id, loaded only after the visitor accepts
   SAAS_TURNSTILE_SITE_KEY  Cloudflare Turnstile widget on the waitlist forms
+  SAAS_APP_URL             the app's own origin, which links into the app (sign in, start, Google) name; default
+                           https://<pages_project>.pages.dev from edge-app/app-origin.json
   SAAS_MAX_UPLOAD_MB       the deployed app's upload cap (the beta edge: 95); D's questions name each plan's real cap
+  SAAS_LANDING             the home page: "classic" (default, landing.html) or "d" (direction D, with its film and
+                           Shorts published under /static/media/d/); --landing overrides it. Anything else fails.
+
+Direction D's footage is data. Everything on the page that belongs to the footage comes from its media manifests in
+saas/web/static/media/d/, so swapping the footage is a data change:
+  film.json    "credit" (the film's credit line), "alts" ({"1","2","3"}: the three stills' descriptions), "source"
+               (what the Shorts were cut from, e.g. "a NASA video", read out in the Short's label)
+  shorts.json  per Short: "credit", "title", and its publish package: "description", "hashtags" (["#tag", ...]) and
+               "idx" (its index in its own job, which offsets its suggested times)
+The NASA film and Shorts that shipped before the manifests carried these words fall back to NASA_FILM / NASA_SHORTS
+below, bound to those exact files by content hash. With D as the home page, missing words fail the export; a preview
+leaves them out and warns.
 The owner's .env and .env.saas are not read: the build depends on these variables only.
 """
 from __future__ import annotations
@@ -30,6 +44,8 @@ import re
 import shutil
 import sys
 from pathlib import Path
+
+from markupsafe import Markup
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = ROOT / "edge" / "public"
@@ -49,18 +65,18 @@ PAGES = [
 ]
 SITEMAP = ["/", "/pricing/", "/privacy/", "/terms/", "/refunds/", "/cookies/"]
 # Landing directions for the owner to choose between (saas/web/redesign.py). Only with --previews, never into the
-# default output folder, never in the sitemap; each page carries noindex.
+# default output folder, never in the sitemap; each page carries noindex. /preview/d/ is the approved D, its two extra
+# screens included (d.html's d_plus, on by default since the owner kept them).
 PREVIEWS = [
     ("redesign/a.html", "preview/a/index.html", "/preview/a/"),
     ("redesign/b.html", "preview/b/index.html", "/preview/b/"),
     ("redesign/c.html", "preview/c/index.html", "/preview/c/"),
     ("redesign/d.html", "preview/d/index.html", "/preview/d/"),
-    ("redesign/d.html", "preview/d-plus/index.html", "/preview/d-plus/"),
 ]
-# Template flags per preview path. /preview/d-plus/ is the approved D with its two optional screens switched on (the
-# publish package and five questions); /preview/d/ stays the approved page exactly.
-PREVIEW_FLAGS = {"/preview/d-plus/": {"d_plus": True}}
+# The home page: the go-live switch (SAAS_LANDING / --landing). Off ("classic") until the owner says go.
+LANDINGS = {"classic": "landing.html", "d": "redesign/d.html"}
 SEED_CATALOG = ROOT / "saas" / "billing" / "seed_catalog.json"
+MEDIA_D = ROOT / "saas" / "web" / "static" / "media" / "d"
 
 
 def _size(mb: int) -> str:
@@ -79,6 +95,114 @@ def d_uploads(max_upload_mb: int, catalog: Path = SEED_CATALOG) -> dict:
                if p.get("public") and p.get("published") and p["slug"] != "free")
     return {"free": _size(min(int(free), max_upload_mb)), "paid": _size(min(int(paid), max_upload_mb))}
 
+
+def landing_choice(value: str | None) -> str:
+    """SAAS_LANDING / --landing: unset is the classic page; an unknown value is an error, never a silent default."""
+    choice = (value or "").strip().lower() or "classic"
+    if choice not in LANDINGS:
+        raise ValueError(f"SAAS_LANDING must be one of {', '.join(LANDINGS)}, got {value!r}")
+    return choice
+
+
+# The NASA film and Shorts that shipped before the media manifests carried their own words (see the module docstring).
+# Each is bound to its files by content hash: film.json's first pack per camera, each Short's web-encode hash ("v").
+# Other footage never falls back to these.
+NASA_FILM = {
+    "packs": {"desk": "40b957ef13", "phone": "c7994935ba"},
+    "credit": Markup(
+        "Footage: &ldquo;Shedding Light on Black Holes&rdquo;, NASA ScienceCasts (2019). Imagery in it:\n"
+        "    Event Horizon Telescope Collaboration (CC BY 4.0); NASA/NRAO/AUI/NSF (CC BY 4.0); ESO/WFI (Optical),\n"
+        "    MPIfR/ESO/APEX/A. Weiss et al. (Submillimetre), NASA/CXC/CfA/R. Kraft et al. (X-ray) (CC BY 4.0); NASA, ESA,\n"
+        "    D. Coe, J. Anderson, R. van der Marel (STScI); NASA/JPL-Caltech; NASA/GSFC; NASA/Swift/Aurore Simonnet, "
+        "Sonoma State Univ."),
+    "source": "a NASA video",
+    "alts": {
+        "1": "A long strip of glass tiles floating in the dark, each lit by a few seconds of a NASA video about black "
+             "holes.",
+        "2": "Thin lines of light between the tiles where each sentence ends; two stretches of the strip glow warmer "
+             "than the rest.",
+        "3": "The two stretches, cut free at sentence boundaries, stand upright as vertical clips while the rest lies "
+             "dark on the floor.",
+    },
+}
+# Each Short's publish package as the pipeline wrote it (its <clip>_manifest.json in the showcase run, the copy under
+# content/site-previews/d-footage/), bound to the approved source by sha256 (scripts/landing_film/shorts.json) and to
+# the shipped web encode by "v". idx is the clip's index in its own job (clip_NN -> NN - 1).
+NASA_SHORTS = {
+    "clip_01_20_50": {
+        "v": "51d2011e61", "sha256": "8cf00a994357a25a12c9e9f5c5e6510c7b413e6de4840b6dca165e5d8b46e25a",
+        "manifest": "run1/clips/clip_01_20_50_manifest.json", "idx": 0,
+        "description": "We debunk the myth that black holes are totally dark and show how the Event Horizon Telescope "
+                       "captured light from around a black hole.",
+        "hashtags": ["#blackholes", "#myths", "#eventhorizontelescope", "#astronomy", "#shorts"]},
+    "clip_02_64_85": {
+        "v": "a6582d522b", "sha256": "56650e17c917d7cb3b445f8e02fcfa2c23078ec7c1186ecc828a168fae3034ec",
+        "manifest": "run1/clips/clip_02_64_85_manifest.json", "idx": 1,
+        "description": "We explore the myth that a black hole will instantly pull you in and reveal that you can safely "
+                       "approach within just tens of miles.",
+        "hashtags": ["#blackholes", "#myths", "#gravity", "#spacefacts", "#shorts"]},
+    "neptune_clip_01_0_29": {
+        "v": "9a4b58c648", "sha256": "4d8a81172012e08676a4ee9b35576e309ebe3f93ca275e8b829689eef21e57a5",
+        "manifest": "run3-neptune/clips/clip_01_0_29_manifest.json", "idx": 0,
+        "description": "The video opens with a vivid description of Neptune's massive storms and then reveals a dark "
+                       "vortex that mirrors Jupiter's famous Great Red Spot.",
+        "hashtags": ["#neptune", "#storm", "#vortex", "#space", "#shorts"]},
+}
+
+
+def d_media(media: Path = MEDIA_D, *, strict: bool = False) -> tuple[dict, list[str]]:
+    """The words that belong to D's footage, from its manifests (or the NASA fallback for the NASA files), and what is
+    missing. strict (D as the home page) raises on anything missing; otherwise the gaps are returned to warn about,
+    and the page leaves those words out rather than borrowing another film's."""
+    media = Path(media)
+    out: dict = {"credit": None, "alts": {}, "source": None, "packages": {}}
+    gaps: list[str] = []
+    film_file = media / "film.json"
+    if film_file.is_file():
+        film = json.loads(film_file.read_text(encoding="utf-8"))
+        nasa = {name: cam["packs"][0]["v"] for name, cam in film.get("cams", {}).items()} == NASA_FILM["packs"]
+        out["credit"] = film.get("credit") or (NASA_FILM["credit"] if nasa else None)
+        out["alts"] = dict(film.get("alts") or (NASA_FILM["alts"] if nasa else {}))
+        out["source"] = film.get("source") or (NASA_FILM["source"] if nasa else None)
+        if not out["credit"]:
+            gaps.append("film.json has no \"credit\"")
+        if sorted(out["alts"]) != ["1", "2", "3"] or not all(str(a).strip() for a in out["alts"].values()):
+            gaps.append('film.json needs "alts" for its three stills ("1", "2", "3")')
+        if not out["source"]:
+            gaps.append("film.json has no \"source\"")
+    else:
+        gaps.append("there is no film.json")
+    shorts_file = media / "shorts.json"
+    if shorts_file.is_file():
+        for short in json.loads(shorts_file.read_text(encoding="utf-8"))["shorts"]:
+            sid = short.get("id", "?")
+            fallback = NASA_SHORTS.get(sid)
+            if short.get("description") and short.get("hashtags"):
+                out["packages"][sid] = {"description": short["description"], "hashtags": list(short["hashtags"]),
+                                        "idx": int(short.get("idx", 0))}
+            elif fallback and fallback["v"] == short.get("v"):
+                out["packages"][sid] = {k: fallback[k] for k in ("description", "hashtags", "idx")}
+            else:
+                gaps.append(f"shorts.json: {sid} has no \"description\" and \"hashtags\" (its publish package)")
+            if not short.get("credit"):
+                gaps.append(f"shorts.json: {sid} has no \"credit\"")
+    else:
+        gaps.append("there is no shorts.json")
+    if gaps and strict:
+        raise ValueError("direction D's footage is missing its words (saas/web/static/media/d/): " + "; ".join(gaps))
+    return out, gaps
+
+
+def d_extras(media: Path = MEDIA_D, *, strict: bool = False, home: bool = False) -> dict:
+    """Everything d.html needs beyond redesign.context, for every render of it: the upload caps, the footage's words
+    and whether this is the home page (indexable) or a preview (noindex)."""
+    from saas.config import settings
+
+    words, gaps = d_media(media, strict=strict)
+    for gap in gaps:
+        print(f"warning: D preview: {gap}; that text is left out", file=sys.stderr)
+    return {"d_uploads": d_uploads(int(settings.max_upload_mb)), "d_media": words, "d_home": home}
+
 GA4_ID = re.compile(r"^G-[A-Z0-9]{4,20}$")
 CLARITY_ID = re.compile(r"^[a-z0-9]{6,20}$", re.IGNORECASE)
 TURNSTILE_KEY = re.compile(r"^[0-9A-Za-z_-]{10,100}$")
@@ -90,16 +214,34 @@ TURNSTILE_KEY = re.compile(r"^[0-9A-Za-z_-]{10,100}$")
 JS_IMPORT = re.compile(
     r"""((?:\bfrom\s*|^[ \t]*import\s*|\bimport\s*\(\s*)["'])((?:\.\.?/)+(?:[\w.-]+/)*[\w.-]+\.js)(\?v=[0-9a-f]+)?(["'])""",
     re.MULTILINE)
-# Assets only the signed-in app and the sign-in pages load (paths relative to saas/web/static). They ARE published
-# with the site, because the beta serves app pages through it; no app or sign-in PAGE is ever exported.
-APP_ONLY = re.compile(r"^(css/app\.css|js/api\.js|js/auth\.js|js/app-[\w-]+\.js)$")
-# Media only a landing preview uses (static/media/d: the D film and Shorts, ~13 MB). Exported with --previews only, so
-# the live site never carries it until the owner approves the design.
+# Assets only the signed-in app, its editor and the sign-in pages load (paths relative to saas/web/static). The app
+# serves them itself on its own origin (edge-app/pages/), so they are NOT published with the site, and no app or
+# sign-in PAGE is ever exported either.
+# css/app.css is not app-only: the exported 404.html (errors/404.html) is styled with it.
+APP_ONLY = re.compile(r"^(css/editor\.css|js/(?:api|auth)\.js|js/app-[\w-]+\.js|js/editor/.+)$")
+# Media only direction D uses (static/media/d: the film and the Shorts, ~13 MB for both cameras; a visitor loads one
+# camera's film and the Shorts). Exported with --previews, or with D as the home page; the classic site never carries it.
 PREVIEW_ONLY = re.compile(r"^media/d/")
 
 
 def app_only(rel: str) -> bool:
     return bool(APP_ONLY.match(rel))
+
+
+# The app is not on this site: it has its own origin (edge-app/pages/), set in one place, edge-app/app-origin.json.
+APP_ORIGIN_FILE = ROOT / "edge-app" / "app-origin.json"
+# A link into the app in a rendered page: href="/login", "/signup?...", "/app...", "/auth/...". Not "/apple-...".
+APP_LINK = re.compile(r'(\bhref=")(/(?:login|signup|app|auth)(?:[/?#][^"]*)?)(")')
+
+
+def default_app_url() -> str:
+    project = json.loads(APP_ORIGIN_FILE.read_text(encoding="utf-8"))["pages_project"]
+    return f"https://{project}.pages.dev"
+
+
+def app_links(html: str, app_url: str) -> str:
+    """Point the page's links into the app (sign in, start free, the Google button) at the app's origin."""
+    return APP_LINK.sub(lambda m: f"{m.group(1)}{app_url}{m.group(2)}{m.group(3)}", html)
 
 
 def is_placeholder_email(address: str) -> bool:
@@ -184,6 +326,8 @@ def _copy_static(src: Path, dst: Path, previews: bool = False) -> list[Path]:
             continue
         if not previews and PREVIEW_ONLY.match(f.relative_to(src).as_posix()):
             continue
+        if app_only(f.relative_to(src).as_posix()):
+            continue
         target = dst / f.relative_to(src)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, target)
@@ -209,8 +353,11 @@ def _copy_static(src: Path, dst: Path, previews: bool = False) -> list[Path]:
 
 
 def export(out: Path, *, brand: str, public_url: str, support_email: str = "", ga4: str = "", clarity: str = "",
-           turnstile: str = "", previews: bool = False) -> list[Path]:
-    """Write the site to `out` and return every file written. previews=True adds the landing directions."""
+           turnstile: str = "", previews: bool = False, app_url: str | None = None,
+           landing: str = "classic") -> list[Path]:
+    """Write the site to `out` and return every file written. previews=True adds the landing directions;
+    landing="d" makes direction D the home page (and publishes its media)."""
+    landing = landing_choice(landing)
     if previews and Path(out).resolve() == DEFAULT_OUT.resolve():
         raise ValueError(f"previews are never written to {DEFAULT_OUT}; pass --out with a scratch folder")
     brand, public_url = brand.strip(), public_url.strip().rstrip("/")
@@ -219,6 +366,9 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
         raise ValueError("SAAS_BRAND_NAME is empty")
     if not re.match(r"^https?://[^\s/]+", public_url):
         raise ValueError(f"SAAS_PUBLIC_URL must be an absolute URL, got {public_url!r}")
+    app_url = (app_url or default_app_url()).strip().rstrip("/")
+    if not re.match(r"^https?://[^\s/\"]+$", app_url):
+        raise ValueError(f"SAAS_APP_URL must be an origin like https://doomscroller-app.pages.dev, got {app_url!r}")
     for value, pattern, name in ((ga4, GA4_ID, "GA4_MEASUREMENT_ID"), (clarity, CLARITY_ID, "CLARITY_PROJECT_ID"),
                                  (turnstile, TURNSTILE_KEY, "SAAS_TURNSTILE_SITE_KEY")):
         if value and not pattern.match(value):
@@ -230,7 +380,9 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     out.mkdir(parents=True, exist_ok=True)
     _clear_previous(out)
 
-    written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews)
+    if landing == "d":
+        d_media(strict=True)  # before anything is written: the home page never ships footage without its words
+    written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews or landing == "d")
     overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": turnstile,
                  "launch_mode": "waitlist", "support_email": support_email or env.globals.get("support_email", ""),
                  "asset": exported_asset(out)}
@@ -239,16 +391,14 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     try:
         from saas.web import redesign
 
-        for template, file, path in PAGES + (PREVIEWS if previews else []):
+        pages = [(LANDINGS[landing] if path == "/" else template, file, path) for template, file, path in PAGES]
+        for template, file, path in pages + (PREVIEWS if previews else []):
             ctx = routes.common_context(path, public_url)
             if template.startswith("redesign/"):
                 ctx.update(routes.landing_context(pricing=None, static=True))
                 ctx.update(redesign.context(routes.STATIC_DIR, exported_asset(out)))
-                ctx.update(PREVIEW_FLAGS.get(path, {}))
                 if template == "redesign/d.html":
-                    from saas.config import settings
-
-                    ctx["d_uploads"] = d_uploads(int(settings.max_upload_mb))
+                    ctx.update(d_extras(strict=path == "/", home=path == "/"))
             ctx.update(static_export=True, analytics={"ga4": ga4, "clarity": clarity})
             if template == "landing.html":
                 ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
@@ -260,7 +410,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
                 ctx.update(routes.legal_context(template[len("legal/"):-len(".html")]))
             target = out / file
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(env.get_template(template).render(ctx), encoding="utf-8", newline="\n")
+            target.write_text(app_links(env.get_template(template).render(ctx), app_url), encoding="utf-8", newline="\n")
             written.append(target)
     finally:
         env.globals.update(saved)
@@ -289,7 +439,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-placeholder", action="store_true",
                         help="build even though SAAS_SUPPORT_EMAIL is unset or an example address (preview only)")
     parser.add_argument("--previews", action="store_true",
-                        help="also write the landing directions to preview/{a,b,c,d,d-plus}/ (scratch --out only)")
+                        help="also write the landing directions to preview/{a,b,c,d}/ (scratch --out only)")
+    parser.add_argument("--landing", default=None,
+                        help="the home page: classic (default) or d; overrides SAAS_LANDING")
     args = parser.parse_args(argv)
     support = os.environ.get("SAAS_SUPPORT_EMAIL", "").strip()
     if is_placeholder_email(support) and not args.allow_placeholder:
@@ -305,13 +457,17 @@ def main(argv: list[str] | None = None) -> int:
             ga4=os.environ.get("GA4_MEASUREMENT_ID", ""),
             clarity=os.environ.get("CLARITY_PROJECT_ID", ""),
             turnstile=os.environ.get("SAAS_TURNSTILE_SITE_KEY", ""),
+            app_url=os.environ.get("SAAS_APP_URL", "").strip() or None,
             previews=args.previews,
+            landing=args.landing if args.landing is not None else os.environ.get("SAAS_LANDING", ""),
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     pages = [f for f in files if f.suffix == ".html"]
     print(f"wrote {len(files)} files ({len(pages)} pages) to {args.out}")
+    home = landing_choice(args.landing if args.landing is not None else os.environ.get("SAAS_LANDING", ""))
+    print(f"home page: {'direction D' if home == 'd' else 'the classic landing page'} (SAAS_LANDING={home})")
     if is_placeholder_email(support):
         print("warning: --allow-placeholder: pages show a placeholder contact address; do not ship this build",
               file=sys.stderr)

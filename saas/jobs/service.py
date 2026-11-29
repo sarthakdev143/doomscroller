@@ -98,14 +98,18 @@ def estimate_url(db: Session, user: Optional[User], url: str, *, clips: int = 3,
         free_m, free_s = ledger.free_balance(db, user.id)
         out["balance"] = bal
         out["free"] = {"minutes": free_m, "shorts": free_s}
-        # Free meters fund a job only when they cover the minutes and at least one short.
-        out["funding"] = "free" if (free_m >= credits and free_s >= 1) else "credits"
+        # Free meters fund a job only when they cover the minutes and every Short asked for (ledger.reserve's rule).
+        out["funding"] = "free" if (free_m >= credits and free_s >= max(1, clips)) else "credits"
         if meta["duration_s"] > max_s:
             out.update(ok=False, reason="source_too_long",
                        message=f"Videos can be up to {max_s // 60} minutes on your plan.")
         elif out["funding"] == "credits" and bal < credits:
+            hint = ""
+            if free_m or free_s:  # the same hint create_job's 402 gives, so API and MCP callers see it before
+                hint = (f" Your free tier has {free_m} minutes and {free_s} shorts left, which doesn't cover "
+                        f"{credits} minutes and {clips} shorts.")
             out.update(ok=False, reason="insufficient_credits",
-                       message=f"This video needs {credits} credits; you have {bal}.")
+                       message=f"This video needs {credits} credits; you have {bal}.{hint}")
     return out
 
 

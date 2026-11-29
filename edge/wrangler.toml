@@ -1,4 +1,6 @@
-# Cloudflare Pages project: static site in public/ + Pages Functions in functions/ + one D1 database.
+# Cloudflare Pages project: the marketing site in public/ + the waitlist's Pages Functions in functions/ + one D1
+# database. The product app is NOT here: it has its own origin (edge-app/pages/, see edge-app/app-origin.json), and
+# this project has no binding to it. App paths that reach this address are redirected there (functions/_lib/app.js).
 # Free tier: 100k Function requests/day, D1 5 GB / 5M rows read per day. See README.md for deploy steps.
 name = "doomscroller-studio"
 pages_build_output_dir = "public"

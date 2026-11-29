@@ -102,7 +102,7 @@ test("pages render through the Worker", { skip }, async () => {
   assert.match(res.headers.get("content-type"), /text\/html/);
 });
 
-test("with SAAS_PUBLIC_URL set to the Worker origin, the https Origin is same-site; another origin is not", { skip }, async () => {
+test("with SAAS_PUBLIC_URL set to the public origin, the https Origin is same-site; another origin is not", { skip }, async () => {
   const body = JSON.stringify({ email: "nobody@example.com", password: "Correct-Horse-Battery-42",
     fp: "e2e", ts: Date.now() - 6000, website: "" });
   const ours = await mf.dispatchFetch(`${PUBLIC}/auth/login`, { method: "POST", body,

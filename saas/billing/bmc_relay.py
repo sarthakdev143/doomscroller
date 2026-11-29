@@ -23,7 +23,7 @@ every poll, and reported to the relay as `error` only when its reason changes, w
 while an event is stuck. Paging uses the relay's cursor, so a stuck event never blocks the ones after it.
 
 Settings (SAAS_ env vars or the SaaS env file, like saas.config):
-    SAAS_BMC_RELAY_URL           the Worker's origin, e.g. https://doomscroller-app.<account>.workers.dev
+    SAAS_BMC_RELAY_URL           the app origin the Worker answers on, e.g. https://doomscroller-app.pages.dev
     SAAS_BMC_RELAY_TOKEN         the Worker's RELAY_TOKEN secret (32+ characters)
     SAAS_BMC_RELAY_POLL_SECONDS  default 30
 

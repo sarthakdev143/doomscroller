@@ -29,6 +29,11 @@ class SaasSettings(BaseSettings):
     env: str = "dev"  # dev | prod. prod turns on Secure cookies, HSTS and strict checks.
     brand_name: str = "doomscroller"  # the owner's name and spelling (lowercase)
     public_url: str = "http://127.0.0.1:8700"
+    # The marketing site's origin when it is not this app's: the app runs on its own origin and the site, with its
+    # analytics, on another (docs/saas/go-live.md). Set, the site's own pages name it as their canonical URL, the
+    # site header and footer link there, and robots.txt / sitemap.xml stop advertising this origin. Empty (local
+    # development, tests, the static export): this app is also the marketing site, as before.
+    site_url: str = ""
     host: str = "127.0.0.1"
     port: int = 8700
     database_url: str = "sqlite:///saas.db"
@@ -138,6 +143,12 @@ class SaasSettings(BaseSettings):
     # What eu_strict does when the country is unknown (no GeoIP db, not behind Cloudflare): ask | notice.
     consent_unknown_country: str = "ask"
     tracking_enabled: bool = True  # false: /api/t accepts and drops everything; forms still get fp
+    # First-party visitor analytics, off by the owner's decision (GA4/Clarity cover the marketing site): the tracker
+    # script t.js and its consent banner, page events, session replays, and the admin's Live, Visitors, Pages,
+    # Funnel and Sources screens. Off: pages load /ts/fp.js instead (the device fingerprint for abuse checks, no
+    # network, no cookie), /api/t and /api/t/replay accept and drop, those admin screens 404 and leave the nav.
+    # The code stays; true (with tracking_enabled) turns it all back on. Analytics run only when both are true.
+    first_party_analytics: bool = False
     tracking_allowed_origins: str = ""  # extra beacon origins (comma-separated); public_url's always counts
     event_retention_days: int = 90  # raw tracker events
     replay_retention_days: int = 30

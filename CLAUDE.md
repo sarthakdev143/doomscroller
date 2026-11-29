@@ -85,14 +85,24 @@ venv/Scripts/python.exe scripts/channels.py clone tech tech-clips --name "Tech C
 only a fallback if the plain HTTP scrape is ever challenged, and it is not in `requirements.txt`
 (`pip install playwright && playwright install chromium` to enable it). GitHub Actions CI (`.github/workflows/ci.yml`) runs `node --check` on `app.review_ui.PAGE`, `scripts/final_audit.py --offline`, and `pytest -q -m "not slow"` across Ubuntu and Windows; contributor rules and hard invariants are summarized in `CONTRIBUTING.md`.
 
-## SaaS (`saas/`, `edge/`)
+## SaaS (`saas/`, `edge/`, `edge-app/`)
 
 The clipper is also sold as a multi-tenant SaaS ("doomscroller"). Ownership, interfaces and rules live in
-`docs/saas/CONTRACT.md`; costs and pricing in `docs/saas/costs-and-pricing.md`; MCP setup in `docs/saas/MCP.md`.
+`docs/saas/CONTRACT.md`; costs and pricing in `docs/saas/costs-and-pricing.md`; MCP setup in `docs/saas/MCP.md`;
+the go-live order, with verification and rollback per step, in `docs/saas/go-live.md`.
 
-- **Marketing site + waitlist** run free on Cloudflare Pages: `scripts/saas_export_static.py` renders
-  `saas/web/templates` to static `edge/public/`, and `edge/functions/` (Pages Functions + D1) serve `/api/waitlist`,
-  `/api/waitlist/me` and a Basic-auth `/admin`. Deploy steps: `edge/README.md`. Tests: `cd edge && npm test`.
+Two origins, both free Cloudflare Pages projects, and they never share one: the site loads Google Analytics and
+Clarity, and a script on the app's origin could act as the signed-in user.
+- **Marketing site + waitlist, https://doomscroller-studio.pages.dev** (`edge/`): `scripts/saas_export_static.py`
+  renders `saas/web/templates` to static `edge/public/` (no app pages or app-only assets; links into the app name the
+  app origin), and `edge/functions/` (Pages Functions + D1) serve `/api/waitlist`, `/api/waitlist/me` and a
+  Basic-auth `/waitlist-admin/`. It has no binding to the app: app pages there 302 to the app origin, app API paths
+  answer 404 `moved` (`edge/functions/_lib/app.js`). Deploy: `scripts/deploy_site.ps1`. Tests: `cd edge && npm test`.
+- **The app's origin, https://doomscroller-app.pages.dev** (`edge-app/pages/`; the name is set once, in
+  `edge-app/app-origin.json`): one Function hands every path to the Worker in `edge-app/` (no public URL), which
+  signs the request and reaches the laptop through Workers VPC and `cloudflared`, except the site's own pages (302 to
+  the site) and `/api/waitlist*` (404). The Worker also relays Buy Me a Coffee webhooks through D1.
+  `SAAS_PUBLIC_URL` is this origin, and `SAAS_SITE_URL` the site's. Tests: `cd edge-app && npm test`.
 - **Product app** (`saas.main:app`, :8700, its own DB and `SAAS_*` settings from `.env.saas`; never the owner's
   `.env` or `doomscroller.db`): auth, credits ledger (Buy Me a Coffee webhooks), jobs + worker, publish packages,
   brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`.
@@ -347,9 +357,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   shows the thing, while "most clips need none" in the prompt left all but one cutaway unproposed across the showcase
   runs. `edit.grounded_subject` drops ungrounded or generic subjects. Cutaways never cover a beat, a reaction or the
   final sentence (that rule alone leaves 8-41% of a typical clip open to one). Candidates are planned 1s apart; the 4s
-  gap and 30% share apply among shots that actually get footage, so a rejected one never blocks the next; at most 4 are
-  searched and at most 2 placed per clip (`_MAX_PLACED_CUTAWAYS`: with every candidate named, the cap is what keeps
-  B-roll the exception). Every drop is logged with its reason. A failed judge call stops stock for the rest of the job
+  gap and 30% share apply among shots that actually get footage, so a rejected one never blocks the next. There is no
+  cap on how many a clip gets (owner, Nov 2026: "quality should be A+, no B-roll limit"): only those quality rules
+  place them. What is budgeted is the searching, about one search per 7s of clip (`edit.search_budget`), because each
+  costs a library search and a look or two by the vision model. Every drop is logged with its reason. A failed judge call stops stock for the rest of the job
   on a CLI backend (a timeout costs minutes) and on the second failure with an API backend (a per-minute limit passes). Searches match tags rather than meaning, so `shots.py` shows
   the vision model the results in tiles of their on-screen shape (16:9 in the framed layout: portrait tiles shrank each
   shot to 270x152), cropped as they will render, with the subject and the words spoken over them. A reply naming shots

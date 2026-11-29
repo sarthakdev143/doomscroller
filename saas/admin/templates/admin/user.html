@@ -29,11 +29,16 @@
     </dl>
   </section>
   <section class="adm-card">
+    {% if analytics %}
     <div class="adm-card-head"><h2>Journey before signup</h2></div>
     {% if visitors %}<ul class="adm-list">{% for v in visitors %}
       <li><a href="/admin/visitors/{{ v.id }}">{{ ui.score(v.lead_score) }} {{ v.device_type }} · {{ v.browser }}</a>
         <span class="adm-muted">{{ v.sessions }} visits · first via {{ v.first_source or 'direct' }} · {{ h.ago(v.created_at) }}</span></li>{% endfor %}</ul>
     {% else %}<p class="adm-empty">No tracked browser linked (analytics declined, or signed up before tracking).</p>{% endif %}
+    {% else %}
+    <div class="adm-card-head"><h2>Same IP or device</h2></div>
+    {% if not sharing %}<p class="adm-empty">No other account shares this signup IP or device.</p>{% endif %}
+    {% endif %}
     {% if sharing %}
       <h3 class="adm-h3">Other accounts from the same IP or device</h3>
       <ul class="adm-list">{% for o in sharing %}<li><a href="/admin/users/{{ o.id }}">{{ o.email }}</a> <span class="chip chip-plain">{{ o.status }}</span></li>{% endfor %}</ul>

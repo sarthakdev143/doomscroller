@@ -11,7 +11,7 @@
     python scripts/saas_manage.py bmc-map pack pack-m --extra-id 98765 --url https://buymeacoffee.com/you/e/98765
     python scripts/saas_manage.py claims                  # Buy Me a Coffee payments not yet matched to an account
     python scripts/saas_manage.py claim CLAIM_ID someone@example.com   # credit one to a verified account
-    python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --dry-run   # the edge /admin/export.csv
+    python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --dry-run   # the edge /waitlist-admin/export.csv
     python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --invite 50 --out invites.csv
     python scripts/saas_manage.py import-waitlist --outstanding --out invites.csv     # re-export unredeemed invites
     python scripts/saas_manage.py init-prod               # persistent SAAS_SECRET_KEY into .env.saas (never printed)
@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("claims")
     p = sub.add_parser("claim"); p.add_argument("claim_id"); p.add_argument("email")  # noqa: E702
     p = sub.add_parser("import-waitlist", help="upsert the edge waitlist export; optionally issue invites")
-    p.add_argument("csv", nargs="?", help="the CSV from the edge /admin/export.csv")
+    p.add_argument("csv", nargs="?", help="the CSV from the edge /waitlist-admin/export.csv")
     p.add_argument("--invite", type=int, default=0, help="invite the top N un-invited people by position")
     p.add_argument("--include-flagged", action="store_true", help="also import entries the edge flagged")
     p.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")

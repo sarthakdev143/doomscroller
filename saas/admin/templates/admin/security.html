@@ -26,7 +26,7 @@
   <section class="adm-card">
     <div class="adm-card-head"><h2>Last 7 days by kind</h2></div>
     {{ ui.bars(s.kinds, h, empty='No security events yet.', link='/admin/security?kind=') }}
-    <div class="adm-card-head"><h2>Noisiest IPs (medium+)</h2></div>
+    <div class="adm-card-head"><h2>Noisiest IPs, medium and up</h2></div>
     {% if s.offenders %}<ul class="adm-list">{% for ip, n, last in s.offenders %}
       <li><a class="adm-mono" href="/admin/security?ip={{ ip|urlencode }}">{{ ip }}</a> ×{{ n }} <span class="adm-muted">{{ h.ago(last) }}</span>
         <button class="adm-btn adm-btn-xs adm-btn-danger" data-api="/admin/api/bans" data-body='{"kind": "ip", "value": {{ ip|tojson }}, "hours": 24, "reason": "noisy in security log"}' data-confirm="Ban {{ ip }} for 24 hours?">Ban 24h</button></li>{% endfor %}</ul>
@@ -72,7 +72,7 @@
         <td class="adm-mono">{% if ev.ip %}<a href="/admin/security?ip={{ ev.ip|urlencode }}">{{ ev.ip }}</a>{% endif %}</td>
         <td class="adm-mono adm-small">{{ ev.path or '' }}</td>
         <td class="adm-small adm-break">{% for k, val in (ev.detail or {}).items() %}<span class="adm-kv">{{ k }}=<b>{{ val if val is string else (val|tojson) }}</b></span> {% endfor %}
-          {% if ev.visitor_id %}<a href="/admin/visitors/{{ ev.visitor_id }}">visitor</a>{% endif %}</td></tr>
+          {% if analytics and ev.visitor_id %}<a href="/admin/visitors/{{ ev.visitor_id }}">visitor</a>{% endif %}</td></tr>
     {% else %}<tr class="adm-empty-row"><td colspan="6">No events match.</td></tr>{% endfor %}
     </tbody></table></div>
 </section>
