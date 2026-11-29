@@ -1,13 +1,21 @@
 // /app/brand: one logo (upload, preview, remove) and up to N memes (upload several, preview, delete).
 import { api, busy, el, fail, plural, upload } from "./api.js";
 import "./app-shell.js";
+import { sampleShorts } from "./app-deck.js";
+import { preview } from "./app-preview.js";
 
 const $ = (sel) => document.querySelector(sel);
 let limits = {};
+const look = preview(document.querySelector("[data-preview]"));
+sampleShorts().then((items) => {
+  const pick = items[1] || items[0];
+  if (pick) look.set({ src: pick.poster, sample: true });
+});
 
 function logoView(logo) {
   const preview = $("[data-logo-preview]");
   preview.textContent = "";
+  look.set({ logo: logo ? `${logo.url}?v=${encodeURIComponent(logo.id)}` : "" });
   if (logo) {
     preview.append(el("img", { src: `${logo.url}?v=${encodeURIComponent(logo.id)}`, alt: "Your logo" }));
     $("[data-logo-choose]").textContent = "Replace the logo";

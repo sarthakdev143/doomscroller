@@ -243,10 +243,11 @@ def test_app_theme_meets_wcag_aa():
 
     css = (Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "css" / "app.css").read_text(encoding="utf-8")
     tok = _hex_tokens(css)
-    for fg in ("ink", "ink-2", "ink-3", "error"):
+    for fg in ("ink", "ink-2", "ink-3", "error", "cap"):
         for bg in ("bg", "bg-1", "bg-2", "bg-3"):
             assert _contrast(tok[fg], tok[bg]) >= 4.5, (fg, bg, round(_contrast(tok[fg], tok[bg]), 2))
     assert _contrast(tok["bg"], tok["ink"]) >= 4.5  # the primary button: stage-coloured text on an ink fill
+    assert _contrast("#111111", tok["cap"]) >= 4.5  # the tick on a download's caption-yellow sweep
     # Non-text: field borders and the live red need 3:1 against the stage.
     assert _contrast(tok["field"], tok["bg"]) >= 3.0
     assert _contrast(tok["red"], tok["bg"]) >= 3.0
@@ -259,7 +260,27 @@ def test_app_and_sign_in_pages_load_only_the_app_sheet(signed_in, client):
         assert "/static/css/components.css" not in html and 'content="#07070a"' in html, path
     html = client.get("/login").text
     assert "/static/css/app.css" in html and "/static/css/tokens.css" not in html
-    assert "Footage:" in html, "the film still on the sign-in page carries its credit"
+    # Owner, 2026-11-29: no footage credit or "used with permission" line anywhere.
+    assert "Footage:" not in html and "used with permission" not in html
+
+
+def test_sign_in_film_is_a_small_loop_laid_over_its_still(client):
+    """The sign-in pages' background moves (the owner: a static picture does not hook anyone), but the still stays
+    the first paint: it is the page's <img>, and the loops ride in data attributes for app-film.js to lay over it.
+    Both loops are small, because the sign-in page is often the first thing a phone loads."""
+    from pathlib import Path
+
+    html = client.get("/login").text
+    assert re.search(r'<img src="/static/media/d/desk-s1\.jpg\?v=\w+"[^>]*fetchpriority="high"', html)
+    assert re.search(r'data-film-desk="/static/media/app/signin-desk\.mp4\?v=\w+"', html)
+    assert re.search(r'data-film-phone="/static/media/app/signin-phone\.mp4\?v=\w+"', html)
+    assert "<video" not in html, "the loop is added after load, never in the first paint"
+    assert "NASA" not in html and "Footage:" not in html and "used with permission" not in html
+    media = Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "media" / "app"
+    budget = {"signin-desk.mp4": 1_200_000, "signin-phone.mp4": 500_000}
+    for name, most in budget.items():
+        size = (media / name).stat().st_size
+        assert 50_000 < size <= most, (name, size)
 
 
 def test_dashboard_first_run_field_posts_to_the_new_job_page(signed_in):

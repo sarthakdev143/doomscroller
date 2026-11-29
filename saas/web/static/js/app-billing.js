@@ -30,12 +30,13 @@ async function checkout(button, kind, slug, interval) {
 }
 
 /** A row of the price list: what you get, what it costs, what that comes to, the button. */
-function offer({ name, price, note, button, current, onBuy, track }) {
+function offer({ name, price, note, button, current, best, onBuy, track }) {
   const btn = el("button", { class: `btn ${current ? "btn--ghost" : "btn--accent"}`, type: "button", "data-track": track, disabled: current },
     el("span", { class: "spinner", "aria-hidden": "true" }), current ? "Your plan" : button);
   btn.addEventListener("click", () => onBuy(btn));
-  return el("div", { class: "price", "data-current": String(Boolean(current)) },
-    el("p", { class: "price__name", text: name }), price, el("p", { class: "price__note", text: note }), btn);
+  return el("div", { class: "price", "data-current": String(Boolean(current)), "data-best": best ? "true" : null },
+    el("p", { class: "price__name" }, name, best ? el("span", { class: "price__tag", text: "Best value" }) : null),
+    price, el("p", { class: "price__note", text: note }), btn);
 }
 
 /** "₹0.40 a minute", from the pack's own paise per credit. */
@@ -55,8 +56,12 @@ function renderCatalog() {
   const plans = $("[data-plans]");
   packs.textContent = "";
   plans.textContent = "";
+  // the pack with the lowest price a minute, when there is a clear one
+  const rates = (catalog.packs || []).map((p) => Number(p.per_credit_minor)).filter(Number.isFinite);
+  const lowest = rates.length > 1 ? Math.min(...rates) : NaN;
   (catalog.packs || []).forEach((p) => {
     packs.append(offer({
+      best: Number(p.per_credit_minor) === lowest && rates.filter((r) => r === lowest).length === 1,
       name: p.credits ? plural(p.credits, "minute", "minutes") : p.name,
       price: el("p", { class: "price__amount" }, p.price?.display || ""),
       note: [perMinute(p), p.description].filter(Boolean).join(". "),
@@ -180,15 +185,16 @@ async function loadLedger(reset = false) {
       body.append(el("tr", {}, el("td", { colspan: "5", class: "muted", text: "Nothing yet. Purchases, jobs and returns show up here." })));
     }
     res.entries.forEach((e) => {
-      const what = el("td", {}, KIND[e.kind] || e.kind.replace(/_/g, " "));
+      const what = el("td", { class: "t-what" }, KIND[e.kind] || e.kind.replace(/_/g, " "));
       if (e.note) what.append(el("span", { class: "table__note", text: e.note }));
       if (e.job_id) what.append(" ", el("a", { href: `/app/jobs/${encodeURIComponent(e.job_id)}`, "data-track": "billing-ledger-job", class: "small", text: "Job" }));
       const free = [e.free_shorts ? `${signed(e.free_shorts)} Shorts` : "", e.free_minutes ? `${signed(e.free_minutes)} min` : ""].filter(Boolean).join(" · ");
       body.append(el("tr", {},
-        el("td", { text: dateTime(e.created_at) }), what,
-        el("td", { class: `num ${e.amount > 0 ? "amount-pos" : e.amount < 0 ? "amount-neg" : ""}`, text: e.amount ? signed(e.amount) : "" }),
-        el("td", { class: "num", text: free }),
-        el("td", { class: "num", text: e.balance_after ?? "" })));
+        el("td", { class: "t-when", text: dateTime(e.created_at) }), what,
+        el("td", { class: `num t-amount ${e.amount > 0 ? "amount-pos" : e.amount < 0 ? "amount-neg" : ""}`, "data-label": "Minutes",
+          text: e.amount ? signed(e.amount) : "" }),
+        el("td", { class: "num t-free", "data-label": free ? "Free" : null, text: free }),
+        el("td", { class: "num t-balance", "data-label": "Balance", text: e.balance_after ?? "" })));
     });
     cursor = res.next;
     $("[data-ledger-more]").hidden = !res.next || res.entries.length < 25;

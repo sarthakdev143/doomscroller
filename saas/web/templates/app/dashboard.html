@@ -3,57 +3,73 @@
 {% block page_script %}<script type="module" src="{{ asset('/static/js/app-dashboard.js') }}"></script>{% endblock %}
 
 {% block app %}
-<section data-track-section="app-dashboard" aria-labelledby="dash-title">
+<section class="dash" data-track-section="app-dashboard" aria-labelledby="dash-title">
   {% if verified_now %}
   <p class="notice notice--ok notice--wide">Email confirmed. Your free Shorts are ready: paste a link to start.</p>
   {% elif welcome_now %}
   <p class="notice notice--ok notice--wide" data-welcome>{% if welcome_credits %}Welcome to {{ brand_name }}. Your free {{ free_grant.shorts }} Shorts or {{ free_grant.minutes }} minutes are ready.{% else %}Welcome to {{ brand_name }}.{% endif %}</p>
   {% endif %}
 
-  <header class="head">
-    <div class="head__main">
+  {# The hero: what the account has, said once, beside the deck of Shorts (the account's latest three, or on a new
+     account the three this product cut from a MrBeast video), the front one playing and lighting the page. #}
+  <header class="hero" data-hero>
+    <div class="hero__glow" aria-hidden="true"><canvas width="18" height="32" data-hero-glow></canvas></div>
+    <div class="hero__words">
+      <p class="hero__kicker" data-dash-kicker hidden></p>
       {# The line is the account's state, written once the jobs and clips are in (app-dashboard.js). #}
-      <h1 class="line" id="dash-title" data-dash-line><span class="visually-hidden">Dashboard</span><span class="skeleton skeleton--line" aria-hidden="true"></span></h1>
+      <h1 class="line hero__line" id="dash-title" data-dash-line><span class="visually-hidden">Dashboard</span><span class="skeleton skeleton--line" aria-hidden="true"></span></h1>
+
+      {# First run: the link field is the page. A plain GET, so it works before any script. #}
+      <div class="start" data-jobs-empty hidden>
+        <form class="inline-form" action="/app/new" method="get" data-track-form="dash-start">
+          <label class="visually-hidden" for="dash-url">Link to a long video</label>
+          <input class="input input--line" id="dash-url" name="url" type="url" inputmode="url" autocomplete="off" placeholder="Paste a link to a long video" maxlength="2000" required>
+          <button class="btn btn--accent btn--lg" type="submit" data-track="dash-empty-new">Check it</button>
+        </form>
+        <p class="start__or">Or <a href="/app/new#upload" data-track="dash-empty-upload">upload a file</a>. <span data-teach-free></span></p>
+      </div>
+
+      {# The front Short of an account's own deck: its title and what to do with it. #}
+      <div class="feature" data-feature hidden>
+        <p class="feature__title" data-feature-title></p>
+        <p class="feature__meta" data-feature-meta></p>
+        <div class="feature__actions">
+          <a class="btn btn--accent" data-feature-download data-track="dash-feature-download" download>Download</a>
+          <a class="btn" data-feature-open data-track="dash-feature-open">Open</a>
+          <a class="btn btn--ghost" data-feature-edit data-track="dash-feature-edit">Edit</a>
+        </div>
+      </div>
+
+      <div class="balance" data-dash-stats>
+        <p class="balance__num"><span class="tabular" data-stat-balance><span class="skeleton skeleton--title"></span></span><small>min left</small></p>
+        <p class="balance__free" data-free-note>&nbsp;</p>
+        <p class="balance__links"><span data-stat-plan></span><a href="/app/billing" data-track="dash-billing">Buy minutes</a></p>
+      </div>
     </div>
-    <div class="balance" data-dash-stats>
-      <p class="balance__num"><span class="tabular" data-stat-balance><span class="skeleton skeleton--title"></span></span><small>min left</small></p>
-      <p class="balance__free" data-free-note>&nbsp;</p>
-      <p class="balance__links"><span data-stat-plan></span><a href="/app/billing" data-track="dash-billing">Buy minutes</a></p>
-    </div>
+
+    <figure class="hero__deck" data-deck-box hidden>
+      <div class="deck" data-deck role="group" aria-roledescription="carousel" aria-label="Shorts"></div>
+      <figcaption class="deck__caption"><span data-deck-title></span><small data-deck-credit></small></figcaption>
+    </figure>
   </header>
 
-  {# First run: the link field is the page. A plain GET, so it works before any script. #}
-  <div class="start" data-jobs-empty hidden>
-    <form class="inline-form" action="/app/new" method="get" data-track-form="dash-start">
-      <label class="visually-hidden" for="dash-url">Link to a long video</label>
-      <input class="input input--line" id="dash-url" name="url" type="url" inputmode="url" autocomplete="off" placeholder="Paste a link to a long video" maxlength="2000" required>
-      <button class="btn btn--accent btn--lg" type="submit" data-track="dash-empty-new">Check it</button>
-    </form>
-    <p class="start__or">Or <a href="/app/new#upload" data-track="dash-empty-upload">upload a file</a>. <span data-teach-free></span></p>
-    <ol class="steps" role="list">
-      <li><b>1</b><span>Paste a link, or drop in a file.</span></li>
-      <li><b>2</b><span>Pick how many Shorts, and how long.</span></li>
-      <li><b>3</b><span>Download each one with its title, hashtags and a time to post.</span></li>
-    </ol>
-  </div>
+  <ol class="steps" role="list" data-steps hidden>
+    <li><b>1</b><span>Paste a link, or drop in a file.</span></li>
+    <li><b>2</b><span>Pick how many Shorts, and how long.</span></li>
+    <li><b>3</b><span>Download each one with its title, hashtags and a time to post.</span></li>
+  </ol>
 
-  {# What comes out: the Shorts this product cut for the landing page, each with its own footage credit. #}
-  <section class="sec" aria-labelledby="ex-title" data-examples hidden data-track-section="app-dash-examples">
-    <div class="sec__head"><h2 class="title" id="ex-title">What comes out</h2><span>Shorts this product cut from long talks. Hover or tap to play.</span></div>
-    <div class="sec__body"><div class="shelf" data-examples-shelf></div></div>
+  <section class="sec" aria-labelledby="running-title" data-running-section data-track-section="app-dash-running" hidden>
+    <div class="sec__head"><h2 class="title" id="running-title">Cutting now</h2><span>Leave the page if you like; jobs keep going.</span></div>
+    <div class="jobs" data-running></div>
   </section>
 
   <section class="sec" aria-labelledby="ready-title" data-shelf-section data-track-section="app-dash-ready" hidden>
     <div class="sec__head">
-      <h2 class="title" id="ready-title">Latest Shorts</h2>
+      <h2 class="title" id="ready-title">More Shorts</h2>
       <a href="/app/clips" data-track="dash-all-clips">All clips</a>
     </div>
-    <div class="sec__body"><div class="shelf" data-shelf></div></div>
-  </section>
-
-  <section class="sec" aria-labelledby="running-title" data-running-section data-track-section="app-dash-running" hidden>
-    <div class="sec__head"><h2 class="title" id="running-title">Running</h2><span>You can leave this page; jobs keep going.</span></div>
-    <div class="jobs" data-running></div>
+    <div class="sec__body"><div class="shelf" data-shelf data-hscroll></div></div>
   </section>
 
   <section class="sec" aria-labelledby="recent-title" data-recent-section data-track-section="app-recent-jobs">

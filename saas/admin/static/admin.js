@@ -6,6 +6,8 @@
  *  table[data-live]   polls that URL every 5s and redraws the rows (text only, never HTML)
  *  tr[data-href]      the whole row is a link
  *  [data-copy-text]   copies that text (an invite link) to the clipboard, or shows it to copy by hand
+ *  table.adm-table    each cell carries its column's name (data-label), so on a phone a row stacks as name/value
+ *                     pairs instead of the table scrolling sideways; live tables are relabelled as they redraw
  */
 (function () {
   'use strict';
@@ -169,4 +171,25 @@
     };
     setInterval(tick, 5000);
   }
+
+  function labelCells(table) {
+    var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) {
+      return th.textContent.trim();
+    });
+    if (!heads.length) return;
+    Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (tr) {
+      var i = 0;
+      Array.prototype.forEach.call(tr.children, function (td) {
+        var span = Number(td.getAttribute('colspan')) || 1;
+        if (span === 1 && heads[i] && !td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i]);
+        i += span;
+      });
+    });
+  }
+  Array.prototype.forEach.call(D.querySelectorAll('table.adm-table'), function (table) {
+    labelCells(table);
+    if (window.MutationObserver && table.tBodies[0]) {
+      new MutationObserver(function () { labelCells(table); }).observe(table.tBodies[0], { childList: true });
+    }
+  });
 })();

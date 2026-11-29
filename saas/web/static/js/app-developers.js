@@ -28,11 +28,11 @@ async function loadKeys() {
         });
       });
       body.append(el("tr", {},
-        el("td", { text: k.name }),
-        el("td", { class: "mono", text: `${k.prefix}…` }),
-        el("td", { class: "mono small", text: (k.scopes || []).join(" ") }),
-        el("td", { text: k.last_used_at ? dateTime(k.last_used_at) : "Never" }),
-        el("td", { class: "actions" }, revoke)));
+        el("td", { class: "t-name", text: k.name }),
+        el("td", { class: "mono t-key", text: `${k.prefix}…` }),
+        el("td", { class: "mono small t-scopes", text: (k.scopes || []).join(" ") }),
+        el("td", { class: "t-used", "data-label": "Last used", text: k.last_used_at ? dateTime(k.last_used_at) : "Never" }),
+        el("td", { class: "actions t-actions" }, revoke)));
     });
   } catch (err) {
     body.textContent = "";

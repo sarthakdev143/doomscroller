@@ -1,8 +1,11 @@
 {% extends "base.html" %}
 {% from "partials/auth_fields.html" import identity_fields with context %}
 {% from "partials/marks.html" import mark %}
-{# The way in, staged like landing D: a still from its film, drifting, with the pointer as a light on it; one
-   line, Google's own button, and the footage credit beside the footage (docs/saas/landing-d-sources.md). #}
+{# The way in, staged like landing D: its film, the camera swaying slowly along the strip of tiles, with the pointer
+   as a light on it; one line, Google's own button, and the footage credit beside the footage.
+   The still is the first paint (and the LCP); auth.js lays the loop over it once the page has loaded, and the loop
+   starts on the still's own frame, so the swap is invisible. Reduced motion, Save-Data or a refused autoplay keep
+   the still. The loops are encoded from the film by scripts/app_media/encode_signin.py. #}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
@@ -23,10 +26,16 @@
 
 {% block content %}
 <div class="auth" data-auth-stage>
-  <picture class="auth__film" aria-hidden="true">
-    <source media="(orientation: portrait)" srcset="{{ asset('/static/media/d/phone-s1.jpg') }}">
-    <img src="{{ asset('/static/media/d/desk-s1.jpg') }}" alt="" width="1280" height="720" decoding="async" fetchpriority="high">
-  </picture>
+  <div class="auth__film" aria-hidden="true" data-auth-film
+       data-film-desk="{{ asset('/static/media/app/signin-desk.mp4') }}"
+       data-film-phone="{{ asset('/static/media/app/signin-phone.mp4') }}">
+    <div class="auth__cam" data-auth-cam>
+      <picture>
+        <source media="(orientation: portrait)" srcset="{{ asset('/static/media/d/phone-s1.jpg') }}">
+        <img src="{{ asset('/static/media/d/desk-s1.jpg') }}" alt="" width="1280" height="720" decoding="async" fetchpriority="high">
+      </picture>
+    </div>
+  </div>
   <span class="auth__light" aria-hidden="true" data-auth-light></span>
 
   <header class="auth__top">
@@ -45,10 +54,7 @@
       <a href="{{ site_url }}/refunds" data-track="auth-footer-refunds">Refunds</a>
       <a href="mailto:{{ support_email }}" data-track="auth-footer-support">{{ support_email }}</a>
     </nav>
-    <p class="auth__credit">Footage: &ldquo;Shedding Light on Black Holes&rdquo;, NASA ScienceCasts (2019). Imagery in it:
-      Event Horizon Telescope Collaboration (CC BY 4.0); NASA/NRAO/AUI/NSF (CC BY 4.0); ESO/WFI (Optical),
-      MPIfR/ESO/APEX/A. Weiss et al. (Submillimetre), NASA/CXC/CfA/R. Kraft et al. (X-ray) (CC BY 4.0); NASA, ESA,
-      D. Coe, J. Anderson, R. van der Marel (STScI); NASA/JPL-Caltech; NASA/GSFC; NASA/Swift/Aurore Simonnet, Sonoma State Univ.</p>
+    {% if film_credit %}<p class="auth__credit">{{ film_credit }}</p>{% endif %}
   </footer>
 </div>
 {% endblock %}

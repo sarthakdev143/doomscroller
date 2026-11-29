@@ -16,19 +16,24 @@
     </div>
   </header>
 
-  {# While it runs: the real progress, counted like the landing's loader, and the strip with its blade. #}
+  {# While it runs: the source's own picture going through the stages (app-theatre.js: fetched, listened to, searched
+     for moments, cut into vertical frames), beside the real progress counted like the landing's loader. The
+     pictures are the source's thumbnail; nothing on the stage claims a word or a moment the API has not sent. #}
   <div class="live" data-job-live hidden>
-    <p class="digits" aria-hidden="true" data-job-digits><span>0</span><span>0</span><span>0</span></p>
-    <div class="strip" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-job-progress><span class="strip__fill" data-job-bar></span></div>
-    <ol class="stages" role="list" data-stages>
-      <li data-stage="queued">Queued</li>
-      <li data-stage="fetching">Fetching</li>
-      <li data-stage="transcribing">Transcribing</li>
-      <li data-stage="selecting">Choosing moments</li>
-      <li data-stage="rendering">Rendering</li>
-      <li data-stage="done">Done</li>
-    </ol>
-    <p class="hint" data-job-hint>About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab.</p>
+    <div class="theatre" data-theatre aria-hidden="true"></div>
+    <div class="live__meter">
+      <p class="digits" aria-hidden="true" data-job-digits><span>0</span><span>0</span><span>0</span></p>
+      <div class="strip" role="progressbar" aria-label="Job progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-job-progress><span class="strip__fill" data-job-bar></span></div>
+      <ol class="stages" role="list" data-stages>
+        <li data-stage="queued">Queued</li>
+        <li data-stage="fetching">Fetching</li>
+        <li data-stage="transcribing">Listening</li>
+        <li data-stage="selecting">Choosing moments</li>
+        <li data-stage="rendering">Rendering</li>
+        <li data-stage="done">Done</li>
+      </ol>
+      <p class="hint" data-job-hint>About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab.</p>
+    </div>
   </div>
 
   <div data-job-error-box hidden>
@@ -56,6 +61,7 @@
 <template data-clip-template>
   <article class="cut" data-track-section="app-job-clip">
     <div class="cut__media">
+      <img class="cut__glow" alt="" aria-hidden="true" data-glow>
       <div class="player">
         <video controls preload="metadata" playsinline data-video></video>
         <div class="player__fallback" data-player-fallback hidden>Preview not available in this browser. The download still works.</div>

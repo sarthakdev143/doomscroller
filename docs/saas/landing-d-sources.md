@@ -436,6 +436,12 @@ Short's description, hashtags and index in its own job, and the grocery Short's 
 the frame deck 0 shows when the film ends). `scripts/landing_film/shorts.json` is the page's Shorts (the MrBeast
 three); the NASA three are kept in `shorts_nasa.json`, and `film.json` (the NASA film's config) points at it.
 
+**Sign-in loops (2026-11-30).** The app's sign-in pages play a muted 22 s loop made from these frames, nothing else:
+`saas/web/static/media/app/signin-desk.mp4` (1280x720, 699 KB) and `signin-phone.mp4` (540x960, 285 KB), encoded by
+`scripts/app_media/encode_signin.py` (frames 14-84 swayed on a cosine around frame 49, the stills' frame, with ffmpeg's
+motion interpolation between frames). They carry `film.json`'s credit on the page. Re-run the script whenever the film
+changes; the files are app-only (never published with the marketing site).
+
 ## Open items
 
 - **Credit times on the built copies.** Re-read both sources' credits from the job's `checks/credit_band_*.jpg`
