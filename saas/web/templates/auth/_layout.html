@@ -30,7 +30,7 @@
   <span class="auth__light" aria-hidden="true" data-auth-light></span>
 
   <header class="auth__top">
-    <a class="auth__brand" href="/" data-track="auth-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+    <a class="auth__brand" href="{{ site_url }}/" data-track="auth-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
   </header>
 
   <section class="auth__main" data-track-section="{{ auth_section }}" aria-labelledby="auth-title">
@@ -40,9 +40,9 @@
   <footer class="auth__foot">
     <nav class="auth__legal" aria-label="Legal">
       <span>&copy; {{ year }} {{ brand_name }}</span>
-      <a href="/privacy" data-track="auth-footer-privacy">Privacy</a>
-      <a href="/terms" data-track="auth-footer-terms">Terms</a>
-      <a href="/refunds" data-track="auth-footer-refunds">Refunds</a>
+      <a href="{{ site_url }}/privacy" data-track="auth-footer-privacy">Privacy</a>
+      <a href="{{ site_url }}/terms" data-track="auth-footer-terms">Terms</a>
+      <a href="{{ site_url }}/refunds" data-track="auth-footer-refunds">Refunds</a>
       <a href="mailto:{{ support_email }}" data-track="auth-footer-support">{{ support_email }}</a>
     </nav>
     <p class="auth__credit">Footage: &ldquo;Shedding Light on Black Holes&rdquo;, NASA ScienceCasts (2019). Imagery in it:

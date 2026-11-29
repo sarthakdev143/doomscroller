@@ -112,8 +112,9 @@ def test_the_icons_are_what_the_generator_draws():
         assert ico.info["sizes"] == {(16, 16), (32, 32), (48, 48)}
 
 
-def test_app_assets_ship_but_app_pages_never_do(site):
-    """The beta serves app pages through the site, so their CSS and JS are published; the pages themselves are not."""
+def test_neither_app_pages_nor_app_assets_ship(site):
+    """The app has its own origin and serves its own CSS and JS there, so the site publishes neither its pages nor
+    the assets only they load."""
     exporter, out = site
     for page in ("login", "signup", "forgot", "verify-email", "reset", "app"):
         assert not (out / page).exists(), page
@@ -121,9 +122,12 @@ def test_app_assets_ship_but_app_pages_never_do(site):
     source = ROOT / "saas" / "web" / "static"
     app_assets = {p.relative_to(source).as_posix() for p in source.rglob("*")
                   if p.is_file() and exporter.app_only(p.relative_to(source).as_posix())}
-    assert {"css/app.css", "js/api.js", "js/auth.js", "js/app-shell.js", "js/app-job.js"} <= app_assets
-    assert app_assets <= shipped, sorted(app_assets - shipped)
+    assert {"css/editor.css", "js/api.js", "js/auth.js", "js/app-shell.js", "js/app-job.js",
+            "js/editor/main.js"} <= app_assets
+    assert not app_assets & shipped, sorted(app_assets & shipped)
     assert "js/site.js" in shipped and "css/components.css" in shipped
+    assert "css/app.css" in shipped  # the site's own 404 page is drawn with it (errors/404.html)
+    assert "vendor/google-signin/light-1x.png" in shipped  # a live landing page shows Google's button
     for html in out.rglob("*.html"):
         text = html.read_text(encoding="utf-8")
         assert 'href="/login"' not in text and "/static/js/auth.js" not in text, html.name
@@ -131,21 +135,19 @@ def test_app_assets_ship_but_app_pages_never_do(site):
 
 def test_every_relative_import_is_versioned(site):
     """/static/* is cached as immutable, so an unversioned import would pin a module's old bytes for a year.
-    Covers `from "./x.js"`, bare `import "./x.js"` (app-brand.js) and `import("./x.js")`."""
+    Covers `from "./x.js"` and `import("./x.js")`; the bare `import "./x.js"` form, which only app modules use (and
+    the site no longer ships), is covered by test_parent_path_imports_are_versioned."""
     import hashlib
 
     _exporter_module, out = site
     spec = re.compile(r"""\b(?:from|import)\s*\(?\s*["']((?:\.\.?/)+[\w./-]+\.js)(\?v=([0-9a-f]+))?["']""")
-    seen_bare = False
-    for js in (out / "static" / "js").rglob("*.js"):  # subfolders too: editor/ imports "../api.js"
+    for js in (out / "static" / "js").rglob("*.js"):  # subfolders too (c/, d/)
         text = "\n".join(line for line in js.read_text(encoding="utf-8").splitlines()
                          if not line.lstrip().startswith(("//", "*", "/*")))  # code only
-        seen_bare |= bool(re.search(r"""^import\s+["']\.""", text, re.MULTILINE))
         for target, version, digest in spec.findall(text):
             assert version, f"{js.relative_to(out)} imports {target} without ?v="
             published = (js.parent / target).resolve().read_bytes()
             assert hashlib.sha256(published).hexdigest()[:10] == digest, (js.name, target)
-    assert seen_bare, "the bare-import case is exercised"
 
 
 def test_parent_path_imports_are_versioned(tmp_path, monkeypatch):

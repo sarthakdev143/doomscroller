@@ -2,7 +2,7 @@
   "name": "doomscroller-app-edge",
   "private": true,
   "version": "0.1.0",
-  "description": "Beta-access Worker: proxies the app on the owner's laptop through Workers VPC and relays Buy Me a Coffee webhooks via D1. Setup: docs/saas/beta-edge.md",
+  "description": "The app's edge: its Pages project (pages/, the app origin) and the Worker behind it (Workers VPC proxy to the laptop, Buy Me a Coffee relay on D1). Setup: docs/saas/go-live.md",
   "type": "module",
   "engines": {
     "node": ">=20"

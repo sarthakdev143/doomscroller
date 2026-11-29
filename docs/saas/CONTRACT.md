@@ -190,10 +190,49 @@ connection address and the X-DS-* headers are removed, so `client_ip()` and ever
 see the real visitor. **The proxy must drop any client-sent `X-DS-*` headers before adding its own, and
 must also carry `/webhooks/*`** (BMC etc. can then only reach the origin through it).
 
-**Beta edge Worker and BMC relay** (`edge-app/`, `saas/billing/bmc_relay.py`; setup in docs/saas/beta-edge.md).
-The proxy above is a Worker (`doomscroller-app` on workers.dev) that reaches the laptop through a Workers VPC
-binding. It signs the canonical IP (`str(ipaddress.ip_address(ip))`; shared vectors in
-`edge-app/test/vectors.json`). If the laptop is unreachable it answers 503 `studio_offline` (504 `studio_timeout`
+**Two origins** (order and rollback in docs/saas/go-live.md). The app and the marketing site never share an origin,
+because the site loads Google Analytics and Clarity, and a script on the app's origin could read the `csrf` cookie and
+call the API as the signed-in user.
+- **The app: `https://doomscroller-app.pages.dev`.** The Pages project `edge-app/pages/` is named in
+  `edge-app/app-origin.json` (`pages_project`), the one place the origin is set; `pages/wrangler.toml`'s `name` must
+  match, and a test checks it. `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` are exactly this origin. Its only Function
+  hands every path, `/static/*` included, to the Worker below over the service binding `APP`. The request goes on
+  unchanged: URL, headers, body stream and `redirect: "manual"`. The response comes back unchanged too: status, every
+  `Set-Cookie`, the app's CSP and cache headers, and the streamed body. So the app's own CSS and JS come from the
+  laptop with `Cache-Control: no-cache` and validators (`saas.main._RevalidatingStaticFiles`), never from an export.
+  On a preview or branch alias of that origin (`*.<origin host>`) requests 307 to it. On any other host the Function
+  fails closed with 503 `edge_misconfigured` and never forwards or redirects, because Pages silently suffixes a taken
+  project name and the configured origin would then be someone else's (go-live.md step 1 claims and checks the
+  name). When the binding is missing or the Worker throws, the Function serves the Worker's own offline page and JSON
+  envelope (`edge_error` for a throw).
+  The marketing site's own pages are not the app's: GET/HEAD of the pages in `saas/web/site_pages.json` (`/`,
+  `/pricing`, the legal pages, `/waitlist/thanks`; the one list, also read by `routes.MARKETING_PATHS` and checked
+  against the export's `PAGES`) get a 302 to the same path and query on the site, and `/api/waitlist*` a 404
+  `moved` naming it, before the Worker is called. `SAAS_SITE_URL` (the site's origin) tells the app the same:
+  `robots.txt` becomes `Disallow: /`, `/sitemap.xml` a 404, marketing pages it renders name the site as canonical,
+  and `partials/header.html` / `partials/footer.html` link to the site (`saas.web.routes._base_context`). Unset,
+  the app is its own marketing site, as in local development.
+- **The marketing site: `https://doomscroller-studio.pages.dev`** (`edge/`) has no binding to the app. Its first
+  middleware (`edge/functions/_lib/app.js`) recognises the app's paths, matched decoded, with slashes collapsed and
+  no trailing slash: exactly `/app`, `/login`, `/signup`, `/logout`, `/settings`, `/admin`, `/mcp`, `/verify-email`,
+  `/forgot` and `/_relay`, plus everything under `/app/`, `/auth/`, `/settings/`, `/admin/`, `/admin-static/`, `/api/`,
+  `/mcp/`, `/files/`, `/webhooks/`, `/_relay/`, `/billing/`, `/reset/`, `/ts/` and `/waitlist/confirm/`. The
+  exception is `/api/waitlist` and everything under it, the live waitlist. A GET or HEAD of an app page gets a 302 to
+  the same path and query on the app origin. `/api/*`, `/mcp*`, `/webhooks/*`, `/_relay/*` and every other method get
+  404 `{"error": "moved", "message": "... <app origin><path>"}`, because programs drop `Authorization` on a
+  cross-origin redirect and must not re-send bodies. `edge/test/site-routing.test.mjs` fails when `saas.main:app`
+  has a route the site neither recognises nor serves itself, so **a new top-level app path must be added to
+  `app.js`**. The static export points its links into the app (`href="/login"`, `/signup`, `/app...`, `/auth/...`) at
+  the app origin (`SAAS_APP_URL`, default from `app-origin.json`) and ships none of the app's own CSS or JS
+  (`APP_ONLY` in `scripts/saas_export_static.py`); `scripts/deploy_site.ps1` sets `SAAS_API_BASE_URL` to the app
+  origin, so the landing page's API and MCP examples are real.
+
+**Edge Worker and BMC relay** (`edge-app/`, `saas/billing/bmc_relay.py`; details in docs/saas/beta-edge.md).
+The proxy above is a Worker (`doomscroller-app`) with no public URL (`workers_dev = false`, `preview_urls = false`).
+Only the app's Pages project reaches it, and it reaches the laptop through a Workers VPC binding. It is the trust boundary:
+it drops client `X-DS-*`, `X-Forwarded-*`, `Forwarded`, `X-Real-IP`, `True-Client-IP` and `CF-*` headers, and any
+`Authorization` that is not `Bearer` (the app accepts nothing else), and signs the visitor's `CF-Connecting-IP`, as it arrives over the binding, in its canonical form
+(`str(ipaddress.ip_address(ip))`; shared vectors in `edge-app/test/vectors.json`). If the laptop is unreachable it answers 503 `studio_offline` (504 `studio_timeout`
 for a GET with no answer in 60 s). That is a branded HTML page for browsers and `{"error", "message"}` for
 `/api`, `/mcp`, `/files` and `/webhooks`. The app's own responses pass through unchanged. The Worker answers
 `POST /webhooks/bmc` itself; the app never sees it. Relay endpoints (`Authorization: Bearer <RELAY_TOKEN>` =
@@ -215,7 +254,7 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
 (edge/); app signup redeems invites against the app's `waitlist_entries`. The owner bridges them with
 `scripts/saas_manage.py import-waitlist <export.csv> [--invite N] [--include-flagged] [--dry-run] [--out invites.csv]`
 (and `--outstanding` to re-export every issued, unredeemed invite):
-- Reads exactly what edge `/admin/export.csv` writes (admin.js `toCsv`: BOM, CRLF, quoting, and the
+- Reads exactly what edge `/waitlist-admin/export.csv` writes (admin.js `toCsv`: BOM, CRLF, quoting, and the
   `safeCell` formula apostrophe, which is undone).
 - Upserts by normalised email, keeping `seq` (join order), position (`rank_key = seq -
   waitlist_referral_bump x referrals_counted`, the formula both sides use), referral code/count and
@@ -281,7 +320,9 @@ for a GET with no answer in 60 s). That is a branded HTML page for browsers and 
   `bad_request`, 403 `bad_origin` / `blocked`, 413 `payload_too_large`, 429 `rate_limited` (+`Retry-After`),
   503 `misconfigured`. A filled honeypot gets a fake `200 {ok: true, position: null}`. `GET
   /api/waitlist/me?code=` → `{ok, status, position, total, referrals, referral_url, referral_code}`.
-  Admin: `GET /admin`, `GET /admin/export.csv` (HTTP Basic `ADMIN_PASSWORD`, behind Cloudflare Access).
+  Admin: `GET /waitlist-admin/` (the bare path 308s there, before any challenge, so Basic credentials cover only
+  that directory), `GET /waitlist-admin/export.csv` (HTTP Basic `ADMIN_PASSWORD`, behind Cloudflare
+  Access; it was `/admin` until the app's admin panel took that path on the same address).
   Site-wide security headers and the page CSP (per-response nonce, Turnstile + GA4 + Clarity hosts)
   come from `edge/functions/_middleware.js`, which replaces any CSP in `public/_headers` on HTML pages.
 

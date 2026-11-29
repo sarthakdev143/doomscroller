@@ -9,7 +9,8 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 export const EDGE_SECRET = "edge-secret-for-tests-0123456789abcdef";
 export const BMC_SECRET = "bmc-signing-secret-for-tests";
 export const RELAY_TOKEN = "relay-token-for-tests-0123456789abcdef0123";
-export const PUBLIC = "https://doomscroller-app.example.workers.dev";
+// The app origin (app-origin.json): requests reach this Worker from the app's Pages project with their URL unchanged.
+export const PUBLIC = "https://doomscroller-app.pages.dev";
 
 const EDGE_APP = fileURLToPath(new URL("..", import.meta.url));
 const BUNDLE = fileURLToPath(new URL("../.wrangler/test-bundle/index.js", import.meta.url));

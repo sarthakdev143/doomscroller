@@ -1,7 +1,9 @@
-# doomscroller beta edge Worker: app proxy over Workers VPC + Buy Me a Coffee relay on D1.
-# Separate from the marketing site (edge/, a Pages project): different name, different D1 database.
+# doomscroller edge Worker: app proxy over Workers VPC + Buy Me a Coffee relay on D1.
+# It has NO public URL. The app's own Pages project, pages/ (https://doomscroller-app.pages.dev, from app-origin.json),
+# hands it every request over a service binding (pages/wrangler.toml [[services]] APP -> "doomscroller-app").
+# The marketing site (edge/, https://doomscroller-studio.pages.dev) has no binding to it.
 # Run every wrangler command for this Worker from edge-app/ so this file is the one in use.
-# Setup steps, in order: docs/saas/beta-edge.md (guided: scripts/setup.ps1).
+# Setup steps, in order: docs/saas/go-live.md (guided Worker steps: scripts/setup.ps1; details: docs/saas/beta-edge.md).
 #
 # Built from these pages (read 2026-11-27; Workers VPC is a beta product and may change before GA):
 #   https://developers.cloudflare.com/workers-vpc/                              overview, "free to all Workers plans" in beta
@@ -20,13 +22,19 @@ name = "doomscroller-app"
 main = "src/index.js"
 # The installed runtime (workerd 1.20261110) supports dates up to 2026-11-10; keep this at or below that.
 compatibility_date = "2026-11-01"
-workers_dev = true
+# No workers.dev route and no Version (preview) URLs: a service binding needs neither
+# (https://developers.cloudflare.com/workers/configuration/routing/workers-dev/,
+#  https://developers.cloudflare.com/workers/configuration/previews/). Visitors, BMC and the laptop's relay
+# poller all use the app origin, https://doomscroller-app.pages.dev. To reach the Worker on workers.dev again (debugging, or
+# the pre-Pages beta setup), set workers_dev = true and redeploy.
+workers_dev = false
+preview_urls = false
 
 [vars]
 # Public, non-secret settings. Secrets are uploaded with `wrangler deploy --secrets-file` or
 # `wrangler secret put` (EDGE_SECRET, BMC_WEBHOOK_SECRET, RELAY_TOKEN), never written here.
 BRAND_NAME = "doomscroller"
-PUBLIC_SITE_URL = "https://doomscroller-studio.pages.dev"   # linked from the offline page
+PUBLIC_SITE_URL = "https://doomscroller-studio.pages.dev"   # the marketing site, linked from the offline page
 UPSTREAM_HEADERS_TIMEOUT_MS = "60000"                       # GET/HEAD only; 0 turns it off
 BMC_MAX_EVENT_AGE_HOURS = "72"                              # same default as SAAS_BMC_MAX_EVENT_AGE_HOURS
 RELAY_RETENTION_DAYS = "90"                                 # acknowledged BMC events are deleted after this

@@ -14,6 +14,11 @@ $env:SAAS_SUPPORT_EMAIL = "doomscroller.ops@proton.me"
 $env:SAAS_OPERATOR_NAME = "Sarthak Parulekar"
 $env:SAAS_OPERATOR_COUNTRY = "India"
 $env:SAAS_LEGAL_EFFECTIVE_DATE = "27 November 2026"
+# The app has its own origin, set in one place (edge-app\app-origin.json; docs/saas/go-live.md). The landing page's
+# API and MCP examples name it, and the export points every link into the app (sign in, start, Google) at it.
+$appProject = ([IO.File]::ReadAllText("$root\edge-app\app-origin.json") | ConvertFrom-Json).pages_project
+$env:SAAS_APP_URL = "https://$appProject.pages.dev"
+$env:SAAS_API_BASE_URL = "$env:SAAS_APP_URL/api/v1"
 # Fill these in when you have them (empty = that script is left out of the pages).
 $env:GA4_MEASUREMENT_ID = "G-DGES64SC1M"       # Google Analytics 4 (direct; GTM container GTM-W4Q688DF not used)
 $env:CLARITY_PROJECT_ID = "zk56f31gue"         # Microsoft Clarity

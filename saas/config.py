@@ -29,6 +29,11 @@ class SaasSettings(BaseSettings):
     env: str = "dev"  # dev | prod. prod turns on Secure cookies, HSTS and strict checks.
     brand_name: str = "doomscroller"  # the owner's name and spelling (lowercase)
     public_url: str = "http://127.0.0.1:8700"
+    # The marketing site's origin when it is not this app's: the app runs on its own origin and the site, with its
+    # analytics, on another (docs/saas/go-live.md). Set, the site's own pages name it as their canonical URL, the
+    # site header and footer link there, and robots.txt / sitemap.xml stop advertising this origin. Empty (local
+    # development, tests, the static export): this app is also the marketing site, as before.
+    site_url: str = ""
     host: str = "127.0.0.1"
     port: int = 8700
     database_url: str = "sqlite:///saas.db"

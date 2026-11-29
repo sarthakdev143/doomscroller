@@ -125,7 +125,7 @@ def relay(core, monkeypatch, saas_db):
     from saas.models.billing import Price
 
     monkeypatch.setattr(core, "bmc_webhook_secret", SECRET)
-    monkeypatch.setattr(bmc_relay.relay_settings, "url", "https://doomscroller-app.example.workers.dev/")
+    monkeypatch.setattr(bmc_relay.relay_settings, "url", "https://doomscroller-app.pages.dev/")
     monkeypatch.setattr(bmc_relay.relay_settings, "token", TOKEN)
     monkeypatch.setattr(bmc_relay.relay_settings, "page_size", 50)
     pack = saas_db.query(Price).filter_by(item_kind="pack", item_slug="pack-300", currency="USD", tier="default").one()
@@ -309,7 +309,7 @@ def test_not_configured_or_unreachable_never_raises(relay, core, monkeypatch, sa
     assert len(relay.calls) == calls
     monkeypatch.setattr(bmc_relay.relay_settings, "token", TOKEN)
     monkeypatch.setattr(core, "env", "prod")
-    monkeypatch.setattr(bmc_relay.relay_settings, "url", "http://doomscroller-app.example.workers.dev")
+    monkeypatch.setattr(bmc_relay.relay_settings, "url", "http://doomscroller-app.pages.dev")
     assert not bmc_relay.configured()  # prod refuses a plain-http relay (the token would travel in clear)
 
 

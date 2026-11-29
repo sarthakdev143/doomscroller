@@ -68,7 +68,7 @@
   <div class="auth__alt" data-login-more>
     {% if google_only %}
     {% if launch_mode == "waitlist" %}
-    <p>New here? Sign-ups are invite-only for now. <a href="/#join" data-track="login-to-waitlist">Join the waitlist</a>, or open the link in your invite.</p>
+    <p>New here? Sign-ups are invite-only for now. <a href="{{ site_url }}/#join" data-track="login-to-waitlist">Join the waitlist</a>, or open the link in your invite.</p>
     {% else %}
     <p>New here? The same button creates your account, with your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes free.</p>
     {% endif %}

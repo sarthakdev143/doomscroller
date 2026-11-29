@@ -1,18 +1,18 @@
 {% from "partials/marks.html" import mark %}
 <header class="site-header" data-site-header>
   <div class="wrap site-header__inner">
-    <a class="wordmark" href="/" data-track="nav-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+    <a class="wordmark" href="{{ site_url }}/" data-track="nav-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
     <nav class="site-nav" aria-label="Main">
       <div class="site-nav__links" id="site-menu">
-        <a href="/#how" data-track="nav-how">How it works</a>
-        <a href="/#clip" data-track="nav-clip">What you get</a>
-        <a href="/pricing" data-track="nav-pricing">Pricing</a>
-        <a href="/#api" data-track="nav-api">API</a>
-        <a href="/#faq" data-track="nav-faq">FAQ</a>
+        <a href="{{ site_url }}/#how" data-track="nav-how">How it works</a>
+        <a href="{{ site_url }}/#clip" data-track="nav-clip">What you get</a>
+        <a href="{{ site_url }}/pricing" data-track="nav-pricing">Pricing</a>
+        <a href="{{ site_url }}/#api" data-track="nav-api">API</a>
+        <a href="{{ site_url }}/#faq" data-track="nav-faq">FAQ</a>
         {% if not static_export %}<a href="{% if google_only %}/auth/google/start?next=/app{% else %}/login{% endif %}" data-track="nav-sign-in">Sign in</a>{% endif %}
       </div>
       {% if launch_mode == "waitlist" %}
-      <a class="btn btn--sm" href="/#join" data-track="nav-cta-waitlist">Join the waitlist</a>
+      <a class="btn btn--sm" href="{{ site_url }}/#join" data-track="nav-cta-waitlist">Join the waitlist</a>
       {% else %}
       <a class="btn btn--sm" href="{% if google_only %}/auth/google/start?next=/app{% else %}/signup{% endif %}" data-track="nav-cta-signup">Start free</a>
       {% endif %}

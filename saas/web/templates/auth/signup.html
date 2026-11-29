@@ -27,7 +27,7 @@
   {% endif %}
 
   {% if launch_mode == "waitlist" and invite_state in ("expired", "invalid", "") %}
-  <p class="auth__cta"><a class="btn btn--accent btn--lg" href="/#join" data-track="signup-waitlist">Join the waitlist</a></p>
+  <p class="auth__cta"><a class="btn btn--accent btn--lg" href="{{ site_url }}/#join" data-track="signup-waitlist">Join the waitlist</a></p>
   {% endif %}
 
   <div class="auth__google">
@@ -41,7 +41,7 @@
     {% endif %}
   </div>
   <div class="auth__alt">
-    <p>By continuing you agree to the <a href="/terms" data-track="signup-terms">terms</a> and the <a href="/privacy" data-track="signup-privacy">privacy policy</a>.</p>
+    <p>By continuing you agree to the <a href="{{ site_url }}/terms" data-track="signup-terms">terms</a> and the <a href="{{ site_url }}/privacy" data-track="signup-privacy">privacy policy</a>.</p>
     <p>Already have an account? The same button signs you in.</p>
   </div>
 </div>
@@ -55,7 +55,7 @@
     <div class="field">
       <label class="label" for="signup-invite">Invite code</label>
       <input class="input" id="signup-invite" name="invite" type="text" autocomplete="off" required maxlength="64" value="{{ invite }}">
-      <p class="hint">We are opening in batches. Your code is in your invite email. <a href="/#join" data-track="signup-waitlist">No code yet? Join the waitlist.</a></p>
+      <p class="hint">We are opening in batches. Your code is in your invite email. <a href="{{ site_url }}/#join" data-track="signup-waitlist">No code yet? Join the waitlist.</a></p>
     </div>
     {% endif %}
     <div class="field">
@@ -75,7 +75,7 @@
     {{ identity_fields("signup") }}
     <p class="error-text" data-form-error role="alert"></p>
     <button class="btn btn--accent btn--block btn--lg" type="submit" data-track="signup-submit"><span class="spinner" aria-hidden="true"></span>Create account</button>
-    <p class="hint">By creating an account you agree to the <a href="/terms" data-track="signup-terms">terms</a> and the <a href="/privacy" data-track="signup-privacy">privacy policy</a>.</p>
+    <p class="hint">By creating an account you agree to the <a href="{{ site_url }}/terms" data-track="signup-terms">terms</a> and the <a href="{{ site_url }}/privacy" data-track="signup-privacy">privacy policy</a>.</p>
   </form>
 
   <div class="done-state" data-signup-done hidden role="status" tabindex="-1">
