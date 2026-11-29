@@ -43,7 +43,8 @@
       "max_clip_seconds": 45,
       "caption_detector_override": true,
       "caption_detector_override_why": "the myth 3 title card prints its spoken sentence for ~13 s and lands on one of subtitles.already_captioned's eight sample frames; it is a title, not running captions. The detector's real verdict is still logged to already_captioned_verdict.json",
-      "run_history": "run 46085200172 (2026-11-28): 3 clips; kept clip_01_20_50 and clip_02_64_85, rejected clip_03_86_117 (see docs/saas/landing-d-sources.md)"
+      "run_history": "run 46085200172 (2026-11-28): 3 clips; kept clip_01_20_50 and clip_02_64_85, rejected clip_03_86_117 (see docs/saas/landing-d-sources.md)",
+      "on_push": "skip"
     },
     "eye_on_neptune": {
       "title": "Eye on Neptune",
@@ -108,7 +109,8 @@
       "run_history": [
         "run 46092113147 (fdac9f4): 1 clip. Its stat was '3,000 MILES', correct; a contact-sheet still caught the count-up animation at 1,500 and was misread as an invented number. Re-cut anyway after e155f30/3f3f975.",
         "run 46095409250 (93cb66c): 2 clips. KEEP clip_01_0_29 'Neptune's Monster Storms Revealed' (stat 3,000, card VORTEX). REJECT clip_02_30_59: ends 'right here on' - segment 3 ends before 'Earth.' because the next shot is the Stellarium chart (not licensed for commercial use)."
-      ]
+      ],
+      "on_push": "skip"
     },
     "mrbeast_plane": {
       "title": "$1 vs $500,000 Plane Ticket!",
@@ -364,7 +366,7 @@
       "join_fade_ms": 30,
       "dark_joins": false,
       "approved": true,
-      "on_push": "cut",
+      "on_push": "skip",
       "count": 4,
       "max_clip_seconds": 45,
       "broll": false,
@@ -391,7 +393,8 @@
       "stt_why": "Deepgram is the product's default speech-to-text; on this video Groq's Whisper turbo mis-heard words in three kept captions (refine evidence run 46255363549), Deepgram matched a second engine more often",
       "purpose": "a third clean Short for the landing page: the trooper stop is a self-contained story in clear speech. mrbeast_6c's working copy (and the film) are unchanged",
       "run_history": [
-        "run 46256088062 (2026-11-29): the language gate passed (en x3); the rebuild refused the end at 1034.1 (music-only transcript gap, no dip); no AI call was made. That edge now keeps its transcript position"
+        "run 46256088062 (2026-11-29): the language gate passed (en x3); the rebuild refused the end at 1034.1 (music-only transcript gap, no dip); no AI call was made. That edge now keeps its transcript position",
+        "run 46256781695 (2026-11-29): 4 clips. Candidate: clip_04_126_152 'Getting Pulled Over in a Lamborghini' (24.1 s), pending a second opinion on its captions; clip_01 (baseball payoff) drifts into the next leg; clip_02 and clip_03 (baseball set-up) carry 'a couple of deaths' for 'dents' and end without a payoff"
       ]
     }
   }
