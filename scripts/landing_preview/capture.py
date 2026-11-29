@@ -749,9 +749,15 @@ def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, th
                 phone = False  # touch gestures do not reach this page here: wheel notches instead, and say so
                 gesture_failed = True
             if phone:
-                cdp.send("Input.synthesizeScrollGesture", {"x": w / 2, "y": h * 0.7, "yDistance": -int(h * 0.45),
-                                                           "speed": 900, "gestureSourceType": "touch",
-                                                           "preventFling": False})
+                # a thumb's upward swipe, as real touch events (the page's own touch scrolling, not a scripted scroll)
+                def pts(yy):
+                    return [{"x": w / 2, "y": yy, "id": 1, "radiusX": 6, "radiusY": 6, "force": 1}]
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": pts(h * 0.78)})
+                for i in range(1, 11):
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": pts(h * (0.78 - 0.05 * i))})
+                    page.wait_for_timeout(16)
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                page.wait_for_timeout(120)
             else:
                 page.mouse.move(w / 2, h / 2)
                 page.mouse.wheel(0, 100)
@@ -776,8 +782,8 @@ def perf_scroll(pw, base: str, kind: str, errors: list, out: Path, args=None, th
     seconds = round(time.time() - t0, 1)
     return {
         "throttle": f"{throttle}x CPU", "webgl": gl,
-        "input": ("wheel notches of 100 px (touch gestures did not scroll)" if gesture_failed else
-                  "touch scroll gestures" if kind == "phone" else "wheel notches of 100 px"),
+        "input": ("wheel notches of 100 px (touch drags did not scroll)" if gesture_failed else
+                  "touch drags (real touch events)" if kind == "phone" else "wheel notches of 100 px"),
         "seconds": seconds, "reached_end": data["y"] >= data["end"] - 8, "scrolled_px": round(data["y"]),
         "long_tasks": {"count": len(lt), "over_50ms": sum(1 for _s, d in lt if d > 50), "total_ms": sum(d for _s, d in lt),
                        "worst_ms": max([d for _s, d in lt] or [0]), "first": lt[:12]},
@@ -801,8 +807,20 @@ def sync_check(pw, base: str, kind: str, errors: list) -> dict:
         _open(page, base)
         end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
         vh = page.evaluate("innerHeight")
-        head = "(() => { const s = window.__d.snapshot(); return s.head === null || s.head === undefined ? null : s.head; })()"
-        expect = "((y) => window.__d.expect ? window.__d.expect(y) : null)"
+        # what the renderer last DREW (its ack), less a rest's slow drift; the old page reports only its playhead
+        head = """(() => { const s = window.__d.snapshot(); if (s.drawn !== undefined && s.drawn !== null)
+            return s.drawn - (s.drift || 0); return s.head === null || s.head === undefined ? null : s.head; })()"""
+        # the expected frame: inside the opening, straight from the map of scroll positions to frames the page
+        # publishes (not from its code); past it, the page's own rule for scenes 4-7
+        tl = page.evaluate("window.__d.timeline ? window.__d.timeline() : null")
+        fmap = tl["story"]["map"] if tl and tl.get("story") else None
+
+        def expected(yy):
+            if fmap and yy <= fmap[-1][0]:
+                for (y0, f0), (y1, f1) in zip(fmap, fmap[1:]):
+                    if yy <= y1:
+                        return f0 + (f1 - f0) * (yy - y0) / max(1, y1 - y0)
+            return page.evaluate(f"window.__d.expect ? window.__d.expect({yy}) : null")
         samples = [round(end * k / 24) for k in range(1, 24)]
         drift, mismatch, moved = [], [], []
         for direction in (1, -1):
@@ -812,8 +830,12 @@ def sync_check(pw, base: str, kind: str, errors: list) -> dict:
                 now = page.evaluate("window.scrollY")
                 if abs(now - y) > 3:
                     moved.append({"left_at": y, "now": round(now)})
+                for _ in range(20):  # the frames it needs have landed
+                    if not page.evaluate("window.__d.snapshot().pending"):
+                        break
+                    page.wait_for_timeout(100)
                 h_ = page.evaluate(head)
-                want = page.evaluate(f"{expect}({now})")
+                want = expected(now)
                 if direction == 1:
                     drift.append([y, h_])
                 else:
@@ -854,6 +876,33 @@ def sync_check(pw, base: str, kind: str, errors: list) -> dict:
             "shortest_readable_vh": round(min(held.values() or [0]) / vh, 2), "viewport_h": vh}
 
 
+def _band_pixels(page, band: int, keep: list):
+    """Screenshot the header band and count pixels that are not the stage's black (#07070a, within a step of
+    dither), outside the boxes in keep (the name and the button). A DOM box check cannot see the film's own light
+    lines; this can. Needs Pillow; without it, None."""
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+    except ImportError:
+        return None
+    w = page.viewport_size["width"]
+    img = Image.open(BytesIO(page.screenshot(clip={"x": 0, "y": 0, "width": w, "height": band}))).convert("RGB")
+    scale = img.width / w
+    px = img.load()
+    bad = total = 0
+    for yy in range(0, img.height, 2):
+        for xx in range(0, img.width, 2):
+            cx, cy = xx / scale, yy / scale
+            if any(k[0] - 6 <= cx <= k[2] + 6 and k[1] - 6 <= cy <= k[3] + 6 for k in keep):
+                continue
+            total += 1
+            r, g, b = px[xx, yy]
+            if max(abs(r - 7), abs(g - 7), abs(b - 10)) > 10:
+                bad += 1
+    return {"checked": total, "not_black": bad}
+
+
 def header_check(pw, base: str, errors: list) -> dict:
     """At every viewport: nothing a scene draws (the film's canvas included) shares a pixel with the header's wordmark,
     at 40 scroll positions through the page; and a primary call to action is visible in the first screen."""
@@ -868,6 +917,7 @@ def header_check(pw, base: str, errors: list) -> dict:
             hits = {}
             mark = None
             band = stage_top = None
+            pixels = {"checked": 0, "not_black": 0, "positions": 0}
             for k in range(41):
                 y = round(end * k / 40)
                 page.evaluate(f"window.scrollTo(0, {y})")
@@ -875,13 +925,23 @@ def header_check(pw, base: str, errors: list) -> dict:
                 r = page.evaluate(f"{OVERLAP}({json.dumps(SCENE_BOXES)})")
                 mark = mark or r["mark"]
                 band, stage_top = r.get("band"), r.get("stageTop")
+                if band and k % 8 == 0:
+                    keep = page.evaluate("""[...document.querySelectorAll('[data-d-header] .d-brand, [data-d-header] .d-cta')]
+                        .map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })""")
+                    got = _band_pixels(page, band, keep)
+                    if got:
+                        pixels["checked"] += got["checked"]
+                        pixels["not_black"] += got["not_black"]
+                        pixels["positions"] += 1
+                        if got["not_black"] > 0.002 * max(1, got["checked"]):
+                            hits.setdefault("header band pixels (something drawn under the name)", []).append(y)
                 if band is not None and stage_top is not None and stage_top < band - 0.5:
                     r["hits"].append("d-stage (under the header)")
                 for name in r["hits"]:
                     hits.setdefault(name, []).append(y)
         finally:
             browser.close()
-        report[f"{w}x{h}"] = {"wordmark": mark, "header_band_bottom": band, "stage_top": stage_top,
+        report[f"{w}x{h}"] = {"wordmark": mark, "header_band_bottom": band, "stage_top": stage_top, "band_pixels": pixels,
                               "overlaps": {k: v[:6] for k, v in hits.items()},
                               "overlap_positions": sum(len(v) for v in hits.values()), "hero_cta": cta[:3]}
     report["viewports_with_overlap"] = [k for k, v in report.items() if isinstance(v, dict) and v["overlap_positions"]]
@@ -916,6 +976,79 @@ def price_sweep(pw, base: str, kind: str, errors: list) -> dict:
             "cap_named_on_plateau": bool(plateau) and all(r[4] for r in plateau),
             "cap_named_off_plateau": [r[0] for r in rows if r[4] and flat_from is not None and r[0] < flat_from - 1],
             "minutes_label_matches": all(str(r[0]) == r[3] for r in rows)}
+
+
+def local_smoke(pw, base: str, errors: list) -> dict:
+    """The film on the main thread (?local=1: what a browser without OffscreenCanvas gets): it must draw its first
+    frame as soon as the critical frames are in, not after a timeout, and then run like the worker."""
+    browser, page = _page_for(pw, base, "desktop", errors)
+    try:
+        page.goto(base + PATH + "?local=1", wait_until="load")
+        wait_js(page, "window.__d && (window.__d.phase === 'film' || window.__d.mode === 'still')", timeout=90)
+        page.wait_for_timeout(1500)
+        snap = page.evaluate("window.__d.snapshot()")
+        marks = snap.get("marks") or {}
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight * 0.2)")
+        page.wait_for_timeout(1500)
+        after = page.evaluate("window.__d.snapshot()")
+    finally:
+        browser.close()
+    gap = (marks.get("first-frame", 0) - marks.get("critical-loaded", 0)) if marks else None
+    return {"renderer": snap.get("renderer"), "mode": snap.get("mode"), "critical_to_first_frame_ms": gap,
+            "critical_to_cut_ms": (marks.get("cut", 0) - marks.get("critical-loaded", 0)) if marks else None,
+            "drew_after_scroll": after.get("drawn"), "error": after.get("error")}
+
+
+def join_states(pw, base: str, out: Path, errors: list) -> dict:
+    """The waitlist form's two outcomes, rendered: a join (place in line and link, in place) and a refusal (the
+    server's message under the field). /api/waitlist is answered here, so nothing is sent anywhere."""
+    report = {}
+    stills = out / "stills"
+    stills.mkdir(parents=True, exist_ok=True)
+    answers = {
+        "joined": (200, {"ok": True, "position": 128, "referral_url": "https://example.test/?ref=k3x9", "already": False}),
+        "error": (422, {"ok": False, "error": "invalid_email", "message": "That email address doesn't look right."}),
+    }
+    for kind in ("desktop", "phone"):
+        for case, (status, body) in answers.items():
+            browser, page = _page_for(pw, base, kind, errors)
+            try:
+                def answer(route, st=status, b=body):
+                    route.fulfill(status=st, content_type="application/json", body=json.dumps(b))
+                page.route("**/api/waitlist", answer)
+                _open(page, base)
+                if not page.locator("#wl-end").count():
+                    report[f"{kind}-{case}"] = "no form (live mode)"
+                    continue
+                page.evaluate("window.scrollTo(0, window.__d.timeline ? window.__d.timeline().join : "
+                              "document.querySelector('#join').getBoundingClientRect().top + scrollY)")
+                page.wait_for_timeout(900)
+                local = None
+                if case == "error":
+                    # first the field's own check (no request), then the server's refusal
+                    page.fill("#wl-end-email", "owner@example")
+                    page.click("#wl-end button[type=submit]")
+                    page.wait_for_timeout(400)
+                    local = page.text_content("#wl-end [data-form-error]")
+                page.fill("#wl-end-email", "owner@example.com")
+                page.wait_for_timeout(200)
+                page.click("#wl-end button[type=submit]")
+                page.wait_for_timeout(900)
+                shot = stills / f"join-{case}-{kind}.png"
+                page.screenshot(path=str(shot))
+                state = page.evaluate("""(() => { const f = document.querySelector('#wl-end'); const j = document.querySelector('[data-d-joined]');
+                    const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
+                    const pos = document.querySelector('[data-d-pos-n]'); const ref = document.querySelector('[data-d-ref] input');
+                    return {form_shown: shown(f), joined_shown: shown(j), position: pos ? pos.textContent : null,
+                            link: ref ? ref.value : null, error: (f && f.querySelector('[data-form-error]') || {}).textContent || '',
+                            error_state: !!f && f.classList.contains('is-error'), url: location.pathname}; })()""")
+                if case == "error":
+                    state["field_check_message"] = local
+                state["still"] = shot.name
+                report[f"{kind}-{case}"] = state
+            finally:
+                browser.close()
+    return report
 
 
 def legal_stills(pw, base: str, out: Path, errors: list) -> dict:
@@ -969,6 +1102,14 @@ def checks(args, out: Path, errors: list) -> int:
                 report["legal"] = legal_stills(pw, args.base, out, errors)
             except Exception as exc:
                 errors.append(f"legal stills failed: {type(exc).__name__}: {exc}")
+            try:
+                report["join"] = join_states(pw, args.base, out, errors)
+            except Exception as exc:
+                errors.append(f"join states failed: {type(exc).__name__}: {exc}")
+            try:
+                report["main_thread_film"] = local_smoke(pw, args.base, errors)
+            except Exception as exc:
+                errors.append(f"main-thread film failed: {type(exc).__name__}: {exc}")
     fails = []
     for kind in kinds:
         p = report.get(kind, {}).get("perf_4x") or {}
@@ -992,6 +1133,17 @@ def checks(args, out: Path, errors: list) -> int:
         fails.append(f"header: a scene overlaps the wordmark at {v}")
     for v in hd.get("viewports_without_hero_cta", []):
         fails.append(f"hero: no call to action in the first screen at {v}")
+    for key, st in (report.get("join") or {}).items():
+        if not isinstance(st, dict):
+            continue
+        if key.endswith("joined") and (st["form_shown"] or not st["joined_shown"] or st["position"] != "128" or
+                                       "ref=k3x9" not in (st["link"] or "") or st["url"] not in ("/", "/preview/d/")):
+            fails.append(f"join: joining did not show its result in place ({key}: {st})")
+        if key.endswith("error") and (not st["error"] or not st["error_state"] or not st["form_shown"]):
+            fails.append(f"join: a refused join did not say why under the field ({key}: {st})")
+    lo = report.get("main_thread_film") or {}
+    if lo and (lo.get("renderer") != "local" or (lo.get("critical_to_first_frame_ms") or 0) > 2000 or lo.get("error")):
+        fails.append(f"the main-thread film (no OffscreenCanvas) is not right: {lo}")
     lg = report.get("legal") or {}
     for k in ("desktop", "phone"):
         if lg.get(f"{k}-overflow_x"):

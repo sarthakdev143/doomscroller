@@ -23,8 +23,11 @@ const profile = mkdtempSync(join(tmpdir(), "dprobe-"));
 const W = phone ? 390 : 1440;
 const H = phone ? 844 : 900;
 
+const headed = process.argv.includes("--headed"); // a real window: the display's own frame pacing (headless is capped)
+const pxi = process.argv.indexOf("--px");
+const maxPx = pxi > 0 ? Number(process.argv[pxi + 1]) : Infinity; // stop after this much scroll (equal distances)
 const proc = spawn(chrome, [
-  "--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run",
+  ...(headed ? [] : ["--headless=new"]), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run",
   "--no-default-browser-check", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required",
   `--window-size=${W},${H}`, ...(process.argv.includes("--uncapped") ? ["--disable-gpu-vsync", "--disable-frame-rate-limit"] : []),
   "about:blank",
@@ -104,10 +107,10 @@ try {
   // real input: wheel notches of 100 px (a mouse) every ~45 ms on desktop; scrollBy steps for the phone
   while (Date.now() - t0 < T) {
     const y = await evaluate("window.scrollY");
-    if (y >= end - 2) break;
+    if (y >= end - 2 || y >= maxPx) break;
     if (phone || process.argv.includes("--scrollby")) await evaluate("window.scrollBy(0, 28)");
     else await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: W / 2, y: H / 2, deltaX: 0, deltaY: 100 });
-    await sleep(phone ? 16 : 45);
+    await sleep(phone ? 16 : 60);
   }
   await sleep(800);
   const data = await evaluate(`(async () => ({ iv: window.__iv.slice(), lt: window.__lt.slice(),

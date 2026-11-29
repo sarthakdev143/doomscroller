@@ -393,8 +393,9 @@ export class FilmEngine {
   resize(cw, ch, dpr) {
     this.view = { cw: Math.max(1, cw), ch: Math.max(1, ch), dpr: dpr || 1 };
     const level = LEVELS[clamp(this.st.quality | 0, 0, LEVELS.length - 1)];
-    // behind scenes 4-7 the film is a dimmed, breathing dark: fewer pixels there cost nothing anyone can see
-    const low = this.st.dim < 0.62 ? 0.6 : 1;
+    // behind the shelf and after it the film is a dim, breathing dark: fewer pixels there cost nothing anyone can see
+    // (not behind the Short's handoff, where the decks are still plainly visible)
+    const low = this.st.dim < 0.32 ? 0.6 : 1;
     // never wider than the frames need: past ~1.3x their size, extra pixels only cost fill rate
     const cap = Math.max(this.size.w, this.size.h) * 1.3;
     const s = Math.min(Math.min(dpr || 1, 2), cap / Math.max(cw, ch)) * level * low;
@@ -415,7 +416,7 @@ export class FilmEngine {
     const prevDim = this.st.dim;
     const prevQ = this.st.quality;
     Object.assign(this.st, st);
-    if ((prevDim < 0.62) !== (this.st.dim < 0.62) || prevQ !== this.st.quality) {
+    if ((prevDim < 0.32) !== (this.st.dim < 0.32) || prevQ !== this.st.quality) {
       this.resize(this.view.cw, this.view.ch, this.view.dpr);
     }
     this.dirty = true;

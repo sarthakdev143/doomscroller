@@ -116,6 +116,15 @@ export class Stage {
       this.criticalFail(new Error(this.error));
       return;
     }
+    // a frame that lands draws on the next display frame, even before the page's own loop runs (the loader's first
+    // frame waits on it)
+    this.engine.wake = () => {
+      if (this.raf) return;
+      this.raf = requestAnimationFrame(() => {
+        this.raf = 0;
+        this.tick();
+      });
+    };
     this.engine.resize(this.view.cw, this.view.ch, window.devicePixelRatio || 1);
     this.engine.load({ base: this.base, cam: this.cam, hover: this.hover }).catch((err) => {
       this.error = String(err && err.message ? err.message : err);
@@ -187,7 +196,10 @@ export class Stage {
     this.seq++;
     const msg = { ...s, seq: this.seq, pointer: s.pointer.slice() };
     if (this.mode === "worker") this.worker.postMessage({ t: "state", st: msg });
-    else if (this.engine) this.engine.set(msg);
+    else if (this.engine) {
+      this.engine.set(msg);
+      this.engine.wake();
+    }
     return true;
   }
 

@@ -1041,13 +1041,14 @@ html[data-d="film"] .d-scene--7 {
 /* ---- the header, the way in, and the stage under them (the live page, d_plus) -----------------------------------
    The header is a band of the stage's own black: the film's stage and every pinned screen start below it, so nothing
    a scene draws (the film's light lines included) ever passes under the name. On the approved page (no header)
-   --d-head is 0 and nothing here applies. */
+   --d-head is 0 and nothing here applies. The header comes right before <main>, so a sibling selector sets the offset
+   for everything in it, in every browser (no :has()). */
 
 :root {
   --d-head: 0px;
 }
 
-:root:has(.d-head) {
+.d-head ~ main {
   --d-head: calc(clamp(16px, 2.6vw, 40px) + 44px);
 }
 
@@ -1057,7 +1058,7 @@ html[data-d="film"] .d-scene--7 {
   left: 0;
   right: 0;
   z-index: 62;
-  height: var(--d-head);
+  height: calc(clamp(16px, 2.6vw, 40px) + 44px);
   background: var(--d-bg);
   pointer-events: none;
 }
@@ -1168,7 +1169,7 @@ html[data-d="film"] .d-cta--hero.is-live {
   pointer-events: auto;
 }
 
-html[data-d="film"]:has(.d-cta--hero) .d-scene--1 .d-line {
+html[data-d="film"] .d-head ~ main .d-scene--1 .d-line {
   bottom: calc(10.5vh + 82px);
 }
 
@@ -1224,7 +1225,7 @@ html[data-d="film"] .d-hero__controls {
 }
 
 /* the calm layout: the first screen clears the header */
-:root:has(.d-head) .d-scene--1 {
+.d-head ~ main .d-scene--1 {
   padding-top: calc(var(--d-head) + 6svh);
 }
 
@@ -1239,6 +1240,10 @@ html[data-d="film"] .d-card {
 }
 
 /* scene 7: the form, its states, and what joining shows, in place */
+.page-d .waitlist[hidden] {
+  display: none;
+}
+
 .page-d .waitlist.is-busy .btn {
   opacity: 0.7;
   cursor: progress;
@@ -1378,7 +1383,7 @@ html[data-d="film"] .d-card {
     bottom: 12svh;
   }
 
-  html[data-d="film"]:has(.d-cta--hero) .d-scene--1 .d-line {
+  html[data-d="film"] .d-head ~ main .d-scene--1 .d-line {
     bottom: calc(12svh + 76px);
   }
 
