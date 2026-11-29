@@ -291,7 +291,8 @@ def test_the_summary_names_the_product_and_states_a_price_only_with_its_data():
 
     tpl = templates.env.get_template("partials/seo/summary.html")
     plain = tpl.render(brand_name="Zebracut")
-    assert 'data-track-section="summary"' in plain and "<h2" in plain
+    assert 'class="seo-summary"' in plain and "<h2" in plain
+    assert "<section" not in plain, "not one of D's tracked screens"
     text = seo.summary_text(plain)
     for term in ("Zebracut", "YouTube Shorts", "Instagram Reels", "TikToks", "Hindi"):
         assert term in text, term
