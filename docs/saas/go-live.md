@@ -146,6 +146,7 @@ it within 5 minutes if it dies.
 Add to `.env.saas`. If an older value is there (a workers.dev or `doomscroller-studio` address), replace it:
 
 ```
+SAAS_ENV=prod
 SAAS_TRUST_PROXY=edge
 SAAS_PUBLIC_URL=https://doomscroller-app.pages.dev
 SAAS_BMC_RELAY_URL=https://doomscroller-app.pages.dev
@@ -153,6 +154,8 @@ SAAS_SITE_URL=https://doomscroller-studio.pages.dev
 SAAS_MAX_UPLOAD_MB=95
 ```
 
+- `SAAS_ENV=prod` turns on Secure cookies, HSTS and the strict checks, and removes the dev-only instant-credit
+  endpoint (`/billing/dev/complete/...`). `saas_serve.py --check` must print `env=prod`.
 - `SAAS_PUBLIC_URL` must be exactly the app origin, the one in `edge-app/app-origin.json`. Google's redirect URI is
   built from it (step 9), the app's CSRF check compares each form's `Origin` with it, and the session cookies
   belong to this host.
