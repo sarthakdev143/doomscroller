@@ -11,7 +11,9 @@ screen), ``<clip>_ends.jpg`` (the first and the last second, ten frames each: do
 ``judge.json`` with the title, hook, what the clip says, its source segments (working-copy seconds), cutaways,
 beats, black stretches, big brightness jumps, and three checks against the pipeline's own transcript: whether the
 clip starts and ends on a whole sentence, whether every number a beat shows was spoken, and which working-copy
-joins (``--plan``) it spans. ``sentences.json`` lists the transcript's sentences (the clipper's own splitter) for
+joins (``--plan``) it spans, counting the held ending (the render runs the last shot on past the last word). It also
+looks for a hard cut in the rendered clip after its last caption (``ending_cut``): an ending that shows the next
+shot, which is how a clip closed on a frozen frame of the scene after a removed span. ``sentences.json`` lists the transcript's sentences (the clipper's own splitter) for
 laying out the landing film; with ``--private`` each carries only its first two words, never the transcript.
 One clip's failure (or one grab's) is recorded in its entry and never costs the others: judge.json is rewritten
 after every clip. The verdict (keep or reject) is a person's: this only gathers the evidence.
@@ -121,7 +123,8 @@ def judge_clip(manifest_path: Path, out: Path, sentences: list = (), joins: list
     entry["caption_grabs"] = grabbed
 
     dur = float(m.get("duration_s") or 0)
-    for name, step in (("ends", lambda: _ends(clip, out, stem, dur)),
+    for name, step in (("ending", lambda: _ending_cut(entry, clip, m, dur)),
+                       ("ends", lambda: _ends(clip, out, stem, dur)),
                        ("beats", lambda: _beats(clip, out, stem, dur, m.get("beats") or [], font)),
                        ("sentences", lambda: _sentence_checks(entry, m, words, lo, sentences, joins))):
         try:
@@ -129,6 +132,16 @@ def judge_clip(manifest_path: Path, out: Path, sentences: list = (), joins: list
         except Exception as exc:  # the rest of the evidence still counts
             entry.setdefault("errors", []).append(f"{name}: {type(exc).__name__}: {str(exc)[-300:]}")
     return entry
+
+
+def _ending_cut(entry: dict, clip: Path, m: dict, dur: float) -> None:
+    """A hard cut in the rendered clip between its last caption and its end (None when there is none)."""
+    caps = m.get("captions") or []
+    last = max((float(c.get("end_s") or 0) for c in caps), default=None)
+    if last is None:
+        return
+    from app.clipper import render
+    entry["ending_cut"] = render._cut_after(str(clip), last, dur)
 
 
 def _ends(clip: Path, out: Path, stem: str, dur: float) -> None:
@@ -180,7 +193,15 @@ def _sentence_checks(entry: dict, m: dict, words: list, lo: float, sentences: li
             entry["first_sentence"] = starts[0].index if starts else None
             entry["last_sentence"] = ends[0].index if ends else None
         entry["last_word"] = _word_text(words[-1])
-        entry["joins_spanned"] = [j for j in joins if first < j < last]
+        segments = (m.get("edit") or {}).get("segments") or []
+        shown = (float(segments[-1][1]) + lo) if segments else last
+        try:
+            from app.clipper import render
+            hold = float(render._END_HOLD)
+        except Exception:
+            hold = 0.45
+        # The render runs the last shot on past the last kept word (at most `hold`, less if it stops at a cut).
+        entry["joins_spanned"] = [j for j in joins if first < j <= max(last, shown) + hold]
 
 
 def main(argv: list[str] | None = None) -> int:

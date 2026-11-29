@@ -730,3 +730,32 @@ def test_stat_and_card_leave_the_picture_unwashed_and_a_meme_and_logo_render(tmp
     assert rows.size and rows.max() < top, "the meme sits in the band above the picture, off the speaker"
     green = (frame[..., 1] > 180) & (frame[..., 0] < 80) & (frame[..., 2] < 80)
     assert 2000 < green.sum() < 220 * 88 + 500, "the logo is small"
+
+
+def test_the_held_ending_never_shows_the_next_shot(tmp_path):
+    """A clip whose last word ends just before a hard cut (a removed span, the next scene) ends on its own picture.
+
+    The 0.45 s hold, and the frame held under an ending sting, used to run into the next shot: a showcase Short
+    closed on a frozen frame of the following scene. Navy until 6.0 s, then yellow; the last word ends at 5.92."""
+    source = tmp_path / "cut.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+         "-f", "lavfi", "-i", "color=c=navy:s=1280x720:r=30:d=6",
+         "-f", "lavfi", "-i", "color=c=yellow:s=1280x720:r=30:d=4",
+         "-f", "lavfi", "-i", "sine=frequency=300:duration=10",
+         "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)],
+        check=True, capture_output=True,
+    )
+    info = probe(str(source))
+    words = [Word(token, 1.0 + i * 0.62, 1.0 + i * 0.62 + 0.5, 0.99)
+             for i, token in enumerate("so we ate the whole store".split())]
+    words.append(Word("today.", 5.5, 5.92, 0.99))
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 5.95, kind="speech"),
+                         words, str(out))
+    assert plan.segments[-1][1] < 6.0, "the kept picture stops before the cut"
+    raw = read_ffmpeg(["-sseof", "-0.1", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    frame = np.frombuffer(raw, np.uint8)[:1920 * 1080 * 3].reshape(1920, 1080, 3).astype(int)
+    r, g, b = frame[900:1020, 480:600].reshape(-1, 3).mean(axis=0)
+    assert b > r and b > g, f"the last frame is the clip's own navy shot, not the next one (rgb {r:.0f},{g:.0f},{b:.0f})"

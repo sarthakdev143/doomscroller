@@ -81,6 +81,10 @@ _HALF_FRAME = 0.5 / FPS
 _SQUARE_PIXELS = "scale=trunc(iw*sar/2)*2:ih,setsar=1"
 _CUT_SEARCH_FRAMES = 8
 _CUT_WIDTH, _CUT_HEIGHT = 64, 36
+# A held ending stops at a frame this different (mean grey level, 0-255) from the one before it, and this many times
+# the window's median difference: a hard cut, not motion inside a shot.
+_HOLD_CUT_DIFF = 22.0
+_HOLD_CUT_RATIO = 3.0
 # The edit's rhythm: how far each beat zooms, how soon the framing must change, and
 # the slow push between changes. The high anchor keeps a head in frame as it grows.
 _ZOOM_LEVELS = (1.0, 1.12, 1.26, 1.06, 1.18)
@@ -435,14 +439,90 @@ def _picture_height(info: MediaInfo, crop_bottom: float = 0.0) -> int:
     return max(2, round(WIDTH * info.height * (1 - safe_crop) / info.width / 2) * 2)
 
 
-def with_end_hold(segments: Sequence[Segment], source_duration: float) -> list[Segment]:
-    """Let the last segment run on briefly, so the clip does not stop dead on its final syllable."""
+def with_end_hold(segments: Sequence[Segment], source_duration: float, stops: Sequence[float] = (),
+                  floor: Optional[float] = None) -> list[Segment]:
+    """Let the last segment run on briefly, so the clip does not stop dead on its final syllable.
+
+    The run-on never reaches a stop (``hold_stops``: the next word after the clip's last kept word, a hard cut in the
+    picture). Past one, the hold would show the next shot or the next line, and the frame held under an ending sting
+    would be that shot's: a clip cut from a stretch that ends where an edit removed what followed (a sponsor read,
+    say) closed on a frozen frame of the scene after it. A stop inside the last segment's own tail (after ``floor``,
+    the clip's last kept word) shortens the segment to the frame before it, so the last frame is the clip's own.
+    """
     held = list(segments)
     if held:
         begin, finish = held[-1]
         limit = source_duration if math.isfinite(source_duration) and source_duration > 0 else finish + _END_HOLD
-        held[-1] = (begin, max(begin, on_grid(min(finish + _END_HOLD, limit))))
+        target = min(finish + _END_HOLD, limit)
+        low = max(begin, floor) if floor is not None and math.isfinite(floor) else begin
+        stop = min((t for t in stops if math.isfinite(t) and t > low), default=None)
+        if stop is not None and stop < target:
+            # The frame before the stop: frames before `end` are kept, and the one at the stop is the next shot's.
+            end = max(math.floor(stop * FPS + 1e-6) / FPS, on_grid(low) if on_grid(low) < stop else low)
+        else:
+            end = on_grid(target)
+        held[-1] = (begin, max(begin, end))
     return held
+
+
+def _cut_after(source: str, start: float, end: float) -> Optional[float]:
+    """The time of the first frame of a new shot in (start, end], frame by frame, or None.
+
+    ``signals.cuts`` is a 4 fps scan, too coarse for a hold of a few frames. A hard cut is a frame that differs from
+    the one before it by far more than the frames around it do."""
+    if not (math.isfinite(start) and math.isfinite(end)) or end - start < 1.0 / FPS:
+        return None
+    seek = max(0.0, start - 3.0 / FPS)
+    try:
+        raw = read_ffmpeg([*_seek_args(seek), "-i", source, "-map", "0:v:0", "-an", "-t", f"{end - seek + 2.0 / FPS:.3f}",
+                           "-vf", f"{_SQUARE_PIXELS},fps={FPS}:start_time=0,"
+                                  f"scale={_CUT_WIDTH}:{_CUT_HEIGHT}:flags=fast_bilinear,format=gray",
+                           "-f", "rawvideo", "-"])
+    except MediaError as exc:
+        log.warning("render: could not look for a cut under the held ending: %s", exc)
+        return None
+    pixels = np.frombuffer(raw, dtype=np.uint8)
+    count = pixels.size // (_CUT_WIDTH * _CUT_HEIGHT)
+    if count < 2:
+        return None
+    frames = pixels[:count * _CUT_WIDTH * _CUT_HEIGHT].reshape(count, _CUT_HEIGHT, _CUT_WIDTH).astype(np.int16)
+    diffs = np.abs(frames[1:] - frames[:-1]).mean(axis=(1, 2))
+    calm = float(np.median(diffs)) if diffs.size else 0.0
+    for index, diff in enumerate(diffs):
+        when = seek + (index + 1) / FPS          # the frame after the jump
+        if when <= start + 1e-6:
+            continue
+        if when > end + 1e-6:
+            break
+        if diff >= _HOLD_CUT_DIFF and diff >= _HOLD_CUT_RATIO * max(calm, 1.0):
+            return when
+    return None
+
+
+def hold_stops(source: str, segments: Sequence[Segment], words: Sequence[Word],
+               floor: Optional[float]) -> list[float]:
+    """Where the held ending must stop: the next word after the clip's last kept word (``floor``), and the first hard
+    cut in the picture between that word and the end of the hold, a frame early (a frame of the next shot is still a
+    flash of it)."""
+    if not segments:
+        return []
+    begin, finish = segments[-1]
+    low = max(begin, floor) if floor is not None and math.isfinite(floor) else begin
+    stops = [min((w.start for w in words if math.isfinite(w.start) and w.start > low + 1e-3), default=math.inf)]
+    cut = _cut_after(source, low, finish + _END_HOLD)
+    if cut is not None:
+        stops.append(cut - 1.0 / FPS)
+    return sorted(t for t in stops if math.isfinite(t) and t > low)
+
+
+def _last_kept_word_end(segments: Sequence[Segment], edit: Optional[EditPlan], words: Sequence[Word]) -> Optional[float]:
+    """The end of the clip's last spoken word, in source time (the held ending never cuts into it)."""
+    if not segments:
+        return None
+    pool = (edit.words or edit.opening_words) if edit else words
+    begin, finish = segments[-1]
+    ends = [w.end for w in pool if math.isfinite(w.end) and w.start < finish and w.end > begin]
+    return min(max(ends), finish) if ends else None
 
 
 def speaker_pieces(source: str, info: MediaInfo, signals: Signals, moment: Moment, segments: Sequence[Segment],
@@ -480,10 +560,11 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
               has_graphics: bool, exact_cuts: Optional[dict[float, float]] = None,
               faces: Optional[dict[float, float]] = None, edit: Optional[EditPlan] = None,
               focus: Sequence[tuple[float, float, float]] = (), crop_bottom: float = 0.0,
-              end_fade: float = _END_FADE, hold_end: Optional[bool] = None) -> ClipPlan:
+              end_fade: float = _END_FADE, hold_end: Optional[bool] = None, hold_at: Sequence[float] = (),
+              hold_floor: Optional[float] = None) -> ClipPlan:
     segments = edit.segments if edit else keep_segments(moment.start, moment.end, words, settings.clip_silence_gap_sec)
     if hold_end if hold_end is not None else (not settings.clip_loop_ending):
-        segments = with_end_hold(segments, info.duration)
+        segments = with_end_hold(segments, info.duration, hold_at, hold_floor)
     raw_speed = edit.speed if edit else 1.0
     speed = raw_speed if math.isfinite(raw_speed) and raw_speed > 0 else 1.0
     safe_crop_bottom = min(0.9, max(0.0, crop_bottom)) if math.isfinite(crop_bottom) else 0.0
@@ -935,8 +1016,10 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     sound = load_sting(sting) if sting and info.has_audio and settings.clip_sfx else None
     loop_clean = bool(settings.clip_loop_ending) and sound is None
     cut = tuple(segments)
+    hold_floor = _last_kept_word_end(cut, edit, words)
+    stops = [] if loop_clean else hold_stops(os.path.abspath(source), cut, words, hold_floor)
     if not loop_clean:
-        segments = with_end_hold(segments, info.duration)
+        segments = with_end_hold(segments, info.duration, stops, hold_floor)
     crop_bottom = _CAPTION_BAND if source_captioned and _picture_height(info) else 0.0
     if not captions or (source_captioned and not crop_bottom):
         clip_words = []
@@ -976,7 +1059,8 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     )
     plan = plan_clip(moment, cut_on, signals, info, has_graphics=has_text, exact_cuts=exact_cuts, faces=faces,
                      edit=edit, focus=focus, crop_bottom=crop_bottom,
-                     end_fade=0.02 if loop_clean else _END_FADE, hold_end=not loop_clean)
+                     end_fade=0.02 if loop_clean else _END_FADE, hold_end=not loop_clean, hold_at=stops,
+                     hold_floor=hold_floor)
     if music and info.has_audio:
         plan.music = os.path.abspath(music)
     plan.edit_segments, plan.moment_start, plan.moment_end = cut, moment.start, moment.end
