@@ -253,6 +253,9 @@ class Settings(BaseSettings):
     # anthropic: low | medium | high | xhigh | max. openai_compatible: low | medium | high, sent as
     # reasoning_effort (gpt-oss on Groq). Empty leaves the model's own default.
     clip_ai_api_effort: str = ""
+    # The vision model's own reasoning_effort (openai_compatible; Groq's qwen3.8-27b also takes none | default, and
+    # "none" turns its reasoning off). Empty starts it at clip_ai_api_effort and steps down if it reasons itself out.
+    clip_ai_api_vision_effort: str = ""
     # The reply budget per call; 0 means 16000 (anthropic) or 8192 (openai_compatible). Groq reserves it
     # against the per-minute token limit (8K on its base tier), so a Groq setup wants ~2048.
     clip_ai_api_max_tokens: int = 0

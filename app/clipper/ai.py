@@ -295,6 +295,12 @@ def _api_scrub(text: object) -> str:
     return out
 
 
+# A per-minute limit frees up within the minute, so its retry-after is honoured that long: capped at 30s, both retries
+# could land before the minute turned and the call was lost.
+_PER_MINUTE_RE = re.compile(r"per minute|\b[OTR]PM\b", re.IGNORECASE)
+_PER_MINUTE_MAX_WAIT_SEC = 65.0
+
+
 def _retry_wait(response: Optional[httpx.Response], attempt: int) -> float:
     try:
         wait = float(response.headers.get("retry-after", "")) if response is not None else 0.0
@@ -302,7 +308,11 @@ def _retry_wait(response: Optional[httpx.Response], attempt: int) -> float:
         wait = 0.0
     if not math.isfinite(wait) or wait <= 0:
         wait = 2.0 * (attempt + 1)
-    return min(_API_MAX_WAIT_SEC, wait)
+    try:
+        per_minute = response is not None and response.status_code == 429 and bool(_PER_MINUTE_RE.search(response.text))
+    except Exception:
+        per_minute = False
+    return min(_PER_MINUTE_MAX_WAIT_SEC if per_minute else _API_MAX_WAIT_SEC, wait)
 
 
 def _anthropic_request(prompt: str, files: Sequence[str], model: str, key: str, base: str) -> tuple[str, dict, dict]:
@@ -342,11 +352,9 @@ def _openai_request(prompt: str, files: Sequence[str], model: str, key: str, bas
         "messages": [{"role": "system", "content": _CLAUDE_SYSTEM},
                      {"role": "user", "content": _openai_content(prompt, files)}],
     }
-    effort = _configured_effort()
-    if effort in ("low", "medium", "high"):
+    effort, _ = _start_effort(base, model, bool(files))
+    if effort in _OPENAI_EFFORTS:
         body["reasoning_effort"] = effort
-    elif not effort and (base, model) in _low_effort_models:
-        body["reasoning_effort"] = "low"
     headers = {"authorization": f"Bearer {key}", "content-type": "application/json"}
     return f"{base}/chat/completions", headers, body
 
@@ -355,11 +363,47 @@ def _configured_effort() -> str:
     return str(getattr(settings, "clip_ai_api_effort", "") or "").strip().lower()
 
 
+# What an OpenAI-compatible API may be sent as reasoning_effort. Groq (docs, 2026-11-29): gpt-oss takes low | medium |
+# high; qwen/qwen3.8-27b also takes none (no reasoning tokens at all) and default.
+_OPENAI_EFFORTS = ("none", "default", "low", "medium", "high")
+# One step down, per call, for a reply cut off while reasoning at an effort nobody chose for that model.
+_LOWER_EFFORT = {"": "low", "default": "low", "medium": "low", "high": "low", "xhigh": "low", "max": "low",
+                 "low": "none"}
+
+
+def _effort_choice(vision: bool) -> tuple[str, bool]:
+    """The effort a call starts from, and whether the operator chose it for the model the call goes to.
+
+    CLIP_AI_API_EFFORT is the text model's. The vision model is another model with its own idea of effort: on Groq,
+    gpt-oss answers at "low" while qwen3.8-27b, sent the same "low", spent all 1432 of its reply tokens reasoning and
+    every frame-ranking call came back empty, so a source with no speech had no clips. So the vision model has its own
+    CLIP_AI_API_VISION_EFFORT; unset, it starts from the text model's effort, which is then only a starting point."""
+    text = _configured_effort()
+    if vision:
+        own = str(getattr(settings, "clip_ai_api_vision_effort", "") or "").strip().lower()
+        return (own, True) if own else (text, False)
+    return text, bool(text)
+
+
+def _start_effort(base: str, model: str, vision: bool) -> tuple[str, bool]:
+    """``_effort_choice``, with what this model has already been found to need when nobody chose for it."""
+    effort, chosen = _effort_choice(vision)
+    if not chosen:
+        if (base, model) in _reasoning_off_models:
+            effort = "none"
+        elif (base, model) in _low_effort_models and effort in ("", "default", "medium", "high", "xhigh", "max"):
+            effort = "low"
+    return effort, chosen
+
+
 # A reasoning model left at its provider's default effort can spend the whole reply budget thinking: Groq's gpt-oss-120b
 # at its default "medium" used 2046 of 2048 tokens on reasoning for the moment-picking prompt and answered nothing, so a
-# talk produced no clips. When that happens with no effort configured, the call is asked again at "low", and so is every
-# later call to that model. An effort the operator chose is never overridden.
+# talk produced no clips. When that happens at an effort nobody chose for that model, the call is asked again one step
+# lower ("low", then "none", which turns reasoning off), and so is every later call to that model. An effort the
+# operator chose for a model is never overridden.
 _low_effort_models: set[tuple[str, str]] = set()
+_reasoning_off_models: set[tuple[str, str]] = set()  # accepted "none" after being cut off at "low"
+_reasoning_required: set[tuple[str, str]] = set()  # refused "none" (gpt-oss): never sent it again
 
 
 def _cut_short(data: dict) -> tuple[bool, int]:
@@ -491,6 +535,9 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
     except (OSError, ValueError) as exc:
         log.warning("%s api: %s", provider, exc)
         return None
+    reply_cap = _reply_caps.get((base, model))
+    if reply_cap and isinstance(body.get("max_tokens"), int) and body["max_tokens"] > reply_cap:
+        body["max_tokens"] = reply_cap
     timeout = httpx.Timeout(_timeout(), connect=15)
 
     def spent(ok: bool, counts: Optional[dict] = None, served_by: str = "") -> None:
@@ -499,6 +546,9 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
 
     shrunk = lowered = False
     attempt = 0
+    _, effort_chosen = _start_effort(base, model, bool(files))
+    effort_setting = "CLIP_AI_API_VISION_EFFORT" if files else "CLIP_AI_API_EFFORT"
+    cut_off_text: Optional[str] = None
     # One-time adjustments (a smaller reply budget, combined pictures, a lower reasoning effort) are re-asked without
     # using up a retry; only transient failures (network, 408/409/429, 5xx) count against _API_RETRIES.
     while True:
@@ -533,6 +583,10 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
             log.info("%s api: reply budget %s is over the per-minute limit; retrying with %s",
                      provider, body.get("max_tokens"), smaller)
             body["max_tokens"], shrunk = smaller, True
+            if _output_limit(response):
+                # A limit on reply tokens alone holds for every later call to this model, so they start there
+                # instead of each paying a refused request first.
+                _reply_caps[(base, model)] = smaller
             continue
         cap = _image_cap(response) if status == 400 and len(sent) > 1 else None
         if cap and len(sent) > cap and len(files) > cap:
@@ -546,7 +600,8 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
                 log.warning("%s api: %s", provider, exc)
                 spent(False)
                 return None
-            body = {**fitted, "max_tokens": body.get("max_tokens", fitted.get("max_tokens"))}
+            kept = {name: body[name] for name in ("max_tokens", "reasoning_effort") if name in body}
+            body = {**fitted, **kept}
             continue
         if (status in (408, 409, 429) or status >= 500) and attempt < _API_RETRIES:
             time.sleep(_retry_wait(response, attempt))
@@ -561,27 +616,37 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
             detail = error.get("message") if isinstance(error, dict) else (error or "")
             log.warning("%s api returned %s: %s", provider, status, _api_scrub(str(detail)[:300]))
             spent(False)
+            if status == 400 and lowered and body.get("reasoning_effort") == "none":
+                # The model will not run without reasoning (gpt-oss): never ask it to again, and hand back the reply
+                # that was cut off, as if no step had been tried, so ask_json's stricter retry still gets its chance.
+                _reasoning_required.add((base, model))
+                return cut_off_text
             return None
         text, counts = parse(data)
         served = str(data.get("model") or "")
         if lowered:
-            # Remembered only once the provider has accepted "low" for this model: one that refuses the parameter
-            # must not have every later call sent with it.
-            _low_effort_models.add((base, model))
+            # Remembered only once the provider has accepted the lower effort for this model: one that refuses the
+            # parameter must not have every later call sent with it.
+            (_reasoning_off_models if body.get("reasoning_effort") == "none" else _low_effort_models).add((base, model))
         truncated, reasoning = _cut_short(data) if provider != ANTHROPIC else (False, 0)
         if truncated:
             spent(False, counts, served)
             budget = body.get("max_tokens")
-            if reasoning and not lowered and not _configured_effort() and body.get("reasoning_effort") != "low":
-                log.warning("%s api: %s spent %s of its %s reply tokens reasoning and was cut off; asking again with "
-                            "reasoning_effort=low, as every later call will (set CLIP_AI_API_EFFORT=low to skip the "
-                            "wasted call)", provider, model, reasoning, budget)
-                body["reasoning_effort"], lowered = "low", True
+            current = str(body.get("reasoning_effort") or "")
+            lower = _LOWER_EFFORT.get(current)
+            if lower == "none" and (base, model) in _reasoning_required:
+                lower = None
+            if reasoning and not lowered and not effort_chosen and lower:
+                log.warning("%s api: %s spent %s of its %s reply tokens reasoning%s and was cut off; asking again with "
+                            "reasoning_effort=%s, as every later call to it will (set %s=%s to skip the wasted call)",
+                            provider, model, reasoning, budget, f" at reasoning_effort={current}" if current else "",
+                            lower, effort_setting, lower)
+                body["reasoning_effort"], lowered, cut_off_text = lower, True, text
                 continue
             # Nothing left to adjust here: hand back what came, flagged, so ask_json's stricter retry still gets its
             # chance (a shorter second reply often fits) instead of the call being dropped outright.
             log.warning("%s api: %s was cut off at its %s-token reply budget (%s of them reasoning); raise "
-                        "CLIP_AI_API_MAX_TOKENS or lower CLIP_AI_API_EFFORT", provider, model, budget, reasoning)
+                        "CLIP_AI_API_MAX_TOKENS or lower %s", provider, model, budget, reasoning, effort_setting)
             return text
         spent(text is not None, counts, served)
         return text
@@ -589,6 +654,22 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
 
 _TOO_LARGE = re.compile(r"Limit\D{0,3}(\d+)\D{1,12}Requested\D{0,3}(\d+)", re.IGNORECASE)
 _MIN_REPLY_TOKENS = 1024
+# A limit on reply tokens alone ("output tokens per minute") counts nothing but max_tokens, so no budget above it can
+# ever be accepted. Groq gives its vision model 1000 a minute: the stock-shot judge asked for 2048, was refused every
+# time ("OTPM: Limit 1000, Requested 2048"), and that one failure switched stock footage off for the whole job. A
+# reply under 1024 tokens is far better than none, so such a limit is fitted down to this floor instead.
+_MIN_LIMITED_REPLY_TOKENS = 256
+_REPLY_MARGIN = 256
+_OUTPUT_LIMIT_RE = re.compile(r"output tokens per minute|\bOTPM\b", re.IGNORECASE)
+# Reply budgets learned from an output-token limit, per endpoint and model, like _image_caps.
+_reply_caps: dict[tuple[str, str], int] = {}
+
+
+def _output_limit(response: httpx.Response) -> bool:
+    try:
+        return bool(_OUTPUT_LIMIT_RE.search(response.text or ""))
+    except Exception:
+        return False
 
 
 def _fitted_max_tokens(response: httpx.Response, current: object) -> Optional[int]:
@@ -601,7 +682,15 @@ def _fitted_max_tokens(response: httpx.Response, current: object) -> Optional[in
     if not match or not isinstance(current, int):
         return None
     limit, requested = int(match.group(1)), int(match.group(2))
-    fitted = current - (requested - limit) - 256
+    if _output_limit(response):
+        if requested <= limit:
+            return None  # it fits the limit, just not what is left of this minute: wait, like any 429
+        # Half the minute's allowance, so two calls fit in one minute even where each is charged its whole budget
+        # until the minute is out: one stock shot is a judge and a confirm or two, seconds apart.
+        fitted = min(current, limit // 2)
+        return fitted if _MIN_LIMITED_REPLY_TOKENS <= fitted < current else None
+    # A limit on the whole request (prompt and reply): only the reply part can shrink, and not into uselessness.
+    fitted = current - (requested - limit) - _REPLY_MARGIN
     return fitted if _MIN_REPLY_TOKENS <= fitted < current else None
 
 
