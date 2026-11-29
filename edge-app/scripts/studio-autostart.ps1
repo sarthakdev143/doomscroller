@@ -74,8 +74,12 @@ function Show-Status {
 
 # The app this repo runs: python processes whose command line names this repo's scripts\saas_serve.py.
 function Stop-App {
+  # End the task's own instance first (cmd and its pipe into rotate_log.py). Killing only the server left that
+  # instance alive, so the task stayed "Running": Start-ScheduledTask and the 5-minute watchdog were then ignored
+  # (MultipleInstances IgnoreNew) and the app never came back (2026-11-30).
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" |
-    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Serve) })
+    Where-Object { $_.CommandLine -and ($_.CommandLine.Contains($Serve) -or $_.CommandLine.Contains($Rotate)) })
   $previous = $ErrorActionPreference
   $ErrorActionPreference = "Continue"  # taskkill's stderr (a pid already gone with its parent) is not a failure
   try {
