@@ -296,7 +296,9 @@ def test_cli_reads_the_environment(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("CLARITY_PROJECT_ID", raising=False)
     assert exporter.main(["--out", str(tmp_path / "site")]) == 0
     landing = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
-    assert "https://doomscroller.pages.dev/" in landing and 'content="G-ENV1234"' in landing
+    # unset SAAS_PUBLIC_URL is the site's own origin (edge/wrangler.toml), test_web_seo.py
+    assert f'<link rel="canonical" href="{exporter.DEFAULT_PUBLIC_URL}/">' in landing
+    assert 'content="G-ENV1234"' in landing
     assert "ds:clarity" not in landing
     monkeypatch.setenv("GA4_MEASUREMENT_ID", "nonsense")
     assert exporter.main(["--out", str(tmp_path / "site")]) == 2

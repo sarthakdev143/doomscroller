@@ -1,0 +1,15 @@
+{#
+  What the product is, in one paragraph: the sentence a search result or an AI answer quotes. The export reads it into
+  llms.txt (saas/web/seo.py), and a page shows it with {% include "partials/seo/summary.html" %} (on D: in the footer,
+  above the legal links, behind d_plus). A <div>, not a <section>: it is not one of D's screens, so D's tracked
+  sections stay as they are. The price sentence appears only where the page has D's price data (redesign.d_context),
+  so a page without prices never states one.
+#}
+<div class="seo-summary">
+  <h2 class="seo-summary__title">What {{ brand_name }} does</h2>
+  <p class="seo-summary__text">{{ brand_name }} turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI.
+    Send a podcast, interview, lecture or stream as a link or a file: it finds the moments worth posting, cuts each one
+    on the sentence, captions it word by word in English and keeps the speaker in frame. Every Short comes with its
+    title, description, hashtags, thumbnail and suggested times to post. Works with English and Hindi videos.{% if d is defined and d and d.per_minute %}
+    {{ d.per_minute }} a minute of source video, and your first {{ d.free.shorts }} Shorts are free.{% endif %}</p>
+</div>
