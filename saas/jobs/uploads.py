@@ -17,6 +17,7 @@ import logging
 import math
 import os
 import re
+import unicodedata
 import secrets
 import threading
 from datetime import timedelta
@@ -77,8 +78,13 @@ _EXT_FAMILY = {".mp4": "mp4", ".m4v": "mp4", ".mov": "mp4", ".mkv": "matroska", 
 
 
 def clean_name(raw: str, default: str = "video") -> str:
-    base = os.path.basename(raw.replace("\\", "/"))
-    base = re.sub(r"[^\w.\- ()]+", "_", base).strip(" .")
+    """A safe display/file name. Keeps letters and digits of every script together with their combining marks
+    (Devanagari vowel signs and viramas are marks, not letters: replacing them turned "वीडियो" into "व_ड_य_"),
+    plus . - space ( ) _; anything else (separators, control characters) becomes "_"."""
+    base = os.path.basename(unicodedata.normalize("NFC", raw).replace("\\", "/"))
+    base = "".join(c if (c.isalnum() or c in "._- ()" or unicodedata.category(c) in ("Mn", "Mc", "Me")) else "_"
+                   for c in base)
+    base = re.sub(r"_{2,}", "_", base).strip(" .")
     return base[:200] or default
 
 
