@@ -365,8 +365,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - **Auto-invite** (`saas/waitlist/auto_invite.py`, off by default). `SAAS_AUTO_INVITE=off|dry_run|on`,
   `SAAS_AUTO_INVITE_DAILY_CAP`=20 (rolling 24 h, this job's own `InviteBatch(created_by="auto-invite")` rows),
   `_PER_RUN`=5, `_MAX_QUEUE`=3 (hold while that many jobs are queued or running), `_MAX_AI_FAILURES`=3 (hold after that
-  many failed LLM calls, from finished jobs' `meter["llm"][*]["failed"]`, in the last hour; `ai_capacity_ok()` is the
-  hook for a per-model tracker and fails closed), `_EVERY_MINUTES`=20. The admin Waitlist page's Auto-invite card
+  many failed LLM calls, from finished jobs' `meter["llm"][*]["failed"]`, in the last hour; that count fails closed),
+  and it also holds while the engine's `ai_wait()` (the per-model capacity tracker) says every model is at its limit,
+  `_EVERY_MINUTES`=20. The admin Waitlist page's Auto-invite card
   overrides mode and caps (`auto_invite_config`; audited), shows the last 24 h count, the live signals, the next five
   in line and the last runs (`auto_invite_runs`, 30 days), and can run it once. Order: place in line (`rank_key`,
   `seq`), as the manual batches; flagged and invalid/disposable addresses are skipped. Each pick is claimed with a
