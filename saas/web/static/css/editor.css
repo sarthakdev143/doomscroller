@@ -1369,6 +1369,12 @@
    line re-centres and the spaces either side stay whole. Never a transform: a scaled box keeps its old width and a
    long word's growth covers the space beside it. Every word keeps one line height, so a growing word never moves the
    line up or down. */
+/* Lines break where the renderer breaks them (captions._line_breaks, the <br> captions.js puts in) and nowhere else:
+   libass draws each line whole, so a grown word widens its line rather than pushing itself onto the next. */
+.ed-cap__line {
+  white-space: nowrap;
+}
+
 .ed-cap__w {
   display: inline-block;
   line-height: calc(var(--cap-size) * 1.2 * var(--px));

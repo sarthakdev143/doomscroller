@@ -231,8 +231,9 @@ def test_a_word_grows_by_its_own_size_never_by_a_transform():
     assert rules
     for selector, body in rules:
         assert "transform" not in body or "translateY(-50%)" in body, f"{selector.strip()}: {body.strip()}"
-        if "@keyframes" in selector:
-            continue
+    # libass draws each line whole: a grown word widens its line, never pushes itself onto the next.
+    line = next(body for selector, body in rules if selector.strip().endswith(".ed-cap__line"))
+    assert "white-space: nowrap" in line, "a caption line breaks only where the renderer breaks it"
     frames = re.search(r"@keyframes ed-cap-pop\s*\{(.*?)\n\}", css, re.S).group(1)
     assert "transform" not in frames and "font-size" in frames
     boxed = next(body for selector, body in rules if 'data-style="boxed"' in selector and "now" in selector)
