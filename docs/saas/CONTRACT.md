@@ -479,14 +479,27 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   in the same Upload.
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
-  "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool, memes: bool, sfx: bool, music: bool,
+  "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool,
+  caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
+  sfx: bool, music: bool,
   max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
   offer the brand-kit memes), prompt: str ≤ 200 | null (what the clips should be about; control characters and runs of
   whitespace are folded, empty means null), aspect: "9:16"|"1:1"|"4:5"|"16:9" or a list of 1-4 of them (stored as
   a list, repeats dropped, 9:16 first when listed, default ["9:16"])}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
   guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
-  one Short at a time. Unknown option keys, and a `clips` that is not a whole number of 1 or more or "auto", are a
-  400.
+  one Short at a time. Unknown option keys, an unknown caption style, and a `clips` that is not a whole number of 1
+  or more or "auto", are a 400.
+  `caption_style` is the word captions' look (`app/clipper/caption_styles.py`; `saas/jobs/service.py`
+  mirrors the names and a test keeps them in step): `bold` white capitals with the spoken word in yellow
+  (the house look), `minimal` clean sentence case with words brightening as they are said, `karaoke` each
+  word filling yellow over exactly the time it is spoken, `pop` words landing one at a time with a small
+  bounce, `boxed` the spoken word on a solid yellow box, `twotone` sentence case with numbers and key
+  words in yellow. Every style works in Devanagari and keeps to the same safe band. On the GitHub Actions render
+  backend the runner gets it in the spec's `options`, and `standalone.capabilities()` names every style it can draw
+  (`caption_style_<name>`) and whether it times Hindi by the word (`sarvam_word_timing`). The dispatch requires only
+  the job's own non-default look and, unless the job asked for English, Hindi word timing
+  (`saas.render.dispatcher.needed_capabilities`), so a runner checked out at older code refuses just the jobs it would
+  get wrong (they render on the owner's machine instead) until `SAAS_GHA_CODE_REF` is moved to this code.
   - **Prompt search.** The engine returns only moments that match the prompt (relevance ≥ 60 of 100), so a job
     may make fewer clips than asked; its note then reads "Only N of the M Shorts you asked for match “…”." (for
     "auto": "N moments in this video match “…”.") Nothing
@@ -552,7 +565,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       `{i, text, start_s, end_s}` (what `captions.edits[].i` refers to); `memes.in_clip` and `cutaways`
       are `{…, start_s, duration_s}`; `beats` are `{start_s, style, text}`.
     - `spec` is the clip's current spec (what differs from the first render), `options` the first
-      render's options from the manifest (`captions, broll, memes, sfx, music, max_clip_seconds`).
+      render's options from the manifest (`captions, caption_style, broll, memes, sfx, music,
+      max_clip_seconds`).
     - `memes.editable` is false when the clip has no edit plan (not cut from speech): the engine refuses
       memes on it. `memes.available` holds the clip's own library memes `{id, title, provider, mood,
       thumb_url, media_type}` (provider lower-cased; `thumb_url`/`media_type` null when the file can't be
@@ -880,7 +894,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"
                       music_dir: Path | None = None, shared_cache_dir: Path | None = None,
                       prepared: dict | None = None,
                       allow_clip: Callable[[int, float], bool] | None = None,
-                      prompt: str = "", aspects: Sequence[str] | str = ("9:16",)) -> dict
+                      prompt: str = "", aspects: Sequence[str] | str = ("9:16",),
+                      caption_style: str = "bold") -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
 #     "start_s", "end_s", "title", "description", "hashtags", "score", "score_reason", "score_parts",
 #     "language", "memes_used", "kind", "hook", "manifest_path", "source_excerpt_path", "aspect",
@@ -937,8 +952,15 @@ the caller opened one, else its own; `meter` is its summary.
 - `custom_memes`: the customer's GIF/MP4/WebM/MOV/PNG/JPG/WebP files, offered before the meme library on
   each reaction beat, deduped and given a sound like library memes. Not credited in the description.
 - `language`: `"en"`/`"hi"` is a hint (Hindi skips the Deepgram pass and goes to Sarvam); clips follow
-  the detected speech. Hindi clips carry no word-by-word captions (`timed` is false): they show the
-  hook and short summary lines, so their manifest's `captions` list is empty. `music_dir` defaults to an
+  the detected speech. Hindi gets word-by-word captions in Devanagari when Sarvam times each word
+  (`saaras:v4` with `timestamp_granularity=word`; `Transcript.word_timed`): such clips are `timed`, cut by
+  sentence (a danda followed by a pause ends one) and edited like English, except that Hindi clips get no
+  B-roll yet (stock search reads English tags). When Sarvam returns only phrase timing for any part of the
+  source, the clip keeps the old behaviour: not `timed`, the hook and short summary lines only, and an
+  empty manifest `captions` list.
+- `caption_style`: the captions' look (see the job options above); unknown names get `"bold"`. It is
+  stored with the clip (`render_settings.clip_caption_style`), so a re-render keeps it, and a spec's
+  `captions.style` changes it. `music_dir` defaults to an
   empty folder, i.e. the zero-copyright synthesised bed.
 - Sound licensing: `sfx_pack_dir` defaults to the **CC0-only pack** (`CLIP_CC0_SFX_DIR`, default
   `CONTENT_DIR/sfx_cc0`), never the owner's meme-sound pack. It is synthesised on first use if missing;
@@ -994,7 +1016,8 @@ on the last re-render, and a re-render writes no new manifest. Every key is opti
 "as the original". Times are on the original clip's timeline, whatever the trim.
 ```
 {"trim": {"start_s", "end_s"},                         # >= 3s kept; clamped to the clip
- "captions": {"enabled": bool, "edits": [{"i", "text"}]},   # i from manifest captions; text <= 40 chars
+ "captions": {"enabled": bool, "edits": [{"i", "text"}],    # i from manifest captions; text <= 40 chars
+              "style": "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone"},  # omitted: the clip's own
  "hook": {"enabled": bool, "text": str},               # <= 80 chars
  "logo": {"enabled": bool, "position": "top-left"|"top-right"|"bottom-left"|"bottom-right",
           "scale": 0.06-0.25},                         # share of the 1080px width; top-right moves memes left

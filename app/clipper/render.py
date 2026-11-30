@@ -1197,6 +1197,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
                         creator=creator, brand=brand,
                         layout=_text_layout(plan),
                         summary_cues=summary_cues, watermark=watermark, logo=bool(logo),
+                        caption_style=settings.clip_caption_style,
                     ))
             if plan.has_sfx:
                 cues = sound_cues(edit, effects=settings.clip_sfx) if edit else []

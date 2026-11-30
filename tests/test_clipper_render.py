@@ -583,7 +583,7 @@ def test_framed_two_line_captions_sit_over_the_credit_without_touching_it(tmp_pa
     from app.transformers.fonts import devanagari_font, resolve_font
 
     if script == "devanagari":
-        font, text, creator = devanagari_font(), "प्रधानमंत्री ने कहा", "प्रधानमंत्री कार्यालय"
+        font, text, creator = devanagari_font(), "प्रधानमंत्री ने समझाया", "प्रधानमंत्री कार्यालय"
     else:
         font, text, creator = resolve_font(), "EVERYBODY WANTS SOMETHING,", "Jaypee gQy"
     if not font:

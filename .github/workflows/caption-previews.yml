@@ -1,0 +1,63 @@
+# Every caption style, in English and in Hindi, drawn by the real libass (scripts/caption_previews.py): review frames,
+# a contact sheet per language, and the transparent animated caption bands the new-job style picker shows. Nothing is
+# deployed and no customer work runs; the only input is two sample lines of text.
+#
+# The English sample is drawn in Liberation Sans Bold, which has Arial's metrics, so the previews match what the
+# owner's Windows renderer draws with (Arial Bold). Hindi uses Noto Sans Devanagari Bold.
+name: caption-previews
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "app/clipper/captions.py"
+      - "app/clipper/caption_styles.py"
+      - "scripts/caption_previews.py"
+      - ".github/workflows/caption-previews.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caption-previews-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core fonts-liberation
+          ffmpeg -hide_banner -filters | grep -E " (ass|gradients) " || true
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Render the previews
+        run: |
+          python scripts/caption_previews.py caption-previews \
+            --font /usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf \
+            --devanagari-font /usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf
+          ls -la caption-previews caption-previews/frames caption-previews/web
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caption-previews
+          path: caption-previews
+          if-no-files-found: error

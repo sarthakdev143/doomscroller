@@ -52,6 +52,8 @@ _SENTENCE_MAX_WORDS = 40
 # A period before a lowercase word is an abbreviation read straight on ("approx. ten") unless the speaker stops
 # after it. Whisper wrote "a perfect circle. and as scientists...", with a 0.66s pause after "circle.".
 _RUN_ON_GAP_SEC = 0.3
+# Hindi has no capitals to say a new sentence began, so a danda ends one only where the speaker pauses after it.
+_DANDA_PAUSE_SEC = 0.12
 # A silence longer than this separates passages, and a clip may not cross it.
 # Starting values, not tuned on real footage.
 _MAX_PASSAGE_GAP_SEC = 4.0
@@ -110,13 +112,15 @@ class Sentence:
 
 
 def is_finished(text: str) -> bool:
-    return text.rstrip().rstrip(_CLOSERS).endswith(_SENTENCE_END)
+    return text.rstrip().rstrip(_CLOSERS).endswith(_SENTENCE_END + _DANDAS)
 
 
 def _ends_sentence(word: str, next_word: str | None, gap: float = 0.0) -> bool:
     bare = word.rstrip(_CLOSERS)
     if bare.endswith(("?", "!")):
         return True
+    if bare.endswith(_DANDAS):
+        return next_word is None or gap >= _DANDA_PAUSE_SEC
     if not bare.endswith("."):
         return False
     if (bare.lower() in _ABBREVIATIONS or _DOTTED_ACRONYM.match(bare) or _INITIAL.match(bare)):
@@ -139,12 +143,15 @@ def is_punctuated(words: Sequence[Word]) -> bool:
 
     Only the ends ``build_sentences`` really makes count: a period it reads as an abbreviation ("word. word" with no
     pause) splits nothing, and counting it joined three cap-split runs into one 45s sentence that fit no clip.
-    Sarvam ends Hindi sentences with a danda (about one per nine words), which these rules do not read as an end.
-    Counting its few "?" and "." as the punctuation joined real sentences into cap-split runs of up to 80s, so a
-    transcript punctuated mostly by danda keeps the cap's splits as edges, exactly as before they were marked."""
+    Sarvam ends Hindi sentences with a danda (about one per nine words). A danda followed by a pause is an end like
+    a full stop (``_ends_sentence``), so word-timed Hindi is cut by the same sentence rules as English. One with no
+    pause after it is an end these rules cannot read (phrase-timed words often show none), and counting only the few
+    "?" and "." around it joined real sentences into cap-split runs of up to 80s: so where those unread dandas
+    outnumber the ends that are read, the cap's splits stay plain edges, exactly as before dandas were read."""
     marks = sum(1 for index in range(len(words)) if _ends_at(words, index))
-    dandas = sum(1 for w in words if w.text.rstrip(_CLOSERS).endswith(_DANDAS))
-    return marks > dandas and marks * _SENTENCE_MAX_WORDS >= len(words)
+    unread = sum(1 for index, w in enumerate(words)
+                 if w.text.rstrip(_CLOSERS).endswith(_DANDAS) and not _ends_at(words, index))
+    return marks > unread and marks * _SENTENCE_MAX_WORDS >= len(words)
 
 
 def build_sentences(words: Sequence[Word], *, punctuated: Optional[bool] = None) -> list[Sentence]:

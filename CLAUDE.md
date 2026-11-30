@@ -281,6 +281,8 @@ fonts-noto-core` brings Noto Sans/Serif Devanagari), and the clipper resolves th
 text so its captions and overlays use it. So a Hindi creator's title/credit renders instead of being
 dropped.
 
+**Hindi word captions (2026-11-30).** Sarvam `saaras:v4` now returns per-word timestamps; when every window of a source has usable word timings, Hindi clips get the same word captions, word cuts and sentence-based edit as English (a danda followed by a pause ends a sentence). If any window lacks them, the clip keeps the phrase-timed behaviour described below (hook and summary lines, no word captions). The job log says "with their own timings" or "timed by the phrase". Caption looks are data in `app/clipper/caption_styles.py` (Bold default, Minimal, Karaoke, Pop, Boxed, Two-tone), chosen per job (`caption_style`).
+
 **Hindi speech is captioned by Sarvam** (`app/clipper/sarvam.py`), with Deepgram still the English
 captioner. When Deepgram detects Hindi (`detected_language` starts with `hi`) but can't caption it, and
 `SARVAM_API_KEY` is set, the same extracted 16kHz audio is sent to Sarvam. Sarvam's REST STT is meant for

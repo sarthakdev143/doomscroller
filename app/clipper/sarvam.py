@@ -1,10 +1,21 @@
 """Hindi (and other Indic) speech transcripts from Sarvam, for the clipper's speech path.
 
 Deepgram (transcribe.py) captions English with word-level timing. Sarvam is the Indic captioner: its
-REST speech-to-text is meant for audio under 30 seconds and returns only chunk-level timestamps (phrase
-segments, not words), so this module cuts the audio into <=25s windows, calls Sarvam per window, offsets
-each window's timestamps back onto the source clock, and splits each phrase chunk into evenly-spaced Words
-so the rest of the clipper — which is built on word timings — works unchanged.
+REST speech-to-text is meant for audio under 30 seconds, so this module cuts the audio into <=25s windows,
+calls Sarvam per window and offsets each window's timestamps back onto the source clock.
+
+Word timings. Since 2026-11-26 ``saaras:v4`` returns a ``words`` list, one ``{text, start, end}`` per word, when
+asked with ``timestamp_granularity=word`` (https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe,
+https://docs.sarvam.ai/changelog). Every call asks for it alongside the older chunk timestamps
+(``with_timestamps``), so one reply carries both. When every window's word list is usable (most words timed, a
+``null`` time filled in from its neighbours), the transcript is word-timed (``Transcript.word_timed``) and Hindi
+clips get the same word captions, word cuts and sentence edit as English; the words are then fitted to the audio's
+speaking frames exactly as Whisper's are (``whisper_stt.align_to_speech``). If any window's list is missing or
+unusable, the whole transcript falls back to the chunk path below, which is how every Hindi transcript worked
+before: no word captions.
+
+The chunk path splits each phrase chunk into Words so the rest of the clipper — which is built on word
+timings — works unchanged, with approximate times.
 
 On real Hindi audio Sarvam returns ONE timestamp chunk per request (the whole window), so the window
 boundaries are the only real timing there is. Two things keep the words near the speech anyway: each
@@ -49,6 +60,15 @@ _MIN_PAUSE_FRAMES = 20  # a window boundary needs at least 0.2s of quiet
 _TIMEOUT = httpx.Timeout(120, connect=30)
 _MAX_RETRIES = 3
 _RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+# A window's word list is used only when at least this share of its words came back with both times...
+_MIN_TIMED_SHARE = 0.8
+# ...and it holds most of the transcript's words (a list cut short says nothing about the rest).
+_MIN_WORD_COVERAGE = 0.8
+# A list where more than this share of the timed words last under 20ms is not real timing.
+_MAX_INSTANT_SHARE = 0.3
+# Off for the rest of the process once Sarvam refuses the word-timestamp field (an older API, a changed plan):
+# the call then goes again without it, exactly as before word timings existed.
+_word_mode = {"on": True}
 
 
 def _segment(audio_path: str, out_path: str, start: float, length: float) -> None:
@@ -66,13 +86,17 @@ def _basename(path: str) -> str:
 def _call(path: str, language_code: str) -> dict:
     filename = _basename(path)
     last_exc: Optional[Exception] = None
+    without_words = False  # this call has dropped the word-timestamp field after a 400 that may have been about it
     for attempt in range(_MAX_RETRIES):
+        data = {"model": _MODEL, "language_code": language_code, "with_timestamps": "true"}
+        if _word_mode["on"] and not without_words:
+            data["timestamp_granularity"] = "word"
         try:
             with open(path, "rb") as audio:
                 response = httpx.post(
                     _STT_URL,
                     headers={"api-subscription-key": (settings.sarvam_api_key or "").strip()},
-                    data={"model": _MODEL, "language_code": language_code, "with_timestamps": "true"},
+                    data=data,
                     files={"file": (filename, audio, "audio/wav")},
                     timeout=_TIMEOUT,
                 )
@@ -83,13 +107,25 @@ def _call(path: str, language_code: str) -> dict:
                 continue
             raise
         if response.status_code == 200:
+            if without_words:
+                # The same request without the field went through, so the field was what Sarvam refused: stop asking
+                # for it in this process. A 400 about anything else (a bad window) never turns word timing off.
+                _word_mode["on"] = False
+                log.warning("sarvam: word timestamps were refused, so Hindi keeps phrase timing from here on")
             return response.json()
+        if response.status_code in (400, 422) and "timestamp_granularity" in data:
+            # Maybe the word-timestamp field: ask again the way every call did before it.
+            without_words = True
+            log.warning("sarvam: HTTP %s with word timestamps asked for; asking without them: %s",
+                        response.status_code, scrub_secrets(response.text[:160]))
+            continue
         if response.status_code in _RETRYABLE_STATUS and attempt + 1 < _MAX_RETRIES:
             time.sleep(0.5 * (attempt + 1))
             continue
         # The body carries no key; status plus a short excerpt is safe and tells the real cause (quota, etc.).
         raise RuntimeError(f"Sarvam returned {response.status_code}: {scrub_secrets(response.text[:200])}")
-    assert last_exc is not None
+    if last_exc is None:
+        raise RuntimeError("Sarvam gave no usable reply")
     raise last_exc
 
 
@@ -220,6 +256,94 @@ def _words_from(payload: dict, offset: float, seg_len: float, active: Optional[n
     return words
 
 
+def _seconds(raw: object, seg_len: float) -> Optional[float]:
+    """One of Sarvam's word times inside its window, or None when it is missing or unusable."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value < -0.5 or value > seg_len + 0.5:
+        return None
+    return min(seg_len, max(0.0, value))
+
+
+def _timed_words(payload: object, offset: float, seg_len: float) -> Optional[list[Word]]:
+    """One window's words with Sarvam's own per-word times, on the source clock; [] for a window with no speech;
+    None when the reply has no word list worth trusting (then the whole transcript takes the chunk path).
+
+    A word Sarvam could not time (``null``) is placed between the timed words either side of it, a run of them
+    spread evenly over that gap, so one hard word never costs the clip its captions."""
+    if not isinstance(payload, dict) or not math.isfinite(offset) or not math.isfinite(seg_len) or seg_len <= 0:
+        return None
+    raw = payload.get("words")
+    spoken = [t for t in str(payload.get("transcript") or "").split() if t]
+    if not isinstance(raw, list):
+        return None
+    texts: list[str] = []
+    times: list[tuple[Optional[float], Optional[float]]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return None
+        text = str(item.get("text") or "").strip()
+        if text:
+            texts.append(text)
+            times.append((_seconds(item.get("start"), seg_len), _seconds(item.get("end"), seg_len)))
+    if not texts:
+        return [] if not spoken else None
+    timed = [(a, b) for a, b in times if a is not None and b is not None]
+    if len(timed) < _MIN_TIMED_SHARE * len(texts) or (spoken and len(texts) < _MIN_WORD_COVERAGE * len(spoken)):
+        return None
+    if sum(1 for a, b in timed if b - a < 0.02) > _MAX_INSTANT_SHARE * len(timed):
+        return None
+    spans: list[Optional[tuple[float, float]]] = [
+        (a, max(a, b)) if a is not None and b is not None else None for a, b in times]
+    index = 0
+    while index < len(spans):
+        if spans[index] is not None:
+            index += 1
+            continue
+        stop = index
+        while stop < len(spans) and spans[stop] is None:
+            stop += 1
+        low = spans[index - 1][1] if index > 0 else 0.0
+        high = max(low, spans[stop][0] if stop < len(spans) else seg_len)
+        step = (high - low) / (stop - index)
+        for k in range(index, stop):
+            spans[k] = (low + (k - index) * step, low + (k - index + 1) * step)
+        index = stop
+    words: list[Word] = []
+    last = 0.0
+    for text, span in zip(texts, spans):
+        a = max(span[0], last)
+        b = max(a, span[1])
+        words.append(Word(text=text, start=round(offset + a, 3), end=round(offset + b, 3), confidence=1.0))
+        last = a
+    return words
+
+
+def _fitted(words: list[Word], active: Optional[np.ndarray], duration: float) -> list[Word]:
+    """Sarvam's word times fitted to the speaking frames, as Whisper's are (``whisper_stt.align_to_speech``: spoken
+    in order, a word's leading or trailing silence trimmed, an edge at a pause moved out to it). Any failure keeps
+    Sarvam's own times."""
+    from . import whisper_stt
+
+    try:
+        if active is None:
+            return whisper_stt.in_order(words)
+        fitted, shift = whisper_stt.align_to_speech(words, active, 0.0, duration)
+        moved = sum(1 for a, b in zip(words, fitted) if abs(a.start - b.start) > 1e-6 or abs(a.end - b.end) > 1e-6)
+        log.info("sarvam: word times fitted to the speech: timeline moved %+.2fs, %d of %d words adjusted",
+                 shift, moved, len(words))
+        return fitted
+    except Interrupted:
+        raise
+    except Exception as exc:
+        log.warning("sarvam: could not fit word times to the speech: %s", type(exc).__name__)
+        return words
+
+
 def transcribe(audio_path: str, duration: float, *, language_code: str = "hi-IN") -> Optional[Transcript]:
     """A Hindi transcript for an already-extracted audio file, or None on anything that goes wrong.
 
@@ -230,6 +354,8 @@ def transcribe(audio_path: str, duration: float, *, language_code: str = "hi-IN"
         return None
 
     words: list[Word] = []
+    timed: list[Word] = []
+    every_window_timed = True
     active = speech_frames(audio_path)
     try:
         with tempfile.TemporaryDirectory(prefix="clipper-sarvam-", ignore_cleanup_errors=True) as tmp:
@@ -239,7 +365,13 @@ def transcribe(audio_path: str, duration: float, *, language_code: str = "hi-IN"
                 seg_len = max(0.05, _window_end(active, start, duration) - start)
                 seg = os.path.join(tmp, f"seg_{index}.wav")
                 _segment(audio_path, seg, start, seg_len)
-                words += _words_from(_call(seg, language_code), start, seg_len, active)
+                payload = _call(seg, language_code)
+                words += _words_from(payload, start, seg_len, active)
+                window_words = _timed_words(payload, start, seg_len) if every_window_timed else None
+                if window_words is None:
+                    every_window_timed = False
+                else:
+                    timed += window_words
                 metering.record("stt", provider="sarvam", model=_MODEL, audio_seconds=round(seg_len, 2))
                 start += seg_len
                 index += 1
@@ -249,8 +381,14 @@ def transcribe(audio_path: str, duration: float, *, language_code: str = "hi-IN"
         log.warning("sarvam: Hindi transcription failed, using the no-speech path: %s", type(exc).__name__)
         return None
 
+    timed = [w for w in timed if w.text]
+    if every_window_timed and timed:
+        timed = _fitted(timed, active, duration)
+        log.info("sarvam: %d words with their own timings across %.0fs of Hindi audio", len(timed), duration)
+        return Transcript(words=timed, language="hi", duration=duration, engine="sarvam", word_timed=True)
     words = [w for w in words if w.text]
     if not words:
         return None
-    log.info("sarvam: %d words across %.0fs of Hindi audio", len(words), duration)
-    return Transcript(words=words, language="hi", duration=duration, engine="sarvam")
+    log.info("sarvam: %d words across %.0fs of Hindi audio, timed by the phrase (no usable word timings)",
+             len(words), duration)
+    return Transcript(words=words, language="hi", duration=duration, engine="sarvam", word_timed=False)

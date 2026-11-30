@@ -26,8 +26,8 @@ from __future__ import annotations
 import logging
 import math
 import os
-import re
 import tempfile
+import unicodedata
 from typing import Optional
 
 import httpx
@@ -61,7 +61,9 @@ def language_code(raw: object) -> str:
 
 
 def _norm(token: str) -> str:
-    return re.sub(r"[^\w]", "", token).lower()
+    """A token without its punctuation. Marks stay: a Devanagari vowel sign is not a word character, and stripping it
+    made "की" and "का" one token, so a word could take the wrong spelling from the segment text."""
+    return "".join(c for c in token if c.isalnum() or unicodedata.category(c).startswith("M")).lower()
 
 
 def punctuated_words(data: dict, offset: float) -> list[Word]:
