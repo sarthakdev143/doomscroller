@@ -151,3 +151,90 @@ def test_the_page_offers_every_look_the_engine_draws():
         assert f'"{name}"' in page and f"  {name}: {{" in js, name
         assert (ROOT / "saas" / "web" / "static" / "media" / "caption-styles" / f"{name}-en-still.webp").is_file()
         assert (ROOT / "saas" / "web" / "static" / "media" / "caption-styles" / f"{name}-hi-still.webp").is_file()
+
+
+CAPTION_SPACES = textwrap.dedent("""
+    import assert from "node:assert/strict";
+
+    // The smallest DOM the caption layer needs: elements, text nodes and dataset/style.
+    class El {
+      constructor(tag) { this.tagName = tag.toUpperCase(); this.childNodes = []; this.dataset = {}; this.className = "";
+        this.style = { setProperty: (k, v) => { this.style[k] = v; } }; }
+      append(...xs) { for (const x of xs) this.childNodes.push(typeof x === "string" ? { nodeType: 3, data: x } : x); }
+      set textContent(v) { this.childNodes = v ? [{ nodeType: 3, data: String(v) }] : []; }
+      get textContent() { return this.childNodes.map((c) => (c.nodeType === 3 ? c.data : c.textContent)).join(""); }
+    }
+    globalThis.document = { createElement: (tag) => new El(tag) };
+    const c = await import("./captions.js");
+
+    const lines = {
+      latin: ["That", "box", "alone", "is", "eight", "hundred", "calories."],
+      devanagari: ["यह", "प्रधानमंत्री", "ने", "सबको", "समझाया।"],
+    };
+    for (const [script, texts] of Object.entries(lines)) {
+      const words = texts.map((text, n) => ({ text, start_s: n * 0.5, end_s: n * 0.5 + 0.4 }));
+      for (const style of c.STYLE_NAMES) {
+        const box = new El("p");
+        const layer = new c.CaptionLayer(box);
+        layer.set(words, style);
+        for (const word of words) {
+          // Every moment a word is said: while it lands (pop's overshoot) and once it has settled.
+          for (const t of [word.start_s + 0.05, word.start_s + 0.3]) {
+            layer.paint(t);
+            const [line] = box.childNodes;
+            const kids = line.childNodes;
+            const spans = kids.filter((k) => k.tagName === "SPAN");
+            assert.ok(spans.length >= 1, `${script} ${style}`);
+            // Word, then exactly one plain space (or the line break), then the next word: never two words touching,
+            // never a space inside a word's own span (a styled or scaled span would swallow it).
+            for (let k = 0; k < kids.length; k += 1) {
+              const node = kids[k];
+              if (node.tagName === "SPAN") {
+                assert.equal(node.textContent, node.textContent.trim(), `${style}: a word carries no space of its own`);
+                assert.ok(!(kids[k + 1] && kids[k + 1].tagName === "SPAN"), `${script} ${style}: words touch at ${t}`);
+              } else if (node.nodeType === 3) {
+                assert.equal(node.data, " ", `${style}: one plain space between words`);
+              } else {
+                assert.equal(node.tagName, "BR");
+              }
+            }
+            const shown = spans.map((s) => s.textContent).join(" ");
+            const breaks = kids.filter((k) => k.tagName === "BR").length;
+            assert.equal(line.textContent.length + breaks, shown.length, `${script} ${style}: every gap is a space`);
+            const now = spans.filter((s) => s.dataset.state === "now");
+            assert.equal(now.length, 1, `${script} ${style}: one word is being said at ${t}`);
+          }
+        }
+      }
+    }
+    console.log("ok");
+""")
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_caption_words_keep_their_spaces_in_every_look(tmp_path):
+    shutil.copyfile(EDITOR_JS / "captions.js", tmp_path / "captions.js")
+    (tmp_path / "package.json").write_text(json.dumps({"type": "module"}), encoding="utf-8")
+    (tmp_path / "spec.js").write_text(CAPTION_SPACES, encoding="utf-8")
+    r = subprocess.run([NODE, str(tmp_path / "spec.js")], capture_output=True, text=True, cwd=tmp_path,
+                       stdin=subprocess.DEVNULL, timeout=60)
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr or r.stdout
+
+
+def test_a_word_grows_by_its_own_size_never_by_a_transform():
+    """A transform scales a word's box without giving it room, so a long word growing covers the space beside it
+    ("EIGHTHUNDRED"). The preview grows a word as libass does, by its size, and a box never moves the line."""
+    import re
+
+    css = (ROOT / "saas" / "web" / "static" / "css" / "editor.css").read_text(encoding="utf-8")
+    rules = re.findall(r"([^{}]*\.ed-cap[^{}]*)\{([^}]*)\}", css)
+    assert rules
+    for selector, body in rules:
+        assert "transform" not in body or "translateY(-50%)" in body, f"{selector.strip()}: {body.strip()}"
+        if "@keyframes" in selector:
+            continue
+    frames = re.search(r"@keyframes ed-cap-pop\s*\{(.*?)\n\}", css, re.S).group(1)
+    assert "transform" not in frames and "font-size" in frames
+    boxed = next(body for selector, body in rules if 'data-style="boxed"' in selector and "now" in selector)
+    pad = re.search(r"padding: 0 calc\((\d+) \* var\(--px\)\)", boxed).group(1)
+    assert f"margin: 0 calc(-{pad} * var(--px))" in boxed, "the box's padding is taken back, so the line never moves"

@@ -1365,14 +1365,19 @@
   text-shadow: calc(var(--cap-shadow) * var(--px)) calc(var(--cap-shadow) * var(--px)) 0 rgba(0, 0, 0, 0.5);
 }
 
+/* A word grows the way libass grows it (\fscx/\fscy, captions._word_tokens): its own advance grows with it, so the
+   line re-centres and the spaces either side stay whole. Never a transform: a scaled box keeps its old width and a
+   long word's growth covers the space beside it. Every word keeps one line height, so a growing word never moves the
+   line up or down. */
 .ed-cap__w {
   display: inline-block;
-  transition: color 60ms linear, transform 120ms var(--ease), opacity 90ms linear;
+  line-height: calc(var(--cap-size) * 1.2 * var(--px));
+  transition: color 60ms linear, opacity 90ms linear, font-size 70ms linear;
 }
 
 .ed-cap[data-style="bold"] .ed-cap__w[data-state="now"] {
   color: var(--cap);
-  transform: scale(1.12);
+  font-size: 1.12em;
 }
 
 .ed-cap[data-style="minimal"] {
@@ -1414,19 +1419,21 @@
   --cap-size: 96;
 }
 
+/* Words still to come keep their place, unseen; the word being said lands from 70% with a small overshoot and settles
+   at full size (libass: \fscx70, then \t to 107 in 80 ms, then to 100 by 150 ms). */
 .ed-cap[data-style="pop"] .ed-cap__w[data-state="waiting"] {
   opacity: 0;
-  transform: scale(0.6);
 }
 
 .ed-cap[data-style="pop"] .ed-cap__w[data-state="now"] {
-  animation: ed-cap-pop 220ms var(--ease) both;
+  color: var(--cap);
+  animation: ed-cap-pop 150ms linear both;
 }
 
 @keyframes ed-cap-pop {
-  0% { opacity: 0; transform: scale(0.6); }
-  60% { opacity: 1; transform: scale(1.07); }
-  100% { opacity: 1; transform: scale(1); }
+  0% { font-size: 0.7em; }
+  53% { font-size: 1.07em; }
+  100% { font-size: 1em; }
 }
 
 .ed-cap[data-style="boxed"] {
@@ -1435,9 +1442,12 @@
   --cap-shadow: 2;
 }
 
+/* The box reaches past the word's letters without moving them, as libass draws a box border (box_pad 8): the padding
+   is taken back by a negative margin, so the line keeps its layout and the spaces either side keep their width. */
 .ed-cap[data-style="boxed"] .ed-cap__w[data-state="now"] {
-  padding: 0 calc(10 * var(--px));
-  border-radius: calc(6 * var(--px));
+  margin: 0 calc(-8 * var(--px));
+  padding: 0 calc(8 * var(--px));
+  border-radius: calc(4 * var(--px));
   background: var(--cap);
   color: #111;
   -webkit-text-stroke: 0;
@@ -1454,7 +1464,7 @@
 }
 
 .ed-cap[data-style="twotone"] .ed-cap__w[data-state="now"] {
-  transform: scale(1.06);
+  font-size: 1.06em;
 }
 
 @media (prefers-reduced-motion: reduce) {
