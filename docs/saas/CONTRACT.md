@@ -1142,8 +1142,10 @@ the caller opened one, else its own; `meter` is its summary.
     it to `<SAAS_DATA_DIR>/_shared_cache/ai_capacity.json`, holding route ids with a hashed key, never a key).
   - When every route is busy, `ai.AIBusy(retry_after_s)` is raised; a reply the AI could not give where picking needs
     one is `ai.AIUnavailable`, never "no moments". `clip_to_directory` raises `ClipError("ai_busy", retry_after_s=)` /
-    `ClipError("ai_unavailable")`, and checks capacity before fetching anything. A busy AI after at least one Short is
-    made ends the run there with `stopped_by: "ai_busy"` (the Shorts made are kept and paid for).
+    `ClipError("ai_unavailable")`, and checks capacity before fetching anything. Picking, the edit pass and the
+    caption check wait for the AI; optional passes (stock-shot judging, the Hindi gloss check, the reaction-meme check)
+    leave their decoration out with a job note instead. A busy AI after at least one Short is made ends the run there
+    with `stopped_by: "ai_busy"` (the Shorts made are kept and paid for).
   - SaaS: an `ai_busy` job goes back to `queued` with stage `waiting_ai` and `resumes_at` (job API, MCP summary),
     keeping its credit hold (one settlement when it finishes), its fetched source and its attempts count. It runs again
     after the retry-after (at least 2 min, doubling per wait, at most `SAAS_JOB_AI_RETRY_MAX_MINUTES`=60); past

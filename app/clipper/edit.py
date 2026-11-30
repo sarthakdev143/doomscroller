@@ -55,6 +55,10 @@ _MIN_KEPT_SHARE = 0.6
 # Open on the speaker so viewers know whose voice this is, and end on them too.
 _FIRST_CUTAWAY_SEC = 2.5
 _LAST_CUTAWAY_MARGIN_SEC = 1.5
+# Optional decorations whose AI check found every model at capacity: left out, and the job note says so. Required
+# AI work (picking, the edit pass, the caption check) waits for capacity instead (ai.AIBusy).
+STOCK_JUDGE_BUSY = "our AI was at capacity, so the rest of this job's B-roll was left out"
+MEME_CHECK_BUSY = "our AI was at capacity, so this clip's reaction memes were left out"
 # B-roll is the exception, not the texture: a wrong cutaway is worse than none (owner, Nov 2026).
 _MIN_CUTAWAY_GAP_SEC = 4.0
 # Candidates are planned closer together than that: the gap and the share are enforced among the shots
@@ -841,7 +845,7 @@ class _ShotChooser:
             return False
         try:
             verdict = shots.confirm(path, offset, seconds, self.spoken, self.subject)
-        except (Interrupted, ai.AIBusy):  # a busy AI is the job's to wait out, not a "no" for this shot
+        except (Interrupted, ai.AIBusy):  # busy is not a "no" for this shot: attach_stock stops the B-roll, said so
             raise
         except Exception as exc:  # a failed check means the shot is not used, never that it is used unchecked
             log.info("edit: could not check the stock window: %s", exc)
@@ -960,10 +964,18 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
         plan.cutaways = []
         return ["the AI model in use cannot look at pictures (no CLIP_AI_API_VISION_MODEL), "
                 "so stock footage cannot be checked and this clip has no B-roll"]
-    _confirm_glosses(plan)
+    session = session or broll.StockSession()
+    if session.stopped:
+        plan.cutaways = []
+        return []
+    try:
+        _confirm_glosses(plan)
+    except ai.AIBusy:
+        session.stopped = True
+        plan.cutaways = []
+        return [STOCK_JUDGE_BUSY]
     if not plan.cutaways:
         return []
-    session = session or broll.StockSession()
     warnings: list[str] = []
     used: set[str] = set()
     kept: list[Cutaway] = []
@@ -1001,7 +1013,13 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
         except broll.StockError as exc:
             warnings.append(f"B-roll search failed for {cutaway.query!r}: {broll.scrub_secrets(exc)}")
             continue
-        except (Interrupted, ai.AIBusy):  # the judge being busy is the job's to wait out, not a missing shot
+        except ai.AIBusy:
+            # B-roll is optional: a judge at capacity costs the rest of this job's cutaways, said in a note, never the
+            # job (waiting would re-run its transcription and every text call for a decoration).
+            session.stopped = True
+            warnings.append(STOCK_JUDGE_BUSY)
+            break
+        except Interrupted:
             raise
         except Exception as exc:  # B-roll is optional, so this must never cost the clip
             detail = broll.scrub_secrets(exc)
@@ -1072,7 +1090,12 @@ def attach_memes(
         plan.meme_overlays = []
         return []
     # Only now, with a meme really possible, is each new mark's mood checked; the marks all stay on the plan.
-    _check_reactions(plan, marks)
+    try:
+        _check_reactions(plan, marks)
+    except ai.AIBusy:
+        # Memes are optional: an unchecked mood gets none (a wrong GIF is worse than none), said in a note.
+        plan.meme_overlays = []
+        return [MEME_CHECK_BUSY]
     marks = [r for r in marks if r.meme]
     if not marks:
         plan.meme_overlays = []
@@ -1262,6 +1285,7 @@ def mark_reactions(plan: EditPlan, moment: Moment, words: Sequence[Word], *, tit
     sentences = build_sentences(inside)
     if not sentences or not ai.available():
         return
+    # AIBusy goes to prepare_edit, which leaves the memes out with a note: they are optional.
     reply = ai.ask_json(_reaction_prompt(sentences, title))
     found = _reply_reactions(reply, sentences, inside, set(range(len(inside))))
     plan.reactions = sorted((r for r in found if plan.to_output(r.at) is not None), key=lambda r: r.at)

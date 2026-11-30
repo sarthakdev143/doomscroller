@@ -1162,20 +1162,44 @@ def test_capacity_running_out_after_a_short_keeps_it_and_says_why(monkeypatch, t
     assert len(result["clips"]) == 1 and result["stopped_early"] is True and result["stopped_by"] == "ai_busy"
 
 
-def test_a_busy_stock_judge_is_not_swallowed_as_a_failed_search(monkeypatch):
-    from app.clipper import edit
+def test_a_busy_stock_judge_leaves_the_broll_out_with_a_note_not_a_failed_search(monkeypatch):
+    """B-roll is optional: a judge at capacity costs the job's remaining cutaways, said once, never the job (waiting
+    would re-run its transcription and every text call for a decoration), and no shot is used unjudged."""
+    from app.clipper import broll, edit
     from app.clipper.edit import Cutaway, EditPlan
     monkeypatch.setattr(edit.broll, "available", lambda: True)
     monkeypatch.setattr(ai, "available", lambda: True)
     monkeypatch.setattr(ai, "can_see", lambda: True)
+    asked = []
 
     def judged(*a, **k):
+        asked.append(1)
         raise ai.AIBusy(90.0)
 
     monkeypatch.setattr(edit, "_fetch_fitting_shot", judged)
-    plan = EditPlan(words=[], segments=[(0.0, 30.0)], cutaways=[Cutaway(5.0, 2.0, "red car", subject="car")])
-    with pytest.raises(ai.AIBusy):
-        edit.attach_stock(plan)
+    session = broll.StockSession()
+    plan = EditPlan(words=[], segments=[(0.0, 30.0)], cutaways=[Cutaway(5.0, 2.0, "red car", subject="car"),
+                                                                Cutaway(20.0, 2.0, "blue boat", subject="boat")])
+    assert edit.attach_stock(plan, session) == [edit.STOCK_JUDGE_BUSY]
+    assert plan.cutaways == [] and session.stopped and asked == [1]
+    # The next clip of the job does not ask again.
+    again = EditPlan(words=[], segments=[(0.0, 30.0)], cutaways=[Cutaway(5.0, 2.0, "red car", subject="car")])
+    assert edit.attach_stock(again, session) == [] and again.cutaways == [] and asked == [1]
+
+
+def test_a_busy_reaction_check_leaves_the_memes_out_with_a_note(monkeypatch):
+    from app.clipper import edit, memes
+    from app.clipper.edit import EditPlan, Reaction
+    monkeypatch.setattr(memes, "available", lambda: True)
+    monkeypatch.setattr(ai, "available", lambda: True)
+
+    def busy(*a, **k):
+        raise ai.AIBusy(90.0)
+
+    monkeypatch.setattr(ai, "ask_json", busy)
+    plan = EditPlan(words=[], segments=[(0.0, 30.0)], reactions=[Reaction(at=5.0, mood="funny", meme=None)])
+    assert edit.attach_memes(plan, memes.MemeSession(custom=[object()])) == [edit.MEME_CHECK_BUSY]
+    assert plan.meme_overlays == []
 
 
 def test_a_cancel_raised_from_on_stage_stops_the_run(monkeypatch, tmp_path):

@@ -352,8 +352,9 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   long one rests that model until its retry-after and the call moves on. When every model rests, `ai.AIBusy` is raised,
   and a reply the pickers needed but did not get is `ai.AIUnavailable`: neither may ever read as "judged, nothing
   found", which failed real jobs as `no_moments`. Clip jobs (SaaS and the owner's queue) go back to the queue until the
-  AI frees; callers with no queue use `ask_json_or_none`. Broad `except Exception` blocks in the clip path must let
-  `AIBusy` through, as they do `Interrupted`.
+  AI frees; optional passes (stock judging, gloss and reaction checks) drop their decoration with a note instead;
+  callers with no queue use `ask_json_or_none`. Broad `except Exception` blocks in the clip path must let `AIBusy`
+  through, as they do `Interrupted`.
 - **OpenCode is locked down on purpose** (`ai.py`). It is an agent with shell access and the user's MCP
   servers, and transcripts are untrusted text. Every call uses `--standalone` (the background service would
   ignore `OPENCODE_CONFIG_CONTENT`), all tools denied, an empty working directory, and stdin supplied or

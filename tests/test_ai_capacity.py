@@ -130,6 +130,13 @@ def test_a_per_minute_limit_that_outlasts_its_retries_moves_on(groq, monkeypatch
     assert [m for m, _ in sent] == ["openai/gpt-oss-120b"] * 3 + ["openai/gpt-oss-20b"] and groq == [20.0, 20.0]
 
 
+def test_the_wait_is_read_from_groq_and_gemini_messages():
+    assert ai._limit_wait(_Response(429, "Please try again in 9m38.4s.")) == pytest.approx(578.4)
+    assert ai._limit_wait(_Response(429, "Quota exceeded. Please retry in 41.3s.")) == pytest.approx(41.3)
+    assert ai._limit_wait(_Response(429, '{"details": [{"retryDelay": "41s"}]}')) == 41.0
+    assert ai._limit_wait(_Response(429, "Slow down.")) == 0.0
+
+
 def test_every_model_spent_raises_ai_busy_with_the_shortest_wait(groq, monkeypatch):
     waits = {"openai/gpt-oss-120b": "1h2m3s", "openai/gpt-oss-20b": "9m38.4s", "llama-3.3-70b-versatile": "45m"}
     sent = _transport(monkeypatch, lambda model, *_: _limited(model, wait=waits[model]))

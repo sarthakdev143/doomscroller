@@ -761,7 +761,9 @@ class _RouteDown(Exception):
 
 
 _PER_DAY_RE = re.compile(r"per day|\b[TR]PD\b|\bASD\b|PerDay|daily", re.IGNORECASE)
-_TRY_AGAIN_RE = re.compile(r"try again in\s+((?:\d+(?:\.\d+)?(?:ms|h|m|s)\s*)+)", re.IGNORECASE)
+# Groq and OpenAI: "Please try again in 9m38.4s"; Gemini: "Please retry in 41.3s" or "retryDelay": "41s".
+_TRY_AGAIN_RE = re.compile(r"(?:(?:try again|retry)(?: after)? in|retryDelay\W+)\s*((?:\d+(?:\.\d+)?(?:ms|h|m|s)\s*)+)",
+                           re.IGNORECASE)
 _SPAN_PART_RE = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)", re.IGNORECASE)
 _DEAD_MODEL_RE = re.compile(
     r"model_not_found|model_decommissioned|model[^.\n]{0,80}?(?:does not exist|not found|decommissioned|"

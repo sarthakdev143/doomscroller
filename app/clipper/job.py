@@ -934,7 +934,9 @@ def _finish_job(job_id: str, result: dict) -> None:
                     clean_result = {**clean_result, "error": clean_err}
                 job.status = "done" if clean_result.get("ok") else "failed"
                 job.stage = ""
-                job.result = {**(job.result or {}), **clean_result}
+                # A wait's own notes ("waiting for AI capacity", its wait) do not outlive it.
+                earlier = {k: v for k, v in (job.result or {}).items() if k not in ("ai_wait_s", "error")}
+                job.result = {**earlier, **clean_result}
                 job.error = clean_err
                 job.finished_at = datetime.now(timezone.utc)
             return

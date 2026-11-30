@@ -13,9 +13,10 @@ from typing import Callable, Optional, Sequence
 
 from app.config import settings
 
-from . import music, sfx
+from . import ai, music, sfx
 from .broll import StockSession, credit_line
-from .edit import EditPlan, attach_memes, attach_stock, build_clean_vlog_edit, build_edit, mark_reactions, trim_to
+from .edit import (MEME_CHECK_BUSY, EditPlan, attach_memes, attach_stock, build_clean_vlog_edit, build_edit,
+                   mark_reactions, trim_to)
 from .ingest import SourceVideo
 from .media import MediaError, MediaInfo
 from .memes import CUSTOM, MemeSession, credit_line as meme_credit_line, identity_keys
@@ -113,7 +114,10 @@ def prepare_edit(src: SourceVideo, info: MediaInfo, moment: Moment, words: Seque
                 warn(message)
         elif moment.kind == "speech" and words and settings.clip_memes and info.has_audio:
             # The clean-vlog edit has no edit pass, so its reaction beats are asked for on their own.
-            run.mark_reactions(edit, moment, words, title=src.title)
+            try:
+                run.mark_reactions(edit, moment, words, title=src.title)
+            except ai.AIBusy:  # memes are optional: none, with a note, rather than the job waiting for them
+                warn(MEME_CHECK_BUSY)
         # Only marked reactions get a meme, never a fixed point in the clip.
         for message in run.attach_memes(edit, mstock, language=language, has_audio=info.has_audio,
                                         ending_sound=ending if edit.tail_room else ""):
