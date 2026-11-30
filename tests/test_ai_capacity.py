@@ -253,7 +253,8 @@ def test_only_the_wait_for_the_kind_of_call_matters(groq, monkeypatch, tmp_path)
     _transport(monkeypatch, lambda model, *_: _limited(model, wait="5m"))
     with pytest.raises(ai.AIBusy):
         ai.ask("x")
-    assert ai.busy_for(vision=True) == 0.0 and 290 < ai.capacity_wait() <= 300
+    # (t + 300) - t can come back a hair over 300 in floats on a coarse Windows clock.
+    assert ai.busy_for(vision=True) == 0.0 and 290 < ai.capacity_wait() <= 300 + 1e-6
 
 
 def test_callers_with_no_queue_get_no_answer_as_before(groq, monkeypatch):
@@ -273,7 +274,7 @@ def test_the_cli_backend_is_busy_only_when_every_installed_cli_is_resting(monkey
     monkeypatch.setitem(ai._model_down_until, "opencode-go/b", now + 300)
     with pytest.raises(ai.AIBusy) as busy:
         ai.ask("x")
-    assert 290 < busy.value.retry_after_s <= 300
+    assert 290 < busy.value.retry_after_s <= 300 + 1e-6  # float error on a coarse clock (failed on Windows CI)
 
 
 # ---- the pickers: "could not answer" is never "judged and found nothing" -------------------------------------------
