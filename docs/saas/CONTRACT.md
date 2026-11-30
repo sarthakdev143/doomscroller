@@ -563,8 +563,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   - `GET /api/clips/{id}/edit` → `{clip_id, version, duration_s, spec, options, words, memes: {in_clip,
     available, editable}, cutaways, beats, hook, layout, language, logo: {available, url, in_clip, showing},
     active_job_id, limits, transcript, aspect, formats, caption_style, caption_styles, preview}`. Any format of a clip
-    answers (the bundle is the first format's, `primary_id`), with the first format's `spec`: one edit for every
-    format.
+    answers (the bundle is the first format's, `primary_id`), with one `spec` for every format: the spec of the format
+    rendered most recently (a save whose render failed on one format leaves that one behind, never the others).
     - `transcript` (null for a clip with nothing to cut by: a visual clip) = `{words: [{text, start_s, end_s, i}],
       sentences: [[first, last]] | null, cut: [[first, last]], segments, speed, timed, gap_s, excerpt_s, extra_s,
       max_s}`. `words` is every word of the excerpt, the clip's and the sentences around it, in excerpt seconds and
@@ -580,7 +580,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       render failed: `last_failed`); `cost` is what its next re-render reserves.
     - `caption_style` is the clip's look (its options'), `caption_styles` every look; `preview` = `{url, burned_in,
       broll}`: `GET /api/clips/{id}/edit/source` streams the clean excerpt the clip was cut from (any format's id;
-      ranged, `private, max-age=3600`), for a preview of any edit before it renders; `broll` lists the clip's stock
+      ranged, `private, max-age=3600`; the bundle's light copy, `preview`, when it has one), for a preview of any
+      edit before it renders; `broll` lists the clip's stock
       cutaways `[{at (excerpt seconds), seconds, url}]`, each window served by `GET /api/clips/{id}/edit/broll/{n}`
       (only an MP4 inside the clip's `<stem>_assets/`; 404 otherwise), so the preview shows them where the cut puts
       them.
@@ -1031,7 +1032,9 @@ the caller opened one, else its own; `meter` is its summary.
   speech clip from 2s before up to two whole sentences either side of it (none reaching more than 15s from the cut),
   so an edit can add the sentence before or after; re-encoded near-losslessly (x264 CRF 16, AAC 192k) so its first
   frame is exactly `excerpt_offset_s`;
-- `<clip>_assets/`: the stock windows, meme files and sounds, music bed, ending sting and logo it used;
+- `<clip>_assets/`: the stock windows, meme files and sounds, music bed, ending sting and logo it used, and
+  `preview.mp4`, a light copy of the excerpt for the editor (at most 720 high, x264 CRF 28, a keyframe every 15 frames
+  so a cut seeks fast; none if it could not be made);
 - `<clip>_manifest.json` (`version: 1`): `duration_s`, `excerpt`, `excerpt_offset_s`, `moment`
   (start/end in excerpt seconds, `hook`, `title`, ...), the per-second `signals` slice, `language`, `timed`,
   `layout`, `options`, `brand`, `watermark_text`, `logo`, `music`, `render_settings`, the full `edit` plan
