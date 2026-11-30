@@ -176,6 +176,8 @@ def test_limits_mirror_the_pipeline():
     assert tuple(SPEC_LIMITS["meme_duration_s"]) == editor._MEME_SEC_RANGE
     assert tuple(SPEC_LIMITS["logo_scale"]) == editor._LOGO_SCALE_RANGE
     assert tuple(SPEC_LIMITS["music_volume_db"]) == editor._MUSIC_DB_RANGE
+    assert SPEC_LIMITS["max_cut_s"] == editor.MAX_CUT_SEC and SPEC_LIMITS["cut_tolerance_s"] == editor.CUT_TOLERANCE_SEC
+    assert SPEC_LIMITS["end_hold_s"] == editor.END_HOLD_SEC
     csrf  # noqa: B018
 
 
