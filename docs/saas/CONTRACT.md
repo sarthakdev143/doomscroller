@@ -1037,8 +1037,12 @@ the caller opened one, else its own; `meter` is its summary.
 - `language`: `"en"`/`"hi"` is a hint (Hindi skips the Deepgram pass and goes to Sarvam); clips follow
   the detected speech. Hindi gets word-by-word captions in Devanagari when Sarvam times each word
   (`saaras:v4` with `timestamp_granularity=word`; `Transcript.word_timed`): such clips are `timed`, cut by
-  sentence (a danda followed by a pause ends one) and edited like English, except that Hindi clips get no
-  B-roll yet (stock search reads English tags). When Sarvam returns only phrase timing for any part of the
+  sentence (a danda followed by a pause ends one) and edited like English, B-roll included. The stock library
+  reads English tags, so a Hindi candidate's `subject` stays the speaker's own Devanagari words (found in the
+  sentence by `edit.grounded_subject`), the AI adds an English `gloss` that the `query` must contain, and a blind
+  second reading of the line (`edit._confirm_glosses`, one call per clip, never shown the gloss) must name the same
+  physical thing before anything is searched. The judge and the confirm see `"<gloss> (<subject>)"`, and the
+  subject-only retry searches the gloss. No answer at any step means no cutaway. When Sarvam returns only phrase timing for any part of the
   source, the clip keeps the old behaviour: not `timed`, the hook and short summary lines only, and an
   empty manifest `captions` list.
 - `caption_style`: the captions' look (see the job options above); unknown names get `"bold"`. It is

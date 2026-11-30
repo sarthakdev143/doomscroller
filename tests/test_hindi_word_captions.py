@@ -1,5 +1,6 @@
 """Hindi word captions: Sarvam's per-word timestamps, the fail-safe back to phrase timing, and what a word-timed Hindi
-transcript switches on (word captions, the sentence edit) and leaves off (B-roll). No network, no ffmpeg."""
+transcript switches on (word captions, the sentence edit, and the stock step, whose Hindi rules are in
+tests/test_clipper_hindi_broll.py). No network, no ffmpeg."""
 import json
 from pathlib import Path
 
@@ -216,7 +217,9 @@ def test_the_caption_style_reaches_the_render_settings_and_is_put_back(monkeypat
     assert seen["produce"]
 
 
-def test_a_word_timed_hindi_clip_gets_no_b_roll_but_keeps_its_edit(monkeypatch):
+def test_a_word_timed_hindi_clip_reaches_the_stock_step_and_keeps_its_edit(monkeypatch):
+    """Hindi used to skip attach_stock. It now goes through it like English; attach_stock itself refuses a Hindi
+    cutaway without a confirmed English gloss, as this one (from before glosses) is."""
     from app.clipper.edit import Cutaway, EditPlan
     from app.clipper.ingest import SourceVideo
     from app.clipper.memes import MemeSession
@@ -228,16 +231,35 @@ def test_a_word_timed_hindi_clip_gets_no_b_roll_but_keeps_its_edit(monkeypatch):
     class Done:
         duration, tail, music = 9.0, 0.0, ""
 
-    steps = produce.Steps(build_edit=lambda *a, **k: plan, attach_stock=lambda e, s: attached.append(e) or [],
+    # A stand-in for attach_stock that, like the real one, keeps only cutaways it filled (here: none).
+    steps = produce.Steps(build_edit=lambda *a, **k: plan,
+                          attach_stock=lambda e, s: attached.append(e) or e.cutaways.clear() or [],
                           attach_memes=lambda *a, **k: [], render_moment=lambda *a, **k: Done())
     made = produce.produce_clip(SourceVideo(path="s.mp4", title="t"), INFO, object(), Moment(1.0, 10.0, kind="speech"),
                                 [Word("यह", 1.0, 1.3)], "out.mp4", timed=True, language="hi", burned_in=False,
                                 stings={}, stock=None, mstock=MemeSession(), warn=lambda m: None, steps=steps)
-    assert attached == [] and made.edit.cutaways == [] and made.credit == ""
+    assert attached == [plan] and made.edit is plan, "the stock step sees the Hindi edit"
     produce.produce_clip(SourceVideo(path="s.mp4", title="t"), INFO, object(), Moment(1.0, 10.0, kind="speech"),
                          [Word("it", 1.0, 1.3)], "out.mp4", timed=True, language="en", burned_in=False, stings={},
                          stock=None, mstock=MemeSession(), warn=lambda m: None, steps=steps)
-    assert len(attached) == 1, "English keeps its B-roll"
+    assert len(attached) == 2, "English keeps its B-roll"
+
+    from app.clipper import broll
+
+    monkeypatch.setattr(settings, "pixabay_api_key", "k")
+    monkeypatch.setattr(settings, "clip_broll", True)
+    monkeypatch.setattr(edit.ai, "available", lambda: True)
+    monkeypatch.setattr(edit.ai, "can_see", lambda: True)
+    monkeypatch.setattr(broll, "fetch", lambda *a, **k: pytest.fail("a gloss-less Hindi cutaway was searched"))
+    real = produce.Steps(build_edit=lambda *a, **k: EditPlan(
+        words=[Word("यह", 1.0, 1.3)], segments=[(1.0, 10.0)],
+        cutaways=[Cutaway(at=2.0, seconds=2.0, query="tea cup", subject="चाय")]),
+        attach_memes=lambda *a, **k: [], render_moment=lambda *a, **k: Done())
+    made = produce.produce_clip(SourceVideo(path="s.mp4", title="t"), INFO, object(), Moment(1.0, 10.0, kind="speech"),
+                                [Word("यह", 1.0, 1.3)], "out.mp4", timed=True, language="hi", burned_in=False,
+                                stings={}, stock=broll.StockSession(), mstock=MemeSession(), warn=lambda m: None,
+                                steps=real)
+    assert made.edit.cutaways == [] and made.credit == ""
 
 
 def _timed_hindi(gap_after_danda):

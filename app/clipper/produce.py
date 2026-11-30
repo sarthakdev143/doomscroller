@@ -105,11 +105,10 @@ def prepare_edit(src: SourceVideo, info: MediaInfo, moment: Moment, words: Seque
         ending = str(stings[moment.sound]) if moment.sound in stings else ""
         if ending and info.has_audio and settings.clip_sfx:
             edit.tail_room = round(_ending_sting_seconds(moment, stings) + _STING_PAD_SEC, 3)
-        # Stock search reads English tags, and a Hindi clip's subjects are named in Hindi, so Hindi gets no B-roll yet:
-        # the edit's planned cutaways are dropped unfilled, as attach_stock drops any it cannot fill.
-        if timed and str(language or "").lower().startswith("hi"):
-            edit.cutaways = []
-        elif timed:
+        # Every word-timed clip, Hindi included: a Hindi subject reaches the English stock library through its gloss,
+        # which edit.grounded_subject and a blind second reading (edit._confirm_glosses) must both accept first, and
+        # attach_stock drops any cutaway that has none.
+        if timed:
             for message in run.attach_stock(edit, stock):
                 warn(message)
         elif moment.kind == "speech" and words and settings.clip_memes and info.has_audio:
