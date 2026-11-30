@@ -3,6 +3,12 @@
 ASS beats ``drawtext`` here for two reasons. The whole file is plain text outside
 the filter graph, so an apostrophe in a transcript cannot break the graph. It can
 also style and animate a single word, which is what word-by-word captions need.
+
+The word captions come in several looks (``caption_styles.py``), all built the same way: words are grouped into
+short lines, and every override tag sits *between* words, never inside one. A tag splits libass's shaping run, so
+one inside a Devanagari word would break its conjuncts and draw an i-matra on the wrong side. Line length is counted
+in visible characters (``visual_len``), because a Hindi word spends code points on vowel signs and viramas that take
+no column of their own.
 """
 from __future__ import annotations
 
@@ -11,6 +17,7 @@ import math
 import os
 import re
 import struct
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Optional, Sequence
@@ -19,6 +26,8 @@ from PIL import ImageFont
 
 from app.transformers.ffmpeg_transformer import is_renderable
 
+from . import caption_styles
+from .caption_styles import CaptionStyle
 from .transcribe import Word
 
 log = logging.getLogger(__name__)
@@ -134,11 +143,30 @@ def _safe_style_token(raw: str, fallback: str = "Arial") -> str:
     return cleaned or fallback
 
 
+# Where a caption line ends with the sentence or clause: Latin marks and Devanagari's danda and double danda.
+_GROUP_STOPS = (".", "?", "!", ",", "।", "॥")
+# Punctuation an engine can write as a token of its own (Whisper sometimes spaces a danda off its word). It belongs
+# to the word before, so it never gets a caption, or a highlight, of its own.
+_TRAILING_PUNCTUATION = frozenset(".,?!:;।॥…\"'”’)]")
+
+
+def visual_len(text: str) -> int:
+    """Columns ``text`` takes on a line: combining marks (a Devanagari vowel sign above or below, a virama, a nukta,
+    an anusvara) and joiners take none. For Latin text this is just its length."""
+    return sum(1 for c in str(text or "") if unicodedata.category(c) not in ("Mn", "Me", "Cf"))
+
+
 def _normalised_words(words: Sequence[Word]) -> list[Word]:
     cleaned: list[Word] = []
     last_start = 0.0
     for word in words:
         if not _safe(word.text):
+            continue
+        stripped = str(word.text).strip()
+        if cleaned and stripped and all(c in _TRAILING_PUNCTUATION for c in stripped):
+            previous = cleaned[-1]
+            end = word.end if math.isfinite(word.end) else previous.end
+            cleaned[-1] = Word(previous.text + stripped, previous.start, max(previous.end, end), previous.confidence)
             continue
         raw_start = word.start if math.isfinite(word.start) and word.start > 0 else 0.0
         start = max(last_start, raw_start)
@@ -149,17 +177,18 @@ def _normalised_words(words: Sequence[Word]) -> list[Word]:
     return cleaned
 
 
-def group_words(words: Sequence[Word]) -> list[list[Word]]:
+def group_words(words: Sequence[Word], max_words: int = _MAX_WORDS_PER_GROUP,
+                line_chars: int = _MAX_CHARS_PER_LINE) -> list[list[Word]]:
     groups: list[list[Word]] = []
     current: list[Word] = []
     for word in words:
         too_far = current and word.start - current[-1].end > _MAX_GROUP_GAP_SEC
-        too_long = current and sum(len(w.text) + 1 for w in current) + len(word.text) > _MAX_CHARS_PER_LINE * 2
-        if current and (too_far or too_long or len(current) >= _MAX_WORDS_PER_GROUP):
+        too_long = current and sum(visual_len(w.text) + 1 for w in current) + visual_len(word.text) > line_chars * 2
+        if current and (too_far or too_long or len(current) >= max_words):
             groups.append(current)
             current = []
         current.append(word)
-        if word.text.endswith((".", "?", "!", ",")):
+        if word.text.endswith(_GROUP_STOPS):
             groups.append(current)
             current = []
     if current:
@@ -167,15 +196,15 @@ def group_words(words: Sequence[Word]) -> list[list[Word]]:
     return groups
 
 
-def _line_breaks(tokens: list[str]) -> list[str]:
-    """Lay tokens onto at most two lines by inserting a hard break."""
+def _line_breaks(tokens: list[str], line_chars: int = _MAX_CHARS_PER_LINE) -> list[str]:
+    """Lay tokens onto at most two lines by inserting a hard break. Only ever between tokens: a word is never split."""
     plain = [re.sub(r"\{[^}]*\}", "", t) for t in tokens]
-    if sum(len(p) + 1 for p in plain) - 1 <= _MAX_CHARS_PER_LINE:
+    if sum(visual_len(p) + 1 for p in plain) - 1 <= line_chars:
         return [" ".join(tokens)]
     best, best_diff = 1, 10 ** 6
     for split in range(1, len(tokens)):
-        left = sum(len(p) + 1 for p in plain[:split])
-        right = sum(len(p) + 1 for p in plain[split:])
+        left = sum(visual_len(p) + 1 for p in plain[:split])
+        right = sum(visual_len(p) + 1 for p in plain[split:])
         if abs(left - right) < best_diff:
             best, best_diff = split, abs(left - right)
     return [" ".join(tokens[:best]), " ".join(tokens[best:])]
@@ -208,28 +237,136 @@ def _fitted_size(lines: Sequence[str], base: int, pad: int, grow: float, font_pa
     return max(min(base, _MIN_FONT_SIZE), min(base, int((_WIDTH - 2 * pad) / (widest * grow))))
 
 
+# Words never given the accent in the ``accent`` style: they are long without carrying the line.
+_PLAIN_WORDS = frozenset((
+    "about", "actually", "already", "although", "another", "anything", "anyway", "basically", "because", "before",
+    "between", "certainly", "different", "everybody", "everyone", "everything", "exactly", "honestly", "however",
+    "literally", "obviously", "probably", "really", "somebody", "someone", "something", "sometimes", "through",
+    "together", "whatever", "whenever", "without", "yourself", "themselves", "ourselves",
+    "लेकिन", "क्योंकि", "इसलिए", "जैसे", "वैसे", "उन्होंने", "हमारे", "तुम्हारे", "आपका", "आपकी", "आपके", "मतलब",
+))
+_CURRENCY_OR_SHARE = frozenset("$€£₹%")
+
+
+def _scale(grow: float) -> int:
+    return int(round(grow * 100))
+
+
+def _emphasised(texts: Sequence[str]) -> set[int]:
+    """Which words of a caption line the ``accent`` style colours: every number, else the line's one strongest word
+    (the longest, if it is long enough to be a real content word and not filler), else none."""
+    marked = {i for i, text in enumerate(texts)
+              if any(c.isdigit() for c in text) or any(c in _CURRENCY_OR_SHARE for c in text)}
+    if marked or not texts:
+        return marked
+    bare = [text.strip(".,?!:;\"'()।॥…“”‘’") for text in texts]
+    best = max(range(len(bare)), key=lambda i: visual_len(bare[i]))
+    from app.transformers.fonts import dominant_script
+
+    # A Devanagari word packs more into fewer columns than a Latin one.
+    shortest = 5 if dominant_script(bare[best]) == "devanagari" else 7
+    if visual_len(bare[best]) >= shortest and bare[best].lower() not in _PLAIN_WORDS:
+        return {best}
+    return set()
+
+
+def _drawable(texts: Sequence[str]) -> bool:
+    """Whether the fonts can draw a caption line. A line of only numbers is drawable; one in a script no installed
+    font covers is not, and is left out rather than burned in as empty boxes.
+
+    Each script on the line is judged on its own: spoken Hindi is full of English words ("iPhone ऐप बनाया"), and
+    judged as one line its Devanagari read as foreign to a Latin font, so the whole line was dropped."""
+    line = " ".join(texts)
+    letters = [c for c in line if c.isalpha()]
+    if not letters:
+        return any(c.isdigit() for c in line)
+    devanagari = "".join(c for c in letters if "ऀ" <= c <= "ॿ")
+    rest = "".join(c for c in letters if not "ऀ" <= c <= "ॿ")
+    return all(is_renderable(part) for part in (devanagari, rest) if part)
+
+
+def _word_tokens(plain: Sequence[str], index: int, size: int, style: CaptionStyle, reset: str,
+                 accented: set[int]) -> list[str]:
+    """The line as it looks while word ``index`` is being said. Tags open and close only between words."""
+    accent = style.line_ass_colour(style.accent)
+    grow = _scale(style.grow)
+    tokens: list[str] = []
+    waiting = False
+    for other, text in enumerate(plain):
+        mode = style.highlight
+        if mode == "color" and other == index:
+            # \\r resets to the style, so the fitted size has to come back with it.
+            text = f"{{\\c{accent}\\t(0,70,\\fscx{grow}\\fscy{grow})}}{text}{reset}"
+        elif mode == "pop" and other == index:
+            # Lands from 70% with a small overshoot, then settles at full size: the line keeps its final layout.
+            text = (f"{{\\c{accent}\\fscx70\\fscy70\\t(0,80,\\fscx{grow}\\fscy{grow})"
+                    f"\\t(80,150,\\fscx100\\fscy100)}}{text}{reset}")
+        elif mode == "box" and other == index:
+            text = f"{{\\rCaptionBox\\fs{size}}}{text}{reset}"
+        elif mode == "accent":
+            tags = f"\\c{accent}" if other in accented else ""
+            if other == index and grow != 100:
+                tags += f"\\t(0,70,\\fscx{grow}\\fscy{grow})"
+            if tags:
+                text = f"{{{tags}}}{text}{reset}"
+        elif mode in ("reveal", "pop") and other > index and not waiting:
+            # Words still to come keep their place on the line, so nothing reflows as they arrive.
+            waiting = True
+            alpha = style.waiting_alpha if mode == "reveal" else "&HFF&"
+            text = f"{{\\alpha{alpha}}}{text}"
+        tokens.append(text)
+    return tokens
+
+
+def _karaoke_text(group: Sequence[Word], plain: Sequence[str], start: float) -> list[str]:
+    """One ``\\kf`` sweep per word over exactly the time it is spoken, with the silence before it as an empty ``\\k``,
+    timed from ``start``. Boundaries are rounded once, on the running total, so rounding never drifts."""
+    tokens: list[str] = []
+    cursor = 0
+    for word, text in zip(group, plain):
+        lead = max(cursor, int(round((word.start - start) * 100)))
+        stop = max(lead + 5, int(round((word.end - start) * 100)))
+        gap = f"\\k{lead - cursor}" if lead > cursor else ""
+        tokens.append(f"{{{gap}\\kf{stop - lead}}}{text}")
+        cursor = stop
+    return tokens
+
+
 def _caption_events(words: Sequence[Word], font_path: Optional[str] = None, y: int = Layout.caption_y,
-                    x: int = _WIDTH // 2) -> list[str]:
+                    style: object = None, x: int = _WIDTH // 2) -> list[str]:
+    style = caption_styles.get(style)
+    blur = f"\\blur{style.blur}" if style.blur else ""
     events: list[str] = []
-    for group in group_words(_normalised_words(words)):
-        plain = [_safe(w.text).upper() for w in group]
+    for group in group_words(_normalised_words(words), style.max_words, style.line_chars):
+        plain = [_safe(w.text).upper() if style.uppercase else _safe(w.text) for w in group]
+        if not _drawable(plain):
+            continue
         # One size per group, so the text does not jump as the highlight moves.
-        size = _fitted_size(_line_breaks(plain), _CAPTION_SIZE, _CAPTION_PAD, _HIGHLIGHT_GROW, font_path)
+        size = _fitted_size(_line_breaks(plain, style.line_chars), style.size, _CAPTION_PAD + style.box_pad,
+                            style.grow, font_path)
+        head = f"{{\\an5\\pos({x},{y})\\fs{size}{blur}"
+        if style.highlight == "karaoke":
+            # Unsaid words wait in white (secondary) and fill with the accent (primary) as they are said.
+            start = group[0].start
+            line = "\\N".join(_line_breaks(_karaoke_text(group, plain, start), style.line_chars))
+            end = group[-1].end + _MAX_HOLD_SEC
+            colours = f"\\1c{style.line_ass_colour(style.accent)}\\2c{style.line_ass_colour(style.primary)}"
+            events.append(f"Dialogue: 1,{_clock(start)},{_clock(max(end, start + 0.05))},Caption,,0,0,0,,"
+                          f"{head}{colours}}}{line}")
+            continue
+        reset = f"{{\\r\\fs{size}{blur}}}"
+        accented = _emphasised(plain) if style.emphasis else set()
         for index, word in enumerate(group):
-            tokens = []
-            for other_index, text in enumerate(plain):
-                if other_index == index:
-                    # \\r resets to the style, so the fitted size has to come back with it.
-                    text = f"{{\\c{_YELLOW}\\t(0,70,\\fscx112\\fscy112)}}{text}{{\\r\\fs{size}}}"
-                tokens.append(text)
-            line = "\\N".join(_line_breaks(tokens))
+            line = "\\N".join(_line_breaks(_word_tokens(plain, index, size, style, reset, accented), style.line_chars))
             start = word.start
             if index + 1 < len(group):
                 end = group[index + 1].start
             else:
                 end = word.end + _MAX_HOLD_SEC
+            # A group's entrance plays once, on its first word: each later word is its own event and would replay it.
+            fade = f"\\fad({style.fade_in},0)" if style.fade_in and index == 0 else ""
             events.append(f"Dialogue: 1,{_clock(start)},{_clock(max(end, start + 0.05))},Caption,,0,0,0,,"
-                          f"{{\\an5\\pos({x},{y})\\fs{size}}}{line}")
+                          f"{head}{fade}}}{line}")
     # Later events must not sit on top of the next word when a hold runs long.
     return _trim_overlaps(events)
 
@@ -467,21 +604,34 @@ def _summary_cue_events(
     return _trim_overlaps(events)
 
 
+def _caption_style_lines(font: str, style: CaptionStyle) -> list[str]:
+    """The Caption style for this look, and for ``box`` the style its spoken word switches to: BorderStyle 3 draws an
+    opaque box in the outline colour, ``box_pad`` past the letters, instead of an outline."""
+    lines = [f"Style: Caption,{font},{style.size},{style.primary},{style.secondary},{style.outline_colour},"
+             f"{style.back_colour},-1,0,0,0,100,100,0,0,1,{style.outline},{style.shadow},5,40,40,0,1"]
+    if style.highlight == "box":
+        lines.append(f"Style: CaptionBox,{font},{style.size},{style.box_text},{style.secondary},{style.accent},"
+                     f"{style.accent},-1,0,0,0,100,100,0,0,3,{style.box_pad},0,5,40,40,0,1")
+    return lines
+
+
 def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
               font_path: Optional[str] = None, beats: Sequence[tuple] = (), creator: str = "", brand: str = "",
               layout: Layout = Layout(), summary_cues: Sequence[tuple[float, float, str]] = (),
-              watermark: str = "", logo: bool = False) -> str:
+              watermark: str = "", logo: bool = False, caption_style: object = None) -> str:
     """Full ASS document. ``words`` and ``beats`` must already be in output time.
 
     ``watermark`` is a small, semi-transparent line kept on screen above the brand, inside the safe band.
+    ``caption_style`` names a look from ``caption_styles`` (unknown or empty: the default, ``bold``).
     """
+    style = caption_styles.get(caption_style)
     font = _safe_style_token(font, "Arial")
     creator = _safe(creator)
     x = layout.width // 2
     mark = _steady_text("Watermark", _safe(watermark), duration,
                         max(layout.top_y, layout.brand_y - (62 if logo else 52 if _safe(brand) else 0)), x=x)
     caption_lines = (
-        _caption_events(words, font_path, layout.caption_y, x=x)
+        _caption_events(words, font_path, layout.caption_y, style, x=x)
         if words
         else _summary_cue_events(summary_cues, font_path, layout.caption_y, x=x)
     )
@@ -506,7 +656,7 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Caption,{font},92,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,8,3,5,40,40,0,1",
+        *_caption_style_lines(font, style),
         f"Style: Hook,{font},72,&H00111111,&H000000FF,&H0000E5FF,&H0000E5FF,-1,0,0,0,100,100,0,0,3,20,0,8,60,60,0,1",
         f"Style: Brand,{font},48,&H00FFFFFF,&H000000FF,&H66000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,5,40,40,0,1",
         f"Style: Credit,{font},{_CREDIT_SIZE},&H30FFFFFF,&H000000FF,&H99000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,40,40,0,1",

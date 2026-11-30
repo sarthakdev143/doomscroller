@@ -341,13 +341,23 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
 
 def needed_capabilities(have, options) -> dict:
     """What a runner must have for this job: this machine's capabilities (so a runner without its keys does not make
-    worse clips), with prompt search and extra formats required only by a job that uses them."""
+    worse clips), with prompt search and extra formats required only by a job that uses them. Of the caption looks,
+    only the job's own counts, and not the default ``bold``, which every runner version draws the same; Hindi word
+    timing does not count for a job asked for in English. So a runner on older code refuses only the jobs it would
+    get wrong, not every job, until ``SAAS_GHA_CODE_REF`` catches up."""
     from ..jobs.engine import search_and_format_kwargs
 
     caps = dict(have or {})
-    asked = search_and_format_kwargs(dict(options or {}))
+    options = dict(options or {})
+    asked = search_and_format_kwargs(options)
     caps["prompt_search"] = "prompt" in asked
     caps["formats"] = "aspects" in asked
+    style = str(options.get("caption_style") or "bold")
+    for name in [k for k in caps if k.startswith("caption_style_")]:
+        if style == "bold" or name != f"caption_style_{style}" or not options.get("captions", True):
+            caps.pop(name)
+    if options.get("language") == "en":
+        caps.pop("sarvam_word_timing", None)
     return caps
 
 

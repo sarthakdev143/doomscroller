@@ -33,6 +33,7 @@ from . import scoring, search
 from . import music as music_mod
 from . import sfx as sfx_mod
 from .broll import StockSession
+from .caption_styles import DEFAULT as _DEFAULT_CAPTION_STYLE, NAMES as _CAPTION_STYLES
 from .ingest import IngestError, SourceVideo, customer_source, fetch
 from .media import Interrupted, MediaError, probe, require_tools, run_ffmpeg
 from .memes import MemeSession, custom_candidates
@@ -210,17 +211,24 @@ def capabilities() -> dict:
     """
     from . import broll, whisper_stt
 
+    sarvam = bool(str(settings.sarvam_api_key or "").strip())
     return {
         "ai": bool(ai.available()),
         "vision": bool(ai.can_see()),
         "deepgram": bool(str(settings.deepgram_api_key or "").strip()),
         "whisper": bool(whisper_stt.available()),
-        "sarvam": bool(str(settings.sarvam_api_key or "").strip()),
+        "sarvam": sarvam,
+        # Hindi captioned word by word (Sarvam's per-word timestamps): code from before it would cut Hindi with phrase
+        # timing and no word captions, so a runner that does not name this refuses a job from a machine that does.
+        "sarvam_word_timing": sarvam,
         "stock": bool(broll.provider()),
         "giphy": bool(str(getattr(settings, "giphy_api_key", "") or "").strip()),
         # Features a job's options can ask for: a runner whose clipper predates them lacks the key and refuses it.
         "prompt_search": True,
         "formats": True,
+        # Every caption look this code can draw: a runner checked out at older code lacks a newer style's name and
+        # refuses the job (it then renders here) rather than drawing a customer's chosen look as the default.
+        **{f"caption_style_{name}": True for name in _CAPTION_STYLES},
     }
 
 
@@ -295,7 +303,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
                       music_dir: Optional[Path] = None, shared_cache_dir: Optional[Path] = None,
                       prepared: Optional[dict] = None,
                       allow_clip: Optional[Callable[[int, float], bool]] = None,
-                      prompt: str = "", aspects: Sequence[str] | str = (canvases.DEFAULT_ASPECT,)) -> dict:
+                      prompt: str = "", aspects: Sequence[str] | str = (canvases.DEFAULT_ASPECT,),
+                      caption_style: str = _DEFAULT_CAPTION_STYLE) -> dict:
     """Cut up to ``count`` finished clips from ``source`` into ``out_dir``: a number, or ``"auto"`` for as many as the
     video holds. Either way only moments the judge scores as worth posting are cut, they never overlap, and there are
     at most one per :data:`SECONDS_PER_SHORT` seconds of source. Raises :class:`ClipError` if none can be made.
@@ -331,6 +340,9 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
     the owner's meme-sound pack; ``music_dir`` defaults to an empty folder under the cache, so music (when on)
     is the zero-copyright synthesised bed.
 
+    ``caption_style`` is the word captions' look (``app.clipper.caption_styles``: bold, minimal, karaoke, pop,
+    boxed, twotone); anything else gets the default, bold. A clip re-rendered from its manifest keeps it.
+
     ``shared_cache_dir`` holds only stock-footage and meme searches and downloads, so jobs share them
     (Pixabay asks for 24h caching; Giphy's quota is small). The source, transcript and everything else
     stay private under ``cache_dir``. Without it those caches live under ``cache_dir`` too.
@@ -359,6 +371,7 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
     values = {
         "content_dir": str(cache),
         "clip_layout": layout if layout in _LAYOUTS else "framed",
+        "clip_caption_style": caption_style if caption_style in _CAPTION_STYLES else _DEFAULT_CAPTION_STYLE,
         "clip_broll": bool(broll),
         "clip_memes": bool(memes),
         "clip_sfx": bool(sfx),
@@ -437,7 +450,9 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
 
     report("selecting", 0.3)
     signals = analyse(src.path, info)
-    timed = language != "hi"
+    # Hindi gets word captions, word cuts and the sentence edit when Sarvam timed each word; timed by the phrase, it
+    # keeps the clean-vlog edit with no word captions.
+    timed = language != "hi" or bool(transcript is not None and transcript.word_timed)
     clean_vlog = speech and not timed
     stings = sfx_mod.trending(language=language) if settings.clip_sfx else {}
     min_score = 75.0 if ai.available() else 0.0
@@ -517,7 +532,8 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
                 watermark=watermark, logo=logo if getattr(made.plan, "logo", "") else "", title=title[:100],
                 description=description[:5000], hashtags=tags,
                 score=float(shown["score"] if shown["score"] is not None else 0.0), custom_memes=custom_memes,
-                options={"captions": captions, "broll": settings.clip_broll, "memes": settings.clip_memes,
+                options={"captions": captions, "caption_style": settings.clip_caption_style,
+                         "broll": settings.clip_broll, "memes": settings.clip_memes,
                          "sfx": settings.clip_sfx, "music": settings.clip_music, "max_clip_seconds": max_clip_seconds})
         except Interrupted:
             raise

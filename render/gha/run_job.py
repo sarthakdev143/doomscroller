@@ -414,6 +414,7 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
     wanted = options.get("clips", 3)  # a number of Shorts, or "auto": as many as the video holds
     kwargs = dict(count="auto" if wanted == "auto" else int(wanted), language=options.get("language", "auto"),
                   layout=options.get("layout", "framed"), captions=bool(options.get("captions", True)),
+                  caption_style=str(options.get("caption_style") or "bold"),
                   broll=bool(options.get("broll", True)), memes=bool(options.get("memes", True)),
                   sfx=bool(options.get("sfx", True)), music=bool(options.get("music", False)),
                   max_clip_seconds=int(options.get("max_clip_seconds", 60)), brand_name=None,

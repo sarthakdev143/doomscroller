@@ -39,10 +39,26 @@ sampleShorts().then((items) => {
   if (pick && !ownPicture) look.set({ src: pick.poster, sample: true });
 });
 
+/** The caption-style picker follows the language: its samples are drawn in Devanagari for Hindi. */
+function syncCaptionStyles(lang) {
+  form.querySelectorAll("[data-capstyle-img]").forEach((img) => {
+    const want = `/static/media/caption-styles/${img.dataset.capstyleImg}-${lang}-still.webp`;
+    if (!img.getAttribute("src").startsWith(want)) img.src = want;
+  });
+  const chosen = form.querySelector('input[name="caption_style"]:checked');
+  const blurb = form.querySelector("[data-capstyle-blurb]");
+  if (chosen && blurb) blurb.textContent = chosen.dataset.blurb || "";
+  return chosen;
+}
+
 function syncPreview() {
   const f = form.elements;
+  const lang = f.language.value === "hi" ? "hi" : "en";
+  const chosen = syncCaptionStyles(lang);
   look.set({ layout: f.layout.value, captions: f.captions.checked, memes: f.memes.checked, clips: clipsValue(),
-    logo: state.brand.logo && f.logo.checked ? state.brand.logo.url : "" });
+    logo: state.brand.logo && f.logo.checked ? state.brand.logo.url : "",
+    captionStyle: chosen ? chosen.value : "bold", lang,
+    captionLabel: chosen ? chosen.closest("label")?.textContent.trim() : "" });
 }
 form.addEventListener("change", syncPreview);
 form.elements.clips.addEventListener("input", syncPreview);
@@ -101,6 +117,7 @@ function options() {
     language: f.language.value,
     layout: f.layout.value,
     captions: f.captions.checked,
+    caption_style: f.caption_style.value,
     broll: f.broll.checked,
     memes: f.memes.checked,
     sfx: f.sfx.checked,

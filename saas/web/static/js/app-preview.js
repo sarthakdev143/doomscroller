@@ -52,11 +52,14 @@ export function preview(root) {
   const logo = root.querySelector("[data-preview-logo]");
   const slot = root.querySelector("[data-preview-slot]"); // where a logo will sit, until there is one
   const label = root.parentElement?.querySelector("[data-preview-label]");
+  const styleImg = root.querySelector("[data-preview-style]"); // the chosen caption look, as libass draws it
+  let styleLabel = "";
   let src = imgs[0]?.getAttribute("src") || "";
 
   return {
     /** Any of: src (+ remote: a third-party image, drawn with no referrer; sample: not the user's), layout,
-     *  captions, memes, logo (a URL, or "" for none), clips (a number, or "auto": the whole stack). */
+     *  captions, memes, logo (a URL, or "" for none), clips (a number, or "auto": the whole stack),
+     *  captionStyle + lang ("en"|"hi") + captionLabel. */
     set(o = {}) {
       if (o.src && o.src !== src) {
         src = o.src;
@@ -69,6 +72,18 @@ export function preview(root) {
       if (o.layout) root.dataset.layout = o.layout === "fill" ? "fill" : "framed";
       if (o.captions !== undefined) root.dataset.captions = o.captions ? "on" : "off";
       if (o.memes !== undefined) root.dataset.memes = o.memes ? "on" : "off";
+      if (o.captionLabel !== undefined) styleLabel = o.captionLabel;
+      if (styleImg && (o.captionStyle || o.lang)) {
+        if (o.captionStyle) root.dataset.style = o.captionStyle;
+        if (o.lang) root.dataset.lang = o.lang;
+        const url = `/static/media/caption-styles/${root.dataset.style || "bold"}-${root.dataset.lang || "en"}.webp`;
+        if (styleImg.dataset.url !== url) {
+          styleImg.dataset.url = url;
+          // Shown once loaded, so the placeholder bars never blink out before the real look arrives.
+          styleImg.onload = () => root.setAttribute("data-style-ready", "");
+          styleImg.src = url;
+        }
+      }
       if (o.logo !== undefined) {
         logo.hidden = !o.logo;
         if (o.logo) logo.src = o.logo;
@@ -85,7 +100,7 @@ export function preview(root) {
       }
       if (label) {
         const bits = [root.dataset.layout === "fill" ? "Fill the screen" : "Framed"];
-        if (root.dataset.captions === "on") bits.push("word captions");
+        if (root.dataset.captions === "on") bits.push(styleLabel ? `${styleLabel} captions` : "word captions");
         if (root.dataset.memes === "on") bits.push("memes");
         label.textContent = bits.join(" · ");
       }
