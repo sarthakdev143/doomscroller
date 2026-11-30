@@ -50,7 +50,7 @@ LAPTOPS = {k for k in VIEWPORTS if k.startswith("w")}
 # laptop), which keeps the run short.
 LAPTOP_ALL = {"app-dashboard", "app-dashboard-empty", "app-dashboard-free-part", "app-dashboard-free-paid",
               "app-billing", "app-billing-empty", "app-job-done", "app-settings", "app-developers", "app-editor",
-              "auth-login", "pricing"}
+              "auth-login", "pricing", "app-dashboard-long-email"}
 
 # Settled = nothing busy, no skeleton left, fonts in. Pages fetch their data after load.
 SETTLED = """() => {
@@ -207,6 +207,10 @@ def screens(seed: dict) -> list[dict]:
         {"name": "app-dashboard-free-part", "path": "/app", "as": "fresh", "me": "free-part"},
         {"name": "app-billing-free-part", "path": "/app/billing", "as": "fresh", "me": "free-part"},
         {"name": "app-dashboard-free-paid", "path": "/app", "as": "fresh", "me": "free-paid"},
+        # the bar at its fullest: "10 free Shorts" beside a long address (the seed's are short)
+        {"name": "app-dashboard-long-email", "path": "/app", "as": "fresh", "eval": """() => {
+            document.querySelector('.bar__email').textContent = 'firstname.lastname.creator@example.com';
+        }"""},
         # the owner's console (first-party analytics are off by default, so its visitor screens are not there)
         {"name": "admin-overview", "path": "/admin", "as": "admin"},
         {"name": "admin-users", "path": "/admin/users", "as": "admin"},
@@ -224,6 +228,7 @@ def screens(seed: dict) -> list[dict]:
         {"name": "legal-privacy", "path": "/privacy", "as": None},
         {"name": "legal-terms", "path": "/terms", "as": None},
         {"name": "legal-refunds", "path": "/refunds", "as": None},
+        {"name": "legal-cookies", "path": "/cookies", "as": None},
     ]
     if seed.get("invite"):
         s.insert(5, {"name": "auth-signup-invited", "path": f"/signup?invite={seed['invite']}", "as": None})

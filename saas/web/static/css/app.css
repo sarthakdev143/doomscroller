@@ -524,11 +524,14 @@ main:focus {
   background: var(--ink);
 }
 
+/* min-width: 0 down to the email, so when the bar runs short (a long address beside "10 free Shorts" at 1280) the
+   email gives way to its ellipsis first, and Sign out never leaves the window */
 .bar__end {
   display: flex;
   align-items: center;
   gap: 22px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .bar__balance {
@@ -555,11 +558,19 @@ main:focus {
   display: inline-flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
   font-size: 13px;
+}
+
+.bar__balance,
+.bar__new,
+.bar__who .link-btn {
+  flex: none;
 }
 
 .bar__email {
   max-width: 190px;
+  min-width: 4em;
   overflow: hidden;
   color: var(--ink-3);
   text-overflow: ellipsis;
