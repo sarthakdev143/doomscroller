@@ -421,6 +421,7 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
                   watermark_text=spec.get("watermark_text"), recent_memes=tuple(spec.get("recent_memes") or ()),
                   on_stage=progress.on_stage, logo_path=logo_path, custom_memes=tuple(memes),
                   cache_dir=cache_dir, shared_cache_dir=shared, prepared=source.get("meta") or {})
+    kwargs.update(search_and_format_kwargs(options))
     say("rendering")
     try:
         if quiet_logs:
@@ -457,6 +458,8 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
         c = dict(c)
         for key in ("path", "thumbnail_path", "manifest_path", "source_excerpt_path"):
             c[key] = rel(c.get(key))
+        c["renditions"] = [{**r, "path": rel(r.get("path")), "thumbnail_path": rel(r.get("thumbnail_path"))}
+                           for r in (c.get("renditions") or []) if isinstance(r, dict)]
         clips.append(c)
     body = {"result": {"source": result.get("source") or {}, "clips": clips, "warnings": result.get("warnings") or [],
                        "moments_found": result.get("moments_found"), "meter": result.get("meter") or {}},
@@ -465,6 +468,21 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
     out = api.json("POST", "/result", json=body, tries=15)
     say(f"result accepted: {out.get('status')}")
     return 0
+
+
+def search_and_format_kwargs(options: dict) -> dict:
+    """The clipper keywords for a job's prompt and frames, only when the job sets them (the same rule as
+    saas.jobs.engine.search_and_format_kwargs; this runner does not import the app). The spec's capabilities name
+    prompt_search / formats whenever a job needs them, so a runner from before them refuses such a job."""
+    out: dict = {}
+    prompt = str(options.get("prompt") or "").strip()
+    if prompt:
+        out["prompt"] = prompt
+    aspects = options.get("aspect")
+    aspects = [aspects] if isinstance(aspects, str) else list(aspects or [])
+    if aspects and aspects != ["9:16"]:
+        out["aspects"] = tuple(str(a) for a in aspects)
+    return out
 
 
 def _safe_rel(name: str) -> Optional[str]:

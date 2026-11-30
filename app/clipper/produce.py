@@ -78,6 +78,19 @@ def produce_clip(src: SourceVideo, info: MediaInfo, signals: Signals, moment: Mo
                  max_sec: float = DEFAULT_MAX_SEC, captions: Optional[bool] = None,
                  steps: Optional[Steps] = None) -> Produced:
     """Edit, decorate and render one moment. Raises MediaError when the clip cannot be rendered at all."""
+    edit = prepare_edit(src, info, moment, words, timed=timed, language=language, stings=stings, stock=stock,
+                        mstock=mstock, warn=warn, max_sec=max_sec, steps=steps)
+    return render_edit(src, info, signals, moment, words, out_path, edit, timed=timed, language=language,
+                       burned_in=burned_in, stings=stings, warn=warn, track=track, brand=brand, watermark=watermark,
+                       logo=logo, captions=captions, steps=steps)
+
+
+def prepare_edit(src: SourceVideo, info: MediaInfo, moment: Moment, words: Sequence[Word], *, timed: bool,
+                 language: str, stings: dict, stock: StockSession, mstock: MemeSession,
+                 warn: Callable[[str], None], max_sec: float = DEFAULT_MAX_SEC,
+                 steps: Optional[Steps] = None) -> Optional[EditPlan]:
+    """The edit of one moment with its stock cutaways and memes chosen: everything before the render, and the same
+    for every format the moment is rendered in (one AI edit pass, one stock judgement, one set of memes)."""
     run = steps or Steps()
     max_edit_sec = edit_budget(moment, stings, max_sec)
     if moment.kind == "speech" and timed:
@@ -106,7 +119,19 @@ def produce_clip(src: SourceVideo, info: MediaInfo, signals: Signals, moment: Mo
         for message in run.attach_memes(edit, mstock, language=language, has_audio=info.has_audio,
                                         ending_sound=ending if edit.tail_room else ""):
             warn(message)
+    return edit
 
+
+def render_edit(src: SourceVideo, info: MediaInfo, signals: Signals, moment: Moment, words: Sequence[Word],
+                out_path: str, edit: Optional[EditPlan], *, timed: bool, language: str, burned_in: bool,
+                stings: dict, warn: Callable[[str], None], track=None, brand: Optional[str] = None,
+                watermark: str = "", logo: str = "", captions: Optional[bool] = None,
+                steps: Optional[Steps] = None) -> Produced:
+    """Render a prepared edit on the current canvas. Raises MediaError when the clip cannot be rendered at all.
+
+    Pictures that will not render (B-roll, memes, a logo) are dropped from ``edit`` itself, so the caller's plan says
+    what the clip really has: to render one edit on several canvases, pass each render its own copy."""
+    run = steps or Steps()
     from app.transformers.ffmpeg_transformer import is_renderable
 
     if (not moment.hook or not is_renderable(moment.hook)) and moment.title:

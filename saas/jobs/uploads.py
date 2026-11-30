@@ -7,6 +7,9 @@ before anything else sees the file: extension allowlist -> magic bytes -> ffprob
 container whitelist only) -> a video stream, a duration within the plan's limit, sane dimensions, and
 a plausible bitrate (a 1 MB file that claims ten hours is refused). Accepted files get a random name
 under SAAS_DATA_DIR/<user_id>/uploads/.
+
+One request carries at most SAAS_MAX_UPLOAD_MB (95 behind Cloudflare's free plan, which refuses bodies over 100 MB).
+Bigger files go up in parts through saas/jobs/chunked.py, which ends in the same `inspect` and `_accept` as here.
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ import logging
 import math
 import os
 import re
+import unicodedata
 import secrets
 import threading
 from datetime import timedelta
@@ -74,8 +78,13 @@ _EXT_FAMILY = {".mp4": "mp4", ".m4v": "mp4", ".mov": "mp4", ".mkv": "matroska", 
 
 
 def clean_name(raw: str, default: str = "video") -> str:
-    base = os.path.basename(raw.replace("\\", "/"))
-    base = re.sub(r"[^\w.\- ()]+", "_", base).strip(" .")
+    """A safe display/file name. Keeps letters and digits of every script together with their combining marks
+    (Devanagari vowel signs and viramas are marks, not letters: replacing them turned "वीडियो" into "व_ड_य_"),
+    plus . - space ( ) _; anything else (separators, control characters) becomes "_"."""
+    base = os.path.basename(unicodedata.normalize("NFC", raw).replace("\\", "/"))
+    base = "".join(c if (c.isalnum() or c in "._- ()" or unicodedata.category(c) in ("Mn", "Mc", "Me")) else "_"
+                   for c in base)
+    base = re.sub(r"_{2,}", "_", base).strip(" .")
     return base[:200] or default
 
 
@@ -193,11 +202,26 @@ async def stream_file(request: Request, folder: Path, cap: int, too_large_messag
                 pass
 
 
+def plan_cap_mb(feats: dict) -> int:
+    """The largest file this plan may upload, by any route: the plan's own cap under SAAS_MAX_UPLOAD_GB."""
+    return max(1, min(int(feats.get("max_upload_mb", 500)), settings.max_file_mb))
+
+
+def pending_uploads(db: Session, user_id: str) -> int:
+    """Uploaded files no job has used yet, plus chunked uploads still arriving: both hold disk until they are used."""
+    from ..models.uploads import LIVE_STATES, UploadSession
+
+    unused = db.query(Upload).filter(Upload.user_id == user_id, Upload.job_id.is_(None),
+                                     Upload.deleted_at.is_(None)).count()
+    return unused + db.query(UploadSession).filter(UploadSession.user_id == user_id,
+                                                   UploadSession.state.in_(LIVE_STATES)).count()
+
+
 async def receive(request: Request, db: Session, user: User) -> Upload:
     feats = catalog.features_for(db, user)
     cap_mb = min(int(feats.get("max_upload_mb", 500)), settings.max_upload_mb)
-    pending = db.query(Upload).filter(Upload.user_id == user.id, Upload.job_id.is_(None),
-                                      Upload.deleted_at.is_(None)).count()
+    cap_mb = min(cap_mb, plan_cap_mb(feats))  # one request never takes more than a whole file may be
+    pending = pending_uploads(db, user.id)
     # Uploads still streaming count too: the rows above only exist once a file is accepted, so parallel requests
     # would otherwise all pass this check and fill the owner's disk with MAX_PENDING_UPLOADS x N files.
     with _inflight_lock:
@@ -216,20 +240,15 @@ async def receive(request: Request, db: Session, user: User) -> Upload:
 
 
 async def _receive(request: Request, db: Session, user: User, feats: dict, cap_mb: int) -> Upload:
-    tmp, filename, size = await stream_file(request, storage.uploads_dir(user.id), cap_mb * 1024 * 1024,
-                                            f"Files can be up to {cap_mb} MB on your plan.")
+    if plan_cap_mb(feats) > cap_mb:
+        too_large = f"One request takes up to {cap_mb} MB. Send bigger files in parts (POST /api/uploads/sessions)."
+    else:
+        too_large = f"Files can be up to {cap_mb} MB on your plan."
+    tmp, filename, size = await stream_file(request, storage.uploads_dir(user.id), cap_mb * 1024 * 1024, too_large)
     ok = False
     try:
         original = clean_name(filename or "video")
-        ext = Path(original).suffix.lower()
-        if ext not in ALLOWED_EXTENSIONS:
-            raise ApiError(415, "unsupported_type", "Upload an MP4, MOV, MKV, WebM or AVI video.")
-        with open(tmp, "rb") as f:
-            head = f.read(16)
-        family = sniff_container(head)
-        if family is None or family != _EXT_FAMILY[ext]:
-            raise ApiError(415, "unsupported_type", "That file's contents don't match a supported video format.")
-        info = await anyio.to_thread.run_sync(probe.ffprobe, tmp)
+        ext, info = await inspect(tmp, original)
         upload = _accept(db, user, tmp, original, ext, size, info, feats)
         ok = True
         return upload
@@ -241,7 +260,34 @@ async def _receive(request: Request, db: Session, user: User, feats: dict, cap_m
                 pass
 
 
-def _accept(db: Session, user: User, tmp: Path, original: str, ext: str, size: int, info: dict, feats: dict) -> Upload:
+def check_extension(original: str) -> str:
+    ext = Path(original).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise ApiError(415, "unsupported_type", "Upload an MP4, MOV, MKV, WebM or AVI video.")
+    return ext
+
+
+def check_magic(head: bytes, ext: str) -> None:
+    family = sniff_container(head)
+    if family is None or family != _EXT_FAMILY[ext]:
+        raise ApiError(415, "unsupported_type", "That file's contents don't match a supported video format.")
+
+
+async def inspect(path: Path, original: str) -> tuple[str, dict]:
+    """Extension allowlist -> magic bytes -> ffprobe, for a file on disk. Returns (ext, ffprobe info); raises ApiError
+    and never deletes (the caller owns the file)."""
+    ext = check_extension(original)
+    with open(path, "rb") as f:
+        head = f.read(16)
+    check_magic(head, ext)
+    info = await anyio.to_thread.run_sync(probe.ffprobe, path)
+    return ext, info
+
+
+def _accept(db: Session, user: User, tmp: Path, original: str, ext: str, size: int, info: dict, feats: dict,
+            commit: bool = True) -> Upload:
+    """The checks on what ffprobe measured, then the file under its random name and the Upload row. With
+    commit=False the row is only flushed (it has its id), so a caller can commit it with its own changes."""
     duration = float(info.get("duration_s") or 0)
     if not info.get("has_video") or duration <= 0:
         raise ApiError(415, "invalid_media", "That file has no playable video.")
@@ -261,8 +307,14 @@ def _accept(db: Session, user: User, tmp: Path, original: str, ext: str, size: i
                     container=str(info.get("format_name", ""))[:40], credits=max(1, math.ceil(duration / 60)),
                     created_at=now, expires_at=now + timedelta(hours=settings.upload_ttl_hours))
     db.add(upload)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return upload
+
+
+accept = _accept
 
 
 def public(u: Upload) -> dict:

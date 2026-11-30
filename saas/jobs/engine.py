@@ -71,6 +71,21 @@ class Engine(Protocol):
     # from the fetched file with the source's own title and keywords.
 
 
+def search_and_format_kwargs(options: dict) -> dict:
+    """The clipper keywords for a job's prompt and frames (`standalone.clip_to_directory(prompt=, aspects=)`), only
+    when the job sets them, so a job without them calls the clipper exactly as before. Anything that runs the clipper
+    from job options (this engine, a remote renderer) should pass these through."""
+    out: dict = {}
+    prompt = str(options.get("prompt") or "").strip()
+    if prompt:
+        out["prompt"] = prompt
+    aspects = options.get("aspect")
+    aspects = [aspects] if isinstance(aspects, str) else list(aspects or [])
+    if aspects and aspects != ["9:16"]:
+        out["aspects"] = tuple(str(a) for a in aspects)
+    return out
+
+
 # A tiny but structurally valid MP4 header ("ftyp" box) so magic-byte sniffers accept mock output.
 _MOCK_MP4 = (b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 2048)
 _MOCK_JPG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
@@ -81,12 +96,14 @@ class MockEngine:
 
     def __init__(self, *, fail_with: Optional[EngineError] = None, source_duration_s: Optional[float] = None,
                  rerender_fail_with: Optional[EngineError] = None, prepare_fail_with: Optional[EngineError] = None,
-                 moments: int = 5):
+                 moments: int = 5, prompt_matches: Optional[int] = None):
         self.fail_with = fail_with
         self.source_duration_s = source_duration_s
         self.rerender_fail_with = rerender_fail_with
         self.prepare_fail_with = prepare_fail_with
         self.moments = moments  # how many strong moments the mock "finds" when asked for as many as possible
+        # With a prompt, how many moments "match" (None: as many as asked; 0: none, which fails as no_match).
+        self.prompt_matches = prompt_matches
         self.capabilities = {"ai": True, "vision": True, "deepgram": True, "whisper": False, "sarvam": False,
                              "stock": False, "giphy": False}
         self.calls: list[dict] = []
@@ -124,6 +141,11 @@ class MockEngine:
         wanted = options.get("clips", 3)
         found = int(self.moments) if wanted == "auto" else int(wanted)
         clips = []
+        extra = search_and_format_kwargs(options)
+        if extra.get("prompt") and self.prompt_matches is not None:
+            if self.prompt_matches <= 0:
+                raise EngineError("no_match", f"Nothing in this video matches \u201c{extra['prompt']}\u201d.")
+            found = min(found, self.prompt_matches)
         finished = 0.0
         for i in range(found):
             if allow_clip is not None and not allow_clip(i + 1, finished):
@@ -138,9 +160,14 @@ class MockEngine:
             clips.append({"path": str(video), "thumbnail_path": str(thumb), "duration_s": length,
                           "start_s": 60.0 * i, "end_s": 60.0 * i + length, "title": f"Mock clip {i + 1}",
                           "description": "A mock clip for testing.", "hashtags": ["#shorts", "#mock"],
-                          "score": round(0.9 - i * 0.1, 2), "language": "en",
+                          "score": 84 - 6 * i, "language": "en",
+                          "score_reason": "A strong opening line and tight pacing.",
+                          "score_parts": {"hook": 82.0, "pacing": 90.0, "completeness": 85.0, "story": 80.0 - 6 * i,
+                                          "relevance": 88.0 if extra.get("prompt") else None},
                           "memes_used": [f"meme-{i}"] if options.get("memes") else [],
-                          "manifest_path": str(manifest), "source_excerpt_path": str(excerpt)})
+                          "manifest_path": str(manifest), "source_excerpt_path": str(excerpt),
+                          "aspect": (extra.get("aspects") or ("9:16",))[0],
+                          "renditions": _mock_renditions(video, extra.get("aspects", ())[1:], length)})
             finished += length
             on_stage("rendering", 0.7 + 0.3 * (i + 1) / max(1, found))
         return {"source": {"title": "Mock source", "duration_s": self.source_duration_s, "author": "mock"},
@@ -165,6 +192,18 @@ class MockEngine:
         return {"path": str(out_path), "thumbnail_path": str(thumb), "duration_s": round(duration, 2),
                 "memes_used": [m["id"] for m in spec.get("memes") or []],
                 "meter": {"wall_seconds": 0.01, "render": {"calls": 1}}}
+
+
+def _mock_renditions(video: Path, aspects: Sequence[str], length: float) -> list[dict]:
+    """The clip's other frames, as clip_to_directory lists them."""
+    out = []
+    for aspect in aspects:
+        other = video.with_name(f"{video.stem}_{aspect.replace(':', 'x')}.mp4")
+        other.write_bytes(_MOCK_MP4 + aspect.encode("ascii"))
+        thumb = other.with_suffix(".jpg")
+        thumb.write_bytes(_MOCK_JPG)
+        out.append({"aspect": aspect, "path": str(other), "thumbnail_path": str(thumb), "duration_s": length})
+    return out
 
 
 def _mock_bundle(video: Path, length: float, *, options: Optional[dict] = None, watermark_text: Optional[str] = None,
@@ -272,7 +311,8 @@ class ClipperEngine:
                     logo_path=logo_path, custom_memes=tuple(custom_memes),
                     cache_dir=Path(out_dir).parent / "work", shared_cache_dir=shared_cache,
                     allow_clip=allow_clip, caption_style=str(options.get("caption_style") or "bold"),
-                    **({"prepared": prepared_fields(prepared)} if prepared else {}))
+                    **({"prepared": prepared_fields(prepared)} if prepared else {}),
+                    **search_and_format_kwargs(options))
             except JobCanceled:
                 raise
             except Exception as exc:

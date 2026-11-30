@@ -81,6 +81,7 @@ def test_capabilities_name_what_this_configuration_can_do(monkeypatch):
     caps = standalone.capabilities()
     from app.clipper.caption_styles import NAMES
 
-    assert set(caps) == ({"ai", "vision", "deepgram", "whisper", "sarvam", "sarvam_word_timing", "stock", "giphy"}
-                         | {f"caption_style_{name}" for name in NAMES})
+    assert set(caps) == ({"ai", "vision", "deepgram", "whisper", "sarvam", "sarvam_word_timing", "stock", "giphy",
+                          "prompt_search", "formats"} | {f"caption_style_{name}" for name in NAMES})
     assert caps["deepgram"] is False and caps["sarvam"] is True and caps["sarvam_word_timing"] is True
+    assert caps["prompt_search"] is True and caps["formats"] is True  # what a job's options can ask of this clipper

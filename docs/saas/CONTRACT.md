@@ -298,7 +298,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   and `request.state.csrf_token`. `events.log(...)` commits the caller's session by default
   (`commit=False` to defer). `risk.assess_signup` also takes optional `honeypot=`, `form_ts=`,
   `turnstile_ok=`; call `risk.record_signup(db, user_id, email, ip, fingerprint)` after creating a user.
-  `/api/uploads` gets a body-cap backstop of `max_upload_mb + 64` MB so the route's own 413 fires first.
+  `/api/uploads` gets a body-cap backstop of `max_upload_mb + 64` MB so the route's own 413 fires first; a chunked
+  upload's part (`PUT .../uploads/sessions/{id}/parts/{n}`, both prefixes) gets `upload_part_mb + 1` MB and its
+  `complete` 1 MB.
   `saas.security.maintenance.run_once()` (retention + Tor list) is not wired to any scheduler yet.
   The waitlist mailer call adapts to the core's `mailer.send(to, subject, paragraphs, button)`.
 
@@ -473,15 +475,20 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   objects carry `charge_basis`.
 - `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits,
   quote}` (`quote`: the estimate's price fields for the default options).
+  Files over `SAAS_MAX_UPLOAD_MB` go up in parts instead (`/api/uploads/sessions`, see Uploads below); both end
+  in the same Upload.
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
   "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool,
   caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
-  sfx: bool, music: bool, max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes:
-  bool (default true: offer the brand-kit memes)}` → job. `options.clips` keeps what was asked; the engine gets it
-  capped by the length guard. Reserves what the job needs to start, from credits or the free meters (see Billing),
-  and the hold grows one Short at a time. Unknown option keys, an unknown caption style, and a `clips` that is not a
-  whole number of 1 or more or "auto", are a 400.
+  sfx: bool, music: bool,
+  max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
+  offer the brand-kit memes), prompt: str ≤ 200 | null (what the clips should be about; control characters and runs of
+  whitespace are folded, empty means null), aspect: "9:16"|"1:1"|"4:5"|"16:9" or a list of 1-4 of them (stored as
+  a list, repeats dropped, 9:16 first when listed, default ["9:16"])}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
+  guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
+  one Short at a time. Unknown option keys, an unknown caption style, and a `clips` that is not a whole number of 1
+  or more or "auto", are a 400.
   `caption_style` is the word captions' look (`app/clipper/caption_styles.py`; `saas/jobs/service.py`
   mirrors the names and a test keeps them in step): `bold` white capitals with the spoken word in yellow
   (the house look), `minimal` clean sentence case with words brightening as they are said, `karaoke` each
@@ -491,8 +498,22 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   backend the runner gets it in the spec's `options`, and `standalone.capabilities()` names every style it can draw
   (`caption_style_<name>`) and whether it times Hindi by the word (`sarvam_word_timing`). The dispatch requires only
   the job's own non-default look and, unless the job asked for English, Hindi word timing
-  (`saas.render.dispatcher.required`), so a runner checked out at older code refuses just the jobs it would get
-  wrong (they render on the owner's machine instead) until `SAAS_GHA_CODE_REF` is moved to this code.
+  (`saas.render.dispatcher.needed_capabilities`), so a runner checked out at older code refuses just the jobs it would
+  get wrong (they render on the owner's machine instead) until `SAAS_GHA_CODE_REF` is moved to this code.
+  - **Prompt search.** The engine returns only moments that match the prompt (relevance ≥ 60 of 100), so a job
+    may make fewer clips than asked; its note then reads "Only N of the M Shorts you asked for match “…”." (for
+    "auto": "N moments in this video match “…”.") Nothing
+    matching fails the job with `no_match`, a prompt that could not be searched at all (no AI answer and words
+    that name nothing to look for, like "funny moments") with `search_unavailable`; both return the credits and
+    tell the customer what to try.
+  - **Formats.** Each clip is cut once and rendered in every frame listed; the first (9:16 whenever it is listed) is the clip
+    itself. Every
+    other frame is a clip row of its own (`aspect`, `primary_id` = the first one's id), so download, package,
+    publishing and retention work per file, but it is never billed or counted as a Short (finished minutes, free
+    Shorts and the "Only N of M" note count one per moment). Deleting the first deletes every frame of it;
+    deleting another frame deletes only that one; title/description/hashtag edits on the first reach every frame.
+    Only 9:16 clips open in the editor (`/api/clips/{id}/edit` is 409 `not_editable` for others: the editor's
+    preview draws the 9:16 frame), and only the first frame carries the editing bundle.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -505,7 +526,16 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
   429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
 - Clip object: `{id, job_id, index, title, description, hashtags, duration_s, start_s, end_s, score,
-  language, created_at, video_url, download_url, thumbnail_url}`.
+  score_reason, score_parts, aspect, primary_id, language, created_at, video_url, download_url, thumbnail_url}`.
+  - `score` is the 0-100 customers see (app/clipper/scoring.py), built only from measured parts:
+    `score_parts = {hook, pacing, completeness, story, relevance}` (each 0-100 or null when not measured;
+    `story` is the AI judge's rating, `relevance` exists only for a prompt job), and `score_reason` is one line
+    naming the strongest parts and the weakest. A clip made before the shown score has `score: null` (its stored
+    number was the picker's own, which is not this score). It says how well-made the clip is, not how many views
+    it will get.
+  - In a job object each clip is one moment: `clips[]` lists the first frame of each, with
+    `formats: [{aspect, clip_id, video_url, download_url, thumbnail_url}]` (itself first). `GET /api/clips`
+    lists every file, other frames included (`primary_id` set).
 - Clips: `GET /api/clips?job_id=&limit=&before=`, `GET/PATCH/DELETE /api/clips/{id}` (`title`, `description`, `hashtags`),
   `GET /api/clips/{id}/video` (inline, ranged), `GET /api/clips/{id}/download`, `.../thumbnail`.
 - **No auto-posting unless a publishing flag is on** (see Publishing below). Each finished clip has a publish-ready
@@ -599,9 +629,57 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `DELETE /api/uploads/{id}` → `{ok}`. An upload is single-use: once its job is final (done, failed or
   canceled) the source file and the job's scratch dir are deleted; unused uploads expire after
   `SAAS_UPLOAD_TTL_HOURS`; clips are kept `SAAS_CLIP_RETENTION_DAYS`.
+- **Chunked, resumable uploads** (`saas/jobs/chunked.py`; tables `upload_sessions`, `upload_parts`). Cloudflare's free
+  plan refuses request bodies over 100 MB, so behind the edge `SAAS_MAX_UPLOAD_MB` is 95 and every bigger file
+  goes up in parts. The new-job page always uploads this way. Same routes under `/api/v1` for API keys (`jobs:write`).
+  - `POST /api/uploads/sessions {name, size, part_size?, duration_s?}` → 201 session `{upload_session_id, name,
+    size_bytes, part_size, part_count, state, received: [{n, size_bytes, sha256}], received_bytes, max_parallel: 3,
+    created_at, expires_at, upload_id, error}`. `part_size` defaults to `SAAS_UPLOAD_PART_MB` (50 MB); a client
+    may ask for 5 MB up to that, at most 10,000 parts. Refused before any byte: 415 `unsupported_type` (extension),
+    413 `upload_too_large` (the plan's `max_upload_mb`, never above `SAAS_MAX_UPLOAD_GB`, default 5 GB), 400
+    `source_too_long` (when `duration_s`, the browser's own reading, is over the plan), 400 `invalid_part_size`,
+    429 `too_many_uploads` (unfinished sessions count with unused uploads against the 10), 413 `upload_quota`
+    (`SAAS_UPLOAD_QUOTA_GB` per user, default 10: unfinished sessions at their full size plus upload files still
+    on disk), 507 `storage_full` (the data disk would drop under `SAAS_UPLOAD_DISK_RESERVE_GB`, default 5, counting
+    what every unfinished upload still owes). Session starts share the 20-an-hour `upload` bucket with
+    `POST /api/uploads`. Starting the same file again (same name and size) while its session has no part yet
+    returns that session, with the new `part_size`; such an empty session lives 2 hours, the first part gives it
+    the full TTL.
+  - `PUT /api/uploads/sessions/{id}/parts/{n}`, raw body (`application/octet-stream`), header
+    `X-Part-SHA256: <hex sha256 of the part>` → `{upload_session_id, n, size_bytes, sha256, duplicate,
+    received_count, part_count}`. `n` runs from 0; every part is exactly `part_size` bytes but the last. Any order,
+    up to 4 at once per user (429 `too_many_parts`, `Retry-After`; 503 `busy` past 24 for the whole server); parts
+    have their own bucket (3,000 an hour per user). Streamed to a temp file while hashed, cut off past its size
+    (413 `part_too_large`), then 400 `part_size_mismatch` / `checksum_mismatch` / `checksum_required`; a part
+    stalled for 120 s is dropped (408 `upload_interrupted`). A part already held answers at once: the same hash is
+    200 with `duplicate: true`, a different one 409 `part_conflict`, and nothing is overwritten. Part 0 must carry
+    its extension's magic bytes, or the session fails at once (415). A part being saved by another request: 409
+    `part_in_progress` (`Retry-After: 2`).
+  - `GET /api/uploads/sessions/{id}` → the session (plus `upload` once complete); `GET /api/uploads/sessions` →
+    `{sessions: [...]}`, the caller's unfinished ones, newest first. This is what resuming reads: send only the
+    parts not in `received`.
+  - `POST /api/uploads/sessions/{id}/complete {parts_sha256?: [hex, ...]}` (the part hashes in order; checked when
+    sent) → 201, the same object as `POST /api/uploads` plus `upload_session_id`; `POST /api/jobs {upload_id}` takes
+    it. 409 `parts_missing` with `missing: [n, ...]` until every part is in; 400 `checksum_mismatch` with
+    `mismatched`. The file then gets the single upload's checks (magic bytes, ffprobe, duration, dimensions,
+    bitrate): a refused file fails the session (state `failed`, `error: {code, message}`, its files deleted), while
+    a server error (5xx) leaves it open to complete again. ffprobe running out of time (60 s) is 503
+    `probe_timeout`, for single uploads too; the third on one session fails it. Parts are written at their offsets as they arrive, so
+    completing is a rename and one ffprobe. Repeating a finished complete returns the same upload.
+  - `DELETE /api/uploads/sessions/{id}` → `{ok}` (files deleted; a finished session's upload is not touched).
+  - States: `open`, `completing`, `complete`, `failed`, `aborted`, `expired`; parts on a closed session get 409
+    `upload_complete` / `upload_failed` / `upload_completing` or 410 `upload_expired`. A session no part has
+    reached for `SAAS_UPLOAD_SESSION_TTL_HOURS` (default 24) is deleted by the hourly retention sweep, which also
+    releases a completion that died (30 min), drops closed rows after 7 days and removes leftover folders.
+  - The browser (`saas/web/static/js/chunked-upload.js`) runs 3 parts at once, retries a part with backoff
+    (`Retry-After` first) and stalls rather than fails when the connection or the studio is away; it resumes on
+    `online`, every 30 s, or on Resume. After a reload, choosing the same file again finds its open session by size
+    and the first received part's hash and sends only what is missing.
 - `GET/POST/DELETE /api/keys` (API keys; secret shown once).
 - Public API: `/api/v1/*` mirrors jobs/clips/balance with Bearer keys. MCP at `/mcp` (streamable HTTP).
-  - `GET /api/v1/balance` → `{balance, plan}`; `POST /api/v1/estimate {url}`; `POST /api/v1/jobs`;
+  - `GET /api/v1/balance` → `{balance, plan}`; `POST /api/v1/estimate {url}`; `POST /api/v1/jobs`
+    `{source_url | upload_id, options}`; uploads (`jobs:write`): `POST /api/v1/uploads` (one request, up to
+    `SAAS_MAX_UPLOAD_MB`), `DELETE /api/v1/uploads/{id}` and the chunked session routes above;
     `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/cancel`; `GET /api/v1/clips`,
     `GET /api/v1/clips/{id}`, `GET /api/v1/clips/{id}/links` → `{video_url, download_url,
     thumbnail_url, expires_at}` (signed, no key needed, `SAAS_SIGNED_URL_TTL_S`),
@@ -814,12 +892,15 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"
                       logo_path: str | None = None, custom_memes: Sequence[str] = (),
                       cache_dir: Path | None = None, sfx_pack_dir: Path | None = None,
                       music_dir: Path | None = None, shared_cache_dir: Path | None = None,
+                      prepared: dict | None = None,
                       allow_clip: Callable[[int, float], bool] | None = None,
+                      prompt: str = "", aspects: Sequence[str] | str = ("9:16",),
                       caption_style: str = "bold") -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
-#     "start_s", "end_s", "title", "description", "hashtags", "score", "language", "memes_used",
-#     "kind", "hook", "manifest_path", "source_excerpt_path"}], "warnings": [str], "moments_found": int,
-#     "stopped_early": bool, "meter": <metering summary>}
+#     "start_s", "end_s", "title", "description", "hashtags", "score", "score_reason", "score_parts",
+#     "language", "memes_used", "kind", "hook", "manifest_path", "source_excerpt_path", "aspect",
+#     "renditions": [{"aspect", "path", "thumbnail_path", "duration_s"}]}], "warnings": [str],
+#     "moments_found": int, "stopped_early": bool, "meter": <metering summary>}
 # count: up to that many moments the judge passes, or "auto" for all of them; at most one per 30 s of source.
 # allow_clip(index, finished_s) is asked before each render (index counts clips made, 1 for the first); False stops
 # the run and keeps the clips made. saas.jobs.engine passes the worker's ClipGate through it.
@@ -839,7 +920,28 @@ transcript always stay private under `cache_dir`.
 `on_stage(stage, progress)` gets `fetching`, `transcribing`, `selecting`, `rendering`, `done` with
 monotonic progress 0-1; an exception raised from it stops the run (use it to cancel). Raises
 `app.clipper.standalone.ClipError(code, message)` when no clip is made; codes: `fetch_failed`,
-`unreadable_source`, `no_moments`, `render_failed`, `media_error`. One run at a time per process (the
+`unreadable_source`, `no_moments`, `render_failed`, `media_error`, `no_match` (a prompt that nothing in the
+video matches), `search_unavailable` (a prompt no AI could judge and whose words name nothing to look for).
+- `prompt` (app/clipper/search.py) steers both pickers: the speech picker's AI gets the request beside the
+  numbered sentences and rates each clip's `relevance`, the visual picker's vision model gets it beside the frame
+  strips (twice the usual candidates); clips under 60 are dropped and the quality floor eases from 75 to 60. A
+  search never falls back to motion-ranked footage no model looked at. With no AI answer the request's own words
+  are searched in the transcript.
+- `aspects` (app/clipper/canvas.py, setting `clip_aspect`): the first frame is each clip's own; every other one
+  re-renders the same edit (`produce.prepare_edit` once, `produce.render_edit` per frame: one AI edit pass, one
+  stock judgement, one set of memes) and is listed in `renditions`. 9:16 renders exactly as before. Feed frames
+  place every line of text inside a 5% title-safe margin (centre lines; a line too long for the width shrinks to
+  fit it as on 9:16, so only an unusually long one comes nearer the edge); framed letterboxes a wider source and puts a much taller one between
+  side bands; fill crops (a deep crop of a tall source keeps its upper part). Stock is judged in the shape it
+  plays, and on feed frames Pexels is asked for that orientation. The manifest's `render_settings` carry
+  `clip_aspect`, so a re-render keeps the frame. Anything that builds the call from job options (the SaaS
+  engine, a remote renderer) passes `saas.jobs.engine.search_and_format_kwargs(options)`. `capabilities()` names
+  `prompt_search` and `formats`; a hand-off requires them only for a job that uses them
+  (`saas.render.dispatcher.needed_capabilities`), so a runner whose clipper predates them refuses that job (it
+  renders on the laptop) and still takes the others. render/gha/run_job.py forwards both options and uploads each
+  clip's `renditions`, which the result route checks and files beside the clip.
+- `score` is the shown 0-100 (app/clipper/scoring.py), or None when nothing about the clip could be measured;
+  the picker's own number (`Moment.score`, floored at 75 for AI picks) stays in the manifest's `moment.score`. One run at a time per process (the
 clipper's options are process-wide settings applied under a lock). Uses the active `metering` meter when
 the caller opened one, else its own; `meter` is its summary.
 - `memes_used` is a list of opaque meme identity keys (canonical ids and content hashes). Store them per

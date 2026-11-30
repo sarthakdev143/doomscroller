@@ -1,13 +1,24 @@
 """Screenshot every signed-in, sign-in and admin screen of the SaaS app for review (app-ui-preview.yml).
 
 Drives Google Chrome (channel "chrome": the clips are H.264) against a server started on a scratch database by
-scripts/app_preview/seed.py, at 1440x900 and 390x844 (and the sign-in pages at 1366x768). Each screen is saved at the fold and as a full page, and
-report.json lists console errors, failed requests and how long each screen took to settle, so a broken script
-shows up even when the picture looks fine. Each screen is also checked for sideways overflow (`overflow` in the
-report): the page wider than the window, or a box that scrolls sideways. With --record, the screens that move (the
-sign-in film, the dashboards' Shorts, a job walking its stages) are recorded for a few seconds each as .webm.
+scripts/app_preview/seed.py: desktop (1440x900) and phone (390x844), and a set of laptop windows (1000 to 1366 wide,
+some short, one tall and narrow) where the two-column layouts are tightest. The laptop windows keep the browser's
+scrollbar, as Windows does, so the page is laid out in the width a visitor really has. Each screen is saved at the
+fold and as a full page, and report.json lists console errors, failed requests and how long each screen took to
+settle, so a broken script shows up even when the picture looks fine.
+
+Each screen is also checked for layout faults (`layout` and `overflow` in the report), and the run fails on any:
+  - the page wider than the window, or a box that scrolls sideways (fine for a shelf someone drags: data-hscroll);
+  - text or a control past the window's edge, including what `body { overflow-x: clip }` hides from a scroll check;
+  - text or a control cut by a box that clips it (overflow hidden or clip): a word cut off, a button half shown.
+Text shortened on purpose with an ellipsis is listed (`ellipsis`), never failed. Decoration may bleed (the deck's
+side cards, the glow); words and controls may not.
+
+With --record, the screens that move (the sign-in film, the dashboards' Shorts, a job walking its stages) are
+recorded for a few seconds each as .webm.
 
     python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed out/seed.json --out shots [--record]
+    python scripts/app_preview/capture.py ... --only w1024s,w1229        # some windows only
 """
 from __future__ import annotations
 
@@ -24,9 +35,22 @@ VIEWPORTS = {
     "desktop": {"viewport": {"width": 1440, "height": 900}, "device_scale_factor": 1},
     "phone": {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True,
               "has_touch": True},
-    # a short laptop window, only for the screens marked "laptop": the sign-in words must clear the film there too
-    "laptop": {"viewport": {"width": 1366, "height": 768}, "device_scale_factor": 1},
+    # Laptop windows, with the scrollbar kept (LAPTOPS). w1024s is the owner's own case: a 1366x768 screen at 125%,
+    # with tabs and a bookmarks bar, leaves a window about 1000-1090 wide and 540 tall. w1229 is 1536x864 at 125%.
+    # w1024t is tall and narrow, where the deck (sized from the window's height) is widest against its column.
+    "w1000": {"viewport": {"width": 1000, "height": 620}, "device_scale_factor": 1},
+    "w1024s": {"viewport": {"width": 1024, "height": 540}, "device_scale_factor": 1.25},
+    "w1024t": {"viewport": {"width": 1024, "height": 900}, "device_scale_factor": 1},
+    "w1229": {"viewport": {"width": 1229, "height": 691}, "device_scale_factor": 1.25},
+    "w1280": {"viewport": {"width": 1280, "height": 720}, "device_scale_factor": 1},
+    "w1366": {"viewport": {"width": 1366, "height": 768}, "device_scale_factor": 1},
 }
+LAPTOPS = {k for k in VIEWPORTS if k.startswith("w")}
+# The screens shot in every laptop window; the rest only at w1024s and w1366 (the narrowest real case and the commonest
+# laptop), which keeps the run short.
+LAPTOP_ALL = {"app-dashboard", "app-dashboard-empty", "app-dashboard-free-part", "app-dashboard-free-paid",
+              "app-billing", "app-billing-empty", "app-job-done", "app-settings", "app-developers", "app-editor",
+              "auth-login", "pricing", "app-dashboard-long-email"}
 
 # Settled = nothing busy, no skeleton left, fonts in. Pages fetch their data after load.
 SETTLED = """() => {
@@ -37,44 +61,109 @@ SETTLED = """() => {
 }"""
 
 
-# Sideways overflow: the page itself wider than the window (the bug the owner caught), any box sticking out past
-# the window's right edge, and every box that scrolls sideways (fine for a shelf of Shorts someone drags, marked
-# data-hscroll; never for a table or a form).
+# Layout faults. `page`: the document wider than the window. `scrollers`: boxes that scroll sideways (fine inside
+# data-hscroll, a shelf someone drags). `wide`: text or a control past the window's edge, whether the page scrolls or
+# body's overflow-x: clip hides it. `clipped`: text or a control cut by a box that clips (overflow hidden or clip),
+# sideways or at the bottom. `ellipsis`: text cut on purpose with text-overflow: ellipsis (listed, not a fault).
+# Skipped: what is not drawn, what is only for screen readers, the deck's stage (its side cards bleed on purpose),
+# the closed phone menu, and the inside of a box that scrolls (that box is judged as a scroller).
 OVERFLOW = """() => {
   const W = document.documentElement.clientWidth;
   const name = (n) => n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') +
     [...n.classList].slice(0, 3).map((c) => '.' + c).join('');
-  const scrollers = [];
-  const wide = [];
+  const SKIP = '.visually-hidden, .skip-link, .adm-skip, [aria-hidden="true"], .deck__stage, .skeleton, option, ' +
+    'dialog:not([open]), details:not([open]) > :not(summary)';
+  const CONTROL = 'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=tab]';
+  const ownText = (n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
+  const clipper = (n) => {
+    for (let p = n.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (['auto', 'scroll'].includes(s.overflowX) || ['auto', 'scroll'].includes(s.overflowY)) return { box: p, scrolls: true };
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') return { box: p, scrolls: false };
+    }
+    return null;
+  };
+  const scrollers = [], wide = [], clipped = [], ellipsis = [];
   for (const n of document.querySelectorAll('body *')) {
     const cs = getComputedStyle(n);
-    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.display === 'contents' || cs.opacity === '0') continue;
+    if (n.closest(SKIP)) continue;
     if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && n.scrollWidth > n.clientWidth + 1) {
       scrollers.push({ box: name(n), by: n.scrollWidth - n.clientWidth, shelf: n.closest('[data-hscroll]') !== null });
     }
     const r = n.getBoundingClientRect();
-    if (r.width > 0 && r.right > W + 1) {
-      let clipped = false;
-      for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) {
-        if (getComputedStyle(p).overflowX !== 'visible') { clipped = true; break; }
+    if (r.width < 1 || r.height < 1) continue;
+    const words = ownText(n);
+    if (!words && !n.matches(CONTROL)) continue;
+    const text = (n.innerText || n.value || n.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 48);
+    const c = clipper(n);
+    if (c && c.scrolls) continue;
+    if (r.right > W + 1 || r.left < -1) {
+      if (!c || c.box.getBoundingClientRect().right > W + 1) {
+        wide.push({ box: name(n), text, left: Math.round(r.left), right: Math.round(r.right), width: W });
       }
-      if (!clipped) wide.push({ box: name(n), right: Math.round(r.right), width: W });
+    }
+    if (words && !n.matches('input, textarea, select') && cs.overflowX !== 'visible' && n.scrollWidth > n.clientWidth + 1) {
+      (cs.textOverflow === 'ellipsis' ? ellipsis : clipped)
+        .push({ box: name(n), text, by: n.scrollWidth - n.clientWidth, how: 'own box' });
+    }
+    if (c) {
+      const b = c.box.getBoundingClientRect();
+      const out = Math.max(r.right - b.right, b.left - r.left, r.bottom - b.bottom, 0);
+      if (out > 1 && r.left < b.right && r.right > b.left && r.top < b.bottom) {
+        clipped.push({ box: name(n), text, by: Math.round(out), how: 'cut by ' + name(c.box) });
+      }
     }
   }
-  return { page: document.documentElement.scrollWidth - W, scrollers, wide: wide.slice(0, 12) };
+  return { page: document.documentElement.scrollWidth - W, scrollbar: window.innerWidth - W,
+           scrollers, wide: wide.slice(0, 12), clipped: clipped.slice(0, 12), ellipsis: ellipsis.slice(0, 12) };
 }"""
+
+
+def faults(overflow: dict | None) -> list[str]:
+    """One screen's layout faults as short lines; empty when the screen is clean."""
+    if not overflow:
+        return []
+    out = []
+    if overflow["page"] > 0:
+        out.append(f"page +{overflow['page']}px wider than the window")
+    out += [f"scrolls sideways: {x['box']} +{x['by']}px" for x in overflow["scrollers"] if not x["shelf"]]
+    out += [f'past the edge: {x["box"]} "{x["text"]}" {x["left"]}..{x["right"]} of {x["width"]}'
+            for x in overflow["wide"]]
+    out += [f'clipped: {x["box"]} "{x["text"]}" by {x["by"]}px ({x["how"]})' for x in overflow["clipped"]]
+    return out
+
+
+# /api/me as the free tier really diverges: the seed's fresh account has both meters full (10 and 10), so these
+# rewrite its answer in the browser to show the balance when one meter runs ahead of the other, and when bought
+# minutes sit beside free Shorts. The app code itself has no demo mode.
+ME_PATCHES = {
+    "free-part": {"balance": 0, "free": {"shorts": 7, "minutes": 2}},
+    "free-paid": {"balance": 250, "free": {"shorts": 3, "minutes": 6}},
+}
+
+
+def me_patcher(patch: dict):
+    """A route handler (Playwright passes it the route only) that rewrites /api/me's answer with `patch`."""
+    def answer(route):
+        resp = route.fetch()
+        data = resp.json()
+        for key, value in patch.items():
+            data[key] = {**(data.get(key) or {}), **value} if isinstance(value, dict) else value
+        route.fulfill(response=resp, json=data)
+    return answer
 
 
 def screens(seed: dict) -> list[dict]:
     j, clips = seed["jobs"], seed["clips"]
     s = [
         # signed out: Google-only sign-in, the code step, an ending of the Google round trip, the invite states
-        {"name": "auth-login", "path": "/login", "as": None, "laptop": True},
+        {"name": "auth-login", "path": "/login", "as": None},
         {"name": "auth-2fa", "path": "/login?mfa=preview-mfa-token&next=/app", "as": None},
         {"name": "auth-error", "path": "/login?error=google_failed", "as": None},
-        {"name": "auth-error-invite", "path": "/login?error=invite_required", "as": None, "laptop": True},
+        {"name": "auth-error-invite", "path": "/login?error=invite_required", "as": None},
         {"name": "auth-signup-waitlist", "path": "/signup", "as": None},
-        {"name": "auth-signup-invalid", "path": "/signup?invite=NOPE-NOPE", "as": None, "laptop": True},
+        {"name": "auth-signup-invalid", "path": "/signup?invite=NOPE-NOPE", "as": None},
         # the app, as an account with history
         {"name": "app-dashboard", "path": "/app", "as": "main"},
         {"name": "app-new", "path": "/app/new", "as": "main"},
@@ -86,6 +175,7 @@ def screens(seed: dict) -> list[dict]:
             document.querySelector('[data-upload-progress]').hidden = false;
             document.querySelector('[data-upload-name]').textContent = 'podcast-episode-41.mp4';
             document.querySelector('[data-upload-pct]').textContent = '62%';
+            document.querySelector('[data-upload-stats]').textContent = '2.9 GB of 4.7 GB · 21 MB/s · 2 min left';
             const cells = document.querySelector('[data-upload-digits]').children;
             ['0', '6', '2'].forEach((v, i) => { cells[i].textContent = v; });
         }"""},
@@ -110,9 +200,18 @@ def screens(seed: dict) -> list[dict]:
         {"name": "app-brand", "path": "/app/brand", "as": "main"},
         {"name": "app-menu", "path": "/app", "as": "main", "click": "[data-app-menu]", "only": "phone"},
         # a brand-new account: the first-run states
-        {"name": "app-dashboard-empty", "path": "/app", "as": "fresh", "laptop": True},
+        {"name": "app-dashboard-empty", "path": "/app", "as": "fresh"},
         {"name": "app-clips-empty", "path": "/app/clips", "as": "fresh"},
         {"name": "app-new-empty", "path": "/app/new", "as": "fresh"},
+        {"name": "app-billing-empty", "path": "/app/billing", "as": "fresh"},
+        # the free meters apart (7 Shorts, 2 min), and bought minutes beside free Shorts (ME_PATCHES)
+        {"name": "app-dashboard-free-part", "path": "/app", "as": "fresh", "me": "free-part"},
+        {"name": "app-billing-free-part", "path": "/app/billing", "as": "fresh", "me": "free-part"},
+        {"name": "app-dashboard-free-paid", "path": "/app", "as": "fresh", "me": "free-paid"},
+        # the bar at its fullest: "10 free Shorts" beside a long address (the seed's are short)
+        {"name": "app-dashboard-long-email", "path": "/app", "as": "fresh", "eval": """() => {
+            document.querySelector('.bar__email').textContent = 'firstname.lastname.creator@example.com';
+        }"""},
         # the owner's console (first-party analytics are off by default, so its visitor screens are not there)
         {"name": "admin-overview", "path": "/admin", "as": "admin"},
         {"name": "admin-users", "path": "/admin/users", "as": "admin"},
@@ -124,20 +223,39 @@ def screens(seed: dict) -> list[dict]:
         {"name": "admin-denied", "path": "/admin", "as": "main"},
         {"name": "waitlist-confirm", "path": "/waitlist/confirm/not-a-real-token", "as": None},
         {"name": "error-404", "path": "/no-such-page", "as": None, "wait_ms": 2200},
+        # the website's pages this server renders from the same templates as the static export (landing D has its
+        # own recording: landing-preview.yml)
+        {"name": "pricing", "path": "/pricing", "as": None},
+        {"name": "legal-privacy", "path": "/privacy", "as": None},
+        {"name": "legal-terms", "path": "/terms", "as": None},
+        {"name": "legal-refunds", "path": "/refunds", "as": None},
+        {"name": "legal-cookies", "path": "/cookies", "as": None},
     ]
     if seed.get("invite"):
         s.insert(5, {"name": "auth-signup-invited", "path": f"/signup?invite={seed['invite']}", "as": None})
     return s
 
 
-def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
+def wanted(sc: dict, kind: str) -> bool:
+    if sc.get("only") and sc["only"] != kind:
+        return False
+    if kind in LAPTOPS:
+        return sc["name"] in LAPTOP_ALL or kind in ("w1024s", "w1366")
+    return True
+
+
+def shoot(base: str, seed: dict, out: Path, only: set[str] | None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     report: dict = {"screens": []}
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required"])
+        args = ["--autoplay-policy=no-user-gesture-required"]
+        plain = pw.chromium.launch(channel="chrome", args=args)
+        # a laptop keeps its scrollbar (Playwright hides it by default), so the page gets the width Windows gives it
+        barred = pw.chromium.launch(channel="chrome", args=args, ignore_default_args=["--hide-scrollbars"])
         for kind, opts in VIEWPORTS.items():
-            if only and kind != only:
+            if only and kind not in only:
                 continue
+            browser = barred if kind in LAPTOPS else plain
             contexts: dict = {}
 
             def context(account):
@@ -150,11 +268,11 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                 return contexts[account]
 
             for sc in screens(seed):
-                if sc.get("only") and sc["only"] != kind:
-                    continue
-                if kind == "laptop" and not sc.get("laptop"):
+                if not wanted(sc, kind):
                     continue
                 page = context(sc["as"]).new_page()
+                if sc.get("me"):
+                    page.route("**/api/me", me_patcher(ME_PATCHES[sc["me"]]))
                 errors: list[str] = []
                 failed: list[str] = []
                 page.on("console", lambda m, e=errors: e.append(m.text) if m.type == "error" else None)
@@ -196,14 +314,12 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                     errors.append(f"capture: {exc}".splitlines()[0])
                 settle_ms = round((time.monotonic() - started) * 1000)
                 overflow = None
+                layout: list[str] = []
                 try:
                     overflow = page.evaluate(OVERFLOW)
-                    loose = [x for x in overflow["scrollers"] if not x["shelf"]]
-                    if overflow["page"] > 0 or overflow["wide"] or loose:
-                        errors.append(f"overflow: page +{overflow['page']}px, {len(overflow['wide'])} past the edge, "
-                                      f"{len(loose)} sideways boxes")
+                    layout = faults(overflow)
                 except PlaywrightError as exc:
-                    errors.append(f"overflow check: {exc}".splitlines()[0])
+                    layout = [f"overflow check: {exc}".splitlines()[0]]
                 stem = f"{sc['name']}--{kind}"
                 try:
                     page.screenshot(path=str(out / f"{stem}.png"))
@@ -212,12 +328,17 @@ def shoot(base: str, seed: dict, out: Path, only: str | None) -> dict:
                     errors.append(f"screenshot: {exc}".splitlines()[0])
                 report["screens"].append({"name": sc["name"], "kind": kind, "path": sc["path"], "status": status,
                                           "final_url": page.url.replace(base, ""), "settle_ms": settle_ms,
-                                          "errors": errors, "failed_requests": failed, "overflow": overflow})
-                print(f"{stem:42s} {status} {settle_ms:6d} ms  {len(errors)} errors  {len(failed)} failed", flush=True)
+                                          "errors": errors, "layout": layout, "failed_requests": failed,
+                                          "overflow": overflow})
+                print(f"{stem:42s} {status} {settle_ms:6d} ms  {len(errors)} errors  {len(layout)} layout  "
+                      f"{len(failed)} failed", flush=True)
+                for line in layout:
+                    print(f"    {line}", flush=True)
                 page.close()
             for ctx in contexts.values():
                 ctx.close()
-        browser.close()
+        plain.close()
+        barred.close()
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     return report
 
@@ -273,7 +394,7 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required"])
         for kind, opts in VIEWPORTS.items():
-            if (only and kind != only) or kind == "laptop":
+            if (only and kind not in only) or kind in LAPTOPS:
                 continue
             for m in motion(seed):
                 ctx = browser.new_context(**opts, locale="en-IN", timezone_id="Asia/Kolkata", color_scheme="dark",
@@ -353,16 +474,24 @@ def main() -> int:
     ap.add_argument("--base", default="http://127.0.0.1:8765")
     ap.add_argument("--seed", required=True)
     ap.add_argument("--out", default="app-shots")
-    ap.add_argument("--only", choices=list(VIEWPORTS))
+    ap.add_argument("--only", help=f"comma-separated windows, of: {', '.join(VIEWPORTS)}")
     ap.add_argument("--record", action="store_true", help="also record the screens that move, as .webm")
     args = ap.parse_args()
+    only = {k.strip() for k in args.only.split(",") if k.strip()} if args.only else None
+    unknown = (only or set()) - set(VIEWPORTS)
+    if unknown:
+        ap.error(f"unknown window(s): {', '.join(sorted(unknown))}")
     seed = json.loads(Path(args.seed).read_text(encoding="utf-8"))
-    report = shoot(args.base.rstrip("/"), seed, Path(args.out), args.only)
+    report = shoot(args.base.rstrip("/"), seed, Path(args.out), only)
     if args.record:
-        record(args.base.rstrip("/"), seed, Path(args.out), args.only)
+        record(args.base.rstrip("/"), seed, Path(args.out), only)
     bad = [s for s in report["screens"] if s["errors"]]
-    print(f"{len(report['screens'])} screens, {len(bad)} with errors")
-    return 0
+    broken = [s for s in report["screens"] if s["layout"]]
+    print(f"{len(report['screens'])} screens, {len(bad)} with errors, {len(broken)} with layout faults")
+    for s in broken:
+        print(f"  {s['name']}--{s['kind']}: {'; '.join(s['layout'][:4])}")
+    # Console noise (the 403 and 404 pages log their own status) is for reading; a layout fault fails the run.
+    return 1 if broken else 0
 
 
 if __name__ == "__main__":

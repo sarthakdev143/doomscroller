@@ -68,7 +68,7 @@ def test_stat_and_card_graphics_draw_text_only_never_a_full_frame_shape():
 def test_the_only_lavfi_colour_source_is_the_ten_pixel_progress_bar():
     import inspect
     src = inspect.getsource(render.render_moment)
-    assert src.count("color=c=") == 1 and "s={WIDTH}x10" in src
+    assert src.count("color=c=") == 1 and "s={plan.width}x10" in src  # as wide as the canvas, ten pixels high
 
 
 def test_the_watermark_is_small_text_above_the_brand_inside_the_safe_band():

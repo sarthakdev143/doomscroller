@@ -31,6 +31,7 @@ import numpy as np
 from app.config import settings
 
 from . import ai
+from . import search
 from .media import MediaInfo, MediaError, run_ffmpeg
 from .signals import Signals
 from .timeline import LEAD_IN_SEC, TAIL_SEC, keep_segments, total_duration
@@ -72,6 +73,7 @@ _FRAMES_PER_CANDIDATE = 4
 _SNAP_WINDOW_SEC = 3.0
 # Neighbouring clips each pad into the gap between their sentences, so they can overlap this much with nothing repeated.
 _EDGE_PADDING_SEC = LEAD_IN_SEC + TAIL_SEC
+_RELEVANCE_WEIGHT = search.RELEVANCE_WEIGHT
 
 
 @dataclass
@@ -89,6 +91,8 @@ class Moment:
     # A trending sound's name from the pack, played after the payoff line, or "" for none.
     sound: str = ""
     reveal: str = ""
+    # How directly it delivers what the customer asked for (0-100), when they asked for something.
+    relevance: Optional[float] = None
 
     @property
     def duration(self) -> float:
@@ -268,6 +272,12 @@ def _reply_clips(reply: dict | None) -> list:
     return clips if isinstance(clips, list) else []
 
 
+def _reply_list(reply: object) -> Optional[list]:
+    """The reply's "clips" list, or None when the reply is not an answer at all (no reply, or junk)."""
+    clips = reply.get("clips") if isinstance(reply, dict) else None
+    return clips if isinstance(clips, list) else None
+
+
 def _safe_interest(signals: Signals) -> np.ndarray:
     seconds = getattr(signals, "seconds", None)
     if seconds is not None and seconds <= 0:
@@ -279,12 +289,19 @@ def _safe_interest(signals: Signals) -> np.ndarray:
     return np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
 
 
+def _rank(moment: Moment) -> float:
+    """What "best" means when choosing: the judge's score, or, for a search, mostly how well it answers it."""
+    if moment.relevance is None:
+        return moment.score
+    return _RELEVANCE_WEIGHT * moment.relevance + (1 - _RELEVANCE_WEIGHT) * moment.score
+
+
 def _dedupe(moments: Sequence[Moment], count: int, used: Sequence[Moment] = ()) -> list[Moment]:
     """Best first, dropping any that repeats footage already kept or already used."""
     if count <= 0:
         return []
     kept: list[Moment] = []
-    for moment in sorted(moments, key=lambda m: m.score, reverse=True):
+    for moment in sorted(moments, key=_rank, reverse=True):
         if not any(clashes(moment, other) for other in (*used, *kept)):
             kept.append(moment)
         if len(kept) == count:
@@ -363,7 +380,7 @@ def _used_sentences(sentences: Sequence[Sentence], used: Sequence[Moment]) -> st
 def _speech_prompt(sentences: Sequence[Sentence], count: int, title: str, used: Sequence[Moment] = (),
                    sounds: Sequence[str] = (), *, min_sec: Optional[int] = None,
                    max_sec: Optional[int] = None, target_sec: Optional[int] = None,
-                   language: str = "") -> str:
+                   language: str = "", prompt: str = "") -> str:
     lo_sec = settings.clip_min_sec if min_sec is None else min_sec
     hi_sec = settings.clip_max_sec if max_sec is None else max_sec
     rows = []
@@ -414,10 +431,10 @@ def _speech_prompt(sentences: Sequence[Sentence], count: int, title: str, used: 
 
 A good clip opens on a line that makes people stop scrolling, makes sense without the rest of the video, and tells a complete mini-story: the setup AND what came of it. It must end on the result, the answer or the punchline, never on a challenge being set, a question being asked, or a moment whose outcome comes later. If the outcome is further on, extend the clip to include it, or choose another moment. Skip greetings, sponsor reads, housekeeping and anything that needs earlier context.
 
-Each clip should run {lo_sec}-{hi_sec} seconds; {pace_note} People speak about 2.5 words per second. Give up to {count * 2} clips ranked best first. Clips must not overlap.
-
+Each clip should run {lo_sec}-{hi_sec} seconds; {pace_note} People speak about 2.5 words per second. Give up to {count * 2} clips {"that match the request, most relevant first" if prompt else "ranked best first"}. Clips must not overlap.
+{"" if not prompt else chr(10) + search.request_block(prompt)}
 Reply with JSON only:
-{{"clips": [{{"first": <first sentence number>, "last": <last sentence number>, "title": "<plain YouTube title, under 70 characters, no hashtags>", "hook": "<3-6 complete words, never cut mid-sentence, plain text with no emojis, that creates curiosity>", "reveal": "<3-5 word mid-clip tension or payoff teaser>", "description": "<one or two sentences telling a viewer what this clip is about, no hashtags>", "tags": ["<3-6 lowercase topic keywords>"], "score": <0-100>, "why": "<one short sentence>"{sound_field}}}]}}
+{{"clips": [{{"first": <first sentence number>, "last": <last sentence number>, "title": "<plain YouTube title, under 70 characters, no hashtags>", "hook": "<3-6 complete words, never cut mid-sentence, plain text with no emojis, that creates curiosity>", "reveal": "<3-5 word mid-clip tension or payoff teaser>", "description": "<one or two sentences telling a viewer what this clip is about, no hashtags>", "tags": ["<3-6 lowercase topic keywords>"], "score": <0-100>, {'"relevance": <0-100>, ' if prompt else ""}"why": "<one short sentence>"{sound_field}}}]}}
 
 {language_rule}
 Keep title, hook, reveal, and description YouTube advertiser-friendly: no profanity, slurs, blood, gore, or crude bathroom jokes — skip moments whose punchline relies on them.
@@ -433,8 +450,10 @@ Transcript, one numbered sentence per line:
 def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words: Sequence[Word],
                         limit: float, sounds: Sequence[str] = (), *,
                         min_sec: Optional[int] = None, max_sec: Optional[int] = None,
-                        min_score: float = 0.0, tally: Optional[dict] = None) -> list[Moment]:
-    """The reply's clips that can be cut. ``tally``, when given, counts why the others were not."""
+                        min_score: float = 0.0, tally: Optional[dict] = None,
+                        min_relevance: float = 0.0) -> list[Moment]:
+    """The reply's clips that can be cut. ``tally``, when given, counts why the others were not. ``min_relevance``
+    (a search) also drops the clips rated below it on how well they answer the request."""
     moments: list[Moment] = []
     used_sounds: set[str] = set()
     counts = tally if tally is not None else {}
@@ -454,6 +473,15 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
         if min_score > 0 and score < min_score:
             dropped("under the score floor")
             continue
+        relevance = None
+        if min_relevance > 0:
+            try:
+                relevance = max(0.0, min(100.0, _finite_score(clip.get("relevance"))))
+            except (OverflowError, TypeError, ValueError):
+                relevance = 0.0
+            if relevance < min_relevance:
+                dropped("off the request")
+                continue
         if clip.get("_unfinished"):
             dropped("unfinished: its outcome is in another clip")
             continue
@@ -482,6 +510,7 @@ def _moments_from_reply(reply: dict | None, sentences: Sequence[Sentence], words
             reason=str(clip.get("why") or "")[:300], score=score, kind="speech",
             sound=chosen_sound,
             reveal=clean_hook(clip.get("reveal")),
+            relevance=relevance,
         ))
     return moments
 
@@ -649,18 +678,23 @@ def _room_left(sentences: Sequence[Sentence], taken: Sequence[Moment], min_sec: 
 def _ask_for_moments(sentences: Sequence[Sentence], words: Sequence[Word], signals: Signals, *, count: int,
                      title: str, used: Sequence[Moment], sounds: Sequence[str], min_sec: Optional[int],
                      max_sec: Optional[int], target_sec: Optional[int], min_score: float,
-                     language: str) -> tuple[Optional[dict], list[Moment]]:
+                     language: str, prompt: str = "",
+                     outcome: Optional[search.Outcome] = None) -> tuple[Optional[dict], list[Moment]]:
     """One ask: the reply, and the best ``count`` of its clips that repeat nothing in ``used``."""
     reply = ai.ask_json(_speech_prompt(
         sentences, min(count + len(used), _ASK_BATCH), title, used, sounds,
         min_sec=min_sec, max_sec=max_sec, target_sec=target_sec, language=language,
+        prompt=prompt,
     ))
+    if outcome is not None and isinstance(_reply_list(reply), list):
+        outcome.searched = True
     if reply is not None:
         reply = _complete_payoffs(reply, sentences, words, signals.duration, min_sec=min_sec, max_sec=max_sec,
                                   used=used)
     tally: dict = {}
     candidates = _moments_from_reply(reply, sentences, words, signals.duration, sounds,
-                                     min_sec=min_sec, max_sec=max_sec, min_score=min_score, tally=tally)
+                                     min_sec=min_sec, max_sec=max_sec, min_score=min_score, tally=tally,
+                                     min_relevance=search.MIN_RELEVANCE if prompt else 0.0)
     kept = _dedupe(candidates, count, used)
     repeats = sum(1 for m in candidates if m not in kept and any(clashes(m, o) for o in (*used, *kept)))
     if repeats:
@@ -675,7 +709,8 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
                 used: Sequence[Moment] = (), sounds: Sequence[str] = (),
                 min_sec: Optional[int] = None, max_sec: Optional[int] = None,
                 target_sec: Optional[int] = None, min_score: float = 0.0,
-                language: str = "") -> list[Moment]:
+                language: str = "", prompt: str = "",
+                outcome: Optional[search.Outcome] = None) -> list[Moment]:
     """The best `count` moments that share no footage with `used`, asking for extra because some may.
 
     One ask is not enough to find every good moment: the AI's list often holds two takes on the same story, and the
@@ -683,14 +718,24 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
     first two sentences, so a second story it would have taken (and did, on another run) was never offered. So while
     fewer than `count` are found and an unused stretch could still hold a clip, the AI is asked again about the
     sentences no clip has used, with every rule (score floor, whole sentences, length limits) unchanged.
+
+    ``prompt`` (the customer's request) makes it a search: the AI is told what to look for and rates each clip's
+    relevance, clips under :data:`search.MIN_RELEVANCE` are dropped, the quality floor eases to
+    :data:`search.SCORE_FLOOR`, and fewer matches than ``count`` is the answer, never padded with other clips. When no
+    AI answers, the request's own words are looked for instead (``_keyword_speech``), or, for a request only a judge
+    can meet, nothing is picked. ``outcome.searched`` says whether the video really was checked against it.
     """
     if count <= 0 or not math.isfinite(signals.duration) or signals.duration <= 0:
         return []
     sentences = build_sentences(words)
     if not sentences:
         return []
+    prompt = search.clean_prompt(prompt)
+    if prompt and min_score > 0:
+        min_score = min(min_score, search.SCORE_FLOOR)
+    outcome = outcome if outcome is not None else search.Outcome()
     ask = dict(title=title, min_sec=min_sec, max_sec=max_sec, target_sec=target_sec, min_score=min_score,
-               language=language)
+               language=language, prompt=prompt, outcome=outcome)
     _, moments = _ask_for_moments(sentences, words, signals, count=count, used=used, sounds=sounds, **ask)
     lo_sec = settings.clip_min_sec if min_sec is None else min_sec
     for _ in range(_TOP_UP_ASKS + max(0, math.ceil(count / _ASK_BATCH) - 1)):
@@ -705,11 +750,52 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
         moments = [*moments, *more]
     if moments:
         return moments
+    if prompt:
+        if outcome.searched:
+            log.info("moments: nothing in the transcript matches the request")
+            return []
+        # No AI answered: the request's own words, where it has any, are looked for instead.
+        return _keyword_speech(sentences, words, signals, count, prompt, used, outcome,
+                               min_sec=min_sec, max_sec=max_sec)
     if min_score > 0:
         log.info("moments: no AI clips scored >= %.0f; skipping rule-based fallback", min_score)
         return []
     log.info("moments: AI gave no usable clips; using rule-based picking")
     return _rule_based_speech(sentences, words, signals, count, used, min_sec=min_sec, max_sec=max_sec)
+
+
+def _keyword_speech(sentences: Sequence[Sentence], words: Sequence[Word], signals: Signals, count: int,
+                    prompt: str, used: Sequence[Moment], outcome: search.Outcome, *,
+                    min_sec: Optional[int] = None, max_sec: Optional[int] = None) -> list[Moment]:
+    """Clips that open where the transcript says what the request names, ranked by how much of it they say.
+
+    A request with nothing to look for ("funny moments") gets none, and ``outcome.searched`` stays False."""
+    wanted = search.terms(prompt)
+    if not wanted:
+        log.info("moments: no AI answered, and the request names nothing to look for in the words")
+        return []
+    outcome.searched = True
+    interest = _safe_interest(signals)
+    found: list[Moment] = []
+    for index, sentence in enumerate(sentences):
+        if not search.hits(sentence.text, wanted):
+            continue
+        fitted = _fit_range(index, index, sentences, words, signals.duration, min_sec=min_sec, max_sec=max_sec)
+        if fitted is None:
+            continue
+        a, b = _bounds(fitted[0], fitted[1], sentences, signals.duration)
+        said = search.hits(" ".join(s.text for s in sentences[fitted[0]:fitted[1] + 1]), wanted)
+        band = interest[max(0, int(a)):max(int(a) + 1, int(b))]
+        opening = sentences[fitted[0]].text
+        found.append(Moment(
+            start=a, end=b, title=clean_title(opening), hook=clean_hook(opening),
+            reason="found by the words of the request", kind="speech",
+            score=_opening_strength(opening) + (0.5 * float(band.mean()) if len(band) else 0.0),
+            relevance=search.keyword_relevance(len(said), len(wanted)),
+        ))
+    picked = _dedupe(found, count, used)
+    log.info("moments: no AI answered; %d passages say what the request names, %d kept", len(found), len(picked))
+    return picked
 
 
 _CREDITS_MIN_SOURCE_SEC = 300
@@ -787,7 +873,8 @@ def _frame_strip(path: str, moment: Moment, out_path: str) -> None:
                 "-frames:v", "1", "-q:v", "4", out_path])
 
 
-def _ai_rank_visual(path: str, candidates: list[Moment], title: str, used: Sequence[Moment] = ()) -> dict | None:
+def _ai_rank_visual(path: str, candidates: list[Moment], title: str, used: Sequence[Moment] = (),
+                    prompt: str = "") -> dict | None:
     taken = ", ".join(f"{int(m.start)}-{int(m.end)}s" for m in used)
     used_note = f" These parts of the video are already clips, and no candidate repeats them: {taken}." if taken else ""
     with tempfile.TemporaryDirectory(prefix="clipper-frames-", ignore_cleanup_errors=True) as tmp:
@@ -803,18 +890,30 @@ def _ai_rank_visual(path: str, candidates: list[Moment], title: str, used: Seque
         prompt = f"""The {len(strips)} attached images are candidates for vertical short clips cut from a video called "{title or 'unknown'}". Each image shows {_FRAMES_PER_CANDIDATE} frames in order, left to right, from one candidate. The images are in candidate order, starting at 1.{used_note}
 
 Rate how watchable each would be as a standalone short, and write a title and hook from what is visibly happening. Do not invent facts or names you cannot see.
-
+{"" if not prompt else chr(10) + search.request_block(prompt, visual=True)}
 Reply with JSON only:
-{{"clips": [{{"candidate": <number>, "title": "<plain YouTube title, under 70 characters, no hashtags>", "hook": "<on-screen hook, at most 6 words>", "description": "<one or two sentences on what happens in this clip, no hashtags>", "tags": ["<3-6 lowercase topic keywords>"], "score": <0-100>}}]}}"""
+{{"clips": [{{"candidate": <number>, "title": "<plain YouTube title, under 70 characters, no hashtags>", "hook": "<on-screen hook, at most 6 words>", "description": "<one or two sentences on what happens in this clip, no hashtags>", "tags": ["<3-6 lowercase topic keywords>"], "score": <0-100>{', "relevance": <0-100>' if prompt else ""}}}]}}"""
         return ai.ask_json(prompt, files=strips, model=settings.opencode_vision_model)
 
 
 def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, title: str = "",
                 used: Sequence[Moment] = (), min_sec: Optional[int] = None,
-                max_sec: Optional[int] = None, min_score: float = 0.0) -> list[Moment]:
+                max_sec: Optional[int] = None, min_score: float = 0.0, prompt: str = "",
+                outcome: Optional[search.Outcome] = None) -> list[Moment]:
+    """The most watchable windows by measured activity, re-ranked and titled by a vision model when there is one.
+
+    With ``prompt`` it is a search: the model is told what to look for and rates each candidate's relevance, those
+    under :data:`search.MIN_RELEVANCE` are dropped, and twice as many windows are offered, since what was asked for
+    need not be the busiest footage. Without a model that can see, frames cannot be searched: nothing is picked and
+    ``outcome.searched`` stays False."""
     if count <= 0 or not math.isfinite(signals.duration) or signals.duration <= 0:
         return []
-    wanted = min((count + len(used)) * 2, _VISUAL_CANDIDATES)
+    prompt = search.clean_prompt(prompt)
+    if prompt and not ai.can_see():
+        log.info("moments: no model can look at frames, so the request cannot be searched for in the footage")
+        return []
+    # A search offers twice the windows (what was asked for need not be the busiest footage), within one call's cap.
+    wanted = min((count + len(used)) * (4 if prompt else 2), _VISUAL_CANDIDATES)
     candidates = [c for c in rank_windows(signals, wanted, used, min_sec=min_sec, max_sec=max_sec)
                   if not any(clashes(c, other) for other in used)]  # snapping to a cut can move an edge into used footage
     if not candidates:
@@ -824,7 +923,9 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         # A text-only model (an API without a vision model) cannot judge frames, so the floor its
         # presence set does not apply: rules rank instead. With no AI at all the floor still means "none".
         min_score = 0.0
-    reply = _ai_rank_visual(path, candidates, title, used) if sees else None
+    reply = _ai_rank_visual(path, candidates, title, used, prompt=prompt) if sees else None
+    if prompt and outcome is not None and isinstance(_reply_list(reply), list):
+        outcome.searched = True
     rated: list[Moment] = []
     for clip in _reply_clips(reply):
         if not isinstance(clip, dict):
@@ -836,6 +937,14 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
             continue
         if not 1 <= number <= len(candidates):
             continue
+        relevance = None
+        if prompt:
+            try:
+                relevance = max(0.0, min(100.0, _finite_score(clip.get("relevance"))))
+            except (OverflowError, TypeError, ValueError):
+                relevance = 0.0
+            if relevance < search.MIN_RELEVANCE:
+                continue
         written = clean_title(clip.get("title"))
         rated.append(replace(
             candidates[number - 1],
@@ -846,7 +955,13 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
             description=clean_description(clip.get("description")),
             tags=clean_tags(clip.get("tags")),
             reason="picked by AI from frames of the most active moments",
+            relevance=relevance,
         ))
+    if prompt and not rated:
+        log.info("moments: no candidate frames match the request")
+        return []
+    if prompt and min_score > 0:
+        min_score = min(min_score, search.SCORE_FLOOR)
     if rated:
         eligible = [m for m in rated if m.score >= min_score] if min_score > 0 else rated
         chosen = _dedupe(eligible, count)

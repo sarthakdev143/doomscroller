@@ -8,7 +8,7 @@
 <div data-signup-page data-google-only>
   {% if launch_mode == "waitlist" and invite_state == "ok" %}
   <h1 id="auth-title">You’re invited.</h1>
-  <p class="auth__lede">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free. This invite is for <strong>{{ invite_hint }}</strong>: continue with that Google account.</p>
+  <p class="auth__lede">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free. This invite is for <strong>{{ invite_hint }}</strong>: sign in with that Google account.</p>
   {% elif launch_mode == "waitlist" and invite_state == "joined" %}
   <h1 id="auth-title">This invite is already in use.</h1>
   <p class="auth__lede">It created an account for <strong>{{ invite_hint }}</strong>. Sign in with that Google account to get back to it.</p>

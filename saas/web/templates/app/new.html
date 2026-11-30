@@ -38,13 +38,21 @@
               <div class="drop__idle">
                 <p class="drop__title">Drop a video file here</p>
                 <p class="hint" data-upload-limit>MP4, MOV, MKV or WebM, up to {{ max_upload }}.</p>
+                <p class="drop__resume" data-upload-resume hidden><span data-upload-resume-text></span> <button class="link-btn" type="button" data-upload-discard data-track="new-upload-discard">Discard</button></p>
               </div>
               <input class="visually-hidden" type="file" id="new-file" accept="video/*" data-file-input>
               <label class="btn btn--sm drop__idle" for="new-file" data-track="new-choose-file">Choose a file</label>
-              <div class="drop__busy" data-upload-progress hidden>
+              {# Sent in parts (chunked-upload.js): the counter and the frame are the real share sent; the line under the
+                 name is bytes, speed and time left. #}
+              <div class="drop__busy" data-upload-progress role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
                 <p class="digits" aria-hidden="true" data-upload-digits><span>0</span><span>0</span><span>0</span></p>
                 <p class="drop__name"><span data-upload-name></span> · <span class="tabular" data-upload-pct>0%</span></p>
-                <button class="link-btn" type="button" data-upload-cancel data-track="new-upload-cancel">Cancel upload</button>
+                <p class="drop__stats tabular" data-upload-stats></p>
+                <p class="drop__note" role="status" data-upload-note></p>
+                <div class="drop__actions">
+                  <button class="link-btn" type="button" data-upload-pause data-track="new-upload-pause">Pause</button>
+                  <button class="link-btn" type="button" data-upload-cancel data-track="new-upload-cancel">Cancel upload</button>
+                </div>
               </div>
             </div>
           </div>
@@ -72,7 +80,7 @@
       </section>
 
       <section class="step" aria-labelledby="opt-title" data-track-section="app-new-options">
-        <h2 class="step__title" id="opt-title">The clips</h2>
+        <h2 class="step__title" id="opt-title">The Shorts</h2>
         <div class="look">
         {# The preview: a Short laid out as the renderer will, from the video's own picture, redrawn as the options
            move (app-preview.js). Until there is a source, a picture from the sample Shorts. #}
@@ -92,6 +100,16 @@
           <figcaption class="preview__label" data-preview-label>Framed · word captions · memes</figcaption>
         </figure>
         <div class="options">
+          <div class="field span-2">
+            <div class="label-row"><label class="label" for="opt-prompt">What should the clips be about?</label><span class="optional">Optional</span></div>
+            <input class="input" id="opt-prompt" name="prompt" type="text" maxlength="200" autocomplete="off" spellcheck="true" placeholder="The part about pricing" data-track="new-opt-prompt">
+            <div class="prompt-ideas" data-prompt-ideas>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">The part about pricing</button>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Funny moments</button>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Every time they mention Tesla</button>
+            </div>
+            <p class="hint">Only moments that match come back. Leave it empty for our best picks.</p>
+          </div>
           <div class="field">
             {# No cap on Shorts per job: a number, or as many as the video holds (sent as clips: "auto"). #}
             <span class="label" id="opt-count-label">How many Shorts</span>
@@ -112,6 +130,16 @@
               <input class="range" id="opt-length" name="max_clip_seconds" type="range" min="15" max="90" step="5" value="60" data-track="new-opt-length">
               <output for="opt-length" data-out="max_clip_seconds">60 s</output>
             </div>
+          </div>
+          <div class="field span-2">
+            <span class="label" id="opt-aspect-label">Formats</span>
+            <div class="formats" role="group" aria-labelledby="opt-aspect-label" data-formats-pick>
+              <label class="format" data-track="new-opt-aspect-9x16"><input type="checkbox" name="aspect" value="9:16" checked><span class="format__frame format__frame--9x16" aria-hidden="true"></span><span class="format__name">9:16</span><span class="format__for">Shorts, Reels, TikTok</span></label>
+              <label class="format" data-track="new-opt-aspect-1x1"><input type="checkbox" name="aspect" value="1:1"><span class="format__frame format__frame--1x1" aria-hidden="true"></span><span class="format__name">1:1</span><span class="format__for">Feeds, LinkedIn, X</span></label>
+              <label class="format" data-track="new-opt-aspect-4x5"><input type="checkbox" name="aspect" value="4:5"><span class="format__frame format__frame--4x5" aria-hidden="true"></span><span class="format__name">4:5</span><span class="format__for">Instagram feed</span></label>
+              <label class="format" data-track="new-opt-aspect-16x9"><input type="checkbox" name="aspect" value="16:9"><span class="format__frame format__frame--16x9" aria-hidden="true"></span><span class="format__name">16:9</span><span class="format__for">YouTube, X, LinkedIn</span></label>
+            </div>
+            <p class="hint">Each clip is cut once and rendered in every format you pick. The 9:16 cut opens in the editor.</p>
           </div>
           <div class="field">
             <span class="label" id="opt-lang-label">Language</span>
@@ -156,7 +184,7 @@
             <div class="brand-pick" data-brand-has hidden>
               <img class="brand-pick__logo" alt="Your logo" data-brand-logo>
               <div class="switches">
-                <label class="switch"><span class="switch__text"><strong>Put my logo on the clips</strong><span data-brand-logo-name></span></span><input type="checkbox" name="logo" checked data-track="new-opt-logo"></label>
+                <label class="switch"><span class="switch__text"><strong>Put my logo on the Shorts</strong><span data-brand-logo-name></span></span><input type="checkbox" name="logo" checked data-track="new-opt-logo"></label>
                 <label class="switch" data-brand-memes-row><span class="switch__text"><strong>Use my memes first</strong><span data-brand-memes-count></span></span><input type="checkbox" name="custom_memes" checked data-track="new-opt-custom-memes"></label>
               </div>
             </div>
@@ -173,6 +201,7 @@
       <dl>
         <div><dt>Video length</dt><dd data-sum-length>&ndash;</dd></div>
         <div><dt>Shorts</dt><dd data-sum-clips>3</dd></div>
+        <div><dt>Formats</dt><dd data-sum-formats>9:16</dd></div>
         <div><dt>You have</dt><dd data-sum-balance>&ndash;</dd></div>
       </dl>
       <p class="hint" data-sum-note>Check a link or upload a file to see the cost.</p>

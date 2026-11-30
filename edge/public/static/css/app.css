@@ -265,8 +265,9 @@ h4 {
   font-weight: 400;
 }
 
-ul[role="list"],
-ol[role="list"] {
+/* :where() keeps this reset at zero specificity: written as ol[role="list"] (0,1,1) it beat every single-class rule,
+   and zeroed .steps' padding, so the rule above the numerals sat on them. */
+:where(ul[role="list"], ol[role="list"]) {
   list-style: none;
   padding: 0;
 }
@@ -523,11 +524,14 @@ main:focus {
   background: var(--ink);
 }
 
+/* min-width: 0 down to the email, so when the bar runs short (a long address beside "10 free Shorts" at 1280) the
+   email gives way to its ellipsis first, and Sign out never leaves the window */
 .bar__end {
   display: flex;
   align-items: center;
   gap: 22px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .bar__balance {
@@ -554,11 +558,19 @@ main:focus {
   display: inline-flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
   font-size: 13px;
+}
+
+.bar__balance,
+.bar__new,
+.bar__who .link-btn {
+  flex: none;
 }
 
 .bar__email {
   max-width: 190px;
+  min-width: 4em;
   overflow: hidden;
   color: var(--ink-3);
   text-overflow: ellipsis;
@@ -621,6 +633,23 @@ main:focus {
 @media (max-width: 1279px) {
   .bar__email {
     display: none;
+  }
+}
+
+/* just above the menu's breakpoint the bar has no slack: the names close up a little so the balance ("10 free
+   Shorts"), New job and Sign out stay in the window */
+@media (min-width: 1000px) and (max-width: 1179px) {
+  .bar__nav a {
+    padding: 0 9px;
+  }
+
+  .bar__nav a[aria-current="page"]::after {
+    left: 9px;
+    right: 9px;
+  }
+
+  .bar__end {
+    gap: 16px;
   }
 }
 
@@ -1351,6 +1380,73 @@ input[type="checkbox"].check__box {
   color: var(--ink);
 }
 
+/* a count: the number in display digits between two hairline steps; dimmed while "as many as possible" is on */
+.count {
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  margin-top: 10px;
+  border: 1px solid var(--field);
+  transition: opacity 220ms var(--ease), border-color 220ms var(--ease);
+}
+
+.count:focus-within {
+  border-color: var(--ink);
+}
+
+.count__step {
+  width: 48px;
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: 400 22px / 1 var(--text);
+  cursor: pointer;
+  transition: color 200ms var(--ease), background 200ms var(--ease);
+}
+
+.count__step:hover {
+  color: var(--ink);
+  background: var(--bg-1);
+}
+
+.count__step:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: -1px;
+}
+
+.count__input {
+  width: 4.2ch;
+  min-width: 64px;
+  border: 0;
+  border-inline: 1px solid var(--hair);
+  background: transparent;
+  color: var(--ink);
+  font: 400 30px / 1 var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.count__input::-webkit-inner-spin-button,
+.count__input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.count__input:focus {
+  outline: none;
+}
+
+.count[data-off="true"] {
+  opacity: 0.35;
+}
+
+.count[data-off="true"] .count__step {
+  cursor: default;
+}
+
 /* a choice of a few: words, the chosen one underlined */
 .seg {
   display: flex;
@@ -2002,6 +2098,13 @@ ul.notes {
   text-align: right;
 }
 
+/* a row's small button (36px) is centred on the row's first line of text, not hung 8px below it */
+@media (min-width: 700px) {
+  .table td.actions {
+    padding-block: 8px;
+  }
+}
+
 .table__note {
   display: block;
   margin-top: 4px;
@@ -2557,15 +2660,19 @@ button.reel {
   margin: 0;
 }
 
+/* the deck is a size container: the fan (front card and the two at its sides, about twice a card's width) is held
+   to its column, or in a tall, narrow window it covered the words and the Check it button and ran off the page */
 .deck {
   position: relative;
   width: 100%;
   outline: none;
+  container-type: inline-size;
 }
 
 .deck__stage {
   position: relative;
-  height: min(62svh, 600px);
+  height: min(62svh, 600px); /* for an engine without container units, which drops the next line whole */
+  height: min(62svh, 600px, 98cqw);
   perspective: 1600px;
   touch-action: pan-y;
   -webkit-user-select: none;
@@ -2800,20 +2907,23 @@ button.reel {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px 40px;
   margin-bottom: clamp(40px, 6vw, 80px);
-  padding-top: 28px;
+  padding-top: 32px;
   border-top: 1px solid var(--hair);
 }
 
+/* align-content: start, or a one-line step stretched to the row of a two-line one and its text dropped lower */
 .steps li {
   display: grid;
-  gap: 10px;
+  align-content: start;
+  gap: 14px;
   color: var(--ink-2);
   font-size: 15px;
   line-height: 1.45;
 }
 
+/* line-height 0.8 is the figures' own height, so the gaps above and below are the ones drawn */
 .steps b {
-  font: 400 40px / 1 var(--display);
+  font: 400 40px / 0.8 var(--display);
   color: var(--ink);
 }
 
@@ -2904,11 +3014,15 @@ button.reel {
 @media (max-width: 699px) {
   .steps {
     grid-template-columns: 1fr;
+    gap: 20px;
+    padding-top: 28px;
   }
 
+  /* a column just wider than the widest figure, so the words start the same short way after every one */
   .steps li {
-    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-columns: 22px minmax(0, 1fr);
     align-items: baseline;
+    gap: 14px;
   }
 
   .steps b {
@@ -2970,9 +3084,11 @@ button.reel {
   display: grid;
 }
 
+/* the status gets one width on every row (Done, Failed, Canceled, Rendering: running jobs have a list of their own),
+   so the costs end on one line and the status dots stand in one column */
 .job {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(6rem, auto);
   align-items: center;
   gap: 8px 28px;
   padding: 16px 0;
@@ -3068,6 +3184,11 @@ button.reel {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  justify-self: end;
+}
+
+.job > .badge {
+  justify-self: start;
 }
 
 .job .strip {
@@ -3091,6 +3212,16 @@ button.reel {
 
   .job__cost {
     display: none;
+  }
+
+  /* a phone has room for a title's second line, not for cutting it after two words */
+  .job__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    text-wrap: pretty;
   }
 }
 
@@ -3223,6 +3354,44 @@ button.reel {
 
 .drop .digits {
   font-size: clamp(84px, 11vw, 150px);
+}
+
+/* a file in parts: bytes, speed and time left under the name, a state line, pause and cancel; and, when a reload left
+   one half sent, the line that names it */
+.drop__stats {
+  min-height: 1.4em;
+  margin-top: -10px;
+  color: var(--ink-3);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.drop__note {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.drop__note:empty {
+  display: none;
+}
+
+.drop[data-phase="stalled"] .drop__note {
+  color: var(--error);
+}
+
+.drop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 28px;
+  font-size: 14px;
+}
+
+.drop__resume {
+  max-width: 44ch;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 14px;
 }
 
 /* several links at once */
@@ -4243,6 +4412,20 @@ button.reel {
   margin-top: 28px;
 }
 
+/* a button beside a field is the field's height, so their tops line up as well as their bottoms */
+.delete-form .btn {
+  height: 48px;
+}
+
+.form-row:has(.input--code) .btn {
+  height: 60px;
+}
+
+/* a sentence, then what to do about it (two-factor: "Off. ..." then the button) */
+.lede + .cluster {
+  margin-top: 20px;
+}
+
 .row__head .btn {
   margin-top: 8px;
 }
@@ -4444,6 +4627,18 @@ button.reel {
   color: var(--ink-3);
   font-size: 14px;
   line-height: 1.45;
+}
+
+/* the line under a price list (how payment works) sits clear of the last row's hairline */
+.prices + .hint {
+  margin-top: 16px;
+}
+
+/* a row-shaped section after a price list (billing's promo code) needs no rule of its own: the list ends on one,
+   and a second rule a gap below it read as an empty box */
+.sec.row {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .price[data-current="true"] .price__name::after {
@@ -5302,4 +5497,241 @@ body.auth-body {
   .auth__light {
     display: none;
   }
+}
+
+/* ---- prompt search, formats and the shown score (new job, job page, clip cards) ---------------------- */
+
+.prompt-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.prompt-ideas__chip {
+  padding: 6px 12px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 500 13px / 1.2 var(--text);
+  cursor: pointer;
+  transition: color 200ms var(--ease), border-color 200ms var(--ease);
+}
+
+.prompt-ideas__chip:hover,
+.prompt-ideas__chip:focus-visible {
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+.formats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 559px) {
+  .formats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.format {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--hair);
+  cursor: pointer;
+  transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
+}
+
+.format input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.format__frame {
+  justify-self: start;
+  height: 34px;
+  margin-bottom: 6px;
+  border: 1.5px solid var(--ink-3);
+  transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
+}
+
+.format__frame--9x16 { aspect-ratio: 9 / 16; }
+.format__frame--1x1 { aspect-ratio: 1 / 1; }
+.format__frame--4x5 { aspect-ratio: 4 / 5; }
+.format__frame--16x9 { aspect-ratio: 16 / 9; }
+
+.format__name {
+  color: var(--ink);
+  font: 400 22px / 1 var(--display);
+  font-variant-numeric: lining-nums;
+}
+
+.format__for {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.format:hover {
+  border-color: var(--ink-3);
+}
+
+.format:has(input:checked) {
+  border-color: var(--cap);
+}
+
+.format:has(input:checked) .format__frame {
+  border-color: var(--cap);
+  background: rgba(255, 229, 0, 0.14);
+}
+
+.format:has(input:focus-visible) {
+  outline: 2px solid var(--cap);
+  outline-offset: 2px;
+}
+
+/* the player takes the clip's own shape; a wider clip gets a wider column */
+.cut .player {
+  aspect-ratio: var(--clip-ar, 9 / 16);
+}
+
+@media (min-width: 800px) {
+  .cut[data-aspect="4:5"] {
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  }
+
+  .cut[data-aspect="1:1"] {
+    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+  }
+
+  .cut[data-aspect="16:9"] {
+    grid-template-columns: minmax(0, 32rem) minmax(0, 1fr);
+  }
+}
+
+.formats-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.formats-switch__opt {
+  padding: 6px 11px;
+  border: 1px solid var(--hair);
+  background: rgba(7, 7, 10, 0.6);
+  color: var(--ink-3);
+  font: 500 12px / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: color 200ms var(--ease), border-color 200ms var(--ease);
+}
+
+.formats-switch__opt:hover {
+  color: var(--ink);
+}
+
+.formats-switch__opt[aria-pressed="true"] {
+  border-color: var(--cap);
+  color: var(--ink);
+}
+
+.score {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 22px;
+  padding: 16px 0;
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+}
+
+.score__num {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin: 0;
+}
+
+.score__num b {
+  color: var(--ink);
+  font: 400 60px / 0.86 var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.score__num span {
+  color: var(--ink-3);
+  font: 500 11px / 1 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.score__text {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.score__why {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.score__parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.score__parts div {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 64px;
+}
+
+.score__parts div::after {
+  content: "";
+  grid-column: 1 / -1;
+  height: 2px;
+  width: calc(var(--v, 0) * 1%);
+  background: var(--ink-3);
+}
+
+.score__parts dt {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.score__parts dd {
+  margin: 0;
+  color: var(--ink);
+  font: 500 13px / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.reel__score {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 1;
+  padding: 3px 7px;
+  background: rgba(7, 7, 10, 0.72);
+  color: var(--cap);
+  font: 500 12px / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
 }

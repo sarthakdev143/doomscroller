@@ -23,6 +23,7 @@ from app.config import settings
 from app.transformers.fonts import resolve_font
 
 from .captions import Layout, build_ass, font_family, framed_layout
+from . import canvas as canvases
 from . import metering
 from .edit import BEAT_SECONDS, CARD, EditPlan
 from .faces import face_centre, speaker_position
@@ -154,6 +155,11 @@ class ClipPlan:
     end_fade: float = _END_FADE
     ass_path: str = "clip.ass"
     fonts_dir: str = "fonts"
+    # The canvas (app.clipper.canvas). A framed picture spans its whole width unless ``picture_width`` says less:
+    # a source taller than the canvas sits between side bands, at the canvas's full height.
+    width: int = WIDTH
+    height: int = HEIGHT
+    picture_width: int = 0
 
 
 _STILL_MEME_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
@@ -428,18 +434,48 @@ def _zoom_expression(windows: Sequence[tuple[float, float]]) -> str:
 
 
 def _needs_side_crop(info: MediaInfo) -> bool:
+    """The source is wider than the canvas."""
     if info.width <= 0 or info.height <= 0:
         return False
     ratio = info.width / info.height
-    return ratio > _TARGET_RATIO + _RATIO_TOLERANCE
+    return ratio > canvases.current().ratio + _RATIO_TOLERANCE
+
+
+def _needs_top_crop(info: MediaInfo) -> bool:
+    """The source is taller than the canvas (a phone video on a square or landscape canvas)."""
+    if info.width <= 0 or info.height <= 0:
+        return False
+    return info.width / info.height < canvases.current().ratio - _RATIO_TOLERANCE
+
+
+def _picture_size(info: MediaInfo, crop_bottom: float = 0.0) -> tuple[int, int]:
+    """(width, height) of the centred picture in the framed layout, or (0, 0) when this source fills the canvas.
+
+    A source wider than the canvas spans its width, with bands above and below. One taller than the canvas spans its
+    height between side bands, unless it would cover most of the width anyway (``canvas.PILLARBOX_BELOW``): then it
+    fills, losing a little of its height rather than showing two thin bars."""
+    if settings.clip_layout != "framed":
+        return 0, 0
+    canvas = canvases.current()
+    if _needs_side_crop(info):
+        safe_crop = min(0.9, max(0.0, crop_bottom)) if math.isfinite(crop_bottom) else 0.0
+        return canvas.width, max(2, round(canvas.width * info.height * (1 - safe_crop) / info.width / 2) * 2)
+    if _needs_top_crop(info):
+        width = max(2, round(canvas.height * info.width / info.height / 2) * 2)
+        if width < canvas.width * canvases.PILLARBOX_BELOW:
+            return width, canvas.height
+    return 0, 0
 
 
 def _picture_height(info: MediaInfo, crop_bottom: float = 0.0) -> int:
     """Height of the centred picture, or 0 when this source fills the canvas instead."""
-    if settings.clip_layout != "framed" or not _needs_side_crop(info):
-        return 0
-    safe_crop = min(0.9, max(0.0, crop_bottom)) if math.isfinite(crop_bottom) else 0.0
-    return max(2, round(WIDTH * info.height * (1 - safe_crop) / info.width / 2) * 2)
+    return _picture_size(info, crop_bottom)[1]
+
+
+def _letterboxed(info: MediaInfo) -> bool:
+    """A framed picture spanning the canvas's width: the layout that has bands for text above and below it."""
+    width, height = _picture_size(info)
+    return bool(height) and width >= canvases.current().width
 
 
 def with_end_hold(segments: Sequence[Segment], source_duration: float, stops: Sequence[float] = (),
@@ -578,10 +614,15 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
     raw_speed = edit.speed if edit else 1.0
     speed = raw_speed if math.isfinite(raw_speed) and raw_speed > 0 else 1.0
     safe_crop_bottom = min(0.9, max(0.0, crop_bottom)) if math.isfinite(crop_bottom) else 0.0
-    picture_height = _picture_height(info, safe_crop_bottom)
+    canvas = canvases.current()
+    picture_width, picture_height = _picture_size(info, safe_crop_bottom)
+    # Between side bands the picture has no spare width to move in on anyone, and nothing was cut from its bottom.
+    pillarbox = bool(picture_height) and picture_width < canvas.width
+    if pillarbox:
+        safe_crop_bottom = 0.0
     side_crop = _needs_side_crop(info) and not picture_height
-    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else WIDTH
-    crop_width = max(2, int(info.height * _TARGET_RATIO) // 2 * 2) if side_crop else even_w
+    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else canvas.width
+    crop_width = max(2, int(info.height * canvas.ratio) // 2 * 2) if side_crop else even_w
     use_blur = (side_crop and moment.kind == "visual" and not faces
                 and signals.centre_spread(moment.start, moment.end) > _WIDE_SPREAD)
     pieces = (_crop_pieces(moment, segments, signals, info, crop_width, exact_cuts, faces, speed)
@@ -592,8 +633,11 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         shake = _edit_shake(edit)
     else:
         zoom, shake = _zoom_expression(_zoom_windows(moment, segments, signals)), "0"
-    focus = focus if picture_height else ()
-    if focus:
+    # A landscape canvas showing the whole of a source its own shape keeps the edit's own zooms, and they lean
+    # toward whoever is talking: the same speaker focus a framed picture gets, without its standing 1.35x.
+    whole_frame = (canvas.landscape and not picture_height and not side_crop and not _needs_top_crop(info))
+    focus = focus if ((picture_height and not pillarbox) or whole_frame) else ()
+    if focus and picture_height:
         zoom = f"{_FOCUS_ZOOM:g}+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
     elif picture_height:
         zoom = f"1+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
@@ -617,35 +661,75 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         focus_x_expr=_piecewise([(t, round(x, 3)) for t, x, _y in focus]) if focus else "",
         focus_y_expr=_piecewise([(t, round(y, 3)) for t, _x, y in focus]) if focus else "",
         end_fade=end_fade,
+        width=canvas.width,
+        height=canvas.height,
+        picture_width=picture_width if pillarbox else 0,
     )
 
 
 def _framing(plan: ClipPlan, info: MediaInfo) -> str:
     """Filters taking [cut] to a full canvas [canvas], or to [backdrop] and [picture] when framed."""
+    width, height = plan.width, plan.height
     if plan.picture_height:
         blur = f",boxblur={settings.clip_backdrop_blur}:1" if settings.clip_backdrop_blur > 0 else ""
         return (f"[cut]split=2[backsrc][picsrc];"
                 # The backdrop leaves out the bottom of the frame, where a source's own captions sit: blown
                 # up behind the picture they would show every word a second time, huge and blurred.
                 f"[backsrc]crop=iw:ih*{_BACKDROP_KEEP:g}:0:ih*{_BACKDROP_TOP:g},"
-                f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=fast_bilinear,"
-                f"crop={WIDTH}:{HEIGHT},{_BACKDROP_LOOK}{blur},setsar=1[backdrop];"
+                f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=fast_bilinear,"
+                f"crop={width}:{height},{_BACKDROP_LOOK}{blur},setsar=1[backdrop];"
                 + (f"[picsrc]crop=iw:trunc(ih*{1 - plan.picture_crop_bottom:g}/2)*2:0:0," if plan.picture_crop_bottom
                    else "[picsrc]")
-                + f"scale={WIDTH}:{plan.picture_height}:flags=lanczos,setsar=1[picture]")
+                + f"scale={plan.picture_width or width}:{plan.picture_height}:flags=lanczos,setsar=1[picture]")
     if plan.use_blur_fill:
         return (f"[cut]split=2[bgsrc][fgsrc];"
-                f"[bgsrc]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
-                f"crop={WIDTH}:{HEIGHT},boxblur=25:2[bg];"
-                f"[fgsrc]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
+                f"[bgsrc]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},boxblur=25:2[bg];"
+                f"[fgsrc]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
                 f"[bg][fg]overlay=(W-w)/2:(H-h)/2[canvas]")
-    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else WIDTH
-    even_h = max(2, int(info.height) // 2 * 2) if info.height > 0 else HEIGHT
+    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else width
+    even_h = max(2, int(info.height) // 2 * 2) if info.height > 0 else height
     if plan.crop_width < even_w:
         return (f"[cut]crop={plan.crop_width}:{even_h}:x='{plan.crop_x_expr}':y=0,"
-                f"scale={WIDTH}:{HEIGHT}:flags=lanczos,setsar=1[canvas]")
-    return (f"[cut]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={WIDTH}:{HEIGHT},setsar=1[canvas]")
+                f"scale={width}:{height}:flags=lanczos,setsar=1[canvas]")
+    if _deep_top_crop(info, width, height):
+        # A tall source on a square or wide canvas keeps its upper part, where a face sits in vertical footage;
+        # a centred cut through a phone video lands on the speaker's chin.
+        return (f"[cut]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={width}:{height}:(iw-ow)/2:(ih-oh)*{_TALL_ANCHOR:g},setsar=1[canvas]")
+    return (f"[cut]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={width}:{height},setsar=1[canvas]")
+
+
+# A fill crop that throws away more than this share of a tall source's height keeps its upper part instead of the
+# middle, cut this far down the spare height.
+_DEEP_CROP_SHARE = 0.25
+_TALL_ANCHOR = 0.3
+
+
+def _deep_top_crop(info: MediaInfo, width: int, height: int) -> bool:
+    if info.width <= 0 or info.height <= 0:
+        return False
+    scaled_height = width * info.height / info.width
+    return scaled_height > height and (scaled_height - height) / scaled_height > _DEEP_CROP_SHARE
+
+
+def _text_layout(plan: ClipPlan) -> Layout:
+    """Where the ASS text goes on this plan's canvas: in the bands of a picture framed across it, else over it all."""
+    canvas = _plan_canvas(plan)
+    letterbox = bool(plan.picture_height) and (plan.picture_width or plan.width) >= plan.width
+    if not letterbox:
+        return canvas.text_layout()
+    top = (plan.height - plan.picture_height) // 2
+    return canvas.text_layout(top, top + plan.picture_height, framed=True)
+
+
+def _plan_canvas(plan: ClipPlan) -> canvases.Canvas:
+    """The canvas a plan was made for (its own size decides, not whatever the settings say now)."""
+    for candidate in canvases.CANVASES.values():
+        if (candidate.width, candidate.height) == (plan.width, plan.height):
+            return candidate
+    return canvases.current()
 
 
 def _crop_offset(focus_expr: str, size: int, zoom: str, room: str, anchor: str) -> str:
@@ -695,33 +779,37 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
     # crop only clamps against the first frame's size, which is wrong as the zoom changes,
     # so the position must stay inside this frame's real margins. A shake past them
     # reads outside the image, and ffmpeg crashes.
-    height = max(2, plan.picture_height // 2 * 2) if plan.picture_height else HEIGHT
-    room_x = f"(2*trunc({WIDTH // 2}*({zoom}))-{WIDTH})"
+    canvas = _plan_canvas(plan)
+    pic_w = (plan.picture_width or plan.width) if plan.picture_height else plan.width
+    height = max(2, plan.picture_height // 2 * 2) if plan.picture_height else plan.height
+    room_x = f"(2*trunc({pic_w // 2}*({zoom}))-{pic_w})"
     room_y = f"(2*trunc({height // 2}*({zoom}))-{height})"
     chain = (f"{'[picture]' if plan.picture_height else '[canvas]'}"
-             f"scale=w='2*trunc({WIDTH // 2}*({zoom}))':h='2*trunc({height // 2}*({zoom}))':eval=frame,"
-             f"crop={WIDTH}:{height}:x='clip({_crop_offset(plan.focus_x_expr, WIDTH, zoom, room_x, '0.5')}+({shake}),0,{room_x})':"
+             f"scale=w='2*trunc({pic_w // 2}*({zoom}))':h='2*trunc({height // 2}*({zoom}))':eval=frame,"
+             f"crop={pic_w}:{height}:x='clip({_crop_offset(plan.focus_x_expr, pic_w, zoom, room_x, '0.5')}+({shake}),0,{room_x})':"
              f"y='clip({_crop_offset(plan.focus_y_expr, height, zoom, room_y, f'{plan.anchor_y:g}')}+({shake}),0,{room_y})',setsar=1")
     # Cutaways replace the picture only, so a framed clip keeps its shape through them.
     # They go under the graphics, so captions stay on top.
     first_input = 3 if plan.has_sfx else 2
-    top = (HEIGHT - height) // 2
+    top = (plan.height - height) // 2
+    left = (plan.width - pic_w) // 2
+    letterbox = bool(plan.picture_height) and pic_w >= plan.width
     for index, (start, seconds, _path, _offset) in enumerate(plan.broll):
-        parts.append(f"[{first_input + index}:v]scale={WIDTH}:{height}:force_original_aspect_ratio=increase,"
-                     f"crop={WIDTH}:{height},setsar=1,fps={FPS},setpts=PTS-STARTPTS+{start:.3f}/TB[broll{index}]")
+        parts.append(f"[{first_input + index}:v]scale={pic_w}:{height}:force_original_aspect_ratio=increase,"
+                     f"crop={pic_w}:{height},setsar=1,fps={FPS},setpts=PTS-STARTPTS+{start:.3f}/TB[broll{index}]")
         parts.append(chain + f"[under{index}]")
         parts.append(f"[under{index}][broll{index}]overlay=eof_action=pass:repeatlast=0:"
                      f"enable='between(t,{start - _HALF_FRAME:.3f},{start + seconds - _HALF_FRAME:.3f})'[over{index}]")
         chain = f"[over{index}]null"
     if plan.picture_height:
         parts.append(chain + "[framed]")
-        chain = f"[backdrop][framed]overlay=x=0:y={top}"
+        chain = f"[backdrop][framed]overlay=x={left}:y={top}"
     # Memes pop in from the right on the canvas, under captions. In the framed layout they sit in the
     # band above the picture, so they never cover the speaker's face; on a full canvas, under the brand.
     meme_base = first_input + len(plan.broll)
-    meme_y = f"'max(120,{top - _MEME_BAND_GAP}-h)'" if plan.picture_height else str(_MEME_FILL_Y)
+    meme_y = canvas.meme_y(top, letterbox, _MEME_BAND_GAP)
     for index, (start, seconds, _path, _sound) in enumerate(plan.memes):
-        parts.append(f"[{meme_base + index}:v]scale={_MEME_WIDTH}:-2:flags=lanczos,setsar=1,fps={FPS},"
+        parts.append(f"[{meme_base + index}:v]scale={canvas.meme_width}:-2:flags=lanczos,setsar=1,fps={FPS},"
                      f"setpts=PTS-STARTPTS+{start:.3f}/TB[meme{index}]")
         parts.append(chain + f"[munder{index}]")
         # A logo in the top-right corner owns that slot, so memes slide in on the left instead.
@@ -733,18 +821,20 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
         chain = f"[mover{index}]null"
     if plan.logo:
         logo_input = meme_base + len(plan.memes) + (1 if plan.music else 0)
-        brand_y = max(160, top - 48) if plan.picture_height else 175
+        brand_y = canvas.brand_y(top, letterbox)
         scale = plan.logo_scale if math.isfinite(plan.logo_scale) and plan.logo_scale > 0 else 0.0
-        box_w = max(2, int(round(WIDTH * scale)) // 2 * 2) if scale else _LOGO_BOX[0]
+        # A scaled logo is a share of the canvas's short side: 1080 px on every canvas.
+        box_w = max(2, int(round(canvas.short_side * scale)) // 2 * 2) if scale else _LOGO_BOX[0]
         box_h = max(2, int(round(box_w * 0.5)) // 2 * 2) if scale else _LOGO_BOX[1]
         parts.append(f"[{logo_input}:v]scale={box_w}:{box_h}:force_original_aspect_ratio=decrease:"
                      f"flags=lanczos,format=rgba,setsar=1[logo]")
         parts.append(chain + "[unlogo]")
         position = plan.logo_position if plan.logo_position in LOGO_POSITIONS else "center"
-        bottom = top + height - _LOGO_PICTURE_INSET if plan.picture_height else _LOGO_FILL_BOTTOM_Y
-        x = {"top-left": str(_LOGO_MARGIN_X), "bottom-left": str(_LOGO_MARGIN_X),
-             "top-right": f"W-w-{_LOGO_MARGIN_X}", "bottom-right": f"W-w-{_LOGO_BUTTONS_MARGIN_X}"}.get(position, "(W-w)/2")
-        y = {"top-left": str(_LOGO_TOP_Y), "top-right": str(_LOGO_TOP_Y),
+        bottom = canvas.logo_bottom_y(top + height if letterbox else None, _LOGO_PICTURE_INSET)
+        margin_x, right_bottom_x = canvas.logo_margin_x, canvas.logo_right_bottom_margin_x
+        x = {"top-left": str(margin_x), "bottom-left": str(margin_x),
+             "top-right": f"W-w-{margin_x}", "bottom-right": f"W-w-{right_bottom_x}"}.get(position, "(W-w)/2")
+        y = {"top-left": str(canvas.logo_top_y), "top-right": str(canvas.logo_top_y),
              "bottom-left": f"{bottom}-h", "bottom-right": f"{bottom}-h"}.get(position, f"{brand_y}-h/2")
         chain = f"[unlogo][logo]overlay=x={x}:y={y}:shortest=0:eof_action=repeat"
     if plan.has_graphics:
@@ -1030,7 +1120,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     stops = [] if loop_clean else hold_stops(os.path.abspath(source), cut, words, hold_floor)
     if not loop_clean:
         segments = with_end_hold(segments, info.duration, stops, hold_floor)
-    crop_bottom = _CAPTION_BAND if source_captioned and _picture_height(info) else 0.0
+    crop_bottom = _CAPTION_BAND if source_captioned and _letterboxed(info) else 0.0
     if not captions or (source_captioned and not crop_bottom):
         clip_words = []
     brand = settings.brand_name if brand is None else brand
@@ -1052,7 +1142,12 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
             if centre is not None:
                 faces[first] = centre
     focus: list[tuple[float, float, float]] = []
-    if _picture_height(info) and moment.kind == "speech":
+    # Framed across the canvas, or the whole frame of a source shaped like a landscape canvas: plan_clip decides
+    # how far the picture moves in, this finds who to move toward.
+    canvas = canvases.current()
+    whole_frame = (canvas.landscape and edit is not None and not _picture_height(info)
+                   and not _needs_side_crop(info) and not _needs_top_crop(info))
+    if (_letterboxed(info) or whole_frame) and moment.kind == "speech":
         focus = speaker_pieces(os.path.abspath(source), info, signals, moment, segments, edit,
                                edit.speed if edit else 1.0)
         # Face heights were measured on the whole frame; the picture may have lost its bottom band.
@@ -1100,7 +1195,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
                     handle.write(build_ass(
                         clip_words, moment.hook, plan.duration, font_family(font), font, beats,
                         creator=creator, brand=brand,
-                        layout=framed_layout(plan.picture_height) if plan.picture_height else Layout(),
+                        layout=_text_layout(plan),
                         summary_cues=summary_cues, watermark=watermark, logo=bool(logo),
                         caption_style=settings.clip_caption_style,
                     ))
@@ -1115,7 +1210,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
             # The bar needs an end: an endless source keeps ffmpeg running forever if
             # the moment turns out to have no frames.
             args = [*_seek_args(seek), "-i", os.path.abspath(source),
-                    "-f", "lavfi", "-i", f"color=c=0xFFE500:s={WIDTH}x10:r={FPS}:d={plan.duration + 1:.3f}",
+                    "-f", "lavfi", "-i", f"color=c=0xFFE500:s={plan.width}x10:r={FPS}:d={plan.duration + 1:.3f}",
                     *(["-i", "sfx.wav"] if plan.has_sfx else []),
                     *[item for start, seconds, path, offset in plan.broll
                       for item in ("-ss", f"{offset:.3f}", "-t", f"{seconds + 0.2:.3f}", "-i", os.path.abspath(path))],

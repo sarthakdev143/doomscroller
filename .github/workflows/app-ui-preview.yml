@@ -1,6 +1,9 @@
-# Screenshots of every signed-in, sign-in and admin screen of the SaaS app, for design review: desktop (1440x900)
-# and phone (390x844), at the fold and as full pages, plus report.json (console errors, failed requests, sideways
-# overflow) and a few seconds of video of the screens that move (*.webm).
+# Screenshots of every signed-in, sign-in and admin screen of the SaaS app, and of the website pages it renders
+# (pricing, legal), for design review: desktop (1440x900), phone (390x844) and laptop windows from 1000 to 1366 wide
+# (scripts/app_preview/capture.py), at the fold and as full pages, plus report.json (console errors, failed requests,
+# layout faults) and a few seconds of video of the screens that move (*.webm). The windows run as three parallel
+# groups; each uploads its own artifact (app-ui-shots, app-ui-shots-laptop-a, app-ui-shots-laptop-b). A layout fault
+# (text or a control past the window's edge or cut by its box, the page wider than the window) fails the group.
 #
 # Nothing here is deployed and no customer work runs: the app starts on a scratch SQLite database seeded by
 # scripts/app_preview/seed.py with the mock engine, whose clips are the three committed Shorts
@@ -16,6 +19,13 @@ on:
       - "saas/web/templates/auth/**"
       - "saas/web/templates/base.html"
       - "saas/web/templates/partials/**"
+      - "saas/web/templates/pricing.html"
+      - "saas/web/templates/legal/**"
+      - "saas/web/static/css/tokens.css"
+      - "saas/web/static/css/base.css"
+      - "saas/web/static/css/components.css"
+      - "saas/web/static/css/pages.css"
+      - "saas/web/static/css/legal-d.css"
       - "saas/web/static/css/app.css"
       - "saas/web/static/css/editor.css"
       - "saas/web/static/css/caption-styles.css"
@@ -40,6 +50,22 @@ jobs:
   shoot:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: main
+            windows: desktop,phone
+            record: "--record"
+            artifact: app-ui-shots
+          - group: laptop-a
+            windows: w1000,w1024s,w1024t
+            record: ""
+            artifact: app-ui-shots-laptop-a
+          - group: laptop-b
+            windows: w1229,w1280,w1366
+            record: ""
+            artifact: app-ui-shots-laptop-b
     env:
       DOOMSCROLLER_ENV_FILE: ""
       SAAS_ENV_FILE: ""
@@ -84,11 +110,12 @@ jobs:
           for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8765/login && break; sleep 1; done
           curl -fsS http://127.0.0.1:8765/api/billing/catalog -b "sid=$(python -c "import json,os;print(json.load(open(os.environ['RUNNER_TEMP']+'/out/seed.json'))['cookies']['main'])")" \
             | python -c "import json,sys; c=json.load(sys.stdin); print('catalog', c.get('currency'), len(c.get('packs',[])), 'packs', len(c.get('plans',[])), 'plans')"
-          python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed "$RUNNER_TEMP/out/seed.json" --out app-shots --record
+          python scripts/app_preview/capture.py --base http://127.0.0.1:8765 --seed "$RUNNER_TEMP/out/seed.json" --out app-shots \
+            --only "${{ matrix.windows }}" ${{ matrix.record }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: app-ui-shots
+          name: ${{ matrix.artifact }}
           path: app-shots
           retention-days: 14

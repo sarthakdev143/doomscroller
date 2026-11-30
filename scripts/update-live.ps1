@@ -16,6 +16,14 @@ git -C $Live merge --ff-only origin/worktree-saas-launch
 if ($LASTEXITCODE -ne 0) { throw "Could not fast-forward the live folder. Nothing was changed." }
 git -C $Live log --oneline -1
 
+Write-Host "`n[backup] Database snapshot before anything changes" -ForegroundColor Cyan
+# New code may add columns at startup (saas/db.py); a snapshot first makes any update reversible.
+Push-Location $Live
+$env:DOOMSCROLLER_ENV_FILE = ""
+& (Join-Path $Live ".venv-saas\Scripts\python.exe") scripts\saas_manage.py backup --keep 10
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "The database backup failed, so nothing was updated." }
+Pop-Location
+
 Write-Host "`n[2/4] Stopping the app" -ForegroundColor Cyan
 & powershell -NoProfile -ExecutionPolicy Bypass -File $Auto stop
 

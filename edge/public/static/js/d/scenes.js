@@ -17,7 +17,7 @@
 // The page's layout is measured only when it changes (main.js calls layout()); a frame only reads the scroll position
 // it is given and writes transforms and opacities.
 //
-// The optional screens (the publish package and five questions, d.html's d_plus) live in plus.js, loaded only when
+// The optional screens (the publish package and six questions, d.html's d_plus) live in plus.js, loaded only when
 // they are on the page; this file calls it from layout, update and calm.
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -69,9 +69,11 @@ export function corners(pts) {
 export function quote(minutes, p) {
   const n = p.multiplier;
   const per = p.short_seconds;
-  // the most Shorts whose finished minutes, rounded up as billing rounds them, cost no more than the source
+  // the most Shorts whose finished minutes, rounded up as billing rounds them, cost no more than the source; there is
+  // no cap per job, and Shorts never overlap, so they can't run longer, together, than the video itself
+  const most = Math.max(1, Math.floor((minutes * 60) / per));
   let shorts = 1;
-  for (let k = 1; k <= p.max_clips; k++) if (n <= 0 || n * Math.ceil((k * per) / 60) <= minutes) shorts = k;
+  for (let k = 1; k <= most; k++) if (n <= 0 || n * Math.ceil((k * per) / 60) <= minutes) shorts = k;
   const credits = Math.max(minutes, n * Math.ceil((shorts * per) / 60));
   const amount = (credits * p.per_credit_minor) / 100;
   return { minutes, shorts, credits, amount };
@@ -150,7 +152,7 @@ export class Scenes {
     this.observe();
     this.plus = null;
     if (document.querySelector("[data-d-plus]")) {
-      import("./plus.js?v=431838866b")
+      import("./plus.js?v=fe98e0d89a")
         .then(({ Plus }) => {
           this.plus = new Plus(this, { nextWindows });
           this.plus.measure();
@@ -365,9 +367,8 @@ export class Scenes {
     const p = JSON.parse(box.dataset.price);
     let amount;
     let shorts;
-    let capped = false;
     if (row) {
-      [, shorts, , amount, capped] = row;
+      [, shorts, , amount] = row;
     } else {
       const qt = quote(minutes, p);
       const fmt = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -379,8 +380,6 @@ export class Scenes {
     box.querySelector("[data-d-minutes]").textContent = String(minutes);
     const unit = box.querySelector("[data-d-unit]");
     if (unit) unit.textContent = minutes === 1 ? "minute" : "minutes";
-    const cap = box.querySelector("[data-d-cap]");
-    if (cap) cap.hidden = !capped;
     range.style.setProperty("--d-fill", `${((minutes - 1) / (p.max_minutes - 1)) * 100}%`);
     range.setAttribute("aria-valuetext", `${minutes} ${minutes === 1 ? "minute" : "minutes"}: ${amount}, up to ${shorts} Shorts`);
   }

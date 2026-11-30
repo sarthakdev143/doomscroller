@@ -160,7 +160,7 @@ def test_a_runner_on_older_code_refuses_rather_than_drawing_the_wrong_look(tmp_p
 
 def test_a_job_requires_only_its_own_look_and_hindi_timing_when_it_may_be_hindi():
     from app.clipper import standalone
-    from saas.render.dispatcher import required
+    from saas.render.dispatcher import needed_capabilities as required
 
     caps = {**standalone.capabilities(), "sarvam": True, "sarvam_word_timing": True}
     karaoke = required(caps, {"caption_style": "karaoke", "language": "auto"})
@@ -170,4 +170,4 @@ def test_a_job_requires_only_its_own_look_and_hindi_timing_when_it_may_be_hindi(
     assert not any(k.startswith("caption_style_") for k in plain), "bold is drawn alike by every runner"
     assert "sarvam_word_timing" not in plain and plain["sarvam"] is True
     assert not any(k.startswith("caption_style_") for k in required(caps, {"caption_style": "pop", "captions": False}))
-    assert required(None, None) == {}
+    assert not any(required(None, None).values()), "nothing is asked of a runner for a job that asks nothing"
