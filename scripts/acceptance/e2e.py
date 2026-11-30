@@ -40,9 +40,10 @@ sys.path.insert(0, str(ROOT))
 
 PORT = int(os.environ.get("ACCEPT_PORT", "8700"))
 BASE = f"http://127.0.0.1:{PORT}"
-# vimeo.com/<id> page links need a signed-in yt-dlp client since 2026 (they fail on the owner's machine too); the
-# player URL of an embeddable public video still resolves without one. The page link stays in the list as the probe.
-DEFAULT_LINKS = ["https://player.vimeo.com/video/76979871", "https://vimeo.com/76979871"]
+# A Vimeo page link, which the app now fetches as its player URL (app.clipper.netguard.fetchable_url): 22439234 is
+# public, embeddable and not DRM-protected. 76979871 is DRM-only on every format, so its estimate must be refused
+# (source_protected) rather than its job failing mid-download; it is tried only if the first one is unavailable.
+DEFAULT_LINKS = ["https://vimeo.com/22439234", "https://vimeo.com/76979871"]
 
 
 def configure_env(run: Path, engine: str) -> dict:

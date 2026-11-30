@@ -24,8 +24,12 @@ A configured proxy (``--proxy``, or the ``allow`` argument) is let through, and 
 request goes: the guard can only see the connection to the proxy. Do not point a customer fetch at a proxy that
 can reach the LAN.
 
-Stdlib only at import time and nothing from app.config, so the SaaS web process can run it as a subprocess
-without loading the owner's settings. yt_dlp is imported lazily.
+It also holds the one rewrite of a link into the form yt-dlp can fetch (:func:`fetchable_url`: a Vimeo page link
+becomes its player URL), so the estimate and the download fetch the same thing.
+
+Stdlib only at import time and nothing from app.config, so the SaaS web process can run it as a subprocess, and
+import it (saas/jobs/probe.py uses :func:`fetchable_url`), without loading the owner's settings. yt_dlp is imported
+lazily.
 """
 from __future__ import annotations
 
@@ -36,7 +40,7 @@ import sys
 import threading
 from contextlib import contextmanager
 from typing import Iterable, Iterator, Optional, Sequence
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
@@ -235,6 +239,75 @@ def extractors_for(url: str) -> list[str]:
     modules = platform_modules(url)
     names = extractor_names(modules) if modules else []
     return names or list(FALLBACK_EXTRACTORS)
+
+
+# ---- the form of a link that yt-dlp can fetch -----------------------------------------------------
+
+# Since 2026 yt-dlp reads a vimeo.com/<id> page through Vimeo's web API, which refuses anyone not signed in ("the
+# web client only works when logged-in"). The player page, player.vimeo.com/video/<id>, still plays an embeddable
+# public video to anyone. Its unlisted hash has to travel as ?h=: yt-dlp sends a /<id>/<hash> path to the same
+# signed-in API.
+_VIMEO_PAGE_HOSTS = ("vimeo.com", "www.vimeo.com")
+_VIMEO_ID = r"(?P<id>[0-9]{1,15})"
+_VIMEO_PATH_HASH = r"(?:/(?P<hash>[0-9a-fA-F]{10}))?/?"
+_VIMEO_VIDEO_PAGES = tuple(re.compile(form + _VIMEO_PATH_HASH) for form in (
+    rf"/{_VIMEO_ID}",
+    rf"/channels/[^/]+/{_VIMEO_ID}",
+    rf"/groups/[^/]+/videos/{_VIMEO_ID}",
+    rf"/(?:album|showcase)/[^/]+/video/{_VIMEO_ID}",
+))
+_VIMEO_PLAYER = re.compile(rf"/video/{_VIMEO_ID}{_VIMEO_PATH_HASH}")
+_VIMEO_HASH = re.compile(r"[0-9a-fA-F]{10}")
+
+
+def fetchable_url(url: str) -> str:
+    """The link yt-dlp should fetch for ``url``: a Vimeo video page becomes its player URL, anything else is as given.
+
+    The result is rebuilt from fixed text plus the parsed digits and hex hash, never from the input's own text, so
+    it is a ``https://player.vimeo.com/video/<digits>[?h=<hex>]`` or the untouched input. A link with credentials, a
+    port or any other host is left alone (and refused as before by whatever validates it); so is a Vimeo page that
+    is not one video (a user, a bare channel or showcase), which then fails as it did.
+    """
+    try:
+        parts = urlsplit(url)
+    except (TypeError, ValueError):
+        return url
+    if parts.scheme.lower() not in ("http", "https"):
+        return url
+    host = parts.netloc.lower().rstrip(".")  # the whole netloc: userinfo or a port means no match
+    if host in _VIMEO_PAGE_HOSTS:
+        match = next((m for m in (form.fullmatch(parts.path) for form in _VIMEO_VIDEO_PAGES) if m), None)
+    elif host == "player.vimeo.com":
+        match = _VIMEO_PLAYER.fullmatch(parts.path)
+        if match and not match.group("hash"):
+            return url  # already the form that works
+    else:
+        return url
+    if match is None:
+        return url
+    unlisted = match.group("hash") or next(
+        (v for k, v in parse_qsl(parts.query, keep_blank_values=True) if k == "h" and _VIMEO_HASH.fullmatch(v)), "")
+    player = f"https://player.vimeo.com/video/{int(match.group('id'))}"
+    return f"{player}?h={unlisted.lower()}" if unlisted else player
+
+
+def is_vimeo(url: str) -> bool:
+    """True for a link on vimeo.com or one of its subdomains."""
+    try:
+        host = (urlsplit(str(url)).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host == "vimeo.com" or host.endswith(".vimeo.com")
+
+
+def needs_format_check(url: str) -> bool:
+    """True when yt-dlp must test the format it picks before trusting it (yt-dlp's ``check_formats="selected"``).
+
+    Vimeo: its HLS master playlist does not declare the FairPlay DRM that each variant's own playlist carries, so
+    yt-dlp marks those formats playable, picks one, and only finds the DRM when the download starts ("This format
+    is DRM protected"). A test of the picked format fails on that playlist and yt-dlp falls back to the next one;
+    when none is left, the result has no format and ``_has_drm`` set."""
+    return is_vimeo(url)
 
 
 # ---- the guarded yt-dlp CLI -----------------------------------------------------------------------
