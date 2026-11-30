@@ -14,6 +14,12 @@ original video or the network:
 desired edit, always applied to the ORIGINAL manifest (it is not cumulative, and a re-render writes no new
 manifest). It never searches or downloads anything: memes come only from the manifest or the customer's own
 files. The same manifest and spec give the same render, and the work is metered like a clip job.
+
+Editing by transcript: the excerpt reaches a few whole sentences past the cut on either side, and the manifest keeps
+every word in it (``words``, numbered from 0) with its sentences. A spec's ``cut`` names the words the clip keeps, as
+ranges of those numbers, so a customer can delete words or sentences, take back what the first edit dropped, and add
+the sentence before or after. The cut is rebuilt exactly as the pipeline cuts speech (``timeline.edit_segments``:
+boundaries on word edges, on the 30 fps grid), and every spec time (trim, memes) is on the timeline of the spec's cut.
 """
 from __future__ import annotations
 
@@ -41,13 +47,31 @@ from .moments import Moment
 from .render import LOGO_POSITIONS, NO_SOUND, ClipPlan
 from .sfx import IMPACT, POP, WHOOSH
 from .signals import Signals
-from .timeline import Segment, on_grid, source_time
+from .timeline import (LEAD_IN_SEC, TAIL_SEC, Segment, detect_silences, edit_segments, on_grid, source_time,
+                       total_duration)
 from .transcribe import Word
 
 log = logging.getLogger(__name__)
 
 MANIFEST_VERSION = 1
 EXCERPT_PAD_SEC = 2.0
+# The excerpt keeps this many whole sentences either side of the cut (none reaching further than CONTEXT_MAX_SEC from
+# it), so an edit can add the sentence before or after. Older bundles keep only EXCERPT_PAD_SEC.
+CONTEXT_SENTENCES = 2
+CONTEXT_MAX_SEC = 15.0
+# The longest a cut may play, in output seconds, whatever the job's own limit (clip_to_directory caps it at 90 too).
+MAX_CUT_SEC = 90.0
+# An ending sting may hold the last frame a moment past the limit (saas.jobs.budget.TOLERANCE_S).
+CUT_TOLERANCE_SEC = 2.0
+MAX_CUT_RANGES = 400
+# How long the render runs a clip on past its last word (render._END_HOLD), for a cut whose ending changed.
+END_HOLD_SEC = 0.45
+# Overlays anchored on words: kept with them only while the cut still plays that moment. A reaction (and its meme)
+# is anchored at the end of its punchline, which may sit just past the kept word in the pause after it.
+_ANCHOR_BEFORE, _ANCHOR_AFTER, _REACTION_AFTER = 0.05, 0.15, 0.6
+# A phrase-timed edge (Hindi without word timing) moves into a pause this close to it, so it never clips a syllable.
+_PHRASE_SNAP_SEC = 0.8
+_PHRASE_PAUSE_KEEP = 0.15
 _KIND_SOUNDS = (IMPACT, POP, WHOOSH, NO_SOUND)
 # Settings the render reads, kept so a later re-render looks like the first one.
 _RENDER_SETTINGS = ("clip_backdrop_blur", "clip_caption_style", "clip_layout", "clip_loop_ending", "clip_music_db",
@@ -65,6 +89,7 @@ MUSIC_DB_RANGE = (-30.0, -6.0)
 # The names saas/jobs/editor.py's mirror test reads.
 _MEME_SEC_RANGE, _LOGO_SCALE_RANGE, _MUSIC_DB_RANGE = MEME_SEC_RANGE, LOGO_SCALE_RANGE, MUSIC_DB_RANGE
 _SPEC_SHAPE = {
+    "cut": {"keep"},
     "trim": {"start_s", "end_s"},
     "captions": {"enabled", "edits", "style"},
     "hook": {"enabled", "text"},
@@ -124,6 +149,34 @@ def _signals_doc(signals: object, lo: int, hi: float) -> Optional[dict]:
         return None
 
 
+def _sentences(words: Sequence[Word], punctuated: Optional[bool] = None) -> list:
+    from .moments import build_sentences
+
+    try:
+        return build_sentences(list(words), punctuated=punctuated)
+    except (AttributeError, TypeError, ValueError, IndexError):
+        return []
+
+
+def context_bounds(words: Sequence[Word], first: float, last: float) -> tuple[float, float]:
+    """Where the excerpt's words should reach so a cut of [first, last] can take in whole sentences around it: up to
+    :data:`CONTEXT_SENTENCES` that start before the cut (one the cut begins inside counts, so the clip can take back
+    its own opening) and as many that end after it, none reaching more than :data:`CONTEXT_MAX_SEC` from the cut."""
+    sentences = _sentences(words)
+    lo, hi = first, last
+    before = sorted((s for s in sentences if s.start < first - 0.05), key=lambda s: s.start, reverse=True)
+    for s in before[:CONTEXT_SENTENCES]:
+        if s.start < first - CONTEXT_MAX_SEC:
+            break
+        lo = min(lo, s.start)
+    after = sorted((s for s in sentences if s.end > last + 0.05), key=lambda s: s.end)
+    for s in after[:CONTEXT_SENTENCES]:
+        if s.end > last + CONTEXT_MAX_SEC:
+            break
+        hi = max(hi, s.end)
+    return lo, hi
+
+
 def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: object, moment: Moment,
                  edit: Optional[EditPlan], plan: ClipPlan, words: Sequence[Word], language: str, timed: bool,
                  burned_in: bool, captions: bool, track: Optional[str], sting: Optional[str], brand: str,
@@ -143,9 +196,11 @@ def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: ob
     view = replace(edit, segments=cut, speed=speed) if edit else EditPlan(words=[], segments=cut, speed=1.0)
     first, last = min([start] + [s for s, _ in cut]), max([end] + [e for _, e in cut])
     duration = info.duration if math.isfinite(info.duration) and info.duration > 0 else last + EXCERPT_PAD_SEC
+    # Whole sentences around a speech cut, so an edit can add the one before or after it.
+    reach_lo, reach_hi = context_bounds(words, first, last) if (words and edit is not None) else (first, last)
     # A whole second, so the cut stays on the frame grid and the per-second signals slice cleanly.
-    lo = max(0, int(math.floor(first - EXCERPT_PAD_SEC)))
-    hi = min(duration, last + EXCERPT_PAD_SEC)
+    lo = max(0, int(math.floor(reach_lo - EXCERPT_PAD_SEC)))
+    hi = min(duration, reach_hi + EXCERPT_PAD_SEC)
     excerpt = base / f"{stem}_source.mp4"
     with metering.timed("render", stage="excerpt", output_seconds=0.0):
         run_ffmpeg(["-ss", f"{lo}", "-i", str(src_path), "-t", f"{hi - lo:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
@@ -218,6 +273,11 @@ def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: ob
             "memes": meme_docs,
         }
     kept_words = [w for w in words if lo <= w.start and w.end <= hi]
+    from .moments import is_punctuated
+
+    # The excerpt's sentences, judged on the whole transcript's punctuation as the moment was: what a transcript edit
+    # selects, and for phrase-timed speech the only units it may cut at.
+    sentences = [[s.first_word, s.last_word] for s in _sentences(kept_words, is_punctuated(words) if words else None)]
     if timed and captions:
         # Caption i indexes the edit's words when there is an edit, else the manifest's own words.
         pool = edit.words if edit is not None else kept_words
@@ -244,6 +304,9 @@ def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: ob
                    "reveal": moment.reveal, "kind": moment.kind, "description": moment.description,
                    "tags": list(moment.tags), "score": moment.score, "sound": moment.sound if sting_file else ""},
         "words": [_word(w, lo) for w in kept_words],
+        "sentences": sentences,
+        # The pause a transcript cut keeps between words (settings.clip_edit_gap_sec when the clip was made).
+        "edit_gap_s": float(settings.clip_edit_gap_sec),
         "caption_words": "edit" if edit is not None else "words",
         "signals": _signals_doc(signals, lo, hi),
         "language": language,
@@ -318,12 +381,157 @@ def _text(value: object, where: str, limit: int, *, allow_empty: bool = False) -
     return clean
 
 
-def validate_spec(spec: object, manifest: dict, available_ids: Sequence[str]) -> dict:
-    """The spec, checked and clamped. Raises SpecError on anything it cannot apply."""
+def _index(value: object, where: str, size: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < size:
+        _fail(f"{where} is not a word of this clip")
+    return value
+
+
+def manifest_sentences(manifest: dict) -> list[tuple[int, int]]:
+    """The excerpt's sentences as (first word, last word): the manifest's own, or worked out for an older one."""
+    words = manifest.get("words") or []
+    stored = manifest.get("sentences")
+    if isinstance(stored, list) and stored:
+        return [(int(a), int(b)) for a, b in stored]
+    return [(s.first_word, s.last_word) for s in _sentences(_words(words))]
+
+
+def _cut_ranges(part: dict, manifest: dict) -> list[list[int]]:
+    """`cut.keep`: ascending, non-overlapping [first, last] word ranges (touching ones merged). Phrase-timed speech
+    (no word timing) is cut only at whole sentences, because inside a phrase the word times are estimates."""
+    words = manifest.get("words") or []
+    if manifest.get("edit") is None or not words:
+        _fail("this clip has no transcript to cut by")
+    keep = part.get("keep")
+    if not isinstance(keep, list) or not keep:
+        _fail("cut.keep must list the words the clip keeps")
+    if len(keep) > MAX_CUT_RANGES:
+        _fail(f"cut.keep has more than {MAX_CUT_RANGES} ranges")
+    ranges: list[list[int]] = []
+    for n, item in enumerate(keep):
+        if not isinstance(item, list) or len(item) != 2:
+            _fail(f"cut.keep[{n}] must be [first word, last word]")
+        a, b = (_index(v, f"cut.keep[{n}]", len(words)) for v in item)
+        if b < a:
+            _fail(f"cut.keep[{n}] ends before it starts")
+        if ranges and a <= ranges[-1][1]:
+            _fail("cut.keep must be in order without overlaps")
+        if ranges and a == ranges[-1][1] + 1:
+            ranges[-1][1] = b
+        else:
+            ranges.append([a, b])
+    if not manifest.get("timed"):
+        firsts = {a for a, _ in manifest_sentences(manifest)}
+        lasts = {b for _, b in manifest_sentences(manifest)}
+        if any(a not in firsts or b not in lasts for a, b in ranges):
+            _fail("this clip's speech is timed by the phrase, so it can only be cut at whole sentences")
+    return ranges
+
+
+def _word_key(w: Word) -> tuple[float, float]:
+    return round(w.start, 3), round(w.end, 3)
+
+
+def _in_cut(words: Sequence[Word], segments: Sequence[Segment]) -> list[int]:
+    """The words a cut plays: each one whose middle lies inside it."""
+    out = []
+    for i, w in enumerate(words):
+        mid = (w.start + w.end) / 2
+        if any(a - 1e-3 <= mid <= b + 1e-3 for a, b in segments):
+            out.append(i)
+    return out
+
+
+def _speed(manifest: dict) -> float:
+    edit = manifest.get("edit") or {}
+    speed = float(edit.get("speed") or 1.0)
+    return speed if math.isfinite(speed) and speed > 0 else 1.0
+
+
+def _original_segments(manifest: dict) -> list[Segment]:
+    edit = manifest.get("edit")
+    if edit:
+        return [(float(a), float(b)) for a, b in edit["segments"]]
+    m = manifest.get("moment") or {}
+    return [(float(m.get("start", 0.0)), float(m.get("end", manifest.get("duration_s") or 0.0)))]
+
+
+def timed_cut(manifest: dict, keep: Sequence[Sequence[int]]) -> list[Segment]:
+    """The cut of word-timed speech that keeps ``keep``, exactly as the pipeline cuts it (every word boundary on the
+    30 fps grid, the pause before a removed word always cut). The editor page computes the same in the browser."""
+    words = _words(manifest.get("words") or [])
+    kept = [i for a, b in keep for i in range(a, b + 1)]
+    gap = float(manifest.get("edit_gap_s") or settings.clip_edit_gap_sec)
+    return edit_segments(words, kept, gap, start=0.0, end=_excerpt_seconds(manifest, words))
+
+
+def _excerpt_seconds(manifest: dict, words: Sequence[Word]) -> float:
+    signals = manifest.get("signals") or {}
+    span = float(signals.get("duration") or 0.0)
+    last = max([w.end for w in words] + [e for _, e in _original_segments(manifest)] + [0.0])
+    return max(span, last + TAIL_SEC)
+
+
+def _phrase_cut(manifest: dict, keep: Sequence[Sequence[int]], silences: Sequence[Segment]) -> list[Segment]:
+    """The cut of phrase-timed speech: each kept run of whole sentences, its edges moved into a nearby pause and its
+    own long pauses removed, as the clean-vlog edit cuts (timeline.audio_keep_segments)."""
+    from .timeline import audio_keep_segments
+
+    words = _words(manifest.get("words") or [])
+    out: list[Segment] = []
+    for a, b in keep:
+        start, end = max(0.0, words[a].start - LEAD_IN_SEC), words[b].end + TAIL_SEC
+        # The edge moves to the pause it sits in, or one just before the first word (after the last one): a pause is
+        # where the phrase's real edge is, whatever the estimated word time says.
+        for s0, s1 in silences:
+            if s0 - 1e-6 <= start <= s1 + _PHRASE_SNAP_SEC:
+                start = max(s0, s1 - _PHRASE_PAUSE_KEEP)
+        for s0, s1 in reversed(silences):
+            if s0 - _PHRASE_SNAP_SEC <= end <= s1 + 1e-6:
+                end = min(s1, s0 + _PHRASE_PAUSE_KEEP)
+        inside = [(s0, s1) for s0, s1 in silences if s1 > start and s0 < end]
+        out.extend(audio_keep_segments(start, end, inside))
+    return out
+
+
+def cut_timeline(manifest: dict, segments: Sequence[Segment], keep: Sequence[Sequence[int]]) -> tuple[float, bool]:
+    """(seconds the clip plays on the cut's timeline, whether its ending changed). The timeline is the cut at the
+    clip's speed plus what the clip shows after its last word: the first render's held ending and sting while the
+    cut still ends on the same word, else only the run-on the render adds."""
+    speed = _speed(manifest)
+    words = _words(manifest.get("words") or [])
+    original = _original_segments(manifest)
+    before = _in_cut(words, original)
+    kept_last = keep[-1][1] if keep else None
+    same_end = bool(before) and kept_last == before[-1]
+    extra = max(0.0, float(manifest.get("duration_s") or 0.0) - total_duration(original) / speed) if same_end \
+        else END_HOLD_SEC
+    return total_duration(segments) / speed + extra, not same_end
+
+
+def validate_spec(spec: object, manifest: dict, available_ids: Sequence[str], *,
+                  segments: Optional[Sequence[Segment]] = None) -> dict:
+    """The spec, checked and clamped. Raises SpecError on anything it cannot apply.
+
+    With a ``cut``, times are clamped to the timeline that cut makes (``segments``, worked out here for word-timed
+    speech; a phrase-timed cut's pauses are only known once the excerpt is read, so its span is the bound)."""
     spec = _keys(spec if spec is not None else {}, set(_SPEC_SHAPE), "the edit")
     duration = float(manifest.get("duration_s") or 0.0)
     out: dict = {}
+    if "cut" in spec:
+        part = _keys(spec["cut"], _SPEC_SHAPE["cut"], "cut")
+        keep = _cut_ranges(part, manifest)
+        out["cut"] = {"keep": keep}
+        if segments is None:
+            words = _words(manifest.get("words") or [])
+            segments = timed_cut(manifest, keep) if manifest.get("timed") else [
+                (on_grid(max(0.0, words[a].start - LEAD_IN_SEC)), on_grid(words[b].end + TAIL_SEC)) for a, b in keep]
+        if not segments:
+            _fail("the edit leaves nothing of the clip")
+        duration, _ = cut_timeline(manifest, segments, keep)
     for key, value in spec.items():
+        if key == "cut":
+            continue
         allowed = _SPEC_SHAPE[key]
         if key == "memes":
             if not isinstance(value, list):
@@ -371,14 +579,23 @@ def validate_spec(spec: object, manifest: dict, available_ids: Sequence[str]) ->
             if not isinstance(part["edits"], list):
                 _fail("captions.edits must be a list")
             known = {c["i"] for c in manifest.get("captions") or []}
-            edits = {}
+            words = len(manifest.get("words") or [])
+            edits, word_edits = {}, {}
+            # A fix names its word by caption number (`i`, the manifest's captions) or by transcript number (`w`, the
+            # manifest's words: what a transcript edit shows, including words the first cut left out).
             for n, item in enumerate(part["edits"]):
-                item = _keys(item, {"i", "text"}, f"captions.edits[{n}]")
+                item = _keys(item, {"i", "w", "text"}, f"captions.edits[{n}]")
+                text = _text(item.get("text"), f"captions.edits[{n}].text", MAX_CAPTION_CHARS)
+                if "w" in item and "i" not in item:
+                    word_edits[_index(item["w"], f"captions.edits[{n}].w", words)] = text
+                    continue
                 index = item.get("i")
-                if isinstance(index, bool) or not isinstance(index, int) or index not in known:
+                if isinstance(index, bool) or not isinstance(index, int) or index not in known or "w" in item:
                     _fail(f"captions.edits[{n}].i is not a caption word of this clip")
-                edits[index] = _text(item.get("text"), f"captions.edits[{n}].text", MAX_CAPTION_CHARS)
+                edits[index] = text
             checked["edits"] = edits
+            if word_edits:
+                checked["word_edits"] = word_edits
         if key == "captions" and "style" in part:
             from .caption_styles import NAMES
 
@@ -487,17 +704,74 @@ def _trim_edit(edit: EditPlan, start_out: float, end_out: float) -> bool:
     return not full_end
 
 
+def _covered(segments: Sequence[Segment], t: Optional[float], after: float = _ANCHOR_AFTER) -> bool:
+    return t is not None and any(a - _ANCHOR_BEFORE <= t <= b + after for a, b in segments)
+
+
+def _cut_segments(manifest: dict, keep: Sequence[Sequence[int]], excerpt: str) -> list[Segment]:
+    """The segments a ``cut`` plays: word-timed speech cut word by word, phrase-timed speech at its pauses."""
+    if manifest.get("timed"):
+        return timed_cut(manifest, keep)
+    words = _words(manifest.get("words") or [])
+    lo, hi = max(0.0, words[keep[0][0]].start - 2.0), words[keep[-1][1]].end + 2.0
+    return _phrase_cut(manifest, keep, detect_silences(excerpt, lo, hi))
+
+
+def _apply_fixes(manifest: dict, edit: Optional[EditPlan], words: list[Word], edits: dict, word_edits: dict) -> None:
+    """Spelling fixes, by caption number or transcript number, onto both the edit's words and the transcript's, so a
+    fix stays with its word whatever the cut. Timing never changes."""
+    on_edit = manifest.get("caption_words") == "edit" and edit is not None
+    by_key = {_word_key(w): n for n, w in enumerate(words)}
+    for index, text in edits.items():
+        if not on_edit:
+            words[index] = replace(words[index], text=text)
+            continue
+        word = edit.words[index]
+        edit.words[index] = replace(word, text=text)
+        found = by_key.get(_word_key(word))
+        if found is not None:
+            words[found] = replace(words[found], text=text)
+    for n, text in word_edits.items():
+        key = _word_key(words[n])
+        words[n] = replace(words[n], text=text)
+        if edit is not None:
+            edit.words = [replace(w, text=text) if _word_key(w) == key else w for w in edit.words]
+
+
+def _recut(edit: EditPlan, words: Sequence[Word], keep: Sequence[Sequence[int]], segments: Sequence[Segment], *,
+           timed: bool) -> bool:
+    """Make ``segments`` the edit's cut, keeping only the words, beats, cutaways, reactions and memes it still plays.
+    True when the clip no longer ends on its first ending (the sting and the frame held under it belonged to that)."""
+    kept = [i for a, b in keep for i in range(a, b + 1)]
+    before = _in_cut(words, edit.segments)
+    end_changed = not before or kept[-1] != before[-1]
+    edit.segments = list(segments)
+    edit.words = [words[i] for i in kept] if timed else []
+    edit.opening_words = [] if timed else [words[i] for i in kept]
+    edit.beats = [b for b in edit.beats if _covered(segments, b.at)]
+    edit.cutaways = [c for c in edit.cutaways if _covered(segments, c.at)]
+    edit.reactions = [r for r in edit.reactions if _covered(segments, r.at, _REACTION_AFTER)]
+    edit.meme_overlays = [m for m in edit.meme_overlays if _covered(segments, m.at, _REACTION_AFTER)]
+    if not _covered(segments, edit.payoff_at):
+        edit.payoff_at = words[keep[-1][0]].start if timed else None
+    if end_changed:
+        edit.tail_room = 0.0
+    return end_changed
+
+
 def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str | Path, *,
                   custom_memes: Sequence[str] = (), logo_path: Optional[str] = None,
                   sfx_pack_dir: Optional[Path] = None, music_dir: Optional[Path] = None,
                   cache_dir: Optional[Path] = None,
-                  on_stage: Optional[Callable[[str, float], None]] = None) -> dict:
+                  on_stage: Optional[Callable[[str, float], None]] = None, aspect: Optional[str] = None) -> dict:
     """Render a clip again from its manifest and excerpt with ``spec`` applied. Returns the clip dict.
 
-    Spec times are on the ORIGINAL clip's timeline (the manifest's), whatever the trim. Raises
-    :class:`app.clipper.standalone.ClipError` with code ``invalid_manifest``, ``invalid_spec`` or
-    ``render_failed``.
+    Spec times are on the timeline of the spec's cut (the ORIGINAL clip's, the manifest's, when the spec has no
+    ``cut``), whatever the trim. ``aspect`` renders the edit on another canvas (app.clipper.canvas: "9:16", "1:1",
+    "4:5", "16:9"); by default the clip's own. Raises :class:`app.clipper.standalone.ClipError` with code
+    ``invalid_manifest``, ``invalid_spec`` or ``render_failed``.
     """
+    from . import canvas as canvases
     from . import standalone
 
     manifest_path = Path(manifest_path)
@@ -508,21 +782,29 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
         raise standalone.ClipError("invalid_manifest", f"the clip's manifest could not be read: {exc}") from None
     if not isinstance(manifest, dict) or manifest.get("version") != MANIFEST_VERSION:
         raise standalone.ClipError("invalid_manifest", "the clip's manifest is from another version")
+    if aspect is not None and canvases.normalise(aspect) is None:
+        raise standalone.ClipError("invalid_spec", f"the format {str(aspect)[:20]} is not one of "
+                                                   f"{', '.join(canvases.ASPECTS)}")
     available = {m["id"]: m for m in manifest.get("memes_available") or []}
     customs = custom_candidates(custom_memes)
     for cand in customs:
         # The caller's own files, named by them rather than by the manifest.
         available.setdefault(cand.meme_id, {"id": cand.meme_id, "file": str(Path(cand.link).resolve()),
                                             "title": cand.title, "provider": CUSTOM, "mood": "", "sound": None})
+    segments = None
     try:
         excerpt = _asset(base, manifest["excerpt"])
         edit = load_edit(manifest.get("edit"), base)
-        spec = validate_spec(spec, manifest, list(available))
+        asked = spec if isinstance(spec, dict) else {}
+        if isinstance(asked.get("cut"), dict) and edit is not None and manifest.get("words"):
+            keep = _cut_ranges(_keys(asked["cut"], _SPEC_SHAPE["cut"], "cut"), manifest)
+            segments = _cut_segments(manifest, keep, excerpt)
+        spec = validate_spec(spec, manifest, list(available), segments=segments)
     except ManifestError as exc:
         raise standalone.ClipError("invalid_manifest", str(exc)) from None
     except SpecError as exc:
         raise standalone.ClipError("invalid_spec", str(exc)) from None
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
         raise standalone.ClipError("invalid_manifest", f"the clip's manifest is damaged: {exc}") from None
 
     def report(stage: str, progress: float) -> None:
@@ -541,7 +823,23 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
     captions_on = bool(options.get("captions", True))
     summary = True
     try:
-        # Memes first: their times are on the original timeline, before a trim moves it.
+        # Fixes first: a caption number names a word of the first edit, before a cut renumbers them.
+        fixes = spec.get("captions", {})
+        _apply_fixes(manifest, edit, source_words, fixes.get("edits") or {}, fixes.get("word_edits") or {})
+        if "cut" in spec and edit is not None:
+            first_out = total_duration(original) / speed
+            end_changed = _recut(edit, source_words, spec["cut"]["keep"], segments, timed=timed)
+            cut_out = total_duration(edit.segments) / speed
+            limit = max(first_out, min(MAX_CUT_SEC, float(options.get("max_clip_seconds") or 60)))
+            if cut_out < MIN_CLIP_SEC:
+                raise SpecError(f"an edited clip must keep at least {MIN_CLIP_SEC:g} seconds")
+            if cut_out + (0.0 if end_changed else edit.tail_room) > limit + CUT_TOLERANCE_SEC:
+                raise SpecError(f"the edit runs {cut_out:.0f} seconds; this clip can run at most {limit:.0f}")
+            moment = replace(moment, start=edit.segments[0][0], end=edit.segments[-1][1],
+                             sound="" if end_changed else moment.sound)
+            # Every other spec time is on the cut's own timeline.
+            original = list(edit.segments)
+        # Memes before the trim: their times are on the cut's whole timeline, before a trim moves it.
         if "memes" in spec:
             overlays = []
             for item in spec["memes"]:
@@ -562,15 +860,9 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
                                             MemeClip(item["id"], path, meme.get("title", ""), meme.get("provider", "")),
                                             mood=meme.get("mood", ""), sound=sound))
             edit.meme_overlays = overlays
-        if "captions" in spec:
-            if "enabled" in spec["captions"]:
-                captions_on = spec["captions"]["enabled"]
-                summary = captions_on
-            for index, text in (spec["captions"].get("edits") or {}).items():
-                if manifest.get("caption_words") == "edit" and edit is not None:
-                    edit.words[index] = replace(edit.words[index], text=text)
-                else:
-                    source_words[index] = replace(source_words[index], text=text)
+        if "enabled" in spec.get("captions", {}):
+            captions_on = spec["captions"]["enabled"]
+            summary = captions_on
         if "hook" in spec:
             if spec["hook"].get("enabled") is False:
                 moment.hook = ""
@@ -627,7 +919,8 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
                        caption_style=spec.get("captions", {}).get("style"),
                        timed=timed, captions_on=captions_on, summary=summary, logo=logo, logo_spec=logo_spec,
                        watermark=watermark, music_spec=music_spec, music_on=music_on, track=track, sfx_on=sfx_on,
-                       sting=sting, sfx_pack_dir=sfx_pack_dir, music_dir=music_dir, report=report)
+                       sting=sting, sfx_pack_dir=sfx_pack_dir, music_dir=music_dir, report=report,
+                       aspect=canvases.normalise(aspect) if aspect is not None else None)
 
 
 def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[EditPlan], moment: Moment,
@@ -635,7 +928,7 @@ def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[Ed
             timed: bool, captions_on: bool, summary: bool,
             logo: str, logo_spec: dict, watermark: str, music_spec: dict, music_on: bool, track: Optional[str],
             sfx_on: bool, sting: Optional[str], sfx_pack_dir: Optional[Path], music_dir: Optional[Path],
-            report: Callable[[str, float], None]) -> dict:
+            report: Callable[[str, float], None], aspect: Optional[str] = None) -> dict:
     from . import standalone
     from .render import render_moment
     from .signals import analyse
@@ -653,6 +946,8 @@ def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[Ed
         values["clip_music_db"] = music_spec["volume_db"]
     if caption_style:
         values["clip_caption_style"] = caption_style
+    if aspect:
+        values["clip_aspect"] = aspect  # another frame of the same edit (a manifest from before formats is 9:16)
     with standalone._lock, standalone._overrides(values), standalone._meter() as meter:
         if music_on and track is None:
             from . import music as music_mod
