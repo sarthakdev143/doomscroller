@@ -98,6 +98,8 @@ jobs:
           du -sh "$media"
 
       - name: Export the preview site
+        env:
+          SAAS_DEFAULT_CURRENCY: INR  # as scripts/deploy_site.ps1: /pricing shows the rupee catalog the live site does
         run: |
           landing=$(python -c "import json; print(json.load(open('scripts/landing_preview/preview.json')).get('landing') or 'classic')")
           echo "home page: $landing"
