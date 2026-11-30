@@ -105,7 +105,7 @@
         {% if s.amount %}
         <span class="pd-est__amount" data-p-amount>{{ s.amount }}</span>
         <span class="pd-est__for">for <span data-p-charged>{{ s.charged }}</span> <span data-p-unit>{{ "minute" if s.charged == 1 else "minutes" }}</span>,
-          at {{ e.rate.per_minute }} a minute buying {{ e.rate.pack }}</span>
+          from {{ e.rate.pack }} at {{ e.rate.price }}</span>
         {% else %}
         <span class="pd-est__amount"><span data-p-charged>{{ s.charged }}</span> <span data-p-unit>{{ "minute" if s.charged == 1 else "minutes" }}</span></span>
         {% endif %}
@@ -142,7 +142,7 @@
     <header class="pd-sec__head pd-sec__head--wide">
       <h2 class="pd-h2" id="plans-title">Or get them every&nbsp;month.</h2>
     </header>
-    <div class="pd-plans">
+    <div class="pd-plans" data-hscroll>
       <table class="pd-table">
         <caption class="pd-visually-hidden">Plans side by side</caption>
         <thead>

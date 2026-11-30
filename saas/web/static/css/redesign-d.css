@@ -1015,12 +1015,14 @@ html[data-d="film"] .d-scene--7 {
   cursor: auto;
 }
 
-/* What the product is, in plain words (partials/seo/summary.html): two sentences, each its own line, at a size that
-   reads as a sentence rather than as fine print, above the links. */
+/* What the product is, in plain words (partials/seo/summary.html): visible, small and quiet, above the links. */
 .seo-summary {
   max-width: 64ch;
   margin: 0 0 32px;
 }
+
+/* (the UX pass, 2026-11-30: five sentences of 12px grey read as fine print; now two sentences, each its own line, at a
+   size that reads as a sentence) */
 
 .seo-summary__title {
   margin: 0 0 12px;

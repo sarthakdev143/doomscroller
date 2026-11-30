@@ -204,7 +204,8 @@ def test_the_estimator_is_billings_rule(monkeypatch):
     est = routes.estimate(pricing)
     cheapest = min(pricing["packs"], key=lambda p: p["per_minute_value"])
     price = {"per_credit_minor": round(cheapest["amount_minor"] / cheapest["credits"], 4), "symbol": RUPEE}
-    assert est["rate"] == {"per_minute": cheapest["per_minute"], "pack": cheapest["name"]}
+    assert est["rate"] == {"per_minute": cheapest["per_minute"], "pack": cheapest["name"],
+                           "price": cheapest["price_label"]}
     for m in range(1, est["max_minutes"] + 1):
         assert est["caps"][m - 1] == clip_ceiling(m * 60)
         for k in range(1, est["caps"][m - 1] + 1):
@@ -230,6 +231,11 @@ def test_the_page_starts_at_the_tables_starting_row(monkeypatch):
     assert f'id="p-shorts" type="range" min="1" max="{s["cap"]}" step="1" value="{s["shorts"]}"' in html
     assert f'data-win="{s["win"]}"' in html
     assert f'<span class="pd-est__amount" data-p-amount>{s["amount"]}</span>' in html
+    # the line names what the amount is a share of, so multiplying gives the number shown (a rounded rate would not)
+    rate = est["rate"]
+    said = re.escape(f"for {s['charged']} minutes") + r" ?" + re.escape(f", from {rate['pack']} at {rate['price']}")
+    assert re.search(said, _text(html))
+    assert f"{rate['per_minute']} a minute buying" not in _text(html)
     assert s["charged"] == max(s["minutes"], est["shorts"][s["shorts"] - 1])
     js = JS.read_text(encoding="utf-8")
     assert "* table" not in js and "per_credit" not in js, "the script looks rows up; it never prices"

@@ -1196,6 +1196,65 @@ def lcp_phone(pw, base: str, out: Path, errors: list, runs: int = 3) -> dict:
             "loads": loads}
 
 
+def first_screen_paths(pw, base: str, out: Path, errors: list) -> dict:
+    """The first screen while the film loads, on a phone on Slow 4G (CPU 4x), the two paths a visitor can take before
+    the cut: a tap on the hero's way in lands on the form (the page goes calm, and the browser's own jump finds #join),
+    and someone who scrolls before the script runs keeps reading (the calm page, never a jump back to the top). The
+    second can only happen when the headline is up before the script: if the script was first, it says so."""
+    report = {}
+    stills = out / "stills"
+    stills.mkdir(parents=True, exist_ok=True)
+    for case in ("way-in", "reading"):
+        browser = pw.chromium.launch(args=ARGS, channel=CHANNEL)
+        try:
+            ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True,
+                                      has_touch=True)
+            page = ctx.new_page()
+            page.add_init_script(WATCH)
+            page.add_init_script(H1_SEEN)
+            page.on("pageerror", lambda e, c=case: errors.append(f"first screen {c} pageerror: {e}"))
+            cdp = ctx.new_cdp_session(page)
+            cdp.send("Network.enable")
+            cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+            cdp.send("Network.emulateNetworkConditions", SLOW_4G)
+            cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+            page.goto(base + PATH, wait_until="commit")
+            if case == "way-in":
+                wait_js(page, "window.__h1 && window.__d && window.__d.phase === 'load'", timeout=60)
+                href = page.get_attribute(".d-cta--hero", "href")
+                if href != "#join":
+                    report[case] = {"skipped": f"the way in leaves the page ({href})"}
+                    continue
+                at = page.evaluate("Math.round(performance.now())")
+                page.tap(".d-cta--hero")
+                page.wait_for_timeout(3000)  # base.css scrolls smoothly, on a CPU four times slower
+                st = page.evaluate("""(() => { const j = document.querySelector('#join').getBoundingClientRect();
+                    const f = document.querySelector('#join form, #join .d-join__go, #join .d-join__google');
+                    const r = f ? f.getBoundingClientRect() : j;
+                    return {mode: window.__d.mode, reason: window.__d.reason || null, y: Math.round(scrollY),
+                            form_in_view: r.top < innerHeight && r.bottom > 0,
+                            film_cut: window.__d.marks.cut !== undefined}; })()""")
+                st["tapped_at_ms"] = at
+                page.screenshot(path=str(stills / "phone-slow4g-way-in.png"))
+                st["still"] = "phone-slow4g-way-in.png"
+            else:
+                wait_js(page, "window.__h1", timeout=60)
+                if page.evaluate("!!window.__d"):
+                    report[case] = {"not_exercised": "the script ran before the headline could be read"}
+                    continue
+                page.evaluate("window.scrollTo({top: 400, behavior: 'instant'})")
+                wait_js(page, "window.__d && window.__d.mode", timeout=60)
+                page.wait_for_timeout(500)
+                st = page.evaluate("""({mode: window.__d.mode, reason: window.__d.reason || null,
+                    y: Math.round(scrollY)})""")
+            report[case] = st
+        except Exception as exc:
+            report[case] = {"error": f"{type(exc).__name__}: {exc}"}
+        finally:
+            browser.close()
+    return report
+
+
 # ---- /pricing/ (--perf): stills at a desktop, a 125%-scaled laptop and a phone ------------------------------------
 
 PRICING_VIEWS = (("desktop", 1440, 900, 1, False), ("laptop125", 1024, 540, 1.25, False), ("phone", 390, 844, 2, True))
@@ -1310,6 +1369,10 @@ def checks(args, out: Path, errors: list) -> int:
             except Exception as exc:
                 errors.append(f"slow-phone LCP failed: {type(exc).__name__}: {exc}")
             try:
+                report["first_screen_paths"] = first_screen_paths(pw, args.base, out, errors)
+            except Exception as exc:
+                errors.append(f"first screen paths failed: {type(exc).__name__}: {exc}")
+            try:
                 report["pricing"] = pricing_stills(pw, args.base, out, errors)
             except Exception as exc:
                 errors.append(f"pricing stills failed: {type(exc).__name__}: {exc}")
@@ -1356,6 +1419,16 @@ def checks(args, out: Path, errors: list) -> int:
         fails.append(f"slow phone: the headline is readable only after {lcp.get('headline_readable_ms')} ms (good is 2500)")
     if lcp and (lcp.get("lcp_ms") or 0) > 2500:
         fails.append(f"slow phone: LCP {lcp.get('lcp_ms')} ms (good is 2500)")
+    paths = report.get("first_screen_paths") or {}
+    way = paths.get("way-in") or {}
+    if way and not way.get("skipped") and not (way.get("mode") == "still" and way.get("form_in_view")):
+        fails.append(f"slow phone: a tap on the way in before the film did not land on the form: {way}")
+    reading = paths.get("reading") or {}
+    if reading and "mode" in reading and not (reading["mode"] == "still" and reading.get("y", 0) > 0):
+        fails.append(f"slow phone: someone reading before the script ran was taken away from it: {reading}")
+    for case, st in paths.items():
+        if isinstance(st, dict) and st.get("error"):
+            fails.append(f"slow phone: the first screen's {case} path could not be checked: {st['error']}")
     moved = (report.get("lcp_phone_slow4g") or {}).get("first_screen_moved_px") or 0
     if moved > 2:
         fails.append(f"the first screen's line or way in moved {moved} px when the film took over")

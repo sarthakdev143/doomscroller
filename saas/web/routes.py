@@ -396,8 +396,9 @@ def estimate(pricing: dict | None) -> dict:
       overlap fill the video and no more), so "as many as you want, up to what the video holds";
     - shorts[k-1]: the Shorts' term for k Shorts of about short_seconds each (finished_credits: N x their minutes,
       rounded up);
-    - amounts[c-1]: what c minutes cost at the cheapest pack's price per minute, written as the home page's scene 6
-      writes it (redesign.d_amount); none without a catalog (the page then shows minutes only).
+    - amounts[c-1]: what c minutes cost as a share of the pack with the lowest price per minute, written as the home
+      page's scene 6 writes it (redesign.d_amount); the page names that pack and its price beside the amount, so the
+      sum can be checked (20 minutes of 5,000 at ₹1,499 is ₹6.00); none without a catalog (minutes only).
     A job costs the larger term (charge_for)."""
     from ..jobs.service import clip_ceiling, credits_for, finished_credits
     from .redesign import D_MAX_MINUTES, D_SHORT_SECONDS, D_START_MINUTES, d_amount
@@ -420,7 +421,7 @@ def estimate(pricing: dict | None) -> dict:
     charged = max(start_m, fin)
     return {"max_minutes": D_MAX_MINUTES, "short_seconds": per, "multiplier": int(settings.finished_minute_multiplier),
             "caps": caps, "shorts": shorts, "amounts": amounts,
-            "rate": {"per_minute": rate["per_minute"], "pack": rate["name"]} if rate else None,
+            "rate": {"per_minute": rate["per_minute"], "pack": rate["name"], "price": rate["price_label"]} if rate else None,
             "start": {"minutes": start_m, "shorts": start_k, "cap": caps[start_m - 1], "fin": fin, "charged": charged,
                       "win": "shorts" if fin > start_m else "video",
                       "amount": amounts[charged - 1] if amounts else None}}
