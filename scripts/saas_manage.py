@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if snap["problems"] else 0
     with session_scope() as db:
         if args.cmd == "seed-catalog":
-            print(catalog.seed_catalog(db))
+            print({**catalog.seed_catalog(db), "retired_features_removed_from": catalog.retire_features(db)})
         elif args.cmd in ("grant-admin", "make-admin"):
             from saas.auth import policy, service
 

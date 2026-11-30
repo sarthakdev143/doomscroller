@@ -232,3 +232,97 @@ def test_render_env_never_sets_dangerous_names(rj):
     env2 = {"DOOMSCROLLER_ENV_FILE": "", "DEEPGRAM_API_KEY": "", "X": "1"}
     rj.drop_empty(env2)
     assert env2 == {"DOOMSCROLLER_ENV_FILE": "", "X": "1"}
+
+
+# ---- no cap on Shorts per job: "auto" reaches the runner, and the balance bounds what it is sent ---------------------
+
+def _many_clipper(calls: list, found: int):
+    """A runner clipper that finds `found` moments and makes as many as it is asked for (all of them for "auto")."""
+    from saas.jobs import engine
+
+    def clip(source, out_dir, **kw):
+        calls.append(dict(kw))
+        kw["on_stage"]("rendering", 0.5)
+        n = found if kw["count"] == "auto" else min(found, int(kw["count"]))
+        clips = []
+        for i in range(n):
+            video = Path(out_dir) / f"clip_{i + 1:02d}.mp4"
+            video.write_bytes(engine._MOCK_MP4 + bytes([i]))
+            clips.append({"path": str(video), "thumbnail_path": None, "duration_s": 30.0, "start_s": i * 40.0,
+                          "end_s": i * 40.0 + 30, "title": f"Runner clip {i + 1}", "description": "", "hashtags": [],
+                          "score": 0.8, "language": "en", "memes_used": []})
+        return {"source": {"title": "Long talk", "duration_s": 1200.0, "author": ""}, "clips": clips,
+                "moments_found": found, "warnings": [], "meter": {}}
+
+    return clip
+
+
+def test_a_runner_asked_for_as_many_as_possible_can_return_more_than_twenty(rj, client, core, saas_db, sources, gha,
+                                                                            tmp_path, monkeypatch):
+    from saas.billing import ledger
+    from saas.models.core import User
+
+    monkeypatch.setattr(core, "finished_minute_multiplier", 3)
+    sources["duration_s"] = 1200.0  # 20 minutes: at most 40 Shorts
+    make_user(saas_db, "auto-run@example.com", plan="studio", credits=500)
+    h = login(client, "auto-run@example.com")
+    job = create_job(client, h, clips="auto")
+    worker().run_one()
+    calls: list = []
+    rc, log = _run(rj, client, gha, job["id"], tmp_path, clipper=_many_clipper(calls, 25))
+    assert rc == 0, log
+    assert calls[0]["count"] == "auto"
+    body = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert body["status"] == "done" and len(body["clips"]) == 25
+    assert body["notes"][0] == "This video had 25 strong moments."
+    assert body["credits_charged"] == 39  # 25 x 30 s = 12.5 minutes: 3 x 13 > 20 source minutes
+    u = saas_db.query(User).filter(User.email == "auto-run@example.com").one()
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 461
+
+
+def test_a_runner_is_sent_only_the_shorts_the_balance_pays_for(rj, client, core, saas_db, sources, gha, tmp_path,
+                                                              monkeypatch):
+    from saas.billing import ledger
+    from saas.models.core import User
+
+    monkeypatch.setattr(core, "finished_minute_multiplier", 3)
+    sources["duration_s"] = 1200.0
+    make_user(saas_db, "tight-run@example.com", plan="studio", credits=30)
+    h = login(client, "tight-run@example.com")
+    job = create_job(client, h, clips="auto")
+    worker().run_one()
+    calls: list = []
+    rc, log = _run(rj, client, gha, job["id"], tmp_path, clipper=_many_clipper(calls, 25))
+    assert rc == 0, log
+    assert calls[0]["count"] == 10  # 30 credits: max(20, 3 x 10 minutes) for ten Shorts of up to 60 s
+    body = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert body["status"] == "done" and len(body["clips"]) == 10 and body["credits_charged"] == 20  # 10 x 30 s
+    assert body["notes"][0] == "Your balance covered 10 Shorts, so the job stopped there."
+    u = saas_db.query(User).filter(User.email == "tight-run@example.com").one()
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 10
+    audit = ledger.audit(saas_db, u.id)
+    assert audit["ledger_sum"] == audit["balance"]
+
+
+def test_a_runner_from_before_auto_refuses_and_the_job_renders_here(rj, client, core, saas_db, sources, gha, tmp_path,
+                                                                   monkeypatch):
+    """A runner pinned to older code would read clips "auto" as a number and fail the job; the spec protocol says
+    otherwise, so it refuses (infrastructure) and the laptop renders the job with its own per-Short gate."""
+    from saas.jobs.engine import MockEngine
+    from saas.render import dispatcher
+
+    monkeypatch.setattr(rj, "SPEC_PROTOCOL", 1)  # what a runner from before this change expects
+    make_user(saas_db, "old-run@example.com", plan="studio", credits=50)
+    h = login(client, "old-run@example.com")
+    job = create_job(client, h, clips="auto")
+    worker().run_one()
+    calls: list = []
+    rc, log = _run(rj, client, gha, job["id"], tmp_path, clipper=_many_clipper(calls, 4))
+    assert not calls and "protocol_mismatch" in log
+    d = dispatch_of(saas_db, job["id"])
+    assert d.state == "fallback" and "protocol_mismatch" in d.reason
+    assert dispatcher.run_fallback(worker(MockEngine(moments=4)))
+    body = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert body["status"] == "done" and len(body["clips"]) == 4

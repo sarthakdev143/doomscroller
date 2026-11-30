@@ -121,6 +121,7 @@ def main(out_dir: str) -> int:
             result = super().run(**kw)
             picks = self.source["shorts"]
             result["clips"] = result["clips"][:len(picks)]
+            result["moments_found"] = len(picks)  # the strong moments this source holds
             for clip, n in zip(result["clips"], picks):
                 s = shorts[n]
                 shutil.copyfile(MEDIA / s["file"], clip["path"])
@@ -174,7 +175,7 @@ def main(out_dir: str) -> int:
                  note="250 minutes (₹99)")
     db.commit()
     done_a = run_job(main_user, SOURCES[0], clips=2)
-    done_b = run_job(main_user, SOURCES[1], clips=3)  # one strong moment: the job carries the "only 1 of 3" note
+    done_b = run_job(main_user, SOURCES[1], clips=3)  # one strong moment: "This video had 1 strong moment."
     failed = run_job(main_user, SOURCES[1], clips=1,
                      fail=EngineError("no_speech", "We couldn't find any speech to cut on in that video."))
     # A job frozen mid-render: created for real (credits reserved), then left at a stage with no worker.

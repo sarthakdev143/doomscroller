@@ -130,6 +130,12 @@ class SaasSettings(BaseSettings):
     # A job costs max(ceil(source minutes), N x ceil(finished minutes)): a finished minute costs us ~16x a source
     # minute, so many long clips from a short source pay for what they use (memo section 4.3). 0 disables it.
     finished_minute_multiplier: int = 3
+    # There is no cap on Shorts per job: the video's length and its strong moments decide. This is only the guard
+    # against abuse, and it scales with length: at most one Short per this many seconds of source (a 10-minute
+    # video can give at most 20). Shorts never overlap and run at least 15 s, so a real video rarely gets near it.
+    seconds_per_short_guard: int = 30
+    # A job stops starting new Shorts this many minutes before job_timeout_minutes, and keeps the ones it made.
+    job_clip_margin_minutes: int = 10
     rerender_free_per_clip: int = 5  # editor re-renders included per clip
     rerender_credit_cost: int = 1  # credits per re-render after the free ones
 

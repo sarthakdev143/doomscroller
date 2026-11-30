@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 from ..common import utcnow
 from ..db import SessionLocal, get_db
 from ..jobs import storage
+from ..jobs.service import clip_ceiling
 from ..models.jobs import RUNNING_STATUSES, Job
 from ..models.render import REMOTE_ACTIVE, RenderDispatch, RenderRequest
 from ..security import limits
@@ -52,6 +53,9 @@ log = logging.getLogger("saas.render.routes")
 router = APIRouter(prefix="/_render/v1")
 
 PROTOCOL = dispatcher.PROTOCOL
+# A customer job's spec. 3: `options.clips` may be "auto" (no cap on Shorts per job, 2026-11-30), so a runner from
+# before it refuses the spec (an infrastructure failure: the job renders here) instead of failing on int("auto").
+SPEC_PROTOCOL = 3
 OWNER_PROTOCOL = 1  # the owner-session format (app/clipper/remote.py <-> render/gha/run_job.py)
 OWNER_SPEC_PROTOCOL = 2
 OWNER = "_owner"  # the owner sessions' folder under SAAS_DATA_DIR (it is never a customer id)
@@ -279,7 +283,7 @@ def get_spec(request: Request, job_id: str, db: Session = Depends(get_db)):
             "poll_s": 20, "expires_at": int(d.token_exp),
         }
     return {
-        "protocol": PROTOCOL,
+        "protocol": SPEC_PROTOCOL,
         "job_id": job_id,
         "dispatch_id": d.id,
         "options": dict(spec.get("options") or {}),
@@ -456,8 +460,10 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
         return _denied(request, exc)
     ctx = _ctx(d)
     result = body.get("result") if isinstance(body.get("result"), dict) else None
-    if result is None or not isinstance(result.get("clips"), list) or len(result["clips"]) > 20:
-        return _err(400, "bad_result", "result.clips must be a list of at most 20 clips.")
+    job_row = db.get(Job, job_id)
+    most = clip_ceiling(job_row.source_duration_s if job_row is not None else 0)  # the length guard, no plan cap
+    if result is None or not isinstance(result.get("clips"), list) or len(result["clips"]) > most:
+        return _err(400, "bad_result", f"result.clips must be a list of at most {most} clips (one per 30 s of source).")
     stage = staging(ctx)
     index = _read_index(stage)
     for f in body.get("files") or []:
@@ -502,6 +508,8 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
                  "clips": clips,
                  "warnings": [str(w)[:300] for w in (result.get("warnings") or []) if w][:20],
                  "meter": _merge_meter(d.prepare_meter, result.get("meter"))}
+        if isinstance(result.get("moments_found"), int) and not isinstance(result.get("moments_found"), bool):
+            saved["moments_found"] = result["moments_found"]
         fin._succeed(job_id, saved, out_dir)
     except Exception:
         log.exception("render %s: saving the runner's result failed; rendering here instead", job_id)

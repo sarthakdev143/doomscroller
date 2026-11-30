@@ -339,7 +339,8 @@ def test_price_rule_and_schedule_come_from_the_product(html):
     cat = json.loads(SEED.read_text(encoding="utf-8"))
     assert f"{_per_minute()} a minute." in html
     assert price["multiplier"] == settings.finished_minute_multiplier
-    assert price["max_clips"] == max(pl["features"]["max_clips"] for pl in cat["plans"] if pl["public"])
+    assert "max_clips" not in price, "no cap on Shorts per job (owner, 2026-11-30)"
+    assert not any("max_clips" in pl["features"] for pl in cat["plans"]), "plans differ by credits and price"
     free = next(pl for pl in cat["plans"] if pl["slug"] == "free")["features"]
     assert (f"Your first {free['free_grant_shorts']} Shorts or {free['free_grant_minutes']} minutes of video are "
             "free.") in html

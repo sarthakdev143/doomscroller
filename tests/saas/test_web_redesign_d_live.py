@@ -5,9 +5,10 @@ the scroll ... too fast ... not sticking", "lines over the doomscroller logo", "
 What must hold:
 - the price estimator is billing's own charge, minute by minute: every number the page can show is a row the server
   rendered from saas.web.redesign.d_quote, which agrees with saas.jobs.service.charge_for at every minute; the count is
-  the most Shorts the minutes pay for (finished minutes rounded up as billing rounds them), and where it stops rising
-  the page names the cap; the script has no price arithmetic for the live page (its quote() fallback, kept for the
-  frozen approved page, agrees with the server at every minute);
+  the most Shorts the minutes pay for (finished minutes rounded up as billing rounds them), with no cap per job (owner,
+  2026-11-30), and the line under the price says more cost the multiplier's credits per extra minute; the script has
+  no price arithmetic for the live page (its quote() fallback, kept for the frozen approved page, agrees with the
+  server at every minute);
 - one clock: every scene is a function of the scroll position the frame is given; no frame reads layout; nothing
   scrolls the page by itself (the old half-second "glide" is gone); the way in from the first screen is a cut, not a
   fly-through the whole film;
@@ -87,23 +88,40 @@ def test_every_minute_of_the_estimator_is_billings_own_charge():
 
     d = _d()
     price, rows = d["price"], d["quotes"]["rows"]
-    n, per, cap = price["multiplier"], price["short_seconds"], price["max_clips"]
+    n, per = price["multiplier"], price["short_seconds"]
+    assert "max_clips" not in price and "cap" not in d["quotes"], "no cap on Shorts per job (owner, 2026-11-30)"
     assert [r[0] for r in rows] == list(range(1, price["max_minutes"] + 1)), "every minute the slider can reach"
     prev = 0
-    for m, shorts, credits, amount, capped in rows:
+    for row in rows:
+        assert len(row) == 4, row
+        m, shorts, credits, amount = row
         assert credits == charge_for(m * 60, shorts * per)[0], m
+        assert shorts * per <= max(m * 60, per), (m, "Shorts never overlap: never more of them than the video holds")
         if m >= n:
             assert credits == m, (m, "a normal job pays its source minutes, never a credit more")
-            if shorts < cap:
-                assert charge_for(m * 60, (shorts + 1) * per)[0] > m, (m, "the most Shorts the minutes pay for")
+            assert charge_for(m * 60, (shorts + 1) * per)[0] > m, (m, "the most Shorts the minutes pay for")
         assert amount == f"{RUPEE}{credits * price['per_credit_minor'] / 100:,.2f}", m
         assert shorts >= prev, (m, "the count never falls as the video gets longer")
         prev = shorts
-        assert capped == (shorts == cap), m
     # the case the owner saw: the old rule (floor(minutes x 60 / 90)) said 13 Shorts and 21 credits for 20 minutes
     assert rows[19][:4] == [20, 12, 20, f"{RUPEE}6.00"]
-    assert rows[-1][:4] == [120, cap, 120, f"{RUPEE}{120 * price['per_credit_minor'] / 100:,.2f}"]
-    assert [r[0] for r in rows if r[4]][0] == 30, "the cap is reached at 30 minutes, and named from there"
+    # no cap: the count keeps rising with the video (it stopped at 20 from 30 minutes before)
+    assert rows[-1] == [120, 80, 120, f"{RUPEE}{120 * price['per_credit_minor'] / 100:,.2f}"]
+    assert rows[59][1] > rows[29][1], "past 30 minutes the count still rises"
+
+
+def test_the_line_under_the_price_says_more_shorts_are_one_rule_away():
+    from saas.web import redesign
+
+    d = _d()
+    price = d["price"]
+    extra = price["multiplier"] * price["per_credit_minor"] / 100
+    assert d["more"] == f"Or as many as the video holds: each extra minute of Shorts adds {RUPEE}{extra:,.2f}."
+    assert d["more"].endswith(f"{RUPEE}0.90."), "3 x the cheapest pack's price per minute"
+    assert redesign.d_more({**price, "multiplier": 0}) == "Or as many as the video holds, at the same price."
+    page = _render(launch_mode="waitlist", google_only=False)
+    assert f'<p class="d-price__more">{d["more"]}</p>' in page
+    assert "the most from one video" not in page and "data-d-cap" not in page
 
 
 def test_the_live_page_reads_the_servers_table_and_starts_where_both_numbers_move():
@@ -114,12 +132,10 @@ def test_the_live_page_reads_the_servers_table_and_starts_where_both_numbers_mov
     assert json.loads(box.group(1)) == json.loads(json.dumps(d["quotes"]))
     start = d["start"]
     row = d["quotes"]["rows"][start["minutes"] - 1]
-    assert not row[4], "the slider starts below the cap, where dragging moves the count both ways"
     assert f'value="{start["minutes"]}"' in page and f"<span data-d-shorts>{row[1]}</span>" in page
-    assert re.search(r'<span class="d-price__cap" data-d-cap hidden>, the most from one video</span>', page)
     js = _js("scenes.js")
     price_fn = js[js.index("  price() {"):js.index("  times() {")]
-    assert "this.quotes.rows.find" in price_fn and "cap.hidden = !capped" in price_fn
+    assert "this.quotes.rows.find" in price_fn and "capped" not in price_fn
     assert "aria-valuetext" in price_fn, "a screen reader hears the price and the count, not just the minutes"
 
 
@@ -147,7 +163,7 @@ def test_no_frame_reads_layout():
     frames = [
         (_js("scenes.js"), "  update(y, now, dt) {", "  /** Reduced motion"),
         (_js("story.js"), "  update(y, now, dt) {", "  /** Write a property only"),
-        (_js("plus.js"), "  tickPack(now, y, dt) {", "  // ---- five questions"),
+        (_js("plus.js"), "  tickPack(now, y, dt) {", "  // ---- six questions"),
         (_js("plus.js"), "  tickFaq(now, y, dt) {", "  // ---- shared with scenes.js"),
         (_js("plus.js"), "  tick(now, y, dt) {", "  /** Reduced motion"),
         (_js("main.js"), "  const frame = (now) => {", "  // the cut:"),

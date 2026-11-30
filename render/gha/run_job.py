@@ -36,6 +36,7 @@ from typing import Callable, Optional
 PROTOCOL = 1
 OWNER_PROTOCOL = 1  # owner sessions: app/clipper/remote.py on the owner's machine, render_owner() here
 OWNER_SPEC_PROTOCOL = 2  # an owner session's spec; runners from before owner sessions refuse it
+SPEC_PROTOCOL = 3  # a customer job's spec; 3: options.clips may be "auto", so runners from before refuse it
 DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -375,7 +376,7 @@ def _clip_error(exc: BaseException) -> Optional[tuple[str, str]]:
 def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=None, quiet_logs: bool = False,
            owner_renderer=None, owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None) -> int:
     spec = api.json("GET", "/spec")
-    expected = OWNER_SPEC_PROTOCOL if spec.get("kind") == "owner" else PROTOCOL
+    expected = OWNER_SPEC_PROTOCOL if spec.get("kind") == "owner" else SPEC_PROTOCOL
     if int(spec.get("protocol") or 0) != expected:
         raise Infra("protocol_mismatch", f"app speaks {spec.get('protocol')}, runner {expected}")
     if spec.get("kind") == "owner":
@@ -410,7 +411,8 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
     progress = Progress(api, say, float(spec.get("heartbeat_s") or 60))
     progress.start()
     clip = clipper or _default_clipper()
-    kwargs = dict(count=int(options.get("clips", 3)), language=options.get("language", "auto"),
+    wanted = options.get("clips", 3)  # a number of Shorts, or "auto": as many as the video holds
+    kwargs = dict(count="auto" if wanted == "auto" else int(wanted), language=options.get("language", "auto"),
                   layout=options.get("layout", "framed"), captions=bool(options.get("captions", True)),
                   broll=bool(options.get("broll", True)), memes=bool(options.get("memes", True)),
                   sfx=bool(options.get("sfx", True)), music=bool(options.get("music", False)),
@@ -456,7 +458,8 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
             c[key] = rel(c.get(key))
         clips.append(c)
     body = {"result": {"source": result.get("source") or {}, "clips": clips, "warnings": result.get("warnings") or [],
-                       "meter": result.get("meter") or {}}, "files": files}
+                       "moments_found": result.get("moments_found"), "meter": result.get("meter") or {}},
+            "files": files}
     # The finished work is worth waiting for: ~13 minutes of retries ride out a laptop restart or a dropped tunnel.
     out = api.json("POST", "/result", json=body, tries=15)
     say(f"result accepted: {out.get('status')}")

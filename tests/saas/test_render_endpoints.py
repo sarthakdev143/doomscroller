@@ -43,7 +43,7 @@ def test_spec_needs_the_jobs_own_live_token(client, saas_db, handed):
     r = client.get(f"/_render/v1/jobs/{other['id']}/spec", headers=handed["auth"])
     assert r.status_code == 403 and r.json()["error"] == "wrong_job"
     spec = _spec(client, handed)
-    assert spec["protocol"] == 1 and spec["source"]["size"] > 0 and spec["options"]["clips"] == 2
+    assert spec["protocol"] == 3 and spec["source"]["size"] > 0 and spec["options"]["clips"] == 2
     assert spec["source"]["meta"]["title"] == "Mock source" and spec["capabilities"]["deepgram"] is True
     assert dispatch_of(saas_db, job_id).state == "running"
     # expired
