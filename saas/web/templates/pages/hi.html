@@ -8,7 +8,8 @@
 {% set o = ours %}
 {#- Hindi clips run 15-30 s while they are cut without word timings (standalone.py's clean-vlog picks); with word
     timings they take the same lengths as English ones. #}
-{% set hi_len = (o.clip_lo ~ " से " ~ o.clip_hi) if o.hindi.word else "15 से 30" %}
+{% set hi_len = (o.clip_lo ~ " से " ~ o.clip_hi ~ " सेकंड का") if o.hindi.word else
+   ("15 से 30 सेकंड का; जहाँ हर शब्द का समय मिले, वहाँ " ~ o.clip_hi ~ " सेकंड तक") %}
 {% set content_title = "लंबे वीडियो से YouTube Shorts बनाइए, AI से" %}
 {% set content_description = "लंबे वीडियो का लिंक या फ़ाइल भेजिए: " ~ brand_name ~ " सबसे अच्छे पल चुनकर, पूरे वाक्य पर काटकर 9:16 Shorts बनाता है, टाइटल, डिस्क्रिप्शन और हैशटैग के साथ।" %}
 {% set content_kicker = "हिंदी में" %}
@@ -48,7 +49,7 @@
   ("पल", "हिंदी बोली से ही चुने जाते हैं"),
   ("स्क्रीन पर", o.hindi.hi_line),
   ("कैप्शन", o.hindi.hi_captions),
-  ("लंबाई", "हिंदी Short " ~ hi_len ~ " सेकंड का"),
+  ("लंबाई", "हिंदी Short " ~ hi_len),
   ("साउंड", "असरदार पलों पर इफ़ेक्ट और रिएक्शन मीम"),
   ("कीमत", "रुपये में; पैक कभी एक्सपायर नहीं होते"),
 ], "हिंदी वीडियो पर क्या मिलता है।", "हिंदी", "ct-hi-what-title", "hindi-what") }}

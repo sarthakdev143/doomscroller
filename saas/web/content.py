@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import re
-from functools import lru_cache
 from pathlib import Path
 
 from markupsafe import Markup, escape
@@ -27,7 +26,6 @@ ROOT = Path(__file__).resolve().parents[2]
 MEMO = "docs/saas/competitive-analysis-2026-11.md"
 MEMO_DATE = "30 November 2026"
 SEED_CATALOG = ROOT / "saas" / "billing" / "seed_catalog.json"
-STANDALONE = ROOT / "app" / "clipper" / "standalone.py"
 
 # ---- sources ------------------------------------------------------------------------------------------------------
 # The memo's tag -> (who, URL, kind). URL is the first one the memo lists for the tag; kind is the memo's own: "own"
@@ -39,7 +37,6 @@ SOURCES = {
     "OP4": ("Opus Clip help: video languages", "https://help.opus.pro/docs/article/video-languages-supported", "own"),
     "OP5": ("Opus Clip help: failed tasks", "https://help.opus.pro/docs/article/why-did-my-task-fail-or-processing",
             "own"),
-    "OP7": ("Castmagic: Opus Clip pricing", "https://www.castmagic.io/blog/opus-clip-pricing", "2nd"),
     "OP8": ("Opus Clip help: downgrading and cancelling",
             "https://help.opus.pro/docs/article/downgrading-and-cancelling", "own"),
     "OP9": ("Opus Clip help: Hindi", "https://help.opus.pro/docs/article/does-opusclip-support-hindi", "own"),
@@ -59,8 +56,6 @@ SOURCES = {
     "TS1": ("2short.ai pricing", "https://www.2short.ai/pricing", "own"),
     "TS2": ("2short.ai", "https://www.2short.ai/", "own"),
     "CC1": ("CapCut: long video to Shorts", "https://www.capcut.com/tools/long-video-to-shorts", "own"),
-    "CC3": ("BIGVU: CapCut pricing 2026",
-            "https://bigvu.tv/blog/capcut-pricing-2026-free-vs-pro-whats-included-alternatives/", "snip"),
     "CC6": ("FluxNote: CapCut in India", "https://fluxnote.io/guides/capcut-alternative-india", "snip"),
     "YT1": ("YouTube Help: Shorts from your videos", "https://support.google.com/youtube/answer/15824265", "own"),
     "TT2": ("Business Standard: TikTok in India",
@@ -72,23 +67,23 @@ SOURCES = {
 KINDS = {"own": "their own page", "2nd": "a third-party page", "snip": "a search result"}
 
 # ---- what Hindi clips get ------------------------------------------------------------------------------------------
+# Hindi clips get word-by-word captions only when Sarvam returns per-word timings for the speech (team/captions:
+# standalone.py `timed = language != "hi" or transcript.word_timed`), and nobody has yet checked that against a live
+# Sarvam reply. The owner flips this to True once the hindi-stt-eval workflow confirms Sarvam's per-word timings on
+# real Hindi speech; until then the pages state only what is guaranteed: the hook and summary lines on every Hindi
+# clip, and word captions where the speech engine times each word. This is the one place the claim is decided.
+HINDI_WORD_CAPTIONS_VERIFIED = False
 
 
-@lru_cache(maxsize=1)
 def hindi_word_captions() -> bool:
-    """Whether Hindi clips are captioned word by word. Today the clipper times words only when a clip's language is
-    not Hindi: app/clipper/standalone.py says exactly `timed = language != "hi"`. When that line changes (team/captions
-    makes it `... or transcript.word_timed`), Hindi clips carry word timings like English ones, and the pages say so:
-    the word captions, and the English clip lengths (the 15-30 s Hindi picks are the untimed path's)."""
-    try:
-        source = STANDALONE.read_text(encoding="utf-8")
-    except OSError:  # the clipper is not on this machine: say only what is certainly true
-        return False
-    return not re.search(r'^\s*timed = language != "hi"\s*$', source, flags=re.M)
+    """Whether the pages may say Hindi clips are captioned word by word (HINDI_WORD_CAPTIONS_VERIFIED)."""
+    return bool(HINDI_WORD_CAPTIONS_VERIFIED)
 
 
 def hindi_copy() -> dict:
-    """The Hindi lines every page uses, in English and in Hindi, true to what the clipper does today."""
+    """The Hindi lines every page uses, in English and in Hindi. Verified: word by word, at the English lengths.
+    Not yet: only what every Hindi clip is sure to get, with word captions where the speech engine times each word
+    (untimed Hindi clips are picked at 15-30 s, standalone.py's clean-vlog path; timed ones at the usual lengths)."""
     if hindi_word_captions():
         return {
             "word": True,
@@ -101,19 +96,28 @@ def hindi_copy() -> dict:
         }
     return {
         "word": False,
-        "row": ("Clipped from the Hindi speech, with the hook and summary lines in Hindi; word-by-word captions are "
-                "English only for now"),
+        "row": ("Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions "
+                "where the speech engine times each word"),
         "line": ("picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in "
-                 "Hindi; word-by-word captions are English only for now"),
-        "captions": "English, word by word; Hindi clips get their hook and summary lines in Hindi",
-        "captions_tail": "English word by word, and gives Hindi clips their hook and summary lines in Hindi",
-        "hi_line": ("हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; शब्द-दर-शब्द कैप्शन अभी सिर्फ़ "
-                    "अंग्रेज़ी में हैं।"),
-        "hi_captions": "अंग्रेज़ी में शब्द-दर-शब्द; हिंदी क्लिप में हुक और सारांश की लाइनें",
+                 "Hindi, with word-by-word captions where the speech engine times each word"),
+        "captions": ("English, word by word; Hindi clips get their hook and summary lines, and word captions where "
+                     "the speech engine times each word"),
+        "captions_tail": ("English word by word, and gives Hindi clips their hook and summary lines, with word "
+                          "captions where the speech engine times each word"),
+        "hi_line": ("हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, "
+                    "वहाँ शब्द-दर-शब्द कैप्शन भी।"),
+        "hi_captions": ("अंग्रेज़ी में शब्द-दर-शब्द; हिंदी क्लिप में हुक और सारांश की लाइनें, और जहाँ हर शब्द का समय "
+                        "मिले वहाँ शब्द-दर-शब्द कैप्शन"),
     }
 
 
 # ---- our facts -----------------------------------------------------------------------------------------------------
+# The caption looks a job can ask for (saas/jobs/service.py CAPTION_STYLES), with the labels the app's picker shows
+# (app/clipper/caption_styles.py); tests/saas/test_web_content.py keeps all three in step.
+CAPTION_STYLE_LABELS = {"bold": "Bold", "minimal": "Minimal", "karaoke": "Karaoke", "pop": "Pop", "boxed": "Boxed",
+                        "twotone": "Two-tone"}
+_COUNTS = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}
+
 
 def _rupees(minor: float) -> str:
     """9900 -> '₹99', 149900 -> '₹1,499' (whole rupees, as /pricing shows packs and plans)."""
@@ -161,6 +165,12 @@ def _and(items: list[str]) -> str:
 
 def _hours(minutes: int) -> str:
     return f"{minutes // 60} hours" if minutes % 60 == 0 else f"{minutes} minutes"
+
+
+def _caption_styles() -> tuple[str, ...]:
+    from ..jobs.service import CAPTION_STYLES
+
+    return tuple(CAPTION_STYLES)
 
 
 def job_limits() -> dict:
@@ -230,6 +240,8 @@ def ours(*, static: bool) -> dict:
         "api_base": links["api_base"], "mcp_url": links["mcp_url"], "api_is_placeholder": links["api_is_placeholder"],
         "hindi": hindi_copy(),
         "memo_date": MEMO_DATE,
+        "caption_styles_text": _and([CAPTION_STYLE_LABELS[n] for n in _caption_styles()]),
+        "caption_styles_count": _COUNTS.get(len(_caption_styles()), str(len(_caption_styles()))),
         "limits": limits,
         # the publish package's limits per platform (saas/jobs/package.py)
         "pkg": {"yt_title": package.YT_TITLE_MAX, "yt_desc": f"{package.YT_DESC_MAX:,}",
@@ -291,7 +303,7 @@ OUR_ROWS = {
     "free": ("Free to try", "Your first {free_shorts} Shorts or {free_minutes} minutes of video, once, watermarked"),
     "hindi": ("Hindi videos", "{hindi_row}"),
     "captions": ("Captions", "{hindi_captions}"),
-    "styles": ("Caption look", "One house style, on or off"),
+    "styles": ("Caption look", "{caption_styles_count} styles, chosen per job: {caption_styles_text}"),
     "layouts": ("Framing", "A wide shot kept whole over a dimmed copy of itself, zoomed on whoever is talking"),
     "editing": ("The cut", "Whole sentences; filler, stutters and pauses taken out (English)"),
     "broll": ("B-roll", "Stock footage, only where the speaker names something it can show"),
@@ -318,11 +330,9 @@ RIVALS: dict[str, dict] = {
         "answer": "{brand} turns a long video into captioned vertical Shorts the way Opus Clip does, for {per_minute} "
                   "a minute of video against [[OP1:$0.100 a minute (about ₹9.27)]] on Opus Clip's Starter plan. "
                   "It also clips Hindi videos, which [[OP9:Opus Clip does not support]], and a job that fails costs "
-                  "nothing. Opus Clip is ahead on posting straight to platforms, caption templates and caption "
-                  "languages.",
+                  "nothing. Opus Clip is ahead on posting straight to platforms and on caption languages.",
         "rows": {
-            "price": ("[[OP1:$0.097 to $0.100 (₹8.96 to ₹9.27) billed monthly]]; [[OP7:$0.048 (₹4.48) on Pro "
-                      "billed yearly]]", ["OP1", "OP2", "OP7"]),
+            "price": ("[[OP1:$0.097 to $0.100 (₹8.96 to ₹9.27)]]", ["OP1", "OP2"]),
             "free": ("[[OP1:60 credits a month, watermarked]]", ["OP1"]),
             "hindi": ("[[OP9:Not supported]]", ["OP9"]),
             "captions": ("[[OP4:25+ languages, many in beta]]", ["OP4"]),
@@ -339,13 +349,11 @@ RIVALS: dict[str, dict] = {
         "prices": [
             ("Starter", "[[OP1:$15 a month]]", "[[OP2:150 minutes]]", "[[OP1:$0.100]]", "[[OP1:₹9.27]]", ["OP1", "OP2"]),
             ("Pro", "[[OP1:$29 a month]]", "[[OP2:300 minutes]]", "[[OP1:$0.097]]", "[[OP1:₹8.96]]", ["OP1", "OP2"]),
-            ("Pro, billed yearly", "[[OP7:$14.50 a month]]", "[[OP7:300 minutes]]", "[[OP7:$0.048]]",
-             "[[OP7:₹4.48]]", ["OP7"]),
         ],
-        "chart": [("Starter", 9.27, "OP1"), ("Pro", 8.96, "OP1"), ("Pro, yearly", 4.48, "OP7")],
+        "chart": [("Starter", 9.27, "OP1"), ("Pro", 8.96, "OP1")],
         "them": [
             "post straight to YouTube, TikTok and Instagram from the app, on a schedule",
-            "want caption templates, or captions in a language other than English",
+            "want caption templates of your own, or captions in one of 25+ languages",
             "send files bigger than {upload_max}",
             "want a whole batch back in minutes rather than half an hour",
         ],
@@ -359,7 +367,7 @@ RIVALS: dict[str, dict] = {
             ("Is there a cheaper alternative to Opus Clip?",
              "Yes. {brand} costs {per_minute} a minute of video on its {best_pack} pack and {lo} on the {best_plan} "
              "plan. Opus Clip's monthly plans work out at [[OP1:$0.097 to $0.100 a minute]], about "
-             "[[OP1:₹8.96 to ₹9.27]], and its Pro plan billed yearly at [[OP7:$0.048 (₹4.48)]]."),
+             "[[OP1:₹8.96 to ₹9.27]]."),
             ("Does Opus Clip support Hindi?",
              "No. Its help centre says [[OP9:OpusClip does not support Hindi at this time]]. {brand} "
              "{hindi_line}."),
@@ -690,7 +698,6 @@ RIVALS: dict[str, dict] = {
             "captions": ("[[CC1:Up to 20 languages]]", ["CC1"]),
             "formats": ("[[CC1:9:16 and 16:9]]", ["CC1"]),
             "posting": ("[[CC1:Exports to platforms]]", ["CC1"]),
-            "cost": ("[[CC3:Free app; Pro about $19.99 a month, varying by region]]", ["CC3"]),
         },
         "prices": [],
         "chart": [],
@@ -880,6 +887,7 @@ API_OPTIONS = [  # (option, what it does); allowed values and defaults come from
     ("language", "The spoken language; auto detects it"),
     ("layout", "framed keeps the whole frame over a dimmed copy of itself; fill crops to fill 9:16"),
     ("captions", "Burn in word-by-word captions"),
+    ("caption_style", "The captions' look: bold is the house look"),
     ("broll", "Add stock B-roll where the speaker names something it can show"),
     ("memes", "Add reaction memes on the moments that land"),
     ("sfx", "Add sound effects"),
@@ -905,8 +913,8 @@ MCP_TOOLS = [
     ("estimate_video", "url, clips, max_clip_seconds",
      "Title, length, the cost range and how many Shorts your balance covers, or why it cannot be clipped; free",
      "jobs:read"),
-    ("create_clips", "url, clips, language, layout, captions, broll, memes, sfx, music, max_clip_seconds, prompt, "
-     "aspect", "Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what "
+    ("create_clips", "url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, "
+     "max_clip_seconds, prompt, aspect", "Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what "
      "matches; aspect adds 1:1, 4:5 or 16:9 frames", "jobs:write"),
     ("get_job", "job_id", "Status, progress, credits charged, and the clips with download links when done",
      "jobs:read"),

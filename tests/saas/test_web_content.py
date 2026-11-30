@@ -194,23 +194,22 @@ def test_hreflang_pairs_the_home_page_and_the_hindi_page(site):
 
 
 UNCAPTIONED_LINES = ("hook and summary lines", "English only for now", "no word-by-word captions",
-                     "15 to 30 seconds", "Hindi captioned word by word today", "Hindi captions in Devanagari",
-                     "हुक और सारांश की लाइनें", "सिर्फ़ अंग्रेज़ी में", "15 से 30")
+                     "where the speech engine times each word", "15 to 30 seconds", "Hindi captioned word by word today",
+                     "Hindi captions in Devanagari", "हुक और सारांश की लाइनें", "सिर्फ़ अंग्रेज़ी में", "15 से 30")
 WORD_CLAIMS = ("Hindi, word by word", "captioned word by word in Devanagari", "captions every word in Devanagari",
                "हिंदी, शब्द-दर-शब्द", "हर शब्द का कैप्शन")
 
 
-def test_hindi_lines_say_what_the_clipper_does(site):
-    """Today Hindi clips carry no word timings (standalone.py says exactly `timed = language != "hi"`): no page claims
-    Hindi word captions, the Hindi pages describe the hook and summary lines, and the 15-30 s length is the clipper's
-    untimed Hindi picks."""
+def test_hindi_lines_claim_only_what_is_verified(site):
+    """Hindi word captions depend on Sarvam's per-word timings, not yet checked against a live reply, so the claim
+    is one explicit constant (content.HINDI_WORD_CAPTIONS_VERIFIED, the owner's to flip after hindi-stt-eval). While
+    it is False: no page claims Hindi word captions outright; the Hindi pages promise the hook and summary lines,
+    with word captions only where the speech engine times each word; and the clipper really does work that way."""
     from saas.web import content
 
-    standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
-    uncaptioned = bool(re.search(r'^\s*timed = language != "hi"\s*$', standalone, flags=re.M))
-    assert content.hindi_word_captions() is (not uncaptioned)
-    if not uncaptioned:
-        return  # test_hindi_word_captions_flip_every_line covers the other side
+    assert content.hindi_word_captions() is bool(content.HINDI_WORD_CAPTIONS_VERIFIED)
+    if content.HINDI_WORD_CAPTIONS_VERIFIED:
+        return  # test_hindi_word_captions_flip_every_line covers that side
     for path in _paths():
         text = _text(_body(_page(site, path)))
         for claim in WORD_CLAIMS:
@@ -218,16 +217,21 @@ def test_hindi_lines_say_what_the_clipper_does(site):
     for path in ("/use-cases/hindi-creators/", "/hi/", "/alternatives/opus-clip/"):
         text = _text(_body(_page(site, path)))
         assert "hook and summary lines" in text or "हुक और सारांश की लाइनें" in text, path
+    assert "where the speech engine times each word" in _text(_body(_page(site, "/use-cases/hindi-creators/")))
+    standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
+    # word captions on Hindi exactly when the transcript is word-timed; otherwise the 15-30 s clean-vlog picks
+    assert re.search(r'timed = language != "hi" or bool\(transcript is not None and transcript\.word_timed\)',
+                     standalone)
     assert '"min_sec": 15, "max_sec": min(max_clip_seconds, 30)' in standalone
-    assert re.search(r"clean_vlog = speech and not timed", standalone)
+    assert "clean_vlog = speech and not timed" in standalone
 
 
 def test_hindi_word_captions_flip_every_line(tmp_path, monkeypatch):
-    """When team/captions lands (Hindi clips timed word by word), every page changes with it: nothing still says
-    Hindi gets only its hook and summary lines, runs 15-30 s, or that a competitor is ahead on Hindi captions."""
+    """When the owner sets HINDI_WORD_CAPTIONS_VERIFIED, every page changes with it: nothing still says Hindi gets
+    only its hook and summary lines, runs 15-30 s, or that a competitor is ahead on Hindi captions."""
     from saas.web import content
 
-    monkeypatch.setattr(content, "hindi_word_captions", lambda: True)
+    monkeypatch.setattr(content, "HINDI_WORD_CAPTIONS_VERIFIED", True)
     out = _export(tmp_path / "public")
     for path in _paths():
         text = _text(_body(_page(out, path)))
@@ -235,6 +239,17 @@ def test_hindi_word_captions_flip_every_line(tmp_path, monkeypatch):
             assert line not in text, (path, line)
     assert "English and Hindi, word by word" in _text(_body(_page(out, "/alternatives/opus-clip/")))
     assert "हर शब्द का कैप्शन" in _text(_body(_page(out, "/hi/")))
+
+
+def test_caption_looks_are_the_products():
+    """The six styles the pages name are the job option's (service.CAPTION_STYLES), labelled as the picker labels
+    them (app/clipper/caption_styles.py)."""
+    from app.clipper import caption_styles
+    from saas.jobs.service import CAPTION_STYLES
+    from saas.web import content
+
+    assert tuple(content.CAPTION_STYLE_LABELS) == tuple(CAPTION_STYLES)
+    assert content.CAPTION_STYLE_LABELS == {s.name: s.label for s in caption_styles.STYLES.values()}
 
 
 # ---- prices -------------------------------------------------------------------------------------------------------
@@ -297,6 +312,17 @@ def test_every_competitor_figure_is_in_the_memo_with_its_tag(site):
             for n in re.findall(NUMBER, htmllib.unescape(re.sub(r"[$₹]", "", words))):
                 assert n in numbers, (path, tag, n, words)
     assert {"OP1", "OP9", "OP5", "SM8", "CC6"} <= seen
+
+
+def test_competitor_prices_come_only_from_their_own_pages(site):
+    """A price of theirs is shown only when the analysis read it on the vendor's own page ("own"): no second-hand
+    guide and no search snippet (the exchange rate's source, FRED, is the Federal Reserve's own)."""
+    from saas.web import content
+
+    for path in _paths():
+        for tag, words in THEIRS.findall(_body(_page(site, path))):
+            if MONEY.search(htmllib.unescape(words)):
+                assert content.SOURCES[tag][2] == "own", (path, tag, words)
 
 
 def test_every_source_is_the_memos_url_and_kind():
