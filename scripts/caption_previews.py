@@ -41,7 +41,9 @@ SAMPLES = {
 PICTURE = 608  # a 16:9 source in the framed layout
 FPS = 15
 BAND = 260  # caption band height, centred on the layout's caption_y
-STEP, LENGTH, LEAD = 0.38, 0.3, 0.3
+# The loop starts on the first word and ends while the last one is still held, so no frame of it is empty: the picker
+# shows the look the moment it is chosen, and the loop never blinks out.
+STEP, LENGTH, LEAD = 0.38, 0.3, 0.0
 
 
 def _words(text: str) -> list[Word]:
@@ -109,7 +111,7 @@ def main() -> int:
                 continue
             family = captions.font_family(font)
             words = _words(text)
-            duration = words[-1].end + 0.6
+            duration = words[-1].end + 0.3
             bands = []
             for style in caption_styles.STYLES.values():
                 plain = captions.build_ass(words, "", duration, family, font, layout=layout, caption_style=style.name)

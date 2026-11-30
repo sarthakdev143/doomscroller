@@ -18,6 +18,8 @@ on:
       - "saas/web/templates/partials/**"
       - "saas/web/static/css/app.css"
       - "saas/web/static/css/editor.css"
+      - "saas/web/static/css/caption-styles.css"
+      - "saas/web/static/media/caption-styles/**"
       - "saas/web/static/js/app*.js"
       - "saas/web/static/js/auth.js"
       - "saas/web/static/js/editor/**"
