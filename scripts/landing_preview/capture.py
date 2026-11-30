@@ -1246,7 +1246,7 @@ def pricing_stills(pw, base: str, out: Path, errors: list) -> dict:
             end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
             y, k = 0, 0
             while k < 10:
-                page.evaluate(f"window.scrollTo(0, {y})")
+                page.evaluate(f"window.scrollTo({{top: {y}, behavior: 'instant'}})")  # base.css scrolls smoothly
                 page.wait_for_timeout(350)
                 path = stills / f"pricing-{name}-{k}.png"
                 page.screenshot(path=str(path))
@@ -1255,12 +1255,15 @@ def pricing_stills(pw, base: str, out: Path, errors: list) -> dict:
                     break
                 y = min(end, y + round(h * 0.85))
                 k += 1
-            page.evaluate("window.scrollTo(0, 0)")
+            page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
             page.wait_for_timeout(300)
             full = stills / f"pricing-{name}-full.png"
             page.screenshot(path=str(full), full_page=True, scale="css")
             report[name] = {"viewport": f"{w}x{h}@{dpr}", "screens": shots, "full": full.name, "estimator": sweep,
-                            "overflow_x": page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"),
+                            # against the width asked for: a phone widens its layout viewport to fit what overflows,
+                            # so innerWidth can grow with the page and hide it
+                            "overflow_x": page.evaluate(f"""Math.max(document.documentElement.scrollWidth,
+                                document.body.scrollWidth, innerWidth) > {w} + 1"""),
                             "h1": page.evaluate("[...document.querySelectorAll('h1')].map(e => e.textContent.trim())"),
                             "csp": page.evaluate("window.__csp")}
             errors.extend(f"pricing {name} csp: {c}" for c in report[name]["csp"])

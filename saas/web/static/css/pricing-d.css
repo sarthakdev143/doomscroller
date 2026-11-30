@@ -249,10 +249,12 @@ body.page-pricing {
   border-bottom: 1px solid var(--d-hair);
 }
 
+/* the two controls share a row's height; their own rows stay packed at the top, so both sliders sit level */
 .page-pricing .pd-ctl {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: baseline;
+  align-content: start;
   column-gap: 16px;
   padding: 26px 0 22px;
 }
@@ -507,8 +509,10 @@ body.page-pricing {
   white-space: nowrap;
 }
 
-/* plans: one column each, the rows the code enforces */
+/* plans: one column each, the rows the code enforces. The box that scrolls on a phone is also the one its cells'
+   screen-reader words are placed in, so nothing in the table can reach past the screen's edge */
 .page-pricing .pd-plans {
+  position: relative;
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
@@ -527,7 +531,7 @@ body.page-pricing {
 .page-pricing .pd-plan {
   padding: 0 16px 22px 0;
   text-align: left;
-  vertical-align: bottom;
+  vertical-align: top;
   border-bottom: 1px solid var(--d-hair-2);
   font-weight: inherit;
 }
