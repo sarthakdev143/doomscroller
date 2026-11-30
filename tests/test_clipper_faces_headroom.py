@@ -129,3 +129,56 @@ def test_implausible_boxes(box):
 
 def test_a_face_high_in_the_frame_is_plausible():
     assert faces._plausible(360, 40, 85, 85, 640, 360)
+
+
+def _plain_signals(seconds=60):
+    from app.clipper.signals import Signals
+
+    n = seconds
+    return Signals(duration=float(n), motion=np.zeros(n), loudness=np.zeros(n), brightness=np.full(n, 0.5),
+                   centroid=np.full(n, 0.5), centroid_weight=np.ones(n), cuts=[])
+
+
+def test_a_shot_where_nobody_is_found_is_not_framed_on_the_next_shots_face(monkeypatch):
+    """Main clip 2 opens on the talk's own whiteboard close-up, his face in profile at its right edge: no face is
+    found there, and the wide shot's face (x 0.63), carried back over the cut to 0s, centred the 1.35x crop on the
+    board and cut his head off at the frame's edge."""
+    readings = iter([None, (0.63, 0.24), (0.64, 0.25)])
+    monkeypatch.setattr(render, "speaker_position", lambda *a: next(readings))
+    monkeypatch.setattr(render, "rhythm_points", lambda edit: [0.0, 1.9, 4.0])
+    cut = SimpleNamespace(cuts=[216.67])  # the close-up ends 1.9s into the clip (speed 1)
+    pieces = render.speaker_pieces("talk.mp4", _INFO, cut, Moment(214.77, 223.7), [(214.77, 223.7)],
+                                   SimpleNamespace(), 1.0)
+    assert pieces[0][0] == 0.0 and np.isnan(pieces[0][1]) and pieces[1][1:] == (0.63, 0.24)
+    # Without a cut it is one shot, and the first face found still frames it from the start.
+    readings = iter([None, (0.63, 0.24), (0.64, 0.25)])
+    monkeypatch.setattr(render, "speaker_position", lambda *a: next(readings))
+    pieces = render.speaker_pieces("talk.mp4", _INFO, SimpleNamespace(cuts=[]), Moment(214.77, 223.7),
+                                   [(214.77, 223.7)], SimpleNamespace(), 1.0)
+    assert pieces == [(0.0, 0.63, 0.24)]
+
+
+def test_a_faceless_shot_after_a_cut_is_shown_whole(monkeypatch):
+    readings = iter([(0.63, 0.24), None, (0.62, 0.25)])
+    monkeypatch.setattr(render, "speaker_position", lambda *a: next(readings))
+    monkeypatch.setattr(render, "rhythm_points", lambda edit: [0.0, 2.0, 4.0])
+    pieces = render.speaker_pieces("talk.mp4", _INFO, SimpleNamespace(cuts=[12.0]), Moment(10.0, 16.0),
+                                   [(10.0, 16.0)], SimpleNamespace(), 1.0)
+    assert pieces[0] == (0.0, 0.63, 0.24) and pieces[1][0] == 2.0 and np.isnan(pieces[1][1])
+    assert pieces[2] == (4.0, 0.62, 0.25)
+
+
+def test_plan_clip_drops_the_standing_zoom_only_where_nobody_was_found(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "clip_layout", "framed")
+    focus = [(0.0, float("nan"), float("nan")), (1.9, 0.63, 0.24)]
+    plan = render.plan_clip(Moment(10, 40), [], _plain_signals(), _INFO, has_graphics=True, focus=focus)
+    assert plan.zoom_expr.startswith("(1+0.35*(0*gte(t,") and "1*gte(t,1.883)" in plan.zoom_expr
+    assert plan.focus_x_expr.startswith("0.5*") and "0.63*" in plan.focus_x_expr
+    known = render.plan_clip(Moment(10, 40), [], _plain_signals(), _INFO, has_graphics=True,
+                             focus=[(0.0, 0.63, 0.24)])
+    assert known.zoom_expr.startswith("1.35+")  # every stretch has a face: the graph is as it always was
+    nobody = render.plan_clip(Moment(10, 40), [], _plain_signals(), _INFO, has_graphics=True,
+                              focus=[(0.0, float("nan"), float("nan"))])
+    assert nobody.focus_x_expr == "" and not nobody.zoom_expr.startswith(("1.35", "(1+"))

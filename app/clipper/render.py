@@ -574,7 +574,8 @@ def _last_kept_word_end(segments: Sequence[Segment], edit: Optional[EditPlan], w
 def speaker_pieces(source: str, info: MediaInfo, signals: Signals, moment: Moment, segments: Sequence[Segment],
                    edit: Optional[EditPlan], speed: float) -> list[tuple[float, float, float]]:
     """(clip time, x, y) of the person talking. It changes only where the framing changes anyway:
-    at a beat of the edit or a cut in the footage, so a switch to the other speaker reads as an edit.
+    at a beat of the edit or a cut in the footage, so a switch to the other speaker reads as an edit. x and y are NaN
+    for a shot where nobody was found: plan_clip shows that stretch whole instead of moving in on a place.
 
     Within one shot the speaker is followed: a stretch where no face is found, or only a one-off detection away from
     them, keeps the framing it had (faces.choose_speaker). A cut in the footage starts a new shot, where they may stand
@@ -602,15 +603,23 @@ def speaker_pieces(source: str, info: MediaInfo, signals: Signals, moment: Momen
         if any(previous < shot <= start + _HALF_FRAME for shot in shots):
             follow = None
         previous = start + _HALF_FRAME
+        new_shot = follow is None and index > 0
         found = speaker_position(source, source_time(segments, start * safe_speed),
                                  source_time(segments, end * safe_speed), info, follow)
         if found is None:
+            # Nobody found in a new shot: the framing of the shot before belongs to other footage (a close-up after a
+            # wide shot), so this one is shown whole until a face turns up.
+            if new_shot and pieces and math.isfinite(pieces[-1][1]):
+                pieces.append((start, math.nan, math.nan))
             continue
         follow = (found[0], found[1])
         if pieces and abs(found[0] - pieces[-1][1]) < _FOCUS_STEADY and abs(found[1] - pieces[-1][2]) < _FOCUS_STEADY:
             continue
         pieces.append((start, found[0], found[1]))
-    if pieces:
+    if pieces and any(0.0 < shot <= pieces[0][0] + _HALF_FRAME for shot in shots):
+        # The first face was found after a cut: the shot before it is other footage, with nobody found in it.
+        pieces.insert(0, (0.0, math.nan, math.nan))
+    elif pieces:
         pieces[0] = (0.0, pieces[0][1], pieces[0][2])
     return pieces
 
@@ -650,8 +659,14 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
     # toward whoever is talking: the same speaker focus a framed picture gets, without its standing 1.35x.
     whole_frame = (canvas.landscape and not picture_height and not side_crop and not _needs_top_crop(info))
     focus = focus if ((picture_height and not pillarbox) or whole_frame) else ()
+    known = [(t, 1 if math.isfinite(x) and math.isfinite(y) else 0) for t, x, y in focus]
+    if focus and not any(on for _t, on in known):
+        focus = ()
     if focus and picture_height:
-        zoom = f"{_FOCUS_ZOOM:g}+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
+        # A shot where nobody was found (NaN) gets no standing move-in: centred on a place, it cut off a head.
+        standing = (f"{_FOCUS_ZOOM:g}" if all(on for _t, on in known)
+                    else f"(1+{_FOCUS_ZOOM - 1:g}*({_piecewise(known)}))")
+        zoom = f"{standing}+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
     elif picture_height:
         zoom = f"1+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
     return ClipPlan(
@@ -671,8 +686,8 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         memes=_meme_shots(edit) if edit and info.has_audio else (),
         picture_height=picture_height,
         picture_crop_bottom=safe_crop_bottom if picture_height else 0.0,
-        focus_x_expr=_piecewise([(t, round(x, 3)) for t, x, _y in focus]) if focus else "",
-        focus_y_expr=_piecewise([(t, round(y, 3)) for t, _x, y in focus]) if focus else "",
+        focus_x_expr=_piecewise([(t, round(x, 3) if math.isfinite(x) else 0.5) for t, x, _y in focus]) if focus else "",
+        focus_y_expr=_piecewise([(t, round(y, 3) if math.isfinite(y) else 0.5) for t, _x, y in focus]) if focus else "",
         end_fade=end_fade,
         width=canvas.width,
         height=canvas.height,
@@ -1164,7 +1179,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
         focus = speaker_pieces(os.path.abspath(source), info, signals, moment, segments, edit,
                                edit.speed if edit else 1.0)
         # Face heights were measured on the whole frame; the picture may have lost its bottom band.
-        focus = [(t, x, min(1.0, y / (1 - crop_bottom))) for t, x, y in focus]
+        focus = [(t, x, min(1.0, y / (1 - crop_bottom)) if math.isfinite(y) else y) for t, x, y in focus]
     speed_est = edit.speed if edit and math.isfinite(edit.speed) and edit.speed > 0 else 1.0
     est_dur = total_duration(segments) / speed_est
     summary_cues = (
