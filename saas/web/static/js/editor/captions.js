@@ -166,6 +166,7 @@ export class CaptionLayer {
       const span = document.createElement("span");
       span.className = "ed-cap__w";
       span.textContent = text;
+      span.dataset.text = text; // karaoke draws its yellow copy from it
       span.dataset.state = "waiting";
       if (accent.has(n)) span.dataset.accent = "true";
       line.append(span);

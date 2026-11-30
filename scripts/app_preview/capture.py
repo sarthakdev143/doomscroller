@@ -88,7 +88,7 @@ EDITOR_FORMAT = "async () => {" + _EDITOR_READY + """
   const wide = document.querySelector('input[name=ed-format][value="16:9"]');
   if (wide) wide.click();
   await sleep(600);
-  await seek(25.6);
+  await seek(17.2);
 }"""
 
 # Settled = nothing busy, no skeleton left, fonts in. Pages fetch their data after load.

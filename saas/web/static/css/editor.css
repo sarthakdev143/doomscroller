@@ -714,7 +714,6 @@
   min-width: 14px;
   box-sizing: border-box;
   padding: 0 14px 0 6px;
-  overflow: hidden;
   border: 1px solid var(--ink);
   border-radius: 4px;
   background: var(--accent);
@@ -1228,8 +1227,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "stage"
-      "timeline"
-      "inspector";
+      "inspector"
+      "timeline";
     grid-template-rows: auto;
   }
 
@@ -1396,11 +1395,19 @@
   color: var(--cap);
 }
 
-.ed-cap[data-style="karaoke"] .ed-cap__w[data-state="now"] {
-  background: linear-gradient(90deg, var(--cap) var(--fill, 0%), #fff var(--fill, 0%));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.ed-cap[data-style="karaoke"] .ed-cap__w {
+  position: relative;
+}
+
+.ed-cap[data-style="karaoke"] .ed-cap__w[data-state="now"]::after {
+  content: attr(data-text);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--fill, 0%);
+  overflow: hidden;
+  color: var(--cap);
+  white-space: nowrap;
 }
 
 .ed-cap[data-style="pop"] {
@@ -1729,6 +1736,25 @@
 .ed-tok[data-sel="true"] {
   background: var(--selection);
   color: var(--ink);
+}
+
+.ed-tok[data-sel="true"]:has(+ .ed-tok[data-sel="true"]) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  box-shadow: 0.3em 0 0 var(--selection);
+}
+
+.ed-tok[data-sel="true"] + .ed-tok[data-sel="true"] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.ed-tok[data-sel="true"][data-now="true"] {
+  box-shadow: inset 0 -2px 0 var(--red);
+}
+
+.ed-tok[data-sel="true"][data-now="true"]:has(+ .ed-tok[data-sel="true"]) {
+  box-shadow: inset 0 -2px 0 var(--red), 0.3em 0 0 var(--selection);
 }
 
 /* The word being said: the live red, like the playhead. */
