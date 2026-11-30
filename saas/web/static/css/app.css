@@ -2604,6 +2604,7 @@ button.reel {
 
 .deck__stage {
   position: relative;
+  height: min(62svh, 600px); /* for an engine without container units, which drops the next line whole */
   height: min(62svh, 600px, 98cqw);
   perspective: 1600px;
   touch-action: pan-y;

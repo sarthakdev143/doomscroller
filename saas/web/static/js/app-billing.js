@@ -59,7 +59,8 @@ function perMinute(pack) {
 function extraNote(description, { best = false } = {}) {
   const said = [/^[\d,.]+\s+(source\s+)?minutes(\s+a\s+month)?\.?$/i, /^never expires\.?$/i];
   if (best) said.push(/^best value\.?$/i);
-  return String(description || "").split(/(?<=\.)\s+/).map((s) => s.trim())
+  // sentences by match, not a lookbehind split: Safari before 16.4 cannot parse (?<=...), and the whole module would fail
+  return (String(description || "").match(/(?:[^.]|\.(?=\S))+(?:\.|$)/g) || []).map((s) => s.trim())
     .filter((s) => s && !said.some((re) => re.test(s)))
     .map((s) => s.replace(/^[\d,.]+\s+(source\s+)?minutes\s+a\s+month\s+(\S)/i, (_, _src, c) => c.toUpperCase()))
     .join(" ");
