@@ -6,8 +6,8 @@ same order the admin panel's batches use (place in line: join order, moved up by
 entries and addresses that are invalid or disposable, but only while every gate holds:
 
 * the render queue (jobs queued plus running) is under `max_queue`;
-* the AI is healthy: fewer than `max_ai_failures` failed AI calls in the last hour (`ai_capacity_ok`, the hook for a
-  per-model capacity tracker);
+* the AI is healthy: the clipper's capacity tracker has a model free, and fewer than `max_ai_failures` failed AI calls
+  happened in the last hour (`ai_capacity_ok`);
 * at most `per_run` this run and `daily_cap` in any 24 hours (counted from this job's own invite batches).
 
 Modes (SAAS_AUTO_INVITE=off|dry_run|on, default off; the admin panel's Waitlist page overrides it and the caps, kept in
@@ -147,10 +147,15 @@ def recent_ai_failures(db, now: Optional[datetime] = None, hours: float = 1.0) -
 def ai_capacity_ok(db, cfg: Config, now: Optional[datetime] = None) -> tuple[bool, str, dict]:
     """Is there AI capacity for more people? -> (ok, reason when not, signals for the record).
 
-    INTEGRATION HOOK: a per-model AI exhaustion tracker (branch team/ai-capacity) should answer here, e.g. "every
-    model the clipper falls back to has quota left this hour". Until then the signal is the count of failed AI calls
-    in jobs that finished in the last hour. Fails closed: if the signal cannot be read, nobody is invited.
+    Two signals: the clipper's per-model capacity tracker (every model it may use at its rate limit, shared by the
+    workers through a file; engine.ai_wait), then the failed AI calls in jobs that finished in the last hour. The
+    second fails closed: if it cannot be read, nobody is invited.
     """
+    from ..jobs.engine import get_engine
+
+    wait = get_engine().ai_wait()
+    if wait > 0:
+        return False, f"AI at capacity for about {max(1, round(wait / 60))} min", {"ai_wait_s": round(wait)}
     try:
         failures = recent_ai_failures(db, now)
     except Exception as exc:

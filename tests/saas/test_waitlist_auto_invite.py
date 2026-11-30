@@ -163,6 +163,20 @@ def test_an_unreadable_ai_signal_holds(ai, saas_db, monkeypatch):
     assert invited(saas_db) == []
 
 
+def test_every_ai_model_at_its_limit_holds(ai, saas_db, monkeypatch):
+    from saas.jobs import engine
+
+    add_people(saas_db, 2)
+    busy = engine.MockEngine()
+    busy.ai_wait_s = 578.0
+    monkeypatch.setattr(engine, "get_engine", lambda: busy)
+    out = ai.run_once(mode="on")
+    assert out["decision"] == "held" and out["reason"] == "AI at capacity for about 10 min"
+    assert invited(saas_db) == []
+    busy.ai_wait_s = 0.0
+    assert ai.run_once(mode="on")["decision"] == "invited"
+
+
 def test_the_capacity_hook_can_be_replaced(ai, saas_db, monkeypatch):
     add_people(saas_db, 2)
     monkeypatch.setattr(ai, "ai_capacity_ok", lambda db, cfg, now=None: (False, "haiku exhausted", {"tracker": 1}))

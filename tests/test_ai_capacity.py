@@ -232,7 +232,7 @@ def test_capacity_is_shared_with_other_processes_through_the_file(groq, monkeypa
         ai._route_busy.clear()
         ai._shared_seen[0] = None
     monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: pytest.fail("the file already says every model is spent"))
-    assert 590 < ai.busy_for() <= 600
+    assert 590 < ai.busy_for() <= 600.1  # the file keeps the time to 0.1 s
     with pytest.raises(ai.AIBusy):
         ai.ask("x")
 
