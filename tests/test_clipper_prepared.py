@@ -79,5 +79,6 @@ def test_capabilities_name_what_this_configuration_can_do(monkeypatch):
     monkeypatch.setattr(settings, "deepgram_api_key", "")
     monkeypatch.setattr(settings, "sarvam_api_key", "k")
     caps = standalone.capabilities()
-    assert set(caps) == {"ai", "vision", "deepgram", "whisper", "sarvam", "stock", "giphy"}
+    assert set(caps) == {"ai", "vision", "deepgram", "whisper", "sarvam", "stock", "giphy", "prompt_search", "formats"}
     assert caps["deepgram"] is False and caps["sarvam"] is True
+    assert caps["prompt_search"] is True and caps["formats"] is True  # what a job's options can ask of this clipper

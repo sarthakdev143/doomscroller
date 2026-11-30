@@ -1,0 +1,73 @@
+# Sample clips in every format (9:16, 1:1, 4:5, 16:9), framed and filled, for looking at the framing by eye.
+#
+# The repository's own demo, like showcase.yml: public-domain NASA footage cut by app.clipper.standalone with no AI,
+# no transcription and no secrets (moments are picked by measured motion and sound). It never renders customer jobs;
+# those run only on the owner's machine (CLAUDE.md, "SaaS"). The artifact holds the finished clips, their posters
+# and summary.json (scores, reasons, which file is which format), never the source.
+name: formats-samples
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/samples/**"
+      - ".github/workflows/formats-samples.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formats-samples-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  samples:
+    name: Formats samples (NASA, no AI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      CLIP_AI_BACKEND: api   # with no key set, no AI is used
+      CLAUDE_BIN: ""
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Render every format
+        run: python scripts/samples/formats_demo.py --out samples
+
+      - name: Upload samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: formats-samples
+          path: |
+            samples/summary.json
+            samples/framed/clip_*.mp4
+            samples/framed/clip_*.jpg
+            samples/fill/clip_*.mp4
+            samples/fill/clip_*.jpg
+            samples/text/text_*.mp4
+            samples/text/text_*.jpg
+            !samples/**/*_source.mp4
+          if-no-files-found: warn
+          retention-days: 14

@@ -339,6 +339,18 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
         return Outcome(False, prepared, reason="handoff_error")
 
 
+def needed_capabilities(have, options) -> dict:
+    """What a runner must have for this job: this machine's capabilities (so a runner without its keys does not make
+    worse clips), with prompt search and extra formats required only by a job that uses them."""
+    from ..jobs.engine import search_and_format_kwargs
+
+    caps = dict(have or {})
+    asked = search_and_format_kwargs(dict(options or {}))
+    caps["prompt_search"] = "prompt" in asked
+    caps["formats"] = "aspects" in asked
+    return caps
+
+
 def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, watermark_text, recent_memes,
               logo_path, custom_memes) -> Outcome:
     db = worker.sessions()
@@ -354,7 +366,7 @@ def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, wat
         row, reason = start_run(db, origin="saas", job_id=job_id, user_id=user_id, source_rel=source_rel,
                                 source_size=int(prepared.get("size_bytes") or 0), meta=meta, spec=spec,
                                 assets=_assets(user_id, logo_path, custom_memes),
-                                capabilities=dict(prepared.get("capabilities") or {}),
+                                capabilities=needed_capabilities(prepared.get("capabilities"), options),
                                 prepare_meter=dict(prepared.get("meter") or {}))
         if row is not None:
             return Outcome(True, prepared)

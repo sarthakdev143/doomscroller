@@ -80,6 +80,14 @@ def _links(clip: Clip, signed: bool) -> dict:
             "thumbnail_url": f"/api/clips/{clip.id}/thumbnail", "zip_url": f"/api/clips/{clip.id}/package.zip"}
 
 
+_FRAMES = {"9:16": "1080x1920 MP4 (9:16)", "1:1": "1080x1080 MP4 (1:1)", "4:5": "1080x1350 MP4 (4:5)",
+           "16:9": "1920x1080 MP4 (16:9)"}
+
+
+def _format(clip: Clip) -> str:
+    return _FRAMES.get(clip.aspect or "9:16", _FRAMES["9:16"])
+
+
 def build(clip: Clip, tz: Optional[str], *, signed: bool = False) -> dict:
     copy = platform_copy(clip)
     times = schedule.suggest(tz, offset=max(0, int(clip.idx or 0)))
@@ -88,7 +96,7 @@ def build(clip: Clip, tz: Optional[str], *, signed: bool = False) -> dict:
         platforms[name] = {**body, "label": times["platforms"][name]["label"],
                            "suggested_times": times["platforms"][name]["times"]}
     return {"clip_id": clip.id, "job_id": clip.job_id, "title": clip.title, "description": clip.description,
-            "hashtags": _hashtags(clip), "duration_s": clip.duration_s, "format": "1080x1920 MP4 (9:16)",
+            "hashtags": _hashtags(clip), "duration_s": clip.duration_s, "format": _format(clip),
             "timezone": times["timezone"], "schedule_model": times["model"], "schedule_note": times["note"],
             "platforms": platforms, "files": _links(clip, signed),
             "posting": _posting_line()}

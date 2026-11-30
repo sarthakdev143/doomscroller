@@ -486,6 +486,19 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
             c[key] = rel
         if not c.get("path"):
             return _err(400, "bad_result", "Each clip needs its video.")
+        frames = []
+        for r in c.get("renditions") or []:
+            if not isinstance(r, dict):
+                continue
+            r = dict(r)
+            for key in ("path", "thumbnail_path"):
+                rel = clean_rel(r.get(key)) if r.get(key) else None
+                if r.get(key) and (rel is None or rel not in index):
+                    return _err(400, "missing_file", f"a format's {key} was not uploaded.", path=str(r.get(key))[:300])
+                r[key] = rel
+            if r.get("path"):
+                frames.append(r)
+        c["renditions"] = frames
         clips.append(c)
 
     if not dispatcher._guarded(db, d.id, ("running",), state="finishing"):
@@ -504,6 +517,10 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
             for key in _CLIP_FILE_KEYS:
                 if c.get(key):
                     c[key] = str(out_dir / c[key])
+            for r in c.get("renditions") or []:
+                for key in ("path", "thumbnail_path"):
+                    if r.get(key):
+                        r[key] = str(out_dir / r[key])
         saved = {"source": result.get("source") if isinstance(result.get("source"), dict) else {},
                  "clips": clips,
                  "warnings": [str(w)[:300] for w in (result.get("warnings") or []) if w][:20],

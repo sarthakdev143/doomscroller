@@ -69,9 +69,19 @@
         <video controls preload="metadata" playsinline data-video></video>
         <div class="player__fallback" data-player-fallback hidden>Preview not available in this browser. The download still works.</div>
       </div>
+      <div class="formats-switch" role="group" aria-label="Format" data-formats hidden></div>
     </div>
     <div class="cut__body">
       <p class="cut__head" data-clip-head></p>
+      {# The shown score (app/clipper/scoring.py): 0-100 from what was measured, the line that says why, and each
+         measured part. Clips made before it existed have none, and show none. #}
+      <div class="score" data-clip-score hidden>
+        <p class="score__num"><b data-score-num></b><span>score</span></p>
+        <div class="score__text">
+          <p class="score__why" data-score-why></p>
+          <dl class="score__parts" data-score-parts></dl>
+        </div>
+      </div>
       <p class="cut__post" data-clip-post hidden></p>
       <form class="stack-form" data-clip-form novalidate>
         <div class="field">

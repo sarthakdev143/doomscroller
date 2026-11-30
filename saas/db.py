@@ -74,7 +74,51 @@ def init_db() -> None:
     from . import models  # noqa: F401  (registers every table on Base.metadata)
 
     Base.metadata.create_all(bind=engine)
+    add_missing_columns(engine)  # new columns first: the cleanup below queries the tables
     _retire_catalog_features()
+
+
+def add_missing_columns(bind: Engine) -> list[str]:
+    """Add, in place, the columns a model has and its existing table lacks. Returns "table.column" for each.
+
+    create_all makes new tables but never alters one that exists, and the app's database is live: a model that
+    gains a column would otherwise fail every query on that table. Only additive, portable changes are made
+    (SQLite and Postgres): a nullable column, backfilled with the model's scalar default when it declares one, and
+    the column's own index. Dropping or retyping a column is not handled.
+    """
+    from sqlalchemy import inspect, text
+    from sqlalchemy.exc import DBAPIError
+
+    added: list[str] = []
+    existing = set(inspect(bind).get_table_names())
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing:
+            continue
+        have = {c["name"] for c in inspect(bind).get_columns(table.name)}
+        for column in table.columns:
+            if column.name in have:
+                continue
+            ddl = column.type.compile(dialect=bind.dialect)
+            try:
+                with bind.begin() as conn:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl}'))
+            except DBAPIError:
+                # Another process starting at the same time (the server and a worker) added it first.
+                if column.name in {c["name"] for c in inspect(bind).get_columns(table.name)}:
+                    continue
+                raise
+            with bind.begin() as conn:
+                default = column.default
+                if default is not None and getattr(default, "is_scalar", False):
+                    # Only this column: a Core update would also run other columns' onupdate (updated_at).
+                    conn.execute(text(f'UPDATE "{table.name}" SET "{column.name}" = :value'),
+                                 {"value": default.arg})
+                if column.index:
+                    # Plain DDL: an Index object would attach itself to the shared metadata and be made twice later.
+                    conn.execute(text(f'CREATE INDEX IF NOT EXISTS "ix_{table.name}_{column.name}" '
+                                      f'ON "{table.name}" ("{column.name}")'))
+            added.append(f"{table.name}.{column.name}")
+    return added
 
 
 def _retire_catalog_features() -> None:

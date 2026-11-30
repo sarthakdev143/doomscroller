@@ -15,6 +15,11 @@ export function reel(clip, { track = "clip-open", meta = "", href, credit = "" }
     img.replaceWith(el("span", { class: "thumb-fallback", text: "No preview" }));
   });
   frame.append(img, el("span", { class: "reel__dur", text: clock(clip.duration_s) }));
+  if (clip.score !== null && clip.score !== undefined) {
+    // The clip's 0-100 (app/clipper/scoring.py), with its reason for a pointer or a screen reader.
+    frame.append(el("span", { class: "reel__score", text: String(clip.score), title: clip.score_reason || null,
+      "aria-label": `Score ${clip.score}` }));
+  }
   const title = el("span", { class: "reel__title", text: clip.title || `Clip ${(clip.index ?? 0) + 1}` });
   const extra = [meta ? el("span", { class: "reel__meta", text: meta }) : null,
     credit ? el("span", { class: "reel__credit", text: credit }) : null];

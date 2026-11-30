@@ -65,7 +65,10 @@ staged per hand-off, so a stale runner can never write into a render the laptop 
   carries `SAAS_*`, growth or YouTube settings, local paths or anything secret-looking.
 - **Capability check.** The laptop sends what its keys allow (AI, vision, Deepgram, Whisper-compatible STT, Sarvam,
   stock footage, Giphy). A runner missing any of them refuses, and the job renders locally instead of shipping
-  worse clips.
+  worse clips. A job with a prompt or more than the 9:16 frame also requires `prompt_search` / `formats`
+  (`saas.render.dispatcher.needed_capabilities`): a runner whose checked-out clipper predates them refuses that job
+  rather than cutting it unsearched or in one frame, and still takes jobs that need neither. The runner forwards
+  `prompt` and `aspect` to the clipper and uploads each clip's other frames (`renditions`).
 
 ## What the owner runs, in order
 

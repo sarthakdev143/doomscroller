@@ -481,10 +481,26 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
   "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool, memes: bool, sfx: bool, music: bool,
   max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
-  offer the brand-kit memes)}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
+  offer the brand-kit memes), prompt: str ≤ 200 | null (what the clips should be about; control characters and runs of
+  whitespace are folded, empty means null), aspect: "9:16"|"1:1"|"4:5"|"16:9" or a list of 1-4 of them (stored as
+  a list, repeats dropped, 9:16 first when listed, default ["9:16"])}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
   guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
   one Short at a time. Unknown option keys, and a `clips` that is not a whole number of 1 or more or "auto", are a
   400.
+  - **Prompt search.** The engine returns only moments that match the prompt (relevance ≥ 60 of 100), so a job
+    may make fewer clips than asked; its note then reads "Only N of the M Shorts you asked for match “…”." (for
+    "auto": "N moments in this video match “…”.") Nothing
+    matching fails the job with `no_match`, a prompt that could not be searched at all (no AI answer and words
+    that name nothing to look for, like "funny moments") with `search_unavailable`; both return the credits and
+    tell the customer what to try.
+  - **Formats.** Each clip is cut once and rendered in every frame listed; the first (9:16 whenever it is listed) is the clip
+    itself. Every
+    other frame is a clip row of its own (`aspect`, `primary_id` = the first one's id), so download, package,
+    publishing and retention work per file, but it is never billed or counted as a Short (finished minutes, free
+    Shorts and the "Only N of M" note count one per moment). Deleting the first deletes every frame of it;
+    deleting another frame deletes only that one; title/description/hashtag edits on the first reach every frame.
+    Only 9:16 clips open in the editor (`/api/clips/{id}/edit` is 409 `not_editable` for others: the editor's
+    preview draws the 9:16 frame), and only the first frame carries the editing bundle.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -497,7 +513,16 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
   429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
 - Clip object: `{id, job_id, index, title, description, hashtags, duration_s, start_s, end_s, score,
-  language, created_at, video_url, download_url, thumbnail_url}`.
+  score_reason, score_parts, aspect, primary_id, language, created_at, video_url, download_url, thumbnail_url}`.
+  - `score` is the 0-100 customers see (app/clipper/scoring.py), built only from measured parts:
+    `score_parts = {hook, pacing, completeness, story, relevance}` (each 0-100 or null when not measured;
+    `story` is the AI judge's rating, `relevance` exists only for a prompt job), and `score_reason` is one line
+    naming the strongest parts and the weakest. A clip made before the shown score has `score: null` (its stored
+    number was the picker's own, which is not this score). It says how well-made the clip is, not how many views
+    it will get.
+  - In a job object each clip is one moment: `clips[]` lists the first frame of each, with
+    `formats: [{aspect, clip_id, video_url, download_url, thumbnail_url}]` (itself first). `GET /api/clips`
+    lists every file, other frames included (`primary_id` set).
 - Clips: `GET /api/clips?job_id=&limit=&before=`, `GET/PATCH/DELETE /api/clips/{id}` (`title`, `description`, `hashtags`),
   `GET /api/clips/{id}/video` (inline, ranged), `GET /api/clips/{id}/download`, `.../thumbnail`.
 - **No auto-posting unless a publishing flag is on** (see Publishing below). Each finished clip has a publish-ready
@@ -853,11 +878,14 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"
                       logo_path: str | None = None, custom_memes: Sequence[str] = (),
                       cache_dir: Path | None = None, sfx_pack_dir: Path | None = None,
                       music_dir: Path | None = None, shared_cache_dir: Path | None = None,
-                      allow_clip: Callable[[int, float], bool] | None = None) -> dict
+                      prepared: dict | None = None,
+                      allow_clip: Callable[[int, float], bool] | None = None,
+                      prompt: str = "", aspects: Sequence[str] | str = ("9:16",)) -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
-#     "start_s", "end_s", "title", "description", "hashtags", "score", "language", "memes_used",
-#     "kind", "hook", "manifest_path", "source_excerpt_path"}], "warnings": [str], "moments_found": int,
-#     "stopped_early": bool, "meter": <metering summary>}
+#     "start_s", "end_s", "title", "description", "hashtags", "score", "score_reason", "score_parts",
+#     "language", "memes_used", "kind", "hook", "manifest_path", "source_excerpt_path", "aspect",
+#     "renditions": [{"aspect", "path", "thumbnail_path", "duration_s"}]}], "warnings": [str],
+#     "moments_found": int, "stopped_early": bool, "meter": <metering summary>}
 # count: up to that many moments the judge passes, or "auto" for all of them; at most one per 30 s of source.
 # allow_clip(index, finished_s) is asked before each render (index counts clips made, 1 for the first); False stops
 # the run and keeps the clips made. saas.jobs.engine passes the worker's ClipGate through it.
@@ -877,7 +905,28 @@ transcript always stay private under `cache_dir`.
 `on_stage(stage, progress)` gets `fetching`, `transcribing`, `selecting`, `rendering`, `done` with
 monotonic progress 0-1; an exception raised from it stops the run (use it to cancel). Raises
 `app.clipper.standalone.ClipError(code, message)` when no clip is made; codes: `fetch_failed`,
-`unreadable_source`, `no_moments`, `render_failed`, `media_error`. One run at a time per process (the
+`unreadable_source`, `no_moments`, `render_failed`, `media_error`, `no_match` (a prompt that nothing in the
+video matches), `search_unavailable` (a prompt no AI could judge and whose words name nothing to look for).
+- `prompt` (app/clipper/search.py) steers both pickers: the speech picker's AI gets the request beside the
+  numbered sentences and rates each clip's `relevance`, the visual picker's vision model gets it beside the frame
+  strips (twice the usual candidates); clips under 60 are dropped and the quality floor eases from 75 to 60. A
+  search never falls back to motion-ranked footage no model looked at. With no AI answer the request's own words
+  are searched in the transcript.
+- `aspects` (app/clipper/canvas.py, setting `clip_aspect`): the first frame is each clip's own; every other one
+  re-renders the same edit (`produce.prepare_edit` once, `produce.render_edit` per frame: one AI edit pass, one
+  stock judgement, one set of memes) and is listed in `renditions`. 9:16 renders exactly as before. Feed frames
+  place every line of text inside a 5% title-safe margin (centre lines; a line too long for the width shrinks to
+  fit it as on 9:16, so only an unusually long one comes nearer the edge); framed letterboxes a wider source and puts a much taller one between
+  side bands; fill crops (a deep crop of a tall source keeps its upper part). Stock is judged in the shape it
+  plays, and on feed frames Pexels is asked for that orientation. The manifest's `render_settings` carry
+  `clip_aspect`, so a re-render keeps the frame. Anything that builds the call from job options (the SaaS
+  engine, a remote renderer) passes `saas.jobs.engine.search_and_format_kwargs(options)`. `capabilities()` names
+  `prompt_search` and `formats`; a hand-off requires them only for a job that uses them
+  (`saas.render.dispatcher.needed_capabilities`), so a runner whose clipper predates them refuses that job (it
+  renders on the laptop) and still takes the others. render/gha/run_job.py forwards both options and uploads each
+  clip's `renditions`, which the result route checks and files beside the clip.
+- `score` is the shown 0-100 (app/clipper/scoring.py), or None when nothing about the clip could be measured;
+  the picker's own number (`Moment.score`, floored at 75 for AI picks) stays in the manifest's `moment.score`. One run at a time per process (the
 clipper's options are process-wide settings applied under a lock). Uses the active `metering` meter when
 the caller opened one, else its own; `meter` is its summary.
 - `memes_used` is a list of opaque meme identity keys (canonical ids and content hashes). Store them per

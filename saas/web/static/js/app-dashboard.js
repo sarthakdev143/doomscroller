@@ -206,7 +206,9 @@ async function loadJobs() {
 
 async function loadShelf() {
   try {
-    const { clips } = await api("/api/clips?limit=10");
+    const listed = (await api("/api/clips?limit=10")).clips;
+    // One card per clip: another format of a clip (primary_id) is reached from the clip's job page.
+    const clips = listed.filter((c) => !c.primary_id || !listed.some((p) => p.id === c.primary_id));
     state.clips = clips;
     const shelf = $("[data-shelf]");
     shelf.textContent = "";

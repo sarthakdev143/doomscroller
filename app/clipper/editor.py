@@ -51,7 +51,8 @@ EXCERPT_PAD_SEC = 2.0
 _KIND_SOUNDS = (IMPACT, POP, WHOOSH, NO_SOUND)
 # Settings the render reads, kept so a later re-render looks like the first one.
 _RENDER_SETTINGS = ("clip_backdrop_blur", "clip_layout", "clip_loop_ending", "clip_music_db",
-                    "clip_music_synth_fallback", "clip_silence_gap_sec", "clip_sfx")
+                    "clip_music_synth_fallback", "clip_silence_gap_sec", "clip_sfx",
+                    "clip_aspect")  # a manifest from before formats has none: the default, 9:16
 # Limits the spec is held to.
 MAX_CAPTION_CHARS = 40
 MAX_HOOK_CHARS = 80
