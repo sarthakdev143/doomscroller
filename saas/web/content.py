@@ -172,7 +172,7 @@ def job_limits() -> dict:
         return int(lo), int(hi)
 
     fields = JobOptions.model_fields
-    return {"clips": bounds("clips"), "clip_seconds": bounds("max_clip_seconds"),
+    return {"clip_seconds": bounds("max_clip_seconds"),
             "clips_default": fields["clips"].default, "clip_seconds_default": fields["max_clip_seconds"].default,
             "language": list(fields["language"].annotation.__args__),
             "layout": list(fields["layout"].annotation.__args__)}
@@ -218,6 +218,9 @@ def ours(*, static: bool) -> dict:
         "rate_per_minute": int(settings.api_rate_per_minute),
         "link_ttl_minutes": int(settings.signed_url_ttl_s) // 60,
         "examples": examples,
+        # no cap on Shorts per video (team/no-clip-cap): the line under the price, from the same rule as the home page
+        "more": d["more"],
+        "guard_seconds": int(settings.seconds_per_short_guard),
         "schedule": {k: {"label": v["label"], "weekday": v["weekday"], "weekend": v["weekend"]}
                      for k, v in rules.items()},
         "api_base": links["api_base"], "mcp_url": links["mcp_url"], "api_is_placeholder": links["api_is_placeholder"],
@@ -865,7 +868,7 @@ API_SCOPES = [
     ("billing:read", "Read the balance"),
 ]
 API_OPTIONS = [  # (option, what it does); allowed values and defaults come from the model (api_options)
-    ("clips", "How many Shorts to cut (your plan's limit applies)"),
+    ("clips", "How many Shorts to cut; auto cuts as many as the video holds"),
     ("language", "The spoken language; auto detects it"),
     ("layout", "framed keeps the whole frame over a dimmed copy of itself; fill crops to fill 9:16"),
     ("captions", "Burn in word-by-word captions"),
@@ -889,10 +892,11 @@ JOB_FLOW = ("queued", "fetching", "transcribing", "selecting", "rendering")
 JOB_ENDS = ("done", "failed", "canceled")
 MCP_TOOLS = [
     ("get_balance", "", "Credits left (1 credit is 1 minute of video) and your plan", "billing:read"),
-    ("estimate_video", "url", "Title, length and credit cost of a link, or why it cannot be clipped; free",
+    ("estimate_video", "url, clips, max_clip_seconds",
+     "Title, length, the cost range and how many Shorts your balance covers, or why it cannot be clipped; free",
      "jobs:read"),
     ("create_clips", "url, clips, language, layout, captions, broll, memes, sfx, music, max_clip_seconds",
-     "Starts a job and reserves its credits", "jobs:write"),
+     "Starts a job; clips is a number or auto, for as many as the video holds", "jobs:write"),
     ("get_job", "job_id", "Status, progress, credits charged, and the clips with download links when done",
      "jobs:read"),
     ("list_jobs", "status, limit", "Recent jobs", "jobs:read"),
@@ -914,7 +918,9 @@ def api_options() -> list[dict]:
         field = JobOptions.model_fields[name]
         ann = field.annotation
         meta = field.metadata
-        if any(hasattr(m, "ge") for m in meta):
+        if name == "clips":  # service.ClipCount: a whole number of 1 or more, or "auto"; tests hold this to the model
+            allowed = "1 or more, or auto"
+        elif any(hasattr(m, "ge") for m in meta):
             lo = next(m.ge for m in meta if hasattr(m, "ge"))
             hi = next(m.le for m in meta if hasattr(m, "le"))
             allowed = f"{lo} to {hi}"

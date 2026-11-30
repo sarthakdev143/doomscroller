@@ -232,6 +232,7 @@ def _our_figures() -> set[str]:
             out |= {f"₹{minor // 100:,}", f"₹{minor / p['monthly_credits'] / 100:.2f}"}
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
     out |= {redesign.d_quote(m, d["price"])["amount"] for m in (10, 30, 60, 120)}
+    out |= set(re.findall(r"₹[\d,.]*\d", redesign.d_more(d["price"])))  # what each extra minute of Shorts adds
     out.add(d["per_minute"])
     return out
 
@@ -301,19 +302,24 @@ def test_each_comparison_lists_the_sources_it_uses(site):
         assert {t.lower() for t in used} - {"fx1"} <= listed, path
 
 
-def test_no_page_states_a_cap_on_shorts_per_video(site):
-    """team/no-clip-cap changes what one video can give; until then the pages state no count of Shorts per video."""
+def test_shorts_per_video_are_as_many_as_the_video_holds(site):
+    """team/no-clip-cap is merged: no plan caps Shorts per video (saas/jobs/service.py ClipCount: a number of 1 or more,
+    or "auto"). The pages say "as many as the video holds" and never name a count as the most one video gives."""
+    from pydantic import ValidationError
+
+    from saas.jobs.service import JobOptions
+
+    assert JobOptions(clips="auto").clips == "auto" and JobOptions(clips=500).clips == 500
+    with pytest.raises(ValidationError):
+        JobOptions(clips=0)
     for path in _paths():
         text = _text(_body(_page(site, path)))
         for pattern in (r"up to \d+ Shorts", r"\d+ Shorts (?:per|a|from one) (?:video|job)", r"the most from one video",
-                        r"as many Shorts as", r"\d+ clips (?:per|a) (?:video|job)"):
+                        r"\d+ clips (?:per|a) (?:video|job)", r"plan's limit"):
             assert not re.search(pattern, text, flags=re.I), (path, pattern)
-    # the API's own range for "clips" is the model's, not typed in
-    from saas.jobs.service import JobOptions
-
-    meta = JobOptions.model_fields["clips"].metadata
-    lo, hi = next(m.ge for m in meta if hasattr(m, "ge")), next(m.le for m in meta if hasattr(m, "le"))
-    assert f"clips {lo} to {hi} 3" in _text(_body(_page(site, "/docs/api/")))
+    for path in ("/long-video-to-shorts/", "/youtube-shorts-maker/", "/use-cases/podcasts/"):
+        assert "as many as" in _text(_body(_page(site, path))).lower(), path
+    assert "clips 1 or more, or auto 3" in _text(_body(_page(site, "/docs/api/")))
 
 
 # ---- copy rules ---------------------------------------------------------------------------------------------------

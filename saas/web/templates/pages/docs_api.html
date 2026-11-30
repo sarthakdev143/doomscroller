@@ -17,7 +17,7 @@
   ("Which plans include the API?",
    "Every paid plan: " ~ ref.plans|join(", ") ~ ". The same key works for the MCP server."),
   ("How is the API billed?",
-   "With the same credits as the app. A job costs the video's length in minutes, or " ~ o.multiplier ~ " times the length of the Shorts it makes, whichever is more; the estimate is free. A minute is " ~ o.per_minute ~ " on a pack and " ~ o.lo ~ " on a plan."),
+   "With the same credits as the app. A job costs the video's length in minutes, or " ~ o.multiplier ~ " times the length of the Shorts it makes, whichever is more. Starting it holds what its first Short needs, and each further Short's cost is added before it is made; the estimate is free and gives the range. A minute is " ~ o.per_minute ~ " on a pack and " ~ o.lo ~ " on a plan."),
   ("How often should I check a job?",
    "Every 30 to 60 seconds. A typical video and three Shorts take about 20 to 30 minutes, longer with more Shorts or a queue ahead."),
   ("How long do download links last?",
@@ -81,7 +81,7 @@
 <section class="ct-sec" data-track-section="api-options" aria-labelledby="ct-api-options-title">
   <div class="ct-frame ct-sec__in">
     {{ section_head("Options", "What a job can ask for.", "ct-api-options-title") }}
-    <p class="ct-p"><code>POST /jobs</code> takes <code>source_url</code> and an <code>options</code> object. Every option has a default; an unknown one is refused with <code>invalid_options</code>.</p>
+    <p class="ct-p"><code>POST /jobs</code> takes <code>source_url</code> and an <code>options</code> object. Every option has a default; an unknown one is refused with <code>invalid_options</code>. <code>clips</code> has no upper limit: <code>auto</code>, or a large number, cuts every moment strong enough to post, at most one for every {{ o.guard_seconds }} seconds of video.</p>
     <div class="ct-table-wrap">
       <table class="ct-table ct-table--api ct-table--stack">
         <thead><tr><th scope="col">Option</th><th scope="col">Values</th><th scope="col">Default</th><th scope="col">Does</th></tr></thead>
