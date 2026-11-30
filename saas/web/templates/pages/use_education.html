@@ -1,0 +1,53 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, costs, links with context %}
+{% set o = ours %}
+{% set content_title = "Lecture to Shorts: educational Shorts from long videos, with AI" %}
+{% set content_description = "Turn a lecture, class or course video into Shorts that each hold one whole idea: cut on full sentences, captioned, with real numbers on screen." %}
+{% set content_kicker = "Use case" %}
+{% set content_track = "use-education" %}
+{% set content_still = 3 %}
+{% set faq_items = [
+  ("How do I turn a lecture into Shorts?",
+   "Send " ~ brand_name ~ " the lecture's link, from YouTube, Vimeo, Loom, Google Drive or Dropbox among others, or upload the file. It finds the stretches that explain one thing well and cuts each into a Short, captioned and framed on the speaker."),
+  ("Will it cut an explanation in half?",
+   "No. It picks moments by whole sentences, and checks that a moment pays off before it keeps it, so a Short holds a whole point."),
+  ("Does it add pictures of what the teacher talks about?",
+   "When the teacher names something concrete it can show, it looks for stock footage, has the AI check that the footage matches what is said, and uses it only then. Often a Short has none."),
+  ("Can I clip someone else's lecture?",
+   "Clip your own videos, or ones you have the rights to edit and publish."),
+  ("Does it work for Hindi lectures?",
+   "Yes. It " ~ o.hindi_line ~ "."),
+  ("How long a lecture can it take?",
+   "Up to " ~ o.free_source ~ " minutes on the free tier, and on a plan up to " ~ o.longest_text ~ "."),
+] %}
+
+{% block h1 %}Turn a lecture into Shorts.{% endblock %}
+{% block answer %}{{ brand_name }} turns lectures, classes and course videos into Shorts that each hold one whole idea. Send the link or the file: it finds the stretches that explain one thing well, cuts each on full sentences, captions every word, and puts the real numbers the speaker says on screen. An hour of teaching costs {{ o.examples[2].amount }}, at {{ o.per_minute }} a minute.{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("One idea per Short", "The AI reads the lecture as numbered sentences and picks stretches that start a point and finish it, so nobody is left halfway through an explanation."),
+  ("Numbers on screen", "When the speaker says a real number, it appears on screen as they say it. One turning point per Short gets a line of text too; nothing else does."),
+  ("Pictures only when they fit", "Stock footage goes in only where the speaker names something concrete, and only after the AI has checked it against the words."),
+  ("Clean speech", "Stutters, filler and long pauses come out, and it errs on the side of keeping what was said."),
+], "Built for explaining.", "How it works") }}
+
+{{ facts([
+  ("Lecture or class recording", "Framed on the speaker, captioned word by word"),
+  ("Screen recording or slides", "Kept whole at full width, over a dimmed copy of itself, so nothing on the slide is cropped away"),
+  ("Interview or panel", "Zooms on whoever is talking"),
+  ("Hindi lecture", o.hindi.row),
+  ("Links", "YouTube, Vimeo, Loom, Google Drive, Dropbox and more; or a file up to " ~ o.upload),
+], "What it does with each kind of class.", "Formats", "ct-edu-formats-title", "edu-formats") }}
+
+{{ shorts(content_media, "Real Shorts, cut from a long video.") }}
+
+{{ costs(title="What a lecture costs.", noun="lecture") }}
+
+{{ links([
+  ("/long-video-to-shorts/", "Long video to Shorts", "The whole process", "edu-to-guide"),
+  ("/use-cases/podcasts/", "Podcasts", "Episodes into Shorts", "edu-to-podcasts"),
+  ("/use-cases/hindi-creators/", "Hindi creators", "Shorts from Hindi videos", "edu-to-hindi"),
+  ("/docs/mcp/", "The MCP server", "Clip from your AI assistant", "edu-to-mcp"),
+], "Keep reading.", "More", "ct-edu-more-title", "edu-more") }}
+{% endblock %}

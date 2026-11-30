@@ -1,4 +1,28 @@
 {
   "description": "The marketing site's own pages, the one list of them. The app's origin sends them to the site (edge-app/pages/functions/_middleware.js), the app names the site as their canonical URL (saas/web/routes.py MARKETING_PATHS), and the site serves them from its export (scripts/saas_export_static.py PAGES, checked by tests/saas/test_web_site_url.py). A new page goes here first.",
-  "pages": ["/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies", "/waitlist/thanks"]
+  "pages": [
+    "/",
+    "/pricing",
+    "/privacy",
+    "/terms",
+    "/refunds",
+    "/cookies",
+    "/waitlist/thanks",
+    "/alternatives/opus-clip",
+    "/alternatives/vizard",
+    "/alternatives/klap",
+    "/alternatives/submagic",
+    "/alternatives/quso",
+    "/alternatives/2short",
+    "/alternatives/capcut",
+    "/long-video-to-shorts",
+    "/youtube-shorts-maker",
+    "/hi",
+    "/use-cases/podcasts",
+    "/use-cases/gaming",
+    "/use-cases/education",
+    "/use-cases/hindi-creators",
+    "/docs/api",
+    "/docs/mcp"
+  ]
 }

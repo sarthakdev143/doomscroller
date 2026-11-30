@@ -1,0 +1,1158 @@
+/* The content pages (templates/pages/: comparisons, guides, use cases, the Hindi page, the developer docs) in landing
+   direction D's look: near-black stage, warm off-white ink, Gloock for the title and the section heads, Hanken
+   Grotesk for the rest, and one recording red, kept for what is ours (our column, our bar, the dot on a question).
+   Loaded after tokens/base/components (base.html's core styles, which the consent banner and the skip link build on);
+   every rule is scoped to body.page-content so it wins over the classic look without touching it.
+
+   No film, no loader, no script: the page is its words, a few of the film's stills and the product's own Shorts. */
+
+@font-face {
+  font-family: "Gloock";
+  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Devanagari, only for the characters Gloock and Hanken do not have, so an English page never downloads it (the
+   rupee sign is left to the system: it would pull 120 KB onto every page with a price). */
+@font-face {
+  font-family: "Content Devanagari";
+  src: url("/static/fonts/noto-sans-devanagari-devanagari-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839, U+A8E0-A8FF;
+}
+
+body.page-content {
+  --d-bg: #07070a;
+  --d-ink: #ede6d9;
+  --d-ink-2: rgba(237, 230, 217, 0.7);
+  --d-ink-3: rgba(237, 230, 217, 0.5);
+  --d-hair: rgba(237, 230, 217, 0.1);
+  --d-hair-2: rgba(237, 230, 217, 0.18);
+  --d-panel: rgba(237, 230, 217, 0.04);
+  --d-red: #e8352c;
+  --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --d-display: "Gloock", "Content Devanagari", "Iowan Old Style", Georgia, serif;
+  --d-text: "Hanken Grotesk", "Content Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --d-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --ct-head: 64px;
+  --ct-pad: clamp(16px, 4vw, 56px);
+  --ct-max: 1200px;
+}
+
+:root:has(body.page-content) {
+  background: #07070a;
+  color-scheme: dark;
+  scroll-padding-top: calc(64px + 24px);
+}
+
+body.page-content {
+  background: var(--d-bg);
+  color: var(--d-ink);
+  font-family: var(--d-text);
+  font-stretch: normal;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.page-content ::selection {
+  background: rgba(232, 53, 44, 0.42);
+  color: var(--d-ink);
+}
+
+.page-content :focus-visible {
+  outline: 1px solid var(--d-ink);
+  outline-offset: 4px;
+}
+
+.page-content a {
+  color: inherit;
+  text-decoration-color: rgba(237, 230, 217, 0.4);
+  text-underline-offset: 0.2em;
+}
+
+.page-content a:hover {
+  text-decoration-color: currentColor;
+}
+
+.page-content code,
+.page-content pre {
+  font-family: var(--d-mono);
+}
+
+.page-content code {
+  font-size: 0.86em;
+  color: var(--d-ink);
+  overflow-wrap: anywhere;
+}
+
+.page-content .skip-link {
+  background: var(--d-ink);
+  color: var(--d-bg);
+  font: 600 13px / 1 var(--d-text);
+}
+
+.page-content .ct-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.page-content :is(.ct-list, .ct-steps, .ct-shorts__row, .ct-more__list, .ct-calls, .ct-sources__list,
+  .site-links__list, .ct-bars) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* one frame for the header, every section and the footer, so their edges line up */
+.page-content .ct-frame {
+  width: 100%;
+  max-width: calc(var(--ct-max) + 2 * var(--ct-pad));
+  margin-inline: auto;
+  padding-inline: var(--ct-pad);
+}
+
+/* ---- header: a solid band the page scrolls under ------------------------------------------------------------ */
+
+.page-content .ct-head {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--d-bg);
+  border-bottom: 1px solid rgba(237, 230, 217, 0.08);
+}
+
+.page-content .ct-head__in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--ct-head);
+}
+
+.page-content .ct-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--d-ink-2);
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-content .ct-brand:hover {
+  color: var(--d-ink);
+}
+
+.page-content .ct-brand svg {
+  width: 23px;
+  height: 22px;
+  flex: none;
+  color: var(--d-ink);
+}
+
+.page-content .ct-cta,
+.page-content .ct-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  border-radius: 999px;
+  color: var(--d-ink);
+  font: 560 12px / 1 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-content .ct-cta {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 11px;
+}
+
+.page-content .ct-cta:hover,
+.page-content .ct-pill:hover {
+  border-color: var(--d-ink);
+}
+
+.page-content .ct-pill--solid {
+  border-color: var(--d-ink);
+  background: var(--d-ink);
+  color: var(--d-bg);
+}
+
+.page-content .ct-pill--solid:hover {
+  background: transparent;
+  color: var(--d-ink);
+}
+
+/* ---- the opening: title and answer, over one of the film's stills when the export ships them --------------- */
+
+.page-content .ct-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-block: clamp(56px, 9vw, 132px) clamp(48px, 7vw, 104px);
+  border-bottom: 1px solid var(--d-hair);
+}
+
+.page-content .ct-hero__still {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+.page-content .ct-hero__still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% 50%;
+  opacity: 0.62;
+}
+
+/* the still fades into the stage under the words, so the text always stands on near-black */
+.page-content .ct-hero--still::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, #07070a 0%, rgba(7, 7, 10, 0.92) 34%, rgba(7, 7, 10, 0.4) 70%, rgba(7, 7, 10, 0.55) 100%),
+    linear-gradient(0deg, #07070a 0%, rgba(7, 7, 10, 0) 40%);
+}
+
+.page-content .ct-hero__in {
+  position: relative;
+}
+
+.page-content .ct-kicker,
+.page-content .ct-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--d-ink-2);
+  font: 600 11px / 1.3 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.page-content .ct-kicker::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--d-red);
+}
+
+.page-content .ct-title {
+  max-width: 15ch;
+  margin: 22px 0 0;
+  font-family: var(--d-display);
+  font-size: clamp(44px, 5.4vw + 12px, 96px);
+  font-weight: 400;
+  font-stretch: normal;
+  font-synthesis: none;
+  line-height: 1.02;
+  letter-spacing: -0.015em;
+  color: var(--d-ink);
+  text-wrap: balance;
+}
+
+.page-content .ct-answer {
+  max-width: 58ch;
+  margin: 28px 0 0;
+  color: var(--d-ink-2);
+  font-size: clamp(18px, 0.5vw + 15px, 21px);
+  line-height: 1.55;
+}
+
+.page-content .ct-hero__go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 36px 0 0;
+}
+
+/* ---- sections ---------------------------------------------------------------------------------------------- */
+
+.page-content .ct-sec {
+  padding-block: clamp(56px, 7vw, 104px);
+  border-bottom: 1px solid var(--d-hair);
+}
+
+.page-content .ct-h2 {
+  max-width: 20ch;
+  margin: 16px 0 0;
+  font-family: var(--d-display);
+  font-size: clamp(34px, 2.6vw + 16px, 56px);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.06;
+  letter-spacing: -0.01em;
+  color: var(--d-ink);
+  text-wrap: balance;
+}
+
+.page-content .ct-h3 {
+  margin: 0;
+  color: var(--d-ink);
+  font: 600 17px / 1.35 var(--d-text);
+}
+
+.page-content .ct-p {
+  max-width: 66ch;
+  margin: 20px 0 0;
+  color: var(--d-ink-2);
+}
+
+.page-content .ct-p code {
+  color: var(--d-ink);
+}
+
+.page-content .ct-note {
+  max-width: 72ch;
+  margin: 18px 0 0;
+  color: var(--d-ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.page-content .ct-sec__in > .ct-table-wrap,
+.page-content .ct-sec__in > .ct-steps,
+.page-content .ct-sec__in > .ct-choose,
+.page-content .ct-sec__in > .ct-faq__list,
+.page-content .ct-sec__in > .ct-shorts__row,
+.page-content .ct-sec__in > .ct-more__list,
+.page-content .ct-sec__in > .ct-bars,
+.page-content .ct-sec__in > .ct-calls,
+.page-content .ct-sec__in > .ct-clients,
+.page-content .ct-sec__in > .ct-code,
+.page-content .ct-sec__in > .ct-sources__list {
+  margin-top: 40px;
+}
+
+/* ---- tables: hairlines on the stage; a wide one scrolls inside its own box, never the page ------------------- */
+
+.page-content .ct-table-wrap {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-top: 1px solid var(--d-hair-2);
+}
+
+.page-content .ct-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.page-content .ct-table th,
+.page-content .ct-table td {
+  padding: 16px 24px 16px 0;
+  border-bottom: 1px solid var(--d-hair);
+  text-align: left;
+  vertical-align: top;
+}
+
+.page-content .ct-table :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.page-content .ct-table thead th {
+  color: var(--d-ink-2);
+  font: 600 11px / 1.4 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.page-content .ct-table tbody th {
+  color: var(--d-ink);
+  font-weight: 600;
+}
+
+.page-content .ct-table td {
+  color: var(--d-ink-2);
+}
+
+.page-content .ct-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.page-content .ct-table--vs tbody th {
+  width: 18%;
+  min-width: 9rem;
+}
+
+.page-content .ct-table--vs td {
+  width: 36%;
+}
+
+/* our column: the ink, and the one red dot on its head */
+.page-content .ct-table .ct-us {
+  color: var(--d-ink);
+}
+
+.page-content .ct-table thead .ct-us::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 8px 1px 0;
+  border-radius: 50%;
+  background: var(--d-red);
+}
+
+.page-content .ct-us-row > * {
+  color: var(--d-ink);
+}
+
+.page-content .ct-table--num td {
+  font-variant-numeric: tabular-nums;
+}
+
+.page-content .ct-table--api th code {
+  white-space: nowrap;
+}
+
+.page-content .ct-src-col {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.page-content .ct-src {
+  display: inline-block;
+  margin: 0 6px 4px 0;
+  padding: 2px 7px;
+  border: 1px solid var(--d-hair-2);
+  border-radius: 999px;
+  color: var(--d-ink-2);
+  font: 500 11px / 1.4 var(--d-mono);
+  text-decoration: none;
+}
+
+.page-content .ct-src:hover {
+  border-color: var(--d-ink);
+  color: var(--d-ink);
+}
+
+/* ---- price bars: one line per price, a hairline to scale; ours in red, theirs in ink ---------------------------- */
+
+.page-content .ct-bars {
+  max-width: 60rem;
+  border-top: 1px solid var(--d-hair-2);
+}
+
+.page-content .ct-bar {
+  display: grid;
+  grid-template-columns: minmax(9rem, 15rem) minmax(0, 1fr) 4.5rem;
+  align-items: center;
+  column-gap: 24px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--d-hair);
+  color: var(--d-ink-2);
+  font-size: 15px;
+}
+
+.page-content .ct-bar__svg {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: visible;
+}
+
+.page-content .ct-bar__track {
+  fill: rgba(237, 230, 217, 0.08);
+}
+
+.page-content .ct-bar__fill {
+  fill: rgba(237, 230, 217, 0.5);
+}
+
+.page-content .ct-bar__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-content .ct-bar--ours {
+  color: var(--d-ink);
+  font-weight: 600;
+}
+
+.page-content .ct-bar--ours .ct-bar__fill {
+  fill: var(--d-red);
+}
+
+/* ---- choose: two short lists side by side ----------------------------------------------------------------- */
+
+.page-content .ct-choose {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--d-hair);
+  border: 1px solid var(--d-hair);
+}
+
+.page-content .ct-choose__col {
+  padding: clamp(24px, 3vw, 40px);
+  background: var(--d-bg);
+}
+
+.page-content .ct-choose__col--us .ct-h3::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 10px 2px 0;
+  border-radius: 50%;
+  background: var(--d-red);
+}
+
+.page-content .ct-list {
+  margin-top: 18px;
+}
+
+.page-content .ct-list li {
+  position: relative;
+  padding: 10px 0 10px 22px;
+  border-top: 1px solid var(--d-hair);
+  color: var(--d-ink-2);
+}
+
+.page-content .ct-list li::before {
+  content: "";
+  position: absolute;
+  top: 1.35em;
+  left: 2px;
+  width: 9px;
+  height: 1px;
+  background: var(--d-ink-3);
+}
+
+/* ---- steps: a numbered row ------------------------------------------------------------------------------- */
+
+.page-content .ct-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 40px 32px;
+}
+
+.page-content .ct-step {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding-top: 20px;
+  border-top: 1px solid var(--d-hair-2);
+}
+
+.page-content .ct-step__n {
+  color: var(--d-ink-3);
+  font: 400 44px / 1 var(--d-display);
+  font-variant-numeric: lining-nums;
+}
+
+.page-content .ct-step__head {
+  margin: 0;
+  color: var(--d-ink);
+  font: 600 18px / 1.3 var(--d-text);
+}
+
+.page-content .ct-step p {
+  margin: 8px 0 0;
+  color: var(--d-ink-2);
+  font-size: 16px;
+}
+
+/* ---- the product's Shorts: a row of 9:16 frames; a shelf you drag on a phone ----------------------------- */
+
+.page-content .ct-shorts__row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 28px);
+  max-width: 900px;
+}
+
+.page-content .ct-short__video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 16;
+  background: #000;
+  object-fit: cover;
+  border: 1px solid var(--d-hair);
+}
+
+.page-content .ct-short__title {
+  margin: 14px 0 0;
+  color: var(--d-ink);
+  font: 600 15px / 1.35 var(--d-text);
+}
+
+.page-content .ct-short__meta {
+  margin: 4px 0 0;
+  color: var(--d-ink-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- questions: a dot that fills when one opens ------------------------------------------------------------ */
+
+.page-content .ct-faq__list {
+  max-width: 52rem;
+  border-top: 1px solid var(--d-hair-2);
+}
+
+.page-content .ct-faq__item {
+  border-bottom: 1px solid var(--d-hair);
+}
+
+.page-content .ct-faq__q {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  min-height: 56px;
+  padding: 18px 0;
+  color: var(--d-ink);
+  font: 500 clamp(18px, 0.4vw + 16px, 21px) / 1.4 var(--d-text);
+  list-style: none;
+  cursor: pointer;
+}
+
+.page-content .ct-faq__q::-webkit-details-marker {
+  display: none;
+}
+
+.page-content .ct-faq__dot {
+  position: relative;
+  top: -2px;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: 1px solid var(--d-red);
+  border-radius: 50%;
+}
+
+.page-content .ct-faq__item[open] .ct-faq__dot {
+  background: var(--d-red);
+}
+
+.page-content .ct-faq__a p {
+  max-width: 64ch;
+  margin: 0;
+  padding: 0 0 24px 25px;
+  color: var(--d-ink-2);
+}
+
+/* ---- sources and more links ------------------------------------------------------------------------------ */
+
+.page-content .ct-sources__list li {
+  padding: 10px 0;
+  border-top: 1px solid var(--d-hair);
+  color: var(--d-ink-2);
+  font-size: 15px;
+}
+
+.page-content .ct-sources__tag {
+  display: inline-block;
+  min-width: 3.4rem;
+  color: var(--d-ink-2);
+  font: 500 12px / 1 var(--d-mono);
+}
+
+.page-content .ct-sources__kind {
+  color: var(--d-ink-2);
+  font-size: 13px;
+}
+
+.page-content .ct-sources li:target {
+  background: rgba(232, 53, 44, 0.1);
+}
+
+/* hairlines drawn by each card, so a short last row leaves no filled gap */
+.page-content .ct-more__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1px;
+  padding: 1px;
+}
+
+.page-content .ct-more__list > li {
+  box-shadow: 0 0 0 1px var(--d-hair);
+}
+
+.page-content .ct-more__link {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-height: 96px;
+  padding: 22px 24px;
+  background: var(--d-bg);
+  text-decoration: none;
+}
+
+.page-content .ct-more__link:hover {
+  background: #07070a;
+  box-shadow: inset 0 0 0 1px var(--d-ink);
+}
+
+.page-content .ct-more__name {
+  color: var(--d-ink);
+  font: 400 24px / 1.15 var(--d-display);
+}
+
+.page-content .ct-more__sub {
+  color: var(--d-ink-2);
+  font-size: 14px;
+}
+
+/* ---- code ------------------------------------------------------------------------------------------------- */
+
+.page-content .ct-calls {
+  display: grid;
+  gap: 40px;
+  max-width: 56rem;
+}
+
+.page-content .ct-calls > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.page-content .ct-calls .ct-p {
+  margin-top: 0;
+}
+
+.page-content .ct-code {
+  margin: 0;
+  max-width: 56rem;
+  border: 1px solid var(--d-hair-2);
+  background: var(--d-panel);
+}
+
+.page-content .ct-code__label {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--d-hair);
+  color: var(--d-ink-2);
+  font: 500 12px / 1.4 var(--d-mono);
+}
+
+.page-content .ct-code pre {
+  margin: 0;
+  padding: 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  color: var(--d-ink);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.page-content .ct-code code {
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+.page-content .ct-clients {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 32px;
+}
+
+.page-content .ct-client {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.page-content .ct-client .ct-p {
+  margin-top: 0;
+}
+
+/* ---- the way in ------------------------------------------------------------------------------------------- */
+
+.page-content .ct-join {
+  border-bottom: 0;
+}
+
+.page-content .ct-join__in {
+  display: grid;
+  justify-items: start;
+  gap: 20px;
+}
+
+.page-content .ct-join__line {
+  margin: 0;
+  font: 400 clamp(44px, 5vw + 12px, 92px) / 1.02 var(--d-display);
+  font-synthesis: none;
+  letter-spacing: -0.015em;
+  color: var(--d-ink);
+}
+
+.page-content .ct-join__free {
+  margin: 0;
+  color: var(--d-ink-2);
+  font-size: 18px;
+}
+
+/* ---- footer: every content page, what the product is, the legal links -------------------------------------- */
+
+.page-content .ct-foot {
+  padding: 56px 0 40px;
+  background: var(--d-bg);
+  border-top: 1px solid rgba(237, 230, 217, 0.08);
+  color: var(--d-ink-2);
+  font: 400 13px / 1.65 var(--d-text);
+}
+
+.page-content .site-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  margin-bottom: 40px;
+}
+
+.page-content .site-links__title {
+  margin: 0 0 10px;
+  color: var(--d-ink);
+  font: 600 11px / 1.3 var(--d-text);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.page-content .site-links__list a {
+  display: inline-block;
+  padding-block: 5px;
+  color: var(--d-ink-2);
+  text-decoration: none;
+}
+
+.page-content .site-links__list a:hover,
+.page-content .site-links__list a:focus-visible {
+  color: var(--d-ink);
+  text-decoration: underline;
+}
+
+.page-content .seo-summary {
+  max-width: 68ch;
+  margin: 0 0 28px;
+}
+
+.page-content .seo-summary__title {
+  margin: 0 0 6px;
+  color: var(--d-ink);
+  font: 500 13px / 1.4 var(--d-text);
+}
+
+.page-content .seo-summary__text {
+  margin: 0;
+  color: var(--d-ink-2);
+}
+
+.page-content .ct-foot__legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--d-hair);
+}
+
+.page-content .ct-foot__legal a {
+  color: var(--d-ink-2);
+  text-decoration: none;
+}
+
+.page-content .ct-foot__legal a:hover,
+.page-content .ct-foot__legal a:focus-visible {
+  color: var(--d-ink);
+  text-decoration: underline;
+}
+
+.page-content .ct-foot__legal span {
+  margin-left: auto;
+}
+
+/* ---- the consent banner (static site with analytics on), as D draws it ------------------------------------ */
+
+.page-content .consent {
+  z-index: 150;
+  right: 24px;
+  bottom: 24px;
+  width: min(24rem, calc(100% - 48px));
+  padding: 20px 22px;
+  border: 1px solid rgba(237, 230, 217, 0.18);
+  border-radius: 0;
+  background: rgba(7, 7, 10, 0.94);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  color: var(--d-ink);
+  font: 400 13px / 1.5 var(--d-text);
+  color-scheme: dark;
+}
+
+.page-content .consent__title {
+  font: 600 14px / 1.3 var(--d-text);
+  color: var(--d-ink);
+}
+
+.page-content .consent__text {
+  color: var(--d-ink-2);
+}
+
+.page-content .consent__text a {
+  color: var(--d-ink);
+}
+
+.page-content .consent .btn {
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--d-ink);
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.page-content .consent .btn:hover,
+.page-content .consent .btn:focus-visible {
+  border-color: var(--d-ink);
+}
+
+/* ---- Hindi: Devanagari headings in the Devanagari face, set a little heavier and looser ---------------------- */
+
+.page-content:lang(hi) .ct-title,
+.page-content:lang(hi) .ct-h2,
+.page-content:lang(hi) .ct-join__line,
+.page-content:lang(hi) .ct-more__name {
+  font-family: "Content Devanagari", var(--d-display);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.22;
+}
+
+.page-content:lang(hi) .ct-kicker,
+.page-content:lang(hi) .ct-label,
+.page-content:lang(hi) .ct-table thead th,
+.page-content:lang(hi) .ct-pill,
+.page-content:lang(hi) .ct-cta {
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+.page-content:lang(hi) .ct-answer,
+.page-content:lang(hi) .ct-p {
+  line-height: 1.75;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-content .ct-brand,
+  .page-content .ct-cta,
+  .page-content .ct-pill,
+  .page-content .ct-src,
+  .page-content .site-links__list a {
+    transition: color 0.2s var(--d-ease), border-color 0.2s var(--d-ease), background-color 0.2s var(--d-ease);
+  }
+
+  .page-content .ct-faq__dot {
+    transition: background-color 0.25s var(--d-ease);
+  }
+}
+
+/* ---- narrow windows and phones ---------------------------------------------------------------------------- */
+
+@media (max-width: 899.98px) {
+  body.page-content {
+    --ct-head: 56px;
+    font-size: 16px;
+  }
+
+  .page-content .ct-hero__still img {
+    object-position: 50% 30%;
+    opacity: 0.55;
+  }
+
+  .page-content .ct-hero--still::after {
+    background: linear-gradient(0deg, #07070a 8%, rgba(7, 7, 10, 0.82) 55%, rgba(7, 7, 10, 0.55) 100%);
+  }
+
+  .page-content .ct-bar {
+    grid-template-columns: minmax(0, 1fr) 4.5rem;
+    grid-template-areas: "label value" "bar bar";
+    row-gap: 8px;
+    padding-block: 12px;
+  }
+
+  .page-content .ct-bar__label { grid-area: label; }
+  .page-content .ct-bar__value { grid-area: value; }
+  .page-content .ct-bar__svg { grid-area: bar; }
+
+  /* a table of several columns becomes one card per row: its heading, then each cell under its own label */
+  .page-content .ct-table-wrap:has(.ct-table--stack) {
+    overflow-x: visible;
+  }
+
+  .page-content .ct-table--stack,
+  .page-content .ct-table--stack tbody,
+  .page-content .ct-table--stack tr,
+  .page-content .ct-table--stack th,
+  .page-content .ct-table--stack td {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+
+  .page-content .ct-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .page-content .ct-table--stack tr {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--d-hair);
+  }
+
+  .page-content .ct-table--stack tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .page-content .ct-table--stack :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-content .ct-table--stack tbody th {
+    margin-bottom: 10px;
+    font-size: 16px;
+  }
+
+  .page-content .ct-table--stack td + td {
+    margin-top: 10px;
+  }
+
+  .page-content .ct-table--stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--d-ink-2);
+    font: 600 10px / 1.4 var(--d-text);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .page-content .ct-table--stack td.ct-us[data-label]::before {
+    color: var(--d-red);
+  }
+
+  .page-content .ct-table--stack .ct-empty {
+    display: none;
+  }
+
+  .page-content .ct-table--stack .ct-src-col {
+    white-space: normal;
+  }
+
+  /* a tool's or an endpoint's long signature wraps inside its card */
+  .page-content .ct-table--stack th code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .page-content .ct-table--stack .ct-src-col[data-label]::before {
+    display: inline;
+    margin-right: 8px;
+  }
+
+  .page-content .ct-choose,
+  .page-content .ct-clients {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* three frames do not fit side by side: a shelf that scrolls sideways, the next frame peeking in */
+  .page-content .ct-shorts__row {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: min(62vw, 15rem);
+    margin-inline: calc(-1 * var(--ct-pad));
+    padding-inline: var(--ct-pad);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--ct-pad);
+    scrollbar-width: none;
+  }
+
+  .page-content .ct-shorts__row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-content .ct-short {
+    scroll-snap-align: start;
+  }
+
+  .page-content .site-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+}
+
+@media (max-width: 480px) {
+  .page-content .ct-brand {
+    font-size: 10px;
+    letter-spacing: 0.18em;
+  }
+
+  .page-content .ct-brand svg {
+    width: 21px;
+    height: 20px;
+  }
+
+  .page-content .ct-cta {
+    min-height: 36px;
+    padding: 0 14px;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+  }
+
+  .page-content .ct-hero__go .ct-pill {
+    flex: 1 1 100%;
+  }
+
+  .page-content .ct-foot__legal span {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}

@@ -1,0 +1,50 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, costs, links with context %}
+{% set o = ours %}
+{% set content_title = "Gaming stream to Shorts: clip Twitch and Kick replays with AI" %}
+{% set content_description = "Turn a Twitch, Kick or YouTube gaming video into Shorts: commentary cut on whole sentences and captioned, the whole game frame kept in view." %}
+{% set content_kicker = "Use case" %}
+{% set content_track = "use-gaming" %}
+{% set content_still = 1 %}
+{% set faq_items = [
+  ("Can it clip my Twitch replays?",
+   "Yes. Paste the replay's Twitch link, or a Kick or YouTube link, or upload the file, up to " ~ o.upload ~ "."),
+  ("Does it put my facecam above the gameplay?",
+   "No. It keeps the whole stream frame, facecam included, centred over a dimmed, zoomed copy of itself, so nothing on screen is cropped away."),
+  ("What if I don't talk while I play?",
+   "Then it picks moments on motion, loudness and scene changes, and the Shorts carry no captions. Commentary in English gets cut on whole sentences and captioned word by word."),
+  ("How long a stream can it take?",
+   "Up to " ~ o.free_source ~ " minutes on the free tier, and on a plan up to " ~ o.longest_text ~ ". For a longer stream, send the part you want."),
+  ("What does a stream cost?",
+   "Its length in minutes, or " ~ o.multiplier ~ " times the length of the Shorts you take, whichever is more: a two-hour stream is " ~ o.examples[3].amount ~ " at " ~ o.per_minute ~ " a minute."),
+] %}
+
+{% block h1 %}Turn gaming streams into Shorts.{% endblock %}
+{% block answer %}{{ brand_name }} turns a stream replay or a gaming video into vertical Shorts. Send a Twitch, Kick or YouTube link: when you talk over the game in English, it cuts on your sentences and captions every word; when the game does the talking, it picks moments on motion, loudness and scene changes. The whole game frame stays in view, centred over a dimmed copy of itself.{% endblock %}
+
+{% block body %}
+{{ facts([
+  ("Commentary in English", "Cut on whole sentences, captioned word by word, with a reaction meme where the edit marks one"),
+  ("Commentary in Hindi", o.hindi.row),
+  ("No commentary", "Picked on motion, loudness and scene changes, without captions"),
+  ("Framing", "The whole game frame, facecam and HUD included, over a dimmed copy of itself"),
+  ("Sound", "Effects on the moments that land, under your voice"),
+  ("Links", "Twitch, Kick and YouTube, and " ~ (o.sources_count - 3) ~ " more sites"),
+], "What it does with a stream.", "Streams", "ct-stream-title", "gaming-what") }}
+
+{{ shorts(content_media, "Real Shorts, cut from a long video.") }}
+
+{{ steps([
+  ("Paste the replay", "A Twitch, Kick or YouTube link, or the file. You see the cost before it starts."),
+  ("Get the Shorts", "Each with a hook line in its first seconds, its title, description and hashtags."),
+  ("Post them", "Three suggested times each for YouTube Shorts, Reels and TikTok, in your time zone."),
+], "A replay in, Shorts out.") }}
+
+{{ costs(title="What a stream costs.", noun="stream") }}
+
+{{ links([
+  ("/long-video-to-shorts/", "Long video to Shorts", "The whole process", "gaming-to-guide"),
+  ("/youtube-shorts-maker/", "YouTube Shorts maker", "Made to YouTube's format", "gaming-to-yt"),
+  ("/alternatives/klap/", "Klap alternative", "Side by side", "gaming-to-klap"),
+], "Keep reading.", "More", "ct-gaming-more-title", "gaming-more") }}
+{% endblock %}

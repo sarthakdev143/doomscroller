@@ -54,6 +54,9 @@ from markupsafe import Markup
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = ROOT / "edge" / "public"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from saas.web import content as site_content  # noqa: E402  (data only: no settings or database at import)
 
 
 def _site_origin() -> str:
@@ -77,6 +80,8 @@ PAGES = [
     ("legal/terms.html", "terms/index.html", "/terms/"),
     ("legal/refunds.html", "refunds/index.html", "/refunds/"),
     ("legal/cookies.html", "cookies/index.html", "/cookies/"),
+    # The content pages: comparisons, guides, use cases, the Hindi page, the developer docs (saas/web/content.py).
+    *((template, f"{path.strip('/')}/index.html", path) for path, (template, _group, _label) in site_content.PAGES.items()),
     ("errors/404.html", "404.html", "/404"),  # Pages serves it for every unknown path
 ]
 # The sitemap lists every page above whose head does not say noindex, read back from the export (search_layer).
@@ -453,6 +458,13 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
                 ctx["code"] = ""  # thanks.js reads ?code= in the browser
             elif template.startswith("legal/"):
                 ctx.update(routes.legal_context(template[len("legal/"):-len(".html")]))
+            elif template.startswith("pages/"):
+                # D's Shorts and stills only where this export publishes static/media/d/
+                ctx.update(site_content.page_context(path, brand=brand, public_url=public_url, static=True,
+                                                     with_media=previews or landing == "d",
+                                                     static_dir=routes.STATIC_DIR, asset=exported_asset(out)))
+            if path in site_content.HREFLANG_PAGES:  # the Hindi page and its English counterpart, the home page
+                ctx["hreflang"] = site_content.hreflang(public_url)
             target = out / file
             target.parent.mkdir(parents=True, exist_ok=True)
             html = app_links(env.get_template(template).render(ctx), app_url)

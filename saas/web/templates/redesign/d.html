@@ -337,7 +337,7 @@
 {% block site_footer %}
 <footer class="d-foot">
   {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
-  {%- if d_plus %}{% include "partials/seo/summary.html" %}{% endif %}
+  {%- if d_plus %}{% include "partials/site_links.html" %}{% include "partials/seo/summary.html" %}{% endif %}
   <nav class="d-foot__legal" aria-label="{{ 'Pricing and legal' if d_plus else 'Legal' }}">
     {% if d_plus %}<a href="{{ site_url }}/pricing/" data-track="d-footer-pricing">Pricing</a>
     {% endif %}<a href="{{ site_url }}/privacy{{ '/' if d_plus }}" data-track="d-footer-privacy">Privacy</a>

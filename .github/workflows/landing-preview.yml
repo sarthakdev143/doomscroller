@@ -16,6 +16,12 @@
 # (landing-preview-home-<kind> for /, landing-preview-d-<kind> for /preview/d/). A second export with analytics and
 # Turnstile keys (dummy ids, Turnstile's always-pass test key) gets a short real-time pass for stills of the consent
 # banner and the way in with the Turnstile widget (keys.json, stills/*-keys-*.png).
+#
+# The site's other pages (the content pages: comparisons, guides, use cases, /hi/, the docs) are screenshots, not
+# recordings: the dispatch input "shots" (comma-separated paths), else preview.json's "shots", each at 1440x900 and
+# 390x844, at the fold, as a full page, a screen at a time down the page and with a question open, plus a report of
+# console errors, failed requests, <h1> counts and sideways overflow (scripts/landing_preview/shots.py), in one
+# artifact, landing-shots. Dispatch with page "none" to take only the screenshots.
 name: landing-preview
 
 on:
@@ -26,7 +32,11 @@ on:
         type: string
         default: ""
       page:
-        description: pages to record, comma-separated, e.g. / or /preview/d/ (blank = preview.json's pages)
+        description: pages to record, comma-separated, e.g. / or /preview/d/ (blank = preview.json's pages; none = no recording)
+        type: string
+        default: ""
+      shots:
+        description: other pages to screenshot, comma-separated, e.g. /hi/,/docs/api/ (blank = preview.json's shots)
         type: string
         default: ""
   push:
@@ -37,6 +47,9 @@ on:
       - "saas/web/static/media/d/**"
       - "scripts/landing_preview/**"
       - "scripts/saas_export_static.py"
+      - "saas/web/content.py"
+      - "saas/web/templates/pages/**"
+      - "saas/web/static/css/content-d.css"
       - ".github/workflows/landing-preview.yml"
 
 permissions:
@@ -53,6 +66,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       pages: ${{ steps.pages.outputs.pages }}
+      shots: ${{ steps.pages.outputs.shots }}
     env:
       DOOMSCROLLER_ENV_FILE: ""
       SAAS_ENV_FILE: ""
@@ -107,19 +121,30 @@ jobs:
         id: pages
         env:
           INPUT_PAGE: ${{ inputs.page }}
+          INPUT_SHOTS: ${{ inputs.shots }}
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
+          config = json.load(open("scripts/landing_preview/preview.json", encoding="utf-8"))
           raw = os.environ.get("INPUT_PAGE", "").strip()
           pages = [p for p in raw.split(",") if p.strip()] if raw else None
           if not pages:
-              pages = json.load(open("scripts/landing_preview/preview.json", encoding="utf-8")).get("pages")
-          # "/" stays "/" (the home page); anything else becomes "/a/b/"
-          pages = [("/" + p.strip().strip("/") + "/") if p.strip().strip("/") else "/" for p in (pages or ["/preview/d/"])]
+              pages = config.get("pages")
+          # "/" stays "/" (the home page); anything else becomes "/a/b/"; "none" records nothing
+          if raw.lower() == "none":
+              pages = []
+          else:
+              pages = [("/" + p.strip().strip("/") + "/") if p.strip().strip("/") else "/" for p in (pages or ["/preview/d/"])]
           pages = list(dict.fromkeys(pages))  # a page named twice is recorded once (artifact names must be unique)
           for p in pages:
               assert (p == "/" or p.startswith("/preview/")) and all(c.isalnum() or c in "/-" for c in p), p
           print("pages=" + json.dumps(pages))
+          raw = os.environ.get("INPUT_SHOTS", "").strip()
+          shots = [p for p in raw.split(",") if p.strip()] if raw else (config.get("shots") or [])
+          shots = list(dict.fromkeys(("/" + p.strip().strip("/") + "/") if p.strip().strip("/") else "/" for p in shots))
+          for p in shots:
+              assert all(c.isalnum() or c in "/-" for c in p), p
+          print("shots=" + json.dumps(shots))
           PY
           cat "$GITHUB_OUTPUT"
 
@@ -137,6 +162,7 @@ jobs:
 
   record:
     needs: site
+    if: needs.site.outputs.pages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -206,6 +232,7 @@ jobs:
   # tasks and the page's own JavaScript time are the page's.
   checks:
     needs: site
+    if: needs.site.outputs.pages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -261,6 +288,7 @@ jobs:
   # (paravirtual) GPU there is exactly what this records, in gpu.json's webgl.renderer. It never fails the run.
   gpu:
     needs: site
+    if: needs.site.outputs.pages != '[]'
     runs-on: macos-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -308,4 +336,48 @@ jobs:
         with:
           name: landing-gpu
           path: gpu-out
+          retention-days: 14
+
+  # The content pages, as still screenshots (see the top of this file). Never fails the run on what it finds: the
+  # report says what needs a look.
+  shots:
+    needs: site
+    if: needs.site.outputs.shots != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright, Google Chrome, and a Devanagari font for /hi/
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet playwright==1.62.0
+          google-chrome --version || python -m playwright install --with-deps chrome
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-core > /dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+
+      - name: Screenshots
+        env:
+          SHOTS: ${{ needs.site.outputs.shots }}
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
+          sleep 1
+          pages=$(python -c "import json, os; print(','.join(json.loads(os.environ['SHOTS'])))")
+          python scripts/landing_preview/shots.py --base http://127.0.0.1:8080 --out shots-out --pages "$pages"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-shots
+          path: shots-out
           retention-days: 14

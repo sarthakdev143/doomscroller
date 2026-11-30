@@ -1050,6 +1050,16 @@ caller's active meter). Whether a plan may clear `watermark_text` is the core's 
 `/app/developers` (API keys, MCP connect). Pages call the JSON endpoints above with `fetch`, sending
 `X-CSRF-Token` read from the `csrf` cookie. Design tokens live in `saas/web/static/css/tokens.css`;
 the admin panel imports them.
+- **Content pages** (`saas/web/content.py`, templates in `saas/web/templates/pages/`, `content-d.css`): `/alternatives/
+  {opus-clip,vizard,klap,submagic,quso,2short,capcut}/`, `/long-video-to-shorts/`, `/youtube-shorts-maker/`, `/hi/`,
+  `/use-cases/{podcasts,gaming,education,hindi-creators}/`, `/docs/api/`, `/docs/mcp/`. Our prices come from the
+  seed catalog; competitor figures only from `docs/saas/competitive-analysis-2026-11.md` with its source tags, and
+  competitor prices only where the analysis read them on the vendor's own page; Hindi word captions are claimed only
+  once the owner sets `content.HINDI_WORD_CAPTIONS_VERIFIED` (after the hindi-stt-eval workflow confirms Sarvam's
+  per-word timings), and until then the pages promise the hook and summary lines, with word captions where the speech
+  engine times each word. `tests/saas/test_web_content.py` holds all of it, and fails when a job option or an MCP tool
+  argument is left out of the docs pages. A new page goes in `content.PAGES` and `site_pages.json`; the export, the
+  sitemap, `llms.txt` and the footers pick it up. Deploy the site before the app's edge, which redirects these paths.
 
 ## Pricing (owner-approved, in rupees)
 

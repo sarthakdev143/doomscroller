@@ -1,0 +1,112 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, steps, code, links with context %}
+{#
+  The public REST API (/api/v1), from docs/saas/CONTRACT.md "Jobs". The endpoints and tools are content.py's lists,
+  checked against saas/jobs/api_v1.py; the job options come from the model the API validates with. The base URL is
+  routes.api_links: the app's own (SAAS_API_BASE_URL), never this site's.
+#}
+{% set o = ours %}
+{% set ref = docs %}
+{% set base = o.api_base %}
+{% set content_title = "API: turn video links into Shorts over REST" %}
+{% set content_description = "The REST API for long video to Shorts: estimate a link's cost, start a job, then download each Short with its title, description and hashtags. On every paid plan." %}
+{% set content_kicker = "Developers" %}
+{% set content_track = "docs-api" %}
+{% set content_still = none %}
+{% set faq_items = [
+  ("Which plans include the API?",
+   "Every paid plan: " ~ ref.plans|join(", ") ~ ". The same key works for the MCP server."),
+  ("How is the API billed?",
+   "With the same credits as the app. A job costs the video's length in minutes, or " ~ o.multiplier ~ " times the length of the Shorts it makes, whichever is more. Starting it holds what its first Short needs, and each further Short's cost is added before it is made; the estimate is free and gives the range. A minute is " ~ o.per_minute ~ " on a pack and " ~ o.lo ~ " on a plan."),
+  ("How often should I check a job?",
+   "Every 30 to 60 seconds. A typical video and three Shorts take about 20 to 30 minutes, longer with more Shorts or a queue ahead."),
+  ("How long do download links last?",
+   "About " ~ o.link_ttl_minutes ~ " minutes. Ask GET /clips/{id}/links for fresh ones whenever you need them; the clips themselves are kept " ~ o.retention_days ~ " days."),
+  ("Is there a rate limit?",
+   o.rate_per_minute ~ " requests a minute per key, shared with the MCP server."),
+  ("Can an AI assistant use it?",
+   "Yes, through the MCP server, which speaks to Claude, Cursor, VS Code and other assistants with the same key."),
+] %}
+
+{% block h1 %}The {{ brand_name }} API: video in, Shorts out.{% endblock %}
+{% block answer %}The {{ brand_name }} API turns a video link into finished Shorts in three calls: estimate the cost, start a job, then read its clips and their download links. It is a REST API at {{ base }}, signs in with an API key, and comes with every paid plan, at the same price per minute as the app.{% endblock %}
+{% block hero_more %}<a class="ct-pill" href="{{ site_url }}/docs/mcp/" data-track="api-to-mcp">MCP server</a>{% endblock %}
+
+{% block body %}
+{% set auth = 'Authorization: Bearer dsk_live_YOUR_KEY' %}
+<section class="ct-sec" data-track-section="api-start" aria-labelledby="ct-api-start-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Quick start", "Four requests, one Short.", "ct-api-start-title") }}
+    <ol class="ct-calls" role="list">
+      <li><h3 class="ct-h3">See what it costs</h3>
+        {{ code('curl -s ' ~ base ~ '/estimate \\\n  -H "' ~ auth ~ '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"url": "https://www.youtube.com/watch?v=VIDEO_ID", "clips": 3}\'', "POST /estimate") }}</li>
+      <li><h3 class="ct-h3">Start the job</h3>
+        {{ code('curl -s ' ~ base ~ '/jobs \\\n  -H "' ~ auth ~ '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"source_url": "https://www.youtube.com/watch?v=VIDEO_ID", "options": {"clips": 3}}\'', "POST /jobs") }}</li>
+      <li><h3 class="ct-h3">Wait for it</h3>
+        {{ code('curl -s ' ~ base ~ '/jobs/JOB_ID \\\n  -H "' ~ auth ~ '"', "GET /jobs/{id}") }}
+        <p class="ct-p">The job moves through {{ ref.flow|join(", ") }}, and ends {{ ref.ends[:-1]|join(", ") }} or {{ ref.ends[-1] }}. When it is done, its clips are in the answer.</p></li>
+      <li><h3 class="ct-h3">Download a Short</h3>
+        {{ code('curl -s ' ~ base ~ '/clips/CLIP_ID/links \\\n  -H "' ~ auth ~ '"', "GET /clips/{id}/links") }}
+        <p class="ct-p">Signed links to the video, a download and the thumbnail, good for about {{ o.link_ttl_minutes }} minutes and needing no key.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-auth" aria-labelledby="ct-api-auth-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Keys", "Sign in with a key.", "ct-api-auth-title") }}
+    <p class="ct-p">Create a key in Settings, Developers, on any paid plan. It is shown once, as <code>dsk_live_...</code>; send it on every request as <code>{{ auth }}</code>. A key carries scopes, all of them unless you pick fewer: a read-only integration needs only <code>jobs:read</code> and <code>clips:read</code>.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table">
+        <thead><tr><th scope="col">Scope</th><th scope="col">Lets the key</th></tr></thead>
+        <tbody>{% for s, what in ref.scopes %}<tr><th scope="row"><code>{{ s }}</code></th><td>{{ what }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-endpoints" aria-labelledby="ct-api-endpoints-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Reference", "Every endpoint.", "ct-api-endpoints-title") }}
+    <p class="ct-p">All under <code>{{ base }}</code>, JSON in and out.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api ct-table--stack">
+        <thead><tr><th scope="col">Request</th><th scope="col">Does</th><th scope="col">Scope</th></tr></thead>
+        <tbody>{% for method, path, what, scope in ref.endpoints %}<tr><th scope="row"><code>{{ method }} {{ path }}</code></th><td data-label="Does">{{ what }}</td><td data-label="Scope"><code>{{ scope }}</code></td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-options" aria-labelledby="ct-api-options-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Options", "What a job can ask for.", "ct-api-options-title") }}
+    <p class="ct-p"><code>POST /jobs</code> takes <code>source_url</code> and an <code>options</code> object. Every option has a default; an unknown one is refused with <code>invalid_options</code>. <code>clips</code> has no upper limit: <code>auto</code>, or a large number, cuts every moment strong enough to post, at most one for every {{ o.guard_seconds }} seconds of video.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api ct-table--stack">
+        <thead><tr><th scope="col">Option</th><th scope="col">Values</th><th scope="col">Default</th><th scope="col">Does</th></tr></thead>
+        <tbody>{% for opt in ref.options %}<tr><th scope="row"><code>{{ opt.name }}</code></th><td data-label="Values">{{ opt.allowed }}</td><td data-label="Default"><code>{{ opt.default }}</code></td><td data-label="Does">{{ opt.what }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-errors" aria-labelledby="ct-api-errors-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Errors", "When a request is refused.", "ct-api-errors-title") }}
+    <p class="ct-p">An error answers with its HTTP status and a JSON body naming it, for example <code>{"error": "insufficient_credits", "message": "This video needs 12 credits; you have 5."}</code>. A link the estimate cannot use answers <code>200</code> with <code>"ok": false</code> and the reason.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api ct-table--stack">
+        <thead><tr><th scope="col">Status</th><th scope="col">Error</th><th scope="col">Means</th></tr></thead>
+        <tbody>{% for status, codes, means in ref.errors %}<tr><th scope="row">{{ status }}</th><td data-label="Error"><code>{{ codes }}</code></td><td data-label="Means">{{ means }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+{{ links([
+  ("/docs/mcp/", "The MCP server", "The same jobs, from Claude, Cursor or VS Code", "api-more-mcp"),
+  ("/long-video-to-shorts/", "Long video to Shorts", "What a job does", "api-more-guide"),
+  ("/pricing/", "Pricing", "Packs and plans", "api-more-pricing"),
+], "Keep reading.", "More", "ct-api-more-title", "api-more") }}
+{% endblock %}

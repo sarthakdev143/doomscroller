@@ -1,0 +1,15 @@
+{#- The content pages by group (saas/web/content.py index(), a template global set in saas/web/routes.py), for a
+    footer: the home page's (behind d_plus) and every content page's. site_url: the site's origin when the page is
+    served from another one; "" (the export) keeps links relative. -#}
+<nav class="site-links" aria-label="Guides, comparisons and docs">
+  {%- for g in content_index %}
+  <div class="site-links__group">
+    <p class="site-links__title">{{ g.group }}</p>
+    <ul class="site-links__list" role="list">
+      {%- for l in g.links %}
+      <li><a href="{{ site_url }}{{ l.path }}" data-track="{{ l.track }}"{% if l.path == "/hi/" %} lang="hi" hreflang="hi"{% endif %}>{{ l.label }}</a></li>
+      {%- endfor %}
+    </ul>
+  </div>
+  {%- endfor %}
+</nav>

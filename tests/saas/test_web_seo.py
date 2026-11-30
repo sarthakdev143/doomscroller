@@ -87,6 +87,9 @@ def _text(page: str) -> str:
 
 
 def _plain(fragment: str) -> str:
+    """Text as a crawler reads it: inline elements run into their neighbours ("₹3.06</span>." is "₹3.06."), blocks
+    are apart."""
+    fragment = re.sub(r"</?(?:span|a|code|strong|em|b|i)\b[^>]*>", "", fragment)
     return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
 
 
@@ -186,20 +189,29 @@ def _faq_section(page: str) -> str:
 
 
 def test_the_faq_schema_is_the_page_faq_word_for_word(site):
-    page = (site / "index.html").read_text(encoding="utf-8")
-    section = _faq_section(page)
-    visible = []
-    for item in re.findall(r"<details\b.*?</details>", section, flags=re.S):
-        summary = re.search(r"<summary\b[^>]*>(.*?)</summary>", item, flags=re.S).group(1)
-        answer = item[item.index("</summary>") + len("</summary>"):]
-        visible.append((_plain(summary), _plain(answer)))
-    assert len(visible) >= 5
-    faq = _nodes(page)["FAQPage"]
-    assert faq["url"] == f"{PUBLIC}/"
-    assert [(q["name"], q["acceptedAnswer"]["text"]) for q in faq["mainEntity"]] == visible
-    for name, other in _pages(site).items():
-        if name != "index.html" and not _noindex(other):
-            assert "FAQPage" not in _nodes(other), f"{name} has no questions"
+    """Every page with questions (the home page and the content pages, saas/web/content.py) carries them as its
+    FAQPage, word for word; a page without questions carries none."""
+    from saas.web import content
+
+    with_faq = []
+    for name, page in _pages(site).items():
+        if _noindex(page):
+            continue
+        if 'data-track-section="faq"' not in page:
+            assert "FAQPage" not in _nodes(page), f"{name} has no questions"
+            continue
+        visible = []
+        for item in re.findall(r"<details\b.*?</details>", _faq_section(page), flags=re.S):
+            summary = re.search(r"<summary\b[^>]*>(.*?)</summary>", item, flags=re.S).group(1)
+            answer = item[item.index("</summary>") + len("</summary>"):]
+            visible.append((_plain(summary), _plain(answer)))
+        assert len(visible) >= 5, name
+        faq = _nodes(page)["FAQPage"]
+        assert faq["url"] == _canonical(page), name
+        assert [(q["name"], q["acceptedAnswer"]["text"]) for q in faq["mainEntity"]] == visible, name
+        with_faq.append(_canonical(page))
+    assert f"{PUBLIC}/" in with_faq
+    assert {f"{PUBLIC}{path}" for path in content.PAGES} <= set(with_faq), "every content page answers questions"
 
 
 def test_d_offers_the_price_it_shows_from_the_catalog(home_d):

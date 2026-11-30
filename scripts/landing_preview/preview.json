@@ -1,6 +1,27 @@
 {
- "_about": "What landing-preview.yml records. film_run: a landing-film run whose film-web artifact replaces the committed frames while the look is still changing (empty: the frames in saas/web/static/media/d/). landing: the export's go-live switch for this preview build only (scripts/saas_export_static.py --landing; never a deploy). pages: what is recorded on a push.",
+ "_about": "What landing-preview.yml records. film_run: a landing-film run whose film-web artifact replaces the committed frames while the look is still changing (empty: the frames in saas/web/static/media/d/). landing: the export's go-live switch for this preview build only (scripts/saas_export_static.py --landing; never a deploy). pages: what is recorded on a push. shots: the site's other pages, screenshotted on every run (scripts/landing_preview/shots.py); for / only its footer.",
  "film_run": "",
  "landing": "d",
- "pages": ["/"]
+ "pages": [
+  "/"
+ ],
+ "shots": [
+  "/alternatives/opus-clip/",
+  "/alternatives/vizard/",
+  "/alternatives/klap/",
+  "/alternatives/submagic/",
+  "/alternatives/quso/",
+  "/alternatives/2short/",
+  "/alternatives/capcut/",
+  "/long-video-to-shorts/",
+  "/youtube-shorts-maker/",
+  "/hi/",
+  "/use-cases/podcasts/",
+  "/use-cases/gaming/",
+  "/use-cases/education/",
+  "/use-cases/hindi-creators/",
+  "/docs/api/",
+  "/docs/mcp/",
+  "/"
+ ]
 }
