@@ -1,14 +1,18 @@
-// /app/new: a link (estimated), a file (uploaded with real progress: a 000-100 counter and a frame drawing
-// itself around the drop area), or several links at once (each estimated, then sent as its own job, one after
-// another, stopping at the first the account can't start). Then the options, the cost, POST /api/jobs.
-import { ApiError, api, busy, clock, el, minutes, plural, upload } from "./api.js";
+// /app/new: a link (estimated), a file (uploaded in parts with real progress: a 000-100 counter, a frame drawing
+// itself around the drop area, bytes, speed and time left; pause, resume, and picking up after a reload), or several
+// links at once (each estimated, then sent as its own job, one after another, stopping at the first the account
+// can't start). Then the options, the cost, POST /api/jobs.
+import { ApiError, api, busy, clock, el, messageFor, minutes, plural } from "./api.js";
 import { me } from "./app-shell.js";
+import { createUpload, formatBytes, formatEta, formatRate } from "./chunked-upload.js";
+import { csrfHeaders } from "./site.js";
 import { sampleShorts } from "./app-deck.js";
 import { frameOf, preview } from "./app-preview.js";
 
 const form = document.querySelector("[data-new-form]");
 const MB = 1024 * 1024;
 let maxBytes = Number(form.dataset.maxUploadMb || 2048) * MB; // the server's cap; the plan's may be lower (below)
+let maxSourceS = 0; // the plan's longest source, once the account loads
 const $ = (sel) => form.querySelector(sel);
 const MAX_BATCH = 10;
 
@@ -18,7 +22,7 @@ const state = {
   batch: [],
   account: null,
   brand: { logo: null, memes: [] },
-  uploadAbort: null,
+  upload: null, // the file going up (chunked-upload.js), while it is
   uploadId: null,
   frame: "", // a frame of the chosen file (data URL), handed to the job page, which has no picture for an upload
 };
@@ -227,29 +231,109 @@ form.elements.url.addEventListener("keydown", (e) => {
   }
 });
 
-/* ---- a file ----------------------------------------------------------------------------------------- */
+/* ---- a file: sent in parts (chunked-upload.js), so a file of several GB goes up through the edge ---------- */
 
 const drop = $("[data-dropzone]");
 const digits = [...$("[data-upload-digits]").children];
+const progressBox = $("[data-upload-progress]");
+const pauseButton = $("[data-upload-pause]");
+const UPLOADS = "/api/uploads/sessions";
+const LIVE = ["starting", "checking", "uploading", "completing"];
+const NOTES = { paused: "Paused.", stalled: "Connection lost. Trying again shortly.", checking: "Picking up where it stopped." };
+let stallTimer = 0;
 
-function showProgress(p) {
-  const pct = Math.max(0, Math.min(100, Math.round(p * 100)));
+/** One part, by XHR: fetch can't report upload progress. Errors carry what chunked-upload.js's classify() reads. */
+function putPart(path, blob, headers, onProgress, signal) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", path);
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    Object.entries({ ...csrfHeaders(), ...headers }).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+    xhr.upload.addEventListener("progress", (e) => onProgress(e.loaded));
+    xhr.addEventListener("load", () => {
+      let data = null;
+      try {
+        data = JSON.parse(xhr.responseText || "null");
+      } catch (_) {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data || {});
+        return;
+      }
+      const err = new ApiError(xhr.status, (data && data.error) || `http_${xhr.status}`,
+        (data && data.message) || messageFor(xhr.status), data);
+      err.retryAfter = Number(xhr.getResponseHeader("Retry-After")) || 0;
+      reject(err);
+    });
+    xhr.addEventListener("error", () => reject(new ApiError(0, "network", messageFor(0))));
+    xhr.addEventListener("abort", () => reject(new ApiError(0, "aborted", "Upload cancelled.")));
+    if (signal) signal.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(blob);
+  });
+}
+
+const transport = { json: (method, path, body) => api(path, { method, body }), put: putPart };
+
+/** The browser's reading of a file's length, so a video the plan can't take is refused before it is sent. */
+function durationOf(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    v.muted = true;
+    let done = false;
+    const finish = (d) => {
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(url);
+      v.removeAttribute("src");
+      v.load();
+      resolve(Number.isFinite(d) && d > 0 ? d : 0);
+    };
+    v.addEventListener("loadedmetadata", () => finish(v.duration));
+    v.addEventListener("error", () => finish(0));
+    window.setTimeout(() => finish(0), 3000);
+    v.src = url;
+  });
+}
+
+function paint(snap) {
+  const pct = Math.max(0, Math.min(100, Math.floor(snap.progress * 100)));
   String(pct).padStart(3, "0").split("").forEach((d, i) => {
     digits[i].textContent = d;
   });
-  drop.style.setProperty("--p", String(p));
-  $("[data-upload-pct]").textContent = p >= 1 ? "checking the file" : `${pct}%`;
+  drop.style.setProperty("--p", String(snap.progress));
+  drop.dataset.phase = snap.phase;
+  progressBox.setAttribute("aria-valuenow", String(pct));
+  $("[data-upload-pct]").textContent = snap.phase === "completing" ? "checking the file" : `${pct}%`;
+  const line = [`${formatBytes(snap.sent)} of ${formatBytes(snap.total)}`];
+  if (snap.phase === "uploading") line.push(formatRate(snap.rate), formatEta(snap.eta));
+  $("[data-upload-stats]").textContent = line.filter(Boolean).join(" · ");
+  $("[data-upload-note]").textContent = NOTES[snap.phase] || snap.note || "";
+  const held = snap.phase === "paused" || snap.phase === "stalled";
+  pauseButton.textContent = held ? "Resume" : "Pause";
+  pauseButton.hidden = !held && !["starting", "checking", "uploading"].includes(snap.phase);
+  // Stalled (the connection, or the studio, is away): try again every 30 s, and at once when the browser is back online.
+  window.clearTimeout(stallTimer);
+  if (snap.phase === "stalled") stallTimer = window.setTimeout(() => state.upload?.resume(), 30000);
 }
 
 async function sendFile(file) {
   sourceError("");
-  if (!file) return;
+  if (!file || state.upload) return;
   if (file.type && !file.type.startsWith("video/")) {
     sourceError("That isn’t a video file.");
     return;
   }
   if (file.size > maxBytes) {
     sourceError(`That file is larger than ${sizeText(maxBytes)} on your plan. For a longer video, paste its link.`);
+    return;
+  }
+  const seconds = await durationOf(file);
+  if (seconds && maxSourceS && seconds > maxSourceS) {
+    sourceError(`That video runs ${clock(seconds)}. Your plan takes up to ${Math.round(maxSourceS / 60)} minutes.`);
     return;
   }
   state.frame = "";
@@ -259,15 +343,15 @@ async function sendFile(file) {
     ownPicture = true;
     look.set({ src: data });
   });
-  const progress = $("[data-upload-progress]");
   $("[data-upload-name]").textContent = file.name;
-  progress.hidden = false;
+  $("[data-upload-resume]").hidden = true;
+  progressBox.hidden = false;
   drop.dataset.state = "uploading";
-  showProgress(0);
-  const controller = new AbortController();
-  state.uploadAbort = controller;
+  const job = createUpload({ file, transport, base: UPLOADS, durationS: seconds, onChange: paint });
+  state.upload = job;
+  paint(job.snapshot());
   try {
-    const res = await upload("/api/uploads", file, { signal: controller.signal, onProgress: showProgress });
+    const res = await job.start();
     if (state.uploadId) api(`/api/uploads/${encodeURIComponent(state.uploadId)}`, { method: "DELETE" }).catch(() => {});
     state.uploadId = res.upload_id;
     state.source = { kind: "upload", upload_id: res.upload_id, credits: res.credits, duration_s: res.duration_s,
@@ -275,18 +359,42 @@ async function sendFile(file) {
     if (state.source.quote) state.source.credits = requote(state.source);
     showSource({ title: file.name, duration_s: res.duration_s, credits: state.source.credits });
   } catch (err) {
-    if (err instanceof ApiError && err.code !== "aborted") sourceError(err.message);
+    if (err && err.code !== "aborted") sourceError(err.message || messageFor(500));
   } finally {
-    progress.hidden = true;
+    window.clearTimeout(stallTimer);
+    state.upload = null;
+    progressBox.hidden = true;
     drop.dataset.state = "";
+    drop.dataset.phase = "";
     drop.style.setProperty("--p", "0");
-    state.uploadAbort = null;
     summarise();
+    findUnfinished();
   }
 }
 
+/** An upload a reload or a lost connection left half sent: name it, so choosing the file again finishes it. */
+async function findUnfinished() {
+  const box = $("[data-upload-resume]");
+  let sessions = [];
+  try {
+    sessions = (await api(UPLOADS)).sessions || [];
+  } catch (_) {
+    sessions = [];
+  }
+  const left = sessions.find((s) => s.state === "open" && s.received_bytes > 0);
+  box.hidden = !left || Boolean(state.upload);
+  if (!left) return;
+  box.dataset.session = left.upload_session_id;
+  const pct = Math.floor((left.received_bytes / left.size_bytes) * 100);
+  $("[data-upload-resume-text]").textContent = `${left.name} stopped at ${pct}%. Add it again to finish.`;
+}
+
 const fileInput = $("[data-file-input]");
-fileInput.addEventListener("change", () => sendFile(fileInput.files[0]));
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files[0];
+  fileInput.value = ""; // choosing the same file again (to resume it) must fire change
+  sendFile(file);
+});
 ["dragenter", "dragover"].forEach((name) => drop.addEventListener(name, (e) => {
   e.preventDefault();
   if (drop.dataset.state !== "uploading") drop.dataset.over = "true";
@@ -298,7 +406,27 @@ fileInput.addEventListener("change", () => sendFile(fileInput.files[0]));
 drop.addEventListener("drop", (e) => {
   if (drop.dataset.state !== "uploading") sendFile(e.dataTransfer?.files?.[0]);
 });
-$("[data-upload-cancel]").addEventListener("click", () => state.uploadAbort?.abort());
+$("[data-upload-cancel]").addEventListener("click", () => state.upload?.cancel());
+pauseButton.addEventListener("click", () => {
+  const phase = state.upload?.snapshot().phase;
+  if (phase === "paused" || phase === "stalled") state.upload.resume();
+  else state.upload?.pause();
+});
+$("[data-upload-discard]").addEventListener("click", async () => {
+  const id = $("[data-upload-resume]").dataset.session;
+  if (id) await api(`${UPLOADS}/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+  findUnfinished();
+});
+window.addEventListener("online", () => {
+  if (state.upload?.snapshot().phase === "stalled") state.upload.resume();
+});
+window.addEventListener("beforeunload", (e) => {
+  if (state.upload && LIVE.includes(state.upload.snapshot().phase)) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+findUnfinished();
 
 /* ---- several links ------------------------------------------------------------------------------------ */
 
@@ -515,8 +643,9 @@ me.then((account) => {
   // Uploads are capped per plan (saas/jobs/uploads.py): say the account's own limit, and check against it.
   const planMb = Number(account?.plan?.features?.max_upload_mb || 0);
   if (planMb > 0 && planMb * MB < maxBytes) maxBytes = planMb * MB;
+  maxSourceS = Number(account?.plan?.features?.max_source_minutes || 0) * 60;
   const limit = $("[data-upload-limit]");
-  if (limit && account) limit.textContent = `MP4, MOV, MKV or WebM, up to ${sizeText(maxBytes)} on your plan. For a longer video, paste its link.`;
+  if (limit && account) limit.textContent = `MP4, MOV, MKV or WebM, up to ${sizeText(maxBytes)} on your plan.`;
   const cap = Number(account?.plan?.features?.max_clips || 0);
   const range = form.elements.clips;
   if (cap > 0 && cap < Number(range.max)) {

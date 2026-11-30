@@ -273,10 +273,13 @@ def app_dashboard(request: Request, user: User = Depends(require_user), db: Sess
 
 @router.get("/app/new")
 def app_new(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    gb = settings.max_upload_mb / 1024
+    # The page uploads in parts (saas/jobs/chunked.py), so its cap is SAAS_MAX_UPLOAD_GB, not the one-request
+    # SAAS_MAX_UPLOAD_MB; app-new.js lowers it to the plan's own once the account loads.
+    cap_mb = settings.max_file_mb
+    gb = cap_mb / 1024
     return _app_page(request, db, user, "app/new.html", "new", sources=_source_names(),
-                     max_upload_mb=settings.max_upload_mb,
-                     max_upload=f"{gb:g} GB" if gb >= 1 else f"{settings.max_upload_mb} MB")
+                     max_upload_mb=cap_mb,
+                     max_upload=f"{gb:g} GB" if gb >= 1 else f"{cap_mb} MB")
 
 
 @router.get("/app/jobs/{job_id}")

@@ -3225,6 +3225,44 @@ button.reel {
   font-size: clamp(84px, 11vw, 150px);
 }
 
+/* a file in parts: bytes, speed and time left under the name, a state line, pause and cancel; and, when a reload left
+   one half sent, the line that names it */
+.drop__stats {
+  min-height: 1.4em;
+  margin-top: -10px;
+  color: var(--ink-3);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.drop__note {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.drop__note:empty {
+  display: none;
+}
+
+.drop[data-phase="stalled"] .drop__note {
+  color: var(--error);
+}
+
+.drop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 28px;
+  font-size: 14px;
+}
+
+.drop__resume {
+  max-width: 44ch;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
 /* several links at once */
 .batch {
   display: grid;

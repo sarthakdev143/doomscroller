@@ -312,9 +312,9 @@ def _size(mb: int) -> str:
 
 
 def upload_limits(db: Session | None = None) -> dict:
-    """The upload cap per plan, as saas.jobs.uploads enforces it: the plan's features.max_upload_mb, never above
-    SAAS_MAX_UPLOAD_MB. `free` is the free plan's, `paid` the largest paid plan's. Live plans when a session is
-    given, else the seed catalog (the static export)."""
+    """The upload cap per plan, as saas.jobs.uploads.plan_cap_mb enforces it: the plan's features.max_upload_mb,
+    never above SAAS_MAX_UPLOAD_GB (big files go up in parts, saas/jobs/chunked.py). `free` is the free plan's, `paid`
+    the largest paid plan's. Live plans when a session is given, else the seed catalog (the static export)."""
     plans: list[tuple[str, dict]] = []
     if db is not None:
         try:
@@ -330,7 +330,7 @@ def upload_limits(db: Session | None = None) -> dict:
             plans = [(str(p.get("slug")), p.get("features") or {}) for p in seed.get("plans", [])]
         except (OSError, ValueError):
             plans = []
-    cap = int(settings.max_upload_mb)
+    cap = int(settings.max_file_mb)
     free_mb, paid_mb = min(500, cap), cap
     paid_seen = [int(f["max_upload_mb"]) for slug, f in plans if slug != "free" and f.get("max_upload_mb")]
     for slug, f in plans:
@@ -342,7 +342,7 @@ def upload_limits(db: Session | None = None) -> dict:
 
 
 def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False, db: Session | None = None) -> dict:
-    max_upload_gb = settings.max_upload_mb / 1024
+    max_upload_gb = settings.max_file_mb / 1024
     return {
         "upload": upload_limits(db),
         **api_links(static),
@@ -350,7 +350,7 @@ def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False
         "demo": _demo(),
         "credit_examples": _credit_examples(),
         "sources": _source_names(),
-        "max_upload": f"{max_upload_gb:g} GB" if max_upload_gb >= 1 else f"{settings.max_upload_mb} MB",
+        "max_upload": f"{max_upload_gb:g} GB" if max_upload_gb >= 1 else f"{settings.max_file_mb} MB",
         "max_clips": MAX_CLIPS,
         "clip_seconds": CLIP_SECONDS,
         "ref": ref[:64],

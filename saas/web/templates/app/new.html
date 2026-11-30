@@ -37,13 +37,21 @@
               <div class="drop__idle">
                 <p class="drop__title">Drop a video file here</p>
                 <p class="hint" data-upload-limit>MP4, MOV, MKV or WebM, up to {{ max_upload }}.</p>
+                <p class="drop__resume" data-upload-resume hidden><span data-upload-resume-text></span> <button class="link-btn" type="button" data-upload-discard data-track="new-upload-discard">Discard</button></p>
               </div>
               <input class="visually-hidden" type="file" id="new-file" accept="video/*" data-file-input>
               <label class="btn btn--sm drop__idle" for="new-file" data-track="new-choose-file">Choose a file</label>
-              <div class="drop__busy" data-upload-progress hidden>
+              {# Sent in parts (chunked-upload.js): the counter and the frame are the real share sent; the line under the
+                 name is bytes, speed and time left. #}
+              <div class="drop__busy" data-upload-progress role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
                 <p class="digits" aria-hidden="true" data-upload-digits><span>0</span><span>0</span><span>0</span></p>
                 <p class="drop__name"><span data-upload-name></span> · <span class="tabular" data-upload-pct>0%</span></p>
-                <button class="link-btn" type="button" data-upload-cancel data-track="new-upload-cancel">Cancel upload</button>
+                <p class="drop__stats tabular" data-upload-stats></p>
+                <p class="drop__note" role="status" data-upload-note></p>
+                <div class="drop__actions">
+                  <button class="link-btn" type="button" data-upload-pause data-track="new-upload-pause">Pause</button>
+                  <button class="link-btn" type="button" data-upload-cancel data-track="new-upload-cancel">Cancel upload</button>
+                </div>
               </div>
             </div>
           </div>

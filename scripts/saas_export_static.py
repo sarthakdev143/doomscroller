@@ -20,7 +20,8 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   SAAS_TURNSTILE_SITE_KEY  Cloudflare Turnstile widget on the waitlist forms
   SAAS_APP_URL             the app's own origin, which links into the app (sign in, start, Google) name; default
                            https://<pages_project>.pages.dev from edge-app/app-origin.json
-  SAAS_MAX_UPLOAD_MB       the deployed app's upload cap (the beta edge: 95); D's questions name each plan's real cap
+  SAAS_MAX_UPLOAD_GB       the deployed app's upload cap (default 5; files go up in parts, so Cloudflare's 100 MB
+                           request limit is not one); D's questions name each plan's real cap under it
   SAAS_LANDING             the home page: "classic" (default, landing.html) or "d" (direction D, with its film and
                            Shorts published under /static/media/d/); --landing overrides it. Anything else fails.
 
@@ -100,10 +101,10 @@ def _size(mb: int) -> str:
 
 
 def d_uploads(max_upload_mb: int, catalog: Path = SEED_CATALOG) -> dict:
-    """The upload cap a visitor really gets, free and on the paid plans: saas/jobs/uploads.py takes the smaller of the
-    plan's max_upload_mb and SAAS_MAX_UPLOAD_MB (the beta edge sets 95, Cloudflare's free request-body limit), so the
-    export must run with the deployed app's SAAS_MAX_UPLOAD_MB. Paid is the smallest public paid plan's cap, so
-    "up to" holds on every paid plan."""
+    """The upload cap a visitor really gets, free and on the paid plans: saas/jobs/uploads.plan_cap_mb takes the
+    smaller of the plan's max_upload_mb and SAAS_MAX_UPLOAD_GB (the app uploads in parts, so Cloudflare's 100 MB
+    request-body limit no longer caps a file), so the export must run with the deployed app's SAAS_MAX_UPLOAD_GB.
+    Paid is the smallest public paid plan's cap, so "up to" holds on every paid plan."""
     plans = json.loads(Path(catalog).read_text(encoding="utf-8"))["plans"]
     free = next(p for p in plans if p["slug"] == "free")["features"]["max_upload_mb"]
     paid = min(p["features"]["max_upload_mb"] for p in plans
@@ -213,7 +214,7 @@ def d_extras(media: Path = MEDIA_D, *, strict: bool = False, home: bool = False)
     words, gaps = d_media(media, strict=strict)
     for gap in gaps:
         print(f"warning: D preview: {gap}; that text is left out", file=sys.stderr)
-    return {"d_uploads": d_uploads(int(settings.max_upload_mb)), "d_media": words, "d_home": home}
+    return {"d_uploads": d_uploads(int(settings.max_file_mb)), "d_media": words, "d_home": home}
 
 GA4_ID = re.compile(r"^G-[A-Z0-9]{4,20}$")
 CLARITY_ID = re.compile(r"^[a-z0-9]{6,20}$", re.IGNORECASE)

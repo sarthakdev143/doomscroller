@@ -326,11 +326,11 @@ def test_five_questions_say_only_what_is_true(plus):
     assert "Only send videos you own or have the rights to edit and publish." in terms
     assert "the rights to edit and publish" in answers["rights"], "the approved terms' own words (2026-11-30)"
 
-    # links and uploads: the sources from config, each plan's real cap (catalog, capped by SAAS_MAX_UPLOAD_MB)
+    # links and uploads: the sources from config, each plan's real cap (catalog, capped by SAAS_MAX_UPLOAD_GB)
     names = routes.landing_context(pricing=None, static=True)["sources"]
     assert answers["sources"].startswith(f"Links from {names[0]} and {len(names) - 1} other sites such as {names[1]} and")
     assert "send anything long as a link" in answers["sources"]
-    caps = _exporter().d_uploads(int(settings.max_upload_mb))
+    caps = _exporter().d_uploads(int(settings.max_file_mb))
     assert f"up to {caps['free']} free, {caps['paid']} on paid plans." in answers["sources"]
 
     # time: the whole-job medians measured on the render worker (~3 clips), plus the queue
@@ -366,15 +366,18 @@ def test_five_questions_say_only_what_is_true(plus):
 
 
 def test_upload_caps_are_each_plans_real_cap(tmp_path):
-    """saas/jobs/uploads.py takes min(plan max_upload_mb, SAAS_MAX_UPLOAD_MB): the question says what a visitor gets."""
+    """saas/jobs/uploads.plan_cap_mb takes min(plan max_upload_mb, SAAS_MAX_UPLOAD_GB): the question says what a
+    visitor gets. Files go up in parts (saas/jobs/chunked.py), so the edge's 100 MB request limit is no file cap."""
     exporter = _exporter()
     uploads = (ROOT / "saas" / "jobs" / "uploads.py").read_text(encoding="utf-8")
-    assert 'min(int(feats.get("max_upload_mb", 500)), settings.max_upload_mb)' in uploads
+    assert 'min(int(feats.get("max_upload_mb", 500)), settings.max_file_mb)' in uploads
+    export = (ROOT / "scripts" / "saas_export_static.py").read_text(encoding="utf-8")
+    assert "d_uploads(int(settings.max_file_mb))" in export, "the export quotes the cap the browser really gets"
     cat = json.loads(SEED.read_text(encoding="utf-8"))
     free = next(p for p in cat["plans"] if p["slug"] == "free")["features"]["max_upload_mb"]
-    assert exporter.d_uploads(2048) == {"free": exporter._size(free), "paid": "2 GB"}
+    assert exporter.d_uploads(5120) == {"free": exporter._size(free), "paid": "2 GB"}, "the default 5 GB is above both"
     assert exporter.d_uploads(2048)["free"] == "500 MB"
-    assert exporter.d_uploads(95) == {"free": "95 MB", "paid": "95 MB"}, "the beta edge: one cap for everyone"
+    assert exporter.d_uploads(95) == {"free": "95 MB", "paid": "95 MB"}, "a cap under every plan applies to all"
     from saas.templating import templates
 
     page = templates.env.get_template("redesign/d.html").render(
