@@ -4,9 +4,12 @@
 the clips it keeps; a rule-picked one is a few points of opening strength; a rule-ranked visual one is a 0-1 activity
 mean. None of those means the same thing as another, so the shown score is computed apart, from parts that do:
 
-- **hook**: the opening line (a question, a number, a direct "you", hook words; an opener that leans on what came
-  before, like "And so he...", costs) and how much is happening in the first three seconds against the rest of
-  the source. For footage without speech, only the second.
+- **hook**: the opening line (a question, a number, a direct "you", hook words, an extreme, a promise of a reason;
+  an opener that leans on what came before, like "And so he...", costs) and how lively the first three seconds are
+  against the rest of the source. For speech that is the voice (its loudness), at half weight: the line carries a
+  talking head's hook, and the picture's motion there is only gesturing. In release-acceptance run 46354031232 every
+  hook (41-53, "a slow open") was the motion percentile alone: none of the four openings matched a single cue, so
+  the score ranked a NASA speaker's arm movements. For footage without speech, only the activity counts.
 - **pacing**: words per second in the finished cut (about 2.6-3.6 is a tight edit), or, without speech, how busy the
   clip is against the rest of the source.
 - **completeness**: whether the clip ends on a finished line (its last word closes a sentence) and runs a Short's
@@ -35,6 +38,17 @@ _CONJUNCTION_OPENERS = frozenset({"and", "so", "but", "or", "because", "then", "
 _LEANING_OPENERS = frozenset({"he", "she", "they", "it", "this", "that", "these", "those", "him", "her", "them"})
 _HOOK_WORDS = frozenset({"why", "how", "never", "always", "secret", "mistake", "truth", "worst", "best", "stop",
                          "wrong", "nobody", "everyone", "actually", "imagine", "biggest", "first", "only", "nobody's"})
+# Extremes: the most of something is what makes a fact worth stopping for ("the coldest temperatures in the world").
+_EXTREMES = frozenset({"coldest", "hottest", "largest", "smallest", "fastest", "slowest", "highest", "lowest",
+                       "strongest", "weakest", "deadliest", "deepest", "longest", "oldest", "rarest", "richest",
+                       "loudest", "darkest", "brightest", "heaviest", "craziest", "weirdest", "strangest"})
+# A line that promises a reason or a surprise before giving it.
+_CURIOSITY = (("interesting", "thing"), ("the", "reason"), ("here's", "why"), ("turns", "out"), ("what", "happens"),
+              ("the", "problem"), ("did", "you", "know"), ("the", "trick"))
+# The opening line is read up to the end of its first sentence, at most this many words.
+_FIRST_LINE_WORDS = 25
+# For speech the voice's liveliness moves the hook half as far as activity moves a clip without speech.
+_SPEECH_ENERGY_SHARE = 0.5
 _WEIGHTS = {"story": 0.35, "hook": 0.25, "completeness": 0.2, "pacing": 0.2}
 _RELEVANCE_SHARE = 0.3
 _UNJUDGED_CAP = 0.8
@@ -61,6 +75,14 @@ def _interest(signals) -> np.ndarray:
     return np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
 
 
+def _voice(signals) -> np.ndarray:
+    try:
+        values = np.asarray(signals.loudness, dtype=float)
+    except (AttributeError, TypeError, ValueError):
+        return np.zeros(0)
+    return np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def _window_mean(values: np.ndarray, start: float, end: float) -> Optional[float]:
     lo, hi = max(0, int(start)), max(int(start) + 1, int(math.ceil(end)))
     band = values[lo:hi]
@@ -71,29 +93,35 @@ def _bare(word: str) -> str:
     return re.sub(r"[^\w']", "", word.lower())
 
 
+def _has_phrase(tokens: Sequence[str], phrase: tuple[str, ...]) -> bool:
+    return any(tuple(tokens[i:i + len(phrase)]) == phrase for i in range(len(tokens) - len(phrase) + 1))
+
+
 def hook_part(opening: str, energy: Optional[float]) -> Optional[float]:
-    """0-100 for how a clip opens: its first line (when it speaks) and its first seconds' activity percentile."""
-    tokens = [_bare(w) for w in opening.split()][:14]
-    tokens = [t for t in tokens if t]
+    """0-100 for how a clip opens: its first line (when it speaks) and how lively its first seconds are, a percentile
+    (for speech, of the voice; else of everything happening)."""
+    first_sentence = re.split(r"(?<=[.?!])\s", opening.strip(), maxsplit=1)[0]
+    tokens = [t for t in (_bare(w) for w in first_sentence.split()) if t][:_FIRST_LINE_WORDS]
     if not tokens and energy is None:
         return None
     if not tokens:
         return round(_clamp(25 + 65 * energy), 1)
     score = 50.0
-    first_sentence = re.split(r"(?<=[.?!])\s", opening.strip(), maxsplit=1)[0]
     if first_sentence.rstrip().rstrip(_CLOSERS).endswith("?"):
         score += 12
     if any(any(ch.isdigit() for ch in t) for t in tokens):
         score += 8
     if any(t in ("you", "your", "you're", "yourself") for t in tokens[:8]):
         score += 6
-    score += 5 * min(3, sum(1 for t in tokens if t in _HOOK_WORDS))
+    cues = sum(1 for t in tokens if t in _HOOK_WORDS or t in _EXTREMES)
+    cues += any(_has_phrase(tokens[:10], phrase) for phrase in _CURIOSITY)  # one promise, however worded
+    score += 5 * min(3, cues)
     if tokens[0] in _CONJUNCTION_OPENERS:
         score -= 15
     elif tokens[0] in _LEANING_OPENERS:
         score -= 8
     if energy is not None:
-        score += (energy - 0.5) * 30
+        score += (energy - 0.5) * 30 * _SPEECH_ENERGY_SHARE
     return round(_clamp(score, 5, 95), 1)
 
 
@@ -176,9 +204,11 @@ def clip_score(*, kind: str, moment_score: float, judged: bool, words: Sequence[
     the finished length; ``judged`` says the picker was an AI judge (so ``moment_score`` is its 0-100)."""
     speech = kind == "speech" and bool(words)
     values = _interest(signals) if signals is not None else np.zeros(0)
-    opening_energy = _window_mean(values, start, min(end, start + _HOOK_SECONDS)) if values.size else None
+    # A talking head's opening is judged on the voice: its motion is the speaker's hands.
+    lively = _voice(signals) if speech and signals is not None else values
+    opening_energy = _window_mean(lively, start, min(end, start + _HOOK_SECONDS)) if lively.size else None
     clip_energy = _window_mean(values, start, end) if values.size else None
-    energy = _percentile(values, opening_energy) if opening_energy is not None else None
+    energy = _percentile(lively, opening_energy) if opening_energy is not None else None
     busy = _percentile(values, clip_energy) if clip_energy is not None else None
     opening = " ".join(w.text for w in words[:14]) if speech else ""
     spoken = len([w for w in words if w.text.strip()]) if speech else 0
