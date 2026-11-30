@@ -137,8 +137,11 @@ def test_consumed_upload_and_scratch_are_deleted_when_the_job_ends(client, core,
     j2 = saas_db.get(Job, job2)
     work = storage.job_dir(j2.user_id, j2.id) / "work"
     work.mkdir(parents=True)
+    (work / "source.mp4").write_bytes(b"x")  # a job waiting for AI capacity keeps its fetched source
+    client.post(f"/api/jobs/{job2}/cancel", headers=h)  # queued -> canceled releases the upload and the scratch itself
+    assert not work.exists()
+    work.mkdir(parents=True)  # what a worker that died mid-job leaves behind
     (work / "source.mp4").write_bytes(b"x")
-    client.post(f"/api/jobs/{job2}/cancel", headers=h)  # queued -> canceled releases the upload itself
     saas_db.expire_all()
     out = service.cleanup_retention(saas_db)
     assert not work.exists() and out["work_dirs"] >= 1
