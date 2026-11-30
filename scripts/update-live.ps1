@@ -37,9 +37,10 @@ if (-not $pipOk) { Write-Host "pip reported a problem (see above). The app was s
 
 $ok = $false
 foreach ($i in 1..12) {
-  try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 "https://doomscroller-app.pages.dev/api/me" } catch { $r = $_.Exception.Response }
+  # curl.exe (built into Windows 10+) returns the body of the app's normal 401 "sign in" answer; Invoke-WebRequest
+  # throws on a 401 and its error object hid the body, which made a healthy app read as "not answering".
   $body = ""
-  try { $body = (New-Object IO.StreamReader($r.GetResponseStream())).ReadToEnd() } catch { try { $body = $r.Content } catch {} }
+  try { $body = (& curl.exe -s -m 20 "https://doomscroller-app.pages.dev/api/me") -join "" } catch {}
   if ($body -match "unauthenticated") { $ok = $true; break }
   Start-Sleep -Seconds 10
 }
