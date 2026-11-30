@@ -388,6 +388,15 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   live in `CLIP_SHARED_CACHE_DIR` (the SaaS shares them across customers; sources stay private per job).
   Files are test-decoded before use, because a CDN can answer 200 with an error page, and a render that still
   fails is retried once without B-roll.
+  **Hindi** (word-timed clips) gets B-roll through an English gloss, because the libraries' tags are English.
+  - The edit prompt switches only when the sentences are Devanagari; the English prompt is byte-identical. The
+    `subject` stays the speaker's own Devanagari words, and every word of it must be in the sentence
+    (`grounded_subject`, nukta and chandrabindu folded, Hindi stopwords and abstract nouns such as "बात" excluded).
+    The `gloss` is 1-3 English words naming a concrete thing, and the `query` must contain it.
+  - `_confirm_glosses` then reads each line again, blind (never shown the gloss), and keeps a cutaway only when that
+    reading names the same physical thing. That is what stops "आम आदमी" (the common man) becoming a mango.
+  - The judge and the confirm see `gloss (subject)`, and the subject-only retry searches the gloss, never Devanagari.
+  - No answer at any step, or a Hindi cutaway without a confirmed gloss, means no cutaway.
 - **Tidying speech is conservative.** A rule that removes words changes what someone said, so `droppable_indices`
   errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay.
 - **Audio order.** The voice is levelled first and effects mixed on top. Mixing first lets the effects drown a quiet

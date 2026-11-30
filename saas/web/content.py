@@ -976,5 +976,8 @@ def api_plans() -> list[str]:
 
 
 def docs_context() -> dict:
+    from ..webhooks import docs as webhook_docs  # routes, events, signature and snippets, from saas/webhooks
+
     return {"endpoints": API_ENDPOINTS, "scopes": API_SCOPES, "options": api_options(), "errors": API_ERRORS,
-            "flow": JOB_FLOW, "ends": JOB_ENDS, "tools": MCP_TOOLS, "plans": api_plans()}
+            "flow": JOB_FLOW, "ends": JOB_ENDS, "tools": MCP_TOOLS, "plans": api_plans(),
+            "webhooks": webhook_docs.context()}

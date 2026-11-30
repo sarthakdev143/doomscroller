@@ -48,6 +48,7 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | Auth, billing, credits, jobs, API keys, public API v1, MCP | core agent | `saas/auth/**`, `saas/billing/**`, `saas/jobs/**`, `saas/mcp/**`, `saas/models/{core,billing,jobs}.py`, `scripts/saas_*.py` |
 | Tracking, consent, fingerprinting, security/abuse, waitlist backend, admin panel | tracking agent | `saas/tracking/**`, `saas/security/**`, `saas/waitlist/**`, `saas/admin/**`, `saas/models/{tracking,security,waitlist}.py` |
 | Costs & pricing research | research agent | `docs/saas/costs-and-pricing.md` |
+| Outgoing webhooks (API) | API team | `saas/webhooks/**`, `saas/models/webhooks.py`, `tests/saas/test_api_webhooks.py` |
 | Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/publishing-review-kit.md` |
 
 ## Cross-module interfaces
@@ -117,7 +118,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `DELETE /api/keys/{id}` | – | `{ok}` |
 
 API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing:read`. Default: all of those.
-Opt-in, never in the default set: `publish:read`, `publish:write` (see Publishing).
+Opt-in, never in the default set: `publish:read`, `publish:write` (see Publishing), `webhooks:read`, `webhooks:write`
+(see Webhooks: an endpoint receives every job's download links, so a key adds one only when it was given the right).
 
 **Production mode** (core agent). `scripts/saas_manage.py init-prod` writes a persistent
 `SAAS_SECRET_KEY` (64 url-safe chars) into the SaaS env file (`SAAS_ENV_FILE`, default `.env.saas`,
@@ -819,6 +821,84 @@ Monitor (`saas/render/monitor.py`, started by `saas_serve.py`, one holder by lea
 
 Admin: `/admin/render` and `/admin/api/render` (`saas/render/admin.py`). CLI: `saas_manage.py render-status [--json]`.
 
+### Webhooks (API team) — `saas.webhooks`
+Per-account endpoints that hear about jobs without polling. Settings are `SAAS_WEBHOOK_*` in `saas/webhooks/config.py`
+(same env file). Tables (new only): `webhook_endpoints`, `webhook_events`, `webhook_deliveries`, `webhook_state`.
+- **Routes.** The app's are under `/api/webhooks` (session, CSRF on writes). The API's are under `/api/v1/webhooks`
+  (`webhooks:read` / `webhooks:write`, opt-in scopes). One implementation (`saas/webhooks/routes.py`) serves both, and a
+  test holds them equal:
+  - `GET /webhooks` → `{endpoints, api_enabled, disabled, events: [{type, description}], default_events, signature:
+    {header, scheme, tolerance_s}, limits}`.
+  - `POST /webhooks {url, description?, events?}` → 201 `{endpoint, secret}`; `secret` (`whsec_...`) is shown once.
+  - `GET /webhooks/{id}` → `{endpoint}`. `PATCH /webhooks/{id} {url?, description?, events?, enabled?}` → `{endpoint}`.
+    `DELETE /webhooks/{id}` → `{ok}`.
+  - `POST /webhooks/{id}/rotate {expire_previous_after_hours: 0-24 = 24}` → `{endpoint, secret}`.
+  - `POST /webhooks/{id}/test {type = "job.completed"}` → `{delivery}`: sent in the request, one attempt, sample data with
+    `job_test_` / `clp_test_` ids and `test: true`.
+  - `GET /webhooks/{id}/deliveries?limit=&before=&status=` → `{deliveries, next}`.
+  - `POST /webhooks/{id}/deliveries/{delivery_id}/resend` → `{delivery}` (sent now; same event id).
+  - Errors: 403 `plan_required` (create, test, resend, enable and url changes need a plan with the API), 400
+    `invalid_url` / `invalid_events` / `invalid_overlap`, 409 `endpoint_exists` / `too_many_endpoints` (10) /
+    `delivery_pending`, 429 `rate_limited` (10 creations an hour, 10 tests or resends per 10 minutes, per user).
+  - Endpoint object: `{id, url, description, events, enabled, status: active|disabled, disabled_reason: failing|owner|null,
+    disabled_at, notice, secret_fingerprint, secret_rotated_at, previous_secret_expires_at, consecutive_failures,
+    failing_since, last_success_at, last_failure_at, last_error, created_at, updated_at}`.
+  - Delivery object: `{id, endpoint_id, event: {id, type, test, created_at}, status: pending|succeeded|failed|canceled,
+    attempts, max_attempts, next_attempt_at, last_attempt_at, response_status, response_body (first 1 KB), request_body
+    (first 4 KB), error: {code, message}|null, duration_ms, attempt_log: [{at, attempt, status, error, duration_ms}] (last
+    10), created_at, completed_at}`.
+- **Events.** Defaults are `job.completed`, `job.failed` and `job.canceled` (clip jobs only); `clip.ready` and
+  `credits.low` are opt-in. `clip.ready` fires once per Short of a done job (never for its other frames) and once per
+  editor version saved. `credits.low` fires when the paid balance falls below `SAAS_WEBHOOK_CREDITS_LOW_THRESHOLD`
+  (60). It fires again only after the balance has been back above the line, and never twice within 12 hours.
+  - Envelope: `{id: "evt_...", object: "event", type, api_version: "2026-11-30", created (unix s), created_at, test,
+    data}`.
+  - `data.job` is exactly `GET /api/v1/jobs/{id}` with clips. `data` of `clip.ready` is `{clip (+formats, version),
+    job_id}`. `data` of `credits.low` is `{balance, threshold, plan, unit}`.
+  - The body is built at send time, so each attempt carries freshly signed links and `links_expire_at`.
+- **Signature.** The header is `Webhook-Signature: t=<unix s>,v1=<hex HMAC-SHA256(key = the whole secret, msg =
+  "<t>." + raw body)>`, with one `v1` per live secret during a rotation's overlap. Receivers refuse a `t` more than 5
+  minutes off. Also sent: `Webhook-Event`, `Webhook-Event-Id`, `Webhook-Delivery-Id`, `Webhook-Attempt`,
+  `Idempotency-Key` (the event id) and `User-Agent: <brand>-webhooks/1`. Header names carry no brand, so a rename never
+  breaks a receiver. `saas/webhooks/docs.py` holds the Python and Node verification snippets the docs page prints; the
+  tests run both against real deliveries.
+- **Secrets at rest.** Signing needs the secret in the clear, so it is sealed, never hashed (`saas.auth.crypto.seal`,
+  AES-256-GCM). The purpose `webhook:<user>:<endpoint>:secret|previous` is also the AEAD's associated data, so a blob moved
+  to another row or field does not open. A secret that no longer opens (`SAAS_SECRET_KEY` changed) fails the delivery
+  with `secret_unreadable` and is never sent unsigned.
+- **Delivery** (`saas/webhooks/dispatcher.py`; a thread in the web process, started by `saas_serve.py` unless
+  `SAAS_WEBHOOK_ENABLED=false`).
+  - Nothing is hooked into the job paths. Each tick (3 s) reads the final jobs, since a cursor with a 10-minute overlap,
+    of customers with an endpoint and an API plan. Each event is recorded once (`dedupe_key` unique: `job.completed:<job
+    id>`, ...) for each subscribed endpoint created before the job finished.
+  - A due delivery is claimed with a guarded UPDATE on `lease_until` (120 s), at most one in flight per endpoint, from a
+    pool of `SAAS_WEBHOOK_WORKERS` (4). A dead sender's lease runs out and the attempt repeats, so delivery is at least
+    once.
+  - Retries come after 1 min, 5 min, 30 min, 1 h, 3 h, 6 h and 12 h (±10%): 8 attempts over about 22.6 h, then
+    `failed`. A 2xx is success; any other status, a timeout or a 3xx (never followed) is a failure.
+  - After `SAAS_WEBHOOK_DISABLE_AFTER_FAILURES` (20) failed attempts in a row, spanning at least
+    `SAAS_WEBHOOK_DISABLE_MIN_HOURS` (6), the endpoint goes `disabled`/`failing`, and the Developers page shows the notice.
+    Test sends never count.
+  - Deliveries to an endpoint that is off wait (not claimed) and go out when it is turned back on, until 72 h old, then
+    `failed: expired`.
+  - A plan that loses the API holds deliveries for an hour at a time without spending attempts, and records no new
+    events. Inactive accounts get theirs canceled.
+  - Hourly: expiry; events and deliveries pruned after 30 days; previous secrets past their overlap wiped; endpoints of
+    deleted accounts forgotten. `delete_account` calls `saas.webhooks.service.forget_user` at once.
+- **SSRF** (`saas/webhooks/transport.py`; the laptop hosts this).
+  - URLs are checked at create, at update and before every send: https only, a host name (never an IP literal,
+    `localhost`, `.local`, `.internal`, `.lan`, ...), no credentials, port 443 or 1024-65535, an ASCII path, no fragment,
+    not this service's own host. Every resolved address must be public (`saas.jobs.ssrf.is_public_address`).
+  - The send resolves the name itself (time-limited), drops non-public answers and connects inside
+    `app.clipper.netguard.public_only()`, so the address actually connected to is checked at the socket.
+  - It is written on a raw socket, so no `HTTP(S)_PROXY` can route it. Redirects are never followed. One wall-clock
+    deadline (`SAAS_WEBHOOK_TIMEOUT_S` = 10, connect and TLS within `CONNECT_TIMEOUT_S` = 5) covers every wait, and at
+    most 64 KB of the answer is read.
+  - Error codes stored are generic (`blocked_address`, `dns_failed`, `connect_failed`, `tls_failed`, `timeout`,
+    `redirect`, `http_error`, `invalid_response`, `connection_lost`); a resolved address is never shown.
+  - `SAAS_WEBHOOK_ALLOW_INSECURE_LOCALHOST` (ignored in prod) lets tests use `http://127.0.0.1:<port>` without the guard.
+- No MCP tool: an assistant polls `get_job`; webhooks are for programs (docs/saas/MCP.md).
+
 ### Publishing (publishing agent) — `saas.publish`
 Posting a finished clip to the customer's own YouTube channel, Instagram professional account or TikTok account,
 now or at a time. Review requirements and owner steps: docs/saas/publishing-review-kit.md.
@@ -957,8 +1037,12 @@ the caller opened one, else its own; `meter` is its summary.
 - `language`: `"en"`/`"hi"` is a hint (Hindi skips the Deepgram pass and goes to Sarvam); clips follow
   the detected speech. Hindi gets word-by-word captions in Devanagari when Sarvam times each word
   (`saaras:v4` with `timestamp_granularity=word`; `Transcript.word_timed`): such clips are `timed`, cut by
-  sentence (a danda followed by a pause ends one) and edited like English, except that Hindi clips get no
-  B-roll yet (stock search reads English tags). When Sarvam returns only phrase timing for any part of the
+  sentence (a danda followed by a pause ends one) and edited like English, B-roll included. The stock library
+  reads English tags, so a Hindi candidate's `subject` stays the speaker's own Devanagari words (found in the
+  sentence by `edit.grounded_subject`), the AI adds an English `gloss` that the `query` must contain, and a blind
+  second reading of the line (`edit._confirm_glosses`, one call per clip, never shown the gloss) must name the same
+  physical thing before anything is searched. The judge and the confirm see `"<gloss> (<subject>)"`, and the
+  subject-only retry searches the gloss. No answer at any step means no cutaway. When Sarvam returns only phrase timing for any part of the
   source, the clip keeps the old behaviour: not `timed`, the hook and short summary lines only, and an
   empty manifest `captions` list.
 - `caption_style`: the captions' look (see the job options above); unknown names get `"bold"`. It is
@@ -1050,7 +1134,7 @@ caller's active meter). Whether a plan may clear `watermark_text` is the core's 
 `/` landing · `/pricing` · `/waitlist/thanks` · `/login` · `/signup` · `/verify-email` · `/forgot` ·
 `/reset/{token}` · `/privacy` · `/terms` · `/refunds` · `/cookies` · `/developers` (API + MCP docs) ·
 `/app` · `/app/new` · `/app/jobs/{id}` · `/app/clips` · `/app/billing` · `/app/settings` ·
-`/app/developers` (API keys, MCP connect). Pages call the JSON endpoints above with `fetch`, sending
+`/app/developers` (API keys, webhook endpoints, MCP connect). Pages call the JSON endpoints above with `fetch`, sending
 `X-CSRF-Token` read from the `csrf` cookie. Design tokens live in `saas/web/static/css/tokens.css`;
 the admin panel imports them.
 - **Content pages** (`saas/web/content.py`, templates in `saas/web/templates/pages/`, `content-d.css`): `/alternatives/

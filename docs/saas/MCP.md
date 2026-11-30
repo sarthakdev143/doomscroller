@@ -41,6 +41,13 @@ of it (measured medians: ~25 min English, ~19 min Hindi; docs/saas/costs-and-pri
 social platforms: download the MP4 (or the package zip) and post it yourself. A post is public and can't be called
 back, so assistants must confirm the clip, account and time with the user before `post_clip`.
 
+Programs that would rather not poll register a **webhook** instead: Settings → Developers → Webhooks, or
+`POST /api/v1/webhooks` with a key that has the opt-in `webhooks:write` scope. Every finished, failed or canceled job
+is then POSTed to that https URL, signed (`Webhook-Signature: t=...,v1=...`, HMAC-SHA256), with the clips' download
+links. There is no MCP tool for webhooks: an assistant lives in a conversation, not at a URL, so it keeps polling
+`get_job`. Payloads, signature checks in Python and Node, and retries: `/docs/api/` and docs/saas/CONTRACT.md
+("Webhooks").
+
 Errors come back as tool errors with a JSON body, e.g.
 `{"error":"insufficient_credits","message":"This video needs 12 credits; you have 5."}`. Every call is
 rate-limited per key (`SAAS_API_RATE_PER_MINUTE`, shared with `/api/v1`); a revoked key, a suspended
