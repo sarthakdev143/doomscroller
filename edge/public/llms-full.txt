@@ -104,65 +104,93 @@ By joining you agree to our privacy policy.
 
 URL: https://doomscroller-studio.pages.dev/pricing/
 
-> Pay per minute of source video, as you go or monthly. Free for your first 10 Shorts or 10 minutes of video.
+> Pay per minute of video you send, as you go or monthly. Your first 10 Shorts or 10 minutes of video are free.
 
 Pricing
 
-## Pay for the minutes you use.
+## Pay for the minutes you send.
 
-A job costs the length of the video you send, rounded up to the minute, or three times the length of the Shorts you take from it, whichever is more.
+A job costs your video’s length, or three times the Shorts you take from it, whichever is more.
 
-**Free to start**
+Your video
 
-10 Shorts or 10 min of video, whichever comes first. Once per person.
+Shorts you take
 
-**Pay as you go**
+About 30 s each, up to 40 from this video
 
-Buy minutes when you have a video to cut. For occasional posting.
+₹6.00 for 20 minutes, from 5,000 minutes at ₹1,499
 
-**Monthly**
+Your first 10 Shorts or 10 minutes of video are free.
 
-Minutes every month for people who post every week.
+### Buy minutes when you need them.
 
-#### Pay as you go
+They never expire.
 
-Minutes | Price | Per minute
+- 250 minutes ₹99 ₹0.40 a minute
 
-250 minutes250 source minutes. Never expires. | ₹99 | ₹0.396
+- 1,000 minutes ₹349 ₹0.35 a minute
 
-1,000 minutes1,000 source minutes. Never expires. | ₹349 | ₹0.349
+- 5,000 minutes ₹1,499 ₹0.30 a minute
 
-5,000 minutes5,000 source minutes. Best value. Never expires. | ₹1,499 | ₹0.300
+### Or get them every month.
 
-#### Monthly
+Plans side by side
 
-Plan | Minutes a month | Price | Per minute
+Free ₹0 your first 10 Shorts or 10 min | Creator ₹299 a month or ₹2,990 a year | Pro ₹799 a month or ₹7,990 a year | Studio ₹2,499 a month or ₹24,990 a year
 
-Creator1,000 source minutes a month. API and MCP included. | 1,000 | ₹299 | ₹0.299
+Minutes | 10, once | 1,000 a month | 3,000 a month | 10,000 a month
 
-Pro3,000 source minutes a month for daily posters and small teams. API and MCP included. | 3,000 | ₹799 | ₹0.266
+Per minute | No | ₹0.30 | ₹0.27 | ₹0.25
 
-Studio10,000 source minutes a month with the priority queue. API and MCP included. | 10,000 | ₹2,499 | ₹0.250
+Longest video | 10 min | 2 hours | 3 hours | 4 hours
 
-Unused plan minutes carry over for 1 month.
+Uploads up to | 500 MB | 2 GB | 2 GB | 2 GB
 
-How minutes are counted
+Jobs at once | 1 | 1 | 2 | 4
 
-Source video | Length | Minutes charged
+API and MCP | No | Yes | Yes | Yes
+
+Priority queue | No | No | No | Yes
+
+Watermark | On | No | No | No
+
+Unused minutes | No | Carry over 1 month | Carry over 1 month | Carry over 1 month
+
+### How minutes are counted.
+
+01
+
+Rounded up. A job counts the full length of your video, to the next minute: 18:05 counts as 19.
+
+02
+
+As many Shorts as you want, up to what the video holds. When together they run longer than a third of it, the job counts three times their length instead.
+
+03
+
+Failed jobs are free. Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you cancel, costs nothing.
+
+04
+
+Free once. Your first 10 Shorts or 10 minutes of video, whichever comes first, once per person.
+
+05
+
+Kept 30 days. Download the Shorts you want to keep.
+
+Rounded up
+
+Video | Length | Minutes charged
 
 An interview | 18:05 | 19
 
-Episode 41, above | 1:12:40 | 73
+A podcast episode | 1:12:40 | 73
 
 A lecture | 1:58:00 | 118
 
-A stream replay | 3:04:12 | 185
-
-Included
-
 ### Every Short comes with all of it.
 
-- Cuts on sentence boundaries, never mid-sentence
+- Cuts on the sentence, never mid-sentence
 
 - Word-by-word captions in English; a hook and summary lines on Hindi clips
 
@@ -170,49 +198,23 @@ Included
 
 - A hook title for the opening seconds
 
-- Stock B-roll, only when the speaker names something we can show (often none)
+- Stock B-roll where the speaker names something we can show (often none)
 
 - Sound effects, and music if you want it
 
 - Reaction memes: yours, ours, or none
 
-- Your logo on every clip
+- Your logo on every Short
 
-- Title, description and hashtags you can edit before you download
-
-- MP4, thumbnail, title, description and hashtags
+- MP4, thumbnail, title, description and hashtags, editable before you download
 
 - Suggested times to post
 
-The rules
+### Join the waitlist.
 
-### How minutes are counted, in full.
+Your first 10 Shorts are free.
 
-01
-
-A job counts the full length of the video you send, rounded up to the next minute. 18:05 counts as 19.
-
-02
-
-Minutes are set aside as a job runs and only taken when it finishes. A job that fails, or that you cancel, costs nothing.
-
-03
-
-As many Shorts as you want, up to what the video holds. More or longer Shorts cost more only once, together, they run longer than a third of the video: then the job counts three times their length.
-
-04
-
-The free tier ends at 10 Shorts or 10 minutes of video, whichever comes first, and is once per person.
-
-05
-
-Finished Shorts are kept for 30 days, then deleted. Download what you want to keep.
-
-Waitlist
-
-### Hear the prices first.
-
-Everyone on the waitlist gets them before launch. Your place moves up for every person who joins with your link.
+By joining you agree to our privacy policy.
 
 ---
 

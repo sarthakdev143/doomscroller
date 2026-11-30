@@ -2,7 +2,7 @@
 
 > Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
 
-doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI. Send a podcast, interview, lecture or stream as a link or a file: it finds the moments worth posting, cuts each one on the sentence, captions it word by word in English and keeps the speaker in frame. Every Short comes with its title, description, hashtags, thumbnail and suggested times to post. Works with English and Hindi videos. ₹0.30 a minute of source video, and your first 10 Shorts are free.
+doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English. Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from English or Hindi videos, at ₹0.30 a minute of source video, and your first 10 Shorts are free.
 
 Prices:
 - Free: your first 10 Shorts or 10 minutes of video
@@ -19,7 +19,7 @@ Questions:
 ## Pages
 
 - [doomscroller: long videos into Shorts, Reels and TikToks](https://doomscroller-studio.pages.dev/): Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
-- [Pricing | doomscroller](https://doomscroller-studio.pages.dev/pricing/): Pay per minute of source video, as you go or monthly. Free for your first 10 Shorts or 10 minutes of video.
+- [Pricing | doomscroller](https://doomscroller-studio.pages.dev/pricing/): Pay per minute of video you send, as you go or monthly. Your first 10 Shorts or 10 minutes of video are free.
 - [Privacy policy | doomscroller](https://doomscroller-studio.pages.dev/privacy/): What we collect, why, who processes it, how long we keep it, and your rights.
 - [Terms of service | doomscroller](https://doomscroller-studio.pages.dev/terms/): The agreement between you and us when you use the service.
 - [Refund policy | doomscroller](https://doomscroller-studio.pages.dev/refunds/): When payments can be refunded, and how.
