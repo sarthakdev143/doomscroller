@@ -198,3 +198,26 @@ def test_a_cut_needs_a_transcript(client, core, saas_db, made):
     assert client.get(f"/api/clips/{first}/edit").json()["transcript"] is None
     r = client.post(f"/api/clips/{first}/render", json={"spec": {"cut": {"keep": [[0, 1]]}}}, headers=h)
     assert r.status_code == 400 and r.json()["error"] == "invalid_spec"
+
+
+def test_the_preview_gets_the_clips_cutaways_and_only_from_its_own_folder(client, core, saas_db, made):
+    import json
+
+    from saas.jobs import storage
+    from saas.models.jobs import Clip
+
+    clip, _h, _eng = made
+    first, square = clip["formats"][0]["clip_id"], clip["formats"][1]["clip_id"]
+    manifest = storage.resolve(saas_db.get(Clip, first).manifest_path)
+    assets = manifest.with_name(manifest.name.replace("_manifest.json", "_assets"))
+    (assets / "broll_0.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64)
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+    doc["edit"]["cutaways"] = [{"at": 3.5, "seconds": 2.0, "query": "car", "clip": {"path": f"{assets.name}/broll_0.mp4"}},
+                               {"at": 9.0, "seconds": 2.0, "query": "escape", "clip": {"path": "../../secret.mp4"}}]
+    manifest.write_text(json.dumps(doc), encoding="utf-8")
+    view = client.get(f"/api/clips/{square}/edit").json()
+    assert view["preview"]["broll"] == [{"at": 3.5, "seconds": 2.0, "url": f"/api/clips/{square}/edit/broll/0"}]
+    r = client.get(f"/api/clips/{square}/edit/broll/0")
+    assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
+    assert client.get(f"/api/clips/{square}/edit/broll/1").status_code == 404, "never outside the clip's folder"
+    assert client.get(f"/api/clips/{square}/edit/broll/7").status_code == 404

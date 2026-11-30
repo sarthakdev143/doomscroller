@@ -158,6 +158,32 @@ def _meme_file(manifest_path: Path, manifest: dict, meme_id: str) -> Optional[tu
     return None
 
 
+def _broll_file(manifest_path: Path, manifest: dict, n: int) -> Optional[Path]:
+    """The stock window cutaway `n` of the clip's edit plays, confined to the clip's assets folder (an MP4)."""
+    cutaways = (manifest.get("edit") or {}).get("cutaways") if isinstance(manifest.get("edit"), dict) else None
+    if not isinstance(cutaways, list) or not 0 <= n < len(cutaways) or not isinstance(cutaways[n], dict):
+        return None
+    rel = (cutaways[n].get("clip") or {}).get("path")
+    if not isinstance(rel, str):
+        return None
+    path = (manifest_path.parent / rel).resolve()
+    ok = path.suffix.lower() == ".mp4" and storage.within(path, _assets_dir(manifest_path)) and path.is_file()
+    return path if ok else None
+
+
+def broll_view(clip: Clip, manifest_path: Path, manifest: dict) -> list[dict]:
+    """The clip's stock cutaways for the preview: each one's excerpt moment (`at`, so it follows its words through a
+    cut, as the engine places it), how long it plays and where its window is served."""
+    out = []
+    edit = manifest.get("edit") if isinstance(manifest.get("edit"), dict) else {}
+    for n, c in enumerate(edit.get("cutaways") or []):
+        if not isinstance(c, dict) or _broll_file(manifest_path, manifest, n) is None:
+            continue
+        out.append({"at": _num(c.get("at")), "seconds": _num(c.get("seconds")),
+                    "url": f"/api/clips/{clip.id}/edit/broll/{n}"})
+    return out
+
+
 def _active_rerender(db: Session, user_id: str, clip: Clip) -> Optional[Job]:
     return (db.query(Job).filter(Job.kind == "rerender", Job.clip_id == clip.id, Job.user_id == user_id,
                                  Job.status.in_(ACTIVE_STATUSES)).order_by(Job.created_at.desc()).first())
@@ -337,7 +363,7 @@ def edit_view(db: Session, user: User, clip: Clip) -> dict:
         "caption_styles": list(service.CAPTION_STYLES),
         # The clean source the clip was cut from (no captions, no graphics), so the page can preview any edit.
         "preview": {"url": f"/api/clips/{clip.id}/edit/source" if excerpt is not None and excerpt.is_file() else None,
-                    "burned_in": bool(manifest.get("burned_in"))},
+                    "burned_in": bool(manifest.get("burned_in")), "broll": broll_view(clip, manifest_path, manifest)},
     }
 
 
@@ -494,6 +520,16 @@ def edit_source(clip_id: str, user: User = Depends(require_user), db: Session = 
     path = storage.resolve(primary.source_path)
     if path is None or not path.is_file():
         raise ApiError(404, "not_found", "This clip's source excerpt is gone.")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/api/clips/{clip_id}/edit/broll/{n}")
+def edit_broll(clip_id: str, n: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """A stock cutaway's window, for the preview (only the clip's own, only from its assets folder)."""
+    manifest_path, manifest = _bundle(primary_of(db, service.get_clip(db, user.id, clip_id)))
+    path = _broll_file(manifest_path, manifest, n)
+    if path is None:
+        raise ApiError(404, "not_found", "That cutaway isn't in this clip.")
     return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
 
 

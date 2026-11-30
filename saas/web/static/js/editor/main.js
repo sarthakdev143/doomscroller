@@ -177,6 +177,8 @@ function readEdit(raw) {
     language: String(raw.language || ""),
     layout: raw.layout === "fill" ? "fill" : "framed",
     sourceUrl: typeof preview.url === "string" ? preview.url : raw.preview_url || "",
+    cutaways: Array.isArray(preview.broll) ? preview.broll.filter(isObj)
+      .map((c) => ({ at: finite(c.at, NaN), seconds: finite(c.seconds, 0), url: typeof c.url === "string" ? c.url : "" })) : [],
     burnedIn: Boolean(preview.burned_in),
   };
 }
@@ -520,6 +522,7 @@ async function load() {
   player.setThumbs(edit.available);
   player.setLogoUrl(edit.logoUrl);
   player.setSource(edit.sourceUrl);
+  player.setCutaways(edit.cutaways);
   player.setFormat(aspect, { layout: edit.layout, burnedIn: edit.burnedIn });
   if (player.clean) glow?.follow(player.srcs[0]);
 

@@ -578,9 +578,12 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       thumbnail_url, active_job_id, in_step, last_failed, cost}]`, the first format first, then 9:16, 1:1, 4:5,
       16:9. `in_step` is false when that format's newest render is not of the edit the first format has (its last
       render failed: `last_failed`); `cost` is what its next re-render reserves.
-    - `caption_style` is the clip's look (its options'), `caption_styles` every look; `preview` = `{url, burned_in}`:
-      `GET /api/clips/{id}/edit/source` streams the clean excerpt the clip was cut from (any format's id; ranged,
-      `private, max-age=3600`), for a preview of any edit before it renders.
+    - `caption_style` is the clip's look (its options'), `caption_styles` every look; `preview` = `{url, burned_in,
+      broll}`: `GET /api/clips/{id}/edit/source` streams the clean excerpt the clip was cut from (any format's id;
+      ranged, `private, max-age=3600`), for a preview of any edit before it renders; `broll` lists the clip's stock
+      cutaways `[{at (excerpt seconds), seconds, url}]`, each window served by `GET /api/clips/{id}/edit/broll/{n}`
+      (only an MP4 inside the clip's `<stem>_assets/`; 404 otherwise), so the preview shows them where the cut puts
+      them.
     - Every clip-timeline time is `*_s` seconds from the clip's first frame, in the manifest, the
       MockEngine bundle and this view alike: `words` are the manifest's caption words
       `{i, text, start_s, end_s}` (what `captions.edits[].i` refers to); `memes.in_clip` and `cutaways`

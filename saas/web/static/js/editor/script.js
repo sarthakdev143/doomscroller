@@ -94,7 +94,7 @@ export class Script {
         const gone = !out && !kept.has(n);
         const label = fixed !== null ? fixed : w.text;
         const token = el("button", {
-          class: "ed-tok", type: "button", "data-w": n, tabindex: n === this.focusW ? "0" : "-1",
+          class: "ed-tok", type: "button", "data-w": n, tabindex: n === this.focusW ? "0" : "-1", "aria-pressed": "false",
           "data-track": "editor-script-word", "data-out": out ? "true" : null, "data-gone": gone ? "true" : null,
           "data-fixed": fixed !== null ? "true" : null, title: fixed !== null ? `Was “${w.text}”` : null,
         }, label);
@@ -317,7 +317,11 @@ export class Script {
       if (e.shiftKey && this.sel) this.select(this.sel[0], n, { seek: false });
       else this.select(n, n);
       this.drag = { from: this.sel[0], id: e.pointerId };
-      this.box.setPointerCapture(e.pointerId);
+      try {
+        this.box.setPointerCapture(e.pointerId);
+      } catch (_) {
+        /* a pointer the browser no longer tracks: the drag just ends at the box's edge */
+      }
     });
     this.box.addEventListener("pointermove", (e) => {
       if (!this.drag || e.pointerId !== this.drag.id) return;

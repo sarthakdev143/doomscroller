@@ -273,6 +273,15 @@
   cursor: pointer;
 }
 
+/* A stock cutaway replaces the picture while it plays (render.py: the framed shape holds through it). */
+.ed-player__picture [data-broll] {
+  z-index: 1;
+}
+
+.ed-player__picture [data-broll][hidden] {
+  display: none;
+}
+
 /* Two decoders take turns at every cut; only the one playing shows. */
 .ed-player[data-screen="0"] [data-src-b],
 .ed-player[data-screen="1"] [data-src-a] {

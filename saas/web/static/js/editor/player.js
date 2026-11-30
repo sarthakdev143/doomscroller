@@ -18,7 +18,7 @@ import { CaptionLayer } from "./captions.js";
 import { frameOf, logoBox, pct } from "./frame.js";
 import { memeVisual } from "./media.js";
 import { memeSpans, same } from "./state.js";
-import { toCut, toSource } from "./transcript.js";
+import { covers, toCut, toSource } from "./transcript.js";
 import { clamp } from "./util.js";
 
 const STEP = 1 / 30;
@@ -30,6 +30,8 @@ export class Player {
     this.video = root.querySelector("[data-video]");
     this.srcs = [root.querySelector("[data-src-a]"), root.querySelector("[data-src-b]")].filter(Boolean);
     this.picture = root.querySelector("[data-picture]");
+    this.broll = root.querySelector("[data-broll]");
+    this.cutaways = []; // [{at, seconds, url}]: the clip's stock cutaways, anchored on excerpt moments
     this.backdrop = root.querySelector("[data-backdrop]");
     this.hookBox = root.querySelector("[data-ov-hook]");
     this.hookText = root.querySelector("[data-ov-hook-text]");
@@ -261,6 +263,52 @@ export class Player {
     this.paint();
   }
 
+  /** The clip's stock cutaways ({at, seconds, url}), shown over the picture where the cut still plays them. */
+  setCutaways(list) {
+    this.cutaways = Array.isArray(list) ? list.filter((c) => c && c.url && Number.isFinite(c.at)) : [];
+  }
+
+  /** The cutaway playing at cut time `t` ({url, from}: seconds into its window), or null. */
+  cutawayAt(t) {
+    const s = this.state;
+    if (!this.model || !s || !s.broll.enabled) return null;
+    for (const c of this.cutaways) {
+      // The engine keeps a cutaway only while the cut still plays the moment it is anchored on (editor._covered).
+      if (!covers(this.model.segments, c.at)) continue;
+      const start = toCut(this.model.segments, this.model.speed, c.at);
+      if (start !== null && t >= start && t < start + c.seconds) return { url: c.url, from: t - start };
+    }
+    return null;
+  }
+
+  /** Show the cutaway for `t` over the picture, in step with the clip. */
+  showCutaway(t) {
+    const v = this.broll;
+    if (!v) return;
+    const hit = this.clean && this.mode === "preview" ? this.cutawayAt(t) : null;
+    v.hidden = !hit;
+    if (!hit) {
+      if (!v.paused) v.pause();
+      return;
+    }
+    if (v.getAttribute("src") !== hit.url) {
+      v.src = hit.url;
+      v.load();
+    }
+    const want = hit.from;
+    if (Math.abs((v.currentTime || 0) - want) > 0.25 || !this.playing) {
+      try {
+        v.currentTime = want;
+      } catch (_) {
+        /* not seekable yet */
+      }
+    }
+    if (this.playing && v.paused) {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    } else if (!this.playing && !v.paused) v.pause();
+  }
+
   /** `memes`: [{id, url, label}] from the editor's list of memes it can use. */
   setThumbs(memes) {
     this.thumbs = new Map((memes || []).map((m) => [m.id, { url: m.url || "", label: m.label || "Meme", mediaType: m.mediaType || "" }]));
@@ -450,6 +498,7 @@ export class Player {
       if (preview && this.clean) this.captions.paint(t);
       else this.captions.paint(-1);
     }
+    this.showCutaway(t);
 
     // Hook: the yellow box over the opening seconds of the (trimmed) clip.
     const hookOn = Boolean(preview && s.hook.enabled && s.hook.text &&
