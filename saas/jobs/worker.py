@@ -40,7 +40,7 @@ from ..db import SessionLocal
 from ..models.core import User
 from ..models.jobs import FINAL_STATUSES, RUNNING_STATUSES, Clip, ClipVersion, Job, Upload
 from ..auth.errors import ApiError
-from . import brand, budget, editor, service, ssrf, storage
+from . import brand, budget, editor, probe, service, ssrf, storage
 from .engine import Engine, EngineError, JobCanceled, get_engine
 
 log = logging.getLogger("saas.jobs.worker")
@@ -66,6 +66,13 @@ _SEARCH_FAILURES = {
                           "for our best picks.",
 }
 _GONE = "That video isn't available: it may be private, removed or blocked where we are."
+# fetch_failed text from app.clipper.ingest (its VIMEO_LOCKED and DRM_PROTECTED; a test keeps them in step), most
+# specific first. The sentences are probe.py's, so the estimate and a failed job say the same thing.
+_FETCH_FAILURES = (
+    ("source is not available: vimeo only lets this video play", probe.VIMEO_LOCKED),
+    ("source is not available: the video is copy-protected (drm)", probe.DRM_PROTECTED),
+    ("source is not available", _GONE),
+)
 _WIN_PATH = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s'\"<>|]*")
 _POSIX_PATH = re.compile(r"(?<![\w:/.])/(?:[^\s/'\"<>]+/)+[^\s'\"<>]*")
 _CLIP_NOTE = re.compile(r"^clip (\d+) (failed|cannot be edited later):", re.I)
@@ -84,8 +91,9 @@ def customer_failure(code: str, message: str) -> str:
     base = _CUSTOMER_FAILURES.get(code)
     if base is None:
         return scrub_internal(message)
-    if code == "fetch_failed" and str(message or "").lower().startswith("source is not available"):
-        base = _GONE
+    if code == "fetch_failed":
+        said = str(message or "").lower()
+        base = next((sentence for prefix, sentence in _FETCH_FAILURES if said.startswith(prefix)), base)
     return f"{base} Your credits were returned."
 
 

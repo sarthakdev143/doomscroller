@@ -36,6 +36,17 @@ _STALE_EXTRACTOR = (
 )
 _STALE_ALERT_COOLDOWN_SEC = 6 * 3600
 _last_stale_alert_at = 0.0
+# A Vimeo video whose owner lets it play only on Vimeo, on sites they approve, or signed in: the player page answers
+# 401, an embed-only one says so, and a page link yt-dlp could not rewrite needs the signed-in client. TLS-fingerprint,
+# data-centre and 429 refusals are this host being blocked, not the owner's setting, so they stay ordinary failures.
+_VIMEO_LOCKED = ("http error 401", "embed-only", "privacy settings", "only works when logged-in")
+_VIMEO_NOT_LOCKED = ("tls fingerprint", "data center ip", "http error 429")
+_DRM_MARKS = ("drm protected",)
+# What the engine says for these two (fixed text with no URL, hash or yt-dlp output in it). The SaaS worker turns each
+# into its own customer sentence by this prefix (saas.jobs.worker.customer_failure; a test keeps the two in step), and
+# an older worker still reads them as "source is not available".
+VIMEO_LOCKED = "source is not available: Vimeo only lets this video play on Vimeo or on sites its owner approves"
+DRM_PROTECTED = "source is not available: the video is copy-protected (DRM), so no format can be downloaded"
 
 
 def _alert_stale_extractor_once(detail: str) -> None:
@@ -85,8 +96,9 @@ def is_url(source: str) -> bool:
 
 
 def _normalise_url(url: str) -> str:
-    """Strip playlist context parameters when a YouTube URL already names one concrete video."""
-    cleaned = url.strip()
+    """The link to hand yt-dlp: a Vimeo page becomes its player URL (netguard.fetchable_url, shared with the SaaS
+    estimate), and playlist context parameters go when a YouTube URL already names one concrete video."""
+    cleaned = netguard.fetchable_url(url.strip())
     try:
         parts = urlsplit(cleaned)
     except ValueError:
@@ -222,6 +234,28 @@ def _validate_single_video(info: Optional[dict]) -> dict:
     return info
 
 
+def _require_a_format(info: dict) -> None:
+    """After a fetch told to carry on without formats (a Vimeo link, see netguard.needs_format_check): stop when no
+    format survived, naming DRM when yt-dlp saw it, rather than letting the download fail on an empty pick."""
+    if info.get("format_id") or info.get("requested_formats") or info.get("url"):
+        return
+    if info.get("_has_drm"):
+        raise IngestError(DRM_PROTECTED, permanent=True)
+    raise IngestError("download failed: no downloadable format")
+
+
+def _vimeo_failure(detail: str) -> IngestError:
+    """A Vimeo fetch's failure. Never the YouTube advice below (cookies, a new yt-dlp), which would be wrong here."""
+    lowered = detail.lower()
+    if any(mark in lowered for mark in _DRM_MARKS):
+        return IngestError(DRM_PROTECTED, permanent=True)
+    if any(mark in lowered for mark in _VIMEO_LOCKED) and not any(mark in lowered for mark in _VIMEO_NOT_LOCKED):
+        return IngestError(VIMEO_LOCKED, permanent=True)
+    if _is_gone(detail):
+        return IngestError(f"source is not available: {detail}", permanent=True)
+    return IngestError(f"download failed: {detail}")
+
+
 _customer = threading.local()
 
 
@@ -250,6 +284,11 @@ def _from_url(url: str) -> SourceVideo:
     # Look before downloading: noplaylist only covers watch?v=...&list= links, so a
     # channel link would otherwise download every video before being refused.
     options = {**_ydl_options(out_dir), "extract_flat": "in_playlist", "playlist_items": "1"}
+    checked = netguard.needs_format_check(url)
+    if checked:
+        # Test the picked format and fall back past DRM ones; with none left, carry on so _require_a_format can say
+        # DRM instead of yt-dlp's "Requested format is not available" (read below as a broken YouTube extractor).
+        options.update(check_formats="selected", ignore_no_formats_error=True)
     customer = _for_customer()
     if customer:
         options["allowed_extractors"] = netguard.extractors_for(url)
@@ -258,11 +297,15 @@ def _from_url(url: str) -> SourceVideo:
     try:
         with guard, yt_dlp.YoutubeDL(options) as ydl:
             info = _validate_single_video(ydl.extract_info(url, download=False))
+            if checked:
+                _require_a_format(info)
             info = _validate_single_video(ydl.process_ie_result(info, download=True))
     except IngestError:
         raise
     except Exception as exc:
         detail = _scrub_secrets(exc)
+        if netguard.is_vimeo(url):
+            raise _vimeo_failure(detail) from None
         # A private video's message also mentions --cookies, so this comes first.
         if _is_gone(detail):
             raise IngestError(f"source is not available: {detail}", permanent=True) from None

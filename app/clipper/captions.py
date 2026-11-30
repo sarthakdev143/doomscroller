@@ -40,6 +40,11 @@ _MAX_GROUP_GAP_SEC = 0.5
 _MAX_HOLD_SEC = 0.35
 _CAPTION_SIZE, _CAPTION_PAD, _HIGHLIGHT_GROW = 92, 24, 1.12
 _HOOK_SIZE, _HOOK_PAD = 72, 40
+# How far the hook's yellow box reaches above its anchor (\an8: the text's top) and below its last line, measured
+# on the 1:1 acceptance render (box 184-340 for two 72 px lines anchored at 200), and the least a hook kept inside a
+# band is drawn at.
+_HOOK_REACH_UP, _HOOK_REACH_DOWN = 18, 4
+_MIN_HOOK_SIZE = 40
 _MIN_FONT_SIZE = 24
 _BEAT_SIZES = {"stat": 240, "card": 170}
 _BEAT_PAD = 60
@@ -95,6 +100,11 @@ class Layout:
     # footage); 0 means caption_y. Only feed canvases set it (app.clipper.canvas): there caption_y leaves room for a
     # credit, which in a 1:1 frame pushed the captions up over the picture's lower edge.
     caption_alone_y: int = 0
+    # The band above a framed picture the hook must stay inside: the highest its box may start and the lowest it may
+    # reach; 0 means no limit. Only feed canvases set it (app.clipper.canvas): a 16:9 picture across a 1:1 frame starts
+    # at y=236, and the hook, top-anchored at 200, ran 120 px down over the picture for its first 2.5s.
+    hook_top: int = 0
+    hook_bottom: int = 0
     # The canvas the text is drawn on (app.clipper.canvas), and the highest a steady line (the watermark) may sit.
     width: int = _WIDTH
     height: int = _HEIGHT
@@ -393,16 +403,43 @@ def _seconds(clock: str) -> float:
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
+def _hook_in_band(tokens: list[str], broken: list[str], size: int, y: int, top: int, bottom: int,
+                  font_path: Optional[str]) -> tuple[list[str], int, int]:
+    """(lines, size, y) of a hook that fits the band [top, bottom]: as placed when it already fits, else its two lines
+    or one, whichever can be drawn larger (two on a tie), centred in the band. A band too thin for the smallest hook gets it at that
+    size against the band's lower edge, so it may cover the brand line above it but never the picture below."""
+    if y + len(broken) * size + _HOOK_REACH_DOWN <= bottom:
+        return broken, size, y
+    room = bottom - max(0, top) - _HOOK_REACH_UP - _HOOK_REACH_DOWN
+    one = [" ".join(tokens)]
+    one_wide = _fitted_size(one, _HOOK_SIZE, _HOOK_PAD, 1.0, font_path)
+    # The hook's own two lines when they fit as large as one line would (the look it has everywhere else); one line
+    # only when that lets it be drawn larger.
+    options = [(min(size, room // 2), broken)] if len(broken) == 2 else []
+    options.append((min(one_wide, room), one))
+    fitted, lines = max(options, key=lambda option: option[0])  # the first wins a tie
+    if fitted >= _MIN_HOOK_SIZE:
+        return lines, fitted, max(0, top) + _HOOK_REACH_UP + (room - len(lines) * fitted) // 2
+    lines = one if one_wide >= _MIN_HOOK_SIZE or len(broken) < 2 else broken
+    fitted = min(_MIN_HOOK_SIZE, one_wide) if lines is one else min(_MIN_HOOK_SIZE, size)
+    return lines, fitted, max(_HOOK_REACH_UP, bottom - _HOOK_REACH_DOWN - len(lines) * fitted)
+
+
 def _hook_event(hook: str, duration: float, font_path: Optional[str] = None, y: int = Layout.hook_y,
-                x: int = _WIDTH // 2) -> list[str]:
+                x: int = _WIDTH // 2, top: int = 0, bottom: int = 0) -> list[str]:
+    """The opening hook, top-anchored at ``y``. With a ``bottom`` (a feed canvas's band above a framed picture), it
+    is kept between ``top`` and ``bottom`` (``_hook_in_band``)."""
     if not math.isfinite(duration) or duration <= 0:
         return []
     text = _safe(hook)
     if not text or not is_renderable(text):
         return []
     end = min(_HOOK_SECONDS, duration)
-    broken = _line_breaks(text.upper().split())
+    tokens = text.upper().split()
+    broken = _line_breaks(tokens)
     size = _fitted_size(broken, _HOOK_SIZE, _HOOK_PAD, 1.0, font_path)
+    if bottom > 0:
+        broken, size, y = _hook_in_band(tokens, broken, size, y, top, bottom, font_path)
     lines = "\\N".join(broken)
     return [f"Dialogue: 2,{_clock(0)},{_clock(end)},Hook,,0,0,0,,"
             f"{{\\an8\\pos({x},{y})\\fs{size}\\fad(60,180)\\fscx70\\fscy70"
@@ -648,7 +685,8 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
               + _steady_text("Brand", _safe(brand), duration, layout.brand_y, x=x)
               + mark
               + _beat_events(beats, font_path, layout.beat_y, x=x)
-              + _hook_event(hook, duration, font_path, layout.hook_y, x=x)
+              + _hook_event(hook, duration, font_path, layout.hook_y, x=x, top=layout.hook_top,
+                            bottom=layout.hook_bottom)
               + caption_lines)
     return "\n".join([
         "[Script Info]",
