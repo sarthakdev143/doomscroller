@@ -114,6 +114,15 @@ class Clip(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # Formats and the shown score. All nullable, so a database from before them gains them in place (saas.db).
+    # The frame (app.clipper.canvas): "9:16", "1:1", "4:5" or "16:9"; None on older clips, which are all 9:16.
+    aspect: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    # The same clip in another frame is a clip of its own, pointing at the first one made; the first has none.
+    primary_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    # `score` is the 0-100 customers see (app.clipper.scoring) once these are set: its one-line reason and the
+    # measured parts it was built from. None on older clips, whose `score` is the picker's own number.
+    score_reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    score_parts: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
 
 Index("ix_clips_user_created", Clip.user_id, Clip.created_at)

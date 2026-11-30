@@ -181,6 +181,9 @@ class Settings(BaseSettings):
     #   framed - the whole picture centred, over a zoomed and dimmed copy of itself
     #   fill   - cropped to fill the canvas, following faces and motion
     clip_layout: str = "framed"
+    # The frame a clip is rendered into (app/clipper/canvas.py): 9:16 for Shorts, or 1:1 / 4:5 / 16:9 for feeds.
+    # The owner's channels stay 9:16; the SaaS seam sets it per render.
+    clip_aspect: str = "9:16"
     # Blur on the framed backdrop, chosen by the owner over a sharp one. 0 keeps it sharp.
     clip_backdrop_blur: int = 14
     # Long-form chopper — turns long downloaded videos into multiple Shorts

@@ -20,6 +20,7 @@ import math
 import re
 import threading
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Iterator, Optional, Sequence
 
@@ -27,6 +28,8 @@ from app.config import settings
 from app.logging_config import scrub_secrets
 
 from . import ai, cc0_sfx, editor, metering, subtitles
+from . import canvas as canvases
+from . import scoring, search
 from . import music as music_mod
 from . import sfx as sfx_mod
 from .broll import StockSession
@@ -34,7 +37,7 @@ from .ingest import IngestError, SourceVideo, customer_source, fetch
 from .media import Interrupted, MediaError, probe, require_tools, run_ffmpeg
 from .memes import MemeSession, custom_candidates
 from .moments import Moment, pick_speech, pick_visual
-from .produce import produce_clip
+from .produce import produce_clip, render_edit
 from .signals import analyse
 from .transcribe import TranscribeError, transcribe
 
@@ -127,6 +130,51 @@ def rerender_clip(manifest_path, spec, out_path, *, custom_memes: Sequence[str] 
                                 on_stage=on_stage)
 
 
+def no_match(prompt: str, searched: bool) -> ClipError:
+    """The error for a search that found nothing, in words a customer can act on."""
+    asked = search.shown(prompt)
+    if searched:
+        return ClipError("no_match", f"Nothing in this video matches \u201c{asked}\u201d.")
+    return ClipError("search_unavailable", f"We couldn't search this video for \u201c{asked}\u201d right now.")
+
+
+def shown_score(moment: Moment, made, words: Sequence, signals) -> dict:
+    """The 0-100 a customer sees for this clip, from the cut as rendered (app.clipper.scoring)."""
+    edit = made.edit
+    said = list(edit.output_words()) if edit is not None and edit.words else [
+        w for w in words if w.start >= moment.start - 0.05 and w.end <= moment.end + 0.05]
+    plan = made.plan
+    length = max(0.0, float(plan.duration or 0.0) - float(getattr(plan, "tail", 0.0) or 0.0))
+    return scoring.clip_score(kind=moment.kind, moment_score=float(moment.score or 0.0), judged=bool(moment.ai_title),
+                              words=said, start=moment.start, end=moment.end, duration=length, signals=signals,
+                              relevance=moment.relevance)
+
+
+def rendition_path(clip_path: Path, aspect: str) -> Path:
+    return clip_path.with_name(f"{clip_path.stem}_{aspect.replace(':', 'x')}.mp4")
+
+
+def renditions(aspects: Sequence[str], *, src, info, signals, moment: Moment, words: Sequence, clip_path: Path,
+               made, number: int, warn: Callable[[str], None], options: dict) -> list[dict]:
+    """The clip's edit rendered again on each other canvas asked for. One that fails costs only itself."""
+    out: list[dict] = []
+    for aspect in aspects:
+        path = rendition_path(clip_path, aspect)
+        try:
+            with _overrides({"clip_aspect": aspect}):
+                own = replace(made.edit) if made.edit is not None else None  # a failed picture costs this frame only
+                other = render_edit(src, info, signals, moment, words, str(path), own, warn=warn, **options)
+        except Interrupted:
+            raise
+        except Exception as exc:  # the clip stands; it only lacks this frame
+            warn(f"clip {number} has no {aspect} version: {exc}")
+            continue
+        thumb = make_thumbnail(path, other.plan.duration)
+        out.append({"aspect": aspect, "path": str(path), "thumbnail_path": str(thumb) if thumb else None,
+                    "duration_s": round(other.plan.duration, 2)})
+    return out
+
+
 def make_thumbnail(clip_path: Path, duration: float) -> Optional[Path]:
     """A JPEG of one frame a third of the way in, after the hook has left the screen. None if it fails."""
     target = clip_path.with_suffix(".jpg")
@@ -148,8 +196,20 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
                       on_stage: Optional[Callable[[str, float], None]] = None,
                       logo_path: Optional[str] = None, custom_memes: Sequence[str] = (),
                       cache_dir: Optional[Path] = None, sfx_pack_dir: Optional[Path] = None,
-                      music_dir: Optional[Path] = None, shared_cache_dir: Optional[Path] = None) -> dict:
+                      music_dir: Optional[Path] = None, shared_cache_dir: Optional[Path] = None,
+                      prompt: str = "", aspects: Sequence[str] | str = (canvases.DEFAULT_ASPECT,)) -> dict:
     """Cut ``count`` finished clips from ``source`` into ``out_dir``. Raises :class:`ClipError` if none can be made.
+
+    ``prompt`` is what the customer wants the clips to be about ("the part about pricing", "funny moments"): the
+    pickers search for it and keep only what matches (app.clipper.search), so a run may return fewer clips than
+    ``count``. Nothing matching raises ``ClipError("no_match")``; a request that could not be searched at all (no AI
+    answered and its words name nothing to look for) raises ``ClipError("search_unavailable")``.
+
+    ``aspects`` are the frames to render each clip in (app.clipper.canvas: "9:16", "1:1", "4:5", "16:9"). The first
+    is the clip itself; each other one is the same edit rendered on that canvas, listed in the clip's
+    ``renditions`` (``[{"aspect", "path", "thumbnail_path", "duration_s"}]``). Only the first carries the editing
+    bundle. Each clip's ``score`` is the 0-100 shown to customers (app.clipper.scoring), with ``score_reason`` (one
+    line) and ``score_parts``; None when nothing about the clip could be measured.
 
     Returns ``{"source": {...}, "clips": [...], "warnings": [...], "meter": <metering summary>}``. Each clip's
     ``memes_used`` holds opaque meme identity keys: pass the ones from a customer's recent clips back in as
@@ -177,6 +237,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
     count = max(1, min(20, int(count)))
     max_clip_seconds = max(15, min(90, int(max_clip_seconds)))
     wanted_language = language if language in _LANGUAGES else "auto"
+    formats = canvases.aspects(aspects)
+    prompt = search.clean_prompt(prompt)
 
     def report(stage: str, progress: float) -> None:
         if on_stage is not None:
@@ -197,13 +259,16 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
         "clip_auto_queue": False,
         "brand_name": "",
         "clip_shared_cache_dir": str(Path(shared_cache_dir).expanduser().resolve()) if shared_cache_dir else "",
+        # The edit, and the stock judged for it, are made on the first frame asked for; others re-render that edit.
+        "clip_aspect": formats[0],
     }
     with _lock, _overrides(values), _meter() as meter:
         try:
             result = _run(source, out, count=count, wanted_language=wanted_language, captions=captions,
                           max_clip_seconds=max_clip_seconds, brand=(brand_name or "").strip(),
                           watermark=(watermark_text or "").strip(), recent_memes=recent_memes, report=report,
-                          logo=str(logo_path or "").strip(), custom_memes=custom_memes)
+                          logo=str(logo_path or "").strip(), custom_memes=custom_memes,
+                          prompt=prompt, formats=formats)
         except (ClipError, Interrupted):
             raise
         except IngestError as exc:
@@ -216,7 +281,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
 
 def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: bool, max_clip_seconds: int,
          brand: str, watermark: str, recent_memes: Sequence[str],
-         report: Callable[[str, float], None], logo: str = "", custom_memes: Sequence[str] = ()) -> dict:
+         report: Callable[[str, float], None], logo: str = "", custom_memes: Sequence[str] = (),
+         prompt: str = "", formats: Sequence[str] = (canvases.DEFAULT_ASPECT,)) -> dict:
     warnings: list[str] = []
 
     def warn(message: str) -> None:
@@ -264,16 +330,22 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
     else:
         pick_kw = {"min_sec": min(settings.clip_min_sec, max_clip_seconds), "max_sec": max_clip_seconds,
                    "target_sec": settings.clip_edit_target_sec}
+    searched = search.Outcome()
     moments: list[Moment] = (pick_speech(words, signals, count=count, title=src.title, sounds=tuple(stings),
-                                         min_score=min_score, language=language, **pick_kw) if speech else [])
-    if not moments:
+                                         min_score=min_score, language=language, **pick_kw,
+                                         prompt=prompt, outcome=searched) if speech else [])
+    # A search never falls back to footage ranked by motion alone: only a model that can see can say it matches.
+    if not moments and (not prompt or ai.can_see()):
         moments = pick_visual(src.path, info, signals, count=count, title=src.title, min_score=min_score,
-                              max_sec=min(max_clip_seconds, settings.clip_visual_sec))
+                              max_sec=min(max_clip_seconds, settings.clip_visual_sec),
+                              prompt=prompt, outcome=searched)
+    if not moments and prompt:
+        raise no_match(prompt, searched.searched)
     if not moments:
         raise ClipError("no_moments", "no usable moments were found in this video")
 
     # The customer owns the footage, so the clip carries no "Credit:" line naming their own channel.
-    shown = SourceVideo(path=src.path, title=src.title, description=src.description, author="", author_name="",
+    shown_src = SourceVideo(path=src.path, title=src.title, description=src.description, author="", author_name="",
                         url=src.url, source=src.source, source_id=src.source_id, keywords=list(src.keywords),
                         title_from_filename=src.title_from_filename)
     stock = StockSession()
@@ -287,17 +359,20 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
         report("rendering", 0.4 + 0.55 * (number - 1) / len(chosen))
         clip_path = out / f"clip_{number:02d}_{int(moment.start)}_{int(moment.end)}.mp4"
         track = music_mod.pick(f"{src.source_id}_{int(moment.start)}") if settings.clip_music else None
+        render_options = dict(timed=timed, language=language, burned_in=burned_in, stings=stings, track=track,
+                              brand=brand, watermark=watermark, logo=logo, captions=captions)
         try:
-            made = produce_clip(shown, info, signals, moment, words, str(clip_path), timed=timed, language=language,
-                                burned_in=burned_in, stings=stings, stock=stock, mstock=mstock, warn=warn,
-                                track=track, brand=brand, watermark=watermark, logo=logo, max_sec=max_clip_seconds,
-                                captions=captions)
+            made = produce_clip(shown_src, info, signals, moment, words, str(clip_path), timed=timed,
+                                language=language, burned_in=burned_in, stings=stings, stock=stock, mstock=mstock,
+                                warn=warn, track=track, brand=brand, watermark=watermark, logo=logo,
+                                max_sec=max_clip_seconds, captions=captions)
         except Interrupted:
             raise
         except Exception as exc:  # one clip failing costs only that clip
             warn(f"clip {number} failed: {exc}")
             continue
         thumb = make_thumbnail(clip_path, made.plan.duration)
+        shown = shown_score(moment, made, words, signals)
         title = moment.title or (f"{src.title} - part {number}" if src.title else f"Clip {number}")
         description = " ".join(p for p in (moment.description, made.credit) if p).strip()
         tags = hashtags(moment.tags or tuple(src.keywords), title)
@@ -310,7 +385,7 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
                 sting=str(stings[moment.sound]) if moment.sound in stings else None, brand=brand,
                 watermark=watermark, logo=logo if getattr(made.plan, "logo", "") else "", title=title[:100],
                 description=description[:5000], hashtags=tags,
-                score=round(float(moment.score or 0.0), 2), custom_memes=custom_memes,
+                score=float(shown["score"] if shown["score"] is not None else 0.0), custom_memes=custom_memes,
                 options={"captions": captions, "broll": settings.clip_broll, "memes": settings.clip_memes,
                          "sfx": settings.clip_sfx, "music": settings.clip_music, "max_clip_seconds": max_clip_seconds})
         except Interrupted:
@@ -326,13 +401,19 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
             "title": title[:100],
             "description": description[:5000],
             "hashtags": tags,
-            "score": round(float(moment.score or 0.0), 2),
+            "score": shown["score"],
+            "score_reason": shown["reason"],
+            "score_parts": shown["parts"],
             "language": language or "",
             "kind": moment.kind,
             "hook": moment.hook,
             "memes_used": [key for keys in made.meme_keys for key in keys],
             "manifest_path": str(manifest) if manifest else None,
             "source_excerpt_path": str(clip_path.with_name(f"{clip_path.stem}_source.mp4")) if manifest else None,
+            "aspect": formats[0],
+            "renditions": renditions(formats[1:], src=shown_src, info=info, signals=signals, moment=moment,
+                                     words=words, clip_path=clip_path, made=made, number=number, warn=warn,
+                                     options=render_options),
         })
     if not clips:
         raise ClipError("render_failed", warnings[-1] if warnings else "every clip failed to render")

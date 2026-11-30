@@ -73,3 +73,37 @@ def init_db() -> None:
     from . import models  # noqa: F401  (registers every table on Base.metadata)
 
     Base.metadata.create_all(bind=engine)
+    add_missing_columns(engine)
+
+
+def add_missing_columns(bind: Engine) -> list[str]:
+    """Add, in place, the columns a model has and its existing table lacks. Returns "table.column" for each.
+
+    create_all makes new tables but never alters one that exists, and the app's database is live: a model that
+    gains a column would otherwise fail every query on that table. Only additive, portable changes are made
+    (SQLite and Postgres): a nullable column, backfilled with the model's scalar default when it declares one, and
+    the column's own index. Dropping or retyping a column is not handled.
+    """
+    from sqlalchemy import Index, inspect, text
+
+    added: list[str] = []
+    existing = set(inspect(bind).get_table_names())
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing:
+            continue
+        have = {c["name"] for c in inspect(bind).get_columns(table.name)}
+        for column in table.columns:
+            if column.name in have:
+                continue
+            ddl = column.type.compile(dialect=bind.dialect)
+            with bind.begin() as conn:
+                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl}'))
+                default = column.default
+                if default is not None and getattr(default, "is_scalar", False):
+                    # Only this column: a Core update would also run other columns' onupdate (updated_at).
+                    conn.execute(text(f'UPDATE "{table.name}" SET "{column.name}" = :value'),
+                                 {"value": default.arg})
+                if column.index:
+                    Index(f"ix_{table.name}_{column.name}", column).create(conn, checkfirst=True)
+            added.append(f"{table.name}.{column.name}")
+    return added

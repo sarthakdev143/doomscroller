@@ -825,3 +825,41 @@ def test_a_visual_clip_keeps_its_length_across_a_cut_inside_it(tmp_path):
     plan = render_moment(str(source), info, analyse(str(source), info), Moment(2.0, 15.0, kind="visual"), [], str(out))
     assert plan.segments[-1][1] >= 15.0, "the clip runs to its own end"
     assert probe(str(out)).duration > 12.5
+
+
+@pytest.mark.parametrize("aspect", ["9:16", "1:1", "4:5", "16:9"])
+@pytest.mark.parametrize("size, layout", [("1280x720", "framed"), ("720x1280", "framed"), ("1280x720", "fill"),
+                                          ("720x1280", "fill")])
+def test_every_format_renders_at_its_own_size_with_every_overlay(tmp_path, monkeypatch, aspect, size, layout):
+    """Each frame (app.clipper.canvas) through the real ffmpeg: framed (letterboxed or between side bands) and fill,
+    with captions, a hook, a number graphic, a B-roll cutaway, a meme, a logo and the free tier's watermark."""
+    from PIL import Image
+
+    from app.clipper import canvas
+    from app.clipper.edit import MemeOverlay
+    from app.clipper.memes import MemeClip
+
+    monkeypatch.setattr(settings, "clip_aspect", aspect)
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    source = _make(tmp_path / "source.mp4", size=size, seconds=30)
+    stock = _make(tmp_path / "stock.mp4", size="720x1280", seconds=6, audio=False)
+    meme = tmp_path / "meme.png"
+    Image.new("RGB", (240, 180), (255, 0, 255)).save(meme)
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (200, 80), (255, 255, 255, 255)).save(logo)
+    info = probe(source)
+    words = _speech_words(start=3.0, repeat=2)
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(len(words))), 0.12), speed=1.05,
+                    beats=[Beat(words[8].start, "40%", STAT, "UP"), Beat(words[16].start, "", PUNCH)],
+                    cutaways=[Cutaway(words[20].start, 1.5, "rain", StockClip("1", stock, 6.0, offset=0.2))])
+    edit.meme_overlays = [MemeOverlay(words[12].start, 1.2, MemeClip("giphy-x", str(meme), "lol", "Giphy"))]
+    out = tmp_path / "out.mp4"
+    plan = render_moment(source, info, analyse(source, info), Moment(3.0, 26.0, hook="Why this works", kind="speech"),
+                         words, str(out), edit=edit, watermark="made free", logo=str(logo))
+    target = canvas.get(aspect)
+    got = probe(str(out))
+    assert (got.width, got.height) == (target.width, target.height)
+    assert (plan.width, plan.height) == (target.width, target.height)
+    assert got.has_audio and abs(got.duration - plan.duration) < 0.5
+    if layout == "framed" and size == "720x1280" and not target.shorts:
+        assert plan.picture_width and plan.picture_width < target.width  # a phone video between side bands

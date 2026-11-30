@@ -82,6 +82,10 @@ class Layout:
     beat_y: int = 720
     # Where the credit goes when the clip draws no captions; 0 means credit_y.
     credit_alone_y: int = 0
+    # The canvas the text is drawn on (app.clipper.canvas), and the highest a steady line (the watermark) may sit.
+    width: int = _WIDTH
+    height: int = _HEIGHT
+    top_y: int = 110
 
 
 def framed_layout(picture_height: int) -> Layout:
@@ -204,7 +208,8 @@ def _fitted_size(lines: Sequence[str], base: int, pad: int, grow: float, font_pa
     return max(min(base, _MIN_FONT_SIZE), min(base, int((_WIDTH - 2 * pad) / (widest * grow))))
 
 
-def _caption_events(words: Sequence[Word], font_path: Optional[str] = None, y: int = Layout.caption_y) -> list[str]:
+def _caption_events(words: Sequence[Word], font_path: Optional[str] = None, y: int = Layout.caption_y,
+                    x: int = _WIDTH // 2) -> list[str]:
     events: list[str] = []
     for group in group_words(_normalised_words(words)):
         plain = [_safe(w.text).upper() for w in group]
@@ -224,7 +229,7 @@ def _caption_events(words: Sequence[Word], font_path: Optional[str] = None, y: i
             else:
                 end = word.end + _MAX_HOLD_SEC
             events.append(f"Dialogue: 1,{_clock(start)},{_clock(max(end, start + 0.05))},Caption,,0,0,0,,"
-                          f"{{\\an5\\pos({_WIDTH // 2},{y})\\fs{size}}}{line}")
+                          f"{{\\an5\\pos({x},{y})\\fs{size}}}{line}")
     # Later events must not sit on top of the next word when a hold runs long.
     return _trim_overlaps(events)
 
@@ -247,7 +252,8 @@ def _seconds(clock: str) -> float:
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
-def _hook_event(hook: str, duration: float, font_path: Optional[str] = None, y: int = Layout.hook_y) -> list[str]:
+def _hook_event(hook: str, duration: float, font_path: Optional[str] = None, y: int = Layout.hook_y,
+                x: int = _WIDTH // 2) -> list[str]:
     if not math.isfinite(duration) or duration <= 0:
         return []
     text = _safe(hook)
@@ -258,7 +264,7 @@ def _hook_event(hook: str, duration: float, font_path: Optional[str] = None, y: 
     size = _fitted_size(broken, _HOOK_SIZE, _HOOK_PAD, 1.0, font_path)
     lines = "\\N".join(broken)
     return [f"Dialogue: 2,{_clock(0)},{_clock(end)},Hook,,0,0,0,,"
-            f"{{\\an8\\pos({_WIDTH // 2},{y})\\fs{size}\\fad(60,180)\\fscx70\\fscy70"
+            f"{{\\an8\\pos({x},{y})\\fs{size}\\fad(60,180)\\fscx70\\fscy70"
             f"\\t(0,160,\\fscx100\\fscy100)}}{lines}"]
 
 
@@ -301,10 +307,11 @@ def _beat_lines(text: str) -> list[str]:
     return lines
 
 
-def _beat_events(beats: Sequence[tuple], font_path: Optional[str], y: int = Layout.beat_y) -> list[str]:
+def _beat_events(beats: Sequence[tuple], font_path: Optional[str], y: int = Layout.beat_y,
+                 x: int = _WIDTH // 2) -> list[str]:
     """Graphics for (output_time, text, style, label, seconds): outlined text only, never a fill."""
     events: list[str] = []
-    centre = _WIDTH // 2
+    centre = x
     for when, text, style, label, seconds in beats:
         if when is None or seconds is None or not math.isfinite(when) or not math.isfinite(seconds) or seconds <= 0:
             continue
@@ -414,7 +421,7 @@ def _fit_steady(text: str, base: int, smallest: int, font_path: Optional[str]) -
 
 
 def _steady_text(style: str, text: str, duration: float, y: int,
-                 font_path: Optional[str] = None, size: int = 0, smallest: int = 0) -> list[str]:
+                 font_path: Optional[str] = None, size: int = 0, smallest: int = 0, x: int = _WIDTH // 2) -> list[str]:
     """Small text on screen for the whole clip. A name in a script the font lacks is left out.
 
     With ``size`` (the style's own size) and a font to measure, a line too wide for the space between the Shorts
@@ -431,13 +438,14 @@ def _steady_text(style: str, text: str, duration: float, y: int,
         text, drawn = _fit_steady(text, size, smallest or size, font_path)
         fitted = f"\\fs{drawn}" if drawn != size else ""
     return [f"Dialogue: 0,{_clock(0)},{_clock(duration)},{style},,0,0,0,,"
-            f"{{\\an5\\pos({_WIDTH // 2},{y}){fitted}}}{text}"]
+            f"{{\\an5\\pos({x},{y}){fitted}}}{text}"]
 
 
 def _summary_cue_events(
     cues: Sequence[tuple[float, float, str]],
     font_path: Optional[str] = None,
     y: int = Layout.caption_y,
+    x: int = _WIDTH // 2,
 ) -> list[str]:
     """Crisp setup/reveal cues in the Caption band for clean_vlog clips without word captions."""
     events: list[str] = []
@@ -453,7 +461,7 @@ def _summary_cue_events(
         line = "\\N".join(broken)
         events.append(
             f"Dialogue: 1,{_clock(start)},{_clock(end)},Caption,,0,0,0,,"
-            f"{{\\an5\\pos({_WIDTH // 2},{y})\\fs{size}\\fad(120,140)\\fscx92\\fscy92"
+            f"{{\\an5\\pos({x},{y})\\fs{size}\\fad(120,140)\\fscx92\\fscy92"
             f"\\t(0,140,\\fscx100\\fscy100)}}{line}"
         )
     return _trim_overlaps(events)
@@ -469,27 +477,28 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
     """
     font = _safe_style_token(font, "Arial")
     creator = _safe(creator)
+    x = layout.width // 2
     mark = _steady_text("Watermark", _safe(watermark), duration,
-                        max(110, layout.brand_y - (62 if logo else 52 if _safe(brand) else 0)))
+                        max(layout.top_y, layout.brand_y - (62 if logo else 52 if _safe(brand) else 0)), x=x)
     caption_lines = (
-        _caption_events(words, font_path, layout.caption_y)
+        _caption_events(words, font_path, layout.caption_y, x=x)
         if words
-        else _summary_cue_events(summary_cues, font_path, layout.caption_y)
+        else _summary_cue_events(summary_cues, font_path, layout.caption_y, x=x)
     )
     # The credit sits under the captions; with none drawn it keeps the layout's place for a credit alone.
     credit_y = layout.credit_y if caption_lines else (layout.credit_alone_y or layout.credit_y)
     events = (_steady_text("Credit", f"Credit: {creator}" if creator else "", duration, credit_y,
-                           font_path, _CREDIT_SIZE, _CREDIT_MIN_SIZE)
-              + _steady_text("Brand", _safe(brand), duration, layout.brand_y)
+                           font_path, _CREDIT_SIZE, _CREDIT_MIN_SIZE, x=x)
+              + _steady_text("Brand", _safe(brand), duration, layout.brand_y, x=x)
               + mark
-              + _beat_events(beats, font_path, layout.beat_y)
-              + _hook_event(hook, duration, font_path, layout.hook_y)
+              + _beat_events(beats, font_path, layout.beat_y, x=x)
+              + _hook_event(hook, duration, font_path, layout.hook_y, x=x)
               + caption_lines)
     return "\n".join([
         "[Script Info]",
         "ScriptType: v4.00+",
-        f"PlayResX: {_WIDTH}",
-        f"PlayResY: {_HEIGHT}",
+        f"PlayResX: {layout.width}",
+        f"PlayResY: {layout.height}",
         "WrapStyle: 2",
         "ScaledBorderAndShadow: yes",
         "",

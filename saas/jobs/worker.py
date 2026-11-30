@@ -43,7 +43,7 @@ log = logging.getLogger("saas.jobs.worker")
 _SAFE_ERRORS = {"canceled", "source_unavailable", "source_private", "source_too_long", "no_clips", "engine_unavailable",
                 "engine_crashed", "timeout", "worker_lost", "source_not_allowed", "clip_failed", "no_speech",
                 "download_failed", "invalid_media", "fetch_failed", "unreadable_source",
-                "no_moments", "render_failed", "media_error"}
+                "no_moments", "render_failed", "media_error", "no_match", "search_unavailable"}
 
 # The engine's failure text and warnings can carry internals: absolute paths (the owner's user name and folder
 # layout), ffmpeg's stderr, yt-dlp's own output and operator instructions ("set COOKIES_FROM_BROWSER in .env").
@@ -53,6 +53,11 @@ _CUSTOMER_FAILURES = {
     "media_error": "We couldn't read that video. Try another link, or export it again as an MP4 and upload it.",
     "unreadable_source": "That video has no playable length.",
     "render_failed": "Rendering failed on our side.",
+}
+# A search that found nothing: the engine's sentence names what was asked for, and it is built to be shown as it is.
+_SEARCH_FAILURES = {
+    "no_match": "Try a broader prompt, or leave it empty for our best picks.",
+    "search_unavailable": "Try again in a few minutes, or leave the prompt empty for our best picks.",
 }
 _GONE = "That video isn't available: it may be private, removed or blocked where we are."
 _WIN_PATH = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s'\"<>|]*")
@@ -67,6 +72,9 @@ def scrub_internal(text: str) -> str:
 
 def customer_failure(code: str, message: str) -> str:
     """What a customer is told about a failed job."""
+    if code in _SEARCH_FAILURES:
+        said = scrub_internal(message).strip() or "Nothing in this video matches what you asked for."
+        return f"{said} {_SEARCH_FAILURES[code]} Your credits were returned."
     base = _CUSTOMER_FAILURES.get(code)
     if base is None:
         return scrub_internal(message)
@@ -388,6 +396,7 @@ class Worker:
             if job is None or job.status not in RUNNING_STATUSES:
                 return
             rows = []
+            formats: list = []  # (the clip's row, the engine's other frames of it)
             for i, c in enumerate(clips_in):
                 vid = Path(str(c.get("path", "")))
                 if not vid.is_file() or not storage.within(vid, out_dir):
@@ -410,7 +419,9 @@ class Worker:
                                  description=str(c.get("description") or "")[:5000],
                                  hashtags=[str(h)[:60] for h in (c.get("hashtags") or [])][:30],
                                  score=float(c.get("score") or 0), language=str(c.get("language") or "")[:8],
-                                 memes_used=[str(m)[:200] for m in (c.get("memes_used") or [])][:20]))
+                                 memes_used=[str(m)[:200] for m in (c.get("memes_used") or [])][:20],
+                                 **_score_fields(c), aspect=_aspect(c.get("aspect"))))
+                formats.append((rows[-1], c.get("renditions")))
             if not rows:
                 db.close()
                 self._fail(job_id, "no_clips", "We couldn't produce clips from that video. Your credits were returned.")
@@ -428,7 +439,7 @@ class Worker:
             notes = list(dict.fromkeys(customer_note(w)[:300] for w in (result.get("warnings") or []) if w))[:10]
             asked = int((job.options or {}).get("clips", len(rows)))
             if len(rows) < asked:
-                notes.insert(0, f"Only {len(rows)} of the {asked} clips you asked for met our quality bar in this video.")
+                notes.insert(0, short_note(len(rows), asked, (job.options or {}).get("prompt")))
             now = utcnow()
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
                              .values(status="done", stage="done", progress=1.0, finished_at=now, credits_charged=charge,
@@ -441,7 +452,13 @@ class Worker:
             for r in rows:
                 db.add(r)
             db.flush()
-            for r in rows:
+            # The other frames of each clip: rows of their own (download, package and posting work per clip), never
+            # counted as Shorts or finished minutes, which were settled on the clips above.
+            extra = [r for first, made in formats for r in _format_rows(first, made, out_dir, job_id)]
+            for r in extra:
+                db.add(r)
+            db.flush()
+            for r in (*rows, *extra):
                 db.add(ClipVersion(clip_id=r.id, user_id=r.user_id, version=1, path=r.path,
                                    thumbnail_path=r.thumbnail_path, size_bytes=r.size_bytes, duration_s=r.duration_s,
                                    spec={}, job_id=job_id))
@@ -557,6 +574,55 @@ class Worker:
                 log.exception("worker loop error")
                 self.stop.wait(5)
         log.info("worker %s stopped", self.worker_id)
+
+
+def short_note(made: int, asked: int, prompt: Optional[str] = None) -> str:
+    """The note when a job made fewer clips than asked: for a search, because that is all that matches."""
+    if prompt:
+        about = str(prompt).strip()
+        about = about if len(about) <= 60 else about[:60].rsplit(" ", 1)[0] + "\u2026"
+        return f"Only {made} of the {asked} clips you asked for match \u201c{about}\u201d."
+    return f"Only {made} of the {asked} clips you asked for met our quality bar in this video."
+
+
+def _aspect(raw) -> Optional[str]:
+    text = str(raw or "").strip()
+    return text if text in service.ASPECTS else None
+
+
+def _score_fields(c: dict) -> dict:
+    """The shown score's reason and parts as the engine sent them (bounded), or none from an engine without them."""
+    parts = c.get("score_parts")
+    if not isinstance(parts, dict):
+        return {}
+    clean = {}
+    for key in ("hook", "pacing", "completeness", "story", "relevance"):
+        value = parts.get(key)
+        clean[key] = round(max(0.0, min(100.0, float(value))), 1) if isinstance(value, (int, float)) else None
+    return {"score_reason": str(c.get("score_reason") or "")[:200], "score_parts": clean}
+
+
+def _format_rows(first: Clip, renditions, out_dir: Path, job_id: str) -> list:
+    """Clip rows for the other frames the engine rendered of ``first``: each file checked to be in the job's folder."""
+    rows = []
+    for r in renditions if isinstance(renditions, list) else []:
+        if not isinstance(r, dict) or _aspect(r.get("aspect")) is None:
+            continue
+        vid = Path(str(r.get("path") or ""))
+        if not vid.is_file() or not storage.within(vid, out_dir):
+            log.error("job %s: engine returned a format outside its folder: %s", job_id, vid)
+            continue
+        thumb = Path(str(r.get("thumbnail_path") or ""))
+        thumb_rel = storage.relative(thumb) if r.get("thumbnail_path") and thumb.is_file() and \
+            storage.within(thumb, out_dir) else None
+        rows.append(Clip(job_id=first.job_id, user_id=first.user_id, idx=first.idx, path=storage.relative(vid),
+                         manifest_path=None, source_path=None, version=1, spec={}, thumbnail_path=thumb_rel,
+                         size_bytes=vid.stat().st_size, duration_s=float(r.get("duration_s") or first.duration_s),
+                         start_s=first.start_s, end_s=first.end_s, title=first.title, description=first.description,
+                         hashtags=list(first.hashtags or []), score=first.score, language=first.language,
+                         memes_used=[], score_reason=first.score_reason, score_parts=first.score_parts,
+                         aspect=_aspect(r.get("aspect")), primary_id=first.id))
+    return rows
 
 
 def _safe_meter(meter) -> dict:
