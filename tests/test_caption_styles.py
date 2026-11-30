@@ -192,3 +192,18 @@ def test_the_editor_spec_takes_a_caption_style():
     with pytest.raises(editor.SpecError, match="captions.style"):
         editor.validate_spec({"captions": {"style": "comic-sans"}}, manifest, [])
     assert "clip_caption_style" in editor._RENDER_SETTINGS, "a re-render keeps the clip's look"
+
+
+def test_a_hinglish_line_is_drawn_when_both_scripts_have_a_font(monkeypatch):
+    """Spoken Hindi is full of English words. Judged as one line, the Devanagari read as foreign to the Latin font and
+    the whole line was dropped from the clip."""
+    from app.transformers import fonts
+
+    monkeypatch.setattr(fonts, "has_devanagari_font", lambda: True)
+    words = _words("हमने सिर्फ़ 30 दिनों में यह iPhone ऐप बनाया")
+    events = _caption_lines(captions.build_ass(words, "", 30.0, "Font"))
+    assert any("IPHONE" in e and "बनाया" in e for e in events)
+    monkeypatch.setattr(fonts, "has_devanagari_font", lambda: False)
+    assert not _caption_lines(captions.build_ass(words, "", 30.0, "Font")), "no Devanagari font: no boxes"
+    assert _caption_lines(captions.build_ass(_words("only latin words here"), "", 30.0, "Font"))
+    assert not _caption_lines(captions.build_ass(_words("مرحبا بالعالم"), "", 30.0, "Font"))

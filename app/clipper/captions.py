@@ -268,11 +268,17 @@ def _emphasised(texts: Sequence[str]) -> set[int]:
 
 def _drawable(texts: Sequence[str]) -> bool:
     """Whether the fonts can draw a caption line. A line of only numbers is drawable; one in a script no installed
-    font covers is not, and is left out rather than burned in as empty boxes."""
+    font covers is not, and is left out rather than burned in as empty boxes.
+
+    Each script on the line is judged on its own: spoken Hindi is full of English words ("iPhone ऐप बनाया"), and
+    judged as one line its Devanagari read as foreign to a Latin font, so the whole line was dropped."""
     line = " ".join(texts)
-    if any(c.isalpha() for c in line):
-        return is_renderable(line)
-    return any(c.isdigit() for c in line)
+    letters = [c for c in line if c.isalpha()]
+    if not letters:
+        return any(c.isdigit() for c in line)
+    devanagari = "".join(c for c in letters if "ऀ" <= c <= "ॿ")
+    rest = "".join(c for c in letters if not "ऀ" <= c <= "ॿ")
+    return all(is_renderable(part) for part in (devanagari, rest) if part)
 
 
 def _word_tokens(plain: Sequence[str], index: int, size: int, style: CaptionStyle, reset: str,
