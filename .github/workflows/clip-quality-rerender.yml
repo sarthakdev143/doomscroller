@@ -82,7 +82,7 @@ jobs:
           (cd ../base && python scripts/acceptance/rerender.py ~/acceptance-source/talk.mp4 "$GITHUB_WORKSPACE/rerender/before")
 
       - name: Render on this branch
-        run: python scripts/acceptance/rerender.py ~/acceptance-source/talk.mp4 rerender/after
+        run: python scripts/acceptance/rerender.py ~/acceptance-source/talk.mp4 rerender/after rerender/before/forced.json
 
       - name: Upload renders, grabs and contact sheets
         if: always()
