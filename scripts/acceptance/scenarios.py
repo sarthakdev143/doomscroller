@@ -297,7 +297,8 @@ def low_balance(ctx: Ctx) -> Scenario:
     if up is None:
         return sc
     src_s = float(up["duration_s"])
-    job = _start(sc, ctx, cust, up, {"clips": "auto", "max_clip_seconds": 60, "broll": False, "memes": False})
+    # B-roll on: another chance at a cutaway being found, judged and rendered (billing is the same either way).
+    job = _start(sc, ctx, cust, up, {"clips": "auto", "max_clip_seconds": 60, "broll": True, "memes": False})
     if job is None:
         return sc
     sc.check("the whole balance is held to start", balances(cust)["balance"] == 0, balances(cust))

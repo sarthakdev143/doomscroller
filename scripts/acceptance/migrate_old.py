@@ -123,7 +123,7 @@ def main() -> int:
             d = c.get(f"/api/clips/{clip['id']}/download")
             files[clip["id"]] = {"status": d.status_code, "bytes": len(d.content)}
         state["jobs"]["done"] = {"id": done["id"], "view": view, "files": files}
-        kr = c.post("/api/keys", json={"name": "live", "scopes": ["jobs:read", "clips:read"]}, headers=h)
+        kr = c.post("/api/keys", json={"name": "live"}, headers=h)  # the default scopes, billing:read included
         state["api_key"] = kr.json().get("key") if kr.status_code == 201 else None
         state["users"]["paid"]["before_queued"] = snapshot(c)
         up2 = upload(c, h)

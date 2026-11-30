@@ -27,12 +27,17 @@ on:
         description: Run the end-to-end job (real AI)
         type: boolean
         default: true
+      e2e_os:
+        description: "Where the end-to-end job runs: ubuntu, windows (the live machine's OS) or both, one at a time"
+        type: choice
+        options: [ubuntu, windows, both]
+        default: ubuntu
       migration:
         description: Run the migration check
         type: boolean
         default: true
   push:
-    branches: [worktree-saas-launch, team/acceptance]
+    branches: [worktree-saas-launch]
     paths:
       - "saas/**"
       - "app/clipper/**"
@@ -50,9 +55,17 @@ concurrency:
 jobs:
   e2e:
     if: github.event_name != 'workflow_dispatch' || inputs.e2e
-    name: End to end (real app, real AI, Ubuntu)
-    runs-on: ubuntu-latest
+    name: End to end (real app, real AI, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 1  # one AI run at a time on the provider's free tier
+      matrix:
+        os: ${{ fromJSON(inputs.e2e_os == 'both' && '["ubuntu-latest","windows-latest"]' || inputs.e2e_os == 'windows' && '["windows-latest"]' || '["ubuntu-latest"]') }}
+    defaults:
+      run:
+        shell: bash
     env:
       DOOMSCROLLER_ENV_FILE: ""
       SAAS_ENV_FILE: ""
@@ -89,10 +102,18 @@ jobs:
             requirements-saas.txt
 
       - name: Install ffmpeg and fonts
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core fonts-liberation
           ffmpeg -hide_banner -version | head -n 1
+
+      - name: Install ffmpeg (Windows, like the live machine)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress | Out-Null
+          ffmpeg -hide_banner -version | Select-Object -First 1
 
       - name: Install the SaaS packages (requirements-saas.txt, as update-live.ps1 does)
         run: |
@@ -162,7 +183,7 @@ jobs:
         if: always() && steps.scrub.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: release-acceptance-e2e
+          name: release-acceptance-e2e-${{ runner.os }}
           path: ${{ runner.temp }}/acceptance/upload
           if-no-files-found: warn
           retention-days: 14

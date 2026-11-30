@@ -22,6 +22,7 @@ import json
 import os
 import platform
 import secrets
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -39,7 +40,9 @@ sys.path.insert(0, str(ROOT))
 
 PORT = int(os.environ.get("ACCEPT_PORT", "8700"))
 BASE = f"http://127.0.0.1:{PORT}"
-DEFAULT_LINKS = ["https://vimeo.com/1084537", "https://vimeo.com/76979871"]
+# vimeo.com/<id> page links need a signed-in yt-dlp client since 2026 (they fail on the owner's machine too); the
+# player URL of an embeddable public video still resolves without one. The page link stays in the list as the probe.
+DEFAULT_LINKS = ["https://player.vimeo.com/video/76979871", "https://vimeo.com/76979871"]
 
 
 def configure_env(run: Path, engine: str) -> dict:
@@ -76,7 +79,9 @@ class Server:
     def start(self) -> dict:
         log = self.log_path.open("ab")
         kwargs: dict = {"cwd": str(ROOT), "stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
-        if os.name != "nt":
+        if os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
             kwargs["start_new_session"] = True
         self.proc = subprocess.Popen([sys.executable, "scripts/saas_serve.py", "--workers", "1"], **kwargs)
         import httpx
@@ -102,8 +107,9 @@ class Server:
         try:
             if os.name != "nt":
                 os.killpg(self.proc.pid, signal.SIGINT)
-            else:
-                self.proc.send_signal(signal.CTRL_BREAK_EVENT)
+            else:  # as studio-autostart.ps1 stops it: the server and its job workers
+                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True,
+                               stdin=subprocess.DEVNULL)
             self.proc.wait(timeout=90)
         except Exception:  # noqa: BLE001
             self.proc.kill()
@@ -183,6 +189,28 @@ def _ff(args: list[str]) -> None:
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True, stdin=subprocess.DEVNULL)
 
 
+def rendition_caps(video: Path, manifest: Path, out: Path, picks: int = 6) -> None:
+    """Six full-width frames of a clip's other format, at mid-word times of the clip's own captions, side by side."""
+    caps = json.loads(manifest.read_text(encoding="utf-8")).get("captions") or []
+    if not caps:
+        return
+    chosen = [caps[int(k * (len(caps) - 1) / (picks - 1))] for k in range(picks)] if len(caps) >= picks else caps
+    tmp = out.parent / f".{out.stem}"
+    tmp.mkdir(parents=True, exist_ok=True)
+    try:
+        frames = []
+        for k, c in enumerate(chosen):
+            at = (float(c["start_s"]) + float(c["end_s"])) / 2
+            frame = tmp / f"{k}.png"
+            _ff(["-ss", f"{at:.3f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=540:-2", str(frame)])
+            frames.append(frame)
+        inputs = [arg for f in frames for arg in ("-i", str(f))]
+        _ff([*inputs, "-filter_complex", f"hstack=inputs={len(frames)}", str(out)] if len(frames) > 1
+            else [*inputs, str(out)])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def evidence(ctx, db_path: Path, data_dir: Path, up: Path, report: dict) -> None:
     """Low-bitrate copies, contact sheets and caption-sync grabs of the Shorts of public-domain footage."""
     sys.path.insert(0, str(ROOT / "scripts" / "showcase"))
@@ -199,7 +227,9 @@ def evidence(ctx, db_path: Path, data_dir: Path, up: Path, report: dict) -> None
         res = ctx.results.get(name)
         if not res:
             continue
-        for row in clip_rows(db_path, res["job"]["id"]):
+        rows = clip_rows(db_path, res["job"]["id"])
+        manifests = {r["id"]: data_dir / r["manifest_path"] for r in rows if r["manifest_path"]}
+        for row in rows:
             src = data_dir / row["path"]
             aspect = (row["aspect"] or "9:16").replace(":", "x")
             stem = f"{name}_{row['idx'] + 1:02d}_{aspect}"
@@ -212,6 +242,16 @@ def evidence(ctx, db_path: Path, data_dir: Path, up: Path, report: dict) -> None
                      str(judge_dir / f"{stem}_sheet.jpg")])
             except Exception as exc:  # noqa: BLE001
                 report.setdefault("evidence_errors", []).append(f"{stem}: {type(exc).__name__}: {exc}")
+            if row["primary_id"] and row["primary_id"] in manifests:
+                try:  # another frame of a clip: full-size grabs at the primary's mid-word times (judge.py covers 9:16)
+                    rendition_caps(src, manifests[row["primary_id"]], judge_dir / f"{stem}_caps.jpg")
+                except Exception as exc:  # noqa: BLE001
+                    report.setdefault("evidence_errors", []).append(f"{stem} caps: {type(exc).__name__}: {exc}")
+            if row["manifest_path"] and not row["primary_id"]:
+                try:  # the edit as made: words, cutaways, beats, framing (public-domain footage only)
+                    shutil.copyfile(data_dir / row["manifest_path"], judge_dir / f"{stem}_manifest.json")
+                except OSError as exc:
+                    report.setdefault("evidence_errors", []).append(f"{stem} manifest: {exc}")
             if judge_clip is not None and row["manifest_path"] and not row["primary_id"]:
                 manifest = data_dir / row["manifest_path"]
                 try:

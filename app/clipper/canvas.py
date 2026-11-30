@@ -122,9 +122,18 @@ class Canvas:
         if framed:
             caption_y = min(picture_bottom + _PICTURE_GAP + _CAPTION_REACH_UP, lowest_caption,
                             lowest_credit - _CAPTION_TO_CREDIT)
+            # With no credit under them, captions only need their own room: as low as the band under the picture
+            # allows, with a two-line caption's ink kept off the picture and inside half the title-safe margin (a feed
+            # draws nothing over the bottom of the video). A band too thin for that (a 4:3 source in 1:1) keeps
+            # caption_y.
+            off_picture = picture_bottom + _CAPTION_REACH_UP
+            lowest_alone = self.height - 1 - self.margin // 2 - _CAPTION_REACH_DOWN
+            alone = (max(off_picture, min(picture_bottom + _PICTURE_GAP + _CAPTION_REACH_UP, lowest_alone))
+                     if off_picture <= lowest_alone else 0)
             return Layout(caption_y=caption_y, credit_y=caption_y + _CAPTION_TO_CREDIT,
                           beat_y=round(self.height * 0.4557),
-                          credit_alone_y=min(picture_bottom + _CREDIT_ALONE_GAP, lowest_credit), **common)
+                          credit_alone_y=min(picture_bottom + _CREDIT_ALONE_GAP, lowest_credit),
+                          caption_alone_y=alone, **common)
         caption_y = min(round(self.height * _FEED_CAPTION_SHARE), lowest_credit - _CAPTION_TO_CREDIT)
         return Layout(caption_y=caption_y, credit_y=caption_y + _CAPTION_TO_CREDIT,
                       beat_y=round(self.height * 0.375), **common)
