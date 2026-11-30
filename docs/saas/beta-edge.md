@@ -193,8 +193,11 @@ this as step 3, before anything is public.
   origin check relies on this value. Without it, every sign-in and form post is refused as `bad_origin`. Google's
   registered redirect is built from it too (`/auth/google/callback`).
 - `SAAS_MAX_UPLOAD_MB=95`: the Workers limits page sets the maximum request body at **100 MB** on the Free
-  plan, and larger requests get Cloudflare's own `413 Request entity too large`. Keeping the app's cap below
-  that means users see the app's own message instead. Long videos should be sent as links.
+  plan, and larger requests get Cloudflare's own `413 Request entity too large`. Keeping one request below
+  that means users see the app's own message instead. Bigger files go up as 50 MB parts, each its own request
+  (`saas/jobs/chunked.py`), up to `SAAS_MAX_UPLOAD_GB` (default 5). The Pages Function and the Worker pass every
+  body through as a stream, so a part is never held whole at the edge (`edge-app/test`: a part's second half is
+  only sent once the laptop has the first).
 - In edge mode the app refuses every request that did not come through the Worker, including
   `http://127.0.0.1:8700` in your own browser (403 `edge_only`). Use `https://doomscroller-app.pages.dev` for
   everything, `/admin` included. The admin panel still needs an admin account with TOTP. The waitlist's own

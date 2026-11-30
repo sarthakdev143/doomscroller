@@ -162,8 +162,10 @@ SAAS_MAX_UPLOAD_MB=95
 - `SAAS_SITE_URL` is the marketing site's origin. With it, the app's own `robots.txt` disallows everything, it
   serves no `sitemap.xml`, marketing pages it still renders name the site as canonical, and the site header and
   footer on its sign-in pages link there.
-- `SAAS_MAX_UPLOAD_MB=95`: Cloudflare's free plan refuses request bodies over 100 MB with its own 413 page, so the
-  app's cap stays under it. Long videos go in as links.
+- `SAAS_MAX_UPLOAD_MB=95`: Cloudflare's free plan refuses request bodies over 100 MB with its own 413 page, so one
+  request stays under it. Bigger files go up in 50 MB parts (`saas/jobs/chunked.py`, the new-job page always does),
+  up to `SAAS_MAX_UPLOAD_GB` (default 5) and each plan's `max_upload_mb` under it, with `SAAS_UPLOAD_QUOTA_GB` per
+  user and `SAAS_UPLOAD_DISK_RESERVE_GB` kept free on this disk. The defaults need no line here.
 - Google sign-in (`SAAS_GOOGLE_CLIENT_ID`, `SAAS_GOOGLE_CLIENT_SECRET`) is set up as in `docs/saas/google-sign-in.md`.
 - Only if `.env.saas` sets Turnstile keys (`SAAS_TURNSTILE_SITE_KEY`, `SAAS_TURNSTILE_SECRET_KEY`): add
   `doomscroller-app.pages.dev` to that widget's hostnames in the Cloudflare dashboard (Turnstile → the widget →
@@ -652,7 +654,9 @@ service and the same queue, so payments the old Worker stored are still there.
   still count. If the limit ever bites, the app's static files could be exported into the `doomscroller-app` project
   instead, which serves them free, at the price of a deploy to keep in step with the app.
 - **The marketing site** is unchanged: static files are free, and each HTML page and waitlist call runs one Function.
-- **Request bodies:** 100 MB (hence `SAAS_MAX_UPLOAD_MB=95`). Response bodies stream with no limit.
+- **Request bodies:** 100 MB (hence `SAAS_MAX_UPLOAD_MB=95`). Files above it go up as 50 MB parts, one request
+  each: a 5 GB file is about 100 parts, so about 200 requests against the daily budget. Response bodies stream with
+  no limit.
 - **Workers VPC** is a beta, free on all plans while in beta. Details: `docs/saas/beta-edge.md`.
 
 ## What was tested before this runbook, and what only your account can show
@@ -667,7 +671,8 @@ bundle, and a stand-in or the real app).
     site (also `tests/saas/test_web_site_url.py`: canonical URLs, header and footer);
   - the Google start-to-callback cookie round trip through both hops, with the real app too;
   - header stripping and signing, and Basic credentials dropped;
-  - streaming uploads and downloads, Range, manual redirects and every `Set-Cookie`;
+  - streaming uploads and downloads (a chunked upload's `PUT` part included, with its `X-Part-SHA256`), Range,
+    manual redirects and every `Set-Cookie`;
   - the offline page in three cases: laptop off, binding missing, Worker crash;
   - BMC delivery while the laptop is off;
   - CSRF with the app origin, and the app's static files revalidating (`no-cache`, ETag, `304`);
