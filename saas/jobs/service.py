@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from datetime import timedelta
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, BeforeValidator, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,10 @@ from ..models.jobs import ACTIVE_STATUSES, FINAL_STATUSES, Clip, Job, Upload
 from . import probe, ssrf, storage
 
 log = logging.getLogger("saas.jobs")
+
+PROMPT_MAX_CHARS = 200
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+ASPECTS = ("9:16", "1:1", "4:5", "16:9")
 
 
 def clip_count(value):
@@ -65,6 +70,33 @@ class JobOptions(BaseModel):
     max_clip_seconds: int = Field(default=60, ge=15, le=90)
     logo: bool = True  # use the brand-kit logo, if one is uploaded
     custom_memes: bool = True  # offer the brand-kit memes before the library ones
+    # What the clips should be about ("the part about pricing", "funny moments"): the engine searches for it and
+    # returns only what matches. None for our best picks.
+    prompt: Optional[str] = Field(default=None, max_length=PROMPT_MAX_CHARS)
+    # The frames to render each clip in, first one first: "9:16" (Shorts, Reels, TikTok), "1:1", "4:5", "16:9".
+    # One value or a list; stored as a list.
+    aspect: list[Literal["9:16", "1:1", "4:5", "16:9"]] = Field(default_factory=lambda: ["9:16"],
+                                                                min_length=1, max_length=4)
+
+    @field_validator("prompt", mode="before")
+    @classmethod
+    def _plain_prompt(cls, value):
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("must be text")
+        text = re.sub(r"\s+", " ", _CONTROL_CHARS.sub(" ", value)).strip()
+        return text or None
+
+    @field_validator("aspect", mode="before")
+    @classmethod
+    def _aspect_list(cls, value):
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError('must be "9:16", "1:1", "4:5" or "16:9", or a list of them')
+        listed = list(dict.fromkeys(str(v).strip() for v in items))
+        # 9:16, when asked for, is the clip itself (the one the editor opens), as app.clipper.canvas.aspects orders.
+        return sorted(listed, key=lambda a: a != "9:16")
 
 
 def parse_options(raw: Optional[dict]) -> JobOptions:
@@ -310,11 +342,22 @@ def list_jobs(db: Session, user_id: str, *, status: Optional[str] = None, limit:
     return q.order_by(Job.created_at.desc()).limit(max(1, min(int(limit), 100))).all()
 
 
+def shown_score(clip: Clip) -> tuple[Optional[int], str, Optional[dict]]:
+    """(score 0-100, one-line reason, measured parts) as customers see them. A clip made before the shown score
+    existed carries only the picker's own number, which is not that score, so it shows none."""
+    parts = clip.score_parts if isinstance(clip.score_parts, dict) else None
+    if not parts or all(v is None for k, v in parts.items() if k != "relevance"):
+        return None, "", parts
+    return int(round(float(clip.score or 0))), clip.score_reason or "", parts
+
+
 def clip_view(clip: Clip, *, signed: bool = False) -> dict:
+    score, reason, parts = shown_score(clip)
     out = {"id": clip.id, "job_id": clip.job_id, "index": clip.idx, "title": clip.title,
            "description": clip.description, "hashtags": list(clip.hashtags or []), "duration_s": clip.duration_s,
-           "start_s": clip.start_s, "end_s": clip.end_s, "score": clip.score, "language": clip.language,
-           "size_bytes": clip.size_bytes, "created_at": clip.created_at.isoformat()}
+           "start_s": clip.start_s, "end_s": clip.end_s, "score": score, "score_reason": reason,
+           "score_parts": parts, "aspect": clip.aspect or "9:16", "primary_id": clip.primary_id,
+           "language": clip.language, "size_bytes": clip.size_bytes, "created_at": clip.created_at.isoformat()}
     if signed:
         out["video_url"], exp = storage.signed_file_url(clip.id, "video")
         out["download_url"], _ = storage.signed_file_url(clip.id, "download")
@@ -344,7 +387,23 @@ def job_view(db: Session, job: Job, *, include_clips: bool = True, signed: bool 
     if include_clips:
         clips = (db.query(Clip).filter(Clip.job_id == job.id, Clip.user_id == job.user_id, Clip.deleted_at.is_(None))
                  .order_by(Clip.idx).all())
-        out["clips"] = [clip_view(c, signed=signed) for c in clips]
+        out["clips"] = with_formats(clips, signed=signed)
+    return out
+
+
+def with_formats(clips: list[Clip], *, signed: bool = False) -> list[dict]:
+    """A job's clips, one per moment, each with ``formats``: itself, then the same clip in every other frame made.
+    A format whose first clip was discarded stands as a clip of its own."""
+    views = {c.id: clip_view(c, signed=signed) for c in clips}
+    firsts = [c for c in clips if not c.primary_id or c.primary_id not in views]
+    out = []
+    for first in firsts:
+        own = [first] + [c for c in clips if c.primary_id == first.id]
+        view = dict(views[first.id])
+        view["formats"] = [{"aspect": views[c.id]["aspect"], "clip_id": c.id, "video_url": views[c.id]["video_url"],
+                            "download_url": views[c.id]["download_url"],
+                            "thumbnail_url": views[c.id]["thumbnail_url"]} for c in own]
+        out.append(view)
     return out
 
 
@@ -401,17 +460,24 @@ def list_clips(db: Session, user_id: str, *, job_id: Optional[str] = None, limit
 def update_clip(db: Session, user_id: str, clip_id: str, *, title: Optional[str] = None,
                 description: Optional[str] = None, hashtags: Optional[list[str]] = None) -> Clip:
     clip = get_clip(db, user_id, clip_id)
-    if title is not None:
-        clip.title = title.strip()[:100]
-    if description is not None:
-        clip.description = description[:5000]
+    # The words are the Short's, whatever its frame: they go to its other formats too.
+    rows = [clip, *(db.query(Clip).filter(Clip.primary_id == clip.id, Clip.user_id == user_id,
+                                          Clip.deleted_at.is_(None)).all())]
+    tags = None
     if hashtags is not None:
         tags = []
         for t in hashtags[:30]:
             t = "".join(ch for ch in str(t) if ch.isalnum() or ch in "_#")[:60]
             if t:
                 tags.append(t if t.startswith("#") else f"#{t}")
-        clip.hashtags = list(dict.fromkeys(tags))
+        tags = list(dict.fromkeys(tags))
+    for row in rows:
+        if title is not None:
+            row.title = title.strip()[:100]
+        if description is not None:
+            row.description = description[:5000]
+        if tags is not None:
+            row.hashtags = list(tags)
     db.commit()
     return clip
 
@@ -420,10 +486,14 @@ def delete_clip(db: Session, user_id: str, clip_id: str) -> None:
     from . import editor
 
     clip = get_clip(db, user_id, clip_id)
-    editor.purge_clip_files(clip, db)
-    storage.remove_file(clip.path)
-    storage.remove_file(clip.thumbnail_path)
-    clip.deleted_at = utcnow()
+    # Discarding a clip discards it in every frame; discarding one other frame leaves the clip.
+    others = (db.query(Clip).filter(Clip.primary_id == clip.id, Clip.user_id == user_id, Clip.deleted_at.is_(None))
+              .all())
+    for row in [clip, *others]:
+        editor.purge_clip_files(row, db)
+        storage.remove_file(row.path)
+        storage.remove_file(row.thumbnail_path)
+        row.deleted_at = utcnow()
     db.commit()
 
 

@@ -94,6 +94,10 @@ def logo_wanted(manifest: dict, spec: dict) -> bool:
 
 
 def _bundle(clip: Clip) -> tuple[Path, dict]:
+    # The editor's preview is drawn for the 9:16 frame. The engine re-renders any frame, but an editor that shows a
+    # square clip as a tall one would place every overlay wrong, so other frames are not offered until it can.
+    if (clip.aspect or "9:16") != "9:16":
+        raise ApiError(409, "not_editable", "Only 9:16 clips can be edited for now.")
     path = storage.resolve(clip.manifest_path)
     if path is None or not path.is_file():
         raise ApiError(409, "not_editable", "This clip can't be edited (it was made before editing existed).")

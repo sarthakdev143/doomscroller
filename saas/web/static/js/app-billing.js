@@ -1,6 +1,6 @@
 // /app/billing: balance, plan and subscription, buy buttons from the catalog, promo code, the ledger.
 import { api, busy, dateTime, el, fail, plural } from "./api.js";
-import { freeLine, me } from "./app-shell.js";
+import { balanceParts, me } from "./app-shell.js";
 import { toast } from "./site.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -51,6 +51,21 @@ function perMinute(pack) {
   }
 }
 
+/**
+ * The catalog's words for an offer, less what its row already says: its minutes (the row's name or the line before),
+ * "Best value" (the tag), "Never expires" (said once for every pack above the list). A sentence that only opens with
+ * the minutes keeps the rest ("3,000 source minutes a month for small teams." -> "For small teams.").
+ */
+function extraNote(description, { best = false } = {}) {
+  const said = [/^[\d,.]+\s+(source\s+)?minutes(\s+a\s+month)?\.?$/i, /^never expires\.?$/i];
+  if (best) said.push(/^best value\.?$/i);
+  // sentences by match, not a lookbehind split: Safari before 16.4 cannot parse (?<=...), and the whole module would fail
+  return (String(description || "").match(/(?:[^.]|\.(?=\S))+(?:\.|$)/g) || []).map((s) => s.trim())
+    .filter((s) => s && !said.some((re) => re.test(s)))
+    .map((s) => s.replace(/^[\d,.]+\s+(source\s+)?minutes\s+a\s+month\s+(\S)/i, (_, _src, c) => c.toUpperCase()))
+    .join(" ");
+}
+
 function renderCatalog() {
   const packs = $("[data-packs]");
   const plans = $("[data-plans]");
@@ -60,11 +75,12 @@ function renderCatalog() {
   const rates = (catalog.packs || []).map((p) => Number(p.per_credit_minor)).filter(Number.isFinite);
   const lowest = rates.length > 1 ? Math.min(...rates) : NaN;
   (catalog.packs || []).forEach((p) => {
+    const best = Number(p.per_credit_minor) === lowest && rates.filter((r) => r === lowest).length === 1;
     packs.append(offer({
-      best: Number(p.per_credit_minor) === lowest && rates.filter((r) => r === lowest).length === 1,
+      best,
       name: p.credits ? plural(p.credits, "minute", "minutes") : p.name,
       price: el("p", { class: "price__amount" }, p.price?.display || ""),
-      note: [perMinute(p), p.description].filter(Boolean).join(". "),
+      note: [perMinute(p), extraNote(p.description, { best })].filter(Boolean).join(". "),
       button: "Buy",
       track: `billing-buy-${p.slug}`,
       onBuy: (btn) => checkout(btn, "pack", p.slug),
@@ -92,7 +108,7 @@ function renderCatalog() {
       plans.append(offer({
         name: p.name,
         price: el("p", { class: "price__amount" }, price.display, el("small", { text: per === "year" ? "a year" : "a month" })),
-        note: `${plural(p.monthly_credits, "minute", "minutes")} every month. ${p.description || ""}`.trim(),
+        note: `${plural(p.monthly_credits, "minute", "minutes")} every month. ${extraNote(p.description)}`.trim(),
         button: "Subscribe",
         current,
         track: `billing-subscribe-${p.slug}`,
@@ -106,17 +122,32 @@ function renderCatalog() {
 
   const note = $("[data-pay-note]");
   if (catalog.provider === "bmc" && account) {
-    note.textContent = `You pay on our payment page. Use ${account.email} there, so the payment reaches this account.`;
+    note.textContent = `Use ${account.email} at checkout, so the minutes land in this account.`;
     note.hidden = false;
   }
 }
 
+/** "from up to 2 min of video" -> "From up to 2 min of video." */
+function sentence(s) {
+  return s ? `${s[0].toUpperCase()}${s.slice(1)}.` : "";
+}
+
+/** The headline and the line under it: the balance said once (balanceParts), then how the account pays. */
+function renderBalance() {
+  if (!account) return;
+  const b = balanceParts(account);
+  const freeOnly = b.unit.startsWith("free");
+  $("[data-bill-balance]").textContent = freeOnly ? b.short : plural(b.figure, "minute", "minutes");
+  $("[data-bill-free]").textContent = sentence(b.note);
+}
+
 function renderPlan() {
-  $("[data-bill-plan]").textContent = `${account?.plan?.name || "Free"} plan.`;
+  const freeOnly = account ? balanceParts(account).unit.startsWith("free") : false;
+  $("[data-bill-plan]").textContent = subscription ? `${account?.plan?.name || "Your"} plan.` : "";
   const subLine = $("[data-bill-sub]");
   const cancel = $("[data-bill-cancel]");
   if (!subscription) {
-    subLine.textContent = "You pay as you go.";
+    subLine.textContent = freeOnly ? "" : "Pay as you go.";
     cancel.hidden = true;
     return;
   }
@@ -157,7 +188,9 @@ $("[data-promo-form]").addEventListener("submit", async (e) => {
       form.reset();
       if (res.credits_granted) {
         toast(`${plural(res.credits_granted, "minute", "minutes")} added.`);
-        $("[data-bill-balance]").textContent = plural(res.balance ?? (account.balance + res.credits_granted), "minute", "minutes");
+        account.balance = res.balance ?? (account.balance + res.credits_granted);
+        renderBalance();
+        renderPlan();
         cursor = null;
         loadLedger(true);
       } else if (res.percent_off) {
@@ -174,6 +207,15 @@ function signed(n) {
   return v > 0 ? `+${v}` : String(v);
 }
 
+/** A ledger row's note in the app's words (minutes: one credit is one minute), or "" when it only repeats the
+ *  row's label ("Job finished" under "Job finished", "Reserved for a clip job" under "Set aside for a job"). */
+function ledgerNote(note, label) {
+  const text = String(note || "").replace(/\bcredits\b/gi, "minutes").replace(/\bcredit\b/gi, "minute");
+  const bare = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+  if (!text || bare(text) === bare(label) || /^reserved for a (clip )?job$/i.test(text)) return "";
+  return text;
+}
+
 async function loadLedger(reset = false) {
   const body = $("[data-ledger]");
   const query = new URLSearchParams({ limit: "25" });
@@ -185,9 +227,12 @@ async function loadLedger(reset = false) {
       body.append(el("tr", {}, el("td", { colspan: "5", class: "muted", text: "Nothing yet. Purchases, jobs and returns show up here." })));
     }
     res.entries.forEach((e) => {
-      const what = el("td", { class: "t-what" }, KIND[e.kind] || e.kind.replace(/_/g, " "));
-      if (e.note) what.append(el("span", { class: "table__note", text: e.note }));
-      if (e.job_id) what.append(" ", el("a", { href: `/app/jobs/${encodeURIComponent(e.job_id)}`, "data-track": "billing-ledger-job", class: "small", text: "Job" }));
+      const label = KIND[e.kind] || e.kind.replace(/_/g, " ");
+      const what = el("td", { class: "t-what" }, label);
+      const note = ledgerNote(e.note, label);
+      if (note) what.append(el("span", { class: "table__note", text: note }));
+      // the job link on a line of its own, whether or not a note sits above it ("Set aside for a job Job" otherwise)
+      if (e.job_id) what.append(el("span", { class: "table__note" }, el("a", { href: `/app/jobs/${encodeURIComponent(e.job_id)}`, "data-track": "billing-ledger-job", class: "small", text: "Job" })));
       const free = [e.free_shorts ? `${signed(e.free_shorts)} Shorts` : "", e.free_minutes ? `${signed(e.free_minutes)} min` : ""].filter(Boolean).join(" · ");
       body.append(el("tr", {},
         el("td", { class: "t-when", text: dateTime(e.created_at) }), what,
@@ -214,11 +259,7 @@ Promise.all([
   account = acct;
   catalog = cat;
   subscription = sub.subscription;
-  if (account) {
-    $("[data-bill-balance]").textContent = plural(account.balance, "minute", "minutes");
-    const free = freeLine(account);
-    $("[data-bill-free]").textContent = free && free !== "Free tier used" ? `${free}.` : "";
-  }
+  renderBalance();
   renderPlan();
   renderCatalog();
 });

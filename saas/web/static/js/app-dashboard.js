@@ -2,7 +2,7 @@
 // the three this product cut from a MrBeast video) whose front one plays and lights the page; then what is being
 // cut right now, more Shorts, and every job with its source's picture.
 import { ago, api, clock, el, minutes, plural, statusBadge } from "./api.js";
-import { balanceText, freeGrant, freeLeft, me } from "./app-shell.js";
+import { balanceParts, me } from "./app-shell.js";
 import { deck, sampleShorts } from "./app-deck.js";
 import { reel } from "./app-reel.js";
 import { followView } from "./app-media.js";
@@ -17,40 +17,24 @@ let deckFor = "";
 let deckNow = null;
 let unfollow = () => {};
 
-/** The big figure and its label: paid minutes, or the free Shorts while there are no paid minutes yet. */
+/** The balance, said once (balanceParts): the big figure, its label, the one line that goes with it, and the plan
+ *  only when there is one to name. */
 function showBalance(account) {
+  if (!account) return;
+  const b = balanceParts(account);
   const figure = $("[data-stat-balance]");
-  const label = figure.nextElementSibling;
-  if (Number(account.balance) <= 0 && freeLeft(account)) {
-    figure.textContent = String(account.free.shorts);
-    label.textContent = "free Shorts left";
-    figure.removeAttribute("aria-label");
-  } else {
-    figure.textContent = (Number(account.balance) || 0).toLocaleString();
-    label.textContent = "min left";
-    figure.setAttribute("aria-label", balanceText(account.balance));
-  }
+  figure.textContent = b.figure.toLocaleString();
+  figure.nextElementSibling.textContent = b.unit;
+  const note = $("[data-free-note]");
+  note.textContent = b.note;
+  note.hidden = !b.note;
+  const plan = account.plan && account.plan.slug !== "free" ? `${account.plan.name} plan` : "";
+  const planBox = $("[data-stat-plan]");
+  planBox.textContent = plan;
+  planBox.hidden = !plan;
 }
 
-me.then((account) => {
-  if (!account) return;
-  showBalance(account);
-  $("[data-stat-plan]").textContent = `${account.plan?.name || "Free"} plan`;
-  const grant = freeGrant();
-  const free = account.free || { minutes: 0, shorts: 0 };
-  const note = $("[data-free-note]");
-  const teach = $("[data-teach-free]");
-  if (!account.email_verified) {
-    note.textContent = "Free tier unlocks when you confirm your email.";
-  } else if (!account.free_credits_granted) {
-    note.textContent = "";
-  } else if (!freeLeft(account)) {
-    note.textContent = "Free tier used. Paid minutes from here.";
-  } else {
-    note.textContent = `Free: ${free.shorts} of ${grant.shorts} Shorts, ${free.minutes} of ${grant.minutes} min`;
-    if (teach) teach.textContent = `Your first ${grant.shorts} Shorts or ${grant.minutes} minutes are free.`;
-  }
-});
+me.then(showBalance);
 
 /** The line and its kicker: what the account has, in the plainest words. */
 function writeLine() {
@@ -222,7 +206,9 @@ async function loadJobs() {
 
 async function loadShelf() {
   try {
-    const { clips } = await api("/api/clips?limit=10");
+    const listed = (await api("/api/clips?limit=10")).clips;
+    // One card per clip: another format of a clip (primary_id) is reached from the clip's job page.
+    const clips = listed.filter((c) => !c.primary_id || !listed.some((p) => p.id === c.primary_id));
     state.clips = clips;
     const shelf = $("[data-shelf]");
     shelf.textContent = "";

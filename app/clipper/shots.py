@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
 from app.config import settings
 
 from . import ai
+from . import canvas
 from .broll import Candidate
 
 log = logging.getLogger(__name__)
@@ -99,18 +100,35 @@ def _as_rendered(image: np.ndarray) -> np.ndarray:
     if rgb is None:
         return np.zeros((1, 1, 3), dtype=np.uint8)
     height, width = rgb.shape[:2]
-    across, down = (16, 9) if settings.clip_layout == "framed" else (9, 16)
+    across, down = canvas.current().cutaway_shape(settings.clip_layout, _source_ratio())
     keep_width = max(1, min(width, height * across // down))
     keep_height = max(1, min(height, width * down // across))
     left, top = (width - keep_width) // 2, (height - keep_height) // 2
     return rgb[top:top + keep_height, left:left + keep_width]
 
 
+def _source_ratio() -> float:
+    return float(getattr(settings, "clip_source_ratio", 0.0) or 0.0)
+
+
+def _frame_word() -> str:
+    """What the finished video is, in the judge's words."""
+    return {"9:16": "vertical", "1:1": "square", "4:5": "portrait", "16:9": "landscape"}[canvas.current().aspect]
+
+
 def _tile() -> tuple[int, int, int]:
-    """Tile width, height and columns for the current layout."""
-    if settings.clip_layout == "framed":
+    """Tile width, height and columns for the shape a shot has on screen (canvas and layout)."""
+    across, down = canvas.current().cutaway_shape(settings.clip_layout, _source_ratio())
+    if (across, down) == (16, 9):
         return (*_FRAMED_TILE, _FRAMED_COLUMNS)
-    return (*_FILL_TILE, _FILL_COLUMNS)
+    if (across, down) == (9, 16):
+        return (*_FILL_TILE, _FILL_COLUMNS)
+    # A square or 4:5 canvas: the long side stays 480, so the judge sees each shot as large as the others.
+    if across >= down:
+        width, height = 480, max(2, round(480 * down / across))
+    else:
+        width, height = max(2, round(480 * across / down)), 480
+    return width, height, 2 if width > 400 else 3
 
 
 def _write_sheet(images: Sequence[np.ndarray], path: str) -> bool:
@@ -142,7 +160,7 @@ def _prompt(spoken: str, count: int, subject: str = "") -> str:
     clean_spoken = _CTRL_CHARS_RE.sub(" ", str(spoken or "")).strip()
     clean_subject = _CTRL_CHARS_RE.sub(" ", str(subject or "")).strip()[:MAX_SEARCH_CHARS]
     about = f'\nThe shot has to show: "{clean_subject}".\n' if clean_subject else ""
-    return f"""The attached image shows {count} stock video shots, numbered in their top-left corners and cropped exactly as they would appear in a vertical video.
+    return f"""The attached image shows {count} stock video shots, numbered in their top-left corners and cropped exactly as they would appear in a {_frame_word()} video.
 
 One of them may replace the speaker for a couple of seconds while they say:
 "{clean_spoken[:_MAX_SPOKEN_CHARS]}"

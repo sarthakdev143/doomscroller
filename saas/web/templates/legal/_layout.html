@@ -41,7 +41,7 @@
   <div class="ld-frame legal__grid">
     <aside class="legal__rail" aria-label="Legal pages">
       <p class="legal__label">Legal</p>
-      <ul class="legal__pages{% if from_end %} legal__pages--end{% endif %}" role="list">
+      <ul class="legal__pages{% if from_end %} legal__pages--end{% endif %}" role="list" data-hscroll>
         {% for slug, (title, _desc) in legal_pages.items() %}
         <li><a href="/{{ slug }}" data-track="legal-nav-{{ slug }}"{% if slug == legal_slug %} aria-current="page"{% endif %}>{{ title }}</a></li>
         {% endfor %}

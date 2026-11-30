@@ -54,7 +54,9 @@ class ClipPatch(BaseModel):
 
 def _download_name(clip: Clip) -> str:
     base = re.sub(r"[^A-Za-z0-9 _-]+", "", clip.title or "").strip().replace(" ", "_")[:60] or "clip"
-    return f"{base}_{clip.idx + 1}.mp4"
+    # Every format of a clip shares its number, so a frame other than 9:16 says which it is ("..._1_1x1.mp4").
+    frame = f"_{clip.aspect.replace(':', 'x')}" if clip.aspect and clip.aspect != "9:16" else ""
+    return f"{base}_{clip.idx + 1}{frame}.mp4"
 
 
 async def serve_package_zip(clip: Clip, tz: Optional[str]) -> FileResponse:

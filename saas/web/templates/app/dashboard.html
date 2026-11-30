@@ -7,7 +7,7 @@
   {% if verified_now %}
   <p class="notice notice--ok notice--wide">Email confirmed. Your free Shorts are ready: paste a link to start.</p>
   {% elif welcome_now %}
-  <p class="notice notice--ok notice--wide" data-welcome>{% if welcome_credits %}Welcome to {{ brand_name }}. Your free {{ free_grant.shorts }} Shorts or {{ free_grant.minutes }} minutes are ready.{% else %}Welcome to {{ brand_name }}.{% endif %}</p>
+  <p class="notice notice--ok notice--wide" data-welcome>{% if welcome_credits %}Welcome to {{ brand_name }}. Your {{ free_grant.shorts }} free Shorts are ready.{% else %}Welcome to {{ brand_name }}.{% endif %}</p>
   {% endif %}
 
   {# The hero: what the account has, said once, beside the deck of Shorts (the account's latest three, or on a new
@@ -26,7 +26,7 @@
           <input class="input input--line" id="dash-url" name="url" type="url" inputmode="url" autocomplete="off" placeholder="Paste a link to a long video" maxlength="2000" required>
           <button class="btn btn--accent btn--lg" type="submit" data-track="dash-empty-new">Check it</button>
         </form>
-        <p class="start__or">Or <a href="/app/new#upload" data-track="dash-empty-upload">upload a file</a>. <span data-teach-free></span></p>
+        <p class="start__or">Or <a href="/app/new#upload" data-track="dash-empty-upload">upload a file</a>.</p>
       </div>
 
       {# The front Short of an account's own deck: its title and what to do with it. #}
@@ -40,10 +40,11 @@
         </div>
       </div>
 
+      {# The balance, said once (app-shell.js balanceParts): the figure and its label, one line, Buy minutes. #}
       <div class="balance" data-dash-stats>
-        <p class="balance__num"><span class="tabular" data-stat-balance><span class="skeleton skeleton--title"></span></span><small>min left</small></p>
+        <p class="balance__num"><span class="tabular" data-stat-balance><span class="skeleton skeleton--title"></span></span><small></small></p>
         <p class="balance__free" data-free-note>&nbsp;</p>
-        <p class="balance__links"><span data-stat-plan></span><a href="/app/billing" data-track="dash-billing">Buy minutes</a></p>
+        <p class="balance__links"><span data-stat-plan hidden></span><a href="/app/billing" data-track="dash-billing">Buy minutes</a></p>
       </div>
     </div>
 

@@ -47,7 +47,8 @@ _RULE = (f"a job costs max(source minutes, {_N} x finished minutes), each rounde
          else "a job costs its source minutes, rounded up")
 INSTRUCTIONS = (
     "Turns a long video (a YouTube/Vimeo/Twitch/etc. link the user has rights to) into finished vertical "
-    "Shorts (1080x1920) with captions, framing, B-roll, sound effects and AI titles. Billing is in credits: "
+    "Shorts (1080x1920, or 1:1, 4:5 and 16:9 too) with captions, framing, B-roll, sound effects and AI titles. "
+    "Billing is in credits: "
     f"{_RULE}. Typical flow: get_balance -> estimate_video(url) "
     "-> create_clips(url) -> poll get_job(job_id) every 30-60 s until status is done/failed/canceled -> "
     "get_clip_links(clip_id) for download URLs. clips is a number of Shorts or \"auto\" (as many as the video "
@@ -111,7 +112,10 @@ def _job_summary(db, job, *, clips: bool) -> dict:
                               "created_at", "finished_at", "error")}
     out["source"] = {"title": v["source"]["title"], "duration_s": v["source"]["duration_s"], "url": v["source"]["url"]}
     if clips:
-        out["clips"] = [{k: c[k] for k in ("id", "title", "duration_s", "score", "hashtags", "download_url")}
+        out["clips"] = [{**{k: c[k] for k in ("id", "title", "duration_s", "score", "score_reason", "hashtags",
+                                              "download_url", "aspect")},
+                         "formats": [{"aspect": f["aspect"], "clip_id": f["clip_id"], "download_url": f["download_url"]}
+                                     for f in c.get("formats", [])]}
                         for c in v.get("clips", [])]
     return out
 
@@ -171,16 +175,26 @@ def build_server() -> MCPServer:
         clips: Annotated[service.ClipCount, Field(description='How many Shorts to cut: a number, or "auto" for as many '
                                                              'as the video holds.')] = 3,
         language: Annotated[Literal["auto", "en", "hi"], Field(description="Spoken language; auto-detect by default.")] = "auto",
-        layout: Annotated[Literal["framed", "fill"], Field(description="framed: whole frame over a blurred backdrop; fill: crop to fill 9:16.")] = "framed",
+        layout: Annotated[Literal["framed", "fill"], Field(description="framed: whole frame over a blurred backdrop; fill: crop to fill the frame.")] = "framed",
         captions: Annotated[bool, Field(description="Burn in word-by-word captions.")] = True,
         broll: Annotated[bool, Field(description="Add stock B-roll cutaways.")] = True,
         memes: Annotated[bool, Field(description="Add reaction meme overlays on punchlines.")] = True,
         sfx: Annotated[bool, Field(description="Add sound effects on cuts and emphasis.")] = True,
         music: Annotated[bool, Field(description="Add a background music bed.")] = False,
         max_clip_seconds: Annotated[int, Field(ge=15, le=90, description="Longest clip length in seconds.")] = 60,
+        prompt: Annotated[Optional[str], Field(
+            description="What the clips should be about, e.g. 'the part about pricing', 'funny moments', 'every time "
+                        "they mention Tesla'. Only matching moments are returned (maybe fewer than clips); if nothing "
+                        "matches the job fails with error no_match and the credits come back. Omit for the best picks.",
+            max_length=200)] = None,
+        aspect: Annotated[list[Literal["9:16", "1:1", "4:5", "16:9"]], Field(
+            description="Frames to render each clip in, first one first: 9:16 (Shorts, Reels, TikTok), 1:1 or 4:5 "
+                        "(Instagram, Facebook, LinkedIn feeds), 16:9 (YouTube, X, LinkedIn). Each clip in get_job lists "
+                        "its formats.", min_length=1, max_length=4)] = ["9:16"],
     ) -> str:
         options = {"clips": clips, "language": language, "layout": layout, "captions": captions, "broll": broll,
-                   "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds}
+                   "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds,
+                   "prompt": prompt, "aspect": list(aspect)}
 
         def fn(db, user, key):
             _user_limit(user, "job_create", 30, 3600)
@@ -221,7 +235,8 @@ def build_server() -> MCPServer:
             rows = service.list_clips(db, user.id, job_id=job_id, limit=limit)
             return {"clips": [{k: v for k, v in service.clip_view(c, signed=True).items()
                                if k in ("id", "job_id", "title", "description", "hashtags", "duration_s", "score",
-                                        "download_url", "thumbnail_url")} for c in rows]}
+                                        "score_reason", "aspect", "primary_id", "download_url", "thumbnail_url")}
+                              for c in rows]}
         return await _call(ctx, ("clips:read",), fn)
 
     @server.tool(description="Fresh short-lived signed URLs (video for streaming, download as an attachment, "

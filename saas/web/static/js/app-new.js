@@ -6,7 +6,7 @@
 // what one Short needs (the video's length, for one of three minutes or more) and sets each further Short's cost aside
 // as it is made, so the page shows from-to and how many Shorts the balance pays for.
 import { ApiError, api, busy, clock, el, messageFor, minutes, plural } from "./api.js";
-import { me } from "./app-shell.js";
+import { balanceParts, me } from "./app-shell.js";
 import { createUpload, formatBytes, formatEta, formatRate } from "./chunked-upload.js";
 import { csrfHeaders } from "./site.js";
 import { sampleShorts } from "./app-deck.js";
@@ -108,8 +108,34 @@ function options() {
   };
   out.logo = Boolean(state.brand.logo) && f.logo.checked;
   out.custom_memes = state.brand.memes.length > 0 && f.custom_memes.checked;
+  const prompt = f.prompt.value.replace(/\s+/g, " ").trim();
+  if (prompt) out.prompt = prompt;
+  out.aspect = chosenFormats();
   return out;
 }
+
+/* ---- prompt and formats ------------------------------------------------------------------------ */
+
+/** The formats ticked, in the order shown (the first is each clip's own); never none. */
+function chosenFormats() {
+  const picked = [...form.querySelectorAll('input[name="aspect"]:checked')].map((input) => input.value);
+  return picked.length ? picked : ["9:16"];
+}
+
+form.querySelectorAll('input[name="aspect"]').forEach((input) => {
+  input.addEventListener("change", () => {
+    if (!form.querySelector('input[name="aspect"]:checked')) input.checked = true; // one format at least
+    const sum = form.querySelector("[data-sum-formats]");
+    if (sum) sum.textContent = chosenFormats().join(" · ");
+  });
+});
+
+form.querySelectorAll("[data-prompt-ideas] button").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    form.elements.prompt.value = chip.textContent.trim();
+    form.elements.prompt.focus();
+  });
+});
 
 /** A range's filled share, for the hairline it draws. */
 function paintRange(input) {
@@ -644,7 +670,8 @@ function summarise() {
   const account = state.account;
   shortBox.hidden = true;
   shortBox.textContent = "";
-  if (account) $("[data-sum-balance]").textContent = minutes(account.balance);
+  // One balance statement everywhere (app-shell.js balanceParts): a free account reads "10 free Shorts", not "0 min".
+  if (account) $("[data-sum-balance]").textContent = balanceParts(account).short;
 
   if (state.mode === "batch") {
     const ready = state.batch.filter((b) => !b.error && !b.sent && b.credits !== undefined);
