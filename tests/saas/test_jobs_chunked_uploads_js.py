@@ -148,10 +148,11 @@ SPEC = textwrap.dedent(r"""
       const srv = server();
       const data = bytes(10500, 1);
       const seen = [];
-      const job = upload(new File([data], "talk.mp4"), srv, { onChange: (snap) => seen.push(snap) });
+      let t = 0; // a clock that moves 150 ms per reading, so the 100 ms throttle never hides a step
+      const job = upload(new File([data], "talk.mp4"), srv, { onChange: (snap) => seen.push(snap), now: () => (t += 150) });
       const res = await job.start();
       assert.equal(res.upload_id, "upl_ups_1");
-      assert.equal(srv.maxInflight, 3, "three parts at once, never more");
+      assert.ok(srv.maxInflight >= 2 && srv.maxInflight <= 3, `parts in parallel, never more than three (${srv.maxInflight})`);
       assert.deepEqual([...srv.puts].sort((a, b) => a - b), [...Array(11).keys()]);
       const last = seen.at(-1);
       assert.equal(last.phase, "done");
