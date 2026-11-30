@@ -7,7 +7,7 @@
 
 import { Loader } from "./loader.js?v=f211a0031b";
 import { Stage } from "./stage.js?v=eb1c996699";
-import { Story } from "./story.js?v=3cd029dd70";
+import { Story } from "./story.js?v=0f2f651ddf";
 import { Scenes } from "./scenes.js?v=e3bd5c7e26";
 import { Scroller } from "./scroll.js?v=1defb7a2ca";
 import { Join } from "./join.js?v=729860259d";
@@ -22,6 +22,10 @@ const params = new URLSearchParams(window.location.search);
 const capture = params.has("capture");
 const hover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// The live page (d.html's d_plus) paints its first screen itself: scene 1's still, line 1 and the way in, where the film
+// puts them. The loader counts over that screen instead of covering it, and at the cut the film fades in behind it.
+const first = document.body.classList.contains("d-first");
+const REVEAL_MS = 700;
 
 const probe = { mode: null, phase: null, error: null, marks: {}, bytes: { critical: 0, all: 0, light: 0 } };
 window.__d = probe;
@@ -49,6 +53,7 @@ const join = new Join(document.querySelector("#join"));
 function toStill(reason) {
   probe.mode = "still";
   probe.reason = reason;
+  probe.phase = null;
   root.dataset.d = "still";
   delete root.dataset.dPhase;
   if (loaderEl) loaderEl.hidden = true;
@@ -58,6 +63,7 @@ function toStill(reason) {
   // was already running, its scenes go calm rather than a second set binding the same controls
   probe.story?.calm();
   probe.story = null;
+  for (const el of document.querySelectorAll(".d-still")) el.style.opacity = ""; // a fade the film had begun
   let scenes = probe.scenes;
   if (scenes) scenes.calm();
   else scenes = new Scenes({ probe, filmMode: false, capture, reduce: reduce.matches });
@@ -117,6 +123,12 @@ async function boot() {
   if (!storyEl || !loaderEl || !canvas || !stageEl) return;
   if (reduce.matches) return toStill("reduced-motion");
   if (!webgl2() || !("createImageBitmap" in window) || !window.fetch) return toStill("no-webgl2");
+  // someone already reading the first screen's page (it was up before this script) keeps it: the film would take
+  // them back to the top. A reload or a step back restores its own position, and gets the film as before.
+  const nav = performance.getEntriesByType?.("navigation")?.[0];
+  if (first && window.scrollY > 4 && !(nav && (nav.type === "reload" || nav.type === "back_forward"))) {
+    return toStill("reading");
+  }
   probe.mode = "film";
   root.dataset.d = "film";
   root.dataset.dPhase = "load";
@@ -130,6 +142,15 @@ async function boot() {
   const giveUp = setTimeout(() => {
     if (probe.phase === "load") toStill("timeout");
   }, 25000);
+  if (first) {
+    // the way in is live from the first paint; a jump to the form before the film is ready goes to the calm page
+    // (main.js's own cut to the form only exists once the film runs), where the browser's own jump lands on it
+    for (const a of document.querySelectorAll('a[data-d-cta][href="#join"]')) {
+      a.addEventListener("click", () => {
+        if (probe.phase === "load") toStill("way-in");
+      });
+    }
+  }
 
   const loader = new Loader(loaderEl);
   let loaderRaf = 0;
@@ -164,7 +185,9 @@ async function boot() {
   await stage.critical;
   loader.set(1);
   mark("critical-loaded");
-  stage.post({ head: 1, dir: 1, pointer: [0.5, 0.5, 0], dim: 1, quality: 0, light: hover });
+  // the first frame drawn is the one the film starts on: the intro's dark first frame, or, behind a first screen that
+  // is already up, the frame the scroll gives at the top (the still's own rest)
+  stage.post({ head: first ? manifest.beats.s1[0] : 1, dir: 1, pointer: [0.5, 0.5, 0], dim: 1, quality: 0, light: hover });
   await Promise.race([stage.first, new Promise((r) => setTimeout(r, 6000))]);
   mark("first-frame");
   if (document.fonts?.ready) await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
@@ -194,6 +217,7 @@ async function boot() {
     cta: storyEl.querySelector("[data-d-cta]"),
     cue: storyEl.querySelector("[data-d-cue]"),
     hover,
+    first,
   });
   story.bind(stage);
   probe.story = story;
@@ -203,6 +227,21 @@ async function boot() {
   const scroller = new Scroller({ smooth: !capture });
   probe.scroller = scroller;
   const veil = bindCtas(scroller, scenes);
+
+  // the first screen's still fades out over the film, which is drawn lit behind it, on the page's own clock
+  const still = first ? storyEl.querySelector(".d-scene--1 .d-still") : null;
+  let revealFrom = null;
+  const reveal = (now) => {
+    if (!still || revealFrom === null) return;
+    const k = clamp((now - revealFrom) / REVEAL_MS, 0, 1);
+    still.style.opacity = (1 - k * k * (3 - 2 * k)).toFixed(3);
+    if (k >= 1) {
+      revealFrom = null;
+      root.dataset.dLit = "";
+      still.style.opacity = "";
+      mark("lit");
+    }
+  };
 
   // layout: measured when it changes (a resize, the page's height, fonts), at the start of a frame, never mid-frame
   let dirty = true;
@@ -298,6 +337,7 @@ async function boot() {
       stage.post({ ...story.filmState(), dim: scenes.dim, quality, light: hover && quality < 1 });
       stage.tick();
       veil(now);
+      reveal(now);
       const td = performance.now();
       if (td - t0 > 16 && perf.slow.length < 40) {
         perf.slow.push({ at: Math.round(t0), y: Math.round(y), pre: Math.round(ta - t0), scenes: Math.round(tb - ta),
@@ -315,7 +355,12 @@ async function boot() {
   // the cut: the loader goes and the film is there, in the same frame
   requestAnimationFrame((now) => {
     layout();
-    story.startIntro(now, window.scrollY);
+    if (first) {
+      story.input(now);
+      revealFrom = now;
+    } else {
+      story.startIntro(now, window.scrollY);
+    }
     loader.cut();
     root.dataset.dPhase = "film";
     probe.phase = "film";
