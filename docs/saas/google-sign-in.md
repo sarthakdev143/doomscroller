@@ -1,6 +1,6 @@
 # Google sign-in: setup checklist
 
-The SaaS app (`saas.main:app`) signs people in with Google only, and sends no email. How it works and what each
+The SaaS app (`saas.main:app`) signs people in with Google only. It emails invites only when SMTP is set (section 4). How it works and what each
 route does is in CONTRACT.md under "Google-only sign-in". This page covers what the owner sets up once.
 
 We ask Google for three scopes: `openid`, `email` and `profile`. All three are non-sensitive, so:
@@ -57,8 +57,8 @@ Use a project of its own, separate from the YouTube projects in `channels.json`.
 SAAS_GOOGLE_CLIENT_ID=<client id>.apps.googleusercontent.com
 SAAS_GOOGLE_CLIENT_SECRET=<client secret>
 SAAS_PUBLIC_URL=https://doomscroller-app.pages.dev   # exactly the origin of a registered redirect URI
-# SAAS_AUTH_GOOGLE_ONLY=        # unset/auto: on, because Google is set and SMTP isn't. true/false to force it.
-# SAAS_SMTP_HOST=               # leave empty: Google-only mode sends no email at all
+SAAS_AUTH_GOOGLE_ONLY=true      # force it: with SMTP set, auto would turn password sign-in back on
+# SAAS_SMTP_HOST=               # empty: no email at all; set (section 4): invites go by email
 SAAS_ADMIN_EMAILS=you@gmail.com # optional: this Google account becomes an admin and skips the invite gate
 ```
 
@@ -67,7 +67,8 @@ The app sends `SAAS_PUBLIC_URL + /auth/google/callback` as the redirect URI. Goo
 trailing slash.
 
 Check the result with `.venv-saas\Scripts\python.exe scripts\saas_serve.py --check`. It should print
-`sign-in=google-only mail=off`. In prod it refuses to start Google-only without a client ID and secret.
+`sign-in=google-only mail=off` (`mail=on` with SMTP set). In prod it refuses to start Google-only without a client ID
+and secret.
 
 **Why the app has its own origin (2026-11-29).** `doomscroller-studio.pages.dev` is the marketing site (`edge/`).
 It loads Google Analytics and Microsoft Clarity, and a script on the app's origin could act as the signed-in user,
@@ -96,14 +97,21 @@ isn't set up yet, it links to Settings.
 
 `SAAS_ADMIN_EMAILS` does the same as `grant-admin` for any address on the list.
 
-## 4. Inviting people (no email)
+## 4. Inviting people
+
+**By email (with SMTP).** In `.env.saas`: `SAAS_SMTP_HOST=smtp.gmail.com`, `SAAS_SMTP_PORT=587`,
+`SAAS_SMTP_STARTTLS=true`, `SAAS_SMTP_USER` and `SAAS_SMTP_FROM` = the Gmail address, `SAAS_SMTP_PASSWORD` = that
+account's App Password. Check with `saas_manage.py mail-test you@gmail.com`. The admin panel's **Send invites** and
+the auto-invite job then email each person their link.
+
+**Without SMTP.**
 
 - `saas_manage.py invite friend@gmail.com --add` prints the person's link. Without `--add`, they must already be on
   the waitlist.
 - In the admin panel, **Waitlist** → **Create link** (or **Create invite links** for a batch), then **Copy invite
   link** on their row.
 
-Send the link yourself. It opens `/signup?invite=<code>`, which:
+Send the link yourself. Either way it opens `/signup?invite=<code>`, which:
 
 - shows who the invite is for, masked;
 - has one button that goes to `/auth/google/start?invite=<code>`, with Google's chooser pre-selecting that address.

@@ -4,7 +4,7 @@
 because without a mailer no verification, reset or magic link could ever arrive. Everything is read
 live from settings, so a test (or an operator flipping the env and restarting) sees the change.
 
-In Google-only mode the server sends no email at all: `mail_allowed()` is the switch every sender checks.
+`mail_allowed()` is the switch every sender checks. In Google-only mode it is on only when SMTP is configured.
 """
 from __future__ import annotations
 
@@ -31,8 +31,9 @@ def password_auth() -> bool:
 
 
 def mail_allowed() -> bool:
-    """False in Google-only mode: no code path may even try to send mail."""
-    return not google_only()
+    """In Google-only mode, only with SMTP configured: invites and security notices go out, while the sign-in mail
+    (verification, magic links, resets) stays unreachable because its routes are off (owner, 2026-12-01)."""
+    return not google_only() or bool((settings.smtp_host or "").strip())
 
 
 def describe() -> str:

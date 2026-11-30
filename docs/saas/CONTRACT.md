@@ -157,7 +157,8 @@ password = a Google **App Password**. `saas_manage.py mail-test <to>` sends one 
 prints OK or the reason (never the password).
 
 **Google-only sign-in** (`SAAS_AUTH_GOOGLE_ONLY`; `saas/auth/policy.py`; setup in docs/saas/google-sign-in.md).
-The owner's choice: no email is sent at all, so Google is the only way in.
+The owner's choice: Google is the only way in, and no sign-in email exists. With SMTP configured, invites and 2FA
+notices are still emailed (owner, 2026-12-01).
 - **Default.** Unset (or `auto`), it is on when `SAAS_GOOGLE_CLIENT_ID`/`SECRET` are set and `SAAS_SMTP_HOST` is
   empty. `true`/`false` force it. `policy.google_only()` reads settings live, and pages get `google_only` from
   `_base_context`. `saas_serve.py --check` prints `sign-in=...`, and in prod refuses Google-only with no Google client.
@@ -169,7 +170,10 @@ The owner's choice: no email is sent at all, so Google is the only way in.
 - **Pages.** `/login` and `/signup` show Google's own button (`static/vendor/google-signin`, unmodified PNGs) and one
   line saying we keep only name and email. The settings page drops the password panel. The re-auth dialog offers
   Google (or a 2FA code). When the flag is false, the old email/password pages are unchanged.
-- **No mail, anywhere.** `mailer.send`, `mailer.send_test` and `waitlist.emails.send` return before doing anything.
+- **Mail only with SMTP.** `policy.mail_allowed()` is on in this mode only when `SAAS_SMTP_HOST` is set; then invites
+  (single, batch, resend, auto-invite), app-side waitlist confirmations and 2FA notices are emailed, while the
+  verification, magic-link and reset mail stays unreachable (its routes 404). Without SMTP, as below:
+  `mailer.send`, `mailer.send_test` and `waitlist.emails.send` return before doing anything.
   Callers check `policy.mail_allowed()` first, so they never call them. App-side waitlist joins are confirmed at
   once, with no double opt-in, as on the edge. Invites become links: the admin API returns `invite_url`, the batch
   returns `links`, and `resend` returns `"link"`. `invite_sends` stays 0.

@@ -146,7 +146,7 @@ def test_flag_defaults_to_google_only_when_google_is_set_up_and_smtp_is_not(core
     monkeypatch.setattr(core, "smtp_host", "smtp.gmail.com")
     assert not policy.google_only() and policy.mail_allowed()  # a mailer: both ways in
     monkeypatch.setattr(core, "auth_google_only", True)
-    assert policy.google_only() and not policy.mail_allowed()  # explicit wins, and still no mail
+    assert policy.google_only() and policy.mail_allowed()  # explicit wins; the mailer sends invites (owner, 12-01)
     monkeypatch.setattr(core, "auth_google_only", False)
     monkeypatch.setattr(core, "smtp_host", "")
     assert not policy.google_only()
@@ -259,6 +259,25 @@ def test_the_senders_themselves_refuse_in_google_only_mode(gonly, monkeypatch):
     assert not started and not delivered and not mailer.outbox
     ok, detail = mailer.send_test("x@example.com")
     assert ok is False and "Google-only" in detail
+
+
+def test_google_only_with_smtp_emails_invites_and_keeps_password_sign_in_off(client, gonly, saas_db, monkeypatch,
+                                                                           mail_spy):
+    """The owner wants invite emails and still no passwords (2026-12-01): SMTP set, Google-only forced."""
+    from saas.models.waitlist import WaitlistEntry
+    from saas.waitlist import service as wl
+
+    monkeypatch.setattr(gonly, "auth_google_only", True)
+    monkeypatch.setattr(gonly, "smtp_host", "smtp.gmail.com")
+    e = WaitlistEntry(email="a@company.io", email_canonical="a@company.io", status="confirmed", seq=1, rank_key=1,
+                      referral_code="refxa1bc")
+    saas_db.add(e)
+    saas_db.commit()
+    wl.invite(saas_db, e)
+    assert e.invite_sends == 1 and [c[1][0] for c in mail_spy if c[0] == "waitlist.send"] == ["a@company.io"]
+    for path in ("/auth/signup", "/auth/login", "/auth/magic", "/auth/forgot"):
+        r = client.post(path, json={"email": "x@example.com", "password": PASSWORD, **form_fields()})
+        assert r.status_code == 404 and r.json()["error"] == "google_only", path
 
 
 def test_waitlist_join_is_confirmed_without_a_mail(client, gonly, saas_db, monkeypatch, mail_spy):
