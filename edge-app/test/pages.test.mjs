@@ -5,7 +5,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -431,6 +431,53 @@ describe("bodies stream through both hops", () => {
     laptop.handlers.delete("POST /api/uploads");
     assert.equal(result.status, 201);
     assert.equal(result.body.bytes, part1.length + part2.length);
+  });
+
+  test("a chunked upload's part: a PUT streamed through both hops, checksum, length and query intact", async () => {
+    // saas/jobs/chunked.py: a big file goes up as parts, each one PUT under Cloudflare's 100 MB limit.
+    const first = Buffer.alloc(3 * 1024 * 1024, 5);
+    const rest = Buffer.alloc(2 * 1024 * 1024 + 17, 6);
+    const whole = Buffer.concat([first, rest]);
+    const digest = createHash("sha256").update(whole).digest("hex");
+    const path = "/api/uploads/sessions/ups_0123456789abcdef0123456789abcdef/parts/0";
+    let gotFirst;
+    const firstSeen = new Promise((r) => { gotFirst = r; });
+    laptop.handlers.set(`PUT ${path}`, (req, res, record) => {
+      const hash = createHash("sha256");
+      let n = 0;
+      req.on("data", (c) => { hash.update(c); n += c.length; if (n >= first.length) gotFirst(); });
+      req.on("end", () => {
+        record.got = { n, sha: hash.digest("hex") };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ n: 0, sha256: record.got.sha }));
+      });
+    });
+    laptop.requests.length = 0;
+    const result = await withTimeout(new Promise((resolve, reject) => {
+      const req = http.request(`${base}${path}?trace=1`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream", "Content-Length": String(whole.length),
+          "X-Part-SHA256": digest, "X-CSRF-Token": "t", Cookie: "sid=s; csrf=t", "CF-Connecting-IP": "203.0.113.7" },
+      }, (res) => {
+        let body = "";
+        res.on("data", (c) => { body += c; });
+        res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+      });
+      req.on("error", reject);
+      req.write(first);
+      firstSeen.then(() => req.end(rest));
+    }), 15000, "streamed part (a buffering hop deadlocks here)");
+    laptop.handlers.delete(`PUT ${path}`);
+    const r = laptop.requests.at(-1);
+    assert.equal(r.method, "PUT");
+    assert.equal(r.url, `${path}?trace=1`);
+    assert.equal(r.headers["x-part-sha256"], digest);
+    assert.equal(r.headers["x-csrf-token"], "t");
+    assert.equal(r.headers.cookie, "sid=s; csrf=t");
+    assert.deepEqual(r.got, { n: whole.length, sha: digest }, "every byte, unchanged");
+    if (r.headers["content-length"] !== undefined) assert.equal(r.headers["content-length"], String(whole.length));
+    assert.equal(result.status, 200);
+    assert.equal(result.body.sha256, digest);
   });
 
   test("Range passes through for video seeking", async () => {

@@ -507,4 +507,7 @@ def cleanup_retention(db: Session) -> dict:
         up.deleted_at = now
         out["uploads"] += 1
     db.commit()
+    from . import chunked
+
+    out["upload_sessions"] = chunked.cleanup_abandoned(db)  # unfinished chunked uploads nobody came back to
     return out

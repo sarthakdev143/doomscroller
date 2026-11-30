@@ -69,12 +69,22 @@ def in_csrf_scope(path: str) -> bool:
     return path.startswith(_CSRF_SCOPES)
 
 
+_UPLOAD_PART = re.compile(r"^/api(?:/v1)?/uploads/sessions/[^/]+/parts/[^/]+$")
+_UPLOAD_COMPLETE = re.compile(r"^/api(?:/v1)?/uploads/sessions/[^/]+/complete$")
+
+
 def body_cap(path: str) -> int:
     """Max request body in bytes for this path."""
-    if path.startswith("/api/uploads"):
+    if path in ("/api/uploads", "/api/v1/uploads"):
         # The uploads route streams and enforces SAAS_MAX_UPLOAD_MB itself (413 upload_too_large).
         # This is only a backstop above it (multipart overhead + slack), so that route answers first.
         return (settings.max_upload_mb + 64) * 1024 * 1024
+    if _UPLOAD_PART.match(path):
+        # One part of a chunked upload (saas/jobs/chunked.py), a raw body of at most SAAS_UPLOAD_PART_MB: the route
+        # stops it at the part's exact size, this is the backstop.
+        return (max(5, min(95, settings.upload_part_mb)) + 1) * 1024 * 1024
+    if _UPLOAD_COMPLETE.match(path):
+        return 1024 * 1024  # the ordered list of part hashes
     if path == "/api/t/replay":
         return 1024 * 1024
     if path == "/api/t/csp":

@@ -298,7 +298,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   and `request.state.csrf_token`. `events.log(...)` commits the caller's session by default
   (`commit=False` to defer). `risk.assess_signup` also takes optional `honeypot=`, `form_ts=`,
   `turnstile_ok=`; call `risk.record_signup(db, user_id, email, ip, fingerprint)` after creating a user.
-  `/api/uploads` gets a body-cap backstop of `max_upload_mb + 64` MB so the route's own 413 fires first.
+  `/api/uploads` gets a body-cap backstop of `max_upload_mb + 64` MB so the route's own 413 fires first; a chunked
+  upload's part (`PUT .../uploads/sessions/{id}/parts/{n}`, both prefixes) gets `upload_part_mb + 1` MB and its
+  `complete` 1 MB.
   `saas.security.maintenance.run_once()` (retention + Tor list) is not wired to any scheduler yet.
   The waitlist mailer call adapts to the core's `mailer.send(to, subject, paragraphs, button)`.
 
@@ -473,6 +475,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   objects carry `charge_basis`.
 - `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits,
   quote}` (`quote`: the estimate's price fields for the default options).
+  Files over `SAAS_MAX_UPLOAD_MB` go up in parts instead (`/api/uploads/sessions`, see Uploads below); both end
+  in the same Upload.
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
   "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool, memes: bool, sfx: bool, music: bool,
@@ -586,9 +590,57 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `DELETE /api/uploads/{id}` → `{ok}`. An upload is single-use: once its job is final (done, failed or
   canceled) the source file and the job's scratch dir are deleted; unused uploads expire after
   `SAAS_UPLOAD_TTL_HOURS`; clips are kept `SAAS_CLIP_RETENTION_DAYS`.
+- **Chunked, resumable uploads** (`saas/jobs/chunked.py`; tables `upload_sessions`, `upload_parts`). Cloudflare's free
+  plan refuses request bodies over 100 MB, so behind the edge `SAAS_MAX_UPLOAD_MB` is 95 and every bigger file
+  goes up in parts. The new-job page always uploads this way. Same routes under `/api/v1` for API keys (`jobs:write`).
+  - `POST /api/uploads/sessions {name, size, part_size?, duration_s?}` → 201 session `{upload_session_id, name,
+    size_bytes, part_size, part_count, state, received: [{n, size_bytes, sha256}], received_bytes, max_parallel: 3,
+    created_at, expires_at, upload_id, error}`. `part_size` defaults to `SAAS_UPLOAD_PART_MB` (50 MB); a client
+    may ask for 5 MB up to that, at most 10,000 parts. Refused before any byte: 415 `unsupported_type` (extension),
+    413 `upload_too_large` (the plan's `max_upload_mb`, never above `SAAS_MAX_UPLOAD_GB`, default 5 GB), 400
+    `source_too_long` (when `duration_s`, the browser's own reading, is over the plan), 400 `invalid_part_size`,
+    429 `too_many_uploads` (unfinished sessions count with unused uploads against the 10), 413 `upload_quota`
+    (`SAAS_UPLOAD_QUOTA_GB` per user, default 10: unfinished sessions at their full size plus upload files still
+    on disk), 507 `storage_full` (the data disk would drop under `SAAS_UPLOAD_DISK_RESERVE_GB`, default 5, counting
+    what every unfinished upload still owes). Session starts share the 20-an-hour `upload` bucket with
+    `POST /api/uploads`. Starting the same file again (same name and size) while its session has no part yet
+    returns that session, with the new `part_size`; such an empty session lives 2 hours, the first part gives it
+    the full TTL.
+  - `PUT /api/uploads/sessions/{id}/parts/{n}`, raw body (`application/octet-stream`), header
+    `X-Part-SHA256: <hex sha256 of the part>` → `{upload_session_id, n, size_bytes, sha256, duplicate,
+    received_count, part_count}`. `n` runs from 0; every part is exactly `part_size` bytes but the last. Any order,
+    up to 4 at once per user (429 `too_many_parts`, `Retry-After`; 503 `busy` past 24 for the whole server); parts
+    have their own bucket (3,000 an hour per user). Streamed to a temp file while hashed, cut off past its size
+    (413 `part_too_large`), then 400 `part_size_mismatch` / `checksum_mismatch` / `checksum_required`; a part
+    stalled for 120 s is dropped (408 `upload_interrupted`). A part already held answers at once: the same hash is
+    200 with `duplicate: true`, a different one 409 `part_conflict`, and nothing is overwritten. Part 0 must carry
+    its extension's magic bytes, or the session fails at once (415). A part being saved by another request: 409
+    `part_in_progress` (`Retry-After: 2`).
+  - `GET /api/uploads/sessions/{id}` → the session (plus `upload` once complete); `GET /api/uploads/sessions` →
+    `{sessions: [...]}`, the caller's unfinished ones, newest first. This is what resuming reads: send only the
+    parts not in `received`.
+  - `POST /api/uploads/sessions/{id}/complete {parts_sha256?: [hex, ...]}` (the part hashes in order; checked when
+    sent) → 201, the same object as `POST /api/uploads` plus `upload_session_id`; `POST /api/jobs {upload_id}` takes
+    it. 409 `parts_missing` with `missing: [n, ...]` until every part is in; 400 `checksum_mismatch` with
+    `mismatched`. The file then gets the single upload's checks (magic bytes, ffprobe, duration, dimensions,
+    bitrate): a refused file fails the session (state `failed`, `error: {code, message}`, its files deleted), while
+    a server error (5xx) leaves it open to complete again. ffprobe running out of time (60 s) is 503
+    `probe_timeout`, for single uploads too; the third on one session fails it. Parts are written at their offsets as they arrive, so
+    completing is a rename and one ffprobe. Repeating a finished complete returns the same upload.
+  - `DELETE /api/uploads/sessions/{id}` → `{ok}` (files deleted; a finished session's upload is not touched).
+  - States: `open`, `completing`, `complete`, `failed`, `aborted`, `expired`; parts on a closed session get 409
+    `upload_complete` / `upload_failed` / `upload_completing` or 410 `upload_expired`. A session no part has
+    reached for `SAAS_UPLOAD_SESSION_TTL_HOURS` (default 24) is deleted by the hourly retention sweep, which also
+    releases a completion that died (30 min), drops closed rows after 7 days and removes leftover folders.
+  - The browser (`saas/web/static/js/chunked-upload.js`) runs 3 parts at once, retries a part with backoff
+    (`Retry-After` first) and stalls rather than fails when the connection or the studio is away; it resumes on
+    `online`, every 30 s, or on Resume. After a reload, choosing the same file again finds its open session by size
+    and the first received part's hash and sends only what is missing.
 - `GET/POST/DELETE /api/keys` (API keys; secret shown once).
 - Public API: `/api/v1/*` mirrors jobs/clips/balance with Bearer keys. MCP at `/mcp` (streamable HTTP).
-  - `GET /api/v1/balance` → `{balance, plan}`; `POST /api/v1/estimate {url}`; `POST /api/v1/jobs`;
+  - `GET /api/v1/balance` → `{balance, plan}`; `POST /api/v1/estimate {url}`; `POST /api/v1/jobs`
+    `{source_url | upload_id, options}`; uploads (`jobs:write`): `POST /api/v1/uploads` (one request, up to
+    `SAAS_MAX_UPLOAD_MB`), `DELETE /api/v1/uploads/{id}` and the chunked session routes above;
     `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/cancel`; `GET /api/v1/clips`,
     `GET /api/v1/clips/{id}`, `GET /api/v1/clips/{id}/links` → `{video_url, download_url,
     thumbnail_url, expires_at}` (signed, no key needed, `SAAS_SIGNED_URL_TTL_S`),

@@ -86,6 +86,7 @@ def screens(seed: dict) -> list[dict]:
             document.querySelector('[data-upload-progress]').hidden = false;
             document.querySelector('[data-upload-name]').textContent = 'podcast-episode-41.mp4';
             document.querySelector('[data-upload-pct]').textContent = '62%';
+            document.querySelector('[data-upload-stats]').textContent = '2.9 GB of 4.7 GB · 21 MB/s · 2 min left';
             const cells = document.querySelector('[data-upload-digits]').children;
             ['0', '6', '2'].forEach((v, i) => { cells[i].textContent = v; });
         }"""},
