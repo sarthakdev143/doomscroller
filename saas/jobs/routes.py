@@ -23,12 +23,15 @@ from ..models.jobs import Clip, Upload
 from . import package, service, storage, uploads
 from .api_v1 import router as v1_router
 from .brand import router as brand_router
+from .chunked import router as chunked_router, v1_router as chunked_v1_router
 from .editor import router as editor_router
 
 router = APIRouter(route_class=ApiRoute)
 router.include_router(v1_router)
 router.include_router(brand_router)
 router.include_router(editor_router)
+router.include_router(chunked_router)  # files over SAAS_MAX_UPLOAD_MB, in parts (chunked.py)
+router.include_router(chunked_v1_router)
 
 
 class EstimateIn(BaseModel):

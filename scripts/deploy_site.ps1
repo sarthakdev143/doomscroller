@@ -18,8 +18,9 @@ $env:SAAS_LEGAL_EFFECTIVE_DATE = "30 November 2026"  # the owner approved the sh
 $env:SAAS_LANDING = "d"
 # Prices are published in rupees (India first); /pricing and the home page read the same catalog.
 $env:SAAS_DEFAULT_CURRENCY = "INR"
-# The app caps uploads at 95 MB behind Cloudflare (docs/saas/go-live.md step 3); the page quotes the same number.
-$env:SAAS_MAX_UPLOAD_MB = "95"
+# Files go up in parts (saas/jobs/chunked.py), so Cloudflare's 100 MB request limit caps no file: the page quotes each
+# plan's own cap under SAAS_MAX_UPLOAD_GB, the app's default 5 GB (docs/saas/go-live.md step 3).
+$env:SAAS_MAX_UPLOAD_GB = "5"
 # The app has its own origin, set in one place (edge-app\app-origin.json; docs/saas/go-live.md). The landing page's
 # API and MCP examples name it, and the export points every link into the app (sign in, start, Google) at it.
 $appProject = ([IO.File]::ReadAllText("$root\edge-app\app-origin.json") | ConvertFrom-Json).pages_project
