@@ -71,7 +71,13 @@ then your authenticator app). There is no website dashboard and no website passw
   says when it last checked, or why it failed (it retries by itself).
 - **Invite people:** "Invite the next batch" (how many, then "Create invite links"), or a row's own invite button.
   Each link works only for that person's Google account, for 14 days. Nothing is emailed: copy each link from the row
-  (status `invited`) and send it yourself.
+  (status `invited`) and send it yourself. Within 5 minutes the website knows too: their status page
+  (`/waitlist/thanks/?code=...`, the page they land on after joining) says "You're in" with the sign-up button.
+- **Auto-invite** (the card under "Invite the next batch"): off until you switch it. "Dry run" only records whom it
+  would invite; "On" invites the next people in line every 20 minutes, at most "Per run" at a time and "Per 24 h" a
+  day, and waits while that many jobs are queued or running ("Hold at jobs") or the AI is failing ("Hold at AI
+  failures / h"). Every run is listed on the card with its reason. Nothing is emailed, so people find out only when
+  they open their status page again.
 - **Remove, restore, flag, unflag** a person with the buttons on their row. Your decisions stick: the sync never
   changes a status, a flag or an invite you set here. It only refreshes what the website knows (referral counts and
   place in line, role, channel, country, source).
@@ -92,6 +98,21 @@ It makes a new secret token, stores it in Cloudflare and in `.env.saas` (it neve
 replaces the token. If the waitlist page says the sync failed with `401`, run it again and restart.
 
 Old way, if you ever have a CSV of the website waitlist: `saas_manage.py import-waitlist <file.csv>` still imports it.
+
+## Backups
+
+Every 6 hours, and at the start of every update, the app's database (users, credits, payments) and its settings file
+are encrypted on the laptop and stored on the website. The newest 12 are kept there. The admin panel's Overview has a
+**Backups** card: when the last one was stored, its size, how many are kept, and any failure. After a day without a
+good one you get a phone alert, if `SAAS_ALERT_NTFY_TOPIC` is set in `.env.saas` (subscribe to that topic in the ntfy
+app).
+
+**Download the recovery kit** from that card once, and again if the card asks: it holds the key that opens the
+backups. Keep it on your phone or Drive, not only on this laptop.
+
+If the laptop dies: on any Windows machine, get the code, set up `.venv-saas` (see `CLAUDE.md`), save the kit as
+`recovery-kit.txt` in the code folder, and run the two commands written in the kit. They write `saas.db` and
+`.env.saas`; then start the app as usual.
 
 ## Deploy the website (after changing its pages)
 

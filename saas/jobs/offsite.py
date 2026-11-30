@@ -149,7 +149,7 @@ def write_env_value(path: Path, name: str, value: str, comment: str = "") -> Non
     """Set NAME=value in the env file (atomic replace, other lines untouched, no BOM). Never prints the value."""
     if path.name == ".env":
         raise OffsiteError("refusing to write the owner's .env; the SaaS env file is .env.saas")
-    text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+    text = path.read_bytes().decode("utf-8-sig") if path.is_file() else ""  # bytes: keep its own line endings
     nl = "\r\n" if "\r\n" in text else "\n"
     lines = [ln for ln in text.splitlines() if not re.match(rf"\s*(export\s+)?{re.escape(name)}\s*=", ln)]
     while lines and not lines[-1].strip():

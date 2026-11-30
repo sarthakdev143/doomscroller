@@ -13,6 +13,8 @@ database. Everything here runs on Cloudflare's free plan. No Python runs on Clou
 | `POST /api/waitlist` | join: `{email, role?, channel_url?, ref?, ts, website, cf_turnstile_response?, page_url?, referrer?}` → `{ok, already, position, referral_url, referral_code}`; errors `{ok:false, error, message}` |
 | `GET /api/waitlist/me?code=` | `{ok, status, position, total, referrals, referral_url}` (never the email) |
 | `GET /api/waitlist/sync?after=<seq>&limit=<n>` | the app's server pulls the waitlist into its admin panel (`saas/waitlist/edge_sync.py`). `Authorization: Bearer <WAITLIST_SYNC_TOKEN>` (Pages secret, 32+ chars, else 503); 10 wrong tokens per host lock it out for 15 min; refuses browsers (Fetch Metadata); no CORS. `{ok, rows, next_after, more}`, only the columns the import reads. `scripts/waitlist_sync_setup.ps1` sets it up |
+| `POST /api/waitlist/status` | the other way, same token and gate: the app pushes its decisions `{updates: [{id, seq, state: waiting\|invited\|redeemed\|removed, invite_code?, invite_expires_at?}]}` (at most 100; matched on id and seq, never email) so `/me` can show an invited person their sign-up link (`saas/waitlist/site_status.py`). `{ok, matched, missing}` |
+| `POST /api/backup`, `PUT /api/backup/<id>/<n>`, `POST /api/backup/<id>/complete`, `GET /api/backup[/<id>[/<n>]]` | encrypted off-site copies of the app's database (`functions/_lib/backup.js`, `saas/jobs/offsite.py`). `Authorization: Bearer <BACKUP_TOKEN>` (its own Pages secret, same gate as the sync). Two-phase, resumable, idempotent chunk upload (SHA-256 per chunk, base64 text rows of a few dozen KB: far under D1's 2 MB row and 100 KB statement limits); `complete` marks the backup and prunes completed ones past the newest `BACKUP_KEEP` (12) in one transaction, so a failed upload never removes a good one. Ciphertext only: the key never leaves the app |
 | `GET /waitlist-admin/` | **off** (404) unless `WAITLIST_ADMIN_ENABLED = "true"` (wrangler.toml ships `"false"`): the waitlist is managed in the app's admin panel. When on: read-only dashboard (HTTP Basic, `ADMIN_PASSWORD`). `/waitlist-admin` 308s here before any challenge, so the browser's Basic credentials cover only this directory |
 | `GET /waitlist-admin/export.csv` | off with the dashboard; when on, every entry as a spreadsheet-safe CSV (`saas_manage.py import-waitlist` reads it) |
 | `functions/_middleware.js` | 1. app paths (`functions/_lib/app.js`); 2. security headers + per-response CSP nonce on every other page |
@@ -143,6 +145,19 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
    Check: `curl -sI https://<id>.doomscroller-studio.pages.dev/waitlist-admin/` must never answer with a Basic
    challenge (`www-authenticate`).
 
+## Off-site backups and the invite push (once)
+
+From `edge/`, after this code is merged:
+
+```sh
+npm run db:migrate:remote        # 0002_backups.sql, 0003_waitlist_invites.sql
+# BACKUP_TOKEN: 64 random hex characters, piped in, never typed or echoed; the same value goes into the live app's
+# .env.saas as SAAS_OFFSITE_BACKUP_TOKEN
+npx wrangler pages secret put BACKUP_TOKEN --project-name doomscroller-studio
+powershell -ExecutionPolicy Bypass -File ..\scripts\deploy_site.ps1   # a secret applies from the next deploy
+curl -s -o /dev/null -w "%{http_code}\n" https://doomscroller-studio.pages.dev/api/backup   # 401 (503 = no secret)
+```
+
 ## Free-tier budget
 
 - Pages Functions share the Workers free quota: **100,000 requests/day**. The root middleware runs for
@@ -152,6 +167,10 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
   headers from `public/_headers`). A page view then costs one Function request, not ~10.
 - D1 free: 5 GB, 5 million rows read and 100k rows written per day. A join reads a few hundred rows
   (position count) and writes ~3; the admin dashboard reads every row a few times per load.
+- Backups: a database is at most 500 MB on the free plan. Twelve encrypted copies of the app's database (about 1 MB
+  now, less compressed) use a few MB; `MAX_SIZE` in `functions/_lib/backup.js` (24 MB per copy) keeps 12 of them well
+  inside it. If a copy ever nears that, move the store to R2 (10 GB free). Each upload is one request per 48 KB chunk
+  plus three, four times a day.
 - The app origin shares the same daily quota (its Functions and the Worker); see `docs/saas/go-live.md` "Budget".
 
 ## Day-to-day
