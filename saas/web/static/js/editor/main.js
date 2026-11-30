@@ -1,27 +1,32 @@
 // /app/clips/{id}/edit: the clip editor.
 //
 // Captions are burned into the MP4 by libass, so the browser never exports video. The customer changes an
-// edit spec, sees an approximate preview over the clip, and "Render changes" asks the server to render a new
-// version from the clip's saved source excerpt (app/clipper/editor.py). That version then replaces the preview.
+// edit spec, sees it previewed over the clean source the clip was cut from (the cut, the captions in their look,
+// the hook, logo and memes), and "Render" asks the server to render every format of the clip again from the
+// clip's saved source excerpt (app/clipper/editor.py). The new versions then replace the preview.
 //
 // API (docs/saas/CONTRACT.md, saas/jobs/editor.py):
 //   GET  /api/clips/{id}/edit      {version, duration_s, spec, options, words, memes: {in_clip, available,
 //                                   editable}, hook, logo: {available, url, in_clip, showing}, active_job_id,
-//                                   limits}
-//   POST /api/clips/{id}/render    {spec} -> 202 the re-render job; poll GET /api/jobs/{job.id} until final
+//                                   limits, transcript, aspect, formats, caption_style, preview: {url, burned_in}}
+//   POST /api/clips/{id}/render    {spec, formats?} -> 202 the re-render job, with `formats` (one job per format);
+//                                   poll GET /api/jobs/{job_id} for each until final
 //   GET  /api/clips/{id}/versions  {current, versions: [{version, current, created_at, spec, video_url}]}
 //   GET  /api/clips/{id}           the clip (download_url is the newest version)
-// Spec times are on the ORIGINAL clip's timeline, whatever the trim. A stored spec lists only what differs
-// from the first render ({} = as first made).
+// Spec times are on the timeline of the spec's cut (the clip's own until the transcript is edited), whatever the
+// trim. A stored spec lists only what differs from the first render ({} = as first made).
 import { STATUS_LABEL, ago, api, plural } from "../api.js";
 import "../app-shell.js";
 import { ambient } from "../app-media.js";
 import { toast } from "../site.js";
+import { FORMAT_LABEL } from "./frame.js";
 import { Panels } from "./panels.js";
 import { Player } from "./player.js";
+import { Script } from "./script.js";
 import { activeJob, failureText, followJob } from "./session.js";
-import { KEYS, Store, clone, effective, memeSpans, readLimits, same, toSpec } from "./state.js";
+import { KEYS, Store, clone, editedText, effective, memeSpans, modelOf, readLimits, same, toSpec } from "./state.js";
 import { Timeline } from "./timeline.js";
+import { readTranscript, toCut } from "./transcript.js";
 import { finite, stamp } from "./util.js";
 
 const root = document.querySelector("[data-editor]");
@@ -50,6 +55,7 @@ const ui = {
   body: $("[data-ed-body]"),
   version: $("[data-version]"),
   compare: $("[data-compare]"),
+  formats: $("[data-formats]"),
   play: $("[data-play]"),
   playLabel: $("[data-play-label]"),
   iconPlay: $("[data-icon-play]"),
@@ -59,9 +65,10 @@ const ui = {
   iconMuted: $("[data-icon-muted]"),
   time: $("[data-time]"),
   length: $("[data-length]"),
+  tabScript: $("#ed-tab-script"),
 };
 
-let ctx = null; // {duration, words, limits, logoAvailable, defaults, memes}
+let ctx = null; // {duration, words, limits, logoAvailable, memesEditable, defaults, memes, transcript, style, model}
 let base = null; // the state of the first render ({} spec)
 let rendered = null; // the state the newest version was rendered with
 let serverKeys = new Set();
@@ -73,12 +80,21 @@ let view = "preview";
 let rendering = false;
 let selected = null;
 let labels = new Map();
+let formats = []; // every format of the clip: [{aspect, clip_id, version, in_step, last_failed, cost, ...}]
+let aspect = "9:16"; // the format on screen
+let model = null; // the cut on screen (transcript.js cutModel), null without a transcript
+let modelKey = null;
+let capKey = "";
+let capWords = [];
+let firstLength = 0;
 
 const player = new Player($("[data-player]"), { onTime, onPlayState });
 // the clip's own colours on the monitor behind it, as on the dashboard (app-media.js)
-if ($("[data-ed-glow]") && player.video) ambient($("[data-ed-glow]")).follow(player.video);
+const glow = $("[data-ed-glow]") ? ambient($("[data-ed-glow]")) : null;
+glow?.follow(player.video);
 let timeline = null;
 let panels = null;
+let script = null;
 
 /* ---- reading the server ----------------------------------------------------------------------- */
 
@@ -95,6 +111,23 @@ function readWords(raw) {
 
 const memeLabel = (m) => String(m.label || m.title || "Meme").replace(/\.(gif|png|jpe?g|webp|mp4|mov|webm)$/i, "")
   .replace(/[-_]+/g, " ").trim().slice(0, 40) || "Meme";
+
+function readFormats(raw, opened) {
+  const list = (Array.isArray(raw) ? raw : []).filter((f) => isObj(f) && typeof f.clip_id === "string" && f.clip_id)
+    .map((f) => ({
+      aspect: typeof f.aspect === "string" ? f.aspect : "9:16",
+      clip_id: f.clip_id,
+      version: finite(f.version, 1),
+      video_url: f.video_url || `/api/clips/${encodeURIComponent(f.clip_id)}/video`,
+      download_url: f.download_url || `/api/clips/${encodeURIComponent(f.clip_id)}/download`,
+      active: typeof f.active_job_id === "string" && f.active_job_id ? f.active_job_id : null,
+      inStep: f.in_step !== false,
+      failed: Boolean(f.last_failed),
+      cost: finite(f.cost, 0),
+    }));
+  return list.length ? list : [{ aspect: opened, clip_id: clipId, version: 1, video_url: "", download_url: "", active: null,
+    inStep: true, failed: false, cost: 0 }];
+}
 
 /** GET /edit in one shape, whichever fields the server sends. */
 function readEdit(raw) {
@@ -121,6 +154,8 @@ function readEdit(raw) {
   const flag = typeof memes.editable === "boolean" ? memes.editable
     : typeof raw.memes_editable === "boolean" ? raw.memes_editable : null;
   const memesEditable = flag ?? (words.length > 0 || (inClip || []).length > 0 || options.captions === false);
+  const opened = typeof raw.aspect === "string" ? raw.aspect : "9:16";
+  const preview = isObj(raw.preview) ? raw.preview : {};
   return {
     spec: isObj(raw.spec) ? raw.spec : {},
     words,
@@ -135,8 +170,14 @@ function readEdit(raw) {
     logoUrl: "url" in logo ? logo.url || "" : raw.logo_url || (logoAvailable ? "/api/brand/logo/file" : ""),
     duration: finite(raw.duration_s, null),
     limits: raw.limits,
-    previewUrl: raw.preview_url || "",
-    previewOffset: finite(raw.preview_offset_s, 0),
+    transcript: readTranscript(raw.transcript),
+    aspect: opened,
+    formats: readFormats(raw.formats, opened),
+    captionStyle: typeof raw.caption_style === "string" ? raw.caption_style : options.caption_style || "bold",
+    language: String(raw.language || ""),
+    layout: raw.layout === "fill" ? "fill" : "framed",
+    sourceUrl: typeof preview.url === "string" ? preview.url : raw.preview_url || "",
+    burnedIn: Boolean(preview.burned_in),
   };
 }
 
@@ -147,6 +188,7 @@ function adoptServer(data) {
   rendered = effective(data.spec, ctx);
   // The server says outright whether the newest version shows a logo; trust it over our reading of the spec.
   if (typeof data.logoShowing === "boolean") rendered.logo.enabled = data.logoShowing && ctx.logoAvailable;
+  formats = data.formats;
 }
 
 /* ---- the spec --------------------------------------------------------------------------------- */
@@ -158,9 +200,85 @@ let lastState = null;
 const specOf = (state) => toSpec(state, { base, serverKeys: new Set([...serverKeys, ...touched]), ctx });
 const isDirty = () => Boolean(store) && !same(specOf(store.state), specOf(rendered));
 
+/** The cut runs past what the clip may (its own limit) or under the shortest a clip may be. */
+function outOfBounds() {
+  if (!model || !ctx.transcript) return "";
+  if (model.seconds < ctx.limits.minClip) return "short";
+  if (model.seconds > ctx.transcript.max + ctx.limits.cutTolerance) return "long";
+  return "";
+}
+
+/* ---- the cut ---------------------------------------------------------------------------------- */
+
+/** The cut changed (or the page loaded): lay the timeline, length and transcript out for it. */
+function adoptCut(state) {
+  const key = state.cut ? JSON.stringify(state.cut.keep) : "";
+  if (key === modelKey) return false;
+  modelKey = key;
+  model = modelOf(state, ctx);
+  ctx.model = model;
+  ctx.duration = model ? model.length : firstLength;
+  ctx.words = model ? model.words : edit.words;
+  timeline.setup(ctx, joins());
+  ui.length.textContent = stamp(ctx.duration);
+  return true;
+}
+
+/** Where the cut joins what is left after words were cut from between them (cut time). */
+function joins() {
+  if (!model) return [];
+  const keep = model.keep;
+  const out = [];
+  for (let k = 1; k < keep.length; k += 1) {
+    const w = model.words.find((x) => x.w === keep[k][0]);
+    if (w) out.push(w.start_s);
+  }
+  return out;
+}
+
+/** The cut's words with the customer's spelling fixes: what the preview captions show. */
+function captionWords(state) {
+  if (!model) return [];
+  const key = `${modelKey}|${JSON.stringify(state.captions.edits)}`;
+  if (key !== capKey) {
+    capKey = key;
+    capWords = model.words.map((w) => ({ ...w, text: editedText(state, w) ?? w.text }));
+  }
+  return capWords;
+}
+
+/* ---- formats ---------------------------------------------------------------------------------- */
+
+const formatOf = (a = aspect) => formats.find((f) => f.aspect === a) || formats[0];
+
+function drawFormats() {
+  const box = ui.formats;
+  box.hidden = formats.length < 2;
+  if (box.hidden) return;
+  const have = new Set(formats.map((f) => f.aspect));
+  box.querySelectorAll("[data-format]").forEach((label) => {
+    const input = label.querySelector("input");
+    label.hidden = !have.has(input.value);
+    input.checked = input.value === aspect;
+    const f = formatOf(input.value);
+    label.dataset.behind = String(Boolean(f && f.aspect === input.value && !f.inStep));
+  });
+}
+
+async function showFormat(next) {
+  if (!formats.some((f) => f.aspect === next)) return;
+  aspect = next;
+  root.dataset.aspect = next;
+  player.setFormat(next, { layout: edit.layout, burnedIn: edit.burnedIn });
+  drawFormats();
+  versions = await loadVersions(formatOf().clip_id);
+  fillVersions();
+  await showView(view === "preview" ? "preview" : latest().n);
+}
+
 /* ---- versions --------------------------------------------------------------------------------- */
 
-function readVersions(raw) {
+function readVersions(raw, id) {
   const list = Array.isArray(raw) ? raw : isObj(raw) && Array.isArray(raw.versions) ? raw.versions : [];
   return list
     .map((v) => {
@@ -169,7 +287,7 @@ function readVersions(raw) {
       if (!Number.isInteger(n) || n < 1) return null;
       return {
         n,
-        video_url: v.video_url || `/api/clips/${enc}/versions/${n}/video`,
+        video_url: v.video_url || `/api/clips/${encodeURIComponent(id)}/versions/${n}/video`,
         download_url: v.download_url || "",
         spec: isObj(v.spec) ? v.spec : null,
         created_at: v.created_at || null,
@@ -180,15 +298,17 @@ function readVersions(raw) {
     .sort((a, b) => a.n - b.n);
 }
 
-async function loadVersions() {
+async function loadVersions(id = clipId) {
   try {
-    const list = readVersions(await api(`/api/clips/${enc}/versions`));
+    const list = readVersions(await api(`/api/clips/${encodeURIComponent(id)}/versions`), id);
     if (list.length) return list;
   } catch (_) {
     /* no list: the clip itself is the one version we know of */
   }
-  const n = Number.isInteger(clip.version) && clip.version > 0 ? clip.version : 1;
-  return [{ n, video_url: clip.video_url, download_url: "", spec: null, created_at: clip.created_at, current: true }];
+  const f = formatOf();
+  const n = f && Number.isInteger(f.version) && f.version > 0 ? f.version : 1;
+  return [{ n, video_url: f && f.video_url ? f.video_url : clip.video_url, download_url: "", spec: null,
+    created_at: clip.created_at, current: true }];
 }
 
 const latest = () => versions.find((v) => v.current) || versions[versions.length - 1];
@@ -202,16 +322,15 @@ function versionOffset(v) {
  *  ?v= keeps a browser from handing back the file it cached before the last render. */
 function downloadUrl(v) {
   if (v.download_url) return v.download_url;
-  return v === latest() ? `${clip.download_url}?v=${v.n}` : v.video_url;
+  const f = formatOf();
+  return v === latest() ? `${f.download_url || clip.download_url}?v=${v.n}` : v.video_url;
 }
 
 /**
- * What the preview plays. Best is a clean picture the server offers (preview_url); next the first render,
- * which covers the whole timeline and shows the clip as first made; last the newest version, which may be
- * trimmed (it starts at its own trim) and already shows its edits.
+ * What the preview plays without the clean excerpt (a bundle that lost it): the first render, which covers the
+ * whole timeline and shows the clip as first made, else the newest version, which may be trimmed.
  */
-function previewSource() {
-  if (edit.previewUrl) return { url: edit.previewUrl, offset: edit.previewOffset, burned: null };
+function fallbackSource() {
   const first = versions.find((v) => v.n === 1);
   // The first render's pixels have a logo only when the server says so (`logo.in_clip`).
   const firstBurned = edit.logoInClip === true ? base : { ...base, logo: { enabled: false, position: null, scale: null } };
@@ -238,7 +357,7 @@ async function showView(next, { at = null } = {}) {
   view = next;
   ui.version.value = String(next);
   if (next === "preview") {
-    const src = previewSource();
+    const src = player.clean ? { url: "", offset: 0, burned: null } : fallbackSource();
     await player.load({ ...src, mode: "preview", label: "Preview", poster: clip.thumbnail_url || "", at });
   } else {
     const v = versions.find((x) => x.n === next) || latest();
@@ -249,35 +368,52 @@ async function showView(next, { at = null } = {}) {
 
 /* ---- the page chrome -------------------------------------------------------------------------- */
 
+const behind = () => formats.filter((f) => !f.inStep);
+
 function quotaText() {
-  const { freeRerendersLeft: left, creditCost } = ctx.limits;
+  const { freeRerendersLeft: left, creditCost, saveCost } = ctx.limits;
+  if (saveCost !== null && saveCost > 0) return `This render uses ${saveCost} min of your balance`;
   if (left === null) return "";
   if (left > 0) return `${plural(left, "free re-render", "free re-renders")} left`;
   return creditCost > 0 ? `Each render now uses ${creditCost} min of your balance` : "No free re-renders left";
+}
+
+function renderLabel(dirty) {
+  if (rendering) return "Rendering…";
+  if (!dirty && behind().length) return `Render ${behind().map((f) => f.aspect).join(", ")} again`;
+  return formats.length > 1 ? `Render ${formats.length} formats` : "Render changes";
 }
 
 function chrome() {
   if (!store) return;
   const dirty = isDirty();
   const clash = memeSpans(store.state.memes, ctx.limits.memeMin).some((s) => s.clash);
+  const bounds = outOfBounds();
   ui.undo.disabled = !store.canUndo;
   ui.redo.disabled = !store.canRedo;
-  ui.render.disabled = rendering || !dirty || clash;
-  ui.renderLabel.textContent = rendering ? "Rendering…" : "Render changes";
+  ui.render.disabled = rendering || (!dirty && !behind().length) || clash || Boolean(bounds);
+  ui.renderLabel.textContent = renderLabel(dirty);
   root.dataset.dirty = String(dirty);
   ui.state.textContent = rendering
     ? "Rendering your changes"
     : clash
       ? "Two memes start too close together: move one to render"
-      : dirty
-      ? "Unsaved changes: render to apply them"
-      : versions.length > 1 ? "All changes rendered" : "No changes yet";
+      : bounds === "short"
+        ? `A clip keeps at least ${ctx.limits.minClip} seconds`
+        : bounds === "long"
+          ? `This clip can run up to ${stamp(ctx.transcript.max)}`
+          : dirty
+            ? "Unsaved changes: render to apply them"
+            : behind().length
+              ? `${behind().map((f) => f.aspect).join(", ")} didn’t render`
+              : versions.length > 1 ? "All changes rendered" : "No changes yet";
   ui.quota.textContent = quotaText();
 
   const top = latest();
   const shown = view === "preview" ? top : versions.find((v) => v.n === view) || top;
   ui.download.href = downloadUrl(shown);
-  ui.download.setAttribute("download", `clip-${clipId}-v${shown.n}.mp4`);
+  const tag = formats.length > 1 ? `-${aspect.replace(":", "x")}` : "";
+  ui.download.setAttribute("download", `clip-${clipId}${tag}-v${shown.n}.mp4`);
   ui.download.textContent = versions.length > 1 ? `Download v${shown.n}` : "Download";
 
   const older = versions.filter((v) => v.n < top.n);
@@ -287,6 +423,7 @@ function chrome() {
     ui.compare.textContent = onOld ? "Latest version" : "Previous version";
     ui.compare.dataset.target = String(onOld ? top.n : older[older.length - 1].n);
   }
+  drawFormats();
 }
 
 function onTime(t) {
@@ -294,6 +431,7 @@ function onTime(t) {
   if (ui.time.textContent !== text) ui.time.textContent = text;
   timeline?.setTime(t, player.playing);
   panels?.setTime(t);
+  if (view === "preview") script?.setTime(t, model, player.playing);
 }
 
 function onPlayState(playing) {
@@ -313,9 +451,11 @@ function onChange(state, reason) {
   if (lastState && reason !== "load") KEYS.forEach((k) => { if (!same(lastState[k], state[k])) touched.add(k); });
   lastState = clone(state);
   if (selected !== null && selected >= state.memes.length) selectMeme(null);
+  adoptCut(state);
   timeline.update(state, labels);
   panels.sync(state);
-  player.setState(state, ctx);
+  script?.sync(state, model);
+  player.setState(state, ctx, model, captionWords(state));
   if (view !== "preview" && reason !== "load") showView("preview");
   chrome();
 }
@@ -353,6 +493,7 @@ async function load() {
     unavailable({ status: 409, message: "This clip has no length to edit." });
     return;
   }
+  firstLength = duration;
   ctx = {
     duration,
     words: edit.words,
@@ -361,21 +502,34 @@ async function load() {
     memesEditable: edit.memesEditable,
     defaults: edit.defaults,
     memes: edit.inClip,
+    transcript: edit.transcript,
+    style: edit.captionStyle,
+    language: edit.language,
+    timed: edit.transcript ? edit.transcript.timed : edit.words.length > 0,
+    model: null,
   };
   base = effective({}, ctx);
   adoptServer(edit);
   store = new Store(rendered);
-  versions = await loadVersions();
+  aspect = edit.aspect;
+  root.dataset.aspect = aspect;
+  root.dataset.transcript = String(Boolean(edit.transcript));
+  versions = await loadVersions(formatOf().clip_id);
 
   labels = new Map(edit.available.map((m) => [m.id, m.label]));
   player.setThumbs(edit.available);
   player.setLogoUrl(edit.logoUrl);
+  player.setSource(edit.sourceUrl);
+  player.setFormat(aspect, { layout: edit.layout, burnedIn: edit.burnedIn });
+  if (player.clean) glow?.follow(player.srcs[0]);
 
   timeline = new Timeline($("[data-timeline]"), {
     store,
     onSeek: (t) => player.seek(t),
     onSelectMeme: selectMeme,
-    onSelectWord: (i) => panels?.rove(i),
+    onSelectWord: (w) => {
+      if (script) script.focusWord(w);
+    },
   });
   panels = new Panels(root.querySelector(".ed-inspector"), {
     store,
@@ -384,24 +538,52 @@ async function load() {
     onSelectMeme: selectMeme,
     getTime: () => player.time,
   });
-  timeline.setup(ctx);
+  if (edit.transcript) {
+    script = new Script($("[data-script-panel]"), {
+      store,
+      getCtx: () => ctx,
+      onSeek: (t) => player.seek(t),
+      onPlay: () => player.toggle(),
+      getTime: () => player.time,
+    });
+    script.setup(edit.transcript);
+  } else {
+    // Nothing to edit by text (a clip cut on movement): the transcript tab goes, the words on screen open first.
+    ui.tabScript.hidden = true;
+    $("#ed-panel-script").hidden = true;
+    selectTab("text");
+  }
+  adoptCut(store.state);
   panels.setup(ctx, edit.available, labels);
-  ui.length.textContent = stamp(duration);
   store.subscribe(onChange);
   onChange(store.state, "load");
   fillVersions();
   ui.play.disabled = false;
   await showView("preview", { at: rendered.trim.start_s });
-  // A render started before this page loaded (another tab, or before a reload): follow it here.
-  if (edit.activeJobId) watchRender(Promise.resolve({ id: edit.activeJobId }), null);
+  // Renders started before this page loaded (another tab, or before a reload): follow them here.
+  const running = formats.filter((f) => f.active).map((f) => f.active);
+  if (running.length) watchRender(Promise.resolve({ formats: running.map((id) => ({ job_id: id })) }), null);
+  else if (edit.activeJobId) watchRender(Promise.resolve({ id: edit.activeJobId }), null);
+}
+
+function selectTab(name) {
+  const tab = $(`#ed-tab-${name}`);
+  if (!tab) return;
+  tab.click();
 }
 
 /* ---- rendering -------------------------------------------------------------------------------- */
 
-function progress(job) {
-  const pct = Math.round(Math.min(1, Math.max(0, Number(job.progress) || 0)) * 100);
-  ui.stage.textContent = job.status === "queued" ? "Waiting for a free renderer"
-    : STATUS_LABEL[job.stage] || STATUS_LABEL[job.status] || "Rendering";
+function progress(jobs) {
+  const list = [...jobs.values()];
+  const share = list.reduce((n, job) => n + Math.min(1, Math.max(0, Number(job.status === "done" ? 1 : job.progress) || 0)), 0) /
+    Math.max(1, list.length);
+  const pct = Math.round(share * 100);
+  const live = list.find((job) => !["done", "failed", "canceled"].includes(job.status)) || list[0] || {};
+  const label = live.status === "queued" ? "Waiting for a free renderer"
+    : STATUS_LABEL[live.stage] || STATUS_LABEL[live.status] || "Rendering";
+  const done = list.filter((job) => job.status === "done").length;
+  ui.stage.textContent = list.length > 1 ? `${label} · ${done} of ${list.length} formats` : label;
   ui.pct.textContent = `${pct}%`;
   ui.bar.style.width = `${pct}%`;
   ui.meter.setAttribute("aria-valuenow", String(pct));
@@ -410,36 +592,51 @@ function progress(job) {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function render() {
-  if (rendering || !isDirty()) return;
-  const spec = specOf(store.state);
-  await watchRender(api(`/api/clips/${enc}/render`, { method: "POST", body: { spec } }), { state: clone(store.state), spec });
+  if (rendering) return;
+  const dirty = isDirty();
+  if (!dirty && !behind().length) return;
+  // Unchanged, but a format failed last time: render just those again, from the edit the others have.
+  const spec = dirty ? specOf(store.state) : specOf(rendered);
+  const body = dirty ? { spec } : { spec, formats: behind().map((f) => f.aspect) };
+  await watchRender(api(`/api/clips/${enc}/render`, { method: "POST", body }), { state: clone(dirty ? store.state : rendered), spec });
 }
 
 /**
- * Show a render's progress until it ends, then adopt the new version. `started` resolves to the job (POST
- * /render's answer, or the clip's `active_job_id` after a reload); `mine` is what this page sent, or null
- * for a render started elsewhere.
+ * Show the renders' progress until every one ends, then adopt the new versions. `started` resolves to POST
+ * /render's answer (its `formats`: one job per format), or the active jobs after a reload; `mine` is what this
+ * page sent, or null for renders started elsewhere.
  */
 async function watchRender(started, mine) {
   rendering = true;
   showError("");
-  progress({ status: "queued", progress: 0 });
   ui.progress.hidden = false;
   ui.render.setAttribute("aria-busy", "true");
+  const jobs = new Map();
+  progress(jobs);
   chrome();
   try {
     const job = await started;
-    const jobId = job.id || job.job_id;
-    if (!jobId) throw new Error("The server didn’t start a render. Try again.");
-    const done = await followJob(jobId, {
-      getJob: (id) => api(`/api/jobs/${encodeURIComponent(id)}`),
+    const ids = Array.isArray(job.formats) && job.formats.length
+      ? job.formats.map((f) => f.job_id).filter(Boolean) : [job.id || job.job_id].filter(Boolean);
+    if (!ids.length) throw new Error("The server didn’t start a render. Try again.");
+    ids.forEach((id) => jobs.set(id, { status: "queued", progress: 0 }));
+    progress(jobs);
+    const finals = await Promise.all(ids.map((id) => followJob(id, {
+      getJob: (x) => api(`/api/jobs/${encodeURIComponent(x)}`),
       wait,
-      onProgress: progress,
+      onProgress: (x) => {
+        jobs.set(id, x);
+        progress(jobs);
+      },
       hidden: () => document.hidden,
-    });
-    const why = failureText(done);
-    if (why) throw new Error(why);
+    }).catch((err) => ({ status: "failed", error: { message: err && err.message ? err.message : "" } }))));
+    const failed = finals.filter((x) => failureText(x));
+    if (failed.length === finals.length) throw new Error(failureText(failed[0]));
     await adoptRender(mine);
+    if (failed.length) {
+      const which = behind().map((f) => f.aspect).join(", ");
+      showError(`${which ? `${which} didn’t render. ` : ""}${failureText(failed[0])}`);
+    }
   } catch (err) {
     showError(err && err.message ? err.message : "The render didn’t finish. Try again.");
   } finally {
@@ -450,7 +647,7 @@ async function watchRender(started, mine) {
   }
 }
 
-/** A render finished: the new version becomes what "unsaved" is measured against, and it is shown. */
+/** Renders finished: the new versions become what "unsaved" is measured against, and the one on screen plays. */
 async function adoptRender(mine) {
   const [fresh, freshClip] = await Promise.all([
     api(`/api/clips/${enc}/edit`).catch(() => null),
@@ -470,11 +667,12 @@ async function adoptRender(mine) {
     lastState = null;
     store.reset(rendered);
   }
-  versions = await loadVersions();
+  versions = await loadVersions(formatOf().clip_id);
   fillVersions();
   const top = latest();
-  await showView(top.n, { at: store.state.trim.start_s });
-  toast(`Version ${top.n} is ready and playing. Choose “Preview of your edits” to keep editing.`, "info", 5000);
+  await showView(top.n, { at: 0 });
+  const many = formats.length > 1 ? ` in ${plural(formats.length, "format", "formats")}` : "";
+  toast(`Version ${top.n} is ready${many} and playing. Choose “Preview of your edits” to keep editing.`, "info", 5000);
 }
 
 /* ---- wiring ----------------------------------------------------------------------------------- */
@@ -484,8 +682,8 @@ ui.redo.addEventListener("click", () => store?.redo());
 ui.render.addEventListener("click", render);
 ui.play.addEventListener("click", () => player.toggle());
 ui.mute.addEventListener("click", () => {
-  const muted = !player.video.muted;
-  player.video.muted = muted;
+  const muted = !player.muted;
+  player.setMuted(muted);
   ui.mute.setAttribute("aria-pressed", String(muted));
   ui.iconSound.hidden = muted;
   ui.iconMuted.hidden = !muted;
@@ -496,6 +694,9 @@ ui.version.addEventListener("change", () => {
 ui.compare.addEventListener("click", () => {
   const target = Number(ui.compare.dataset.target);
   if (Number.isInteger(target)) showView(target);
+});
+ui.formats.addEventListener("change", (e) => {
+  if (e.target.name === "ed-format") showFormat(e.target.value);
 });
 
 const TYPING = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]), textarea, select, [contenteditable]";
@@ -514,6 +715,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (mod || e.altKey || typing || document.querySelector("dialog[open]")) return;
+  if (target.closest(".ed-tok")) return; // the transcript's own keys (script.js)
   const onControl = Boolean(target.closest("button, a, summary, [role=slider], [role=tab], input"));
   if ((key === " " && !onControl) || key === "k") {
     e.preventDefault();
@@ -522,12 +724,25 @@ document.addEventListener("keydown", (e) => {
     player.nudge(-1);
   } else if (key === "l") {
     player.nudge(1);
+  } else if (key === "t" && script) {
+    // To the transcript, on the word being said.
+    e.preventDefault();
+    selectTab("script");
+    const t = player.time;
+    const at = model ? model.words.find((w) => w.end_s > t) : null;
+    script.focusWord(at ? at.w : ctx.transcript.cut[0][0]);
+  } else if (key === "f" && formats.length > 1) {
+    const n = formats.findIndex((f) => f.aspect === aspect);
+    showFormat(formats[(n + 1) % formats.length].aspect);
   }
 });
 
 // Coming back through the back/forward cache: put the edit state back into every control.
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted && store) panels.sync(store.state, true);
+  if (e.persisted && store) {
+    panels.sync(store.state, true);
+    script?.sync(store.state, model, true);
+  }
 });
 
 window.addEventListener("beforeunload", (e) => {
@@ -536,5 +751,8 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = "";
   }
 });
+
+// Exposed for the page's own checks (scripts/app_preview/capture.py drives the editor through it).
+root.editor = { get time() { return player.time; }, seek: (t) => player.seek(t), toCut, get model() { return model; } };
 
 load();

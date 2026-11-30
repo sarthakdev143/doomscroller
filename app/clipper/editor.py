@@ -456,6 +456,18 @@ def _original_segments(manifest: dict) -> list[Segment]:
     return [(float(m.get("start", 0.0)), float(m.get("end", manifest.get("duration_s") or 0.0)))]
 
 
+def original_keep(manifest: dict) -> list[list[int]]:
+    """The words the clip plays as first made, as `cut.keep` ranges: a cut equal to it is no cut at all."""
+    played = _in_cut(_words(manifest.get("words") or []), _original_segments(manifest))
+    out: list[list[int]] = []
+    for n in played:
+        if out and n == out[-1][1] + 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return out
+
+
 def timed_cut(manifest: dict, keep: Sequence[Sequence[int]]) -> list[Segment]:
     """The cut of word-timed speech that keeps ``keep``, exactly as the pipeline cuts it (every word boundary on the
     30 fps grid, the pause before a removed word always cut). The editor page computes the same in the browser."""
@@ -518,6 +530,8 @@ def validate_spec(spec: object, manifest: dict, available_ids: Sequence[str], *,
     spec = _keys(spec if spec is not None else {}, set(_SPEC_SHAPE), "the edit")
     duration = float(manifest.get("duration_s") or 0.0)
     out: dict = {}
+    if "cut" in spec and _cut_ranges(_keys(spec["cut"], _SPEC_SHAPE["cut"], "cut"), manifest) == original_keep(manifest):
+        spec = {k: v for k, v in spec.items() if k != "cut"}  # the clip's own cut: nothing to recut
     if "cut" in spec:
         part = _keys(spec["cut"], _SPEC_SHAPE["cut"], "cut")
         keep = _cut_ranges(part, manifest)
@@ -798,7 +812,8 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
         asked = spec if isinstance(spec, dict) else {}
         if isinstance(asked.get("cut"), dict) and edit is not None and manifest.get("words"):
             keep = _cut_ranges(_keys(asked["cut"], _SPEC_SHAPE["cut"], "cut"), manifest)
-            segments = _cut_segments(manifest, keep, excerpt)
+            if keep != original_keep(manifest):
+                segments = _cut_segments(manifest, keep, excerpt)
         spec = validate_spec(spec, manifest, list(available), segments=segments)
     except ManifestError as exc:
         raise standalone.ClipError("invalid_manifest", str(exc)) from None

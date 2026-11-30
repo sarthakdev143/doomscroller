@@ -6,10 +6,16 @@
 //   what differs from its first render ({} = as first made), and the engine rejects unknown keys
 //   (app/clipper/editor.py validate_spec). So toSpec() sends a key only when the server's spec had it or the
 //   customer changed it from the first render, and never invents a value the clip did not have.
+//
+// Times: trim and memes are on the timeline of the state's cut (the clip as first made until the transcript is
+// edited). A meme also keeps `at`, the excerpt moment it shows, so a transcript edit carries it with its words and
+// a meme whose words are cut waits (`gone`) until they come back.
+import { STYLE_NAMES } from "./captions.js";
+import { carry, covers, cutModel, rangesOf, sameKeep, toCut, toSource } from "./transcript.js";
 import { EPS, clamp, cleanText, finite, ms } from "./util.js";
 
 export const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
-export const KEYS = ["trim", "captions", "hook", "logo", "memes", "sfx", "music", "broll"];
+export const KEYS = ["cut", "trim", "captions", "hook", "logo", "memes", "sfx", "music", "broll"];
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const obj = (v) => (isObj(v) ? v : {});
@@ -28,6 +34,7 @@ export function readLimits(raw) {
   return {
     freeRerendersLeft: left === undefined || left === null ? null : finite(left, null),
     creditCost: n("credit_cost_after_free", 0),
+    saveCost: finite(r.save_cost, null),
     balance: finite(r.balance, null),
     hookChars: n("max_hook_chars", 80),
     captionChars: n("max_caption_chars", 40),
@@ -36,6 +43,7 @@ export function readLimits(raw) {
     memeMax: range("meme_duration_s", 1, n("meme_max_s", 4)),
     memeDefault: n("meme_default_s", 1.5),
     minClip: n("min_clip_s", 3),
+    cutTolerance: n("cut_tolerance_s", 2),
     logoMin: range("logo_scale", 0, n("logo_scale_min", 0.06)),
     logoMax: range("logo_scale", 1, n("logo_scale_max", 0.25)),
     logoDefault: n("logo_scale_default", 0.2),
@@ -46,39 +54,72 @@ export function readLimits(raw) {
   };
 }
 
-/** Caption fixes in either form the server may hold ([{i, text}] or {"3": "text"}), sorted by word index. */
-function readEdits(raw, words, limit) {
+/**
+ * Caption fixes in any form the server may hold ([{i, text}], [{w, text}] or {"3": "text"}), sorted. With a
+ * transcript every fix names its word by transcript number (`w`), so it stays with that word whatever the cut; a
+ * caption number (`i`, the first edit's captions) is translated.
+ */
+function readEdits(raw, ctx, limit) {
+  const t = ctx.transcript;
   const pairs = Array.isArray(raw)
-    ? raw.filter(isObj).map((e) => [e.i, e.text])
-    : Object.entries(obj(raw)).map(([i, text]) => [Number(i), text]);
+    ? raw.filter(isObj).map((e) => [e.w, e.i, e.text])
+    : Object.entries(obj(raw)).map(([i, text]) => [undefined, Number(i), text]);
   const out = new Map();
-  for (const [i, text] of pairs) {
-    if (!Number.isInteger(i) || typeof text !== "string") continue;
+  for (const [w, i, text] of pairs) {
+    if (typeof text !== "string") continue;
     const clean = cleanText(text).slice(0, limit);
-    const word = words.find((w) => w.i === i);
-    if (!clean || !word || clean === word.text) continue;
-    out.set(i, clean);
+    if (t) {
+      const word = Number.isInteger(w) ? t.words[w] : t.words.find((x) => x.i === i && Number.isInteger(i));
+      if (!clean || !word || clean === word.text) continue;
+      out.set(word.w, { w: word.w, text: clean });
+    } else {
+      const word = (ctx.words || []).find((x) => x.i === i);
+      if (!clean || !word || clean === word.text || !Number.isInteger(i)) continue;
+      out.set(i, { i, text: clean });
+    }
   }
-  return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([i, text]) => ({ i, text }));
+  return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([, e]) => e);
 }
 
-function readMeme(m, ctx) {
-  const { limits, duration } = ctx;
+/** The cut the state starts from: the spec's, else the clip's own. Null for a clip with no transcript. */
+function readCut(raw, t) {
+  if (!t) return null;
+  const keep = Array.isArray(obj(raw).keep) ? obj(raw).keep : null;
+  const valid = keep && keep.length && keep.every((r) => Array.isArray(r) && r.length === 2 && Number.isInteger(r[0]) &&
+    Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0] && r[1] < t.words.length);
+  if (!valid) return { keep: t.cut.map((r) => [...r]) };
+  const fixed = rangesOf(keep.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k)));
+  return { keep: fixed };
+}
+
+/** The cut's model (transcript.js cutModel) for a state, or null without a transcript. */
+export function modelOf(state, ctx) {
+  return ctx.transcript && state.cut ? cutModel(ctx.transcript, state.cut.keep) : null;
+}
+
+function readMeme(m, ctx, duration, model) {
+  const { limits } = ctx;
   if (!isObj(m) || typeof m.id !== "string" || !m.id) return null;
   const length = clamp(finite(m.duration_s, limits.memeDefault), limits.memeMin, limits.memeMax);
   const start = clamp(finite(m.start_s, 0), 0, Math.max(0, duration - limits.memeMin));
-  return { id: m.id, start_s: ms(start), duration_s: ms(length), sound: bool(m.sound, true) };
+  const out = { id: m.id, start_s: ms(start), duration_s: ms(length), sound: bool(m.sound, true) };
+  if (model) out.at = ms(toSource(model.segments, model.speed, start));
+  return out;
 }
 
 /**
- * The full state of a clip from a stored spec. `ctx` = {duration, words, limits, logoAvailable, defaults,
- * memes}: `defaults` (GET /edit, optional) is what the first render had, `memes` (optional) its memes.
+ * The full state of a clip from a stored spec. `ctx` = {duration, words, limits, logoAvailable, defaults, memes,
+ * transcript, style}: `defaults` (GET /edit, optional) is what the first render had, `memes` (optional) its memes,
+ * `transcript` (transcript.js readTranscript) what it can be cut by, `style` its caption look.
  */
 export function effective(raw, ctx) {
   const s = obj(raw);
   const d = obj(ctx.defaults);
   const part = (key) => ({ ...obj(d[key]), ...obj(s[key]) });
-  const { duration, limits } = ctx;
+  const { limits } = ctx;
+  const cut = readCut(s.cut, ctx.transcript);
+  const model = cut ? cutModel(ctx.transcript, cut.keep) : null;
+  const duration = model ? model.length : ctx.duration;
 
   const trim = part("trim");
   let start = clamp(finite(trim.start_s, 0), 0, duration);
@@ -96,17 +137,19 @@ export function effective(raw, ctx) {
   const music = part("music");
   const db = finite(music.volume_db, null);
   const memeList = Array.isArray(s.memes) ? s.memes : Array.isArray(ctx.memes) ? ctx.memes : Array.isArray(d.memes) ? d.memes : [];
+  const style = STYLE_NAMES.includes(captions.style) ? captions.style : STYLE_NAMES.includes(ctx.style) ? ctx.style : "bold";
 
   return {
+    cut,
     trim: { start_s: ms(start), end_s: ms(end) },
-    captions: { enabled: bool(captions.enabled, true), edits: readEdits(captions.edits, ctx.words || [], limits.captionChars) },
+    captions: { enabled: bool(captions.enabled, true), edits: readEdits(captions.edits, ctx, limits.captionChars), style },
     hook: { enabled: bool(hook.enabled, Boolean(hookText)), text: hookText },
     logo: {
       enabled: bool(logo.enabled, Boolean(ctx.logoAvailable)),
       position: CORNERS.includes(logo.position) ? logo.position : null, // null: the default spot, centred near the top
       scale: scale === null ? null : ms(clamp(scale, limits.logoMin, limits.logoMax)), // null: the default size
     },
-    memes: memeList.map((m) => readMeme(m, ctx)).filter(Boolean).slice(0, limits.maxMemes),
+    memes: memeList.map((m) => readMeme(m, ctx, duration, model)).filter(Boolean).slice(0, limits.maxMemes),
     sfx: { enabled: bool(part("sfx").enabled, true) },
     music: { enabled: bool(music.enabled, false), volume_db: db === null ? null : Math.round(clamp(db, limits.dbMin, limits.dbMax)) },
     broll: { enabled: bool(part("broll").enabled, true) },
@@ -130,12 +173,18 @@ export function same(a, b) {
   return canonical(a) === canonical(b);
 }
 
-function specPart(key, value, ctx) {
+/** One key of the spec for a state's value; undefined when the spec should leave it out. */
+export function specPart(key, value, ctx) {
   switch (key) {
+    case "cut":
+      // The clip's own cut is no cut at all: the engine keeps the segments it was first rendered with.
+      if (!ctx.transcript || !value || sameKeep(value.keep, ctx.transcript.cut)) return undefined;
+      return { keep: value.keep.map((r) => [...r]) };
     case "trim":
       return { start_s: value.start_s, end_s: value.end_s };
     case "captions":
-      return { enabled: value.enabled, edits: value.edits.map((e) => ({ i: e.i, text: e.text })) };
+      return { enabled: value.enabled, edits: value.edits.map((e) => ("w" in e ? { w: e.w, text: e.text } : { i: e.i, text: e.text })),
+        style: value.style };
     case "hook":
       // The field keeps what is typed (spaces included); the engine gets it cleaned, as it would clean it.
       return { enabled: value.enabled, text: cleanText(value.text).slice(0, ctx.limits.hookChars) };
@@ -148,7 +197,8 @@ function specPart(key, value, ctx) {
       return out;
     }
     case "memes":
-      return value.map((m) => ({ id: m.id, start_s: m.start_s, duration_s: m.duration_s, sound: m.sound }));
+      // A meme whose words are cut waits for them; the clip renders without it.
+      return value.filter((m) => !m.gone).map((m) => ({ id: m.id, start_s: m.start_s, duration_s: m.duration_s, sound: m.sound }));
     case "music":
       return value.volume_db === null ? { enabled: value.enabled } : { enabled: value.enabled, volume_db: value.volume_db };
     default:
@@ -163,40 +213,84 @@ function specPart(key, value, ctx) {
 export function toSpec(state, { base, serverKeys, ctx }) {
   const out = {};
   for (const key of KEYS) {
-    if (!serverKeys.has(key) && same(state[key], base[key])) continue;
-    out[key] = specPart(key, state[key], ctx);
+    const part = specPart(key, state[key], ctx);
+    if (part === undefined) continue;
+    // Memes carry where they are anchored (`at`, `gone`), which the spec never sends: compare what it would send.
+    const unchanged = key === "memes" ? same(part, specPart(key, base[key], ctx)) : same(state[key], base[key]);
+    if (!serverKeys.has(key) && unchanged) continue;
+    out[key] = part;
   }
   return out;
 }
 
-export function editedText(state, i) {
-  const hit = state.captions.edits.find((e) => e.i === i);
+/** The fix on a word (`word`: a transcript word {w}, or a caption word {i}), or null. */
+export function editedText(state, word) {
+  const hit = state.captions.edits.find((e) => ("w" in e ? e.w === word.w : e.i === word.i));
   return hit ? hit.text : null;
 }
 
 /** Set (or, when it matches the original word, clear) one caption fix. */
 export function setEdit(state, word, text, limit) {
   const clean = cleanText(text).slice(0, limit);
-  const rest = state.captions.edits.filter((e) => e.i !== word.i);
-  if (clean && clean !== word.text) rest.push({ i: word.i, text: clean });
-  state.captions.edits = rest.sort((a, b) => a.i - b.i);
+  const key = "w" in word && Number.isInteger(word.w) ? "w" : "i";
+  const rest = state.captions.edits.filter((e) => !(key in e && e[key] === word[key]));
+  if (clean && clean !== word.text) rest.push({ [key]: word[key], text: clean });
+  state.captions.edits = rest.sort((a, b) => (a.w ?? a.i) - (b.w ?? b.i));
 }
 
-/** A meme the customer places: inside the engine's length range and wholly inside the clip. */
-export function fitMeme(meme, { duration, limits }) {
+/**
+ * A meme the customer places: inside the engine's length range and wholly inside the clip, anchored on the excerpt
+ * moment it shows (ctx.model, the cut now) so a later transcript edit carries it with its words.
+ */
+export function fitMeme(meme, ctx) {
+  const { duration, limits } = ctx;
   const length = ms(clamp(meme.duration_s, limits.memeMin, Math.min(limits.memeMax, Math.max(limits.memeMin, duration))));
   const start = ms(clamp(meme.start_s, 0, Math.max(0, duration - length)));
-  return { ...meme, start_s: start, duration_s: length };
+  const out = { ...meme, start_s: start, duration_s: length };
+  delete out.gone;
+  if (ctx.model) out.at = ms(toSource(ctx.model.segments, ctx.model.speed, start));
+  return out;
+}
+
+/**
+ * Make `keep` the state's cut, carrying every time placed on the old cut to the new one: a meme stays on the
+ * excerpt moment it shows (and waits while that moment is cut), the trim keeps the words it starts and ends on (a
+ * whole clip stays whole). `ctx.transcript` and `ctx.limits` are read.
+ */
+export function applyKeep(state, keep, ctx) {
+  const t = ctx.transcript;
+  const before = cutModel(t, state.cut.keep);
+  const after = cutModel(t, keep);
+  state.cut = { keep: keep.map((r) => [...r]) };
+  const lim = ctx.limits;
+  state.memes = state.memes.map((m) => {
+    const at = Number.isFinite(m.at) ? m.at : toSource(before.segments, before.speed, m.start_s);
+    if (!covers(after.segments, at, 0.6)) return { ...m, at, gone: true };
+    const start = toCut(after.segments, after.speed, at) ?? 0;
+    const out = { ...m, at, start_s: ms(clamp(start, 0, Math.max(0, after.length - m.duration_s))) };
+    delete out.gone;
+    return out;
+  });
+  const whole = state.trim.start_s <= EPS && state.trim.end_s >= before.length - EPS;
+  let start = whole ? 0 : carry(before, after, state.trim.start_s);
+  let end = whole || state.trim.end_s >= before.length - EPS ? after.length : carry(before, after, state.trim.end_s);
+  if (end - start < Math.min(lim.minClip, after.length) - EPS) {
+    start = 0;
+    end = after.length;
+  }
+  state.trim = { start_s: ms(clamp(start, 0, after.length)), end_s: ms(clamp(end, 0, after.length)) };
+  return after;
 }
 
 /**
  * When each meme really shows, by the engine's rule (app/clipper/editor.py validate_spec): memes share one
  * corner, so an earlier meme is cut off where the next one starts, and two that start less than `minGap`
- * apart cannot render at all (`clash`). Indexes match `memes`; `cut` marks a meme that ends early.
+ * apart cannot render at all (`clash`). Indexes match `memes`; `cut` marks a meme that ends early. A meme waiting
+ * for its words (`gone`) shows nowhere and clashes with nothing.
  */
 export function memeSpans(memes, minGap = 0.5) {
-  const spans = memes.map((m) => ({ start: m.start_s, end: m.start_s + m.duration_s, clash: false, cut: false }));
-  const order = memes.map((_, k) => k).sort((a, b) => memes[a].start_s - memes[b].start_s);
+  const spans = memes.map((m) => ({ start: m.start_s, end: m.gone ? m.start_s : m.start_s + m.duration_s, clash: false, cut: false }));
+  const order = memes.map((_, k) => k).filter((k) => !memes[k].gone).sort((a, b) => memes[a].start_s - memes[b].start_s);
   for (let n = 0; n + 1 < order.length; n += 1) {
     const a = order[n];
     const b = order[n + 1];
@@ -215,8 +309,9 @@ export function memeSpans(memes, minGap = 0.5) {
 /** A start for a new meme at `t` that keeps clear of every other meme's start. */
 export function clearStart(memes, t, minGap = 0.5) {
   let start = t;
-  for (let pass = 0; pass <= memes.length; pass += 1) {
-    const hit = memes.find((m) => Math.abs(m.start_s - start) < minGap - EPS);
+  const live = memes.filter((m) => !m.gone);
+  for (let pass = 0; pass <= live.length; pass += 1) {
+    const hit = live.find((m) => Math.abs(m.start_s - start) < minGap - EPS);
     if (!hit) return start;
     start = hit.start_s + minGap;
   }

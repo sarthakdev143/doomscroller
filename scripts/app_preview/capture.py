@@ -50,7 +50,46 @@ LAPTOPS = {k for k in VIEWPORTS if k.startswith("w")}
 # laptop), which keeps the run short.
 LAPTOP_ALL = {"app-dashboard", "app-dashboard-empty", "app-dashboard-free-part", "app-dashboard-free-paid",
               "app-billing", "app-billing-empty", "app-job-done", "app-settings", "app-developers", "app-editor",
+              "app-editor-transcript",
               "auth-login", "pricing", "app-dashboard-long-email"}
+
+# The editor's screens drive the page as a customer would: wait for its transcript, then act on it. The page exposes
+# seek() on its root (saas/web/static/js/editor/main.js) so a still lands on a word being said.
+_EDITOR_READY = """
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 150 && !document.querySelector('.ed-tok'); i += 1) await sleep(100);
+  const ed = document.querySelector('[data-editor]');
+  const seek = async (t) => { ed.editor && ed.editor.seek(t); await sleep(700); };
+  const sentence = (text) => [...document.querySelectorAll('.ed-sent')].find((p) => p.textContent.includes(text));
+  const press = (node, extra = {}) => node.dispatchEvent(new PointerEvent('pointerdown',
+    { bubbles: true, pointerId: 1, button: 0, pointerType: 'mouse', ...extra }));
+"""
+EDITOR_AT = "async () => {" + _EDITOR_READY + "await seek($T); }"
+# Cut a sentence (as a customer would: select it, then Cut), then select the next one, so the struck words, the
+# shorter length, the seam on the timeline and the tools for a selection all show.
+EDITOR_CUT = "async () => {" + _EDITOR_READY + """
+  const cut = sentence('cereal aisle');
+  const words = cut.querySelectorAll('.ed-tok');
+  press(words[0]);
+  if (document.querySelectorAll('.ed-tok[data-sel]').length < words.length) press(words[words.length - 1], { shiftKey: true });
+  document.querySelector('[data-script-cut]').click();
+  await sleep(300);
+  const next = sentence('pacing myself').querySelectorAll('.ed-tok');
+  press(next[0]);
+  if (document.querySelectorAll('.ed-tok[data-sel]').length < next.length) press(next[next.length - 1], { shiftKey: true });
+  await seek(9.8);
+}"""
+EDITOR_STYLE = "async () => {" + _EDITOR_READY + """
+  document.querySelector('#ed-tab-text').click();
+  document.querySelector('input[name=ed-caption-style][value=karaoke]').click();
+  await seek(4.05);
+}"""
+EDITOR_FORMAT = "async () => {" + _EDITOR_READY + """
+  const wide = document.querySelector('input[name=ed-format][value="16:9"]');
+  if (wide) wide.click();
+  await sleep(600);
+  await seek(25.6);
+}"""
 
 # Settled = nothing busy, no skeleton left, fonts in. Pages fetch their data after load.
 SETTLED = """() => {
@@ -156,6 +195,7 @@ def me_patcher(patch: dict):
 
 def screens(seed: dict) -> list[dict]:
     j, clips = seed["jobs"], seed["clips"]
+    ed = seed.get("editor_clip") or clips[0]
     s = [
         # signed out: Google-only sign-in, the code step, an ending of the Google round trip, the invite states
         {"name": "auth-login", "path": "/login", "as": None},
@@ -190,8 +230,15 @@ def screens(seed: dict) -> list[dict]:
         {"name": "app-job-failed", "path": f"/app/jobs/{j['failed']}", "as": "main"},
         {"name": "app-job-notes", "path": f"/app/jobs/{j['done_b']}", "as": "main"},
         {"name": "app-clips", "path": "/app/clips", "as": "main"},
-        {"name": "app-editor", "path": f"/app/clips/{clips[0]}/edit", "as": "main", "settle": False,
-         "wait": "[data-edit-state]"},
+        # The editor: the transcript and the clean preview, a transcript edit, a caption look, another format.
+        {"name": "app-editor", "path": f"/app/clips/{ed}/edit", "as": "main", "settle": False,
+         "eval": EDITOR_AT.replace("$T", "11.6"), "wait": "[data-edit-state]", "wait_ms": 1800},
+        {"name": "app-editor-transcript", "path": f"/app/clips/{ed}/edit", "as": "main", "settle": False,
+         "eval": EDITOR_CUT, "wait": ".ed-tok[data-gone]", "wait_ms": 1800},
+        {"name": "app-editor-style", "path": f"/app/clips/{ed}/edit", "as": "main", "settle": False,
+         "eval": EDITOR_STYLE, "wait": "[data-ov-caps][data-style=karaoke]", "wait_ms": 1800},
+        {"name": "app-editor-format", "path": f"/app/clips/{ed}/edit", "as": "main", "settle": False,
+         "eval": EDITOR_FORMAT, "wait": "[data-player][data-aspect='16:9']", "wait_ms": 2000},
         {"name": "app-billing", "path": "/app/billing", "as": "main"},
         {"name": "app-settings", "path": "/app/settings", "as": "main"},
         {"name": "app-settings-2fa", "path": "/app/settings", "as": "main", "click": "[data-mfa-start]",

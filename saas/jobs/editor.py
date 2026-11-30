@@ -229,14 +229,15 @@ def transcript_view(manifest: dict) -> Optional[dict]:
         return None
     speed = _num(edit.get("speed"), 1.0)
     speed = speed if speed > 0 else 1.0
-    out = [{"text": str(w.get("text") or ""), "start_s": round(_num(w.get("start")), 3),
-            "end_s": round(_num(w.get("end")), 3), "i": None} for w in words if isinstance(w, dict)]
+    # Times exactly as the manifest has them: the page recomputes a cut from them and must land where the engine does.
+    out = [{"text": str(w.get("text") or ""), "start_s": _num(w.get("start")), "end_s": _num(w.get("end")), "i": None}
+           for w in words if isinstance(w, dict)]
     if len(out) != len(words):
         return None
     # A caption fix the clip already has names its word by caption number: say which transcript word that is.
     captions = [c for c in manifest.get("captions") or [] if isinstance(c, dict) and isinstance(c.get("i"), int)]
     if manifest.get("caption_words") == "edit":
-        by_key = {(w["start_s"], w["end_s"]): n for n, w in enumerate(out)}
+        by_key = {(round(w["start_s"], 3), round(w["end_s"], 3)): n for n, w in enumerate(out)}
         edit_words = edit.get("words") or []
         for c in captions:
             if 0 <= c["i"] < len(edit_words) and isinstance(edit_words[c["i"]], dict):
@@ -263,9 +264,9 @@ def transcript_view(manifest: dict) -> Optional[dict]:
         "speed": speed,
         "timed": bool(manifest.get("timed")),
         "gap_s": _num(manifest.get("edit_gap_s"), 0.12) or 0.12,
-        "excerpt_s": round(max(_num(signals.get("duration")), last + 0.1), 3),
+        "excerpt_s": max(_num(signals.get("duration")), last + 0.1),
         # What the clip shows after its last word (the held ending, a sting): kept while the cut ends there.
-        "extra_s": round(max(0.0, _num(manifest.get("duration_s")) - first_out), 3),
+        "extra_s": max(0.0, _num(manifest.get("duration_s")) - first_out),
         "max_s": round(max(first_out, min(SPEC_LIMITS["max_cut_s"], _num(options.get("max_clip_seconds"), 60.0)
                                           or 60.0)), 3),
     }

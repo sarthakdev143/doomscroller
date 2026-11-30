@@ -96,6 +96,11 @@ jobs:
           google-chrome --version || python -m playwright install --with-deps chrome
           python -m playwright install ffmpeg  # the recordings (--record) are encoded with Playwright's own ffmpeg
 
+      # The editor's screens preview a clean source and play each format: the seed cuts them from the committed
+      # Shorts with ffmpeg (scripts/app_preview/editor_seed.py), and copies the Shorts as they are without it.
+      - name: ffmpeg for the editor's preview files
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       - name: Seed a scratch database
         run: |
           echo "SAAS_DATABASE_URL=sqlite:///$RUNNER_TEMP/preview.db" >> "$GITHUB_ENV"

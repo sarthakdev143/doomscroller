@@ -306,10 +306,14 @@ def test_fixes_stay_on_their_words_through_a_recut(monkeypatch, tmp_path):
     assert edit.words[1].text == "Zebra"
 
 
-def test_a_cut_equal_to_no_cut_is_not_needed_and_no_cut_leaves_the_segments_alone(monkeypatch, tmp_path):
+def test_no_cut_or_the_clips_own_cut_leaves_its_segments_alone(monkeypatch, tmp_path):
     path, doc = _bundle(monkeypatch, tmp_path)
-    edit = _rerender(path, {}, tmp_path, monkeypatch)["edit"]
-    assert edit.segments == [tuple(s) for s in doc["edit"]["segments"]]
+    original = [tuple(s) for s in doc["edit"]["segments"]]
+    assert _rerender(path, {}, tmp_path, monkeypatch)["edit"].segments == original
+    own = editor.original_keep(doc)
+    assert own == [[_index(doc, "s4w0"), _index(doc, "s6w1")], [_index(doc, "s6w3"), _index(doc, "s8w4.")]]
+    assert "cut" not in editor.validate_spec({"cut": {"keep": own}}, doc, [])
+    assert _rerender(path, {"cut": {"keep": own}}, tmp_path, monkeypatch)["edit"].segments == original
 
 
 def test_any_format_renders_from_the_same_edit(monkeypatch, tmp_path):

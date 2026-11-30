@@ -1,9 +1,10 @@
-// The inspector: captions, hook, logo, memes and sound. Each control writes to the store; sync() puts the state
-// back into the controls (after undo, redo or a timeline drag) and leaves alone a control that has focus.
+// The inspector: the words on screen (captions and their look, the hook), logo, memes and sound; the transcript has
+// its own module (script.js). Each control writes to the store; sync() puts the state back into the controls (after
+// undo, redo or a timeline drag) and leaves alone a control that has focus.
 import { el } from "../api.js";
 import { memeVisual } from "./media.js";
-import { clearStart, fitMeme, memeSpans, setEdit } from "./state.js";
-import { captionLines, clamp, stamp, wordAt } from "./util.js";
+import { clearStart, fitMeme, memeSpans } from "./state.js";
+import { clamp, stamp } from "./util.js";
 
 const $ = (root, sel) => root.querySelector(sel);
 
@@ -19,20 +20,14 @@ export class Panels {
     this.labels = new Map();
     this.available = [];
     this.selected = null;
-    this.focusI = null;
-    this.nowI = -1;
-    this.wordsKey = "";
     this.atText = "";
     this.rows = [];
 
     this.captions = {
       enabled: $(root, "[data-captions-enabled]"),
-      box: $(root, "[data-words]"),
-      empty: $(root, "[data-words-empty]"),
-      hint: $(root, "[data-words-hint]"),
-      summary: $(root, "[data-edits-summary]"),
-      count: $(root, "[data-edits-count]"),
-      reset: $(root, "[data-edits-reset]"),
+      styles: $(root, "[data-caption-styles]"),
+      styleName: $(root, "[data-caption-style-name]"),
+      none: $(root, "[data-captions-none]"),
     };
     this.hook = {
       enabled: $(root, "[data-hook-enabled]"),
@@ -77,15 +72,22 @@ export class Panels {
     this.ctx = ctx;
     this.available = available;
     this.labels = labels;
-    this.wordByI = new Map(ctx.words.map((w) => [String(w.i), w]));
     const lim = ctx.limits;
     this.hook.text.maxLength = lim.hookChars;
     this.logo.scale.min = String(Math.round(lim.logoMin * 100));
     this.logo.scale.max = String(Math.round(lim.logoMax * 100));
     this.sound.volume.min = String(lim.dbMin);
     this.sound.volume.max = String(lim.dbMax);
-    this.captions.empty.hidden = ctx.words.length > 0;
-    this.captions.hint.hidden = ctx.words.length === 0;
+    // A clip with no words timed one by one draws no word captions: there is no look to choose.
+    const speaks = Boolean(ctx.transcript && ctx.transcript.timed) || ctx.words.length > 0;
+    this.captions.none.hidden = speaks;
+    this.captions.styles.hidden = !speaks;
+    // Each look as libass draws it, in the clip's own script.
+    if (String(ctx.language || "").startsWith("hi")) {
+      this.captions.styles.querySelectorAll("img[data-capstyle-img]").forEach((img) => {
+        img.src = img.src.replace("-en-still.webp", "-hi-still.webp");
+      });
+    }
     this.logo.missing.hidden = Boolean(ctx.logoAvailable);
     // The engine only places memes on clips cut from speech; say so here, not after a failed render.
     this.memes.locked.hidden = ctx.memesEditable;
@@ -114,17 +116,12 @@ export class Panels {
     c.enabled.addEventListener("change", () => this.change((s) => {
       s.captions.enabled = c.enabled.checked;
     }));
-    c.reset.addEventListener("click", () => this.change((s) => {
-      s.captions.edits = [];
-    }));
-    c.box.addEventListener("click", (e) => {
-      const button = e.target.closest(".ed-word");
-      if (button) this.editWord(Number(button.dataset.i));
-    });
-    c.box.addEventListener("keydown", (e) => this.wordKeys(e));
-    c.box.addEventListener("focusin", (e) => {
-      const button = e.target.closest(".ed-word");
-      if (button) this.rove(Number(button.dataset.i));
+    c.styles.addEventListener("change", (e) => {
+      if (e.target.name !== "ed-caption-style") return;
+      this.change((s) => {
+        s.captions.style = e.target.value;
+        s.captions.enabled = true; // choosing a look means showing it
+      }, { reason: "style" });
     });
 
     const h = this.hook;
@@ -252,136 +249,6 @@ export class Panels {
     this.onSeek(meme.start_s + 0.01);
   }
 
-  /* ---- caption words ------------------------------------------------------------------------- */
-
-  buildWords(state) {
-    const box = this.captions.box;
-    const words = this.ctx.words;
-    const edits = new Map(state.captions.edits.map((e) => [e.i, e.text]));
-    const { start_s: start, end_s: end } = state.trim;
-    if (this.focusI === null && words.length) this.focusI = words[0].i;
-    const hadFocus = box.contains(document.activeElement) && document.activeElement.matches(".ed-word");
-    box.textContent = "";
-    captionLines(words).forEach((line) => {
-      const row = el("div", { class: "ed-line", "data-line": "" },
-        el("span", { class: "ed-line__time mono", text: stamp(line.start_s) }));
-      const list = el("span", { class: "ed-line__words" });
-      line.words.forEach((w) => {
-        const fixed = edits.get(w.i);
-        const button = el("button", {
-          class: "ed-word", type: "button", "data-i": w.i, tabindex: w.i === this.focusI ? "0" : "-1",
-          "data-track": "editor-caption-word", "data-edited": fixed !== undefined ? "true" : null,
-          "data-out": w.end_s <= start + 0.001 || w.start_s >= end - 0.001 ? "true" : null,
-          "aria-label": fixed !== undefined ? `${fixed} (fixed, was ${w.text})` : null,
-          title: fixed !== undefined ? `Was “${w.text}”` : null,
-          text: fixed !== undefined ? fixed : w.text,
-        });
-        list.append(button, " ");
-      });
-      row.append(list);
-      box.append(row);
-    });
-    this.markNow(this.nowI, true);
-    if (hadFocus) this.wordButton(this.focusI)?.focus();
-  }
-
-  wordButton(i) {
-    return this.captions.box.querySelector(`.ed-word[data-i="${i}"]`);
-  }
-
-  rove(i) {
-    if (this.focusI === i) return;
-    this.wordButton(this.focusI)?.setAttribute("tabindex", "-1");
-    this.focusI = i;
-    this.wordButton(i)?.setAttribute("tabindex", "0");
-  }
-
-  wordKeys(e) {
-    if (!e.target.matches(".ed-word")) return;
-    const buttons = [...this.captions.box.querySelectorAll(".ed-word")];
-    const at = buttons.indexOf(e.target);
-    let next = null;
-    if (e.key === "ArrowRight") next = at + 1;
-    else if (e.key === "ArrowLeft") next = at - 1;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = buttons.length - 1;
-    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const line = e.target.closest("[data-line]");
-      const target = e.key === "ArrowDown" ? line.nextElementSibling : line.previousElementSibling;
-      const first = target && target.querySelector(".ed-word");
-      if (first) next = buttons.indexOf(first);
-    } else if (e.key === "F2") {
-      e.preventDefault();
-      this.editWord(Number(e.target.dataset.i));
-      return;
-    }
-    if (next === null) return;
-    e.preventDefault();
-    const button = buttons[clamp(next, 0, buttons.length - 1)];
-    if (!button) return;
-    this.rove(Number(button.dataset.i));
-    button.focus();
-  }
-
-  editWord(i) {
-    const word = this.ctx.words.find((w) => w.i === i);
-    const button = this.wordButton(i);
-    if (!word || !button) return;
-    this.rove(i);
-    this.onSeek(word.start_s + 0.01);
-    const current = button.textContent;
-    const input = el("input", {
-      class: "ed-word-input", type: "text", value: current, maxlength: this.ctx.limits.captionChars,
-      size: Math.max(3, current.length + 1), spellcheck: "true", autocomplete: "off",
-      "aria-label": `Fix the word “${word.text}”. Enter saves, Escape cancels.`,
-    });
-    let done = false;
-    const finish = (save) => {
-      if (done) return;
-      done = true;
-      const text = input.value;
-      input.replaceWith(button);
-      if (save && text.trim()) {
-        this.change((s) => setEdit(s, word, text, this.ctx.limits.captionChars), { reason: "caption" });
-      }
-      this.wordButton(i)?.focus();
-    };
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        finish(true);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        finish(false);
-      }
-    });
-    input.addEventListener("input", () => {
-      input.size = Math.max(3, input.value.length + 1);
-    });
-    input.addEventListener("blur", () => finish(true));
-    button.replaceWith(input);
-    input.focus();
-    input.select();
-  }
-
-  /** Words the trim cuts off, dimmed in place (a drag must not rebuild the list on every move). */
-  markOut(trim) {
-    this.captions.box.querySelectorAll(".ed-word").forEach((button) => {
-      const w = this.wordByI.get(button.dataset.i);
-      if (!w) return;
-      const out = w.end_s <= trim.start_s + 0.001 || w.start_s >= trim.end_s - 0.001;
-      if (out) button.setAttribute("data-out", "true");
-      else button.removeAttribute("data-out");
-    });
-  }
-
-  markNow(i, force = false) {
-    if (i === this.nowI && !force) return;
-    if (this.nowI >= 0) this.wordButton(this.nowI)?.removeAttribute("data-now");
-    this.nowI = i;
-    if (i >= 0) this.wordButton(i)?.setAttribute("data-now", "true");
-  }
-
   /* ---- memes on the clip --------------------------------------------------------------------- */
 
   drawMemeList(state) {
@@ -412,11 +279,13 @@ export class Panels {
     const spans = memeSpans(memes, lim.memeMin);
     memes.forEach((m, k) => {
       const r = this.rows[k];
-      const why = spans[k].clash ? "Starts too close to another meme: keep them at least half a second apart."
+      const why = m.gone ? "Its words are cut from the clip. It comes back with them."
+        : spans[k].clash ? "Starts too close to another meme: keep them at least half a second apart."
         : spans[k].cut ? `Shows until ${stamp(spans[k].end)}, where the next meme starts.` : "";
       r.note.hidden = !why;
       if (r.note.textContent !== why) r.note.textContent = why;
       r.row.dataset.clash = String(spans[k].clash);
+      r.row.dataset.gone = String(Boolean(m.gone));
       const label = this.labels.get(m.id) || "Meme";
       if (r.thumb.dataset.id !== m.id) {
         r.thumb.dataset.id = m.id;
@@ -458,17 +327,12 @@ export class Panels {
     const lim = this.ctx.limits;
     const c = this.captions;
     c.enabled.checked = state.captions.enabled;
-    c.box.dataset.off = String(!state.captions.enabled);
-    const key = JSON.stringify(state.captions.edits);
-    if ((force || key !== this.wordsKey) && !c.box.querySelector(".ed-word-input")) {
-      this.wordsKey = key;
-      this.buildWords(state);
-    } else {
-      this.markOut(state.trim);
-    }
-    const fixes = state.captions.edits.length;
-    c.summary.hidden = fixes === 0;
-    c.count.textContent = fixes === 1 ? "1 word fixed." : `${fixes} words fixed.`;
+    c.styles.dataset.off = String(!state.captions.enabled);
+    c.styles.querySelectorAll("input[name=ed-caption-style]").forEach((radio) => {
+      radio.checked = radio.value === state.captions.style;
+    });
+    const picked = c.styles.querySelector("input[name=ed-caption-style]:checked");
+    c.styleName.textContent = picked ? picked.dataset.blurb || "" : "";
 
     const h = this.hook;
     h.enabled.checked = state.hook.enabled;
@@ -502,11 +366,9 @@ export class Panels {
     this.drawMemeList(state);
   }
 
-  /** The playhead moved: the word playing now, and where a new meme would go. */
+  /** The playhead moved: where a new meme would go. */
   setTime(t) {
     if (!this.ctx) return;
-    const k = wordAt(this.ctx.words, t);
-    this.markNow(k >= 0 ? this.ctx.words[k].i : -1);
     const at = `New memes go in at ${stamp(t)}`;
     if (at !== this.atText) {
       this.atText = at;
