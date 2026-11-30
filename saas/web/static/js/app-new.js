@@ -242,15 +242,28 @@ const LIVE = ["starting", "checking", "uploading", "completing"];
 const NOTES = { paused: "Paused.", stalled: "Connection lost. Trying again shortly.", checking: "Picking up where it stopped." };
 let stallTimer = 0;
 
-/** One part, by XHR: fetch can't report upload progress. Errors carry what chunked-upload.js's classify() reads. */
+/** One part, by XHR: fetch can't report upload progress. Errors carry what chunked-upload.js's classify() reads.
+ *  A part that moves no byte for two minutes (a connection that went quiet without failing) is dropped and retried. */
 function putPart(path, blob, headers, onProgress, signal) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    let last = Date.now();
+    let quiet = false;
+    const watch = window.setInterval(() => {
+      if (Date.now() - last > 120000) {
+        quiet = true;
+        xhr.abort();
+      }
+    }, 10000);
+    xhr.addEventListener("loadend", () => window.clearInterval(watch));
     xhr.open("PUT", path);
     xhr.setRequestHeader("Accept", "application/json");
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     Object.entries({ ...csrfHeaders(), ...headers }).forEach(([k, v]) => xhr.setRequestHeader(k, v));
-    xhr.upload.addEventListener("progress", (e) => onProgress(e.loaded));
+    xhr.upload.addEventListener("progress", (e) => {
+      last = Date.now();
+      onProgress(e.loaded);
+    });
     xhr.addEventListener("load", () => {
       let data = null;
       try {
@@ -268,7 +281,8 @@ function putPart(path, blob, headers, onProgress, signal) {
       reject(err);
     });
     xhr.addEventListener("error", () => reject(new ApiError(0, "network", messageFor(0))));
-    xhr.addEventListener("abort", () => reject(new ApiError(0, "aborted", "Upload cancelled.")));
+    xhr.addEventListener("abort", () => reject(quiet ? new ApiError(0, "network", messageFor(0))
+      : new ApiError(0, "aborted", "Upload cancelled.")));
     if (signal) signal.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(blob);
   });

@@ -47,8 +47,11 @@ SPEC = textwrap.dedent(r"""
         await tick();
         if (path === BASE && method === "GET") return { sessions: [...sessions.values()].filter((x) => x.state === "open").map(view) };
         if (path === BASE && method === "POST") {
+          // As the server does: the same file started again reuses its empty session (matched on the server's name).
+          const empty = [...sessions.values()].find((x) => x.state === "open" && x.raw === body.name && x.size === body.size && !x.parts.size);
+          if (empty) return view(empty);
           s.creates += 1;
-          const x = { id: `ups_${s.creates}`, name: u.cleanName(body.name), size: body.size, partSize, parts: new Map(), state: "open" };
+          const x = { id: `ups_${s.creates}`, raw: body.name, name: u.cleanName(body.name), size: body.size, partSize, parts: new Map(), state: "open" };
           sessions.set(x.id, x);
           return view(x);
         }
@@ -234,6 +237,18 @@ SPEC = textwrap.dedent(r"""
       const r2 = await upload(new File([bytes(5000, 5)], "d.mp4"), other).start();
       assert.equal(r2.upload_id, "upl_ups_1", "a different file of the same size starts its own upload");
       assert.equal(other.sessions.get("ups_9").parts.size, 1, "and never writes into the other one");
+    }
+
+    // ---- a non-Latin name the page can't clean the server's way: the server's own match finds the empty start ----
+    {
+      const srv = server();
+      const name = "वीडियो कट.mp4";
+      srv.sessions.set("ups_7", { id: "ups_7", raw: name, name: "व_ड_य_ कट.mp4", size: 3000,
+        partSize: 1000, state: "open", parts: new Map() });
+      assert.notEqual(u.cleanName(name), srv.sessions.get("ups_7").name, "the page's clean name differs");
+      const res = await upload(new File([bytes(3000, 11)], name), srv).start();
+      assert.equal(res.upload_id, "upl_ups_7", "no second session: the create was answered with the empty one");
+      assert.equal(srv.creates, 0);
     }
 
     // ---- the server lost a part: complete says which, it is sent again, complete goes through ----------------

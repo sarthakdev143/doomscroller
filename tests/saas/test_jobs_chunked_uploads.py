@@ -232,6 +232,42 @@ def test_a_refused_file_fails_but_a_server_error_keeps_it_to_complete_again(clie
     monkeypatch.setattr(probe, "ffprobe", real)
     assert client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h).status_code == 201
 
+    # ffprobe running out of time is the machine's problem until it happens MAX_PROBE_TIMEOUTS times.
+    from saas.jobs import chunked
+
+    def slow(path):
+        raise probe.ProbeError(503, "probe_timeout", "That file took too long to inspect. Try again in a minute.")
+
+    sid = start(client, h, data, name="slow.mp4").json()["upload_session_id"]
+    for n, p in enumerate(chunks(data)):
+        put(client, h, sid, n, p)
+    monkeypatch.setattr(probe, "ffprobe", slow)
+    for attempt in range(1, chunked.MAX_PROBE_TIMEOUTS + 1):
+        r = client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h)
+        assert r.status_code == 503 and r.json()["error"] == "probe_timeout"
+        state = client.get(f"/api/uploads/sessions/{sid}", headers=h).json()["state"]
+        assert state == ("open" if attempt < chunked.MAX_PROBE_TIMEOUTS else "failed"), attempt
+    monkeypatch.setattr(probe, "ffprobe", real)
+
+    # A failure between the claim and the probe (a file the OS won't move) reopens it too, never leaves it completing.
+    sid = start(client, h, data, name="locked.mp4").json()["upload_session_id"]
+    for n, p in enumerate(chunks(data)):
+        put(client, h, sid, n, p)
+    moves = []
+
+    def stuck(src, dst):
+        moves.append(dst)
+        if len(moves) == 1:
+            raise PermissionError("in use")
+        os.replace(src, dst)
+
+    monkeypatch.setattr(chunked, "_move", stuck)
+    with pytest.raises(PermissionError):
+        client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h)
+    assert client.get(f"/api/uploads/sessions/{sid}", headers=h).json()["state"] == "open"
+    monkeypatch.setattr(chunked, "_move", lambda src, dst: os.replace(src, dst))
+    assert client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h).status_code == 201
+
     probe_ok["duration_s"] = 11 * 60.0  # the free plan allows 10 minutes
     make_user(saas_db, "probe2@example.com")
     h = login(client, "probe2@example.com")
@@ -274,7 +310,7 @@ def test_limits_plan_cap_quota_disk_and_pending(client, core, saas_db, probe_ok,
 
     monkeypatch.setattr(core, "upload_quota_gb", 1.0 / 1024)  # 1 MB
     assert start(client, h, video(600_000)).status_code == 201
-    r = start(client, h, video(600_000))
+    r = start(client, h, video(600_000), name="other.mp4")
     assert r.status_code == 413 and r.json()["error"] == "upload_quota", "an unfinished upload counts at its full size"
     monkeypatch.setattr(core, "upload_quota_gb", 10.0)
 
@@ -290,9 +326,9 @@ def test_limits_plan_cap_quota_disk_and_pending(client, core, saas_db, probe_ok,
 
     open_now = uploads.pending_uploads(saas_db, u.id)
     assert open_now == 2
-    for _ in range(uploads.MAX_PENDING_UPLOADS - open_now):
-        assert start(client, h, video(10_000), part=5_000).status_code == 201
-    r = start(client, h, video(10_000), part=5_000)
+    for i in range(uploads.MAX_PENDING_UPLOADS - open_now):
+        assert start(client, h, video(10_000), name=f"clip{i}.mp4", part=5_000).status_code == 201
+    r = start(client, h, video(10_000), name="one-more.mp4", part=5_000)
     assert r.status_code == 429 and r.json()["error"] == "too_many_uploads"
     files = {"file": ("talk.mp4", video(), "video/mp4")}
     r = client.post("/api/uploads", files=files, headers=h)
@@ -411,6 +447,38 @@ def test_uploads_are_private_resumable_and_discardable(client, core, saas_db, pr
     r = put(client, h, sid, 0, parts[0])
     assert r.status_code == 410 and r.json()["error"] == "upload_expired"
     assert client.get("/api/uploads/sessions", headers=h).json()["sessions"] == []
+
+
+def test_starting_the_same_file_again_reuses_its_empty_session(client, core, saas_db, probe_ok, small_parts):
+    from saas.jobs import chunked
+    from saas.models.uploads import UploadSession
+
+    make_user(saas_db, "again@example.com", plan="pro")
+    h = login(client, "again@example.com")
+    data = video(60_000)
+    name = "वीडियो कट.mp4"  # the browser can't reproduce the server's Unicode-aware clean_name, so the server matches
+    first = start(client, h, data, name=name).json()
+    again = start(client, h, data, name=name, part=20_000).json()
+    from saas.jobs import uploads
+
+    assert again["upload_session_id"] == first["upload_session_id"] and again["name"] == uploads.clean_name(name)
+    assert again["part_size"] == 20_000 and again["part_count"] == 3, "nothing was sent: it takes the new part size"
+    s = saas_db.get(UploadSession, first["upload_session_id"])
+    assert s.expires_at - s.created_at <= chunked.EMPTY_TTL + timedelta(seconds=5), "an empty start lives briefly"
+    assert start(client, h, data, name="another.mp4", part=20_000).json()["upload_session_id"] != first["upload_session_id"]
+    sid = first["upload_session_id"]
+    put(client, h, sid, 0, data[:20_000])
+    saas_db.expire_all()
+    s = saas_db.get(UploadSession, sid)
+    assert s.expires_at - utcnow_() > timedelta(hours=core.upload_session_ttl_hours - 1), "the first part gives it a day"
+    third = start(client, h, data, name=name, part=20_000).json()
+    assert third["upload_session_id"] != sid, "one with parts in is never reset; the page resumes it instead"
+
+
+def utcnow_():
+    from saas.common import utcnow
+
+    return utcnow()
 
 
 def test_unverified_users_cannot_start_one(client, core, saas_db):

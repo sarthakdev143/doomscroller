@@ -562,7 +562,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     (`SAAS_UPLOAD_QUOTA_GB` per user, default 10: unfinished sessions at their full size plus upload files still
     on disk), 507 `storage_full` (the data disk would drop under `SAAS_UPLOAD_DISK_RESERVE_GB`, default 5, counting
     what every unfinished upload still owes). Session starts share the 20-an-hour `upload` bucket with
-    `POST /api/uploads`.
+    `POST /api/uploads`. Starting the same file again (same name and size) while its session has no part yet
+    returns that session, with the new `part_size`; such an empty session lives 2 hours, the first part gives it
+    the full TTL.
   - `PUT /api/uploads/sessions/{id}/parts/{n}`, raw body (`application/octet-stream`), header
     `X-Part-SHA256: <hex sha256 of the part>` → `{upload_session_id, n, size_bytes, sha256, duplicate,
     received_count, part_count}`. `n` runs from 0; every part is exactly `part_size` bytes but the last. Any order,
@@ -581,7 +583,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     it. 409 `parts_missing` with `missing: [n, ...]` until every part is in; 400 `checksum_mismatch` with
     `mismatched`. The file then gets the single upload's checks (magic bytes, ffprobe, duration, dimensions,
     bitrate): a refused file fails the session (state `failed`, `error: {code, message}`, its files deleted), while
-    a server error (5xx) leaves it open to complete again. Parts are written at their offsets as they arrive, so
+    a server error (5xx) leaves it open to complete again. ffprobe running out of time (60 s) is 503
+    `probe_timeout`, for single uploads too; the third on one session fails it. Parts are written at their offsets as they arrive, so
     completing is a rename and one ffprobe. Repeating a finished complete returns the same upload.
   - `DELETE /api/uploads/sessions/{id}` → `{ok}` (files deleted; a finished session's upload is not touched).
   - States: `open`, `completing`, `complete`, `failed`, `aborted`, `expired`; parts on a closed session get 409

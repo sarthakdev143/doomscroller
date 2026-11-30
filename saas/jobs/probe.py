@@ -143,7 +143,8 @@ def ffprobe(path: Path) -> dict:
     try:
         proc = _run(cmd, 60)
     except subprocess.TimeoutExpired:
-        raise ProbeError(400, "invalid_media", "That file took too long to inspect.")
+        # Not proof the file is bad (a loaded machine is slow too): 503, so a chunked upload keeps its file to retry.
+        raise ProbeError(503, "probe_timeout", "That file took too long to inspect. Try again in a minute.")
     except FileNotFoundError:
         log.error("ffprobe not found (%s)", settings.ffprobe_bin)
         raise ProbeError(503, "media_tools_unavailable", "Uploads are temporarily unavailable.")

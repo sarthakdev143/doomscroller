@@ -23,7 +23,8 @@ bytes its extension promises, so a renamed file fails after one part, not after 
 single upload gets (saas/jobs/uploads.py: magic bytes, ffprobe, duration, dimensions, bitrate) and turns the data file
 into an ordinary Upload, so a job takes it by `upload_id` exactly as before. The parts were placed as they arrived, so
 nothing is concatenated at the end: completion is a rename and an ffprobe. A refused file fails the session; a server
-error (ffprobe missing, a busy probe) leaves it open, file and all, to complete again.
+error (ffprobe missing, or slow: a probe timeout, at most MAX_PROBE_TIMEOUTS times) leaves it open, file and all, to
+complete again. A session no part has reached yet lives EMPTY_TTL, and starting the same file again reuses it.
 
 Limits: the plan's max_upload_mb under SAAS_MAX_UPLOAD_GB; SAAS_UPLOAD_QUOTA_GB per user (unfinished uploads count
 at their full size, plus uploaded files not yet used up); a free-disk floor (SAAS_UPLOAD_DISK_RESERVE_GB) that counts
@@ -85,6 +86,8 @@ _FLUSH_AT = MiB
 PLACING_STALE = timedelta(minutes=10)  # a claim older than this died mid-copy (copies take seconds)
 COMPLETING_STALE = timedelta(minutes=30)  # likewise a completion (a rename and one ffprobe)
 KEEP_CLOSED = timedelta(days=7)  # finished, failed or abandoned session rows are kept this long, then deleted
+EMPTY_TTL = timedelta(hours=2)  # a session no part has reached yet; the first part extends it to the full TTL
+MAX_PROBE_TIMEOUTS = 3  # a file ffprobe can't read in time on this many completions is refused, not retried forever
 ORPHAN_DIR_AGE_S = 3600
 
 _streaming: dict[str, int] = {}  # user id -> parts streaming in this process
@@ -237,6 +240,18 @@ def create_session(db: Session, user: User, body: SessionIn, via: str = "web") -
         raise ApiError(400, "invalid_part_size", f"Use bigger parts: at most {MAX_PARTS} per file.",
                        max_parts=MAX_PARTS)
     with _create_lock:  # count-then-insert, so two quick requests can't both take the last slot
+        # The same file started again (a create whose answer was lost, a second try, a reload before any part):
+        # its empty session is reused, so starts that never sent a byte can't pile up against the quota.
+        for old in (db.query(UploadSession).filter(UploadSession.user_id == user.id, UploadSession.state == "open",
+                                                   UploadSession.size_bytes == int(body.size),
+                                                   UploadSession.original_name == original)
+                    .order_by(UploadSession.created_at.desc()).limit(5).all()):
+            if not _done_parts(db, old.id) and data_path(old).is_file():
+                now = utcnow()
+                old.part_size, old.parts, old.updated_at, old.expires_at = part_size, parts, now, now + EMPTY_TTL
+                db.execute(delete(UploadPart).where(UploadPart.session_id == old.id))
+                db.commit()
+                return old
         if uploads.pending_uploads(db, user.id) >= uploads.MAX_PENDING_UPLOADS:
             raise ApiError(429, "too_many_uploads", "You have too many unused uploads. Start a job or delete some first.")
         quota = int(settings.upload_quota_gb * GiB)
@@ -253,7 +268,7 @@ def create_session(db: Session, user: User, body: SessionIn, via: str = "web") -
         now = utcnow()
         s = UploadSession(user_id=user.id, original_name=original, ext=ext, size_bytes=int(body.size),
                           part_size=part_size, parts=parts, state="open", via=via, created_at=now, updated_at=now,
-                          expires_at=now + timedelta(hours=settings.upload_session_ttl_hours))
+                          expires_at=now + EMPTY_TTL)
         db.add(s)
         db.flush()
         folder = session_dir(s)
@@ -497,31 +512,34 @@ async def complete(db: Session, user: User, session_id: str, body: Optional[Comp
     if claim.rowcount != 1:
         db.refresh(s)
         raise _closed_error(s)
-    db.refresh(s)
+    # From the claim on, every way out finishes, fails the session for good or reopens it: nothing may leave it
+    # `completing`, the state the browser waits on.
     data = data_path(s)
-    try:
-        size = data.stat().st_size
-    except OSError:
-        size = -1
-    if size != s.size_bytes:
-        log.error("upload session %s: data file is %s bytes, expected %s", s.id, size, s.size_bytes)
-        _close(db, s, "failed", "upload_corrupt", "Part of that file went missing. Upload it again.")
-        raise ApiError(500, "upload_corrupt", "Part of that file went missing. Upload it again.")
-    feats = catalog.features_for(db, user)
     # Into the uploads folder under a temp name, as a single upload is: _accept renames it beside itself.
     tmp = storage.uploads_dir(user.id) / f".{secrets.token_hex(16)}.part"
-    os.replace(data, tmp)
     try:
+        db.refresh(s)
+        try:
+            size = data.stat().st_size
+        except OSError:
+            size = -1
+        if size != s.size_bytes:
+            log.error("upload session %s: data file is %s bytes, expected %s", s.id, size, s.size_bytes)
+            raise ApiError(500, "upload_corrupt", "Part of that file went missing. Upload it again.")
+        feats = catalog.features_for(db, user)
+        _move(data, tmp)
         ext, info = await uploads.inspect(tmp, s.original_name)
         up = uploads.accept(db, user, tmp, s.original_name, ext, int(s.size_bytes), info, feats, commit=False)
     except ApiError as exc:
         db.rollback()
-        if exc.status >= 500:
-            _reopen(db, s, tmp, data)
-        else:
+        db.refresh(s)
+        timeouts = int(s.probe_timeouts or 0) + (exc.code == "probe_timeout")
+        if exc.status < 500 or exc.code == "upload_corrupt" or timeouts >= MAX_PROBE_TIMEOUTS:
             tmp.unlink(missing_ok=True)
-            db.refresh(s)
             _close(db, s, "failed", exc.code, exc.message)
+        else:
+            s.probe_timeouts = timeouts
+            _reopen(db, s, tmp, data)
         raise
     except BaseException:
         db.rollback()
@@ -538,15 +556,19 @@ async def complete(db: Session, user: User, session_id: str, body: Optional[Comp
     return up
 
 
+def _move(src: Path, dst: Path) -> None:
+    os.replace(src, dst)
+
+
 def _reopen(db: Session, s: UploadSession, tmp: Path, data: Path) -> None:
     """A server-side failure while checking the file: put it back and let the client complete again."""
     try:
         if tmp.exists():
-            os.replace(tmp, data)
+            _move(tmp, data)
     except OSError:
         log.exception("upload session %s: could not put the data file back", s.id)
     db.execute(update(UploadSession).where(UploadSession.id == s.id, UploadSession.state == "completing")
-               .values(state="open", updated_at=utcnow()))
+               .values(state="open", updated_at=utcnow(), probe_timeouts=int(s.probe_timeouts or 0)))
     db.commit()
 
 

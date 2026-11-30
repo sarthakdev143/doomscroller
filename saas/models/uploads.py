@@ -37,6 +37,7 @@ class UploadSession(Base):
     upload_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)  # the Upload it became
     error_code: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    probe_timeouts: Mapped[int] = mapped_column(Integer, default=0)  # completions ffprobe ran out of time on
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # last part, or the state change
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)  # pushed forward by every part
