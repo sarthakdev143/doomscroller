@@ -113,7 +113,7 @@ body.page-content {
 }
 
 .page-content :is(.ct-list, .ct-steps, .ct-shorts__row, .ct-more__list, .ct-calls, .ct-sources__list,
-  .site-links__list, .ct-bars__keys) {
+  .site-links__list, .ct-bars) {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -231,7 +231,7 @@ body.page-content {
   height: 100%;
   object-fit: cover;
   object-position: 70% 50%;
-  opacity: 0.5;
+  opacity: 0.62;
 }
 
 /* the still fades into the stage under the words, so the text always stands on near-black */
@@ -461,53 +461,51 @@ body.page-content {
   color: var(--d-ink);
 }
 
-/* ---- price bars: ours in red, theirs in ink ------------------------------------------------------------------- */
+/* ---- price bars: one line per price, a hairline to scale; ours in red, theirs in ink ---------------------------- */
 
 .page-content .ct-bars {
+  max-width: 60rem;
+  border-top: 1px solid var(--d-hair-2);
+}
+
+.page-content .ct-bar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem);
-  column-gap: 32px;
-  align-items: stretch;
-  margin-inline: 0;
-}
-
-.page-content .ct-bars__svg {
-  width: 100%;
-  height: 100%;
-  min-height: 9rem;
-}
-
-.page-content .ct-bars__bar {
-  fill: rgba(237, 230, 217, 0.34);
-}
-
-.page-content .ct-bars__bar--ours {
-  fill: var(--d-red);
-}
-
-.page-content .ct-bars__keys {
-  display: grid;
-  grid-auto-rows: 1fr;
-}
-
-.page-content .ct-bars__key {
-  display: flex;
+  grid-template-columns: minmax(9rem, 15rem) minmax(0, 1fr) 4.5rem;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  column-gap: 24px;
+  min-height: 52px;
   border-bottom: 1px solid var(--d-hair);
   color: var(--d-ink-2);
-  font-size: 14px;
+  font-size: 15px;
+}
+
+.page-content .ct-bar__svg {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: visible;
+}
+
+.page-content .ct-bar__track {
+  fill: rgba(237, 230, 217, 0.08);
+}
+
+.page-content .ct-bar__fill {
+  fill: rgba(237, 230, 217, 0.5);
+}
+
+.page-content .ct-bar__value {
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.page-content .ct-bars__key--ours {
+.page-content .ct-bar--ours {
   color: var(--d-ink);
   font-weight: 600;
 }
 
-.page-content .ct-bars figcaption {
-  grid-column: 1 / -1;
+.page-content .ct-bar--ours .ct-bar__fill {
+  fill: var(--d-red);
 }
 
 /* ---- choose: two short lists side by side ----------------------------------------------------------------- */
@@ -739,6 +737,7 @@ body.page-content {
 
 .page-content .ct-calls > li {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -784,6 +783,7 @@ body.page-content {
 
 .page-content .ct-client {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 14px;
   min-width: 0;
@@ -962,7 +962,8 @@ body.page-content {
 .page-content:lang(hi) .ct-table thead th,
 .page-content:lang(hi) .ct-pill,
 .page-content:lang(hi) .ct-cta {
-  letter-spacing: 0.04em;
+  font-size: 14px;
+  letter-spacing: 0.02em;
 }
 
 .page-content:lang(hi) .ct-answer,
@@ -994,26 +995,95 @@ body.page-content {
 
   .page-content .ct-hero__still img {
     object-position: 50% 30%;
-    opacity: 0.42;
+    opacity: 0.55;
   }
 
   .page-content .ct-hero--still::after {
     background: linear-gradient(0deg, #07070a 8%, rgba(7, 7, 10, 0.82) 55%, rgba(7, 7, 10, 0.55) 100%);
   }
 
-  .page-content .ct-bars {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 16px;
+  .page-content .ct-bar {
+    grid-template-columns: minmax(0, 1fr) 4.5rem;
+    grid-template-areas: "label value" "bar bar";
+    row-gap: 8px;
+    padding-block: 12px;
   }
 
-  .page-content .ct-bars__svg {
-    min-height: 0;
-    height: auto;
-    aspect-ratio: 5 / 2;
+  .page-content .ct-bar__label { grid-area: label; }
+  .page-content .ct-bar__value { grid-area: value; }
+  .page-content .ct-bar__svg { grid-area: bar; }
+
+  /* a table of several columns becomes one card per row: its heading, then each cell under its own label */
+  .page-content .ct-table-wrap:has(.ct-table--stack) {
+    overflow-x: visible;
   }
 
-  .page-content .ct-bars__key {
-    padding-block: 8px;
+  .page-content .ct-table--stack,
+  .page-content .ct-table--stack tbody,
+  .page-content .ct-table--stack tr,
+  .page-content .ct-table--stack th,
+  .page-content .ct-table--stack td {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+
+  .page-content .ct-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .page-content .ct-table--stack tr {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--d-hair);
+  }
+
+  .page-content .ct-table--stack tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .page-content .ct-table--stack :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-content .ct-table--stack tbody th {
+    margin-bottom: 10px;
+    font-size: 16px;
+  }
+
+  .page-content .ct-table--stack td + td {
+    margin-top: 10px;
+  }
+
+  .page-content .ct-table--stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--d-ink-2);
+    font: 600 10px / 1.4 var(--d-text);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .page-content .ct-table--stack td.ct-us[data-label]::before {
+    color: var(--d-red);
+  }
+
+  .page-content .ct-table--stack .ct-empty {
+    display: none;
+  }
+
+  .page-content .ct-table--stack .ct-src-col {
+    white-space: normal;
+  }
+
+  .page-content .ct-table--stack .ct-src-col[data-label]::before {
+    display: inline;
+    margin-right: 8px;
   }
 
   .page-content .ct-choose,
@@ -1047,18 +1117,6 @@ body.page-content {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* a comparison keeps a readable width and scrolls inside its box */
-  .page-content .ct-table--vs {
-    min-width: 36rem;
-  }
-
-  .page-content .ct-table:has(thead th:nth-child(5)) {
-    min-width: 40rem;
-  }
-
-  .page-content .ct-table--api {
-    min-width: 34rem;
-  }
 }
 
 @media (max-width: 480px) {

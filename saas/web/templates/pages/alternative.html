@@ -22,17 +22,17 @@
   <div class="ct-frame ct-sec__in">
     {{ section_head("Side by side", brand_name ~ " and " ~ r.name ~ ".", "ct-compare-title") }}
     <div class="ct-table-wrap">
-      <table class="ct-table ct-table--vs">
+      <table class="ct-table ct-table--vs ct-table--stack">
         <thead><tr><th scope="col"><span class="ct-vh">What</span></th><th scope="col" class="ct-us">{{ brand_name }}</th><th scope="col">{{ r.name }}</th><th scope="col" class="ct-src-col">Source</th></tr></thead>
         <tbody>
           {%- for row in r.rows %}
-          <tr><th scope="row">{{ row.label }}</th><td class="ct-us">{{ row.ours }}</td><td>{{ row.theirs }}</td>
-            <td class="ct-src-col">{% for t in row.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-src-{{ t|lower }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
+          <tr><th scope="row">{{ row.label }}</th><td class="ct-us" data-label="{{ brand_name }}">{{ row.ours }}</td><td data-label="{{ r.name }}">{{ row.theirs }}</td>
+            <td class="ct-src-col" data-label="Source">{% for t in row.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-src-{{ t|lower }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
           {%- endfor %}
         </tbody>
       </table>
     </div>
-    <p class="ct-note">Their side as their own pages, or the third-party page named under Sources, showed it on {{ ours.memo_date }}.</p>
+    <p class="ct-note">Their side as of {{ ours.memo_date }}, from the sources listed below.</p>
   </div>
 </section>
 
@@ -42,33 +42,32 @@
     {{ section_head("Price per minute", "What a minute of video costs.", "ct-ppm-title") }}
     <p class="ct-p">Each price is the plan's cost divided by the minutes of video it includes, used in full. {{ brand_name }} counts a job as the video's length in minutes, or {{ ours.multiplier }} times the length of the Shorts taken, whichever is more.</p>
     {%- if r.chart %}
-    <figure class="ct-bars">
-      <svg class="ct-bars__svg" viewBox="0 0 100 {{ r.chart|length * 12 }}" preserveAspectRatio="none" role="img" aria-label="Rupees per minute of video: {% for b in r.chart %}{{ b.label }} {{ b.value }}{% if not loop.last %}; {% endif %}{% endfor %}">
-        {%- for b in r.chart %}
-        <rect class="ct-bars__bar{% if b.ours %} ct-bars__bar--ours{% endif %}" x="0" y="{{ loop.index0 * 12 + 3 }}" width="{{ b.w }}" height="6"></rect>
-        {%- endfor %}
-      </svg>
-      <ol class="ct-bars__keys" role="list" aria-hidden="true">
-        {%- for b in r.chart %}
-        <li class="ct-bars__key{% if b.ours %} ct-bars__key--ours{% endif %}"><span>{{ b.label }}</span> {% if b.tag %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span>{% else %}<span>{{ b.value }}</span>{% endif %}</li>
-        {%- endfor %}
-      </ol>
-      <figcaption class="ct-note">Rupees for a minute of video, at each plan's full use.</figcaption>
-    </figure>
+    {#- one line per price: its name, a hairline bar to scale, the rupees; each bar is its own small SVG (no inline
+        styles under the CSP), the words beside it are the text #}
+    <ol class="ct-bars" role="list">
+      {%- for b in r.chart %}
+      <li class="ct-bar{% if b.ours %} ct-bar--ours{% endif %}">
+        <span class="ct-bar__label">{{ b.label }}</span>
+        <svg class="ct-bar__svg" viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="ct-bar__track" width="100" height="2"></rect><rect class="ct-bar__fill" width="{{ b.w }}" height="2"></rect></svg>
+        <span class="ct-bar__value">{% if b.tag %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span>{% else %}{{ b.value }}{% endif %}</span>
+      </li>
+      {%- endfor %}
+    </ol>
+    <p class="ct-note">Rupees for a minute of video, with each plan used in full.</p>
     {%- endif %}
     <div class="ct-table-wrap">
-      <table class="ct-table ct-table--num">
+      <table class="ct-table ct-table--num ct-table--stack">
         <thead><tr><th scope="col">Plan</th><th scope="col">Price</th><th scope="col">Includes</th><th scope="col">A minute, in rupees</th><th scope="col">In dollars</th><th scope="col" class="ct-src-col">Source</th></tr></thead>
         <tbody>
           {%- for p in ours.packs %}
-          <tr class="ct-us-row"><th scope="row">{{ brand_name }} {{ p.name }}</th><td>{{ p.price }}, once</td><td>{{ p.minutes }} minutes, never expire</td><td>{{ p.per_minute }}</td><td></td><td class="ct-src-col"><a class="ct-src" href="{{ site_url }}/pricing/" data-track="alt-src-pricing-{{ loop.index }}">Pricing</a></td></tr>
+          <tr class="ct-us-row"><th scope="row">{{ brand_name }} {{ p.name }}</th><td data-label="Price">{{ p.price }}, once</td><td data-label="Includes">{{ p.minutes }} minutes, never expire</td><td data-label="A minute">{{ p.per_minute }}</td><td class="ct-empty"></td><td class="ct-src-col" data-label="Source"><a class="ct-src" href="{{ site_url }}/pricing/" data-track="alt-src-pricing-{{ loop.index }}">Pricing</a></td></tr>
           {%- endfor %}
           {%- for p in ours.plans %}
-          <tr class="ct-us-row"><th scope="row">{{ brand_name }} {{ p.name }}</th><td>{{ p.price }} a month</td><td>{{ p.minutes }} minutes</td><td>{{ p.per_minute }}</td><td></td><td class="ct-src-col"><a class="ct-src" href="{{ site_url }}/pricing/" data-track="alt-src-pricing-plan-{{ loop.index }}">Pricing</a></td></tr>
+          <tr class="ct-us-row"><th scope="row">{{ brand_name }} {{ p.name }}</th><td data-label="Price">{{ p.price }} a month</td><td data-label="Includes">{{ p.minutes }} minutes</td><td data-label="A minute">{{ p.per_minute }}</td><td class="ct-empty"></td><td class="ct-src-col" data-label="Source"><a class="ct-src" href="{{ site_url }}/pricing/" data-track="alt-src-pricing-plan-{{ loop.index }}">Pricing</a></td></tr>
           {%- endfor %}
           {%- for p in r.prices %}
-          <tr><th scope="row">{{ r.name }} {{ p.plan }}</th><td>{{ p.price }}</td><td>{{ p.includes }}</td><td>{{ p.inr }}</td><td>{{ p.usd }}</td>
-            <td class="ct-src-col">{% for t in p.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-price-src-{{ t|lower }}-{{ loop.index }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
+          <tr><th scope="row">{{ r.name }} {{ p.plan }}</th><td data-label="Price">{{ p.price }}</td><td data-label="Includes">{{ p.includes }}</td><td data-label="A minute"{% if not p.inr %} class="ct-empty"{% endif %}>{{ p.inr }}</td><td data-label="In dollars">{{ p.usd }}</td>
+            <td class="ct-src-col" data-label="Source">{% for t in p.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-price-src-{{ t|lower }}-{{ loop.index }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
           {%- endfor %}
         </tbody>
       </table>

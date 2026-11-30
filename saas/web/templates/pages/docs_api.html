@@ -70,9 +70,9 @@
     {{ section_head("Reference", "Every endpoint.", "ct-api-endpoints-title") }}
     <p class="ct-p">All under <code>{{ base }}</code>, JSON in and out.</p>
     <div class="ct-table-wrap">
-      <table class="ct-table ct-table--api">
+      <table class="ct-table ct-table--api ct-table--stack">
         <thead><tr><th scope="col">Request</th><th scope="col">Does</th><th scope="col">Scope</th></tr></thead>
-        <tbody>{% for method, path, what, scope in ref.endpoints %}<tr><th scope="row"><code>{{ method }} {{ path }}</code></th><td>{{ what }}</td><td><code>{{ scope }}</code></td></tr>{% endfor %}</tbody>
+        <tbody>{% for method, path, what, scope in ref.endpoints %}<tr><th scope="row"><code>{{ method }} {{ path }}</code></th><td data-label="Does">{{ what }}</td><td data-label="Scope"><code>{{ scope }}</code></td></tr>{% endfor %}</tbody>
       </table>
     </div>
   </div>
@@ -83,9 +83,9 @@
     {{ section_head("Options", "What a job can ask for.", "ct-api-options-title") }}
     <p class="ct-p"><code>POST /jobs</code> takes <code>source_url</code> and an <code>options</code> object. Every option has a default; an unknown one is refused with <code>invalid_options</code>.</p>
     <div class="ct-table-wrap">
-      <table class="ct-table ct-table--api">
+      <table class="ct-table ct-table--api ct-table--stack">
         <thead><tr><th scope="col">Option</th><th scope="col">Values</th><th scope="col">Default</th><th scope="col">Does</th></tr></thead>
-        <tbody>{% for opt in ref.options %}<tr><th scope="row"><code>{{ opt.name }}</code></th><td>{{ opt.allowed }}</td><td><code>{{ opt.default }}</code></td><td>{{ opt.what }}</td></tr>{% endfor %}</tbody>
+        <tbody>{% for opt in ref.options %}<tr><th scope="row"><code>{{ opt.name }}</code></th><td data-label="Values">{{ opt.allowed }}</td><td data-label="Default"><code>{{ opt.default }}</code></td><td data-label="Does">{{ opt.what }}</td></tr>{% endfor %}</tbody>
       </table>
     </div>
   </div>
@@ -96,9 +96,9 @@
     {{ section_head("Errors", "When a request is refused.", "ct-api-errors-title") }}
     <p class="ct-p">An error answers with its HTTP status and a JSON body naming it, for example <code>{"error": "insufficient_credits", "message": "This video needs 12 credits; you have 5."}</code>. A link the estimate cannot use answers <code>200</code> with <code>"ok": false</code> and the reason.</p>
     <div class="ct-table-wrap">
-      <table class="ct-table ct-table--api">
+      <table class="ct-table ct-table--api ct-table--stack">
         <thead><tr><th scope="col">Status</th><th scope="col">Error</th><th scope="col">Means</th></tr></thead>
-        <tbody>{% for status, codes, means in ref.errors %}<tr><th scope="row">{{ status }}</th><td><code>{{ codes }}</code></td><td>{{ means }}</td></tr>{% endfor %}</tbody>
+        <tbody>{% for status, codes, means in ref.errors %}<tr><th scope="row">{{ status }}</th><td data-label="Error"><code>{{ codes }}</code></td><td data-label="Means">{{ means }}</td></tr>{% endfor %}</tbody>
       </table>
     </div>
   </div>

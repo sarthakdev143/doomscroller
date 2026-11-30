@@ -42,9 +42,9 @@
   <div class="ct-frame ct-sec__in">
     {{ section_head("Tools", "What the assistant can do.", "ct-mcp-tools-title") }}
     <div class="ct-table-wrap">
-      <table class="ct-table ct-table--api">
+      <table class="ct-table ct-table--api ct-table--stack">
         <thead><tr><th scope="col">Tool</th><th scope="col">Does</th><th scope="col">Scope</th></tr></thead>
-        <tbody>{% for tool, args, what, scope in ref.tools %}<tr><th scope="row"><code>{{ tool }}({{ args }})</code></th><td>{{ what }}</td><td><code>{{ scope }}</code></td></tr>{% endfor %}</tbody>
+        <tbody>{% for tool, args, what, scope in ref.tools %}<tr><th scope="row"><code>{{ tool }}({{ args }})</code></th><td data-label="Does">{{ what }}</td><td data-label="Scope"><code>{{ scope }}</code></td></tr>{% endfor %}</tbody>
       </table>
     </div>
     <p class="ct-note">Every call counts toward the key's {{ o.rate_per_minute }} requests a minute, shared with the REST API. Errors come back as tool errors with a JSON body naming them.</p>
@@ -71,7 +71,7 @@
       </div>
       <div class="ct-client">
         <h3 class="ct-h3">VS Code</h3>
-        {{ code('{\n  "inputs": [{ "type": "promptString", "id": "api-key", "description": "API key", "password": true }],\n  "servers": {\n    "' ~ name ~ '": {\n      "type": "http",\n      "url": "' ~ url ~ '",\n      "headers": { "Authorization": "Bearer ${input:api-key}" }\n    }\n  }\n}', ".vscode/mcp.json") }}
+        {{ code('{\n  "inputs": [\n    { "type": "promptString", "id": "api-key",\n      "description": "API key", "password": true }\n  ],\n  "servers": {\n    "' ~ name ~ '": {\n      "type": "http",\n      "url": "' ~ url ~ '",\n      "headers": { "Authorization": "Bearer ${input:api-key}" }\n    }\n  }\n}', ".vscode/mcp.json") }}
       </div>
     </div>
   </div>

@@ -209,7 +209,7 @@ def ours(*, static: bool) -> dict:
         "longest_plan": max(plans, key=lambda p: p["max_source_minutes"])["name"],
         "longest_text": _and([f"{_hours(p['max_source_minutes'])} on {p['name']}" for p in plans]),
         "multiplier": int(settings.finished_minute_multiplier),
-        "upload": upload,
+        "upload": upload, "upload_max": uploads["paid"],
         "sources": sources, "sources_count": len(sources),
         "sources_text": _and(sources),
         "sources_text_hi": ", ".join(sources[:-1]) + " और " + sources[-1] if len(sources) > 1 else "".join(sources),
@@ -335,7 +335,7 @@ RIVALS: dict[str, dict] = {
         "them": [
             "post straight to YouTube, TikTok and Instagram from the app, on a schedule",
             "want caption templates, or captions in a language other than English",
-            "send files bigger than {upload}",
+            "send files bigger than {upload_max}",
             "need square or landscape versions as well as vertical",
             "want a whole batch back in minutes rather than half an hour",
         ],
