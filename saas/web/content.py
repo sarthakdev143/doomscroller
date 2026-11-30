@@ -76,13 +76,15 @@ KINDS = {"own": "their own page", "2nd": "a third-party page", "snip": "a search
 
 @lru_cache(maxsize=1)
 def hindi_word_captions() -> bool:
-    """Whether Hindi clips are captioned word by word. The clipper times words for a clip only when its language is
-    not Hindi (app/clipper/standalone.py: `timed = language != "hi"`); when that line goes, Hindi clips carry word
-    timings like English ones, and the pages say so."""
+    """Whether Hindi clips are captioned word by word. Today the clipper times words only when a clip's language is
+    not Hindi: app/clipper/standalone.py says exactly `timed = language != "hi"`. When that line changes (team/captions
+    makes it `... or transcript.word_timed`), Hindi clips carry word timings like English ones, and the pages say so:
+    the word captions, and the English clip lengths (the 15-30 s Hindi picks are the untimed path's)."""
     try:
-        return 'timed = language != "hi"' not in STANDALONE.read_text(encoding="utf-8")
+        source = STANDALONE.read_text(encoding="utf-8")
     except OSError:  # the clipper is not on this machine: say only what is certainly true
         return False
+    return not re.search(r'^\s*timed = language != "hi"\s*$', source, flags=re.M)
 
 
 def hindi_copy() -> dict:
@@ -277,6 +279,9 @@ def tags_in(*texts: str) -> list[str]:
 
 
 # ---- the alternatives ----------------------------------------------------------------------------------------------
+# A line that holds only while Hindi clips have no word captions (hindi_word_captions) starts with this.
+UNCAPTIONED = "?uncaptioned:"
+
 # Rows of the at-a-glance table: our side, from our facts. A rival lists only the rows the memo verifies for it.
 OUR_ROWS = {
     "price": ("Price per minute of video", "{lo} to {hi}, on a pack or a plan"),
@@ -314,7 +319,8 @@ RIVALS: dict[str, dict] = {
                   "nothing. Opus Clip is ahead on posting straight to platforms, caption templates and caption "
                   "languages.",
         "rows": {
-            "price": ("[[OP1:$0.048 to $0.100 (₹4.48 to ₹9.27)]]", ["OP1", "OP7"]),
+            "price": ("[[OP1:$0.097 to $0.100 (₹8.96 to ₹9.27) billed monthly]]; [[OP7:$0.048 (₹4.48) on Pro "
+                      "billed yearly]]", ["OP1", "OP2", "OP7"]),
             "free": ("[[OP1:60 credits a month, watermarked]]", ["OP1"]),
             "hindi": ("[[OP9:Not supported]]", ["OP9"]),
             "captions": ("[[OP4:25+ languages, many in beta]]", ["OP4"]),
@@ -351,8 +357,8 @@ RIVALS: dict[str, dict] = {
         "faq": [
             ("Is there a cheaper alternative to Opus Clip?",
              "Yes. {brand} costs {per_minute} a minute of video on its {best_pack} pack and {lo} on the {best_plan} "
-             "plan. Opus Clip's plans work out at [[OP1:$0.048 to $0.100 a minute]], about "
-             "[[OP1:₹4.48 to ₹9.27]]."),
+             "plan. Opus Clip's monthly plans work out at [[OP1:$0.097 to $0.100 a minute]], about "
+             "[[OP1:₹8.96 to ₹9.27]], and its Pro plan billed yearly at [[OP7:$0.048 (₹4.48)]]."),
             ("Does Opus Clip support Hindi?",
              "No. Its help centre says [[OP9:OpusClip does not support Hindi at this time]]. {brand} "
              "{hindi_line}."),
@@ -373,18 +379,17 @@ RIVALS: dict[str, dict] = {
         ],
     },
     "vizard": {
+        # Vizard's paid prices are second-hand in the memo and listed as unverified there, so none is stated.
         "name": "Vizard",
-        "title": "Vizard alternative: price per minute, posting and refunds",
-        "description": "{brand} and Vizard side by side: price per minute of video, the free plan, posting, "
-                       "uploads and refunds, every figure linked to its source.",
+        "title": "Vizard alternative: free plan, posting, uploads and refunds",
+        "description": "{brand} and Vizard side by side: the free plan, posting, uploads, the API and refunds, every "
+                       "figure linked to its source.",
         "h1": "A Vizard alternative at {per_minute} a minute.",
         "answer": "{brand} turns a long video into captioned vertical Shorts like Vizard, for {per_minute} a minute "
-                  "of video. Vizard's Creator plan works out at [[VZ4:$0.048 a minute (about ₹4.48)]] by a "
-                  "third-party price guide. Vizard is ahead on posting to six platforms, team seats and very large "
-                  "uploads; {brand} is cheaper per minute, bills in rupees and gives a failed job's credits back by "
-                  "itself.",
+                  "of video, billed in rupees, with packs that never expire. Vizard is ahead on posting to six "
+                  "platforms, team seats and very large uploads; {brand} cuts every Short on whole sentences and "
+                  "gives a failed job's credits back by itself.",
         "rows": {
-            "price": ("[[VZ4:$0.024 to $0.048 (₹2.22 to ₹4.48)]]", ["VZ4"]),
             "free": ("[[VZ1:60 minutes a month, at 720p]]", ["VZ1"]),
             "styles": ("[[VZ1:Auto subtitles; brand templates on paid plans]]", ["VZ1"]),
             "broll": ("[[VZ1:AI B-roll]]", ["VZ1"]),
@@ -393,14 +398,9 @@ RIVALS: dict[str, dict] = {
             "longest": ("[[VZ1:60 minutes free; 10 hours paid]]", ["VZ1"]),
             "api": ("[[VZ3:API on every paid plan; an MCP server is listed]]", ["VZ3"]),
             "refunds": ("[[VZ6:Case by case]]", ["VZ6"]),
-            "currency": ("[[VZ4:US dollars]]", ["VZ4"]),
         },
-        "prices": [
-            ("Creator", "[[VZ4:$29 a month]]", "[[VZ4:600+ minutes]]", "[[VZ4:$0.048]]", "[[VZ4:₹4.48]]", ["VZ4"]),
-            ("Creator, billed yearly", "[[VZ4:$14.50 to $20 a month]]", "[[VZ4:600+ minutes]]",
-             "[[VZ4:$0.024 to $0.033]]", "[[VZ4:₹2.22 to ₹3.06]]", ["VZ4"]),
-        ],
-        "chart": [("Creator", 4.48, "VZ4"), ("Creator, yearly", 2.22, "VZ4")],
+        "prices": [],
+        "chart": [],
         "them": [
             "post to six platforms from the app, on a schedule",
             "work in a team, with a seat each",
@@ -414,10 +414,10 @@ RIVALS: dict[str, dict] = {
             "want every Short to start and end on a whole sentence",
         ],
         "faq": [
-            ("How much does Vizard cost per minute?",
-             "About [[VZ4:$0.048 a minute on Creator, or $0.024 to $0.033 billed yearly]], from a third-party price "
-             "guide; Vizard's own pricing page showed no prices when we checked on {memo_date}. {brand} is "
-             "{per_minute} a minute on a pack and {lo} on a plan."),
+            ("How much does {brand} cost?",
+             "{per_minute} a minute of video on a pack, from {pack_from} for {pack_from_minutes} minutes that never "
+             "expire, or {lo} a minute on a plan. Your first {free_shorts} Shorts or {free_minutes} minutes of video "
+             "are free."),
             ("Does Vizard refund unused credits?",
              "Vizard handles refunds [[VZ6:case by case]]. On {brand}, a failed or cancelled job puts its credits "
              "back by itself, and packs never expire, so unused minutes wait for your next video."),
@@ -507,8 +507,8 @@ RIVALS: dict[str, dict] = {
         "answer": "{brand} turns a long video into captioned vertical Shorts like Submagic, for {per_minute} a minute "
                   "of video. Submagic prices by the video: its Starter plan is "
                   "[[SM1:₹799 a month for 5 long videos]], about [[SM1:₹5.33 a minute]] when each runs 30 minutes. "
-                  "Submagic is ahead on caption styles, caption languages and Hindi captions in Devanagari; "
-                  "{brand} costs less per minute and gives a failed job's credits back by itself.",
+                  "Submagic is ahead on {submagic_ahead}; {brand} costs less per minute and gives a failed job's "
+                  "credits back by itself.",
         "rows": {
             "price": ("[[SM1:₹3.70 to ₹5.40]], counted as 30-minute videos", ["SM1"]),
             "free": ("[[SM1:A trial, no card]]", ["SM1"]),
@@ -531,7 +531,7 @@ RIVALS: dict[str, dict] = {
         ],
         "chart": [("Starter", 5.33, "SM1"), ("Pro", 4.44, "SM1"), ("Business", 5.40, "SM1"), ("Pro, yearly", 3.70, "SM1")],
         "them": [
-            "need Hindi captioned word by word today",
+            UNCAPTIONED + "need Hindi captioned word by word today",
             "want dozens of caption styles to choose from",
             "caption or translate many languages",
             "edit by deleting sentences from the transcript",
@@ -763,7 +763,10 @@ def hreflang(public_url: str) -> list[tuple[str, str]]:
 def _facts(base: dict, brand: str) -> dict:
     hindi = base["hindi"]
     return {**base, "brand": brand, "hindi_line": hindi["line"], "hindi_row": hindi["row"],
-            "hindi_captions": hindi["captions"], "hindi_captions_tail": hindi["captions_tail"]}
+            "hindi_captions": hindi["captions"], "hindi_captions_tail": hindi["captions_tail"],
+            # what Submagic is ahead on, which includes Hindi word captions only while ours have none
+            "submagic_ahead": ("caption styles and caption languages" if hindi["word"] else
+                               "caption styles, caption languages and Hindi captions in Devanagari")}
 
 
 def media(static_dir: Path, asset) -> dict | None:
@@ -834,7 +837,9 @@ def rival_context(slug: str, facts: dict) -> dict:
         "title": plain(r["title"], facts), "description": plain(r["description"], facts),
         "h1": plain(r["h1"], facts), "answer": rich(r["answer"], facts),
         "rows": rows, "prices": prices, "chart": chart,
-        "them": [rich(t, facts) for t in r["them"]], "us": [rich(t, facts) for t in r["us"]],
+        "them": [rich(t.removeprefix(UNCAPTIONED), facts) for t in r["them"]
+                 if not (t.startswith(UNCAPTIONED) and facts["hindi"]["word"])],
+        "us": [rich(t, facts) for t in r["us"]],
         "faq": [(plain(q, facts), rich(a, facts)) for q, a in r["faq"]],
         "sources": [{"tag": t, "who": SOURCES[t][0], "url": SOURCES[t][1], "kind": KINDS[SOURCES[t][2]]}
                     for t in used],
@@ -847,8 +852,10 @@ def rival_context(slug: str, facts: dict) -> dict:
 # Every endpoint is a route of saas/jobs/api_v1.py and every tool a tool of saas/mcp/server.py; the tests check both.
 API_ENDPOINTS = [
     ("GET", "/balance", "Credits left (1 credit is 1 minute of video) and your plan", "billing:read"),
-    ("POST", "/estimate", "Title, length and credit cost of a link, before anything starts; free", "jobs:read"),
-    ("POST", "/jobs", "Start a job from a link; reserves the most it can cost", "jobs:write"),
+    ("POST", "/estimate", "Title, length, the cost range and how many Shorts your balance covers; free",
+     "jobs:read"),
+    ("POST", "/jobs", "Start a job from a link; it holds its first Short's cost and adds each further Short's before "
+     "making it", "jobs:write"),
     ("GET", "/jobs", "Your recent jobs, newest first (status, limit, before)", "jobs:read"),
     ("GET", "/jobs/{id}", "One job: status, stage, progress, credits, and its clips when done", "jobs:read"),
     ("POST", "/jobs/{id}/cancel", "Cancel a queued or running job; its credits come back in full", "jobs:write"),

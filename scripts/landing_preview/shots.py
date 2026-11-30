@@ -76,23 +76,36 @@ def shoot(base: str, pages: list[str], out: Path, slices: int) -> dict:
                     page.wait_for_timeout(300)
                     name = f"{slug(path)}-{kind}"
                     page.screenshot(path=str(out / f"{name}-fold.png"))
-                    page.screenshot(path=str(out / f"{name}-full.jpg"), full_page=True, type="jpeg", quality=80)
                     height = page.evaluate("() => document.documentElement.scrollHeight")
-                    step = opts["viewport"]["height"]
-                    for i in range(min(slices, max(1, -(-height // step)))):
-                        page.evaluate(f"() => window.scrollTo(0, {i * step})")
-                        page.wait_for_timeout(120)
-                        page.screenshot(path=str(out / f"{name}-s{i + 1:02d}.png"))
-                    q = page.locator("details.ct-faq__item summary").first
-                    if q.count():
-                        q.scroll_into_view_if_needed()
-                        q.click()
+                    film = page.locator("footer.d-foot").count() > 0  # direction D: its film is the recording's job
+                    if film:
+                        # only its footer here (the content pages' index lives there): the page itself is recorded
+                        foot = page.locator("footer.d-foot")
+                        foot.scroll_into_view_if_needed()
+                        page.wait_for_timeout(400)
+                        foot.screenshot(path=str(out / f"{name}-footer.png"))
+                    else:
+                        page.screenshot(path=str(out / f"{name}-full.jpg"), full_page=True, type="jpeg", quality=80)
+                        step = opts["viewport"]["height"]
+                        for i in range(min(slices, max(1, -(-height // step)))):
+                            page.evaluate(f"() => window.scrollTo(0, {i * step})")
+                            page.wait_for_timeout(120)
+                            page.screenshot(path=str(out / f"{name}-s{i + 1:02d}.png"))
+                    # the first question opened (set in the DOM: a click can land on the sticky header)
+                    opened = page.evaluate("""() => {
+                      const d = document.querySelector('details.ct-faq__item');
+                      if (!d) return false;
+                      d.open = true;
+                      d.scrollIntoView({ block: 'center' });
+                      return true;
+                    }""")
+                    if opened:
                         page.wait_for_timeout(250)
                         page.screenshot(path=str(out / f"{name}-faq.png"))
                     entry.update(height=height, h1=page.locator("h1").count(), overflow=page.evaluate(OVERFLOW),
                                  lang=page.evaluate("() => document.documentElement.lang"))
                 except PlaywrightError as exc:
-                    entry["error"] = str(exc).splitlines()[0]
+                    entry["error"] = str(exc)[:2000]
                 entry.update(console=errors, failed=failed)
                 bad = (entry.get("error") or errors or failed or entry.get("h1") != 1
                        or (entry.get("overflow") or {}).get("page", 0) > 0

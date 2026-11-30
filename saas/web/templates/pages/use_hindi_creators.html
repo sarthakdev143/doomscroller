@@ -5,6 +5,9 @@
   clipper; the other tools' Hindi facts are the competitive analysis's, marked data-src with the memo's tag.
 #}
 {% set o = ours %}
+{#- Hindi clips run 15-30 s while they are cut without word timings (standalone.py's clean-vlog picks); with word
+    timings they take the same lengths as English ones. #}
+{% set hi_len = (o.clip_lo ~ " to " ~ o.clip_hi) if o.hindi.word else "15 to 30" %}
 {% set content_title = "Hindi video to Shorts: AI Shorts for Hindi creators" %}
 {% set content_description = "Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari, billed in rupees." %}
 {% set content_kicker = "Use case" %}
@@ -16,7 +19,7 @@
   ("Does it caption Hindi word by word?",
    ("Yes, in Devanagari, as it does English." if o.hindi.word else "Not yet. Hindi Shorts get their hook and summary lines on screen in Devanagari; word-by-word captions are English only for now.")),
   ("How long is a Hindi Short?",
-   "15 to 30 seconds. Each one starts and ends on a whole sentence."),
+   hi_len ~ " seconds. Each one starts and ends on a whole sentence."),
   ("Can I pay in rupees?",
    "Yes. Every price is in rupees: " ~ o.per_minute ~ " a minute on a pack, from " ~ o.pack_from ~ " for " ~ o.pack_from_minutes ~ " minutes that never expire, or " ~ o.lo ~ " a minute on a plan."),
   ("Where should Shorts from India go?",
@@ -33,7 +36,7 @@
 {{ facts([
   ("Moments", "Picked from the Hindi speech itself"),
   ("On screen", o.hindi.row),
-  ("Length", "15 to 30 seconds, on whole sentences"),
+  ("Length", hi_len ~ " seconds, on whole sentences"),
   ("Sound", "Effects on the moments that land, and a reaction meme where the edit marks one"),
   ("Words to post", "A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok"),
   ("Billing", "Rupees; packs never expire"),

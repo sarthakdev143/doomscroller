@@ -190,25 +190,48 @@ def test_hreflang_pairs_the_home_page_and_the_hindi_page(site):
             assert page.startswith('<!doctype html>\n<html lang="en">') and _graph(page)["WebPage"]["inLanguage"] == "en"
 
 
+UNCAPTIONED_LINES = ("hook and summary lines", "English only for now", "no word-by-word captions",
+                     "15 to 30 seconds", "Hindi captioned word by word today", "Hindi captions in Devanagari",
+                     "हुक और सारांश की लाइनें", "सिर्फ़ अंग्रेज़ी में", "15 से 30")
+WORD_CLAIMS = ("Hindi, word by word", "captioned word by word in Devanagari", "captions every word in Devanagari",
+               "हिंदी, शब्द-दर-शब्द", "हर शब्द का कैप्शन")
+
+
 def test_hindi_lines_say_what_the_clipper_does(site):
+    """Today Hindi clips carry no word timings (standalone.py says exactly `timed = language != "hi"`): no page claims
+    Hindi word captions, the Hindi pages describe the hook and summary lines, and the 15-30 s length is the clipper's
+    untimed Hindi picks."""
     from saas.web import content
 
     standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
-    uncaptioned = 'timed = language != "hi"' in standalone
+    uncaptioned = bool(re.search(r'^\s*timed = language != "hi"\s*$', standalone, flags=re.M))
     assert content.hindi_word_captions() is (not uncaptioned)
-    claims = ("Hindi, word by word", "captioned word by word in Devanagari", "captions every word in Devanagari",
-              "हिंदी, शब्द-दर-शब्द", "हर शब्द का कैप्शन")
+    if not uncaptioned:
+        return  # test_hindi_word_captions_flip_every_line covers the other side
     for path in _paths():
         text = _text(_body(_page(site, path)))
-        if uncaptioned:
-            for claim in claims:
-                assert claim not in text, (path, claim)
-    if uncaptioned:
-        for path in ("/use-cases/hindi-creators/", "/hi/", "/alternatives/opus-clip/"):
-            text = _text(_body(_page(site, path)))
-            assert "hook and summary lines" in text or "हुक और सारांश की लाइनें" in text, path
-    # the Hindi clip length the pages state is the clipper's (clean-vlog picks: 15 to 30 seconds)
+        for claim in WORD_CLAIMS:
+            assert claim not in text, (path, claim)
+    for path in ("/use-cases/hindi-creators/", "/hi/", "/alternatives/opus-clip/"):
+        text = _text(_body(_page(site, path)))
+        assert "hook and summary lines" in text or "हुक और सारांश की लाइनें" in text, path
     assert '"min_sec": 15, "max_sec": min(max_clip_seconds, 30)' in standalone
+    assert re.search(r"clean_vlog = speech and not timed", standalone)
+
+
+def test_hindi_word_captions_flip_every_line(tmp_path, monkeypatch):
+    """When team/captions lands (Hindi clips timed word by word), every page changes with it: nothing still says
+    Hindi gets only its hook and summary lines, runs 15-30 s, or that a competitor is ahead on Hindi captions."""
+    from saas.web import content
+
+    monkeypatch.setattr(content, "hindi_word_captions", lambda: True)
+    out = _export(tmp_path / "public")
+    for path in _paths():
+        text = _text(_body(_page(out, path)))
+        for line in UNCAPTIONED_LINES:
+            assert line not in text, (path, line)
+    assert "English and Hindi, word by word" in _text(_body(_page(out, "/alternatives/opus-clip/")))
+    assert "हर शब्द का कैप्शन" in _text(_body(_page(out, "/hi/")))
 
 
 # ---- prices -------------------------------------------------------------------------------------------------------
