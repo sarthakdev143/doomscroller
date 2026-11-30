@@ -112,8 +112,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install ffmpeg -y --no-progress | Out-Null
-          ffmpeg -hide_banner -version | Select-Object -First 1
+          # Chocolatey's download sometimes fails quietly (run 46356692881): retry, and put its shim folder on PATH.
+          $bin = "C:\ProgramData\chocolatey\bin"
+          for ($i = 1; $i -le 3; $i++) {
+            choco install ffmpeg -y --no-progress --limit-output
+            if (Test-Path (Join-Path $bin "ffmpeg.exe")) { break }
+            Start-Sleep -Seconds (15 * $i)
+          }
+          if (-not (Test-Path (Join-Path $bin "ffmpeg.exe"))) { throw "ffmpeg did not install" }
+          $bin | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          & (Join-Path $bin "ffmpeg.exe") -hide_banner -version | Select-Object -First 1
 
       - name: Install the SaaS packages (requirements-saas.txt, as update-live.ps1 does)
         run: |
@@ -224,8 +232,16 @@ jobs:
       - name: Install ffmpeg
         shell: pwsh
         run: |
-          choco install ffmpeg -y --no-progress | Out-Null
-          ffmpeg -hide_banner -version | Select-Object -First 1
+          # Chocolatey's download sometimes fails quietly (run 46356692881): retry, and put its shim folder on PATH.
+          $bin = "C:\ProgramData\chocolatey\bin"
+          for ($i = 1; $i -le 3; $i++) {
+            choco install ffmpeg -y --no-progress --limit-output
+            if (Test-Path (Join-Path $bin "ffmpeg.exe")) { break }
+            Start-Sleep -Seconds (15 * $i)
+          }
+          if (-not (Test-Path (Join-Path $bin "ffmpeg.exe"))) { throw "ffmpeg did not install" }
+          $bin | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          & (Join-Path $bin "ffmpeg.exe") -hide_banner -version | Select-Object -First 1
 
       - name: The live venv (the old code's requirements-saas.txt)
         run: |
