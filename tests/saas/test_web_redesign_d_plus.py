@@ -360,7 +360,9 @@ def test_six_questions_say_only_what_is_true(plus):
     produce = (ROOT / "app" / "clipper" / "produce.py").read_text(encoding="utf-8")
     assert 'timed = language != "hi"' in standalone
     assert "show_captions = timed if captions is None else (timed and captions)" in produce
-    assert "Hindi clips carry no word-by-word captions (`timed` is false): they show the\n  hook and short summary lines" in contract
+    # Hindi is word-captioned only when Sarvam times each word (team/captions); until that is checked on live Sarvam
+    # replies the answer keeps to what every Hindi clip is sure of, the fallback the contract still promises.
+    assert "the clip keeps the old behaviour: not `timed`, the hook and short summary lines only" in contract
     assert "is_english_speech or transcript.is_hindi_speech" in standalone, "other speech keeps no words"
     assert answers["languages"].startswith("English, word by word.")
     assert "Hindi clips get their hook and summary lines but no word captions yet" in answers["languages"]

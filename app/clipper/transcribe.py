@@ -60,8 +60,13 @@ class Transcript:
     engine: str = "deepgram"
     # Whether every word carries the engine's own start and end (Deepgram, Whisper, Sarvam's word timestamps), rather
     # than a phrase's time spread over its words (Sarvam's chunk timestamps). Only word-timed Hindi gets word captions,
-    # word cuts and the sentence edit; phrase-timed Hindi keeps the clean-vlog edit with no word captions.
-    word_timed: bool = True
+    # word cuts and the sentence edit; phrase-timed Hindi keeps the clean-vlog edit with no word captions. Left unsaid,
+    # a Sarvam transcript is phrase-timed: only sarvam.transcribe's word-timestamp path marks one word-timed.
+    word_timed: Optional[bool] = None
+
+    def __post_init__(self) -> None:
+        if self.word_timed is None:
+            self.word_timed = self.engine != "sarvam"
 
     @property
     def is_english_speech(self) -> bool:
