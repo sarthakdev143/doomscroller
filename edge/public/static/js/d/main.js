@@ -8,7 +8,7 @@
 import { Loader } from "./loader.js?v=f211a0031b";
 import { Stage } from "./stage.js?v=eb1c996699";
 import { Story } from "./story.js?v=3cd029dd70";
-import { Scenes } from "./scenes.js?v=a5c628fe2c";
+import { Scenes } from "./scenes.js?v=e3bd5c7e26";
 import { Scroller } from "./scroll.js?v=1defb7a2ca";
 import { Join } from "./join.js?v=729860259d";
 

@@ -5,7 +5,7 @@
 //         its thumbnail, the AI title (one tap copies it), the description, the hashtags and suggested times from
 //         the product's own rules, in the visitor's time zone. Scrolling unpacks the pieces from behind the Short; a
 //         sideways drag pulls them apart, and far enough (or a tap on the Short, or Next) turns to the next Short.
-//   faq   "Before you ask."  Five questions that open on a tap, one at a time.
+//   faq   "Before you ask."  Six questions that open on a tap, one at a time.
 //
 // Every movement is written here on the page's tick, never left to a CSS transition: the review recordings step a
 // fake clock, and a transition would run on the real one. Like every scene, a screen's place in its story is a function
@@ -389,7 +389,7 @@ export class Plus {
     });
   }
 
-  // ---- five questions -------------------------------------------------------------------------------------------
+  // ---- six questions --------------------------------------------------------------------------------------------
 
   initFaq(el) {
     if (!el) return null;
