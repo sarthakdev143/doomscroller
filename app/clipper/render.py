@@ -574,26 +574,39 @@ def _last_kept_word_end(segments: Sequence[Segment], edit: Optional[EditPlan], w
 def speaker_pieces(source: str, info: MediaInfo, signals: Signals, moment: Moment, segments: Sequence[Segment],
                    edit: Optional[EditPlan], speed: float) -> list[tuple[float, float, float]]:
     """(clip time, x, y) of the person talking. It changes only where the framing changes anyway:
-    at a beat of the edit or a cut in the footage, so a switch to the other speaker reads as an edit."""
+    at a beat of the edit or a cut in the footage, so a switch to the other speaker reads as an edit.
+
+    Within one shot the speaker is followed: a stretch where no face is found, or only a one-off detection away from
+    them, keeps the framing it had (faces.choose_speaker). A cut in the footage starts a new shot, where they may stand
+    anywhere, so it starts afresh. An edit's own join does not: the camera did not move."""
     safe_speed = speed if math.isfinite(speed) and speed > 0 else 1.0
     duration = total_duration(segments) / safe_speed
     points = set(rhythm_points(edit)) if edit else {0.0}
+    shots: set[float] = set()
     for cut in signals.cuts:
         if math.isfinite(cut) and moment.start < cut < moment.end:
             when = output_time(segments, cut)
             if when is not None:
                 points.add(when / safe_speed)
+                shots.add(when / safe_speed)
     bounds: list[float] = []
     for point in sorted(p for p in points if 0 <= p < duration):
         if not bounds or point - bounds[-1] >= _FOCUS_MIN_PIECE_SEC:
             bounds.append(point)
     bounds = bounds or [0.0]
     pieces: list[tuple[float, float, float]] = []
+    follow: Optional[tuple[float, float]] = None
+    previous = -1.0
     for index, start in enumerate(bounds):
         end = bounds[index + 1] if index + 1 < len(bounds) else duration
-        found = speaker_position(source, source_time(segments, start * safe_speed), source_time(segments, end * safe_speed), info)
+        if any(previous < shot <= start + _HALF_FRAME for shot in shots):
+            follow = None
+        previous = start + _HALF_FRAME
+        found = speaker_position(source, source_time(segments, start * safe_speed),
+                                 source_time(segments, end * safe_speed), info, follow)
         if found is None:
             continue
+        follow = (found[0], found[1])
         if pieces and abs(found[0] - pieces[-1][1]) < _FOCUS_STEADY and abs(found[1] - pieces[-1][2]) < _FOCUS_STEADY:
             continue
         pieces.append((start, found[0], found[1]))

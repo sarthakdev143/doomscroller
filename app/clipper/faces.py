@@ -4,13 +4,21 @@ Motion alone is not enough: in a wide two-person shot it averages out to the emp
 space between them. This looks at pairs of frames a moment apart and scores each face
 by how much it moves, because the person talking moves their mouth, head and hands
 while the listener mostly holds still. It is a heuristic, so a nodding listener can win.
+
+A frontal-face cascade also fires on things that are not faces, most of all when the real face turns away: in
+release-acceptance run 46354031232 a NASA speaker turned to his whiteboard, the only "face" found was the striped
+cuff of his sleeve at the bottom edge of the frame, its moving hand out-scored his real face when both were found,
+and the crop centred on it showed his torso with the head cut off for 1.5s. So a detection must look like a head
+where a head can be (``_plausible``), a jump away from the face being followed must be seen in more than one look
+(``choose_speaker``), and the crop never slices through the top of a head it shows (``head_guard``).
 """
 from __future__ import annotations
 
 import logging
 import math
+from dataclasses import dataclass
 from functools import lru_cache
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -24,6 +32,35 @@ _SAMPLES_PER_SHOT = 3
 _PAIR_FPS = 5
 _MIN_FACE_SHARE = 0.025
 _MIN_NEIGHBOURS = 5
+# A head sits above the body it belongs to: a box centred in the frame's lowest quarter, or reaching its bottom edge,
+# is a sleeve, a hand or a pattern (the NASA speaker's cuff sat at y 0.90-0.92, his face at 0.25-0.30).
+_LOWEST_HEAD_CENTRE = 0.75
+_BOTTOM_EDGE = 0.98
+# The cascade's boxes are square; a box far from square is not a face from it.
+_FACE_ASPECT = (0.6, 1.6)
+# Beside a face this many times its size, a box is texture, not a second person.
+_MIN_SIZE_SHARE = 0.4
+# A face is the same one in another look when its centre is this close (a share of the frame, or of its own size).
+_SAME_FACE = 0.06
+_SAME_FACE_SIZE = 0.5
+# Moving the crop to a face away from the one being followed takes this many of a stretch's looks: one look is a
+# hand or a pattern as often as it is a new speaker.
+_CONFIRM_LOOKS = 2
+# The most the framed picture zooms (render: the 1.35x speaker focus plus its share of the edit's push-ins, at most
+# 1.35 + 0.5 x 0.65), so a head the guard keeps in frame stays in at every zoom the clip reaches.
+GUARD_ZOOM = 1.7
+# How far inside the crop's top edge a head's top is kept, as a share of the frame.
+_HEAD_ROOM = 0.02
+
+
+@dataclass(frozen=True)
+class Face:
+    """One detection: its centre and height as shares of the frame, and how likely it is to be the one talking."""
+
+    x: float
+    y: float
+    size: float
+    score: float
 
 
 @lru_cache(maxsize=1)
@@ -48,6 +85,24 @@ def speaker_in_pair(first: np.ndarray, second: np.ndarray) -> Optional[tuple[flo
 
 def speaker_box_in_pair(first: np.ndarray, second: np.ndarray) -> Optional[tuple[float, float, float]]:
     """(horizontal centre, vertical centre, confidence) of the likeliest speaker, each centre from 0 to 1."""
+    found = faces_in_pair(first, second)
+    if not found:
+        return None
+    best = max(found, key=lambda face: face.score)
+    return best.x, best.y, best.score
+
+
+def _plausible(x: int, y: int, w: int, h: int, width: int, height: int) -> bool:
+    """Whether a box can be a head: roughly square, not in the frame's lowest quarter, not cut by its bottom edge."""
+    if not _FACE_ASPECT[0] <= w / h <= _FACE_ASPECT[1]:
+        return False
+    if (y + h / 2) / height > _LOWEST_HEAD_CENTRE:
+        return False
+    return (y + h) / height < _BOTTOM_EDGE
+
+
+def faces_in_pair(first: np.ndarray, second: np.ndarray) -> list[Face]:
+    """Every plausible face in the first frame, each scored by how much it moves by the second."""
     if (
         not isinstance(first, np.ndarray)
         or not isinstance(second, np.ndarray)
@@ -57,17 +112,17 @@ def speaker_box_in_pair(first: np.ndarray, second: np.ndarray) -> Optional[tuple
         or first.size == 0
         or first.shape != second.shape
     ):
-        return None
+        return []
     height, width = first.shape[:2]
     if height < 2 or width < 2:
-        return None
+        return []
     detector = _detector()
     if detector is None:
-        return None
+        return []
     smallest = max(1, int(width * _MIN_FACE_SHARE))
     found = detector.detectMultiScale(first, scaleFactor=1.1, minNeighbors=_MIN_NEIGHBOURS,
                                       minSize=(smallest, smallest))
-    best: Optional[tuple[float, float, float]] = None
+    faces: list[Face] = []
     for box in found if found is not None else ():
         try:
             rx, ry, rw, rh = box
@@ -77,7 +132,7 @@ def speaker_box_in_pair(first: np.ndarray, second: np.ndarray) -> Optional[tuple
             continue
         x, y = int(round(float(rx))), int(round(float(ry)))
         w, h = int(round(float(rw))), int(round(float(rh)))
-        if w <= 0 or h <= 0:
+        if w <= 0 or h <= 0 or not _plausible(x, y, w, h, width, height):
             continue
         # Take in the jaw and chin as well, where talking shows.
         top, bottom = max(0, y), min(height, y + max(1, int(h * 1.3)))
@@ -94,9 +149,57 @@ def speaker_box_in_pair(first: np.ndarray, second: np.ndarray) -> Optional[tuple
             continue
         cx = min(1.0, max(0.0, (x + w / 2) / width))
         cy = min(1.0, max(0.0, (y + h / 2) / height))
-        if best is None or score > best[2]:
-            best = (cx, cy, score)
-    return best
+        faces.append(Face(cx, cy, min(1.0, h / height), score))
+    largest = max((face.size for face in faces), default=0.0)
+    return [face for face in faces if face.size >= largest * _MIN_SIZE_SHARE]
+
+
+def _same(face: Face, other: Face) -> bool:
+    reach = max(_SAME_FACE, _SAME_FACE_SIZE * max(face.size, other.size))
+    return abs(face.x - other.x) <= reach and abs(face.y - other.y) <= reach
+
+
+def _near(face: Face, point: tuple[float, float]) -> bool:
+    reach = max(_SAME_FACE, _SAME_FACE_SIZE * face.size)
+    return abs(face.x - point[0]) <= reach and abs(face.y - point[1]) <= reach
+
+
+def _looks_seen(face: Face, looks: Sequence[Sequence[Face]]) -> int:
+    return sum(1 for look in looks if any(_same(face, other) for other in look))
+
+
+def choose_speaker(looks: Sequence[Sequence[Face]], follow: Optional[tuple[float, float]] = None) -> Optional[Face]:
+    """The face talking across a stretch's looks (one list of faces per look), or None.
+
+    The face that moves most wins, as before. With ``follow`` (where the face being followed was), a face away from
+    it must be seen in at least two looks to take over; otherwise the followed face holds if it is there, and nothing
+    is chosen if it is not, so the crop stays where it was rather than jumping to a one-off detection."""
+    picks = [face for look in looks for face in look]
+    if not picks:
+        return None
+    best = max(picks, key=lambda face: face.score)
+    if follow is None or _near(best, follow) or _looks_seen(best, looks) >= _CONFIRM_LOOKS:
+        return best
+    staying = [face for face in picks if _near(face, follow)]
+    return max(staying, key=lambda face: face.score) if staying else None
+
+
+def head_guard(chosen: Face, heads: Sequence[Face], zoom: float = GUARD_ZOOM) -> float:
+    """The crop's vertical centre for ``chosen``: its own centre, raised just enough that no head inside the crop has
+    its top cut off by the crop's top edge (a torso on screen, its head above the frame). The chosen face always
+    stays whole, so with two heads too far apart to show both, the speaker's wins."""
+    if not math.isfinite(zoom) or zoom <= 0:
+        return chosen.y
+    half = 0.5 / max(1.0, zoom)
+    # Any higher than this and the chosen face's own chin leaves the crop.
+    lowest = chosen.y + chosen.size / 2 - half + _HEAD_ROOM
+    y = chosen.y
+    for head in heads:
+        top = head.y - head.size / 2
+        # In the crop's column, a head above its top edge still has its body on screen: that is the headless shot.
+        if abs(head.x - chosen.x) < half and top < y - half + _HEAD_ROOM:
+            y = max(lowest, min(y, top + half - _HEAD_ROOM))
+    return min(1.0, max(0.0, y))
 
 
 def _detect_height(info: MediaInfo) -> int:
@@ -142,8 +245,13 @@ def face_centre(source: str, start: float, end: float, info: MediaInfo) -> Optio
     return max(picks, key=lambda pick: pick[1])[0] if picks else None
 
 
-def speaker_position(source: str, start: float, end: float, info: MediaInfo) -> Optional[tuple[float, float]]:
-    """(x, y) of the face of the person talking in [start, end], each from 0 to 1, or None."""
+def speaker_position(source: str, start: float, end: float, info: MediaInfo,
+                     follow: Optional[tuple[float, float]] = None) -> Optional[tuple[float, float]]:
+    """(x, y) to centre the crop on for the person talking in [start, end], each from 0 to 1, or None.
+
+    ``follow`` is where the speaker was in the stretch before, in the same shot: a face away from it must be seen in
+    two of the looks to move the crop there (``choose_speaker``). The y is raised when that keeps a head in the crop
+    from losing its top (``head_guard``)."""
     if (
         _detector() is None
         or info.width <= 0
@@ -154,18 +262,16 @@ def speaker_position(source: str, start: float, end: float, info: MediaInfo) -> 
     ):
         return None
     height = _detect_height(info)
-    picks = []
+    looks: list[list[Face]] = []
     for step in range(1, _SAMPLES_PER_SHOT + 1):
         when = max(0.0, start + (end - start) * step / (_SAMPLES_PER_SHOT + 1))
         try:
-            pick = speaker_box_in_pair(*_frames_at(source, when, height))
+            looks.append(faces_in_pair(*_frames_at(source, when, height)))
         except MediaError as exc:
             log.debug("faces: no frame at %.2f: %s", when, exc)
-            continue
-        if pick is not None:
-            picks.append(pick)
-    if not picks:
+    chosen = choose_speaker(looks, follow)
+    if chosen is None:
         return None
-    x, y, _score = max(picks, key=lambda pick: pick[2])
-    return x, y
-
+    # Heads kept whole: every face seen in two looks (someone really there), and the chosen one.
+    heads = [face for look in looks for face in look if _looks_seen(face, looks) >= _CONFIRM_LOOKS]
+    return chosen.x, head_guard(chosen, heads)
