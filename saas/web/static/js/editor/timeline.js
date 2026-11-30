@@ -1,11 +1,12 @@
-// The timeline: the clip's whole length (spec time), the trim handles, the caption words, the memes and the
-// playhead. Everything is placed in percent of the clip, so zooming only changes the canvas width.
+// The timeline: the clip's whole length on the timeline of its cut (cut time), the trim handles, the words the cut
+// plays, where the transcript edit joins the clip, the memes and the playhead. Everything is placed in percent of the
+// clip, so zooming only changes the canvas width; a transcript edit changes the length, and setup() lays it out again.
 //
 // Pointer: drag a handle to trim (snaps to word edges; Alt places it freely), drag a meme to move it, drag its
 // right edge to resize, click or drag elsewhere to scrub. Keyboard: handles are sliders that step word by
 // word; a focused meme moves with the arrows, resizes with [ and ], toggles sound with S, goes with Delete.
 // A whole drag is one undo step (store.begin/end).
-import { fitMeme, memeSpans } from "./state.js";
+import { editedText, fitMeme, memeSpans } from "./state.js";
 import { clamp, ms, placeTrim, secs, stamp, stepTrim, tickStep } from "./util.js";
 
 const MIN_PPS = 4;
@@ -54,19 +55,27 @@ export class Timeline {
 
   /* ---- setup and layout ---------------------------------------------------------------------- */
 
-  setup(ctx) {
+  setup(ctx, joins = []) {
     this.ctx = ctx;
     const d = ctx.duration;
     this.wordsRow.textContent = "";
+    this.renderedStep = 0;
     this.wordNodes = ctx.words.map((w) => {
       const node = document.createElement("span");
       node.className = "ed-tl__word";
-      node.dataset.i = String(w.i);
+      node.dataset.i = String(w.w ?? w.i);
       node.style.left = pct(w.start_s, d);
       node.style.width = pct(Math.max(0.04, w.end_s - w.start_s), d);
       node.textContent = w.text;
       this.wordsRow.append(node);
       return node;
+    });
+    // Where the transcript edit joins what is left (words cut from between them), drawn as a seam.
+    joins.forEach((t) => {
+      const seam = document.createElement("span");
+      seam.className = "ed-tl__join";
+      seam.style.left = pct(t, d);
+      this.wordsRow.append(seam);
     });
     const hint = this.root.querySelector("[data-trim-words-hint]");
     if (hint) hint.hidden = ctx.words.length === 0; // nothing to snap to: the handles move on a 0.1 s grid
@@ -169,12 +178,13 @@ export class Timeline {
       ? `Whole clip · ${secs(d)}`
       : `Trimmed to ${stamp(start)}–${stamp(end)} · ${secs(end - start)}`;
 
-    const edits = new Map(state.captions.edits.map((e) => [e.i, e.text]));
     this.ctx.words.forEach((w, n) => {
       const node = this.wordNodes[n];
-      const text = edits.get(w.i) ?? w.text;
+      if (!node) return;
+      const fixed = editedText(state, w);
+      const text = fixed ?? w.text;
       if (node.textContent !== text) node.textContent = text;
-      node.dataset.edited = String(edits.has(w.i));
+      node.dataset.edited = String(fixed !== null);
       node.dataset.out = String(w.end_s <= start + 0.001 || w.start_s >= end - 0.001);
     });
     this.root.dataset.captions = String(state.captions.enabled);
@@ -221,6 +231,7 @@ export class Timeline {
     const spans = memeSpans(memes, this.ctx.limits.memeMin);
     memes.forEach((m, k) => {
       const node = this.memeNodes[k];
+      node.hidden = Boolean(m.gone); // its words are cut: it waits for them
       const name = labels.get(m.id) || "Meme";
       const shows = spans[k].end - spans[k].start;
       node.style.left = pct(m.start_s, d);
@@ -271,10 +282,10 @@ export class Timeline {
       if (e.target.closest(".ed-tl__handle, .ed-tl__meme")) return;
       const word = e.target.closest(".ed-tl__word");
       if (word) {
-        const w = this.ctx.words.find((x) => String(x.i) === word.dataset.i);
+        const w = this.ctx.words.find((x) => String(x.w ?? x.i) === word.dataset.i);
         if (w) {
           this.onSeek(w.start_s);
-          this.onSelectWord(w.i);
+          this.onSelectWord(w.w ?? w.i);
         }
         return;
       }

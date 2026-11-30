@@ -283,7 +283,16 @@ class Worker:
                                           Clip.deleted_at.is_(None)).one_or_none())
             if clip is None:
                 raise EngineError("clip_gone", "That clip was deleted.")
-            manifest = storage.resolve(clip.manifest_path)
+            # Every format of a clip renders from the bundle kept with the first one made (editor.primary_of).
+            primary = clip
+            if clip.primary_id:
+                primary = (db.query(Clip).filter(Clip.id == clip.primary_id, Clip.user_id == job.user_id,
+                                                 Clip.deleted_at.is_(None)).one_or_none())
+                if primary is None:
+                    raise EngineError("not_editable", "This format can't be edited: the clip it was made from was "
+                                                      "deleted.")
+            aspect = str((job.options or {}).get("aspect") or clip.aspect or "9:16")
+            manifest = storage.resolve(primary.manifest_path)
             if manifest is None or not manifest.is_file():
                 raise EngineError("not_editable", "This clip can't be edited (it was made before editing existed).")
             try:
@@ -297,7 +306,8 @@ class Worker:
                 raise EngineError("clip_gone", "That clip was deleted.")
             version = int(clip.version or 1) + 1
             stem = manifest.name[: -len("_manifest.json")] if manifest.name.endswith("_manifest.json") else manifest.stem
-            out_path = manifest.parent / f"{stem}_v{version}.mp4"
+            frame = f"_{aspect.replace(':', 'x')}" if clip.primary_id else ""
+            out_path = manifest.parent / f"{stem}{frame}_v{version}.mp4"
             # What the customer asked for (stored on the version) never carries a watermark; the render gets
             # the one the customer's plan says, always explicitly, so the engine never falls back to the
             # watermark the clip was first made with.
@@ -321,9 +331,11 @@ class Worker:
         db.close()
         hb_stop, hb = self._start_heartbeat(job_id, started)
         try:
+            # Another format of the clip: the same edit on that canvas. The first format renders on its own.
+            extra = {"aspect": aspect} if clip.primary_id else {}
             result = self.engine.rerender(manifest_path=str(manifest), spec=render_spec, out_path=out_path,
                                           on_stage=self._stage_callback(job_id), logo_path=logo_path,
-                                          custom_memes=custom_memes)
+                                          custom_memes=custom_memes, **extra)
             self._succeed_rerender(job_id, result, manifest.parent, version, spec)
         except JobCanceled:
             self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")

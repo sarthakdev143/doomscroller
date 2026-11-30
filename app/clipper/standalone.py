@@ -146,11 +146,12 @@ def write_bundle(*args, **kwargs):
 def rerender_clip(manifest_path, spec, out_path, *, custom_memes: Sequence[str] = (), logo_path: Optional[str] = None,
                   sfx_pack_dir: Optional[Path] = None, music_dir: Optional[Path] = None,
                   cache_dir: Optional[Path] = None,
-                  on_stage: Optional[Callable[[str, float], None]] = None) -> dict:
-    """Render a clip again from its manifest with an edit spec applied. See :func:`app.clipper.editor.rerender_clip`."""
+                  on_stage: Optional[Callable[[str, float], None]] = None, aspect: Optional[str] = None) -> dict:
+    """Render a clip again from its manifest with an edit spec applied, on its own canvas or ``aspect``'s. See
+    :func:`app.clipper.editor.rerender_clip`."""
     return editor.rerender_clip(manifest_path, spec, out_path, custom_memes=custom_memes, logo_path=logo_path,
                                 sfx_pack_dir=sfx_pack_dir, music_dir=music_dir, cache_dir=cache_dir,
-                                on_stage=on_stage)
+                                on_stage=on_stage, aspect=aspect)
 
 
 def no_match(prompt: str, searched: bool) -> ClipError:

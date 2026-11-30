@@ -121,19 +121,16 @@ def test_discarding_a_clip_discards_every_frame_of_it_and_one_frame_alone_leaves
     assert client.get(f"/api/clips/{first['formats'][1]['clip_id']}").status_code == 404
 
 
-def test_only_9_16_clips_open_in_the_editor(client, core, saas_db, sources):
+def test_every_format_of_a_clip_opens_in_the_editor(client, core, saas_db, sources):
     make_user(saas_db, "edfmt@example.com", plan="pro", credits=20)
     h = login(client, "edfmt@example.com")
     job = _create(client, h, clips=1, aspect=["1:1", "16:9"])
     _run()
     clip = client.get(f"/api/jobs/{job['id']}").json()["clips"][0]
     assert clip["aspect"] == "1:1"
-    r = client.get(f"/api/clips/{clip['id']}/edit")
-    assert r.status_code == 409 and r.json()["error"] == "not_editable" and "9:16" in r.json()["message"]
-    both = _create(client, h, clips=1, aspect=["1:1", "9:16"])
-    _run()
-    clip = client.get(f"/api/jobs/{both['id']}").json()["clips"][0]
-    assert clip["aspect"] == "9:16" and client.get(f"/api/clips/{clip['id']}/edit").status_code == 200
+    for f in clip["formats"]:  # the editor draws each frame; every format shows the one edit
+        view = client.get(f"/api/clips/{f['clip_id']}/edit").json()
+        assert view["aspect"] == f["aspect"] and [x["aspect"] for x in view["formats"]] == ["1:1", "16:9"]
 
 
 # ---------------------------------------------------------------- prompt search

@@ -235,3 +235,44 @@ def test_a_clip_renders_in_every_caption_style(tmp_path, monkeypatch, name, scri
                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
     band = np.frombuffer(raw, np.uint8).reshape(240, 1080, 3).astype(int)
     assert (band.max(axis=2) > 200).sum() > 400, f"{name}: no caption drawn in the caption band"
+
+
+# Words whose growth would swallow a space if libass grew them without giving them room: a long word beside a short
+# one. Each style's own casing; one line in every look (pop wraps at 14 columns).
+_SPACED = {"latin": ["IS", "BIG", "HUNDRED"], "devanagari": ["यह", "प्रधानमंत्री", "है"]}
+
+
+@pytest.mark.parametrize("script", ["latin", "devanagari"])
+@pytest.mark.parametrize("name", ["bold", "pop", "twotone", "boxed"])
+def test_the_space_beside_the_spoken_word_survives_its_highlight(tmp_path, name, script):
+    """The editor's preview once drew "EIGHTHUNDRED": a word scaled up without room covers the space beside it. libass
+    grows a word's advance with it (\fscx), so the line re-centres and every space keeps its width. Each word is
+    caught while it is said (pop at its overshoot, the others grown) and every gap between words is measured against
+    the same line drawn with no growth at all."""
+    from dataclasses import replace as _replace
+
+    style = caption_styles.STYLES[name]
+    font = _font(script)
+    tokens = _SPACED[script]
+    shown = [t.upper() if style.uppercase else t for t in tokens]
+    assert len(captions._line_breaks(shown, style.line_chars)) == 1, "the sample must fit one line"
+    words = [Word(t, 0.5 + i * 0.6, 0.9 + i * 0.6, 0.99) for i, t in enumerate(tokens)]
+    family = captions.font_family(font)
+    flat = _replace(style, grow=1.0, box_pad=0)
+    if name == "boxed":
+        flat = _replace(flat, highlight="color", accent=style.primary)  # the same words, with no box at all
+    times = [w.start + (0.08 if name == "pop" else 0.2) for w in words]
+    real = _frames(tmp_path, captions.build_ass(words, "", 5.0, family, font, caption_style=style), font, times)
+    plain = _frames(tmp_path, captions.build_ass(words, "", 5.0, family, font, caption_style=flat), font, times)
+    band = slice(1060, 1420)
+    for k, (grown, ref) in enumerate(zip(real, plain)):
+        seen = _clusters(_ink(grown[band]).any(axis=0), _WORD_GAP[script])
+        base = _clusters(_ink(ref[band]).any(axis=0), _WORD_GAP[script])
+        visible = k + 1 if name == "pop" else len(words)
+        assert len(base) == visible, f"{name} {script} word {k}: the plain line shows {base}"
+        assert len(seen) == visible, f"{name} {script} word {k}: words ran together {seen}"
+        gaps = [b[0] - a[1] for a, b in zip(seen, seen[1:])]
+        ref_gaps = [b[0] - a[1] for a, b in zip(base, base[1:])]
+        floor = 0.5 if name == "boxed" else 0.8  # the box reaches its padding into the space, nothing more
+        for g, r in zip(gaps, ref_gaps):
+            assert g >= floor * r, f"{name} {script} word {k}: a space shrank from {r}px to {g}px"

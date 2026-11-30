@@ -198,14 +198,13 @@ def test_page_carries_every_hook_the_modules_use(editor_client):
     hooks = set()
     for js in EDITOR_JS.glob("*.js"):
         hooks |= set(re.findall(r"""\[(data-[a-z-]+)(?:[=\]])""", js.read_text(encoding="utf-8")))
-    # Attributes the modules put on nodes they build themselves (timeline memes, caption words, meme rows).
+    # Attributes the modules put on nodes they build themselves (timeline memes, transcript words, meme rows).
     created = {"data-k", "data-i", "data-id", "data-line", "data-grip", "data-meme-start", "data-meme-length",
-               "data-meme-sound", "data-meme-remove", "data-meme-select"}
+               "data-meme-sound", "data-meme-remove", "data-meme-select", "data-w", "data-seek", "data-add"}
     missing = sorted(h for h in hooks - created if f"{h}" not in html)
     assert not missing, missing
-    assert "Caption fixes appear after Render changes" in html
     assert 'role="slider"' in html and 'aria-label="Trim start"' in html and 'aria-label="Trim end"' in html
-    for tab in ("captions", "hook", "logo", "memes", "sound"):
+    for tab in ("script", "text", "logo", "memes", "sound"):
         assert f'id="ed-tab-{tab}"' in html and f'id="ed-panel-{tab}"' in html
 
 
@@ -325,7 +324,7 @@ NODE_SPEC = textwrap.dedent("""
     st.music.enabled = true;
     const spec = s.toSpec(st, { base, serverKeys, ctx });
     assert.deepEqual(Object.keys(spec).sort(), ["captions", "memes", "music", "trim"]);
-    assert.deepEqual(spec.captions, { enabled: true, edits: [{ i: 1, text: "This" }] });
+    assert.deepEqual(spec.captions, { enabled: true, edits: [{ i: 1, text: "This" }], style: "bold" });
     assert.deepEqual(spec.memes, [{ id: "giphy-1", start_s: 6, duration_s: 4, sound: true }], "kept inside the clip");
     assert.deepEqual(spec.music, { enabled: true }, "volume stays the clip's own until it is moved");
     for (const key of Object.keys(spec)) assert.ok(s.KEYS.includes(key));
@@ -452,13 +451,15 @@ def test_a_render_in_progress_is_resumed(tmp_path):
     # The page reads active_job_id on load and follows that job with the same view a new render uses.
     assert "activeJob(raw)" in main
     assert re.search(r"if \(edit\.activeJobId\) watchRender\(Promise\.resolve\(\{ id: edit\.activeJobId \}\), null\)", main)
-    assert "/api/jobs/${" in main and "followJob(jobId" in main
+    assert "/api/jobs/${" in main and "followJob(id" in main
+    # Every format's render that is running is followed, not only the opened clip's.
+    assert "formats.filter((f) => f.active)" in main
     assert "/api/jobs/${encodeURIComponent(root.dataset.job)}" not in main, "first-render options come from /edit"
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
 def test_pure_modules_behave(tmp_path):
-    for name in ("util.js", "state.js"):
+    for name in ("util.js", "state.js", "transcript.js", "captions.js"):
         shutil.copyfile(EDITOR_JS / name, tmp_path / name)
     (tmp_path / "package.json").write_text(json.dumps({"type": "module"}), encoding="utf-8")
     (tmp_path / "spec.js").write_text(NODE_SPEC, encoding="utf-8")

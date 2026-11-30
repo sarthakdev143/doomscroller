@@ -517,8 +517,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     publishing and retention work per file, but it is never billed or counted as a Short (finished minutes, free
     Shorts and the "Only N of M" note count one per moment). Deleting the first deletes every frame of it;
     deleting another frame deletes only that one; title/description/hashtag edits on the first reach every frame.
-    Only 9:16 clips open in the editor (`/api/clips/{id}/edit` is 409 `not_editable` for others: the editor's
-    preview draws the 9:16 frame), and only the first frame carries the editing bundle.
+    Every format opens in the editor (it draws each frame); only the first frame carries the editing bundle, and every
+    other format edits and renders from it (see Editor).
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -563,8 +563,30 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     (clip dict keys `manifest_path`, `source_excerpt_path`). They are stored on the clip and deleted with
     it (delete or retention), together with every version.
   - `GET /api/clips/{id}/edit` → `{clip_id, version, duration_s, spec, options, words, memes: {in_clip,
-    available, editable}, cutaways, beats, hook, layout, logo: {available, url, in_clip, showing},
-    active_job_id, limits}`.
+    available, editable}, cutaways, beats, hook, layout, language, logo: {available, url, in_clip, showing},
+    active_job_id, limits, transcript, aspect, formats, caption_style, caption_styles, preview}`. Any format of a clip
+    answers (the bundle is the first format's, `primary_id`), with one `spec` for every format: the spec of the format
+    rendered most recently (a save whose render failed on one format leaves that one behind, never the others).
+    - `transcript` (null for a clip with nothing to cut by: a visual clip) = `{words: [{text, start_s, end_s, i}],
+      sentences: [[first, last]] | null, cut: [[first, last]], segments, speed, timed, gap_s, excerpt_s, extra_s,
+      max_s}`. `words` is every word of the excerpt, the clip's and the sentences around it, in excerpt seconds and
+      exactly as the manifest has them; a word's number is its place in this list, and `i` its caption number when
+      the first render captioned it. `cut` is the words the clip plays now (each whose middle lies inside the first
+      render's `segments`). `gap_s`, `speed`, `excerpt_s` and `extra_s` (what the clip shows after its last word:
+      the held ending and a sting) are what the page needs to compute a new cut and its length exactly as the engine
+      will; `max_s` is the longest the clip may run (the job's `max_clip_seconds`, never below its first length,
+      never above 90). `timed: false` (Hindi timed by the phrase) cuts only at whole sentences.
+    - `aspect` is the format opened; `formats` = `[{aspect, clip_id, version, opened, video_url, download_url,
+      thumbnail_url, active_job_id, in_step, last_failed, cost}]`, the first format first, then 9:16, 1:1, 4:5,
+      16:9. `in_step` is false when that format's newest render is not of the edit the first format has (its last
+      render failed: `last_failed`); `cost` is what its next re-render reserves.
+    - `caption_style` is the clip's look (its options'), `caption_styles` every look; `preview` = `{url, burned_in,
+      broll}`: `GET /api/clips/{id}/edit/source` streams the clean excerpt the clip was cut from (any format's id;
+      ranged, `private, max-age=3600`; the bundle's light copy, `preview`, when it has one), for a preview of any
+      edit before it renders; `broll` lists the clip's stock
+      cutaways `[{at (excerpt seconds), seconds, url}]`, each window served by `GET /api/clips/{id}/edit/broll/{n}`
+      (only an MP4 inside the clip's `<stem>_assets/`; 404 otherwise), so the preview shows them where the cut puts
+      them.
     - Every clip-timeline time is `*_s` seconds from the clip's first frame, in the manifest, the
       MockEngine bundle and this view alike: `words` are the manifest's caption words
       `{i, text, start_s, end_s}` (what `captions.edits[].i` refers to); `memes.in_clip` and `cutaways`
@@ -588,12 +610,16 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       `GET /api/jobs/{id}`).
     - `limits` = `{max_memes 10, max_caption_chars 40, max_hook_chars 80, min_clip_s 3,
       meme_duration_s [0.5, 4], logo_scale [0.06, 0.25], music_volume_db [-30, -6], free_rerenders,
-      rerenders_used, free_left, credit_cost_after_free, balance}`. The spec limits mirror
+      rerenders_used, free_left, credit_cost_after_free, balance, save_cost, max_cut_s 90, cut_tolerance_s 2,
+      end_hold_s 0.45}`: `save_cost` is what saving now reserves across every format. The spec limits mirror
       app/clipper/editor.py, and a test keeps them in step.
     - A clip without a manifest answers 409 `not_editable`.
-  - `POST /api/clips/{id}/render {spec}` → 202 job (`kind: "rerender"`, `clip_id`). The spec is the
-    pipeline's: top-level keys ⊆ `trim, captions, hook, logo, memes, sfx, music, broll, watermark_text`,
-    at most 32 KB (400 `invalid_spec` / 413 `spec_too_large` here). The engine validates the rest; a
+  - `POST /api/clips/{id}/render {spec, formats?}` → 202 job (`kind: "rerender"`, `clip_id`) of the clip asked
+    about, with `formats: [{aspect, clip_id, job_id, funding, credits_reserved}]`: one re-render per format of the
+    clip, every one from this spec, rendered on its own canvas (`formats` limits it to those aspects, 400
+    `invalid_formats` otherwise). All are queued or none are. The spec is the pipeline's: top-level keys ⊆
+    `cut, trim, captions, hook, logo, memes, sfx, music, broll, watermark_text`, at most 32 KB (400 `invalid_spec` /
+    413 `spec_too_large` here; a `cut` on a clip with no transcript is a 400). The engine validates the rest; a
     spec it can't apply fails the job with error `invalid_spec` and a customer-safe message.
     - **The watermark is never the customer's.** `watermark_text` is dropped from every posted spec (and
       from stored specs when shown); the worker always sends the engine an explicit `watermark_text` from
@@ -606,13 +632,15 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       had no logo.
     - The first `SAAS_RERENDER_FREE_PER_CLIP`=5 re-renders that haven't failed are `funding: "included"`.
       After that each one reserves `SAAS_RERENDER_CREDIT_COST`=1 paid credit, charged on success and
-      released on failure (402 `insufficient_credits`).
-    - One active re-render per clip (409 `rerender_in_progress`), 3 per user (429 `too_many_rerenders`),
-      30 per user per hour.
+      released on failure (402 `insufficient_credits`, with `needed` for every format and nothing queued). Each
+      format is a clip file of its own and is billed as one: its own free re-renders, then the credit cost.
+    - One active re-render per clip, of any of its formats (409 `rerender_in_progress`); 3 edits rendering per
+      user, a save of every format counting once (429 `too_many_rerenders`); 30 saves per user per hour.
     - Re-renders don't count against plan concurrency or daily-job caps and aren't in `GET /api/jobs`;
       poll `GET /api/jobs/{job_id}`.
   - On success the new file becomes the clip's file (`clip.version` +1, `clip.spec` = that spec);
-    earlier versions are kept until the clip's retention ends.
+    earlier versions are kept until the clip's retention ends. Another format's file is written beside the first
+    one's bundle as `<stem>_<aspect>_v<n>.mp4`.
   - `GET /api/clips/{id}/versions` → `{clip_id, current, versions: [{version, current, created_at,
     duration_s, size_bytes, spec, credits_charged, job_id, video_url}]}`.
   - `GET /api/clips/{id}/versions/{n}/video` streams a version (`private, max-age=3600`: a numbered
@@ -1084,9 +1112,13 @@ the caller opened one, else its own; `meter` is its summary.
 
 **Editing (re-render) seam.** Clips stay burned-in; an edit is a server-side re-render. For every clip,
 `clip_to_directory` also writes, beside it:
-- `<clip>_source.mp4`: the source from 2s before the cut to 2s after (starting on a whole second),
-  re-encoded near-losslessly (x264 CRF 16, AAC 192k) so its first frame is exactly `excerpt_offset_s`;
-- `<clip>_assets/`: the stock windows, meme files and sounds, music bed, ending sting and logo it used;
+- `<clip>_source.mp4`: the source from 2s before the cut to 2s after (starting on a whole second), and for a
+  speech clip from 2s before up to two whole sentences either side of it (none reaching more than 15s from the cut),
+  so an edit can add the sentence before or after; re-encoded near-losslessly (x264 CRF 16, AAC 192k) so its first
+  frame is exactly `excerpt_offset_s`;
+- `<clip>_assets/`: the stock windows, meme files and sounds, music bed, ending sting and logo it used, and
+  `preview.mp4`, a light copy of the excerpt for the editor (at most 720 high, x264 CRF 28, a keyframe every 15 frames
+  so a cut seeks fast; none if it could not be made);
 - `<clip>_manifest.json` (`version: 1`): `duration_s`, `excerpt`, `excerpt_offset_s`, `moment`
   (start/end in excerpt seconds, `hook`, `title`, ...), the per-second `signals` slice, `language`, `timed`,
   `layout`, `options`, `brand`, `watermark_text`, `logo`, `music`, `render_settings`, the full `edit` plan
@@ -1094,16 +1126,20 @@ the caller opened one, else its own; `meter` is its summary.
   editor shows, every time in seconds from the clip's first frame:
   `captions: [{i, text, start_s, end_s}]`, `memes: [{id, start_s, duration_s, sound}]`,
   `cutaways: [{stock_id, start_s, duration_s, query}]`, `beats: [{start_s, style, text}]`,
-  `memes_available: [{id, title, provider, mood, ...}]`. Asset paths are relative to the manifest's folder
-  and a re-render refuses any that resolve outside it.
+  `memes_available: [{id, title, provider, mood, ...}]`. `words` is every word of the excerpt, `sentences` its
+  sentences as `[first, last]` word numbers, `edit_gap_s` the pause a transcript cut keeps. Asset paths are relative
+  to the manifest's folder and a re-render refuses any that resolve outside it.
 A failed bundle costs only later editing (a warning; the clip still ships, with `manifest_path: null`).
 
 `rerender_clip` applies `spec` to the ORIGINAL manifest: the spec is the whole desired edit, not a delta
 on the last re-render, and a re-render writes no new manifest. Every key is optional; an omitted key means
-"as the original". Times are on the original clip's timeline, whatever the trim.
+"as the original". Times are on the timeline of the spec's cut (the original clip's when it has no `cut`), whatever
+the trim. `rerender_clip(..., aspect=)` renders the same edit on another canvas ("9:16", "1:1", "4:5", "16:9").
 ```
-{"trim": {"start_s", "end_s"},                         # >= 3s kept; clamped to the clip
- "captions": {"enabled": bool, "edits": [{"i", "text"}],    # i from manifest captions; text <= 40 chars
+{"cut": {"keep": [[first, last], ...]},                # the words the clip plays: ascending ranges of manifest
+                                                       # word numbers; rebuilt as the pipeline cuts speech
+ "trim": {"start_s", "end_s"},                         # >= 3s kept; clamped to the clip
+ "captions": {"enabled": bool, "edits": [{"i" | "w", "text"}],  # i: a caption number, w: a word number; <= 40 chars
               "style": "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone"},  # omitted: the clip's own
  "hook": {"enabled": bool, "text": str},               # <= 80 chars
  "logo": {"enabled": bool, "position": "top-left"|"top-right"|"bottom-left"|"bottom-right",
@@ -1114,6 +1150,14 @@ on the last re-render, and a re-render writes no new manifest. Every key is opti
  "broll": {"enabled": bool},                           # false drops the cutaways; true keeps the original ones
  "watermark_text": str | null}                         # <= 40 chars; null or "" removes it
 ```
+A `cut` is rebuilt exactly as the pipeline cuts speech (`timeline.edit_segments` over the excerpt's words: every
+boundary on a word edge on the 30 fps grid, the pause before a removed word always cut), so words and sentences can
+be deleted, what the first edit dropped taken back, and the sentences around the clip added. A cut equal to the
+clip's own is no cut (its segments stay as rendered). Beats, cutaways, reactions and memes anchored on words the cut
+no longer plays go with them; the ending sting and its held frame stay only while the clip ends on its first last
+word. Phrase-timed speech (`timed: false`) is cut only at whole sentences (`invalid_spec` otherwise), each edge moved
+into the pause beside it (read from the excerpt). A cut must play 3-`max(first length, min(90, max_clip_seconds))`
+seconds at the clip's speed (2 s of tolerance for a kept sting). A fix by `w` stays on its word through any cut.
 Unknown keys, wrong types, unknown caption indexes, text a font cannot draw and memes whose id is neither
 in `memes_available` nor one of the passed `custom_memes` raise `ClipError("invalid_spec")`; numbers are
 clamped; control characters are removed and ASS override braces neutralised. Memes overlapping in time are

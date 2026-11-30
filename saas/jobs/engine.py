@@ -59,10 +59,11 @@ class Engine(Protocol):
         ...
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
-                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
-        """Render the clip again from its manifest with `spec` applied (app.clipper.standalone.rerender_clip).
-        -> {"path", "thumbnail_path", "duration_s", "memes_used", "meter", ...}. Raises EngineError
-        ("invalid_spec" with a customer-safe message for a spec the engine cannot apply)."""
+                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None) -> dict:
+        """Render the clip again from its manifest with `spec` applied (app.clipper.standalone.rerender_clip), on the
+        clip's own canvas or `aspect`'s (another format of it). -> {"path", "thumbnail_path", "duration_s",
+        "memes_used", "meter", ...}. Raises EngineError ("invalid_spec" with a customer-safe message for a spec the
+        engine cannot apply)."""
         ...
 
     # Optional, for saas.render (rendering on another machine): `prepare(source=, work_dir=)` fetches the source
@@ -176,9 +177,9 @@ class MockEngine:
                           "download": {}, "api_requests": {}, "entries": 0}}
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
-                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
+                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None) -> dict:
         self.rerenders.append({"manifest_path": manifest_path, "spec": dict(spec), "out_path": str(out_path),
-                               "logo_path": logo_path, "custom_memes": list(custom_memes)})
+                               "logo_path": logo_path, "custom_memes": list(custom_memes), "aspect": aspect})
         manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         on_stage("rendering", 0.5)
         if self.rerender_fail_with is not None:
@@ -186,7 +187,13 @@ class MockEngine:
         trim = spec.get("trim") or {}
         duration = float(trim.get("end_s", manifest["duration_s"])) - float(trim.get("start_s", 0.0))
         out_path = Path(out_path)
-        out_path.write_bytes(_MOCK_MP4 + json.dumps(spec, sort_keys=True).encode("utf-8"))
+        source = Path(manifest_path).with_name(manifest.get("clip") or "")
+        if aspect and manifest.get("clip"):  # another format: its own first file, where the mock keeps one
+            source = source.with_name(f"{source.stem}_{aspect.replace(':', 'x')}.mp4")
+        if source.is_file() and source.stat().st_size > 64 * 1024:
+            out_path.write_bytes(source.read_bytes())  # a real video (the preview seed's): it stays playable
+        else:
+            out_path.write_bytes(_MOCK_MP4 + json.dumps({**spec, "aspect": aspect}, sort_keys=True).encode("utf-8"))
         thumb = out_path.with_suffix(".jpg")
         thumb.write_bytes(_MOCK_JPG)
         return {"path": str(out_path), "thumbnail_path": str(thumb), "duration_s": round(duration, 2),
@@ -222,15 +229,24 @@ def _mock_bundle(video: Path, length: float, *, options: Optional[dict] = None, 
         (assets / "logo.png").write_bytes(Path(logo_path).read_bytes())
         logo = f"{stem}_assets/logo.png"
     words = ["this", "is", "the", "moment"]
+    # The excerpt's transcript (app.clipper.editor): a sentence before the cut, the cut's four words, one after.
+    pre = 2.5
+    said = ([(w, n * 0.5) for n, w in enumerate(["Before", "that", "we", "tried."])]
+            + [(w, pre + n * 0.5) for n, w in enumerate(words)]
+            + [(w, pre + length + 0.5 + n * 0.5) for n, w in enumerate(["And", "then", "it", "worked."])])
+    transcript = [{"text": w, "start": t, "end": round(t + 0.4, 3), "confidence": 1.0} for w, t in said]
     manifest = {
         "version": 1, "clip": video.name, "excerpt": excerpt.name, "excerpt_offset_s": 0.0, "duration_s": length,
-        "moment": {"hook": "Watch this", "title": "Mock"}, "words": [], "layout": "framed",
+        "moment": {"hook": "Watch this", "title": "Mock", "start": pre, "end": pre + length, "kind": "speech"},
+        "words": transcript, "sentences": [[0, 3], [4, 7], [8, 11]], "timed": True, "edit_gap_s": 0.12,
+        "caption_words": "edit", "signals": {"duration": pre + length + 3.0}, "layout": "framed",
         "options": {"captions": bool(options.get("captions", True)),
                     "caption_style": str(options.get("caption_style") or "bold"), "broll": False,
                     "memes": bool(options.get("memes", True)), "sfx": True, "music": False,
                     "max_clip_seconds": int(options.get("max_clip_seconds", 60))},
         "watermark_text": (watermark_text or "").strip(), "logo": logo,
-        "edit": {"segments": [[0.0, length]], "speed": 1.0},  # cut from speech, so memes can be placed
+        # Cut from speech, so memes can be placed and the transcript cut.
+        "edit": {"segments": [[pre, pre + length]], "speed": 1.0, "words": transcript[4:8]},
         "captions": [{"i": n, "text": w, "start_s": n * 0.5, "end_s": n * 0.5 + 0.4} for n, w in enumerate(words)],
         "memes": [{"id": "giphy-mock1", "start_s": 2.0, "duration_s": 1.5}],
         "cutaways": [], "beats": [{"start_s": 1.0, "style": "punch", "text": ""}],
@@ -331,7 +347,7 @@ class ClipperEngine:
         return result
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
-                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = ()) -> dict:
+                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None) -> dict:
         os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")
         if os.environ.get("DOOMSCROLLER_ENV_FILE"):
             raise EngineError("engine_misconfigured", "The clip engine is misconfigured.")
@@ -346,7 +362,8 @@ class ClipperEngine:
         with metering.metered() as meter:
             try:
                 result = standalone.rerender_clip(manifest_path, spec, out_path, custom_memes=tuple(custom_memes),
-                                                  logo_path=logo_path, on_stage=on_stage)
+                                                  logo_path=logo_path, on_stage=on_stage,
+                                                  **({"aspect": aspect} if aspect else {}))
             except JobCanceled:
                 raise
             except Exception as exc:

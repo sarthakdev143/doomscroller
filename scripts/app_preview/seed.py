@@ -92,6 +92,9 @@ def main(out_dir: str) -> int:
     from saas.jobs.worker import Worker
     from saas.models.core import User
 
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import editor_seed
+
     init_db()
     db = SessionLocal()
     catalog.seed_catalog(db)
@@ -111,11 +114,13 @@ def main(out_dir: str) -> int:
     probe.ytdlp_metadata = fake_meta
 
     class ShortsEngine(MockEngine):
-        """The mock engine's rows and bundles, with the committed Shorts as the clip files."""
+        """The mock engine's rows and bundles, with the committed Shorts as the clip files. With `editor`, the first
+        clip's bundle is a real one (scripts/app_preview/editor_seed.py), for the editor's screenshots."""
 
-        def __init__(self, source: dict, **kw):
+        def __init__(self, source: dict, *, editor: bool = False, **kw):
             super().__init__(source_duration_s=source["duration_s"], **kw)
             self.source = source
+            self.editor = editor
 
         def run(self, **kw) -> dict:
             result = super().run(**kw)
@@ -138,6 +143,10 @@ def main(out_dir: str) -> int:
                             description=s["hook"] + ("" if s["hook"][-1:] in ".?!" else ".")
                             + (f"\n\nCredit: {s['credit']}" if s.get("credit") else ""),
                             hashtags=self.source["tags"] + ["#shorts"])
+                if self.editor and n == picks[0]:
+                    editor_seed.rewrite_bundle(clip, MEDIA / s["file"], MEDIA / s["poster"], s["hook"])
+                else:
+                    editor_seed.fill_formats(clip, MEDIA / s["file"], MEDIA / s["poster"])
             result["source"] = {"title": self.source["title"], "duration_s": self.source["duration_s"],
                                 "author": "MrBeast"}
             return result
@@ -163,11 +172,13 @@ def main(out_dir: str) -> int:
         db.commit()
         return raw
 
-    def run_job(u: User, src: dict, *, clips: int, fail: EngineError | None = None) -> str:
-        job = service.create_job(db, u, source_url=src["url"], options={"clips": clips, "max_clip_seconds": 45})
+    def run_job(u: User, src: dict, *, clips: int, fail: EngineError | None = None, aspect: list | None = None,
+                editor: bool = False) -> str:
+        options = {"clips": clips, "max_clip_seconds": 45, **({"aspect": aspect} if aspect else {})}
+        job = service.create_job(db, u, source_url=src["url"], options=options)
         job_id = job.id
         db.commit()
-        Worker(engine=ShortsEngine(src, fail_with=fail)).run_one()
+        Worker(engine=ShortsEngine(src, fail_with=fail, editor=editor)).run_one()
         db.expire_all()
         return job_id
 
@@ -176,7 +187,8 @@ def main(out_dir: str) -> int:
     ledger.grant(db, main_user.id, 250, kind="purchase", idempotency_key=f"preview:pack:{main_user.id}",
                  note="250 minutes (₹99)")
     db.commit()
-    done_a = run_job(main_user, SOURCES[0], clips=2)
+    # Three frames of each clip; the first clip carries a real editing bundle (the editor's screenshots).
+    done_a = run_job(main_user, SOURCES[0], clips=2, aspect=["9:16", "1:1", "16:9"], editor=True)
     done_b = run_job(main_user, SOURCES[1], clips=3)  # one strong moment: "This video had 1 strong moment."
     failed = run_job(main_user, SOURCES[1], clips=1,
                      fail=EngineError("no_speech", "We couldn't find any speech to cut on in that video."))
@@ -191,7 +203,11 @@ def main(out_dir: str) -> int:
 
     from saas.models.jobs import Clip
 
-    clips = [c.id for c in db.query(Clip).filter(Clip.user_id == main_user.id).order_by(Clip.created_at, Clip.idx)]
+    # One row per Short (a Short's other formats are rows of their own, under primary_id).
+    clips = [c.id for c in db.query(Clip).filter(Clip.user_id == main_user.id, Clip.primary_id.is_(None))
+             .order_by(Clip.created_at, Clip.idx)]
+    editor_clip = (db.query(Clip.id).filter(Clip.job_id == done_a, Clip.primary_id.is_(None)).order_by(Clip.idx)
+                   .first()[0])
     try:
         keys.create(db, main_user, "Laptop", ["jobs:read", "jobs:write", "clips:read"])
         db.commit()
@@ -255,7 +271,7 @@ def main(out_dir: str) -> int:
 
     data = {"cookies": {"main": main_sid, "fresh": fresh_sid, "admin": admin_sid},
             "jobs": {"done": done_a, "done_b": done_b, "failed": failed, "running": running_id},
-            "clips": clips, "admin_user": main_user.id, "invite": invite}
+            "clips": clips, "editor_clip": editor_clip, "admin_user": main_user.id, "invite": invite}
     (out / "seed.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in data.items() if k != "cookies"}, indent=1))
     db.close()
