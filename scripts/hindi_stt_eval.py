@@ -92,13 +92,33 @@ def _pcm(data: bytes) -> np.ndarray:
     return np.frombuffer(raw, dtype="<i2")
 
 
-def _build(rows: list[dict], out: Path) -> tuple[Path, list[tuple[float, float]], float]:
+def _speech(pcm: np.ndarray, work: Path) -> np.ndarray:
+    """Speaking frames of one recording, judged on its own (``sarvam.speech_frames``). Judged across the joined file,
+    the level split falls between the inserted digital silence and everything else, so each recording's noise floor
+    would count as speech."""
+    path = work / "one.wav"
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(pcm.tobytes())
+    mask = sarvam.speech_frames(str(path))
+    return mask if mask is not None else np.ones(len(pcm) // int(RATE * FRAME), bool)
+
+
+def _build(rows: list[dict], out: Path) -> tuple[Path, list[tuple[float, float]], float, np.ndarray]:
     pieces, spans, now = [np.zeros(int(LEAD_SEC * RATE), np.int16)], [], LEAD_SEC
+    masks = []
     for row in rows:
         pcm = _pcm(row["wav"])
         spans.append((now, now + len(pcm) / RATE))
+        masks.append((now, _speech(pcm, out)))
         pieces += [pcm, np.zeros(int(GAP_SEC * RATE), np.int16)]
         now += len(pcm) / RATE + GAP_SEC
+    active = np.zeros(int(now / FRAME) + 1, bool)
+    for start, mask in masks:
+        first = int(round(start / FRAME))
+        active[first:first + len(mask)] = mask[:len(active) - first]
     wav = out / "fleurs_hi.wav"
     with wave.open(str(wav), "wb") as handle:
         handle.setnchannels(1)
@@ -108,7 +128,7 @@ def _build(rows: list[dict], out: Path) -> tuple[Path, list[tuple[float, float]]
     mp3 = out / "fleurs_hi.mp3"  # what transcribe() sends: mono 16 kHz MP3
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ac", "1", "-ar", "16000", "-b:a", "48k", str(mp3)],
                    check=True, stdin=subprocess.DEVNULL)
-    return mp3, spans, now
+    return mp3, spans, now, active
 
 
 def _normalise(text: str) -> str:
@@ -135,15 +155,18 @@ def _script_shares(text: str) -> dict:
 
 
 def _timing(words: list[Word], spans: list[tuple[float, float]], active: np.ndarray) -> dict:
+    """Signed errors are word time minus speech time (positive: the caption comes late). Speech starts at the first
+    run of at least 120ms of speaking frames in the utterance, so a breath or a click does not count."""
     onsets, offsets, in_gaps = [], [], 0
     for start, end in spans:
         a, b = int(start / FRAME), min(len(active), int(end / FRAME))
-        spoken = np.flatnonzero(active[a:b])
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], active[a:b].astype(np.int8), [0]))))
+        runs = [(x, y) for x, y in zip(edges[::2], edges[1::2]) if y - x >= 12]
         inside = [w for w in words if start - 0.3 <= (w.start + w.end) / 2 <= end + 0.3]
-        if not len(spoken) or not inside:
+        if not runs or not inside:
             continue
-        onsets.append(abs(inside[0].start - (a + spoken[0]) * FRAME))
-        offsets.append(abs(inside[-1].end - (a + spoken[-1] + 1) * FRAME))
+        onsets.append(inside[0].start - (a + runs[0][0]) * FRAME)
+        offsets.append(inside[-1].end - (a + runs[-1][1]) * FRAME)
     for w in words:
         middle = (w.start + w.end) / 2
         if not any(start - 0.3 <= middle <= end + 0.3 for start, end in spans):
@@ -152,11 +175,13 @@ def _timing(words: list[Word], spans: list[tuple[float, float]], active: np.ndar
     on_speech = sum(active[int(w.start / FRAME):max(int(w.start / FRAME) + 1, int(w.end / FRAME))].mean()
                     * (w.end - w.start) for w in words if int(w.start / FRAME) < len(active)) / total
 
-    def ms(values, q):
+    def ms(values, q, signed=False):
+        values = values if signed else [abs(v) for v in values]
         return round(1000 * float(np.quantile(values, q)), 0) if values else None
 
-    return {"onset_median_ms": ms(onsets, 0.5), "onset_p90_ms": ms(onsets, 0.9),
+    return {"onset_median_ms": ms(onsets, 0.5), "onset_p90_ms": ms(onsets, 0.9), "onset_bias_ms": ms(onsets, 0.5, True),
             "offset_median_ms": ms(offsets, 0.5), "offset_p90_ms": ms(offsets, 0.9),
+            "offset_bias_ms": ms(offsets, 0.5, True),
             "words_in_silence": in_gaps, "word_time_on_speech": round(float(on_speech), 3)}
 
 
@@ -204,8 +229,7 @@ def main() -> int:
     cache = Path(os.environ.get("FLEURS_CACHE", out / "fleurs"))
     cache.mkdir(parents=True, exist_ok=True)
     rows = _utterances(cache, args.utterances)
-    mp3, spans, duration = _build(rows, out)
-    active = sarvam.speech_frames(str(out / "fleurs_hi.wav"))
+    mp3, spans, duration, active = _build(rows, out)
     gold = _normalise(" ".join(r["text"] for r in rows))
     engines = {}
     if os.environ.get("SARVAM_API_KEY"):
@@ -233,16 +257,16 @@ def main() -> int:
             "sample": " ".join(w.text for w in words[:24]),
         }
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-    head = ("| engine | CER | WER | Devanagari | Arabic | onset med/p90 ms | offset med/p90 ms | words in silence |"
-            " word time on speech |\n|---|---|---|---|---|---|---|---|---|")
+    head = ("| engine | CER | WER | Devanagari | Arabic | onset med/p90/bias ms | offset med/p90/bias ms |"
+            " words in silence | word time on speech |\n|---|---|---|---|---|---|---|---|---|")
     lines = [f"Hindi STT on {len(rows)} FLEURS utterances ({duration:.0f}s), {len(gold.split())} gold words", "", head]
     for name, r in results["engines"].items():
         if "error" in r:
             lines.append(f"| {name} | error: {r['error']} |||||||| ")
             continue
         lines.append(f"| {name} | {r['cer']:.3f} | {r['wer']:.3f} | {r['script']['devanagari']:.2f} | "
-                     f"{r['script']['arabic']:.2f} | {r['onset_median_ms']}/{r['onset_p90_ms']} | "
-                     f"{r['offset_median_ms']}/{r['offset_p90_ms']} | {r['words_in_silence']} | "
+                     f"{r['script']['arabic']:.2f} | {r['onset_median_ms']}/{r['onset_p90_ms']}/{r['onset_bias_ms']} | "
+                     f"{r['offset_median_ms']}/{r['offset_p90_ms']}/{r['offset_bias_ms']} | {r['words_in_silence']} | "
                      f"{r['word_time_on_speech']} |")
     report = "\n".join(lines)
     print(report)
