@@ -17,8 +17,8 @@ responses) and authenticates with the same API keys as the REST API.
 |---|---|---|
 | `get_balance` | credits left (1 credit = 1 minute of source video) and plan | `billing:read` |
 | `estimate_video(url)` | title, duration, credit cost, or `ok:false` + reason; free | `jobs:read` |
-| `create_clips(url, clips=3, language, layout, captions, broll, memes, sfx, music, max_clip_seconds)` | starts a job, reserves credits | `jobs:write` |
-| `get_job(job_id)` | status, progress, credits charged, clips with signed download URLs | `jobs:read` |
+| `create_clips(url, clips=3, language, layout, captions, broll, memes, sfx, music, max_clip_seconds, prompt?, aspect=["9:16"])` | starts a job, reserves credits. `prompt` ("the part about pricing", "every time they mention Tesla") returns only matching moments, maybe fewer than `clips`; nothing matching fails the job with `no_match` and returns the credits. `aspect` renders each clip in each frame listed (9:16, 1:1, 4:5, 16:9) | `jobs:write` |
+| `get_job(job_id)` | status, progress, credits charged, clips with signed download URLs, each with `score` (0-100, null on clips made before it), `score_reason` and `formats` (`[{aspect, clip_id, download_url}]`) | `jobs:read` |
 | `list_jobs(status?, limit?)` | recent jobs | `jobs:read` |
 | `list_clips(job_id?, limit?)` | finished clips with titles, descriptions, hashtags, links | `clips:read` |
 | `get_clip_links(clip_id)` | fresh signed video / download / thumbnail URLs (~1 hour) | `clips:read` |

@@ -57,8 +57,34 @@ function options() {
   };
   out.logo = Boolean(state.brand.logo) && f.logo.checked;
   out.custom_memes = state.brand.memes.length > 0 && f.custom_memes.checked;
+  const prompt = f.prompt.value.replace(/\s+/g, " ").trim();
+  if (prompt) out.prompt = prompt;
+  out.aspect = chosenFormats();
   return out;
 }
+
+/* ---- prompt and formats ------------------------------------------------------------------------ */
+
+/** The formats ticked, in the order shown (the first is each clip's own); never none. */
+function chosenFormats() {
+  const picked = [...form.querySelectorAll('input[name="aspect"]:checked')].map((input) => input.value);
+  return picked.length ? picked : ["9:16"];
+}
+
+form.querySelectorAll('input[name="aspect"]').forEach((input) => {
+  input.addEventListener("change", () => {
+    if (!form.querySelector('input[name="aspect"]:checked')) input.checked = true; // one format at least
+    const sum = form.querySelector("[data-sum-formats]");
+    if (sum) sum.textContent = chosenFormats().join(" · ");
+  });
+});
+
+form.querySelectorAll("[data-prompt-ideas] button").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    form.elements.prompt.value = chip.textContent.trim();
+    form.elements.prompt.focus();
+  });
+});
 
 /** A range's filled share, for the hairline it draws. */
 function paintRange(input) {

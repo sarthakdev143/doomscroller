@@ -218,3 +218,15 @@ def test_an_existing_database_gains_the_new_columns_in_place(tmp_path):
         row = conn.execute(text("SELECT score, aspect, version FROM clips WHERE id = 'clp_1'")).one()
     assert row == (88.0, None, 1)
     assert add_missing_columns(eng) == []  # a second start changes nothing
+
+
+def test_new_words_on_a_clip_reach_its_other_formats(client, core, saas_db, sources):
+    make_user(saas_db, "words@example.com", plan="pro", credits=20)
+    h = login(client, "words@example.com")
+    job = _create(client, h, clips=1, aspect=["9:16", "16:9"])
+    _run()
+    clip = client.get(f"/api/jobs/{job['id']}").json()["clips"][0]
+    r = client.patch(f"/api/clips/{clip['id']}", json={"title": "Better title", "hashtags": ["money"]}, headers=h)
+    assert r.status_code == 200
+    other = client.get(f"/api/clips/{clip['formats'][1]['clip_id']}").json()
+    assert other["title"] == "Better title" and other["hashtags"] == ["#money"]

@@ -121,6 +121,26 @@
             </div>
             <p class="hint">Framed keeps the whole picture over a dimmed copy of itself. Fill crops to the speaker.</p>
           </div>
+          <div class="field span-2">
+            <div class="label-row"><label class="label" for="opt-prompt">What should the clips be about?</label><span class="optional">Optional</span></div>
+            <input class="input" id="opt-prompt" name="prompt" type="text" maxlength="200" autocomplete="off" spellcheck="true" placeholder="The part about pricing" data-track="new-opt-prompt">
+            <div class="prompt-ideas" data-prompt-ideas>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">The part about pricing</button>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Funny moments</button>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Every time they mention Tesla</button>
+            </div>
+            <p class="hint">Only moments that match come back. Leave it empty for our best picks.</p>
+          </div>
+          <div class="field span-2">
+            <span class="label" id="opt-aspect-label">Formats</span>
+            <div class="formats" role="group" aria-labelledby="opt-aspect-label" data-formats-pick>
+              <label class="format" data-track="new-opt-aspect-9x16"><input type="checkbox" name="aspect" value="9:16" checked><span class="format__frame format__frame--9x16" aria-hidden="true"></span><span class="format__name">9:16</span><span class="format__for">Shorts, Reels, TikTok</span></label>
+              <label class="format" data-track="new-opt-aspect-1x1"><input type="checkbox" name="aspect" value="1:1"><span class="format__frame format__frame--1x1" aria-hidden="true"></span><span class="format__name">1:1</span><span class="format__for">Feeds, LinkedIn, X</span></label>
+              <label class="format" data-track="new-opt-aspect-4x5"><input type="checkbox" name="aspect" value="4:5"><span class="format__frame format__frame--4x5" aria-hidden="true"></span><span class="format__name">4:5</span><span class="format__for">Instagram feed</span></label>
+              <label class="format" data-track="new-opt-aspect-16x9"><input type="checkbox" name="aspect" value="16:9"><span class="format__frame format__frame--16x9" aria-hidden="true"></span><span class="format__name">16:9</span><span class="format__for">YouTube, X, LinkedIn</span></label>
+            </div>
+            <p class="hint">Each clip is cut once and rendered in every format you pick. The 9:16 cut opens in the editor.</p>
+          </div>
           <div class="span-2">
             <div class="switches">
               <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>English and Hindi</span></span><input type="checkbox" name="captions" checked data-track="new-opt-captions"></label>
@@ -152,6 +172,7 @@
       <dl>
         <div><dt>Video length</dt><dd data-sum-length>&ndash;</dd></div>
         <div><dt>Clips asked</dt><dd data-sum-clips>3</dd></div>
+        <div><dt>Formats</dt><dd data-sum-formats>9:16</dd></div>
         <div><dt>You have</dt><dd data-sum-balance>&ndash;</dd></div>
       </dl>
       <p class="hint" data-sum-note>Check a link or upload a file to see the cost.</p>

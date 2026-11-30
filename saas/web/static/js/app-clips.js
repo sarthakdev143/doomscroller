@@ -42,8 +42,14 @@ async function load() {
         showSamples();
       }
     }
-    clips.forEach((c) => {
-      const r = reel(c, { track: "clips-open", meta: ago(c.created_at) });
+    // A clip made in several formats is one card: its other frames are named on it and open from its job.
+    const others = new Map();
+    clips.filter((c) => c.primary_id).forEach((c) => {
+      others.set(c.primary_id, [...(others.get(c.primary_id) || []), c.aspect]);
+    });
+    clips.filter((c) => !c.primary_id || !clips.some((p) => p.id === c.primary_id)).forEach((c) => {
+      const formats = others.has(c.id) ? [c.aspect || "9:16", ...others.get(c.id)].join(" · ") : "";
+      const r = reel(c, { track: "clips-open", meta: [ago(c.created_at), formats].filter(Boolean).join(" · ") });
       grid.append(r);
       if (r.media) shown.push(r.media);
     });

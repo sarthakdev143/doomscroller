@@ -372,17 +372,24 @@ def list_clips(db: Session, user_id: str, *, job_id: Optional[str] = None, limit
 def update_clip(db: Session, user_id: str, clip_id: str, *, title: Optional[str] = None,
                 description: Optional[str] = None, hashtags: Optional[list[str]] = None) -> Clip:
     clip = get_clip(db, user_id, clip_id)
-    if title is not None:
-        clip.title = title.strip()[:100]
-    if description is not None:
-        clip.description = description[:5000]
+    # The words are the Short's, whatever its frame: they go to its other formats too.
+    rows = [clip, *(db.query(Clip).filter(Clip.primary_id == clip.id, Clip.user_id == user_id,
+                                          Clip.deleted_at.is_(None)).all())]
+    tags = None
     if hashtags is not None:
         tags = []
         for t in hashtags[:30]:
             t = "".join(ch for ch in str(t) if ch.isalnum() or ch in "_#")[:60]
             if t:
                 tags.append(t if t.startswith("#") else f"#{t}")
-        clip.hashtags = list(dict.fromkeys(tags))
+        tags = list(dict.fromkeys(tags))
+    for row in rows:
+        if title is not None:
+            row.title = title.strip()[:100]
+        if description is not None:
+            row.description = description[:5000]
+        if tags is not None:
+            row.hashtags = list(tags)
     db.commit()
     return clip
 

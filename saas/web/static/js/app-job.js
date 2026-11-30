@@ -247,10 +247,18 @@ function clipCard(clip) {
   zip.href = `/api/clips/${encodeURIComponent(clip.id)}/package.zip?tz=${encodeURIComponent(zone())}`;
   zip.setAttribute("download", "");
 
-  // The clip editor (saas/web/editor_routes.py).
+  // The clip editor (saas/web/editor_routes.py). It draws the 9:16 frame, so it opens only the 9:16 cut.
   const edit = node.querySelector("[data-clip-edit]");
   edit.href = `/app/clips/${encodeURIComponent(clip.id)}/edit`;
   edit.setAttribute("aria-label", `Edit clip ${n}`);
+  const nineSixteen = (clip.formats || []).find((f) => f.aspect === "9:16");
+  if ((clip.aspect || "9:16") !== "9:16") {
+    if (nineSixteen) edit.href = `/app/clips/${encodeURIComponent(nineSixteen.clip_id)}/edit`;
+    else edit.hidden = true;
+  }
+
+  scoreBlock(clip, node);
+  formatSwitch(clip, node, { video, glow, download, zip });
 
   const toggle = node.querySelector("[data-package-toggle]");
   const pkg = node.querySelector("[data-package]");
@@ -285,6 +293,58 @@ function clipCard(clip) {
 
   postAt(clip, node);
   return node;
+}
+
+/* ---- score and formats ---------------------------------------------------------------------------- */
+
+const PARTS = [["hook", "Hook"], ["pacing", "Pacing"], ["completeness", "Ending"], ["story", "Story"],
+  ["relevance", "On topic"]];
+
+/** The clip's score, its one line, and each part that was measured (none is shown for a clip without one). */
+function scoreBlock(clip, node) {
+  if (clip.score === null || clip.score === undefined) return;
+  const box = node.querySelector("[data-clip-score]");
+  box.style.setProperty("--s", String(clip.score));
+  box.querySelector("[data-score-num]").textContent = String(clip.score);
+  box.querySelector("[data-score-why]").textContent = clip.score_reason || "";
+  const parts = box.querySelector("[data-score-parts]");
+  PARTS.forEach(([key, label]) => {
+    const value = clip.score_parts?.[key];
+    if (value === null || value === undefined) return;
+    const row = el("div", {}, el("dt", { text: label }), el("dd", { text: String(Math.round(value)) }));
+    row.style.setProperty("--v", String(Math.round(value)));
+    parts.append(row);
+  });
+  box.setAttribute("aria-label", `Score ${clip.score} out of 100. ${clip.score_reason || ""}`.trim());
+  box.hidden = false;
+}
+
+/** One frame per format the clip was made in; picking one plays and downloads that file. */
+function formatSwitch(clip, node, { video, glow, download, zip }) {
+  const shape = (aspect) => {
+    node.dataset.aspect = aspect || "9:16";
+    node.style.setProperty("--clip-ar", (aspect || "9:16").replace(":", " / "));
+  };
+  shape(clip.aspect);
+  const formats = clip.formats || [];
+  if (formats.length < 2) return;
+  const box = node.querySelector("[data-formats]");
+  formats.forEach((format, i) => {
+    const button = el("button", { type: "button", class: "formats-switch__opt", "aria-pressed": String(i === 0),
+      "data-track": "clip-format", text: format.aspect });
+    button.addEventListener("click", () => {
+      box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      shape(format.aspect);
+      video.pause();
+      video.src = format.video_url;
+      video.poster = format.thumbnail_url;
+      glow.src = format.thumbnail_url;
+      download.href = format.download_url;
+      zip.href = `/api/clips/${encodeURIComponent(format.clip_id)}/package.zip?tz=${encodeURIComponent(zone())}`;
+    });
+    box.append(button);
+  });
+  box.hidden = false;
 }
 
 /* ---- the publish package ------------------------------------------------------------------------ */
