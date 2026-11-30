@@ -31,7 +31,7 @@ from ..templating import SAAS_DIR, templates
 from ..tracking import consent
 from ..tracking import replay as replay_mod
 from ..tracking import retention
-from ..waitlist import edge_sync
+from ..waitlist import auto_invite, edge_sync
 from ..waitlist import emails as wl_emails
 from ..waitlist import service as wl
 from . import charts, core_adapter, csvutil, guard, queries
@@ -121,7 +121,18 @@ def _qs(request: Request, **changes) -> str:
     return "?" + urlencode(params) if params else "?"
 
 
-H = SimpleNamespace(ago=_ago, num=_num, dur=_dur, money=_money, flag=_flag, sparkline=charts.sparkline)
+def _bytes(n) -> str:
+    if n is None:
+        return "—"
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,.0f} {unit}" if unit == "B" else f"{n:,.1f} {unit}"
+        n /= 1024
+    return f"{n:,.1f} GB"
+
+
+H = SimpleNamespace(ago=_ago, num=_num, dur=_dur, money=_money, flag=_flag, bytes=_bytes, sparkline=charts.sparkline)
 
 
 def _tokens_css() -> bool:
@@ -155,7 +166,27 @@ async def _body(request: Request) -> dict:
 # ---- pages ---------------------------------------------------------------------------------------
 @router.get("/admin", response_class=HTMLResponse)
 def overview(request: Request, range: str = "30d", db: Session = Depends(get_db)):
-    return render(request, "overview.html", {"active": "overview", "o": queries.overview(db, range)})
+    from ..jobs import offsite
+
+    return render(request, "overview.html", {"active": "overview", "o": queries.overview(db, range),
+                                             "backups": offsite.status(db)})
+
+
+@router.get("/admin/backups/recovery-kit.txt")
+def backup_recovery_kit(request: Request, db: Session = Depends(get_db)):
+    """The off-site backups' key, token, site and restore command, for the owner to keep off the laptop. Audited."""
+    from ..jobs import offsite
+
+    try:
+        text = offsite.recovery_kit(db)
+    except offsite.OffsiteError as exc:
+        return _err(409, "backups_off", str(exc))
+    guard.audit(db, request, "backup_recovery_kit", target_kind="backups",
+                detail={"key_id": offsite.status(db).get("key_id")}, commit=True)
+    stamp = utcnow().strftime("%Y%m%d")
+    return Response(text, media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="doomscroller-recovery-kit-{stamp}.txt"',
+                             "Cache-Control": "no-store"})
 
 
 @router.get("/admin/live", response_class=HTMLResponse, dependencies=[ANALYTICS])
@@ -281,7 +312,8 @@ def waitlist(request: Request, q: str = "", status: str = "", flagged: str = "",
         "positions": positions, "counts": queries.waitlist_counts(db), "batches": batches,
         "f": {"q": q, "status": status, "flagged": flagged, "sort": sort},
         # Google-only mode sends no email: invites become links the admin copies to each person.
-        "mail_enabled": wl_emails.mail_allowed(), "invite_url": wl.invite_url, "site_sync": edge_sync.status(db)})
+        "mail_enabled": wl_emails.mail_allowed(), "invite_url": wl.invite_url, "site_sync": edge_sync.status(db),
+        "auto": auto_invite.overview(db)})
 
 
 @router.get("/admin/waitlist/export.csv")
@@ -449,6 +481,34 @@ async def waitlist_invite_batch(request: Request, db: Session = Depends(get_db))
         out.update(links=links, message=f"Created {batch.invited} invite links. Nothing was emailed: copy each "
                                         "person's link from the list (status: invited) and send it to them.")
     return out
+
+
+@router.post("/admin/api/waitlist/auto-invite")
+async def waitlist_auto_invite_settings(request: Request, db: Session = Depends(get_db)):
+    data = await _body(request)
+    before = auto_invite.config(db)
+    try:
+        cfg = auto_invite.save_config(db, {k: data[k] for k in ("mode", *auto_invite.LIMITS) if k in data},
+                                      getattr(request.state.admin, "id", None))
+    except ValueError as exc:
+        return _err(400, "invalid_setting", str(exc))
+    guard.audit(db, request, "waitlist_auto_invite_settings", target_kind="auto_invite", target_id="auto",
+                detail={"from": before.__dict__, "to": cfg.__dict__}, commit=True)
+    return {"ok": True, "config": cfg.__dict__, "message": f"Auto-invite saved: {cfg.mode.replace('_', ' ')}."}
+
+
+@router.post("/admin/api/waitlist/auto-invite/run")
+def waitlist_auto_invite_run(request: Request, db: Session = Depends(get_db)):
+    out = auto_invite.run_once()
+    guard.audit(db, request, "waitlist_auto_invite_run", target_kind="auto_invite", target_id="auto",
+                detail={k: out.get(k) for k in ("mode", "decision", "reason", "count", "skipped", "error")}, commit=True)
+    if out.get("skipped") == "off":
+        return {"ok": True, **out, "message": "Auto-invite is off: nothing ran."}
+    if out.get("error") or out.get("skipped"):
+        return _err(409, "not_run", out.get("error") or f"Not run: {out['skipped']}.")
+    verb = {"invited": "Invited", "would_invite": "Dry run: would invite"}.get(out["decision"])
+    msg = f"{verb} {out['count']}." if verb else f"Held: {out['reason']}." if out["decision"] == "held" else "Nobody waiting."
+    return {"ok": True, **out, "message": msg}
 
 
 @router.post("/admin/api/waitlist/{entry_id}/{action}")

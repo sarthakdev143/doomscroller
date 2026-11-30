@@ -15,7 +15,10 @@
     python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --invite 50 --out invites.csv
     python scripts/saas_manage.py import-waitlist --outstanding --out invites.csv     # re-export unredeemed invites
     python scripts/saas_manage.py init-prod               # persistent SAAS_SECRET_KEY into .env.saas (never printed)
-    python scripts/saas_manage.py backup [--keep 14] [--dir D:\\backups]
+    python scripts/saas_manage.py backup [--keep 14] [--dir D:\\backups] [--offsite]   # --offsite: also upload it,
+                                                              # encrypted, to the website (exit 3 if only that failed)
+    python scripts/saas_manage.py restore-offsite --list [--kit recovery-kit.txt]
+    python scripts/saas_manage.py restore-offsite [--id ID] --out restored.db [--env-out .env.saas] [--replace]
     python scripts/saas_manage.py mail-test you@example.com   # e.g. Gmail: SAAS_SMTP_HOST=smtp.gmail.com, port 587,
                                                               # SAAS_SMTP_USER/FROM = the address, PASSWORD = an App Password
     python scripts/saas_manage.py render-status [--json]     # render backend, targets, runs in flight, fallbacks
@@ -125,6 +128,45 @@ def _invite_link(db, email: str, *, add: bool) -> str:
             f"until {entry.invite_expires_at:%Y-%m-%d})")
 
 
+def _restore_offsite(args) -> int:
+    """restore-offsite: list, or download + verify + decrypt one backup into a new file. Never prints the key or token.
+
+    Runs before init_db, so it works on a fresh machine with nothing but the code and a recovery kit."""
+    from saas.jobs import offsite
+
+    try:
+        kit = offsite.parse_kit(Path(args.kit)) if args.kit else None
+        c = offsite.creds(kit)
+        if not c.url or len(c.token) < offsite.MIN_TOKEN or not c.key_text:
+            raise offsite.OffsiteError("need the site address, token and key: pass --kit recovery-kit.txt, or run "
+                                       "where .env.saas has them")
+        mine = offsite.key_id(c.key)
+        if args.list:
+            rows = offsite.remote_list(c)
+            if not rows:
+                print("The site holds no completed backups.")
+            for r in rows:
+                note = "" if r.get("key_id") == mine else "  (another key)"
+                print(f"{r['id']}  made {r.get('created_at')}  stored {r.get('completed_at')}  "
+                      f"{int(r.get('size') or 0):,} bytes{note}")
+            return 0
+        if not args.out:
+            raise offsite.OffsiteError("give --out <path> (or --list)")
+        res = offsite.restore(out=Path(args.out), c=c, backup_id=args.id, replace=args.replace,
+                              env_out=Path(args.env_out) if args.env_out else None)
+    except offsite.OffsiteError as exc:
+        print(f"restore failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"restored {res['id']} (made {res['created_at']}) to {res['out']}")
+    print(f"integrity_check: {res['integrity']}; {res['rows']:,} rows in {len(res['tables'])} tables, matching the "
+          "backup's own counts")
+    if res.get("set_aside"):
+        print(f"the file that was there is kept as {res['set_aside']}")
+    if args.env_out:
+        print(f"settings file: {res['env_written']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="SaaS operator commands")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -160,6 +202,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("init-prod", help="generate a persistent SAAS_SECRET_KEY into the SaaS env file")
     p = sub.add_parser("backup", help="SQLite online backup of the SaaS database")
     p.add_argument("--keep", type=int, default=None); p.add_argument("--dir")  # noqa: E702
+    p.add_argument("--offsite", action="store_true", help="also upload it, encrypted, to the website (saas/jobs/offsite.py)")
+    p = sub.add_parser("restore-offsite", help="download, check and decrypt an off-site backup into a new file")
+    p.add_argument("--list", action="store_true", help="list the backups the website holds")
+    p.add_argument("--id", help="which backup (default: the newest)")
+    p.add_argument("--out", help="where to write the database (never the live one unless --replace and the app is stopped)")
+    p.add_argument("--env-out", help="also write the backed-up .env.saas here")
+    p.add_argument("--kit", help="read the site address, token and key from this recovery kit instead of .env.saas")
+    p.add_argument("--replace", action="store_true", help="replace an existing --out/--env-out (the old file is kept)")
     p = sub.add_parser("mail-test", help="send one test email with the configured SMTP settings")
     p.add_argument("to")
     p = sub.add_parser("render-status", help="render backend, targets, runs in flight and fallbacks (no GitHub calls)")
@@ -180,7 +230,19 @@ def main(argv: list[str] | None = None) -> int:
         except backup.BackupError as exc:
             raise SystemExit(str(exc))
         print(f"backup written: {out}")
+        if args.offsite:
+            from saas.jobs import offsite
+
+            res = offsite.run_once(force=True, snapshot=out)
+            if res.get("id"):
+                print(f"off-site copy stored: {res['id']} ({res['size']} bytes encrypted; the site keeps "
+                      f"{res.get('kept')})")
+            else:
+                print(f"OFF-SITE COPY NOT STORED: {res.get('error') or res.get('skipped')}", file=sys.stderr)
+                return 3
         return 0
+    if args.cmd == "restore-offsite":
+        return _restore_offsite(args)
     if args.cmd == "mail-test":
         from saas.auth import mailer
         from saas.config import settings

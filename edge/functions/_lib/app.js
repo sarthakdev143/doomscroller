@@ -14,7 +14,8 @@
 //   a cross-origin redirect (an API key would turn into a confusing 401), a 307 would re-send uploads, and
 //   Buy Me a Coffee does not follow redirects. Their URLs moved with SAAS_PUBLIC_URL anyway.
 // * Everything else falls through, unchanged, to the site's security-headers middleware, the waitlist Functions
-//   and the static files. The live waitlist (/api/waitlist*) and /waitlist-admin/ stay here.
+//   and the static files. The live waitlist (/api/waitlist*), the backup store (/api/backup*) and /waitlist-admin/
+//   stay here.
 
 import { APP_ORIGIN } from "../../../edge-app/src/origin.js";
 import { routePath } from "../../../edge-app/src/paths.js";
@@ -34,8 +35,9 @@ export const APP_PREFIXES = [
   "/_relay/", "/_render/", "/billing/", "/reset/", "/ts/", "/waitlist/confirm/",
 ];
 
-// Inside the app prefixes, the paths this project answers itself: the live waitlist (Pages Functions + D1).
-export const SITE_EXCEPTIONS = ["/api/waitlist"];
+// Inside the app prefixes, the paths this project answers itself (Pages Functions + D1): the live waitlist, and the
+// encrypted off-site copies of the app's database (functions/_lib/backup.js).
+export const SITE_EXCEPTIONS = ["/api/waitlist", "/api/backup"];
 
 // Paths only programs call. They get a 404 that names the new address instead of a redirect.
 const MACHINE = ["/api", "/mcp", "/webhooks", "/_relay", "/_render"];

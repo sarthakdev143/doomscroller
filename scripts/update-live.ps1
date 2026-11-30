@@ -17,12 +17,16 @@ if ($LASTEXITCODE -ne 0) { throw "Could not fast-forward the live folder. Nothin
 git -C $Live log --oneline -1
 
 Write-Host "`n[backup] Database snapshot before anything changes" -ForegroundColor Cyan
-# New code may add columns at startup (saas/db.py); a snapshot first makes any update reversible.
+# New code may add columns at startup (saas/db.py); a snapshot first makes any update reversible. --offsite also sends
+# it, encrypted, to the website (saas/jobs/offsite.py). Exit 3 = the local copy is fine but the upload was not: warn
+# and carry on, because an unreachable site must not block an update.
 Push-Location $Live
 $env:DOOMSCROLLER_ENV_FILE = ""
-& (Join-Path $Live ".venv-saas\Scripts\python.exe") scripts\saas_manage.py backup --keep 10
-if ($LASTEXITCODE -ne 0) { Pop-Location; throw "The database backup failed, so nothing was updated." }
+& (Join-Path $Live ".venv-saas\Scripts\python.exe") scripts\saas_manage.py backup --keep 10 --offsite
+$backupCode = $LASTEXITCODE
 Pop-Location
+if ($backupCode -eq 3) { Write-Host "The off-site copy was not stored (see above). The local backup is fine; continuing." -ForegroundColor Yellow }
+elseif ($backupCode -ne 0) { throw "The database backup failed, so nothing was updated." }
 
 Write-Host "`n[2/4] Stopping the app" -ForegroundColor Cyan
 & powershell -NoProfile -ExecutionPolicy Bypass -File $Auto stop

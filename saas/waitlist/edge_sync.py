@@ -11,6 +11,10 @@ pages through it and upserts every row with the same code as `saas_manage.py imp
   in line, role, channel, country, source, risk. Their status, flag and invite are never touched: what the admin
   panel decided stays decided. Another spelling of an address already here (gmail dots, +tags) is not added twice.
 
+After a good pull, each run also pushes the admin panel's decisions (invites, sign-ups, removals) back to the site's
+POST /api/waitlist/status (saas/waitlist/site_status.py), so a person checking their place on the site sees that they
+are in. A failed push is recorded apart (`push_error`) and retried next run.
+
 Cursor: the website's `seq` (join order, never reused), kept in waitlist_sync_state. Each run asks for rows after
 it. Every SAAS_WAITLIST_SYNC_FULL_MINUTES (and on the first run) it re-reads from 0 instead, because a counted
 referral changes the *referrer's* row, which an after-cursor never sees again.
@@ -199,6 +203,26 @@ def _pull(db, summary: dict, *, full: Optional[bool], transport: Optional[httpx.
         db.commit()
 
 
+def status_endpoint() -> str:
+    """The site's POST /api/waitlist/status, on the same origin as the sync."""
+    from .site_status import STATUS_PATH
+
+    parts = urlsplit(endpoint())
+    return urlunsplit((parts.scheme, parts.netloc, STATUS_PATH, "", ""))
+
+
+def _push(db, summary: dict, *, transport: Optional[httpx.BaseTransport]) -> None:
+    """Tell the site what the admin panel decided (saas/waitlist/site_status.py), so /api/waitlist/me shows it.
+    Its failure is recorded apart from the pull's: the sign-ups still came in."""
+    from . import site_status
+
+    with _client(transport) as c:
+        out = site_status.push(db, c, status_endpoint())
+    summary["pushed"] = int(out.get("sent", 0))
+    if out.get("error"):
+        summary["push_error"] = out["error"]
+
+
 def _record(summary: dict) -> None:
     from ..db import SessionLocal
 
@@ -212,6 +236,7 @@ def _record(summary: dict) -> None:
         else:
             st.last_ok_at, st.last_error = now, None
         st.last_stats = {k: summary[k] for k in ("pages", "full", *COUNT_KEYS)}
+        st.last_stats.update({k: summary[k] for k in ("pushed", "push_error") if k in summary})
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -239,6 +264,8 @@ def sync_once(*, full: Optional[bool] = None, transport: Optional[httpx.BaseTran
         db = SessionLocal()
         try:
             _pull(db, summary, full=full, transport=transport)
+            if not summary.get("error"):
+                _push(db, summary, transport=transport)
         except httpx.HTTPError as exc:
             db.rollback()
             summary["error"] = f"site unreachable ({type(exc).__name__})"

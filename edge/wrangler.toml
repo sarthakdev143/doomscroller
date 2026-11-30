@@ -7,10 +7,13 @@ pages_build_output_dir = "public"
 compatibility_date = "2026-11-01"
 
 [vars]
-# Public, non-secret settings. Secrets (IP_HASH_SALT, TURNSTILE_SECRET_KEY, WAITLIST_SYNC_TOKEN) are set
-# with `wrangler pages secret put` (scripts/waitlist_sync_setup.ps1 sets the sync token), never here.
+# Public, non-secret settings. Secrets (IP_HASH_SALT, TURNSTILE_SECRET_KEY, WAITLIST_SYNC_TOKEN, BACKUP_TOKEN) are
+# set with `wrangler pages secret put` (scripts/waitlist_sync_setup.ps1 sets the sync token), never here.
 PUBLIC_URL = "https://doomscroller-studio.pages.dev"
 REFERRAL_BUMP = "5"
+# Completed off-site backups of the app's database kept in D1 (functions/_lib/backup.js); older ones are pruned when a
+# new one completes.
+BACKUP_KEEP = "12"
 # The old Basic-auth dashboard at /waitlist-admin/ (and its CSV). Off: the waitlist is managed in the app's admin
 # panel, which pulls it from /api/waitlist/sync. "true" brings the dashboard back (it then needs ADMIN_PASSWORD).
 WAITLIST_ADMIN_ENABLED = "false"

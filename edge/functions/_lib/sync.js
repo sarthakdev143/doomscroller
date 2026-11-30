@@ -1,48 +1,31 @@
-// GET /api/waitlist/sync?after=<seq>&limit=<n>: the waitlist for the product app's server, which pulls it into its own
-// admin panel (saas/waitlist/edge_sync.py). The owner manages the waitlist there, behind Google sign-in and an
-// authenticator, so this site needs no dashboard of its own (WAITLIST_ADMIN_ENABLED, functions/waitlist-admin/).
+// The waitlist channel between this site and the product app's server (saas/waitlist/edge_sync.py). The owner manages
+// the waitlist in the app's admin panel, behind Google sign-in and an authenticator, so this site needs no dashboard
+// of its own (WAITLIST_ADMIN_ENABLED, functions/waitlist-admin/).
 //
-//   Authorization: Bearer <WAITLIST_SYNC_TOKEN>   a Pages secret, 32+ characters, or every request gets a 503
-//   200 {ok, rows: [{seq, id, email, ...}], next_after, more}   rows with seq > after, oldest first
+//   GET  /api/waitlist/sync?after=<seq>&limit=<n>   200 {ok, rows: [{seq, id, email, ...}], next_after, more}
+//        rows with seq > after, oldest first: the app pulls sign-ups into its admin panel
+//   POST /api/waitlist/status  {updates: [{id, seq, state, invite_code?, invite_expires_at?}]}
+//        200 {ok, matched: [id], missing: [id]}: the app pushes what it decided (an invite, a sign-up, a removal), so
+//        /api/waitlist/me can tell a person they are in. Each update names the row by id and seq, never by email.
+//   Authorization: Bearer <WAITLIST_SYNC_TOKEN>   a Pages secret, 32+ characters (functions/_lib/machine.js)
 //
-// A machine endpoint, on purpose:
-// * Only the token opens it. Compared in constant time; wrong tokens from one network host lock that host out for
-//   15 minutes after FAIL_LIMIT tries (checked before the compare, so a locked-out guesser learns nothing more).
-// * No browser ever needs it: a request carrying Fetch Metadata (Sec-Fetch-Site, which page scripts cannot remove)
-//   is refused before the token is looked at, and nothing here sends CORS headers, so no page on any origin can
-//   read a reply. The middleware adds no-store and a deny-all CSP to everything under /api/.
-// * Only the columns the app's import reads (saas/auth/waitlist_bridge.py import_rows). No ip/network hashes, user
-//   agents, cities or ASNs leave D1 this way.
-// * Read-only. The cursor is `seq` (the join order, never reused): the app asks for rows after the last one it has,
-//   and re-reads from 0 now and then, because a counted referral changes the referrer's own row.
-import { clientIp, fail, hmacHex, hostKey, ipSalt, json, safeEqual } from "./http.js";
+// Machine endpoints, on purpose: only the token opens them, browsers are refused, no CORS, and the middleware adds
+// no-store and a deny-all CSP to everything under /api/. The feed carries only the columns the app's import reads
+// (saas/auth/waitlist_bridge.py import_rows): no ip/network hashes, user agents, cities or ASNs leave D1 this way.
+// The cursor is `seq` (the join order, never reused); the app re-reads from 0 now and then, because a counted
+// referral changes the referrer's own row.
+import { fail, json } from "./http.js";
+import { authorize, jsonCapped } from "./machine.js";
+
+export { MIN_TOKEN_LENGTH } from "./machine.js";
 
 export const SYNC_COLUMNS = ["seq", "id", "email", "role", "channel_url", "status", "created_at", "referral_code",
   "referrals_counted", "referred_by_seq", "referral_status", "referral_reason", "country", "referrer_host",
   "landing_path", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "flagged", "risk"];
-export const MIN_TOKEN_LENGTH = 32;
 export const DEFAULT_LIMIT = 200;
 export const MAX_LIMIT = 500;
-const FAIL_LIMIT = 10; // wrong tokens per host per 15 minutes before a lockout
-const FAIL_WINDOW = 900;
-
-async function failures(env, key) {
-  const now = Math.floor(Date.now() / 1000);
-  const ws = now - (now % FAIL_WINDOW);
-  const rows = await env.DB.prepare(
-    "SELECT window_start, count FROM rate_limits WHERE bucket = 'sync_fail' AND key = ?1 AND window_start IN (?2, ?3)",
-  ).bind(key, ws, ws - FAIL_WINDOW).all();
-  let cur = 0, prev = 0;
-  for (const r of rows.results || []) (r.window_start === ws ? (cur = r.count) : (prev = r.count));
-  return { estimate: prev * ((FAIL_WINDOW - (now - ws)) / FAIL_WINDOW) + cur, ws };
-}
-
-async function recordFailure(env, key, ws) {
-  await env.DB.prepare(
-    "INSERT INTO rate_limits (bucket, key, window_start, count) VALUES ('sync_fail', ?1, ?2, 1) " +
-    "ON CONFLICT (bucket, key, window_start) DO UPDATE SET count = count + 1",
-  ).bind(key, ws).run();
-}
+export const MAX_UPDATES = 100;
+const GATE = { secret: "WAITLIST_SYNC_TOKEN", bucket: "sync_fail", realm: "waitlist-sync", what: "Waitlist sync" };
 
 function intParam(value, fallback, lo, hi) {
   const n = Number.parseInt(value ?? "", 10);
@@ -52,26 +35,9 @@ function intParam(value, fallback, lo, hi) {
 export async function sync(context) {
   const { request, env } = context;
   if (request.method !== "GET") return fail(405, "method_not_allowed", "Use GET.", { Allow: "GET" });
-  if (request.headers.has("Sec-Fetch-Site")) {
-    return fail(403, "forbidden", "This endpoint is for the app's server, not a browser.");
-  }
-  const token = env.WAITLIST_SYNC_TOKEN || "";
-  if (token.length < MIN_TOKEN_LENGTH || !env.DB) {
-    return fail(503, "not_configured", "Waitlist sync is not configured.");
-  }
   try {
-    const key = await hmacHex(ipSalt(env, request) || token, `sync:${hostKey(clientIp(request))}`);
-    const { estimate, ws } = await failures(env, key);
-    if (estimate >= FAIL_LIMIT) {
-      return fail(429, "locked_out", "Too many failed attempts. Try again in 15 minutes.", { "Retry-After": "900" });
-    }
-    const header = request.headers.get("Authorization") || "";
-    const m = /^Bearer\s+(\S+)\s*$/i.exec(header);
-    if (!(await safeEqual(m ? m[1] : "", token))) {
-      // Only a request that tried a token counts (one without the header costs no D1 write).
-      if (header) await recordFailure(env, key, ws);
-      return fail(401, "unauthorized", "A valid sync token is required.", { "WWW-Authenticate": 'Bearer realm="waitlist-sync"' });
-    }
+    const refused = await authorize(context, GATE);
+    if (refused) return refused;
     const url = new URL(request.url);
     const after = intParam(url.searchParams.get("after"), 0, 0, Number.MAX_SAFE_INTEGER);
     const limit = intParam(url.searchParams.get("limit"), DEFAULT_LIMIT, 1, MAX_LIMIT);
@@ -83,6 +49,62 @@ export async function sync(context) {
       200, { "X-Robots-Tag": "noindex, nofollow" });
   } catch (err) {
     console.error("waitlist sync unavailable", err && err.message);
+    return fail(503, "unavailable", "The waitlist store is unavailable right now.");
+  }
+}
+
+// What each app state means here. `status` keeps the site's own vocabulary (joined = waiting in line).
+const STATES = {
+  waiting: { status: "joined", invite: false, redeemed: false },
+  invited: { status: "invited", invite: true, redeemed: false },
+  redeemed: { status: "invited", invite: true, redeemed: true },
+  removed: { status: "removed", invite: false, redeemed: false },
+};
+const ID_RE = /^wl_[A-Za-z0-9]{1,60}$/;
+const CODE_RE = /^[A-Z0-9][A-Z0-9-]{3,31}$/;
+
+function validUpdate(u) {
+  if (!u || typeof u !== "object") return null;
+  const seq = Number(u.seq);
+  const spec = STATES[u.state];
+  if (!ID_RE.test(String(u.id || "")) || !Number.isSafeInteger(seq) || seq < 1 || !spec) return null;
+  let code = null, expires = null;
+  if (spec.invite) {
+    code = String(u.invite_code || "").toUpperCase();
+    const t = Date.parse(String(u.invite_expires_at || ""));
+    if (!CODE_RE.test(code) || !Number.isFinite(t)) return null;
+    expires = new Date(t).toISOString();
+  }
+  return { id: String(u.id), seq, spec, code, expires };
+}
+
+export async function status(context) {
+  const { request, env } = context;
+  if (request.method !== "POST") return fail(405, "method_not_allowed", "Use POST.", { Allow: "POST" });
+  try {
+    const refused = await authorize(context, GATE);
+    if (refused) return refused;
+    const body = await jsonCapped(request, 64 * 1024);
+    if (body && body.tooLarge) return fail(413, "payload_too_large", "Request body too large.");
+    const raw = body && Array.isArray(body.updates) ? body.updates : null;
+    if (!raw || raw.length > MAX_UPDATES) {
+      return fail(400, "bad_request", `Send {updates: [...]} with at most ${MAX_UPDATES} entries.`);
+    }
+    const updates = raw.map(validUpdate);
+    if (updates.some((u) => u === null)) return fail(400, "bad_request", "An update is malformed.");
+    if (!updates.length) return json({ ok: true, matched: [], missing: [] });
+    const now = new Date().toISOString();
+    // One transaction. The row must match both id and seq, so a row the app made itself never touches someone else's.
+    const results = await env.DB.batch(updates.map((u) => env.DB.prepare(
+      "UPDATE waitlist SET status = ?3, invite_code = ?4, invite_expires_at = ?5, " +
+      "redeemed_at = CASE WHEN ?6 = 1 THEN COALESCE(redeemed_at, ?7) ELSE NULL END, app_updated_at = ?7 " +
+      "WHERE id = ?1 AND seq = ?2",
+    ).bind(u.id, u.seq, u.spec.status, u.code, u.expires, u.spec.redeemed ? 1 : 0, now)));
+    const matched = [], missing = [];
+    updates.forEach((u, i) => ((results[i]?.meta?.changes ?? 0) > 0 ? matched : missing).push(u.id));
+    return json({ ok: true, matched, missing }, 200, { "X-Robots-Tag": "noindex, nofollow" });
+  } catch (err) {
+    console.error("waitlist status unavailable", err && err.message);
     return fail(503, "unavailable", "The waitlist store is unavailable right now.");
   }
 }

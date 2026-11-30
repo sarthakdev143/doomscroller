@@ -66,6 +66,9 @@ class WaitlistEntry(Base):
     invite_sends: Mapped[int] = mapped_column(Integer, default=0)
     redeemed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     redeemed_user_id: Mapped[str | None] = mapped_column(String(64))
+    # The last state the website acknowledged for this entry (saas/waitlist/site_status.py), so each decision is
+    # pushed once: "<state>:<invite code>:<expiry>".
+    site_state: Mapped[str | None] = mapped_column(String(80))
 
     notes: Mapped[str | None] = mapped_column(Text)
 
@@ -89,7 +92,38 @@ class InviteBatch(Base):
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("ib_"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
-    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_by: Mapped[str | None] = mapped_column(String(64))  # an admin's user id, or "auto-invite"
     requested: Mapped[int] = mapped_column(Integer, default=0)
     invited: Mapped[int] = mapped_column(Integer, default=0)
     note: Mapped[str | None] = mapped_column(String(500))
+
+
+class AutoInviteConfig(Base):
+    """The admin panel's choices for saas/waitlist/auto_invite.py (id "auto"). NULL = the SAAS_AUTO_INVITE* default."""
+
+    __tablename__ = "auto_invite_config"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default="auto")
+    mode: Mapped[str | None] = mapped_column(String(16))  # off | dry_run | on
+    daily_cap: Mapped[int | None] = mapped_column(Integer)
+    per_run: Mapped[int | None] = mapped_column(Integer)
+    max_queue: Mapped[int | None] = mapped_column(Integer)
+    max_ai_failures: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    updated_by: Mapped[str | None] = mapped_column(String(64))
+
+
+class AutoInviteRun(Base):
+    """One run of the auto-inviter: what it saw, what it decided and whom it invited (or, in dry_run, would have)."""
+
+    __tablename__ = "auto_invite_runs"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("air_"))
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    decision: Mapped[str] = mapped_column(String(16))  # invited | would_invite | held | idle
+    reason: Mapped[str | None] = mapped_column(String(300))
+    count: Mapped[int] = mapped_column(Integer, default=0)  # invited (on) or would have been (dry_run)
+    picked: Mapped[list | None] = mapped_column(JSON)  # [{"id", "email"}]
+    signals: Mapped[dict | None] = mapped_column(JSON)
+    batch_id: Mapped[str | None] = mapped_column(String(40))

@@ -28,6 +28,30 @@
   {% if batches %}<p class="adm-muted adm-small">Recent: {% for b in batches %}{{ b.invited }} on {{ b.created_at.strftime('%d %b') }}{{ ' (' ~ b.note ~ ')' if b.note }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
 </section>
 
+{% set a = auto %}{% set c = a.config %}
+{% set mode_label = {'off': 'Off', 'dry_run': 'Dry run', 'on': 'On'} %}
+<section class="adm-card" data-auto-invite>
+  <div class="adm-card-head"><h2>Auto-invite</h2><span class="chip {{ 'chip-ok' if c.mode == 'on' else 'chip-warm' if c.mode == 'dry_run' else 'chip-plain' }}">{{ mode_label[c.mode] }}</span></div>
+  <p class="adm-muted adm-small">Every {{ '%g'|format(a.every_minutes) }} min it invites the next people by place in line while the render queue, the AI and the caps allow. Flagged and invalid addresses are skipped. Dry run records whom it would invite and invites nobody.</p>
+  <form class="adm-inline-form" data-api="/admin/api/waitlist/auto-invite" data-confirm="Save the auto-invite settings?">
+    <label class="adm-field"><span>Mode</span><select name="mode">{% for m in a.modes %}<option value="{{ m }}" {{ 'selected' if c.mode == m }}>{{ mode_label[m] }}</option>{% endfor %}</select></label>
+    <label class="adm-field adm-field-sm"><span>Per 24 h</span><input type="number" name="daily_cap" min="0" max="1000" value="{{ c.daily_cap }}" required></label>
+    <label class="adm-field adm-field-sm"><span>Per run</span><input type="number" name="per_run" min="1" max="100" value="{{ c.per_run }}" required></label>
+    <label class="adm-field adm-field-sm"><span>Hold at jobs</span><input type="number" name="max_queue" min="1" max="1000" value="{{ c.max_queue }}" required title="queued plus running"></label>
+    <label class="adm-field adm-field-sm"><span>Hold at AI failures / h</span><input type="number" name="max_ai_failures" min="1" max="1000" value="{{ c.max_ai_failures }}" required></label>
+    <button class="adm-btn adm-btn-primary" type="submit">Save</button>
+  </form>
+  <p class="adm-small" data-auto-signals>Last 24 h: {{ h.num(a.used) }} of {{ h.num(c.daily_cap) }} ·
+    jobs queued or running: <span class="{{ 'adm-warn' if a.render_queue >= c.max_queue }}">{{ h.num(a.render_queue) }}</span> ·
+    failed AI calls in the last hour: <span class="{{ 'adm-warn' if not a.ai_ok }}">{{ h.num(a.ai_failures) if a.ai_failures is not none else '—' }}</span></p>
+  <p class="adm-small">Next in line: {% for e in a.next %}<span class="adm-mono">{{ e.email }}</span>{{ ', ' if not loop.last }}{% else %}nobody waiting{% endfor %}{% if a.skipped_invalid %} <span class="adm-muted">({{ a.skipped_invalid }} invalid skipped)</span>{% endif %}</p>
+  {% if a.runs %}<ul class="adm-list adm-small" data-auto-runs>{% for r in a.runs %}
+    <li>{{ h.ago(r.at) }} · {{ mode_label.get(r.mode, r.mode) }} · {{ {'invited': 'invited', 'would_invite': 'would invite', 'held': 'held', 'idle': 'nobody waiting'}.get(r.decision, r.decision) }}{% if r.count %} {{ r.count }}{% endif %}{% if r.reason and r.decision == 'held' %}: {{ r.reason }}{% endif %}
+      {%- if r.picked %} <span class="adm-muted">({{ r.picked[:5]|map(attribute='email')|join(', ') }}{{ ', …' if r.picked|length > 5 }})</span>{% endif %}</li>
+  {% endfor %}</ul>{% endif %}
+  {% if c.mode != 'off' %}<button class="adm-btn adm-btn-quiet" type="button" data-api="/admin/api/waitlist/auto-invite/run" data-confirm="{{ 'Run auto-invite once now? It invites people.' if c.mode == 'on' else 'Run a dry run now?' }}">Run once now</button>{% endif %}
+</section>
+
 <form class="adm-filters" method="get" action="/admin/waitlist">
   <label class="adm-field adm-field-grow"><span>Search</span><input type="search" name="q" value="{{ f.q }}" placeholder="email, referral code, invite code"></label>
   <label class="adm-field"><span>Status</span><select name="status"><option value="">Active</option>

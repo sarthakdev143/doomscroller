@@ -34,10 +34,32 @@ class FakeSite:
     def __init__(self, rows=None):
         self.rows = list(rows or [])
         self.calls: list[dict] = []
+        self.pushes: list[list[dict]] = []  # POST /api/waitlist/status bodies (saas/waitlist/site_status.py)
+        self.push_status = 200
         self.status = 200
         self.raise_exc: Exception | None = None
 
+    def _status(self, request: httpx.Request) -> httpx.Response:
+        import json
+
+        if request.headers.get("authorization") != f"Bearer {TOKEN}":
+            return httpx.Response(401, json={"ok": False, "error": "unauthorized", "message": "x"})
+        if self.push_status != 200:
+            return httpx.Response(self.push_status, json={"ok": False, "error": "not_found", "message": "x"})
+        updates = json.loads(request.content)["updates"]
+        self.pushes.append(updates)
+        by_id = {r["id"]: r for r in self.rows}
+        matched = [u["id"] for u in updates if u["id"] in by_id and by_id[u["id"]]["seq"] == u["seq"]]
+        for u in updates:
+            if u["id"] in matched:
+                by_id[u["id"]]["status"] = {"invited": "invited", "redeemed": "invited", "removed": "removed"}.get(
+                    u["state"], "joined")
+        return httpx.Response(200, json={"ok": True, "matched": matched,
+                                         "missing": [u["id"] for u in updates if u["id"] not in matched]})
+
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/api/waitlist/status":
+            return self._status(request)
         self.calls.append({"after": request.url.params.get("after"), "limit": request.url.params.get("limit"),
                            "auth": request.headers.get("authorization")})
         if self.raise_exc is not None:
