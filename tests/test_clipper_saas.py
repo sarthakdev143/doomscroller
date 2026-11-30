@@ -185,8 +185,11 @@ def test_anthropic_refusal_rate_limit_and_errors(monkeypatch, caplog):
     def down(*a, **k):
         raise httpx.ConnectError("no route")
 
+    # An unreachable provider is not an answer: the caller is told it is busy (and for how long), never None.
     monkeypatch.setattr(ai.httpx, "post", down)
-    assert ai.ask("x") is None
+    with pytest.raises(ai.AIBusy) as busy:
+        ai.ask("x")
+    assert busy.value.retry_after_s == ai._OUTAGE_SEC
 
 
 def test_openai_compatible_provider_for_gemini_or_groq(monkeypatch, tmp_path):
@@ -1108,6 +1111,71 @@ def test_every_clip_failing_is_a_render_failed_error(monkeypatch, tmp_path):
     with pytest.raises(standalone.ClipError) as err:
         standalone.clip_to_directory("x", tmp_path / "j")
     assert err.value.code == "render_failed" and "filter graph broke" in err.value.message
+
+
+def test_a_busy_ai_is_its_own_error_never_no_moments_or_a_failed_render(monkeypatch, tmp_path):
+    # Busy while the first Short is edited: nothing made, so the whole job waits (with how long).
+    _seam(monkeypatch, tmp_path, fail=ai.AIBusy(578.0))
+    with pytest.raises(standalone.ClipError) as err:
+        standalone.clip_to_directory("x", tmp_path / "j")
+    assert err.value.code == "ai_busy" and err.value.retry_after_s == 578.0
+    # Busy while picking: the same, never "no usable moments".
+    _seam(monkeypatch, tmp_path)
+
+    def busy(*a, **k):
+        raise ai.AIBusy(60.0)
+
+    monkeypatch.setattr(standalone, "pick_visual", busy)
+    with pytest.raises(standalone.ClipError) as err:
+        standalone.clip_to_directory("x", tmp_path / "j")
+    assert err.value.code == "ai_busy" and err.value.retry_after_s == 60.0
+
+    def unusable(*a, **k):
+        raise ai.AIUnavailable("the AI gave no ranking of the video's frames")
+
+    monkeypatch.setattr(standalone, "pick_visual", unusable)
+    with pytest.raises(standalone.ClipError) as err:
+        standalone.clip_to_directory("x", tmp_path / "j")
+    assert err.value.code == "ai_unavailable"
+
+
+def test_a_job_the_ai_cannot_serve_fetches_nothing(monkeypatch, tmp_path):
+    _seam(monkeypatch, tmp_path)
+    monkeypatch.setattr(standalone, "fetch", lambda s: pytest.fail("nothing is downloaded for a job that must wait"))
+    monkeypatch.setattr(ai, "capacity_wait", lambda: 300.0)
+    with pytest.raises(standalone.ClipError) as err:
+        standalone.clip_to_directory("x", tmp_path / "j")
+    assert err.value.code == "ai_busy" and err.value.retry_after_s == 300.0
+
+
+def test_capacity_running_out_after_a_short_keeps_it_and_says_why(monkeypatch, tmp_path):
+    calls = _seam(monkeypatch, tmp_path)
+    real = standalone.produce_clip
+
+    def second_busy(*a, **k):
+        if calls["produce"]:
+            raise ai.AIBusy(120.0)
+        return real(*a, **k)
+
+    monkeypatch.setattr(standalone, "produce_clip", second_busy)
+    result = standalone.clip_to_directory("x", tmp_path / "j", count=2)
+    assert len(result["clips"]) == 1 and result["stopped_early"] is True and result["stopped_by"] == "ai_busy"
+
+
+def test_a_busy_stock_judge_is_not_swallowed_as_a_failed_search(monkeypatch):
+    from app.clipper import edit
+    from app.clipper.edit import Cutaway, EditPlan
+    monkeypatch.setattr(edit.broll, "available", lambda: True)
+    monkeypatch.setattr(ai, "available", lambda: True)
+    monkeypatch.setattr(ai, "can_see", lambda: True)
+
+    def judged(*a, **k):
+        raise ai.AIBusy(90.0)
+
+    monkeypatch.setattr(edit, "_fetch_fitting_shot", judged)
+    plan = EditPlan(words=[], segments=[(0.0, 30.0)], cutaways=[Cutaway(5.0, 2.0, "red car", subject="car")])
+    with pytest.raises(ai.AIBusy):
+        edit.attach_stock(plan)
 
 
 def test_a_cancel_raised_from_on_stage_stops_the_run(monkeypatch, tmp_path):

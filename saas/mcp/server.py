@@ -109,7 +109,7 @@ def _user_limit(user: User, bucket: str, limit: int, window_s: int) -> None:
 def _job_summary(db, job, *, clips: bool) -> dict:
     v = service.job_view(db, job, include_clips=clips, signed=clips)
     out = {k: v[k] for k in ("id", "status", "stage", "progress", "credits_reserved", "credits_charged",
-                              "created_at", "finished_at", "error")}
+                              "created_at", "finished_at", "error", "resumes_at")}
     out["source"] = {"title": v["source"]["title"], "duration_s": v["source"]["duration_s"], "url": v["source"]["url"]}
     if clips:
         out["clips"] = [{**{k: c[k] for k in ("id", "title", "duration_s", "score", "score_reason", "hashtags",

@@ -644,7 +644,7 @@ def _ai_long_metadata(
         "Rules: NO clickbait lies, NO hashtags (#Shorts) anywhere in title, <= 75 chars crisp intriguing title. Use natural creator names (never raw @handles).\n"
         'Reply with JSON only: {"title": "...", "description": "1-2 short teaser sentences", "tags": ["tag1", ...]}'
     )
-    reply = ai.ask_json(prompt)
+    reply = ai.ask_json_or_none(prompt)
     if not isinstance(reply, dict):
         return fallback_title, fallback_desc, fallback_tags
     raw_title = str(reply.get("title") or "").strip()
@@ -837,7 +837,7 @@ def _curate_story_arc(
         f"- Give each picked index a complete, punchy chapter title in {lang_hint} (3-6 words, max 36 chars, NO ellipsis, NO #Shorts).\n"
         'Reply with JSON only: {"indices": [0, ...], "titles": {"0": "..."}, "theme_hook": "..."}'
     )
-    reply = ai.ask_json(prompt)
+    reply = ai.ask_json_or_none(prompt)
     if not isinstance(reply, dict):
         ordered = _enforce_source_chronology(order_energy_curve(safe, format_kind=format_kind))
         return [replace(s, moment_title=_ensure_hinglish_title(s.moment_title, language)) for s in ordered]

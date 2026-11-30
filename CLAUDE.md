@@ -346,6 +346,14 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   inside a `stream-json` message, so it never needs a tool to read a file. A clip no AI titled waits for review, so
   `doctor` requires one of the two. `CLAUDE_FALLBACK=false` turns it off; tests set `CLAUDE_BIN` to nothing.
 - **Model.** The owner wants `opencode-go/muse-spark-1.3-contributor` for every OpenCode call, text and images alike.
+- **AI capacity** (`ai.py`, docs/saas/CONTRACT.md "AI capacity"). With `CLIP_AI_BACKEND=api` each call walks a chain of
+  models (`CLIP_AI_API_MODELS` / `CLIP_AI_API_VISION_MODELS`, entries may name their own OpenAI-compatible endpoint and
+  key variable; on Groq the default chain adds its other current models). A per-minute 429 is waited out; a daily or
+  long one rests that model until its retry-after and the call moves on. When every model rests, `ai.AIBusy` is raised,
+  and a reply the pickers needed but did not get is `ai.AIUnavailable`: neither may ever read as "judged, nothing
+  found", which failed real jobs as `no_moments`. Clip jobs (SaaS and the owner's queue) go back to the queue until the
+  AI frees; callers with no queue use `ask_json_or_none`. Broad `except Exception` blocks in the clip path must let
+  `AIBusy` through, as they do `Interrupted`.
 - **OpenCode is locked down on purpose** (`ai.py`). It is an agent with shell access and the user's MCP
   servers, and transcripts are untrusted text. Every call uses `--standalone` (the background service would
   ignore `OPENCODE_CONFIG_CONTENT`), all tools denied, an empty working directory, and stdin supplied or

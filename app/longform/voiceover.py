@@ -215,7 +215,7 @@ def generate_commentary_script(plan: "CompilationPlan") -> dict:
         "- outro (10-14 words): crisp closing question for comments + subscribe CTA.\n"
         f'Reply with JSON only: {{"hook": "...", "bridges": ["..." ({n} items matching 0..{n - 1})], "outro": "..."}}'
     )
-    reply = ai.ask_json(prompt)
+    reply = ai.ask_json_or_none(prompt)
     if not isinstance(reply, dict):
         return fallback
     hook = _clean_spoken(reply.get("hook") or reply.get("intro") or "", max_chars=320) or fallback["hook"]

@@ -279,6 +279,18 @@ class Settings(BaseSettings):
     clip_ai_api_fallbacks: bool = True
     # Empty means https://api.anthropic.com for anthropic; openai_compatible needs one.
     clip_ai_api_base_url: str = ""
+    # The order of models a call tries when one is at a rate limit (a free tier's limits are per model). Comma-separated
+    # names on the endpoint above, or a JSON list whose items are a name or {"model", "base_url", "key_env", "effort"}:
+    # an entry with its own https base_url is another OpenAI-compatible provider whose key is in key_env (a *_API_KEY
+    # variable), and an entry whose key is empty is skipped. Empty: clip_ai_api_model / clip_ai_api_vision_model, then
+    # on Groq its other current models of that kind (app.clipper.ai.GROQ_TEXT_MODELS / GROQ_VISION_MODELS).
+    clip_ai_api_models: str = ""
+    clip_ai_api_vision_models: str = ""
+    # Where processes share which models are at a limit until when (SaaS workers are separate processes). Empty keeps
+    # it in this process only; the SaaS engine points it at its shared cache.
+    clip_ai_capacity_file: str = ""
+    # The owner's clip queue: a job the AI cannot serve goes back to the queue; after this long waiting it fails.
+    clip_ai_wait_max_hours: float = 6.0
     # Speech-to-text: "deepgram" (default) or "openai_compatible" (an /audio/transcriptions endpoint with word
     # timestamps, e.g. Groq's whisper-large-v3-turbo at https://api.groq.com/openai/v1).
     clip_stt_provider: str = "deepgram"
@@ -517,7 +529,7 @@ class Settings(BaseSettings):
         "zoom_min", "zoom_max", "speed_min", "speed_max",
         "source_crop_top_pct", "source_crop_bottom_pct", "clip_silence_gap_sec",
         "clip_speed", "clip_edit_gap_sec", "clip_music_db",
-        "growth_explore_rate", "growth_settled_explore_rate",
+        "growth_explore_rate", "growth_settled_explore_rate", "clip_ai_wait_max_hours",
         mode="before",
     )
     @classmethod

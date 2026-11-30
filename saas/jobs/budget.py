@@ -165,6 +165,8 @@ def shortfall_note(*, asked, found: int, made: int, stopped: Optional[str]) -> O
         return f"The job stopped at {_shorts(made)} to finish inside its time limit."
     if stopped == "error":
         return f"The job stopped at {_shorts(made)} after a problem on our side."
+    if stopped == "ai":
+        return f"Our AI ran out of capacity after {_shorts(made)}, so the job stopped there."
     if asked == "auto":
         return f"This video had {_moments(found)}."
     try:

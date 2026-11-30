@@ -735,7 +735,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   sentence per code (`worker.customer_failure`) and notes go through `worker.customer_note`; the raw text is logged.
 - Job objects from `/api/v1/jobs*` and MCP `get_job` include `clips` (with signed links) only for a key with
   `clips:read`. MCP `estimate_video` / `create_clips` share the per-user `estimate` and `job_create` limits.
-- Status machine: `queued → fetching → transcribing → selecting → rendering → done | failed | canceled`.
+- Status machine: `queued → fetching → transcribing → selecting → rendering → done | failed | canceled`. A running
+  job whose AI is at capacity goes back to `queued` with stage `waiting_ai` and `resumes_at` (see "AI capacity").
 - Engine: `saas.jobs.engine.Engine` protocol; `MockEngine` for tests, `ClipperEngine` wraps
   `app.clipper` in a per-job working directory and wraps the run in `app.clipper.metering.metered()`,
   storing `meter.summary()` on the job (admin shows cost per job). `SAAS_ENGINE=mock|clipper`.
@@ -757,7 +758,8 @@ way back are in docs/saas/gha-render.md. Safeguards that must hold:
   repo's `.github/workflows/`.
 - The laptop fetches every link (YouTube blocks runner addresses). Runners only render, and download the fetched
   source from the app.
-- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`.
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`; `ai_busy` puts it
+  back in the queue for the runner's reported `retry_after_s` (the runner shares the AI key).
 - Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
   repo from `SAAS_SECRET_KEY`.
 - No artifacts. Runner logs show stage names, percentages and sizes only.
@@ -1032,7 +1034,9 @@ transcript always stay private under `cache_dir`.
 monotonic progress 0-1; an exception raised from it stops the run (use it to cancel). Raises
 `app.clipper.standalone.ClipError(code, message)` when no clip is made; codes: `fetch_failed`,
 `unreadable_source`, `no_moments`, `render_failed`, `media_error`, `no_match` (a prompt that nothing in the
-video matches), `search_unavailable` (a prompt no AI could judge and whose words name nothing to look for).
+video matches), `search_unavailable` (a prompt no AI could judge and whose words name nothing to look for),
+`ai_busy` (every AI model at its limit; `retry_after_s` says when to run it again) and `ai_unavailable` (the AI gave
+no usable answer where picking needed one).
 - `prompt` (app/clipper/search.py) steers both pickers: the speech picker's AI gets the request beside the
   numbered sentences and rates each clip's `relevance`, the visual picker's vision model gets it beside the frame
   strips (twice the usual candidates); clips under 60 are dropped and the quality floor eases from 75 to 60. A
@@ -1090,7 +1094,7 @@ the caller opened one, else its own; `meter` is its summary.
   the text model, B-roll is off (warning per clip), burned-in captions are not checked, and visual moments
   are ranked by rules (one job warning).
 - **Groq free preset** (Groq's model list checked 2026-11-27: `openai/gpt-oss-120b` and
-  `whisper-large-v3-turbo` are production models; Groq lists no vision model; base-tier limits for
+  `whisper-large-v3-turbo` are production models; its image models are under "AI capacity" below; base-tier limits for
   gpt-oss-120b are 30 RPM / 1K RPD / 8K TPM / 200K TPD, whisper 7,200 audio-seconds per hour, 28,800 per day):
   ```
   CLIP_AI_BACKEND=api
@@ -1109,6 +1113,43 @@ the caller opened one, else its own; `meter` is its summary.
   capped at 2048; a "Request too large" reply is retried once with a budget that fits. A long source's
   moment-picking prompt can still exceed 8K on its own; that call then fails and moments are picked by
   rules. Not yet run against the live API (waits for the owner's key).
+- **AI capacity: model rotation and waiting** (`app/clipper/ai.py`). A free tier's limits are per model: Groq's
+  rate-limit table (console.groq.com/docs/rate-limits, Developer-plan base, read 2026-11-30) gives each model ID its
+  own row (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`: 30 RPM, 1K RPD, 8K TPM, 200K TPD each),
+  its 429 names the model ("Rate limit reached for model `qwen/qwen3.8-27b` ... on tokens per day (TPD)"), and limits
+  are per organization, so every key of one account shares them. One job makes ~14 calls of 5-7K tokens, so one
+  model's day covers a handful of jobs. Each call therefore walks a chain of routes:
+  - `CLIP_AI_API_MODELS` (text) and `CLIP_AI_API_VISION_MODELS` (pictures): comma-separated model names on
+    `CLIP_AI_API_BASE_URL` with `CLIP_AI_API_KEY`, or a JSON list mixing names and objects
+    `{"model", "base_url", "key_env", "effort"}`. An object with its own https `base_url` is another
+    OpenAI-compatible provider whose key is in `key_env` (a `*_API_KEY` variable, never a `SAAS_*` one); an entry
+    whose key is empty is skipped. `effort` is that model's `reasoning_effort` (otherwise only the configured
+    `CLIP_AI_API_MODEL`/`CLIP_AI_API_VISION_MODEL` get `CLIP_AI_API_EFFORT`/`_VISION_EFFORT`, and others start at
+    their own default and step down if they reason themselves out). Example, adding Gemini's free tier after Groq:
+    ```
+    CLIP_AI_API_MODELS=["openai/gpt-oss-120b","openai/gpt-oss-20b",{"model":"gemini-2.5-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
+    ```
+  - Unset, the chain is the configured model, then (only on `api.groq.com`) Groq's other current models of that kind:
+    text `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `llama-3.3-70b-versatile`; vision `qwen/qwen3.8-27b`,
+    `meta-models/muse-spark-open` (Groq's two image models; the second is a limited preview, skipped for 6 h when the
+    account has no access). `qwen/qwen3.8-27b` stays out of the text chain: it is the vision budget.
+  - A 429 asking to wait up to ~65 s (a per-minute limit) is waited out on the same model, twice at most. A longer
+    wait, or a named daily limit, marks that route busy until its retry-after (header, else "try again in 9m38s"), and
+    the call moves to the next route. 5xx or no connection after retries rests a route 60 s; a missing model or one
+    the account cannot use rests it 6 h; refused keys move the call on (apikeys rests them). Rate-limited requests are
+    metered as `rate_limited`,
+    not as failed calls. `CLIP_AI_CAPACITY_FILE` shares which routes are busy across processes (the SaaS engine sets
+    it to `<SAAS_DATA_DIR>/_shared_cache/ai_capacity.json`, holding route ids with a hashed key, never a key).
+  - When every route is busy, `ai.AIBusy(retry_after_s)` is raised; a reply the AI could not give where picking needs
+    one is `ai.AIUnavailable`, never "no moments". `clip_to_directory` raises `ClipError("ai_busy", retry_after_s=)` /
+    `ClipError("ai_unavailable")`, and checks capacity before fetching anything. A busy AI after at least one Short is
+    made ends the run there with `stopped_by: "ai_busy"` (the Shorts made are kept and paid for).
+  - SaaS: an `ai_busy` job goes back to `queued` with stage `waiting_ai` and `resumes_at` (job API, MCP summary),
+    keeping its credit hold (one settlement when it finishes), its fetched source and its attempts count. It runs again
+    after the retry-after (at least 2 min, doubling per wait, at most `SAAS_JOB_AI_RETRY_MAX_MINUTES`=60); past
+    `SAAS_JOB_AI_WAIT_MAX_HOURS`=6 since the first wait it fails as `ai_busy_timeout` and is refunded. A runner
+    reports `ai_busy` with `retry_after_s` (`/_render/v1/jobs/{id}/failure`) and the app defers the job the same way.
+    The owner's clip queue does the same (`ClipJob.not_before`, `CLIP_AI_WAIT_MAX_HOURS`).
 
 **Editing (re-render) seam.** Clips stay burned-in; an edit is a server-side re-render. For every clip,
 `clip_to_directory` also writes, beside it:

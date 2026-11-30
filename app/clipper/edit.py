@@ -841,7 +841,7 @@ class _ShotChooser:
             return False
         try:
             verdict = shots.confirm(path, offset, seconds, self.spoken, self.subject)
-        except Interrupted:
+        except (Interrupted, ai.AIBusy):  # a busy AI is the job's to wait out, not a "no" for this shot
             raise
         except Exception as exc:  # a failed check means the shot is not used, never that it is used unchecked
             log.info("edit: could not check the stock window: %s", exc)
@@ -1001,7 +1001,7 @@ def attach_stock(plan: EditPlan, session: Optional[broll.StockSession] = None) -
         except broll.StockError as exc:
             warnings.append(f"B-roll search failed for {cutaway.query!r}: {broll.scrub_secrets(exc)}")
             continue
-        except Interrupted:
+        except (Interrupted, ai.AIBusy):  # the judge being busy is the job's to wait out, not a missing shot
             raise
         except Exception as exc:  # B-roll is optional, so this must never cost the clip
             detail = broll.scrub_secrets(exc)

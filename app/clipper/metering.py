@@ -48,6 +48,10 @@ class Meter:
                 stt[f"{e.get('provider', '?')}:{e.get('model', '')}"] += float(e.get("audio_seconds") or 0)
             elif k == "llm":
                 bucket = llm[f"{e.get('provider', '?')}:{e.get('model', '')}"]
+                if e.get("rate_limited"):
+                    # Refused at a rate limit, so the call moved to another model: nothing was spent or answered.
+                    bucket["rate_limited"] += 1
+                    continue
                 bucket["calls"] += 1
                 bucket["failed"] += 0 if e.get("ok", True) else 1
                 for f in ("input_tokens", "output_tokens", "images"):

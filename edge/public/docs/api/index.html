@@ -99,7 +99,7 @@
       <li><h3 class="ct-h3">Wait for it</h3>
         <figure class="ct-code"><figcaption class="ct-code__label">GET /jobs/{id}</figcaption><pre><code>curl -s https://doomscroller-app.pages.dev/api/v1/jobs/JOB_ID \
   -H &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34;</code></pre></figure>
-        <p class="ct-p">The job moves through queued, fetching, transcribing, selecting, rendering, and ends done, failed or canceled. When it is done, its clips are in the answer.</p></li>
+        <p class="ct-p">The job moves through queued, fetching, transcribing, selecting, rendering, and ends done, failed or canceled. When it is done, its clips are in the answer. If our AI is at capacity, the job waits as queued with stage waiting_ai and a resumes_at time, then carries on by itself and is charged once.</p></li>
       <li><h3 class="ct-h3">Download a Short</h3>
         <figure class="ct-code"><figcaption class="ct-code__label">GET /clips/{id}/links</figcaption><pre><code>curl -s https://doomscroller-app.pages.dev/api/v1/clips/CLIP_ID/links \
   -H &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34;</code></pre></figure>

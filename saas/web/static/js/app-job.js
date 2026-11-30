@@ -1,7 +1,7 @@
 // /app/jobs/{id}: while it runs, the source's picture going through the stages (app-theatre.js) beside the real
 // progress counted 000-100 over the strip and its blade; once done, each clip as a row (the Short playing, its
 // words to fix, when to post it, the downloads), and its publish package.
-import { api, browserTimeZone, busy, clock, dateTime, el, fail, minutes, plural, statusBadge } from "./api.js";
+import { aiWait, api, browserTimeZone, busy, clock, dateTime, el, fail, minutes, plural, statusBadge } from "./api.js";
 import { me } from "./app-shell.js";
 import { theatre } from "./app-theatre.js";
 import { copyText, toast } from "./site.js";
@@ -61,7 +61,11 @@ function stages(job) {
     cells[i].textContent = d;
   });
   root.querySelector("[data-job-cancel]").hidden = Boolean(job.cancel_requested);
-  if (job.cancel_requested) root.querySelector("[data-job-hint]").textContent = "Stopping at the next step. Your minutes come back in full.";
+  const hint = root.querySelector("[data-job-hint]");
+  if (hint.dataset.usual === undefined) hint.dataset.usual = hint.textContent;
+  const waiting = aiWait(job);
+  if (job.cancel_requested) hint.textContent = "Stopping at the next step. Your minutes come back in full.";
+  else hint.textContent = waiting ? `${waiting}.` : hint.dataset.usual;
 }
 
 function heading() {

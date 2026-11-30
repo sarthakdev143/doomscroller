@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 from ..common import utcnow
 from ..db import SessionLocal, get_db
 from ..jobs import storage
+from ..jobs.engine import AI_BUSY
 from ..jobs.service import clip_ceiling
 from ..models.jobs import RUNNING_STATUSES, Job
 from ..models.render import REMOTE_ACTIVE, RenderDispatch, RenderRequest
@@ -559,6 +560,19 @@ def post_failure(request: Request, job_id: str, body: dict = Body(default_factor
     if not _CODE.match(code):
         code = "runner_failed"
     message = str(body.get("message") or "")[:300]
+    if kind == "job" and code == AI_BUSY and d.origin != "owner":
+        # The runner shares the AI's key, so a render here would meet the same limit: the job waits in the queue for
+        # the retry-after instead, holding its credits, and the target is not blamed (the runner did its part).
+        try:
+            wait = float(body.get("retry_after_s"))
+        except (TypeError, ValueError):
+            wait = 0.0
+        if dispatcher._guarded(db, d.id, REMOTE_ACTIVE, state="closed", finished_at=utcnow(), reason=code):
+            dispatcher.record_success(db, d.target)
+            dispatcher.event(db, "deferred", target=d.target, job_id=job_id, dispatch_id=d.id, detail=code)
+            db.commit()
+            finalizer(SessionLocal)._defer(job_id, wait if wait > 0 else None)
+        return {"ok": True, "action": "deferred"}
     if kind == "job" and code in DEFINITIVE and d.origin != "owner":
         if dispatcher._guarded(db, d.id, REMOTE_ACTIVE, state="failed", finished_at=utcnow(), reason=code):
             fin = finalizer(SessionLocal)

@@ -146,7 +146,7 @@ def pick_hero_frames(
             f"thumbnail titled {title!r}. Prefer close-up reaction faces and high-energy action.\n"
             'Reply with JSON only: {"hero": 0, "alt": 1}'
         )
-        reply = ai.ask_json(prompt, files=[str(sheet_path)], model=settings.opencode_vision_model or settings.opencode_model)
+        reply = ai.ask_json_or_none(prompt, files=[str(sheet_path)], model=settings.opencode_vision_model or settings.opencode_model)
         if isinstance(reply, dict):
             chosen_indices: list[int] = []
             for key in ("hero", "alt"):
@@ -332,7 +332,7 @@ def generate_thumbnail_prompt(
         "with crisp studio lighting, exaggerated contrast, and 2-3 huge readable words.\n"
         'Reply with JSON only: {"prompt": "..."}'
     )
-    reply = ai.ask_json(ask, files=[hero_path], model=settings.opencode_vision_model or settings.opencode_model)
+    reply = ai.ask_json_or_none(ask, files=[hero_path], model=settings.opencode_vision_model or settings.opencode_model)
     if isinstance(reply, dict):
         p = " ".join(str(reply.get("prompt") or "").split()).strip()
         if len(p) >= 20:

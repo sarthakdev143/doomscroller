@@ -47,7 +47,7 @@
         {{ code('curl -s ' ~ base ~ '/jobs \\\n  -H "' ~ auth ~ '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"source_url": "https://www.youtube.com/watch?v=VIDEO_ID", "options": {"clips": 3}}\'', "POST /jobs") }}</li>
       <li><h3 class="ct-h3">Wait for it</h3>
         {{ code('curl -s ' ~ base ~ '/jobs/JOB_ID \\\n  -H "' ~ auth ~ '"', "GET /jobs/{id}") }}
-        <p class="ct-p">The job moves through {{ ref.flow|join(", ") }}, and ends {{ ref.ends[:-1]|join(", ") }} or {{ ref.ends[-1] }}. When it is done, its clips are in the answer.</p></li>
+        <p class="ct-p">The job moves through {{ ref.flow|join(", ") }}, and ends {{ ref.ends[:-1]|join(", ") }} or {{ ref.ends[-1] }}. When it is done, its clips are in the answer. If our AI is at capacity, the job waits as queued with stage waiting_ai and a resumes_at time, then carries on by itself and is charged once.</p></li>
       <li><h3 class="ct-h3">Download a Short</h3>
         {{ code('curl -s ' ~ base ~ '/clips/CLIP_ID/links \\\n  -H "' ~ auth ~ '"', "GET /clips/{id}/links") }}
         <p class="ct-p">Signed links to the video, a download and the thumbnail, good for about {{ o.link_ttl_minutes }} minutes and needing no key.</p></li>

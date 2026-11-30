@@ -38,17 +38,18 @@ from ..common import utcnow
 from ..config import settings
 from ..db import SessionLocal
 from ..models.core import User
-from ..models.jobs import FINAL_STATUSES, RUNNING_STATUSES, Clip, ClipVersion, Job, Upload
+from ..models.jobs import AI_WAIT_STAGE, FINAL_STATUSES, RUNNING_STATUSES, Clip, ClipVersion, Job, Upload
 from ..auth.errors import ApiError
 from . import brand, budget, editor, probe, service, ssrf, storage
-from .engine import Engine, EngineError, JobCanceled, get_engine
+from .engine import AI_BUSY, Engine, EngineError, JobCanceled, get_engine
 
 log = logging.getLogger("saas.jobs.worker")
 
 _SAFE_ERRORS = {"canceled", "source_unavailable", "source_private", "source_too_long", "no_clips", "engine_unavailable",
                 "engine_crashed", "timeout", "worker_lost", "source_not_allowed", "clip_failed", "no_speech",
                 "download_failed", "invalid_media", "fetch_failed", "unreadable_source",
-                "no_moments", "render_failed", "media_error", "no_match", "search_unavailable"}
+                "no_moments", "render_failed", "media_error", "no_match", "search_unavailable",
+                "ai_unavailable", "ai_busy", "ai_busy_timeout"}
 
 # The engine's failure text and warnings can carry internals: absolute paths (the owner's user name and folder
 # layout), ffmpeg's stderr, yt-dlp's own output and operator instructions ("set COOKIES_FROM_BROWSER in .env").
@@ -58,6 +59,9 @@ _CUSTOMER_FAILURES = {
     "media_error": "We couldn't read that video. Try another link, or export it again as an MP4 and upload it.",
     "unreadable_source": "That video has no playable length.",
     "render_failed": "Rendering failed on our side.",
+    "ai_unavailable": "Our AI couldn't judge this video.",
+    "ai_busy": "Our AI is at capacity.",
+    "ai_busy_timeout": "Our AI stayed at capacity for hours, so this job stopped.",
 }
 # A search that found nothing: the engine's sentence names what was asked for, and it is built to be shown as it is.
 _SEARCH_FAILURES = {
@@ -129,16 +133,19 @@ class Worker:
     def claim(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
         db: Session = self.sessions()
         try:
-            q = db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
+            now = utcnow()
+            # A job waiting for AI capacity is skipped until its time, in the query itself: filtered after the limit,
+            # five waiting jobs would starve every job behind them.
+            q = db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False),
+                                        or_(Job.not_before.is_(None), Job.not_before <= now))
             if kinds:
                 q = q.filter(Job.kind.in_(kinds))
             candidates = q.order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all()
-            now = utcnow()
             for (job_id,) in candidates:
                 res = db.execute(update(Job).where(Job.id == job_id, Job.status == "queued")
                                  .values(status="fetching", stage="fetching", worker_id=self.worker_id,
                                          claimed_at=now, heartbeat_at=now, started_at=now,
-                                         attempts=Job.attempts + 1, progress=0.0))
+                                         attempts=Job.attempts + 1, progress=0.0, not_before=None))
                 db.commit()
                 if res.rowcount == 1:
                     return job_id
@@ -220,6 +227,14 @@ class Worker:
             return
         db.close()
 
+        # Before the source is fetched or handed to a runner: a job the AI cannot serve now waits for it, and spends
+        # no download or transcription it would pay for again.
+        ai_wait = self._ai_wait()
+        if ai_wait > 0:
+            self._defer(job_id, ai_wait)
+            self._gates.pop(job_id, None)
+            return
+
         hb_stop, hb = self._start_heartbeat(job_id, started)
         on_stage = self._stage_callback(job_id)
         handed_off = False
@@ -243,7 +258,10 @@ class Worker:
         except JobCanceled:
             self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
         except EngineError as exc:
-            self._fail(job_id, exc.code, exc.message, meter=exc.meter)
+            if exc.code == AI_BUSY:
+                self._defer(job_id, exc.retry_after, meter=exc.meter)
+            else:
+                self._fail(job_id, exc.code, exc.message, meter=exc.meter)
         except Exception:
             log.exception("job %s crashed", job_id)
             self._fail(job_id, "engine_crashed", "Something went wrong while making your clips.")
@@ -429,8 +447,8 @@ class Worker:
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
-            if job is None:
-                return
+            if job is None or job.status == "queued":
+                return  # waiting for AI capacity: the fetched source stays for the next try (yt-dlp reuses it)
             storage.remove_tree(storage.job_dir(job.user_id, job.id) / "work")
             if job.status in ("failed", "canceled") and job.kind != "rerender":
                 storage.remove_tree(storage.job_dir(job.user_id, job.id))
@@ -504,6 +522,8 @@ class Worker:
             shorts = len(rows) if free else 0
             gate = self._gates.get(job_id)
             stopped = gate.stopped if gate is not None else None
+            if stopped is None and result.get("stopped_by") == "ai_busy":
+                stopped = "ai"  # the AI ran out of capacity after these Shorts; they are kept and paid for
             if dropped:
                 stopped = "free" if free else "balance"
             try:
@@ -527,7 +547,7 @@ class Worker:
                              .values(status="done", stage="done", progress=1.0, finished_at=now, credits_charged=charge,
                                      credits_reserved=ledger.held(db, job_id)["minutes"],
                                      charge_basis=basis, shorts_charged=shorts, notes=notes,
-                                     meter=_safe_meter(result.get("meter")),
+                                     meter=_safe_meter(_with_earlier_spend(job, result.get("meter"))),
                                      source_title=(str(src.get("title"))[:300] if src.get("title") else job.source_title)))
             if res.rowcount != 1:
                 db.rollback()
@@ -578,6 +598,7 @@ class Worker:
         db = self.sessions()
         try:
             now = utcnow()
+            meter = _with_earlier_spend(db.get(Job, job_id), meter)
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES + ("queued",)))
                              .values(status=status, stage=status, finished_at=now, credits_charged=0,
                                      error_code=code, error_message=message[:500], meter=_safe_meter(meter)))
@@ -597,6 +618,70 @@ class Worker:
         if shown != message:
             log.info("job %s failed (%s): %s", job_id, code, str(message)[:1000])
         self._finish_without_clips(job_id, "failed", code[:40], shown, meter)
+
+    # ---- waiting for AI capacity ------------------------------------------------------------------
+
+    def _ai_wait(self) -> float:
+        probe_wait = getattr(self.engine, "ai_wait", None)
+        if probe_wait is None:
+            return 0.0
+        try:
+            wait = float(probe_wait() or 0.0)
+        except Exception:
+            log.exception("asking the engine for AI capacity failed")
+            return 0.0
+        return wait if wait > 0 and wait == wait else 0.0
+
+    def _defer(self, job_id: str, retry_after: Optional[float], meter: Optional[dict] = None) -> None:
+        """Every AI model is at its limit: the job goes back to the queue until the provider's retry-after (at least 2
+        minutes, doubling with each wait up to SAAS_JOB_AI_RETRY_MAX_MINUTES), keeping everything it holds. The hold
+        stays as it is (a finalised hold can never be taken again, so releasing and reserving anew could not work),
+        and the job is still settled once, when it finishes. A wait is not an attempt (recover_stuck counts those).
+        Past SAAS_JOB_AI_WAIT_MAX_HOURS since its first wait it fails as ai_busy_timeout and is refunded."""
+        db = self.sessions()
+        try:
+            job = db.get(Job, job_id)
+            if job is None:
+                return
+            now = utcnow()
+            since = job.ai_wait_since or now
+            deadline = since + timedelta(hours=float(settings.job_ai_wait_max_hours))
+            canceled = bool(job.cancel_requested)
+            waits = int(job.ai_waits or 0)
+            spent = merge_meters(job.meter, meter)  # each try's spend adds up while the job waits
+        finally:
+            db.close()
+        if canceled:  # claim skips a flagged job, so queued it would hold its credits forever
+            self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.", meter=meter)
+            self._release_inputs(job_id)
+            return
+        if now >= deadline:
+            self._fail(job_id, "ai_busy_timeout", "The AI stayed at capacity too long.", meter=meter)
+            self._release_inputs(job_id)
+            return
+        try:
+            wait = float(retry_after) if retry_after is not None else 0.0
+        except (TypeError, ValueError):
+            wait = 0.0
+        backoff = 120.0 * (2 ** min(waits, 10))
+        cap = max(60.0, float(settings.job_ai_retry_max_minutes) * 60)
+        wait = min(max(wait if wait == wait else 0.0, backoff), cap)
+        resume = min(now + timedelta(seconds=wait), deadline)
+        moved = self._update(job_id, status="queued", stage=AI_WAIT_STAGE, progress=0.0, worker_id=None,
+                             not_before=resume, ai_wait_since=since, ai_waits=waits + 1,
+                             attempts=Job.attempts - 1, meter=spent)
+        if not moved:
+            return
+        log.info("job %s: the AI is at capacity; back in the queue until %s (wait %d)", job_id,
+                 resume.isoformat(timespec="seconds"), waits + 1)
+        db = self.sessions()
+        try:
+            flagged = db.query(Job.cancel_requested).filter(Job.id == job_id).scalar()
+        finally:
+            db.close()
+        if flagged:  # canceled while it was being put back: end it now rather than hold its credits
+            self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
+            self._release_inputs(job_id)
 
     # ---- maintenance ------------------------------------------------------------------------------
 
@@ -742,6 +827,29 @@ def _format_rows(first: Clip, renditions, out_dir: Path, job_id: str) -> list:
 
 def _safe_meter(meter) -> dict:
     return meter if isinstance(meter, dict) else {}
+
+
+def merge_meters(a: object, b: object) -> dict:
+    """Sum two app.clipper.metering summaries (numbers add, nested buckets merge)."""
+    out = dict(b) if isinstance(b, dict) else {}
+    for k, v in (a.items() if isinstance(a, dict) else []):
+        mine = out.get(k)
+        if isinstance(v, bool) or isinstance(mine, bool):
+            out.setdefault(k, v)
+        elif isinstance(v, (int, float)) and isinstance(mine, (int, float)):
+            out[k] = round(mine + v, 2)
+        elif isinstance(v, dict):
+            out[k] = merge_meters(v, mine if isinstance(mine, dict) else {})
+        elif k not in out:
+            out[k] = v
+    return out
+
+
+def _with_earlier_spend(job: Optional[Job], meter) -> dict:
+    """This run's meter, plus what the job's earlier tries spent while it waited for AI capacity (kept on the row)."""
+    if job is not None and int(job.ai_waits or 0) > 0 and isinstance(job.meter, dict) and job.meter:
+        return merge_meters(job.meter, meter)
+    return _safe_meter(meter)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
