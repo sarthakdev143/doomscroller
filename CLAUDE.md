@@ -389,7 +389,14 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   Files are test-decoded before use, because a CDN can answer 200 with an error page, and a render that still
   fails is retried once without B-roll.
 - **Tidying speech is conservative.** A rule that removes words changes what someone said, so `droppable_indices`
-  errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay.
+  errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay. Cutting the wrong sentence changes
+  it too: `edit.with_antecedents` keeps the sentence before a kept one that counts or concludes from it ("One we
+  call...", "Another...", "That's why...") and before a pronoun-led one that would open the cut. Bare "And/So/But" do
+  not count, or the edit would keep everything.
+- **Hooks are whole phrases.** `moments.hook_is_complete` validates the AI's hook; one that would have to be cut is
+  asked for again (`_rewrite_hooks`) and meanwhile takes the title when that is a short whole phrase, else no hook.
+  Never show a hook's first few words: "How the Ozone Layer Blocks", "Why UV never reaches" (clean_hook used to pop
+  object pronouns like "us" as dangling words).
 - **Audio order.** The voice is levelled first and effects mixed on top. Mixing first lets the effects drown a quiet
   recording.
 - **Graphics.** ASS captions via libass rather than `drawtext`: the text lives outside the filter graph, so
@@ -408,10 +415,19 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   sentence or "<source> - part N".
 - **Speaker focus.** In the framed layout a speech clip's picture zooms to 1.35x on the face that moves most
   (`speaker_pieces`), changing only at the edit's own beats or a cut in the footage, so a switch reads as an edit.
+  The frontal-face cascade fires on striped sleeves and hands, most when the real face turns away (a NASA speaker's
+  cuff at the frame's bottom edge put the crop on his torso, head cut off). So `faces._plausible` refuses boxes in the
+  frame's lowest quarter or touching its bottom edge, `choose_speaker` follows the speaker within a shot (a face away
+  from them needs two of three looks; no face found holds the framing; a footage cut starts afresh), and `head_guard`
+  raises the crop so no head in it loses its top. Keep `speaker_position`'s (x, y) contract: the slow tier patches it.
 - **Downloads.** YouTube serves formats only after a JavaScript challenge, so `network_options` gives yt-dlp any
   deno/node/bun on PATH and its official solver (`remote_components: ejs:github`). Without one only storyboard images
   come back ("Requested format is not available"). The original audio is preferred over dubs, and `COOKIES_FILE` takes
-  a cookies.txt when the host gets YouTube's bot check.
+  a cookies.txt when the host gets YouTube's bot check. A vimeo.com page link needs a signed-in client since 2026, so
+  `netguard.fetchable_url` (shared by the SaaS estimate and the download) rewrites it to its player URL, rebuilt from
+  the parsed id and hash only and re-checked by the SSRF guard. Vimeo's HLS hides FairPlay DRM until a format is
+  fetched, so Vimeo fetches test the picked format (`check_formats`), and a DRM-only or owner-locked video is refused
+  at the estimate with its own sentence. Only public, embeddable, unprotected Vimeo videos can work.
 - **Sources with their own captions** (`subtitles.py`). Big channels burn captions in, and ours on top showed every
   word twice. One vision call per speech source looks at eight frames (some channels caption only stretches) and, if
   any show speech captions, the clips keep the hook, graphics and credit but drop our word captions.
