@@ -42,6 +42,9 @@ on:
   push:
     paths:
       - "saas/web/templates/redesign/d.html"
+      - "saas/web/templates/pricing.html"
+      - "saas/web/static/css/pricing-d.css"
+      - "saas/web/static/js/pricing-d.js"
       - "saas/web/static/css/redesign-d.css"
       - "saas/web/static/js/d/**"
       - "saas/web/static/media/d/**"
@@ -109,6 +112,8 @@ jobs:
           du -sh "$media"
 
       - name: Export the preview site
+        env:
+          SAAS_DEFAULT_CURRENCY: INR  # as scripts/deploy_site.ps1: /pricing shows the rupee catalog the live site does
         run: |
           landing=$(python -c "import json; print(json.load(open('scripts/landing_preview/preview.json')).get('landing') or 'classic')")
           echo "home page: $landing"
@@ -227,7 +232,9 @@ jobs:
   # throttled 4x, counting long tasks and frame intervals, plus a Chrome trace of its first seconds; does the page go
   # with the scroll (it never moves by itself, the film's frame is a function of the scroll position, each line stays
   # readable for a screen or more of scroll); does anything a scene draws touch the header's wordmark at twelve
-  # viewports from 360x640 to 1920x1080; is there a call to action in the first screen; and the price estimator swept
+  # viewports from 360x640 to 1920x1080; is there a call to action in the first screen; when can a phone on Slow 4G
+  # (CPU 4x) first read the headline, and Chrome's LCP there; /pricing/ at 1440x900, 1024x540@125% and 390x844
+  # (stills/pricing-*.png); and the price estimator swept
   # minute by minute. checks.json says what failed. SwiftShader here, so frame intervals are the software GL's; long
   # tasks and the page's own JavaScript time are the page's.
   checks:

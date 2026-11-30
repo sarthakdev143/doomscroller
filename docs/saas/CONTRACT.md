@@ -391,7 +391,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - `catalog.public_catalog(db, country: str | None) -> {"currency", "plans": [...], "packs": [...],
   "free": {minutes, shorts, rule, features}}` —
   plans and packs are DB rows editable in admin (seeded from `saas/billing/seed_catalog.json`), with
-  per-currency prices and optional regional (PPP) price tiers.
+  per-currency prices and optional regional (PPP) price tiers. Each pack also carries `per_credit_minor` (exact, for
+  comparing packs) and `per_minute` (`"₹0.40"`: `saas/billing/money.py format_per_minute`, minor unit, half up, two
+  decimals). Every page prints a price per minute through that one function (the app prints `per_minute` as sent), so
+  /pricing, the home page and /app/billing can never round it differently.
 - `ledger.balance(db, user_id) -> int`; `ledger.grant/reserve/settle/release(...)` — append-only ledger,
   idempotency keys, never negative.
   - `ledger.grant(db, user_id, amount, *, kind, idempotency_key, note=None, actor_id=None, payment_id=None,

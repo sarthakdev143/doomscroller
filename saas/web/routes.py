@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
+from ..billing.money import SYMBOLS, format_per_minute
 from ..common import client_country, utcnow
 from ..config import settings
 from ..db import get_db
@@ -56,7 +57,7 @@ _SOURCE_NAMES = {
 # The fallback is saas/billing/seed_catalog.json: the same plans and packs with no prices on them, and a
 # top-level "prices" list of {item_kind, item_slug, interval, currency, tier, amount_minor}.
 
-_SEED_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "INR": "₹"}
+_SEED_SYMBOLS = SYMBOLS  # billing's own table (saas/billing/money.py)
 
 
 def _minor(view: Any) -> int | None:
@@ -82,12 +83,9 @@ def _symbol(display: str) -> str:
     return re.match(r"^[^\d]*", display).group(0)
 
 
-def _per_minute(minor: int, credits: int, symbol: str, currency: str) -> str:
-    """One source minute, to a tenth of a cent: enough to compare packs and plans."""
-    # shortcut: assumes 2-decimal currencies (USD, INR, EUR...); add a zero-decimal table if JPY is sold
-    value = minor / 100 / credits
-    text = f"{value:.3f}" if value < 1 else f"{value:.2f}"
-    return f"{symbol}{text}" if symbol else f"{text} {currency}"
+def _per_minute(minor: int, credits: int, currency: str) -> str:
+    """One source minute, as every page and the app write it: billing's rule (saas/billing/money.py), two decimals."""
+    return format_per_minute(minor, credits, currency)
 
 
 def _seed_as_live(raw: dict) -> dict:
@@ -107,10 +105,29 @@ def _seed_as_live(raw: dict) -> dict:
     def published(item: Any) -> bool:
         return isinstance(item, dict) and item.get("published") is True
 
-    plans = [{**p, "prices": {"month": view("plan", p.get("slug"), "month")}}
+    plans = [{**p, "prices": {"month": view("plan", p.get("slug"), "month"), "year": view("plan", p.get("slug"), "year")}}
              for p in raw.get("plans") or [] if published(p)]
     packs = [{**k, "price": view("pack", k.get("slug"), "once")} for k in raw.get("packs") or [] if published(k)]
-    return {"currency": currency, "plans": plans, "packs": packs}
+    out = {"currency": currency, "plans": plans, "packs": packs}
+    # the free plan is never listed (public: false), but its limits are what a free account gets (the live catalog's
+    # "free" carries the same)
+    free = next((p for p in raw.get("plans") or [] if isinstance(p, dict) and p.get("slug") == "free"), None)
+    if free and isinstance(free.get("features"), dict):
+        out["free"] = {"features": free["features"]}
+    return out
+
+
+def _int(value: Any) -> int | None:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _limits(features: Any) -> dict:
+    """What a plan's features say a customer gets, as the jobs code enforces them (saas/jobs/service.py: the longest
+    video, jobs at once, the queue's priority, the watermark; API and MCP keys)."""
+    f = features if isinstance(features, dict) else {}
+    return {"max_source_minutes": _int(f.get("max_source_minutes")), "concurrency": _int(f.get("concurrency")),
+            "priority": _int(f.get("priority")) or 0, "watermark": f.get("watermark") is True,
+            "api": bool(f.get("api") or f.get("mcp"))}
 
 
 def normalise_catalog(raw: Any) -> dict | None:
@@ -137,14 +154,20 @@ def normalise_catalog(raw: Any) -> dict | None:
                 continue
             features = item.get("features") if isinstance(item.get("features"), dict) else {}
             label = _display(minor, currency, view)
+            year = (item.get("prices") or {}).get("year") if kind == "plans" and isinstance(item.get("prices"), dict) else None
+            year_minor = _minor(year)
             out[kind].append({
+                "amount_minor": minor,
+                "year_label": _display(year_minor, currency, year) if year_minor else None,
+                "limits": _limits(features),
                 "slug": str(item.get("slug") or name),
                 "name": name,
                 "description": str(item.get("description") or "").strip(),
+                "never_expires": "never expire" in str(item.get("description") or "").lower(),
                 "credits": credits,
                 "price_label": label,
                 "symbol": _symbol(label),
-                "per_minute": _per_minute(minor, credits, _symbol(label), currency) if minor else None,
+                "per_minute": _per_minute(minor, credits, currency) if minor else None,
                 "per_minute_value": minor / 100 / credits,
                 "api": bool(features.get("api") or features.get("mcp")),
                 "rollover_months": item.get("rollover_months") if isinstance(item.get("rollover_months"), int) else 0,
@@ -154,6 +177,8 @@ def normalise_catalog(raw: Any) -> dict | None:
     paid = [e for e in out["plans"] + out["packs"] if e["per_minute_value"] > 0]
     out["cheapest"] = min(paid, key=lambda e: e["per_minute_value"]) if paid else None
     out["api_plans"] = [p["name"] for p in out["plans"] if p["api"]]
+    free = raw.get("free") if isinstance(raw.get("free"), dict) else None
+    out["free"] = _limits(free.get("features")) if free and isinstance(free.get("features"), dict) else None
     return out
 
 
@@ -243,10 +268,12 @@ def _demo() -> dict:
     }
 
 
-def _credit_examples() -> list[dict]:
+LANDING_EXAMPLES = (("An interview", 18 * 60 + 5), ("Episode 41, above", DEMO_SOURCE_SECONDS),
+                    ("A lecture", 1 * 3600 + 58 * 60), ("A stream replay", 3 * 3600 + 4 * 60 + 12))
+
+
+def _credit_examples(examples=LANDING_EXAMPLES) -> list[dict]:
     """Worked examples of the rounding rule (1 credit per source minute, rounded up per job)."""
-    examples = (("An interview", 18 * 60 + 5), ("Episode 41, above", DEMO_SOURCE_SECONDS),
-                ("A lecture", 1 * 3600 + 58 * 60), ("A stream replay", 3 * 3600 + 4 * 60 + 12))
     rows = []
     for label, seconds in examples:
         h, rest = divmod(seconds, 3600)
@@ -356,8 +383,95 @@ def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False
     }
 
 
-def pricing_context(pricing: dict | None) -> dict:
-    return {"pricing": pricing, "credit_examples": _credit_examples(), "ref": ""}
+# /pricing's worked examples of the rounding rule (its own labels: the classic landing's refer to its demo above them)
+PRICING_EXAMPLES = (("An interview", 18 * 60 + 5), ("A podcast episode", DEMO_SOURCE_SECONDS),
+                    ("A lecture", 1 * 3600 + 58 * 60))
+
+
+def estimate(pricing: dict | None) -> dict:
+    """/pricing's estimator, as tables the page only looks up (static/js/pricing-d.js does no arithmetic of its own),
+    all from billing's own functions (saas/jobs/service.py):
+    - the video's term: credits_for; the slider moves in whole minutes, so it is the slider's own number;
+    - caps[m-1]: the most Shorts an m-minute video gives (clip_ceiling, one per 30 s: Shorts of about 30 s that never
+      overlap fill the video and no more), so "as many as you want, up to what the video holds";
+    - shorts[k-1]: the Shorts' term for k Shorts of about short_seconds each (finished_credits: N x their minutes,
+      rounded up);
+    - amounts[c-1]: what c minutes cost as a share of the pack with the lowest price per minute, written as the home
+      page's scene 6 writes it (redesign.d_amount); the page names that pack and its price beside the amount, so the
+      sum can be checked (20 minutes of 5,000 at ₹1,499 is ₹6.00); none without a catalog (minutes only).
+    A job costs the larger term (charge_for)."""
+    from ..jobs.service import clip_ceiling, credits_for, finished_credits
+    from .redesign import D_MAX_MINUTES, D_SHORT_SECONDS, D_START_MINUTES, d_amount
+
+    per = D_SHORT_SECONDS
+    minutes = range(1, D_MAX_MINUTES + 1)
+    if any(credits_for(m * 60) != m for m in minutes):  # pragma: no cover - billing would have to change its unit
+        raise ValueError("a whole minute of source no longer costs one credit")
+    caps = [clip_ceiling(m * 60) for m in minutes]
+    shorts = [finished_credits(k * per) for k in range(1, max(caps) + 1)]
+    top = max(D_MAX_MINUTES, max(shorts))
+    packs = [p for p in (pricing or {}).get("packs") or [] if p.get("per_minute_value", 0) > 0]
+    rate = min(packs, key=lambda p: p["per_minute_value"]) if packs else None
+    amounts = None
+    if rate:
+        price = {"per_credit_minor": round(rate["amount_minor"] / rate["credits"], 4), "symbol": rate["symbol"]}
+        amounts = [d_amount(c, price) for c in range(1, top + 1)]
+    start_m, start_k = D_START_MINUTES, 3  # a typical talk, and a typical job's three Shorts (the home page's FAQ)
+    fin = shorts[start_k - 1]
+    charged = max(start_m, fin)
+    return {"max_minutes": D_MAX_MINUTES, "short_seconds": per, "multiplier": int(settings.finished_minute_multiplier),
+            "caps": caps, "shorts": shorts, "amounts": amounts,
+            "rate": {"per_minute": rate["per_minute"], "pack": rate["name"], "price": rate["price_label"]} if rate else None,
+            "start": {"minutes": start_m, "shorts": start_k, "cap": caps[start_m - 1], "fin": fin, "charged": charged,
+                      "win": "shorts" if fin > start_m else "video",
+                      "amount": amounts[charged - 1] if amounts else None}}
+
+
+def _hours(minutes: int | None) -> str:
+    if not minutes:
+        return ""
+    return f"{minutes // 60} hours" if minutes >= 120 and minutes % 60 == 0 else f"{minutes} min"
+
+
+def plan_table(pricing: dict | None, upload: dict) -> dict | None:
+    """/pricing's comparison: the free tier and every monthly plan, a column each, and rows only for what the jobs
+    code enforces or the catalog sells (minutes, the price per minute, the longest video, the upload cap from
+    upload_limits, jobs at once, API and MCP, the priority queue where plans differ in it, the watermark, carry-over).
+    A cell is a string, or False for "not on this plan"."""
+    if not pricing or not pricing.get("plans"):
+        return None
+    free = pricing.get("free")
+    cols = []
+    if free:
+        symbol = (pricing["plans"][0].get("symbol") or "").strip() or f"{pricing['currency']} "
+        cols.append({"slug": "free", "name": "Free", "price": f"{symbol}0",
+                     "per": f"your first {FREE_SHORTS} Shorts or {FREE_MINUTES} min", "year": None, "limits": free,
+                     "minutes": f"{FREE_MINUTES}, once", "upload": upload["free"], "per_minute": None, "rollover": None})
+    for p in pricing["plans"]:
+        cols.append({"slug": p["slug"], "name": p["name"], "price": p["price_label"], "per": "a month",
+                     "year": p.get("year_label"), "limits": p["limits"], "minutes": f"{p['credits']:,} a month",
+                     "upload": upload["paid"], "per_minute": p["per_minute"], "rollover": p["rollover_months"] or None})
+    top = max(c["limits"]["priority"] for c in cols)
+    rows = [("Minutes", [c["minutes"] for c in cols]),
+            ("Per minute", [c["per_minute"] or False for c in cols]),
+            ("Longest video", [_hours(c["limits"]["max_source_minutes"]) or False for c in cols]),
+            ("Uploads up to", [c["upload"] for c in cols]),
+            ("Jobs at once", [str(c["limits"]["concurrency"]) if c["limits"]["concurrency"] else False for c in cols]),
+            ("API and MCP", ["Yes" if c["limits"]["api"] else False for c in cols])]
+    if len({c["limits"]["priority"] for c in cols if c["slug"] != "free"}) > 1:
+        rows.append(("Priority queue", ["Yes" if c["slug"] != "free" and c["limits"]["priority"] == top else False
+                                        for c in cols]))
+    rows.append(("Watermark", ["On" if c["limits"]["watermark"] else False for c in cols]))
+    if any(c["rollover"] for c in cols):
+        rows.append(("Unused minutes", [f"Carry over {c['rollover']} month{'s' if c['rollover'] != 1 else ''}"
+                                         if c["rollover"] else False for c in cols]))
+    return {"cols": cols, "rows": rows}
+
+
+def pricing_context(pricing: dict | None, db: Session | None = None) -> dict:
+    upload = upload_limits(db)
+    return {"pricing": pricing, "credit_examples": _credit_examples(PRICING_EXAMPLES), "ref": "", "upload": upload,
+            "estimate": estimate(pricing), "plan_table": plan_table(pricing, upload)}
 
 
 LEGAL = {
@@ -418,7 +532,7 @@ def landing(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/pricing")
 def pricing_page(request: Request, db: Session = Depends(get_db)):
-    return _render(request, "pricing.html", **pricing_context(load_pricing(db, client_country(request))))
+    return _render(request, "pricing.html", **pricing_context(load_pricing(db, client_country(request)), db))
 
 
 @router.get("/waitlist/thanks")

@@ -24,12 +24,13 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models.billing import Pack, Plan, Price, RegionTier
+from .money import SYMBOLS, ZERO_DECIMAL, format_per_minute
 
 log = logging.getLogger("saas.billing.catalog")
 
 SEED_PATH = Path(__file__).with_name("seed_catalog.json")
-_SYMBOLS = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£"}
-_ZERO_DECIMAL = {"JPY", "KRW", "VND"}
+_SYMBOLS = SYMBOLS  # one table (saas/billing/money.py), so a price and a price per minute share their symbol
+_ZERO_DECIMAL = ZERO_DECIMAL
 _seed_lock = threading.Lock()
 DEFAULT_FEATURES: dict[str, Any] = {"api": False, "mcp": False, "priority": 0, "watermark": True,
                                     "max_source_minutes": 30, "concurrency": 1, "daily_jobs": 3,
@@ -207,7 +208,9 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
             continue
         packs.append({"slug": k.slug, "name": k.name, "description": k.description, "credits": k.credits,
                       "price": _price_view(pr),
-                      "per_credit_minor": round(pr.amount_minor / max(1, k.credits), 2)})
+                      "per_credit_minor": round(pr.amount_minor / max(1, k.credits), 2),
+                      # written once, here, by the rule every page uses (money.py): the app prints it as it is
+                      "per_minute": format_per_minute(pr.amount_minor, k.credits, pr.currency)})
     free = get_plan(db, "free")
     free_feats = {**DEFAULT_FEATURES, **(_live(free.features) if free else {})}
     shown = [v["currency"] for p in plans for v in p["prices"].values() if v] + [k["price"]["currency"] for k in packs]

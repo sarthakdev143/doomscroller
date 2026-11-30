@@ -91,7 +91,7 @@
 {% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{{ asset('/static/css/redesign-d.css') }}">
-<noscript><style>.d-loader{display:none}.d-still{display:block}</style></noscript>
+<noscript><style>.d-loader{display:none}.d-still{display:block}{% if d_plus %}.d-first .d-still img{opacity:1}{% endif %}</style></noscript>
 {% endblock %}
 {# As the home page, the one theme-color is D's near-black (a phone's browser takes the first one it finds, and
    base.html's comes first); the preview keeps its approved head. #}
@@ -104,7 +104,9 @@
 <script type="module" src="{{ asset('/static/js/d/main.js') }}"></script>
 {% if not d_live %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endif %}
 {% endblock %}
-{% block body_class %}page-d{% endblock %}
+{#- d-first (d_plus): the first screen (its still, line 1 and the way in) is painted by the server and stays up while the
+    film loads; the film fades in behind it (redesign-d.css, "the first screen, painted first"; static/js/d/main.js). -#}
+{% block body_class %}page-d{% if d_plus %} d-first{% endif %}{% endblock %}
 {% block site_header %}{% if d_plus %}
 {#- The header: a band of the stage's own black, so nothing the film or a scene draws ever passes under the name.
     The stage starts below it (redesign-d.css --d-head). -#}
@@ -135,7 +137,7 @@
   <section class="d-scene d-scene--{{ s.n }}" data-d-scene="{{ s.n }}" data-track-section="{{ s.track }}" aria-labelledby="d-line-{{ s.n }}">
     <picture class="d-still">
       <source media="(orientation: portrait)" srcset="{{ asset(media ~ 'phone-s' ~ s.n ~ '.jpg') }}">
-      <img src="{{ asset(media ~ 'desk-s' ~ s.n ~ '.jpg') }}" alt="{{ dm.alts[s.n|string] if dm.alts else '' }}" width="1280" height="720" loading="lazy" decoding="async">
+      <img src="{{ asset(media ~ 'desk-s' ~ s.n ~ '.jpg') }}" alt="{{ dm.alts[s.n|string] if dm.alts else '' }}" width="1280" height="720" {% if d_plus and s.n == 1 %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
     </picture>
     <{{ s.tag }} class="d-line" id="d-line-{{ s.n }}" data-d-line="{{ s.n }}"><span class="d-line__in">{{ s.line }}</span></{{ s.tag }}>
     {%- if d_plus and s.n == 1 %}

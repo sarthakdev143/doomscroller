@@ -39,16 +39,10 @@ function offer({ name, price, note, button, current, best, onBuy, track }) {
     price, el("p", { class: "price__note", text: note }), btn);
 }
 
-/** "₹0.40 a minute", from the pack's own paise per credit. */
+/** "₹0.40 a minute": the catalog writes the price per minute (saas/billing/money.py, the rule /pricing and the home
+ *  page use), so this page prints it as it is and never rounds it its own way. */
 function perMinute(pack) {
-  const minor = Number(pack.per_credit_minor);
-  if (!Number.isFinite(minor) || !pack.price?.currency) return "";
-  try {
-    const fmt = new Intl.NumberFormat(undefined, { style: "currency", currency: pack.price.currency, minimumFractionDigits: 2 });
-    return `${fmt.format(minor / 100)} a minute`;
-  } catch (_) {
-    return "";
-  }
+  return typeof pack.per_minute === "string" && pack.per_minute ? `${pack.per_minute} a minute` : "";
 }
 
 /**

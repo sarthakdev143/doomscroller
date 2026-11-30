@@ -78,7 +78,7 @@ def _text(html: str) -> str:
 
 def test_a_noindex_preview_that_stays_out_of_the_live_site(site, html, tmp_path):
     assert '<meta name="robots" content="noindex, nofollow">' in html
-    assert 'class="page-d"' in html
+    assert '<body class="page-d d-first">' in html, "D, with its first screen painted before the film (d_plus)"
     for marker in ("{{", "{%", "{#", "Undefined"):
         assert marker not in html, marker
     assert "/preview/" not in (site / "sitemap.xml").read_text(encoding="utf-8")
@@ -251,7 +251,9 @@ def test_there_is_a_calm_version(html):
         assert re.search(r'aria-label="[^"]{12,}"', tag) and "muted" in tag and "playsinline" in tag
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in main and 'getContext("webgl2")' in main
     assert re.search(r"@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.d-loader\s*\{\s*display: none", css)
-    assert "<noscript><style>.d-loader{display:none}.d-still{display:block}</style></noscript>" in html
+    # no script: no loader, the stills, and the first screen's still lit (d_plus paints it dimmed for the film)
+    assert "<noscript><style>.d-loader{display:none}.d-still{display:block}.d-first .d-still img{opacity:1}</style></noscript>" \
+        in html
     assert "html:not([data-d]) .d-loader" in css and "@keyframes d-giveup" in css, "never stuck behind the loader"
     # the film layout only switches on once the script says so
     assert not re.search(r"^\.d-stage\s*\{[^}]*display:\s*block", css, re.M)

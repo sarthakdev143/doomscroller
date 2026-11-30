@@ -45,7 +45,7 @@ export const LINE_WINDOWS = {
 };
 
 export class Story {
-  constructor({ manifest, story, lines, cta, cue, hover }) {
+  constructor({ manifest, story, lines, cta, cue, hover, first = false }) {
     this.m = manifest;
     this.F = manifest.frames;
     this.beats = manifest.beats;
@@ -57,6 +57,9 @@ export class Story {
     this.cta = cta; // the way in, under line 1 (d_plus)
     this.cue = cue;
     this.hover = hover;
+    // the live page paints its first screen before the film (body.d-first): line 1 and the way in are already up, so
+    // there is no intro to rise with; the film comes in behind them, at the frame the scroll gives
+    this.first = first;
     this.top = 0;
     this.range = 1;
     this.intro = null; // start time of the intro clock
@@ -235,7 +238,7 @@ export class Story {
     if (L.k < 0.003 && wantK === 0) L.k = 0;
 
     this.updateLines(u, introOn ? frame : null);
-    if (this.cue) this.set(this.cue, "on", this.intro !== null && !introOn && u < 0.06 ? 1 : 0);
+    if (this.cue) this.set(this.cue, "on", (this.first || this.intro !== null) && !introOn && u < 0.06 ? 1 : 0);
   }
 
   /** Write a property only when it changes (no style churn on frames where nothing moved). */
@@ -256,7 +259,7 @@ export class Story {
     let inn;
     if (i0 === null) {
       // line 1 rises as the intro ends: keyed to the intro's own frames, then held
-      if (this.intro === null) inn = 0;
+      if (this.intro === null) inn = this.first ? 1 : 0;
       else if (introFrame !== null) inn = smooth((introFrame - (this.beats.intro[1] - 16)) / 16);
       else inn = 1;
     } else {

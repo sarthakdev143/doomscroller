@@ -1,93 +1,255 @@
 {% extends "base.html" %}
 {% from "partials/waitlist_form.html" import waitlist_form with context %}
+{% from "partials/google_button.html" import google_button, google_start %}
+{% from "partials/marks.html" import mark %}
+{#
+  /pricing in landing direction D's look (static/css/pricing-d.css): the near-black stage, warm ink, Gloock for the
+  lines and the numbers, Hanken Grotesk for the rest, one recording red (the term a job is charged on, and a control
+  while a hand is on it).
+
+  Every number comes from billing (saas/web/routes.py pricing_context): the prices and the price per minute from the
+  catalog (one rounding rule, saas/billing/money.py), the charge rule and the estimator's tables from
+  saas/jobs/service.py, each plan's limits from its features as the jobs code enforces them, the upload caps from
+  upload_limits, the free tier from config. Without a catalog the page shows minutes, never an invented price.
+#}
+{% set live = launch_mode != "waitlist" %}
+{% set cta_label = "Start free" if live else "Join the waitlist" %}
+{% set cta_href = (google_start("/app") if google_only else "/signup") if live else "#join" %}
+{% set e = estimate %}
+{% set charge_rule = "A job costs your video’s length, or three times the Shorts you take from it, whichever is more." %}
 
 {% block title %}Pricing | {{ brand_name }}{% endblock %}
-{% block description %}Pay per minute of source video, as you go or monthly. Free for your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video.{% endblock %}
-{% block head_extra %}
-{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{% block description %}Pay per minute of video you send, as you go or monthly. Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free.{% endblock %}
+{% block theme_color %}#07070a{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/pricing-d.css') }}">{% endblock %}
+{% block head_extra %}
+{% if turnstile_site_key and not live %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ asset('/static/js/pricing-d.js') }}"></script>
+{% if not live %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endif %}
+{% endblock %}
+{% block body_class %}page-d page-pricing{% endblock %}
+
+{% block site_header %}
+<header class="pd-head">
+  <div class="pd-frame pd-head__in">
+    <a class="pd-brand" href="{{ site_url }}/" data-track="pricing-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+    <a class="pd-cta" href="{{ cta_href }}" data-track="pricing-head-cta">{{ cta_label }}</a>
+  </div>
+</header>
+{% endblock %}
 
 {% block content %}
-<section class="section price-page" data-track-section="pricing-intro" aria-labelledby="pricing-title">
-  <div class="wrap grid">
-    <p class="rubric">Pricing</p>
-    <div class="story">
-      <h1 id="pricing-title">Pay for the minutes you use.</h1>
-      <p class="lede">A job costs the length of the video you send, rounded up to the minute, or three times the
-        length of the Shorts you take from it, whichever is more.</p>
+<section class="pd-hero" data-track-section="pricing-estimate" aria-labelledby="pricing-title">
+  <div class="pd-frame">
+    <div class="pd-hero__head">
+      <div>
+        <p class="pd-rubric">Pricing</p>
+        <h1 class="pd-title" id="pricing-title">Pay for the minutes you&nbsp;send.</h1>
+      </div>
+      <p class="pd-lede">{{ charge_rule }}</p>
+    </div>
 
-      <dl class="ways">
-        <div class="ways__item">
-          <dt>Free to start</dt>
-          <dd><span class="ways__big">{{ free_shorts }} Shorts or {{ free_minutes }} min</span>
-            <span class="ways__note">of video, whichever comes first. Once per person.</span></dd>
+    {#- The estimator. Server-rendered at its starting point, so it reads right before (or without) the script;
+        static/js/pricing-d.js only looks up the tables in data-estimate. -#}
+    {% set s = e.start %}
+    <div class="pd-est" data-p-est data-win="{{ s.win }}"
+         data-estimate='{{ {"caps": e.caps, "shorts": e.shorts, "amounts": e.amounts}|tojson }}'>
+      <div class="pd-est__in">
+      <div class="pd-est__controls">
+        <div class="pd-ctl">
+          <label class="pd-ctl__label" for="p-minutes">Your video</label>
+          <p class="pd-ctl__val" aria-hidden="true"><span data-p-minutes>{{ s.minutes }}</span> <span class="pd-unit">min</span></p>
+          <input class="pd-range" id="p-minutes" type="range" min="1" max="{{ e.max_minutes }}" step="1" value="{{ s.minutes }}"
+                 data-p-range="minutes" data-track="pricing-est-minutes" aria-valuetext="{{ s.minutes }} minutes">
         </div>
-        <div class="ways__item">
-          <dt>Pay as you go</dt>
-          <dd><span class="ways__big">Buy minutes</span>
-            <span class="ways__note">when you have a video to cut. For occasional posting.</span></dd>
+        <div class="pd-ctl">
+          <label class="pd-ctl__label" for="p-shorts">Shorts you take</label>
+          <p class="pd-ctl__val" aria-hidden="true"><span data-p-shorts>{{ s.shorts }}</span></p>
+          <input class="pd-range" id="p-shorts" type="range" min="1" max="{{ s.cap }}" step="1" value="{{ s.shorts }}"
+                 data-p-range="shorts" data-track="pricing-est-shorts" aria-valuetext="{{ s.shorts }} Shorts"
+                 aria-describedby="p-shorts-hint">
+          <p class="pd-ctl__hint" id="p-shorts-hint">About {{ e.short_seconds }} s each, up to <span data-p-cap>{{ s.cap }}</span> from this video</p>
         </div>
-        <div class="ways__item">
-          <dt>Monthly</dt>
-          <dd><span class="ways__big">Minutes every month</span>
-            <span class="ways__note">for people who post every week.</span></dd>
-        </div>
-      </dl>
+      </div>
 
-      {% include "partials/price_model.html" %}
+      {#- The rule, drawn: the two terms as bars against the larger, which is what the job costs (the red dot). -#}
+      {% set big = [s.minutes, s.fin]|max %}
+      <div class="pd-terms" aria-hidden="true">
+        <div class="pd-term" data-p-term="video">
+          <span class="pd-term__label">The video</span>
+          <svg class="pd-term__bar" viewBox="0 0 1000 6" preserveAspectRatio="none" focusable="false">
+            <rect class="pd-term__track" width="1000" height="6"/>
+            <rect class="pd-term__fill" data-p-bar="video" width="1000" height="6" transform="scale({{ '%.4f'|format(s.minutes / big) }} 1)"/>
+          </svg>
+          <span class="pd-term__val"><span data-p-val="video">{{ s.minutes }}</span> min</span>
+        </div>
+        <div class="pd-term" data-p-term="shorts">
+          <span class="pd-term__label">{{ e.multiplier }} &times; the Shorts</span>
+          <svg class="pd-term__bar" viewBox="0 0 1000 6" preserveAspectRatio="none" focusable="false">
+            <rect class="pd-term__track" width="1000" height="6"/>
+            <rect class="pd-term__fill" data-p-bar="shorts" width="1000" height="6" transform="scale({{ '%.4f'|format(s.fin / big) }} 1)"/>
+          </svg>
+          <span class="pd-term__val"><span data-p-val="shorts">{{ s.fin }}</span> min</span>
+        </div>
+      </div>
+      </div>
+
+      <div class="pd-est__res">
+      <output class="pd-est__out" for="p-minutes p-shorts" data-p-out>
+        {% if s.amount %}
+        <span class="pd-est__amount" data-p-amount>{{ s.amount }}</span>
+        <span class="pd-est__for">for <span data-p-charged>{{ s.charged }}</span> <span data-p-unit>{{ "minute" if s.charged == 1 else "minutes" }}</span>,
+          from {{ e.rate.pack }} at {{ e.rate.price }}</span>
+        {% else %}
+        <span class="pd-est__amount"><span data-p-charged>{{ s.charged }}</span> <span data-p-unit>{{ "minute" if s.charged == 1 else "minutes" }}</span></span>
+        {% endif %}
+      </output>
+      <p class="pd-est__free">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free.</p>
+      </div>
     </div>
   </div>
 </section>
 
-<section class="section" data-track-section="pricing-included" aria-labelledby="included-title">
-  <div class="wrap grid">
-    <p class="rubric">Included</p>
-    <div class="story">
-      <h2 id="included-title">Every Short comes with all of it.</h2>
-      <ul class="included" role="list">
-        <li>Cuts on sentence boundaries, never mid-sentence</li>
-        <li>Word-by-word captions in English; a hook and summary lines on Hindi clips</li>
-        <li>Framing that stays on whoever is speaking</li>
-        <li>A hook title for the opening seconds</li>
-        <li>Stock B-roll, only when the speaker names something we can show (often none)</li>
-        <li>Sound effects, and music if you want it</li>
-        <li>Reaction memes: yours, ours, or none</li>
-        <li>Your logo on every clip</li>
-        <li>Title, description and hashtags you can edit before you download</li>
-        <li>MP4, thumbnail, title, description and hashtags</li>
-        <li>Suggested times to post</li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<section class="section" data-track-section="pricing-rules" aria-labelledby="rules-title">
-  <div class="wrap grid">
-    <p class="rubric">The rules</p>
-    <div class="story">
-      <h2 id="rules-title">How minutes are counted, in full.</h2>
-      <ol class="rules" role="list">
-        <li><span class="mono">01</span><p>A job counts the full length of the video you send, rounded up to the next minute. 18:05 counts as 19.</p></li>
-        <li><span class="mono">02</span><p>Minutes are set aside as a job runs and only taken when it finishes. A job that fails, or that you cancel, costs nothing.</p></li>
-        <li><span class="mono">03</span><p>As many Shorts as you want, up to what the video holds. More or longer Shorts cost more only once, together, they run longer than a third of the video: then the job counts three times their length.</p></li>
-        <li><span class="mono">04</span><p>The free tier ends at {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first, and is once per person.</p></li>
-        <li><span class="mono">05</span><p>Finished Shorts are kept for {{ retention_days }} days, then deleted. Download what you want to keep.</p></li>
-      </ol>
-    </div>
-  </div>
-</section>
-
-{% if launch_mode == "waitlist" %}
-<section class="section" id="join" data-track-section="pricing-join" aria-labelledby="pricing-join-title">
-  <div class="wrap grid">
-    <p class="rubric">Waitlist</p>
-    <div class="story price-join">
-      <h2 id="pricing-join-title">Hear the prices first.</h2>
-      <p class="lede">Everyone on the waitlist gets them before launch. Your place moves up for every person who joins with your link.</p>
-      <div class="price-join__form">{{ waitlist_form("pricing") }}</div>
-    </div>
+{% if pricing and pricing.packs %}
+<section class="pd-sec" data-track-section="pricing-packs" aria-labelledby="packs-title">
+  <div class="pd-frame pd-sec__grid">
+    <header class="pd-sec__head">
+      <h2 class="pd-h2" id="packs-title">Buy minutes when you need&nbsp;them.</h2>
+      {% if pricing.packs|selectattr("never_expires")|list|length == pricing.packs|length %}<p class="pd-sec__note">They never expire.</p>{% endif %}
+    </header>
+    <ul class="pd-packs" role="list">
+      {% for p in pricing.packs %}
+      <li class="pd-pack">
+        <span class="pd-pack__name">{{ p.name }}</span>
+        <span class="pd-pack__price">{{ p.price_label }}</span>
+        <span class="pd-pack__per">{{ p.per_minute }} a minute</span>
+      </li>
+      {% endfor %}
+    </ul>
   </div>
 </section>
 {% endif %}
+
+{% if plan_table %}
+<section class="pd-sec" data-track-section="pricing-plans" aria-labelledby="plans-title">
+  <div class="pd-frame">
+    <header class="pd-sec__head pd-sec__head--wide">
+      <h2 class="pd-h2" id="plans-title">Or get them every&nbsp;month.</h2>
+    </header>
+    <div class="pd-plans" data-hscroll>
+      <table class="pd-table">
+        <caption class="pd-visually-hidden">Plans side by side</caption>
+        <thead>
+          <tr>
+            <td class="pd-table__corner"></td>
+            {% for c in plan_table.cols %}
+            <th scope="col" class="pd-plan">
+              <span class="pd-plan__name">{{ c.name }}</span>
+              <span class="pd-plan__price">{{ c.price }}</span>
+              <span class="pd-plan__per">{{ c.per }}</span>
+              {% if c.year %}<span class="pd-plan__year">or {{ c.year }} a year</span>{% endif %}
+            </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for label, cells in plan_table.rows %}
+          <tr>
+            <th scope="row">{{ label }}</th>
+            {% for v in cells %}<td{% if v is sameas false %} class="pd-no"{% endif %}>{% if v is sameas false %}<span aria-hidden="true">&ndash;</span><span class="pd-visually-hidden">No</span>{% else %}{{ v }}{% endif %}</td>{% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% elif not pricing %}
+<section class="pd-sec" data-track-section="pricing-pending" aria-labelledby="pending-title">
+  <div class="pd-frame">
+    <h2 class="pd-h2" id="pending-title">Prices are announced at launch.</h2>
+  </div>
+</section>
+{% endif %}
+
+<section class="pd-sec" data-track-section="pricing-rules" aria-labelledby="rules-title">
+  <div class="pd-frame pd-sec__grid">
+    <header class="pd-sec__head">
+      <h2 class="pd-h2" id="rules-title">How minutes are&nbsp;counted.</h2>
+    </header>
+    <div class="pd-rules">
+      <ol class="pd-rules__list" role="list">
+        <li><span class="pd-n">01</span><p><strong>Rounded up.</strong> A job counts the full length of your video, to the next minute: 18:05 counts as 19.</p></li>
+        <li><span class="pd-n">02</span><p><strong>As many Shorts as you want, up to what the video holds.</strong> When together they run longer than a third of it, the job counts three times their length instead.</p></li>
+        <li><span class="pd-n">03</span><p><strong>Failed jobs are free.</strong> Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you cancel, costs nothing.</p></li>
+        <li><span class="pd-n">04</span><p><strong>Free once.</strong> Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first, once per person.</p></li>
+        <li><span class="pd-n">05</span><p><strong>Kept {{ retention_days }} days.</strong> Download the Shorts you want to keep.</p></li>
+      </ol>
+      <table class="pd-receipt">
+        <caption>Rounded up</caption>
+        <thead><tr><th scope="col">Video</th><th scope="col" class="pd-num">Length</th><th scope="col" class="pd-num">Minutes charged</th></tr></thead>
+        <tbody>
+          {% for row in credit_examples %}
+          <tr><th scope="row">{{ row.label }}</th><td class="pd-num">{{ row.length }}</td><td class="pd-num">{{ row.credits }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="pd-sec" data-track-section="pricing-included" aria-labelledby="included-title">
+  <div class="pd-frame pd-sec__grid">
+    <header class="pd-sec__head">
+      <h2 class="pd-h2" id="included-title">Every Short comes with all of&nbsp;it.</h2>
+    </header>
+    <ul class="pd-included" role="list">
+      <li>Cuts on the sentence, never mid-sentence</li>
+      <li>Word-by-word captions in English; a hook and summary lines on Hindi clips</li>
+      <li>Framing that stays on whoever is speaking</li>
+      <li>A hook title for the opening seconds</li>
+      <li>Stock B-roll where the speaker names something we can show (often none)</li>
+      <li>Sound effects, and music if you want it</li>
+      <li>Reaction memes: yours, ours, or none</li>
+      <li>Your logo on every Short</li>
+      <li>MP4, thumbnail, title, description and hashtags, editable before you download</li>
+      <li>Suggested times to post</li>
+    </ul>
+  </div>
+</section>
+
+<section class="pd-sec pd-join" id="join" data-track-section="pricing-join" aria-labelledby="pricing-join-title">
+  <div class="pd-frame">
+    <h2 class="pd-join__title" id="pricing-join-title">{% if live %}Start free.{% else %}Join the waitlist.{% endif %}</h2>
+    <p class="pd-join__lede">Your first {{ free_shorts }} Shorts are free.</p>
+    {% if not live %}
+    <div class="pd-join__form">{{ waitlist_form("pricing", button="Join", theme="dark") }}</div>
+    <p class="pd-join__consent">By joining you agree to our <a href="{{ site_url }}/privacy" data-track="pricing-join-privacy">privacy policy</a>.</p>
+    {% elif google_only %}
+    <div class="pd-join__google">{{ google_button(google_start("/app"), "pricing-join-google") }}</div>
+    {% else %}
+    <p class="pd-join__go"><a class="pd-cta pd-cta--solid" href="/signup" data-track="pricing-join-signup">Start free</a></p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+
+{% block site_footer %}
+<footer class="pd-foot">
+  {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
+  <nav class="pd-frame pd-foot__legal" aria-label="Pricing and legal">
+    <a href="{{ site_url }}/pricing" data-track="d-footer-pricing" aria-current="page">Pricing</a>
+    <a href="{{ site_url }}/privacy" data-track="d-footer-privacy">Privacy</a>
+    <a href="{{ site_url }}/terms" data-track="d-footer-terms">Terms</a>
+    <a href="{{ site_url }}/refunds" data-track="d-footer-refunds">Refunds</a>
+    <a href="{{ site_url }}/cookies" data-track="d-footer-cookies">Cookies</a>
+    <span>&copy; {{ year }} {{ brand_name }}</span>
+  </nav>
+</footer>
 {% endblock %}
