@@ -100,11 +100,15 @@ def _as_rendered(image: np.ndarray) -> np.ndarray:
     if rgb is None:
         return np.zeros((1, 1, 3), dtype=np.uint8)
     height, width = rgb.shape[:2]
-    across, down = canvas.current().cutaway_shape(settings.clip_layout)
+    across, down = canvas.current().cutaway_shape(settings.clip_layout, _source_ratio())
     keep_width = max(1, min(width, height * across // down))
     keep_height = max(1, min(height, width * down // across))
     left, top = (width - keep_width) // 2, (height - keep_height) // 2
     return rgb[top:top + keep_height, left:left + keep_width]
+
+
+def _source_ratio() -> float:
+    return float(getattr(settings, "clip_source_ratio", 0.0) or 0.0)
 
 
 def _frame_word() -> str:
@@ -114,7 +118,7 @@ def _frame_word() -> str:
 
 def _tile() -> tuple[int, int, int]:
     """Tile width, height and columns for the shape a shot has on screen (canvas and layout)."""
-    across, down = canvas.current().cutaway_shape(settings.clip_layout)
+    across, down = canvas.current().cutaway_shape(settings.clip_layout, _source_ratio())
     if (across, down) == (16, 9):
         return (*_FRAMED_TILE, _FRAMED_COLUMNS)
     if (across, down) == (9, 16):

@@ -261,6 +261,7 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
         "clip_shared_cache_dir": str(Path(shared_cache_dir).expanduser().resolve()) if shared_cache_dir else "",
         # The edit, and the stock judged for it, are made on the first frame asked for; others re-render that edit.
         "clip_aspect": formats[0],
+        "clip_source_ratio": 0.0,  # set once the source is probed; restored with the rest
     }
     with _lock, _overrides(values), _meter() as meter:
         try:
@@ -354,6 +355,9 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
         warn("the logo file is not a readable image, so clips carry no logo")
         logo = ""
     chosen = moments[:count]
+    # Stock is judged in the shape the framed picture really has, which needs the source's own shape.
+    if info.width > 0 and info.height > 0:
+        settings.clip_source_ratio = round(info.width / info.height, 4)
     clips: list[dict] = []
     for number, moment in enumerate(chosen, 1):
         report("rendering", 0.4 + 0.55 * (number - 1) / len(chosen))

@@ -131,13 +131,20 @@ class Canvas:
 
     # ---- the shape a cutaway has on screen ----------------------------------------------------------
 
-    def cutaway_shape(self, layout: str) -> tuple[int, int]:
-        """(across, down) of a stock shot as it plays: the framed picture is a wide source's shape (about 16:9),
-        a full canvas is the canvas's own shape."""
-        if layout == "framed":
+    def cutaway_shape(self, layout: str, source_ratio: float = 0.0) -> tuple[int, int]:
+        """(across, down) of a stock shot as it plays: a full canvas is the canvas's own shape; the framed picture is
+        the source's, which without ``source_ratio`` is taken to be a wide source (about 16:9). Framed, a source
+        shaped like the canvas fills it, and one much taller sits between side bands in its own shape."""
+        own = tuple(int(part) for part in self.aspect.split(":"))
+        if layout != "framed":
+            return own
+        if not source_ratio or source_ratio <= 0:
             return (16, 9)
-        across, down = (int(part) for part in self.aspect.split(":"))
-        return across, down
+        if source_ratio > self.ratio + 0.03:
+            return (16, 9) if source_ratio >= 1.5 else (round(source_ratio * 100), 100)
+        if source_ratio < self.ratio - 0.03 and self.height * source_ratio < self.width * PILLARBOX_BELOW:
+            return (9, 16) if abs(source_ratio - 0.5625) < 0.03 else (round(source_ratio * 100), 100)
+        return own
 
 
 CANVASES = {
@@ -156,14 +163,18 @@ def normalise(aspect: object) -> Optional[str]:
 
 
 def aspects(raw: object) -> tuple[str, ...]:
-    """A caller's aspect choice (one value or several) as a tuple of known aspects, first one first, no repeats.
-    Unknown values are dropped; nothing known means 9:16."""
+    """A caller's aspect choice (one value or several) as a tuple of known aspects without repeats, in the order
+    given except that 9:16, when asked for, comes first: the first is the clip itself, the one the editor opens and
+    the edit is made on, and the editor draws the 9:16 frame. Unknown values are dropped; nothing known means 9:16."""
     items: Iterable = [raw] if isinstance(raw, str) or raw is None else raw
     out: list[str] = []
     for item in items:
         known = normalise(item)
         if known and known not in out:
             out.append(known)
+    if DEFAULT_ASPECT in out:
+        out.remove(DEFAULT_ASPECT)
+        out.insert(0, DEFAULT_ASPECT)
     return tuple(out) or (DEFAULT_ASPECT,)
 
 
@@ -183,7 +194,8 @@ def stock_orientation(layout: Optional[str] = None) -> str:
     own 16:9 shape, and the judge sees that crop); a feed canvas asks for the shape it will show."""
     if current().shorts:
         return "portrait"
-    across, down = current().cutaway_shape(settings.clip_layout if layout is None else layout)
+    across, down = current().cutaway_shape(settings.clip_layout if layout is None else layout,
+                                           float(getattr(settings, "clip_source_ratio", 0.0) or 0.0))
     if across > down:
         return "landscape"
     return "portrait" if across < down else "square"

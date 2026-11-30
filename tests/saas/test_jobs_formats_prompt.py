@@ -43,7 +43,8 @@ def test_options_take_one_frame_or_several_and_a_plain_prompt():
 
     assert parse_options({}).aspect == ["9:16"] and parse_options({}).prompt is None
     assert parse_options({"aspect": "1:1"}).aspect == ["1:1"]
-    assert parse_options({"aspect": ["16:9", "9:16", "16:9"]}).aspect == ["16:9", "9:16"]
+    assert parse_options({"aspect": ["16:9", "1:1", "16:9"]}).aspect == ["16:9", "1:1"]
+    assert parse_options({"aspect": ["16:9", "9:16"]}).aspect == ["9:16", "16:9"]  # 9:16 is the clip itself
     assert parse_options({"prompt": "  the part\nabout pricing \x00"}).prompt == "the part about pricing"
     assert parse_options({"prompt": "   "}).prompt is None
 
@@ -123,12 +124,16 @@ def test_discarding_a_clip_discards_every_frame_of_it_and_one_frame_alone_leaves
 def test_only_9_16_clips_open_in_the_editor(client, core, saas_db, sources):
     make_user(saas_db, "edfmt@example.com", plan="pro", credits=20)
     h = login(client, "edfmt@example.com")
-    job = _create(client, h, clips=1, aspect=["1:1", "9:16"])
+    job = _create(client, h, clips=1, aspect=["1:1", "16:9"])
     _run()
     clip = client.get(f"/api/jobs/{job['id']}").json()["clips"][0]
     assert clip["aspect"] == "1:1"
     r = client.get(f"/api/clips/{clip['id']}/edit")
     assert r.status_code == 409 and r.json()["error"] == "not_editable" and "9:16" in r.json()["message"]
+    both = _create(client, h, clips=1, aspect=["1:1", "9:16"])
+    _run()
+    clip = client.get(f"/api/jobs/{both['id']}").json()["clips"][0]
+    assert clip["aspect"] == "9:16" and client.get(f"/api/clips/{clip['id']}/edit").status_code == 200
 
 
 # ---------------------------------------------------------------- prompt search

@@ -85,6 +85,7 @@ def add_missing_columns(bind: Engine) -> list[str]:
     the column's own index. Dropping or retyping a column is not handled.
     """
     from sqlalchemy import Index, inspect, text
+    from sqlalchemy.exc import DBAPIError
 
     added: list[str] = []
     existing = set(inspect(bind).get_table_names())
@@ -96,8 +97,15 @@ def add_missing_columns(bind: Engine) -> list[str]:
             if column.name in have:
                 continue
             ddl = column.type.compile(dialect=bind.dialect)
+            try:
+                with bind.begin() as conn:
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl}'))
+            except DBAPIError:
+                # Another process starting at the same time (the server and a worker) added it first.
+                if column.name in {c["name"] for c in inspect(bind).get_columns(table.name)}:
+                    continue
+                raise
             with bind.begin() as conn:
-                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl}'))
                 default = column.default
                 if default is not None and getattr(default, "is_scalar", False):
                     # Only this column: a Core update would also run other columns' onupdate (updated_at).

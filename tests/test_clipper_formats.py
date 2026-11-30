@@ -39,7 +39,8 @@ def frame(monkeypatch):
 
 def test_aspect_choices_are_normalised_in_order_without_repeats():
     assert canvas.aspects("1x1") == ("1:1",)
-    assert canvas.aspects(["16:9", "9:16", "16:9", "bogus"]) == ("16:9", "9:16")
+    assert canvas.aspects(["16:9", "1:1", "16:9", "bogus"]) == ("16:9", "1:1")
+    assert canvas.aspects(["16:9", "9:16"]) == ("9:16", "16:9")  # the Shorts frame, when asked for, is the clip
     assert canvas.aspects(None) == ("9:16",) and canvas.aspects([]) == ("9:16",)
     assert [(c.width, c.height) for c in canvas.CANVASES.values()] == [(1080, 1920), (1080, 1080), (1080, 1350),
                                                                         (1920, 1080)]
@@ -191,15 +192,42 @@ def test_each_clip_is_edited_once_and_rendered_again_in_every_other_format(monke
 
     monkeypatch.setattr(standalone, "produce_clip", produce_clip)
     monkeypatch.setattr(standalone, "render_edit", render_edit)
-    result = standalone.clip_to_directory("x", tmp_path / "job", count=2, aspects=["1:1", "9:16", "16:9", "1:1"])
-    assert produced_on == ["1:1", "1:1"] and len(calls["produce"]) == 2
-    assert [a for a, _ in rendered] == ["9:16", "16:9", "9:16", "16:9"]
+    result = standalone.clip_to_directory("x", tmp_path / "job", count=2, aspects=["4:5", "1:1", "16:9", "1:1"])
+    assert produced_on == ["4:5", "4:5"] and len(calls["produce"]) == 2
+    assert [a for a, _ in rendered] == ["1:1", "16:9", "1:1", "16:9"]
     clip = result["clips"][0]
-    assert clip["aspect"] == "1:1" and [r["aspect"] for r in clip["renditions"]] == ["9:16", "16:9"]
+    assert clip["aspect"] == "4:5" and [r["aspect"] for r in clip["renditions"]] == ["1:1", "16:9"]
     assert all(Path(r["path"]).is_file() and Path(r["path"]).parent == Path(clip["path"]).parent
                for r in clip["renditions"])
     assert len(calls["bundle"]) == 2  # only the first frame carries the editing bundle
     assert settings.clip_aspect == "9:16"  # restored after the run
+
+
+def test_the_shorts_frame_is_the_clip_whenever_it_is_asked_for(monkeypatch, tmp_path):
+    from tests.test_clipper_saas import _seam
+
+    calls = _seam(monkeypatch, tmp_path)
+    monkeypatch.setattr(standalone, "render_edit", lambda *a, **k: (_ for _ in ()).throw(standalone.MediaError("x")))
+    clip = standalone.clip_to_directory("x", tmp_path / "job", count=1, aspects=["1:1", "9:16"])["clips"][0]
+    assert clip["aspect"] == "9:16" and calls["bundle"]  # the one the editor opens carries the bundle
+
+
+def test_stock_is_judged_in_the_framed_pictures_real_shape(frame, monkeypatch):
+    frame("16:9")
+    monkeypatch.setattr(settings, "clip_source_ratio", 0.5625)   # a phone video between side bands
+    assert shots._tile() == (270, 480, 4) and canvas.stock_orientation() == "portrait"
+    monkeypatch.setattr(settings, "clip_source_ratio", 1.7778)   # fills the 16:9 canvas
+    assert shots._tile() == (480, 270, 2) and canvas.stock_orientation() == "landscape"
+    frame("9:16")
+    monkeypatch.setattr(settings, "clip_source_ratio", 0.0)      # unknown: the old wide-source assumption
+    assert shots._tile() == (480, 270, 2)
+
+
+def test_a_hindi_line_ending_on_a_danda_is_a_finished_line():
+    words = [Word(w, i * 0.35, i * 0.35 + 0.3, 1.0) for i, w in enumerate(("yeh sach hai " * 20 + "dekho ।").split())]
+    result = scoring.clip_score(kind="speech", moment_score=85, judged=True, words=words, start=0, end=22,
+                                duration=22.0, signals=None)
+    assert result["parts"]["completeness"] == 85.0
 
 
 def test_a_format_that_fails_costs_only_itself(monkeypatch, tmp_path):

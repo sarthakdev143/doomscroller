@@ -9,7 +9,8 @@ mean. None of those means the same thing as another, so the shown score is compu
   the source. For footage without speech, only the second.
 - **pacing**: words per second in the finished cut (about 2.6-3.6 is a tight edit), or, without speech, how busy the
   clip is against the rest of the source.
-- **completeness**: whether the clip ends on a finished sentence and runs a Short's length (about 18-50 s).
+- **completeness**: whether the clip ends on a finished line (its last word closes a sentence) and runs a Short's
+  length (about 18-50 s). It does not judge whether the story pays off: that is the judge's ``story``.
 - **story**: the AI judge's own rating of the clip as a standalone short, when a judge picked it. Kept clips all
   rate 75 or more, so its range is stretched: 75 shows as 50, 90 as 80, 100 as 100.
 - **relevance**: how directly it answers the customer's request, when they made one.
@@ -37,7 +38,7 @@ _HOOK_WORDS = frozenset({"why", "how", "never", "always", "secret", "mistake", "
 _WEIGHTS = {"story": 0.35, "hook": 0.25, "completeness": 0.2, "pacing": 0.2}
 _RELEVANCE_SHARE = 0.3
 _UNJUDGED_CAP = 0.8
-_SENTENCE_END = (".", "?", "!")
+_SENTENCE_END = (".", "?", "!", "\u0964", "\u0965")  # Hindi ends a sentence on a danda
 _CLOSERS = "\"')]}”’"
 
 
@@ -139,7 +140,7 @@ _PHRASES = {
     "hook_visual": ("opens on action", "a slow open"),
     "pacing": ("tight pacing", "slack pacing"),
     "pacing_visual": ("keeps moving", "a quiet stretch"),
-    "completeness": ("ends on the payoff", "ends before the payoff"),
+    "completeness": ("ends on a finished line", "ends mid-thought"),
     "story": ("stands on its own", "a thin story"),
     "relevance": ("right on what you asked", "only near what you asked"),
 }

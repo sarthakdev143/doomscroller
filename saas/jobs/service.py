@@ -69,7 +69,9 @@ class JobOptions(BaseModel):
         items = [value] if isinstance(value, str) else value
         if not isinstance(items, (list, tuple)):
             raise ValueError('must be "9:16", "1:1", "4:5" or "16:9", or a list of them')
-        return list(dict.fromkeys(str(v).strip() for v in items))
+        listed = list(dict.fromkeys(str(v).strip() for v in items))
+        # 9:16, when asked for, is the clip itself (the one the editor opens), as app.clipper.canvas.aspects orders.
+        return sorted(listed, key=lambda a: a != "9:16")
 
 
 def parse_options(raw: Optional[dict]) -> JobOptions:
