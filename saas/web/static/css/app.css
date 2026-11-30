@@ -4832,19 +4832,54 @@ input[type="file"].visually-hidden:focus-visible + label {
   margin-top: 14px;
 }
 
-/* Webhook endpoints: the URL with its note and notice under it, actions wrapping, the delivery log as a row below */
-.table--hooks .t-name > span {
-  display: block;
+/* Webhook endpoints: one row each, the URL (wrapping anywhere) with its status, then its note, events and last
+   delivery, a notice when it is off, and its actions; the delivery log opens under them */
+.hooks {
+  margin: 48px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--hair);
+}
+
+.hook {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.hook > p {
+  margin: 0;
+}
+
+.hook__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 20px;
+}
+
+.hook__url {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.table--hooks .hook-note,
-.table--hooks .hook-notice {
-  margin-top: 4px;
+.hook__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  color: var(--ink-2);
 }
 
-.hook-actions {
-  justify-content: flex-end;
+.hook__meta > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hook__actions {
   gap: 4px 8px;
 }
 
@@ -4852,7 +4887,7 @@ input[type="file"].visually-hidden:focus-visible + label {
   display: grid;
   gap: 8px;
   margin: 0;
-  padding: 4px 0 8px;
+  padding: 4px 0 0;
   list-style: none;
 }
 
@@ -4861,20 +4896,6 @@ input[type="file"].visually-hidden:focus-visible + label {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 16px;
-}
-
-@media (max-width: 699px) {
-  .table--hooks tr {
-    grid-template-areas: "name name" "key key" "scopes scopes" "used used" "actions actions";
-  }
-
-  .table--hooks .t-actions {
-    text-align: left;
-  }
-
-  .hook-actions {
-    justify-content: flex-start;
-  }
 }
 
 /* ---- sign-in ------------------------------------------------------------------------------------------------ */

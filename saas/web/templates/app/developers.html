@@ -93,12 +93,7 @@
       </div>
     </div>
 
-    <div class="table-wrap keys-table">
-      <table class="table table--keys table--hooks">
-        <thead><tr><th scope="col">Endpoint</th><th scope="col">Events</th><th scope="col">Status</th><th scope="col">Last delivery</th><th scope="col" class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
-        <tbody data-hooks><tr><td colspan="5"><span class="skeleton skeleton--text"></span></td></tr></tbody>
-      </table>
-    </div>
+    <ul class="hooks" role="list" aria-label="Webhook endpoints" data-hooks><li class="hook"><span class="skeleton skeleton--text"></span></li></ul>
     <p class="hint dev-intro">Signed with HMAC-SHA256 and retried for about a day. <a href="{{ site_url }}/docs/api/#ct-api-webhooks-title" data-track="dev-hook-docs">Checking a signature</a></p>
     </div>
   </section>

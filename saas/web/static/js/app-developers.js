@@ -120,14 +120,15 @@ function deliveryRow(h, d, refresh) {
     resend);
 }
 
-function loadLog(h, row) {
-  const next = row.nextElementSibling;
-  if (next && next.dataset.hookLog === h.id) {
-    next.remove();
+function loadLog(h, item) {
+  const open = item.querySelector("[data-hook-log]");
+  if (open) {
+    open.remove();
     return;
   }
-  const list = el("ul", { class: "hook-log", role: "list" }, el("li", { class: "muted small", text: "Loading…" }));
-  row.after(el("tr", { "data-hook-log": h.id }, el("td", { colspan: "5" }, list)));
+  const list = el("ul", { class: "hook-log", role: "list", "aria-label": "Recent deliveries", "data-hook-log": "" },
+    el("li", { class: "muted small", text: "Loading…" }));
+  item.append(list);
   const refresh = async () => {
     try {
       const { deliveries } = await api(`/api/webhooks/${encodeURIComponent(h.id)}/deliveries?limit=20`);
@@ -168,11 +169,11 @@ async function loadHooks() {
         ? `${stopped.length} endpoints were turned off after failing again and again. Their events are waiting: fix them, send a test, then turn them back on.`
         : "";
     if (!endpoints.length) {
-      body.append(el("tr", {}, el("td", { colspan: "5", class: "muted", text: "No endpoints yet." })));
+      body.append(el("li", { class: "hook muted", text: "No endpoints yet." }));
       return;
     }
     endpoints.forEach((h) => {
-      const row = el("tr", {});
+      const item = el("li", { class: "hook" });
       const test = action("Send test", "dev-hook-test", async () => {
         const { delivery } = await api(`/api/webhooks/${encodeURIComponent(h.id)}/test`, { method: "POST", body: { type: "job.completed" } });
         window.alert(delivery.status === "succeeded"
@@ -184,7 +185,7 @@ async function loadHooks() {
         await api(`/api/webhooks/${encodeURIComponent(h.id)}`, { method: "PATCH", body: { enabled: !h.enabled } });
         loadHooks();
       });
-      const log = action("Log", "dev-hook-log", async () => loadLog(h, row));
+      const log = action("Log", "dev-hook-log", async () => loadLog(h, item));
       const rotate = action("Rotate secret", "dev-hook-rotate", async () => {
         if (!window.confirm("Make a new signing secret? The current one keeps working for 24 hours.")) return;
         const res = await api(`/api/webhooks/${encodeURIComponent(h.id)}/rotate`, { method: "POST", body: { expire_previous_after_hours: 24 } });
@@ -196,19 +197,19 @@ async function loadHooks() {
         await api(`/api/webhooks/${encodeURIComponent(h.id)}`, { method: "DELETE" });
         loadHooks();
       });
-      row.append(
-        el("td", { class: "t-name" }, el("span", { class: "mono small hook-url", text: h.url }),
-          h.description ? el("span", { class: "muted small hook-note", text: h.description }) : null,
-          h.notice ? el("span", { class: "error-text small hook-notice", text: h.notice }) : null),
-        el("td", { class: "mono small t-scopes", text: (h.events || []).join(" ") }),
-        el("td", { class: "t-key" }, hookStatus(h)),
-        el("td", { class: "t-used", "data-label": "Last delivery", text: lastDelivery(h) }),
-        el("td", { class: "actions t-actions" }, el("span", { class: "cluster hook-actions" }, test, log, toggle, rotate, remove)));
-      body.append(row);
+      item.append(
+        el("div", { class: "hook__head" }, el("span", { class: "mono hook__url", text: h.url }), hookStatus(h)),
+        el("p", { class: "hook__meta small" },
+          h.description ? el("span", { text: h.description }) : null,
+          el("span", { class: "mono", text: (h.events || []).join(" ") }),
+          el("span", { class: "muted", text: lastDelivery(h) })),
+        h.notice ? el("p", { class: "error-text small", text: h.notice }) : null,
+        el("div", { class: "cluster hook__actions" }, test, log, toggle, rotate, remove));
+      body.append(item);
     });
   } catch (err) {
     body.textContent = "";
-    body.append(el("tr", {}, el("td", { colspan: "5", class: "error-text", text: err.message })));
+    body.append(el("li", { class: "hook error-text", text: err.message }));
   }
 }
 
