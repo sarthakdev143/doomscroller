@@ -218,7 +218,8 @@ def main(ctx: Ctx) -> Scenario:
         other = [f for f in clip.get("formats") or [] if f["aspect"] != "9:16"]
         for f in other:
             oe = cust.get(f"/api/clips/{f['clip_id']}/edit")
-            sc.check(f"clip {f['clip_id']} ({f['aspect']}): only 9:16 opens in the editor", oe.status_code == 409,
+            # team/editor (2026-11-30): every format opens in the editor and re-renders from one edit.
+            sc.check(f"clip {f['clip_id']} ({f['aspect']}): opens in the editor", oe.status_code == 200,
                      oe.status_code)
     ids = [c["id"] for c in clips] + [f["clip_id"] for c in clips for f in c.get("formats") or []
                                       if f["clip_id"] != c["id"]]
