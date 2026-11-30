@@ -22,7 +22,6 @@ Engines (each only when its key is in the environment; keys are never printed):
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
 import re
@@ -87,12 +86,10 @@ def _utterances(cache: Path, count: int) -> list[dict]:
 
 
 def _pcm(data: bytes) -> np.ndarray:
-    with wave.open(io.BytesIO(data), "rb") as handle:
-        assert handle.getframerate() == RATE and handle.getsampwidth() == 2, "FLEURS is 16 kHz 16-bit"
-        pcm = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2")
-        if handle.getnchannels() > 1:
-            pcm = pcm.reshape(-1, handle.getnchannels())[:, 0]
-    return pcm
+    """16 kHz mono 16-bit samples of one FLEURS file (they ship as 32-bit float WAV, which ``wave`` cannot read)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"],
+                         input=data, capture_output=True, check=True).stdout
+    return np.frombuffer(raw, dtype="<i2")
 
 
 def _build(rows: list[dict], out: Path) -> tuple[Path, list[tuple[float, float]], float]:

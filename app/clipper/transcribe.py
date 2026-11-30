@@ -5,8 +5,9 @@ moment picker should never pay to transcribe the same file twice. It is tied to
 the file's contents, so a new video saved under an old name is not cut and
 captioned from the old words, and fetching a link again is not a new video.
 
-The first release only captions English. Anything else, like music or ambience
-that Deepgram hears a few stray words in, goes down the no-speech path instead.
+English is captioned from Deepgram (or Whisper) and Hindi from Sarvam (sarvam.py), word by word when
+Sarvam times each word. Anything else, like music or ambience that Deepgram hears a few stray words in,
+goes down the no-speech path instead.
 """
 from __future__ import annotations
 
