@@ -3016,11 +3016,11 @@ button.reel {
   display: grid;
 }
 
-/* the status gets one width on every row (wide enough for "Choosing moments"), so the costs end on one line and the
-   status dots stand in one column, however long each row's status is */
+/* the status gets one width on every row (Done, Failed, Canceled, Rendering: running jobs have a list of their own),
+   so the costs end on one line and the status dots stand in one column */
 .job {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto minmax(8.5rem, auto);
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(6rem, auto);
   align-items: center;
   gap: 8px 28px;
   padding: 16px 0;

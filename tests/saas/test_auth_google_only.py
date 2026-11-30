@@ -568,9 +568,9 @@ def test_google_failures_and_an_unconfigured_server_are_never_dead_ends(client, 
     monkeypatch.setattr(google, "exchange_code", refuse)
     r = client.get(f"/auth/google/callback?state={state}&code=a", follow_redirects=False)
     assert r.headers["location"] == "/login?error=google_failed"
-    page = _error_page(client, r.headers["location"], "Google sign-in didn’t finish.")
+    page = _error_page(client, r.headers["location"], "Signing in with Google didn’t finish.")
     assert any(h.startswith("/auth/google/start") for h in page.hrefs)
-    _error_page(client, "/login?error=something_new", "Google sign-in didn’t finish.")  # unknown codes too
+    _error_page(client, "/login?error=something_new", "Signing in with Google didn’t finish.")  # unknown codes too
     _error_page(client, "/login?error=invite_required", "Sign-ups are invite-only for now.")
 
     monkeypatch.setattr(gonly, "google_client_id", "")

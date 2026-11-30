@@ -40,8 +40,7 @@ _WAITLIST = {"href": "/#join", "label": "Join the waitlist", "track": "waitlist"
 AUTH_ERRORS: dict[str, dict] = {
     "google_cancelled": {
         "kicker": "Sign-in cancelled", "title": "You stopped at Google.",
-        "message": "You cancelled, or chose not to share your details, so nothing was shared and no account was "
-                   "changed. Whenever you’re ready, start again.",
+        "message": "You cancelled, or chose not to share your details. Start again whenever you’re ready.",
         "retry": "Try again", "links": [_HOME]},
     "google_blocked": {
         "kicker": "Not allowed", "title": "Google didn’t allow this sign-in.",
@@ -50,8 +49,7 @@ AUTH_ERRORS: dict[str, dict] = {
         "retry": "Choose another Google account", "links": [_HOME]},
     "oauth_state_mismatch": {
         "kicker": "Security check", "title": "Finish signing in where you started.",
-        "message": "This sign-in began in another browser or tab, so we stopped it to keep your account safe. "
-                   "Start again here and it will go through.",
+        "message": "This sign-in began in another browser or tab. Start again here and it will go through.",
         "detail": "If this keeps happening, your browser may be blocking cookies for this site. Sign-in needs one.",
         "retry": "Start again here", "links": [_HOME]},
     "oauth_state_expired": {
@@ -59,8 +57,8 @@ AUTH_ERRORS: dict[str, dict] = {
         "message": "A sign-in attempt lasts 10 minutes and works once. Start a fresh one: it takes a few seconds.",
         "retry": "Start again", "links": [_HOME]},
     "google_failed": {
-        "kicker": "Didn’t finish", "title": "Google sign-in didn’t finish.",
-        "message": "Something went wrong between us and Google. Nothing was changed on your account. Try again.",
+        "kicker": "Didn’t finish", "title": "Signing in with Google didn’t finish.",
+        "message": "Something went wrong between us and Google.",
         "retry": "Try again", "links": [_HOME, _support_link()]},
     "google_unreachable": {
         "kicker": "Connection", "title": "We couldn’t reach Google.",
@@ -73,8 +71,7 @@ AUTH_ERRORS: dict[str, dict] = {
         "retry": "", "links": [_HOME, _support_link()]},
     "rate_limited": {
         "kicker": "Slow down", "title": "Too many tries in a row.",
-        "message": "For your account’s safety we pause sign-in for a few minutes after many attempts. Wait a "
-                   "little, then start again.",
+        "message": "Sign-in pauses for a few minutes after many attempts. Wait a little, then start again.",
         "retry": "Start again", "links": [_HOME]},
     "oauth_unverified_email": {
         "kicker": "Email not verified", "title": "Google hasn’t verified that email yet.",
