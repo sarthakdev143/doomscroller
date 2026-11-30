@@ -110,7 +110,7 @@
       <li id="src-{{ s.tag|lower }}"><span class="ct-sources__tag">{{ s.tag }}</span> <a href="{{ s.url }}" rel="nofollow" data-track="alt-source-{{ s.tag|lower }}">{{ s.who }}</a> <span class="ct-sources__kind">{{ s.kind }}, checked {{ ours.memo_date }}</span></li>
       {%- endfor %}
     </ol>
-    <p class="ct-note">Dollar prices are shown in rupees at <span class="ct-their" data-src="FX1">$1 = ₹92.67</span>, the US Federal Reserve's rate for 20 November 2026 (<a href="https://fred.stlouisfed.org/series/DEXINUS" rel="nofollow" data-track="alt-source-fx1">FRED</a>). {{ brand_name }}'s prices are on the <a href="{{ site_url }}/pricing/" data-track="alt-sources-pricing">pricing page</a>.</p>
+    <p class="ct-note">{% if r.chart %}Dollar prices are shown in rupees at <span class="ct-their" data-src="FX1">$1 = ₹92.67</span>, the US Federal Reserve's rate for 20 November 2026 (<a href="https://fred.stlouisfed.org/series/DEXINUS" rel="nofollow" data-track="alt-source-fx1">FRED</a>). {% endif %}{{ brand_name }}'s prices are on the <a href="{{ site_url }}/pricing/" data-track="alt-sources-pricing">pricing page</a>.</p>
   </div>
 </section>
 

@@ -693,12 +693,16 @@ body.page-content {
   background: rgba(232, 53, 44, 0.1);
 }
 
+/* hairlines drawn by each card, so a short last row leaves no filled gap */
 .page-content .ct-more__list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   gap: 1px;
-  background: var(--d-hair);
-  border: 1px solid var(--d-hair);
+  padding: 1px;
+}
+
+.page-content .ct-more__list > li {
+  box-shadow: 0 0 0 1px var(--d-hair);
 }
 
 .page-content .ct-more__link {
