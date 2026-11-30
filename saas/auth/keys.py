@@ -25,8 +25,9 @@ from .errors import ApiError
 
 KEY_PREFIX = "dsk_live_"
 DEFAULT_SCOPES = ("jobs:read", "jobs:write", "clips:read", "clips:write", "billing:read")
-# Posting to a customer's social accounts (saas/publish) is opt-in: never in a key's default set.
-OPT_IN_SCOPES = ("publish:read", "publish:write")
+# Posting to a customer's social accounts (saas/publish) is opt-in: never in a key's default set. So are webhooks
+# (saas/webhooks): an endpoint receives every job's clip links, so a key may only add one when it was given the right.
+OPT_IN_SCOPES = ("publish:read", "publish:write", "webhooks:read", "webhooks:write")
 ALL_SCOPES = DEFAULT_SCOPES + OPT_IN_SCOPES
 MAX_KEYS_PER_USER = 10
 _ALPHABET = string.ascii_letters + string.digits

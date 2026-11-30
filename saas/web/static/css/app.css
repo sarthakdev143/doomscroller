@@ -4832,6 +4832,51 @@ input[type="file"].visually-hidden:focus-visible + label {
   margin-top: 14px;
 }
 
+/* Webhook endpoints: the URL with its note and notice under it, actions wrapping, the delivery log as a row below */
+.table--hooks .t-name > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.table--hooks .hook-note,
+.table--hooks .hook-notice {
+  margin-top: 4px;
+}
+
+.hook-actions {
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+
+.hook-log {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 0 8px;
+  list-style: none;
+}
+
+.hook-log__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+@media (max-width: 699px) {
+  .table--hooks tr {
+    grid-template-areas: "name name" "key key" "scopes scopes" "used used" "actions actions";
+  }
+
+  .table--hooks .t-actions {
+    text-align: left;
+  }
+
+  .hook-actions {
+    justify-content: flex-start;
+  }
+}
+
 /* ---- sign-in ------------------------------------------------------------------------------------------------ */
 
 /* Landing D's film, its camera swaying slowly along the strip of tiles (a muted loop app-film.js lays over the still

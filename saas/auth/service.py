@@ -501,6 +501,9 @@ def delete_account(db: Session, user: User) -> None:
 
     # First, before this transaction writes anything: it calls each platform's revoke endpoint over the network.
     publish_service.forget_user(db, user.id)  # revoke and wipe social tokens, cancel waiting posts
+    from ..webhooks import service as webhook_service
+
+    webhook_service.forget_user(db, user.id)  # endpoints, their sealed secrets, events and deliveries
     job_service.purge_user_content(db, user)
     sess_mod.revoke_all(db, user.id, reason="account_deleted")
     db.execute(update(ApiKey).where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).values(revoked_at=now))

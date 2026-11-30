@@ -207,6 +207,13 @@ def main() -> int:
         threading.Thread(target=publish_runner.run_forever, args=(pool.stop,), daemon=True,
                          name="saas-publish").start()
         print("[saas] posting runner on (social publishing)", flush=True)
+    from saas.webhooks import dispatcher as webhook_dispatcher
+
+    if not args.no_web and webhook_dispatcher.configured():
+        # Outgoing webhooks (docs/saas/CONTRACT.md, "Webhooks"): job events to customers' endpoints, signed, retried.
+        threading.Thread(target=webhook_dispatcher.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-webhooks").start()
+        print("[saas] webhooks: delivering job events to customer endpoints", flush=True)
     from saas.waitlist import edge_sync
 
     if not args.no_web and edge_sync.configured():
