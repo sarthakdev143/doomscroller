@@ -10,7 +10,7 @@ Prices:
 
 Questions:
 - Whose videos can I clip? Your own, or ones you have the rights to edit and publish.
-- Which links work? Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file, up to 95 MB.
+- Which links work? Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file: up to 500 MB free, 2 GB on paid plans.
 - How many Shorts do I get? As many as you want, up to what the video holds. You pay the video’s minutes, or three times the Shorts’ minutes if that is more.
 - How long does a job take? About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab.
 - Which languages are captioned? English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions.

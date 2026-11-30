@@ -51,6 +51,7 @@
 "static/js/c/sound.js",
 "static/js/c/story.js",
 "static/js/c/textures.js",
+"static/js/chunked-upload.js",
 "static/js/consent.js",
 "static/js/d/film-worker.js",
 "static/js/d/film.js",
