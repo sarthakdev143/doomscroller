@@ -158,6 +158,27 @@ def _sentences(words: Sequence[Word], punctuated: Optional[bool] = None) -> list
         return []
 
 
+PREVIEW_HEIGHT = 720
+PREVIEW_GOP = 15
+
+
+def preview_proxy(excerpt: Path, assets: Path) -> Optional[Path]:
+    """A light copy of the excerpt for the editor's preview (``<clip>_assets/preview.mp4``), or None when it could not
+    be made: the excerpt is near-lossless at the source's size, which a phone should not download twice to scrub."""
+    target = assets / "preview.mp4"
+    try:
+        assets.mkdir(parents=True, exist_ok=True)
+        with metering.timed("render", stage="excerpt", output_seconds=0.0):
+            run_ffmpeg(["-i", str(excerpt), "-map", "0:v:0", "-map", "0:a:0?",
+                        "-vf", f"scale=-2:'min({PREVIEW_HEIGHT},ih)'", "-c:v", "libx264", "-preset", "veryfast",
+                        "-crf", "28", "-g", str(PREVIEW_GOP), "-keyint_min", str(PREVIEW_GOP), "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(target)])
+    except MediaError as exc:
+        log.warning("editor: no preview copy of %s: %s", excerpt.name, exc)
+        return None
+    return target if target.is_file() else None
+
+
 def context_bounds(words: Sequence[Word], first: float, last: float) -> tuple[float, float]:
     """Where the excerpt's words should reach so a cut of [first, last] can take in whole sentences around it: up to
     :data:`CONTEXT_SENTENCES` that start before the cut (one the cut begins inside counts, so the clip can take back
@@ -206,6 +227,7 @@ def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: ob
         run_ffmpeg(["-ss", f"{lo}", "-i", str(src_path), "-t", f"{hi - lo:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(excerpt)])
+    preview = preview_proxy(excerpt, base / f"{stem}_assets")
 
     def inside(t: float) -> bool:
         return cut[0][0] - 1e-6 <= t <= cut[-1][1] + 1e-6
@@ -298,6 +320,9 @@ def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: ob
         "version": MANIFEST_VERSION,
         "clip": clip_path.name,
         "excerpt": excerpt.name,
+        # What the editor's page previews from: the excerpt at most 720 high, a keyframe every half second (a cut is a
+        # seek, and a seek lands on a keyframe), light enough for a phone. None: the page uses the excerpt itself.
+        "preview": _rel(preview, base) if preview else None,
         "excerpt_offset_s": lo,
         "duration_s": round(plan.duration, 3),
         "moment": {"start": start - lo, "end": end - lo, "title": moment.title, "hook": moment.hook,

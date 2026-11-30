@@ -37,6 +37,7 @@ SCRIPT = [
 CUT = (2, 13)  # the sentences the clip plays
 DROPPED = {"Um,"}  # what the clip's own edit removed (a filler): shown as cut, and the customer can take it back
 GAP, LEAD, TAIL, FPS = 0.12, 0.06, 0.10, 30
+SPEED = 1.12  # settings.clip_speed: clips play a touch fast, and the preview must too
 
 
 def _grid(t: float) -> float:
@@ -82,14 +83,15 @@ def edit_segments(ws: list[dict], kept: list[int]) -> list[list[float]]:
 
 
 def _output(segments: list[list[float]], t: float) -> float:
+    """timeline.output_time at the clip's speed: seconds into the clip."""
     elapsed = 0.0
     for a, b in segments:
         if t < a:
-            return elapsed
+            return elapsed / SPEED
         if t <= b:
-            return elapsed + t - a
+            return (elapsed + t - a) / SPEED
         elapsed += b - a
-    return elapsed
+    return elapsed / SPEED
 
 
 def _ffmpeg(*args: str) -> bool:
@@ -150,13 +152,13 @@ def rewrite_bundle(clip: dict, short: Path, poster: Path, hook: str) -> None:
     meme = assets / "meme_0.jpg"
     shutil.copyfile(poster, meme)
     m.update({
-        "duration_s": round(cut_s + 0.45, 3),
+        "duration_s": round(cut_s / SPEED + 0.45, 3),
         "excerpt_offset_s": 39,
         "moment": {"start": segments[0][0], "end": segments[-1][1], "title": clip["title"], "hook": hook,
                    "kind": "speech", "sound": ""},
         "words": ws, "sentences": sentences, "timed": True, "edit_gap_s": GAP, "caption_words": "edit",
         "signals": {"duration": 35.7}, "language": "en", "layout": "framed", "burned_in": False,
-        "edit": {"segments": segments, "speed": 1.0, "words": edit_words, "beats": [], "memes": [], "cutaways": []},
+        "edit": {"segments": segments, "speed": SPEED, "words": edit_words, "beats": [], "memes": [], "cutaways": []},
         "captions": captions,
         "beats": [{"start_s": round(_output(segments, stat_word["start"]), 3), "style": "stat", "text": "10,000"}],
         "memes": [{"id": "giphy-victory", "start_s": round(_output(segments, 24.8), 3), "duration_s": 1.5,

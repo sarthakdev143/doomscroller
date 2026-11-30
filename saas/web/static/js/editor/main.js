@@ -382,7 +382,9 @@ function quotaText() {
 
 function renderLabel(dirty) {
   if (rendering) return "Rendering…";
-  if (!dirty && behind().length) return `Render ${behind().map((f) => f.aspect).join(", ")} again`;
+  if (!dirty && behind().length) {
+    return `Render ${behind().map((f) => f.aspect).join(", ")}${behind().some((f) => f.failed) ? " again" : ""}`;
+  }
   return formats.length > 1 ? `Render ${formats.length} formats` : "Render changes";
 }
 
@@ -407,7 +409,9 @@ function chrome() {
           : dirty
             ? "Unsaved changes: render to apply them"
             : behind().length
-              ? `${behind().map((f) => f.aspect).join(", ")} didn’t render`
+              ? behind().some((f) => f.failed)
+                ? `${behind().map((f) => f.aspect).join(", ")} didn’t render`
+                : `${behind().map((f) => f.aspect).join(", ")} ${behind().length > 1 ? "are" : "is"} from an earlier edit`
               : versions.length > 1 ? "All changes rendered" : "No changes yet";
   ui.quota.textContent = quotaText();
 
@@ -756,6 +760,15 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 // Exposed for the page's own checks (scripts/app_preview/capture.py drives the editor through it).
-root.editor = { get time() { return player.time; }, seek: (t) => player.seek(t), toCut, get model() { return model; } };
+root.editor = {
+  get time() { return player.time; },
+  get source() { return player.screen.currentTime; },
+  get rate() { return player.screen.playbackRate; },
+  get model() { return model; },
+  seek: (t) => player.seek(t),
+  play: () => player.play(),
+  pause: () => player.pause(),
+  toCut,
+};
 
 load();

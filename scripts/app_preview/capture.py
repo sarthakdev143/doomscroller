@@ -79,6 +79,32 @@ EDITOR_CUT = "async () => {" + _EDITOR_READY + """
   if (document.querySelectorAll('.ed-tok[data-sel]').length < next.length) press(next[next.length - 1], { shiftKey: true });
   await seek(9.8);
 }"""
+# Plays across a join the transcript edit made, at the clip's own speed, and fails the screen (an error in the report)
+# unless the preview really played and never showed a moment the cut removed: the two decoders, the jump over the cut
+# and the playback rate, in a real browser.
+_EDITOR_PLAY = """
+  const cut = sentence('cereal aisle');
+  const words = cut.querySelectorAll('.ed-tok');
+  press(words[0]);
+  if (document.querySelectorAll('.ed-tok[data-sel]').length < words.length) press(words[words.length - 1], { shiftKey: true });
+  document.querySelector('[data-script-cut]').click();
+  await sleep(400);
+  const m = ed.editor.model;
+  const after = m.words.find((w) => w.text === 'What');
+  await seek(Math.max(0, after.start_s - 1.4));
+  const t0 = ed.editor.time;
+  const seen = [];
+  await ed.editor.play();
+  for (let i = 0; i < 45; i += 1) { await sleep(100); seen.push(ed.editor.source); }
+  const t1 = ed.editor.time;
+  ed.editor.pause();
+  const outside = seen.filter((x) => !m.segments.some(([a, b]) => x >= a - 0.1 && x <= b + 0.1));
+  if (t1 - t0 < 2.5) throw new Error(`the preview did not play: ${t0.toFixed(2)} to ${t1.toFixed(2)}`);
+  if (outside.length) throw new Error(`the preview played what the cut removed: ${outside.slice(0, 3).map((x) => x.toFixed(2)).join(', ')}`);
+  if (Math.abs(ed.editor.rate - m.speed) > 0.001) throw new Error(`played at ${ed.editor.rate}, not the clip's ${m.speed}`);
+  ed.dataset.playCheck = 'ok';
+"""
+EDITOR_PLAY = "async () => {" + _EDITOR_READY + _EDITOR_PLAY + "}"
 EDITOR_STYLE = "async () => {" + _EDITOR_READY + """
   document.querySelector('#ed-tab-text').click();
   document.querySelector('input[name=ed-caption-style][value=karaoke]').click();
@@ -239,6 +265,8 @@ def screens(seed: dict) -> list[dict]:
          "eval": EDITOR_STYLE, "wait": "[data-ov-caps][data-style=karaoke]", "wait_ms": 1800},
         {"name": "app-editor-format", "path": f"/app/clips/{ed}/edit", "as": "main", "settle": False,
          "eval": EDITOR_FORMAT, "wait": "[data-player][data-aspect='16:9']", "wait_ms": 2000},
+        {"name": "app-editor-play", "path": f"/app/clips/{ed}/edit", "as": "main", "settle": False,
+         "eval": EDITOR_PLAY, "wait": "[data-editor][data-play-check=ok]", "wait_ms": 600},
         {"name": "app-billing", "path": "/app/billing", "as": "main"},
         {"name": "app-settings", "path": "/app/settings", "as": "main"},
         {"name": "app-settings-2fa", "path": "/app/settings", "as": "main", "click": "[data-mfa-start]",
@@ -405,6 +433,9 @@ def motion(seed: dict) -> list[dict]:
          "play": ["[data-preview]", '[data-track="new-opt-layout-fill"]', '[data-track="new-opt-layout-framed"]',
                   'label.switch:has([name="captions"])', '[data-track="new-opt-clips"]']},
         {"name": "app-clips", "path": "/app/clips", "as": "main", "ms": 7000, "hover": "[data-clips] .reel"},
+        # The editor playing a transcript edit across its join, captions and all.
+        {"name": "app-editor-play", "path": f"/app/clips/{seed.get('editor_clip') or seed['clips'][0]}/edit",
+         "as": "main", "ms": 2500, "eval": EDITOR_PLAY},
     ]
 
 
@@ -494,6 +525,8 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
                     if m.get("click"):
                         page.wait_for_timeout(1200)
                         page.locator(m["click"]).first.click(timeout=5000, no_wait_after=True)
+                    if m.get("eval"):
+                        page.evaluate(m["eval"])
                     if m.get("scroll") or (m.get("hover") and kind == "phone"):
                         page.wait_for_timeout(m["ms"] * 0.45)
                         page.mouse.wheel(0, int(opts["viewport"]["height"] * (m.get("scroll") or 0.6)))

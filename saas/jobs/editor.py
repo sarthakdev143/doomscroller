@@ -171,6 +171,16 @@ def _broll_file(manifest_path: Path, manifest: dict, n: int) -> Optional[Path]:
     return path if ok else None
 
 
+def _preview_file(manifest_path: Path, manifest: dict) -> Optional[Path]:
+    """The light copy of the excerpt the engine keeps for the preview (inside the clip's assets folder), or None."""
+    rel = manifest.get("preview")
+    if not isinstance(rel, str):
+        return None
+    path = (manifest_path.parent / rel).resolve()
+    ok = path.suffix.lower() == ".mp4" and storage.within(path, _assets_dir(manifest_path)) and path.is_file()
+    return path if ok else None
+
+
 def broll_view(clip: Clip, manifest_path: Path, manifest: dict) -> list[dict]:
     """The clip's stock cutaways for the preview: each one's excerpt moment (`at`, so it follows its words through a
     cut, as the engine places it), how long it plays and where its window is served."""
@@ -298,6 +308,19 @@ def transcript_view(manifest: dict) -> Optional[dict]:
     }
 
 
+def current_edit(db: Session, rows: list[Clip]) -> dict:
+    """The edit a clip's formats share: the spec of the format rendered most recently. Formats can part when one
+    render of a save fails; the newest render is what the customer last asked for, so the others catch up to it (and a
+    retry never takes a format back to an older edit)."""
+    when = {}
+    for row in rows:
+        made = (db.query(ClipVersion.created_at).filter(ClipVersion.clip_id == row.id,
+                                                        ClipVersion.version == int(row.version or 1)).scalar())
+        when[row.id] = made
+    newest = max(rows, key=lambda r: (when[r.id] is not None, when[r.id] or utcnow(), r is rows[0]))
+    return customer_spec(newest.spec)
+
+
 def _format_view(db: Session, row: Clip, spec: dict, opened: Clip) -> dict:
     active = _active_rerender(db, row.user_id, row)
     last = (db.query(Job.status, Job.error_message).filter(Job.kind == "rerender", Job.clip_id == row.id,
@@ -307,7 +330,7 @@ def _format_view(db: Session, row: Clip, spec: dict, opened: Clip) -> dict:
             "opened": row.id == opened.id, "video_url": f"/api/clips/{row.id}/video",
             "download_url": f"/api/clips/{row.id}/download", "thumbnail_url": f"/api/clips/{row.id}/thumbnail",
             "active_job_id": active.id if active else None,
-            # Rendered from the edit the first format has now; false after a render of this format failed.
+            # Rendered from the edit the formats share now (current_edit); `last_failed` says when a render failed.
             "in_step": customer_spec(row.spec) == spec,
             "last_failed": bool(last and last[0] == "failed" and not active),
             "cost": _next_cost(db, row)}
@@ -328,8 +351,8 @@ def edit_view(db: Session, user: User, clip: Clip) -> dict:
     # The engine copies the customer's own memes into the bundle too, so one id can come from both places.
     available += [{"id": a.meme_key, "title": a.original_name, "provider": "custom", "media_type": a.media_type,
                    "url": f"/api/brand/memes/{a.id}/file"} for a in brand_memes if a.meme_key not in seen]
-    # The edit is the first format's; every other format renders the same one.
-    spec = customer_spec(primary.spec)
+    # One edit for every format: the one rendered last (current_edit).
+    spec = current_edit(db, rows)
     in_clip = bool(manifest.get("logo"))
     logo_part = spec.get("logo") if isinstance(spec.get("logo"), dict) else {}
     showing = logo_part["enabled"] if isinstance(logo_part.get("enabled"), bool) else in_clip
@@ -515,9 +538,15 @@ def render_edit(clip_id: str, body: RenderIn, request: Request, user: User = Dep
 
 @router.get("/api/clips/{clip_id}/edit/source")
 def edit_source(clip_id: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    """The clean excerpt the clip (any format of it) was cut from: what the editor's preview plays."""
+    """The clean excerpt the clip (any format of it) was cut from: what the editor's preview plays. Its light copy when
+    the bundle has one (same timing, a keyframe every half second), else the excerpt itself."""
     primary = primary_of(db, service.get_clip(db, user.id, clip_id))
-    path = storage.resolve(primary.source_path)
+    try:
+        manifest_path, manifest = _bundle(primary)
+        light = _preview_file(manifest_path, manifest)
+    except ApiError:
+        light = None
+    path = light or storage.resolve(primary.source_path)
     if path is None or not path.is_file():
         raise ApiError(404, "not_found", "This clip's source excerpt is gone.")
     return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})

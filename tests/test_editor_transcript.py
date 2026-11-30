@@ -128,7 +128,7 @@ def _rerender(path, spec, tmp_path, monkeypatch, **kw):
 # ---------------------------------------------------------------- the bundle
 
 def test_the_excerpt_keeps_whole_sentences_either_side_of_the_cut(monkeypatch, tmp_path):
-    _, doc = _bundle(monkeypatch, tmp_path)
+    path, doc = _bundle(monkeypatch, tmp_path)
     texts = [w["text"] for w in doc["words"]]
     # Two whole sentences before (2 and 3, from 86 s) and after (9 and 10, to 112.4 s), plus the 2 s pad.
     assert doc["excerpt_offset_s"] == 84
@@ -139,6 +139,8 @@ def test_the_excerpt_keeps_whole_sentences_either_side_of_the_cut(monkeypatch, t
     first, last = _sentence(doc, 4)
     assert [first, last] in doc["sentences"]
     assert doc["edit_gap_s"] == GAP
+    # A light copy for the editor's preview, kept with the clip's assets (so it is deleted with them).
+    assert doc["preview"].endswith("_assets/preview.mp4") and (path.parent / doc["preview"]).is_file()
 
 
 def test_context_never_reaches_past_its_cap():

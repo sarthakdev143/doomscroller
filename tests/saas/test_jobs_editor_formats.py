@@ -221,3 +221,40 @@ def test_the_preview_gets_the_clips_cutaways_and_only_from_its_own_folder(client
     assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
     assert client.get(f"/api/clips/{square}/edit/broll/1").status_code == 404, "never outside the clip's folder"
     assert client.get(f"/api/clips/{square}/edit/broll/7").status_code == 404
+
+
+def test_when_the_first_format_fails_the_others_edit_is_the_one_shown_and_retried(client, core, saas_db, made):
+    from saas.jobs.engine import EngineError, MockEngine
+
+    clip, h, eng = made
+    first = clip["formats"][0]["clip_id"]
+    spec = {"hook": {"text": "Newer"}}
+    client.post(f"/api/clips/{first}/render", json={"spec": spec}, headers=h)
+    worker(MockEngine(rerender_fail_with=EngineError("render_failed", "ffmpeg said no"))).run_one()
+    w = worker(eng)
+    w.run_one()
+    w.run_one()
+    view = client.get(f"/api/clips/{first}/edit").json()
+    # The newest render is what was asked for last: the page edits from it, and only the first format is behind.
+    assert view["spec"] == spec
+    assert [(f["aspect"], f["in_step"], f["last_failed"]) for f in view["formats"]] == \
+        [("9:16", False, True), ("1:1", True, False), ("16:9", True, False)]
+
+
+def test_the_preview_plays_the_bundles_light_copy_when_it_has_one(client, core, saas_db, made):
+    import json
+
+    from saas.jobs import storage
+    from saas.models.jobs import Clip
+
+    clip, _h, _eng = made
+    first = clip["formats"][0]["clip_id"]
+    manifest = storage.resolve(saas_db.get(Clip, first).manifest_path)
+    assets = manifest.with_name(manifest.name.replace("_manifest.json", "_assets"))
+    light = b"\x00\x00\x00\x18ftypmp42" + b"light" * 40
+    (assets / "preview.mp4").write_bytes(light)
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**doc, "preview": f"{assets.name}/preview.mp4"}), encoding="utf-8")
+    assert client.get(f"/api/clips/{first}/edit/source").content == light
+    manifest.write_text(json.dumps({**doc, "preview": "../elsewhere.mp4"}), encoding="utf-8")
+    assert client.get(f"/api/clips/{first}/edit/source").content != light, "never a file outside the clip's folder"
