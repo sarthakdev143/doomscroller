@@ -2705,7 +2705,7 @@ curl -s https://doomscroller-app.pages.dev/api/v1/jobs/JOB_ID \
   -H "Authorization: Bearer dsk_live_YOUR_KEY"
 ```
 
-The job moves through queued, fetching, transcribing, selecting, rendering, and ends done, failed or canceled. When it is done, its clips are in the answer.
+The job moves through queued, fetching, transcribing, selecting, rendering, and ends done, failed or canceled. When it is done, its clips are in the answer. If our AI is at capacity, the job waits as queued with stage waiting_ai and a resumes_at time, then carries on by itself and is charged once.
 
 #### Download a Short
 
@@ -2735,6 +2735,10 @@ clips:read | Read clips, their links and their packages
 clips:write | Edit and delete clips
 
 billing:read | Read the balance
+
+webhooks:read | Read webhook endpoints and their delivery logs
+
+webhooks:write | Add, change, test and delete webhook endpoints. Opt-in: an endpoint receives every job's download links
 
 Reference
 
@@ -2822,6 +2826,186 @@ Status | Error | Means
 
 429 | too_many_active_jobs, daily_limit, rate limit | Too many at once; wait and try again
 
+Webhooks
+
+### Hear the moment a job is done.
+
+Skip the polling: register an https URL and every job that finishes, fails or is canceled is POSTed to it as a signed event, with its clips and their download links. Add endpoints in Settings, Developers, or with POST /webhooks and a key that has webhooks:write. Each endpoint gets its own signing secret, shown once, and up to 10 endpoints fit on an account.
+
+Event | Sent when | Default
+
+job.completed | A job finished: its clips are in the payload with signed download links. | yes
+
+job.failed | A job stopped without clips; its credits came back. | yes
+
+job.canceled | A job was canceled; its credits came back. | yes
+
+clip.ready | One clip is ready: each Short of a finished job, and each new version saved from the editor. | opt-in
+
+credits.low | Your balance dropped below the low-credit line. The line is 60 credits. | opt-in
+
+A job event's data.job is the job exactly as GET /jobs/{id} returns it; clip.ready carries data.clip; credits.low carries the balance.
+
+POST to your endpoint: job.completed
+
+```
+{
+  "id": "evt_3f9c2a7b1d8e4f60a1b2c3d4e5f60718",
+  "object": "event",
+  "type": "job.completed",
+  "api_version": "2026-11-30",
+  "created": 1764504000,
+  "created_at": "2026-11-30T12:00:00+00:00",
+  "test": false,
+  "data": {
+    "job": {
+      "id": "job_5a0c",
+      "kind": "clip",
+      "clip_id": null,
+      "status": "done",
+      "stage": "done",
+      "progress": 1.0,
+      "source": {
+        "kind": "url",
+        "url": "https://www.youtube.com/watch?v=VIDEO_ID",
+        "upload_id": null,
+        "title": "Sample video",
+        "duration_s": 1260.0,
+        "thumbnail": null
+      },
+      "options": {
+        "clips": 3
+      },
+      "credits_reserved": 21,
+      "credits_charged": 21,
+      "funding": "credits",
+      "charge_basis": "source",
+      "shorts_reserved": 0,
+      "shorts_charged": 0,
+      "watermark": false,
+      "via": "api",
+      "created_at": "2026-11-30T11:35:00+00:00",
+      "started_at": "2026-11-30T11:36:00+00:00",
+      "finished_at": "2026-11-30T12:00:00+00:00",
+      "cancel_requested": false,
+      "notes": [],
+      "error": null,
+      "clips": [
+        {
+          "id": "clp_8d1e",
+          "job_id": "job_5a0c",
+          "index": 0,
+          "title": "Sample Short 1",
+          "description": "A sample clip from a test event.",
+          "hashtags": [
+            "#shorts"
+          ],
+          "duration_s": 28.4,
+          "start_s": 61.2,
+          "end_s": 89.6,
+          "score": 82,
+          "score_reason": "Strong hook; steady pacing.",
+          "score_parts": {
+            "hook": 88,
+            "pacing": 80,
+            "completeness": 79,
+            "story": 81,
+            "relevance": null
+          },
+          "aspect": "9:16",
+          "primary_id": null,
+          "language": "en",
+          "size_bytes": 7340032,
+          "created_at": "2026-11-30T12:00:00+00:00",
+          "video_url": "https://<app-host>/files/clips/clp_8d1e/video?exp=1764507600&sig=...",
+          "download_url": "https://<app-host>/files/clips/clp_8d1e/download?exp=1764507600&sig=...",
+          "thumbnail_url": "https://<app-host>/files/clips/clp_8d1e/thumbnail?exp=1764507600&sig=...",
+          "links_expire_at": 1764507600,
+          "formats": [
+            {
+              "aspect": "9:16",
+              "clip_id": "clp_8d1e",
+              "video_url": "https://<app-host>/files/clips/clp_8d1e/video?exp=1764507600&sig=...",
+              "download_url": "https://<app-host>/files/clips/clp_8d1e/download?exp=1764507600&sig=...",
+              "thumbnail_url": "https://<app-host>/files/clips/clp_8d1e/thumbnail?exp=1764507600&sig=..."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+#### Check the signature
+
+Every request carries Webhook-Signature: t=1764504000,v1=5257a869e7.... t is when it was signed, in Unix seconds; v1 is the hex HMAC-SHA256 of t, a dot and the raw body, keyed with your whole secret (whsec_...). Check it over the raw bytes, before parsing the JSON, compare in constant time, and refuse a t more than 5 minutes from your clock. While a rotated secret overlaps the new one, the header carries a v1 for each.
+
+Python
+
+```
+import hashlib, hmac, time
+
+def verify(body: bytes, header: str, secret: str, tolerance: int = 300) -> bool:
+    """body: the raw request body, before any JSON parsing. header: Webhook-Signature."""
+    pairs = [part.split("=", 1) for part in header.split(",") if "=" in part]
+    stamps = [v for k, v in pairs if k == "t"]
+    signatures = [v for k, v in pairs if k == "v1"]
+    if not stamps or not stamps[0].isdigit() or not signatures:
+        return False
+    if abs(time.time() - int(stamps[0])) > tolerance:
+        return False  # too old (or from the future): a replay
+    signed = stamps[0].encode() + b"." + body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return any(hmac.compare_digest(expected, s) for s in signatures)
+```
+
+Node.js
+
+```
+import crypto from "node:crypto";
+
+// body: the raw request body as a Buffer, e.g. express.raw({ type: "application/json" }).
+export function verify(body, header, secret, tolerance = 300) {
+  const pairs = header.split(",").map((part) => part.split("="));
+  const t = pairs.find(([k]) => k === "t")?.[1];
+  const signatures = pairs.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!t || !/^\d+$/.test(t) || !signatures.length) return false;
+  if (Math.abs(Date.now() / 1000 - Number(t)) > tolerance) return false; // a replay
+  const expected = crypto.createHmac("sha256", secret).update(`${t}.`).update(body).digest();
+  return signatures.some((s) => {
+    const got = Buffer.from(s, "hex");
+    return got.length === expected.length && crypto.timingSafeEqual(got, expected);
+  });
+}
+```
+
+#### Delivery and retries
+
+Answer with any 2xx within 10 seconds, then do the work. Any other status, a timeout or a redirect (redirects are never followed) is tried again after 1 min, 5 min, 30 min, 1 h, 3 h, 6 h, 12 h: 8 attempts over about 22.6 hours. Delivery is at least once, so an event can arrive twice and out of order: its id, also sent as Idempotency-Key, never changes, so skip one you have handled. Download links are signed when each attempt is sent and expire at links_expire_at; GET /clips/{id}/links gives fresh ones.
+
+After 20 failed attempts in a row, over at least 6 hours, the endpoint is turned off and the app shows why. Its events wait up to 3 days and go out once it is back on. Endpoints live on the public internet: https, a host name rather than an IP address, port 443 or 1024 to 65535, never an address inside a private network.
+
+Request | Does | Scope
+
+GET /webhooks | Your endpoints, the event types and the delivery rules | webhooks:read
+
+POST /webhooks | Add an endpoint (url, events, description); answers its signing secret, once | webhooks:write
+
+GET /webhooks/{id} | One endpoint: its events, whether it is on, and how its last deliveries went | webhooks:read
+
+PATCH /webhooks/{id} | Change the url, events or description, or turn it on or off (enabled) | webhooks:write
+
+DELETE /webhooks/{id} | Delete an endpoint and its delivery log | webhooks:write
+
+POST /webhooks/{id}/rotate | A new signing secret, once; the old one keeps signing for up to 24 hours | webhooks:write
+
+POST /webhooks/{id}/test | Send a test event now (type) and answer how it went | webhooks:write
+
+GET /webhooks/{id}/deliveries | The delivery log: status, attempts, the answer, newest first | webhooks:read
+
+POST /webhooks/{id}/deliveries/{delivery_id}/resend | Send one delivery again, now | webhooks:write
+
 More
 
 ### Keep reading.
@@ -2855,6 +3039,10 @@ About 60 minutes. Ask GET /clips/{id}/links for fresh ones whenever you need the
 **Is there a rate limit?**
 
 60 requests a minute per key, shared with the MCP server.
+
+**Does the API have webhooks?**
+
+Yes. Register an https endpoint and each finished, failed or canceled job is POSTed to it, signed with HMAC-SHA256, with every clip's download links. A failed delivery is retried 8 times over about 22.6 hours.
 
 **Can an AI assistant use it?**
 
