@@ -5,3 +5,4 @@ foreign keys ("users.id"), never imports of another agent's model classes at mod
 """
 from . import core, billing, jobs, tracking, security, waitlist  # noqa: F401
 from . import publish  # noqa: F401  (social posting, saas/publish)
+from . import render  # noqa: F401  (remote rendering, saas/render)

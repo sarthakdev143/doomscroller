@@ -29,7 +29,7 @@ function facts(job) {
     box.append(el("div", {}, el("dt", { text: label }), el("dd", { text: value })));
   };
   add("Length", job.source.duration_s ? clock(job.source.duration_s) : "");
-  add("Clips asked", job.options?.clips);
+  add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
   if (job.funding === "free") {
     add(job.status === "done" ? "Free Shorts used" : "Free Shorts set aside", job.status === "done" ? job.shorts_charged : job.shorts_reserved);
   } else {

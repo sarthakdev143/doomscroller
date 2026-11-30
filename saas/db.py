@@ -5,6 +5,7 @@ portable: no SQLite-only types, timezone-aware UTC datetimes, JSON columns via s
 """
 from __future__ import annotations
 
+import logging
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -73,3 +74,21 @@ def init_db() -> None:
     from . import models  # noqa: F401  (registers every table on Base.metadata)
 
     Base.metadata.create_all(bind=engine)
+    _retire_catalog_features()
+
+
+def _retire_catalog_features() -> None:
+    """Plans seeded before a feature key was retired keep it (seeding never overwrites a row), so it is removed once
+    at startup, in a session of its own (saas.billing.catalog.RETIRED_FEATURES: the old Shorts-per-job cap). Nothing
+    reads or serves those keys either way; a failure here never stops the app starting."""
+    from .billing import catalog
+
+    db = SessionLocal()
+    try:
+        if catalog.retire_features(db):
+            db.commit()
+    except Exception:
+        db.rollback()
+        logging.getLogger("saas.db").exception("could not remove retired catalog features")
+    finally:
+        db.close()

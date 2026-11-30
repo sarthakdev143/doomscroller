@@ -9,7 +9,12 @@
   until SAAS_JOB_MAX_ATTEMPTS, then fail with their credits released.
 * Finishing goes through one guarded transition (`WHERE status IN running`), and the ledger allows
   one finalisation per job, so a recovered job and a late-finishing worker can't both charge.
+* Paying per Short (saas.jobs.budget): the engine asks a ClipGate before each Short, which tops the job's hold up
+  first; `_succeed` makes the hold cover the real charge (or keeps only the Shorts it pays for), then settles.
 * SIGINT/SIGTERM: stop claiming, finish (or cancel at the next stage boundary) the current job, exit.
+* SAAS_RENDER_BACKEND=gha (saas.render): after the claim the job is fetched here and handed to a GitHub Actions
+  runner, which finishes it through /_render/v1; this worker moves on. Hand-offs that fail come back here
+  (`run_fallback`), and a full backend holds new claims back (`may_claim`).
 """
 from __future__ import annotations
 
@@ -35,7 +40,7 @@ from ..db import SessionLocal
 from ..models.core import User
 from ..models.jobs import FINAL_STATUSES, RUNNING_STATUSES, Clip, ClipVersion, Job, Upload
 from ..auth.errors import ApiError
-from . import brand, editor, service, ssrf, storage
+from . import brand, budget, editor, service, ssrf, storage
 from .engine import Engine, EngineError, JobCanceled, get_engine
 
 log = logging.getLogger("saas.jobs.worker")
@@ -100,14 +105,17 @@ class Worker:
         self.stop = stop_event or threading.Event()
         self._last_maintenance = 0.0
         self._last_retention = 0.0
+        self._gates: dict[str, budget.ClipGate] = {}  # job id -> the gate its engine run asks before each Short
 
     # ---- queue ------------------------------------------------------------------------------------
 
-    def claim(self) -> Optional[str]:
+    def claim(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
         db: Session = self.sessions()
         try:
-            candidates = (db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
-                          .order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all())
+            q = db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
+            if kinds:
+                q = q.filter(Job.kind.in_(kinds))
+            candidates = q.order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all()
             now = utcnow()
             for (job_id,) in candidates:
                 res = db.execute(update(Job).where(Job.id == job_id, Job.status == "queued")
@@ -121,8 +129,8 @@ class Worker:
         finally:
             db.close()
 
-    def run_one(self) -> Optional[str]:
-        job_id = self.claim()
+    def run_one(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
+        job_id = self.claim(kinds)
         if job_id is not None:
             self.process(job_id)
         return job_id
@@ -146,7 +154,9 @@ class Worker:
         finally:
             db.close()
 
-    def process(self, job_id: str) -> None:
+    def process(self, job_id: str, *, local_only: bool = False, prepared: Optional[dict] = None) -> None:
+        """Run one claimed job. `local_only` (a remote hand-off that fell back) renders here, from `prepared`, the
+        source the hand-off already fetched, when it is still on disk."""
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
@@ -164,9 +174,20 @@ class Worker:
             out_dir.mkdir(parents=True, exist_ok=True)
             memes = service.recent_memes(db, job.user_id)
             options = dict(job.options or {})
+            if options.get("clips") != "auto" and job.source_duration_s:  # the length guard, whatever engine renders
+                options["clips"] = service.wanted_clips(options.get("clips", 3), job.source_duration_s)
             watermark = settings.brand_name if job.watermark else None
             logo_path, custom_memes = brand.engine_assets(db, job.user_id, options)
             started = time.monotonic()
+            gate = budget.ClipGate(self.sessions, job_id, source_s=float(job.source_duration_s or 0),
+                                   max_clip_seconds=int(options.get("max_clip_seconds", 60)),
+                                   free=job.funding == "free", started=started)
+            self._gates[job_id] = gate
+            # A render elsewhere can't ask the gate before each Short: it is sent at most what the balance pays for.
+            remote_options = dict(options)
+            can_pay = budget.affordable(db, job, int(options.get("max_clip_seconds", 60)))
+            if can_pay < service.wanted_clips(options.get("clips", 3), job.source_duration_s or 0):
+                remote_options["clips"] = can_pay
         except EngineError as exc:
             db.close()
             self._fail(job_id, exc.code, exc.message)
@@ -184,12 +205,24 @@ class Worker:
 
         hb_stop, hb = self._start_heartbeat(job_id, started)
         on_stage = self._stage_callback(job_id)
+        handed_off = False
 
         try:
-            result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
-                                     watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
-                                     logo_path=logo_path, custom_memes=custom_memes)
-            self._succeed(job_id, result, out_dir)
+            if not local_only:
+                from ..render import dispatcher as render_dispatcher
+
+                offered = render_dispatcher.offer(self, job_id, source=source, options=remote_options,
+                                                  watermark_text=watermark,
+                                                  recent_memes=memes, logo_path=logo_path, custom_memes=custom_memes,
+                                                  work_dir=jdir / "work", on_stage=on_stage)
+                handed_off, prepared = offered.dispatched, offered.prepared or prepared
+            if not handed_off:  # a runner owns it otherwise, and finishes it through /_render/v1
+                result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
+                                         watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
+                                         logo_path=logo_path, custom_memes=custom_memes,
+                                         allow_clip=gate,
+                                         **({"prepared": prepared} if prepared else {}))
+                self._succeed(job_id, result, out_dir)
         except JobCanceled:
             self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
         except EngineError as exc:
@@ -198,9 +231,11 @@ class Worker:
             log.exception("job %s crashed", job_id)
             self._fail(job_id, "engine_crashed", "Something went wrong while making your clips.")
         finally:
+            self._gates.pop(job_id, None)
             hb_stop.set()
             hb.join(timeout=5)
-            self._release_inputs(job_id)
+            if not handed_off:  # the runner is still downloading the fetched source
+                self._release_inputs(job_id)
 
     def _start_heartbeat(self, job_id: str, started: float) -> tuple[threading.Event, threading.Thread]:
         stop = threading.Event()
@@ -420,18 +455,35 @@ class Worker:
                 actual_s = float(src.get("duration_s") or 0)
             except (TypeError, ValueError):
                 actual_s = 0.0
-            # max(ceil(source minutes), 3 x ceil(finished minutes)), measured, never above the reservation.
-            finished_s = sum(float(r.duration_s or 0) for r in rows)
-            charge, basis = service.charge_for(actual_s if actual_s > 0 else job.source_duration_s, finished_s)
-            charge = min(job.credits_reserved, charge)
-            shorts = min(len(rows), job.shorts_reserved) if job.funding == "free" else 0
+            # max(ceil(source minutes), 3 x ceil(finished minutes)), measured. The hold must cover it: topped up as
+            # far as the balance goes, else only the Shorts it pays for are kept (saas.jobs.budget.fit).
+            free = job.funding == "free"
+            made = len(rows)
+            kept, charge, basis = budget.fit(db, job_id, [float(r.duration_s or 0) for r in rows],
+                                             actual_s if actual_s > 0 else job.source_duration_s, free=free)
+            rows, dropped = rows[:kept], rows[kept:]
+            shorts = len(rows) if free else 0
+            gate = self._gates.get(job_id)
+            stopped = gate.stopped if gate is not None else None
+            if dropped:
+                stopped = "free" if free else "balance"
+            try:
+                found = max(int(result.get("moments_found") or made), made)
+            except (TypeError, ValueError):
+                found = made
+            asked = (job.options or {}).get("clips", made)
+            if (stopped is None and found > len(rows) and (asked == "auto" or len(rows) < service.wanted_clips(
+                    asked, job.source_duration_s or 0))
+                    and budget.affordable(db, job, int((job.options or {}).get("max_clip_seconds", 60))) <= len(rows)):
+                stopped = "free" if free else "balance"  # e.g. a render elsewhere was sent only what the balance paid
             notes = list(dict.fromkeys(customer_note(w)[:300] for w in (result.get("warnings") or []) if w))[:10]
-            asked = int((job.options or {}).get("clips", len(rows)))
-            if len(rows) < asked:
-                notes.insert(0, f"Only {len(rows)} of the {asked} clips you asked for met our quality bar in this video.")
+            lead = budget.shortfall_note(asked=asked, found=found, made=len(rows), stopped=stopped)
+            if lead:
+                notes.insert(0, lead)
             now = utcnow()
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
                              .values(status="done", stage="done", progress=1.0, finished_at=now, credits_charged=charge,
+                                     credits_reserved=ledger.held(db, job_id)["minutes"],
                                      charge_basis=basis, shorts_charged=shorts, notes=notes,
                                      meter=_safe_meter(result.get("meter")),
                                      source_title=(str(src.get("title"))[:300] if src.get("title") else job.source_title)))
@@ -455,6 +507,13 @@ class Worker:
             return
         finally:
             db.close()
+        for r in dropped:  # made, but not paid for: their files go now (no row will ever point at them)
+            video = storage.resolve(r.path)
+            for rel in (r.path, r.thumbnail_path, r.manifest_path, r.source_path):
+                if rel:
+                    storage.remove_file(rel)
+            if video is not None:
+                storage.remove_tree(video.with_name(f"{video.stem}_assets"))
 
     def _finish_without_clips(self, job_id: str, status: str, code: str, message: str,
                               meter: Optional[dict] = None) -> None:
@@ -547,10 +606,18 @@ class Worker:
                 db.close()
 
     def run_forever(self) -> None:
+        from ..render import dispatcher as render_dispatcher
+
         log.info("worker %s started (engine=%s)", self.worker_id, getattr(self.engine, "name", "?"))
         while not self.stop.is_set():
             try:
                 self.maintenance()
+                if render_dispatcher.run_fallback(self):
+                    continue
+                if not render_dispatcher.may_claim(self):  # the remote backend is full: clip jobs wait in the queue,
+                    if self.run_one(kinds=("rerender",)) is None:  # editor re-renders (always local) do not
+                        self.stop.wait(settings.worker_poll_s)
+                    continue
                 if self.run_one() is None:
                     self.stop.wait(settings.worker_poll_s)
             except Exception:

@@ -16,8 +16,8 @@ responses) and authenticates with the same API keys as the REST API.
 | tool | what it does | scope |
 |---|---|---|
 | `get_balance` | credits left (1 credit = 1 minute of source video) and plan | `billing:read` |
-| `estimate_video(url)` | title, duration, credit cost, or `ok:false` + reason; free | `jobs:read` |
-| `create_clips(url, clips=3, language, layout, captions, caption_style, broll, memes, sfx, music, max_clip_seconds)` | starts a job, reserves credits | `jobs:write` |
+| `estimate_video(url, clips=3, max_clip_seconds=60)` | title, duration, cost range (`credits` to `credits_max`), how many Shorts the balance `covers`, or `ok:false` + reason; free | `jobs:read` |
+| `create_clips(url, clips=3, language, layout, captions, caption_style, broll, memes, sfx, music, max_clip_seconds)` | starts a job; `clips` is a number or `"auto"` (as many as the video holds, no cap). Reserves what it needs to start, then each further Short's cost before making it | `jobs:write` |
 | `get_job(job_id)` | status, progress, credits charged, clips with signed download URLs | `jobs:read` |
 | `list_jobs(status?, limit?)` | recent jobs | `jobs:read` |
 | `list_clips(job_id?, limit?)` | finished clips with titles, descriptions, hashtags, links | `clips:read` |

@@ -109,6 +109,7 @@ def test_fewer_clips_than_asked_are_explained(client, core, saas_db, sources):
         def run(self, **kw):
             out = super().run(**kw)
             out["clips"] = out["clips"][:1]
+            out["moments_found"] = 1
             out["warnings"] = ["clip 2 failed: no strong moment"]
             return out
 
@@ -118,7 +119,7 @@ def test_fewer_clips_than_asked_are_explained(client, core, saas_db, sources):
     worker(OneGoodMoment()).run_one()
     body = client.get(f"/api/jobs/{job['id']}").json()
     assert body["status"] == "done" and len(body["clips"]) == 1
-    assert body["notes"][0].startswith("Only 1 of the 2 clips") and "clip 2 failed: no strong moment" in body["notes"]
+    assert body["notes"][0] == "This video had 1 strong moment." and "clip 2 failed: no strong moment" in body["notes"]
 
 
 def test_engine_failure_releases_credits(client, core, saas_db, sources):
@@ -228,11 +229,12 @@ def test_engine_output_outside_job_folder_is_ignored(client, core, saas_db, sour
 def test_plan_caps(client, core, saas_db, sources, monkeypatch):
     make_user(saas_db, "caps@example.com", credits=100, paid=True)  # pack buyer: concurrency 1
     h = login(client, "caps@example.com")
-    _create(client, h)
+    _create(client, h, clips=50)  # no cap on Shorts per job: any number is a valid ask
     r = client.post("/api/jobs", json={"source_url": URL}, headers=h)
     assert r.status_code == 429 and r.json()["error"] == "too_many_active_jobs"
-    r = client.post("/api/jobs", json={"source_url": URL, "options": {"clips": 50}}, headers=h)
-    assert r.status_code == 400 and r.json()["error"] == "invalid_options"
+    for bad in (0, -3, "lots", True, 2.5):
+        r = client.post("/api/jobs", json={"source_url": URL, "options": {"clips": bad}}, headers=h)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_options", bad
     r = client.post("/api/jobs", json={"source_url": URL, "options": {"bogus": 1}}, headers=h)
     assert r.json()["error"] == "invalid_options"
     make_user(saas_db, "broke@example.com", plan="pro", credits=1)

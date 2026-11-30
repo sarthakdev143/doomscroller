@@ -228,6 +228,14 @@ class Settings(BaseSettings):
     clip_font: str = ""
     # The word-caption look (app/clipper/caption_styles.py): bold, minimal, karaoke, pop, boxed or twotone.
     clip_caption_style: str = "bold"
+    # Where each clip is RENDERED (docs/saas/gha-render.md): "local" here, or "gha" on the SaaS app's GitHub Actions
+    # runners. Sources are still fetched here (YouTube blocks runner addresses), everything but the ffmpeg render
+    # (AI edit pass, stock footage, memes, recipes, titles, the Video rows) still runs here, and a hand-off that
+    # fails renders here. The runner reaches this machine only through the SaaS app's authenticated /_render API.
+    clip_render_backend: str = "local"
+    clip_render_saas_env_file: str = ""  # the SaaS app's env file (its SAAS_GHA_* settings); default <repo>/.env.saas
+    clip_render_code_ref: str = ""  # commit of this checkout runners run (pushed); default SAAS_GHA_CODE_REF
+    clip_render_wait_minutes: int = 45  # one clip's remote render, from asking to having it, before rendering here
     clip_ai_timeout_sec: int = 240
     # Where the clipper's AI calls go. "cli" (default) uses the local OpenCode CLI with the Claude CLI as the
     # fallback, on whatever accounts they are logged in to. "api" calls an HTTP API instead, for hosts with no
