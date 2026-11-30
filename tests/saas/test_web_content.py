@@ -182,7 +182,10 @@ def test_hreflang_pairs_the_home_page_and_the_hindi_page(site):
     hi = _page(site, "/hi/")
     assert hi.startswith('<!doctype html>\n<html lang="hi">')
     assert _graph(hi)["WebPage"]["inLanguage"] == "hi"
-    assert re.search(r"[ऀ-ॿ]{3,}", _text(_body(hi).split("<footer")[0])), "the page is in Hindi"
+    hindi_text = _text(_body(hi).split("<footer")[0])
+    assert re.search(r"[ऀ-ॿ]{3,}", hindi_text), "the page is in Hindi"
+    for english in (" free", " on paid plans", " and Kick", "Join the waitlist", "Questions, answered"):
+        assert english not in hindi_text, english
     for path in _paths():
         if path != "/hi/":
             page = _page(site, path)

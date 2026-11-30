@@ -80,6 +80,9 @@ def shoot(base: str, pages: list[str], out: Path, slices: int) -> dict:
                     film = page.locator("footer.d-foot").count() > 0  # direction D: its film is the recording's job
                     if film:
                         # only its footer here (the content pages' index lives there): the page itself is recorded
+                        loader = page.locator("[data-d-loader]")
+                        if loader.count():  # the film's loader covers the page until its frames are in
+                            loader.wait_for(state="hidden", timeout=90_000)
                         foot = page.locator("footer.d-foot")
                         foot.scroll_into_view_if_needed()
                         page.wait_for_timeout(400)

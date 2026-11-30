@@ -212,6 +212,8 @@ def ours(*, static: bool) -> dict:
         "longest_text": _and([f"{_hours(p['max_source_minutes'])} on {p['name']}" for p in plans]),
         "multiplier": int(settings.finished_minute_multiplier),
         "upload": upload, "upload_max": uploads["paid"],
+        "upload_hi": (f"{uploads['free']} तक" if uploads["same"] else
+                      f"{uploads['free']} तक (पेड प्लान पर {uploads['paid']} तक)"),
         "sources": sources, "sources_count": len(sources),
         "sources_text": _and(sources),
         "sources_text_hi": ", ".join(sources[:-1]) + " और " + sources[-1] if len(sources) > 1 else "".join(sources),

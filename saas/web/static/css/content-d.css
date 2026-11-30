@@ -1081,6 +1081,12 @@ body.page-content {
     white-space: normal;
   }
 
+  /* a tool's or an endpoint's long signature wraps inside its card */
+  .page-content .ct-table--stack th code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .page-content .ct-table--stack .ct-src-col[data-label]::before {
     display: inline;
     margin-right: 8px;
