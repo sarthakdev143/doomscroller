@@ -32,6 +32,8 @@ _FEED_CAPTION_SHARE = 0.80  # captions centre on the lower fifth's top edge, cle
 _CAPTION_REACH_UP, _CAPTION_REACH_DOWN, _CREDIT_REACH = 100, 96, 22
 _CAPTION_TO_CREDIT = _CAPTION_REACH_DOWN + 16 + _CREDIT_REACH
 _PICTURE_GAP, _CREDIT_ALONE_GAP = 24, 34
+# Clear space kept between the hook's box and the top edge of a framed picture.
+_HOOK_GAP = 12
 # A centred picture narrower than this share of a wider canvas is framed between side bands; a wider one fills the
 # canvas instead (thin bars read as a mistake, and filling then loses less than a fifth of the picture's height).
 PILLARBOX_BELOW = 0.80
@@ -130,10 +132,14 @@ class Canvas:
             lowest_alone = self.height - 1 - self.margin // 2 - _CAPTION_REACH_DOWN
             alone = (max(off_picture, min(picture_bottom + _PICTURE_GAP + _CAPTION_REACH_UP, lowest_alone))
                      if off_picture <= lowest_alone else 0)
+            # The hook stays in the band above the picture, as the captions stay in the one below it: where its usual
+            # place would reach the picture (a 16:9 source in 1:1), it is fitted into the band, over the brand line
+            # for its 2.5s if it must (captions._hook_in_band). Where it already fits (4:5), it is drawn as before.
             return Layout(caption_y=caption_y, credit_y=caption_y + _CAPTION_TO_CREDIT,
                           beat_y=round(self.height * 0.4557),
                           credit_alone_y=min(picture_bottom + _CREDIT_ALONE_GAP, lowest_credit),
-                          caption_alone_y=alone, **common)
+                          caption_alone_y=alone, hook_top=self.margin,
+                          hook_bottom=max(0, picture_top - _HOOK_GAP), **common)
         caption_y = min(round(self.height * _FEED_CAPTION_SHARE), lowest_credit - _CAPTION_TO_CREDIT)
         return Layout(caption_y=caption_y, credit_y=caption_y + _CAPTION_TO_CREDIT,
                       beat_y=round(self.height * 0.375), **common)
