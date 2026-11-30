@@ -30,6 +30,9 @@ function facts(job) {
   };
   add("Length", job.source.duration_s ? clock(job.source.duration_s) : "");
   add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
+  if (job.options?.prompt) add("About", `“${job.options.prompt}”`);
+  const frames = job.options?.aspect || [];
+  if (frames.length > 1 || (frames[0] && frames[0] !== "9:16")) add("Formats", frames.join(" · "));
   if (job.funding === "free") {
     add(job.status === "done" ? "Free Shorts used" : "Free Shorts set aside", job.status === "done" ? job.shorts_charged : job.shorts_reserved);
   } else {

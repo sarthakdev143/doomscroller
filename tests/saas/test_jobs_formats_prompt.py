@@ -165,6 +165,7 @@ def test_fewer_matches_than_asked_says_so_in_the_prompts_words(client, core, saa
     body = client.get(f"/api/jobs/{job['id']}").json()
     assert body["status"] == "done" and len(body["clips"]) == 1
     assert body["notes"][0] == "Only 1 of the 3 Shorts you asked for match \u201cevery time they mention Tesla\u201d."
+    assert body["clips"][0]["score_parts"]["relevance"] == 88.0
 
 
 def test_a_search_for_as_many_as_possible_says_how_many_matched():
@@ -173,7 +174,6 @@ def test_a_search_for_as_many_as_possible_says_how_many_matched():
     assert prompt_note(asked="auto", found=2, prompt="pricing") == "2 moments in this video match \u201cpricing\u201d."
     assert prompt_note(asked="auto", found=1, prompt="pricing") == "1 moment in this video matches \u201cpricing\u201d."
     assert prompt_note(asked=3, found=3, prompt="pricing") is None
-    assert body["clips"][0]["score_parts"]["relevance"] == 88.0
 
 
 def test_search_failures_reach_the_customer_in_plain_words():
@@ -243,3 +243,16 @@ def test_new_words_on_a_clip_reach_its_other_formats(client, core, saas_db, sour
     assert r.status_code == 200
     other = client.get(f"/api/clips/{clip['formats'][1]['clip_id']}").json()
     assert other["title"] == "Better title" and other["hashtags"] == ["#money"]
+
+
+def test_a_search_asked_for_as_many_as_possible_returns_every_match_and_says_how_many(client, core, saas_db, sources):
+    from saas.jobs.engine import MockEngine
+
+    make_user(saas_db, "automatch@example.com", plan="pro", credits=40)
+    h = login(client, "automatch@example.com")
+    job = _create(client, h, clips="auto", prompt="the part about pricing")
+    eng = _run(MockEngine(prompt_matches=2))
+    assert eng.calls[0]["options"]["clips"] == "auto"
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["status"] == "done" and len(body["clips"]) == 2
+    assert body["notes"][0] == "2 moments in this video match “the part about pricing”."
