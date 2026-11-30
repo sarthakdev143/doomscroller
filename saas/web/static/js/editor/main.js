@@ -266,12 +266,12 @@ function chrome() {
   ui.renderLabel.textContent = rendering ? "Rendering…" : "Render changes";
   root.dataset.dirty = String(dirty);
   ui.state.textContent = rendering
-    ? "Rendering your changes."
+    ? "Rendering your changes"
     : clash
-      ? "Two memes start too close together: move one to render."
+      ? "Two memes start too close together: move one to render"
       : dirty
-      ? "Unsaved changes: render to apply them."
-      : versions.length > 1 ? "All changes rendered." : "No changes yet.";
+      ? "Unsaved changes: render to apply them"
+      : versions.length > 1 ? "All changes rendered" : "No changes yet";
   ui.quota.textContent = quotaText();
 
   const top = latest();

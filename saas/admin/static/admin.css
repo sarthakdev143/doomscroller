@@ -986,22 +986,87 @@ a.adm-stat:hover .adm-stat-value {
     overflow-wrap: anywhere;
   }
 
+  /* the column's name sits beside the cell's content, which flows as it does in a table (a status and its invite
+     code stay together, not one per grid cell with the second under the name) */
   .adm-table td[data-label] {
-    display: grid;
-    grid-template-columns: 6.5rem minmax(0, 1fr);
-    gap: 12px;
+    position: relative;
+    padding-left: calc(6.5rem + 12px);
   }
 
   .adm-table td[data-label]::before {
     content: attr(data-label);
+    position: absolute;
+    left: 0;
+    width: 6.5rem;
     color: var(--ink-3);
     font-size: 12px;
     line-height: 1.6;
   }
 
-  .adm-table td:empty {
+  .adm-table td:empty,
+  .adm-table td[data-empty] {
     display: none;
   }
+}
+
+/* The same stack at any width when a table is wider than its column (admin.js sets data-stack): on a laptop with the
+   sidebar beside it, the waitlist's Flag and Remove were past the edge of a sideways scroll. */
+.adm-table-wrap[data-stack] {
+  overflow: visible;
+}
+
+.adm-table-wrap[data-stack] .adm-table,
+.adm-table-wrap[data-stack] .adm-table tbody,
+.adm-table-wrap[data-stack] .adm-table tr {
+  display: block;
+  width: 100%;
+}
+
+.adm-table-wrap[data-stack] .adm-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.adm-table-wrap[data-stack] .adm-table tr {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.adm-table-wrap[data-stack] .adm-table td {
+  display: block;
+  padding: 3px 0;
+  border: 0;
+  text-align: left !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
+.adm-table-wrap[data-stack] .adm-table td[data-label] {
+  position: relative;
+  padding-left: calc(8rem + 16px);
+}
+
+.adm-table-wrap[data-stack] .adm-table td[data-label]::before {
+  content: attr(data-label);
+  position: absolute;
+  left: 0;
+  width: 8rem;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.adm-table-wrap[data-stack] .adm-table td:empty,
+.adm-table-wrap[data-stack] .adm-table td[data-empty] {
+  display: none;
+}
+
+.adm-table-wrap[data-stack] .adm-table td.adm-row-actions {
+  padding-top: 10px;
 }
 
 .adm-table {

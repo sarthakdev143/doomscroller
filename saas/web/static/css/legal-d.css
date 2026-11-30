@@ -675,13 +675,43 @@ body.page-legal {
     font-size: 26px;
   }
 
-  /* three or more columns do not fit a phone: the table keeps a readable width and scrolls inside its box */
-  .page-legal .legal__body .table:has(thead th:nth-child(3)) {
-    min-width: 30rem;
+  /* Three or more columns do not fit a phone. Scrolled inside its box, the last column was cut off mid-word at the
+     screen's edge; instead each row stacks, its first cell (who, or the cookie's name) over the rest. */
+  .page-legal .legal__body .table:has(thead th:nth-child(3)),
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) :is(tbody, tr, td) {
+    display: block;
   }
 
-  .page-legal .legal__body .table:has(thead th:nth-child(4)) {
-    min-width: 32rem;
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) tr {
+    padding: 16px 0;
+    border-bottom: 1px solid var(--d-hair);
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) tr:last-child {
+    border-bottom: 0;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) td {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) td:first-child {
+    font-weight: 600;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) td + td {
+    margin-top: 4px;
+    color: var(--d-ink-2);
   }
 }
 
