@@ -1012,6 +1012,48 @@ html[data-d="film"] .d-scene--7 {
   cursor: auto;
 }
 
+/* The content pages by group (partials/content/site_links.html, d_plus): four short columns above the summary. */
+.site-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 12rem));
+  gap: 24px 40px;
+  margin: 0 0 28px;
+}
+
+.site-links__title {
+  margin: 0 0 8px;
+  color: var(--d-ink-2);
+  font: 600 11px / 1.3 var(--d-text);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.site-links__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-links__list a {
+  display: inline-block;
+  padding-block: 3px;
+  color: var(--d-ink-2);
+  text-decoration: none;
+}
+
+.site-links__list a:hover,
+.site-links__list a:focus-visible {
+  color: var(--d-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 899.98px) {
+  .site-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* What the product is, in plain words (partials/seo/summary.html): visible, small and quiet, above the links. */
 .seo-summary {
   max-width: 68ch;

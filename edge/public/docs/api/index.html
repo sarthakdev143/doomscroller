@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API: turn video links into Shorts over REST | doomscroller</title>
+  <meta name="description" content="The REST API for long video to Shorts: estimate a link&#39;s cost, start a job, then download each Short with its title, description and hashtags. On every paid plan.">
+  <link rel="canonical" href="https://doomscroller-studio.pages.dev/docs/api/">
+  
+  <meta name="theme-color" content="#07070a">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="doomscroller">
+  <meta property="og:title" content="API: turn video links into Shorts over REST | doomscroller">
+  <meta property="og:description" content="The REST API for long video to Shorts: estimate a link&#39;s cost, start a job, then download each Short with its title, description and hashtags. On every paid plan.">
+  <meta property="og:url" content="https://doomscroller-studio.pages.dev/docs/api/">
+  <meta property="og:image" content="https://doomscroller-studio.pages.dev/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="doomscroller: Shorts that end where the sentence ends.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="API: turn video links into Shorts over REST | doomscroller">
+  <meta name="twitter:description" content="The REST API for long video to Shorts: estimate a link&#39;s cost, start a job, then download each Short with its title, description and hashtags. On every paid plan.">
+  <meta name="twitter:image" content="https://doomscroller-studio.pages.dev/og.png">
+
+  
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/static/icons/favicon-32.png?v=918360c72e" type="image/png" sizes="32x32">
+  <link rel="icon" href="/static/icons/favicon-16.png?v=b18efb07d6" type="image/png" sizes="16x16">
+  <link rel="icon" href="/static/icons/icon.svg?v=9f07110192" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=a55e24d616">
+  <link rel="manifest" href="/site.webmanifest">
+
+  
+  
+<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+
+  
+  
+  <link rel="stylesheet" href="/static/css/tokens.css?v=05b3e06252">
+  <link rel="stylesheet" href="/static/css/base.css?v=5e842148be">
+  <link rel="stylesheet" href="/static/css/components.css?v=1f88fd091f">
+  
+  <link rel="stylesheet" href="/static/css/content-d.css?v=f95bb59ea8">
+  
+
+  
+  
+  <meta name="ds:ga4" content="G-DGES64SC1M">
+  <meta name="ds:clarity" content="zk56f31gue">
+  <script type="module" src="/static/js/consent.js?v=6619266c2c"></script>
+  
+  <script type="module" src="/static/js/site.js?v=226f1320bb"></script>
+  
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://doomscroller-studio.pages.dev/#organization","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","logo":{"@type":"ImageObject","url":"https://doomscroller-studio.pages.dev/static/icons/icon-512.png","width":512,"height":512},"email":"doomscroller.ops@proton.me"},{"@type":"WebSite","@id":"https://doomscroller-studio.pages.dev/#website","url":"https://doomscroller-studio.pages.dev/","name":"doomscroller","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"inLanguage":"en"},{"@type":"WebPage","@id":"https://doomscroller-studio.pages.dev/docs/api/#webpage","url":"https://doomscroller-studio.pages.dev/docs/api/","name":"API: turn video links into Shorts over REST | doomscroller","description":"The REST API for long video to Shorts: estimate a link's cost, start a job, then download each Short with its title, description and hashtags. On every paid plan.","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"inLanguage":"en","about":{"@id":"https://doomscroller-studio.pages.dev/#software"},"breadcrumb":{"@id":"https://doomscroller-studio.pages.dev/docs/api/#breadcrumb"}},{"@type":"SoftwareApplication","@id":"https://doomscroller-studio.pages.dev/#software","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","applicationCategory":"MultimediaApplication","operatingSystem":"Web","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"INR","description":"Your first 10 Shorts or 10 minutes of video."}]},{"@type":"BreadcrumbList","@id":"https://doomscroller-studio.pages.dev/docs/api/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"doomscroller","item":"https://doomscroller-studio.pages.dev/"},{"@type":"ListItem","position":2,"name":"API: turn video links into Shorts over REST","item":"https://doomscroller-studio.pages.dev/docs/api/"}]},{"@type":"FAQPage","@id":"https://doomscroller-studio.pages.dev/docs/api/#faq","url":"https://doomscroller-studio.pages.dev/docs/api/","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"mainEntity":[{"@type":"Question","name":"Which plans include the API?","acceptedAnswer":{"@type":"Answer","text":"Every paid plan: Creator, Pro, Studio. The same key works for the MCP server."}},{"@type":"Question","name":"How is the API billed?","acceptedAnswer":{"@type":"Answer","text":"With the same credits as the app. A job costs the video's length in minutes, or 3 times the length of the Shorts it makes, whichever is more. Starting it holds what its first Short needs, and each further Short's cost is added before it is made; the estimate is free and gives the range. A minute is ₹0.30 on a pack and ₹0.25 on a plan."}},{"@type":"Question","name":"How often should I check a job?","acceptedAnswer":{"@type":"Answer","text":"Every 30 to 60 seconds. A typical video and three Shorts take about 20 to 30 minutes, longer with more Shorts or a queue ahead."}},{"@type":"Question","name":"How long do download links last?","acceptedAnswer":{"@type":"Answer","text":"About 60 minutes. Ask GET /clips/{id}/links for fresh ones whenever you need them; the clips themselves are kept 30 days."}},{"@type":"Question","name":"Is there a rate limit?","acceptedAnswer":{"@type":"Answer","text":"60 requests a minute per key, shared with the MCP server."}},{"@type":"Question","name":"Can an AI assistant use it?","acceptedAnswer":{"@type":"Answer","text":"Yes, through the MCP server, which speaks to Claude, Cursor, VS Code and other assistants with the same key."}}]}]}</script>
+</head>
+<body class="page-d page-content">
+  <a class="skip-link" href="#main" data-track="skip-to-content">Skip to content</a>
+  
+<header class="ct-head">
+  <div class="ct-frame ct-head__in">
+    <a class="ct-brand" href="/" data-track="content-home" aria-label="doomscroller home"><svg viewBox="4 6 92 88" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.4 77.44 L54.5 61.66 L54.5 34.88 L4.44 54.1ZM62.5 58.59 L95.56 45.9 L86.6 22.56 L62.5 31.81Z"/><path fill="#e8352c" d="M56 6 L61 6 L61 94 L56 94Z"/></svg><span>doomscroller</span></a>
+    <a class="ct-cta" href="/#join" data-track="content-head-cta">Join the waitlist</a>
+  </div>
+</header>
+
+  <main id="main" tabindex="-1">
+    
+<article class="ct" data-track-section="docs-api" aria-labelledby="ct-title">
+  <header class="ct-hero">
+    <div class="ct-frame ct-hero__in">
+      <p class="ct-kicker">Developers</p>
+      <h1 class="ct-title" id="ct-title">The doomscroller API: video in, Shorts out.</h1>
+      <p class="ct-answer">The doomscroller API turns a video link into finished Shorts in three calls: estimate the cost, start a job, then read its clips and their download links. It is a REST API at https://doomscroller-app.pages.dev/api/v1, signs in with an API key, and comes with every paid plan, at the same price per minute as the app.</p>
+      <p class="ct-hero__go">
+        <a class="ct-pill ct-pill--solid" href="/#join" data-track="content-hero-cta">Join the waitlist</a>
+        <a class="ct-pill" href="/docs/mcp/" data-track="api-to-mcp">MCP server</a>
+      </p>
+    </div>
+  </header>
+  
+
+<section class="ct-sec" data-track-section="api-start" aria-labelledby="ct-api-start-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Quick start</p>
+<h2 class="ct-h2" id="ct-api-start-title">Four requests, one Short.</h2>
+    <ol class="ct-calls" role="list">
+      <li><h3 class="ct-h3">See what it costs</h3>
+        <figure class="ct-code"><figcaption class="ct-code__label">POST /estimate</figcaption><pre><code>curl -s https://doomscroller-app.pages.dev/api/v1/estimate \
+  -H &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34; \
+  -H &#34;Content-Type: application/json&#34; \
+  -d &#39;{&#34;url&#34;: &#34;https://www.youtube.com/watch?v=VIDEO_ID&#34;, &#34;clips&#34;: 3}&#39;</code></pre></figure></li>
+      <li><h3 class="ct-h3">Start the job</h3>
+        <figure class="ct-code"><figcaption class="ct-code__label">POST /jobs</figcaption><pre><code>curl -s https://doomscroller-app.pages.dev/api/v1/jobs \
+  -H &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34; \
+  -H &#34;Content-Type: application/json&#34; \
+  -d &#39;{&#34;source_url&#34;: &#34;https://www.youtube.com/watch?v=VIDEO_ID&#34;, &#34;options&#34;: {&#34;clips&#34;: 3}}&#39;</code></pre></figure></li>
+      <li><h3 class="ct-h3">Wait for it</h3>
+        <figure class="ct-code"><figcaption class="ct-code__label">GET /jobs/{id}</figcaption><pre><code>curl -s https://doomscroller-app.pages.dev/api/v1/jobs/JOB_ID \
+  -H &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34;</code></pre></figure>
+        <p class="ct-p">The job moves through queued, fetching, transcribing, selecting, rendering, and ends done, failed or canceled. When it is done, its clips are in the answer.</p></li>
+      <li><h3 class="ct-h3">Download a Short</h3>
+        <figure class="ct-code"><figcaption class="ct-code__label">GET /clips/{id}/links</figcaption><pre><code>curl -s https://doomscroller-app.pages.dev/api/v1/clips/CLIP_ID/links \
+  -H &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34;</code></pre></figure>
+        <p class="ct-p">Signed links to the video, a download and the thumbnail, good for about 60 minutes and needing no key.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-auth" aria-labelledby="ct-api-auth-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Keys</p>
+<h2 class="ct-h2" id="ct-api-auth-title">Sign in with a key.</h2>
+    <p class="ct-p">Create a key in Settings, Developers, on any paid plan. It is shown once, as <code>dsk_live_...</code>; send it on every request as <code>Authorization: Bearer dsk_live_YOUR_KEY</code>. A key carries scopes, all of them unless you pick fewer: a read-only integration needs only <code>jobs:read</code> and <code>clips:read</code>.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table">
+        <thead><tr><th scope="col">Scope</th><th scope="col">Lets the key</th></tr></thead>
+        <tbody><tr><th scope="row"><code>jobs:read</code></th><td>Estimate links and read jobs</td></tr><tr><th scope="row"><code>jobs:write</code></th><td>Start and cancel jobs</td></tr><tr><th scope="row"><code>clips:read</code></th><td>Read clips, their links and their packages</td></tr><tr><th scope="row"><code>clips:write</code></th><td>Edit and delete clips</td></tr><tr><th scope="row"><code>billing:read</code></th><td>Read the balance</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-endpoints" aria-labelledby="ct-api-endpoints-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Reference</p>
+<h2 class="ct-h2" id="ct-api-endpoints-title">Every endpoint.</h2>
+    <p class="ct-p">All under <code>https://doomscroller-app.pages.dev/api/v1</code>, JSON in and out.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api ct-table--stack">
+        <thead><tr><th scope="col">Request</th><th scope="col">Does</th><th scope="col">Scope</th></tr></thead>
+        <tbody><tr><th scope="row"><code>GET /balance</code></th><td data-label="Does">Credits left (1 credit is 1 minute of video) and your plan</td><td data-label="Scope"><code>billing:read</code></td></tr><tr><th scope="row"><code>POST /estimate</code></th><td data-label="Does">Title, length, the cost range and how many Shorts your balance covers; free</td><td data-label="Scope"><code>jobs:read</code></td></tr><tr><th scope="row"><code>POST /jobs</code></th><td data-label="Does">Start a job from a link; it holds its first Short&#39;s cost and adds each further Short&#39;s before making it</td><td data-label="Scope"><code>jobs:write</code></td></tr><tr><th scope="row"><code>GET /jobs</code></th><td data-label="Does">Your recent jobs, newest first (status, limit, before)</td><td data-label="Scope"><code>jobs:read</code></td></tr><tr><th scope="row"><code>GET /jobs/{id}</code></th><td data-label="Does">One job: status, stage, progress, credits, and its clips when done</td><td data-label="Scope"><code>jobs:read</code></td></tr><tr><th scope="row"><code>POST /jobs/{id}/cancel</code></th><td data-label="Does">Cancel a queued or running job; its credits come back in full</td><td data-label="Scope"><code>jobs:write</code></td></tr><tr><th scope="row"><code>GET /clips</code></th><td data-label="Does">Finished clips, newest first (job_id, limit, before)</td><td data-label="Scope"><code>clips:read</code></td></tr><tr><th scope="row"><code>GET /clips/{id}</code></th><td data-label="Does">One clip: title, description, hashtags, length, score, language</td><td data-label="Scope"><code>clips:read</code></td></tr><tr><th scope="row"><code>GET /clips/{id}/links</code></th><td data-label="Does">Fresh signed links to the video, the download and the thumbnail</td><td data-label="Scope"><code>clips:read</code></td></tr><tr><th scope="row"><code>GET /clips/{id}/package</code></th><td data-label="Does">The words for YouTube Shorts, Reels and TikTok, and suggested times (tz=)</td><td data-label="Scope"><code>clips:read</code></td></tr><tr><th scope="row"><code>PATCH /clips/{id}</code></th><td data-label="Does">Change a clip&#39;s title, description or hashtags</td><td data-label="Scope"><code>clips:write</code></td></tr><tr><th scope="row"><code>DELETE /clips/{id}</code></th><td data-label="Does">Delete a clip and its files</td><td data-label="Scope"><code>clips:write</code></td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-options" aria-labelledby="ct-api-options-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Options</p>
+<h2 class="ct-h2" id="ct-api-options-title">What a job can ask for.</h2>
+    <p class="ct-p"><code>POST /jobs</code> takes <code>source_url</code> and an <code>options</code> object. Every option has a default; an unknown one is refused with <code>invalid_options</code>. <code>clips</code> has no upper limit: <code>auto</code>, or a large number, cuts every moment strong enough to post, at most one for every 30 seconds of video.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api ct-table--stack">
+        <thead><tr><th scope="col">Option</th><th scope="col">Values</th><th scope="col">Default</th><th scope="col">Does</th></tr></thead>
+        <tbody><tr><th scope="row"><code>clips</code></th><td data-label="Values">1 or more, or auto</td><td data-label="Default"><code>3</code></td><td data-label="Does">How many Shorts to cut; auto cuts as many as the video holds</td></tr><tr><th scope="row"><code>language</code></th><td data-label="Values">auto, en or hi</td><td data-label="Default"><code>auto</code></td><td data-label="Does">The spoken language; auto detects it</td></tr><tr><th scope="row"><code>layout</code></th><td data-label="Values">framed or fill</td><td data-label="Default"><code>framed</code></td><td data-label="Does">framed keeps the whole frame over a dimmed copy of itself; fill crops to fill 9:16</td></tr><tr><th scope="row"><code>captions</code></th><td data-label="Values">true or false</td><td data-label="Default"><code>true</code></td><td data-label="Does">Burn in word-by-word captions</td></tr><tr><th scope="row"><code>caption_style</code></th><td data-label="Values">bold, minimal, karaoke, pop, boxed or twotone</td><td data-label="Default"><code>bold</code></td><td data-label="Does">The captions&#39; look: bold is the house look</td></tr><tr><th scope="row"><code>broll</code></th><td data-label="Values">true or false</td><td data-label="Default"><code>true</code></td><td data-label="Does">Add stock B-roll where the speaker names something it can show</td></tr><tr><th scope="row"><code>memes</code></th><td data-label="Values">true or false</td><td data-label="Default"><code>true</code></td><td data-label="Does">Add reaction memes on the moments that land</td></tr><tr><th scope="row"><code>sfx</code></th><td data-label="Values">true or false</td><td data-label="Default"><code>true</code></td><td data-label="Does">Add sound effects</td></tr><tr><th scope="row"><code>music</code></th><td data-label="Values">true or false</td><td data-label="Default"><code>false</code></td><td data-label="Does">Add a music bed under the voice</td></tr><tr><th scope="row"><code>max_clip_seconds</code></th><td data-label="Values">15 to 90</td><td data-label="Default"><code>60</code></td><td data-label="Does">How long a Short may run at most, as a number of seconds</td></tr><tr><th scope="row"><code>logo</code></th><td data-label="Values">true or false</td><td data-label="Default"><code>true</code></td><td data-label="Does">Show your brand-kit logo</td></tr><tr><th scope="row"><code>custom_memes</code></th><td data-label="Values">true or false</td><td data-label="Default"><code>true</code></td><td data-label="Does">Offer your brand-kit memes before the library&#39;s</td></tr><tr><th scope="row"><code>prompt</code></th><td data-label="Values">text, up to 200 characters</td><td data-label="Default"><code>none</code></td><td data-label="Does">What the Shorts should be about, such as &#34;the part about pricing&#34;; only matching moments are cut</td></tr><tr><th scope="row"><code>aspect</code></th><td data-label="Values">9:16, 1:1, 4:5 or 16:9, or a list of them</td><td data-label="Default"><code>9:16</code></td><td data-label="Does">The frames each clip is rendered in, the first one first: 9:16 for Shorts, Reels and TikTok</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="api-errors" aria-labelledby="ct-api-errors-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Errors</p>
+<h2 class="ct-h2" id="ct-api-errors-title">When a request is refused.</h2>
+    <p class="ct-p">An error answers with its HTTP status and a JSON body naming it, for example <code>{"error": "insufficient_credits", "message": "This video needs 12 credits; you have 5."}</code>. A link the estimate cannot use answers <code>200</code> with <code>"ok": false</code> and the reason.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api ct-table--stack">
+        <thead><tr><th scope="col">Status</th><th scope="col">Error</th><th scope="col">Means</th></tr></thead>
+        <tbody><tr><th scope="row">400</th><td data-label="Error"><code>invalid_options, source_not_allowed, source_too_long</code></td><td data-label="Means">The request or the link cannot be used</td></tr><tr><th scope="row">401</th><td data-label="Error"><code>invalid_api_key</code></td><td data-label="Means">The key is missing, wrong or revoked</td></tr><tr><th scope="row">402</th><td data-label="Error"><code>insufficient_credits</code></td><td data-label="Means">The job needs more credits than you have</td></tr><tr><th scope="row">403</th><td data-label="Error"><code>insufficient_scope, plan_required, email_unverified, billing_hold</code></td><td data-label="Means">The key or the account is not allowed to do this</td></tr><tr><th scope="row">429</th><td data-label="Error"><code>too_many_active_jobs, daily_limit, rate limit</code></td><td data-label="Means">Too many at once; wait and try again</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec ct-more" data-track-section="api-more" aria-labelledby="ct-api-more-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">More</p>
+<h2 class="ct-h2" id="ct-api-more-title">Keep reading.</h2>
+    <ul class="ct-more__list" role="list">
+      <li><a class="ct-more__link" href="/docs/mcp/" data-track="api-more-mcp"><span class="ct-more__name">The MCP server</span> <span class="ct-more__sub">The same jobs, from Claude, Cursor or VS Code</span></a></li>
+      <li><a class="ct-more__link" href="/long-video-to-shorts/" data-track="api-more-guide"><span class="ct-more__name">Long video to Shorts</span> <span class="ct-more__sub">What a job does</span></a></li>
+      <li><a class="ct-more__link" href="/pricing/" data-track="api-more-pricing"><span class="ct-more__name">Pricing</span> <span class="ct-more__sub">Packs and plans</span></a></li>
+    </ul>
+  </div>
+</section>
+
+  <section class="ct-sec ct-faq" id="faq" data-track-section="faq" aria-labelledby="ct-faq-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Questions</p>
+<h2 class="ct-h2" id="ct-faq-title">Questions, answered.</h2>
+    <div class="ct-faq__list">
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-1"><span class="ct-faq__dot" aria-hidden="true"></span><span>Which plans include the API?</span></summary>
+        <div class="ct-faq__a"><p>Every paid plan: Creator, Pro, Studio. The same key works for the MCP server.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-2"><span class="ct-faq__dot" aria-hidden="true"></span><span>How is the API billed?</span></summary>
+        <div class="ct-faq__a"><p>With the same credits as the app. A job costs the video&#39;s length in minutes, or 3 times the length of the Shorts it makes, whichever is more. Starting it holds what its first Short needs, and each further Short&#39;s cost is added before it is made; the estimate is free and gives the range. A minute is ₹0.30 on a pack and ₹0.25 on a plan.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-3"><span class="ct-faq__dot" aria-hidden="true"></span><span>How often should I check a job?</span></summary>
+        <div class="ct-faq__a"><p>Every 30 to 60 seconds. A typical video and three Shorts take about 20 to 30 minutes, longer with more Shorts or a queue ahead.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-4"><span class="ct-faq__dot" aria-hidden="true"></span><span>How long do download links last?</span></summary>
+        <div class="ct-faq__a"><p>About 60 minutes. Ask GET /clips/{id}/links for fresh ones whenever you need them; the clips themselves are kept 30 days.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-5"><span class="ct-faq__dot" aria-hidden="true"></span><span>Is there a rate limit?</span></summary>
+        <div class="ct-faq__a"><p>60 requests a minute per key, shared with the MCP server.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-6"><span class="ct-faq__dot" aria-hidden="true"></span><span>Can an AI assistant use it?</span></summary>
+        <div class="ct-faq__a"><p>Yes, through the MCP server, which speaks to Claude, Cursor, VS Code and other assistants with the same key.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+  
+  <section class="ct-sec ct-join" data-track-section="content-join" aria-labelledby="ct-join-title">
+  <div class="ct-frame ct-join__in">
+    <h2 class="ct-join__line" id="ct-join-title">Long video in. Shorts out.</h2>
+    <p class="ct-join__free">Your first 10 Shorts or 10 minutes of video are free.</p>
+    <a class="ct-pill ct-pill--solid" href="/#join" data-track="content-join-cta">Join the waitlist</a>
+  </div>
+</section>
+</article>
+
+  </main>
+  
+<footer class="ct-foot">
+  <div class="ct-frame">
+    <nav class="site-links" aria-label="Guides, comparisons and docs">
+  <div class="site-links__group">
+    <p class="site-links__title">Compare</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/alternatives/opus-clip/" data-track="site-alternatives-opus-clip">Opus Clip alternative</a></li>
+      <li><a href="/alternatives/vizard/" data-track="site-alternatives-vizard">Vizard alternative</a></li>
+      <li><a href="/alternatives/klap/" data-track="site-alternatives-klap">Klap alternative</a></li>
+      <li><a href="/alternatives/submagic/" data-track="site-alternatives-submagic">Submagic alternative</a></li>
+      <li><a href="/alternatives/quso/" data-track="site-alternatives-quso">Quso alternative</a></li>
+      <li><a href="/alternatives/2short/" data-track="site-alternatives-2short">2short.ai alternative</a></li>
+      <li><a href="/alternatives/capcut/" data-track="site-alternatives-capcut">CapCut alternative</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Guides</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/long-video-to-shorts/" data-track="site-long-video-to-shorts">Long video to Shorts</a></li>
+      <li><a href="/youtube-shorts-maker/" data-track="site-youtube-shorts-maker">YouTube Shorts maker</a></li>
+      <li><a href="/hi/" data-track="site-hi" lang="hi" hreflang="hi">हिंदी में</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Use cases</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/use-cases/podcasts/" data-track="site-use-cases-podcasts">Podcasts</a></li>
+      <li><a href="/use-cases/gaming/" data-track="site-use-cases-gaming">Gaming</a></li>
+      <li><a href="/use-cases/education/" data-track="site-use-cases-education">Education</a></li>
+      <li><a href="/use-cases/hindi-creators/" data-track="site-use-cases-hindi-creators">Hindi creators</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Developers</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/docs/api/" data-track="site-docs-api">API</a></li>
+      <li><a href="/docs/mcp/" data-track="site-docs-mcp">MCP server</a></li>
+    </ul>
+  </div>
+</nav>
+    
+<div class="seo-summary">
+  <h2 class="seo-summary__title">What doomscroller does</h2>
+  <p class="seo-summary__text">doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI.
+    Send a podcast, interview, lecture or stream as a link or a file: it finds the moments worth posting, cuts each one
+    on the sentence, captions it word by word in English and keeps the speaker in frame. Every Short comes with its
+    title, description, hashtags, thumbnail and suggested times to post. Works with English and Hindi videos.
+    ₹0.30 a minute of source video, and your first 10 Shorts are free.</p>
+</div>
+    <nav class="ct-foot__legal" aria-label="Pricing and legal">
+      <a href="/pricing/" data-track="content-footer-pricing">Pricing</a>
+      <a href="/privacy/" data-track="content-footer-privacy">Privacy</a>
+      <a href="/terms/" data-track="content-footer-terms">Terms</a>
+      <a href="/refunds/" data-track="content-footer-refunds">Refunds</a>
+      <a href="/cookies/" data-track="content-footer-cookies">Cookies</a>
+      <span>&copy; 2026 doomscroller</span>
+    </nav>
+  </div>
+</footer>
+
+  <div class="toasts" data-toasts role="status" aria-live="polite"></div>
+  
+  <div class="consent" data-consent role="region" aria-labelledby="consent-title" hidden>
+    <p class="consent__title" id="consent-title">Analytics, only if you say yes</p>
+    <p class="consent__text">We would like to use Google Analytics and Microsoft Clarity
+      to see how this site is used, including recordings of clicks and scrolling with every form field hidden.
+      Nothing loads until you choose. <a href="/privacy#analytics" data-track="consent-privacy">Privacy</a> &middot; <a href="/cookies" data-track="consent-cookies">Cookies</a></p>
+    <div class="consent__actions">
+      <button class="btn" type="button" data-consent-choice="denied" data-track="consent-reject">Reject</button>
+      <button class="btn" type="button" data-consent-choice="granted" data-track="consent-accept">Accept</button>
+    </div>
+  </div>
+  
+</body>
+</html>

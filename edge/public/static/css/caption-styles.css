@@ -1,0 +1,104 @@
+/* The caption-style picker on /app/new, and the chosen look playing in its preview. Every sample is the real thing:
+   the caption band drawn by libass on Actions (scripts/caption_previews.py), with a true alpha channel, so it sits on
+   the customer's own picture exactly where the renderer puts it. */
+
+.capstyle__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 12px;
+}
+
+.capstyle__opt {
+  position: relative;
+  display: grid;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.capstyle__opt input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.capstyle__chip {
+  display: block;
+  aspect-ratio: 540 / 130;
+  overflow: hidden;
+  background: radial-gradient(120% 140% at 30% 20%, #1d2228 0%, #0c0e10 70%);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  transition: box-shadow 300ms var(--ease);
+}
+
+.capstyle__chip img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.capstyle__name {
+  color: var(--ink-3);
+  font: 500 13px / 1.2 var(--text);
+  transition: color 200ms var(--ease);
+}
+
+.capstyle__opt:hover .capstyle__name {
+  color: var(--ink-2);
+}
+
+.capstyle__opt:has(input:checked) .capstyle__chip {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.capstyle__opt:has(input:checked) .capstyle__name {
+  color: var(--ink);
+}
+
+.capstyle__opt:has(input:focus-visible) .capstyle__chip {
+  outline: 1px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* With captions off the look has nothing to style. */
+.nj:has(input[name="captions"]:not(:checked)) .capstyle {
+  opacity: 0.4;
+  transition: opacity 300ms var(--ease);
+}
+
+@media (max-width: 560px) {
+  .capstyle__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The caption band, 260 of the Short's 1920 rows, centred where the renderer centres captions: y 1388 under a framed
+   16:9 picture, y 1240 when the picture fills the screen. */
+.preview__style {
+  position: absolute;
+  left: 0;
+  top: 65.52%;
+  width: 100%;
+  height: 13.54%;
+  object-fit: fill;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 400ms var(--ease), top 900ms var(--ease);
+}
+
+.preview[data-layout="fill"] .preview__style {
+  top: 57.81%;
+}
+
+.preview[data-style-ready] .preview__style {
+  opacity: 1;
+}
+
+.preview[data-style-ready] .preview__caps,
+.preview[data-captions="off"] .preview__style {
+  opacity: 0;
+}
