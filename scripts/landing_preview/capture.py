@@ -1077,6 +1077,155 @@ def legal_stills(pw, base: str, out: Path, errors: list) -> dict:
     return shots
 
 
+# ---- first paint on a slow phone (--perf): when the headline really shows, and Chrome's own LCP -------------------
+
+# Lighthouse's mobile profile: "Slow 4G" (150 ms round trip, 1.6 Mbps down, 750 kbps up) and the CPU throttled 4x.
+SLOW_4G = {"offline": False, "latency": 150, "downloadThroughput": int(1.6 * 1024 * 1024 / 8),
+           "uploadThroughput": int(750 * 1024 / 8)}
+# When the visitor can first read the headline: the page's <h1> has its words inside its own box (a mask line hides
+# them by translating them out), nothing hides it (display, visibility, opacity), it is the top-most thing at a point
+# on its words, and no opaque loader is up (hit testing skips an element with pointer-events: none, so the loader is
+# judged by its own background as well). Polled once per frame from the first one; performance.now() is on the same
+# clock as LCP's startTime.
+H1_SEEN = """
+window.__h1 = null;
+(() => {
+  const covered = () => { const l = document.querySelector('[data-d-loader]'); if (!l || l.hidden) return false;
+    const cs = getComputedStyle(l); if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const a = cs.backgroundColor.match(/[\\d.]+/g); return !!a && (a.length < 4 || Number(a[3]) > 0.5) && Number(cs.opacity) > 0.5; };
+  const look = () => {
+    const h = document.querySelector('main h1');
+    if (h) {
+      const inn = h.querySelector('.d-line__in') || h; const r = inn.getBoundingClientRect(); const box = h.getBoundingClientRect();
+      let ok = r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight && r.top >= box.top - 2 && r.bottom <= box.bottom + 2;
+      if (ok) for (let e = h; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.5) { ok = false; break; } }
+      if (ok) { const top = document.elementFromPoint(r.left + Math.min(r.width / 2, 40), r.top + r.height / 2);
+        ok = !!top && (top === h || h.contains(top)) && !covered(); }
+      if (ok) { window.__h1 = Math.round(performance.now()); return; }
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+})();
+"""
+
+
+def lcp_phone(pw, base: str, out: Path, errors: list, runs: int = 3) -> dict:
+    """A phone (390x844 at 2x) on Slow 4G with the CPU throttled 4x, cache empty, no input: Chrome's LCP (and which
+    element it named), first contentful paint, when the headline can first be read (H1_SEEN), when the film's critical
+    frames landed and when the page cut to the film, and CLS. Three loads; the medians are the numbers to quote. The
+    first load also leaves a still of the first screen while the footage is still loading."""
+    loads = []
+    stills = out / "stills"
+    stills.mkdir(parents=True, exist_ok=True)
+    for i in range(runs):
+        browser = pw.chromium.launch(args=ARGS, channel=CHANNEL)
+        try:
+            ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True,
+                                      has_touch=True)
+            page = ctx.new_page()
+            page.add_init_script(WATCH)
+            page.add_init_script(H1_SEEN)
+            page.on("pageerror", lambda e: errors.append(f"lcp pageerror: {e}"))
+            cdp = ctx.new_cdp_session(page)
+            cdp.send("Network.enable")
+            cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+            cdp.send("Network.emulateNetworkConditions", SLOW_4G)
+            cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+            page.goto(base + PATH, wait_until="commit")
+            shot = None
+            end = time.time() + 120
+            while time.time() < end:
+                s = page.evaluate("""(() => ({h1: window.__h1, phase: window.__d ? window.__d.phase : null,
+                    mode: window.__d ? window.__d.mode : null,
+                    count: Number((document.querySelector('[data-d-loader]') || {getAttribute: () => 0}).getAttribute('aria-valuenow') || 0)}))()""")
+                if i == 0 and shot is None and s["phase"] == "load" and 30 <= s["count"] <= 85:
+                    shot = stills / "phone-slow4g-loading.png"
+                    page.screenshot(path=str(shot))
+                if s["phase"] == "film" or s["mode"] == "still":
+                    break
+                page.wait_for_timeout(100)
+            page.wait_for_timeout(3000)  # the old page's intro and its first line; the browser keeps counting LCP
+            data = page.evaluate("""(() => ({lcps: window.__lcps.slice(), lcp: window.__lcp, cls: window.__cls, h1: window.__h1,
+                fcp: (performance.getEntriesByName('first-contentful-paint')[0] || {}).startTime || null,
+                marks: window.__d ? window.__d.marks : {}, mode: window.__d ? window.__d.mode : null}))()""")
+            if i == 0 and shot is None:
+                shot = stills / "phone-slow4g-first.png"
+                page.screenshot(path=str(shot))
+            cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+        finally:
+            browser.close()
+        last = data["lcps"][-1] if data["lcps"] else {}
+        loads.append({"lcp_ms": round(data["lcp"]) if data["lcp"] else None, "lcp_element": last.get("el"),
+                      "lcp_candidates": data["lcps"], "fcp_ms": round(data["fcp"]) if data["fcp"] else None,
+                      "headline_readable_ms": data["h1"], "critical_frames_ms": data["marks"].get("critical-loaded"),
+                      "cut_to_film_ms": data["marks"].get("cut"), "cls": round(data["cls"], 4), "mode": data["mode"],
+                      "still": shot.name if shot else None})
+
+    def med(key):
+        vals = [x[key] for x in loads if isinstance(x.get(key), (int, float))]
+        return round(statistics.median(vals)) if vals else None
+    return {"profile": "390x844 @2x, Slow 4G (150 ms RTT, 1.6 Mbps down, 750 kbps up), CPU 4x, cache off, no input",
+            "median": {k: med(k) for k in ("lcp_ms", "fcp_ms", "headline_readable_ms", "critical_frames_ms",
+                                           "cut_to_film_ms")},
+            "loads": loads}
+
+
+# ---- /pricing/ (--perf): stills at a desktop, a 125%-scaled laptop and a phone ------------------------------------
+
+PRICING_VIEWS = (("desktop", 1440, 900, 1, False), ("laptop125", 1024, 540, 1.25, False), ("phone", 390, 844, 2, True))
+
+
+def pricing_stills(pw, base: str, out: Path, errors: list) -> dict:
+    """/pricing/ as a visitor sees it: the first screen, then a screen at a time down the page, and the whole page,
+    at 1440x900, at 1024x540 (a 1280x675 laptop at Windows' 125% scaling) and on a phone (390x844). The consent banner
+    is dismissed first. Also: sideways overflow, and console errors."""
+    report = {}
+    stills = out / "stills"
+    stills.mkdir(parents=True, exist_ok=True)
+    for name, w, h, dpr, phone in PRICING_VIEWS:
+        browser = pw.chromium.launch(args=ARGS, channel=CHANNEL)
+        try:
+            ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, is_mobile=phone,
+                                      has_touch=phone)
+            page = ctx.new_page()
+            page.add_init_script(WATCH)
+            page.on("console", lambda m, n=name: errors.append(f"pricing {n} console {m.type}: {m.text}")
+                    if m.type == "error" else None)
+            page.on("pageerror", lambda e, n=name: errors.append(f"pricing {n} pageerror: {e}"))
+            page.goto(base + "/pricing/", wait_until="load")
+            page.evaluate("""(() => { const b = document.querySelector('[data-consent]');
+                const no = b && b.querySelector('[data-consent-choice="denied"], button');
+                if (b && !b.hidden && no) no.click(); })()""")
+            page.wait_for_timeout(900)
+            shots = []
+            end = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+            y, k = 0, 0
+            while k < 10:
+                page.evaluate(f"window.scrollTo(0, {y})")
+                page.wait_for_timeout(350)
+                path = stills / f"pricing-{name}-{k}.png"
+                page.screenshot(path=str(path))
+                shots.append(path.name)
+                if y >= end:
+                    break
+                y = min(end, y + round(h * 0.85))
+                k += 1
+            page.evaluate("window.scrollTo(0, 0)")
+            page.wait_for_timeout(300)
+            full = stills / f"pricing-{name}-full.png"
+            page.screenshot(path=str(full), full_page=True, scale="css")
+            report[name] = {"viewport": f"{w}x{h}@{dpr}", "screens": shots, "full": full.name,
+                            "overflow_x": page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"),
+                            "h1": page.evaluate("[...document.querySelectorAll('h1')].map(e => e.textContent.trim())"),
+                            "csp": page.evaluate("window.__csp")}
+            errors.extend(f"pricing {name} csp: {c}" for c in report[name]["csp"])
+        finally:
+            browser.close()
+    return report
+
+
 def checks(args, out: Path, errors: list) -> int:
     """--perf: the measurements and checks above, into checks.json (no frame-stepped recording, so minutes, not an
     hour). The verdict lists what failed; the run itself fails only on page errors, so a baseline can be recorded."""
@@ -1110,6 +1259,14 @@ def checks(args, out: Path, errors: list) -> int:
                 report["main_thread_film"] = local_smoke(pw, args.base, errors)
             except Exception as exc:
                 errors.append(f"main-thread film failed: {type(exc).__name__}: {exc}")
+            try:
+                report["lcp_phone_slow4g"] = lcp_phone(pw, args.base, out, errors)
+            except Exception as exc:
+                errors.append(f"slow-phone LCP failed: {type(exc).__name__}: {exc}")
+            try:
+                report["pricing"] = pricing_stills(pw, args.base, out, errors)
+            except Exception as exc:
+                errors.append(f"pricing stills failed: {type(exc).__name__}: {exc}")
     fails = []
     for kind in kinds:
         p = report.get(kind, {}).get("perf_4x") or {}
@@ -1148,6 +1305,14 @@ def checks(args, out: Path, errors: list) -> int:
     for k in ("desktop", "phone"):
         if lg.get(f"{k}-overflow_x"):
             fails.append(f"legal: the privacy page scrolls sideways on {k}")
+    lcp = (report.get("lcp_phone_slow4g") or {}).get("median") or {}
+    if lcp and (lcp.get("headline_readable_ms") is None or lcp["headline_readable_ms"] > 2500):
+        fails.append(f"slow phone: the headline is readable only after {lcp.get('headline_readable_ms')} ms (good is 2500)")
+    if lcp and (lcp.get("lcp_ms") or 0) > 2500:
+        fails.append(f"slow phone: LCP {lcp.get('lcp_ms')} ms (good is 2500)")
+    for name, st in (report.get("pricing") or {}).items():
+        if isinstance(st, dict) and st.get("overflow_x"):
+            fails.append(f"pricing: the page scrolls sideways at {st['viewport']}")
     report["verdict"] = {"failed": fails, "ok": not fails}
     report["errors"] = errors
     (out / "checks.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
