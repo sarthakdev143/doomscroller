@@ -164,8 +164,9 @@ def reason(parts: dict, speech: bool) -> str:
         text = text[0].upper() + text[1:]
         return f"{text}, but {phrase(weak, False)}." if weak else f"{text}."
     if weak:
-        return f"Even overall, but {phrase(weak, False)}."
-    return "Even on every count."
+        text = phrase(weak, False)
+        return f"{text[0].upper()}{text[1:]}, and nothing stands out."
+    return "Steady, but nothing stands out."
 
 
 def clip_score(*, kind: str, moment_score: float, judged: bool, words: Sequence[Word], start: float, end: float,

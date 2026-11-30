@@ -429,7 +429,7 @@ def test_weak_parts_lower_the_score_and_are_named():
     result = scoring.clip_score(kind="speech", moment_score=76, judged=True, words=words, start=0, end=30,
                                 duration=len(words) / 1.4, signals=_signals())
     assert result["score"] < 55
-    assert "but" in result["reason"] or result["reason"].startswith("Even")
+    assert result["reason"] in ("A slow open, and nothing stands out.", "Slack pacing, and nothing stands out.")
 
 
 def test_unmeasured_parts_are_left_out_and_unjudged_clips_are_held_down():
