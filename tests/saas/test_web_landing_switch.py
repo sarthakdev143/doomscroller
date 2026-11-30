@@ -93,7 +93,7 @@ def test_the_cli_reads_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("SAAS_LANDING", "d")
     monkeypatch.setenv("SAAS_SUPPORT_EMAIL", "hi@zebracut.test")
     assert _exporter().main(["--out", str(tmp_path / "env")]) == 0
-    assert 'class="page-d"' in (tmp_path / "env" / "index.html").read_text(encoding="utf-8")
+    assert '<body class="page-d d-first">' in (tmp_path / "env" / "index.html").read_text(encoding="utf-8")
     assert _exporter().main(["--out", str(tmp_path / "flag"), "--landing", "classic"]) == 0, "--landing wins"
     assert 'class="page-landing"' in (tmp_path / "flag" / "index.html").read_text(encoding="utf-8")
 
@@ -102,7 +102,7 @@ def test_the_cli_reads_the_environment(tmp_path, monkeypatch):
 
 def test_d_is_the_indexable_home_page(home_d, classic):
     index = (home_d / "index.html").read_text(encoding="utf-8")
-    assert 'class="page-d"' in index
+    assert '<body class="page-d d-first">' in index
     assert 'name="robots"' not in index, "the home page is indexable"
     assert re.findall(r'<meta name="theme-color" content="([^"]+)">', index) == ["#07070a"], "one, D's near-black"
     assert '<link rel="canonical" href="https://z.pages.dev/">' in index
