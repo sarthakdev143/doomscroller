@@ -156,3 +156,18 @@ def test_a_runner_on_older_code_refuses_rather_than_drawing_the_wrong_look(tmp_p
     with pytest.raises(rj.Infra) as refused:
         rj.render(api, rj.Say(io.StringIO()), tmp_path, clipper=lambda *a, **k: {}, capabilities=lambda: older)
     assert refused.value.args and "caption_style_pop" in str(refused.value)
+
+
+def test_a_job_requires_only_its_own_look_and_hindi_timing_when_it_may_be_hindi():
+    from app.clipper import standalone
+    from saas.render.dispatcher import required
+
+    caps = {**standalone.capabilities(), "sarvam": True, "sarvam_word_timing": True}
+    karaoke = required(caps, {"caption_style": "karaoke", "language": "auto"})
+    assert [k for k in karaoke if k.startswith("caption_style_")] == ["caption_style_karaoke"]
+    assert karaoke["sarvam_word_timing"] is True and karaoke["sarvam"] is True
+    plain = required(caps, {"language": "en"})
+    assert not any(k.startswith("caption_style_") for k in plain), "bold is drawn alike by every runner"
+    assert "sarvam_word_timing" not in plain and plain["sarvam"] is True
+    assert not any(k.startswith("caption_style_") for k in required(caps, {"caption_style": "pop", "captions": False}))
+    assert required(None, None) == {}

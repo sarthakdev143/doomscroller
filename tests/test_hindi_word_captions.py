@@ -107,6 +107,23 @@ def test_the_call_asks_for_word_times_and_stops_asking_once_refused(monkeypatch,
     assert "sk_test" not in json.dumps(sent)
 
 
+def test_a_400_about_something_else_never_turns_word_timing_off(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "sarvam_api_key", "sk_test")
+    wav = tmp_path / "seg.wav"
+    wav.write_bytes(b"RIFF")
+    sent = []
+
+    def post(url, headers, data, files, timeout):
+        sent.append(dict(data))
+        return httpx.Response(400, json={"error": "audio too short"})
+
+    monkeypatch.setattr(sarvam.httpx, "post", post)
+    with pytest.raises(RuntimeError, match="400"):
+        sarvam._call(str(wav), "hi-IN")
+    assert "timestamp_granularity" in sent[0] and "timestamp_granularity" not in sent[1]
+    assert sarvam._word_mode["on"] is True, "the next window still asks for word times"
+
+
 def test_word_timing_is_cached_and_old_phrase_timed_hindi_is_fetched_again(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "sarvam_api_key", "sk_test")
     fingerprint = {"content": "abc"}

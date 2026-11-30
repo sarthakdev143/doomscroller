@@ -191,7 +191,9 @@ def test_highlight_tags_leave_devanagari_shaping_intact(tmp_path, name, when):
     styled = captions.build_ass(words, "", 5.0, family, font, caption_style=name)
     size = int(styled.split("\\fs", 1)[1].split("}", 1)[0].split("\\", 1)[0])
     head = "\n".join(line for line in styled.splitlines() if not line.startswith("Dialogue"))
-    plain = f"{head}\nDialogue: 1,0:00:00.00,0:00:05.00,Caption,,0,0,0,,{{\\an5\\pos(540,1240)\\fs{size}}}{text}\n"
+    # Broken onto lines exactly as the style breaks it (pop's shorter lines take this sample onto two).
+    line = "\\N".join(captions._line_breaks(text.split(), caption_styles.STYLES[name].line_chars))
+    plain = f"{head}\nDialogue: 1,0:00:00.00,0:00:05.00,Caption,,0,0,0,,{{\\an5\\pos(540,1240)\\fs{size}}}{line}\n"
     drawn_frame = _frames(tmp_path, styled, font, [when])[0]
     (tmp_path / "plain").mkdir()
     drawn, reference = _ink(drawn_frame), _ink(_frames(tmp_path / "plain", plain, font, [when])[0])

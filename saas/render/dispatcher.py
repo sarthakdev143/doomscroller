@@ -339,6 +339,22 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
         return Outcome(False, prepared, reason="handoff_error")
 
 
+def required(capabilities: Optional[dict], options: Optional[dict]) -> dict:
+    """What a runner must have for this job: everything this machine has (``standalone.capabilities()``), except what
+    the job cannot use. Of the caption looks, only the job's own counts, and not the default ``bold``, which every
+    runner version draws the same; Hindi word timing does not count for a job asked for in English. So a runner on
+    older code refuses only the jobs it would get wrong, not every job, until ``SAAS_GHA_CODE_REF`` catches up."""
+    caps = dict(capabilities or {})
+    options = options or {}
+    style = str(options.get("caption_style") or "bold")
+    for name in [k for k in caps if k.startswith("caption_style_")]:
+        if style == "bold" or name != f"caption_style_{style}" or not options.get("captions", True):
+            caps.pop(name)
+    if options.get("language") == "en":
+        caps.pop("sarvam_word_timing", None)
+    return caps
+
+
 def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, watermark_text, recent_memes,
               logo_path, custom_memes) -> Outcome:
     db = worker.sessions()
@@ -354,7 +370,7 @@ def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, wat
         row, reason = start_run(db, origin="saas", job_id=job_id, user_id=user_id, source_rel=source_rel,
                                 source_size=int(prepared.get("size_bytes") or 0), meta=meta, spec=spec,
                                 assets=_assets(user_id, logo_path, custom_memes),
-                                capabilities=dict(prepared.get("capabilities") or {}),
+                                capabilities=required(prepared.get("capabilities"), options),
                                 prepare_meter=dict(prepared.get("meter") or {}))
         if row is not None:
             return Outcome(True, prepared)

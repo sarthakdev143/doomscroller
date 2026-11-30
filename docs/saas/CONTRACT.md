@@ -489,8 +489,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   bounce, `boxed` the spoken word on a solid yellow box, `twotone` sentence case with numbers and key
   words in yellow. Every style works in Devanagari and keeps to the same safe band. On the GitHub Actions render
   backend the runner gets it in the spec's `options`, and `standalone.capabilities()` names every style it can draw
-  (`caption_style_<name>`) and whether it times Hindi by the word (`sarvam_word_timing`), so a runner checked out
-  at older code refuses the job (it renders on the owner's machine instead) rather than drawing the wrong look.
+  (`caption_style_<name>`) and whether it times Hindi by the word (`sarvam_word_timing`). The dispatch requires only
+  the job's own non-default look and, unless the job asked for English, Hindi word timing
+  (`saas.render.dispatcher.required`), so a runner checked out at older code refuses just the jobs it would get
+  wrong (they render on the owner's machine instead) until `SAAS_GHA_CODE_REF` is moved to this code.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,

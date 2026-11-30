@@ -86,9 +86,10 @@ def _basename(path: str) -> str:
 def _call(path: str, language_code: str) -> dict:
     filename = _basename(path)
     last_exc: Optional[Exception] = None
+    without_words = False  # this call has dropped the word-timestamp field after a 400 that may have been about it
     for attempt in range(_MAX_RETRIES):
         data = {"model": _MODEL, "language_code": language_code, "with_timestamps": "true"}
-        if _word_mode["on"]:
+        if _word_mode["on"] and not without_words:
             data["timestamp_granularity"] = "word"
         try:
             with open(path, "rb") as audio:
@@ -106,11 +107,16 @@ def _call(path: str, language_code: str) -> dict:
                 continue
             raise
         if response.status_code == 200:
+            if without_words:
+                # The same request without the field went through, so the field was what Sarvam refused: stop asking
+                # for it in this process. A 400 about anything else (a bad window) never turns word timing off.
+                _word_mode["on"] = False
+                log.warning("sarvam: word timestamps were refused, so Hindi keeps phrase timing from here on")
             return response.json()
         if response.status_code in (400, 422) and "timestamp_granularity" in data:
-            # Refused the word-timestamp field: ask again the way every call did before it, and stop asking.
-            _word_mode["on"] = False
-            log.warning("sarvam: word timestamps were refused (HTTP %s), so Hindi keeps phrase timing: %s",
+            # Maybe the word-timestamp field: ask again the way every call did before it.
+            without_words = True
+            log.warning("sarvam: HTTP %s with word timestamps asked for; asking without them: %s",
                         response.status_code, scrub_secrets(response.text[:160]))
             continue
         if response.status_code in _RETRYABLE_STATUS and attempt + 1 < _MAX_RETRIES:
