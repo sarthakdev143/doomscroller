@@ -86,7 +86,7 @@ def add_missing_columns(bind: Engine) -> list[str]:
     (SQLite and Postgres): a nullable column, backfilled with the model's scalar default when it declares one, and
     the column's own index. Dropping or retyping a column is not handled.
     """
-    from sqlalchemy import Index, inspect, text
+    from sqlalchemy import inspect, text
     from sqlalchemy.exc import DBAPIError
 
     added: list[str] = []
@@ -114,7 +114,9 @@ def add_missing_columns(bind: Engine) -> list[str]:
                     conn.execute(text(f'UPDATE "{table.name}" SET "{column.name}" = :value'),
                                  {"value": default.arg})
                 if column.index:
-                    Index(f"ix_{table.name}_{column.name}", column).create(conn, checkfirst=True)
+                    # Plain DDL: an Index object would attach itself to the shared metadata and be made twice later.
+                    conn.execute(text(f'CREATE INDEX IF NOT EXISTS "ix_{table.name}_{column.name}" '
+                                      f'ON "{table.name}" ("{column.name}")'))
             added.append(f"{table.name}.{column.name}")
     return added
 

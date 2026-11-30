@@ -54,8 +54,9 @@ def test_a_runner_from_before_formats_refuses_a_job_that_needs_them_and_takes_on
     job, _ = _handed(client, saas_db, "gha-old@example.com", aspect=["9:16", "1:1"])
     calls: list = []
     rc, log = _run(rj, client, gha, job["id"], tmp_path, clipper=_framed_clipper(calls), caps=CAPS)
-    assert rc == 0 and not calls and "missing_capability" in log and "formats" in log
-    assert dispatch_of(saas_db, job["id"]).state == "fallback"
+    assert rc == 0 and not calls and "missing_capability" in log  # the runner logs codes only
+    d = dispatch_of(saas_db, job["id"])
+    assert d.state == "fallback" and "missing_capability" in d.reason
     plain, h = _handed(client, saas_db, "gha-plain@example.com")
     rc, log = _run(rj, client, gha, plain["id"], tmp_path, clipper=stub_clipper(calls), caps=CAPS)
     assert rc == 0 and calls and "prompt" not in calls[-1] and "aspects" not in calls[-1]
