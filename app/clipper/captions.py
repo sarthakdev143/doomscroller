@@ -405,18 +405,19 @@ def _seconds(clock: str) -> float:
 
 def _hook_in_band(tokens: list[str], broken: list[str], size: int, y: int, top: int, bottom: int,
                   font_path: Optional[str]) -> tuple[list[str], int, int]:
-    """(lines, size, y) of a hook that fits the band [top, bottom]: as placed when it already fits, else one line or
-    two, whichever can be drawn larger, centred in the band. A band too thin for the smallest hook gets it at that
+    """(lines, size, y) of a hook that fits the band [top, bottom]: as placed when it already fits, else its two lines
+    or one, whichever can be drawn larger (two on a tie), centred in the band. A band too thin for the smallest hook gets it at that
     size against the band's lower edge, so it may cover the brand line above it but never the picture below."""
     if y + len(broken) * size + _HOOK_REACH_DOWN <= bottom:
         return broken, size, y
     room = bottom - max(0, top) - _HOOK_REACH_UP - _HOOK_REACH_DOWN
     one = [" ".join(tokens)]
     one_wide = _fitted_size(one, _HOOK_SIZE, _HOOK_PAD, 1.0, font_path)
-    options = [(min(one_wide, room), one)]
-    if len(broken) == 2:
-        options.append((min(size, room // 2), broken))
-    fitted, lines = max(options, key=lambda option: option[0])  # one line wins a tie
+    # The hook's own two lines when they fit as large as one line would (the look it has everywhere else); one line
+    # only when that lets it be drawn larger.
+    options = [(min(size, room // 2), broken)] if len(broken) == 2 else []
+    options.append((min(one_wide, room), one))
+    fitted, lines = max(options, key=lambda option: option[0])  # the first wins a tie
     if fitted >= _MIN_HOOK_SIZE:
         return lines, fitted, max(0, top) + _HOOK_REACH_UP + (room - len(lines) * fitted) // 2
     lines = one if one_wide >= _MIN_HOOK_SIZE or len(broken) < 2 else broken
