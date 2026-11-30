@@ -466,7 +466,7 @@ RIVALS: dict[str, dict] = {
             "want split-screen or active-speaker layouts",
             "post to five platforms from the app, on a schedule",
             "caption in one of 99+ languages",
-            "work with videos up to three hours on any plan",
+            "work with videos up to three hours long",
         ],
         "us": [
             "would rather pay for the video's minutes than for each clip",
@@ -691,7 +691,7 @@ RIVALS: dict[str, dict] = {
         "prices": [],
         "chart": [],
         "them": [
-            "live outside India and want a full editor on your phone",
+            "live outside India and want a full video editor around the clipping",
             "would rather edit every clip by hand on a timeline",
         ],
         "us": [
@@ -836,6 +836,7 @@ def rival_context(slug: str, facts: dict) -> dict:
         "sources": [{"tag": t, "who": SOURCES[t][0], "url": SOURCES[t][1], "kind": KINDS[SOURCES[t][2]]}
                     for t in used],
         "others": others,
+        "source_names": {t: SOURCES[t][0] for t in used},
     }
 
 

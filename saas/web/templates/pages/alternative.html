@@ -27,7 +27,7 @@
         <tbody>
           {%- for row in r.rows %}
           <tr><th scope="row">{{ row.label }}</th><td class="ct-us">{{ row.ours }}</td><td>{{ row.theirs }}</td>
-            <td class="ct-src-col">{% for t in row.tags %}<a class="ct-src" href="#src-{{ t|lower }}" data-track="alt-src-{{ t|lower }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
+            <td class="ct-src-col">{% for t in row.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-src-{{ t|lower }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
           {%- endfor %}
         </tbody>
       </table>
@@ -68,7 +68,7 @@
           {%- endfor %}
           {%- for p in r.prices %}
           <tr><th scope="row">{{ r.name }} {{ p.plan }}</th><td>{{ p.price }}</td><td>{{ p.includes }}</td><td>{{ p.inr }}</td><td>{{ p.usd }}</td>
-            <td class="ct-src-col">{% for t in p.tags %}<a class="ct-src" href="#src-{{ t|lower }}" data-track="alt-price-src-{{ t|lower }}-{{ loop.index }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
+            <td class="ct-src-col">{% for t in p.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-price-src-{{ t|lower }}-{{ loop.index }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
           {%- endfor %}
         </tbody>
       </table>
