@@ -401,13 +401,19 @@ class Worker:
 
     def _release_inputs(self, job_id: str) -> None:
         """Once a job is final its inputs go: the engine's scratch dir (source download, transcript) and,
-        for an upload, the uploaded source file. Clips stay until retention."""
+        for an upload, the uploaded source file. Clips stay until retention.
+
+        A clip job that ended without Shorts (failed, canceled) also loses what the engine wrote before it stopped:
+        a Short rendered before the customer pressed Cancel has no row, and retention only deletes files a row
+        names, so it would otherwise stay on the server for good."""
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
             if job is None:
                 return
             storage.remove_tree(storage.job_dir(job.user_id, job.id) / "work")
+            if job.status in ("failed", "canceled") and job.kind != "rerender":
+                storage.remove_tree(storage.job_dir(job.user_id, job.id))
             if job.status in FINAL_STATUSES and job.upload_id:
                 up = db.query(Upload).filter(Upload.id == job.upload_id, Upload.user_id == job.user_id).one_or_none()
                 if up is not None and up.deleted_at is None:

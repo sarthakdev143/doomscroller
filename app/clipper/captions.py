@@ -91,6 +91,10 @@ class Layout:
     beat_y: int = 720
     # Where the credit goes when the clip draws no captions; 0 means credit_y.
     credit_alone_y: int = 0
+    # Where the captions go when the clip draws no credit under them (a SaaS clip never does: the customer owns the
+    # footage); 0 means caption_y. Only feed canvases set it (app.clipper.canvas): there caption_y leaves room for a
+    # credit, which in a 1:1 frame pushed the captions up over the picture's lower edge.
+    caption_alone_y: int = 0
     # The canvas the text is drawn on (app.clipper.canvas), and the highest a steady line (the watermark) may sit.
     width: int = _WIDTH
     height: int = _HEIGHT
@@ -630,10 +634,12 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
     x = layout.width // 2
     mark = _steady_text("Watermark", _safe(watermark), duration,
                         max(layout.top_y, layout.brand_y - (62 if logo else 52 if _safe(brand) else 0)), x=x)
+    # With no credit to make room for, a feed canvas puts the captions in the band under the picture, not over it.
+    caption_y = layout.caption_y if creator else (layout.caption_alone_y or layout.caption_y)
     caption_lines = (
-        _caption_events(words, font_path, layout.caption_y, style, x=x)
+        _caption_events(words, font_path, caption_y, style, x=x)
         if words
-        else _summary_cue_events(summary_cues, font_path, layout.caption_y, x=x)
+        else _summary_cue_events(summary_cues, font_path, caption_y, x=x)
     )
     # The credit sits under the captions; with none drawn it keeps the layout's place for a credit alone.
     credit_y = layout.credit_y if caption_lines else (layout.credit_alone_y or layout.credit_y)
