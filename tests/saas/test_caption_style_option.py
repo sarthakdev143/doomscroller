@@ -69,3 +69,17 @@ def test_the_contract_documents_the_option():
     contract = (ROOT / "docs" / "saas" / "CONTRACT.md").read_text(encoding="utf-8")
     assert "caption_style" in contract
     assert all(name in contract for name in service.CAPTION_STYLES)
+
+
+def test_the_new_job_picker_offers_every_style_with_its_rendered_samples():
+    page = (ROOT / "saas" / "web" / "templates" / "app" / "new.html").read_text(encoding="utf-8")
+    offered = re.findall(r'name="caption_style" value="(\w+)"', page)
+    assert tuple(offered) == service.CAPTION_STYLES
+    assert re.search(r'name="caption_style" value="bold"[^>]*checked', page), "the house look is the default"
+    media = ROOT / "saas" / "web" / "static" / "media" / "caption-styles"
+    for name in service.CAPTION_STYLES:
+        for lang in ("en", "hi"):
+            # The still in the picker and the animated band in the preview, both drawn by libass on Actions.
+            assert (media / f"{name}-{lang}-still.webp").is_file() and (media / f"{name}-{lang}.webp").is_file()
+    script = (ROOT / "saas" / "web" / "static" / "js" / "app-new.js").read_text(encoding="utf-8")
+    assert "caption_style: f.caption_style.value" in script
