@@ -72,7 +72,7 @@ def _vet(
         lang_rule = ""
     rows = "\n".join(f"[{i}] {c['name']} ({c['handle']}), best upload this week {c['views']:,} views: "
                      + " | ".join(c["titles"][:2]) for i, c in enumerate(candidates))
-    reply = ai.ask_json(f"""A YouTube Shorts channel cuts clips from other creators' long videos. Its niche: {niche}.
+    reply = ai.ask_json_or_none(f"""A YouTube Shorts channel cuts clips from other creators' long videos. Its niche: {niche}.
 It already clips: {", ".join(current) or "nobody yet"}.{lang_rule}
 
 Pick the one candidate below that would fit this channel best, or none. Only an independent creator whose own long

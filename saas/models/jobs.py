@@ -19,6 +19,8 @@ JOB_STATUSES = ("queued", "fetching", "transcribing", "selecting", "rendering", 
 ACTIVE_STATUSES = ("queued", "fetching", "transcribing", "selecting", "rendering")
 RUNNING_STATUSES = ("fetching", "transcribing", "selecting", "rendering")
 FINAL_STATUSES = ("done", "failed", "canceled")
+# The stage of a queued job waiting for AI capacity (its status stays "queued"; `not_before` says when it runs again).
+AI_WAIT_STAGE = "waiting_ai"
 
 
 class Upload(Base):
@@ -80,6 +82,11 @@ class Job(Base):
     started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    # Waiting for AI capacity (stage "waiting_ai"): back in the queue, not claimed before `not_before`. `ai_wait_since`
+    # is the first such wait (the job fails as ai_busy_timeout past SAAS_JOB_AI_WAIT_MAX_HOURS); `ai_waits` counts them.
+    not_before: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    ai_wait_since: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    ai_waits: Mapped[int] = mapped_column(Integer, default=0)
 
 
 Index("ix_jobs_queue", Job.status, Job.priority, Job.created_at)

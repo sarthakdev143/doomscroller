@@ -136,6 +136,11 @@ class SaasSettings(BaseSettings):
     seconds_per_short_guard: int = 30
     # A job stops starting new Shorts this many minutes before job_timeout_minutes, and keeps the ones it made.
     job_clip_margin_minutes: int = 10
+    # A job the AI cannot serve (every model at its rate limit) goes back to the queue, its credits still held, and
+    # runs again after the provider's retry-after, backing off from 2 minutes up to job_ai_retry_max_minutes between
+    # tries. Waiting past job_ai_wait_max_hours since the first time, it fails as ai_busy_timeout and is refunded.
+    job_ai_retry_max_minutes: int = 60
+    job_ai_wait_max_hours: float = 6.0
     rerender_free_per_clip: int = 5  # editor re-renders included per clip
     rerender_credit_cost: int = 1  # credits per re-render after the free ones
 

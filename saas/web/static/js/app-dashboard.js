@@ -1,7 +1,7 @@
 // /app: one line that says what the account has, beside a deck of Shorts (its latest three, or on a new account
 // the three this product cut from a MrBeast video) whose front one plays and lights the page; then what is being
 // cut right now, more Shorts, and every job with its source's picture.
-import { ago, api, clock, el, minutes, plural, statusBadge } from "./api.js";
+import { ago, aiWait, api, clock, el, minutes, plural, statusBadge } from "./api.js";
 import { balanceParts, me } from "./app-shell.js";
 import { deck, sampleShorts } from "./app-deck.js";
 import { reel } from "./app-reel.js";
@@ -152,7 +152,7 @@ function jobRow(job, track) {
   const live = !FINAL.includes(job.status);
   const pct = Math.round((job.progress || 0) * 100);
   const meta = live
-    ? [STAGE[job.stage] || STAGE[job.status] || "Working", `${pct}%`].join(" · ")
+    ? aiWait(job) || [STAGE[job.stage] || STAGE[job.status] || "Working", `${pct}%`].join(" · ")
     : [ago(job.created_at), job.source.duration_s ? clock(job.source.duration_s) : null,
       job.options?.clips === "auto" ? "as many as it holds"
         : job.options?.clips ? plural(job.options.clips, "Short", "Shorts") + " asked" : null].filter(Boolean).join(" · ");

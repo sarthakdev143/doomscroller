@@ -31,7 +31,8 @@ AllowClip = Callable[[int, float], bool]
 
 
 class EngineError(Exception):
-    def __init__(self, code: str, message: str, *, retryable: bool = False, meter: Optional[dict] = None):
+    def __init__(self, code: str, message: str, *, retryable: bool = False, meter: Optional[dict] = None,
+                 retry_after: Optional[float] = None):
         super().__init__(message)
         self.code = code
         self.message = message
@@ -39,6 +40,18 @@ class EngineError(Exception):
         # What the run spent before it failed (app.clipper.metering summary): a failed job still paid for its
         # transcription and AI calls, and the admin cost view must show that.
         self.meter = meter
+        # code "ai_busy": every AI model was at its limit; seconds until the first frees. The worker requeues the job.
+        self.retry_after = retry_after
+
+
+AI_BUSY = "ai_busy"
+
+
+def clip_error_to_engine(exc: BaseException, meter: Optional[dict], default_code: str) -> "EngineError":
+    """app.clipper.standalone.ClipError as an EngineError, carrying an AI-busy wait through."""
+    retry_after = getattr(exc, "retry_after_s", None)
+    return EngineError(str(getattr(exc, "code", default_code)), str(getattr(exc, "message", exc))[:300], meter=meter,
+                       retry_after=float(retry_after) if isinstance(retry_after, (int, float)) else None)
 
 
 class JobCanceled(Exception):
@@ -107,9 +120,13 @@ class MockEngine:
         self.prompt_matches = prompt_matches
         self.capabilities = {"ai": True, "vision": True, "deepgram": True, "whisper": False, "sarvam": False,
                              "stock": False, "giphy": False}
+        self.ai_wait_s = 0.0  # tests: seconds the AI is known to be at capacity (ClipperEngine.ai_wait)
         self.calls: list[dict] = []
         self.rerenders: list[dict] = []
         self.prepares: list[dict] = []
+
+    def ai_wait(self) -> float:
+        return float(self.ai_wait_s)
 
     def prepare(self, *, source: str, work_dir: Path) -> dict:
         """A placeholder source file in the job's scratch dir, described as prepare_source would."""
@@ -258,8 +275,35 @@ def _mock_bundle(video: Path, length: float, *, options: Optional[dict] = None, 
     return path, excerpt
 
 
+def _share_ai_capacity() -> None:
+    """Workers are separate processes: which AI models are at their limit, and until when, is shared through one file
+    in the data dir, so a worker that learned it spares the others a refused request and a wasted fetch."""
+    from app.config import settings as app_settings
+
+    from ..config import settings as saas_settings
+
+    if not str(getattr(app_settings, "clip_ai_capacity_file", "") or "").strip():
+        app_settings.clip_ai_capacity_file = str(Path(saas_settings.data_dir) / "_shared_cache" / "ai_capacity.json")
+
+
 class ClipperEngine:
     name = "clipper"
+
+    def ai_wait(self) -> float:
+        """Seconds until the AI can take a job (every model it may use at its rate limit), 0 when it can now. Asked
+        before a job is fetched or handed to a runner, so a job the AI cannot serve waits without spending a download
+        or a transcription."""
+        os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")
+        if os.environ.get("DOOMSCROLLER_ENV_FILE"):
+            return 0.0
+        try:
+            from app.clipper import ai
+
+            _share_ai_capacity()
+            return float(ai.capacity_wait())
+        except Exception:  # never a reason to hold a job back
+            log.exception("could not read the AI's capacity")
+            return 0.0
 
     def prepare(self, *, source: str, work_dir: Path) -> dict:
         """Fetch the source into the job's scratch dir (where `run` would download it) and describe it, for a render
@@ -310,6 +354,7 @@ class ClipperEngine:
         from ..config import settings as saas_settings
 
         shared_cache = Path(saas_settings.data_dir) / "_shared_cache"
+        _share_ai_capacity()
         fetched = str((prepared or {}).get("path") or "")
         if prepared and fetched and Path(fetched).is_file():
             source = fetched  # already fetched (saas.render): render that file, never download the link again
@@ -334,8 +379,7 @@ class ClipperEngine:
             except Exception as exc:
                 clip_error = getattr(standalone, "ClipError", None)
                 if clip_error is not None and isinstance(exc, clip_error):
-                    raise EngineError(str(getattr(exc, "code", "clip_failed")), str(getattr(exc, "message", exc))[:300],
-                                      meter=meter.summary())
+                    raise clip_error_to_engine(exc, meter.summary(), "clip_failed")
                 log.exception("clip engine crashed")
                 raise EngineError("engine_crashed", "Something went wrong while making your clips.", retryable=True,
                                   meter=meter.summary())

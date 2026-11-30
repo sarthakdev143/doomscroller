@@ -74,12 +74,17 @@ def is_auto(count: Union[int, str, None]) -> bool:
 
 
 class ClipError(RuntimeError):
-    """A job that produced no clips. ``code`` is machine-readable; the message is safe to show a customer."""
+    """A job that produced no clips. ``code`` is machine-readable; the message is safe to show a customer.
 
-    def __init__(self, code: str, message: str):
+    ``"ai_busy"`` is not a failure of the video: every AI model was at its limit (``retry_after_s`` until the first
+    frees), so the caller should run the job again then. ``"ai_unavailable"``: the AI answered nothing usable where an
+    answer was required."""
+
+    def __init__(self, code: str, message: str, *, retry_after_s: Optional[float] = None):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.retry_after_s = retry_after_s
 
 
 @contextmanager
@@ -398,6 +403,10 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
                           allow_clip=allow_clip, prompt=prompt, formats=formats)
         except (ClipError, Interrupted):
             raise
+        except ai.AIBusy as exc:
+            raise ClipError("ai_busy", f"the AI is at capacity: {exc}", retry_after_s=exc.retry_after_s) from None
+        except ai.AIUnavailable as exc:
+            raise ClipError("ai_unavailable", f"the AI could not judge this video: {exc}") from None
         except IngestError as exc:
             raise ClipError("fetch_failed", scrub_secrets(str(exc))) from None
         except MediaError as exc:
@@ -420,6 +429,9 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
             log.warning("standalone: %s", cleaned)
 
     require_tools()
+    # Before anything is downloaded or transcribed (both paid for again on a retry): a job the AI cannot serve now
+    # waits for it instead.
+    ai.require_capacity()
     report("fetching", 0.02)
     with customer_source():  # a customer's link: supported platforms only, never a non-public address
         src = fetch(source)
@@ -499,6 +511,7 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
     clips: list[dict] = []
     finished = 0.0
     stopped_early = False
+    stopped_by: Optional[str] = None
     for number, moment in enumerate(chosen, 1):
         report("rendering", 0.4 + 0.55 * (number - 1) / len(chosen))
         if allow_clip is not None and not allow_clip(len(clips) + 1, finished):
@@ -515,6 +528,12 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
                                 max_sec=max_clip_seconds, captions=captions)
         except Interrupted:
             raise
+        except ai.AIBusy:
+            if not clips:
+                raise  # nothing made yet: the whole job waits for capacity and runs again
+            # Shorts already made are kept and paid for; the rest are not cut without the AI's edit.
+            stopped_early, stopped_by = True, "ai_busy"
+            break
         except Exception as exc:  # one clip failing costs only that clip
             warn(f"clip {number} failed: {exc}")
             continue
@@ -575,4 +594,5 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
         "warnings": warnings,
         "moments_found": len(chosen),
         "stopped_early": stopped_early,
+        **({"stopped_by": stopped_by} if stopped_by else {}),
     }

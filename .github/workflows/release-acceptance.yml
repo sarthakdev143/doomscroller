@@ -13,7 +13,10 @@
 #   schema, every old row, balances, the old queue finishing under the new billing, and a new job.
 #
 # Repository secrets used (mapped only into the steps that need them, never printed): CLIP_AI_API_KEY (Groq),
-# CLIP_STT_API_KEY (Groq Whisper), DEEPGRAM_API_KEY, PIXABAY_API_KEY.
+# CLIP_STT_API_KEY (Groq Whisper), DEEPGRAM_API_KEY, PIXABAY_API_KEY. ACCEPT_CLIP_AI_API_KEY, when set, is the AI key
+# instead: Groq's limits are per model and per account, and CLIP_AI_API_KEY also serves the live product and its render
+# runners, so a run on it can spend the day's tokens customers need. Without it the run starts on the models production
+# reaches last (see "Choose the AI key and model order").
 name: release-acceptance
 
 on:
@@ -145,9 +148,23 @@ jobs:
           if [ "$got" != "$SRC_BYTES" ]; then echo "::error title=Source changed::expected $SRC_BYTES bytes, got $got"; rm -f "$f"; exit 1; fi
           sha256sum "$f"
 
+      - name: Choose the AI key and model order
+        env:
+          OWN_AI_KEY: ${{ secrets.ACCEPT_CLIP_AI_API_KEY != '' }}
+        run: |
+          if [ "$OWN_AI_KEY" = "true" ]; then
+            echo "Acceptance uses its own AI key (ACCEPT_CLIP_AI_API_KEY) with production's model order."
+          else
+            # The shared key: production uses gpt-oss-120b first, so this run starts on the models it reaches only
+            # when that one is spent, and on Groq's preview image model before qwen (skipped if the account lacks it).
+            echo 'CLIP_AI_API_MODELS=[{"model":"openai/gpt-oss-20b","effort":"low"},"llama-3.3-70b-versatile","openai/gpt-oss-120b"]' >> "$GITHUB_ENV"
+            echo 'CLIP_AI_API_VISION_MODELS=["meta-models/muse-spark-open","qwen/qwen3.8-27b"]' >> "$GITHUB_ENV"
+            echo "::notice::No ACCEPT_CLIP_AI_API_KEY: sharing production's AI key, starting on the models it uses last."
+          fi
+
       - name: Check required secrets
         env:
-          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLIP_AI_API_KEY: ${{ secrets.ACCEPT_CLIP_AI_API_KEY || secrets.CLIP_AI_API_KEY }}
           CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
           DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
@@ -166,7 +183,7 @@ jobs:
         id: run
         timeout-minutes: 160
         env:
-          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLIP_AI_API_KEY: ${{ secrets.ACCEPT_CLIP_AI_API_KEY || secrets.CLIP_AI_API_KEY }}
           CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
           DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
@@ -179,7 +196,7 @@ jobs:
         id: scrub
         if: always()
         env:
-          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLIP_AI_API_KEY: ${{ secrets.ACCEPT_CLIP_AI_API_KEY || secrets.CLIP_AI_API_KEY }}
           CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
           DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}

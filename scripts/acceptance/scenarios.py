@@ -88,15 +88,37 @@ def _start(sc: Scenario, ctx: Ctx, cust: Customer, up: dict, options: dict) -> O
     return r.json()
 
 
+AI_WAIT_STAGE = "waiting_ai"  # saas.models.jobs.AI_WAIT_STAGE: back in the queue until the AI has capacity
+
+
 def _wait(sc: Scenario, ctx: Ctx, cust: Customer, job: dict, **kw) -> Optional[dict]:
     try:
         done, timeline = cust.wait_job(job["id"], timeout_s=ctx.timeout_s, tick=ctx.tick, **kw)
     except Exception as exc:  # noqa: BLE001
+        try:
+            now = cust.job(job["id"])
+        except Exception:  # noqa: BLE001 - the check below records the timeout either way
+            now = {}
+        if now.get("stage") == AI_WAIT_STAGE:
+            # The provider's capacity, not the product: the job is waiting as designed (and says until when).
+            sc.check("a job waiting for AI capacity says when it resumes", bool(now.get("resumes_at")), now)
+            sc.inconclusive(f"the AI stayed at capacity past the scenario's time limit (resumes {now.get('resumes_at')})")
+            return None
         sc.check("job finished in time", False, f"{type(exc).__name__}: {exc}")
         return None
     sc.data["timeline"] = timeline
     sc.data["job"] = {k: v for k, v in done.items() if k != "clips"}
     sc.data["clips"] = done.get("clips") or []
+    waits = sum(1 for step in timeline if step.get("stage") == AI_WAIT_STAGE)
+    if waits:
+        sc.notes.append(f"waited for AI capacity {waits} time(s) and resumed")
+    code = (done.get("error") or {}).get("code") if done.get("status") == "failed" else None
+    if code == "ai_busy_timeout":
+        sc.inconclusive("the AI stayed at capacity for the whole wait; the job failed and was refunded as designed")
+    llm = (ctx.job_meter(job["id"]) or {}).get("llm") or {}
+    limited = sum(float(v.get("rate_limited") or 0) for v in llm.values())
+    if limited:
+        sc.notes.append(f"{limited:.0f} AI request(s) met a rate limit and moved to the next model")
     return done
 
 

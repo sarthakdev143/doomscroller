@@ -7,7 +7,7 @@ import re
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -293,7 +293,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
     label, kind = str(source), "visual"
     remote_session = None  # CLIP_RENDER_BACKEND=gha: renders go to a runner (app/clipper/remote.py)
 
-    def outcome(ok: bool, error: Optional[str] = None, *, permanent: bool = False) -> dict:
+    def outcome(ok: bool, error: Optional[str] = None, *, permanent: bool = False,
+                wait_s: Optional[float] = None) -> dict:
         result = {
             "ok": ok, "source": label, "kind": kind,
             "queued": VideoStatus.TRANSFORMED in statuses, "clips": clips, "warnings": warnings,
@@ -302,6 +303,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
             result["error"] = scrub_secrets(str(error))
         if permanent:
             result["permanent"] = True
+        if wait_s is not None:
+            result["ai_wait_s"] = round(float(wait_s), 1)  # the queue runs it again then (clips made so far stay)
         return result
 
     def warn(message: str) -> None:
@@ -311,6 +314,8 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
 
     try:
         require_tools()
+        # A source the AI cannot serve now waits for it: cut without it, an unattended channel posts junk.
+        ai.require_capacity()
         report("downloading")
         src = source if isinstance(source, SourceVideo) else fetch(source)
         label = src.title or src.path
@@ -478,7 +483,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
                                                     auto_queue=auto_queue, credit=credit, recipe=recipe,
                                                     job_id=job_id, spoken=spoken,
                                                     channel_id=channel_id)
-            except Interrupted:
+            except (Interrupted, ai.AIBusy):  # a busy AI ends the run; the clips saved so far stay
                 raise
             except Exception as exc:
                 failed += 1
@@ -501,6 +506,14 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         return outcome(True)
     except Interrupted:
         raise
+    except ai.AIBusy as exc:
+        # Not a failure of the source: the queue runs it again once the AI frees, and the rerun makes only the
+        # clips still missing (the ones saved so far are this job's own).
+        log.info("clipper: %s waits for the AI: %s", label, exc)
+        return outcome(False, f"waiting for AI capacity: {exc}", wait_s=exc.retry_after_s)
+    except ai.AIUnavailable as exc:
+        # The AI answered nothing usable where picking needs an answer: never "no usable moments" (permanent).
+        return outcome(bool(clips), f"the AI gave no usable answer: {exc}")
     except IngestError as exc:
         return outcome(bool(clips), str(exc), permanent=exc.permanent)
     except MediaError as exc:
@@ -622,6 +635,7 @@ def job_view(job: ClipJob, channel_slugs: Optional[dict[str, str]] = None) -> di
         "channel_slug": (channel_slugs or {}).get(job.channel_id, "") if job.channel_id else "",
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        "not_before": job.not_before.isoformat() if job.status == "queued" and job.not_before else None,
     }
 
 
@@ -854,8 +868,11 @@ def _next_job() -> Optional[tuple[str, str, Optional[int], Optional[bool], bool,
             job.started_at = None
         db.flush()
         while True:
+            now = datetime.now(timezone.utc)
             job = db.execute(
-                select(ClipJob).where(ClipJob.status == "queued").order_by(ClipJob.created_at).limit(1)
+                select(ClipJob).where(ClipJob.status == "queued",
+                                      (ClipJob.not_before.is_(None)) | (ClipJob.not_before <= now))
+                .order_by(ClipJob.created_at).limit(1)
             ).scalar_one_or_none()
             if job is None:
                 return None
@@ -871,6 +888,34 @@ def _next_job() -> Optional[tuple[str, str, Optional[int], Optional[bool], bool,
             db.flush()
 
 
+_AI_WAIT_STAGE = "waiting for AI capacity"
+
+
+def _defer_job(job, result: dict) -> bool:
+    """Put a job the AI could not serve back in the queue until it frees: True when it went back. A wait does not
+    count as an attempt, and one that has gone on past CLIP_AI_WAIT_MAX_HOURS since the first ends as a failure."""
+    now = datetime.now(timezone.utc)
+    previous = dict(job.result or {})
+    since_raw = previous.get("ai_wait_since")
+    try:
+        since = datetime.fromisoformat(since_raw) if since_raw else now
+    except (TypeError, ValueError):
+        since = now
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    limit_s = max(0.0, float(settings.clip_ai_wait_max_hours or 0)) * 3600
+    if (now - since).total_seconds() >= limit_s:
+        return False
+    wait = max(30.0, float(result.get("ai_wait_s") or 0))
+    job.status, job.stage = "queued", _AI_WAIT_STAGE
+    job.attempts = max(0, (job.attempts or 0) - 1)
+    job.started_at = None
+    job.not_before = min(now + timedelta(seconds=wait), since + timedelta(seconds=limit_s))
+    job.result = {**previous, **{k: v for k, v in result.items() if k != "ok"}, "ai_wait_since": since.isoformat()}
+    job.error = None
+    return True
+
+
 def _finish_job(job_id: str, result: dict) -> None:
     """Record the outcome, waiting out a briefly locked database."""
     raw_err = result.get("error")
@@ -882,9 +927,16 @@ def _finish_job(job_id: str, result: dict) -> None:
                 job = db.get(ClipJob, job_id)
                 if job is None:
                     return
+                if clean_result.get("ai_wait_s") is not None and _defer_job(job, clean_result):
+                    return
+                if clean_result.get("ai_wait_s") is not None:
+                    clean_err = f"the AI stayed at capacity for {settings.clip_ai_wait_max_hours:g} hours"
+                    clean_result = {**clean_result, "error": clean_err}
                 job.status = "done" if clean_result.get("ok") else "failed"
                 job.stage = ""
-                job.result = {**(job.result or {}), **clean_result}
+                # A wait's own notes ("waiting for AI capacity", its wait) do not outlive it.
+                earlier = {k: v for k, v in (job.result or {}).items() if k not in ("ai_wait_s", "error")}
+                job.result = {**earlier, **clean_result}
                 job.error = clean_err
                 job.finished_at = datetime.now(timezone.utc)
             return
@@ -899,7 +951,7 @@ def clip_queue_job() -> dict:
     global _active_job_id
     if not _queue_lock.acquire(blocking=False):
         return {"skipped": "already running"}
-    processed = failed = 0
+    processed = failed = waiting = 0
     try:
         while True:
             claimed = _next_job()
@@ -924,6 +976,9 @@ def clip_queue_job() -> dict:
             finally:
                 _active_job_id = None
             _finish_job(job_id, result)
+            if result.get("ai_wait_s") is not None:
+                waiting += 1  # back in the queue (or failed past the wait limit); either way not a cut that failed
+                continue
             processed += 1
             failed += 0 if result.get("ok") else 1
     finally:
@@ -933,4 +988,4 @@ def clip_queue_job() -> dict:
             from app.winproc import reclaim_memory
 
             reclaim_memory()
-    return {"processed": processed, "failed": failed}
+    return {"processed": processed, "failed": failed, **({"waiting_for_ai": waiting} if waiting else {})}

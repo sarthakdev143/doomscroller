@@ -38,6 +38,9 @@ OWNER_PROTOCOL = 1  # owner sessions: app/clipper/remote.py on the owner's machi
 OWNER_SPEC_PROTOCOL = 2  # an owner session's spec; runners from before owner sessions refuse it
 SPEC_PROTOCOL = 3  # a customer job's spec; 3: options.clips may be "auto", so runners from before refuse it
 DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
+# Every AI model at its limit: not the video's fault and not this machine's. The app puts the job back in its queue
+# until the retry-after this runner reports (a render on the app's machine would meet the same limit).
+AI_BUSY = "ai_busy"
 ROOT = Path(__file__).resolve().parents[2]
 
 # RENDER_ENV (a repo variable, dotenv lines) may set the clipper's options, never these.
@@ -684,9 +687,11 @@ def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, cl
                 found = _clip_error(exc)
                 if found:
                     code, message = found
-                    kind = "job" if code in DEFINITIVE else "infra"
+                    kind = "job" if code in DEFINITIVE or code == AI_BUSY else "infra"
                     say(f"render failed: {code}")
-                    return _report(api, say, kind, code, message)
+                    wait = getattr(exc, "retry_after_s", None)
+                    return _report(api, say, kind, code, message,
+                                   retry_after_s=wait if code == AI_BUSY and isinstance(wait, (int, float)) else None)
                 say(f"runner crashed: {type(exc).__name__}")
                 _report(api, say, "infra", "runner_crashed", type(exc).__name__)
                 return 1
@@ -694,9 +699,12 @@ def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, cl
         shutil.rmtree(workspace, ignore_errors=True)
 
 
-def _report(api: Api, say: Say, kind: str, code: str, message: str) -> int:
+def _report(api: Api, say: Say, kind: str, code: str, message: str, *, retry_after_s: Optional[float] = None) -> int:
+    body = {"kind": kind, "code": code, "message": message[:300]}
+    if retry_after_s is not None:
+        body["retry_after_s"] = round(float(retry_after_s), 1)
     try:
-        out = api.json("POST", "/failure", json={"kind": kind, "code": code, "message": message[:300]}, tries=4)
+        out = api.json("POST", "/failure", json=body, tries=4)
         say(f"reported ({out.get('action')})")
         return 0
     except Stop:

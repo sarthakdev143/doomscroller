@@ -26,7 +26,7 @@ from ..billing import catalog, ledger
 from ..common import utcnow
 from ..config import settings
 from ..models.core import User
-from ..models.jobs import ACTIVE_STATUSES, FINAL_STATUSES, Clip, Job, Upload
+from ..models.jobs import ACTIVE_STATUSES, AI_WAIT_STAGE, FINAL_STATUSES, Clip, Job, Upload
 from . import probe, ssrf, storage
 
 log = logging.getLogger("saas.jobs")
@@ -390,7 +390,10 @@ def job_view(db: Session, job: Job, *, include_clips: bool = True, signed: bool 
            "started_at": job.started_at.isoformat() if job.started_at else None,
            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
            "cancel_requested": bool(job.cancel_requested), "notes": list(job.notes or []),
-           "error": {"code": job.error_code, "message": job.error_message} if job.error_code else None}
+           "error": {"code": job.error_code, "message": job.error_message} if job.error_code else None,
+           # Waiting for AI capacity (stage "waiting_ai"): when it runs again.
+           "resumes_at": (job.not_before.isoformat() if job.status == "queued" and job.stage == AI_WAIT_STAGE
+                          and job.not_before else None)}
     if include_clips:
         clips = (db.query(Clip).filter(Clip.job_id == job.id, Clip.user_id == job.user_id, Clip.deleted_at.is_(None))
                  .order_by(Clip.idx).all())
@@ -427,6 +430,8 @@ def cancel_job(db: Session, user_id: str, job_id: str) -> Job:
     if res.rowcount == 1:
         ledger.release(db, job.id, note="Job canceled")
         _free_upload(db, job)
+        # A job waiting for AI capacity kept its fetched source between tries.
+        storage.remove_tree(storage.job_dir(job.user_id, job.id))
     else:  # running: the worker sees the flag at its next stage boundary
         db.execute(update(Job).where(Job.id == job.id, Job.user_id == user_id).values(cancel_requested=True))
     db.commit()

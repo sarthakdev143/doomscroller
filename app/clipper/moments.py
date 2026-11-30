@@ -809,7 +809,9 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
     outcome = outcome if outcome is not None else search.Outcome()
     ask = dict(title=title, min_sec=min_sec, max_sec=max_sec, target_sec=target_sec, min_score=min_score,
                language=language, prompt=prompt, outcome=outcome)
-    _, moments = _ask_for_moments(sentences, words, signals, count=count, used=used, sounds=sounds, **ask)
+    # AIBusy from any ask goes to the caller, which waits for capacity rather than picking without the AI.
+    reply, moments = _ask_for_moments(sentences, words, signals, count=count, used=used, sounds=sounds, **ask)
+    answered = isinstance(_reply_list(reply), list)
     lo_sec = settings.clip_min_sec if min_sec is None else min_sec
     for _ in range(_TOP_UP_ASKS + max(0, math.ceil(count / _ASK_BATCH) - 1)):
         if not moments or len(moments) >= count or not _room_left(sentences, (*used, *moments), lo_sec):
@@ -831,6 +833,10 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
         return _keyword_speech(sentences, words, signals, count, prompt, used, outcome,
                                min_sec=min_sec, max_sec=max_sec)
     if min_score > 0:
+        if not answered:
+            # No answer is not "nothing scored high enough": said as that, the caller fell through to cutting a talk on
+            # motion alone, or failed the job as having no moments.
+            raise ai.AIUnavailable("the AI gave no answer about the transcript's moments")
         log.info("moments: no AI clips scored >= %.0f; skipping rule-based fallback", min_score)
         return []
     log.info("moments: AI gave no usable clips; using rule-based picking")
@@ -958,8 +964,9 @@ def _ai_rank_visual(path: str, candidates: list[Moment], title: str, used: Seque
                 _frame_strip(path, moment, strip)
                 strips.append(strip)
         except MediaError as exc:
+            # Unreadable frames are the video's problem, not a verdict and not the AI's: said as such, never "None".
             log.warning("moments: could not build frame strips: %s", exc)
-            return None
+            raise
         prompt = f"""The {len(strips)} attached images are candidates for vertical short clips cut from a video called "{title or 'unknown'}". Each image shows {_FRAMES_PER_CANDIDATE} frames in order, left to right, from one candidate. The images are in candidate order, starting at 1.{used_note}
 
 Rate how watchable each would be as a standalone short, and write a title and hook from what is visibly happening. Do not invent facts or names you cannot see.
@@ -996,9 +1003,15 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         # A text-only model (an API without a vision model) cannot judge frames, so the floor its
         # presence set does not apply: rules rank instead. With no AI at all the floor still means "none".
         min_score = 0.0
+    # AIBusy from here goes to the caller, which waits for capacity: "could not answer" is not "judged".
     reply = _ai_rank_visual(path, candidates, title, used, prompt=prompt) if sees else None
-    if prompt and outcome is not None and isinstance(_reply_list(reply), list):
+    answered = isinstance(_reply_list(reply), list)
+    if prompt and outcome is not None and answered:
         outcome.searched = True
+    if sees and not answered and not prompt and min_score > 0:
+        # A model that can see was asked and gave no usable answer. Returning none here read as "every candidate
+        # scored under the floor" and failed the job as "no usable moments" (release-acceptance run 46373654261).
+        raise ai.AIUnavailable("the AI gave no ranking of the video's frames")
     rated: list[Moment] = []
     for clip in _reply_clips(reply):
         if not isinstance(clip, dict):
@@ -1042,7 +1055,7 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
             log.info("moments: AI visual candidates scored below %.0f; returning none", min_score)
             return []
     elif min_score > 0:
-        log.info("moments: no AI visual candidates scored >= %.0f; returning none", min_score)
+        log.info("moments: no visual candidate was rated, and the %.0f floor needs a rating; returning none", min_score)
         return []
     else:
         chosen = candidates[:count]

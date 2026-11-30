@@ -213,6 +213,15 @@ export const STATUS_LABEL = {
   canceled: "Canceled",
 };
 
+/** A job back in the queue because the AI is at capacity: "Waiting for AI capacity — resumes about 14:20" in the
+ *  viewer's own clock. Empty for any other job. */
+export function aiWait(job) {
+  if (!job || job.stage !== "waiting_ai") return "";
+  const t = Date.parse(job.resumes_at || "");
+  const at = Number.isFinite(t) ? new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
+  return at ? `Waiting for AI capacity — resumes about ${at}` : "Waiting for AI capacity";
+}
+
 export function statusBadge(status) {
   const el = document.createElement("span");
   const live = !["done", "failed", "canceled"].includes(status);

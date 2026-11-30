@@ -600,12 +600,19 @@ def test_min_score_rejects_empty_or_none_ai_replies_without_unvetted_fallback(mo
     info = MediaInfo(duration=120.0, width=1920, height=1080, fps=30.0, has_audio=True)
 
     monkeypatch.setattr(ai, "available", lambda: True)
-    for bad_reply in ({"clips": []}, None):
-        monkeypatch.setattr(ai, "ask_json", lambda *a, r=bad_reply, **kw: r)
-        assert moments.pick_speech(words, sig, count=1, min_sec=15, max_sec=30, min_score=75.0) == []
-
-        monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, r=bad_reply, **kw: r)
-        assert moments.pick_visual("v.mp4", info, sig, count=1, min_score=75.0, max_sec=30) == []
+    # An answer with no clips is a verdict: nothing is picked, and no unvetted fallback is cut instead.
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **kw: {"clips": []})
+    assert moments.pick_speech(words, sig, count=1, min_sec=15, max_sec=30, min_score=75.0) == []
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **kw: {"clips": []})
+    assert moments.pick_visual("v.mp4", info, sig, count=1, min_score=75.0, max_sec=30) == []
+    # No answer at all is not a verdict: it is said as such (the job then waits or fails as ai_unavailable), never as
+    # "no moments", and still nothing unvetted is cut.
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **kw: None)
+    with pytest.raises(ai.AIUnavailable):
+        moments.pick_speech(words, sig, count=1, min_sec=15, max_sec=30, min_score=75.0)
+    monkeypatch.setattr(moments, "_ai_rank_visual", lambda *a, **kw: None)
+    with pytest.raises(ai.AIUnavailable):
+        moments.pick_visual("v.mp4", info, sig, count=1, min_score=75.0, max_sec=30)
 
     monkeypatch.setattr(ai, "available", lambda: False)
     assert moments.pick_visual("v.mp4", info, sig, count=1, min_score=75.0, max_sec=30) == []
