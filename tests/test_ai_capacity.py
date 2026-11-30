@@ -190,6 +190,17 @@ def test_another_provider_uses_its_own_key_and_is_skipped_without_one(groq, monk
     assert "never-sent" not in json.dumps(seen)
 
 
+def test_a_refused_key_skips_the_other_models_behind_it_but_not_another_provider(groq, monkeypatch):
+    chain = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", {"model": "gemini-2.5-flash", "key_env": "GEMINI_API_KEY",
+             "base_url": "https://generativelanguage.googleapis.com/v1beta/openai"}]
+    monkeypatch.setattr(settings, "clip_ai_api_models", json.dumps(chain))
+    monkeypatch.setenv("GEMINI_API_KEY", "gm_test_only")
+    sent = _transport(monkeypatch, lambda model, *_: _ok(model) if model.startswith("gemini")
+                      else _Response(401, {"error": {"message": "Invalid API Key"}}))
+    assert ai.ask("x") == '{"ok": 1}'
+    assert [m for m, _ in sent] == ["openai/gpt-oss-120b", "gemini-2.5-flash"]
+
+
 def test_comma_separated_models_are_a_chain_on_the_configured_endpoint(groq, monkeypatch):
     monkeypatch.setattr(settings, "clip_ai_api_models", "openai/gpt-oss-20b, openai/gpt-oss-120b")
     routes = ai._routes(False)

@@ -753,11 +753,12 @@ def reset_capacity() -> None:
 
 class _RouteDown(Exception):
     """This route cannot answer now; the call moves to the next one. ``busy`` is a limit or outage (counted for
-    AIBusy); otherwise the route is unusable with this key (a missing model, refused keys)."""
+    AIBusy); otherwise the route is unusable with this key (a missing model, refused keys). ``refused``: the endpoint
+    refused every key, so no other model behind the same endpoint and keys will take them either."""
 
-    def __init__(self, seconds: float, why: str, *, busy: bool = True):
+    def __init__(self, seconds: float, why: str, *, busy: bool = True, refused: bool = False):
         super().__init__(why)
-        self.seconds, self.why, self.busy = seconds, why, busy
+        self.seconds, self.why, self.busy, self.refused = seconds, why, busy, refused
 
 
 _PER_DAY_RE = re.compile(r"per day|\b[TR]PD\b|\bASD\b|PerDay|daily", re.IGNORECASE)
@@ -886,7 +887,10 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
     """Walk the routes for this kind of call: the first that answers wins. A route at a limit or down is remembered
     and skipped; when every route is, the call raises :class:`AIBusy` with the shortest wait among them."""
     waits: list[float] = []
+    refused: set[tuple[str, str]] = set()  # (endpoint, keys) that refused every key, for every model behind them
     for route in _routes(bool(files)):
+        if (route.base, route.keys) in refused:
+            continue
         with _busy_lock:
             _load_shared(time.time())
             usable, left = _route_state(route)
@@ -898,6 +902,8 @@ def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Op
         try:
             return _ask_route(route, prompt, files, sheets_dir)
         except _RouteDown as down:
+            if down.refused:
+                refused.add((route.base, route.keys))
             if down.busy:
                 _mark_busy(route, down.seconds, down.why)
                 waits.append(max(1.0, down.seconds))
@@ -977,7 +983,7 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                 continue
             # Not rested: apikeys already prefers a key that works, and a fixed key must work on the next call.
             spent(False)
-            raise _RouteDown(0.0, f"refused every key in {route.key_env} (HTTP {status})", busy=False)
+            raise _RouteDown(0.0, f"refused every key in {route.key_env} (HTTP {status})", busy=False, refused=True)
         elif status == 200:
             apikeys.accept(key)
         smaller = _fitted_max_tokens(response, body.get("max_tokens")) if status in (413, 429) else None
@@ -1414,11 +1420,12 @@ def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Opti
     return None
 
 
-def ask_json_or_none(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[dict]:
+def ask_json_or_none(prompt: str, **kwargs) -> Optional[dict]:
     """:func:`ask_json` for callers with no queue to wait in (long-form planning, channel scouting): a busy AI is
-    no answer, as it was before :class:`AIBusy` existed. The clip path calls ask_json and waits instead."""
+    no answer, as it was before :class:`AIBusy` existed. The clip path calls ask_json and waits instead. Passes on
+    only the arguments given (files, model), so ask_json sees the same call it did before this wrapper."""
     try:
-        return ask_json(prompt, files=files, model=model)
+        return ask_json(prompt, **kwargs)
     except AIBusy as exc:
         log.info("AI busy, so no answer: %s", exc)
         return None
