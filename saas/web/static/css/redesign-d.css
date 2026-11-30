@@ -819,6 +819,12 @@ html[data-d="film"] .d-price {
   color: var(--d-ink-2);
 }
 
+.d-price__more {
+  margin: 0;
+  font: 500 15px / 1.4 var(--d-text);
+  color: var(--d-ink-2);
+}
+
 .d-price__free {
   margin: 0;
   font: 400 13px / 1.5 var(--d-text);
@@ -1246,11 +1252,6 @@ html[data-d="film"] .d-hero__controls {
 /* the calm layout: the first screen clears the header */
 .d-head ~ main .d-scene--1 {
   padding-top: calc(var(--d-head) + 6svh);
-}
-
-/* the price names the cap where the count stops rising */
-.d-price__cap[hidden] {
-  display: none;
 }
 
 /* the cards carry their own layer: the shelf rescales them every frame it moves */

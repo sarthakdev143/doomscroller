@@ -340,17 +340,42 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 ### Billing (core agent) — `saas.billing`
 - Credits are **minutes of source video**; 1 credit = 1 source minute. **A job costs
   max(ceil(source minutes), 3 x ceil(finished minutes))** (`SAAS_FINISHED_MINUTE_MULTIPLIER`=3; 0 = source
-  minutes only). It reserves the most the options allow (finished = clips x max_clip_seconds) and settles on
-  the real finished length, never above the reservation; `job.charge_basis` records which term won. Normal jobs
-  pay source minutes (23 min, 3 x 25 s -> 23); a short source cut into many long clips pays for the output
-  (5 min, 10 x 60 s -> 30). The free meters use the same number. See docs/saas/pricing.md.
+  minutes only); `job.charge_basis` records which term won. Normal jobs pay source minutes (23 min, 3 x 25 s ->
+  23); a short source cut into many long clips pays for the output (5 min, 10 x 60 s -> 30). The free meters use
+  the same number. See docs/saas/pricing.md.
+- **No cap on Shorts per job** (owner decision, 2026-11-30). `clips` is a number (1 or more) or `"auto"` ("As many
+  as possible"); no plan carries a Shorts limit (the retired `features.max_clips` is stripped from live rows by
+  `catalog.ensure_seeded` and never served). The video decides: moments never overlap, each runs between the
+  configured min and max seconds, and only moments the AI scores at or above its threshold are cut. A number N gets
+  up to N of those; fewer means the job's first note says so ("This video had 7 strong moments."). The one limit is
+  an abuse guard that scales with length, not a product cap: **at most one Short per
+  `SAAS_SECONDS_PER_SHORT_GUARD`=30 seconds of source** (`service.clip_ceiling`; the clipper applies the same 30 s in
+  `standalone.clip_target`). Where nothing scores moments (no AI, or frames with a text-only model), `"auto"` takes
+  `standalone.AUTO_WITHOUT_A_JUDGE`=3 rather than tiling the video.
+- **Paying per Short** (`saas.jobs.budget`). Creating a job reserves what it needs to start: its first Short at its
+  longest, `charge_for(source, min(max_clip_seconds, source length))` (for a video of 3 minutes or more, its length
+  in minutes); `job_quote`'s `credits`. Before rendering each further Short the engine calls `allow_clip(index,
+  finished_s)`; the worker's `ClipGate` tops the hold up (`ledger.hold`, one guarded debit of the difference) to
+  `charge_for(source, finished so far + one more Short at its longest)`, and for a free job one more free Short. If
+  the balance (or a free meter) can't cover it, the run stops and keeps the Shorts made ("Your balance covered 4
+  Shorts, so the job stopped there."); it also stops starting Shorts `SAAS_JOB_CLIP_MARGIN_MINUTES` before
+  `SAAS_JOB_TIMEOUT_MINUTES`, so a long job keeps its Shorts instead of timing out with none. At the end
+  `budget.fit` makes the hold cover the real charge, topping it up as far as the balance goes or keeping only the
+  Shorts it pays for, in order (a render on GitHub Actions can't ask, so it is sent at most the Shorts the balance
+  pays for, `budget.affordable`, and is trimmed the same way), with 2 s per Short of tolerance
+  for an ending sting; then one settlement charges exactly `charge_for(source, finished)` of what was kept, never
+  above the hold. A failed or canceled job releases every hold. `Job.credits_reserved` / `shorts_reserved` track
+  the hold as it grows.
 - **Free tier**: once per verified identity (one inbox after Gmail dot/+tag folding, one device
   fingerprint, and the risk verdict must allow it), **10 shorts OR 10 source minutes, whichever runs out
   first**, watermarked. Two meters on the account (`free_minutes`, `free_shorts`), separate from paid
   credits; numbers live in the free plan's features (`free_grant_minutes`, `free_grant_shorts`), so
-  they are admin-editable. A job is funded entirely by the free meters when they cover its minutes
-  *and* its requested clip count, otherwise entirely by paid credits; settling a free job charges the
-  minutes used and the clips actually produced and returns the rest. Granted when the email is verified.
+  they are admin-editable. A job is funded entirely by the free meters or entirely by paid credits, in this
+  order: the free meters when they cover the whole job (`credits_max` minutes and every Short it may make), else
+  paid credits when they cover its start, else the free meters when they cover its start, in which case the job
+  stops where they run out. So a paying customer with free Shorts left is never held back by them, and someone
+  with only the free tier gets every Short it pays for. Settling a free job charges the minutes used and the
+  clips actually produced and returns the rest. Granted when the email is verified.
 - **Prices (owner-approved, published, rupees only)** in `seed_catalog.json`, comparison in
   docs/saas/pricing.md:
   - Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
@@ -373,10 +398,15 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     bucket="other") -> CreditEntry | None` (None = that key was already applied). Admin adjustments use
     `kind="admin_adjust"` with `actor_id`; a negative adjustment goes through `ledger.debit(...)`, which
     clamps at the balance and records the shortfall in `meta`.
-  - `ledger.reserve(db, user_id, job_id, amount, *, shorts=0)` raises `ledger.InsufficientCredits`
-    (with `shorts>0` the free meters are tried first; `entry.meta["source"]` is `"free"` or `"credits"`);
-    `ledger.settle(db, job_id, actual, *, shorts=None)` / `ledger.release(db, job_id)` share one
-    finalisation key per job, so a second settle, a settle after a release, or a release after a settle
+  - `ledger.reserve(db, user_id, job_id, amount, *, shorts=0, cover=None)` raises `ledger.InsufficientCredits`
+    (with `shorts>0` the free meters can fund it, in the order above, `cover` = (minutes, Shorts) being the whole
+    job; `entry.meta["source"]` is `"free"` or `"credits"`). `ledger.hold(db, job_id, minutes, *, shorts=0) ->
+    bool` makes the job hold at least that much, debiting only the difference from whatever funds it (never
+    both); False when it can't, or once the job is finalised. `ledger.held(db, job_id) -> {"minutes", "shorts",
+    "source"}`. Every hold is a `reserve` row with the job's id; `hold` and the finalisation take the account row
+    lock before reading them, so a top-up and a settle/release of the same job serialise.
+    `ledger.settle(db, job_id, actual, *, shorts=None)` / `ledger.release(db, job_id)` sum every hold and share
+    one finalisation key per job, so a second settle, a settle after a release, or a release after a settle
     are no-ops. `ledger.grant_free(db, user_id, minutes, shorts, *, idempotency_key)` fills the free
     meters; `ledger.free_balance(db, user_id) -> (minutes, shorts)`. Ledger rows carry the meter changes
     in `free_minutes` / `free_shorts` (`amount` is only ever paid credits).
@@ -433,25 +463,36 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   and a `flags["chargeback"|"refund"]` note, and new jobs are refused until an admin clears the hold.
 
 ### Jobs (core agent) — `saas.jobs`
-- `POST /api/jobs/estimate {url, clips?=3, max_clip_seconds?=60}` → `{ok, title, duration_s, thumbnail,
-  credits, basis: "source"|"finished", credits_source, credits_finished_max, clips, max_clip_seconds, balance,
-  free: {minutes, shorts}, funding: "free"|"credits", reason?, message?}`. `credits` is what the job would
-  reserve under the charge rule (see Billing); a refused link answers 200 with `ok:false`. Same body and
-  fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job objects carry `charge_basis`.
-- `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits}`.
+- `POST /api/jobs/estimate {url, clips?=3 (a number or "auto"), max_clip_seconds?=60}` → `{ok, title, duration_s,
+  thumbnail, credits, basis: "source"|"finished", credits_source, credits_max, basis_max, credits_finished_max,
+  clips, clips_max, multiplier, seconds_per_short_guard, max_clip_seconds, balance, free: {minutes, shorts},
+  funding: "free"|"credits", covers, reason?, message?}`. The price range: `credits` is what the job needs to start
+  and costs at least (its first Short; the video's length for one of 3 minutes or more), `credits_max` the most it
+  can cost (`clips_max` Shorts, the count asked for or for "auto" the length guard, each at max_clip_seconds).
+  Past a third of the source minutes, each further finished minute costs `multiplier`. `covers` is how many Shorts
+  at their longest the funding pays for. `insufficient_credits` means the account can't start it; a refused link
+  answers 200 with `ok:false`. Same body and fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job
+  objects carry `charge_basis`.
+- `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits,
+  quote}` (`quote`: the estimate's price fields for the default options).
   Files over `SAAS_MAX_UPLOAD_MB` go up in parts instead (`/api/uploads/sessions`, see Uploads below); both end
   in the same Upload.
 - `POST /api/jobs {source_url | upload_id, options}` with options
-  `{clips: 1-20, language: "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool,
-  memes: bool, sfx: bool, music: bool, max_clip_seconds: 15-90, logo: bool (default true: use the
-  brand-kit logo), custom_memes: bool (default true: offer the brand-kit memes)}` → job. Reserves
-  credits (or the free meters, see Billing). Unknown option keys are a 400.
+  `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
+  "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool, memes: bool, sfx: bool, music: bool,
+  max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
+  offer the brand-kit memes)}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
+  guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
+  one Short at a time. Unknown option keys, and a `clips` that is not a whole number of 1 or more or "auto", are a
+  400.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
   created_at, started_at, finished_at, cancel_requested, notes: [str], clips: [...], error: {code, message} | null}`;
-  `notes` are customer-safe engine warnings, led by "Only N of the M clips you asked for met our quality
-  bar" when the engine finds fewer strong moments than requested (credits are still per source minute).
+  `notes` are customer-safe engine warnings, led by one plain sentence when there is something to say: "This video
+  had N strong moments." (fewer than asked, or any "auto" job), "Your balance covered N Shorts, so the job stopped
+  there.", "Your free tier covered N Shorts, so the job stopped there." or "The job stopped at N Shorts to finish
+  inside its time limit."
   `POST /api/jobs/{id}/cancel` → job.
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
   429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
@@ -633,7 +674,108 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   job each). It forces `DOOMSCROLLER_ENV_FILE=""` before any `app.*` import and exports the non-`SAAS_`
   lines of `SAAS_ENV_FILE` (default `.env.saas`) to the workers: that is where the operator's AI/STT
   keys go (`CLIP_AI_*`, `CLIP_STT_*`, `DEEPGRAM_API_KEY`, `SARVAM_API_KEY`, ...). Never the owner's `.env`.
-  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim.
+  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim, render-status.
+
+### Remote rendering (saas.render) — `SAAS_RENDER_BACKEND=local|gha`
+**The owner's decision (2026-11-30), temporary until a VPS:** customer jobs may render on GitHub Actions, in render
+repos on a separate GitHub account, despite GitHub's terms (docs/saas/costs-and-pricing.md 9.1). The owner accepted
+the risk to that account so that a viral launch does not land on his laptop. Default `local`; setup, operation and the
+way back are in docs/saas/gha-render.md. Safeguards that must hold:
+- Runs happen only in render repos (`render/gha/render.yml`, pushed by `scripts/gha_render_setup.py`), never in this
+  repo's `.github/workflows/`.
+- The laptop fetches every link (YouTube blocks runner addresses). Runners only render, and download the fetched
+  source from the app.
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`.
+- Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
+  repo from `SAAS_SECRET_KEY`.
+- No artifacts. Runner logs show stage names, percentages and sizes only.
+
+How it fits the worker:
+- `Worker.process` calls `saas.render.dispatcher.offer` after the claim. It always supersedes the job's earlier
+  hand-offs. With `gha` it calls `engine.prepare(source=, work_dir=)`, picks a target and dispatches; when that
+  succeeds the worker returns without releasing the job's inputs.
+- `run_forever` also renders fallen-back hand-offs (`run_fallback`, which calls `process(job_id, local_only=True,
+  prepared=...)`). It holds new claims while every healthy target is at its cap (`may_claim`; backpressure, not a
+  fallback).
+- Engine seam additions (additive):
+  - `Engine.prepare(*, source, work_dir) -> dict`: `ClipperEngine` uses `standalone.prepare_source` plus `meter`
+    and `capabilities`; `MockEngine` writes a placeholder.
+  - `run(..., prepared=None)`.
+- Clipper seam additions:
+  - `standalone.prepare_source(source, cache_dir) -> {path, title, description, author, author_name, url, source,
+    source_id, keywords, title_from_filename, duration_s, size_bytes}` (`ClipError` as a run would raise). It uses
+    `ingest.customer_source` when that exists.
+  - `clip_to_directory(..., prepared=None)`: a copy of a fetched source keeps that source's title and keywords.
+  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, sarvam, stock, giphy}`.
+
+Settings (`saas/render/config.py`, SAAS_ prefix, same env file):
+- `RENDER_BACKEND`, `RENDER_APP_URL` (default `PUBLIC_URL`).
+- Upload bounds: `RENDER_PART_MB` (90), `RENDER_MAX_FILE_MB`, `RENDER_MAX_JOB_MB`, `RENDER_MAX_FILES`.
+- `GHA_TARGETS` (owner/repo list, JSON or commas).
+- `GHA_TOKEN` (comma-separated failover: a 401 drops a token for 30 minutes, a 403 or 404 skips it for that repo
+  only, and a rate limit rests it until GitHub's reset without switching).
+- `GHA_WORKFLOW` (`render.yml`), `GHA_REF` (`main`), `GHA_CODE_REPO`, `GHA_CODE_REF` (a pushed commit; checked
+  hourly without a token).
+- `GHA_ACCOUNT_CAP` (15), `GHA_OVERFLOW` (`wait`|`local`), `GHA_PICKUP_MINUTES` (15), `GHA_RUN_TIMEOUT_MINUTES`
+  (150, equal to render.yml's `timeout-minutes`), `GHA_POLL_S` (30), `GHA_FAILURES_TO_DISABLE` (3),
+  `GHA_DISABLE_MINUTES` (30).
+
+Tables: `render_dispatches` (one per hand-off, `origin` saas|owner; states and guarded transitions in
+`saas/models/render.py`), `render_requests` (an owner session's clips),
+`render_targets` (health, load, GitHub's count), `render_events` (the admin's log) and `render_leases` (one monitor).
+
+Runner endpoints (`saas/render/routes.py`):
+- Every route but `/ping` takes `Authorization: Bearer rt1.<dispatch>.<exp>.<sig>`, an HMAC over dispatch, job and
+  expiry. The token is accepted only for its own job, only while that job runs and is not canceled, and only while
+  the hand-off is live. Anything else gets 401 / 403 `wrong_job` / 410 `job_finished` | `job_canceled` / 409
+  `dispatch_inactive`. Failed tokens are limited per IP, and each hand-off is limited to 2,400 requests per
+  10 minutes.
+- Routes:
+  - `GET /_render/v1/jobs/{id}/spec`: options, watermark, recent memes, the source description, assets,
+    capabilities, limits, `protocol: 1`.
+  - `GET .../source` and `GET .../assets/{asset_id}`: streamed, with Range.
+  - `POST .../progress {stage, progress}` -> `{ok, cancel}`.
+  - `PUT .../files?path=&offset=&total=&sha256=` (raw body ≤ `RENDER_PART_MB`) -> `{have, complete}`, or 409
+    `offset_mismatch` with `have`. Names are allowlisted, and files are staged per hand-off.
+  - `POST .../result {result, files}`: the files move to `<job>/out/` and are saved by `Worker._succeed`.
+  - `POST .../failure {kind: job|infra, code, message}`.
+  - `GET /_render/v1/ping` (a selftest or job token).
+- The security middleware caps `/_render/*/files` bodies at `RENDER_PART_MB + 2` MB and every other `/_render/*`
+  body at 1 MB.
+- The edge: `/_render` is a machine path on the marketing site (`edge/functions/_lib/app.js`, 404 `moved`) and a
+  JSON path on the app's Worker.
+
+Owner sessions (`origin="owner"`; `app/clipper/remote.py`, the owner's `CLIP_RENDER_BACKEND=gha`):
+- The single-owner app renders its own clips on the same runners. Only `render.render_moment` moves; everything
+  else stays in `job.clip_source`.
+- It opens the SaaS database's render tables and `SAAS_DATA_DIR/_owner/<session job id>/`, and nothing else of the
+  SaaS. The SaaS never touches its database.
+- A session is one dispatch (`user_id="_owner"`, no `jobs` row). Its clips are `render_requests` rows
+  (`pending -> taken -> done | failed | canceled`, guarded).
+- The owner app beats `owner_seen_at`. The monitor abandons a session silent for 10 minutes. Customer workers never
+  take an owner fallback (`run_fallback` filters `origin="saas"`), and the owner app renders it itself.
+- The spec for an owner session is `{protocol: 2, kind: "owner", owner_protocol: 1, source, session: {latin_font,
+  devanagari_font, sfx_pack: [{id, name}]}, assets, limits, poll_s}`. Protocol 2 makes a runner from before
+  owner sessions refuse it, so the clip renders here instead of being read as a customer job.
+- Routes, owner tokens only:
+  - `GET /_render/v1/jobs/{id}/next?wait=` (async long poll, ≤25 s) -> `{request: {id, seq, payload, assets}}`,
+    `{request: null, done: false}`, or `{done: true}`;
+  - `GET .../requests/{rid}/assets/{aid}`;
+  - `PUT .../requests/{rid}/files` (the same resumable, sha256-checked parts);
+  - `POST .../requests/{rid}/result {plan, files}`;
+  - `POST .../requests/{rid}/failure {kind: media|infra, message}`.
+- `payload` = `{format: 1, settings, args}` (`app/clipper/remote_codec.py`: allowlisted dataclasses; absolute paths
+  become asset ids). Files are sent only from `content/`, the shared cache, the sound pack and the music folder.
+  Customer routes refuse owner tokens and owner routes refuse customer tokens.
+
+Monitor (`saas/render/monitor.py`, started by `saas_serve.py`, one holder by lease):
+- Heartbeats held jobs.
+- Finishes canceled jobs as canceled.
+- Falls back when a run is not picked up, missing, finished without a result, or past its deadline.
+- Cancels the runs of hand-offs that ended on our side.
+- Refreshes each target's GitHub count once a minute.
+
+Admin: `/admin/render` and `/admin/api/render` (`saas/render/admin.py`). CLI: `saas_manage.py render-status [--json]`.
 
 ### Publishing (publishing agent) — `saas.publish`
 Posting a finished clip to the customer's own YouTube channel, Instagram professional account or TikTok account,
@@ -702,7 +844,7 @@ now or at a time. Review requirements and owner steps: docs/saas/publishing-revi
 The SaaS must not go through `job.clip_source` (it writes the growth DB and reads per-channel state).
 The pipeline agent provides:
 ```python
-def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: str = "auto",
+def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"] = 3, language: str = "auto",
                       layout: str = "framed", captions: bool = True, broll: bool = True,
                       memes: bool = True, sfx: bool = True, music: bool = False,
                       max_clip_seconds: int = 60, brand_name: str | None = None,
@@ -710,10 +852,15 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
                       on_stage: Callable[[str, float], None] | None = None,
                       logo_path: str | None = None, custom_memes: Sequence[str] = (),
                       cache_dir: Path | None = None, sfx_pack_dir: Path | None = None,
-                      music_dir: Path | None = None, shared_cache_dir: Path | None = None) -> dict
+                      music_dir: Path | None = None, shared_cache_dir: Path | None = None,
+                      allow_clip: Callable[[int, float], bool] | None = None) -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
 #     "start_s", "end_s", "title", "description", "hashtags", "score", "language", "memes_used",
-#     "kind", "hook", "manifest_path", "source_excerpt_path"}], "warnings": [str], "meter": <metering summary>}
+#     "kind", "hook", "manifest_path", "source_excerpt_path"}], "warnings": [str], "moments_found": int,
+#     "stopped_early": bool, "meter": <metering summary>}
+# count: up to that many moments the judge passes, or "auto" for all of them; at most one per 30 s of source.
+# allow_clip(index, finished_s) is asked before each render (index counts clips made, 1 for the first); False stops
+# the run and keeps the clips made. saas.jobs.engine passes the worker's ClipGate through it.
 
 def rerender_clip(manifest_path: str | Path, spec: dict | None, out_path: str | Path, *,
                   custom_memes: Sequence[str] = (), logo_path: str | None = None,

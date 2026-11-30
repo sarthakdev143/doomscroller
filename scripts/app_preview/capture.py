@@ -244,8 +244,10 @@ def motion(seed: dict) -> list[dict]:
 # The preview server has no network, so a link's estimate is answered here, as the API answers for that video.
 ESTIMATE = {"ok": True, "title": "Drive Around Earth In Lamborghini, Keep It!", "duration_s": 596.0,
             "thumbnail": "https://i.ytimg.com/vi/6C-xmYnZ_Rc/maxresdefault.jpg", "credits": 10, "basis": "source",
+            "credits_source": 10, "credits_max": 10, "basis_max": "source", "credits_finished_max": 9, "clips_max": 3,
+            "multiplier": 3, "seconds_per_short_guard": 30,
             "clips": 3, "max_clip_seconds": 60, "source": "Youtube", "balance": 230,
-            "free": {"minutes": 0, "shorts": 0}, "funding": "credits"}
+            "free": {"minutes": 0, "shorts": 0}, "funding": "credits", "covers": 3}
 
 # (seconds into the recording, stage, progress): queued to rendering, held near the end.
 WALK = [(0.0, "queued", 0.0), (2.5, "fetching", 0.08), (5.0, "fetching", 0.2), (7.5, "transcribing", 0.3),
@@ -309,8 +311,9 @@ def record(base: str, seed: dict, out: Path, only: str | None) -> list[str]:
                             target.scroll_into_view_if_needed(timeout=5000)
                         elif "range" in (target.get_attribute("class") or "") or "opt-clips" in sel:
                             target.focus()
+                            key = "ArrowUp" if target.get_attribute("type") == "number" else "ArrowRight"
                             for _ in range(2):
-                                page.keyboard.press("ArrowRight")
+                                page.keyboard.press(key)
                                 page.wait_for_timeout(500)
                         else:
                             target.click(timeout=5000)

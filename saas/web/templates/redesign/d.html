@@ -26,7 +26,7 @@
 ] %}
 {% set d_live = launch_mode != "waitlist" %}
 {#
-  d_plus: what was added after approval: two screens, the publish package (after "Ready to post.") and five questions
+  d_plus: what was added after approval: two screens, the publish package (after "Ready to post.") and six questions
   (after the price), and a Pricing link in the footer. On: the owner kept them. Rendered with d_plus=False the page is
   the approved D byte for byte (tests/saas/test_web_redesign_d_plus.py renders it against the approved source).
 #}
@@ -47,10 +47,12 @@
 {% set dm = d_media|default({}) %}
 {% set d_pack = (d.shorts or [])|selectattr("id", "in", dm.packages or {})|list %}
 {#
-  Five questions, one line each. Every answer is what the code, the docs and config say:
+  Six questions, one line each. Every answer is what the code, the docs and config say:
   - rights: the terms;
   - links and uploads: the sources from config, and each plan's upload cap (d_uploads: the exporter takes the smaller
     of the catalog's max_upload_mb and SAAS_MAX_UPLOAD_GB, free and paid; without it, no size is named);
+  - Shorts: no cap per job (the owner's decision, 2026-11-30): the video's length and its strong moments decide; billing
+    charges max(ceil(source minutes), 3 x ceil(finished minutes)) (saas/jobs/service.py charge_for);
   - time: the whole-job medians measured on the render worker (docs/saas/costs-and-pricing.md: ~25 min English,
     ~19 min Hindi, ~3 clips), plus the queue; jobs run in the worker, not the browser;
   - languages: word captions are English only (app/clipper/standalone.py: timed = language != "hi"; CONTRACT.md:
@@ -71,6 +73,8 @@
    "a": "Your own, or ones you have the rights to edit and publish."},
   {"id": "sources", "q": "Which links work?",
    "a": "Links from " ~ d_links ~ ": send anything long as a link. " ~ d_upload},
+  {"id": "shorts", "q": "How many Shorts do I get?",
+   "a": "As many as you want, up to what the video holds. You pay the video’s minutes, or three times the Shorts’ minutes if that is more."},
   {"id": "time", "q": "How long does a job take?",
    "a": "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."},
   {"id": "languages", "q": "Which languages are captioned?",
@@ -254,16 +258,18 @@
       <h2 class="d-line d-line--dom" id="d-line-6" data-d-dline="6"><span class="d-line__in">{{ d.per_minute }} a minute.</span></h2>
       {%- if d_plus %}
       {#- Every number here is a row of d.quotes, rendered by the server from billing's own rule; scenes.js only
-          looks rows up. The count stops rising at the most one video gives, and from there the page says so. #}
-      {% set ex = d.start %}{% set ex_row = d.quotes.rows[ex.minutes - 1] %}
+          looks rows up. The count is what the video's own price covers; there is no cap, and the line under it says
+          what more Shorts cost (d.more, from the same rule). #}
+      {% set ex = d.start %}
       <div class="d-price" data-d-price data-price='{{ d.price|tojson }}' data-quotes='{{ d.quotes|tojson }}'>
         <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ ex.minutes }}</span> <span data-d-unit>{{ "minute" if ex.minutes == 1 else "minutes" }}</span></label>
         <input class="d-price__range" id="d-minutes" type="range" min="1" max="{{ d.price.max_minutes }}" step="1"
                value="{{ ex.minutes }}" data-track="d-price-minutes">
         <output class="d-price__out" for="d-minutes" data-d-price-out>
           <span class="d-price__amount" data-d-amount>{{ ex.amount }}</span>
-          <span class="d-price__shorts">for up to <span data-d-shorts>{{ ex.shorts }}</span> Shorts<span class="d-price__cap" data-d-cap{% if not ex_row[4] %} hidden{% endif %}>, the most from one video</span></span>
+          <span class="d-price__shorts">for up to <span data-d-shorts>{{ ex.shorts }}</span> Shorts</span>
         </output>
+        <p class="d-price__more">{{ d.more }}</p>
       {%- else %}
       <div class="d-price" data-d-price data-price='{{ d.price|tojson }}'>
         <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ d.example.minutes }}</span> <span data-d-unit>{{ "minute" if d.example.minutes == 1 else "minutes" }}</span></label>
@@ -279,7 +285,7 @@
     </div>
   </section>
   {%- if d_plus %}
-  {# Five questions that open on a tap: <details>, so they work with no script at all; plus.js animates them. #}
+  {# Six questions that open on a tap: <details>, so they work with no script at all; plus.js animates them. #}
   <section class="d-scene d-scene--faq d-pinned" id="faq" data-d-plus="faq" data-track-section="faq" aria-labelledby="d-line-faq">
     <div class="d-pin">
       <h2 class="d-line d-line--dom" id="d-line-faq" data-d-pline><span class="d-line__in">Before you ask.</span></h2>

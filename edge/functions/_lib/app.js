@@ -9,7 +9,7 @@
 //   302 to the same path and query on the app origin, so old links, bookmarks and invite links keep working.
 //   Nothing sensitive crosses: cookies are host-only, no body is re-sent, and the target is our fixed origin.
 //   302, not 301, because a permanent redirect would sit in browsers' caches if the app's address ever moves.
-// * Machine endpoints (/api/*, /mcp, /webhooks/*, /_relay/*), and any method that is not GET or HEAD: 404 with
+// * Machine endpoints (/api/*, /mcp, /webhooks/*, /_relay/*, /_render/*), and any method that is not GET or HEAD: 404 with
 //   the app's error envelope naming the new address. A redirect there helps nobody: clients drop Authorization on
 //   a cross-origin redirect (an API key would turn into a confusing 401), a 307 would re-send uploads, and
 //   Buy Me a Coffee does not follow redirects. Their URLs moved with SAAS_PUBLIC_URL anyway.
@@ -24,20 +24,21 @@ export { APP_ORIGIN, routePath };
 // Exact paths (after normalising) that belong to the app.
 export const APP_EXACT = new Set([
   "/app", "/login", "/signup", "/logout", "/settings", "/admin", "/mcp", "/verify-email", "/forgot", "/_relay",
+  "/_render",
 ]);
 
 // Path prefixes that belong to the app. Each ends in "/", so "/app/" never matches "/apple-touch-icon.png"
 // and "/admin/" never matches "/admin-static/" (listed on its own).
 export const APP_PREFIXES = [
   "/app/", "/auth/", "/settings/", "/admin/", "/admin-static/", "/api/", "/mcp/", "/files/", "/webhooks/",
-  "/_relay/", "/billing/", "/reset/", "/ts/", "/waitlist/confirm/",
+  "/_relay/", "/_render/", "/billing/", "/reset/", "/ts/", "/waitlist/confirm/",
 ];
 
 // Inside the app prefixes, the paths this project answers itself: the live waitlist (Pages Functions + D1).
 export const SITE_EXCEPTIONS = ["/api/waitlist"];
 
 // Paths only programs call. They get a 404 that names the new address instead of a redirect.
-const MACHINE = ["/api", "/mcp", "/webhooks", "/_relay"];
+const MACHINE = ["/api", "/mcp", "/webhooks", "/_relay", "/_render"];
 
 export function isAppPath(path) {
   if (SITE_EXCEPTIONS.some((s) => path === s || path.startsWith(`${s}/`))) return false;

@@ -200,8 +200,8 @@ this as step 3, before anything is public.
   only sent once the laptop has the first).
 - In edge mode the app refuses every request that did not come through the Worker, including
   `http://127.0.0.1:8700` in your own browser (403 `edge_only`). Use `https://doomscroller-app.pages.dev` for
-  everything, `/admin` included. The admin panel still needs an admin account with TOTP. The waitlist's own
-  dashboard is on the marketing site, at `https://doomscroller-studio.pages.dev/waitlist-admin/`.
+  everything, `/admin` included. The admin panel still needs an admin account with TOTP. The waitlist is in
+  the app admin too (`/admin/waitlist`); the marketing site's old dashboard is off (2026-11-30).
 
 ### 8. Buy Me a Coffee webhook
 

@@ -312,8 +312,8 @@ accept = _accept
 
 
 def public(u: Upload) -> dict:
-    """`credits` is the source term alone; `quote` is what a job would reserve under the charge rule at the default
-    options (3 clips of up to 60 s), with the terms a client needs to re-price other options itself."""
+    """`credits` is the source term alone; `quote` is the price range under the charge rule at the default options
+    (3 clips of up to 60 s; service.job_quote), with the terms a client needs to re-price other options itself."""
     from .service import job_quote  # late: service imports this module's neighbours
 
     quote = {**job_quote(u.duration_s, 3, 60), "clips": 3, "max_clip_seconds": 60}

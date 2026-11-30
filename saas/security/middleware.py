@@ -95,6 +95,10 @@ def body_cap(path: str) -> int:
         return 512 * 1024
     if path == "/mcp" or path.startswith("/mcp/"):
         return 1024 * 1024
+    if path.startswith("/_render/"):  # render runners' uploads (saas.render.routes enforces the exact limits)
+        from ..render.config import request_cap
+
+        return request_cap(path)
     return settings.max_body_kb * 1024
 
 

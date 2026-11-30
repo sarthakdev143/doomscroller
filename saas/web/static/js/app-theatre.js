@@ -89,7 +89,7 @@ export function theatre(box) {
     tiles.append(el("span", { class: "theatre__bracket" }));
 
     cuts = el("div", { class: "theatre__cuts" });
-    count = Math.max(1, Math.min(5, Number(job.options?.clips) || 3));
+    count = job.options?.clips === "auto" ? 5 : Math.max(1, Math.min(5, Number(job.options?.clips) || 3));
     for (let i = 0; i < count; i++) {
       const cut = el("span", { class: "tcut" },
         el("span", { class: "tcut__back" }, src ? picture(src, "") : null),

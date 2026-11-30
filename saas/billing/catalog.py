@@ -6,6 +6,11 @@ default currency at the default tier. A missing regional price falls back to the
 
 The tier a customer is *charged* comes from the server-side country (Cloudflare header / GeoIP),
 never from a query parameter: `?country=` on the public catalog only changes what is displayed.
+
+There is no cap on Shorts per job (owner decision, 2026-11-30): plans differ by credits, price and the features
+below, never by how many Shorts one video gives. `RETIRED_FEATURES` are keys earlier catalogs carried; they are never
+read, never served, and `retire_features` (run at startup by saas.db.init_db, and by `saas_manage.py
+seed-catalog`) removes them from rows already in a live database.
 """
 from __future__ import annotations
 
@@ -27,8 +32,13 @@ _SYMBOLS = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£"}
 _ZERO_DECIMAL = {"JPY", "KRW", "VND"}
 _seed_lock = threading.Lock()
 DEFAULT_FEATURES: dict[str, Any] = {"api": False, "mcp": False, "priority": 0, "watermark": True,
-                                    "max_source_minutes": 30, "concurrency": 1, "daily_jobs": 3, "max_clips": 3,
+                                    "max_source_minutes": 30, "concurrency": 1, "daily_jobs": 3,
                                     "max_upload_mb": 500}
+RETIRED_FEATURES = ("max_clips",)  # Shorts per job: no longer capped by plan
+
+
+def _live(features: Optional[dict]) -> dict:
+    return {k: v for k, v in (features or {}).items() if k not in RETIRED_FEATURES}
 
 
 def seed_catalog(db: Session, path: Path = SEED_PATH) -> dict:
@@ -40,7 +50,7 @@ def seed_catalog(db: Session, path: Path = SEED_PATH) -> dict:
         if p["slug"] not in have_plans:
             db.add(Plan(slug=p["slug"], name=p["name"], description=p.get("description", ""),
                         monthly_credits=int(p.get("monthly_credits", 0)), rollover_months=int(p.get("rollover_months", 1)),
-                        features=p.get("features", {}), sort=int(p.get("sort", 0)), public=bool(p.get("public", True)),
+                        features=_live(p.get("features")), sort=int(p.get("sort", 0)), public=bool(p.get("public", True)),
                         published=bool(p.get("published", False))))
             added["plans"] += 1
     have_packs = {p.slug for p in db.query(Pack.slug)}
@@ -65,6 +75,21 @@ def seed_catalog(db: Session, path: Path = SEED_PATH) -> dict:
             added["region_tiers"] += 1
     db.flush()
     return added
+
+
+def retire_features(db: Session) -> int:
+    """Remove RETIRED_FEATURES from every stored plan (a live database seeded before they were retired). Idempotent;
+    flushes, returns how many plans changed. Only those keys go: anything else an admin set stays as it is."""
+    changed = 0
+    for plan in db.query(Plan).all():
+        feats = plan.features or {}
+        if any(k in feats for k in RETIRED_FEATURES):
+            plan.features = _live(feats)  # a new dict: an in-place change to a JSON column is not saved
+            changed += 1
+    if changed:
+        db.flush()
+        log.info("catalog: removed %s from %d plan(s)", ", ".join(RETIRED_FEATURES), changed)
+    return changed
 
 
 def ensure_seeded(db: Session) -> None:
@@ -150,13 +175,12 @@ def plan_for_user(db: Session, user) -> Optional[Plan]:
 
 def features_for(db: Session, user) -> dict:
     plan = plan_for_user(db, user)
-    feats = {**DEFAULT_FEATURES, **((plan.features or {}) if plan else {})}
+    feats = {**DEFAULT_FEATURES, **(_live(plan.features) if plan else {})}
     # A customer who has paid for credits is not on the free tier, even without a subscription.
     if user.first_paid_at is not None and (plan is None or plan.slug == "free"):
         feats["watermark"] = False
         feats["max_source_minutes"] = max(int(feats.get("max_source_minutes", 30)), 90)
         feats["daily_jobs"] = max(int(feats.get("daily_jobs", 3)), 20)
-        feats["max_clips"] = max(int(feats.get("max_clips", 3)), 10)
         feats["max_upload_mb"] = max(int(feats.get("max_upload_mb", 500)), 2048)
     return feats
 
@@ -174,7 +198,7 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
             continue
         plans.append({"slug": p.slug, "name": p.name, "description": p.description,
                       "monthly_credits": p.monthly_credits, "rollover_months": p.rollover_months,
-                      "features": {**DEFAULT_FEATURES, **(p.features or {})},
+                      "features": {**DEFAULT_FEATURES, **_live(p.features)},
                       "prices": {"month": _price_view(month), "year": _price_view(year)}})
     packs = []
     for k in db.query(Pack).filter(Pack.active.is_(True), Pack.published.is_(True)).order_by(Pack.sort, Pack.slug):
@@ -185,7 +209,7 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
                       "price": _price_view(pr),
                       "per_credit_minor": round(pr.amount_minor / max(1, k.credits), 2)})
     free = get_plan(db, "free")
-    free_feats = {**DEFAULT_FEATURES, **((free.features or {}) if free else {})}
+    free_feats = {**DEFAULT_FEATURES, **(_live(free.features) if free else {})}
     shown = [v["currency"] for p in plans for v in p["prices"].values() if v] + [k["price"]["currency"] for k in packs]
     if shown and currency not in shown:
         currency = max(set(shown), key=shown.count)  # the currency the prices are actually in

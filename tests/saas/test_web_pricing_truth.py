@@ -31,3 +31,23 @@ def test_the_pricing_page_states_the_charge_rule_billing_applies(client):
     html = client.get("/pricing").text
     assert "costs nothing extra" not in html and "does not change the price" not in html
     assert "three times" in html and settings.finished_minute_multiplier == 3
+
+
+def test_no_page_puts_a_cap_on_shorts_per_job(client):
+    """The owner's decision (2026-11-30): as many Shorts as the customer wants, up to what the video holds. Plans differ
+    by credits and price, never by a Shorts limit, and no page names one."""
+    from saas.web import routes
+
+    pricing = client.get("/pricing").text
+    assert "As many Shorts as you want, up to what the video holds." in pricing
+    landing = client.get("/").text
+    for html in (pricing, landing):
+        assert not re.search(r"Up to \d+ Shorts per job|1 to \d+\)|costs the same as taking one", html)
+        assert "does not change the price" not in html and "costs nothing extra" not in html
+    assert "as many as the video holds" in landing
+    assert "max_clips" not in routes.landing_context(pricing=None, static=True)
+    assert "max_clips" not in routes.pricing_context(None)
+    for name in ("redesign/a.html", "redesign/b.html", "redesign/c.html", "redesign/_parts.html", "landing.html",
+                 "pricing.html"):
+        source = (ROOT / "saas" / "web" / "templates" / name).read_text(encoding="utf-8")
+        assert "max_clips" not in source and "three clips or\n            twenty costs the same" not in source, name

@@ -125,7 +125,7 @@
           <div class="step__body">
             <p>The transcript goes to the model as numbered sentences and comes back as sentence numbers,
               so no clip starts or stops halfway through one.</p>
-            <p class="step__detail">You set how many clips (1 to {{ max_clips }}) and the longest a clip may run ({{ clip_seconds[0] }} to {{ clip_seconds[1] }} seconds).</p>
+            <p class="step__detail">You set how many clips, or take as many as the video holds, and the longest a clip may run ({{ clip_seconds[0] }} to {{ clip_seconds[1] }} seconds).</p>
           </div>
         </li>
         <li class="step">
@@ -239,8 +239,9 @@
     <p class="rubric">Pricing</p>
     <div class="story">
       <h2 id="pricing-title">Pay as you go, or monthly. Per minute of video.</h2>
-      <p class="lede">You pay for the minutes of video you send, rounded up per job, and nothing else. Taking {{ max_clips }} clips
-        from a video costs the same as taking one. If a job fails, the minutes go back to your balance.</p>
+      <p class="lede">You pay for the minutes of video you send, rounded up per job. Take as many clips as the video holds:
+        the price rises only once they run longer, together, than a third of the video. If a job fails, the minutes go
+        back to your balance.</p>
       <p class="pricing__free"><strong>Free to start:</strong> {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first.</p>
 
       {% include "partials/price_model.html" %}
@@ -311,7 +312,7 @@
       <div class="faq">
         <details class="disclosure">
           <summary data-track="faq-credit">What exactly am I paying for?</summary>
-          <div class="disclosure__body"><p>Minutes of the video you send, rounded up per job. A 72-minute-40-second video counts as 73 minutes. The number of clips you take from it does not change the price. Pay as you go, or monthly.</p></div>
+          <div class="disclosure__body"><p>Minutes of the video you send, rounded up per job. A 72-minute-40-second video counts as 73 minutes. Take as many clips as it holds; only when they run longer, together, than a third of the video does the job count three times their length. Pay as you go, or monthly.</p></div>
         </details>
         <details class="disclosure">
           <summary data-track="faq-failed">What happens if a job fails?</summary>

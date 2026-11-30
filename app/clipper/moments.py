@@ -615,6 +615,11 @@ def _complete_payoffs(reply: dict | None, sentences: Sequence[Sentence], words: 
 
 # Asks after the first for clips in what no clip has used yet, each only while there is room and the last one added.
 _TOP_UP_ASKS = 2
+# One ask names at most this many clips (it asks for twice as many, so a reply stays a size a model writes whole). A
+# caller wanting more (as many as a long video holds) gets more rounds over the sentences no clip has used.
+_ASK_BATCH = 20
+# A vision call rates at most this many candidate frame strips.
+_VISUAL_CANDIDATES = 40
 
 
 def _room_left(sentences: Sequence[Sentence], taken: Sequence[Moment], min_sec: float) -> bool:
@@ -640,7 +645,7 @@ def _ask_for_moments(sentences: Sequence[Sentence], words: Sequence[Word], signa
                      language: str) -> tuple[Optional[dict], list[Moment]]:
     """One ask: the reply, and the best ``count`` of its clips that repeat nothing in ``used``."""
     reply = ai.ask_json(_speech_prompt(
-        sentences, count + len(used), title, used, sounds,
+        sentences, min(count + len(used), _ASK_BATCH), title, used, sounds,
         min_sec=min_sec, max_sec=max_sec, target_sec=target_sec, language=language,
     ))
     if reply is not None:
@@ -681,7 +686,7 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
                language=language)
     _, moments = _ask_for_moments(sentences, words, signals, count=count, used=used, sounds=sounds, **ask)
     lo_sec = settings.clip_min_sec if min_sec is None else min_sec
-    for _ in range(_TOP_UP_ASKS):
+    for _ in range(_TOP_UP_ASKS + max(0, math.ceil(count / _ASK_BATCH) - 1)):
         if not moments or len(moments) >= count or not _room_left(sentences, (*used, *moments), lo_sec):
             break
         taken_sounds = {m.sound for m in moments if m.sound}
@@ -802,7 +807,8 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
                 max_sec: Optional[int] = None, min_score: float = 0.0) -> list[Moment]:
     if count <= 0 or not math.isfinite(signals.duration) or signals.duration <= 0:
         return []
-    candidates = [c for c in rank_windows(signals, (count + len(used)) * 2, used, min_sec=min_sec, max_sec=max_sec)
+    wanted = min((count + len(used)) * 2, _VISUAL_CANDIDATES)
+    candidates = [c for c in rank_windows(signals, wanted, used, min_sec=min_sec, max_sec=max_sec)
                   if not any(clashes(c, other) for other in used)]  # snapping to a cut can move an edge into used footage
     if not candidates:
         return []

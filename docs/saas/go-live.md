@@ -349,6 +349,13 @@ limits and bans would then hit everyone at once, so roll back step 8 and report 
 
 ## Step 10. Cloudflare Access on the waitlist dashboard, before the marketing deploy
 
+> **Current state (2026-11-30): the website dashboard is off and has no password.** `/waitlist-admin/*` answers 404
+> (`WAITLIST_ADMIN_ENABLED = "false"` in `edge/wrangler.toml`), the `ADMIN_PASSWORD` secret is deleted, and the
+> waitlist lives in the app's admin panel (`/admin/waitlist`: Google sign-in + authenticator), which pulls new
+> sign-ups from `GET /api/waitlist/sync` every 5 minutes (`scripts/waitlist_sync_setup.ps1`). Cloudflare Access
+> (step 10) is needed only if the dashboard is ever switched back on.
+
+
 **Does:** puts Cloudflare Access (free Zero Trust, emailed one-time code) in front of the waitlist dashboard's new
 path **before** step 11 publishes it. After step 11 the dashboard is `/waitlist-admin/` (CSV at
 `/waitlist-admin/export.csv`) on the marketing site, and `/admin` there only redirects to the app. Until step 11 the
@@ -583,8 +590,8 @@ The footage text comes from `static/media/d/film.json` and `shorts.json`; swappi
   `/static/media/d/film.json` answers 200.
 - Back to the old page: set `$env:SAAS_LANDING = "classic"` in `deploy_site.ps1` and deploy, or use the dashboard
   rollback in step 11.
-- Cloudflare Access (step 10) is not set up yet: the waitlist dashboard at `/waitlist-admin/` is protected by its
-  Basic password only, as `/admin` was before. Every spelling in step 11's list answers 401, 404, or a redirect.
+- The waitlist dashboard is off (404 on every spelling) and has no password; the waitlist is in the app admin
+  (`/admin/waitlist`). See the note at step 10.
 
 ## Moving from the workers.dev beta
 

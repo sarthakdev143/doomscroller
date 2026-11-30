@@ -33,8 +33,8 @@ WEB_DIR = Path(__file__).resolve().parent
 STATIC_DIR = WEB_DIR / "static"
 SEED_CATALOG = WEB_DIR.parent / "billing" / "seed_catalog.json"
 
-# Job option limits from the jobs contract (POST /api/jobs options): clips 1-20, 15-90 s per clip.
-MAX_CLIPS = 20
+# Job option limits from the jobs contract (POST /api/jobs options): 15-90 s per clip. There is no cap on how many
+# clips a job makes (the owner's decision, 2026-11-30): the video's length and its strong moments decide.
 CLIP_SECONDS = (15, 90)
 # The owner's free tier (2026-11-27): whichever of the two runs out first.
 FREE_SHORTS = 10
@@ -351,14 +351,13 @@ def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False
         "credit_examples": _credit_examples(),
         "sources": _source_names(),
         "max_upload": f"{max_upload_gb:g} GB" if max_upload_gb >= 1 else f"{settings.max_file_mb} MB",
-        "max_clips": MAX_CLIPS,
         "clip_seconds": CLIP_SECONDS,
         "ref": ref[:64],
     }
 
 
 def pricing_context(pricing: dict | None) -> dict:
-    return {"pricing": pricing, "credit_examples": _credit_examples(), "max_clips": MAX_CLIPS, "ref": ""}
+    return {"pricing": pricing, "credit_examples": _credit_examples(), "ref": ""}
 
 
 LEGAL = {

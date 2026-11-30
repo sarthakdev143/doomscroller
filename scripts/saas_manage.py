@@ -18,6 +18,7 @@
     python scripts/saas_manage.py backup [--keep 14] [--dir D:\\backups]
     python scripts/saas_manage.py mail-test you@example.com   # e.g. Gmail: SAAS_SMTP_HOST=smtp.gmail.com, port 587,
                                                               # SAAS_SMTP_USER/FROM = the address, PASSWORD = an App Password
+    python scripts/saas_manage.py render-status [--json]     # render backend, targets, runs in flight, fallbacks
 """
 from __future__ import annotations
 
@@ -161,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--keep", type=int, default=None); p.add_argument("--dir")  # noqa: E702
     p = sub.add_parser("mail-test", help="send one test email with the configured SMTP settings")
     p.add_argument("to")
+    p = sub.add_parser("render-status", help="render backend, targets, runs in flight and fallbacks (no GitHub calls)")
+    p.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
     if args.cmd == "init-prod":
@@ -191,9 +194,18 @@ def main(argv: list[str] | None = None) -> int:
     from saas.db import init_db, session_scope
 
     init_db()
+    if args.cmd == "render-status":
+        import json as _json
+
+        from saas.render import status as render_status
+
+        with session_scope() as db:
+            snap = render_status.snapshot(db)
+        print(_json.dumps(snap, indent=1) if args.json else render_status.text(snap))
+        return 1 if snap["problems"] else 0
     with session_scope() as db:
         if args.cmd == "seed-catalog":
-            print(catalog.seed_catalog(db))
+            print({**catalog.seed_catalog(db), "retired_features_removed_from": catalog.retire_features(db)})
         elif args.cmd in ("grant-admin", "make-admin"):
             from saas.auth import policy, service
 

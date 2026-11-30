@@ -90,6 +90,26 @@ def test_full_flow_with_mock_engine(client, core, saas_db, studio, sources):
     assert tool(client, key, "cancel_job", job_id=job["id"])["status"] == "done"
 
 
+def test_as_many_as_the_video_holds_over_mcp(client, core, saas_db, studio, sources):
+    """clips takes a number or "auto"; there is no cap beyond what the video holds."""
+    from saas.jobs.engine import MockEngine
+
+    _u, key = studio
+    est = tool(client, key, "estimate_video", url=URL, clips="auto")
+    assert est["ok"] is True and est["clips"] == "auto" and est["clips_max"] == 10
+    assert est["credits"] == 5 and est["credits_max"] >= est["credits"]
+    schema = next(t for t in rpc(client, key, "tools/list").json()["result"]["tools"] if t["name"] == "create_clips")
+    clips = schema["inputSchema"]["properties"]["clips"]
+    assert "auto" in json.dumps(clips) and "maximum" not in json.dumps(clips)
+    job = tool(client, key, "create_clips", url=URL, clips="auto")
+    assert job["status"] == "queued"
+    worker(MockEngine(moments=4)).run_one()
+    done = tool(client, key, "get_job", job_id=job["id"])
+    assert done["status"] == "done" and len(done["clips"]) == 4
+    bad = rpc(client, key, "tools/call", {"name": "create_clips", "arguments": {"url": URL, "clips": 0}}).json()
+    assert bad["result"]["isError"] is True  # a number of Shorts is 1 or more
+
+
 def test_two_users_interleaved_see_only_their_own(client, core, saas_db, sources):
     a = make_user(saas_db, "mcp-a@example.com", plan="studio", credits=30)
     b = make_user(saas_db, "mcp-b@example.com", plan="studio", credits=12)
