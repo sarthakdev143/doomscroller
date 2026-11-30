@@ -100,8 +100,12 @@ def d_quote(minutes: int, price: dict) -> dict:
         if n <= 0 or n * math.ceil(k * per / 60) <= minutes:
             shorts = k
     credits = max(int(minutes), n * math.ceil(shorts * per / 60))
-    amount = credits * price["per_credit_minor"] / 100
-    return {"minutes": int(minutes), "shorts": shorts, "credits": credits, "amount": f"{price['symbol']}{amount:,.2f}"}
+    return {"minutes": int(minutes), "shorts": shorts, "credits": credits, "amount": d_amount(credits, price)}
+
+
+def d_amount(credits: int, price: dict) -> str:
+    """What `credits` minutes cost at price's per_credit_minor, as scene 6 and /pricing's estimator both write it."""
+    return f"{price['symbol']}{credits * price['per_credit_minor'] / 100:,.2f}"
 
 
 def d_quotes(price: dict) -> dict:
@@ -132,14 +136,16 @@ def d_context(static_dir: Path, asset) -> dict:
     - the free tier comes from the catalog's free plan;
     - suggested post times use the product's own rules (saas.jobs.schedule), computed in the visitor's time zone;
     - the Shorts are the web encodes in static/media/d/shorts.json (scripts/landing_film/shorts.py), or none yet."""
+    from ..billing.money import format_per_minute
     from ..config import settings
     from ..jobs import schedule
 
     cat = json.loads(SEED_CATALOG.read_text(encoding="utf-8"))
     packs = {k["slug"]: k for k in cat["packs"] if k.get("published")}
-    per_credit = min(pr["amount_minor"] / packs[pr["item_slug"]]["credits"] for pr in cat["prices"]
-                     if pr["item_kind"] == "pack" and pr["item_slug"] in packs and pr["currency"] == "INR"
-                     and pr["tier"] == "default")
+    rates = [(pr["amount_minor"] / packs[pr["item_slug"]]["credits"], pr["amount_minor"], packs[pr["item_slug"]]["credits"])
+             for pr in cat["prices"] if pr["item_kind"] == "pack" and pr["item_slug"] in packs
+             and pr["currency"] == "INR" and pr["tier"] == "default"]
+    per_credit, cheapest_minor, cheapest_credits = min(rates)
     free = next(pl for pl in cat["plans"] if pl["slug"] == "free")["features"]
     rules = schedule.RULES["youtube_shorts"]
     shorts = None
@@ -152,7 +158,7 @@ def d_context(static_dir: Path, asset) -> dict:
     price = {"per_credit_minor": round(per_credit, 4), "multiplier": int(settings.finished_minute_multiplier),
              "short_seconds": D_SHORT_SECONDS, "max_minutes": D_MAX_MINUTES, "symbol": "₹"}
     return {
-        "per_minute": f"₹{per_credit / 100:.2f}",
+        "per_minute": format_per_minute(cheapest_minor, cheapest_credits, "INR"),  # the rule /pricing and the app use
         "price": price,
         "example": d_quote(30, price),
         "start": d_quote(D_START_MINUTES, price),
