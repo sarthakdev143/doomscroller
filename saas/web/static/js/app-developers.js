@@ -197,14 +197,16 @@ async function loadHooks() {
         await api(`/api/webhooks/${encodeURIComponent(h.id)}`, { method: "DELETE" });
         loadHooks();
       });
-      item.append(
+      // Native append() writes null as the text "null": the optional parts are left out instead.
+      item.append(...[
         el("div", { class: "hook__head" }, el("span", { class: "mono hook__url", text: h.url }), hookStatus(h)),
         el("p", { class: "hook__meta small" },
           h.description ? el("span", { text: h.description }) : null,
           el("span", { class: "mono", text: (h.events || []).join(" ") }),
           el("span", { class: "muted", text: lastDelivery(h) })),
         h.notice ? el("p", { class: "error-text small", text: h.notice }) : null,
-        el("div", { class: "cluster hook__actions" }, test, log, toggle, rotate, remove));
+        el("div", { class: "cluster hook__actions" }, test, log, toggle, rotate, remove),
+      ].filter(Boolean));
       body.append(item);
     });
   } catch (err) {
