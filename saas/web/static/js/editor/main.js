@@ -552,9 +552,9 @@ async function load() {
     script.setup(edit.transcript);
   } else {
     // Nothing to edit by text (a clip cut on movement): the transcript tab goes, the words on screen open first.
-    ui.tabScript.hidden = true;
-    $("#ed-panel-script").hidden = true;
     selectTab("text");
+    ui.tabScript.remove();
+    $("#ed-panel-script")?.remove();
   }
   adoptCut(store.state);
   panels.setup(ctx, edit.available, labels);
