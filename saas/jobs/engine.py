@@ -144,7 +144,8 @@ def _mock_bundle(video: Path, length: float, *, options: Optional[dict] = None, 
     manifest = {
         "version": 1, "clip": video.name, "excerpt": excerpt.name, "excerpt_offset_s": 0.0, "duration_s": length,
         "moment": {"hook": "Watch this", "title": "Mock"}, "words": [], "layout": "framed",
-        "options": {"captions": bool(options.get("captions", True)), "broll": False,
+        "options": {"captions": bool(options.get("captions", True)),
+                    "caption_style": str(options.get("caption_style") or "bold"), "broll": False,
                     "memes": bool(options.get("memes", True)), "sfx": True, "music": False,
                     "max_clip_seconds": int(options.get("max_clip_seconds", 60))},
         "watermark_text": (watermark_text or "").strip(), "logo": logo,
@@ -195,7 +196,8 @@ class ClipperEngine:
                     max_clip_seconds=int(options.get("max_clip_seconds", 60)), brand_name=brand_name,
                     watermark_text=watermark_text, recent_memes=tuple(recent_memes), on_stage=on_stage,
                     logo_path=logo_path, custom_memes=tuple(custom_memes),
-                    cache_dir=Path(out_dir).parent / "work", shared_cache_dir=shared_cache)
+                    cache_dir=Path(out_dir).parent / "work", shared_cache_dir=shared_cache,
+                    caption_style=str(options.get("caption_style") or "bold"))
             except JobCanceled:
                 raise
             except Exception as exc:

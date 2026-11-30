@@ -91,7 +91,7 @@ POP = CaptionStyle(
 
 BOXED = CaptionStyle(
     name="boxed", label="Boxed", blurb="The word being said sits on a solid yellow box.",
-    highlight="box", size=86, grow=1.0, outline=7, shadow=2, box_pad=12,
+    highlight="box", size=86, grow=1.0, outline=7, shadow=2, box_pad=8,
 )
 
 TWOTONE = CaptionStyle(

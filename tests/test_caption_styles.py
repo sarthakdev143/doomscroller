@@ -129,7 +129,7 @@ def test_boxed_switches_the_spoken_word_to_an_opaque_box_style():
     box = next(line for line in ass.splitlines() if line.startswith("Style: CaptionBox,"))
     fields = box.split(",")
     assert fields[15] == "3", "BorderStyle 3 draws a box in the outline colour"
-    assert fields[5] == "&H0000E5FF" and fields[16] == "12"
+    assert fields[5] == "&H0000E5FF" and fields[16] == "8"
     first = _body(_caption_lines(ass)[0])
     assert first.startswith("{\\rCaptionBox\\fs") and "{\\r\\fs" in first
 

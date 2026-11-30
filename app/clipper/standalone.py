@@ -261,7 +261,9 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
 
     report("selecting", 0.3)
     signals = analyse(src.path, info)
-    timed = language != "hi"
+    # Hindi gets word captions, word cuts and the sentence edit when Sarvam timed each word; timed by the phrase, it
+    # keeps the clean-vlog edit with no word captions.
+    timed = language != "hi" or bool(transcript is not None and transcript.word_timed)
     clean_vlog = speech and not timed
     stings = sfx_mod.trending(language=language) if settings.clip_sfx else {}
     min_score = 75.0 if ai.available() else 0.0

@@ -364,10 +364,11 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         earlier = _earlier_clips(src)
         used = ([moment for _, moment in earlier] if mine
                 else [Moment(c["start"], c["end"], kind=c["kind"]) for c in clips])
-        # Sarvam times Hindi by the phrase, not the word, so Hindi uses Clean Vlog style:
+        # Sarvam times each Hindi word when it can (word_timed); then Hindi gets word captions, word cuts and the
+        # sentence edit like English. Timed only by the phrase, Hindi uses Clean Vlog style:
         # no word-timed captions or word jump cuts, but audio-based silence trimming, tighter 18-35s
         # pacing, zoom rhythm, music bed, and optional meme stings. Trending stings also work for English!
-        timed = language != "hi"
+        timed = language != "hi" or bool(transcript is not None and transcript.word_timed)
         clean_vlog = speech and not timed
         stings = _trending_stings(language)
         if clean_vlog:

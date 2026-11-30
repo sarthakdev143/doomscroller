@@ -26,6 +26,12 @@ from . import probe, ssrf, storage
 log = logging.getLogger("saas.jobs")
 
 
+# The engine's caption looks (app/clipper/caption_styles.py). Mirrored, not imported, so this module loads without
+# the engine; tests/saas/test_caption_style_option.py keeps the two in step.
+CAPTION_STYLES = ("bold", "minimal", "karaoke", "pop", "boxed", "twotone")
+CaptionStyleName = Literal["bold", "minimal", "karaoke", "pop", "boxed", "twotone"]
+
+
 class JobOptions(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -33,6 +39,7 @@ class JobOptions(BaseModel):
     language: Literal["auto", "en", "hi"] = "auto"
     layout: Literal["framed", "fill"] = "framed"
     captions: bool = True
+    caption_style: CaptionStyleName = "bold"
     broll: bool = True
     memes: bool = True
     sfx: bool = True

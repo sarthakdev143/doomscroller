@@ -165,14 +165,19 @@ def build_server() -> MCPServer:
         clips: Annotated[int, Field(ge=1, le=20, description="How many Shorts to cut (plan limits apply).")] = 3,
         language: Annotated[Literal["auto", "en", "hi"], Field(description="Spoken language; auto-detect by default.")] = "auto",
         layout: Annotated[Literal["framed", "fill"], Field(description="framed: whole frame over a blurred backdrop; fill: crop to fill 9:16.")] = "framed",
-        captions: Annotated[bool, Field(description="Burn in word-by-word captions.")] = True,
+        captions: Annotated[bool, Field(description="Burn in word-by-word captions (English, and Hindi in Devanagari).")] = True,
+        caption_style: Annotated[Literal["bold", "minimal", "karaoke", "pop", "boxed", "twotone"], Field(
+            description="Caption look: bold (white capitals, the spoken word yellow), minimal (clean sentence case, "
+                        "words brighten as said), karaoke (each word fills yellow as said), pop (words land one at a "
+                        "time), boxed (the spoken word on a yellow box), twotone (numbers and key words in yellow).")] = "bold",
         broll: Annotated[bool, Field(description="Add stock B-roll cutaways.")] = True,
         memes: Annotated[bool, Field(description="Add reaction meme overlays on punchlines.")] = True,
         sfx: Annotated[bool, Field(description="Add sound effects on cuts and emphasis.")] = True,
         music: Annotated[bool, Field(description="Add a background music bed.")] = False,
         max_clip_seconds: Annotated[int, Field(ge=15, le=90, description="Longest clip length in seconds.")] = 60,
     ) -> str:
-        options = {"clips": clips, "language": language, "layout": layout, "captions": captions, "broll": broll,
+        options = {"clips": clips, "language": language, "layout": layout, "captions": captions,
+                   "caption_style": caption_style, "broll": broll,
                    "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds}
 
         def fn(db, user, key):

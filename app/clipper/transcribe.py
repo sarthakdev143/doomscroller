@@ -55,9 +55,12 @@ class Transcript:
     words: list[Word] = field(default_factory=list)
     language: str = ""
     duration: float = 0.0
-    # Which service produced this. "sarvam" is the Hindi captioner (app/clipper/sarvam.py); its words
-    # come from chunk-level timestamps rather than Deepgram's per-word ones, so it has its own speech gate.
+    # Which service produced this. "sarvam" is the Hindi captioner (app/clipper/sarvam.py), with its own speech gate.
     engine: str = "deepgram"
+    # Whether every word carries the engine's own start and end (Deepgram, Whisper, Sarvam's word timestamps), rather
+    # than a phrase's time spread over its words (Sarvam's chunk timestamps). Only word-timed Hindi gets word captions,
+    # word cuts and the sentence edit; phrase-timed Hindi keeps the clean-vlog edit with no word captions.
+    word_timed: bool = True
 
     @property
     def is_english_speech(self) -> bool:
@@ -197,6 +200,11 @@ def _load_cache(path: str, fingerprint: dict, duration: float) -> Optional[Trans
             data = json.load(handle)
         if not isinstance(data, dict) or data.get("source") != fingerprint:
             return None
+        engine = str(data.get("engine") or "deepgram")
+        # A Sarvam transcript from before Sarvam timed each word was timed by the phrase. With a key to ask again, it
+        # is fetched once more, so the source gets word captions; the new cache says which timing it got.
+        if engine == "sarvam" and "word_timed" not in data and (settings.sarvam_api_key or "").strip():
+            return None
         raw_words = data["words"]
         if not isinstance(raw_words, list):
             return None
@@ -218,7 +226,8 @@ def _load_cache(path: str, fingerprint: dict, duration: float) -> Optional[Trans
             words=words,
             language=str(data.get("language") or ""),
             duration=safe_duration,
-            engine=str(data.get("engine") or "deepgram"),
+            engine=engine,
+            word_timed=bool(data.get("word_timed", engine != "sarvam")),
         )
     except (AttributeError, OSError, ValueError, KeyError, TypeError):
         return None
@@ -226,7 +235,7 @@ def _load_cache(path: str, fingerprint: dict, duration: float) -> Optional[Trans
 
 def _write_cache(paths: tuple[str, str], fingerprint: dict, transcript: Transcript) -> None:
     body = {"source": fingerprint, "language": transcript.language, "engine": transcript.engine,
-            "words": [asdict(w) for w in transcript.words]}
+            "word_timed": bool(transcript.word_timed), "words": [asdict(w) for w in transcript.words]}
     for path in paths:
         tmp_path = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:

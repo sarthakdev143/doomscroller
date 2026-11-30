@@ -438,10 +438,17 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job objects carry `charge_basis`.
 - `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits}`.
 - `POST /api/jobs {source_url | upload_id, options}` with options
-  `{clips: 1-20, language: "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool,
+  `{clips: 1-20, language: "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool,
+  caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool,
   memes: bool, sfx: bool, music: bool, max_clip_seconds: 15-90, logo: bool (default true: use the
   brand-kit logo), custom_memes: bool (default true: offer the brand-kit memes)}` → job. Reserves
-  credits (or the free meters, see Billing). Unknown option keys are a 400.
+  credits (or the free meters, see Billing). Unknown option keys and unknown caption styles are a 400.
+  `caption_style` is the word captions' look (`app/clipper/caption_styles.py`; `saas/jobs/service.py`
+  mirrors the names and a test keeps them in step): `bold` white capitals with the spoken word in yellow
+  (the house look), `minimal` clean sentence case with words brightening as they are said, `karaoke` each
+  word filling yellow over exactly the time it is spoken, `pop` words landing one at a time with a small
+  bounce, `boxed` the spoken word on a solid yellow box, `twotone` sentence case with numbers and key
+  words in yellow. Every style works in Devanagari and keeps to the same safe band.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -482,7 +489,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       `{i, text, start_s, end_s}` (what `captions.edits[].i` refers to); `memes.in_clip` and `cutaways`
       are `{…, start_s, duration_s}`; `beats` are `{start_s, style, text}`.
     - `spec` is the clip's current spec (what differs from the first render), `options` the first
-      render's options from the manifest (`captions, broll, memes, sfx, music, max_clip_seconds`).
+      render's options from the manifest (`captions, caption_style, broll, memes, sfx, music,
+      max_clip_seconds`).
     - `memes.editable` is false when the clip has no edit plan (not cut from speech): the engine refuses
       memes on it. `memes.available` holds the clip's own library memes `{id, title, provider, mood,
       thumb_url, media_type}` (provider lower-cased; `thumb_url`/`media_type` null when the file can't be
@@ -658,7 +666,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
                       on_stage: Callable[[str, float], None] | None = None,
                       logo_path: str | None = None, custom_memes: Sequence[str] = (),
                       cache_dir: Path | None = None, sfx_pack_dir: Path | None = None,
-                      music_dir: Path | None = None, shared_cache_dir: Path | None = None) -> dict
+                      music_dir: Path | None = None, shared_cache_dir: Path | None = None,
+                      caption_style: str = "bold") -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
 #     "start_s", "end_s", "title", "description", "hashtags", "score", "language", "memes_used",
 #     "kind", "hook", "manifest_path", "source_excerpt_path"}], "warnings": [str], "meter": <metering summary>}
@@ -689,8 +698,15 @@ the caller opened one, else its own; `meter` is its summary.
 - `custom_memes`: the customer's GIF/MP4/WebM/MOV/PNG/JPG/WebP files, offered before the meme library on
   each reaction beat, deduped and given a sound like library memes. Not credited in the description.
 - `language`: `"en"`/`"hi"` is a hint (Hindi skips the Deepgram pass and goes to Sarvam); clips follow
-  the detected speech. Hindi clips carry no word-by-word captions (`timed` is false): they show the
-  hook and short summary lines, so their manifest's `captions` list is empty. `music_dir` defaults to an
+  the detected speech. Hindi gets word-by-word captions in Devanagari when Sarvam times each word
+  (`saaras:v4` with `timestamp_granularity=word`; `Transcript.word_timed`): such clips are `timed`, cut by
+  sentence (a danda followed by a pause ends one) and edited like English, except that Hindi clips get no
+  B-roll yet (stock search reads English tags). When Sarvam returns only phrase timing for any part of the
+  source, the clip keeps the old behaviour: not `timed`, the hook and short summary lines only, and an
+  empty manifest `captions` list.
+- `caption_style`: the captions' look (see the job options above); unknown names get `"bold"`. It is
+  stored with the clip (`render_settings.clip_caption_style`), so a re-render keeps it, and a spec's
+  `captions.style` changes it. `music_dir` defaults to an
   empty folder, i.e. the zero-copyright synthesised bed.
 - Sound licensing: `sfx_pack_dir` defaults to the **CC0-only pack** (`CLIP_CC0_SFX_DIR`, default
   `CONTENT_DIR/sfx_cc0`), never the owner's meme-sound pack. It is synthesised on first use if missing;
@@ -746,7 +762,8 @@ on the last re-render, and a re-render writes no new manifest. Every key is opti
 "as the original". Times are on the original clip's timeline, whatever the trim.
 ```
 {"trim": {"start_s", "end_s"},                         # >= 3s kept; clamped to the clip
- "captions": {"enabled": bool, "edits": [{"i", "text"}]},   # i from manifest captions; text <= 40 chars
+ "captions": {"enabled": bool, "edits": [{"i", "text"}],    # i from manifest captions; text <= 40 chars
+              "style": "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone"},  # omitted: the clip's own
  "hook": {"enabled": bool, "text": str},               # <= 80 chars
  "logo": {"enabled": bool, "position": "top-left"|"top-right"|"bottom-left"|"bottom-right",
           "scale": 0.06-0.25},                         # share of the 1080px width; top-right moves memes left

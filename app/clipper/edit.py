@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Sequence
@@ -109,7 +110,9 @@ _STILL_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
 
 
 def _token(text: str) -> str:
-    return re.sub(r"[^\w°%$]", "", text).lower()
+    # Letters, digits and the marks that complete them: a Devanagari vowel sign or virama is a mark, not a word
+    # character, and dropping it made "की" and "का" one token, so a phrase could land on the wrong word.
+    return "".join(c for c in text if c.isalnum() or c in "_°%$" or unicodedata.category(c).startswith("M")).lower()
 
 
 @dataclass
@@ -199,7 +202,10 @@ class EditPlan:
 def _is_stutter(first: Word, second: Word) -> bool:
     """A true repeat like "we we". "money. Money", "It's its", "50 50" and "Bora Bora" are not."""
     raw = first.text.lower()
-    if not raw or not raw[-1].isalnum() or raw != second.text.lower().rstrip(",.?!;:"):
+    if not raw or not raw[-1].isalnum() or raw != second.text.lower().rstrip(",.?!;:\u0964\u0965"):
+        return False
+    # Hindi doubles words on purpose ("धीरे धीरे", "बहुत बहुत", "अलग अलग"): dropping one changes what was said.
+    if any("\u0900" <= c <= "\u097f" for c in raw):
         return False
     if any(c.isdigit() for c in raw) or raw in _REAL_DOUBLES:
         return False
