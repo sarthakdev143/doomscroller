@@ -148,3 +148,17 @@ def test_room_is_counted_inside_one_passage_only():
     assert len(split) == 6
     assert not moments._room_left(split, [Moment(split[0].start, split[2].end), Moment(split[5].start, split[5].end)],
                                   15)
+
+
+def test_as_many_as_a_long_video_holds_takes_more_rounds_of_replies_a_model_writes_whole(monkeypatch):
+    """No cap on Shorts: a caller can want 60. Each ask still names at most 20 (asking for up to 40, the reply size it
+    always had), and the asking goes on in rounds over the unused sentences while each round finds something."""
+    sentences = " ".join(f"Sentence number {i} says one complete thing about the planet here." for i in range(60))
+    words = [Word(t, i * 0.4, i * 0.4 + 0.35) for i, t in enumerate(sentences.split())]
+    turns = [[_clip(i * 5, i * 5 + 4, 90, f"Clip {i}")] for i in range(12)]
+    fake = _AI(*turns)
+    monkeypatch.setattr(ai, "ask_json", fake)
+    got = moments.pick_speech(words, _signals(words[-1].end + 1), count=60, min_score=75.0, **_LIMITS)
+    asks = [p for p in fake.prompts if p.startswith("You choose")]
+    assert len(asks) == 5 and [m.title for m in got] == [f"Clip {i}" for i in range(5)]  # 1 + 2 + (3 - 1) rounds
+    assert all("Give up to 40 clips" in p for p in asks)

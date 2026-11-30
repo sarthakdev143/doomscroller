@@ -21,7 +21,7 @@ import re
 import threading
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Callable, Iterator, Optional, Sequence
+from typing import Callable, Iterator, Optional, Sequence, Union
 
 from app.config import settings
 from app.logging_config import scrub_secrets
@@ -45,6 +45,28 @@ _LAYOUTS = ("framed", "fill")
 _LANGUAGES = ("auto", "en", "hi")
 _MAX_HASHTAGS = 5
 _lock = threading.RLock()
+# How many Shorts: no product cap. A caller asks for a number or "auto" (as many as the video holds); the only bound
+# is this guard against abuse, which scales with length: at most one Short per this many seconds of source.
+SECONDS_PER_SHORT = 30
+# "auto" trusts a judge's score to say which moments are worth posting. Where nothing scores them (no AI, or rules
+# ranking frames for a text-only model), "as many as possible" would tile the video, so it takes this many instead.
+AUTO_WITHOUT_A_JUDGE = 3
+
+
+def clip_target(count: Union[int, str, None], duration: float) -> int:
+    """The most Shorts to make from a source this long: ``count`` ("auto" meaning as many as the guard allows),
+    never above one per :data:`SECONDS_PER_SHORT` seconds, never below one."""
+    ceiling = max(1, int(max(0.0, float(duration)) // SECONDS_PER_SHORT)) if math.isfinite(duration) else 1
+    if is_auto(count):
+        return ceiling
+    try:
+        return max(1, min(int(count), ceiling))
+    except (TypeError, ValueError):
+        return min(3, ceiling)
+
+
+def is_auto(count: Union[int, str, None]) -> bool:
+    return isinstance(count, str) and count.strip().lower() == "auto"
 
 
 class ClipError(RuntimeError):
@@ -127,6 +149,77 @@ def rerender_clip(manifest_path, spec, out_path, *, custom_memes: Sequence[str] 
                                 on_stage=on_stage)
 
 
+_PREPARED_FIELDS = ("title", "description", "author", "author_name", "url", "source", "source_id", "keywords",
+                    "title_from_filename")
+
+
+def capabilities() -> dict:
+    """What this process's configuration lets a run do, for a caller that renders on another machine.
+
+    A remote renderer compares its own answer with the dispatcher's: a runner without the transcription or AI
+    keys the laptop has would quietly make worse clips (no captions, rule titles), so a mismatch is a reason to
+    render elsewhere, not to ship them.
+    """
+    from . import broll, whisper_stt
+
+    return {
+        "ai": bool(ai.available()),
+        "vision": bool(ai.can_see()),
+        "deepgram": bool(str(settings.deepgram_api_key or "").strip()),
+        "whisper": bool(whisper_stt.available()),
+        "sarvam": bool(str(settings.sarvam_api_key or "").strip()),
+        "stock": bool(broll.provider()),
+        "giphy": bool(str(getattr(settings, "giphy_api_key", "") or "").strip()),
+    }
+
+
+def prepare_source(source: str, cache_dir: Path) -> dict:
+    """Fetch ``source`` (a link or a file) into ``cache_dir`` and describe it, without cutting anything.
+
+    For a caller that fetches on one machine and renders on another (the SaaS fetches links from the owner's
+    connection, because hosted runners' addresses are blocked by YouTube): pass the result back as
+    ``clip_to_directory(path, ..., prepared=<this dict>)`` and the run uses this title, description and
+    keywords instead of the file name. Raises :class:`ClipError` (``fetch_failed``, ``media_error``,
+    ``unreadable_source``) as ``clip_to_directory`` would.
+    """
+    from . import ingest
+
+    cache = Path(cache_dir).expanduser().resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    # A customer's link: on a build with the network guard (app.clipper.netguard), the same guard a direct run uses.
+    guard = getattr(ingest, "customer_source", None)
+    with _lock, _overrides({"content_dir": str(cache)}), _meter():
+        try:
+            with (guard() if callable(guard) else nullcontext()):
+                src = fetch(source)
+            require_tools()
+            info = probe(src.path)
+        except ClipError:
+            raise
+        except IngestError as exc:
+            raise ClipError("fetch_failed", scrub_secrets(str(exc))) from None
+        except MediaError as exc:
+            raise ClipError("media_error", scrub_secrets(str(exc))) from None
+    if not math.isfinite(info.duration) or info.duration <= 0:
+        raise ClipError("unreadable_source", "the video has no playable length")
+    path = Path(src.path)
+    out = {name: getattr(src, name) for name in _PREPARED_FIELDS}
+    out["keywords"] = [str(k)[:100] for k in list(out.get("keywords") or [])[:20]]
+    out.update({"path": str(path), "duration_s": round(info.duration, 2),
+                "size_bytes": path.stat().st_size if path.is_file() else 0})
+    return out
+
+
+def _prepared_source(path: str, prepared: dict) -> SourceVideo:
+    """The source as :func:`prepare_source` described it, read from ``path`` (a copy on this machine)."""
+    fields = {name: prepared.get(name) for name in _PREPARED_FIELDS if name in prepared}
+    keywords = [str(k)[:100] for k in list(fields.pop("keywords", None) or [])[:20]]
+    text = {k: str(v or "")[:4000 if k == "description" else 500] for k, v in fields.items()
+            if k != "title_from_filename"}
+    return SourceVideo(path=path, keywords=keywords, title_from_filename=bool(fields.get("title_from_filename")),
+                       **text)
+
+
 def make_thumbnail(clip_path: Path, duration: float) -> Optional[Path]:
     """A JPEG of one frame a third of the way in, after the hook has left the screen. None if it fails."""
     target = clip_path.with_suffix(".jpg")
@@ -140,7 +233,7 @@ def make_thumbnail(clip_path: Path, duration: float) -> Optional[Path]:
     return target if target.is_file() and target.stat().st_size > 0 else None
 
 
-def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: str = "auto",
+def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3, language: str = "auto",
                       layout: str = "framed", captions: bool = True, broll: bool = True,
                       memes: bool = True, sfx: bool = True, music: bool = False,
                       max_clip_seconds: int = 60, brand_name: Optional[str] = None,
@@ -148,10 +241,19 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
                       on_stage: Optional[Callable[[str, float], None]] = None,
                       logo_path: Optional[str] = None, custom_memes: Sequence[str] = (),
                       cache_dir: Optional[Path] = None, sfx_pack_dir: Optional[Path] = None,
-                      music_dir: Optional[Path] = None, shared_cache_dir: Optional[Path] = None) -> dict:
-    """Cut ``count`` finished clips from ``source`` into ``out_dir``. Raises :class:`ClipError` if none can be made.
+                      music_dir: Optional[Path] = None, shared_cache_dir: Optional[Path] = None,
+                      prepared: Optional[dict] = None,
+                      allow_clip: Optional[Callable[[int, float], bool]] = None) -> dict:
+    """Cut up to ``count`` finished clips from ``source`` into ``out_dir``: a number, or ``"auto"`` for as many as the
+    video holds. Either way only moments the judge scores as worth posting are cut, they never overlap, and there are
+    at most one per :data:`SECONDS_PER_SHORT` seconds of source. Raises :class:`ClipError` if none can be made.
 
-    Returns ``{"source": {...}, "clips": [...], "warnings": [...], "meter": <metering summary>}``. Each clip's
+    ``allow_clip(index, finished_s)``, when given, is asked before each clip is rendered (``index`` counts the clips
+    made, 1 for the first; ``finished_s`` is their total length so far). False stops the run there, keeping the clips
+    already made: the SaaS uses it to make each further Short only once the customer's balance covers it.
+
+    Returns ``{"source": {...}, "clips": [...], "warnings": [...], "moments_found": int, "stopped_early": bool,
+    "meter": <metering summary>}``. ``moments_found`` counts the moments picked (some may fail to render). Each clip's
     ``memes_used`` holds opaque meme identity keys: pass the ones from a customer's recent clips back in as
     ``recent_memes`` and their next clips will not repeat a meme. ``on_stage(stage, progress)`` is called
     with the job stages (fetching, transcribing, selecting, rendering, done) and overall progress 0..1; an
@@ -169,12 +271,19 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
     ``shared_cache_dir`` holds only stock-footage and meme searches and downloads, so jobs share them
     (Pixabay asks for 24h caching; Giphy's quota is small). The source, transcript and everything else
     stay private under ``cache_dir``. Without it those caches live under ``cache_dir`` too.
+
+    ``prepared`` is :func:`prepare_source`'s description of ``source`` (then a file already fetched, possibly on
+    another machine): the run takes its title, description and keywords from it rather than the file name.
     """
     out = Path(out_dir).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     cache = Path(cache_dir).expanduser().resolve() if cache_dir else out / ".cache"
     pack = resolve_sfx_pack(sfx_pack_dir, cache)
-    count = max(1, min(20, int(count)))
+    if not is_auto(count):
+        try:
+            count = max(1, int(count))
+        except (TypeError, ValueError):
+            count = 3
     max_clip_seconds = max(15, min(90, int(max_clip_seconds)))
     wanted_language = language if language in _LANGUAGES else "auto"
 
@@ -203,7 +312,8 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
             result = _run(source, out, count=count, wanted_language=wanted_language, captions=captions,
                           max_clip_seconds=max_clip_seconds, brand=(brand_name or "").strip(),
                           watermark=(watermark_text or "").strip(), recent_memes=recent_memes, report=report,
-                          logo=str(logo_path or "").strip(), custom_memes=custom_memes)
+                          logo=str(logo_path or "").strip(), custom_memes=custom_memes, prepared=prepared,
+                          allow_clip=allow_clip)
         except (ClipError, Interrupted):
             raise
         except IngestError as exc:
@@ -214,9 +324,10 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
     return result
 
 
-def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: bool, max_clip_seconds: int,
-         brand: str, watermark: str, recent_memes: Sequence[str],
-         report: Callable[[str, float], None], logo: str = "", custom_memes: Sequence[str] = ()) -> dict:
+def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str, captions: bool,
+         max_clip_seconds: int, brand: str, watermark: str, recent_memes: Sequence[str],
+         report: Callable[[str, float], None], logo: str = "", custom_memes: Sequence[str] = (),
+         prepared: Optional[dict] = None, allow_clip: Optional[Callable[[int, float], bool]] = None) -> dict:
     warnings: list[str] = []
 
     def warn(message: str) -> None:
@@ -230,6 +341,8 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
     with customer_source():  # a customer's link: supported platforms only, never a non-public address
         src = fetch(source)
     info = probe(src.path)
+    if prepared:  # fetched elsewhere (prepare_source): its own title and keywords, not the file name's
+        src = _prepared_source(src.path, prepared)
     if not math.isfinite(info.duration) or info.duration <= 0:
         raise ClipError("unreadable_source", "the video has no playable length")
 
@@ -259,15 +372,20 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
     clean_vlog = speech and not timed
     stings = sfx_mod.trending(language=language) if settings.clip_sfx else {}
     min_score = 75.0 if ai.available() else 0.0
+    target = clip_target(count, info.duration)
+    # Speech moments are scored whenever an AI is there; frames only when it can see them.
+    speech_count = target if (min_score > 0 or not is_auto(count)) else min(target, AUTO_WITHOUT_A_JUDGE)
+    visual_count = (target if ((min_score > 0 and ai.can_see()) or not is_auto(count))
+                    else min(target, AUTO_WITHOUT_A_JUDGE))
     if clean_vlog:
         pick_kw = {"min_sec": 15, "max_sec": min(max_clip_seconds, 30), "target_sec": min(22, max_clip_seconds)}
     else:
         pick_kw = {"min_sec": min(settings.clip_min_sec, max_clip_seconds), "max_sec": max_clip_seconds,
                    "target_sec": settings.clip_edit_target_sec}
-    moments: list[Moment] = (pick_speech(words, signals, count=count, title=src.title, sounds=tuple(stings),
+    moments: list[Moment] = (pick_speech(words, signals, count=speech_count, title=src.title, sounds=tuple(stings),
                                          min_score=min_score, language=language, **pick_kw) if speech else [])
     if not moments:
-        moments = pick_visual(src.path, info, signals, count=count, title=src.title, min_score=min_score,
+        moments = pick_visual(src.path, info, signals, count=visual_count, title=src.title, min_score=min_score,
                               max_sec=min(max_clip_seconds, settings.clip_visual_sec))
     if not moments:
         raise ClipError("no_moments", "no usable moments were found in this video")
@@ -281,10 +399,15 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
     if logo and not logo_ok(logo):
         warn("the logo file is not a readable image, so clips carry no logo")
         logo = ""
-    chosen = moments[:count]
+    chosen = moments[:target]
     clips: list[dict] = []
+    finished = 0.0
+    stopped_early = False
     for number, moment in enumerate(chosen, 1):
         report("rendering", 0.4 + 0.55 * (number - 1) / len(chosen))
+        if allow_clip is not None and not allow_clip(len(clips) + 1, finished):
+            stopped_early = True  # the caller's reason (its balance, its time limit); the clips made so far stand
+            break
         clip_path = out / f"clip_{number:02d}_{int(moment.start)}_{int(moment.end)}.mp4"
         track = music_mod.pick(f"{src.source_id}_{int(moment.start)}") if settings.clip_music else None
         try:
@@ -334,11 +457,16 @@ def _run(source: str, out: Path, *, count: int, wanted_language: str, captions: 
             "manifest_path": str(manifest) if manifest else None,
             "source_excerpt_path": str(clip_path.with_name(f"{clip_path.stem}_source.mp4")) if manifest else None,
         })
+        finished += float(made.plan.duration or 0.0)
     if not clips:
+        if stopped_early:
+            raise ClipError("render_failed", "the run was stopped before any clip was made")
         raise ClipError("render_failed", warnings[-1] if warnings else "every clip failed to render")
     report("done", 1.0)
     return {
         "source": {"title": src.title, "duration_s": round(info.duration, 2), "author": src.author_name or src.author},
         "clips": clips,
         "warnings": warnings,
+        "moments_found": len(chosen),
+        "stopped_early": stopped_early,
     }

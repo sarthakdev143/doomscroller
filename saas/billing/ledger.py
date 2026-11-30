@@ -12,6 +12,11 @@ Invariants
   whole transaction (balance change included) rolls back. Callers treat that as "already applied".
 * One finalisation per reservation: settle and release share the key `job:<id>:final`, so a double
   settle, a settle after a release, or a recovery release after a settle are all no-ops.
+* A job's hold grows, never shrinks, until it is finalised. `reserve` holds what the job needs to start
+  (its first Short); `hold` tops it up before each further Short, by one guarded debit of the difference.
+  Every hold row is kind "reserve" with the job's id, and finalising sums them all. `hold` and the
+  finalisation both take the account row lock before they read the job's holds, so they serialise: a
+  top-up after the final row is refused, and a settle never misses a top-up committed before it.
 * Functions flush, never commit. The caller commits, so a webhook's event row, its order transition
   and its grant are one transaction.
 
@@ -19,9 +24,9 @@ Buckets: `sub_balance` is the part of the balance that came from subscription gr
 the rollover cap; it is spent first. Everything else (packs, promo, referral) never expires.
 
 Free tier: the one-time free grant is two meters on the account, `free_minutes` (source minutes) and
-`free_shorts` (finished clips). A job is funded entirely by the free meters when both cover it
-(minutes needed and clips requested), otherwise entirely by paid credits; settling a free job charges
-the minutes used and the clips actually produced and returns the rest, so the free tier ends when
+`free_shorts` (finished clips). A job is funded entirely by the free meters or entirely by paid credits,
+never both (see `reserve` for the order). Its holds come from the meters that fund it; settling a free job
+charges the minutes used and the clips actually produced and returns the rest, so the free tier ends when
 either meter runs out. Ledger rows carry the meter changes in `free_minutes` / `free_shorts`.
 """
 from __future__ import annotations
@@ -187,9 +192,16 @@ def debit(db: Session, user_id: str, amount: int, *, kind: str, idempotency_key:
                    meta={**(meta or {}), "requested": amount, "shortfall": shortfall, "sub": from_sub})
 
 
-def reserve(db: Session, user_id: str, job_id: str, amount: int, *, shorts: int = 0) -> CreditEntry:
-    """Hold `amount` source minutes for a job. With `shorts` (clips requested) the free meters are tried
-    first and fund the whole job if they cover both; otherwise paid credits do. Raises InsufficientCredits.
+def reserve(db: Session, user_id: str, job_id: str, amount: int, *, shorts: int = 0,
+            cover: Optional[tuple[int, int]] = None) -> CreditEntry:
+    """Hold `amount` source minutes for a job: what it needs to start. Raises InsufficientCredits.
+
+    With `shorts` (Shorts held now, normally the first) the free meters can fund the job. Funding, in order:
+    1. the free meters, when they cover `cover` = (minutes, Shorts): the most the whole job can use
+       (default: `amount` and `shorts`);
+    2. paid credits, when the balance covers `amount`;
+    3. the free meters, when they cover `amount` and `shorts`: the job then stops where they run out.
+    Only `amount` minutes and `shorts` Shorts are held now; `hold` adds the rest one Short at a time.
     Idempotent per job; `entry.meta["source"]` says which paid for it ("free" | "credits")."""
     if amount <= 0:
         raise ValueError("reserve amount must be positive")
@@ -198,61 +210,139 @@ def reserve(db: Session, user_id: str, job_id: str, amount: int, *, shorts: int 
     if existing is not None:
         return existing
     ensure_account(db, user_id)
-    if shorts > 0:
+    want_m, want_s = cover if cover is not None else (amount, shorts)
+
+    def from_free(need_m: int, need_s: int) -> Optional[CreditEntry]:
         res = db.execute(update(CreditAccount)
-                         .where(CreditAccount.user_id == user_id, CreditAccount.free_minutes >= amount,
-                                CreditAccount.free_shorts >= shorts)
+                         .where(CreditAccount.user_id == user_id, CreditAccount.free_minutes >= need_m,
+                                CreditAccount.free_shorts >= need_s)
                          .values(free_minutes=CreditAccount.free_minutes - amount,
                                  free_shorts=CreditAccount.free_shorts - shorts, updated_at=utcnow()))
-        if res.rowcount == 1:
-            return _insert(db, user_id, kind="reserve", amount=0, key=key, job_id=job_id, free_minutes=-amount,
-                           free_shorts=-shorts, note="Reserved from the free tier",
-                           meta={"source": "free", "minutes": amount, "shorts": shorts})
+        if res.rowcount != 1:
+            return None
+        return _insert(db, user_id, kind="reserve", amount=0, key=key, job_id=job_id, free_minutes=-amount,
+                       free_shorts=-shorts, note="Reserved from the free tier",
+                       meta={"source": "free", "minutes": amount, "shorts": shorts})
+
+    if shorts > 0:
+        entry = from_free(max(amount, int(want_m)), max(shorts, int(want_s)))
+        if entry is not None:
+            return entry
     from_sub = _debit_rows(db, user_id, amount, sub_first=True)
+    if from_sub is not None:
+        return _insert(db, user_id, kind="reserve", amount=-amount, key=key, job_id=job_id,
+                       note="Reserved for a clip job", meta={"source": "credits", "sub": from_sub})
+    if shorts > 0:
+        entry = from_free(amount, shorts)
+        if entry is not None:
+            return entry
+    raise InsufficientCredits(amount, balance(db, user_id))
+
+
+def _lock(db: Session, user_id: str) -> None:
+    """Take the account row lock (a no-op UPDATE) before reading a job's holds, so readers serialise."""
+    db.execute(update(CreditAccount).where(CreditAccount.user_id == user_id).values(updated_at=utcnow()))
+
+
+def _holds(db: Session, job_id: str) -> list[CreditEntry]:
+    return list(db.execute(select(CreditEntry).where(CreditEntry.job_id == job_id, CreditEntry.kind == "reserve")
+                           .order_by(CreditEntry.created_at)).scalars())
+
+
+def held(db: Session, job_id: str) -> dict:
+    """What a job holds now: {"minutes", "shorts", "source"} (minutes and Shorts from the free meters for a free job,
+    paid credits otherwise; shorts is 0 for a paid job). All zero for a job with no reservation."""
+    rows = _holds(db, job_id)
+    if not rows:
+        return {"minutes": 0, "shorts": 0, "source": None}
+    source = next(((r.meta or {}).get("source") for r in rows if (r.meta or {}).get("source")), "credits")
+    if source == "free":
+        return {"minutes": -sum(int(r.free_minutes) for r in rows), "shorts": -sum(int(r.free_shorts) for r in rows),
+                "source": "free"}
+    return {"minutes": -sum(int(r.amount) for r in rows), "shorts": 0, "source": source}
+
+
+def hold(db: Session, job_id: str, minutes: int, *, shorts: int = 0) -> bool:
+    """Make a job hold at least `minutes` (and, for a job the free meters fund, at least `shorts` Shorts).
+
+    Debits only the difference, in one guarded statement, from whatever funds the job; never mixes the two.
+    True when the job now holds that much; False when the balance (or a free meter) can't cover the difference,
+    or the job has no reservation or is already finalised (a lost worker's late top-up must not leave credits
+    held forever). Each top-up is its own reserve row, keyed by the totals it brings the hold to."""
+    first = _applied(db, f"job:{job_id}:reserve")
+    if first is None:
+        return False
+    user_id = first.user_id
+    _lock(db, user_id)
+    if _applied(db, f"job:{job_id}:final") is not None:
+        return False
+    now = held(db, job_id)
+    free = now["source"] == "free"
+    need_m = max(0, int(minutes) - now["minutes"])
+    need_s = max(0, int(shorts) - now["shorts"]) if free else 0
+    if need_m == 0 and need_s == 0:
+        return True
+    key = f"job:{job_id}:hold:{now['minutes'] + need_m}:{now['shorts'] + need_s}"
+    if free:
+        res = db.execute(update(CreditAccount)
+                         .where(CreditAccount.user_id == user_id, CreditAccount.free_minutes >= need_m,
+                                CreditAccount.free_shorts >= need_s)
+                         .values(free_minutes=CreditAccount.free_minutes - need_m,
+                                 free_shorts=CreditAccount.free_shorts - need_s, updated_at=utcnow()))
+        if res.rowcount != 1:
+            return False
+        _insert(db, user_id, kind="reserve", amount=0, key=key, job_id=job_id, free_minutes=-need_m,
+                free_shorts=-need_s, note="Held from the free tier for another Short",
+                meta={"source": "free", "minutes": need_m, "shorts": need_s, "top_up": True})
+        return True
+    from_sub = _debit_rows(db, user_id, need_m, sub_first=True)
     if from_sub is None:
-        raise InsufficientCredits(amount, balance(db, user_id))
-    return _insert(db, user_id, kind="reserve", amount=-amount, key=key, job_id=job_id,
-                   note="Reserved for a clip job", meta={"source": "credits", "sub": from_sub})
+        return False
+    _insert(db, user_id, kind="reserve", amount=-need_m, key=key, job_id=job_id,
+            note="Held for another Short", meta={"source": "credits", "sub": from_sub, "top_up": True})
+    return True
 
 
-def _finalise_free(db: Session, res: CreditEntry, key: str, charged: Optional[int], shorts: Optional[int],
-                   *, note: str) -> CreditEntry:
-    reserved_m, reserved_s = -int(res.free_minutes), -int(res.free_shorts)
+def _finalise_free(db: Session, rows: list[CreditEntry], job_id: str, key: str, charged: Optional[int],
+                   shorts: Optional[int], *, note: str) -> CreditEntry:
+    user_id = rows[0].user_id
+    reserved_m = -sum(int(r.free_minutes) for r in rows)
+    reserved_s = -sum(int(r.free_shorts) for r in rows)
     charge_m = 0 if charged is None else max(0, min(int(charged), reserved_m))
     charge_s = 0 if charged is None else max(0, min(reserved_s if shorts is None else int(shorts), reserved_s))
     back_m, back_s = reserved_m - charge_m, reserved_s - charge_s
-    db.execute(update(CreditAccount).where(CreditAccount.user_id == res.user_id)
+    db.execute(update(CreditAccount).where(CreditAccount.user_id == user_id)
                .values(free_minutes=CreditAccount.free_minutes + back_m,
                        free_shorts=CreditAccount.free_shorts + back_s, updated_at=utcnow()))
-    return _insert(db, res.user_id, kind="settle" if charged is not None else "release", amount=0, key=key,
-                   job_id=res.job_id, note=note, free_minutes=back_m, free_shorts=back_s,
+    return _insert(db, user_id, kind="settle" if charged is not None else "release", amount=0, key=key,
+                   job_id=job_id, note=note, free_minutes=back_m, free_shorts=back_s,
                    meta={"source": "free", "reserved": [reserved_m, reserved_s], "charged": [charge_m, charge_s]})
 
 
 def _finalise(db: Session, job_id: str, charged: Optional[int], *, note: str,
               shorts: Optional[int] = None) -> Optional[CreditEntry]:
     key = f"job:{job_id}:final"
+    first = _applied(db, f"job:{job_id}:reserve")
+    if first is None:
+        return None
+    _lock(db, first.user_id)  # before reading the holds: a top-up committed before this is counted
     if _applied(db, key) is not None:
         return None
-    res = _applied(db, f"job:{job_id}:reserve")
-    if res is None:
-        return None
-    if (res.meta or {}).get("source") == "free":
-        return _finalise_free(db, res, key, charged, shorts, note=note)
-    reserved = -int(res.amount)
-    from_sub = int((res.meta or {}).get("sub", 0))
+    rows = _holds(db, job_id)
+    if (first.meta or {}).get("source") == "free":
+        return _finalise_free(db, rows, job_id, key, charged, shorts, note=note)
+    reserved = -sum(int(r.amount) for r in rows)
+    from_sub = sum(int((r.meta or {}).get("sub", 0)) for r in rows)
     charge = 0 if charged is None else max(0, min(int(charged), reserved))
     refund = reserved - charge
     # Consumption takes subscription credits first, so the unused remainder is the non-sub part first.
     refund_other = min(refund, reserved - from_sub)
     refund_sub = refund - refund_other
     if refund > 0:
-        db.execute(update(CreditAccount).where(CreditAccount.user_id == res.user_id)
+        db.execute(update(CreditAccount).where(CreditAccount.user_id == first.user_id)
                    .values(balance=CreditAccount.balance + refund,
                            sub_balance=CreditAccount.sub_balance + refund_sub, updated_at=utcnow()))
-    else:
-        db.execute(update(CreditAccount).where(CreditAccount.user_id == res.user_id).values(updated_at=utcnow()))
-    return _insert(db, res.user_id, kind="settle" if charged is not None else "release", amount=refund, key=key,
+    return _insert(db, first.user_id, kind="settle" if charged is not None else "release", amount=refund, key=key,
                    job_id=job_id, note=note, meta={"reserved": reserved, "charged": charge})
 
 

@@ -1142,3 +1142,44 @@ def test_the_seam_never_imports_the_database_or_the_growth_loop():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=str(Path(__file__).resolve().parent.parent), stdin=subprocess.DEVNULL)
     assert out.returncode == 0 and out.stdout.strip() == "[]", out.stderr
+
+
+# ---------- how many Shorts: a number or "auto", no cap but the length guard ----------
+
+def test_auto_takes_every_moment_the_judge_passes_up_to_one_per_30_seconds(monkeypatch, tmp_path):
+    seen = {}
+    _seam(monkeypatch, tmp_path)
+    picked = [Moment(10.0 + 40 * i, 38.0 + 40 * i, title=f"M{i}", kind="visual") for i in range(5)]
+
+    def pick_visual(*a, count, **k):
+        seen["count"] = count
+        return list(picked[:count])
+
+    monkeypatch.setattr(standalone, "pick_visual", pick_visual)
+    monkeypatch.setattr(standalone.ai, "available", lambda: True)
+    monkeypatch.setattr(standalone.ai, "can_see", lambda: True)
+    result = standalone.clip_to_directory("x", tmp_path / "auto", count="auto")
+    assert seen["count"] == 20  # 600 s of source: the guard, never a plan's number
+    assert len(result["clips"]) == 5 and result["moments_found"] == 5 and result["stopped_early"] is False
+    result = standalone.clip_to_directory("x", tmp_path / "many", count=500)
+    assert seen["count"] == 20
+    # With nothing to score the frames, "as many as possible" would tile the video: it takes a few instead.
+    monkeypatch.setattr(standalone.ai, "can_see", lambda: False)
+    standalone.clip_to_directory("x", tmp_path / "blind", count="auto")
+    assert seen["count"] == standalone.AUTO_WITHOUT_A_JUDGE
+    standalone.clip_to_directory("x", tmp_path / "blind4", count=4)
+    assert seen["count"] == 4  # a number someone asked for is theirs
+
+
+def test_allow_clip_is_asked_before_each_clip_and_stops_the_run(monkeypatch, tmp_path):
+    calls = _seam(monkeypatch, tmp_path)
+    asked = []
+
+    def allow_clip(index, finished_s):
+        asked.append((index, finished_s))
+        return index < 2
+
+    result = standalone.clip_to_directory("x", tmp_path / "gate", count=2, allow_clip=allow_clip)
+    assert asked == [(1, 0.0), (2, 28.5)]  # the clips made so far and their length
+    assert len(result["clips"]) == 1 and len(calls["produce"]) == 1  # the second was never rendered
+    assert result["moments_found"] == 2 and result["stopped_early"] is True

@@ -37,7 +37,7 @@ class Plan(Base):
     description: Mapped[str] = mapped_column(String(400), default="")
     monthly_credits: Mapped[int] = mapped_column(Integer, default=0)
     rollover_months: Mapped[int] = mapped_column(Integer, default=1)  # unused credits carried, in months of credits
-    # api, mcp, priority, watermark, max_source_minutes, concurrency, daily_jobs, max_clips
+    # api, mcp, priority, watermark, max_source_minutes, concurrency, daily_jobs, max_upload_mb (no Shorts cap)
     features: Mapped[dict] = mapped_column(JSON, default=dict)
     sort: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

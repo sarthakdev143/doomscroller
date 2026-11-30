@@ -1,6 +1,9 @@
 // /app/new: a link (estimated), a file (uploaded with real progress: a 000-100 counter and a frame drawing
 // itself around the drop area), or several links at once (each estimated, then sent as its own job, one after
 // another, stopping at the first the account can't start). Then the options, the cost, POST /api/jobs.
+// How many Shorts has no cap: a number, or "As many as possible" (clips: "auto"). The cost is a range: a job starts at
+// what one Short needs (the video's length, for one of three minutes or more) and sets each further Short's cost aside
+// as it is made, so the page shows from-to and how many Shorts the balance pays for.
 import { ApiError, api, busy, clock, el, minutes, plural, upload } from "./api.js";
 import { me } from "./app-shell.js";
 import { sampleShorts } from "./app-deck.js";
@@ -34,18 +37,62 @@ sampleShorts().then((items) => {
 
 function syncPreview() {
   const f = form.elements;
-  look.set({ layout: f.layout.value, captions: f.captions.checked, memes: f.memes.checked, clips: Number(f.clips.value),
+  look.set({ layout: f.layout.value, captions: f.captions.checked, memes: f.memes.checked, clips: clipsValue(),
     logo: state.brand.logo && f.logo.checked ? state.brand.logo.url : "" });
 }
 form.addEventListener("change", syncPreview);
 form.elements.clips.addEventListener("input", syncPreview);
+
+/* ---- how many Shorts: a number, or as many as the video holds ------------------------------------------------ */
+
+const countBox = $("[data-count]");
+
+function isAuto() {
+  return form.elements.clips_mode.value === "auto";
+}
+
+/** The number typed, as a whole number of at least 1 (the field may be mid-edit). */
+function typedCount() {
+  const n = Math.floor(Number(form.elements.clips.value));
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+/** What the job is sent: a number, or "auto". */
+function clipsValue() {
+  return isAuto() ? "auto" : typedCount();
+}
+
+function syncCount() {
+  const auto = isAuto();
+  countBox.dataset.off = String(auto);
+  form.elements.clips.disabled = auto;
+  countBox.querySelectorAll("[data-count-step]").forEach((b) => {
+    b.disabled = auto;
+  });
+}
+
+countBox.querySelectorAll("[data-count-step]").forEach((button) => {
+  button.addEventListener("click", () => {
+    form.elements.clips.value = String(Math.max(1, typedCount() + Number(button.dataset.countStep)));
+    form.elements.clips.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+});
+form.elements.clips.addEventListener("change", () => {
+  form.elements.clips.value = String(typedCount());
+  optionsChanged();
+});
+form.querySelectorAll('input[name="clips_mode"]').forEach((radio) => radio.addEventListener("change", () => {
+  syncCount();
+  syncPreview();
+  optionsChanged();
+}));
 
 /* ---- options ---------------------------------------------------------------------------------- */
 
 function options() {
   const f = form.elements;
   const out = {
-    clips: Number(f.clips.value),
+    clips: clipsValue(),
     max_clip_seconds: Number(f.max_clip_seconds.value),
     language: f.language.value,
     layout: f.layout.value,
@@ -68,55 +115,71 @@ function paintRange(input) {
   input.style.setProperty("--fill", `${pct}%`);
 }
 
-/** The charge rule, worked from a quote the server gave: max(source minutes, N x finished minutes), where N and
- *  the source term come from that quote, so moving a slider re-prices without another estimate request. */
-function requote(item, clips, maxSeconds) {
+/** charge_for, from the numbers a quote carries (its source term and multiplier): max(source minutes, N x
+ *  ceil(finished minutes)). Moving an option re-prices without another estimate request. */
+function charge(q, finishedS) {
+  const n = Number(q.multiplier || 0);
+  const fin = n > 0 && finishedS > 0 ? n * Math.ceil(finishedS / 60) : 0;
+  return Math.max(Number(q.credits_source), fin);
+}
+
+/** The price range of `item` (a checked link or upload) with the options as they are now, as service.job_quote
+ *  works it: {low: what it needs to start, high: every Short it may make at its longest, want: how many it may make}.
+ *  Null when the item carries no quote to work from. */
+function priceOf(item, clips = clipsValue(), len = Number(form.elements.max_clip_seconds.value)) {
   const q = item?.quote;
-  if (!q || q.credits_source === undefined || q.credits_source === null) return item?.credits;
-  const o = options();
-  const n = clips ?? o.clips;
-  const len = maxSeconds ?? o.max_clip_seconds;
-  const asked = Math.ceil((Number(q.clips) * Number(q.max_clip_seconds)) / 60);
-  const per = asked > 0 ? Number(q.credits_finished_max || 0) / asked : 0;
-  const finished = per > 0 ? per * Math.ceil((n * len) / 60) : 0;
-  return Math.max(Number(q.credits_source), finished);
+  const d = Number(item?.duration_s || 0);
+  if (!q || q.credits_source === undefined || q.credits_source === null || q.multiplier === undefined || !d) return null;
+  const ceiling = Math.max(1, Math.floor(d / Number(q.seconds_per_short_guard || 30)));
+  const want = clips === "auto" ? ceiling : Math.max(1, Math.min(Number(clips), ceiling));
+  return { low: charge(q, Math.min(len, Math.max(1, d))), high: charge(q, want * len), want, len, d, q };
 }
 
-/** ledger.reserve's rule: the free meters fund a job only when they cover its minutes and every Short asked. */
-function freeCovers(free, credits, clips) {
-  return Boolean(free) && free.minutes >= credits && free.shorts >= clips;
+/** How many Shorts at their longest (the chosen length, or the whole video if shorter) `budget` minutes pay for,
+ *  at most `limit`: service.shorts_covered. */
+function covered(price, budget, limit) {
+  if (!price.q) return limit; // nothing to re-price from: the server's own estimate stands
+  const longest = Math.min(price.len, Math.max(1, price.d));
+  let k = 0;
+  while (k < limit && charge(price.q, (k + 1) * longest) <= budget) k += 1;
+  return k;
 }
 
-/** The most clips (at the chosen length) the free meters would still fund for this source, or 0. */
-function mostFreeClips(item, free) {
-  const len = Number(form.elements.max_clip_seconds.value);
-  for (let n = Number(form.elements.clips.value); n >= 1; n -= 1) {
-    if (freeCovers(free, requote(item, n, len), n)) return n;
+/** ledger.reserve's order, as service.funding_for works it: the free meters when they cover the whole job, else paid
+ *  credits when they cover its start, else the free meters when they cover its start (the job stops where they run
+ *  out). -> {funding: "free" | "credits" | null, covers: Shorts that pays for}. */
+function fundingOf(price, account, free = account?.free || { minutes: 0, shorts: 0 }) {
+  const balance = Number(account?.balance || 0);
+  if (free.minutes >= price.high && free.shorts >= price.want) return { funding: "free", covers: price.want, whole: true };
+  if (balance >= price.low) return { funding: "credits", covers: covered(price, balance, price.want) };
+  if (free.minutes >= price.low && free.shorts >= 1) {
+    return { funding: "free", covers: covered(price, free.minutes, Math.min(price.want, free.shorts)) };
   }
-  return 0;
+  return { funding: null, covers: 0 };
+}
+
+function rangeText(price) {
+  if (!price) return "–";
+  return price.high > price.low ? `${minutes(price.low)} to ${minutes(price.high)}` : minutes(price.low);
 }
 
 function quoteOf(res) {
-  return { credits_source: res.credits_source, credits_finished_max: res.credits_finished_max,
-    clips: res.clips, max_clip_seconds: res.max_clip_seconds };
+  return { credits_source: res.credits_source, multiplier: res.multiplier,
+    seconds_per_short_guard: res.seconds_per_short_guard };
+}
+
+function sourceFacts(item) {
+  const price = priceOf(item);
+  return `${clock(item.duration_s)} long · ${price ? `from ${plural(price.low, "minute", "minutes")}` : plural(item.credits, "minute", "minutes")}`;
 }
 
 function optionsChanged() {
-  if (state.source?.quote) {
-    state.source.credits = requote(state.source);
-    $("[data-source-facts]").textContent =
-      `${clock(state.source.duration_s)} long · ${plural(state.source.credits, "minute", "minutes")} to process`;
-  }
-  state.batch.forEach((b) => {
-    if (b.quote) b.credits = requote(b);
-  });
+  if (state.source) $("[data-source-facts]").textContent = sourceFacts(state.source);
   if (state.batch.length) drawBatch();
   summarise();
 }
 
 form.elements.clips.addEventListener("input", () => {
-  form.querySelector('[data-out="clips"]').textContent = form.elements.clips.value;
-  paintRange(form.elements.clips);
   optionsChanged();
 });
 form.elements.max_clip_seconds.addEventListener("input", () => {
@@ -124,7 +187,6 @@ form.elements.max_clip_seconds.addEventListener("input", () => {
   paintRange(form.elements.max_clip_seconds);
   optionsChanged();
 });
-paintRange(form.elements.clips);
 paintRange(form.elements.max_clip_seconds);
 
 /* ---- which source --------------------------------------------------------------------------------- */
@@ -150,7 +212,7 @@ function sourceError(message) {
   $("[data-source-error]").textContent = message || "";
 }
 
-function showSource({ title, duration_s, credits, thumbnail }) {
+function showSource({ title, duration_s, thumbnail }) {
   const box = $("[data-source-result]");
   const thumb = $("[data-source-thumb]");
   thumb.textContent = "";
@@ -166,7 +228,7 @@ function showSource({ title, duration_s, credits, thumbnail }) {
     thumb.append(el("div", { class: "thumb-fallback", text: clock(duration_s) }));
   }
   $("[data-source-title]").textContent = title || "Untitled video";
-  $("[data-source-facts]").textContent = `${clock(duration_s)} long · ${plural(credits, "minute", "minutes")} to process`;
+  if (state.source) $("[data-source-facts]").textContent = sourceFacts(state.source);
   box.hidden = false;
 }
 
@@ -197,8 +259,8 @@ async function estimate(button, { quiet = false } = {}) {
     try {
       const res = await estimateOne(url);
       if (res.ok === false && res.reason === "insufficient_credits" && res.duration_s) {
-        // The video is fine; the options cost more than the account has. Keep it and its quote, so the sliders
-        // re-price it and the summary says what would fit.
+        // The video is fine; the account can't start it. Keep it and its quote, so the options re-price it and the
+        // summary says what is missing.
         state.source = { kind: "url", url, credits: res.credits, duration_s: res.duration_s, quote: quoteOf(res) };
         takeAccount(res);
         showSource(res);
@@ -271,9 +333,8 @@ async function sendFile(file) {
     if (state.uploadId) api(`/api/uploads/${encodeURIComponent(state.uploadId)}`, { method: "DELETE" }).catch(() => {});
     state.uploadId = res.upload_id;
     state.source = { kind: "upload", upload_id: res.upload_id, credits: res.credits, duration_s: res.duration_s,
-      quote: res.quote || null };
-    if (state.source.quote) state.source.credits = requote(state.source);
-    showSource({ title: file.name, duration_s: res.duration_s, credits: state.source.credits });
+      quote: res.quote ? quoteOf(res.quote) : null };
+    showSource({ title: file.name, duration_s: res.duration_s });
   } catch (err) {
     if (err instanceof ApiError && err.code !== "aborted") sourceError(err.message);
   } finally {
@@ -311,24 +372,26 @@ function batchLinks() {
   });
 }
 
-/** Fund each ready link in order as the jobs will: free meters first when they cover the whole job, else paid
- *  minutes. Marks item.funding and returns the paid total. */
+/** Fund each ready link in order as the jobs will (fundingOf, with the free meters each earlier job would use).
+ *  Marks item.funding and item.price; returns {low, high}: what the paid jobs need to start, and the most they cost. */
 function planBatch() {
-  const clips = Number(form.elements.clips.value);
   const free = { ...(state.account?.free || { minutes: 0, shorts: 0 }) };
-  let paid = 0;
+  const total = { low: 0, high: 0 };
   state.batch.forEach((b) => {
     if (b.error || b.sent || b.credits === undefined) return;
-    if (freeCovers(free, b.credits, clips)) {
+    b.price = priceOf(b) || { low: b.credits, high: b.credits, want: 1 };
+    const whole = free.minutes >= b.price.high && free.shorts >= b.price.want;
+    if (whole) {
       b.funding = "free";
-      free.minutes -= b.credits;
-      free.shorts -= clips;
+      free.minutes -= b.price.high;
+      free.shorts -= b.price.want;
     } else {
       b.funding = "credits";
-      paid += b.credits;
+      total.low += b.price.low;
+      total.high += b.price.high;
     }
   });
-  return paid;
+  return total;
 }
 
 function drawBatch() {
@@ -339,7 +402,7 @@ function drawBatch() {
     let cost = "…";
     if (item.sent) cost = "Sent";
     else if (item.error) cost = "Can’t use";
-    else if (item.credits !== undefined) cost = item.funding === "free" ? "Free" : minutes(item.credits);
+    else if (item.credits !== undefined) cost = item.funding === "free" ? "Free" : `from ${minutes(item.price?.low ?? item.credits)}`;
     const li = el("li", { "data-state": item.sent ? "sent" : item.error ? "error" : "ok" },
       el("span", { class: "batch__n", text: String(i + 1) }),
       el("span", { class: "batch__title", text: item.error || item.title || item.url }),
@@ -431,7 +494,8 @@ function setCost(text) {
 }
 
 function summarise() {
-  const clips = Number(form.elements.clips.value);
+  const clips = clipsValue();
+  const auto = clips === "auto";
   const submit = $("[data-submit]");
   const shortBox = $("[data-sum-short]");
   const note = $("[data-sum-note]");
@@ -445,12 +509,13 @@ function summarise() {
     const paid = planBatch();
     const freeCount = ready.filter((b) => b.funding === "free").length;
     const length = ready.reduce((n, b) => n + (b.duration_s || 0), 0);
-    $("[data-sum-clips]").textContent = ready.length ? `${clips} × ${ready.length}` : String(clips);
+    const each = auto ? "As many as each holds" : String(clips);
+    $("[data-sum-clips]").textContent = ready.length && !auto ? `${clips} × ${ready.length}` : each;
     $("[data-sum-length]").textContent = ready.length ? clock(length) : "–";
-    setCost(!ready.length ? "–" : paid ? minutes(paid) : "Free");
-    if (ready.length && account && paid > account.balance) {
+    setCost(!ready.length ? "–" : paid.low ? rangeText(paid) : "Free");
+    if (ready.length && account && paid.low > account.balance) {
       shortBox.append(`${freeCount ? `${plural(freeCount, "job is", "jobs are")} free; the rest need` : "These need"} `
-        + `${minutes(paid - account.balance)} more than you have. Links go in order until one can’t start; the rest stay here. `,
+        + `${minutes(paid.low - account.balance)} more than you have to start. Links go in order until one can’t start; the rest stay here. `,
       el("a", { href: "/app/billing", "data-track": "new-batch-buy-minutes", text: "Buy minutes" }));
       shortBox.hidden = false;
     }
@@ -468,8 +533,8 @@ function summarise() {
     return;
   }
 
-  $("[data-sum-clips]").textContent = String(clips);
-  $("[data-submit-label]").textContent = `Make ${plural(clips, "clip", "clips")}`;
+  $("[data-sum-clips]").textContent = auto ? "As many as it holds" : String(clips);
+  $("[data-submit-label]").textContent = auto ? "Make every Short it holds" : `Make ${plural(clips, "Short", "Shorts")}`;
   const source = state.source && state.source.kind === (state.mode === "upload" ? "upload" : "url") ? state.source : null;
   if (!source) {
     $("[data-sum-length]").textContent = "–";
@@ -479,27 +544,38 @@ function summarise() {
     return;
   }
   $("[data-sum-length]").textContent = clock(source.duration_s);
-  const free = account?.free || { minutes: 0, shorts: 0 };
-  const coveredByFree = freeCovers(free, source.credits, clips);
-  const fits = coveredByFree ? clips : mostFreeClips(source, free);
-  if (coveredByFree) {
+  const price = priceOf(source) || { low: source.credits, high: source.credits, want: 1, len: 60, d: 60, q: null };
+  const fund = account ? fundingOf(price, account) : { funding: "credits", covers: price.want };
+  // charge_for in words: finished minutes up to a third of the source term cost nothing more; past that, N each.
+  const n = Number(price.q?.multiplier || 0);
+  const included = n > 0 ? Math.floor(Number(price.q.credits_source) / n) : 0;
+  let rule = "";
+  if (n > 0) {
+    rule = included >= 1
+      ? `The first ${plural(included, "minute", "minutes")} of Shorts are included; each minute past that adds ${n}. `
+      : `Each minute of Shorts costs ${n}. `;
+  }
+  if (fund.funding === "free") {
     setCost("Free");
-    note.textContent = `Uses ${plural(source.credits, "free minute", "free minutes")} and ${plural(clips, "free Short", "free Shorts")}. `
-      + "Free clips carry a small watermark until you buy minutes or a plan.";
+    note.textContent = fund.whole
+      ? `Uses up to ${plural(price.high, "free minute", "free minutes")} and ${plural(price.want, "free Short", "free Shorts")}. `
+        + "Free Shorts carry a small watermark until you buy minutes or a plan."
+      : `Your free tier pays for ${plural(fund.covers, "Short", "Shorts")} here, and the job stops there. `
+        + "Free Shorts carry a small watermark until you buy minutes or a plan.";
   } else {
-    setCost(minutes(source.credits));
-    note.textContent = fits
-      ? `Ask for ${plural(fits, "clip", "clips")} or fewer to use your free tier.`
-      : "Charged when the job finishes; a job that fails costs nothing.";
+    setCost(rangeText(price));
+    const covers = fund.funding && fund.covers < price.want
+      ? `Your balance pays for ${plural(fund.covers, "Short", "Shorts")} at ${price.len} s; shorter ones cost less. `
+      : "";
+    note.textContent = `${rule}${covers}You pay for the Shorts you get; a job that fails costs nothing.`;
   }
   const blocked = blockedReason(account);
   if (blocked) {
     shortBox.textContent = blocked;
     shortBox.hidden = false;
-  } else if (!coveredByFree && account && account.balance < source.credits) {
-    shortBox.append(fits ? `Ask for ${plural(fits, "clip", "clips")} or fewer and it’s free, or buy minutes. `
-      : `You need ${minutes(source.credits - account.balance)} more. `,
-    el("a", { href: "/app/billing", "data-track": "new-buy-minutes", text: "Buy minutes" }));
+  } else if (account && !fund.funding) {
+    shortBox.append(`You need ${minutes(price.low - Number(account.balance || 0))} more to start. `,
+      el("a", { href: "/app/billing", "data-track": "new-buy-minutes", text: "Buy minutes" }));
     shortBox.hidden = false;
   }
   submit.disabled = !shortBox.hidden;
@@ -517,15 +593,6 @@ me.then((account) => {
   if (planMb > 0 && planMb * MB < maxBytes) maxBytes = planMb * MB;
   const limit = $("[data-upload-limit]");
   if (limit && account) limit.textContent = `MP4, MOV, MKV or WebM, up to ${sizeText(maxBytes)} on your plan. For a longer video, paste its link.`;
-  const cap = Number(account?.plan?.features?.max_clips || 0);
-  const range = form.elements.clips;
-  if (cap > 0 && cap < Number(range.max)) {
-    range.max = String(cap);
-    if (Number(range.value) > cap) range.value = String(cap);
-    form.querySelector('[data-out="clips"]').textContent = range.value;
-    $("[data-clips-cap]").textContent = `Your plan makes up to ${cap} per video.`;
-    paintRange(range);
-  }
   summarise();
 });
 
@@ -595,5 +662,6 @@ if (location.hash === "#upload") {
   me.then(() => estimate($("[data-estimate]")));
 }
 
+syncCount();
 syncPreview();
 summarise();
