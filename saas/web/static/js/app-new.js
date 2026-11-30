@@ -6,7 +6,7 @@
 // what one Short needs (the video's length, for one of three minutes or more) and sets each further Short's cost aside
 // as it is made, so the page shows from-to and how many Shorts the balance pays for.
 import { ApiError, api, busy, clock, el, messageFor, minutes, plural } from "./api.js";
-import { me } from "./app-shell.js";
+import { balanceParts, me } from "./app-shell.js";
 import { createUpload, formatBytes, formatEta, formatRate } from "./chunked-upload.js";
 import { csrfHeaders } from "./site.js";
 import { sampleShorts } from "./app-deck.js";
@@ -644,7 +644,8 @@ function summarise() {
   const account = state.account;
   shortBox.hidden = true;
   shortBox.textContent = "";
-  if (account) $("[data-sum-balance]").textContent = minutes(account.balance);
+  // One balance statement everywhere (app-shell.js balanceParts): a free account reads "10 free Shorts", not "0 min".
+  if (account) $("[data-sum-balance]").textContent = balanceParts(account).short;
 
   if (state.mode === "batch") {
     const ready = state.batch.filter((b) => !b.error && !b.sent && b.credits !== undefined);
