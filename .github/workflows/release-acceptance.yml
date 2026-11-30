@@ -1,0 +1,252 @@
+# Release acceptance: before the launch branch goes live, prove a real job runs end to end on the merged code with
+# real AI, and that the morning update (scripts/update-live.ps1) starts the new code cleanly on the live database.
+#
+# e2e (Ubuntu): the real SaaS app (scripts/saas_serve.py: uvicorn + one worker process, SAAS_ENGINE=clipper) on a fresh
+#   SQLite database, driven only through the routes a customer uses (scripts/acceptance/scenarios.py): a chunked
+#   upload of a public-domain NASA talk, a prompt job in two formats with karaoke captions, a prompt that matches
+#   nothing, a balance that runs out, the free tier, a cancel mid-render and a public link. Every check, the server
+#   log, low-bitrate Shorts, contact sheets and caption-sync grabs go into the artifact "release-acceptance-e2e".
+#   This is our own test footage, never a customer's: customer jobs never render in this repository (CLAUDE.md, "SaaS").
+# migration (Windows, Python 3.12, like the live machine): the live version's own code builds a database (a finished
+#   job, queued jobs with their old reservations, an API key, an edited title), then update-live.ps1's steps in order
+#   (backup with the new code on the old packages, pip, start) and scripts/acceptance/migrate_check.py checks the
+#   schema, every old row, balances, the old queue finishing under the new billing, and a new job.
+#
+# Repository secrets used (mapped only into the steps that need them, never printed): CLIP_AI_API_KEY (Groq),
+# CLIP_STT_API_KEY (Groq Whisper), DEEPGRAM_API_KEY, PIXABAY_API_KEY.
+name: release-acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: "e2e scenarios, comma-separated (main,no_match,low_balance,free,cancel,link); empty = all"
+        type: string
+        default: ""
+      e2e:
+        description: Run the end-to-end job (real AI)
+        type: boolean
+        default: true
+      migration:
+        description: Run the migration check
+        type: boolean
+        default: true
+  push:
+    branches: [worktree-saas-launch, team/acceptance]
+    paths:
+      - "saas/**"
+      - "app/clipper/**"
+      - "render/**"
+      - "scripts/acceptance/**"
+      - ".github/workflows/release-acceptance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    if: github.event_name != 'workflow_dispatch' || inputs.e2e
+    name: End to end (real app, real AI, Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      SAAS_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      # The SaaS's provider settings (docs/saas/CONTRACT.md, "Clipper seam"; the same as showcase.yml).
+      CLIP_AI_BACKEND: api
+      CLIP_AI_API_PROVIDER: openai_compatible
+      CLIP_AI_API_BASE_URL: https://api.groq.com/openai/v1
+      CLIP_AI_API_MODEL: openai/gpt-oss-120b
+      CLIP_AI_API_VISION_MODEL: qwen/qwen3.8-27b
+      CLIP_AI_API_MAX_TOKENS: "2048"
+      CLIP_AI_API_EFFORT: low
+      CLIP_AI_API_VISION_EFFORT: none
+      CLIP_STT_PROVIDER: openai_compatible
+      CLIP_STT_BASE_URL: https://api.groq.com/openai/v1
+      CLIP_STT_MODEL: whisper-large-v3-turbo
+      CLAUDE_BIN: ""
+      # NASA Ames, "NASA Explains the Cold Zone High Above the Tropics" (Paul Newman, 2014): 312 s, 1920x1080, a person
+      # on camera explaining at a whiteboard, clear English. Public domain (NASA); used only as test input here.
+      SRC_URL: https://images-assets.nasa.gov/video/ARC-20140529-AAV3515-NASA-Explains-Cold-Zone-Above-Tropics/ARC-20140529-AAV3515-NASA-Explains-Cold-Zone-Above-Tropics~orig.mp4
+      SRC_BYTES: "240095398"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 (the live venv's version)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-saas.txt
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core fonts-liberation
+          ffmpeg -hide_banner -version | head -n 1
+
+      - name: Install the SaaS packages (requirements-saas.txt, as update-live.ps1 does)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-saas.txt
+
+      - name: Cache the talk
+        uses: actions/cache@v4
+        with:
+          path: ~/acceptance-source
+          key: acceptance-source-arc-cold-zone-240095398
+
+      - name: Download the talk (once; size-checked)
+        run: |
+          mkdir -p ~/acceptance-source
+          f=~/acceptance-source/talk.mp4
+          if [ ! -s "$f" ]; then
+            curl -fsSL --retry 3 --retry-delay 5 -A "Mozilla/5.0" -o "$f" "$SRC_URL"
+          fi
+          got=$(stat -c %s "$f")
+          if [ "$got" != "$SRC_BYTES" ]; then echo "::error title=Source changed::expected $SRC_BYTES bytes, got $got"; rm -f "$f"; exit 1; fi
+          sha256sum "$f"
+
+      - name: Check required secrets
+        env:
+          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          missing=""
+          for name in CLIP_AI_API_KEY CLIP_STT_API_KEY DEEPGRAM_API_KEY PIXABAY_API_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing repository secrets::$missing"
+            exit 1
+          fi
+          echo "All four secrets are set."
+
+      - name: Run the scenarios against the real app
+        id: run
+        timeout-minutes: 160
+        env:
+          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: |
+          python scripts/acceptance/e2e.py --source ~/acceptance-source/talk.mp4 --out "$RUNNER_TEMP/acceptance" \
+            --scenarios "${SCENARIOS:-}"
+
+      - name: Scrub and leak-check the evidence
+        id: scrub
+        if: always()
+        env:
+          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/acceptance/upload"
+          python scripts/showcase/scrub_artifacts.py "$RUNNER_TEMP/acceptance/upload" --max-media-seconds 100
+
+      - name: Upload the evidence
+        if: always() && steps.scrub.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-acceptance-e2e
+          path: ${{ runner.temp }}/acceptance/upload
+          if-no-files-found: warn
+          retention-days: 14
+
+  migration:
+    if: github.event_name != 'workflow_dispatch' || inputs.migration
+    name: Migration (live ${{ matrix.old }} -> this code, Windows, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # 09fd32f: the version named live; dfa9c0a: what the live folder is checked out at (09fd32f + waitlist sync).
+        old: ["09fd32f", "dfa9c0a"]
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      SAAS_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout this code
+        uses: actions/checkout@v4
+        with:
+          path: new
+          fetch-depth: 0
+
+      - name: Check out the live version beside it
+        run: git -C new worktree add "$GITHUB_WORKSPACE/old" "${{ matrix.old }}"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress | Out-Null
+          ffmpeg -hide_banner -version | Select-Object -First 1
+
+      - name: The live venv (the old code's requirements-saas.txt)
+        run: |
+          python -m venv venv
+          venv/Scripts/python.exe -m pip install -q --upgrade pip
+          venv/Scripts/python.exe -m pip install -q -r old/requirements-saas.txt
+
+      - name: A sample video
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=330 \
+            -t 200 -c:v libx264 -preset ultrafast -b:v 400k -pix_fmt yuv420p -c:a aac -b:a 64k sample.mp4
+          ls -l sample.mp4
+
+      - name: The old code builds the live database (its own routes and worker)
+        working-directory: old
+        run: ../venv/Scripts/python.exe ../new/scripts/acceptance/migrate_old.py --run ../mig --video ../sample.mp4
+
+      - name: "update-live.ps1 [backup]: snapshot with the new code on the old packages"
+        working-directory: new
+        run: ../venv/Scripts/python.exe scripts/acceptance/migrate_check.py --run ../mig --phase backup
+
+      - name: "update-live.ps1 [3/4]: pip install -r requirements-saas.txt"
+        run: venv/Scripts/python.exe -m pip install -q --disable-pip-version-check -r new/requirements-saas.txt
+
+      - name: "update-live.ps1 [4/4]: start the new code on the old database, then check it"
+        working-directory: new
+        run: |
+          ../venv/Scripts/python.exe scripts/acceptance/migrate_check.py --run ../mig --video ../sample.mp4 \
+            --old "${{ matrix.old }}"
+
+      - name: Collect the report
+        if: always()
+        run: |
+          mkdir -p upload
+          cp mig/report.json upload/ 2>/dev/null || true  # not old_state.json: it holds the test key
+          cp mig/server_*.log upload/ 2>/dev/null || true
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-acceptance-migration-${{ matrix.old }}
+          path: upload
+          if-no-files-found: warn
+          retention-days: 14
