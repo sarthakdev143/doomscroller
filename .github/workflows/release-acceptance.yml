@@ -16,7 +16,8 @@
 # CLIP_STT_API_KEY (Groq Whisper), DEEPGRAM_API_KEY, PIXABAY_API_KEY. ACCEPT_CLIP_AI_API_KEY, when set, is the AI key
 # instead: Groq's limits are per model and per account, and CLIP_AI_API_KEY also serves the live product and its render
 # runners, so a run on it can spend the day's tokens customers need. Without it the run starts on the models production
-# reaches last (see "Choose the AI key and model order").
+# reaches last (see "Choose the AI key and model order"). A push runs only the migration check; the end-to-end job
+# runs when started by hand (Actions > release-acceptance > Run workflow), before a release.
 name: release-acceptance
 
 on:
@@ -57,7 +58,8 @@ concurrency:
 
 jobs:
   e2e:
-    if: github.event_name != 'workflow_dispatch' || inputs.e2e
+    # Real AI on the key customers share (no ACCEPT_CLIP_AI_API_KEY yet): only when started by hand (owner, 2026-12-01).
+    if: github.event_name == 'workflow_dispatch' && inputs.e2e
     name: End to end (real app, real AI, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
