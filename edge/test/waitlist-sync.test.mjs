@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { APP_ORIGIN } from "../functions/_lib/app.js";
 import { SYNC_COLUMNS } from "../functions/_lib/sync.js";
 import { ADMIN_ON, ADMIN_PASSWORD, REPO, SITE, makeSite } from "./site-helpers.mjs";
 
@@ -195,5 +196,102 @@ describe("GET /api/waitlist/sync", () => {
     const fine = await call("/api/waitlist/sync", { ...bearer(TOKEN), "CF-Connecting-IP": "198.51.100.101" });
     assert.equal(fine.status, 200);
     await fine.arrayBuffer();
+  });
+});
+
+describe("POST /api/waitlist/status: the app's decisions, shown by /api/waitlist/me", () => {
+  let mf;
+  const call = (path, headers = {}, init = {}) => mf.dispatchFetch(`${SITE}${path}`,
+    { redirect: "manual", ...init, headers: { "CF-Connecting-IP": "198.51.100.120", ...headers } });
+  const push = (updates, headers = bearer(TOKEN)) => call("/api/waitlist/status",
+    { ...headers, "Content-Type": "application/json" }, { method: "POST", body: JSON.stringify({ updates }) });
+  const me = async (code) => (await call(`/api/waitlist/me?code=${code}`)).json();
+  const id = (n) => `wl_${String(n).padStart(24, "0")}`;
+  const future = new Date(Date.now() + 7 * 86400e3).toISOString();
+  before(async () => {
+    mf = await makeSite({ bindings: { WAITLIST_SYNC_TOKEN: TOKEN } });
+    await seed(mf, 7);
+  });
+  after(async () => { if (mf) await mf.dispose(); });
+
+  test("same gate as the feed: the token, no browsers, POST only", async () => {
+    for (const headers of [{}, bearer(`${TOKEN}x`)]) {
+      const r = await push([], { ...headers, "CF-Connecting-IP": "198.51.100.121" });
+      assert.equal(r.status, 401);
+      await r.arrayBuffer();
+    }
+    const browser = await push([], { ...bearer(TOKEN), "Sec-Fetch-Site": "same-origin" });
+    assert.equal(browser.status, 403);
+    await browser.arrayBuffer();
+    const get = await call("/api/waitlist/status", bearer(TOKEN));
+    assert.equal(get.status, 405);
+    await get.arrayBuffer();
+  });
+
+  test("an invite: /me says they are in, with their sign-up link, and the people behind move up", async () => {
+    assert.equal((await me("code0007")).position, 5);
+    const r = await push([{ id: id(1), seq: 1, state: "invited", invite_code: "ABCD-EFGH-JKMN", invite_expires_at: future }]);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, matched: [id(1)], missing: [] });
+    const m = await me("code0001");
+    assert.equal(m.status, "invited");
+    assert.equal(m.position, null);
+    assert.equal(m.sign_in_url, `${APP_ORIGIN}/signup?invite=ABCD-EFGH-JKMN`);
+    assert.equal(m.invite_expired, undefined);
+    assert.doesNotMatch(JSON.stringify(m), /@company\.io/);
+    const behind = await me("code0007");
+    assert.equal(behind.position, 4, "one fewer ahead");
+    assert.equal(behind.sign_in_url, undefined, "only the invited get a link");
+  });
+
+  test("matched by id and seq together; anything else is reported missing and changes nothing", async () => {
+    const r = await push([
+      { id: id(2), seq: 3, state: "invited", invite_code: "AAAA-BBBB-CCCC", invite_expires_at: future },
+      { id: "wl_0123456789abcdef0123456789abcdef", seq: 2, state: "invited", invite_code: "AAAA-BBBB-CCCC",
+        invite_expires_at: future },
+    ]);
+    const body = await r.json();
+    assert.deepEqual(body.matched, []);
+    assert.equal(body.missing.length, 2);
+    assert.equal((await me("code0002")).status, "joined");
+  });
+
+  test("an expired invite, a sign-up, a removal and a take-back", async () => {
+    const r = await push([
+      { id: id(2), seq: 2, state: "invited", invite_code: "OLDX-OLDX-OLDX", invite_expires_at: "2026-01-01T00:00:00Z" },
+      { id: id(3), seq: 3, state: "redeemed", invite_code: "DONE-DONE-DONE", invite_expires_at: future },
+      { id: id(6), seq: 6, state: "removed" },
+    ]);
+    assert.equal((await r.json()).matched.length, 3);
+    const expired = await me("code0002");
+    assert.equal(expired.invite_expired, true);
+    assert.equal(expired.sign_in_url, null);
+    const joined = await me("code0003");
+    assert.equal(joined.signed_up, true);
+    assert.equal(joined.sign_in_url, `${APP_ORIGIN}/login`);
+    const removed = await call("/api/waitlist/me?code=code0006");
+    assert.equal(removed.status, 404);
+    await removed.arrayBuffer();
+    const back = await push([{ id: id(2), seq: 2, state: "waiting" }]);
+    assert.equal((await back.json()).matched.length, 1);
+    const waiting = await me("code0002");
+    assert.equal(waiting.status, "joined");
+    assert.ok(waiting.position >= 1);
+    assert.equal(waiting.sign_in_url, undefined);
+  });
+
+  test("one malformed update refuses the whole request", async () => {
+    for (const updates of [
+      [{ id: id(7), seq: 7, state: "invited" }],
+      [{ id: id(7), seq: 7, state: "invited", invite_code: "bad code", invite_expires_at: future }],
+      [{ id: "x", seq: 7, state: "waiting" }],
+      [{ id: id(7), seq: 7, state: "admin" }],
+      Array.from({ length: 101 }, () => ({ id: id(7), seq: 7, state: "waiting" })),
+    ]) {
+      const r = await push(updates);
+      assert.equal(r.status, 400, JSON.stringify(updates).slice(0, 80));
+      await r.arrayBuffer();
+    }
+    assert.equal((await me("code0007")).status, "joined");
   });
 });

@@ -130,6 +130,27 @@ refuses to start without a 32+ character secret (`create_app()` raises `SecretKe
 newest `SAAS_BACKUP_KEEP`=14 kept, default folder `backups/` beside the DB; Postgres: use pg_dump), and
 `saas_serve.py` runs one whenever the newest is older than `SAAS_BACKUP_EVERY_HOURS`=24.
 
+**Off-site backups** (`saas/jobs/offsite.py`; the site's side is `edge/functions/_lib/backup.js`). Every
+`SAAS_OFFSITE_BACKUP_EVERY_HOURS`=6 the web process snapshots the DB, zips it with `.env.saas` (the restored 2FA
+secrets need its `SAAS_SECRET_KEY`) and a manifest of row counts, encrypts the zip (AES-256-GCM; key fingerprint and
+backup id bound in) and uploads it to `<SAAS_SITE_URL>/api/backup` in `SAAS_OFFSITE_BACKUP_CHUNK_KB`=48 chunks:
+begin (or resume) -> PUT each missing chunk with its SHA-256 -> complete. The site keeps the newest `BACKUP_KEEP`=12
+completed backups by its own upload order and prunes only when a new one completes, in the same D1 transaction, so a
+failed upload never removes a good one. The encrypted file waits in `backups/offsite/` until the site has it and is
+resumed chunk by chunk. Settings: `SAAS_OFFSITE_BACKUP_TOKEN` (the site's `BACKUP_TOKEN` Pages secret, separate from
+the waitlist token), `SAAS_OFFSITE_BACKUP_KEY` (32 bytes, urlsafe base64, generated into `.env.saas` at the first
+start without one, under a lock file), `SAAS_OFFSITE_BACKUP_URL` (default `SAAS_SITE_URL` + `/api/backup`),
+`_RETRY_MINUTES`=30, `_ALERT_HOURS`=24. Failures are logged once a day (`offsite_backup_state.error_logged_on`) and
+shown on the admin Overview's Backups card every time; after 24 h without a good backup the owner gets one ntfy alert
+a day (`saas/alerts.py`, `SAAS_ALERT_NTFY_TOPIC`, off while empty). The card's "Download recovery kit"
+(`GET /admin/backups/recovery-kit.txt`, audited) holds the URL, token, key and the restore command.
+`saas_manage.py backup --offsite` also uploads (exit 3 when only the upload failed; `update-live.ps1` warns and
+continues). `saas_manage.py restore-offsite [--list | --id X] --out P [--env-out P] [--kit F] [--replace]` downloads,
+checks every chunk hash, the file hash, the authentication tag, `integrity_check` and the manifest's row counts, then
+writes a new file; an existing file needs `--replace` (it is kept beside the new one), the live DB also needs the app
+stopped (its port must not answer), and the old WAL is removed. It runs before `init_db`, so a fresh machine with the
+code and the kit is enough.
+
 **Email.** Plain SMTP: `SAAS_SMTP_HOST/PORT/USER/PASSWORD/FROM`, `SAAS_SMTP_STARTTLS` (default on) or
 `SAAS_SMTP_SSL` (465). Gmail: `smtp.gmail.com`, 587, STARTTLS, user and from = the Gmail address,
 password = a Google **App Password**. `saas_manage.py mail-test <to>` sends one message synchronously and
@@ -331,8 +352,25 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `referral_code`. Errors: 400 `invalid_email` / `disposable_email` / `too_fast` / `turnstile_failed` /
   `bad_request`, 403 `bad_origin` / `blocked`, 413 `payload_too_large`, 429 `rate_limited` (+`Retry-After`),
   503 `misconfigured`. A filled honeypot gets a fake `200 {ok: true, position: null}`. `GET
-  /api/waitlist/me?code=` → `{ok, status, position, total, referrals, referral_url, referral_code}`.
+  /api/waitlist/me?code=` → `{ok, status, position, total, referrals, referral_url, referral_code}`; `position` and
+  `total` count only people still waiting (`status = 'joined'`, unflagged), and an invited row also carries
+  `sign_in_url` (`<app>/signup?invite=<code>` while open, `<app>/login` once `signed_up`, null with
+  `invite_expired: true`) and `invite_expires_at`. The invite code works only for the Google account of its email, so
+  it may be shown to whoever holds the (public) referral code. `/waitlist/thanks/` shows "You're in" with that link.
   Sync: `GET /api/waitlist/sync?after=&limit=` (bearer `WAITLIST_SYNC_TOKEN`, edge `functions/_lib/sync.js`).
+  Status push, the other way: `POST /api/waitlist/status {updates: [{id, seq, state: waiting|invited|redeemed|removed,
+  invite_code?, invite_expires_at?}]}` (same bearer, at most 100, matched on id AND seq, never email; one transaction;
+  `{ok, matched, missing}`). The app sends it after each good sync (`saas/waitlist/site_status.py`) for entries that
+  came from the site, once per decision (`waitlist_entries.site_state` holds what the site acknowledged).
+- **Auto-invite** (`saas/waitlist/auto_invite.py`, off by default). `SAAS_AUTO_INVITE=off|dry_run|on`,
+  `SAAS_AUTO_INVITE_DAILY_CAP`=20 (rolling 24 h, this job's own `InviteBatch(created_by="auto-invite")` rows),
+  `_PER_RUN`=5, `_MAX_QUEUE`=3 (hold while that many jobs are queued or running), `_MAX_AI_FAILURES`=3 (hold after that
+  many failed LLM calls, from finished jobs' `meter["llm"][*]["failed"]`, in the last hour; `ai_capacity_ok()` is the
+  hook for a per-model tracker and fails closed), `_EVERY_MINUTES`=20. The admin Waitlist page's Auto-invite card
+  overrides mode and caps (`auto_invite_config`; audited), shows the last 24 h count, the live signals, the next five
+  in line and the last runs (`auto_invite_runs`, 30 days), and can run it once. Order: place in line (`rank_key`,
+  `seq`), as the manual batches; flagged and invalid/disposable addresses are skipped. Each pick is claimed with a
+  conditional UPDATE (`status='confirmed' AND invite_code IS NULL`), so nobody is invited twice.
   Admin (404 unless `WAITLIST_ADMIN_ENABLED=true`): `GET /waitlist-admin/` (the bare path 308s there, before any challenge, so Basic credentials cover only
   that directory), `GET /waitlist-admin/export.csv` (HTTP Basic `ADMIN_PASSWORD`, behind Cloudflare
   Access; it was `/admin` until the app's admin panel took that path on the same address).

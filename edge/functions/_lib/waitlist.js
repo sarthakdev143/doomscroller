@@ -8,6 +8,7 @@
 //     many addresses from one connection);
 //   - it is not an alias of the referrer's own address;
 //   - at most 25 counted referrals per referrer per day.
+import { APP_ORIGIN } from "./app.js";
 import { canonical, domainOf, isDisposable, normalise } from "./email.js";
 import { clientIp, fail, hmacHex, hostKey, ipSalt, isLocal, json, networkOf, randomCode, randomId, rateLimit,
   readBody, sameOrigin, tooMany } from "./http.js";
@@ -77,12 +78,30 @@ function attribution(pageUrl, externalReferrer, requestOrigin) {
   return out;
 }
 
+// Place among the people still waiting: an invited person has left the line (POST /api/waitlist/status), so the
+// people behind them move up.
 export async function position(db, row) {
   const r = await db.prepare(
-    "SELECT COUNT(*) AS n FROM waitlist WHERE status != 'removed' AND flagged = 0 AND seq != ?1 " +
+    "SELECT COUNT(*) AS n FROM waitlist WHERE status = 'joined' AND flagged = 0 AND seq != ?1 " +
     "AND (rank_key < ?2 OR (rank_key = ?2 AND seq < ?1))",
   ).bind(row.seq, row.rank_key).first();
   return (r?.n ?? 0) + 1;
+}
+
+/**
+ * What an invited person needs: their sign-up link while the invite is open, the app's sign-in page once they have an
+ * account. The link only works for the Google account of the email it was issued to (saas/waitlist/service.py
+ * redeem_invite), so it is safe to show to whoever holds the referral code.
+ */
+export function inviteView(row, now = Date.now()) {
+  if (row.status !== "invited") return {};
+  if (row.redeemed_at) return { signed_up: true, sign_in_url: `${APP_ORIGIN}/login` };
+  const expires = Date.parse(row.invite_expires_at || "");
+  if (!row.invite_code || !Number.isFinite(expires) || expires <= now) {
+    return { invite_expired: true, sign_in_url: null };
+  }
+  return { sign_in_url: `${APP_ORIGIN}/signup?invite=${encodeURIComponent(row.invite_code)}`,
+    invite_expires_at: new Date(expires).toISOString() };
 }
 
 export function referralUrl(request, code) {
@@ -300,9 +319,9 @@ async function already(request, db, row, ipHash) {
   // the address learns nothing they could use (no referral code to farm, no place in line).
   const same = row.ip_hash && row.ip_hash === ipHash;
   return json({
-    ok: true, already: true, position: same ? await position(db, row) : null,
+    ok: true, already: true, position: same && row.status === "joined" ? await position(db, row) : null,
     referral_url: same ? referralUrl(request, row.referral_code) : null,
-    ...(same ? { referral_code: row.referral_code } : {}),
+    ...(same ? { referral_code: row.referral_code, status: row.status, ...inviteView(row) } : {}),
   });
 }
 
@@ -314,15 +333,15 @@ export async function me(context) {
   if (!rl.ok) return tooMany(rl.retryAfter);
   const code = (new URL(request.url).searchParams.get("code") || "").trim().toLowerCase();
   if (!/^[a-z0-9]{6,16}$/.test(code)) return fail(404, "not_found", "No waitlist entry for that code.");
-  const row = await env.DB.prepare("SELECT seq, rank_key, referrals_counted, referral_code, status FROM waitlist " +
-    "WHERE referral_code = ?1 AND status != 'removed'").bind(code).first();
+  const row = await env.DB.prepare("SELECT seq, rank_key, referrals_counted, referral_code, status, invite_code, " +
+    "invite_expires_at, redeemed_at FROM waitlist WHERE referral_code = ?1 AND status != 'removed'").bind(code).first();
   if (!row) return fail(404, "not_found", "No waitlist entry for that code.");
-  const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status != 'removed' AND flagged = 0")
+  const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status = 'joined' AND flagged = 0")
     .first();
   return json({
-    ok: true, status: row.status, position: await position(env.DB, row), total: total?.n ?? 0,
-    referrals: row.referrals_counted, referral_url: referralUrl(request, row.referral_code),
-    referral_code: row.referral_code,
+    ok: true, status: row.status, position: row.status === "joined" ? await position(env.DB, row) : null,
+    total: total?.n ?? 0, referrals: row.referrals_counted, referral_url: referralUrl(request, row.referral_code),
+    referral_code: row.referral_code, ...inviteView(row),
   });
 }
 

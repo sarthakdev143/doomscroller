@@ -185,6 +185,27 @@ def main() -> int:
     sup = threading.Thread(target=pool.supervise, daemon=True, name="saas-workers")
     sup.start()
     threading.Thread(target=_backup_loop, args=(pool.stop,), daemon=True, name="saas-backup").start()
+    if not args.no_web:
+        # Encrypted off-site copies on the website (saas/jobs/offsite.py). The key is made into .env.saas the first
+        # time; the admin panel's Backups card hands it to the owner as a recovery kit.
+        from saas.jobs import offsite
+
+        try:
+            offsite.ensure_key()
+        except Exception as exc:
+            print(f"[saas] off-site backup key: {type(exc).__name__}: {exc}", flush=True)
+        why = offsite.problem()
+        # Always started: it reads .env.saas each round, so a token added there later turns it on.
+        threading.Thread(target=offsite.run_forever, args=(pool.stop,), daemon=True, name="saas-offsite").start()
+        if why is None:
+            print(f"[saas] off-site backups every {offsite.offsite_settings.every_hours:g}h to "
+                  f"{offsite.endpoint().split('/api/')[0]}", flush=True)
+        else:
+            print(f"[saas] off-site backups are off: {why}", flush=True)
+        # Capacity-paced invites from the waitlist (saas/waitlist/auto_invite.py); its mode lives in the admin panel.
+        from saas.waitlist import auto_invite
+
+        threading.Thread(target=auto_invite.run_forever, args=(pool.stop,), daemon=True, name="saas-auto-invite").start()
     from saas.render import monitor as render_monitor
     from saas.render.config import render_settings
 

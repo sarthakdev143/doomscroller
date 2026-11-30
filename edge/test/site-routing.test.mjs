@@ -7,12 +7,11 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { APP_ORIGIN, isAppPath, isMachinePath, routePath } from "../functions/_lib/app.js";
 import { scriptRead } from "../functions/_lib/admin.js";
-import { ADMIN_ON, ADMIN_PASSWORD, PUBLIC_DIR, REPO, SITE, makeSite } from "./site-helpers.mjs";
+import { ADMIN_ON, ADMIN_PASSWORD, PUBLIC_DIR, REPO, SITE, makeSite, run } from "./site-helpers.mjs";
 import sitePages from "../../saas/web/site_pages.json" with { type: "json" };
 
 const BROWSER = { Accept: "text/html,application/xhtml+xml", "CF-Connecting-IP": "203.0.113.7" };
@@ -29,10 +28,11 @@ const APP_PATHS = ["/app", "/app/", "/app/new", "/app/clips/c1/edit", "/login", 
   "/auth/google/callback", "/auth/logout", "/api/me", "/api/jobs", "/api/v1/jobs", "/api/v1/clips/c1", "/api/t",
   "/api/consent", "/api/billing/catalog", "/mcp", "/mcp/", "/files/clips/c1/video", "/webhooks/bmc", "/webhooks/stripe",
   "/_relay", "/_relay/bmc/events", "/_render/v1/ping", "/_render/v1/jobs/j1/spec", "/billing/return", "/verify-email", "/forgot", "/reset/tok", "/ts/t.js",
-  "/waitlist/confirm/tok", "/%61pp", "//app", "/api/waitlistx"];
+  "/waitlist/confirm/tok", "/%61pp", "//app", "/api/waitlistx", "/api/backupx"];
 const SITE_PATHS = ["/", "/pricing", "/pricing/", "/privacy/", "/terms/", "/refunds/", "/cookies/", "/waitlist/thanks/",
   "/static/css/base.css", "/static/js/site.js", "/favicon.ico", "/og.png", "/robots.txt", "/sitemap.xml",
-  "/site.webmanifest", "/api/waitlist", "/api/waitlist/", "/api/waitlist/me", "/api/waitlist/sync", "/waitlist-admin", "/waitlist-admin/",
+  "/site.webmanifest", "/api/waitlist", "/api/waitlist/", "/api/waitlist/me", "/api/waitlist/sync", "/api/waitlist/status",
+  "/api/backup", "/api/backup/", "/api/backup/saas-1/0", "/api/backup/saas-1/complete", "/waitlist-admin", "/waitlist-admin/",
   "/waitlist-admin/export.csv", "/waitlist%2Dadmin/", "/apple-touch-icon.png", "/application", "/administrator", "/apis",
   "/no-such-page"];
 
@@ -63,7 +63,7 @@ describe("route table", () => {
   // Every route the FastAPI app serves is either recognised here (so an old link is redirected, not a silent 404) or
   // deliberately the marketing site's own page.
   const PY = [join(REPO, ".venv-saas", "Scripts", "python.exe"), join(REPO, ".venv-saas", "bin", "python")].find(existsSync);
-  test("every route of saas.main:app is an app path here or deliberately the site's", { skip: PY ? false : "no .venv-saas in the repo" }, () => {
+  test("every route of saas.main:app is an app path here or deliberately the site's", { skip: PY ? false : "no .venv-saas in the repo" }, async () => {
     const STATIC_ON_PURPOSE = new Set([
       ...sitePages.pages,   // the marketing site's pages (saas/web/site_pages.json), exported to public/
       "/favicon.ico", "/site.webmanifest", "/robots.txt", "/sitemap.xml", "/og.png",   // and its files
@@ -74,8 +74,9 @@ describe("route table", () => {
     // A Mount (StaticFiles) is a prefix: "/ts" serves /ts/t.js, so it is checked as "/ts/x".
     const script = "import json; from starlette.routing import Mount; from saas.main import app; " +
       "print(json.dumps(sorted({r.path + ('/x' if isinstance(r, Mount) else '') for r in app.routes if getattr(r, 'path', '')})))";
-    const out = spawnSync(PY, ["-c", script], {
-      cwd: REPO, encoding: "utf8",
+    // Async: a blocking spawn would stall the event loop long enough for Miniflare's connection to be reset.
+    const out = await run(PY, ["-c", script], {
+      cwd: REPO,
       env: { ...process.env, DOOMSCROLLER_ENV_FILE: "", SAAS_ENV_FILE: "", SAAS_ENV: "prod", SAAS_DATABASE_URL: "sqlite://",
         SAAS_SECRET_KEY: "route-dump-secret-key-not-for-production-0123456789" },
     });

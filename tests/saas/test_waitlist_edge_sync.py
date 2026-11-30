@@ -6,6 +6,7 @@ pages of `limit`, JSON rows with ints and nulls. Nothing reaches the network.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -34,10 +35,32 @@ class FakeSite:
     def __init__(self, rows=None):
         self.rows = list(rows or [])
         self.calls: list[dict] = []
+        self.pushes: list[list[dict]] = []  # POST /api/waitlist/status bodies (saas/waitlist/site_status.py)
+        self.push_status = 200
         self.status = 200
         self.raise_exc: Exception | None = None
 
+    def _status(self, request: httpx.Request) -> httpx.Response:
+        import json
+
+        if request.headers.get("authorization") != f"Bearer {TOKEN}":
+            return httpx.Response(401, json={"ok": False, "error": "unauthorized", "message": "x"})
+        if self.push_status != 200:
+            return httpx.Response(self.push_status, json={"ok": False, "error": "not_found", "message": "x"})
+        updates = json.loads(request.content)["updates"]
+        self.pushes.append(updates)
+        by_id = {r["id"]: r for r in self.rows}
+        matched = [u["id"] for u in updates if u["id"] in by_id and by_id[u["id"]]["seq"] == u["seq"]]
+        for u in updates:
+            if u["id"] in matched:
+                by_id[u["id"]]["status"] = {"invited": "invited", "redeemed": "invited", "removed": "removed"}.get(
+                    u["state"], "joined")
+        return httpx.Response(200, json={"ok": True, "matched": matched,
+                                         "missing": [u["id"] for u in updates if u["id"] not in matched]})
+
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/api/waitlist/status":
+            return self._status(request)
         self.calls.append({"after": request.url.params.get("after"), "limit": request.url.params.get("limit"),
                            "auth": request.headers.get("authorization")})
         if self.raise_exc is not None:
@@ -324,3 +347,72 @@ def test_run_forever_prints_counts_only(sync, saas_db, capsys):
     out = capsys.readouterr().out
     assert "[saas] waitlist sync: 5 new, 0 updated (6 rows read, full pass)" in out
     assert "@" not in out and TOKEN not in out
+
+
+# ---- the other way: the admin panel's decisions, pushed to the site (saas/waitlist/site_status.py) -----------------
+def test_an_invite_reaches_the_site_once_by_id_and_seq(sync, saas_db, core):
+    from saas.waitlist import service as wl
+
+    sync.mod.sync_once()
+    assert sync.site.pushes == [], "nothing to tell the site yet"
+    first = _entry(saas_db, "first@example.com")
+    wl.invite(saas_db, first, send=False)
+    saas_db.commit()
+    out = sync.mod.sync_once()
+    assert out["pushed"] == 1 and "push_error" not in out
+    [[u]] = sync.site.pushes
+    assert u == {"id": first.id, "seq": 1, "state": "invited", "invite_code": first.invite_code,
+                 "invite_expires_at": first.invite_expires_at.isoformat()}
+    assert "email" not in u
+    assert sync.site.rows[0]["status"] == "invited"
+    assert _entry(saas_db, "first@example.com").site_state.startswith("invited:")
+    sync.mod.sync_once()
+    assert len(sync.site.pushes) == 1, "acknowledged: not sent again"
+    # A renewed link is news; so is the sign-up, and a removal after an invite.
+    first = _entry(saas_db, "first@example.com")
+    first.invite_expires_at = first.invite_expires_at + timedelta(days=14)
+    saas_db.commit()
+    sync.mod.sync_once()
+    assert sync.site.pushes[-1][0]["state"] == "invited" and len(sync.site.pushes) == 2
+    first = _entry(saas_db, "first@example.com")
+    first.status = "joined"
+    saas_db.commit()
+    sync.mod.sync_once()
+    assert sync.site.pushes[-1][0]["state"] == "redeemed"
+    first = _entry(saas_db, "first@example.com")
+    first.status = "removed"
+    saas_db.commit()
+    sync.mod.sync_once()
+    assert sync.site.pushes[-1] == [{"id": first.id, "seq": 1, "state": "removed"}]
+
+
+def test_entries_made_here_are_never_pushed(sync, saas_db, core):
+    from saas.common import utcnow
+    from saas.models.waitlist import WaitlistEntry
+    from saas.waitlist import service as wl
+
+    e = WaitlistEntry(email="added@example.com", email_canonical="added@example.com", status="confirmed", seq=1,
+                      rank_key=1, referral_code="ADDED001", confirmed_at=utcnow())  # seq 1 is someone else's on the site
+    saas_db.add(e)
+    saas_db.commit()
+    wl.invite(saas_db, e, send=False)
+    saas_db.commit()
+    sync.mod.sync_once()
+    assert sync.site.pushes == []
+    assert all(r["status"] != "invited" for r in sync.site.rows)
+
+
+def test_a_failed_push_is_kept_apart_from_the_pull_and_retried(sync, saas_db, core):
+    from saas.waitlist import service as wl
+
+    sync.mod.sync_once()
+    wl.invite(saas_db, _entry(saas_db, "second@example.com"), send=False)
+    saas_db.commit()
+    sync.site.push_status = 404  # a site deployed before the status route
+    out = sync.mod.sync_once()
+    assert "error" not in out and out["push_error"] == "site answered 404 not_found"
+    assert _state(saas_db).last_error is None and _state(saas_db).last_stats["push_error"] == out["push_error"]
+    assert _entry(saas_db, "second@example.com").site_state is None
+    sync.site.push_status = 200
+    assert sync.mod.sync_once()["pushed"] == 1
+    assert _entry(saas_db, "second@example.com").site_state is not None

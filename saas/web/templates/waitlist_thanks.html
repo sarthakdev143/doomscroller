@@ -46,6 +46,22 @@
         </div>
       </div>
 
+      <div data-thanks-state="invited" hidden>
+        <h1 class="thanks__title">You’re in.</h1>
+        <div data-invite-open hidden>
+          <p class="lede">Create your account with the Google account you joined with.</p>
+          <p><a class="btn btn--accent" href="#" data-invite-link data-track="thanks-invite-signup">Create my account</a></p>
+          <p class="small muted" data-invite-expires hidden>The link works until <span data-invite-date></span>.</p>
+        </div>
+        <div data-invite-done hidden>
+          <p class="lede">You already have an account.</p>
+          <p><a class="btn btn--accent" href="#" data-signin-link data-track="thanks-invite-signin">Sign in</a></p>
+        </div>
+        <div data-invite-expired hidden>
+          <p class="lede">Your invite link expired. Write to <a href="mailto:{{ support_email }}" data-track="thanks-invite-expired-email">{{ support_email }}</a> for a new one.</p>
+        </div>
+      </div>
+
       <div data-thanks-state="empty" hidden>
         <div class="empty">
           <h1 class="empty__title">Nothing to show here yet.</h1>

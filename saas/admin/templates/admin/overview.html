@@ -50,6 +50,23 @@
              ('$' ~ '%.4f'|format(j.cost_per_source_min) ~ ' per source min') if j and j.cost_per_source_min else 'estimate from job meters') }}
 </section>
 
+{% set b = backups %}
+<section class="adm-card" data-backups>
+  <div class="adm-card-head"><h2>Backups</h2>
+    {% if b.on %}<a class="adm-btn adm-btn-quiet" href="/admin/backups/recovery-kit.txt" download>Download recovery kit</a>{% endif %}</div>
+  {% if not b.on %}
+    <p class="adm-warn">Off-site backups are off: {{ b.problem }}.</p>
+  {% else %}
+    <p>{% if b.last_ok_at %}Last off-site backup {{ h.ago(b.last_ok_at) }} · {{ h.bytes(b.size) }} encrypted · {{ h.num(b.kept) }} kept on {{ b.site }}{% if b.keep %} (newest {{ b.keep }}){% endif %}.
+       {%- else %}No off-site backup yet. The first one runs within minutes of the server starting.{% endif %}
+       <span class="adm-muted adm-small">Every {{ '%g'|format(b.every_hours) }} h.</span></p>
+    {% if b.last_error %}<p class="adm-warn">The last upload failed{% if b.failing_since %} (failing since {{ h.ago(b.failing_since) }}){% endif %}: {{ b.last_error }}. It retries by itself.</p>{% endif %}
+    {% if b.overdue %}<p class="adm-warn">No good off-site backup for over a day.</p>{% endif %}
+    {% if b.kit_current %}<p class="adm-muted adm-small">Recovery kit downloaded {{ h.ago(b.kit_downloaded_at) }} (key {{ b.key_id }}).</p>
+    {% else %}<p class="adm-warn">Download the recovery kit and keep it off this laptop (phone, Drive). The backups open only with the key in it.</p>{% endif %}
+  {% endif %}
+</section>
+
 {% if analytics %}
 <div class="adm-grid adm-grid-3">
   <section class="adm-card"><div class="adm-card-head"><h2>Top pages</h2><a href="/admin/pages">All</a></div>
