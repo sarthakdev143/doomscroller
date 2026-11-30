@@ -42,6 +42,7 @@ log = logging.getLogger("saas.webhooks")
 
 _CURSOR_KEY = "scan:jobs"
 _OVERLAP = timedelta(minutes=10)
+_CURSOR_EVERY = timedelta(seconds=60)
 _CREDITS_KEY = "credits_low:"
 _CREDITS_MIN_GAP = timedelta(hours=12)
 _PLAN_RETRY = timedelta(hours=1)
@@ -142,7 +143,10 @@ def scan_jobs(db: Session, now: Optional[datetime] = None) -> int:
                                          endpoints=targets, created_at=finished)
             if event is not None:
                 recorded += 1
-    _set_state(db, _CURSOR_KEY, {"at": next_cursor.isoformat()})
+    # The overlap re-reads ten minutes anyway, so the cursor is written about once a minute, not on every 3 s tick
+    # (and never while nobody has an endpoint: a later endpoint only hears about jobs that finish after it exists).
+    if by_user and (cursor is None or next_cursor < now or next_cursor - cursor >= _CURSOR_EVERY):
+        _set_state(db, _CURSOR_KEY, {"at": next_cursor.isoformat()})
     return recorded
 
 
