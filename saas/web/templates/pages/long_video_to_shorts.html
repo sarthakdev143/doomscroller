@@ -28,7 +28,7 @@
 
 {% block body %}
 {{ steps([
-  ("Send the video", "A link from " ~ o.sources_text ~ ", or a file up to " ~ o.upload ~ ". You see what it will cost before it starts."),
+  ("Send the video", "A link from " ~ o.sources_text ~ ", or a file up to " ~ o.upload ~ ". Say what the Shorts should be about if you like, such as “the part about pricing”. You see what it will cost before it starts."),
   ("It reads the whole thing", "The speech is transcribed and the AI reads it as numbered sentences. It answers with sentence numbers, so a Short can only start and end on a whole sentence."),
   ("It edits each moment", "Filler, stutters and long pauses come out. The framing changes on the beat and zooms on whoever is talking, and stock B-roll goes in only where the speaker names something it can show."),
   ("It finishes each Short", "Captions, a hook in the opening seconds, sound effects on the lines that land, and a reaction meme where the edit marks one."),
@@ -36,7 +36,8 @@
 ], "From one link to a row of Shorts.") }}
 
 {{ facts([
-  ("Video", "MP4, 1080 × 1920 (9:16), 30 frames a second"),
+  ("Video", "MP4, 1080 × 1920 (9:16), 30 frames a second; the same Short in 1:1, 4:5 or 16:9 when you ask"),
+  ("Score", "0 to 100 for how well each Short is made, with the reason"),
   ("Length", o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds, as you choose"),
   ("Captions", o.hindi_captions),
   ("Words", "A title, a description and hashtags, written for YouTube Shorts, Instagram Reels and TikTok within each one's limits"),

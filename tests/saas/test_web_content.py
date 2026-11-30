@@ -435,6 +435,10 @@ def test_the_api_docs_list_the_v1_routes():
     from saas.auth import keys
 
     assert [s for s, _w in content.API_SCOPES] == list(keys.DEFAULT_SCOPES)
+    from saas.jobs.service import JobOptions
+
+    assert [n for n, _w in content.API_OPTIONS] == list(JobOptions.model_fields), "every job option is documented"
+    assert {o["name"]: o["default"] for o in content.api_options()}["aspect"] == "9:16"
 
 
 def test_the_mcp_docs_list_the_servers_tools():
@@ -443,6 +447,12 @@ def test_the_mcp_docs_list_the_servers_tools():
     source = (ROOT / "saas" / "mcp" / "server.py").read_text(encoding="utf-8")
     tools = re.findall(r"@server\.tool\(.*?\n\s+async def (\w+)\(", source, flags=re.S)
     assert [t for t, _a, _w, _s in content.MCP_TOOLS] == tools
+    for tool, args, _w, _s in content.MCP_TOOLS:  # each tool's arguments, as the server declares them
+        signature = re.search(rf"async def {tool}\((.*?)\) -> str:", source, flags=re.S).group(1)
+        declared = [a for a in re.findall(r"^\s+(\w+): ", signature, flags=re.M) if a != "ctx"]
+        if not declared:  # a one-line signature: "ctx: Context, job_id: ..."
+            declared = [a for a in re.findall(r"(\w+): ", signature) if a != "ctx"]
+        assert [a for a in args.split(", ") if a] == declared, (tool, declared)
 
 
 def test_the_job_flow_and_package_limits_are_the_codes():
