@@ -188,25 +188,28 @@ def check_credits(db: Session, now: Optional[datetime] = None) -> int:
 # ---- delivering ----------------------------------------------------------------------------------------------------
 
 def _due(db: Session, now: datetime, limit: int, busy: set[str]) -> list[str]:
-    """Up to `limit` due deliveries to active endpoints, oldest first, at most one per endpoint (and none for an
-    endpoint with a delivery already in flight, here or in another process)."""
-    leased = {eid for (eid,) in db.query(WebhookDelivery.endpoint_id).filter(
+    """Up to `limit` due deliveries to active endpoints, at most one per endpoint, the endpoints that have waited
+    longest first, and none for an endpoint with a delivery already in flight (here or in another process).
+
+    Chosen per endpoint in SQL, so one endpoint's backlog (a 30-Short job with clip.ready queues 31 at once) never
+    fills the window and holds every other customer's events back behind it."""
+    due = [WebhookDelivery.status == "pending", WebhookDelivery.next_attempt_at <= now,
+           or_(WebhookDelivery.lease_until.is_(None), WebhookDelivery.lease_until < now)]
+    leased = (select(WebhookDelivery.endpoint_id).where(
         WebhookDelivery.status == "pending", WebhookDelivery.lease_until.is_not(None),
-        WebhookDelivery.lease_until >= now).distinct().all()}
-    rows = (db.query(WebhookDelivery.id, WebhookDelivery.endpoint_id)
-            .join(WebhookEndpoint, WebhookEndpoint.id == WebhookDelivery.endpoint_id)
-            .filter(WebhookDelivery.status == "pending", WebhookDelivery.next_attempt_at <= now,
-                    or_(WebhookDelivery.lease_until.is_(None), WebhookDelivery.lease_until < now),
-                    WebhookEndpoint.status == "active")
-            .order_by(WebhookDelivery.next_attempt_at).limit(max(1, limit) * 5).all())
-    picked, endpoints = [], set(busy) | leased
-    for delivery_id, endpoint_id in rows:
-        if endpoint_id in endpoints:
-            continue
-        picked.append(delivery_id)
-        endpoints.add(endpoint_id)
-        if len(picked) >= limit:
-            break
+        WebhookDelivery.lease_until >= now))
+    q = (db.query(WebhookDelivery.endpoint_id, func.min(WebhookDelivery.next_attempt_at).label("first"))
+         .join(WebhookEndpoint, WebhookEndpoint.id == WebhookDelivery.endpoint_id)
+         .filter(*due, WebhookEndpoint.status == "active", WebhookDelivery.endpoint_id.not_in(leased)))
+    if busy:
+        q = q.filter(WebhookDelivery.endpoint_id.not_in(list(busy)))
+    picked = []
+    for endpoint_id, _first in (q.group_by(WebhookDelivery.endpoint_id)
+                                .order_by(func.min(WebhookDelivery.next_attempt_at)).limit(max(1, limit)).all()):
+        row = (db.query(WebhookDelivery.id).filter(WebhookDelivery.endpoint_id == endpoint_id, *due)
+               .order_by(WebhookDelivery.next_attempt_at, WebhookDelivery.created_at).first())
+        if row:
+            picked.append(row[0])
     return picked
 
 

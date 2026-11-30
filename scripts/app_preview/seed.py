@@ -198,6 +198,29 @@ def main(out_dir: str) -> int:
     except Exception as exc:  # the free plan may not allow keys; the page then shows its empty state
         db.rollback()
         print(f"[seed] no API key: {exc}")
+    try:  # two webhook endpoints: one delivering, one switched off after failing (the notice the page shows)
+        from saas.common import new_id
+        from saas.models.webhooks import WebhookEndpoint
+        from saas.webhooks import service as webhooks
+
+        for url, note, events, failing in (
+                ("https://hooks.example.com/shorts/ready", "Production", list(webhooks.DEFAULT_EVENTS), False),
+                ("https://staging.example.com/webhooks/doomscroller-clips-staging-environment", "Staging",
+                 ["job.completed", "clip.ready", "credits.low"], True)):
+            endpoint = WebhookEndpoint(id=new_id("whe_"), user_id=main_user.id, url=url, description=note,
+                                       events=events, status="disabled" if failing else "active")
+            webhooks._set_secret(endpoint, webhooks.new_secret())
+            if failing:
+                endpoint.disabled_reason, endpoint.disabled_at = "failing", utcnow() - timedelta(hours=1)
+                endpoint.consecutive_failures, endpoint.failing_since = 20, utcnow() - timedelta(hours=9)
+                endpoint.last_failure_at, endpoint.last_error = utcnow() - timedelta(hours=1), "http_error"
+            else:
+                endpoint.last_success_at = utcnow() - timedelta(minutes=12)
+            db.add(endpoint)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"[seed] no webhook endpoints: {exc}")
     main_sid = cookie(main_user)
     cookie(main_user, ua="Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
                          "(KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1")

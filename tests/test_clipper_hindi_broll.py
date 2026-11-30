@@ -226,3 +226,16 @@ def test_the_seam_hands_hindi_clips_to_attach_stock(monkeypatch):
                          [Word("यह", 1.0, 1.3)], timed=True, language="hi", stings={}, stock=None,
                          mstock=MemeSession(), warn=lambda m: None, steps=steps)
     assert attached == [plan]
+
+
+def test_a_phrase_spelled_with_a_nukta_still_lands_on_the_transcripts_word():
+    """Sarvam wrote "जमीन"; the model copied "ज़मीन". The cutaway still lands on that word."""
+    words = [Word(w, i * 0.5, i * 0.5 + 0.4) for i, w in enumerate("हमारी जमीन बहुत बड़ी है। हम खुश हैं।".split())]
+    sentences = build_sentences(words)
+    reply = {"broll": [{"sentence": 0, "phrase": "हमारी ज़मीन", "subject": "ज़मीन", "gloss": "farmland",
+                        "query": "green farmland", "seconds": 2}]}
+    found = edit._reply_cutaways(reply, sentences, words, set(range(len(words))))
+    assert [(c.at, c.subject, c.gloss, c.said) for c in found] == [(0.0, "ज़मीन", "farmland", sentences[0].text)]
+    beats = edit._reply_beats({"beats": [{"sentence": 0, "phrase": "ज़मीन", "style": "punch"}]}, sentences, words,
+                              set(range(len(words))))
+    assert beats == [], "beats and reactions keep exact matching"

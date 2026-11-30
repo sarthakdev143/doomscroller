@@ -340,12 +340,15 @@ Sentences:
 {lines}"""
 
 
-def _phrase_span(phrase: str, sentence: Sentence, words: Sequence[Word]) -> Optional[tuple[int, int]]:
-    """First and last word index of an exact phrase inside a sentence."""
-    wanted = [_token(t) for t in phrase.split() if _token(t)]
+def _phrase_span(phrase: str, sentence: Sentence, words: Sequence[Word], *,
+                 fold: bool = False) -> Optional[tuple[int, int]]:
+    """First and last word index of an exact phrase inside a sentence. `fold` also accepts Devanagari spelled with
+    or without the nukta, or with chandrabindu for anusvara (only cutaways ask for it)."""
+    norm = (lambda t: _fold(_token(t))) if fold else _token
+    wanted = [norm(t) for t in phrase.split() if norm(t)]
     if not wanted:
         return None
-    tokens = [_token(words[i].text) for i in range(sentence.first_word, sentence.last_word + 1)]
+    tokens = [norm(words[i].text) for i in range(sentence.first_word, sentence.last_word + 1)]
     for offset in range(len(tokens) - len(wanted) + 1):
         if tokens[offset:offset + len(wanted)] == wanted:
             first = sentence.first_word + offset
@@ -516,7 +519,12 @@ def _reply_cutaways(reply: Optional[dict], sentences: Sequence[Sentence], words:
             seconds = float(item.get("seconds") or 2.5)
         except (KeyError, IndexError, OverflowError, TypeError, ValueError):
             continue
-        at = _find_phrase(str(item.get("phrase") or ""), sentence, words)
+        phrase = str(item.get("phrase") or "")
+        at = _find_phrase(phrase, sentence, words)
+        if at is None and _devanagari(phrase):
+            # The model's spelling of a Hindi word can differ from Sarvam's (ज़मीन / जमीन): the same word still counts.
+            span = _phrase_span(phrase, sentence, words, fold=True)
+            at = None if span is None else span[0]
         query = re.sub(r"\s+", " ", str(item.get("query") or "")).strip()
         subject = re.sub(r"\s+", " ", str(item.get("subject") or "")).strip()
         gloss = re.sub(r"\s+", " ", str(item.get("gloss") or "")).strip()[:_MAX_QUERY_CHARS]

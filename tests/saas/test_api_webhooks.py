@@ -731,3 +731,41 @@ def test_the_node_snippet_accepts_a_real_signature(tmp_path):
                          stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == [True, False, False]
+
+
+def test_one_endpoints_backlog_never_holds_back_another(hooks, saas_db):
+    """A 30-Short job with clip.ready queues 31 deliveries at once: the next pick still serves every endpoint."""
+    from saas.common import utcnow
+    from saas.webhooks import dispatcher, service
+
+    user_a = make_user(saas_db, "busy@example.com", plan="studio")
+    user_b = make_user(saas_db, "quiet@example.com", plan="studio")
+    a, _ = _endpoint(saas_db, user_a, "http://127.0.0.1:9/a")
+    b, _ = _endpoint(saas_db, user_b, "http://127.0.0.1:9/b")
+    for i in range(25):
+        service.record_event(saas_db, user_a.id, "job.completed", f"t:a:{i}", data={}, endpoints=[a])
+    service.record_event(saas_db, user_b.id, "job.completed", "t:b:0", data={}, endpoints=[b])
+    saas_db.commit()
+    from saas.models.webhooks import WebhookDelivery
+
+    picked = dispatcher._due(saas_db, utcnow(), 2, set())
+    owners = {saas_db.get(WebhookDelivery, d).endpoint_id for d in picked}
+    assert owners == {a.id, b.id}
+    assert dispatcher.claim(saas_db, picked[0])
+    again = dispatcher._due(saas_db, utcnow(), 4, set())
+    assert len(again) == 1, "an endpoint with a delivery in flight gets no second one"
+
+
+def test_an_event_is_recorded_once_however_often_it_is_offered(hooks, saas_db):
+    from saas.models.webhooks import OutboundEvent, WebhookDelivery
+    from saas.webhooks import service
+
+    user = make_user(saas_db, "once@example.com", plan="studio")
+    endpoint, _ = _endpoint(saas_db, user, "http://127.0.0.1:9/once")
+    first = service.record_event(saas_db, user.id, "job.completed", "job.completed:job_x", job_id="job_x",
+                                 endpoints=[endpoint])
+    second = service.record_event(saas_db, user.id, "job.completed", "job.completed:job_x", job_id="job_x",
+                                  endpoints=[endpoint])
+    saas_db.commit()
+    assert first is not None and second is None
+    assert saas_db.query(OutboundEvent).count() == 1 and saas_db.query(WebhookDelivery).count() == 1
