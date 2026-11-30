@@ -181,7 +181,7 @@ def test_search_failures_reach_the_customer_in_plain_words():
 
     said = customer_failure("no_match", "Nothing in this video matches \u201cdogs\u201d.")
     assert said.startswith("Nothing in this video matches \u201cdogs\u201d.") and said.endswith("returned.")
-    assert "leave the prompt empty" in customer_failure("search_unavailable", "We couldn't search it.")
+    assert "leave it empty" in customer_failure("search_unavailable", "We couldn't search it.")
     assert customer_failure("no_match", "C:\\Users\\me\\x.mp4 broke").count("Users") == 0
 
 
@@ -256,3 +256,31 @@ def test_a_search_asked_for_as_many_as_possible_returns_every_match_and_says_how
     body = client.get(f"/api/jobs/{job['id']}").json()
     assert body["status"] == "done" and len(body["clips"]) == 2
     assert body["notes"][0] == "2 moments in this video match “the part about pricing”."
+
+
+def test_a_clip_the_balance_did_not_cover_goes_with_every_frame_of_it(client, core, saas_db, sources, monkeypatch):
+    """An engine that cannot ask before each Short (a render elsewhere) may return more than the hold pays for: the
+    unpaid clips are deleted, and so are their other frames, never left behind as clips of their own."""
+    from saas.jobs import storage
+    from saas.jobs.engine import MockEngine
+    from saas.models.jobs import Clip
+
+    class Deaf(MockEngine):
+        def run(self, **kw):
+            kw["allow_clip"] = None
+            return super().run(**kw)
+
+    monkeypatch.setattr(core, "finished_minute_multiplier", 3)  # finished minutes priced, as in production
+    u = make_user(saas_db, "deaf-formats@example.com", plan="pro", credits=6)
+    h = login(client, "deaf-formats@example.com")
+    job = _create(client, h, clips=4, aspect=["9:16", "1:1"])
+    _run(Deaf())
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["status"] == "done" and len(body["clips"]) == 3
+    saas_db.expire_all()
+    rows = saas_db.query(Clip).filter(Clip.job_id == job["id"]).all()
+    assert len(rows) == 6 and all(r.primary_id or r.aspect == "9:16" for r in rows)
+    assert all(c["formats"][1]["aspect"] == "1:1" for c in body["clips"])
+    out = storage.job_dir(u.id, job["id"]) / "out"
+    assert not (out / "clip_04.mp4").exists() and not (out / "clip_04_1x1.mp4").exists()
+    assert (out / "clip_03_1x1.mp4").exists()

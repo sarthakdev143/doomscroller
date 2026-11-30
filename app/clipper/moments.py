@@ -265,6 +265,12 @@ def _reply_clips(reply: dict | None) -> list:
     return clips if isinstance(clips, list) else []
 
 
+def _reply_list(reply: object) -> Optional[list]:
+    """The reply's "clips" list, or None when the reply is not an answer at all (no reply, or junk)."""
+    clips = reply.get("clips") if isinstance(reply, dict) else None
+    return clips if isinstance(clips, list) else None
+
+
 def _safe_interest(signals: Signals) -> np.ndarray:
     seconds = getattr(signals, "seconds", None)
     if seconds is not None and seconds <= 0:
@@ -673,7 +679,7 @@ def _ask_for_moments(sentences: Sequence[Sentence], words: Sequence[Word], signa
         min_sec=min_sec, max_sec=max_sec, target_sec=target_sec, language=language,
         prompt=prompt,
     ))
-    if reply is not None and outcome is not None:
+    if outcome is not None and isinstance(_reply_list(reply), list):
         outcome.searched = True
     if reply is not None:
         reply = _complete_payoffs(reply, sentences, words, signals.duration, min_sec=min_sec, max_sec=max_sec,
@@ -911,7 +917,7 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         # presence set does not apply: rules rank instead. With no AI at all the floor still means "none".
         min_score = 0.0
     reply = _ai_rank_visual(path, candidates, title, used, prompt=prompt) if sees else None
-    if prompt and reply is not None and outcome is not None:
+    if prompt and outcome is not None and isinstance(_reply_list(reply), list):
         outcome.searched = True
     rated: list[Moment] = []
     for clip in _reply_clips(reply):

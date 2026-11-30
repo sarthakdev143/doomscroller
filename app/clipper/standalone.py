@@ -157,7 +157,7 @@ def no_match(prompt: str, searched: bool) -> ClipError:
     asked = search.shown(prompt)
     if searched:
         return ClipError("no_match", f"Nothing in this video matches \u201c{asked}\u201d.")
-    return ClipError("search_unavailable", f"We couldn't search this video for \u201c{asked}\u201d right now.")
+    return ClipError("search_unavailable", f"We couldn't search this video for \u201c{asked}\u201d.")
 
 
 def shown_score(moment: Moment, made, words: Sequence, signals) -> dict:

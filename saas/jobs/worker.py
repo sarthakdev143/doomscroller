@@ -62,7 +62,8 @@ _CUSTOMER_FAILURES = {
 # A search that found nothing: the engine's sentence names what was asked for, and it is built to be shown as it is.
 _SEARCH_FAILURES = {
     "no_match": "Try a broader prompt, or leave it empty for our best picks.",
-    "search_unavailable": "Try again in a few minutes, or leave the prompt empty for our best picks.",
+    "search_unavailable": "Try a prompt that names what is said (a name, a product, a topic), or leave it empty "
+                          "for our best picks.",
 }
 _GONE = "That video isn't available: it may be private, removed or blocked where we are."
 _WIN_PATH = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s'\"<>|]*")
@@ -432,6 +433,7 @@ class Worker:
                 return
             rows = []
             formats: list = []  # (the clip's row, the engine's other frames of it)
+            lost_frames: list = []
             for i, c in enumerate(clips_in):
                 vid = Path(str(c.get("path", "")))
                 if not vid.is_file() or not storage.within(vid, out_dir):
@@ -509,7 +511,11 @@ class Worker:
             db.flush()
             # The other frames of each clip: rows of their own (download, package and posting work per clip), never
             # counted as Shorts or finished minutes, which were settled on the clips above.
-            extra = [r for first, made in formats for r in _format_rows(first, made, out_dir, job_id)]
+            # Only the paid-for clips' frames: a clip the balance did not cover goes with every frame of it.
+            kept_ids = {id(r) for r in rows}
+            extra = [r for first, made in formats if id(first) in kept_ids
+                     for r in _format_rows(first, made, out_dir, job_id)]
+            lost_frames = [made for first, made in formats if id(first) not in kept_ids]
             for r in extra:
                 db.add(r)
             db.flush()
@@ -534,6 +540,12 @@ class Worker:
                     storage.remove_file(rel)
             if video is not None:
                 storage.remove_tree(video.with_name(f"{video.stem}_assets"))
+        for made in lost_frames:  # the other frames of those clips, likewise
+            for r in made if isinstance(made, list) else []:
+                for key in ("path", "thumbnail_path"):
+                    p = Path(str((r or {}).get(key) or "")) if isinstance(r, dict) else None
+                    if p is not None and str(p) and p.is_file() and storage.within(p, out_dir):
+                        p.unlink(missing_ok=True)
 
     def _finish_without_clips(self, job_id: str, status: str, code: str, message: str,
                               meter: Optional[dict] = None) -> None:

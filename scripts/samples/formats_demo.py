@@ -41,7 +41,7 @@ def text_layout_samples(source: Path, out: Path) -> list[str]:
     text bands can be judged by eye. The words are a fixed sample line, timed evenly: no transcription is run."""
     from app.clipper import timeline
     from app.clipper.edit import STAT, Beat, EditPlan
-    from app.clipper.media import probe
+    from app.clipper.media import probe, run_ffmpeg
     from app.clipper.moments import Moment
     from app.clipper.render import render_moment
     from app.clipper.signals import analyse
@@ -66,6 +66,11 @@ def text_layout_samples(source: Path, out: Path) -> list[str]:
                                                                  hook="Every format, one edit"),
                               words, str(target), edit=edit, watermark="sample")
                 made.append(target.relative_to(out.parent).as_posix())
+                # Two stills each: the hook over the opening, then captions with the number graphic.
+                for label, at in (("hook", 1.0), ("captions", words[13].start - 20.0 + 0.3)):
+                    still = target.with_name(f"{target.stem}_{label}.jpg")
+                    run_ffmpeg(["-ss", f"{at:.2f}", "-i", str(target), "-frames:v", "1", "-q:v", "3", str(still)])
+                    made.append(still.relative_to(out.parent).as_posix())
     finally:
         settings.clip_aspect, settings.clip_layout = before
     return made

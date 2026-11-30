@@ -350,6 +350,36 @@ def test_the_seam_says_plainly_when_nothing_matches(monkeypatch, tmp_path):
     assert caught.value.code == "search_unavailable"
 
 
+def test_a_search_for_as_many_as_possible_asks_the_picker_for_all_the_video_holds(monkeypatch, tmp_path):
+    from tests.test_clipper_saas import INFO, _seam
+
+    _seam(monkeypatch, tmp_path)
+    monkeypatch.setattr(standalone.ai, "can_see", lambda: True)
+    monkeypatch.setattr(standalone.ai, "available", lambda: False)  # no judge for plain picks: "auto" would take 3
+    asked = {}
+
+    def pick(*a, count=0, prompt="", outcome=None, **k):
+        asked["count"], asked["prompt"] = count, prompt
+        if outcome is not None:
+            outcome.searched = True
+        return []
+
+    monkeypatch.setattr(standalone, "pick_visual", pick)
+    with pytest.raises(standalone.ClipError):
+        standalone.clip_to_directory("x", tmp_path / "job", count="auto", prompt="the launch")
+    assert asked["prompt"] == "the launch"
+    assert asked["count"] == standalone.clip_target("auto", INFO.duration) > standalone.AUTO_WITHOUT_A_JUDGE
+
+
+def test_a_junk_reply_is_not_an_answer_that_nothing_matches(monkeypatch):
+    words = _words_for(_sentences(_TALK))
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **k: {"oops": "not clips"})
+    found = search.Outcome()
+    assert moments.pick_speech(words, _signals(80), count=3, min_score=75, prompt="funny moments", outcome=found,
+                               min_sec=8, max_sec=40) == []
+    assert not found.searched  # junk is no answer, and "funny" names nothing the words could be searched for
+
+
 def test_a_search_never_falls_back_to_motion_ranked_footage_it_cannot_judge(monkeypatch, tmp_path):
     from tests.test_clipper_saas import _seam
 

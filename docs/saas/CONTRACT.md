@@ -863,7 +863,8 @@ video matches), `search_unavailable` (a prompt no AI could judge and whose words
 - `aspects` (app/clipper/canvas.py, setting `clip_aspect`): the first frame is each clip's own; every other one
   re-renders the same edit (`produce.prepare_edit` once, `produce.render_edit` per frame: one AI edit pass, one
   stock judgement, one set of memes) and is listed in `renditions`. 9:16 renders exactly as before. Feed frames
-  keep text inside a 5% title-safe margin; framed letterboxes a wider source and puts a much taller one between
+  place every line of text inside a 5% title-safe margin (centre lines; a line too long for the width shrinks to
+  fit it as on 9:16, so only an unusually long one comes nearer the edge); framed letterboxes a wider source and puts a much taller one between
   side bands; fill crops (a deep crop of a tall source keeps its upper part). Stock is judged in the shape it
   plays, and on feed frames Pexels is asked for that orientation. The manifest's `render_settings` carry
   `clip_aspect`, so a re-render keeps the frame. Anything that builds the call from job options (the SaaS
