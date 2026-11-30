@@ -133,6 +133,21 @@ class SaasSettings(BaseSettings):
     rerender_free_per_clip: int = 5  # editor re-renders included per clip
     rerender_credit_cost: int = 1  # credits per re-render after the free ones
 
+    # ---- chunked uploads (uploads team) ---------------------------------------------------------
+    # max_upload_mb above caps a single-request upload (POST /api/uploads): behind Cloudflare's free plan that is 95,
+    # because the edge refuses request bodies over 100 MB. Bigger files go up in parts (saas/jobs/chunked.py), each
+    # one request under that limit, so the real cap is this one (and each plan's features.max_upload_mb under it).
+    max_upload_gb: float = 5.0
+    upload_part_mb: int = 50  # largest part a client may send; API clients may choose smaller (>= 5 MB)
+    upload_quota_gb: float = 10.0  # per user: unfinished uploads (their full size) plus uploaded files not yet used up
+    upload_session_ttl_hours: int = 24  # an unfinished upload with no new part this long is deleted
+    upload_disk_reserve_gb: float = 5.0  # a new upload is refused if it would leave less than this free on the disk
+
+    @property
+    def max_file_mb(self) -> int:
+        """The largest file any upload route takes, in MB (a plan's max_upload_mb can only lower it)."""
+        return max(1, int(self.max_upload_gb * 1024))
+
     # ---- tracking & security (tracking agent) --------------------------------------------------
     turnstile_site_key: str = ""
     turnstile_secret_key: str = ""
