@@ -179,7 +179,7 @@ body.page-content {
   min-height: 44px;
   padding: 0 20px;
   border: 1px solid rgba(237, 230, 217, 0.3);
-  border-radius: 999px;
+  border-radius: var(--d-radius, 0px);  /* square, like every CTA on D pages */
   color: var(--d-ink);
   font: 560 12px / 1 var(--d-text);
   letter-spacing: 0.14em;
@@ -935,7 +935,7 @@ body.page-content {
   height: 42px;
   padding: 0 16px;
   border: 1px solid rgba(237, 230, 217, 0.3);
-  border-radius: 999px;
+  border-radius: var(--d-radius, 0px);  /* as on the home page's banner */
   background: transparent;
   color: var(--d-ink);
   font: 520 11px / 1 var(--d-text);
