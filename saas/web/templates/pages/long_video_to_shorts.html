@@ -1,0 +1,62 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, costs, links with context %}
+{% set o = ours %}
+{% set content_title = "Long video to Shorts: turn one video into many with AI" %}
+{% set content_description = "Turn a long video into YouTube Shorts, Reels and TikToks: paste a link or upload a file and get captioned 9:16 clips, each cut on whole sentences, ready to post." %}
+{% set content_kicker = "Guide" %}
+{% set content_track = "guide-long-video" %}
+{% set content_still = 1 %}
+{% set faq_items = [
+  ("How do I turn a long video into Shorts?",
+   "Paste the video's link into " ~ brand_name ~ ", or upload the file, say how many Shorts you want and start. It finds the moments worth posting, cuts each one on whole sentences, captions and frames it, and hands back each Short with its title, description and hashtags."),
+  ("How long does it take?",
+   "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."),
+  ("How long can the video be?",
+   "Up to " ~ o.free_source ~ " minutes on the free tier, and on a plan up to " ~ o.longest_text ~ "."),
+  ("Which links work?",
+   "Links from " ~ o.sources_text ~ ". You can also upload a file, up to " ~ o.upload ~ "."),
+  ("Which languages does it caption?",
+   o.hindi_captions ~ ". Videos in other languages are still clipped, on motion, loudness and scene changes, without captions."),
+  ("Can I change a Short after it is made?",
+   "Yes. Trim it, fix a caption, rewrite the hook, move your logo, or switch the memes, sound and B-roll. The first " ~ o.rerenders ~ " re-renders of each Short are free."),
+] %}
+
+{% block h1 %}Turn a long video into Shorts.{% endblock %}
+{% block answer %}Paste a link or upload a file, and {{ brand_name }} finds the moments worth posting, cuts each one on whole sentences, captions it, keeps the speaker in frame and hands back vertical 1080 &times; 1920 Shorts with their titles, descriptions and hashtags. It costs {{ o.per_minute }} a minute of video, and your first {{ o.free_shorts }} Shorts are free.{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("Send the video", "A link from " ~ o.sources_text ~ ", or a file up to " ~ o.upload ~ ". You see what it will cost before it starts."),
+  ("It reads the whole thing", "The speech is transcribed and the AI reads it as numbered sentences. It answers with sentence numbers, so a Short can only start and end on a whole sentence."),
+  ("It edits each moment", "Filler, stutters and long pauses come out. The framing changes on the beat and zooms on whoever is talking, and stock B-roll goes in only where the speaker names something it can show."),
+  ("It finishes each Short", "Captions, a hook in the opening seconds, sound effects on the lines that land, and a reaction meme where the edit marks one."),
+  ("You post it", "Each Short comes with its thumbnail, title, description and hashtags for YouTube Shorts, Reels and TikTok, and three suggested times for each."),
+], "From one link to a row of Shorts.") }}
+
+{{ facts([
+  ("Video", "MP4, 1080 × 1920 (9:16), 30 frames a second"),
+  ("Length", o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds, as you choose"),
+  ("Captions", o.hindi_captions),
+  ("Words", "A title, a description and hashtags, written for YouTube Shorts, Instagram Reels and TikTok within each one's limits"),
+  ("When to post", "Three suggested times for each platform, in your time zone"),
+  ("Download", "The MP4, or a zip of the video, its thumbnail and every platform's words"),
+  ("Kept for", o.retention_days ~ " days, then deleted"),
+], "What comes back with every Short.", "Output", "ct-output-title", "output-spec") }}
+
+{{ shorts(content_media) }}
+
+{{ facts([
+  ("People talking", "Podcasts, interviews, lectures, commentary: cut on whole sentences and captioned"),
+  ("Hindi", o.hindi.row),
+  ("No speech, or another language", "Picked on motion, loudness and scene changes, without captions"),
+], "What it works best on.", "Sources", "ct-fit-title", "fit") }}
+
+{{ costs() }}
+
+{{ links([
+  ("/use-cases/podcasts/", "Podcasts", "Episodes into Shorts", "guide-to-podcasts"),
+  ("/use-cases/education/", "Lectures and courses", "One idea per Short", "guide-to-education"),
+  ("/use-cases/gaming/", "Gaming streams", "Twitch and Kick replays", "guide-to-gaming"),
+  ("/youtube-shorts-maker/", "YouTube Shorts maker", "Made to YouTube's format", "guide-to-yt"),
+], "Made for what you make.", "Use cases", "ct-uses-title", "guide-more") }}
+{% endblock %}

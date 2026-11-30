@@ -439,6 +439,30 @@ for _slug in LEGAL:
     router.add_api_route(f"/{_slug}", _legal_page(_slug), methods=["GET"])
 
 
+# The content pages (saas/web/content.py): comparisons, guides, use cases, the Hindi page, the developer docs. The
+# app renders them for local work; with the site on its own origin the edge sends them there. Their footers (and
+# D's) list them all: content_index, a template global.
+from . import content as _content  # noqa: E402
+
+templates.env.globals["content_index"] = _content.index()
+
+
+def _content_page(path: str, template: str):
+    def page(request: Request):
+        from ..templating import asset
+
+        return _render(request, template, **_content.page_context(
+            path, brand=settings.brand_name, public_url=site_url() or settings.public_url, static=False,
+            with_media=True, static_dir=STATIC_DIR, asset=asset))
+
+    page.__name__ = "content_" + (path.strip("/").replace("/", "_").replace("-", "_") or "home")
+    return page
+
+
+for _path, (_template, _group, _label) in _content.PAGES.items():
+    router.add_api_route(_path.rstrip("/"), _content_page(_path, _template), methods=["GET"])
+
+
 @router.get("/styleguide")
 def styleguide(request: Request):
     """Every component on one page, for building and reviewing screens. Not served in production."""
@@ -506,7 +530,8 @@ def sitemap_xml(public_url: str, paths: list[str]) -> str:
 def sitemap():
     if site_url():
         raise HTTPException(status_code=404)  # the site serves the sitemap; this origin lists nothing
-    xml = sitemap_xml(settings.public_url, ["/", "/pricing", *(f"/{s}" for s in LEGAL)])
+    xml = sitemap_xml(settings.public_url, ["/", "/pricing", *(f"/{s}" for s in LEGAL),
+                                            *(p.rstrip("/") for p in _content.PAGES)])
     return Response(xml, media_type="application/xml")
 
 

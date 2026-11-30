@@ -72,11 +72,13 @@ _BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "dt", "dd", "tr", "sum
 
 
 class _Page(HTMLParser):
-    """The head's title, description, canonical and robots; the <main>'s text as Markdown blocks; its questions."""
+    """The page's language; the head's title, description, canonical and robots; the <main>'s text as Markdown
+    blocks (a <pre> as a fenced block, its lines kept); its questions."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.title = self.description = self.canonical = self.robots = ""
+        self.title = self.description = self.canonical = self.robots = self.lang = ""
+        self._pre = 0
         self.blocks: list[str] = []
         self.faq: list[tuple[str, str]] = []
         self._stack: list[tuple[str, bool, bool]] = []  # (tag, skipping, in a faq section)
@@ -98,6 +100,8 @@ class _Page(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = {k: (v or "") for k, v in attrs}
+        if tag == "html":
+            self.lang = a.get("lang", "")
         if tag == "title":
             self._in_title = True
         elif tag == "meta" and a.get("name") == "description":
@@ -120,10 +124,12 @@ class _Page(HTMLParser):
             return
         if tag in ("td", "th"):
             self._flush_cell()
-        elif tag in _BLOCKS:
+        elif tag in _BLOCKS or tag == "pre":
             self._flush()
             if tag == "tr":
                 self._cells = []
+            elif tag == "pre":
+                self._pre += 1
         if tag == "details" and faq:
             self._q, self._a = [], []
         elif tag == "summary" and self._q is not None:
@@ -151,6 +157,9 @@ class _Page(HTMLParser):
             self._cells = None
             if cells:
                 self.blocks.append(" | ".join(cells))
+        elif tag == "pre":
+            self._flush(tag)
+            self._pre -= 1
         elif tag in _BLOCKS:
             self._flush(tag)
         if tag == "summary":
@@ -178,6 +187,12 @@ class _Page(HTMLParser):
             self._buf = []
 
     def _flush(self, tag: str = "") -> None:
+        if tag == "pre":  # code keeps its lines, fenced as Markdown
+            code = "".join(self._buf).strip("\n")
+            self._buf = []
+            if code.strip():
+                self.blocks.append(f"```\n{code}\n```")
+            return
         text = _clean("".join(self._buf))
         self._buf = []
         if not text:
@@ -204,6 +219,7 @@ def read_page(html: str) -> dict:
     page.feed(html)
     page.close()
     return {
+        "lang": page.lang or "en",
         "title": _clean(page.title),
         "description": _clean(page.description),
         "canonical": page.canonical,
@@ -277,7 +293,8 @@ def graph(page: dict, site: dict, *, home: bool, page_offers: list[dict]) -> dic
          "description": site["description"], "publisher": {"@id": org}, "inLanguage": "en"},
     ]
     webpage = {"@type": "WebPage", "@id": f"{url}#webpage", "url": url, "name": page["title"],
-               "description": page["description"], "isPartOf": {"@id": website}, "inLanguage": "en"}
+               "description": page["description"], "isPartOf": {"@id": website},
+               "inLanguage": page.get("lang") or "en"}
     nodes.append(webpage)
     if home or page_offers:
         software = {"@type": "SoftwareApplication", "@id": app, "name": site["brand"], "url": f"{base}/",

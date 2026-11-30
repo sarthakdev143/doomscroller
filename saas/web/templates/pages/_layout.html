@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "partials/marks.html" import mark %}
+{% from "pages/_macros.html" import faq, join_band with context %}
+{#
+  The content pages (saas/web/content.py: comparisons, guides, use cases, the Hindi page, the developer docs) in
+  landing direction D's look (static/css/content-d.css): the near-black stage, warm ink, Gloock for the title and the
+  section heads, Hanken Grotesk for the rest, one recording red. No film and no loader: a page opens on its title and
+  its answer. Where the export publishes D's footage (D as the home page), the opening sits over one of the film's
+  stills and the pages show the real Shorts; otherwise they show neither.
+
+  A page sets, at its top level: content_title, content_description, content_kicker, content_track (its tracked
+  section), content_still (1-3, which of the film's stills opens it), faq_items [(question, answer)], and fills the
+  blocks h1, answer and body. The first paragraph after the H1 is the page's answer: a search result or an AI answer
+  quotes it, so it says the whole thing in a few sentences.
+#}
+{% set live = launch_mode != "waitlist" %}
+{% set hi = page_lang is defined and page_lang == "hi" %}
+{% if hi %}{% set cta_label = "मुफ़्त शुरू करें" if live else "वेटलिस्ट में जुड़ें" %}
+{% else %}{% set cta_label = "Start free" if live else "Join the waitlist" %}{% endif %}
+{% set cta_href = "/signup" if live else (site_url ~ "/#join") %}
+{% set still = content_media.stills[content_still] if content_media and content_still and content_media.stills[content_still] is defined else none %}
+
+{% block title %}{{ content_title }} | {{ brand_name }}{% endblock %}
+{% block description %}{{ content_description }}{% endblock %}
+{% block theme_color %}#07070a{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/content-d.css') }}">{% endblock %}
+{% block body_class %}page-d page-content{% endblock %}
+
+{% block site_header %}
+<header class="ct-head">
+  <div class="ct-frame ct-head__in">
+    <a class="ct-brand" href="{{ site_url }}/" data-track="content-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+    <a class="ct-cta" href="{{ cta_href }}" data-track="content-head-cta">{{ cta_label }}</a>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<article class="ct" data-track-section="{{ content_track }}" aria-labelledby="ct-title">
+  <header class="ct-hero{% if still %} ct-hero--still{% endif %}">
+    {%- if still %}
+    <picture class="ct-hero__still" aria-hidden="true">
+      <source media="(orientation: portrait)" srcset="{{ still.phone }}">
+      <img src="{{ still.desk }}" alt="" width="1280" height="720" decoding="async" fetchpriority="high">
+    </picture>
+    {%- endif %}
+    <div class="ct-frame ct-hero__in">
+      <p class="ct-kicker">{{ content_kicker }}</p>
+      <h1 class="ct-title" id="ct-title">{% block h1 %}{% endblock %}</h1>
+      <p class="ct-answer">{% block answer %}{% endblock %}</p>
+      <p class="ct-hero__go">
+        <a class="ct-pill ct-pill--solid" href="{{ cta_href }}" data-track="content-hero-cta">{{ cta_label }}</a>
+        {% block hero_more %}{% endblock %}
+      </p>
+    </div>
+  </header>
+  {% block body %}{% endblock %}
+  {%- if faq_items %}
+  {{ faq(faq_items, hi=hi) }}
+  {%- endif %}
+  {% block after_faq %}{% endblock %}
+  {{ join_band(cta_label, cta_href, hi=hi) }}
+</article>
+{% endblock %}
+
+{% block site_footer %}
+<footer class="ct-foot">
+  <div class="ct-frame">
+    {% include "partials/site_links.html" %}
+    {% include "partials/seo/summary.html" %}
+    <nav class="ct-foot__legal" aria-label="Pricing and legal">
+      <a href="{{ site_url }}/pricing/" data-track="content-footer-pricing">Pricing</a>
+      <a href="{{ site_url }}/privacy/" data-track="content-footer-privacy">Privacy</a>
+      <a href="{{ site_url }}/terms/" data-track="content-footer-terms">Terms</a>
+      <a href="{{ site_url }}/refunds/" data-track="content-footer-refunds">Refunds</a>
+      <a href="{{ site_url }}/cookies/" data-track="content-footer-cookies">Cookies</a>
+      <span>&copy; {{ year }} {{ brand_name }}</span>
+    </nav>
+  </div>
+</footer>
+{% endblock %}

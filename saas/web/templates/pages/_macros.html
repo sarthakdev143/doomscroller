@@ -1,0 +1,136 @@
+{#
+  The content pages' parts (templates/pages/_layout.html). Every section is tracked and every link and question
+  carries data-track; the questions are <details>, so they open with no script, and saas/web/seo.py reads them, word
+  for word, into the page's FAQPage.
+#}
+
+{% macro section_head(label, title, id) -%}
+<p class="ct-label">{{ label }}</p>
+<h2 class="ct-h2" id="{{ id }}">{{ title }}</h2>
+{%- endmacro %}
+
+{% macro faq(items, hi=false) -%}
+<section class="ct-sec ct-faq" id="faq" data-track-section="faq" aria-labelledby="ct-faq-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("सवाल" if hi else "Questions", "आपके सवाल, सीधे जवाब।" if hi else "Questions, answered.", "ct-faq-title") }}
+    <div class="ct-faq__list">
+      {%- for q, a in items %}
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-{{ loop.index }}"><span class="ct-faq__dot" aria-hidden="true"></span><span>{{ q }}</span></summary>
+        <div class="ct-faq__a"><p>{{ a }}</p></div>
+      </details>
+      {%- endfor %}
+    </div>
+  </div>
+</section>
+{%- endmacro %}
+
+{% macro join_band(label, href, hi=false) -%}
+<section class="ct-sec ct-join" data-track-section="content-join" aria-labelledby="ct-join-title">
+  <div class="ct-frame ct-join__in">
+    {%- if hi %}
+    <h2 class="ct-join__line" id="ct-join-title">लंबा वीडियो दीजिए। Shorts लीजिए।</h2>
+    <p class="ct-join__free">पहले {{ ours.free_shorts }} Shorts या {{ ours.free_minutes }} मिनट का वीडियो मुफ़्त।</p>
+    {%- else %}
+    <h2 class="ct-join__line" id="ct-join-title">Long video in. Shorts out.</h2>
+    <p class="ct-join__free">Your first {{ ours.free_shorts }} Shorts or {{ ours.free_minutes }} minutes of video are free.</p>
+    {%- endif %}
+    <a class="ct-pill ct-pill--solid" href="{{ href }}" data-track="content-join-cta">{{ label }}</a>
+  </div>
+</section>
+{%- endmacro %}
+
+{# The product's own Shorts (D's, when the export publishes them): a tap plays one, nothing loads before. #}
+{% macro shorts(media, title="Real Shorts, as they come out.", label="Output") -%}
+{%- if media and media.shorts %}
+<section class="ct-sec ct-shorts" data-track-section="output" aria-labelledby="ct-shorts-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head(label, title, "ct-shorts-title") }}
+    <ol class="ct-shorts__row" role="list" data-hscroll>
+      {%- for s in media.shorts %}
+      <li class="ct-short">
+        <video class="ct-short__video" controls playsinline preload="none" poster="{{ s.poster }}" width="540" height="960"
+               src="{{ s.src }}" aria-label="{{ s.title }}, a Short cut from a long video"></video>
+        <p class="ct-short__title">{{ s.title }}</p>
+        <p class="ct-short__meta">1080 &times; 1920 &middot; {{ s.duration }} s</p>
+      </li>
+      {%- endfor %}
+    </ol>
+  </div>
+</section>
+{%- endif %}
+{%- endmacro %}
+
+{% macro steps(items, title, label="How it works", id="ct-steps-title", track="steps") -%}
+<section class="ct-sec" data-track-section="{{ track }}" aria-labelledby="{{ id }}">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head(label, title, id) }}
+    <ol class="ct-steps" role="list">
+      {%- for head, text in items %}
+      <li class="ct-step"><span class="ct-step__n" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
+        <div><h3 class="ct-step__head">{{ head }}</h3><p>{{ text }}</p></div></li>
+      {%- endfor %}
+    </ol>
+  </div>
+</section>
+{%- endmacro %}
+
+{# A plain two-column fact table: what each thing is, and what it is here. #}
+{% macro facts(rows, title, label, id, track, head=("", "")) -%}
+<section class="ct-sec" data-track-section="{{ track }}" aria-labelledby="{{ id }}">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head(label, title, id) }}
+    <div class="ct-table-wrap">
+      <table class="ct-table">
+        {%- if head[0] %}
+        <thead><tr><th scope="col">{{ head[0] }}</th><th scope="col">{{ head[1] }}</th></tr></thead>
+        {%- endif %}
+        <tbody>
+          {%- for k, v in rows %}
+          <tr><th scope="row">{{ k }}</th><td>{{ v }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{%- endmacro %}
+
+{# What a video costs, from the home page's own quote (redesign.d_quote): the catalog's cheapest minute and billing's
+   charge rule. #}
+{% macro costs(title="What a video costs.", label="Price", track="cost", noun="video") -%}
+<section class="ct-sec" data-track-section="{{ track }}" aria-labelledby="ct-cost-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head(label, title, "ct-cost-title") }}
+    <p class="ct-p">A job costs the {{ noun }}'s length in minutes, or {{ ours.multiplier }} times the length of the Shorts you take from it, whichever is more. One minute of credit is {{ ours.per_minute }} on the {{ ours.best_pack }} pack and {{ ours.lo }} on the {{ ours.best_plan }} plan.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--num">
+        <thead><tr><th scope="col">A {{ noun }} of</th><th scope="col">Costs, at {{ ours.per_minute }} a minute</th></tr></thead>
+        <tbody>
+          {%- for q in ours.examples %}
+          <tr><th scope="row">{{ q.minutes }} minutes</th><td>{{ q.amount }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ct-note">Packs start at {{ ours.pack_from }} for {{ ours.pack_from_minutes }} minutes and never expire. <a href="{{ site_url }}/pricing/" data-track="{{ track }}-pricing">Every price</a></p>
+  </div>
+</section>
+{%- endmacro %}
+
+{% macro links(items, title, label, id, track) -%}
+<section class="ct-sec ct-more" data-track-section="{{ track }}" aria-labelledby="{{ id }}">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head(label, title, id) }}
+    <ul class="ct-more__list" role="list">
+      {%- for href, text, sub, t in items %}
+      <li><a class="ct-more__link" href="{{ site_url }}{{ href }}" data-track="{{ t }}"><span class="ct-more__name">{{ text }}</span>{% if sub %} <span class="ct-more__sub">{{ sub }}</span>{% endif %}</a></li>
+      {%- endfor %}
+    </ul>
+  </div>
+</section>
+{%- endmacro %}
+
+{% macro code(text, label="") -%}
+<figure class="ct-code">{% if label %}<figcaption class="ct-code__label">{{ label }}</figcaption>{% endif %}<pre><code>{{ text }}</code></pre></figure>
+{%- endmacro %}

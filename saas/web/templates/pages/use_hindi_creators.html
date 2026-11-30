@@ -1,0 +1,77 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, costs, links with context %}
+{#
+  Hindi creators, in English (the Hindi page is /hi/). What Hindi clips get is content.hindi_copy, read from the
+  clipper; the other tools' Hindi facts are the competitive analysis's, marked data-src with the memo's tag.
+#}
+{% set o = ours %}
+{% set content_title = "Hindi video to Shorts: AI Shorts for Hindi creators" %}
+{% set content_description = "Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari, billed in rupees." %}
+{% set content_kicker = "Use case" %}
+{% set content_track = "use-hindi" %}
+{% set content_still = 3 %}
+{% set faq_items = [
+  ("Can AI make Shorts from Hindi videos?",
+   "Yes. " ~ brand_name ~ " " ~ o.hindi_line ~ "."),
+  ("Does it caption Hindi word by word?",
+   ("Yes, in Devanagari, as it does English." if o.hindi.word else "Not yet. Hindi Shorts get their hook and summary lines on screen in Devanagari; word-by-word captions are English only for now.")),
+  ("How long is a Hindi Short?",
+   "15 to 30 seconds. Each one starts and ends on a whole sentence."),
+  ("Can I pay in rupees?",
+   "Yes. Every price is in rupees: " ~ o.per_minute ~ " a minute on a pack, from " ~ o.pack_from ~ " for " ~ o.pack_from_minutes ~ " minutes that never expire, or " ~ o.lo ~ " a minute on a plan."),
+  ("Where should Shorts from India go?",
+   "YouTube Shorts and Instagram Reels. Every Short comes with its title, description and hashtags for both, and three suggested times to post on each."),
+  ("Is there a page in Hindi?",
+   "Yes, the same story in Hindi is at /hi/."),
+] %}
+
+{% block h1 %}Shorts from Hindi videos.{% endblock %}
+{% block answer %}{{ brand_name }} cuts Hindi videos into vertical Shorts: it {{ o.hindi_line }}. It works in India, in the browser, for {{ o.per_minute }} a minute of video, billed in rupees, and your first {{ o.free_shorts }} Shorts are free.{% endblock %}
+{% block hero_more %}<a class="ct-pill" href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="hindi-to-hi">हिंदी में पढ़ें</a>{% endblock %}
+
+{% block body %}
+{{ facts([
+  ("Moments", "Picked from the Hindi speech itself"),
+  ("On screen", o.hindi.row),
+  ("Length", "15 to 30 seconds, on whole sentences"),
+  ("Sound", "Effects on the moments that land, and a reaction meme where the edit marks one"),
+  ("Words to post", "A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok"),
+  ("Billing", "Rupees; packs never expire"),
+], "What a Hindi Short gets.", "Hindi", "ct-hindi-what-title", "hindi-what") }}
+
+<section class="ct-sec" data-track-section="hindi-elsewhere" aria-labelledby="ct-hindi-else-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Elsewhere", "Hindi in the other tools.", "ct-hindi-else-title") }}
+    <div class="ct-table-wrap">
+      <table class="ct-table">
+        <thead><tr><th scope="col">Tool</th><th scope="col">Hindi</th><th scope="col" class="ct-src-col">Source</th></tr></thead>
+        <tbody>
+          <tr class="ct-us-row"><th scope="row">{{ brand_name }}</th><td>{{ o.hindi.row }}</td><td class="ct-src-col"></td></tr>
+          <tr><th scope="row"><a href="{{ site_url }}/alternatives/opus-clip/" data-track="hindi-row-opus">Opus Clip</a></th><td><span class="ct-their" data-src="OP9">Not supported: &ldquo;OpusClip does not support Hindi at this time&rdquo;</span></td><td class="ct-src-col"><a class="ct-src" href="https://help.opus.pro/docs/article/does-opusclip-support-hindi" rel="nofollow" data-track="hindi-src-op9">opus.pro</a></td></tr>
+          <tr><th scope="row"><a href="{{ site_url }}/alternatives/submagic/" data-track="hindi-row-submagic">Submagic</a></th><td><span class="ct-their" data-src="SM8">Captions in Devanagari, with no Hinglish option</span></td><td class="ct-src-col"><a class="ct-src" href="https://www.submagic.co/hi/vs/submagic-vs-captions-ai" rel="nofollow" data-track="hindi-src-sm8">submagic.co</a></td></tr>
+          <tr><th scope="row"><a href="{{ site_url }}/alternatives/capcut/" data-track="hindi-row-capcut">CapCut</a></th><td><span class="ct-their" data-src="CC6">Blocked in India since 2020</span></td><td class="ct-src-col"><a class="ct-src" href="https://fluxnote.io/guides/capcut-alternative-india" rel="nofollow" data-track="hindi-src-cc6">fluxnote.io</a></td></tr>
+          <tr><th scope="row">YouTube Studio</th><td><span class="ct-their" data-src="YT1">Suggests Shorts from videos already on your channel, Hindi among its languages; posts only to YouTube</span></td><td class="ct-src-col"><a class="ct-src" href="https://support.google.com/youtube/answer/15824265" rel="nofollow" data-track="hindi-src-yt1">support.google.com</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="ct-note">As each source showed it on {{ o.memo_date }}.</p>
+  </div>
+</section>
+
+{{ shorts(content_media, "Real Shorts, cut from a long video.") }}
+
+{{ steps([
+  ("Send the video", "A link from " ~ o.sources_text ~ ", or a file up to " ~ o.upload ~ ". Set the language to Hindi, or leave it on auto."),
+  ("Get the Shorts", "Moments picked from the Hindi speech, each on whole sentences, with its hook and lines in Devanagari."),
+  ("Post them", "On YouTube Shorts and Instagram Reels, with the words and three suggested times for each."),
+], "A Hindi video in, Shorts out.") }}
+
+{{ costs() }}
+
+{{ links([
+  ("/hi/", "हिंदी में", "The same, in Hindi", "hindi-more-hi"),
+  ("/alternatives/capcut/", "CapCut alternative", "CapCut is blocked in India", "hindi-more-capcut"),
+  ("/alternatives/opus-clip/", "Opus Clip alternative", "Opus Clip has no Hindi", "hindi-more-opus"),
+  ("/youtube-shorts-maker/", "YouTube Shorts maker", "Made to YouTube's format", "hindi-more-yt"),
+], "Keep reading.", "More", "ct-hindi-more-title", "hindi-more") }}
+{% endblock %}

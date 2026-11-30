@@ -779,6 +779,12 @@ caller's active meter). Whether a plan may clear `watermark_text` is the core's 
 `/app/developers` (API keys, MCP connect). Pages call the JSON endpoints above with `fetch`, sending
 `X-CSRF-Token` read from the `csrf` cookie. Design tokens live in `saas/web/static/css/tokens.css`;
 the admin panel imports them.
+- **Content pages** (`saas/web/content.py`, templates in `saas/web/templates/pages/`, `content-d.css`): `/alternatives/
+  {opus-clip,vizard,klap,submagic,quso,2short,capcut}/`, `/long-video-to-shorts/`, `/youtube-shorts-maker/`, `/hi/`,
+  `/use-cases/{podcasts,gaming,education,hindi-creators}/`, `/docs/api/`, `/docs/mcp/`. Our prices come from the
+  seed catalog, competitor figures only from `docs/saas/competitive-analysis-2026-11.md` with its source tags, Hindi
+  captions from what `app/clipper/standalone.py` does; `tests/saas/test_web_content.py` holds all three. A new page
+  goes in `content.PAGES` and `site_pages.json`; the export, the sitemap, `llms.txt` and the footers pick it up.
 
 ## Pricing (owner-approved, in rupees)
 

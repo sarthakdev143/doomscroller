@@ -1,0 +1,93 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, steps, code, links with context %}
+{#
+  The remote MCP server (/mcp), from docs/saas/MCP.md. The tools are content.MCP_TOOLS, checked against
+  saas/mcp/server.py; posting tools are listed only while a platform's posting flag is on, so none are here. The URL
+  is routes.api_links: the app's own, never this site's.
+#}
+{% set o = ours %}
+{% set ref = docs %}
+{% set url = o.mcp_url %}
+{% set name = brand_name|lower|replace(" ", "-") %}
+{% set content_title = "MCP server: make Shorts from Claude, Cursor and VS Code" %}
+{% set content_description = "Connect Claude, Cursor, VS Code or another AI assistant to a remote MCP server that estimates, cuts and returns Shorts from a video link. On every paid plan." %}
+{% set content_kicker = "Developers" %}
+{% set content_track = "docs-mcp" %}
+{% set content_still = none %}
+{% set faq_items = [
+  ("Which AI assistants work with it?",
+   "Any that speaks MCP over streamable HTTP and can send a header: Claude Code, Claude Desktop, Cursor and VS Code among them. ChatGPT's connectors sign in with OAuth rather than a key, so connect it through a bridge that adds the header, or use the REST API from a GPT Action."),
+  ("Which plans include it?",
+   "Every paid plan: " ~ ref.plans|join(", ") ~ ". The key is the same one the REST API uses."),
+  ("What does it cost to use?",
+   "The same credits as the app. estimate_video is free and says what a job will cost before it starts; ask your assistant to confirm that with you first."),
+  ("How long does a job take?",
+   "About 20 to 30 minutes for a typical video and three Shorts, longer with more Shorts or a queue ahead. The assistant checks get_job every 30 to 60 seconds."),
+  ("Does the assistant post the Shorts for me?",
+   "It hands you the download links and each Short's words for YouTube Shorts, Reels and TikTok, with suggested times; you post them."),
+] %}
+
+{% block h1 %}The {{ brand_name }} MCP server.{% endblock %}
+{% block answer %}{{ brand_name }} runs a remote MCP server at {{ url }}, so Claude, Cursor, VS Code and other AI assistants can check what a video will cost, cut it into Shorts and hand back the download links. It speaks the streamable HTTP transport, signs in with the same API key as the REST API, and comes with every paid plan.{% endblock %}
+{% block hero_more %}<a class="ct-pill" href="{{ site_url }}/docs/api/" data-track="mcp-to-api">REST API</a>{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("Get a key", "In Settings, Developers, on any paid plan. Copy the dsk_live_ value: it is shown once."),
+  ("Add the server", "Point your assistant at " ~ url ~ " with the header Authorization: Bearer and your key. The snippets below do it."),
+  ("Ask", "“Check what it costs to clip this video, then make three Shorts and give me the links when they are done.”"),
+], "Connected in three steps.", "Set up", "ct-mcp-setup-title", "mcp-setup") }}
+
+<section class="ct-sec" data-track-section="mcp-tools" aria-labelledby="ct-mcp-tools-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Tools", "What the assistant can do.", "ct-mcp-tools-title") }}
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api">
+        <thead><tr><th scope="col">Tool</th><th scope="col">Does</th><th scope="col">Scope</th></tr></thead>
+        <tbody>{% for tool, args, what, scope in ref.tools %}<tr><th scope="row"><code>{{ tool }}({{ args }})</code></th><td>{{ what }}</td><td><code>{{ scope }}</code></td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    <p class="ct-note">Every call counts toward the key's {{ o.rate_per_minute }} requests a minute, shared with the REST API. Errors come back as tool errors with a JSON body naming them.</p>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="mcp-clients" aria-labelledby="ct-mcp-clients-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Clients", "Add it to your assistant.", "ct-mcp-clients-title") }}
+    <div class="ct-clients">
+      <div class="ct-client">
+        <h3 class="ct-h3">Claude Code</h3>
+        {{ code('claude mcp add --transport http ' ~ name ~ ' ' ~ url ~ ' \\\n  --header "Authorization: Bearer dsk_live_YOUR_KEY"', "Terminal") }}
+        <p class="ct-p">Check it with <code>claude mcp list</code>, or <code>/mcp</code> inside a session.</p>
+      </div>
+      <div class="ct-client">
+        <h3 class="ct-h3">Claude Desktop</h3>
+        <p class="ct-p">Settings, Connectors, Add custom connector, with the URL {{ url }}. If your build cannot send a header to a custom connector, use the <code>mcp-remote</code> bridge (needs Node.js):</p>
+        {{ code('{\n  "mcpServers": {\n    "' ~ name ~ '": {\n      "command": "npx",\n      "args": ["-y", "mcp-remote", "' ~ url ~ '",\n               "--header", "Authorization:Bearer ${API_KEY}"],\n      "env": { "API_KEY": "dsk_live_YOUR_KEY" }\n    }\n  }\n}', "claude_desktop_config.json") }}
+      </div>
+      <div class="ct-client">
+        <h3 class="ct-h3">Cursor</h3>
+        {{ code('{\n  "mcpServers": {\n    "' ~ name ~ '": {\n      "url": "' ~ url ~ '",\n      "headers": { "Authorization": "Bearer dsk_live_YOUR_KEY" }\n    }\n  }\n}', "~/.cursor/mcp.json") }}
+      </div>
+      <div class="ct-client">
+        <h3 class="ct-h3">VS Code</h3>
+        {{ code('{\n  "inputs": [{ "type": "promptString", "id": "api-key", "description": "API key", "password": true }],\n  "servers": {\n    "' ~ name ~ '": {\n      "type": "http",\n      "url": "' ~ url ~ '",\n      "headers": { "Authorization": "Bearer ${input:api-key}" }\n    }\n  }\n}', ".vscode/mcp.json") }}
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="mcp-test" aria-labelledby="ct-mcp-test-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Testing", "Try it by hand.", "ct-mcp-test-title") }}
+    {{ code('curl -s ' ~ url ~ ' \\\n  -H "Authorization: Bearer dsk_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -H "Accept: application/json, text/event-stream" \\\n  -H "mcp-protocol-version: 2025-06-18" \\\n  -d \'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_balance","arguments":{}}}\'', "Terminal") }}
+    <p class="ct-p">Or open the MCP Inspector with <code>npx @modelcontextprotocol/inspector</code>, choose Streamable HTTP, and give it the URL and the header.</p>
+  </div>
+</section>
+
+{{ links([
+  ("/docs/api/", "The REST API", "The same jobs over HTTP", "mcp-more-api"),
+  ("/long-video-to-shorts/", "Long video to Shorts", "What a job does", "mcp-more-guide"),
+  ("/pricing/", "Pricing", "Packs and plans", "mcp-more-pricing"),
+], "Keep reading.", "More", "ct-mcp-more-title", "mcp-more") }}
+{% endblock %}

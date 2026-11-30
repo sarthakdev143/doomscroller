@@ -170,7 +170,10 @@ def test_parent_path_imports_are_versioned(tmp_path, monkeypatch):
 
 
 def test_pages_have_no_request_time_dependencies(site):
-    _exporter_module, out = site
+    exporter, out = site
+    # The content pages compare prices: theirs from the competitive analysis and ours from the seed catalog, each
+    # figure checked against its source in tests/saas/test_web_content.py. Every other page shows none here.
+    content = {out / f"{path.strip('/')}/index.html" for path in exporter.site_content.PAGES}
     for page in out.rglob("*.html"):
         html = page.read_text(encoding="utf-8")
         assert "/ts/t.js" not in html, page
@@ -178,7 +181,8 @@ def test_pages_have_no_request_time_dependencies(site):
         assert "{{" not in html and "{%" not in html, page
         assert "doomscroller" not in html.lower(), f"hardcoded brand in {page}"
         text = " ".join(" ".join(_parse(html).text).split())
-        assert not re.search(r"[$€£₹]\s?\d", text), f"a price on {page}"
+        if page not in content:
+            assert not re.search(r"[$€£₹]\s?\d", text), f"a price on {page}"
     landing = (out / "index.html").read_text(encoding="utf-8")
     assert "Prices are announced at launch." in landing
     assert '<link rel="canonical" href="https://zebracut.pages.dev/">' in landing

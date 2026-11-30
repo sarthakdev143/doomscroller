@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="en"{% block html_attrs %}{% endblock %}>
+<html lang="{{ page_lang|default('en') }}"{% block html_attrs %}{% endblock %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ brand_name }}{% endblock %}</title>
   <meta name="description" content="{% block description %}Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.{% endblock %}">
   <link rel="canonical" href="{{ canonical }}">
+  {%- for lang, href in hreflang|default([]) %}
+  <link rel="alternate" hreflang="{{ lang }}" href="{{ href }}">
+  {%- endfor %}
   {% block robots %}{% endblock %}
   <meta name="theme-color" content="{% block theme_color %}#f4f4f0{% endblock %}">
 

@@ -1,0 +1,79 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, links with context %}
+{#
+  The site in Hindi: the home page's pitch for Hindi speakers (<html lang="hi">; hreflang pairs it with /, which is
+  also x-default). Every value is ours() like the English pages; what Hindi clips get comes from the clipper
+  (content.hindi_copy), so this page never promises captions the clipper does not make.
+#}
+{% set o = ours %}
+{% set content_title = "लंबे वीडियो से YouTube Shorts बनाइए, AI से" %}
+{% set content_description = "लंबे वीडियो का लिंक या फ़ाइल भेजिए: " ~ brand_name ~ " सबसे अच्छे पल चुनकर, पूरे वाक्य पर काटकर 9:16 Shorts बनाता है, टाइटल, डिस्क्रिप्शन और हैशटैग के साथ।" %}
+{% set content_kicker = "हिंदी में" %}
+{% set content_track = "hindi" %}
+{% set content_still = 2 %}
+{% set faq_items = [
+  ("क्या AI हिंदी वीडियो से Shorts बना सकता है?",
+   "हाँ। " ~ brand_name ~ " हिंदी बोली सुनकर ही पोस्ट करने लायक पल चुनता है और हर Short पूरे वाक्य पर काटता है। " ~ o.hindi.hi_line),
+  ("एक वीडियो का कितना ख़र्च आता है?",
+   "एक जॉब का ख़र्च वीडियो की लंबाई जितने मिनट होता है, या लिए गए Shorts की कुल लंबाई का " ~ o.multiplier ~ " गुना, जो भी ज़्यादा हो। एक मिनट " ~ o.per_minute ~ " का पड़ता है, यानी 30 मिनट का वीडियो " ~ o.examples[1].amount ~ " का।"),
+  ("क्या इसे मुफ़्त में आज़मा सकते हैं?",
+   "हाँ। पहले " ~ o.free_shorts ~ " Shorts या " ~ o.free_minutes ~ " मिनट का वीडियो मुफ़्त है, वॉटरमार्क के साथ।"),
+  ("कौन-से लिंक चलते हैं?",
+   o.sources_text_hi ~ " के लिंक, या " ~ o.upload ~ " तक की वीडियो फ़ाइल।"),
+  ("क्या यह मेरे चैनल पर ख़ुद पोस्ट करता है?",
+   "हर Short आप ख़ुद पोस्ट करते हैं, पर सब कुछ तैयार मिलता है: टाइटल, डिस्क्रिप्शन, हैशटैग, थंबनेल और पोस्ट करने के तीन सुझाए गए समय।"),
+  ("क्या यह फ़ोन पर चलता है?",
+   "हाँ, फ़ोन के ब्राउज़र में। कोई ऐप इंस्टॉल नहीं करना पड़ता।"),
+  ("कितना लंबा वीडियो चल सकता है?",
+   "मुफ़्त में " ~ o.free_source ~ " मिनट तक। प्लान पर " ~ (o.plans|map(attribute="name")|join(", ")) ~ " में क्रमशः " ~ (o.plans|map(attribute="max_source_minutes")|join(", ")) ~ " मिनट तक।"),
+] %}
+
+{% block h1 %}लंबे वीडियो से YouTube Shorts बनाइए।{% endblock %}
+{% block answer %}{{ brand_name }} आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: {{ o.hindi.hi_line }} कीमत {{ o.per_minute }} प्रति मिनट, और पहले {{ o.free_shorts }} Shorts मुफ़्त।{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("वीडियो भेजिए", o.sources_text_hi ~ " से लिंक, या " ~ o.upload ~ " तक की फ़ाइल। शुरू करने से पहले ही कीमत दिख जाती है।"),
+  ("सही पल चुने जाते हैं", "AI पूरी बातचीत पढ़कर वो हिस्से चुनता है जो अपने-आप में पूरे हों, और हर Short पूरे वाक्य पर शुरू और ख़त्म होता है।"),
+  ("Short तैयार होता है", "9:16, 1080 × 1920; शुरुआत में हुक की लाइन, असरदार पलों पर साउंड इफ़ेक्ट, और फ़्रेम बोलने वाले पर।"),
+  ("पोस्ट कीजिए", "हर Short के साथ YouTube Shorts, Instagram Reels और TikTok के लिए टाइटल, डिस्क्रिप्शन, हैशटैग, थंबनेल और पोस्ट करने के तीन सुझाए गए समय।"),
+], "एक लिंक से Shorts तक।", "कैसे काम करता है") }}
+
+{{ facts([
+  ("पल", "हिंदी बोली से ही चुने जाते हैं"),
+  ("स्क्रीन पर", o.hindi.hi_line),
+  ("कैप्शन", o.hindi.hi_captions),
+  ("लंबाई", "हिंदी Short 15 से 30 सेकंड का"),
+  ("साउंड", "असरदार पलों पर इफ़ेक्ट और रिएक्शन मीम"),
+  ("कीमत", "रुपये में; पैक कभी एक्सपायर नहीं होते"),
+], "हिंदी वीडियो पर क्या मिलता है।", "हिंदी", "ct-hi-what-title", "hindi-what") }}
+
+<section class="ct-sec" data-track-section="hindi-price" aria-labelledby="ct-hi-price-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("कीमत", o.per_minute ~ " प्रति मिनट।", "ct-hi-price-title") }}
+    <p class="ct-p">जितने मिनट का वीडियो, उतने मिनट का क्रेडिट। पैक एक बार ख़रीदिए, कभी एक्सपायर नहीं होगा; या हर महीने का प्लान लीजिए।</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--num">
+        <thead><tr><th scope="col">क्या</th><th scope="col">कीमत</th><th scope="col">मिनट</th><th scope="col">प्रति मिनट</th></tr></thead>
+        <tbody>
+          {%- for p in o.packs %}
+          <tr><th scope="row">पैक</th><td>{{ p.price }}, एक बार</td><td>{{ p.minutes }}</td><td>{{ p.per_minute }}</td></tr>
+          {%- endfor %}
+          {%- for p in o.plans %}
+          <tr><th scope="row">{{ p.name }} प्लान</th><td>{{ p.price }} महीना</td><td>{{ p.minutes }} हर महीने</td><td>{{ p.per_minute }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+{{ shorts(content_media, "असली Shorts, जैसे बनकर आते हैं।", "नमूने") }}
+
+{{ links([
+  ("/use-cases/hindi-creators/", "Hindi creators (English)", "हिंदी वीडियो पर पूरी जानकारी", "hi-to-hindi-creators"),
+  ("/alternatives/capcut/", "CapCut alternative", "भारत में CapCut बंद है", "hi-to-capcut"),
+  ("/alternatives/opus-clip/", "Opus Clip alternative", "कीमत और हिंदी की तुलना", "hi-to-opus"),
+  ("/", "English", "पूरी साइट अंग्रेज़ी में", "hi-to-home"),
+], "और पढ़िए।", "आगे", "ct-hi-more-title", "hindi-more") }}
+{% endblock %}
