@@ -17,7 +17,6 @@
     "max_source_minutes": 10,
     "concurrency": 1,
     "daily_jobs": 5,
-    "max_clips": 5,
     "max_upload_mb": 500,
     "free_grant_minutes": 10,
     "free_grant_shorts": 10
@@ -40,7 +39,6 @@
     "max_source_minutes": 90,
     "concurrency": 1,
     "daily_jobs": 20,
-    "max_clips": 10,
     "max_upload_mb": 2048
    },
    "published": true
@@ -61,7 +59,6 @@
     "max_source_minutes": 180,
     "concurrency": 2,
     "daily_jobs": 50,
-    "max_clips": 15,
     "max_upload_mb": 2048
    },
    "published": true
@@ -82,7 +79,6 @@
     "max_source_minutes": 240,
     "concurrency": 4,
     "daily_jobs": 200,
-    "max_clips": 20,
     "max_upload_mb": 2048
    },
    "published": true

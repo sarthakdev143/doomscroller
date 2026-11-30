@@ -36,6 +36,41 @@ def fetch(target: Path) -> None:
         raise SystemExit(f"checksum mismatch for {SOURCE_URL}")
 
 
+def text_layout_samples(source: Path, out: Path) -> list[str]:
+    """The same footage with word captions, a hook and a number graphic laid out on every canvas and layout, so the
+    text bands can be judged by eye. The words are a fixed sample line, timed evenly: no transcription is run."""
+    from app.clipper import timeline
+    from app.clipper.edit import STAT, Beat, EditPlan
+    from app.clipper.media import probe
+    from app.clipper.moments import Moment
+    from app.clipper.render import render_moment
+    from app.clipper.signals import analyse
+    from app.clipper.transcribe import Word
+    from app.config import settings
+
+    out.mkdir(parents=True, exist_ok=True)
+    info = probe(str(source))
+    signals = analyse(str(source), info)
+    line = "This is where the captions sit on every format, and the hook above them. "
+    words = [Word(w, 20.0 + i * 0.42, 20.0 + i * 0.42 + 0.36, 0.99) for i, w in enumerate((line * 3).split())]
+    made = []
+    before = (settings.clip_aspect, settings.clip_layout)
+    try:
+        for layout in ("framed", "fill"):
+            for aspect in ASPECTS:
+                settings.clip_aspect, settings.clip_layout = aspect, layout
+                edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(len(words))), 0.12),
+                                speed=1.0, beats=[Beat(words[12].start, "40%", STAT, "FASTER")])
+                target = out / f"text_{layout}_{aspect.replace(':', 'x')}.mp4"
+                render_moment(str(source), info, signals, Moment(20.0, words[-1].end + 0.3, kind="speech",
+                                                                 hook="Every format, one edit"),
+                              words, str(target), edit=edit, watermark="sample")
+                made.append(target.relative_to(out.parent).as_posix())
+    finally:
+        settings.clip_aspect, settings.clip_layout = before
+    return made
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="samples")
@@ -62,6 +97,7 @@ def main() -> int:
                                     for r in c["renditions"]}}}
                       for c in result["clips"]],
         })
+    summary["text_layout"] = text_layout_samples(source, out / "text")
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
     return 0

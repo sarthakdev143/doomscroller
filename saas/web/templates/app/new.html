@@ -90,13 +90,29 @@
           <figcaption class="preview__label" data-preview-label>Framed · word captions · memes</figcaption>
         </figure>
         <div class="options">
-          <div class="field">
-            <label class="label" for="opt-clips">How many clips</label>
-            <div class="range-row">
-              <input class="range" id="opt-clips" name="clips" type="range" min="1" max="20" step="1" value="3" data-track="new-opt-clips">
-              <output for="opt-clips" data-out="clips">3</output>
+          <div class="field span-2">
+            <div class="label-row"><label class="label" for="opt-prompt">What should the clips be about?</label><span class="optional">Optional</span></div>
+            <input class="input" id="opt-prompt" name="prompt" type="text" maxlength="200" autocomplete="off" spellcheck="true" placeholder="The part about pricing" data-track="new-opt-prompt">
+            <div class="prompt-ideas" data-prompt-ideas>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">The part about pricing</button>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Funny moments</button>
+              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Every time they mention Tesla</button>
             </div>
-            <p class="hint" data-clips-cap></p>
+            <p class="hint">Only moments that match come back. Leave it empty for our best picks.</p>
+          </div>
+          <div class="field">
+            {# No cap on Shorts per job: a number, or as many as the video holds (sent as clips: "auto"). #}
+            <span class="label" id="opt-count-label">How many Shorts</span>
+            <div class="seg" role="radiogroup" aria-labelledby="opt-count-label">
+              <label data-track="new-opt-count-number"><input type="radio" name="clips_mode" value="number" checked><span>A number</span></label>
+              <label data-track="new-opt-count-auto"><input type="radio" name="clips_mode" value="auto"><span>As many as possible</span></label>
+            </div>
+            <div class="count" data-count>
+              <button class="count__step" type="button" data-count-step="-1" aria-label="One fewer" data-track="new-opt-clips-less">&minus;</button>
+              <input class="count__input" id="opt-clips" name="clips" type="number" inputmode="numeric" min="1" step="1" value="3" aria-labelledby="opt-count-label" data-track="new-opt-clips">
+              <button class="count__step" type="button" data-count-step="1" aria-label="One more" data-track="new-opt-clips-more">+</button>
+            </div>
+            <p class="hint" data-clips-hint>As many as you want, up to what the video holds.</p>
           </div>
           <div class="field">
             <label class="label" for="opt-length">Longest a clip may run</label>
@@ -104,6 +120,16 @@
               <input class="range" id="opt-length" name="max_clip_seconds" type="range" min="15" max="90" step="5" value="60" data-track="new-opt-length">
               <output for="opt-length" data-out="max_clip_seconds">60 s</output>
             </div>
+          </div>
+          <div class="field span-2">
+            <span class="label" id="opt-aspect-label">Formats</span>
+            <div class="formats" role="group" aria-labelledby="opt-aspect-label" data-formats-pick>
+              <label class="format" data-track="new-opt-aspect-9x16"><input type="checkbox" name="aspect" value="9:16" checked><span class="format__frame format__frame--9x16" aria-hidden="true"></span><span class="format__name">9:16</span><span class="format__for">Shorts, Reels, TikTok</span></label>
+              <label class="format" data-track="new-opt-aspect-1x1"><input type="checkbox" name="aspect" value="1:1"><span class="format__frame format__frame--1x1" aria-hidden="true"></span><span class="format__name">1:1</span><span class="format__for">Feeds, LinkedIn, X</span></label>
+              <label class="format" data-track="new-opt-aspect-4x5"><input type="checkbox" name="aspect" value="4:5"><span class="format__frame format__frame--4x5" aria-hidden="true"></span><span class="format__name">4:5</span><span class="format__for">Instagram feed</span></label>
+              <label class="format" data-track="new-opt-aspect-16x9"><input type="checkbox" name="aspect" value="16:9"><span class="format__frame format__frame--16x9" aria-hidden="true"></span><span class="format__name">16:9</span><span class="format__for">YouTube, X, LinkedIn</span></label>
+            </div>
+            <p class="hint">Each clip is cut once and rendered in every format you pick. The 9:16 cut opens in the editor.</p>
           </div>
           <div class="field">
             <span class="label" id="opt-lang-label">Language</span>
@@ -120,26 +146,6 @@
               <label data-track="new-opt-layout-fill"><input type="radio" name="layout" value="fill"><span>Fill the screen</span></label>
             </div>
             <p class="hint">Framed keeps the whole picture over a dimmed copy of itself. Fill crops to the speaker.</p>
-          </div>
-          <div class="field span-2">
-            <div class="label-row"><label class="label" for="opt-prompt">What should the clips be about?</label><span class="optional">Optional</span></div>
-            <input class="input" id="opt-prompt" name="prompt" type="text" maxlength="200" autocomplete="off" spellcheck="true" placeholder="The part about pricing" data-track="new-opt-prompt">
-            <div class="prompt-ideas" data-prompt-ideas>
-              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">The part about pricing</button>
-              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Funny moments</button>
-              <button class="prompt-ideas__chip" type="button" data-track="new-prompt-idea">Every time they mention Tesla</button>
-            </div>
-            <p class="hint">Only moments that match come back. Leave it empty for our best picks.</p>
-          </div>
-          <div class="field span-2">
-            <span class="label" id="opt-aspect-label">Formats</span>
-            <div class="formats" role="group" aria-labelledby="opt-aspect-label" data-formats-pick>
-              <label class="format" data-track="new-opt-aspect-9x16"><input type="checkbox" name="aspect" value="9:16" checked><span class="format__frame format__frame--9x16" aria-hidden="true"></span><span class="format__name">9:16</span><span class="format__for">Shorts, Reels, TikTok</span></label>
-              <label class="format" data-track="new-opt-aspect-1x1"><input type="checkbox" name="aspect" value="1:1"><span class="format__frame format__frame--1x1" aria-hidden="true"></span><span class="format__name">1:1</span><span class="format__for">Feeds, LinkedIn, X</span></label>
-              <label class="format" data-track="new-opt-aspect-4x5"><input type="checkbox" name="aspect" value="4:5"><span class="format__frame format__frame--4x5" aria-hidden="true"></span><span class="format__name">4:5</span><span class="format__for">Instagram feed</span></label>
-              <label class="format" data-track="new-opt-aspect-16x9"><input type="checkbox" name="aspect" value="16:9"><span class="format__frame format__frame--16x9" aria-hidden="true"></span><span class="format__name">16:9</span><span class="format__for">YouTube, X, LinkedIn</span></label>
-            </div>
-            <p class="hint">Each clip is cut once and rendered in every format you pick. The 9:16 cut opens in the editor.</p>
           </div>
           <div class="span-2">
             <div class="switches">
@@ -171,13 +177,13 @@
       <p class="summary__cost" data-sum-cost>&ndash;</p>
       <dl>
         <div><dt>Video length</dt><dd data-sum-length>&ndash;</dd></div>
-        <div><dt>Clips asked</dt><dd data-sum-clips>3</dd></div>
+        <div><dt>Shorts</dt><dd data-sum-clips>3</dd></div>
         <div><dt>Formats</dt><dd data-sum-formats>9:16</dd></div>
         <div><dt>You have</dt><dd data-sum-balance>&ndash;</dd></div>
       </dl>
       <p class="hint" data-sum-note>Check a link or upload a file to see the cost.</p>
       <p class="notice notice--error" data-sum-short hidden></p>
-      <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 3 clips</span></button>
+      <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 3 Shorts</span></button>
       <p class="error-text" data-submit-error role="alert"></p>
     </aside>
   </form>

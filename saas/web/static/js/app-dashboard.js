@@ -170,7 +170,8 @@ function jobRow(job, track) {
   const meta = live
     ? [STAGE[job.stage] || STAGE[job.status] || "Working", `${pct}%`].join(" · ")
     : [ago(job.created_at), job.source.duration_s ? clock(job.source.duration_s) : null,
-      job.options?.clips ? plural(job.options.clips, "clip", "clips") + " asked" : null].filter(Boolean).join(" · ");
+      job.options?.clips === "auto" ? "as many as it holds"
+        : job.options?.clips ? plural(job.options.clips, "Short", "Shorts") + " asked" : null].filter(Boolean).join(" · ");
   const status = statusBadge(job.status);
   const row = el("a", { class: `job${live ? " job--live" : ""}`, href: `/app/jobs/${encodeURIComponent(job.id)}`, "data-track": track },
     thumb(job),
@@ -221,7 +222,9 @@ async function loadJobs() {
 
 async function loadShelf() {
   try {
-    const { clips } = await api("/api/clips?limit=10");
+    const listed = (await api("/api/clips?limit=10")).clips;
+    // One card per clip: another format of a clip (primary_id) is reached from the clip's job page.
+    const clips = listed.filter((c) => !c.primary_id || !listed.some((p) => p.id === c.primary_id));
     state.clips = clips;
     const shelf = $("[data-shelf]");
     shelf.textContent = "";

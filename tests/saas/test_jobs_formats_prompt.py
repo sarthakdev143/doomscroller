@@ -164,7 +164,15 @@ def test_fewer_matches_than_asked_says_so_in_the_prompts_words(client, core, saa
     assert eng.calls[0]["options"]["prompt"] == "every time they mention Tesla"
     body = client.get(f"/api/jobs/{job['id']}").json()
     assert body["status"] == "done" and len(body["clips"]) == 1
-    assert body["notes"][0] == "Only 1 of the 3 clips you asked for match \u201cevery time they mention Tesla\u201d."
+    assert body["notes"][0] == "Only 1 of the 3 Shorts you asked for match \u201cevery time they mention Tesla\u201d."
+
+
+def test_a_search_for_as_many_as_possible_says_how_many_matched():
+    from saas.jobs.worker import prompt_note
+
+    assert prompt_note(asked="auto", found=2, prompt="pricing") == "2 moments in this video match \u201cpricing\u201d."
+    assert prompt_note(asked="auto", found=1, prompt="pricing") == "1 moment in this video matches \u201cpricing\u201d."
+    assert prompt_note(asked=3, found=3, prompt="pricing") is None
     assert body["clips"][0]["score_parts"]["relevance"] == 88.0
 
 

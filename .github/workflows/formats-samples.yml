@@ -66,6 +66,7 @@ jobs:
             samples/framed/clip_*.jpg
             samples/fill/clip_*.mp4
             samples/fill/clip_*.jpg
+            samples/text/text_*.mp4
             !samples/**/*_source.mp4
           if-no-files-found: warn
           retention-days: 14

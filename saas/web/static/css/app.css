@@ -1351,6 +1351,73 @@ input[type="checkbox"].check__box {
   color: var(--ink);
 }
 
+/* a count: the number in display digits between two hairline steps; dimmed while "as many as possible" is on */
+.count {
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  margin-top: 10px;
+  border: 1px solid var(--field);
+  transition: opacity 220ms var(--ease), border-color 220ms var(--ease);
+}
+
+.count:focus-within {
+  border-color: var(--ink);
+}
+
+.count__step {
+  width: 48px;
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: 400 22px / 1 var(--text);
+  cursor: pointer;
+  transition: color 200ms var(--ease), background 200ms var(--ease);
+}
+
+.count__step:hover {
+  color: var(--ink);
+  background: var(--bg-1);
+}
+
+.count__step:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: -1px;
+}
+
+.count__input {
+  width: 4.2ch;
+  min-width: 64px;
+  border: 0;
+  border-inline: 1px solid var(--hair);
+  background: transparent;
+  color: var(--ink);
+  font: 400 30px / 1 var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.count__input::-webkit-inner-spin-button,
+.count__input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.count__input:focus {
+  outline: none;
+}
+
+.count[data-off="true"] {
+  opacity: 0.35;
+}
+
+.count[data-off="true"] .count__step {
+  cursor: default;
+}
+
 /* a choice of a few: words, the chosen one underlined */
 .seg {
   display: flex;

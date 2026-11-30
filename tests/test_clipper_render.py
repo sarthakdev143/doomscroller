@@ -863,3 +863,48 @@ def test_every_format_renders_at_its_own_size_with_every_overlay(tmp_path, monke
     assert got.has_audio and abs(got.duration - plan.duration) < 0.5
     if layout == "framed" and size == "720x1280" and not target.shorts:
         assert plan.picture_width and plan.picture_width < target.width  # a phone video between side bands
+
+
+@pytest.mark.parametrize("aspect", ["9:16", "1:1", "4:5", "16:9"])
+@pytest.mark.parametrize("size", ["1280x720", "720x1280"])
+def test_every_formats_text_is_drawn_inside_its_safe_margin(tmp_path, monkeypatch, aspect, size):
+    """On a black source the only bright pixels are what the render draws: the hook's yellow box early on, the white
+    captions (and their yellow highlighted word) later. All of it must sit inside the canvas's title-safe margin, the
+    hook in the upper part and the captions in the lower part."""
+    from app.clipper import canvas
+
+    monkeypatch.setattr(settings, "clip_aspect", aspect)
+    monkeypatch.setattr(settings, "clip_layout", "framed")
+    source = tmp_path / "black.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", f"color=c=black:s={size}:r=30:d=20", "-f", "lavfi", "-i", "sine=frequency=300:duration=20",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)],
+                   check=True, capture_output=True)
+    info = probe(str(source))
+    words = [Word(w, 1.0 + i * 0.45, 1.38 + i * 0.45, 0.99)
+             for i, w in enumerate(("why nobody tells you the real price of this, ever. " * 3).split())]
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(len(words))), 0.12), speed=1.0)
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info),
+                         Moment(1.0, 14.0, hook="Nobody tells you this", kind="speech"), words, str(out), edit=edit)
+    target = canvas.get(aspect)
+    w, h, m = target.width, target.height, target.margin
+
+    def frame(at):
+        raw = read_ffmpeg(["-ss", f"{at:.2f}", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                           "-"])
+        return np.frombuffer(raw[:w * h * 3], np.uint8).reshape(h, w, 3).astype(int)
+
+    for at, upper in ((0.9, True), (min(plan.duration - 1.0, 6.0), False)):
+        rgb = frame(at)
+        rgb[:14] = 0  # the progress bar runs along the top edge on every canvas
+        drawn = (rgb.max(axis=2) > 150)
+        rows, cols = np.nonzero(drawn)
+        assert rows.size > 200, f"nothing drawn at {at}s"
+        assert cols.min() >= m // 2 and cols.max() <= w - 1 - m // 2, (at, cols.min(), cols.max())
+        assert rows.min() >= m // 2 and rows.max() <= h - 1 - m // 2, (at, rows.min(), rows.max())
+        if upper:  # the hook, in its yellow box, sits high on the canvas
+            yellow = (rgb[:, :, 0] > 180) & (rgb[:, :, 1] > 160) & (rgb[:, :, 2] < 100)
+            assert np.nonzero(yellow)[0].size and np.median(np.nonzero(yellow)[0]) < h * 0.45
+        else:  # the captions, in the lower part
+            assert np.median(rows) > h * 0.5

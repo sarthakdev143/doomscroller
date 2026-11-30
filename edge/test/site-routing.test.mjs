@@ -28,7 +28,7 @@ const APP_PATHS = ["/app", "/app/", "/app/new", "/app/clips/c1/edit", "/login", 
   "/admin", "/admin/", "/admin/users", "/admin/api/live", "/admin-static/admin.css", "/auth/google/start",
   "/auth/google/callback", "/auth/logout", "/api/me", "/api/jobs", "/api/v1/jobs", "/api/v1/clips/c1", "/api/t",
   "/api/consent", "/api/billing/catalog", "/mcp", "/mcp/", "/files/clips/c1/video", "/webhooks/bmc", "/webhooks/stripe",
-  "/_relay", "/_relay/bmc/events", "/billing/return", "/verify-email", "/forgot", "/reset/tok", "/ts/t.js",
+  "/_relay", "/_relay/bmc/events", "/_render/v1/ping", "/_render/v1/jobs/j1/spec", "/billing/return", "/verify-email", "/forgot", "/reset/tok", "/ts/t.js",
   "/waitlist/confirm/tok", "/%61pp", "//app", "/api/waitlistx"];
 const SITE_PATHS = ["/", "/pricing", "/pricing/", "/privacy/", "/terms/", "/refunds/", "/cookies/", "/waitlist/thanks/",
   "/static/css/base.css", "/static/js/site.js", "/favicon.ico", "/og.png", "/robots.txt", "/sitemap.xml",
@@ -40,7 +40,7 @@ describe("route table", () => {
   test("app paths are recognised, everything else stays on the site", () => {
     for (const p of APP_PATHS) assert.equal(isAppPath(routePath(p)), true, p);
     for (const p of SITE_PATHS) assert.equal(isAppPath(routePath(p)), false, p);
-    for (const p of ["/api/me", "/api/v1/jobs", "/mcp", "/mcp/", "/webhooks/bmc", "/_relay/bmc/events"]) assert.equal(isMachinePath(routePath(p)), true, p);
+    for (const p of ["/api/me", "/api/v1/jobs", "/mcp", "/mcp/", "/webhooks/bmc", "/_relay/bmc/events", "/_render/v1/ping"]) assert.equal(isMachinePath(routePath(p)), true, p);
     for (const p of ["/app", "/login", "/auth/google/start", "/admin", "/files/clips/c1/video"]) assert.equal(isMachinePath(routePath(p)), false, p);
   });
 

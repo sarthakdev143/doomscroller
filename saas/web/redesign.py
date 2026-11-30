@@ -77,23 +77,26 @@ def demo_videos(static_dir: Path, asset) -> list[dict] | None:
 SEED_CATALOG = Path(__file__).resolve().parents[1] / "billing" / "seed_catalog.json"
 D_SHORT_SECONDS = 30  # what scene 6 assumes a Short runs: about half a minute (the showcase cuts run 20-27 s)
 D_MAX_MINUTES = 120   # scene 6's slider runs 1-120 minutes of source video (Creator's per-job limit)
-D_START_MINUTES = 20  # where the live page's slider starts: inside the range where both numbers move
+D_START_MINUTES = 20  # where the live page's slider starts: a typical talk's length
 
 
 def d_quote(minutes: int, price: dict) -> dict:
     """Scene 6's rule (the frozen approved page's static/js/d/scenes.js quote() computes the same; the live page reads
     d_quotes' table): as many Shorts of about short_seconds as the source minutes pay for under billing's charge rule,
-    credits = max(minutes, N x ceil(finished minutes)), at most the largest plan's clips per job; one credit costs
-    per_credit_minor paise.
+    credits = max(minutes, N x ceil(finished minutes)); one credit costs per_credit_minor paise. There is no cap on
+    Shorts per job, so the only other bound is the video itself: Shorts never overlap, so they can't run longer, all
+    together, than the video they come from.
 
     "As many as the minutes pay for" is the largest count whose finished minutes, rounded UP per job as billing rounds
     them, still cost no more than the source: N x ceil(shorts x seconds / 60) <= minutes. (It used to be
     floor(minutes x 60 / (N x seconds)), which skips that rounding: at two minutes in every three it named one Short
     more than the minutes pay for, and priced the video a credit above its minutes, e.g. 20 minutes as 21 credits.)
-    A video under N minutes still gets one Short, at N credits."""
-    n, per, cap = int(price["multiplier"]), int(price["short_seconds"]), int(price["max_clips"])
+    A video under N minutes still gets one Short, at N credits. More Shorts than that cost N credits per extra
+    finished minute (the page says so under the price)."""
+    n, per = int(price["multiplier"]), int(price["short_seconds"])
+    most = max(1, int(minutes) * 60 // per)
     shorts = 1
-    for k in range(1, cap + 1):
+    for k in range(1, most + 1):
         if n <= 0 or n * math.ceil(k * per / 60) <= minutes:
             shorts = k
     credits = max(int(minutes), n * math.ceil(shorts * per / 60))
@@ -104,13 +107,21 @@ def d_quote(minutes: int, price: dict) -> dict:
 def d_quotes(price: dict) -> dict:
     """Scene 6's whole range, minute by minute, as the live page shows it: the page reads this table and does no price
     arithmetic of its own, so what it shows is d_quote, which the tests hold to billing's charge_for. Each row is
-    [minutes, shorts, credits, amount, capped]; capped marks the Shorts count sitting at the most one video gives (the
-    largest plan's clips per job), which the page names so a count that stops rising never reads as a fault."""
+    [minutes, shorts, credits, amount]."""
     rows = []
     for m in range(1, int(price["max_minutes"]) + 1):
         q = d_quote(m, price)
-        rows.append([m, q["shorts"], q["credits"], q["amount"], q["shorts"] >= int(price["max_clips"])])
-    return {"rows": rows, "cap": int(price["max_clips"])}
+        rows.append([m, q["shorts"], q["credits"], q["amount"]])
+    return {"rows": rows}
+
+
+def d_more(price: dict) -> str:
+    """The line under scene 6's price: the count above is the typical case, not a limit."""
+    n = int(price["multiplier"])
+    if n <= 0:
+        return "Or as many as the video holds, at the same price."
+    extra = n * price["per_credit_minor"] / 100
+    return f"Or as many as the video holds: each extra minute of Shorts adds {price['symbol']}{extra:,.2f}."
 
 
 def d_context(static_dir: Path, asset) -> dict:
@@ -129,7 +140,6 @@ def d_context(static_dir: Path, asset) -> dict:
     per_credit = min(pr["amount_minor"] / packs[pr["item_slug"]]["credits"] for pr in cat["prices"]
                      if pr["item_kind"] == "pack" and pr["item_slug"] in packs and pr["currency"] == "INR"
                      and pr["tier"] == "default")
-    plans = [pl for pl in cat["plans"] if pl.get("public") and pl.get("published")]
     free = next(pl for pl in cat["plans"] if pl["slug"] == "free")["features"]
     rules = schedule.RULES["youtube_shorts"]
     shorts = None
@@ -140,7 +150,6 @@ def d_context(static_dir: Path, asset) -> dict:
             shorts.append({**s, "src": asset(f"/static/media/d/{s['file']}"),
                            "poster_src": asset(f"/static/media/d/{s['poster']}")})
     price = {"per_credit_minor": round(per_credit, 4), "multiplier": int(settings.finished_minute_multiplier),
-             "max_clips": max(int(pl["features"]["max_clips"]) for pl in plans),
              "short_seconds": D_SHORT_SECONDS, "max_minutes": D_MAX_MINUTES, "symbol": "₹"}
     return {
         "per_minute": f"₹{per_credit / 100:.2f}",
@@ -148,6 +157,7 @@ def d_context(static_dir: Path, asset) -> dict:
         "example": d_quote(30, price),
         "start": d_quote(D_START_MINUTES, price),
         "quotes": d_quotes(price),
+        "more": d_more(price),
         "free": {"minutes": int(free["free_grant_minutes"]), "shorts": int(free["free_grant_shorts"])},
         "schedule": {"label": rules["label"], "weekday": rules["weekday"], "weekend": rules["weekend"],
                      "model": schedule.MODEL},

@@ -129,15 +129,16 @@ def test_me_reports_the_features_jobs_enforce(signed_in, saas_db):
     from saas.common import utcnow
 
     feats = signed_in.get("/api/me").json()["plan"]["features"]
-    assert feats["max_clips"] == 5 and feats["watermark"] is True
+    assert "max_clips" not in feats and feats["watermark"] is True  # no cap on Shorts per job (2026-11-30)
     signed_in.user.first_paid_at = utcnow()  # bought a pack: still the free plan, no longer the free tier
     saas_db.commit()
     feats = signed_in.get("/api/me").json()["plan"]["features"]
-    assert feats["max_clips"] == 10 and feats["watermark"] is False and feats["max_upload_mb"] == 2048
+    assert "max_clips" not in feats and feats["watermark"] is False and feats["max_upload_mb"] == 2048
 
 
-def test_free_funding_needs_a_free_short_for_every_clip(saas_db, monkeypatch):
-    """estimate's `funding` uses ledger.reserve's rule, so the API and MCP never promise a free job it won't fund."""
+def test_free_funding_follows_the_ledgers_order(saas_db, monkeypatch):
+    """estimate's `funding` uses ledger.reserve's order, so the API and MCP never promise a free job it won't fund:
+    the free tier funds a job it covers whole, or one nothing else can (then `covers` says how many Shorts it pays)."""
     from saas.billing import catalog, ledger
     from saas.jobs import probe, service
     from saas.models.core import User
@@ -151,8 +152,14 @@ def test_free_funding_needs_a_free_short_for_every_clip(saas_db, monkeypatch):
     ledger.grant_free(saas_db, u.id, 10, 2, idempotency_key="t:free")
     saas_db.commit()
     monkeypatch.setattr(probe, "ytdlp_metadata", lambda url: {"title": "T", "duration_s": 120.0, "thumbnail": None})
-    assert service.estimate_url(saas_db, u, "https://x.example/v", clips=2, max_clip_seconds=30)["funding"] == "free"
-    assert service.estimate_url(saas_db, u, "https://x.example/v", clips=3, max_clip_seconds=30)["funding"] == "credits"
+    two = service.estimate_url(saas_db, u, "https://x.example/v", clips=2, max_clip_seconds=30)
+    assert (two["funding"], two["covers"]) == ("free", 2)
+    three = service.estimate_url(saas_db, u, "https://x.example/v", clips=3, max_clip_seconds=30)
+    assert three["ok"] and (three["funding"], three["covers"]) == ("free", 2)  # two free Shorts left: it stops there
+    ledger.grant(saas_db, u.id, 50, kind="admin_adjust", idempotency_key="t:paid")
+    saas_db.commit()
+    three = service.estimate_url(saas_db, u, "https://x.example/v", clips=3, max_clip_seconds=30)
+    assert (three["funding"], three["covers"]) == ("credits", 3)  # paid credits make all of it
 
 
 def test_new_job_defaults_fit_the_free_grant(signed_in):
@@ -183,7 +190,7 @@ def test_a_leftover_visitor_cookie_links_nothing_while_off(client, saas_db):
 
 
 def test_the_estimate_shortfall_names_the_free_tier(saas_db, monkeypatch):
-    """Free minutes cover the job but free Shorts don't: API and MCP callers get create_job's hint up front."""
+    """Free minutes don't cover what the job needs to start: API and MCP callers get create_job's hint up front."""
     from saas.billing import catalog, ledger
     from saas.jobs import probe, service
     from saas.models.core import User
@@ -194,12 +201,12 @@ def test_the_estimate_shortfall_names_the_free_tier(saas_db, monkeypatch):
     saas_db.add(u)
     saas_db.flush()
     ledger.ensure_account(saas_db, u.id)
-    ledger.grant_free(saas_db, u.id, 10, 2, idempotency_key="t:free2")
+    ledger.grant_free(saas_db, u.id, 4, 2, idempotency_key="t:free2")
     saas_db.commit()
-    monkeypatch.setattr(probe, "ytdlp_metadata", lambda url: {"title": "T", "duration_s": 120.0, "thumbnail": None})
+    monkeypatch.setattr(probe, "ytdlp_metadata", lambda url: {"title": "T", "duration_s": 300.0, "thumbnail": None})
     out = service.estimate_url(saas_db, u, "https://x.example/v", clips=3, max_clip_seconds=30)
     assert out["ok"] is False and out["reason"] == "insufficient_credits"
-    assert "free tier has 10 minutes and 2 shorts left" in out["message"]
+    assert "needs 5 credits to start" in out["message"] and "free tier has 4 minutes and 2 Shorts left" in out["message"]
 
 
 def test_the_charge_rule_multiplier_comes_from_settings(signed_in, monkeypatch):

@@ -113,6 +113,12 @@ All commands run from `edge/`. You need Node 20+ and a free Cloudflare account.
 
    Open `https://doomscroller-studio.pages.dev`, join with your own email, then open `/waitlist-admin/`.
 
+> **Current state (2026-11-30): the website dashboard is off and has no password.** `/waitlist-admin/*` answers 404
+> (`WAITLIST_ADMIN_ENABLED = "false"` in `edge/wrangler.toml`), the `ADMIN_PASSWORD` secret is deleted, and the
+> waitlist lives in the app's admin panel (`/admin/waitlist`: Google sign-in + authenticator), which pulls new
+> sign-ups from `GET /api/waitlist/sync` every 5 minutes (`scripts/waitlist_sync_setup.ps1`). Cloudflare Access
+> (this step) is needed only if the dashboard is ever switched back on.
+
 8. **Put Cloudflare Access in front of `/waitlist-admin`** (free Zero Trust, up to 50 users). This is the
    first lock; the Basic password stays as the second.
 

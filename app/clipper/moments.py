@@ -638,6 +638,11 @@ def _complete_payoffs(reply: dict | None, sentences: Sequence[Sentence], words: 
 
 # Asks after the first for clips in what no clip has used yet, each only while there is room and the last one added.
 _TOP_UP_ASKS = 2
+# One ask names at most this many clips (it asks for twice as many, so a reply stays a size a model writes whole). A
+# caller wanting more (as many as a long video holds) gets more rounds over the sentences no clip has used.
+_ASK_BATCH = 20
+# A vision call rates at most this many candidate frame strips.
+_VISUAL_CANDIDATES = 40
 
 
 def _room_left(sentences: Sequence[Sentence], taken: Sequence[Moment], min_sec: float) -> bool:
@@ -664,7 +669,7 @@ def _ask_for_moments(sentences: Sequence[Sentence], words: Sequence[Word], signa
                      outcome: Optional[search.Outcome] = None) -> tuple[Optional[dict], list[Moment]]:
     """One ask: the reply, and the best ``count`` of its clips that repeat nothing in ``used``."""
     reply = ai.ask_json(_speech_prompt(
-        sentences, count + len(used), title, used, sounds,
+        sentences, min(count + len(used), _ASK_BATCH), title, used, sounds,
         min_sec=min_sec, max_sec=max_sec, target_sec=target_sec, language=language,
         prompt=prompt,
     ))
@@ -720,7 +725,7 @@ def pick_speech(words: Sequence[Word], signals: Signals, *, count: int, title: s
                language=language, prompt=prompt, outcome=outcome)
     _, moments = _ask_for_moments(sentences, words, signals, count=count, used=used, sounds=sounds, **ask)
     lo_sec = settings.clip_min_sec if min_sec is None else min_sec
-    for _ in range(_TOP_UP_ASKS):
+    for _ in range(_TOP_UP_ASKS + max(0, math.ceil(count / _ASK_BATCH) - 1)):
         if not moments or len(moments) >= count or not _room_left(sentences, (*used, *moments), lo_sec):
             break
         taken_sounds = {m.sound for m in moments if m.sound}
@@ -780,8 +785,6 @@ def _keyword_speech(sentences: Sequence[Sentence], words: Sequence[Word], signal
     return picked
 
 
-# A search offers the vision model at most this many candidate frame strips.
-_SEARCH_CANDIDATES = 16
 _CREDITS_MIN_SOURCE_SEC = 300
 _CREDITS_MIN_SEC = 60
 _CREDITS_SHARE = 0.15
@@ -896,9 +899,9 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
     if prompt and not ai.can_see():
         log.info("moments: no model can look at frames, so the request cannot be searched for in the footage")
         return []
-    offered = (count + len(used)) * 2
-    offered = min(offered * 2, _SEARCH_CANDIDATES) if prompt else offered
-    candidates = [c for c in rank_windows(signals, offered, used, min_sec=min_sec, max_sec=max_sec)
+    # A search offers twice the windows (what was asked for need not be the busiest footage), within one call's cap.
+    wanted = min((count + len(used)) * (4 if prompt else 2), _VISUAL_CANDIDATES)
+    candidates = [c for c in rank_windows(signals, wanted, used, min_sec=min_sec, max_sec=max_sec)
                   if not any(clashes(c, other) for other in used)]  # snapping to a cut can move an edge into used footage
     if not candidates:
         return []
