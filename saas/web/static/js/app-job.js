@@ -30,6 +30,7 @@ function facts(job) {
   };
   add("Length", job.source.duration_s ? clock(job.source.duration_s) : "");
   add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
+  add("Language", job.language_name);
   if (job.options?.prompt) add("About", `“${job.options.prompt}”`);
   const frames = job.options?.aspect || [];
   if (frames.length > 1 || (frames[0] && frames[0] !== "9:16")) add("Formats", frames.join(" · "));
@@ -204,7 +205,8 @@ function clipCard(clip) {
   node.querySelector("[data-clip-head]").append(
     el("span", { class: "cut__n", text: String(n).padStart(2, "0") }),
     el("span", { text: clock(clip.duration_s) }),
-    el("span", { text: `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }));
+    el("span", { text: `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }),
+    ...(clip.language_name ? [el("span", { text: clip.language_name })] : []));
 
   const form = node.querySelector("[data-clip-form]");
   form.querySelectorAll("[data-for]").forEach((label) => {

@@ -951,7 +951,7 @@ def test_wave13_transcribe_sarvam_cleanup_interrupted_unified_scrub_and_atomic_c
     monkeypatch.setattr(
         transcribe,
         "_request",
-        lambda _p: {
+        lambda _p, language="": {
             "results": {
                 "channels": [
                     {

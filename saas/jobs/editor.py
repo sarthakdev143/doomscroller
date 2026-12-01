@@ -40,6 +40,8 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.clipper import languages
+
 from ..auth import compat
 from ..auth.deps import require_user, require_verified_user
 from ..auth.errors import ApiError, ApiRoute
@@ -375,6 +377,9 @@ def edit_view(db: Session, user: User, clip: Clip) -> dict:
         "hook": (manifest.get("moment") or {}).get("hook", ""),
         "layout": manifest.get("layout"),
         "language": manifest.get("language") or "",
+        "language_name": languages.label(manifest.get("language")),
+        # which caption-look stills show this clip's script (app/clipper/languages.py)
+        "caption_preview": languages.caption_preview(manifest.get("language")),
         "logo": {"available": bool(logo or in_clip), "url": "/api/brand/logo/file" if logo else None,
                  "in_clip": in_clip, "showing": bool(showing)},
         "active_job_id": active.id if active else None,

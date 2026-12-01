@@ -222,6 +222,7 @@ class SaasSettings(BaseSettings):
     # "the operator of <brand_name>", i.e. "the operator of doomscroller", and follows a renamed brand.
     operator_name: str = ""
     operator_country: str = "India"
+    operator_url: str = ""  # where the operator's name links, wherever the site names them (e.g. their LinkedIn)
     legal_effective_date: str = ""  # e.g. "27 November 2026"; empty -> the day the page is rendered or exported
     # The public API's base once the app is open, e.g. https://app.example.com/api/v1. Empty: the app's own pages
     # use public_url + /api/v1, and the static site shows an obvious placeholder host instead of a URL that 404s.

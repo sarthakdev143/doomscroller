@@ -2,7 +2,6 @@
 // In Google-only mode (SAAS_AUTH_GOOGLE_ONLY) the login page has no email/password form and no magic link, only
 // Google's button and the 2FA step, so every hook below is optional.
 import { api, busy, safeNext } from "./api.js";
-import { filmStage } from "./app-film.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -267,7 +266,3 @@ if (resend) {
     });
   });
 }
-
-/* ---- the stage: landing D's film, moving behind the words (app-film.js) ------------------------------------ */
-
-filmStage(document.querySelector("[data-auth-stage]"));

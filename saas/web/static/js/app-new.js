@@ -39,7 +39,8 @@ sampleShorts().then((items) => {
   if (pick && !ownPicture) look.set({ src: pick.poster, sample: true });
 });
 
-/** The caption-style picker follows the language: its samples are drawn in Devanagari for Hindi. */
+/** The caption-style picker follows the language: its samples are drawn in Devanagari for a language written in it
+ *  (each option's data-preview, from app/clipper/languages.py). */
 function syncCaptionStyles(lang) {
   form.querySelectorAll("[data-capstyle-img]").forEach((img) => {
     const want = `/static/media/caption-styles/${img.dataset.capstyleImg}-${lang}-still.webp`;
@@ -53,7 +54,7 @@ function syncCaptionStyles(lang) {
 
 function syncPreview() {
   const f = form.elements;
-  const lang = f.language.value === "hi" ? "hi" : "en";
+  const lang = f.language.selectedOptions?.[0]?.dataset.preview === "hi" ? "hi" : "en";
   const chosen = syncCaptionStyles(lang);
   look.set({ layout: f.layout.value, captions: f.captions.checked, memes: f.memes.checked, clips: clipsValue(),
     logo: state.brand.logo && f.logo.checked ? state.brand.logo.url : "",

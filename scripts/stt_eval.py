@@ -1,23 +1,28 @@
-"""How well each speech-to-text engine we hold a key for writes and times Hindi. Runs on GitHub Actions
-(.github/workflows/hindi-stt-eval.yml), never on the owner's laptop.
+"""How well each speech-to-text engine we hold a key for writes and times one language of app/clipper/languages.py.
+Runs on GitHub Actions by hand (.github/workflows/stt-eval.yml), never on the owner's laptop: it spends the shared
+free quotas.
 
-The audio is real read Hindi with gold transcripts: utterances from Google's FLEURS test set (hi_in, CC BY 4.0,
-https://huggingface.co/datasets/google/fleurs), joined end to end with 1.2s of silence between them. That gives two
-kinds of ground truth without hand-labelling a single word:
+The audio is real read speech with gold transcripts: utterances from Google's FLEURS test set (the language's
+``Language.fleurs`` config, CC BY 4.0, https://huggingface.co/datasets/google/fleurs), joined end to end with 1.2s of
+silence between them. That gives two kinds of ground truth without hand-labelling a single word:
 
 - text: the gold transcript, so character and word error rates (CER, WER) after removing punctuation, and the share of
-  letters in Devanagari (Whisper is known to write Hindi in Urdu script or romanised when left to guess);
+  letters in the language's own script (Whisper is known to write Hindi in Urdu script or romanised when left to guess);
 - time: where each utterance's speech really starts and stops (the first and last speaking frame inside its span, by the
   same activity mask the clipper fits words with), and the inserted silences, where no word may sit.
 
-Engines (each only when its key is in the environment; keys are never printed):
+Engines (each only when its key is in the environment and the language lists it in ``Language.stt``; keys are never
+printed):
 
 - ``sarvam``: the clipper's own path, ``app.clipper.sarvam.transcribe`` (saaras:v4 word timestamps, fitted to speech);
-- ``deepgram-nova-3``: ``model=nova-3&language=hi``;
-- ``groq-whisper-large-v3`` and ``groq-whisper-large-v3-turbo``: ``language=hi``, word timestamps, fitted to speech as
-  the clipper fits Whisper's.
+- ``deepgram-nova-3``: ``model=nova-3&language=<code>``;
+- ``groq-whisper-large-v3`` and ``groq-whisper-large-v3-turbo``: ``language=<code>``, word timestamps, fitted to speech
+  as the clipper fits Whisper's.
 
-    python scripts/hindi_stt_eval.py OUT_DIR [--utterances 14]
+The report's first line says whether the clipper captions the language word by word today (an engine in
+``Language.proven``) or line by line; a route whose timing errors here match English's earns a place in ``proven``.
+
+    python scripts/stt_eval.py OUT_DIR --language ta [--utterances 14]
 """
 from __future__ import annotations
 
@@ -39,13 +44,14 @@ os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")
 import httpx  # noqa: E402
 import numpy as np  # noqa: E402
 
-from app.clipper import sarvam, whisper_stt  # noqa: E402
+from app.clipper import languages, sarvam, whisper_stt  # noqa: E402
 from app.clipper import transcribe as tr  # noqa: E402
 from app.clipper.transcribe import Word  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.logging_config import scrub_secrets  # noqa: E402
+from app.transformers.fonts import script_of  # noqa: E402
 
-FLEURS = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hi_in"
+FLEURS = "https://huggingface.co/datasets/google/fleurs/resolve/main/data"
 RATE = 16000
 GAP_SEC, LEAD_SEC = 1.2, 1.0
 FRAME = 0.01
@@ -61,9 +67,10 @@ def _download(url: str, path: Path) -> Path:
     return path
 
 
-def _utterances(cache: Path, count: int) -> list[dict]:
+def _utterances(cache: Path, count: int, fleurs: str) -> list[dict]:
+    base = f"{FLEURS}/{fleurs}"
     rows = []
-    for line in _download(f"{FLEURS}/test.tsv", cache / "test.tsv").read_text(encoding="utf-8").splitlines():
+    for line in _download(f"{base}/test.tsv", cache / "test.tsv").read_text(encoding="utf-8").splitlines():
         parts = line.split("\t")
         if len(parts) >= 6:
             seconds = int(parts[5]) / RATE if parts[5].isdigit() else 0
@@ -77,7 +84,7 @@ def _utterances(cache: Path, count: int) -> list[dict]:
         if len(chosen) == count:
             break
     wanted = {r["file"]: r for r in chosen}
-    with tarfile.open(_download(f"{FLEURS}/audio/test.tar.gz", cache / "test.tar.gz"), "r|gz") as tar:
+    with tarfile.open(_download(f"{base}/audio/test.tar.gz", cache / "test.tar.gz"), "r|gz") as tar:
         for member in tar:
             name = member.name.rsplit("/", 1)[-1]
             if name in wanted:
@@ -119,13 +126,13 @@ def _build(rows: list[dict], out: Path) -> tuple[Path, list[tuple[float, float]]
     for start, mask in masks:
         first = int(round(start / FRAME))
         active[first:first + len(mask)] = mask[:len(active) - first]
-    wav = out / "fleurs_hi.wav"
+    wav = out / "fleurs.wav"
     with wave.open(str(wav), "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
         handle.setframerate(RATE)
         handle.writeframes(np.concatenate(pieces).tobytes())
-    mp3 = out / "fleurs_hi.mp3"  # what transcribe() sends: mono 16 kHz MP3
+    mp3 = out / "fleurs.mp3"  # what transcribe() sends: mono 16 kHz MP3
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ac", "1", "-ar", "16000", "-b:a", "48k", str(mp3)],
                    check=True, stdin=subprocess.DEVNULL)
     return mp3, spans, now, active
@@ -146,10 +153,14 @@ def _edits(a: list, b: list) -> int:
     return row[-1]
 
 
-def _script_shares(text: str) -> dict:
+def _script_shares(text: str, lang: languages.Language) -> dict:
+    """Share of letters in the language's own script (for a system-font language: not in any Indic script), in
+    Arabic script, and ASCII."""
     letters = [c for c in text if c.isalpha()]
     n = max(1, len(letters))
-    return {"devanagari": round(sum("ऀ" <= c <= "ॿ" for c in letters) / n, 4),
+    own = (sum(script_of(c) == "default" for c in letters) if lang.system_font
+           else sum(script_of(c) == lang.script for c in letters))
+    return {"own": round(own / n, 4),
             "arabic": round(sum("؀" <= c <= "ۿ" for c in letters) / n, 4),
             "latin": round(sum(c.isascii() for c in letters) / n, 4)}
 
@@ -185,12 +196,12 @@ def _timing(words: list[Word], spans: list[tuple[float, float]], active: np.ndar
             "words_in_silence": in_gaps, "word_time_on_speech": round(float(on_speech), 3)}
 
 
-def _groq(mp3: Path, model: str, duration: float, active: np.ndarray) -> list[Word]:
+def _groq(mp3: Path, model: str, duration: float, active: np.ndarray, code: str) -> list[Word]:
     key = os.environ["CLIP_STT_API_KEY"].split(",")[0].strip()
     with open(mp3, "rb") as audio:
         response = httpx.post("https://api.groq.com/openai/v1/audio/transcriptions",
                               headers={"authorization": f"Bearer {key}"},
-                              data={"model": model, "language": "hi", "response_format": "verbose_json",
+                              data={"model": model, "language": code, "response_format": "verbose_json",
                                     "timestamp_granularities[]": ["word", "segment"]},
                               files={"file": (mp3.name, audio, "audio/mpeg")}, timeout=300)
     if response.status_code != 200:
@@ -199,11 +210,11 @@ def _groq(mp3: Path, model: str, duration: float, active: np.ndarray) -> list[Wo
     return whisper_stt.align_to_speech(words, active, 0.0, duration)[0]
 
 
-def _deepgram(mp3: Path, duration: float) -> list[Word]:
+def _deepgram(mp3: Path, duration: float, code: str) -> list[Word]:
     key = os.environ["DEEPGRAM_API_KEY"].split(",")[0].strip()
     with open(mp3, "rb") as audio:
         response = httpx.post("https://api.deepgram.com/v1/listen",
-                              params={"model": "nova-3", "language": "hi", "smart_format": "true", "punctuate": "true"},
+                              params={"model": "nova-3", "language": code, "smart_format": "true", "punctuate": "true"},
                               headers={"Authorization": f"Token {key}", "Content-Type": "audio/mpeg"},
                               content=audio.read(), timeout=300)
     if response.status_code != 200:
@@ -211,9 +222,9 @@ def _deepgram(mp3: Path, duration: float) -> list[Word]:
     return tr.parse_response(response.json(), duration).words
 
 
-def _sarvam(mp3: Path, duration: float) -> tuple[list[Word], bool]:
+def _sarvam(mp3: Path, duration: float, sarvam_code: str) -> tuple[list[Word], bool]:
     settings.sarvam_api_key = os.environ["SARVAM_API_KEY"]
-    transcript = sarvam.transcribe(str(mp3), duration)
+    transcript = sarvam.transcribe(str(mp3), duration, language_code=sarvam_code)
     if transcript is None:
         raise RuntimeError("no transcript")
     return transcript.words, transcript.word_timed
@@ -222,24 +233,27 @@ def _sarvam(mp3: Path, duration: float) -> tuple[list[Word], bool]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out", type=Path)
+    parser.add_argument("--language", default="hi", choices=languages.CODES)
     parser.add_argument("--utterances", type=int, default=14)
     args = parser.parse_args()
+    lang = languages.BY_CODE[args.language]
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    cache = Path(os.environ.get("FLEURS_CACHE", out / "fleurs"))
+    cache = Path(os.environ.get("FLEURS_CACHE", out / "fleurs")) / lang.fleurs
     cache.mkdir(parents=True, exist_ok=True)
-    rows = _utterances(cache, args.utterances)
+    rows = _utterances(cache, args.utterances, lang.fleurs)
     mp3, spans, duration, active = _build(rows, out)
     gold = _normalise(" ".join(r["text"] for r in rows))
     engines = {}
-    if os.environ.get("SARVAM_API_KEY"):
-        engines["sarvam"] = lambda: _sarvam(mp3, duration)
-    if os.environ.get("DEEPGRAM_API_KEY"):
-        engines["deepgram-nova-3"] = lambda: (_deepgram(mp3, duration), True)
-    if os.environ.get("CLIP_STT_API_KEY"):
+    if os.environ.get("SARVAM_API_KEY") and "sarvam" in lang.stt:
+        engines["sarvam"] = lambda: _sarvam(mp3, duration, lang.sarvam)
+    if os.environ.get("DEEPGRAM_API_KEY") and "deepgram" in lang.stt:
+        engines["deepgram-nova-3"] = lambda: (_deepgram(mp3, duration, lang.code), True)
+    if os.environ.get("CLIP_STT_API_KEY") and "whisper" in lang.stt:
         for model in ("whisper-large-v3", "whisper-large-v3-turbo"):
-            engines[f"groq-{model}"] = (lambda m=model: (_groq(mp3, m, duration, active), True))
-    results = {"audio": {"utterances": len(rows), "seconds": round(duration, 1), "source": "FLEURS hi_in test",
+            engines[f"groq-{model}"] = (lambda m=model: (_groq(mp3, m, duration, active, lang.code), True))
+    results = {"language": lang.code, "captions": lang.captions, "proven": list(lang.proven),
+               "audio": {"utterances": len(rows), "seconds": round(duration, 1), "source": f"FLEURS {lang.fleurs} test",
                          "ids": [r["id"] for r in rows]}, "engines": {}}
     for name, run in engines.items():
         try:
@@ -252,19 +266,22 @@ def main() -> int:
             "words": len(words), "word_timed": word_timed,
             "cer": round(_edits(list(text), list(gold)) / max(1, len(gold)), 4),
             "wer": round(_edits(text.split(), gold.split()) / max(1, len(gold.split())), 4),
-            "script": _script_shares(" ".join(w.text for w in words)),
+            "script": _script_shares(" ".join(w.text for w in words), lang),
             **_timing(words, spans, active),
             "sample": " ".join(w.text for w in words[:24]),
         }
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-    head = ("| engine | CER | WER | Devanagari | Arabic | onset med/p90/bias ms | offset med/p90/bias ms |"
+    head = (f"| engine | CER | WER | {lang.script} | Arabic | onset med/p90/bias ms | offset med/p90/bias ms |"
             " words in silence | word time on speech |\n|---|---|---|---|---|---|---|---|---|")
-    lines = [f"Hindi STT on {len(rows)} FLEURS utterances ({duration:.0f}s), {len(gold.split())} gold words", "", head]
+    mode = (f"word by word ({', '.join(lang.proven)} proven)" if lang.proven
+            else "line by line (no route's word timings proven yet)")
+    lines = [f"{lang.name} ({lang.code}) STT on {len(rows)} FLEURS utterances ({duration:.0f}s), "
+             f"{len(gold.split())} gold words. The clipper captions {lang.name} {mode}.", "", head]
     for name, r in results["engines"].items():
         if "error" in r:
             lines.append(f"| {name} | error: {r['error']} |||||||| ")
             continue
-        lines.append(f"| {name} | {r['cer']:.3f} | {r['wer']:.3f} | {r['script']['devanagari']:.2f} | "
+        lines.append(f"| {name} | {r['cer']:.3f} | {r['wer']:.3f} | {r['script']['own']:.2f} | "
                      f"{r['script']['arabic']:.2f} | {r['onset_median_ms']}/{r['onset_p90_ms']}/{r['onset_bias_ms']} | "
                      f"{r['offset_median_ms']}/{r['offset_p90_ms']}/{r['offset_bias_ms']} | {r['words_in_silence']} | "
                      f"{r['word_time_on_speech']} |")

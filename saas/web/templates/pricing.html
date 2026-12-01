@@ -24,7 +24,8 @@
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/pricing-d.css') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/pricing-d.css') }}">
+<link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
 {% block head_extra %}
 {% if turnstile_site_key and not live %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
@@ -110,13 +111,14 @@
         {% endif %}
       </output>
       <p class="pd-est__free">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free.</p>
+      <p class="pd-est__free">{{ policy.GST }}</p>
       </div>
     </div>
   </div>
 </section>
 
 {% if pricing and pricing.packs %}
-<section class="pd-sec" data-track-section="pricing-packs" aria-labelledby="packs-title">
+<section class="pd-sec" data-track-section="pricing-packs" data-reveal aria-labelledby="packs-title">
   <div class="pd-frame pd-sec__grid">
     <header class="pd-sec__head">
       <h2 class="pd-h2" id="packs-title">Buy minutes when you need&nbsp;them.</h2>
@@ -136,7 +138,7 @@
 {% endif %}
 
 {% if plan_table %}
-<section class="pd-sec" data-track-section="pricing-plans" aria-labelledby="plans-title">
+<section class="pd-sec" data-track-section="pricing-plans" data-reveal aria-labelledby="plans-title">
   <div class="pd-frame">
     <header class="pd-sec__head pd-sec__head--wide">
       <h2 class="pd-h2" id="plans-title">Or get them every&nbsp;month.</h2>
@@ -177,7 +179,7 @@
 </section>
 {% endif %}
 
-<section class="pd-sec" data-track-section="pricing-rules" aria-labelledby="rules-title">
+<section class="pd-sec" data-track-section="pricing-rules" data-reveal aria-labelledby="rules-title">
   <div class="pd-frame pd-sec__grid">
     <header class="pd-sec__head">
       <h2 class="pd-h2" id="rules-title">How minutes are&nbsp;counted.</h2>
@@ -186,7 +188,7 @@
       <ol class="pd-rules__list" role="list">
         <li><span class="pd-n">01</span><p><strong>Rounded up.</strong> A job counts the full length of your video, to the next minute: 18:05 counts as 19.</p></li>
         <li><span class="pd-n">02</span><p><strong>As many Shorts as you want, up to what the video holds.</strong> When together they run longer than a third of it, the job counts three times their length instead.</p></li>
-        <li><span class="pd-n">03</span><p><strong>Failed jobs are free.</strong> Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you cancel, costs nothing.</p></li>
+        <li><span class="pd-n">03</span><p><strong>{{ policy.FAILED_JOB }}</strong> Minutes are set aside while a job runs and taken only if it makes Shorts. {{ policy.NO_REFUNDS }}</p></li>
         <li><span class="pd-n">04</span><p><strong>Free once.</strong> Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first, once per person.</p></li>
         <li><span class="pd-n">05</span><p><strong>Kept {{ retention_days }} days.</strong> Download the Shorts you want to keep.</p></li>
       </ol>
@@ -203,7 +205,7 @@
   </div>
 </section>
 
-<section class="pd-sec" data-track-section="pricing-included" aria-labelledby="included-title">
+<section class="pd-sec" data-track-section="pricing-included" data-reveal aria-labelledby="included-title">
   <div class="pd-frame pd-sec__grid">
     <header class="pd-sec__head">
       <h2 class="pd-h2" id="included-title">Every Short comes with all of&nbsp;it.</h2>
@@ -223,7 +225,7 @@
   </div>
 </section>
 
-<section class="pd-sec pd-join" id="join" data-track-section="pricing-join" aria-labelledby="pricing-join-title">
+<section class="pd-sec pd-join" id="join" data-track-section="pricing-join" data-reveal aria-labelledby="pricing-join-title">
   <div class="pd-frame">
     <h2 class="pd-join__title" id="pricing-join-title">{% if live %}Start free.{% else %}Join the waitlist.{% endif %}</h2>
     <p class="pd-join__lede">Your first {{ free_shorts }} Shorts are free.</p>
@@ -239,16 +241,4 @@
 </section>
 {% endblock %}
 
-{% block site_footer %}
-<footer class="pd-foot">
-  {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
-  <nav class="pd-frame pd-foot__legal" aria-label="Pricing and legal">
-    <a href="{{ site_url }}/pricing" data-track="d-footer-pricing" aria-current="page">Pricing</a>
-    <a href="{{ site_url }}/privacy" data-track="d-footer-privacy">Privacy</a>
-    <a href="{{ site_url }}/terms" data-track="d-footer-terms">Terms</a>
-    <a href="{{ site_url }}/refunds" data-track="d-footer-refunds">Refunds</a>
-    <a href="{{ site_url }}/cookies" data-track="d-footer-cookies">Cookies</a>
-    <span>&copy; {{ year }} {{ brand_name }}</span>
-  </nav>
-</footer>
-{% endblock %}
+{% block site_footer %}{% include "partials/site_footer.html" %}{% endblock %}

@@ -5,6 +5,10 @@ billing mistakes; credits back on request for a finished clip that is not usable
 is legally needed. Approved by the owner on 2026-11-30 and now the text of `saas/web/templates/legal/` (effective
 30 November 2026); the templates take the operator, the support address and the free tier from config.
 
+**Superseded on 2026-12-01 (owner):** no money refunds, ever (purchases are final; a failed or cancelled job uses no
+credits; a billing mistake is corrected), and prices exclude GST. `saas/web/templates/legal/refunds.html` and
+`terms.html` carry the new wording; the refund lines below are history.
+
 ---
 
 ## Refunds

@@ -55,9 +55,9 @@
     charges max(ceil(source minutes), 3 x ceil(finished minutes)) (saas/jobs/service.py charge_for);
   - time: the whole-job medians measured on the render worker (docs/saas/costs-and-pricing.md: ~25 min English,
     ~19 min Hindi, ~3 clips), plus the queue; jobs run in the worker, not the browser;
-  - languages: word captions are English only (app/clipper/standalone.py: timed = language != "hi"; CONTRACT.md:
-    Hindi clips carry no word-by-word captions, only the hook and summary lines; for other speech standalone.py keeps
-    no words at all);
+  - languages: word captions are English only as far as this page says (app/clipper/standalone.py: timed =
+    languages.word_timed; CONTRACT.md: Hindi clips are promised only the hook and summary lines; the registry's other
+    languages, d.languages, get those lines until their word timings are proven; other speech keeps no words);
   - API and MCP: on every paid plan in the catalog.
 #}
 {% set d_links = (sources[0] ~ " and " ~ (sources|length - 1) ~ " other sites such as " ~ sources[1:3]|join(" and "))
@@ -78,7 +78,7 @@
   {"id": "time", "q": "How long does a job take?",
    "a": "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."},
   {"id": "languages", "q": "Which languages are captioned?",
-   "a": "English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions."},
+   "a": "English, word by word. Hindi clips get their hook and summary lines but no word captions yet, as do " ~ d.languages.line_text ~ "; other languages are clipped without word captions."},
   {"id": "api", "q": "Can my AI tools use it?",
    "a": "Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."},
 ] %}

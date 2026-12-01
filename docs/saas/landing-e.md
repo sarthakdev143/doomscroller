@@ -54,6 +54,24 @@ it rests on.
 shared waitlist form at #join (the content pages' calls to action land there too) and static/js/e.js puts the cursor in
 it; a join ends on /waitlist/thanks like every other page's form.
 
+## Shared with every marketing page (2026-12-01 polish)
+
+- **One motion system**, static/css/site.css (loaded after each page's own sheet, and by the sign-in pages): timing
+  tokens (`--motion-fast/base/slow`, `--ease-out`), the cross-fade between same-origin pages (View Transitions), the
+  press and lift of controls, a modal's entrance, sections that rise in (`data-reveal`, site.js), and reduced motion
+  handled once, at its end. The pages' own sheets keep no motion for the shared controls.
+- **One header behaviour**: the header's way in (`data-head-cta`) shows only once the hero's (`data-hero-cta`) has
+  scrolled away (site.js); without the script it stays hidden and the hero's is the way in.
+- **One footer**, partials/site_footer.html; the operator's name links to `SAAS_OPERATOR_URL` everywhere a page names
+  them (partials/operator.html, `operator` in routes.common_context).
+- **One modal pattern**, site.js `modals()` + partials/media_modal.html: the trailer ("Watch the trailer",
+  static/media/e/trailer-*, made by scripts/landing_film/trailer.py from D's frames) loads only when it opens and
+  pauses when it closes; the hero Short waits meanwhile and has its own sound toggle (`aria-pressed`).
+- **One wording for the billing rules**, saas/web/policy.py (`policy` in every template): prices exclude GST; money
+  is never refunded; a failed or cancelled job uses no credits.
+- **Parts fed by data**, partials/e_parts.html (glance, steps, questions), shared with the Hindi page (/hi/, E's look,
+  no English Shorts); the coming storytelling home page extends them.
+
 ## Motion and weight
 
 No WebGL and no loader: the first screen is server-painted text and a poster. static/js/e.js starts the hero's Short

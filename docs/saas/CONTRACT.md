@@ -545,7 +545,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   in the same Upload.
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
-  "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool,
+  "auto" | a code from app/clipper/languages.py (en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, es, pt, fr, de,
+  it, nl, id, tr, pl, ru, uk, vi; anything else is 400 invalid_options), layout: "framed"|"fill", captions: bool,
   caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
   sfx: bool, music: bool,
   max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
@@ -592,7 +593,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
   429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
 - Clip object: `{id, job_id, index, title, description, hashtags, duration_s, start_s, end_s, score,
-  score_reason, score_parts, aspect, primary_id, language, created_at, video_url, download_url, thumbnail_url}`.
+  score_reason, score_parts, aspect, primary_id, language, language_name, created_at, video_url, download_url,
+  thumbnail_url}`. `language_name` is the registry's English name for `language` ("" when not listed); a job object
+  carries `language` and `language_name` too: its clips' language, else the one asked for ("" for auto).
   - `score` is the 0-100 customers see (app/clipper/scoring.py), built only from measured parts:
     `score_parts = {hook, pacing, completeness, story, relevance}` (each 0-100 or null when not measured;
     `story` is the AI judge's rating, `relevance` exists only for a prompt job), and `score_reason` is one line
@@ -624,7 +627,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     (clip dict keys `manifest_path`, `source_excerpt_path`). They are stored on the clip and deleted with
     it (delete or retention), together with every version.
   - `GET /api/clips/{id}/edit` → `{clip_id, version, duration_s, spec, options, words, memes: {in_clip,
-    available, editable}, cutaways, beats, hook, layout, language, logo: {available, url, in_clip, showing},
+    available, editable}, cutaways, beats, hook, layout, language, language_name, caption_preview ("en"|"hi": which
+    caption-look stills show the clip's script), logo: {available, url, in_clip, showing},
     active_job_id, limits, transcript, aspect, formats, caption_style, caption_styles, preview}`. Any format of a clip
     answers (the bundle is the first format's, `primary_id`), with one `spec` for every format: the spec of the format
     rendered most recently (a save whose render failed on one format leaves that one behind, never the others).
@@ -1127,8 +1131,23 @@ the caller opened one, else its own; `meter` is its summary.
   the handle, inside the safe band. The source's creator is not credited on screen (the customer owns it).
 - `custom_memes`: the customer's GIF/MP4/WebM/MOV/PNG/JPG/WebP files, offered before the meme library on
   each reaction beat, deduped and given a sound like library memes. Not credited in the description.
-- `language`: `"en"`/`"hi"` is a hint (Hindi skips the Deepgram pass and goes to Sarvam); clips follow
-  the detected speech. Hindi gets word-by-word captions in Devanagari when Sarvam times each word
+- `language`: `"auto"` or a code of the language registry, `app/clipper/languages.py` (the one list: the API and
+  MCP `language` field, the new-job picker, STT routing, caption fonts, the AI's writing language, the language shown
+  on jobs, clips and in the editor, hashtags and the site's language count all read it). A code is a hint: its
+  speech-to-text routes run first, told the language (`Language.stt`: Sarvam, then Deepgram, then Whisper for Indian
+  languages; Whisper, then Deepgram elsewhere; Hindi Sarvam-only as before); clips follow the detected speech, and
+  a detected language another engine ranks higher is transcribed again by it (Tamil heard by Whisper goes to
+  Sarvam). Gemini is not a route: it returns text with model-written MM:SS segment times, never word timings.
+  Captions are drawn word by word only where the engine timed each word itself and its timings are proven for that
+  language (`Language.proven`: English on Whisper/Deepgram, Hindi on Sarvam); every other listed language gets
+  the hook and summary lines (the clean-vlog path below) until the `stt-eval` workflow (by hand, one language at a
+  time, FLEURS) proves a route. Indic scripts draw with the bundled OFL Noto Sans Bold faces
+  (`app/clipper/fonts/`), Latin and Cyrillic with the system font; right-to-left and unspaced scripts are not
+  listed. Whenever a language is not served word by word (timings unproven, no service could transcribe it, or
+  speech in a language not listed) the job gets exactly one plain note (`languages.caption_note`) and the clips
+  still come out. The title, hook and description are written in the speech's language (Hinglish in Latin script
+  for Hindi, as before); tags stay lowercase English. Captions and metadata are keyed by these codes and the
+  renderer picks its font from the caption text's own script, so translated captions need no second list. Hindi gets word-by-word captions in Devanagari when Sarvam times each word
   (`saaras:v4` with `timestamp_granularity=word`; `Transcript.word_timed`): such clips are `timed`, cut by
   sentence (a danda followed by a pause ends one) and edited like English, B-roll included. The stock library
   reads English tags, so a Hindi candidate's `subject` stays the speaker's own Devanagari words (found in the
@@ -1290,7 +1309,7 @@ the admin panel imports them.
   `/use-cases/{podcasts,gaming,education,hindi-creators}/`, `/docs/api/`, `/docs/mcp/`. Our prices come from the
   seed catalog; competitor figures only from `docs/saas/competitive-analysis-2026-11.md` with its source tags, and
   competitor prices only where the analysis read them on the vendor's own page; Hindi word captions are claimed only
-  once the owner sets `content.HINDI_WORD_CAPTIONS_VERIFIED` (after the hindi-stt-eval workflow confirms Sarvam's
+  once the owner sets `content.HINDI_WORD_CAPTIONS_VERIFIED` (after the stt-eval workflow (language hi) confirms Sarvam's
   per-word timings), and until then the pages promise the hook and summary lines, with word captions where the speech
   engine times each word. `tests/saas/test_web_content.py` holds all of it, and fails when a job option or an MCP tool
   argument is left out of the docs pages. A new page goes in `content.PAGES` and `site_pages.json`; the export, the

@@ -2,6 +2,8 @@
 {% block title %}You’re on the list | {{ brand_name }}{% endblock %}
 {% block description %}Your place on the {{ brand_name }} waitlist, and your link to move up.{% endblock %}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block styles %}{{ super() }}
+<link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
 {% block scripts %}<script type="module" src="{{ asset('/static/js/thanks.js') }}"></script>{% endblock %}
 
 {% block content %}
@@ -83,3 +85,5 @@
   </div>
 </section>
 {% endblock %}
+
+{% block site_footer %}{% include "partials/site_footer.html" %}{% endblock %}

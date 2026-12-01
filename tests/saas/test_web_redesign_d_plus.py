@@ -355,17 +355,23 @@ def test_six_questions_say_only_what_is_true(plus):
     worker = (ROOT / "saas" / "jobs" / "worker.py").read_text(encoding="utf-8")
     assert "Claim:" in worker, "jobs run in the worker, not the browser"
 
-    # languages: word captions are English only (standalone.py: timed = language != "hi"; produce.py hides them)
+    # languages: word captions only where the registry proves the timings (standalone.py: timed =
+    # languages.word_timed; produce.py hides them otherwise)
+    from app.clipper import languages
+    from saas.web import redesign
+
     standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
     produce = (ROOT / "app" / "clipper" / "produce.py").read_text(encoding="utf-8")
-    assert 'timed = language != "hi"' in standalone
+    assert "timed = languages.word_timed(transcript)" in standalone
     assert "show_captions = timed if captions is None else (timed and captions)" in produce
     # Hindi is word-captioned only when Sarvam times each word (team/captions); until that is checked on live Sarvam
     # replies the answer keeps to what every Hindi clip is sure of, the fallback the contract still promises.
     assert "the clip keeps the old behaviour: not `timed`, the hook and short summary lines only" in contract
-    assert "is_english_speech or transcript.is_hindi_speech" in standalone, "other speech keeps no words"
+    assert "language = transcript.speech_language if transcript is not None else" in standalone, "other speech: no words"
     assert answers["languages"].startswith("English, word by word.")
     assert "Hindi clips get their hook and summary lines but no word captions yet" in answers["languages"]
+    line = [lang.name for lang in languages.LANGUAGES if lang.captions == "line"]
+    assert f"as do {redesign.language_facts()['line_text']};" in answers["languages"] and line[0] in answers["languages"]
     assert "other languages are clipped without word captions" in answers["languages"]
 
     # API and MCP: on every paid plan in the catalog, never on the free one

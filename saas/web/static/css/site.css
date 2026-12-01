@@ -1,0 +1,248 @@
+/* What every marketing page shares (the home page, the content pages, /pricing, the legal pages, the Hindi page, the
+   thanks page) and the app's sign-in pages, loaded after the page's own sheet: ONE motion system (its timing tokens,
+   the fade between pages, sections that rise in, the press and lift of the controls, a modal's entrance, and the
+   header's way in that waits for the hero's), and the footer (partials/site_footer.html). Reduced motion is handled
+   here, once, at the end. Smooth scrolling for in-page links is base.css's. No colour the pages do not already use. */
+
+:root {
+  --motion-fast: 140ms;  /* a press, a hover */
+  --motion-base: 220ms;  /* something appearing: the header's way in, a modal, a card's lift */
+  --motion-slow: 600ms;  /* a section rising in, a page's first words */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---- between pages: the browser cross-fades same-origin navigations (View Transitions); the header holds still -- */
+
+@view-transition {
+  navigation: auto;
+}
+
+:is(.e-head, .ct-head, .pd-head, .ld-head) {
+  view-transition-name: site-head;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+
+/* ---- the header's way in: hidden while the hero's own is on screen (site.js adds .is-on once it has gone) ------ */
+
+[data-head-cta] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out),
+    visibility 0s linear var(--motion-base);
+}
+
+[data-head-cta].is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out), visibility 0s;
+}
+
+/* ---- the controls: a short press, a quiet hover; cards lift a little under a pointer ---------------------------- */
+
+:is(.e-btn, .e-trailer, .e-reel__play, .e-reel__sound, .e-film__close, .ct-cta, .ct-pill, .pd-cta, .ld-cta, .gsi-btn) {
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease, transform var(--motion-fast) ease;
+}
+
+:is(.e-btn, .e-trailer, .e-reel__play, .e-reel__sound, .e-film__close, .ct-cta, .ct-pill, .pd-cta, .ld-cta,
+  .gsi-btn):active {
+  transform: translateY(1px) scale(0.985);
+}
+
+:is(.e-card, .e-plan) {
+  transition: transform var(--motion-base) var(--ease-out), background-color var(--motion-base) ease;
+}
+
+@media (hover: hover) {
+  :is(.e-card, .e-plan):hover {
+    transform: translateY(-3px);
+  }
+}
+
+/* ---- a modal (site.js's [data-modal-open]: the trailer, and any other) comes in, it does not cut in ------------- */
+
+dialog[open] {
+  animation: modal-in var(--motion-base) var(--ease-out) both;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+/* ---- sections rise in once, as they come into view (site.js sets .reveal-on, never under reduced motion) -------- */
+
+.reveal-on [data-reveal] {
+  transition: opacity var(--motion-slow) ease, transform var(--motion-slow) var(--ease-out);
+}
+
+.reveal-on [data-reveal]:not(.is-in) {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+/* ---- the footer --------------------------------------------------------------------------------------------------- */
+
+.sf {
+  --sf-ink: #ede6d9;
+  --sf-ink-2: rgba(237, 230, 217, 0.68);
+  --sf-ink-3: rgba(237, 230, 217, 0.5);
+  --sf-gutter: clamp(20px, 5vw, 40px);
+  padding: clamp(64px, 8vw, 104px) 0 48px;
+  background: #07070a;
+  color: var(--sf-ink-2);
+  font: 400 14px / 1.6 "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.sf__in {
+  width: 100%;
+  max-width: calc(1200px + 2 * var(--sf-gutter));
+  margin-inline: auto;
+  padding-inline: var(--sf-gutter);
+}
+
+.sf__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
+  gap: 40px 48px;
+}
+
+.sf .sf__brand {
+  display: inline-flex;
+  align-self: start;
+  align-items: center;
+  gap: 10px;
+  color: var(--sf-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.sf .sf__brand svg {
+  width: 23px;
+  height: 22px;
+  flex: none;
+}
+
+.sf__cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 32px 24px;
+}
+
+/* the content pages' groups (partials/site_links.html) sit in the same row as the footer's own columns */
+.sf .site-links {
+  display: contents;
+}
+
+.sf__title,
+.sf .site-links__title {
+  margin: 0 0 12px;
+  color: var(--sf-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.sf ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sf li a,
+.sf li button {
+  display: inline-block;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--sf-ink-2);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sf a:hover,
+.sf li button:hover {
+  color: var(--sf-ink);
+}
+
+.sf a:focus-visible,
+.sf button:focus-visible {
+  outline: 2px solid var(--sf-ink);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.sf__base {
+  display: grid;
+  gap: 6px;
+  margin-top: clamp(48px, 6vw, 80px);
+}
+
+.sf__base p {
+  margin: 0;
+}
+
+.sf__who a,
+.sf__mail a {
+  color: var(--sf-ink);
+  text-decoration: underline;
+  text-decoration-color: rgba(237, 230, 217, 0.3);
+  text-underline-offset: 3px;
+}
+
+.sf__copy {
+  color: var(--sf-ink-3);
+}
+
+@media (max-width: 760px) {
+  .sf__top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sf__cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- reduced motion: the one place it is handled --------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  [data-head-cta],
+  :is(.e-btn, .e-trailer, .e-reel__play, .e-reel__sound, .e-film__close, .ct-cta, .ct-pill, .pd-cta, .ld-cta,
+    .gsi-btn):active,
+  :is(.e-card, .e-plan):hover {
+    transform: none;
+  }
+
+  dialog[open],
+  .auth__main {
+    animation: none;
+  }
+}

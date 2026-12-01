@@ -1,0 +1,197 @@
+"""The languages the clipper captions: one row each, the only list of them. Stdlib only at import time, so the SaaS
+loads it without the engine. Every surface reads it: speech-to-text routing (transcribe.py), the caption font and
+script (fonts.SCRIPTS), the AI's writing language (moments.py), the job API/MCP ``language`` field and the new-job
+picker (saas/jobs/service.py LanguageCode), the language shown on jobs, clips and in the editor, hashtags
+(``hashtag``), and the site's language facts (saas/web/content.py). Captions and metadata are keyed by these codes,
+and the renderer picks its font from the caption text's own script, so captions in a language other than the
+speech's (translated captions) need no second list.
+
+A language is listed only when a free speech-to-text route returns its words with timings and its script is drawn
+correctly by libass with a font we ship or the system has (Indic scripts: the bundled OFL Noto faces; Latin and
+Cyrillic: the system font). Left out, with the reason: right-to-left scripts (Urdu, Arabic, Persian, Hebrew,
+Kashmiri, Sindhi: per-word caption tags are not checked against libass's bidi), languages written without spaces
+between words (Chinese, Japanese, Thai: captions group words by spaces), scripts with no bundled font (Santali's Ol
+Chiki, Manipuri's Meetei Mayek), and Indian languages whose YouTube language tag and AI writing are unchecked
+(Konkani, Maithili, Dogri, Bodo, Sanskrit).
+
+``stt``: the engines whose transcript of the language is used, best first (transcribe.py tries them in this order).
+Each times every word itself: Sarvam saaras:v4 with ``timestamp_granularity=word`` (22 Indic languages,
+https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe), Deepgram nova-3 (60+ languages, a word list
+with start and end, https://developers.deepgram.com/docs/models-languages-overview; free: a one-time $200 credit),
+Groq's Whisper large-v3 (word timestamps, ~99 languages but no Odia; free daily quota). Sarvam leads for Indian
+languages, then Deepgram, then Whisper; Whisper leads elsewhere (its free quota renews daily; Deepgram's credit does
+not), Deepgram behind it. Hindi stays Sarvam-only, as it was (Whisper writes Hindi in Urdu script or romanised:
+scripts/stt_eval.py). Gemini was considered and is not a route: its audio understanding returns text, with timestamps
+only as MM:SS segments the model writes itself (https://ai.google.dev/gemini-api/docs/audio), never word timings,
+and every language here already has a word-timed route.
+
+``proven``: the engines whose word timings have been measured right for the language (scripts/stt_eval.py, the
+stt-eval workflow). Only those draw word-by-word captions; any other transcript of it is captioned line by line
+(the hook and summary lines of the clean-vlog edit, as Hindi without word timings always was), and the job says so.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class Language:
+    code: str  # ISO 639-1: what a job asks for, what a clip records, YouTube's defaultLanguage
+    name: str  # in English
+    native: str
+    script: str  # "latin", "cyrillic" (the system font draws both) or an app.transformers.fonts.SCRIPTS name
+    stt: tuple[str, ...]  # engines ("sarvam", "deepgram", "whisper") whose transcript of it is used, best first
+    proven: tuple[str, ...] = ()  # engines whose word timings are measured right for it: word-by-word captions
+    sarvam: str = ""  # Sarvam's language_code, when Sarvam transcribes it
+    fleurs: str = ""  # its FLEURS test set (scripts/stt_eval.py)
+
+    @property
+    def system_font(self) -> bool:
+        return self.script in ("latin", "cyrillic")
+
+    @property
+    def font(self) -> Optional[str]:
+        """The caption font for its script; None for the system font (or when its font is missing)."""
+        from app.transformers.fonts import script_font
+
+        return None if self.system_font else script_font(self.script)
+
+    @property
+    def caption_preview(self) -> str:
+        """Which caption-look stills show it (static/media/caption-styles/*-{en,hi}-still.webp): Devanagari or Latin."""
+        return "hi" if self.script == "devanagari" else "en"
+
+    @property
+    def captions(self) -> str:
+        """"word" when some route's word timings are proven for it, else "line"."""
+        return "word" if self.proven else "line"
+
+
+_INDIC = ("sarvam", "deepgram", "whisper")
+_WORLD = ("whisper", "deepgram")
+
+LANGUAGES: tuple[Language, ...] = (
+    Language("en", "English", "English", "latin", _WORLD, _WORLD, fleurs="en_us"),
+    Language("hi", "Hindi", "हिन्दी", "devanagari", ("sarvam",), ("sarvam",), "hi-IN", "hi_in"),
+    Language("bn", "Bengali", "বাংলা", "bengali", _INDIC, (), "bn-IN", "bn_in"),
+    Language("ta", "Tamil", "தமிழ்", "tamil", _INDIC, (), "ta-IN", "ta_in"),
+    Language("te", "Telugu", "తెలుగు", "telugu", _INDIC, (), "te-IN", "te_in"),
+    Language("mr", "Marathi", "मराठी", "devanagari", _INDIC, (), "mr-IN", "mr_in"),
+    Language("gu", "Gujarati", "ગુજરાતી", "gujarati", _INDIC, (), "gu-IN", "gu_in"),
+    Language("kn", "Kannada", "ಕನ್ನಡ", "kannada", _INDIC, (), "kn-IN", "kn_in"),
+    Language("ml", "Malayalam", "മലയാളം", "malayalam", _INDIC, (), "ml-IN", "ml_in"),
+    Language("pa", "Punjabi", "ਪੰਜਾਬੀ", "gurmukhi", _INDIC, (), "pa-IN", "pa_in"),
+    Language("or", "Odia", "ଓଡ଼ିଆ", "oriya", ("sarvam", "deepgram"), (), "od-IN", "or_in"),
+    Language("as", "Assamese", "অসমীয়া", "bengali", _INDIC, (), "as-IN", "as_in"),
+    Language("ne", "Nepali", "नेपाली", "devanagari", _INDIC, (), "ne-IN", "ne_np"),
+    Language("es", "Spanish", "Español", "latin", _WORLD, fleurs="es_419"),
+    Language("pt", "Portuguese", "Português", "latin", _WORLD, fleurs="pt_br"),
+    Language("fr", "French", "Français", "latin", _WORLD, fleurs="fr_fr"),
+    Language("de", "German", "Deutsch", "latin", _WORLD, fleurs="de_de"),
+    Language("it", "Italian", "Italiano", "latin", _WORLD, fleurs="it_it"),
+    Language("nl", "Dutch", "Nederlands", "latin", _WORLD, fleurs="nl_nl"),
+    Language("id", "Indonesian", "Bahasa Indonesia", "latin", _WORLD, fleurs="id_id"),
+    Language("tr", "Turkish", "Türkçe", "latin", _WORLD, fleurs="tr_tr"),
+    Language("pl", "Polish", "Polski", "latin", _WORLD, fleurs="pl_pl"),
+    Language("ru", "Russian", "Русский", "cyrillic", _WORLD, fleurs="ru_ru"),
+    Language("uk", "Ukrainian", "Українська", "cyrillic", _WORLD, fleurs="uk_ua"),
+    Language("vi", "Vietnamese", "Tiếng Việt", "latin", _WORLD, fleurs="vi_vn"),
+)
+BY_CODE = {lang.code: lang for lang in LANGUAGES}
+CODES = tuple(BY_CODE)
+
+
+def get(raw: object) -> Optional[Language]:
+    """The row for a code as an engine writes it ("ta", "ta-IN", "TA"), or for Sarvam's own ("od-IN"); else None."""
+    text = str(raw or "").strip()
+    found = next((lang for lang in LANGUAGES if lang.sarvam and lang.sarvam.lower() == text.lower()), None)
+    return found or BY_CODE.get(text.lower().replace("_", "-").split("-")[0])
+
+
+def sarvam_code(raw: object) -> str:
+    """Sarvam's language_code for a language Sarvam transcribes first, else ""."""
+    lang = get(raw)
+    return lang.sarvam if lang and lang.stt[0] == "sarvam" else ""
+
+
+def label(raw: object) -> str:
+    """Its English name, or "" for a code not listed."""
+    lang = get(raw)
+    return lang.name if lang else ""
+
+
+def caption_preview(raw: object) -> str:
+    lang = get(raw)
+    return lang.caption_preview if lang else "en"
+
+
+def hashtag(raw: object) -> str:
+    """A hashtag's text in any listed script: letters, digits and "_", with the vowel signs that complete them
+    (Unicode category M; dropping them turns "தமிழ்" into "தமழ"). Everything else goes."""
+    import unicodedata
+
+    return "".join(c for c in str(raw or "") if c.isalnum() or c == "_" or unicodedata.category(c).startswith("M"))
+
+
+def speech_language(transcript) -> str:
+    """The code of the listed language ``transcript`` is speech in, or "".
+
+    English as before (``is_english_speech``). Sarvam's words are speech in the language it was asked for. Another
+    engine's transcript counts when it is speech (``Transcript._is_speech``), the language lists that engine, and
+    its words are mostly in the language's script: Whisper writing Punjabi in Shahmukhi would draw nothing."""
+    if transcript is None:
+        return ""
+    if transcript.is_english_speech:
+        return "en"
+    lang = get(transcript.language)
+    if lang is None or transcript.engine not in lang.stt or not transcript.words:
+        return ""
+    if transcript.engine == "sarvam":
+        return lang.code
+    if not transcript._is_speech:
+        return ""
+    if not lang.system_font:
+        from app.transformers.fonts import dominant_script
+
+        if dominant_script(" ".join(w.text for w in transcript.words[:200])) != lang.script:
+            return ""
+    return lang.code
+
+
+def word_timed(transcript) -> bool:
+    """Whether captions may be drawn word by word: the engine timed each word itself and its timings are proven for
+    the language (``Language.proven``). A transcript that is not listed speech keeps its engine's own answer."""
+    if transcript is None:
+        return True
+    if not transcript.word_timed:
+        return False
+    spoken = speech_language(transcript)
+    return not spoken or transcript.engine in BY_CODE[spoken].proven
+
+
+def caption_note(asked: str, transcript, timed: bool) -> str:
+    """The one note a job gets when its speech is not captioned word by word for a language reason, in plain words;
+    "" when there is none. ``asked``: the language the customer chose ("auto" or a code)."""
+    spoken = speech_language(transcript)
+    if spoken:
+        if timed:
+            return ""
+        name = BY_CODE[spoken].name
+        why = ("its word timings are not yet proven" if transcript.word_timed
+               else "the speech-to-text service did not time each word")
+        return f"{name} speech gets its hook and summary lines on screen, not word-by-word captions: {why}."
+    asked_lang = get(asked)
+    if transcript is None:
+        if asked_lang is not None:
+            return (f"No speech-to-text service could transcribe {asked_lang.name} for this video, so its clips have "
+                    f"no captions.")
+        return ""
+    heard = transcript.spoken_language
+    if heard and get(heard) is None:
+        return (f"The speech sounds like a language we do not caption yet ({heard}), so the clips were cut on the "
+                f"picture and sound.")
+    if heard:
+        return (f"No speech-to-text service could transcribe {get(heard).name} for this video, so its clips have no "
+                f"captions.")
+    return ""

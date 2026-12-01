@@ -160,20 +160,20 @@ def test_the_frame_never_touches_the_policy_text(slug):
 # The approved draft, sentence by sentence where a value comes from config: rendered with a made-up brand, address,
 # operator and country, so a literal left in a template (the draft's own name, address or brand) cannot pass.
 APPROVED = {
-    "refunds": [
-        "Failed jobs cost nothing. If a job fails, or you cancel it before it finishes, its credits go straight back to "
-        "your balance. You don’t have to ask.",
+    "refunds": [  # the owner, 2026-12-01: no money refunds, ever
+        "Purchases are final and never refunded. That holds for every reason: unused credits, a failed job, an "
+        "account you delete, one we ban or close, or if we shut Zebracut down. Credits you buy stay until you use "
+        "them: packs never expire, and on a monthly plan unused credits roll over up to your plan’s limit.",
+        "A failed or cancelled job uses no credits. A job sets its credits aside when it starts and takes them only if it makes "
+        "Shorts. If it fails, or you cancel it before it finishes, they all go back to your balance by themselves.",
         "A clip came out wrong? If a finished clip isn’t usable (say the captions drift from the voice), email us "
         "the job ID and we’ll take a look. When it’s on our side, we put the credits back.",
-        "Purchases are final. Credit packs never expire, so we don’t refund unused credits. On a monthly plan, "
-        "unused credits roll over up to your plan’s limit.",
-        "Billing mistakes are always fixed. Charged twice, or the wrong amount? Email us and we refund the difference "
-        "in full.",
+        "Billing mistakes are corrected. Charged twice, or the wrong amount? Email us and we’ll put it right.",
         "Monthly plans can be cancelled any time. You keep the month you paid for, and you won’t be charged "
         "again.",
         "If a payment is reversed through your bank, the credits it bought come off your balance.",
         "How to reach us: email help@zebracut.test from your account’s address, with the payment reference from "
-        "your billing page. Refunds go back to the way you paid.",
+        "your billing page.",
         "This doesn’t affect any rights the law gives you where you live.",
     ],
     "terms": [
@@ -183,6 +183,8 @@ APPROVED = {
         "Your videos. Only send videos you own or have the rights to edit and publish.",
         "Fair use. Don’t use Zebracut for illegal content,",
         "Payments go through Buy Me a Coffee.",
+        "A failed or cancelled job uses no credits. Purchases are final and never refunded. See the refund policy.",
+        "Prices don’t include GST or other taxes, which are added where they apply.",
         "Free tier. Your first {free_shorts} Shorts or {free_minutes} minutes of video are free, whichever comes "
         "first, once per person.",
         "Copyright. If you think something made with Zebracut uses your work, email help@zebracut.test with what you "
@@ -362,13 +364,47 @@ def test_the_static_export_header_points_at_the_waitlist(tmp_path):
     assert (tmp_path / "static" / "css" / "legal-d.css").is_file()
 
 
-def test_the_footer_is_ds(client):
+def test_the_footer_is_the_sites(client):
     html = client.get("/terms").text
-    foot = html[html.index('<footer class="d-foot">'):]
-    tracks = re.findall(r'data-track="(d-footer-[a-z]+)"', foot)
-    assert tracks == ["d-footer-pricing", "d-footer-privacy", "d-footer-terms", "d-footer-refunds",
-                      "d-footer-cookies"]
-    assert re.search(r"<span>&copy; \d{4} [^<]+</span>", foot)
+    foot = html[html.index('<footer class="sf">'):]
+    tracks = re.findall(r'data-track="(footer-(?:pricing|privacy|terms|refunds|cookies|cookie-settings))"', foot)
+    assert tracks == ["footer-pricing", "footer-privacy", "footer-terms", "footer-refunds", "footer-cookies",
+                      "footer-cookie-settings"]
+    assert re.search(r'<p class="sf__copy">&copy; \d{4} [^<]+</p>', foot)
+
+
+def test_the_operators_name_links_where_the_pages_name_them(monkeypatch):
+    """One setting (SAAS_OPERATOR_URL) links the name on the terms, the privacy policy's operator line and its
+    Grievance Officer line, tracked each; without it the name is plain text."""
+    from saas.config import settings
+
+    monkeypatch.setattr(settings, "operator_name", "Asha Rao")
+    monkeypatch.setattr(settings, "operator_url", "https://www.linkedin.com/in/asha-rao")
+    link = '<a href="https://www.linkedin.com/in/asha-rao" rel="noopener" target="_blank" data-track="{}">Asha Rao</a>'
+    for slug, tracks in (("terms", ["terms-operator"]), ("privacy", ["privacy-operator", "privacy-grievance-operator"])):
+        body = _inner(_render(slug), "legal__body")
+        for track in tracks:
+            assert link.format(track) in body, (slug, track)
+    monkeypatch.setattr(settings, "operator_url", "")
+    assert "Asha Rao</a>" not in _render("privacy") and "is run by Asha Rao in" in _render("privacy")
+
+
+def test_who_helps_us_names_no_vendor():
+    """The owner, 2026-12-01: the processors as categories, no brand names in that table; the banner and the cookie
+    page still name the analytics that run, since consent needs it."""
+    html = _block_alone("privacy", "legal")
+    table = re.search(r'<h2 id="processors">.*?</table>', html, re.S).group(0)
+    rows = [_text(r) for r in re.findall(r"<tr><td>(.*?)</td>", table, re.S)]
+    assert rows == ["Hosting and security", "Sign-in", "Payments", "Speech-to-text and AI services",
+                    "Stock footage and media libraries", "Email delivery", "Analytics, only with your consent",
+                    "Code hosting and rendering"]
+    for vendor in ("Cloudflare", "Google", "Microsoft", "Clarity", "Buy Me a Coffee", "Deepgram", "Sarvam", "Groq",
+                   "Gemini", "GitHub", "Pexels", "Pixabay", "Giphy", "Proton", "Brevo"):
+        assert vendor not in _text(table), vendor
+    cookies = _block_alone("cookies", "legal")
+    assert "Google Analytics" in cookies or "_ga" in cookies
+    base = (WEB / "templates" / "base.html").read_text(encoding="utf-8")
+    assert "Google Analytics" in base and "Microsoft Clarity" in base
 
 
 # ---- the rail -------------------------------------------------------------------------------------------------

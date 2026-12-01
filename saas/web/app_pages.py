@@ -5,13 +5,13 @@ every number a page shows is the one the API enforces. Registered on saas.web.ro
 """
 from __future__ import annotations
 
-import json
-from functools import lru_cache
 from typing import Any, Optional
 
 from fastapi import Depends, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
+
+from app.clipper import languages
 
 from ..auth import google, policy
 from ..auth.deps import optional_user, require_user
@@ -19,7 +19,7 @@ from ..auth.service import has_totp, safe_next
 from ..config import settings
 from ..db import get_db
 from ..models.core import User
-from .routes import FREE_MINUTES, FREE_SHORTS, STATIC_DIR, _render, _source_names, router
+from .routes import FREE_MINUTES, FREE_SHORTS, _render, _source_names, router
 
 # Messages for /login?error=<code> that are not a Google round trip (the magic-link page uses link_expired).
 _LOGIN_ERRORS = {
@@ -173,20 +173,9 @@ def _free_grant(db: Session) -> dict:
         return {"minutes": FREE_MINUTES, "shorts": FREE_SHORTS}
 
 
-@lru_cache(maxsize=1)
-def _film_credit() -> str:
-    """The sign-in film's credit line, from the footage's own manifest, so a footage swap carries its credit."""
-    try:
-        film = json.loads((STATIC_DIR / "media" / "d" / "film.json").read_text(encoding="utf-8"))
-        return str(film.get("credit") or "").strip()
-    except (OSError, ValueError):
-        return ""
-
-
 def _auth_page(request: Request, template: str, section: str, **extra: Any):
     return _render(request, template, auth_section=section, password_min=settings.password_min_length,
-                   verify_hours=settings.verify_token_hours, google_enabled=google.enabled(),
-                   film_credit=_film_credit(), **extra)
+                   verify_hours=settings.verify_token_hours, google_enabled=google.enabled(), **extra)
 
 
 def _app_page(request: Request, db: Session, user: User, template: str, nav: str, **extra: Any):
@@ -283,7 +272,7 @@ def app_new(request: Request, user: User = Depends(require_user), db: Session = 
     cap_mb = settings.max_file_mb
     gb = cap_mb / 1024
     return _app_page(request, db, user, "app/new.html", "new", sources=_source_names(),
-                     max_upload_mb=cap_mb,
+                     languages=languages.LANGUAGES, max_upload_mb=cap_mb,
                      max_upload=f"{gb:g} GB" if gb >= 1 else f"{cap_mb} MB")
 
 

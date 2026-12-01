@@ -174,9 +174,10 @@ def build_server() -> MCPServer:
         url: Annotated[str, Field(description="Full https link to one video the user has rights to.", max_length=2000)],
         clips: Annotated[service.ClipCount, Field(description='How many Shorts to cut: a number, or "auto" for as many '
                                                              'as the video holds.')] = 3,
-        language: Annotated[Literal["auto", "en", "hi"], Field(description="Spoken language; auto-detect by default.")] = "auto",
+        language: Annotated[service.LanguageCode, Field(description="Spoken language as an ISO 639-1 code (en, hi, ta, "
+                                                                    "es...); auto-detect by default.")] = "auto",
         layout: Annotated[Literal["framed", "fill"], Field(description="framed: whole frame over a blurred backdrop; fill: crop to fill the frame.")] = "framed",
-        captions: Annotated[bool, Field(description="Burn in word-by-word captions (English, and Hindi in Devanagari).")] = True,
+        captions: Annotated[bool, Field(description="Burn in word-by-word captions in the speech's own script.")] = True,
         caption_style: Annotated[Literal["bold", "minimal", "karaoke", "pop", "boxed", "twotone"], Field(
             description="Caption look: bold (white capitals, the spoken word yellow), minimal (clean sentence case, "
                         "words brighten as said), karaoke (each word fills yellow as said), pop (words land one at a "

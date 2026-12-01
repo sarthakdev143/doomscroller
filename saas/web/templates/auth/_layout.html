@@ -1,18 +1,16 @@
 {% extends "base.html" %}
 {% from "partials/auth_fields.html" import identity_fields with context %}
 {% from "partials/marks.html" import mark %}
-{# The way in, staged like landing D: its film, the camera swaying slowly along the strip of tiles, with the pointer
-   as a light on it; one line, Google's own button, and the footage credit beside the footage.
-   The still is the first paint (and the LCP); auth.js lays the loop over it once the page has loaded, and the loop
-   starts on the still's own frame, so the swap is invisible. Reduced motion, Save-Data or a refused autoplay keep
-   the still. The loops are encoded from the film by scripts/app_media/encode_signin.py. #}
+{# The way in, in the home page's look (direction E): the near-black stage, warm ink, Inter, one soft light; the
+   brand, one line and Google's own button. #}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
 {% block core_styles %}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/app.css') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/app.css') }}">
+<link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
 {% block head_extra %}
 {# Turnstile (security, not analytics) only where a password-mode form uses its token; Google-only pages load no
    third-party script at all. #}
@@ -24,19 +22,7 @@
 {% block site_footer %}{% endblock %}
 
 {% block content %}
-<div class="auth" data-auth-stage>
-  <div class="auth__film" aria-hidden="true" data-auth-film
-       data-film-desk="{{ asset('/static/media/app/signin-desk.mp4') }}"
-       data-film-phone="{{ asset('/static/media/app/signin-phone.mp4') }}">
-    <div class="auth__cam" data-auth-cam>
-      <picture>
-        <source media="(orientation: portrait)" srcset="{{ asset('/static/media/d/phone-s1.jpg') }}">
-        <img src="{{ asset('/static/media/d/desk-s1.jpg') }}" alt="" width="1280" height="720" decoding="async" fetchpriority="high">
-      </picture>
-    </div>
-  </div>
-  <span class="auth__light" aria-hidden="true" data-auth-light></span>
-
+<div class="auth">
   <header class="auth__top">
     <a class="auth__brand" href="{{ site_url }}/" data-track="auth-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
   </header>
@@ -53,7 +39,6 @@
       <a href="{{ site_url }}/refunds" data-track="auth-footer-refunds">Refunds</a>
       <a href="mailto:{{ support_email }}" data-track="auth-footer-support">{{ support_email }}</a>
     </nav>
-    {% if film_credit %}<p class="auth__credit">{{ film_credit }}</p>{% endif %}
   </footer>
 </div>
 {% endblock %}

@@ -4929,10 +4929,7 @@ input[type="file"].visually-hidden:focus-visible + label {
 
 /* ---- sign-in ------------------------------------------------------------------------------------------------ */
 
-/* Landing D's film, its camera swaying slowly along the strip of tiles (a muted loop app-film.js lays over the still
-   once the page has loaded); the pointer is a light grazing it and leans it a few pixels. On a wide screen the film
-   fills the right of the stage, full height, and fades in from the left, so the words (however many lines a page
-   has, on however short a laptop) always stand on the dark stage; on a phone it is a band above them. */
+/* The home page's look (direction E): the near-black stage, one soft light, the words in one quiet column. */
 body.auth-body {
   overflow-x: hidden;
 }
@@ -4947,83 +4944,14 @@ body.auth-body {
   overflow: hidden;
 }
 
-.auth__film {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
-  mask-composite: intersect;
-}
-
-/* the camera: the still and the loop move as one, so they stay locked when the loop takes over */
-.auth__cam {
-  position: absolute;
-  inset: -2% -2% -2% 30%;
-  translate: var(--px, 0) var(--py, 0);
-  transform-origin: 30% 40%;
-  animation: drift 38s var(--ease) infinite alternate;
-  will-change: transform;
-}
-
-.auth__cam picture,
-.auth__cam img,
-.auth__loop {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 6% 42%;
-}
-
-/* a little shade at the very top, so the brand reads over a bright tile when the camera swings under it */
-.auth__film::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 140px;
-  background: linear-gradient(180deg, rgba(7, 7, 10, 0.62), rgba(7, 7, 10, 0));
-  pointer-events: none;
-}
-
-.auth__loop {
-  opacity: 0;
-  transition: opacity 900ms var(--ease);
-}
-
-.auth__film[data-film="on"] .auth__loop {
-  opacity: 1;
-}
-
-/* the scrim: the film stays bright up top, the words get a dark floor */
 .auth::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -30% -20% auto 30%;
+  height: 90%;
   z-index: -1;
-  background:
-    linear-gradient(90deg, rgba(7, 7, 10, 0.5) 0%, rgba(7, 7, 10, 0) 55%);
+  background: radial-gradient(closest-side, rgba(232, 53, 44, 0.12), rgba(232, 53, 44, 0) 70%);
   pointer-events: none;
-}
-
-.auth__light {
-  --lx: 30%;
-  --ly: 38%;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(520px circle at var(--lx) var(--ly), rgba(255, 236, 214, 0.13), transparent 62%);
-  mix-blend-mode: screen;
-  opacity: 0;
-  transition: opacity 900ms var(--ease);
-  pointer-events: none;
-}
-
-.auth[data-light="on"] .auth__light {
-  opacity: 1;
 }
 
 .auth__top {
@@ -5050,16 +4978,16 @@ body.auth-body {
 }
 
 .auth__main {
-  align-self: end;
-  width: min(100%, 40rem);
-  padding: 0 clamp(18px, 6.4vw, 104px) clamp(28px, 6svh, 72px);
-  animation: rise 900ms var(--ease) both;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 30rem);
+  padding: 32px clamp(20px, 5vw, 40px) 48px;
+  animation: rise var(--motion-slow, 600ms) var(--ease-out, var(--ease)) both;  /* site.css's motion tokens */
 }
 
 .auth__main h1 {
-  margin-bottom: 20px;
-  text-shadow: 0 2px 28px rgba(7, 7, 10, 0.7);
-  font: var(--display-weight) clamp(34px, 3.6vw, 56px) / 1.08 var(--display);
+  margin-bottom: 16px;
+  font: var(--display-weight) clamp(32px, 3vw, 44px) / 1.08 var(--display);
   letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
@@ -5085,9 +5013,7 @@ body.auth-body {
 .auth__alt {
   display: grid;
   gap: 8px;
-  margin-top: 30px;
-  padding-top: 20px;
-  border-top: 1px solid var(--hair);
+  margin-top: 32px;
   color: var(--ink-3);
   font-size: 14px;
   line-height: 1.5;
@@ -5206,66 +5132,19 @@ body.auth-body {
   color: var(--ink);
 }
 
-.auth__credit {
-  max-width: 64ch;
-  color: var(--ink-3);
-  font-size: 10px;
-  line-height: 1.5;
-  text-align: right;
-}
-
 .cf-turnstile {
   min-height: 65px;
 }
 
-@media (max-width: 699px), (orientation: portrait) and (max-width: 900px) {
-  /* on a phone the film is its own band at the top, in the flow, and the words follow it */
-  .auth {
-    grid-template-rows: auto 1fr auto;
-  }
-
-  .auth__film {
-    position: relative;
-    inset: auto;
-    height: 50svh;
-    -webkit-mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
-  }
-
-  .auth__cam {
-    inset: -2%;
-  }
-
-  .auth__cam img,
-  .auth__loop {
-    object-position: 50% 42%;
-  }
-
-  .auth__top {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-  }
-
-  .auth::before {
-    display: none;
-  }
-
+@media (max-width: 699px) {
   .auth__main {
     align-self: start;
-    margin-top: -5svh;
-    padding-bottom: 32px;
+    padding-top: 8svh;
   }
 
   .auth__foot {
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .auth__credit {
-    text-align: left;
-    font-size: 9px;
   }
 }
 
@@ -5559,16 +5438,6 @@ body.auth-body {
   }
 }
 
-@keyframes drift {
-  from {
-    transform: scale(1.02) translate3d(0, 0, 0);
-  }
-
-  to {
-    transform: scale(1.09) translate3d(-1.2%, 0.8%, 0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -5577,20 +5446,6 @@ body.auth-body {
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
-  }
-
-  .auth__cam {
-    animation: none;
-    transform: none;
-    translate: none;
-  }
-
-  .auth__loop {
-    display: none;
-  }
-
-  .auth__light {
-    display: none;
   }
 }
 

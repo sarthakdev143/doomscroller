@@ -30,7 +30,7 @@ import numpy as np
 
 from app.config import settings
 
-from . import ai
+from . import ai, languages
 from . import search
 from .media import MediaInfo, MediaError, run_ffmpeg
 from .signals import Signals
@@ -426,9 +426,11 @@ def _speech_prompt(sentences: Sequence[Sentence], count: int, title: str, used: 
         rows.append(f"[{sentence.index}] {sentence.text}")
     lines = "\n".join(rows)
     sound_field = f', "sound": "<one of: {", ".join(sounds)}; or none>"' if sounds else ""
-    is_hindi = (language or "").strip().lower().startswith("hi") or any(
+    spoken = languages.get(language)
+    # Devanagari says Hindi only when the language is not known: Marathi and Nepali are written in it too.
+    is_hindi = (language or "").strip().lower().startswith("hi") or (spoken is None and any(
         "\u0900" <= ch <= "\u097F" for s in sentences[:12] for ch in s.text
-    )
+    ))
     hindi_sound_tip = (
         " For Hindi clips, prefer expressive Hindi meme sounds (like aayein, are-baap-re, arnab, cid, "
         "kuch-to-gadbad, paisa-hi-paisa) when they fit the punchline."
@@ -457,6 +459,9 @@ def _speech_prompt(sentences: Sequence[Sentence], count: int, title: str, used: 
     elif (language or "").strip().lower().startswith("en"):
         language_rule = ("Write the title, hook and description in plain English, like the speech. "
                          "Tags stay lowercase English.")
+    elif spoken is not None:
+        language_rule = (f"Write the title, hook and description in {spoken.name} ({spoken.native}), in the script "
+                         f"the transcript uses, like the speech: never in English. Tags stay lowercase English.")
     else:
         language_rule = ("Write the title, hook and description in the same language as the transcript: Hinglish (Hindi "
                          "in Latin script, the way Indian YouTubers title their Shorts) when the speech is Hindi, "

@@ -1,0 +1,12 @@
+{#- A video in a modal <dialog>, the site's one pattern for it (static/js/site.js modals: focus stays inside, Esc and
+    the close button shut it, a backdrop click too; nothing downloads until it opens; it pauses when it closes). The
+    opener is any control with data-modal-open="#<id>". `src`/`poster` play on a wide screen, `portrait`/
+    `portrait_poster` on a tall one. Styled by the page (.e-film on direction E). -#}
+{% macro media_modal(id, label, close_track, src, poster, portrait, portrait_poster, video_label, cls="e-film") -%}
+<dialog class="{{ cls }}" id="{{ id }}" aria-label="{{ label }}" data-modal-backdrop>
+  <button class="{{ cls }}__close" type="button" data-modal-close data-track="{{ close_track }}">Close</button>
+  <video class="{{ cls }}__video" controls playsinline preload="none" width="1280" height="720" data-play-on-open
+         data-src="{{ src }}" data-poster="{{ poster }}" data-src-portrait="{{ portrait }}" data-poster-portrait="{{ portrait_poster }}"
+         aria-label="{{ video_label }}"></video>
+</dialog>
+{%- endmacro %}

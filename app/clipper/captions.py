@@ -277,8 +277,8 @@ def _emphasised(texts: Sequence[str]) -> set[int]:
     best = max(range(len(bare)), key=lambda i: visual_len(bare[i]))
     from app.transformers.fonts import dominant_script
 
-    # A Devanagari word packs more into fewer columns than a Latin one.
-    shortest = 5 if dominant_script(bare[best]) == "devanagari" else 7
+    # A Devanagari (or other Indic) word packs more into fewer columns than a Latin one.
+    shortest = 5 if dominant_script(bare[best]) != "default" else 7
     if visual_len(bare[best]) >= shortest and bare[best].lower() not in _PLAIN_WORDS:
         return {best}
     return set()
@@ -290,13 +290,16 @@ def _drawable(texts: Sequence[str]) -> bool:
 
     Each script on the line is judged on its own: spoken Hindi is full of English words ("iPhone ऐप बनाया"), and
     judged as one line its Devanagari read as foreign to a Latin font, so the whole line was dropped."""
+    from app.transformers.fonts import script_of
+
     line = " ".join(texts)
     letters = [c for c in line if c.isalpha()]
     if not letters:
         return any(c.isdigit() for c in line)
-    devanagari = "".join(c for c in letters if "ऀ" <= c <= "ॿ")
-    rest = "".join(c for c in letters if not "ऀ" <= c <= "ॿ")
-    return all(is_renderable(part) for part in (devanagari, rest) if part)
+    parts: dict[str, str] = {}
+    for c in letters:
+        parts[script_of(c)] = parts.get(script_of(c), "") + c
+    return all(is_renderable(part) for part in parts.values())
 
 
 def _word_tokens(plain: Sequence[str], index: int, size: int, style: CaptionStyle, reset: str,

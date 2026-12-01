@@ -15,7 +15,8 @@
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/legal-d.css') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/legal-d.css') }}">
+<link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
 {% block body_class %}page-d page-legal{% endblock %}
 
 {% block site_header %}
@@ -68,16 +69,4 @@
 </article>
 {% endblock %}
 
-{% block site_footer %}
-<footer class="d-foot">
-  {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
-  <nav class="ld-frame d-foot__legal" aria-label="Pricing and legal">
-    <a href="{{ site_url }}/pricing" data-track="d-footer-pricing">Pricing</a>
-    <a href="{{ site_url }}/privacy" data-track="d-footer-privacy">Privacy</a>
-    <a href="{{ site_url }}/terms" data-track="d-footer-terms">Terms</a>
-    <a href="{{ site_url }}/refunds" data-track="d-footer-refunds">Refunds</a>
-    <a href="{{ site_url }}/cookies" data-track="d-footer-cookies">Cookies</a>
-    <span>&copy; {{ year }} {{ brand_name }}</span>
-  </nav>
-</footer>
-{% endblock %}
+{% block site_footer %}{% include "partials/site_footer.html" %}{% endblock %}

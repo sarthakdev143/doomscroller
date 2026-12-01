@@ -1,0 +1,9 @@
+{#- Who runs the service, as config names them (common_context's operator): the name links to the page the operator
+    gave for it (SAAS_OPERATOR_URL), tracked; `fallback` stands in while no name is set. Import with context. -#}
+{% macro operator_name(track, fallback) -%}
+{%- if operator.name and operator.url -%}
+<a href="{{ operator.url }}" rel="noopener" target="_blank" data-track="{{ track }}">{{ operator.name }}</a>
+{%- else -%}
+{{ operator.name or fallback }}
+{%- endif -%}
+{%- endmacro %}

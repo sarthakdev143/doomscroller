@@ -1,0 +1,40 @@
+{#- The marketing pages' footer (the home page, the content pages, /pricing, the legal pages, the thanks page), styled by
+    static/css/site.css: the brand, then the product, the content pages by group (partials/site_links.html) and the
+    company's pages as columns; under them who runs it, the address and the copyright, a line each. site_url: the site's
+    origin when the page is served from another one; "" (the export) keeps links relative. -#}
+{% from "partials/marks.html" import mark %}
+{% from "partials/operator.html" import operator_name with context %}
+<footer class="sf">
+  <div class="sf__in">
+    <div class="sf__top">
+      <a class="sf__brand" href="{{ site_url }}/" data-track="footer-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+      <div class="sf__cols">
+        <nav aria-label="Product">
+          <p class="sf__title">Product</p>
+          <ul role="list">
+            <li><a href="{{ site_url }}/#how" data-track="footer-how">How it works</a></li>
+            <li><a href="{{ site_url }}/#features" data-track="footer-features">Features</a></li>
+            <li><a href="{{ site_url }}/pricing/" data-track="footer-pricing">Pricing</a></li>
+            <li><a href="{{ site_url }}/#faq" data-track="footer-faq">FAQ</a></li>
+          </ul>
+        </nav>
+        {% include "partials/site_links.html" %}
+        <nav aria-label="Company">
+          <p class="sf__title">Company</p>
+          <ul role="list">
+            <li><a href="{{ site_url }}/privacy/" data-track="footer-privacy">Privacy</a></li>
+            <li><a href="{{ site_url }}/terms/" data-track="footer-terms">Terms</a></li>
+            <li><a href="{{ site_url }}/refunds/" data-track="footer-refunds">Refunds</a></li>
+            <li><a href="{{ site_url }}/cookies/" data-track="footer-cookies">Cookies</a></li>
+            <li><button type="button" data-consent-open data-track="footer-cookie-settings">Cookie settings</button></li>
+          </ul>
+        </nav>
+      </div>
+    </div>
+    <div class="sf__base">
+      <p class="sf__who">{% if operator.name %}{{ brand_name }} is built and run by {{ operator_name("footer-operator", "") }}, alone, in {{ operator.country }}.{% else %}{{ brand_name }} is built and run from {{ operator.country }}.{% endif %}</p>
+      <p class="sf__mail"><a href="mailto:{{ support_email }}" data-track="footer-email">{{ support_email }}</a></p>
+      <p class="sf__copy">&copy; {{ year }} {{ brand_name }}</p>
+    </div>
+  </div>
+</footer>
