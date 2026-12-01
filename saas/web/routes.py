@@ -25,6 +25,7 @@ from ..common import client_country, utcnow
 from ..config import settings
 from ..db import get_db
 from ..templating import templates
+from . import policy
 
 log = logging.getLogger("saas.web")
 
@@ -299,6 +300,10 @@ def common_context(path: str, public_url: str) -> dict:
         # The first-party tracker (t.js) or, while it is off, only the fingerprint script (fp.js).
         "first_party_analytics": _analytics_on(),
         "site_url": "",  # the marketing site's origin when it is not this one (_base_context); "" = links stay relative
+        # who runs the service, wherever a page names them (partials/operator.html links the name)
+        "operator": {"name": settings.operator_name.strip(), "country": settings.operator_country.strip(),
+                     "url": settings.operator_url.strip()},
+        "policy": policy,  # the GST and refund lines, worded once (saas/web/policy.py)
     }
 
 
@@ -485,8 +490,7 @@ LEGAL = {
 def legal_context(slug: str) -> dict:
     title, description = LEGAL[slug]
     return {"page_title": title, "page_description": description, "legal_slug": slug, "legal_pages": LEGAL,
-            "session_days": settings.session_days, "operator_name": settings.operator_name.strip(),
-            "operator_country": settings.operator_country.strip(), "legal_date": legal_date()}
+            "session_days": settings.session_days, "legal_date": legal_date()}
 
 
 def site_url() -> str:

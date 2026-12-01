@@ -216,9 +216,12 @@ def test_every_way_in():
     assert 'href="/auth/google/start?intent=waitlist"' in page, "relative in the template"
     assert "pages.dev" not in TEMPLATE.read_text(encoding="utf-8")
     exported = exporter.app_links(page, exporter.default_app_url())
-    links = re.findall(r'<a class="e-btn e-btn--google[^"]*" href="([^"]+)" data-track="(e-\w+-google)">(.*?)</a>',
+    links = re.findall(r'<a class="e-btn e-btn--google[^"]*" href="([^"]+)" data-track="(e-\w+-google)"[^>]*>(.*?)</a>',
                        exported, re.S)
     assert [t for _h, t, _l in links] == ["e-head-google", "e-hero-google", "e-join-google"]
+    # the header's waits for the hero's to scroll away (site.js, site.css)
+    assert re.search(r'data-track="e-head-google" data-head-cta>', exported)
+    assert re.search(r'data-track="e-hero-google" data-hero-cta>', exported)
     for href, _track, inner in links:
         assert href == f"{exporter.default_app_url()}/auth/google/start?intent=waitlist"
         assert _text(inner) == "Continue with Google", "named in full, even where a small phone shows only Continue"
@@ -389,7 +392,7 @@ def _answers(page: str) -> dict:
 def test_eight_questions_say_only_what_is_true(html):
     from saas.config import settings
     from saas.jobs.service import charge_for
-    from saas.web import content, routes
+    from saas.web import content, policy, routes
 
     qa = _answers(html)
     assert list(qa) == ["rights", "sources", "shorts", "time", "languages", "editing", "failed", "api"]
@@ -422,10 +425,14 @@ def test_eight_questions_say_only_what_is_true(html):
     assert "is_english_speech or transcript.is_hindi_speech" in standalone, "other speech keeps no words"
     assert f"the first {settings.rerender_free_per_clip} re-renders of each clip are free" in a["editing"]
     pricing = (WEB / "templates" / "pricing.html").read_text(encoding="utf-8")
-    assert "Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you " \
-           "cancel, costs nothing." in pricing
-    assert "minutes are set aside while a job runs and taken only when it finishes" in a["failed"]
-    assert content.OUR_ROWS["refunds"][1] == "A failed or cancelled job puts its credits back by itself"
+    assert "{{ policy.FAILED_JOB }}</strong> Minutes are set aside while a job runs and taken only if it makes Shorts." \
+        in pricing
+    assert a["failed"] == f"{policy.FAILED_JOB} Its minutes are set aside while it runs and taken only if it makes Shorts."
+    # what the words describe: a job that ends without Shorts gets its whole hold back; one that makes them settles
+    worker = (ROOT / "saas" / "jobs" / "worker.py").read_text(encoding="utf-8")
+    assert 'ledger.release(db, job_id, note="Job canceled" if status == "canceled" else "Job failed")' in worker
+    assert "ledger.settle(db, job_id, charge, shorts=len(rows))" in worker
+    assert content.OUR_ROWS["refunds"][1] == f"{policy.NO_REFUNDS} {policy.FAILED_JOB}"
     mcp = (docs / "MCP.md").read_text(encoding="utf-8")
     assert "any paid plan" in mcp and "any paid plan" in a["api"]
 
@@ -454,7 +461,7 @@ def test_no_fake_proof_and_no_banned_copy(html):
 def test_the_hero_short_plays_only_when_it_may(html):
     short = _shorts()[0]
     video = re.findall(r"<video\b[^>]*>", html)
-    assert len(video) == 1, "one video on the page: the hero's"
+    assert len(video) == 2, "two videos on the page: the hero's, and the trailer's (empty until asked)"
     tag = video[0]
     assert f'src="/static/media/d/{short["file"]}?v=' in tag and f'poster="/static/media/d/{short["poster"]}?v=' in tag
     for attr in ("muted", "loop", "playsinline", 'preload="none"', "data-e-video"):
@@ -471,10 +478,88 @@ def test_the_hero_short_plays_only_when_it_may(html):
     assert "video.pause()" in js and '"Pause the Short"' in js
 
 
+def test_the_hero_short_has_its_sound_on_request(html):
+    """Browsers refuse to start a video with sound, so the Short starts muted and a button turns the sound on and off;
+    asking for sound plays the Short."""
+    reel = re.search(r'<figure class="e-reel">.*?</figure>', html, re.S).group(0)
+    button = re.search(r'<button class="e-reel__sound"[^>]*>', reel).group(0)
+    assert 'data-track="e-hero-sound"' in button and 'aria-pressed="false"' in button and 'type="button"' in button
+    assert "<span>Sound</span>" in reel and 'data-e-play' in reel, "beside the pause control"
+    js = JS_E.read_text(encoding="utf-8")
+    assert "video.muted = !video.muted" in js and 'sound.setAttribute("aria-pressed", String(!video.muted))' in js
+    css = CSS_E.read_text(encoding="utf-8")
+    assert '.e-reel__sound[aria-pressed="true"] .e-reel__mute' in css
+
+
+TRAILER = {"trailer-desk.mp4": (1280, 720), "trailer-phone.mp4": (720, 1280)}
+
+
+def test_the_trailer_is_landing_ds_film_in_an_accessible_modal(html):
+    """D's scroll film as a plain video, behind "Watch the trailer": a modal <dialog> (the browser keeps focus inside
+    it and Esc closes it) with a close button; nothing downloads until it opens; closing pauses it."""
+    hero = _section(html, "hero")
+    opener = re.search(r'<button class="e-trailer"[^>]*>', hero).group(0)
+    for attr in ('data-modal-open="#e-film"', 'data-track="e-hero-trailer"', 'aria-controls="e-film"',
+                 'aria-haspopup="dialog"', " hidden"):
+        assert attr in opener, attr  # hidden until site.js can open it
+    assert "Watch the trailer" in _text(hero)
+    dialog = re.search(r'<dialog class="e-film" id="e-film"[^>]*>(.*?)</dialog>', html, re.S)
+    assert dialog and 'aria-label="Trailer"' in dialog.group(0) and "data-modal-backdrop" in dialog.group(0)
+    assert re.search(r'<button class="e-film__close" type="button" data-modal-close data-track="e-trailer-close">Close'
+                     r"</button>", dialog.group(1))
+    video = re.search(r"<video\b[^>]*>", dialog.group(1)).group(0)
+    assert not re.search(r"\s(?:src|poster)=", video), "nothing loads until it opens"
+    assert 'preload="none"' in video and "controls" in video and "autoplay" not in video
+    for attr, name in (("src", "desk.mp4"), ("poster", "desk.jpg"), ("src-portrait", "phone.mp4"),
+                       ("poster-portrait", "phone.jpg")):
+        assert re.search(rf'data-{attr}="/static/media/e/trailer-{re.escape(name)}\?v=[0-9a-f]{{10}}"', video), attr
+    # the site's one modal pattern (site.js), the same one the app's dialogs use
+    js = SITE_JS.read_text(encoding="utf-8")
+    assert "dialog.showModal();" in js and 'dialog.addEventListener("close", () => dialog.querySelectorAll("video, ' \
+        'audio").forEach((m) => m.pause()))' in js
+    assert "v.src = tall ? v.dataset.srcPortrait : v.dataset.src;" in js, "the file is set only when it opens"
+    assert 'd.hasAttribute("data-modal-backdrop")' in js
+    assert "held = true;" in JS_E.read_text(encoding="utf-8"), "the Short waits while the trailer plays"
+
+
+def test_the_trailer_files():
+    """Encoded by scripts/landing_film/trailer.py from the film's frames: H.264 MP4s of 20-40 s, small, with a poster."""
+    if shutil.which("ffprobe") is None:
+        pytest.skip("ffprobe is not installed")
+    for name, (w, h) in TRAILER.items():
+        path = MEDIA_E / name
+        assert path.stat().st_size < 3_000_000, name
+        probe = json.loads(subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type,width,height:format=duration",
+             "-of", "json", str(path)], capture_output=True, text=True, check=True).stdout)
+        video = next(s for s in probe["streams"] if s["codec_type"] == "video")
+        assert (video["codec_name"], video["width"], video["height"]) == ("h264", w, h), name
+        assert 20 <= float(probe["format"]["duration"]) <= 40, name
+        assert path.read_bytes()[:4096].find(b"moov") != -1, f"{name}: faststart (moov first)"
+        assert (MEDIA_E / name.replace(".mp4", ".jpg")).stat().st_size < 80_000
+
+
+def test_the_trailers_plan_follows_ds_beats():
+    spec = importlib.util.spec_from_file_location("trailer", ROOT / "scripts" / "landing_film" / "trailer.py")
+    trailer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(trailer)
+    film = json.loads((MEDIA_D / "film.json").read_text(encoding="utf-8")) if (MEDIA_D / "film.json").is_file() else \
+        {"beats": {"intro": [1, 40], "s1": [40, 58], "s2": [118, 138], "s3": [234, 256]}}
+    plan = trailer.plan(film["beats"])
+    lines = [s[4] for s in plan if s[4]]
+    assert lines == ["Long video in.", "We find the moments worth posting.", "Cut on the sentence.",
+                     "Every word, captioned.", "Ready to post."]
+    film_segments = [s for s in plan if s[0] == "film"]
+    assert film_segments[0][1] == film["beats"]["intro"][0] and film_segments[-1][2] == film["beats"]["s3"][1]
+    for (_k, _a, b, _n, _t), (_k2, a2, _b2, _n2, _t2) in zip(film_segments, film_segments[1:]):
+        assert b == a2, "the film plays through, never jumping"
+    assert 20 <= sum(s[3] for s in plan) / trailer.FPS <= 40
+
+
 def test_the_app_screenshots(site, html):
-    names = {p.name for p in MEDIA_E.iterdir()}
+    names = {p.name for p in MEDIA_E.iterdir()} - {*TRAILER, *(n.replace(".mp4", ".jpg") for n in TRAILER)}
     assert names == {"app-editor.webp", "app-editor-phone.webp", "app-results.webp", "app-results-phone.webp"}
-    assert sum(p.stat().st_size for p in MEDIA_E.iterdir()) < 400_000
+    assert sum((MEDIA_E / n).stat().st_size for n in names) < 400_000
     shots = _section(html, "app")
     for name in names:
         assert re.search(rf"/static/media/e/{re.escape(name)}\?v=[0-9a-f]{{10}}", shots), name
@@ -518,20 +603,108 @@ def test_inter_only_and_no_yellow(html):
         assert not (40 / 360 <= h <= 70 / 360 and sat > 0.45 and light > 0.3), f"yellow #{c}"
     assert "--e-red: #e8352c" in css and "--e-radius: 8px" in css
     assert re.search(r"\.e-btn \{[^}]*border-radius: var\(--e-radius\)", css)
-    assert "@media (max-width: 640px)" in css and "@media (prefers-reduced-motion: reduce)" in css
+    assert "@media (max-width: 640px)" in css
+    assert "prefers-reduced-motion" not in css and "transition:" not in css and "animation" not in css, \
+        "E's motion is the shared system's (site.css), reduced motion handled there"
+    assert "@media (prefers-reduced-motion: reduce)" in SITE_CSS.read_text(encoding="utf-8")
+
+
+SITE_CSS = WEB / "static" / "css" / "site.css"
+SITE_JS = WEB / "static" / "js" / "site.js"
+
+
+def test_every_marketing_page_shares_the_footer_and_the_motion(home):
+    """One footer and one motion sheet on the home page, the content pages, /pricing, the legal pages and the thanks
+    page; the operator's name links wherever a page names them."""
+    pages = [p for p in home.rglob("index.html")]
+    assert len(pages) >= 18
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        rel = page.relative_to(home).as_posix()
+        assert text.count('<footer class="sf">') == 1, rel
+        assert re.search(r'<link rel="stylesheet" href="/static/css/site\.css\?v=[0-9a-f]{10}">', text), rel
+        assert re.search(r"\.css\?v=\w+\">\n<link rel=\"stylesheet\" href=\"/static/css/site\.css", text), \
+            f"{rel}: site.css comes after the page's own sheet"
+
+
+def test_prices_exclude_gst_and_nothing_promises_a_refund(home):
+    """The owner, 2026-12-01: GST is not in the prices (said once on every page that shows them, and in the terms),
+    and money is never refunded (no page promises a refund for a failed job or a billing mistake)."""
+    from saas.web import content
+
+    notes = {"index.html": "Prices exclude GST.", "pricing/index.html": "Prices exclude GST.",
+             "hi/index.html": "कीमतों में GST शामिल नहीं है।"}
+    notes.update({f"{p.strip('/')}/index.html": "Prices exclude GST." for p in content.PAGES if p != "/hi/"})
+    for rel, note in notes.items():
+        assert _text(_body((home / rel).read_text(encoding="utf-8"))).count(note) == 1, rel
+    billing = (WEB / "templates" / "app" / "billing.html").read_text(encoding="utf-8")
+    assert billing.count("{{ policy.GST }}") == 1
+    for page in home.rglob("*.html"):
+        text = _text(_body(page.read_text(encoding="utf-8"))).lower()
+        for promise in ("refund the difference", "refunded in full", "refunds go back", "include any taxes",
+                        "failed jobs are free"):
+            assert promise not in text, (page.relative_to(home).as_posix(), promise)
+    terms = _text((home / "terms" / "index.html").read_text(encoding="utf-8"))
+    assert "Prices don’t include GST or other taxes, which are added where they apply." in terms
+    refunds = _text((home / "refunds" / "index.html").read_text(encoding="utf-8"))
+    from saas.web import policy
+
+    assert f"{policy.NO_REFUNDS} That holds for every reason" in refunds
+    assert policy.TAX in terms
+
+
+def test_motion_is_light_and_calm():
+    """Same-origin navigations cross-fade (View Transitions), in-page links scroll smoothly (base.css), sections rise
+    in once, the buttons press; all of it off under reduced motion, and none of it a library."""
+    css = SITE_CSS.read_text(encoding="utf-8")
+    assert "@view-transition {\n  navigation: auto;\n}" in css
+    assert re.search(r"::view-transition-old\(root\),\s*::view-transition-new\(root\) \{\s*animation-duration: 180ms;", css)
+    calm = css[css.index("@media (prefers-reduced-motion: reduce)"):]
+    assert "animation: none !important" in calm and "[data-head-cta]" in calm
+    base = (WEB / "static" / "css" / "base.css").read_text(encoding="utf-8")
+    assert re.search(r"@media \(prefers-reduced-motion: no-preference\) \{\s*html \{\s*scroll-behavior: smooth;", base)
+    js = SITE_JS.read_text(encoding="utf-8")
+    assert 'matchMedia("(prefers-reduced-motion: reduce)").matches) return;' in js, "no rise under reduced motion"
+    assert '.reveal-on [data-reveal]:not(.is-in)' in css
+    # the header's way in: hidden without the script (the hero's is the way in), shown once the hero's has gone
+    assert re.search(r"\[data-head-cta\] \{\s*opacity: 0;\s*visibility: hidden;", css)
+    assert re.search(r"\[data-head-cta\]\.is-on \{\s*opacity: 1;\s*visibility: visible;", css)
+    assert "show(!entries[entries.length - 1].isIntersecting)" in js
+    e_css = CSS_E.read_text(encoding="utf-8")
+    assert re.search(r"\.e-sec \{\s*padding-block: var\(--e-sec\);\s*\}", e_css), "whitespace, not rules, between sections"
+    # one motion system: its tokens, set to zero under reduced motion in one place; the pages' sheets keep none of it
+    for token in ("--motion-fast", "--motion-base", "--motion-slow", "--ease-out"):
+        assert f"{token}:" in css, token
+    assert re.search(r"@media \(prefers-reduced-motion: reduce\) \{\s*:root \{\s*--motion-fast: 0ms;", css)
+    assert css.count("@media (prefers-reduced-motion") == 1
+    assert "dialog[open] {\n  animation: modal-in" in css and ":is(.e-card, .e-plan):hover" in css
+    assert ".e-card:hover" in e_css and "transform" not in e_css[e_css.index(".e-card:hover"):][:80]
+    for sheet in ("content-d.css", "pricing-d.css", "legal-d.css"):
+        text = (WEB / "static" / "css" / sheet).read_text(encoding="utf-8")
+        assert not re.search(r"\.(?:ct-cta|ct-pill|pd-cta|ld-cta),?\s*\{\s*transition", text), sheet
 
 
 def test_the_footer_names_who_runs_it(monkeypatch):
     from saas.config import settings
 
+    """The shared footer (partials/site_footer.html): columns of links, then who runs it (the name linking to the page
+    config gives, tracked), the address and the copyright, a line each."""
     monkeypatch.setattr(settings, "operator_name", "Asha Rao")
     monkeypatch.setattr(settings, "operator_country", "India")
+    monkeypatch.setattr(settings, "operator_url", "https://www.linkedin.com/in/asha-rao")
     page = _render(launch_mode="waitlist", support_email="hi@zebracut.test", site_url="https://site.example")
-    foot = page[page.index('<footer class="e-foot">'):]
-    assert "Zebracut is run by Asha Rao in India." in _text(foot)
-    assert 'href="mailto:hi@zebracut.test"' in foot
+    foot = page[page.index('<footer class="sf">'):]
+    assert "Zebracut is built and run by Asha Rao, alone, in India." in _text(foot).replace(" ,", ",")
+    assert '<a href="https://www.linkedin.com/in/asha-rao" rel="noopener" target="_blank" ' \
+           'data-track="footer-operator">Asha Rao</a>' in foot
+    lines = re.findall(r'<p class="sf__(who|mail|copy)">(.*?)</p>', foot, re.S)
+    assert [k for k, _v in lines] == ["who", "mail", "copy"], "each on its own line"
+    assert 'href="mailto:hi@zebracut.test"' in lines[1][1] and re.fullmatch(r"© \d{4} Zebracut", _text(lines[2][1]))
     for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
-        assert f'href="https://site.example/{path}/" data-track="e-footer-{path}"' in foot, path
-    assert "data-consent-open" in foot and 'class="site-links"' in foot and 'class="seo-summary"' in foot
+        assert f'href="https://site.example/{path}/" data-track="footer-{path}"' in foot, path
+    assert "data-consent-open" in foot and 'class="site-links"' in foot
+    assert [t for t in re.findall(r'<p class="sf__title">([^<]+)</p>', foot)] == ["Product", "Company"]
+    monkeypatch.setattr(settings, "operator_url", "")
+    assert '<a href="https://www.linkedin' not in _render(launch_mode="waitlist"), "no page given, plain text"
     monkeypatch.setattr(settings, "operator_name", "")
-    assert "Zebracut is run from India." in _text(_render(launch_mode="waitlist"))
+    assert "Zebracut is built and run from India." in _text(_render(launch_mode="waitlist"))

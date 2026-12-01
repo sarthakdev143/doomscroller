@@ -22,6 +22,8 @@ from pathlib import Path
 
 from markupsafe import Markup, escape
 
+from . import policy
+
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = "docs/saas/competitive-analysis-2026-11.md"
 MEMO_DATE = "30 November 2026"
@@ -314,7 +316,7 @@ OUR_ROWS = {
     "longest": ("Longest video", "{free_source} minutes free; {longest_min} to {longest_max} on a plan"),
     "formats": ("Output", "9:16 at 1080 × 1920 for Shorts, Reels and TikTok; 1:1, 4:5 and 16:9 when you ask"),
     "api": ("API and MCP", "Both, on every paid plan"),
-    "refunds": ("Refunds", "A failed or cancelled job puts its credits back by itself"),
+    "refunds": ("Refunds", f"{policy.NO_REFUNDS} {policy.FAILED_JOB}"),
     "billing": ("Billing", "Packs that never expire, or monthly plans"),
     "currency": ("Billed in", "Rupees"),
     "india": ("In India", "Works in India, in the browser; billed in rupees"),
@@ -617,7 +619,7 @@ RIVALS: dict[str, dict] = {
              "{lo} on a plan."),
             ("Does Quso give refunds?",
              "Its terms leave refunds [[QU4:to its discretion]]. On {brand}, a failed or cancelled job puts its "
-             "credits back by itself, and billing mistakes are refunded in full."),
+             "credits back by itself. " + policy.NO_REFUNDS),
             ("Does Quso have an MCP server?",
              "Yes, [[QU1:on every plan, free included]]. {brand} has an MCP server and a REST API on every paid "
              "plan."),

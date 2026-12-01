@@ -797,43 +797,6 @@ body.page-pricing {
   height: auto;
 }
 
-/* ---- footer: the legal pages' -------------------------------------------------------------------------------- */
-
-.page-pricing .pd-foot {
-  padding: 40px 0 36px;
-  background: var(--d-bg);
-  border-top: 1px solid rgba(237, 230, 217, 0.08);
-  color: var(--d-ink-3);
-  font: 400 12px / 1.65 var(--d-text);
-}
-
-.page-pricing .pd-foot__legal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 24px;
-}
-
-.page-pricing .pd-foot__legal a {
-  color: var(--d-ink-2);
-  text-decoration: none;
-}
-
-.page-pricing .pd-foot__legal a[aria-current="page"] {
-  color: var(--d-ink);
-}
-
-.page-pricing .pd-foot__legal a:hover,
-.page-pricing .pd-foot__legal a:focus-visible {
-  color: var(--d-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.page-pricing .pd-foot__legal span {
-  margin-left: auto;
-}
-
 /* ---- the consent banner (static site with analytics on), as D draws it ------------------------------------ */
 
 .page-pricing .consent {
@@ -892,9 +855,7 @@ body.page-pricing {
     transition: opacity 0.3s var(--d-ease);
   }
 
-  .page-pricing .pd-brand,
-  .page-pricing .pd-cta,
-  .page-pricing .pd-foot__legal a {
+  .page-pricing .pd-brand {
     transition: color 0.2s var(--d-ease), border-color 0.2s var(--d-ease), background-color 0.2s var(--d-ease);
   }
 
@@ -1094,10 +1055,6 @@ body.page-pricing {
     flex-direction: column;
   }
 
-  .page-pricing .pd-foot__legal span {
-    margin-left: 0;
-    flex-basis: 100%;
-  }
 }
 
 @media (max-width: 480px) {

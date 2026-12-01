@@ -787,7 +787,7 @@ Payment goes through Buy Me a Coffee (card via Stripe; no UPI).
 - failed or cancelled jobs return credits automatically;
 - clips that are wrong on our side get credits back;
 - purchases are final;
-- billing mistakes are refunded in full.
+- billing mistakes are corrected (no money refunds: owner, 2026-12-01).
 
 ---
 

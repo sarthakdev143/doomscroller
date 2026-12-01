@@ -264,23 +264,18 @@ def test_app_and_sign_in_pages_load_only_the_app_sheet(signed_in, client):
     assert "Footage:" not in html and "used with permission" not in html
 
 
-def test_sign_in_film_is_a_small_loop_laid_over_its_still(client):
-    """The sign-in pages' background moves (the owner: a static picture does not hook anyone), but the still stays
-    the first paint: it is the page's <img>, and the loops ride in data attributes for app-film.js to lay over it.
-    Both loops are small, because the sign-in page is often the first thing a phone loads."""
+def test_sign_in_is_the_home_pages_plain_look(client):
+    """The owner, 2026-12-01: the sign-in pages match the home page (direction E): the stage, one line and Google's
+    button, with none of D's film behind them."""
     from pathlib import Path
 
     html = client.get("/login").text
-    assert re.search(r'<img src="/static/media/d/desk-s1\.jpg\?v=\w+"[^>]*fetchpriority="high"', html)
-    assert re.search(r'data-film-desk="/static/media/app/signin-desk\.mp4\?v=\w+"', html)
-    assert re.search(r'data-film-phone="/static/media/app/signin-phone\.mp4\?v=\w+"', html)
-    assert "<video" not in html, "the loop is added after load, never in the first paint"
+    assert "<video" not in html and "<img src=\"/static/media/" not in html and "data-film" not in html
     assert "NASA" not in html and "Footage:" not in html and "used with permission" not in html
-    media = Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "media" / "app"
-    budget = {"signin-desk.mp4": 1_200_000, "signin-phone.mp4": 500_000}
-    for name, most in budget.items():
-        size = (media / name).stat().st_size
-        assert 50_000 < size <= most, (name, size)
+    static = Path(__file__).resolve().parents[2] / "saas" / "web" / "static"
+    assert not (static / "media" / "app").exists() and not (static / "js" / "app-film.js").exists()
+    css = (static / "css" / "app.css").read_text(encoding="utf-8")
+    assert "auth__film" not in css and "text-shadow" not in css[css.index(".auth__main h1"):][:300]
 
 
 def test_dashboard_first_run_field_posts_to_the_new_job_page(signed_in):

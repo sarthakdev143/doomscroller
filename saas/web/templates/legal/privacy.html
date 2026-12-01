@@ -16,7 +16,8 @@
 {% endblock %}
 
 {% block legal %}
-<p>{{ brand_name }} is run by {{ operator_name or "the operator of " ~ brand_name }} in {{ operator_country }}. Questions
+{% from "partials/operator.html" import operator_name with context %}
+<p>{{ brand_name }} is run by {{ operator_name("privacy-operator", "the operator of " ~ brand_name) }} in {{ operator.country }}. Questions
   about your data: <a href="mailto:{{ support_email }}" data-track="privacy-email">{{ support_email }}</a>.</p>{# LAWYER REVIEW: legal name and postal address of the controller (an individual, no company); data protection officer or EU/UK representative, if required #}
 
 <h2 id="collect">What we collect</h2>
@@ -41,23 +42,27 @@
 <h2 id="processors">Who helps us run {{ brand_name }}</h2>
 <div class="table-wrap">
   <table class="table">
-    <thead><tr><th scope="col">Who</th><th scope="col">For</th><th scope="col">What they get</th></tr></thead>
+    <thead><tr><th scope="col">Service</th><th scope="col">What it gets</th></tr></thead>
     <tbody>
-      <tr><td>Cloudflare</td><td>Hosting, bot checks</td><td>IP address, browser signals, waitlist entries</td></tr>
-      <tr><td>Google</td><td>Sign-in; Analytics after you accept</td><td>Sign-in details; usage events</td></tr>
-      <tr><td>Microsoft Clarity</td><td>Heatmaps after you accept</td><td>Page recordings with form fields hidden</td></tr>
-      <tr><td>Buy Me a Coffee</td><td>Payments</td><td>What you enter at checkout</td></tr>
-      <tr><td>Deepgram, Sarvam AI, Groq</td><td>Speech to text, choosing moments, writing titles</td><td>Your video’s audio, transcript and a few still frames</td></tr>
-      <tr><td>Google Gemini</td><td>Choosing moments, writing titles</td><td>Your video’s transcript and a few still frames, only when Groq’s models are at their limits or unavailable</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: the live AI chain overflows to Gemini after Groq (CLIP_AI_API_MODELS / CLIP_AI_API_VISION_MODELS, GEMINI_API_KEY); app/clipper/ai.py also moves on when a Groq route is down; check Gemini's terms for the tier in use (human review, training, under-18s, EEA/UK) #}
-      <tr><td>GitHub</td><td>Rendering clips, when a job runs on GitHub Actions</td><td>Your video, logos and memes, only while the job renders</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01 to list GitHub (SAAS_RENDER_BACKEND=gha; render.yml removes the workspace after every run); check GitHub's terms on this use (costs-and-pricing.md 9.1) #}
-      <tr><td>Pexels, Pixabay, Giphy</td><td>Stock footage and GIFs</td><td>Search words only, never your video</td></tr>
-      <tr><td>Proton Mail</td><td>Our mailbox</td><td>Your email address when we write to you</td></tr>
-      <tr><td>Brevo</td><td>Sending invite emails and account notices</td><td>Your email address (and the invite link)</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: app mail goes through Brevo's SMTP relay (smtp-relay.brevo.com, SAAS_SMTP_*); with SMTP set, saas/auth/policy.mail_allowed also sends two-factor notices and waitlist confirmations, hence "account notices"; check Brevo's data processing terms #}
+      <tr><td>Hosting and security</td><td>IP address, browser signals, waitlist entries</td></tr>
+      <tr><td>Sign-in</td><td>Sign-in details</td></tr>
+      <tr><td>Payments</td><td>What you enter at checkout</td></tr>
+      <tr><td>Speech-to-text and AI services</td><td>Your video’s audio, transcript and a few still frames</td></tr>
+      <tr><td>Stock footage and media libraries</td><td>Search words only, never your video</td></tr>
+      <tr><td>Email delivery</td><td>Your email address, and the invite link when we send one</td></tr>
+      <tr><td>Analytics, only with your consent</td><td>Usage events, and page recordings with form fields hidden</td></tr>
+      <tr><td>Code hosting and rendering</td><td>Your video, logos and memes, only while the job renders</td></tr>
     </tbody>
   </table>
 </div>
+{# OWNER DECISION 2026-12-01: categories, no vendor names. Who is in each, for the lawyer: hosting and security =
+   Cloudflare; sign-in = Google; payments = Buy Me a Coffee; speech-to-text and AI = Deepgram, Sarvam AI, Groq, and
+   Google Gemini only when Groq's models are at their limits or unavailable (CLIP_AI_API_MODELS); stock footage and
+   media = Pexels, Pixabay, Giphy; email = Brevo (invites, account notices) and Proton Mail (our mailbox); analytics =
+   Google Analytics and Microsoft Clarity (named on the cookie page and in the banner); code hosting and rendering =
+   GitHub Actions (SAAS_RENDER_BACKEND=gha; render.yml removes the workspace after every run). #}
 {# LAWYER REVIEW: confirm every provider, data processing terms, and each provider’s terms on training with customer data #}
-<p>Some of them are outside {{ operator_country }}, mostly in the US, so your data may be processed there.</p>{# LAWYER REVIEW: transfer safeguards #}
+<p>Some of them are outside {{ operator.country }}, mostly in the US, so your data may be processed there.</p>{# LAWYER REVIEW: transfer safeguards #}
 
 <h2 id="retention">How long we keep it</h2>
 <ul>
@@ -76,7 +81,7 @@
 <p>If this policy changes in a way that matters, we’ll update the date at the top and email account holders first.</p>
 
 <h2 id="grievance">Grievance Officer</h2>
-<p>Our Grievance Officer is {{ operator_name or "the operator of " ~ brand_name }}, at
+<p>Our Grievance Officer is {{ operator_name("privacy-grievance-operator", "the operator of " ~ brand_name) }}, at
   <a href="mailto:{{ support_email }}" data-track="privacy-grievance-email">{{ support_email }}</a>. Write to them about
   your data, a refund, or anything on {{ brand_name }} you think breaks the law or our terms. We confirm every complaint
   within 24 hours and resolve it within 15 days.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: IT Rules 2021 r.3(2) and DPDP s.8(10); check whether a postal address must be shown; the name comes from SAAS_OPERATOR_NAME #}

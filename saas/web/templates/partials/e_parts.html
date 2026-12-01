@@ -1,0 +1,49 @@
+{#- Direction E's sections as parts fed by data, shared by the home page (redesign/e.html) and the Hindi page
+    (pages/hi.html), so a page in this look is a list of facts, steps and questions, not hand-laid markup; the coming
+    storytelling home page extends the same parts. Styled by static/css/redesign-e.css; each section rises in through
+    the shared motion system (data-reveal, static/css/site.css). -#}
+
+{#- The facts at a glance: [(value, what)], from the page's data (catalog, config, the job options). -#}
+{% macro glance(items, track, label, cls="") -%}
+<section class="e-proof" data-track-section="{{ track }}" data-reveal aria-label="{{ label }}">
+  <div class="e-wrap">
+    <ul class="e-proof__list{{ ' ' ~ cls if cls }}" role="list">
+      {%- for v, k in items %}
+      <li><span class="e-proof__v">{{ v }}</span> <span class="e-proof__k">{{ k }}</span></li>
+      {%- endfor %}
+    </ul>
+  </div>
+</section>
+{%- endmacro %}
+
+{#- The steps: [(head, text)]. -#}
+{% macro steps(items, cls="") -%}
+<ol class="e-steps{{ ' ' ~ cls if cls }}" role="list">
+  {%- for head, text in items %}
+  <li class="e-step"><span class="e-step__n" aria-hidden="true">{{ "%02d"|format(loop.index) }}</span>
+    <h3 class="e-h3">{{ head }}</h3>
+    <p>{{ text }}</p></li>
+  {%- endfor %}
+</ol>
+{%- endmacro %}
+
+{#- The questions: [{"id", "q", "a"}], as <details> (they open with no script; saas/web/seo.py reads them word for
+    word into the page's FAQPage). One open at a time per `name`. -#}
+{% macro faq(items, label, title, title_id, name, track_prefix) -%}
+<section class="e-sec" id="faq" data-track-section="faq" data-reveal aria-labelledby="{{ title_id }}">
+  <div class="e-wrap e-faq">
+    <div>
+      <p class="e-label">{{ label }}</p>
+      <h2 class="e-h2" id="{{ title_id }}">{{ title }}</h2>
+    </div>
+    <div class="e-faq__list">
+      {%- for q in items %}
+      <details class="e-faq__item" name="{{ name }}">
+        <summary class="e-faq__q" data-track="{{ track_prefix }}{{ q.id }}"><span>{{ q.q }}</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>{{ q.a }}</p></div>
+      </details>
+      {%- endfor %}
+    </div>
+  </div>
+</section>
+{%- endmacro %}

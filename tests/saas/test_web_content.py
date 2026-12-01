@@ -132,7 +132,7 @@ def test_the_first_paragraph_is_the_answer(site):
         page = _page(site, path)
         after = page[page.index("</h1>"):]
         first = re.search(r"<p\b[^>]*>(.*?)</p>", after, flags=re.S)
-        assert 'class="ct-answer"' in first.group(0), path
+        assert re.search(r'class="(?:[^"]* )?ct-answer"', first.group(0)), path
         text = _text(first.group(1))
         assert "Zebracut" in text or "CapCut" in text, path
         words = len(text.split())
@@ -171,7 +171,7 @@ def test_the_content_pages_link_each_other_from_every_footer(site):
     from saas.web import content
 
     for path in _paths():
-        foot = _page(site, path).split('<footer class="ct-foot">', 1)[1]
+        foot = _page(site, path).split('<footer class="sf">', 1)[1]
         for other in content.PAGES:
             assert f'href="{other}"' in foot, (path, other)
         for legal in ("/pricing/", "/privacy/", "/terms/", "/refunds/", "/cookies/"):
@@ -198,6 +198,20 @@ def test_hreflang_pairs_the_home_page_and_the_hindi_page(site):
             page = _page(site, path)
             assert 'hreflang="' not in page.split("</head>")[0], path
             assert page.startswith('<!doctype html>\n<html lang="en">') and _graph(page)["WebPage"]["inLanguage"] == "en"
+
+
+def test_the_hindi_page_is_es(site):
+    """The owner, 2026-12-01: /hi/ in the home page's look (E's sheet, header, sections and footer), and no English
+    Shorts on it, whether or not the export publishes them; the Devanagari face only for a Hindi page."""
+    hi = _page(site, "/hi/")
+    body = _body(hi)
+    assert "<video" not in body and "/static/media/d/" not in body, "no English-speaking Shorts"
+    assert '<header class="e-head">' in body and 'class="e-hero"' in body and '<footer class="sf">' in body
+    assert re.search(r'data-track="content-head-cta" data-head-cta>', body)
+    assert re.search(r'data-track="content-hero-cta" data-hero-cta>', body)
+    css = (ROOT / "saas" / "web" / "static" / "css" / "redesign-e.css").read_text(encoding="utf-8")
+    assert 'font-family: "E Devanagari"' in css and "unicode-range: U+0900-097F" in css
+    assert re.search(r'body\.page-e:lang\(hi\) \{\s*--e-font: "Inter", "E Devanagari"', css)
 
 
 UNCAPTIONED_LINES = ("hook and summary lines", "English only for now", "no word-by-word captions",
@@ -406,9 +420,13 @@ def test_ds_look_without_ds_weight(site):
     for path in _paths():
         page = _page(site, path)
         head = page.split("</head>")[0]
-        assert re.search(r'<body class="page-d page-content">', page), path
         sheets = [s.split("?")[0] for s in re.findall(r'<link rel="stylesheet" href="([^"]+)"', head)]
-        assert "/static/css/content-d.css" in sheets and "/static/css/redesign-d.css" not in sheets, path
+        if path == "/hi/":  # the home page's look (owner, 2026-12-01): test_the_hindi_page_is_es
+            assert '<body class="page-e">' in page and "/static/css/redesign-e.css" in sheets, path
+        else:
+            assert re.search(r'<body class="page-d page-content">', page), path
+            assert "/static/css/content-d.css" in sheets, path
+        assert "/static/css/redesign-d.css" not in sheets and "/static/css/site.css" in sheets, path
         assert "/static/css/pages.css" not in sheets, path
         preloads = re.findall(r'<link rel="preload" href="([^"]+)" as="font"', head)
         assert preloads == ["/static/fonts/inter-latin-wght-normal.woff2"], path

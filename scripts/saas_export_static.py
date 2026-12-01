@@ -14,6 +14,7 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   SAAS_API_BASE_URL        the app's API base for the code examples; unset shows https://<app-host>/api/v1
   SAAS_OPERATOR_NAME       who runs the service, on the legal pages (default "the operator of <brand name>")
   SAAS_OPERATOR_COUNTRY    default "India"
+  SAAS_OPERATOR_URL        where the operator's name links (footers, legal pages); empty = the name is plain text
   SAAS_LEGAL_EFFECTIVE_DATE  e.g. "27 November 2026"; unset uses the export date
   GA4_MEASUREMENT_ID       G-XXXXXXXXXX; Google Analytics 4, loaded only after the visitor accepts
   CLARITY_PROJECT_ID       Microsoft Clarity project id, loaded only after the visitor accepts
@@ -239,9 +240,9 @@ JS_IMPORT = re.compile(
     re.MULTILINE)
 # Assets only the signed-in app, its editor and the sign-in pages load (paths relative to saas/web/static). The app
 # serves them itself on its own origin (edge-app/pages/), so they are NOT published with the site, and no app or
-# sign-in PAGE is ever exported either. media/app/ is the sign-in pages' film loop (scripts/app_media/).
-# css/app.css is not app-only: the exported 404.html (errors/404.html) is styled with it.
-APP_ONLY = re.compile(r"^(css/editor\.css|js/(?:api|auth)\.js|js/app-[\w-]+\.js|js/editor/.+|media/app/.+)$")
+# sign-in PAGE is ever exported either. css/app.css is not app-only: the exported 404.html (errors/404.html) is styled
+# with it.
+APP_ONLY = re.compile(r"^(css/editor\.css|js/(?:api|auth)\.js|js/app-[\w-]+\.js|js/editor/.+)$")
 # Media only the landing directions use (static/media/d: D's film and the Shorts, ~13 MB for both cameras, a visitor
 # loading one camera's film and the Shorts; static/media/e: E's screenshots of the app). Exported with --previews, or
 # for the home page that uses it: D takes media/d/, E media/e/ and D's Shorts and stills without the film (its frame

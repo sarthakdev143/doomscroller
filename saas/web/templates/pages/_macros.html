@@ -10,7 +10,7 @@
 {%- endmacro %}
 
 {% macro faq(items, hi=false) -%}
-<section class="ct-sec ct-faq" id="faq" data-track-section="faq" aria-labelledby="ct-faq-title">
+<section class="ct-sec ct-faq" id="faq" data-track-section="faq" data-reveal aria-labelledby="ct-faq-title">
   <div class="ct-frame ct-sec__in">
     {{ section_head("सवाल" if hi else "Questions", "आपके सवाल, सीधे जवाब।" if hi else "Questions, answered.", "ct-faq-title") }}
     <div class="ct-faq__list">
@@ -26,14 +26,14 @@
 {%- endmacro %}
 
 {% macro join_band(label, href, hi=false) -%}
-<section class="ct-sec ct-join" data-track-section="content-join" aria-labelledby="ct-join-title">
+<section class="ct-sec ct-join" data-track-section="content-join" data-reveal aria-labelledby="ct-join-title">
   <div class="ct-frame ct-join__in">
     {%- if hi %}
     <h2 class="ct-join__line" id="ct-join-title">लंबा वीडियो दीजिए। Shorts लीजिए।</h2>
     <p class="ct-join__free">पहले {{ ours.free_shorts }} Shorts या {{ ours.free_minutes }} मिनट का वीडियो मुफ़्त।</p>
     {%- else %}
     <h2 class="ct-join__line" id="ct-join-title">Long video in. Shorts out.</h2>
-    <p class="ct-join__free">Your first {{ ours.free_shorts }} Shorts or {{ ours.free_minutes }} minutes of video are free.</p>
+    <p class="ct-join__free">Your first {{ ours.free_shorts }} Shorts or {{ ours.free_minutes }} minutes of video are free. {{ policy.GST }}</p>
     {%- endif %}
     <a class="ct-pill ct-pill--solid" href="{{ href }}" data-track="content-join-cta">{{ label }}</a>
   </div>
@@ -43,7 +43,7 @@
 {# The product's own Shorts (D's, when the export publishes them): a tap plays one, nothing loads before. #}
 {% macro shorts(media, title="Real Shorts, as they come out.", label="Output") -%}
 {%- if media and media.shorts %}
-<section class="ct-sec ct-shorts" data-track-section="output" aria-labelledby="ct-shorts-title">
+<section class="ct-sec ct-shorts" data-track-section="output" data-reveal aria-labelledby="ct-shorts-title">
   <div class="ct-frame ct-sec__in">
     {{ section_head(label, title, "ct-shorts-title") }}
     <ol class="ct-shorts__row" role="list" data-hscroll>
@@ -62,7 +62,7 @@
 {%- endmacro %}
 
 {% macro steps(items, title, label="How it works", id="ct-steps-title", track="steps") -%}
-<section class="ct-sec" data-track-section="{{ track }}" aria-labelledby="{{ id }}">
+<section class="ct-sec" data-track-section="{{ track }}" data-reveal aria-labelledby="{{ id }}">
   <div class="ct-frame ct-sec__in">
     {{ section_head(label, title, id) }}
     <ol class="ct-steps" role="list">
@@ -77,7 +77,7 @@
 
 {# A plain two-column fact table: what each thing is, and what it is here. #}
 {% macro facts(rows, title, label, id, track, head=("", "")) -%}
-<section class="ct-sec" data-track-section="{{ track }}" aria-labelledby="{{ id }}">
+<section class="ct-sec" data-track-section="{{ track }}" data-reveal aria-labelledby="{{ id }}">
   <div class="ct-frame ct-sec__in">
     {{ section_head(label, title, id) }}
     <div class="ct-table-wrap">
@@ -99,7 +99,7 @@
 {# What a video costs, from the home page's own quote (redesign.d_quote): the catalog's cheapest minute and billing's
    charge rule. #}
 {% macro costs(title="What a video costs.", label="Price", track="cost", noun="video") -%}
-<section class="ct-sec" data-track-section="{{ track }}" aria-labelledby="ct-cost-title">
+<section class="ct-sec" data-track-section="{{ track }}" data-reveal aria-labelledby="ct-cost-title">
   <div class="ct-frame ct-sec__in">
     {{ section_head(label, title, "ct-cost-title") }}
     <p class="ct-p">A job costs the {{ noun }}'s length in minutes, or {{ ours.multiplier }} times the length of the Shorts you take from it, whichever is more. One minute of credit is {{ ours.per_minute }} on the {{ ours.best_pack }} pack and {{ ours.lo }} on the {{ ours.best_plan }} plan.</p>
@@ -119,7 +119,7 @@
 {%- endmacro %}
 
 {% macro links(items, title, label, id, track) -%}
-<section class="ct-sec ct-more" data-track-section="{{ track }}" aria-labelledby="{{ id }}">
+<section class="ct-sec ct-more" data-track-section="{{ track }}" data-reveal aria-labelledby="{{ id }}">
   <div class="ct-frame ct-sec__in">
     {{ section_head(label, title, id) }}
     <ul class="ct-more__list" role="list">

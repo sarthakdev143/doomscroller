@@ -179,8 +179,7 @@ def e_context(brand: str) -> dict:
     """Direction E's data (templates/redesign/e.html), beside d_context's price, free tier and Shorts. Nothing is typed
     in here: every product fact is content.ours (the catalog, config and code: the same facts the content pages state),
     the Opus Clip rows and each tool's lowest price per minute are content.RIVALS' (every figure held to the research
-    memo by tests/saas/test_web_content.py), and who runs the service is config."""
-    from ..config import settings
+    memo by tests/saas/test_web_content.py)."""
     from ..jobs.service import JobOptions
     from . import content
 
@@ -200,7 +199,8 @@ def e_context(brand: str) -> dict:
     return {"ours": facts, "rival": rival, "bars": bars,
             "formats": list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__),  # the job options'
             "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()],
-            "operator": {"name": settings.operator_name.strip(), "country": settings.operator_country.strip()}}
+            # the job options' languages, "auto" aside (team/languages' registry will name them)
+            "languages": [c for c in JobOptions.model_fields["language"].annotation.__args__ if c != "auto"]}
 
 
 def context(static_dir: Path, asset) -> dict:
