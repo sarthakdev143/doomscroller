@@ -625,9 +625,7 @@ def test_a_simulated_month_learns_the_best_window(tmp_path, monkeypatch, publish
                             .order_by(Video.published_at)).scalars().all()
         slots = [(factors.slot_of(v.published_at), factors.aware(v.published_at)) for v in posted]
         summary = db.get(GrowthState, "summary").value
-    # 3 a day for 40 days, less the brain's deliberate 2 a day until 6 uploads are judged and any dip below half the
-    # channel's typical views (brain.assess_health): fewer posts by design, still enough to learn the window.
-    assert len(slots) > 70
+    assert len(slots) > 80
     assert {s for s, _ in slots} == set(factors.SLOTS)  # the first month really did test every window
     assert summary["slot"][0]["arm"] == best_slot and summary["slot"][0]["p_best"] > 0.9
     share = lambda rows: sum(s == best_slot for s, _ in rows) / len(rows)
@@ -5315,7 +5313,7 @@ def test_health_paces_a_channel_by_its_own_recent_uploads(views, state, cap, mon
     health = brain.assess_health(judged(views), 3, min_gap_minutes=120)
     assert (health["state"], health["cap"]) == (state, cap)
     assert health["evidence"]["recent_views"] == views[-6:]
-    assert health["gap_minutes"] == (max(120, 720 // cap) if cap else 0)
+    assert health["gap_minutes"] == (max(120, 360 // cap) if cap else 0)
 
 
 def test_a_flatline_reads_as_typical_to_the_diagnosis_but_not_to_the_health_check():
@@ -5385,7 +5383,7 @@ def test_after_the_owner_resumes_a_flatlined_channel_it_posts_one_a_day(tmp_path
     assert learn.learn_job(now=START)["health"] == "recovering" and paused_reason() is None
     with session_scope() as db:
         health = autopilot.health(db)
-    assert (health["cap"], health["gap_minutes"]) == (1, 720)
+    assert (health["cap"], health["gap_minutes"]) == (1, 360)
 
 
 def test_a_held_back_channel_plans_only_its_pace_in_its_best_windows(monkeypatch):
@@ -5397,16 +5395,28 @@ def test_a_held_back_channel_plans_only_its_pace_in_its_best_windows(monkeypatch
     assert post["slot"] == max(factors.SLOTS, key=lambda s: current.draw.arm("slot", s))
 
 
-def test_posts_beyond_the_pace_in_24h_are_skipped_not_missed(tmp_path, publisher, monkeypatch):
+def test_posts_beyond_the_days_pace_are_skipped_not_missed(tmp_path, publisher, monkeypatch):
     monkeypatch.setattr(settings, "growth_min_gap_minutes", 0)
-    published_clip(tmp_path / "p.mp4", 1, 500, published_at=START - timedelta(hours=3))
+    published_clip(tmp_path / "p.mp4", 1, 500, published_at=START + timedelta(hours=1))
     ready_file_clip(tmp_path, 2, parent="other")
     with session_scope() as db:
         learn.set_state(db, "health", {"state": "struggling", "cap": 1, "gap_minutes": 0})
-    add_plan()
-    assert "pace of 1" in tick()["skipped"] and publisher.uploads == []
+    add_plan(waiting_plan(hours_ago=-1))
+    assert "pace of 1" in tick(120)["skipped"] and publisher.uploads == []
     assert read_plan()["posts"][0]["state"] == "skipped"
     assert events("missed") == []
+
+
+def test_a_post_carried_past_midnight_counts_for_yesterdays_plan_not_tonights(tmp_path, publisher, monkeypatch):
+    monkeypatch.setattr(settings, "growth_min_gap_minutes", 0)
+    carried = published_clip(tmp_path / "p.mp4", 1, 500, published_at=START + timedelta(minutes=30))
+    with session_scope() as db:
+        video = db.get(Video, carried)
+        video.meta = {**video.meta, "growth_post": f"20-24@{(START - timedelta(hours=2)).isoformat()}"}
+        learn.set_state(db, "health", {"state": "struggling", "cap": 1, "gap_minutes": 0})
+    ready_file_clip(tmp_path, 2, parent="other")
+    add_plan(waiting_plan(hours_ago=-1))
+    assert tick(120)["ok"] is True
 
 
 def test_the_health_gap_spaces_uploads_wider_than_the_setting(tmp_path, publisher, monkeypatch):
@@ -5469,15 +5479,15 @@ def test_every_hold_is_one_decision_record_shown_alike_in_the_plan_and_the_alert
     from app.growth import approval, notify
 
     monkeypatch.setattr(settings, "growth_min_gap_minutes", 0)
-    published_clip(tmp_path / "p.mp4", 900, 5, published_at=START - timedelta(hours=3))
+    published_clip(tmp_path / "p.mp4", 900, 5, published_at=START + timedelta(hours=1))
     ready_file_clip(tmp_path, 901, parent="other")
     with session_scope() as db:
         learn.set_state(db, "health", {"state": "struggling", "cap": 1, "gap_minutes": 0})
-    add_plan()
-    tick()
+    add_plan(waiting_plan(hours_ago=-1))
+    tick(120)
     with session_scope() as db:  # the same hold again inside a day is not recorded twice
-        db.get(GrowthState, "plan").value = waiting_plan(hours_ago=1)
-    tick(5)
+        db.get(GrowthState, "plan").value = waiting_plan(hours_ago=-1)
+    tick(125)
     [held] = events("pace_held")
     assert held.data["decision"] == "pace_held" and "pace of 1" in held.data["reason"]
     flatline(tmp_path)
