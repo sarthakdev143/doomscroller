@@ -13,9 +13,10 @@ $env:SAAS_PUBLIC_URL = "https://doomscroller-studio.pages.dev"
 $env:SAAS_SUPPORT_EMAIL = "doomscroller.ops@proton.me"
 $env:SAAS_OPERATOR_NAME = "Sarthak Parulekar"
 $env:SAAS_OPERATOR_COUNTRY = "India"
-$env:SAAS_LEGAL_EFFECTIVE_DATE = "30 November 2026"  # the owner approved the short policies (docs/saas/policies-draft.md)
-# The home page is direction D (the MrBeast film), approved by the owner on 2026-11-29. "classic" brings back landing.html.
-$env:SAAS_LANDING = "d"
+$env:SAAS_LEGAL_EFFECTIVE_DATE = "1 December 2026"  # the drafted protective clauses (docs/saas/legal-review.md), owner 2026-12-01
+# The home page is direction E (a product page in D's dark look), approved by the owner on 2026-12-01. "d" brings back
+# the MrBeast film page; "classic" brings back landing.html.
+$env:SAAS_LANDING = "e"
 # Prices are published in rupees (India first); /pricing and the home page read the same catalog.
 $env:SAAS_DEFAULT_CURRENCY = "INR"
 # Files go up in parts (saas/jobs/chunked.py), so Cloudflare's 100 MB request limit caps no file: the page quotes each

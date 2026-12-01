@@ -7,7 +7,7 @@ What must hold:
 - the brand comes from config: no literal in the page, its styles or its script;
 - a classic page in a fixed order (hero, the facts at a glance, how it works, features, the app, the comparison, the
   prices, the questions, the way in), one <h1>, a header with its four links and the way in;
-- the way in: every "Join with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
+- the way in: every "Continue with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
   the app-origin setting by the export; "or join with email" goes to the waitlist form at #join;
 - every fact is the product's: the price, the free tier, formats, languages, sources, caption styles, re-renders, the
   charge rule and the plans from the catalog, config and code; the Opus Clip rows and every tool's lowest price per
@@ -174,10 +174,10 @@ def test_the_switch_names_e(tmp_path, monkeypatch):
     assert '<body class="page-e">' in (tmp_path / "env" / "index.html").read_text(encoding="utf-8")
 
 
-def test_the_deploy_script_still_ships_d():
-    """The owner approves E before it goes live: the deploy script's switch is not this change's to flip."""
+def test_the_deploy_script_ships_e():
+    """The owner approved E as the home page on 2026-12-01."""
     deploy = (ROOT / "scripts" / "deploy_site.ps1").read_text(encoding="utf-8")
-    assert '$env:SAAS_LANDING = "d"' in deploy
+    assert '$env:SAAS_LANDING = "e"' in deploy
 
 
 # ---- the page --------------------------------------------------------------------------------------------------------
@@ -221,7 +221,7 @@ def test_every_way_in():
     assert [t for _h, t, _l in links] == ["e-head-google", "e-hero-google", "e-join-google"]
     for href, _track, inner in links:
         assert href == f"{exporter.default_app_url()}/auth/google/start?intent=waitlist"
-        assert _text(inner) == "Join with Google", "named in full, even where a small phone shows only Join"
+        assert _text(inner) == "Continue with Google", "named in full, even where a small phone shows only Continue"
         assert 'aria-hidden="true"' in inner.split("</svg>")[0], "Google's mark is decoration"
     hero = _section(page, "hero")
     assert re.search(r'<a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<', hero)

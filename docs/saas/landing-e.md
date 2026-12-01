@@ -7,9 +7,9 @@ the red for what is live (the logo's blade, a Short that is playing) and yellow 
 
 ## What is on it, in order
 
-1. A slim translucent header: the logo, How it works, Features, Pricing, FAQ, and "Join with Google".
+1. A slim translucent header: the logo, How it works, Features, Pricing, FAQ, and "Continue with Google" (Google's own button wording, owner 2026-12-01).
 2. The hero: what it does and for whom, one line with the differentiators (whole sentences, captions, the publish
-   package, English and Hindi, the price per minute), "Join with Google" and "or join with email", and the product's
+   package, English and Hindi, the price per minute), "Continue with Google" and "or join with email", and the product's
    own Short playing muted beside two more.
 3. The facts at a glance: the price per minute, the free tier, the formats, the languages, no cap on Shorts per video,
    the number of link sources.
@@ -49,7 +49,7 @@ it rests on.
 
 ## The way in
 
-"Join with Google" links to `/auth/google/start?intent=waitlist`; the export points it at the app's origin
+"Continue with Google" links to `/auth/google/start?intent=waitlist`; the export points it at the app's origin
 (`SAAS_APP_URL`, else edge-app/app-origin.json), as it does every link into the app. "Or join with email" goes to the
 shared waitlist form at #join (the content pages' calls to action land there too) and static/js/e.js puts the cursor in
 it; a join ends on /waitlist/thanks like every other page's form.
