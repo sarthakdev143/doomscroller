@@ -28,15 +28,14 @@
   <a href="/privacy" data-track="terms-link-privacy">privacy</a> and <a href="/refunds" data-track="terms-link-refunds">refund policies</a>.</p>{# LAWYER REVIEW: legal name of the operator #}
 
 <p id="account"><strong>Your account.</strong> One account per person. You need to be old enough to sign a contract where
-  you live. Keep your API keys to yourself. While we’re on a waitlist, joining is by invite.</p>
-<p>You must be at least 18 to use {{ brand_name }}.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: minimum age 18 (Contract Act capacity, DPDP Act child = under 18, Gemini API terms 18+); the owner confirms the age #}
+  you live. Keep your API keys to yourself. While we’re on a waitlist, joining is by invite.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: no minimum age and no parental-consent wording on the pages; check against the DPDP Act (under 18 = child) and Gemini's terms (docs/saas/legal-review.md) #}
 
 <p id="videos"><strong>Your videos.</strong> Only send videos you own or have the rights to edit and publish. Your videos
   and the clips made from them stay yours; we only use them to make your clips. You publish each clip yourself, under
   the rules of the platform you post to.</p>
 <p>To make your clips, you let us store, copy, edit and process your videos, and send them to the services listed in our
   <a href="/privacy#processors" data-track="terms-link-processors">privacy policy</a>, only to run {{ brand_name }} for
-  you. That permission ends when the files are deleted.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: licence scope (limited to running the service, ends on deletion); check it covers the render runners and any backups #}
+  you. That permission ends when the files are deleted.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: licence scope (limited to running the service, ends on deletion); the privacy list now names GitHub's render runners; check backups #}
 
 <p id="extras"><strong>Extras in your clips.</strong> Clips can include stock footage, sound effects and GIFs from
   libraries like Pexels, Pixabay and Giphy. Any credits they need are in the clip’s description; keep them when you
@@ -50,7 +49,7 @@
   the one at checkout. Credits for a failed or cancelled job come back automatically. Monthly plans renew until you
   cancel. Payments go through Buy Me a Coffee.</p>
 <p>Prices include any taxes we have to charge. A new price applies only to what you buy after the change; on a monthly
-  plan, we’ll email you at least a month before you renew at the new price.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION on tax-inclusive prices (GST registration, buyers abroad) and the one-month notice; check Buy Me a Coffee can hold a member's old price that long #}
+  plan, we’ll email you at least a month before you renew at the new price.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: prices include any taxes; check GST registration, buyers abroad, the one-month notice, and that Buy Me a Coffee can hold a member's old price that long #}
 
 <p id="free"><strong>Free tier.</strong> Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are
   free, whichever comes first, once per person.</p>
@@ -89,9 +88,8 @@
 <p>We may also suspend or close an account that breaks these terms, puts other people or {{ brand_name }} at risk, or
   when the law requires it. We’ll email you to say why, unless the law stops us, and you can reply if you think we got
   it wrong.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: right to suspend or terminate (admin can set suspended/banned); check the notice wording against IT Rules r.3(1)(c) #}
-<p>If you delete your account, any credits left go with it. If we close it for breaking these terms, unused credits
-  aren’t refunded. If we close it for any other reason, or shut {{ brand_name }} down, we refund the credits you paid
-  for and haven’t used.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION on unused paid credits at closing; check against unfair contract terms (Consumer Protection Act 2019) #}
+<p>When an account closes, its unused credits go with it and aren’t refunded. That’s true whether you delete it, we ban
+  it for breaking these terms, or we close it or shut {{ brand_name }} down for any other reason.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: unused credits are never refunded at closing, including a shutdown; check against unfair contract terms (Consumer Protection Act 2019 s.2(46)) #}
 
 <p id="fine-print"><strong>The fine print.</strong> {{ brand_name }} is software and can make mistakes. Your consumer
   rights where you live always apply. If something goes wrong, email us first; it’s the fastest way to fix it.</p>
@@ -109,9 +107,9 @@
   infringes someone’s rights or breaks the law and that leads to a claim against us, you cover our reasonable costs,
   including legal fees, damages and settlements. We’ll tell you about any such claim quickly.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: user indemnity; check it is not an unfair term against consumers #}
 
-<p id="law"><strong>Law and courts.</strong> These terms are governed by the laws of {{ operator_country }}, and the
-  courts of {{ operator_country }} decide any dispute about them. If you’re a consumer, you can still bring a claim
-  where you live if the law lets you.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION on the city for exclusive jurisdiction ("the courts at <city>"); no arbitration chosen #}
+<p id="law"><strong>Law and courts.</strong> These terms are governed by the laws of {{ operator_country }}. Only the
+  courts at Indore, Madhya Pradesh, {{ operator_country }} decide disputes about them. If you’re a consumer, you can
+  still bring a claim where you live if the law lets you.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: exclusive jurisdiction of the courts at Indore, Madhya Pradesh; consumer carve-out kept; no arbitration #}
 
 <p id="changes"><strong>Changes to these terms.</strong> If we change these terms in a way that matters, we’ll email
   account holders at least a month before the change takes effect. Changes the law requires, or that fix a security
