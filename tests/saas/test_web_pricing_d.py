@@ -164,7 +164,11 @@ def test_the_rules_are_billings(monkeypatch):
     assert settings.finished_minute_multiplier == 3
     assert "A job costs your video’s length, or three times the Shorts you take from it, whichever is more." in text
     assert "As many Shorts as you want, up to what the video holds." in text
-    assert "a job that fails, or that you cancel, costs nothing" in text
+    from saas.web import policy
+
+    assert f"{policy.FAILED_JOB} Minutes are set aside while a job runs and taken only if it makes Shorts. " \
+           f"{policy.NO_REFUNDS}" in text
+    assert policy.GST in text
     assert "Your first 10 Shorts or 10 minutes of video are free." in text
     assert "once per person" in text
     assert f"Kept {settings.clip_retention_days} days" in text

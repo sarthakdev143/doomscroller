@@ -26,14 +26,15 @@
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/content-d.css') }}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/content-d.css') }}">
+<link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
 {% block body_class %}page-d page-content{% endblock %}
 
 {% block site_header %}
 <header class="ct-head">
   <div class="ct-frame ct-head__in">
     <a class="ct-brand" href="{{ site_url }}/" data-track="content-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
-    <a class="ct-cta" href="{{ cta_href }}" data-track="content-head-cta">{{ cta_label }}</a>
+    <a class="ct-cta" href="{{ cta_href }}" data-track="content-head-cta" data-head-cta>{{ cta_label }}</a>
   </div>
 </header>
 {% endblock %}
@@ -52,7 +53,7 @@
       <h1 class="ct-title" id="ct-title">{% block h1 %}{% endblock %}</h1>
       <p class="ct-answer">{% block answer %}{% endblock %}</p>
       <p class="ct-hero__go">
-        <a class="ct-pill ct-pill--solid" href="{{ cta_href }}" data-track="content-hero-cta">{{ cta_label }}</a>
+        <a class="ct-pill ct-pill--solid" href="{{ cta_href }}" data-track="content-hero-cta" data-hero-cta>{{ cta_label }}</a>
         {% block hero_more %}{% endblock %}
       </p>
     </div>
@@ -66,19 +67,4 @@
 </article>
 {% endblock %}
 
-{% block site_footer %}
-<footer class="ct-foot">
-  <div class="ct-frame">
-    {% include "partials/site_links.html" %}
-    {% include "partials/seo/summary.html" %}
-    <nav class="ct-foot__legal" aria-label="Pricing and legal">
-      <a href="{{ site_url }}/pricing/" data-track="content-footer-pricing">Pricing</a>
-      <a href="{{ site_url }}/privacy/" data-track="content-footer-privacy">Privacy</a>
-      <a href="{{ site_url }}/terms/" data-track="content-footer-terms">Terms</a>
-      <a href="{{ site_url }}/refunds/" data-track="content-footer-refunds">Refunds</a>
-      <a href="{{ site_url }}/cookies/" data-track="content-footer-cookies">Cookies</a>
-      <span>&copy; {{ year }} {{ brand_name }}</span>
-    </nav>
-  </div>
-</footer>
-{% endblock %}
+{% block site_footer %}{% include "partials/site_footer.html" %}{% endblock %}

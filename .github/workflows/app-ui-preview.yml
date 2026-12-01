@@ -33,7 +33,6 @@ on:
       - "saas/web/static/js/app*.js"
       - "saas/web/static/js/auth.js"
       - "saas/web/static/js/editor/**"
-      - "saas/web/static/media/app/**"
       - "saas/admin/templates/**"
       - "saas/admin/static/**"
       - "scripts/app_preview/**"

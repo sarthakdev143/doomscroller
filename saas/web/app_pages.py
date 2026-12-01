@@ -5,8 +5,6 @@ every number a page shows is the one the API enforces. Registered on saas.web.ro
 """
 from __future__ import annotations
 
-import json
-from functools import lru_cache
 from typing import Any, Optional
 
 from fastapi import Depends, Request
@@ -21,7 +19,7 @@ from ..auth.service import has_totp, safe_next
 from ..config import settings
 from ..db import get_db
 from ..models.core import User
-from .routes import FREE_MINUTES, FREE_SHORTS, STATIC_DIR, _render, _source_names, router
+from .routes import FREE_MINUTES, FREE_SHORTS, _render, _source_names, router
 
 # Messages for /login?error=<code> that are not a Google round trip (the magic-link page uses link_expired).
 _LOGIN_ERRORS = {
@@ -175,20 +173,9 @@ def _free_grant(db: Session) -> dict:
         return {"minutes": FREE_MINUTES, "shorts": FREE_SHORTS}
 
 
-@lru_cache(maxsize=1)
-def _film_credit() -> str:
-    """The sign-in film's credit line, from the footage's own manifest, so a footage swap carries its credit."""
-    try:
-        film = json.loads((STATIC_DIR / "media" / "d" / "film.json").read_text(encoding="utf-8"))
-        return str(film.get("credit") or "").strip()
-    except (OSError, ValueError):
-        return ""
-
-
 def _auth_page(request: Request, template: str, section: str, **extra: Any):
     return _render(request, template, auth_section=section, password_min=settings.password_min_length,
-                   verify_hours=settings.verify_token_hours, google_enabled=google.enabled(),
-                   film_credit=_film_credit(), **extra)
+                   verify_hours=settings.verify_token_hours, google_enabled=google.enabled(), **extra)
 
 
 def _app_page(request: Request, db: Session, user: User, template: str, nav: str, **extra: Any):

@@ -1,14 +1,18 @@
 {% extends "legal/_layout.html" %}
-{# The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30): refunds only for failed jobs (automatic) and
-   billing mistakes; credits back on request for a finished clip that is not usable. #}
+{# OWNER DECISION 2026-12-01: no money refunds, ever (it replaces the 2026-11-30 wording, which refunded failed jobs
+   and billing mistakes). What the code does with a job's credits: they are held when it starts (billing/ledger.hold);
+   a job that ends without Shorts, failed or cancelled, returns the whole hold (ledger.release, from
+   jobs/worker._finish_without_clips and jobs/service's cancel); a job that makes Shorts takes the larger of the
+   video's minutes and three times the Shorts' minutes, never more than it held, and returns the rest (ledger.settle).
+   A finished clip that is wrong on our side still gets its credits back on request (approved 2026-11-30). #}
 {% block toc %}
 <nav class="legal__toc" aria-label="On this page">
   <p>On this page</p>
   <ol role="list">
-    <li><a href="#failed" data-track="toc-failed">Failed jobs cost nothing</a></li>
+    <li><a href="#final" data-track="toc-final">No refunds</a></li>
+    <li><a href="#failed" data-track="toc-failed">Failed jobs use no credits</a></li>
     <li><a href="#quality" data-track="toc-quality">A clip came out wrong?</a></li>
-    <li><a href="#final" data-track="toc-final">Purchases are final</a></li>
-    <li><a href="#mistakes" data-track="toc-mistakes">Billing mistakes are always fixed</a></li>
+    <li><a href="#mistakes" data-track="toc-mistakes">Billing mistakes are corrected</a></li>
     <li><a href="#plans" data-track="toc-plans">Monthly plans</a></li>
     <li><a href="#chargebacks" data-track="toc-chargebacks">If a payment is reversed</a></li>
     <li><a href="#how" data-track="toc-how">How to reach us</a></li>
@@ -17,20 +21,19 @@
 {% endblock %}
 
 {% block legal %}
-<p id="failed"><strong>Failed jobs cost nothing.</strong> If a job fails, or you cancel it before it finishes, its credits
-  go straight back to your balance. You don’t have to ask.</p>
+<p id="final"><strong>{{ policy.NO_REFUNDS }}</strong> That holds for every reason: unused credits, a failed job, an
+  account you delete, one we ban or close, or if we shut {{ brand_name }} down. Credits you buy stay
+  until you use them: packs never expire, and on a monthly plan unused credits roll over up to your plan’s limit.</p>{# PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: no money refunds in any case, including a shutdown; check against unfair contract terms (Consumer Protection Act 2019 s.2(46)) #}
+
+<p id="failed"><strong>{{ policy.FAILED_JOB }}</strong> A job sets its credits aside when it starts and takes them
+  only if it makes Shorts. If it fails, or you cancel it before it finishes, they all go back to your balance by
+  themselves.</p>
 
 <p id="quality"><strong>A clip came out wrong?</strong> If a finished clip isn’t usable (say the captions drift from the
   voice), email us the job ID and we’ll take a look. When it’s on our side, we put the credits back.</p>
 
-<p id="final"><strong>Purchases are final.</strong> Credit packs never expire, so we don’t refund unused credits. On a
-  monthly plan, unused credits roll over up to your plan’s limit.</p>
-<p>The same goes when an account closes, whether you delete it, we ban it, or we shut {{ brand_name }} down: its unused
-  credits go with it, with no refund (see <a href="/terms#closing" data-track="refunds-link-closing">closing an
-  account</a>).</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: no refund of unused credits at any closing, including a shutdown; check against unfair contract terms (Consumer Protection Act 2019 s.2(46)) #}
-
-<p id="mistakes"><strong>Billing mistakes are always fixed.</strong> Charged twice, or the wrong amount? Email us and we
-  refund the difference in full.</p>
+<p id="mistakes"><strong>Billing mistakes are corrected.</strong> Charged twice, or the wrong amount? Email us and we’ll
+  put it right.</p>
 
 <p id="plans"><strong>Monthly plans</strong> can be cancelled any time. You keep the month you paid for, and you won’t be
   charged again.</p>
@@ -39,11 +42,10 @@
   balance.</p>
 
 <p id="how"><strong>How to reach us:</strong> email <a href="mailto:{{ support_email }}" data-track="refunds-email">{{ support_email }}</a>
-  from your account’s address, with the payment reference from your billing page. Refunds go back to the way you
-  paid.</p>
+  from your account’s address, with the payment reference from your billing page.</p>
 
 <p>This doesn’t affect any rights the law gives you where you live.</p>
-<p>Not happy with how we handled a refund? Write to our <a href="/privacy#grievance" data-track="refunds-grievance">Grievance
+<p>Not happy with how we handled a payment? Write to our <a href="/privacy#grievance" data-track="refunds-grievance">Grievance
   Officer</a>. If we still can’t sort it out, you can call the National Consumer Helpline on 1915 or go to a consumer
   commission.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: consumer remedies (Consumer Protection Act 2019, E-Commerce Rules 2020 grievance officer); the EU/UK 14-day withdrawal right is not drafted (India first) #}
 {% endblock %}

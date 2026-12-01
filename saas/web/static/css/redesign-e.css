@@ -11,6 +11,16 @@
   font-display: swap;
 }
 
+/* Devanagari for the Hindi page (pages/hi.html) only: an English page never asks for it */
+@font-face {
+  font-family: "E Devanagari";
+  src: url("/static/fonts/noto-sans-devanagari-devanagari-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839, U+A8E0-A8FF;
+}
+
 body.page-e {
   --e-bg: #07070a;
   --e-bg-2: #0e0e12;
@@ -29,6 +39,11 @@ body.page-e {
   color: var(--e-ink);
   font: 400 16px / 1.6 var(--e-font);
   font-stretch: normal;
+}
+
+body.page-e:lang(hi) {
+  --e-font: "Inter", "E Devanagari", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.75;
 }
 
 :root:has(body.page-e) {
@@ -146,7 +161,6 @@ body.page-e {
   top: 0;
   z-index: 40;
   height: 60px;
-  border-bottom: 1px solid var(--e-line);
   background: rgba(7, 7, 10, 0.72);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
   backdrop-filter: blur(14px) saturate(1.2);
@@ -394,6 +408,139 @@ body.page-e {
   background: var(--e-red);
 }
 
+/* sound is off until asked (browsers refuse to start a video with it); the icon is crossed out while muted */
+.e-reel__sound {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--e-line-2);
+  border-radius: 999px;
+  background: rgba(7, 7, 10, 0.62);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--e-ink);
+  font: 500 13px / 1 var(--e-font);
+  cursor: pointer;
+}
+
+.e-reel__sound svg {
+  width: 16px;
+  height: 16px;
+}
+
+.e-reel__sound[aria-pressed="true"] .e-reel__mute,
+.e-reel__sound[aria-pressed="false"] .e-reel__wave {
+  display: none;
+}
+
+.e-reel__play:hover,
+.e-reel__sound:hover {
+  border-color: var(--e-ink);
+}
+
+.e-trailer {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 28px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--e-ink-2);
+  font: 500 15px / 1 var(--e-font);
+  cursor: pointer;
+}
+
+.e-trailer:hover {
+  color: var(--e-ink);
+}
+
+/* a play mark in a ring */
+.e-trailer i {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--e-line-2);
+  border-radius: 50%;
+}
+
+.e-trailer i::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  border-left: 9px solid currentColor;
+  border-block: 6px solid transparent;
+}
+
+.e-trailer:hover i {
+  border-color: var(--e-ink);
+}
+
+.e-film {
+  /* also bounded by the window's height, so the Close button above the video stays on screen on short windows */
+  width: min(92vw, 1120px, calc((100svh - 140px) * 16 / 9));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--e-ink);
+  overflow: visible;
+}
+
+.e-film::backdrop {
+  background: rgba(7, 7, 10, 0.88);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.e-film__video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--e-card);
+  background: #000;
+}
+
+.e-film__close {
+  position: absolute;
+  right: 0;
+  top: -48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--e-line-2);
+  border-radius: var(--e-radius);
+  background: transparent;
+  color: var(--e-ink);
+  font: 500 14px / 1 var(--e-font);
+  cursor: pointer;
+}
+
+.e-film__close:hover {
+  border-color: var(--e-ink);
+}
+
+/* a tall phone gets the portrait cut */
+@media (max-aspect-ratio: 3 / 4) {
+  .e-film {
+    width: min(92vw, calc((100svh - 120px) * 9 / 16));
+  }
+
+  .e-film__video {
+    aspect-ratio: 9 / 16;
+  }
+}
+
 .e-reel__cap {
   display: flex;
   flex-direction: column;
@@ -415,24 +562,32 @@ body.page-e {
 
 /* ---- at a glance ---------------------------------------------------------------------------------------------------- */
 
-.e-proof {
-  border-block: 1px solid var(--e-line);
-}
-
-/* hairlines between the cells: the list's colour shows through the gaps */
 .e-proof__list {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--e-line);
+  gap: 24px;
+  padding-block: 24px;
 }
 
 .e-proof__list li {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 28px 20px;
-  background: var(--e-bg);
+}
+
+/* the Hindi page's shorter rows (pages/hi.html) */
+.e-proof__list.e-proof__list--4,
+.e-steps.e-steps--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.e-plans.e-plans--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.e-pack--wide {
+  max-width: 52rem;
+  margin-top: 40px;
 }
 
 .e-proof__v {
@@ -451,11 +606,6 @@ body.page-e {
 
 .e-sec {
   padding-block: var(--e-sec);
-  border-top: 1px solid var(--e-line);
-}
-
-.e-proof + .e-sec {
-  border-top: 0;
 }
 
 .e-steps {
@@ -498,11 +648,19 @@ body.page-e {
   margin-top: 56px;
 }
 
-.e-card {
-  padding: 28px;
-  border: 1px solid var(--e-line);
+.e-card,
+.e-plan {
   border-radius: var(--e-card);
   background: var(--e-bg-2);
+}
+
+.e-card {
+  padding: 28px;
+}
+
+.e-card:hover,
+.e-plan:hover {
+  background: #121217;
 }
 
 .e-card--wide {
@@ -638,8 +796,6 @@ body.page-e {
 .e-table-wrap {
   margin-top: 40px;
   overflow-x: auto;
-  border: 1px solid var(--e-line);
-  border-radius: var(--e-card);
 }
 
 .e-table {
@@ -760,9 +916,6 @@ body.page-e {
   display: flex;
   flex-direction: column;
   padding: 28px;
-  border: 1px solid var(--e-line);
-  border-radius: var(--e-card);
-  background: var(--e-bg-2);
 }
 
 .e-plan__name {
@@ -1022,123 +1175,6 @@ body.page-e {
   margin-top: 14px;
 }
 
-/* ---- the footer --------------------------------------------------------------------------------------------------- */
-
-.e-foot {
-  padding: 72px 0 40px;
-  border-top: 1px solid var(--e-line);
-  color: var(--e-ink-2);
-  font-size: 14px;
-}
-
-.e-foot__top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
-  gap: 48px;
-}
-
-.e-foot .seo-summary {
-  margin-top: 24px;
-}
-
-.e-foot .seo-summary__title {
-  margin-bottom: 10px;
-  color: var(--e-ink-2);
-  font: 600 12px / 1.3 var(--e-font);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.e-foot .seo-summary__text {
-  color: var(--e-ink-2);
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.e-foot .seo-summary__s {
-  display: block;
-}
-
-.e-foot .seo-summary__s + .seo-summary__s {
-  margin-top: 8px;
-}
-
-.e-foot .site-links {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px 32px;
-}
-
-.e-foot .site-links__title {
-  margin-bottom: 10px;
-  color: var(--e-ink);
-  font: 600 12px / 1.3 var(--e-font);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.e-foot .site-links__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.page-e .site-links__list a {
-  display: inline-block;
-  padding-block: 4px;
-  color: var(--e-ink-2);
-  text-decoration: none;
-}
-
-.page-e .site-links__list a:hover {
-  color: var(--e-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.e-foot__base {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px 32px;
-  margin-top: 56px;
-  padding-top: 24px;
-  border-top: 1px solid var(--e-line);
-}
-
-.e-foot__legal {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-}
-
-.e-foot__legal a,
-.e-foot__legal button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--e-ink-2);
-  font: inherit;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.e-foot__legal a:hover,
-.e-foot__legal button:hover {
-  color: var(--e-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.e-foot__who {
-  color: var(--e-ink-3);
-}
-
-.page-e .e-foot__who a {
-  color: var(--e-ink-2);
-}
-
 /* ---- the consent banner (base.html; consent.js opens it): D's dark card ---------------------------------------- */
 
 .page-e .consent {
@@ -1186,6 +1222,11 @@ body.page-e {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .e-proof__list.e-proof__list--4,
+  .e-steps.e-steps--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .e-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1209,13 +1250,14 @@ body.page-e {
   }
 
   .e-steps,
+  .e-steps.e-steps--4,
   .e-points,
-  .e-plans {
+  .e-plans,
+  .e-plans.e-plans--2 {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .e-faq,
-  .e-foot__top {
+  .e-faq {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
@@ -1333,14 +1375,6 @@ body.page-e {
   .page-e .waitlist .inline-form {
     flex-direction: column;
   }
-
-  .e-foot .site-links {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .e-foot__base {
-    flex-direction: column;
-  }
 }
 
 @media (max-width: 400px) {
@@ -1358,11 +1392,5 @@ body.page-e {
     overflow: hidden;
     clip: rect(0 0 0 0);
     white-space: nowrap;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root:has(body.page-e) {
-    scroll-behavior: auto;
   }
 }

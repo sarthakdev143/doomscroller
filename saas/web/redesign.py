@@ -183,6 +183,7 @@ def language_facts() -> dict:
 
     names = [lang.name for lang in languages.LANGUAGES]
     return {"names": names, "count": len(names),
+            "word_text": listed([lang.name for lang in languages.LANGUAGES if lang.captions == "word"]),
             "line_text": listed([lang.name for lang in languages.LANGUAGES if lang.captions == "line"])}
 
 
@@ -194,8 +195,7 @@ def e_context(brand: str) -> dict:
     """Direction E's data (templates/redesign/e.html), beside d_context's price, free tier and Shorts. Nothing is typed
     in here: every product fact is content.ours (the catalog, config and code: the same facts the content pages state),
     the Opus Clip rows and each tool's lowest price per minute are content.RIVALS' (every figure held to the research
-    memo by tests/saas/test_web_content.py), and who runs the service is config."""
-    from ..config import settings
+    memo by tests/saas/test_web_content.py)."""
     from ..jobs.service import JobOptions
     from . import content
 
@@ -214,8 +214,7 @@ def e_context(brand: str) -> dict:
               "w": round(v / top * 100, 2)} for slug, label, v, tag in sorted(lowest, key=lambda x: x[2])]
     return {"ours": facts, "rival": rival, "bars": bars,
             "formats": list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__),  # the job options'
-            "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()],
-            "operator": {"name": settings.operator_name.strip(), "country": settings.operator_country.strip()}}
+            "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()]}
 
 
 def context(static_dir: Path, asset) -> dict:
