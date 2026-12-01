@@ -1,0 +1,537 @@
+"""Landing direction E (templates/redesign/e.html, static/css/redesign-e.css, static/js/e.js): a plain product page in
+D's look, exported as a noindex preview at /preview/e/ and, with SAAS_LANDING=e, as the home page.
+
+What must hold:
+- it is a noindex preview that never reaches the sitemap or a default export; as the home page it is indexable, ships
+  D's Shorts and stills and its own app screenshots, never D's film;
+- the brand comes from config: no literal in the page, its styles or its script;
+- a classic page in a fixed order (hero, the facts at a glance, how it works, features, the app, the comparison, the
+  prices, the questions, the way in), one <h1>, a header with its four links and the way in;
+- the way in: every "Join with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
+  the app-origin setting by the export; "or join with email" goes to the waitlist form at #join;
+- every fact is the product's: the price, the free tier, formats, languages, sources, caption styles, re-renders, the
+  charge rule and the plans from the catalog, config and code; the Opus Clip rows and every tool's lowest price per
+  minute are the content pages' own figures, each held to the research memo; the eight answers are checked against
+  what they rest on;
+- no fake proof (logos, testimonials, ratings, user counts) and none of the owner's banned reassurance lines;
+- every section and control tracked; CSP-clean; Inter only; no yellow in the page's own colours; the hero's Short
+  plays muted only on screen, never by itself under reduced motion, and can be paused.
+"""
+from __future__ import annotations
+
+import colorsys
+import html as htmllib
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+WEB = ROOT / "saas" / "web"
+TEMPLATE = WEB / "templates" / "redesign" / "e.html"
+CSS_E = WEB / "static" / "css" / "redesign-e.css"
+JS_E = WEB / "static" / "js" / "e.js"
+MEDIA_D = WEB / "static" / "media" / "d"
+MEDIA_E = WEB / "static" / "media" / "e"
+SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
+MEMO = ROOT / "docs" / "saas" / "competitive-analysis-2026-11.md"
+APP = "https://app.zebracut.test"
+GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
+TRACKS = ["hero", "proof", "how", "features", "app", "compare", "pricing", "faq", "join"]
+THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
+NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+MONEY = re.compile(rf"([$₹])\s?({NUMBER})")
+
+
+def _exporter():
+    spec = importlib.util.spec_from_file_location("saas_export_static", ROOT / "scripts" / "saas_export_static.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _export(out: Path, **kw) -> Path:
+    _exporter().export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test",
+                       turnstile="1x00000000000000000000AA", app_url=APP, **kw)
+    return out
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    return _export(tmp_path_factory.mktemp("preview-e") / "public", previews=True)
+
+
+@pytest.fixture(scope="module")
+def html(site):
+    return (site / "preview" / "e" / "index.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def home(tmp_path_factory):
+    if not (MEDIA_D / "shorts.json").is_file():
+        pytest.skip("the Shorts are not committed")
+    return _export(tmp_path_factory.mktemp("home-e") / "public", landing="e", ga4="G-TEST12345")
+
+
+def _text(fragment: str) -> str:
+    body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", fragment, flags=re.S)
+    return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+
+
+def _body(page: str) -> str:
+    return page[page.index("<body"):]
+
+
+def _section(page: str, track: str) -> str:
+    start = page.index(f'data-track-section="{track}"')
+    return page[start:page.index("</section>", start)]
+
+
+def _ctx(**extra) -> dict:
+    from saas.web import redesign, routes
+
+    ctx = routes.common_context("/preview/e/", "https://z.pages.dev")
+    ctx.update(routes.landing_context(pricing=None, static=True))
+    ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
+    ctx.update(redesign.e_context("Zebracut"), brand_name="Zebracut", static_export=True,
+               analytics={"ga4": "", "clarity": ""})
+    ctx.update(extra)
+    return ctx
+
+
+def _render(**extra) -> str:
+    from saas.templating import templates
+
+    return templates.env.get_template("redesign/e.html").render(_ctx(**extra))
+
+
+def _shorts() -> list[dict]:
+    path = MEDIA_D / "shorts.json"
+    if not path.is_file():
+        pytest.skip("the Shorts are not committed")
+    return json.loads(path.read_text(encoding="utf-8"))["shorts"]
+
+
+# ---- the preview, and the home page ----------------------------------------------------------------------------------
+
+def test_a_noindex_preview_that_stays_out_of_the_live_site(site, html, tmp_path):
+    exporter = _exporter()
+    assert ("redesign/e.html", "preview/e/index.html", "/preview/e/") in exporter.PREVIEWS
+    assert '<meta name="robots" content="noindex, nofollow">' in html
+    assert '<body class="page-e">' in html
+    assert re.findall(r'<meta name="theme-color" content="([^"]+)">', html) == ["#07070a"]
+    for marker in ("{{", "{%", "{#", "Undefined"):
+        assert marker not in html, marker
+    assert "/preview/" not in (site / "sitemap.xml").read_text(encoding="utf-8")
+    assert 'type="application/ld+json"' not in html, "a noindex page carries no structured data"
+    plain = tmp_path / "plain"
+    exporter.export(plain, brand="Zebracut", public_url="https://z.pages.dev")
+    assert not (plain / "preview").exists()
+    assert not (plain / "static" / "media" / "e").exists(), "the classic site never carries E's screenshots"
+
+
+def test_e_as_the_home_page(home):
+    from saas.web import redesign, routes
+
+    index = (home / "index.html").read_text(encoding="utf-8")
+    assert '<body class="page-e">' in index and 'name="robots"' not in index, "indexable"
+    assert '<link rel="canonical" href="https://z.pages.dev/">' in index
+    assert re.findall(r'<meta name="theme-color" content="([^"]+)">', index) == ["#07070a"]
+    assert not (home / "preview").exists()
+    # what it uses ships, D's film does not
+    media = home / "static" / "media"
+    assert sorted(p.name for p in (media / "e").iterdir()) == sorted(p.name for p in MEDIA_E.iterdir())
+    shipped = {p.name for p in (media / "d").iterdir()}
+    for short in _shorts():
+        assert {short["file"], short["poster"]} <= shipped
+    assert "shorts.json" in shipped and not any(n.endswith(".bin") for n in shipped) and "film.json" not in shipped
+    for page in home.rglob("*.html"):
+        for url in re.findall(r'"(/static/[^"?]+)(?:\?v=[0-9a-f]{10})?"', page.read_text(encoding="utf-8")):
+            assert (home / url.lstrip("/")).is_file(), (page.relative_to(home).as_posix(), url)
+    # the content pages show the Shorts and stills, as they do with D
+    assert "/static/media/d/" in (home / "alternatives" / "opus-clip" / "index.html").read_text(encoding="utf-8")
+    # the search layer: the price it shows becomes an offer
+    (graph,) = re.findall(r'<script type="application/ld\+json">(.*?)</script>', index, flags=re.S)
+    nodes = {n["@type"]: n for n in json.loads(graph)["@graph"]}
+    per_minute = redesign.d_context(routes.STATIC_DIR, lambda u: u)["per_minute"]
+    assert [o["price"] for o in nodes["SoftwareApplication"]["offers"]] == ["0", per_minute[1:]]
+    assert len(nodes["FAQPage"]["mainEntity"]) == 8
+    assert '<meta name="ds:ga4" content="G-TEST12345">' in index and 'data-consent role="region"' in index
+
+
+def test_the_switch_names_e(tmp_path, monkeypatch):
+    exporter = _exporter()
+    assert exporter.landing_choice("E") == "e" and exporter.LANDINGS["e"] == "redesign/e.html"
+    monkeypatch.setenv("SAAS_LANDING", "e")
+    monkeypatch.setenv("SAAS_SUPPORT_EMAIL", "hi@zebracut.test")
+    if not (MEDIA_D / "shorts.json").is_file():
+        pytest.skip("the Shorts are not committed")
+    assert exporter.main(["--out", str(tmp_path / "env")]) == 0
+    assert '<body class="page-e">' in (tmp_path / "env" / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_deploy_script_still_ships_d():
+    """The owner approves E before it goes live: the deploy script's switch is not this change's to flip."""
+    deploy = (ROOT / "scripts" / "deploy_site.ps1").read_text(encoding="utf-8")
+    assert '$env:SAAS_LANDING = "d"' in deploy
+
+
+# ---- the page --------------------------------------------------------------------------------------------------------
+
+def test_the_brand_comes_from_config(html):
+    assert "Zebracut" in html and "doomscroller" not in html.lower()
+    for f in (TEMPLATE, CSS_E, JS_E):
+        assert "doomscroller" not in f.read_text(encoding="utf-8").lower(), f.name
+    brand = re.search(r'<a class="e-brand" href="/" data-track="e-home" aria-label="Zebracut home">(<svg [^>]*>.*?</svg>)'
+                      r"<span>Zebracut</span></a>", html, re.S)
+    assert brand and 'aria-hidden="true"' in brand.group(1) and "#e8352c" in brand.group(1), "the mark, then the name"
+
+
+def test_a_classic_page_in_order(html):
+    main = html[html.index("<main"):html.index("</main>")]
+    assert re.findall(r'<section\b[^>]*data-track-section="([\w-]+)"', main) == TRACKS
+    assert html.count("<h1") == 1
+    assert _text(re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S).group(1)) == \
+        "Turn long videos into Shorts that are ready to post."
+    for track in TRACKS[2:]:
+        assert len(re.findall(r"<h2\b", _section(html, track))) == 1, track
+    head = re.search(r'<header class="e-head">(.*?)</header>', html, re.S).group(1)
+    nav = re.findall(r'<a href="([^"]+)" data-track="e-nav-\w+">([^<]+)</a>', head)
+    assert nav == [("#how", "How it works"), ("#features", "Features"), ("/pricing/", "Pricing"), ("#faq", "FAQ")]
+    for anchor in ("how", "features", "faq", "join"):
+        assert f'id="{anchor}"' in main, anchor
+
+
+def test_every_way_in():
+    """Google's sign-in for the waitlist at the app's origin, from the export's app-origin setting (never typed in),
+    or the email form at #join."""
+    from saas.web import routes  # noqa: F401  (the template's globals)
+
+    exporter = _exporter()
+    page = _render(launch_mode="waitlist", turnstile_site_key="1x00000000000000000000AA")
+    assert 'href="/auth/google/start?intent=waitlist"' in page, "relative in the template"
+    assert "pages.dev" not in TEMPLATE.read_text(encoding="utf-8")
+    exported = exporter.app_links(page, exporter.default_app_url())
+    links = re.findall(r'<a class="e-btn e-btn--google[^"]*" href="([^"]+)" data-track="(e-\w+-google)">(.*?)</a>',
+                       exported, re.S)
+    assert [t for _h, t, _l in links] == ["e-head-google", "e-hero-google", "e-join-google"]
+    for href, _track, inner in links:
+        assert href == f"{exporter.default_app_url()}/auth/google/start?intent=waitlist"
+        assert _text(inner) == "Join with Google", "named in full, even where a small phone shows only Join"
+        assert 'aria-hidden="true"' in inner.split("</svg>")[0], "Google's mark is decoration"
+    hero = _section(page, "hero")
+    assert re.search(r'<a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<', hero)
+    join = page[page.index('id="join"'):page.index("</main>")]
+    form = re.search(r'<form class="waitlist" id="wl-end" action="/api/waitlist" method="post".*?</form>', join, re.S)
+    assert form, "the shared waitlist form"
+    for field in ('name="email"', 'name="ref"', 'name="ts"', 'name="website"', 'data-sitekey="1x00000000000000000000AA"'):
+        assert field in form.group(0), field
+    assert "data-waitlist-inline" not in form.group(0), "it ends on the shared thanks page"
+    assert 'href="/privacy/"' in join, "the consent line"
+    assert '#join input[type=email]' in JS_E.read_text(encoding="utf-8"), "the cursor lands in the field"
+
+
+def test_the_export_points_google_at_the_app(html):
+    assert html.count(f'href="{GOOGLE}"') == 3
+
+
+def test_every_section_and_control_is_tracked(html):
+    body = _body(html)
+    for tag in re.findall(r"<(?:section|article)\b[^>]*>", body):
+        assert "data-track-section=" in tag, tag
+    for tag in re.findall(r"<(?:a|button|summary|select)\b[^>]*>", body):
+        assert "data-track=" in tag, tag
+    ids = re.findall(r'\sid="([^"]+)"', body)
+    assert len(ids) == len(set(ids))
+
+
+# ---- every fact is the product's -------------------------------------------------------------------------------------
+
+def test_the_facts_at_a_glance(html):
+    from saas.jobs.service import JobOptions
+    from saas.web import redesign, routes
+
+    d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
+    cat = json.loads(SEED.read_text(encoding="utf-8"))
+    free = next(p for p in cat["plans"] if p["slug"] == "free")["features"]
+    formats = list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__)
+    assert formats == ["9:16", "1:1", "4:5", "16:9"]
+    assert list(JobOptions.model_fields["language"].annotation.__args__) == ["auto", "en", "hi"], "English and Hindi"
+    assert not any("max_clips" in p["features"] for p in cat["plans"]), "no cap on Shorts per video"
+    items = [_text(li) for li in re.findall(r"<li>(.*?)</li>", _section(html, "proof"), re.S)]
+    assert items == [f"{d['per_minute']} a minute of video", f"{free['free_grant_shorts']} Shorts free to start",
+                     f"{len(formats)} formats {', '.join(formats)}", "2 languages English and Hindi",
+                     "No cap on Shorts per video", f"{len(routes._source_names())} sites to send links from"]
+    assert f"English and Hindi, {d['per_minute']} a minute of video." in _text(_section(html, "hero"))
+
+
+def test_the_features_are_what_the_product_does(html):
+    from saas.config import settings
+    from saas.jobs import package
+    from saas.jobs.service import CAPTION_STYLES
+    from saas.web import content
+
+    text = _text(_section(html, "features"))
+    labels = [content.CAPTION_STYLE_LABELS[n] for n in CAPTION_STYLES]
+    assert f"Pick the look per job: {', '.join(labels[:-1])} and {labels[-1]}." in text
+    stills = re.findall(r'/static/media/caption-styles/(\w+)-en-still\.webp', _section(html, "features"))
+    assert stills == list(CAPTION_STYLES)
+    assert f"For Hindi videos, Zebracut {content.hindi_copy()['line']}." in text, "content.hindi_copy decides"
+    frames = re.findall(r'<li class="e-frame e-frame--\w+"><span>([^<]+)</span></li>', _section(html, "features"))
+    assert frames == ["9:16", "1:1", "4:5", "16:9"]
+    options = dict(content.API_OPTIONS)
+    assert "where the speaker names something it can show" in options["broll"] and \
+        "only where the speaker names something it can show" in text
+    assert "memes" in options and "custom_memes" in options, "the library's and your own"
+    editor = (WEB / "templates" / "app" / "editor.html").read_text(encoding="utf-8")
+    for tab in ("Transcript", "Text", "Logo", "Memes", "Sound"):
+        assert re.search(rf'role="tab"[^>]*>{tab}</button>', editor), tab
+    # the package is the hero Short's own, as the pipeline wrote it and package.py hands it over
+    short = _shorts()[0]
+    pack = re.search(r'<dl class="e-pack">(.*?)</dl>', html, re.S).group(1)
+    assert _text(pack) == f"Title {short['title']} Description {short['description']} Hashtags {' '.join(short['hashtags'])}"
+    from types import SimpleNamespace
+
+    clip = SimpleNamespace(title=short["title"], description=short["description"],
+                           hashtags=[h.lstrip("#") for h in short["hashtags"]])
+    assert package._hashtags(clip) == short["hashtags"]
+    cat = json.loads(SEED.read_text(encoding="utf-8"))
+    paid = [p for p in cat["plans"] if p.get("public") and p["slug"] != "free"]
+    assert paid and all(p["features"]["api"] and p["features"]["mcp"] for p in paid), "on every paid plan"
+    app = _text(_section(html, "app"))
+    assert f"The first {settings.rerender_free_per_clip} re-renders of each clip are free" in app
+    parts = (WEB / "static" / "js" / "app-job.js").read_text(encoding="utf-8")
+    assert '["hook", "Hook"], ["pacing", "Pacing"], ["completeness", "Ending"], ["story", "Story"]' in parts
+    assert "scored on its hook, pacing, ending and story" in app
+
+
+def test_the_comparison_is_the_content_pages_own(html):
+    from saas.web import content, redesign
+
+    facts = content._facts(content.ours(static=True), "Zebracut")
+    rival = content.rival_context(redesign.E_RIVAL, facts)
+    rows = [r for r in rival["rows"] if r["key"] in redesign.E_ROWS]
+    assert [r["key"] for r in rows] == list(redesign.E_ROWS), "every row the comparison page has"
+    section = _section(html, "compare")
+    for row in rows:
+        assert f'<th scope="row">{row["label"]}</th><td class="e-us" data-label="Zebracut">{row["ours"]}</td>' \
+               f'<td data-label="{rival["name"]}">{row["theirs"]}' in section, row["key"]
+    # every tool at its lowest price per minute, as its own comparison page charts it; ours at the pack's
+    bars = re.findall(r'<li class="e-bar[^"]*">.*?</li>', section, re.S)
+    assert "Zebracut, 5,000-minute pack" in bars[0] and f">{facts['per_minute']}</span>" in bars[0]
+    expected = sorted(((min(r["chart"], key=lambda c: c[1]), slug) for slug, r in content.RIVALS.items() if r["chart"]),
+                      key=lambda x: x[0][1])
+    assert len(bars) == len(expected) + 1
+    for bar, ((label, value, tag), slug) in zip(bars[1:], expected):
+        assert f'<span class="ct-their" data-src="{tag}">₹{value:.2f}</span>' in bar
+        assert f'href="/alternatives/{slug}/"' in bar and f"{content.RIVALS[slug]['name']} {label}" in bar
+    # every figure of theirs is the memo's, from the vendor's own page
+    memo = MEMO.read_text(encoding="utf-8")
+    numbers = set(re.findall(NUMBER, memo))
+    found = THEIRS.findall(section)
+    assert found
+    for tag, words in found:
+        assert tag in content.SOURCES and f"[{tag}]" in memo, tag
+        for n in re.findall(NUMBER, htmllib.unescape(re.sub(r"[$₹]", "", words))):
+            assert n in numbers, (tag, n)
+        if MONEY.search(htmllib.unescape(words)):
+            assert content.SOURCES[tag][2] == "own", (tag, words)
+    assert f"as of {content.MEMO_DATE}" in _text(section)
+    assert 'href="/alternatives/opus-clip/"' in section, "the full comparison and its sources"
+
+
+def _our_figures() -> set[str]:
+    from saas.web import content, redesign, routes
+
+    rows = content.price_rows()
+    out = {r["price"] for r in rows["packs"] + rows["plans"]} | {r["per_minute"] for r in rows["packs"] + rows["plans"]}
+    out |= {redesign.d_context(routes.STATIC_DIR, lambda u: u)["per_minute"], "₹0"}
+    return out
+
+
+def test_our_prices_are_the_catalogs(html):
+    from saas.config import settings
+    from saas.web import content
+
+    body = THEIRS.sub(" ", _body(html))
+    short = _shorts()[0]
+    for words in (short["title"], short["description"]):  # the Short's own words may name sums of money
+        body = body.replace(htmllib.escape(words, quote=False), " ").replace(words, " ")
+    ours = _our_figures()
+    for symbol, amount in MONEY.findall(_text(body)):
+        assert symbol == "₹", f"{symbol}{amount}: a dollar figure outside a sourced competitor fact"
+        assert f"₹{amount}" in ours, f"₹{amount} is not a price in the catalog"
+    rows = content.price_rows()
+    pricing = _text(_section(html, "pricing"))
+    for p in rows["packs"]:
+        assert f"{p['minutes']} min {p['price']} {p['per_minute']}/min" in pricing
+    for p in rows["plans"]:
+        assert f"{p['name']} {p['price']} {p['minutes']} min" in pricing
+    assert f"from {rows['packs'][0]['price']}" in pricing and f"from {rows['plans'][0]['price']} a month" in pricing
+    assert settings.finished_minute_multiplier == 3 and "or three times the length of the Shorts" in pricing
+    assert f"Your first {rows['free']['shorts']} Shorts or {rows['free']['minutes']} minutes of video, once." in pricing
+    cat = json.loads(SEED.read_text(encoding="utf-8"))
+    assert all("Never expires" in k["description"] for k in cat["packs"] if k["published"]), "minutes that never expire"
+    assert all(p["rollover_months"] == 1 for p in cat["plans"] if p.get("public")), "carry over a month"
+    assert 'href="/pricing/" data-track="e-pricing-all"' in _section(html, "pricing")
+
+
+def _answers(page: str) -> dict:
+    items = re.findall(r'<summary class="e-faq__q" data-track="e-faq-(\w+)"><span>(.*?)</span>.*?</summary>\s*'
+                       r'<div class="e-faq__a"><p>(.*?)</p></div>', _section(page, "faq"), re.S)
+    return {key: (_text(q), _text(a)) for key, q, a in items}
+
+
+def test_eight_questions_say_only_what_is_true(html):
+    from saas.config import settings
+    from saas.jobs.service import charge_for
+    from saas.web import content, routes
+
+    qa = _answers(html)
+    assert list(qa) == ["rights", "sources", "shorts", "time", "languages", "editing", "failed", "api"]
+    a = {k: v for k, (_q, v) in qa.items()}
+    for q, ans in qa.values():
+        assert len(q.split()) <= 8 and q.endswith("?")
+        assert 1 <= len(re.findall(r"[.!?](?:\s|$)", ans)) <= 2, ans
+    docs = ROOT / "docs" / "saas"
+    terms = (WEB / "templates" / "legal" / "terms.html").read_text(encoding="utf-8")
+    assert "Only send videos you own or have the rights to edit and publish." in terms
+    assert "the rights to edit and publish" in a["rights"]
+    names = routes.landing_context(pricing=None, static=True)["sources"]
+    assert a["sources"].startswith(f"Links from {names[0]} and {len(names) - 1} other sites such as {names[1]} and")
+    caps = routes.upload_limits()
+    assert a["sources"].endswith(f"up to {caps['free']}." if caps["same"] else
+                                 f"up to {caps['free']} free, {caps['paid']} on paid plans.")
+    cat = json.loads(SEED.read_text(encoding="utf-8"))
+    assert not any("max_clips" in p["features"] for p in cat["plans"])
+    assert a["shorts"].startswith("As many as you want, up to what the video holds.")
+    assert settings.finished_minute_multiplier == 3 and "three times the Shorts’ minutes if that is more" in a["shorts"]
+    assert charge_for(20 * 60, 6 * 60) == (20, "source") and charge_for(5 * 60, 10 * 60) == (30, "finished")
+    costs = (docs / "costs-and-pricing.md").read_text(encoding="utf-8")
+    row = re.search(r"\*\*whole job, ~3 clips\*\* \| \*\*([\d,]+) s \(n=\d+\)\*\* \| \*\*([\d,]+) s", costs)
+    english, hindi = (int(x.replace(",", "")) / 60 for x in row.groups())
+    low, high = (int(x) for x in re.search(r"About (\d+) to (\d+) minutes", a["time"]).groups())
+    assert low - 2 <= min(english, hindi) and max(english, hindi) <= high
+    assert "close the tab" in a["time"] and "Claim:" in (ROOT / "saas" / "jobs" / "worker.py").read_text(encoding="utf-8")
+    assert a["languages"].startswith(content.hindi_copy()["captions"] + "."), "content.hindi_copy decides"
+    standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
+    assert "is_english_speech or transcript.is_hindi_speech" in standalone, "other speech keeps no words"
+    assert f"the first {settings.rerender_free_per_clip} re-renders of each clip are free" in a["editing"]
+    pricing = (WEB / "templates" / "pricing.html").read_text(encoding="utf-8")
+    assert "Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you " \
+           "cancel, costs nothing." in pricing
+    assert "minutes are set aside while a job runs and taken only when it finishes" in a["failed"]
+    assert content.OUR_ROWS["refunds"][1] == "A failed or cancelled job puts its credits back by itself"
+    mcp = (docs / "MCP.md").read_text(encoding="utf-8")
+    assert "any paid plan" in mcp and "any paid plan" in a["api"]
+
+
+BANNED = ("used with permission", "with permission", "footage:", "credit:", "we never see your password",
+          "your data is safe", "safe with us", "we never", "rest assured", "don't worry", "no hidden", "100%",
+          "guarantee", "trusted by", "testimonial", "loved by", "customers", "creators use", "users", "rating",
+          "reviews", "★", "4.9", "10,000+", "unleash", "supercharge", "revolutioni", "effortless", "seamless",
+          "elevate", "in seconds", "game-chang", "cutting-edge", "next-level", "best-in-class", "world-class")
+
+
+def test_no_fake_proof_and_no_banned_copy(html):
+    short = _shorts()[0]
+    text = _text(_body(html)).lower()
+    for words in (short["title"], short["description"]):
+        text = text.replace(words.lower(), " ")
+    for phrase in BANNED:
+        hit = re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", text) if phrase[0].isalpha() else phrase in text
+        assert not hit, phrase
+    assert "!" not in text
+    assert "logo-cloud" not in html and "<blockquote" not in html, "no logos of others, no quotes"
+
+
+# ---- media, motion, CSP and the look ---------------------------------------------------------------------------------
+
+def test_the_hero_short_plays_only_when_it_may(html):
+    short = _shorts()[0]
+    video = re.findall(r"<video\b[^>]*>", html)
+    assert len(video) == 1, "one video on the page: the hero's"
+    tag = video[0]
+    assert f'src="/static/media/d/{short["file"]}?v=' in tag and f'poster="/static/media/d/{short["poster"]}?v=' in tag
+    for attr in ("muted", "loop", "playsinline", 'preload="none"', "data-e-video"):
+        assert attr in tag, attr
+    assert "autoplay" not in html, "the script decides, after the page has loaded"
+    assert re.search(r'aria-label="[^"]{20,}"', tag)
+    button = re.search(r'<button class="e-reel__play"[^>]*>', html).group(0)
+    assert 'data-track="e-hero-play"' in button and 'aria-label="Play the Short"' in button
+    for img in re.findall(r'<img class="e-reel__side[^>]*>', html):
+        assert 'alt=""' in img and 'loading="lazy"' in img
+    js = JS_E.read_text(encoding="utf-8")
+    assert 'matchMedia("(prefers-reduced-motion: reduce)")' in js and "saveData" in js
+    assert "IntersectionObserver" in js and 'addEventListener("load", watch' in js
+    assert "video.pause()" in js and '"Pause the Short"' in js
+
+
+def test_the_app_screenshots(site, html):
+    names = {p.name for p in MEDIA_E.iterdir()}
+    assert names == {"app-editor.webp", "app-editor-phone.webp", "app-results.webp", "app-results-phone.webp"}
+    assert sum(p.stat().st_size for p in MEDIA_E.iterdir()) < 400_000
+    shots = _section(html, "app")
+    for name in names:
+        assert re.search(rf"/static/media/e/{re.escape(name)}\?v=[0-9a-f]{{10}}", shots), name
+    for img in re.findall(r"<img\b[^>]*>", shots):
+        assert re.search(r'alt="[^"]{40,}"', img) and 'loading="lazy"' in img and "width=" in img
+    for url in re.findall(r'"(/static/[^"?]+)(?:\?v=[0-9a-f]{10})?"', html):
+        assert (site / url.lstrip("/")).is_file(), url
+
+
+def test_csp_clean(html):
+    scripts = re.findall(r"<script\b([^>]*)>", html)
+    assert scripts and all('src="' in s for s in scripts), "no inline scripts"
+    srcs = re.findall(r'<script[^>]*\bsrc="([^"]+)"', html)
+    assert all(s.startswith("/static/") or s.startswith("https://challenges.cloudflare.com/") for s in srcs), srcs
+    assert "/static/js/e.js?v=" in html and "/static/js/waitlist.js?v=" in html
+    body = _body(html)
+    assert 'style="' not in body and not re.search(r"\son[a-z]+=", body)
+    js = JS_E.read_text(encoding="utf-8")
+    assert not re.search(r"https?://", js) and "eval(" not in js and "import" not in js
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_script_parses():
+    run = subprocess.run(["node", "--input-type=module", "--check"], input=JS_E.read_text(encoding="utf-8"),
+                         capture_output=True, text=True, encoding="utf-8")
+    assert run.returncode == 0, run.stderr[-400:]
+
+
+def test_inter_only_and_no_yellow(html):
+    head = html[:html.index("</head>")]
+    assert re.findall(r'<link rel="preload" href="([^"]+)" as="font"', head) == \
+        ["/static/fonts/inter-latin-wght-normal.woff2"]
+    css = CSS_E.read_text(encoding="utf-8")
+    assert 'url("/static/fonts/inter-latin-wght-normal.woff2")' in css
+    for banned in ("Archivo", "Plex", "Syne", "Space Grotesk", "var(--accent"):
+        assert banned not in css, banned
+    colours = re.findall(r"#([0-9a-fA-F]{6})\b", css) + [
+        "%02x%02x%02x" % tuple(int(x) for x in m) for m in re.findall(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", css)]
+    for c in colours:
+        h, light, sat = colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+        assert not (40 / 360 <= h <= 70 / 360 and sat > 0.45 and light > 0.3), f"yellow #{c}"
+    assert "--e-red: #e8352c" in css and "--e-radius: 8px" in css
+    assert re.search(r"\.e-btn \{[^}]*border-radius: var\(--e-radius\)", css)
+    assert "@media (max-width: 640px)" in css and "@media (prefers-reduced-motion: reduce)" in css
+
+
+def test_the_footer_names_who_runs_it(monkeypatch):
+    from saas.config import settings
+
+    monkeypatch.setattr(settings, "operator_name", "Asha Rao")
+    monkeypatch.setattr(settings, "operator_country", "India")
+    page = _render(launch_mode="waitlist", support_email="hi@zebracut.test", site_url="https://site.example")
+    foot = page[page.index('<footer class="e-foot">'):]
+    assert "Zebracut is run by Asha Rao in India." in _text(foot)
+    assert 'href="mailto:hi@zebracut.test"' in foot
+    for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
+        assert f'href="https://site.example/{path}/" data-track="e-footer-{path}"' in foot, path
+    assert "data-consent-open" in foot and 'class="site-links"' in foot and 'class="seo-summary"' in foot
+    monkeypatch.setattr(settings, "operator_name", "")
+    assert "Zebracut is run from India." in _text(_render(launch_mode="waitlist"))

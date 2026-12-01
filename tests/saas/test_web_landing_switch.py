@@ -68,10 +68,11 @@ def test_the_switch_is_off_unless_asked_and_strict_about_values():
     exporter = _exporter()
     assert exporter.landing_choice(None) == "classic" and exporter.landing_choice("") == "classic"
     assert exporter.landing_choice(" D ") == "d" and exporter.landing_choice("classic") == "classic"
-    for bad in ("e", "landing", "true", "1"):
+    assert exporter.landing_choice("e") == "e", "direction E (tests/saas/test_web_redesign_e.py)"
+    for bad in ("f", "landing", "true", "1"):
         with pytest.raises(ValueError, match="SAAS_LANDING"):
             exporter.landing_choice(bad)
-    assert exporter.LANDINGS == {"classic": "landing.html", "d": "redesign/d.html"}
+    assert exporter.LANDINGS == {"classic": "landing.html", "d": "redesign/d.html", "e": "redesign/e.html"}
 
 
 def test_an_unknown_value_fails_the_cli(tmp_path, monkeypatch):
