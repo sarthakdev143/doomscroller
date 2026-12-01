@@ -72,7 +72,7 @@
         <td><span class="chip chip-plain">{{ e.status }}</span>{% if e.invite_code %} <span class="adm-mono adm-small">{{ e.invite_code }}</span>{% endif %}</td>
         <td>{{ e.role or '' }}{% if e.channel_url %}<br><span class="adm-small adm-break">{{ e.channel_url }}</span>{% endif %}</td>
         <td class="num">{{ e.referrals_counted }}{% if e.referred_by_id %}<br><span class="adm-small {{ 'adm-warn' if e.referral_status == 'rejected' }}">referred · {{ e.referral_status }}{{ ' (' ~ e.referral_reason ~ ')' if e.referral_reason }}</span>{% endif %}</td>
-        <td>{{ h.flag(e.country) }} {{ (e.source or {}).get('source') or '' }}</td>
+        <td>{{ h.flag(e.country) }} {{ (e.source or {}).get('source') or '' }}{% if (e.source or {}).get('via') %} <span class="adm-small">via {{ e.source.via }}</span>{% endif %}</td>
         <td>{% if e.flagged %}<span class="chip chip-bad">flagged</span>{% endif %}
           {% if e.risk_score %}<span class="adm-small" title="{{ (e.risk_reasons or [])|join(', ') }}">{{ e.risk_score }} · {{ (e.risk_reasons or [])[:2]|join(', ') }}</span>{% endif %}</td>
         <td class="adm-muted">{{ h.ago(e.created_at) }}</td>

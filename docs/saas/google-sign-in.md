@@ -117,7 +117,23 @@ Send the link yourself. Either way it opens `/signup?invite=<code>`, which:
 - has one button that goes to `/auth/google/start?invite=<code>`, with Google's chooser pre-selecting that address.
 
 An invite works only with the Google account for the email it was issued to. Another account gets a page saying
-which one to choose.
+which one to choose. An invited person who signs in with that Google account without the link (from the landing
+page, say) gets in too: the app finds the invite by their address.
+
+## 5. The waitlist button
+
+While sign-ups are invite-only, a Google sign-in by someone with no account and no invite puts them on the waitlist
+instead of turning them away:
+
+- their Google-verified address joins confirmed, with no confirmation email and no other email;
+- someone already on the list (from the site or the app, any spelling of the address) keeps their place;
+- no account is created, and only the address is kept, not the name;
+- they land on `/signup?waitlist=<referral code>`, which shows their place in line and their referral link.
+
+The landing page's main button is `https://doomscroller-app.pages.dev/auth/google/start?intent=waitlist`. Add
+`&ref=<code>` when the visitor came through someone's referral link. It counts for a referrer who joined with Google;
+referral counts of people who joined on the site's email form keep coming from the site. A plain **Sign in with
+Google** by the same person ends the same way. Invites then reach them at that address, as for everyone else.
 
 ## Why there is no logo
 

@@ -92,8 +92,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /auth/magic/{token}` | form post | 303 → `next` or `/app`; with TOTP → 303 `/login?mfa=<mfa_token>` (login page then posts `/auth/login/mfa`) |
 | `POST /auth/forgot` | `{email, fp, ts, website, cf_turnstile_response?}` | always `{ok: true}` |
 | `POST /auth/reset` | `{token, password}` | `{ok: true}`; every session revoked, user signs in again |
-| `GET /auth/google/start?next=/app` | `invite`, `ref`, `fp`, `link=1`, `reauth=1` | 303 → Google; a signed-in browser → `next`. Unconfigured: browsers → `/login?error=google_unavailable`, JSON → 404 `google_disabled` |
-| `GET /auth/google/callback` | Google's query | 303 → `next` (`/app?welcome=1` for a new account), `/login?mfa=...&next=...`, or `/login?error=<code>` (codes under "Google-only sign-in") |
+| `GET /auth/google/start?next=/app` | `invite`, `ref`, `fp`, `link=1`, `reauth=1`, `intent=waitlist` | 303 → Google; a signed-in browser → `next`. Unconfigured: browsers → `/login?error=google_unavailable`, JSON → 404 `google_disabled` |
+| `GET /auth/google/callback` | Google's query | 303 → `next` (`/app?welcome=1` for a new account), `/login?mfa=...&next=...`, `/signup?waitlist=<referral code>` (joined the waitlist, no account), or `/login?error=<code>` (codes under "Google-only sign-in") |
 | `POST /auth/reauth` | `{password}` or `{code}` | `{ok: true, until}` |
 | `POST /auth/mfa/verify` | `{code}` | step-up for the current session (admins) `{ok: true}` |
 
@@ -181,15 +181,16 @@ notices are still emailed (owner, 2026-12-01).
   through `email_verified`. `service.find_user_for_google` matches the exact address. For gmail.com it also matches
   one verified account with the same canonical form (dots and +tags), which is how a password-era account gets in.
   A new account gets `/app?welcome=1` and its free tier at once (Google verified the address).
-- **`/auth/google/start`** takes `next`, `invite`, `ref`, `fp`, `link=1` and `reauth=1`. A signed-in browser
-  without `link`/`reauth` is sent straight to `next`.
+- **`/auth/google/start`** takes `next`, `invite`, `ref`, `fp`, `link=1`, `reauth=1` and `intent=waitlist` (see
+  "Waitlist with Google"). A signed-in browser without `link`/`reauth` is sent straight to `next`.
   - `reauth=1` confirms the signed-in user: another Google account fails with `reauth_other_account`, and the new
     session resets `reauth_at`.
   - Google gets `login_hint` with an invite's address, or the signed-in user's on re-auth.
   - Browser navigations get pages, not JSON: unconfigured or rate-limited goes to `/login?error=google_unavailable`
     or `rate_limited`.
 - **`/auth/google/callback`** ends signed in, at `/login?mfa=<token>&next=<next>` (`/auth/login/mfa` then answers
-  `{ok, user, next}`), or at `/login?error=<code>[&next=][&invite=][&reauth=1]`.
+  `{ok, user, next}`), on the waitlist at `/signup?waitlist=<referral code>`, or at
+  `/login?error=<code>[&next=][&invite=][&reauth=1]`.
   - Codes: `google_cancelled` (`access_denied`), `google_blocked` (policy/org errors), `oauth_state_mismatch`
     (another browser), `oauth_state_expired` (over 10 min or already used), `google_failed`,
     `google_unreachable`, `oauth_unverified_email`, `invite_required` (shown as `invite_other_email` or
@@ -204,7 +205,21 @@ notices are still emailed (owner, 2026-12-01).
   links `/login?stepup=1&next=/admin` (a session step-up through `/auth/mfa/verify`) and the settings page.
 - **Invites** are bound to the waitlist address. `saas_manage.py invite <email> [--add]` prints
   `SAAS_PUBLIC_URL/signup?invite=<code>`. The admin waitlist page has "Copy invite link". That page's one button is
-  `/auth/google/start?invite=<code>`.
+  `/auth/google/start?invite=<code>`. A Google sign-in without the code uses the invite of the verified address's
+  waitlist entry, as if they opened the link (`routes._own_invite`): only the exact address, or any spelling of a
+  gmail.com one, since elsewhere a +tag may be another mailbox.
+- **Waitlist with Google** (owner, 2026-12-01). In `launch_mode=waitlist`, a Google sign-in with no account, no
+  invite in the attempt and no invite of their own joins the waitlist instead of ending on `invite_required`:
+  `saas.waitlist.service.join_verified` adds the Google-verified address confirmed at once (no double opt-in, no
+  email at all: the page is the confirmation), `source` `{"via": "google"}` (the admin list shows "via google"), the
+  attempt's `ref` as a waitlist referral code, the same risk refusals as `POST /api/waitlist` plus disposable
+  domains. Someone already listed (from the site or the app, any spelling) keeps their place; a pending entry is
+  confirmed. No account, session or name is kept. The callback then 303s to `/signup?waitlist=<referral code>`,
+  which shows their place in line and referral link (no address: the code is public) while the entry is
+  `confirmed`, else the normal sign-up page. Still `/login?error=invite_required`: an invite in the attempt that
+  failed (wrong account, expired, unknown), a `removed` entry, a refused address, an alias's entry that holds an
+  invite; an expired invite of their own shows `invite_expired`. `intent=waitlist` is the landing page's "Join the waitlist with Google" button; it needs no
+  handling, since a plain sign-in by the same person ends the same way. Existing accounts and admins sign in as usual.
 
 **Edge trust** (`SAAS_TRUST_PROXY=edge`, `SAAS_EDGE_SECRET`; `saas/auth/edge.py`, installed outermost by
 `saas.mcp.mount`). For a Cloudflare Pages Function in front of the origin. Every request must carry:
@@ -349,6 +364,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - `GET /waitlist/confirm/{token}`; `GET /api/waitlist/me?code=<referral_code>` → position/referrals.
 - `waitlist.redeem_invite(db, code, email) -> WaitlistEntry | None` — core agent's signup calls it in
   `launch_mode=waitlist`.
+- `waitlist.service.find(db, email)` (the entry for an address or another spelling of it, earliest first) and
+  `join_verified(db, request, email, *, ref, fp) -> WaitlistEntry | None` (a Google-verified join; see "Waitlist
+  with Google" under Auth).
 - **Launch implementation: `edge/` (Cloudflare Pages Functions + D1), not Python.** Same request/response
   shape, with these differences: no double opt-in (entries are `joined`, `confirmed_at` reserved), no `fp`
   (ignored), optional extra body fields `page_url` (location.href, for UTM) and `referrer`
