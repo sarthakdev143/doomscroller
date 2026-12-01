@@ -2598,7 +2598,7 @@ button.reel {
 }
 
 .hero__line {
-  font-size: clamp(46px, 6.4vw, 104px);
+  font-size: clamp(40px, 4.4vw, 64px);
 }
 
 .hero .start {
@@ -3737,8 +3737,10 @@ button.reel {
   color: var(--ink);
 }
 
+/* the empty cost is a dash: at the display weight it read as a solid bar */
 .summary__cost[data-empty="true"] {
   color: var(--ink-3);
+  font-weight: 300;
 }
 
 .summary dl {
