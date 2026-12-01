@@ -47,6 +47,7 @@
       <tr><td>Microsoft Clarity</td><td>Heatmaps after you accept</td><td>Page recordings with form fields hidden</td></tr>
       <tr><td>Buy Me a Coffee</td><td>Payments</td><td>What you enter at checkout</td></tr>
       <tr><td>Deepgram, Sarvam AI, Groq</td><td>Speech to text, choosing moments, writing titles</td><td>Your video’s audio, transcript and a few still frames</td></tr>
+      <tr><td>Google Gemini</td><td>Choosing moments, writing titles</td><td>Your video’s transcript and a few still frames, only when Groq’s models are at their limits or unavailable</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: the live AI chain overflows to Gemini after Groq (CLIP_AI_API_MODELS / CLIP_AI_API_VISION_MODELS, GEMINI_API_KEY); app/clipper/ai.py also moves on when a Groq route is down; check Gemini's terms for the tier in use (human review, training, under-18s, EEA/UK) #}
       <tr><td>GitHub</td><td>Rendering clips, when a job runs on GitHub Actions</td><td>Your video, logos and memes, only while the job renders</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01 to list GitHub (SAAS_RENDER_BACKEND=gha; render.yml removes the workspace after every run); check GitHub's terms on this use (costs-and-pricing.md 9.1) #}
       <tr><td>Pexels, Pixabay, Giphy</td><td>Stock footage and GIFs</td><td>Search words only, never your video</td></tr>
       <tr><td>Proton Mail</td><td>Our mailbox</td><td>Your email address when we write to you</td></tr>

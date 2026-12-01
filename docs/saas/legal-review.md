@@ -2,8 +2,8 @@
 
 **This is a draft for a qualified lawyer to review, not legal advice.** An AI coding agent drafted the clauses below on
 2026-12-01, when the owner asked for them. They follow the owner's approved plain style (`docs/saas/policies-draft.md`,
-2026-11-30), and none of the approved sentences were changed. The owner's later decisions (2026-12-01, listed below)
-added one row, GitHub, to the approved processors table. They are not live yet. The site shows the approved pages
+2026-11-30), and none of the approved sentences were changed. Two rows were added to the approved processors table on
+2026-12-01: GitHub, on the owner's decision, and Google Gemini, because the live app now uses it (both listed below). They are not live yet. The site shows the approved pages
 (effective 30 November 2026) until this branch is merged and deployed.
 
 **Facts.** The operator is Sarthak Parulekar, an individual in India with no company. The service turns long videos
@@ -39,6 +39,7 @@ pages are `saas/web/templates/legal/*.html`. Each drafted clause has a comment n
 | 20 | Cookies, end | Rejecting analytics changes nothing else. Our own stores do not wait for a choice and are never used for ads | Matches `static/js/consent.js`: GA and Clarity load only after Accept | Under EU/UK ePrivacy, `ds_ref` and `ds_landing` may not count as strictly necessary |
 | 21 | Refunds, after "Purchases are final" | When an account closes (deletion, a ban, or a shutdown), its unused credits go with it, with no refund. Links to the terms | Keeps refunds consistent with #8 (owner decision 2026-12-01) | Same as #8 |
 | 22 | Privacy, processors table | GitHub: renders clips when a job runs on GitHub Actions, and gets the video, logos and memes only while the job renders | Owner decision 2026-12-01. Matches `render/gha/render.yml`, which removes the workspace after every run and uploads no artifacts | GitHub's terms forbid this use (`costs-and-pricing.md` §9.1). GitHub's own data terms |
+| 23 | Privacy, processors table | Google Gemini: choosing moments and writing titles. It gets the transcript and a few still frames, only when Groq's models are at their limits or unavailable | A fact since 2026-12-01: the live AI chain falls back to Gemini after Groq (`CLIP_AI_API_MODELS` / `CLIP_AI_API_VISION_MODELS`, `GEMINI_API_KEY`). `app/clipper/ai.py` moves on when a route hits a limit and also when it is down, hence "or unavailable" | Which Gemini tier is in use. Under the free tier's terms, Google may have humans review inputs and use them to improve its products, and the free tier may not serve the EEA or UK. Google's terms also restrict services likely to be used by under-18s, which matters because the pages set no minimum age (#1) |
 
 The DPDP Act's duties apply from 13 May 2027. The clauses above already follow it.
 
@@ -48,14 +49,10 @@ The DPDP Act's duties apply from 13 May 2027. The clauses above already follow i
   `deploy_site.ps1`). Is an individual's name enough?
 - **Privacy, intro:** postal address of the controller; a DPO or EU/UK representative.
 - **Privacy, Keeping it fair:** do the hashed IP and browser signals need consent?
-- **Privacy, processors table.** GitHub is now listed (#22). What the code does that the table still does not show:
-  - AI runs through an OpenAI-compatible endpoint set in config. Groq is the default, and Gemini can be added
-    (`docs/saas/CONTRACT.md`). The table names Deepgram, Sarvam AI and Groq, not Google Gemini. Under Gemini's
-    free-tier terms, Google may have humans review inputs and use them to improve its products. Google's terms also
-    restrict services likely to be used by under-18s, and the free tier may not serve the EEA or UK
-    (`docs/saas/costs-and-pricing.md`). This matters more now that the pages set no minimum age (#1).
-  - `saas/publish` can post to YouTube and TikTok using the user's OAuth tokens. If that is switched on, both pages
-    need it.
+- **Privacy, processors table.** GitHub (#22) and Google Gemini (#23) are now listed. The table still does not
+  show `saas/publish`, which can post to YouTube and TikTok using the user's OAuth tokens. If that is switched on,
+  both pages need it. Still to confirm for every provider: its data processing terms, and whether it trains on
+  customer data.
 - **Privacy, transfers:** safeguards. DPDP s.16 allows transfers except to countries the government restricts; GDPR
   would need SCCs.
 - **Layout:** the effective date, and a review of every page.
@@ -73,12 +70,15 @@ Made on 2026-12-01 and applied to the pages:
 4. Prices include any taxes (#3).
 5. GitHub is listed as a processor for jobs rendered on GitHub Actions (#22).
 
+Done on 2026-12-01 because of a fact, not a decision: Google Gemini is listed, because the live AI chain falls back
+to it after Groq (#23).
+
 Still open:
 
 1. The one-month notice periods: terms changes, plan prices, API changes.
 2. A floor for the liability cap, so free users are not capped at zero.
 3. Whether to show a postal address.
-4. Gemini in the processors list, and whether GitHub Actions rendering continues.
+4. Whether GitHub Actions rendering continues.
 
 ## Before this ships
 
