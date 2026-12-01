@@ -335,6 +335,41 @@ def _channel_status(db, channel) -> dict:
     }
 
 
+def daily_plan(db, channel) -> dict:
+    """The channel's day as the loop sees it: its pace and why, today's windows, what goes next, and what it learned."""
+    from . import autopilot, brain, channels, learn
+    from .factors import FACTORS, clip_arms
+
+    scope = channels.video_scope(channel)
+    health = autopilot.health(db, channel)
+    plan = db.get(GrowthState, channels.state_key(channel, "plan"))
+    summary = db.get(GrowthState, channels.state_key(channel, "summary"))
+    summary = (summary.value or {}) if summary else {}
+    learned = brain.lessons(summary, FACTORS)
+    benched = brain.benched_arms(summary, autopilot.BENCHED_FACTORS)
+    nxt = [v for v in autopilot.ready_clips(db, scope)
+           if not any(arm in benched.get(f, ()) for f, arm in clip_arms(v).items())][:3]
+    cid = channels.event_channel(channel)
+    decisions = db.execute(select(GrowthEvent).where(
+        GrowthEvent.kind.in_(brain.DECISIONS),
+        GrowthEvent.channel_id.is_(None) if cid is None else GrowthEvent.channel_id == cid)
+        .order_by(GrowthEvent.created_at.desc()).limit(5)).scalars().all()
+    return {
+        "state": health.get("state", ""),
+        "cap": health.get("cap", channels.uploads_per_day(channel)),
+        "gap_minutes": health.get("gap_minutes"),
+        "reason": health.get("reason", "Not judged yet: the learn job sets the pace on its next run."),
+        "evidence": health.get("evidence", {}),
+        "posts": [{k: p.get(k) for k in ("slot", "due", "state", "last_error")}
+                  for p in ((plan.value or {}).get("posts", []) if plan else [])],
+        "next": [(v.title or v.id)[:90] for v in nxt],
+        "works": learned["works"],
+        "fails": learned["fails"] + [f"creator {c}" for c in sorted(learn.benched(db, channel))],
+        "decisions": [{"at": e.created_at.isoformat() if e.created_at else "", "kind": e.kind, "summary": e.summary}
+                      for e in decisions],
+    }
+
+
 def queue(channel_slug: str = "") -> dict:
     from . import channels
     from .autopilot import ready_clips
@@ -401,6 +436,7 @@ def channels_overview() -> list[dict]:
                 "connected": connected,
                 "feeds": channels.feeds_for(db, channel),
                 "next_step": channels.next_step(db, channel),
+                "plan": daily_plan(db, channel),
             })
     return out
 

@@ -691,7 +691,21 @@ old flat result shape — so an existing single-channel deployment, and the whol
   daily `starved` event carry it, and the report warns at zero stock. The warning gives the step that fits: approve held
   clips, wait for clip jobs, fix what supply recorded in `supply_gap` (an unreadable feed, clip jobs failing), and only
   then add sources. Off when `GROWTH_ENABLED` is off, since the normal pipeline uses no clip stock.
-- **Takedowns stop the loop** (`safety.py`). Nobody watches an unattended channel, and YouTube can end one at three
+- **The channel brain** (`brain.py`, pure: no DB, settings or YouTube; fed by `learn._note_health`, saved as
+  `GrowthState["<slug>:health"]` each learn run). The per-video diagnosis compares against the recent median, so once
+  every upload gets 0 views, 0 reads as "typical": that is how MrIndianVlogs kept posting 3-5 a day into 38 straight
+  near-zero uploads. `assess_health` adds an absolute floor (`FLAT_VIEWS`, 25 views at the horizon) over the last 6
+  judged uploads: under 6 → `new` (2/day); more than half under the floor → `struggling` (1/day); all under →
+  `flatlined`, which pauses the channel (`safety.health_pause`, `by: health`; never over an owner's pause, and a strike
+  replaces it); median under half the previous 30 → `steady` (2/day); otherwise `growing` (the configured pace). After a
+  resume only newer uploads count: `recovering` at 1/day, and 3 new flat ones pause again. The plan holds to `cap`,
+  spends a reduced pace on the windows its draw favours, keeps `gap_minutes` (360/cap, at least `GROWTH_MIN_GAP_MINUTES`) between uploads, and drops
+  (state `skipped`, not `missed`) a post once its plan day already holds `cap` uploads (a post carried past midnight counts for yesterday's plan). `brain.benched_arms` extends
+  slot benching to every chosen factor except `series` (that is `learn.benched`), including `language` as the clipper
+  reported it: a failing arm is never picked or posted unless pinned.
+- **Every hold is one decision record** (`learn.note_decision`, kinds in `brain.DECISIONS`: `paused`, `slowed`, `pace`,
+  `pace_held`, `pattern_held`): a `GrowthEvent` with `data.decision/reason/evidence`, deduplicated per day. The Channels
+  tab's daily plan (`approval.daily_plan`) lists the latest five, and the alerts send `paused`/`slowed` with the same text.- **Takedowns stop the loop** (`safety.py`). Nobody watches an unattended channel, and YouTube can end one at three
   copyright strikes in 90 days, while a wrong pause costs one `resume`. So it stops rather than skipping the clip, and
   only a person restarts it. `record_strike` quarantines the unposted clips of that `clip_parent`, and
   supply drops that source and that author's feed links. One hard strike (`copyright`, `claim`, `termsOfUse`, `legal`,

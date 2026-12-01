@@ -12,7 +12,7 @@ from app.logging_config import scrub_secrets
 from app.models import GrowthEvent, GrowthState, Video, VideoStatus
 
 from .factors import author_names, aware
-from .learn import set_state
+from .learn import note_decision, set_state
 
 # YouTube acting on the content or the account. A wrong pause costs one resume; posting on through these can cost the channel.
 _HARD_REASONS = frozenset({"copyright", "claim", "termsofuse", "legal", "inappropriate", "trademark",
@@ -176,7 +176,7 @@ def record_strike(video: Video, reason: str, *, now: Optional[datetime] = None) 
     reason_to_pause = _pause_for(strikes)
     standing = _value(db, paused_key)
     # A pause the owner set themselves is one tap to lift, so a takedown has to take its place and say why.
-    if reason_to_pause and (standing is None or standing.get("by") == "owner"):
+    if reason_to_pause and (standing is None or standing.get("by") in ("owner", "health")):
         set_state(db, paused_key, {"reason": reason_to_pause, "at": now.isoformat()})
         # The bare key is the legacy channel's; a named channel's key starts with its slug, which resume takes.
         slug = paused_key.rpartition(":")[0]
@@ -215,6 +215,21 @@ def pause(slug: str) -> bool:
             set_state(db, key, {"reason": OWNER_PAUSE, "at": datetime.now(timezone.utc).isoformat(), "by": "owner"})
             db.add(GrowthEvent(kind="owner_paused", channel_id=channels.event_channel(channel),
                                summary="Posting paused by the owner from the review page."))
+    return True
+
+
+def health_pause(db, channel, reason: str, evidence: Optional[dict] = None) -> bool:
+    """YouTube stopped showing this channel's uploads. Any standing pause already stops posting and keeps its reason."""
+    from . import channels
+
+    key = _ckey(channel, "paused")
+    if _value(db, key) is not None:
+        return False
+    reason = f"uploads flatlined: {reason}"
+    set_state(db, key, {"reason": reason, "at": datetime.now(timezone.utc).isoformat(), "by": "health"})
+    slug = channel.slug if channel is not None and not channels.is_default(channel) else ""
+    note_decision(db, channel, "paused", f"Posting paused: {reason} Resume when ready with: "
+                  f"{f'{_RESUME} {slug}'.rstrip()} (it then posts 1 a day until new uploads show views).", evidence)
     return True
 
 

@@ -13,7 +13,7 @@ from sqlalchemy import delete, func, select
 from app import quota, scheduler
 from app.config import settings
 from app.db import init_db, session_scope
-from app.growth import autopilot, collect, factors, learn, recipes, report, safety, supply, titles
+from app.growth import autopilot, brain, collect, factors, learn, recipes, report, safety, supply, titles
 from app.growth.model import Model, Observation
 from app.models import (Channel, ClipJob, Feed, GrowthEvent, GrowthState, MetadataDraft, QuotaUsage, Video,
                         VideoSnapshot, VideoStatus)
@@ -5294,3 +5294,207 @@ def test_auto_approve_score_normalizes_ai_0_to_100_scale(tmp_path):
     assert out == {"approved": 0, "ids": []}
     out2 = approval.approve_clean(channel_slug="scoretest", min_score=0.35)
     assert out2 == {"approved": 1, "ids": [low]}
+
+
+# ---------- channel health and pace: grow on evidence, stop when YouTube stops showing the uploads ----------
+def judged(views, start=START, tag="v"):
+    return [learn.Result(f"{tag}{i}", "t", v, {}, i, None, None, "", False, published_at=start + timedelta(hours=8 * i))
+            for i, v in enumerate(views)]
+
+
+@pytest.mark.parametrize("views, state, cap", [
+    ([900] * 3, "new", 2),
+    ([900] * 10 + [0, 3, 1, 0, 2, 5], "flatlined", 0),
+    ([900] * 10 + [0, 3, 1, 900, 2, 800], "struggling", 1),
+    ([900] * 10 + [300] * 6, "steady", 2),
+    ([300] * 10 + [900] * 6, "growing", 3),
+])
+def test_health_paces_a_channel_by_its_own_recent_uploads(views, state, cap, monkeypatch):
+    health = brain.assess_health(judged(views), 3, min_gap_minutes=120)
+    assert (health["state"], health["cap"]) == (state, cap)
+    assert health["evidence"]["recent_views"] == views[-6:]
+    assert health["gap_minutes"] == (max(120, 360 // cap) if cap else 0)
+
+
+def test_a_flatline_reads_as_typical_to_the_diagnosis_but_not_to_the_health_check():
+    flat = judged([900] * 10 + [0] * 16)
+    # The old safety net: against a recent median of 0, a 0-view upload is "within normal range".
+    assert learn.diagnose(flat[-1], learn._baseline(flat[-1], flat)).code == "typical"
+    assert brain.assess_health(flat, 3)["state"] == "flatlined"
+
+
+def test_after_a_resume_only_new_uploads_count_and_a_new_flatline_pauses_again():
+    history = judged([900] * 10 + [0] * 6)
+    resumed = history[-1].published_at + timedelta(hours=1)
+    assert (brain.assess_health(history, 3, since=resumed)["state"],
+            brain.assess_health(history, 3, since=resumed)["cap"]) == ("recovering", 1)
+    after = resumed + timedelta(hours=1)
+    assert brain.assess_health(history + judged([2, 0, 4], after, "n"), 3, since=resumed)["state"] == "flatlined"
+    assert brain.assess_health(history + judged([2, 400, 4], after, "n"), 3, since=resumed)["state"] == "recovering"
+    assert brain.assess_health(history + judged([500] * 6, after, "n"), 3, since=resumed)["state"] == "growing"
+
+
+def flatline(tmp_path, recent=(0, 3, 1, 0, 2, 5)):
+    for n in range(10):
+        published_clip(tmp_path / f"old{n}.mp4", n, 900, published_at=START - timedelta(days=10, hours=-8 * n))
+    for i, views in enumerate(recent):
+        published_clip(tmp_path / f"new{i}.mp4", 100 + i, views, published_at=START - timedelta(days=4, hours=-8 * i))
+
+
+def test_a_flatlined_channel_pauses_itself_and_tells_the_owner_with_the_evidence(tmp_path, publisher):
+    from app.growth import notify
+
+    flatline(tmp_path)
+    ready_file_clip(tmp_path, 50, parent="fresh")
+    assert learn.learn_job(now=START)["health"] == "flatlined"
+    assert "flatlined" in paused_reason()
+    [event] = events("paused")
+    # Snapshots sit at 100h and are judged at the 72h horizon, so 900 reads 648 and 3 reads 2.
+    assert "([0, 2, 0, 0, 1, 3])" in event.summary and "typical upload got 648" in event.summary
+    assert "growth.py resume" in event.summary
+    with session_scope() as db:
+        assert any("flatlined" in line for line in notify.digest(db, START - timedelta(days=60)))
+    add_plan()
+    assert "paused" in tick(10_000)["skipped"] and publisher.uploads == []
+    learn.learn_job(now=START + timedelta(hours=6))
+    assert len(events("paused")) == 1  # once, not every run
+
+
+def test_the_health_check_never_overrides_the_owners_pause_but_a_strike_replaces_its_own(tmp_path):
+    flatline(tmp_path)
+    assert safety.pause("default") is True
+    learn.learn_job(now=START)
+    assert paused_reason() == safety.OWNER_PAUSE
+    safety.resume()
+    with session_scope() as db:
+        db.delete(db.get(GrowthState, "health"))
+        db.execute(delete(GrowthEvent).where(GrowthEvent.kind == "resumed"))
+    learn.learn_job(now=START)
+    assert "flatlined" in paused_reason()
+    strike(live_clip(tmp_path, 60), "copyright")
+    assert "copyright" in paused_reason()
+
+
+def test_after_the_owner_resumes_a_flatlined_channel_it_posts_one_a_day(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "growth_min_gap_minutes", 120)
+    flatline(tmp_path)
+    learn.learn_job(now=START)
+    assert safety.resume() is True
+    assert learn.learn_job(now=START)["health"] == "recovering" and paused_reason() is None
+    with session_scope() as db:
+        health = autopilot.health(db)
+    assert (health["cap"], health["gap_minutes"]) == (1, 360)
+
+
+def test_a_held_back_channel_plans_only_its_pace_in_its_best_windows(monkeypatch):
+    monkeypatch.setattr(settings, "growth_uploads_per_day", 3)
+    current = policy(1.0)
+    assert len(autopilot.build_plan(current, START)["posts"]) == 3
+    current.cap = 1
+    [post] = autopilot.build_plan(current, START)["posts"]
+    assert post["slot"] == max(factors.SLOTS, key=lambda s: current.draw.arm("slot", s))
+
+
+def test_posts_beyond_the_days_pace_are_skipped_not_missed(tmp_path, publisher, monkeypatch):
+    monkeypatch.setattr(settings, "growth_min_gap_minutes", 0)
+    published_clip(tmp_path / "p.mp4", 1, 500, published_at=START + timedelta(hours=1))
+    ready_file_clip(tmp_path, 2, parent="other")
+    with session_scope() as db:
+        learn.set_state(db, "health", {"state": "struggling", "cap": 1, "gap_minutes": 0})
+    add_plan(waiting_plan(hours_ago=-1))
+    assert "pace of 1" in tick(120)["skipped"] and publisher.uploads == []
+    assert read_plan()["posts"][0]["state"] == "skipped"
+    assert events("missed") == []
+
+
+def test_a_post_carried_past_midnight_counts_for_yesterdays_plan_not_tonights(tmp_path, publisher, monkeypatch):
+    monkeypatch.setattr(settings, "growth_min_gap_minutes", 0)
+    carried = published_clip(tmp_path / "p.mp4", 1, 500, published_at=START + timedelta(minutes=30))
+    with session_scope() as db:
+        video = db.get(Video, carried)
+        video.meta = {**video.meta, "growth_post": f"20-24@{(START - timedelta(hours=2)).isoformat()}"}
+        learn.set_state(db, "health", {"state": "struggling", "cap": 1, "gap_minutes": 0})
+    ready_file_clip(tmp_path, 2, parent="other")
+    add_plan(waiting_plan(hours_ago=-1))
+    assert tick(120)["ok"] is True
+
+
+def test_the_health_gap_spaces_uploads_wider_than_the_setting(tmp_path, publisher, monkeypatch):
+    monkeypatch.setattr(settings, "growth_min_gap_minutes", 30)
+    published_clip(tmp_path / "p.mp4", 1, 500, published_at=START - timedelta(hours=3))
+    ready_file_clip(tmp_path, 2, parent="other")
+    with session_scope() as db:
+        learn.set_state(db, "health", {"state": "steady", "cap": 2, "gap_minutes": 360})
+    add_plan()
+    assert "gap" in tick()["waiting"] and publisher.uploads == []
+
+
+def test_a_failing_arm_is_never_picked_or_posted_again(tmp_path, publisher, monkeypatch):
+    row = lambda arm, n, mult, high, p: {"arm": arm, "n": n, "multiplier": mult, "low": 0.1, "high": high, "p_best": p}
+    benched = brain.benched_arms({
+        "kind": [row("speech", 9, 1.6, 2.0, 0.97), row("visual", 6, 0.4, 0.6, 0.03)],
+        "pace": [row("tight", 2, 0.4, 0.5, 0.01), row("normal", 5, 1.2, 1.5, 0.99)],  # tight: too few to judge
+        "series": [row("@a", 9, 0.3, 0.5, 0.01), row("@b", 9, 2.0, 3.0, 0.99)],  # learn.benched's call
+    }, autopilot.BENCHED_FACTORS)
+    assert benched == {"kind": frozenset({"visual"})}
+    current = policy(1.0, {"kind": {"speech": 9, "visual": 1}})
+    current.benched_arms = benched
+    assert autopilot.pick_arm(current, "kind", ["speech", "visual"]) == "speech"  # exploring would take visual
+    monkeypatch.setattr(brain, "benched_arms", lambda summary, factors: benched)
+    ready_file_clip(tmp_path, 1, parent="a", kind="visual")
+    add_plan()
+    assert "repeats a pattern that failed" in tick()["skipped"] and publisher.uploads == []
+    speech = ready_file_clip(tmp_path, 2, parent="b", kind="speech")
+    assert tick(1)["video_id"] == speech
+
+
+def test_the_control_panel_shows_each_channels_plan_and_what_it_learned(tmp_path):
+    from app.growth import approval
+
+    flatline(tmp_path)
+    learn.learn_job(now=START)
+    add_plan()
+    ready_file_clip(tmp_path, 70, parent="next")
+    [card] = approval.channels_overview()
+    plan = card["plan"]
+    assert plan["state"] == "flatlined" and plan["cap"] == 0 and "under 25 views" in plan["reason"]
+    assert plan["evidence"]["recent_views"] == [0, 2, 0, 0, 1, 3] and plan["evidence"]["baseline_median"] == 648
+    assert plan["posts"][0]["slot"] == "00-04" and plan["next"] == ["Clip 70"]
+    assert isinstance(plan["works"], list) and isinstance(plan["fails"], list)
+
+
+def test_a_language_the_clipper_reported_is_learned_and_a_failing_one_is_benched(tmp_path):
+    hindi = set_fields(ready_file_clip(tmp_path, 1, parent="h"), language="HI")
+    with session_scope() as db:
+        assert factors.clip_arms(db.get(Video, hindi))["language"] == "hi"
+    row = lambda arm, high, p: {"arm": arm, "n": 8, "multiplier": 1.0, "low": 0.1, "high": high, "p_best": p}
+    benched = brain.benched_arms({"language": [row("en", 2.0, 0.98), row("hi", 0.5, 0.02)]}, autopilot.BENCHED_FACTORS)
+    current = policy()
+    current.benched_arms = benched
+    with session_scope() as db:
+        assert autopilot.repeats_failure(current, db.get(Video, hindi))
+
+
+def test_every_hold_is_one_decision_record_shown_alike_in_the_plan_and_the_alert(tmp_path, publisher, monkeypatch):
+    from app.growth import approval, notify
+
+    monkeypatch.setattr(settings, "growth_min_gap_minutes", 0)
+    published_clip(tmp_path / "p.mp4", 900, 5, published_at=START + timedelta(hours=1))
+    ready_file_clip(tmp_path, 901, parent="other")
+    with session_scope() as db:
+        learn.set_state(db, "health", {"state": "struggling", "cap": 1, "gap_minutes": 0})
+    add_plan(waiting_plan(hours_ago=-1))
+    tick(120)
+    with session_scope() as db:  # the same hold again inside a day is not recorded twice
+        db.get(GrowthState, "plan").value = waiting_plan(hours_ago=-1)
+    tick(125)
+    [held] = events("pace_held")
+    assert held.data["decision"] == "pace_held" and "pace of 1" in held.data["reason"]
+    flatline(tmp_path)
+    learn.learn_job(now=START)
+    [card] = approval.channels_overview()
+    shown = {d["kind"]: d["summary"] for d in card["plan"]["decisions"]}
+    [paused] = events("paused")
+    assert shown["paused"] == paused.summary and shown["pace_held"] == held.summary
+    with session_scope() as db:
+        assert any(paused.summary[:150] in line for line in notify.digest(db, START - timedelta(days=60)))

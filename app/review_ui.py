@@ -787,6 +787,22 @@ function feedChip(slug,url){
   const x=el('button',{title:'Remove'},'×');x.onclick=async()=>{x.disabled=true;try{await api.post('/api/channels/'+encodeURIComponent(slug)+'/feeds',{remove:[url]});loaders.channels()}catch(e){x.disabled=false;toast(errMsg(e),null,true)}};
   f.append(x);return f;
 }
+function planBox(p){
+  const d=el('details',{className:'sx'});
+  d.append(el('summary',{},"Today's plan: "+p.cap+'/day'+(p.state?' ('+p.state+')':'')));
+  const b=el('div',{style:'display:grid;gap:6px;margin-top:8px;font-size:13px'});
+  b.append(el('div',{},p.reason||''));
+  const ev=p.evidence||{};
+  if((ev.recent_views||[]).length)b.append(el('div',{className:'muted'},'Recent views: '+ev.recent_views.join(', ')+(ev.baseline_median!=null?' · typical before: '+Math.round(ev.baseline_median):'')));
+  if(p.gap_minutes)b.append(el('div',{className:'muted'},'At least '+Math.round(p.gap_minutes/60*10)/10+'h between uploads'));
+  const when=s=>{const t=new Date(s);return isNaN(t)?'':t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})};
+  for(const x of p.posts||[])b.append(el('div',{},'• '+x.slot+' at '+when(x.due)+' - '+x.state+(x.last_error&&x.state!=='posted'?' ('+x.last_error+')':'')));
+  if((p.next||[]).length)b.append(el('div',{},'Up next: '+p.next.join(' | ')));
+  if((p.works||[]).length)b.append(el('div',{},'Works: '+p.works.join('; ')));
+  if((p.fails||[]).length)b.append(el('div',{},'Avoiding (failed): '+p.fails.join('; ')));
+  for(const x of p.decisions||[])b.append(el('div',{className:'muted'},x.at.slice(0,16).replace('T',' ')+' UTC: '+x.summary));
+  d.append(b);return d;
+}
 function channelCard(c){
   const card=el('div',{className:'card'});const w=el('div',{className:'chan'});
   const top=el('div',{className:'top'});top.append(el('span',{className:'nm'},c.name||c.slug),el('span',{className:'sl'},c.slug));
@@ -801,6 +817,7 @@ function channelCard(c){
   const shortsNote=(c.procedural&&!c.uploads_per_day)?'':(c.uploads_per_day+'/day');
   w.append(el('div',{className:'sub'},[c.niche,shortsNote,longNote,c.timezone].filter(Boolean).join(' · ')));
   if(c.next_step)w.append(el('div',{className:'step'},'Next: '+c.next_step));
+  if(c.plan&&c.uploads_per_day>0)w.append(planBox(c.plan));
   if(c.default){
     w.append(el('div',{className:'sub muted'},'This is your original channel, managed in .env.'));
     if((c.feeds||[]).length){

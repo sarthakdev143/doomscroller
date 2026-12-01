@@ -7,7 +7,7 @@ import os
 import random
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Optional, Sequence
 
@@ -21,9 +21,9 @@ from app.models import GrowthEvent, GrowthState, MetadataDraft, Video, VideoStat
 from app.publishers import MockPublisher, get_publisher
 from app.publishers.base import TokenProblem
 
-from . import channels, safety, titles
-from .factors import CLIP_FACTORS, SLOTS, aware, channel_zone, clip_arms, published_arms
-from .learn import build_model, matured_results, set_state
+from . import brain, channels, safety, titles
+from .factors import CLIP_FACTORS, FACTORS, SLOTS, aware, channel_zone, clip_arms, published_arms
+from .learn import HEALTH, build_model, matured_results, note_decision, set_state
 from .youtube import account_mismatch, insights_for
 
 if TYPE_CHECKING:
@@ -85,19 +85,29 @@ class Policy:
     focus: frozenset[str]
     rng: random.Random
     benched_slots: frozenset[str] = frozenset()
+    # Arms of every other factor the data marked as failing, so neither a render nor a pick repeats them.
+    benched_arms: dict[str, frozenset[str]] = field(default_factory=dict)
+    # The health-checked daily pace; None means no health check has run yet, so the configured pace stands.
+    cap: Optional[int] = None
 
 
 def _benched_slots(model) -> frozenset[str]:
     """Bench upload slots with matured evidence of consistently poor performance."""
     rows = model.summary().get("slot", ())
-    benched = {
-        row["arm"]
-        for row in rows
-        if row["n"] >= 4 and row["high"] < 0.75 and row["p_best"] < 0.05
-    }
+    benched = {row["arm"] for row in rows if brain.failing(row)}
     if len(SLOTS) - len(benched) < 2:
         return frozenset()
     return frozenset(benched)
+
+
+# Slots and creators keep their own rules (_benched_slots, learn.benched); every other chosen factor benches here.
+BENCHED_FACTORS = tuple(f for f in FACTORS if f not in ("slot", "series"))
+
+
+def health(db, channel=None) -> dict:
+    """What the learn job last concluded about this channel's pace; {} before its first run."""
+    state = db.get(GrowthState, _skey(channel, HEALTH))
+    return dict(state.value) if state and isinstance(state.value, dict) else {}
 
 
 def _iso(raw: object) -> Optional[datetime]:
@@ -154,13 +164,20 @@ def policy(now: Optional[datetime] = None, rng: Optional[random.Random] = None, 
                 for factor, arm in published_arms(video, zone).items():
                     tried.setdefault(factor, {}).setdefault(arm, 0)
                     tried[factor][arm] += 1
+        cap = health(db, channel).get("cap")
     model = build_model(results)
     draw = model.draw(rng.getrandbits(32))
-    return Policy(draw, tried, rate, focus_factors, rng, benched_slots=_benched_slots(model))
+    return Policy(draw, tried, rate, focus_factors, rng, benched_slots=_benched_slots(model),
+                  benched_arms=brain.benched_arms(model.summary(), BENCHED_FACTORS), cap=cap)
+
+
+def repeats_failure(current: Policy, video: Video) -> bool:
+    return any(arm in current.benched_arms.get(factor, ()) for factor, arm in clip_arms(video).items())
 
 
 def pick_arm(current: Policy, factor: str, arms: Sequence[str]) -> str:
-    """Least-tried arm on an exploring turn, otherwise whichever the draw favours."""
+    """Least-tried arm on an exploring turn, otherwise whichever the draw favours. Never an arm that failed."""
+    arms = [a for a in arms if a not in current.benched_arms.get(factor, ())] or list(arms)
     rate = current.rate + (_FOCUS_BOOST if factor in current.focus else 0.0)
     if current.rng.random() < min(rate, _MAX_EXPLORE_RATE):
         tried = current.tried.get(factor, {})
@@ -182,7 +199,8 @@ def build_plan(current: Policy, now: datetime, channel=None) -> dict:
     local = aware(now).astimezone(channel_zone(channel))
     windows = [w for w in _day_bounds(local) if w[2] > local]
     by_slot = {slot: (start, end) for slot, start, end in windows}
-    uploads = _uploads_per_day(channel)
+    configured = _uploads_per_day(channel)
+    uploads = configured if current.cap is None else min(configured, current.cap)
     if not by_slot or uploads <= 0:
         return {"day": local.date().isoformat(), "posts": []}
     usable = [slot for slot in by_slot if slot not in current.benched_slots] or list(by_slot)
@@ -191,7 +209,9 @@ def build_plan(current: Policy, now: datetime, channel=None) -> dict:
     per_window = math.ceil(uploads / len(SLOTS))
     for _ in range(min(uploads, len(usable) * per_window)):
         pool = pool or list(usable)
-        slot = pick_arm(current, "slot", pool)
+        # Held back by its health, a channel spends its few uploads on the hours its own data favours.
+        slot = (max(pool, key=lambda s: current.draw.arm("slot", s)) if uploads < configured
+                else pick_arm(current, "slot", pool))
         pool.remove(slot)
         start, end = by_slot[slot]
         earliest = max(start, local)
@@ -296,7 +316,33 @@ def _gap_is_clear(db, now: datetime, channel=None) -> bool:
         return False
     last = db.execute(select(Video.published_at).where(*_posted_for_pacing(channel))
                       .order_by(Video.published_at.desc()).limit(1)).scalar_one_or_none()
-    return last is None or now - aware(last) >= timedelta(minutes=settings.growth_min_gap_minutes)
+    gap = max(settings.growth_min_gap_minutes, health(db, channel).get("gap_minutes") or 0)
+    return last is None or now - aware(last) >= timedelta(minutes=gap)
+
+
+def _over_pace(db, post: dict, channel=None) -> Optional[str]:
+    """Whether this post's plan day already holds the pace, counting what really went out.
+
+    Counted by plan day, not by clock: a post carried past midnight belongs to yesterday's plan, and counting it
+    against today would drop tonight's window, which is often the best one. A manual upload counts on its own day.
+    """
+    cap = health(db, channel).get("cap")
+    due = _iso(post.get("due"))
+    if cap is None or due is None:
+        return None
+    zone = channel_zone(channel)
+    day = due.astimezone(zone).date()
+    start = due.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    rows = db.execute(select(Video.published_at, Video.meta).where(
+        *_posted_for_pacing(channel), Video.published_at >= start - timedelta(days=1),
+        Video.published_at < start + timedelta(days=2))).all()
+
+    def plan_day(published, meta):
+        planned = _iso(str((meta or {}).get("growth_post") or "").partition("@")[2])
+        return (planned or aware(published)).astimezone(zone).date()
+
+    posted = sum(plan_day(p, m) == day for p, m in rows)
+    return f"{posted} posted for {day.isoformat()}, at this channel's pace of {cap}" if posted >= cap else None
 
 
 def _post_id(post: dict) -> str:
@@ -310,6 +356,13 @@ def _publish_next(current: Policy, now: datetime, post_id: str, channel=None) ->
         clips = _screen(db, ready_clips(db, _scope(channel)), now)
         if not clips:
             return {"retry": True, "skipped": "no finished clips in stock"}
+        # The owner's pin is their call; anything else holding an arm the data marked as failing waits.
+        clips = [c for c in clips if _pinned_at(c) is not None or not repeats_failure(current, c)]
+        if not clips:
+            held = "every clip in stock repeats a pattern that failed on this channel"
+            note_decision(db, channel, "pattern_held", f"Held the post: {held}.",
+                          {f: sorted(a) for f, a in current.benched_arms.items()})
+            return {"retry": True, "skipped": held}
         last_parent = db.execute(select(Video).where(*_posted_for_pacing(channel))
                                  .order_by(Video.published_at.desc()).limit(1)).scalar_one_or_none()
         last_parent = (last_parent.meta or {}).get("clip_parent") if last_parent else None
@@ -539,6 +592,12 @@ def _autopilot_one(channel, now: datetime, rng: Optional[random.Random]) -> dict
                 if post["state"] == "waiting" and _past_grace(post, now):
                     _note_missed(db, post, channel)
             due = next((p for p in posts if p["state"] == "waiting" and (d := _iso(p.get("due"))) is not None and d <= now), None)
+            over = _over_pace(db, due, channel) if due else None
+            if over:  # dropped, not missed: holding back is the plan working, not a problem to alert about
+                due.update(state="skipped", last_error=over)
+                set_state(db, key, {**plan, "posts": posts})
+                note_decision(db, channel, "pace_held", f"Skipped window {due['slot']}: {over}.")
+                return {"skipped": over}
             held = _held_back(db, now, channel) if due else None
             if held:  # kept on the post, so that a missed window can say why
                 due["last_error"] = scrub_secrets(str(next(iter(held.values()))))

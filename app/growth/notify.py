@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 _STATE = "notified"
 TUNNEL_URL_FILE = PROJECT_ROOT / "logs" / "tunnel_url.txt"
-_ALERT_KINDS = ("strike", "paused", "account_hold", "publish_failed", "publish_stuck", "missing", "starved", "missed")
+_ALERT_KINDS = ("strike", "paused", "account_hold", "publish_failed", "publish_stuck", "missing", "starved", "missed", "slowed")
 _MAX_LINES = 12
 _MAX_BODY_CHARS = 3500
 _AMBIENT_FORMATS = frozenset({"lofi_chill", "rain_focus", "night_ambient", "deep_study"})
