@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "partials/marks.html" import mark %}
 {#
-  The legal pages in landing direction D's look (static/css/legal-d.css): the near-black stage, warm ink, Gloock for
-  the title and the section heads, Hanken Grotesk for the rest, and one red: the dot on the page you are reading.
+  The legal pages in landing direction D's look (static/css/legal-d.css): the near-black stage, warm ink, heavy Inter for
+  the title and the section heads, Inter for the rest, and one red: the dot on the page you are reading.
 
   The policy text is each page's legal block, placed untouched as the only content of .legal__body;
   tests/saas/test_web_legal_d.py renders that block on its own and compares, so the frame can never alter the words.
@@ -13,8 +13,7 @@
 {% block description %}{{ page_description }}{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
-<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/legal-d.css') }}">{% endblock %}
 {% block body_class %}page-d page-legal{% endblock %}

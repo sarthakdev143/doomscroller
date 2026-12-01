@@ -40,8 +40,8 @@
 
 .ed-head h1 {
   margin-top: var(--space-1);
-  font: 400 clamp(36px, 4vw, 60px) / 0.98 var(--display);
-  letter-spacing: -0.01em;
+  font: var(--display-weight) clamp(28px, 2.8vw, 40px) / 1.05 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .ed-head__clip {
@@ -561,7 +561,8 @@
 }
 
 .ed-tl__title {
-  font: 400 24px / 1 var(--display);
+  font: var(--display-weight) 20px / 1.1 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .ed-tl__trim {

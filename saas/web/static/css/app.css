@@ -1,7 +1,7 @@
 /*
  * The signed-in app and the sign-in pages, in landing direction D's language (docs/saas/landing-d.md):
- * a near-black stage, warm off-white ink, Gloock for the one line each screen says and Hanken Grotesk for
- * everything else, hairlines instead of boxes. The colour comes from the footage: Shorts play on the pages and
+ * a near-black stage, warm off-white ink, Inter throughout (heavy for the one line each screen says), the working
+ * blocks on soft-edged cards (owner, 2026-12-01). The colour comes from the footage: Shorts play on the pages and
  * throw their own light on the stage around them. Two accents, each with one meaning: recording red is "this is
  * live" (a running job, the blade on its progress, the playhead); caption yellow, the clipper's own word-highlight
  * colour (#FFE500, app/clipper/captions.py), is "this is ready" (a finished Short, a download that went, the word
@@ -17,17 +17,9 @@
  */
 
 @font-face {
-  font-family: "Gloock";
-  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2-variations"),
-       url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -73,8 +65,10 @@
   --cap-glow: rgba(255, 229, 0, 0.5);
   --error: #ff8f85;
 
-  --display: "Gloock", "Iowan Old Style", Georgia, serif;
-  --text: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --text: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --deva: "Noto Sans Devanagari", "Nirmala UI", "Mangal", sans-serif;
 
@@ -138,9 +132,9 @@
   --gutter: var(--gut);
   --page-max: var(--page);
   --measure: 38rem;
-  --radius-1: 0;
-  --radius-2: 0;
-  --radius-3: 0;
+  --radius-1: 6px;
+  --radius-2: 8px;
+  --radius-3: 14px;
   --radius-pill: 999px;
   --border: 1px solid var(--hair-2);
   --border-strong: 1px solid var(--ink);
@@ -189,7 +183,8 @@
 }
 
 .consent__title {
-  font: 400 22px / 1.1 var(--display);
+  font: var(--display-weight) 22px / 1.1 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .consent__text {
@@ -386,25 +381,25 @@ main:focus {
 /* The one line a screen says. */
 .line {
   margin: 0;
-  font: 400 clamp(42px, 6.2vw, 92px) / 0.96 var(--display);
-  letter-spacing: -0.012em;
+  font: var(--display-weight) clamp(32px, 3.4vw, 48px) / 1.08 var(--display);
+  letter-spacing: var(--display-tracking);
   color: var(--ink);
   text-wrap: balance;
 }
 
 .line--md {
-  font-size: clamp(32px, 4.4vw, 64px);
-  line-height: 1;
+  font-size: clamp(28px, 2.8vw, 40px);
+  line-height: 1.1;
 }
 
 .line--sm {
-  font-size: clamp(28px, 3vw, 40px);
-  line-height: 1.04;
+  font-size: clamp(24px, 2.2vw, 30px);
+  line-height: 1.15;
 }
 
 .title {
-  font: 400 clamp(24px, 2.2vw, 30px) / 1.08 var(--display);
-  letter-spacing: -0.005em;
+  font: var(--display-weight) clamp(20px, 1.6vw, 24px) / 1.2 var(--display);
+  letter-spacing: var(--display-tracking);
   color: var(--ink);
 }
 
@@ -427,9 +422,9 @@ main:focus {
 /* fixed digit cells, so a counting number never shifts (the loader's 000-100) */
 .digits {
   display: inline-flex;
-  font: 400 clamp(108px, 17vw, 236px) / 0.8 var(--display);
+  font: var(--display-weight) clamp(108px, 17vw, 236px) / 0.8 var(--display);
   font-variant-numeric: lining-nums;
-  letter-spacing: 0;
+  letter-spacing: var(--display-tracking);
   color: var(--ink);
 }
 
@@ -713,8 +708,8 @@ main:focus {
     height: auto;
     padding: 6px 0;
     color: var(--ink-3);
-    font: 400 clamp(36px, 10vw, 54px) / 1.08 var(--display);
-    letter-spacing: -0.01em;
+    font: var(--display-weight) clamp(28px, 7vw, 40px) / 1.15 var(--display);
+    letter-spacing: var(--display-tracking);
   }
 
   .bar__nav a[aria-current="page"]::after {
@@ -820,8 +815,17 @@ main:focus {
   width: 26px;
 }
 
+/* The working blocks of a page (a section, a new job's steps) are cards: a raised surface, a soft edge. */
+.sec,
+.step {
+  padding: clamp(20px, 2.4vw, 32px);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-3);
+  background: var(--bg-1);
+}
+
 .sec {
-  margin-top: clamp(56px, 7vw, 96px);
+  margin-top: 20px;
 }
 
 .sec:first-child {
@@ -891,7 +895,7 @@ main:focus {
   height: 44px;
   padding: 0 20px;
   border: 1px solid var(--hair-3);
-  border-radius: 0;
+  border-radius: var(--radius-2);
   background: transparent;
   color: var(--ink);
   font: 600 14px / 1 var(--text);
@@ -1144,11 +1148,16 @@ legend.label {
   min-height: 48px;
   padding: 0 16px;
   border: 1px solid var(--field);
-  border-radius: 0;
+  border-radius: var(--radius-2);
   background: var(--bg-1);
   color: var(--ink);
   font: 400 16px / 1.4 var(--text);
   transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease), background 220ms var(--ease);
+}
+
+/* on a card the field sits a step darker, so its box still reads */
+:is(.sec, .step) :is(.input, .select, .textarea) {
+  background: var(--bg);
 }
 
 .textarea {
@@ -1203,22 +1212,9 @@ legend.label {
 
 /* the big one-line field: the link a job starts from */
 .input--line {
-  min-height: 0;
-  height: 68px;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid var(--field);
-  background: transparent;
-  font: 400 clamp(20px, 2.1vw, 26px) / 1 var(--text);
-}
-
-.input--line:hover {
-  border-bottom-color: var(--ink-3);
-}
-
-.input--line:focus {
-  border-bottom-color: var(--ink);
-  box-shadow: 0 1px 0 var(--ink);
+  height: 56px;
+  padding: 0 18px;
+  font: 400 clamp(16px, 1.4vw, 18px) / 1 var(--text);
 }
 
 .input--code {
@@ -1374,7 +1370,8 @@ input[type="checkbox"].check__box {
 
 .range-row output {
   min-width: 3.2ch;
-  font: 400 30px / 1 var(--display);
+  font: var(--display-weight) 30px / 1 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
   text-align: right;
   color: var(--ink);
@@ -1422,7 +1419,8 @@ input[type="checkbox"].check__box {
   border-inline: 1px solid var(--hair);
   background: transparent;
   color: var(--ink);
-  font: 400 30px / 1 var(--display);
+  font: var(--display-weight) 30px / 1 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
   text-align: center;
   appearance: textfield;
@@ -1814,7 +1812,8 @@ ul.notes {
 }
 
 .modal__title {
-  font: 400 30px / 1.04 var(--display);
+  font: var(--display-weight) 24px / 1.15 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .modal__body {
@@ -2224,7 +2223,8 @@ ul.notes {
 }
 
 .empty__title {
-  font: 400 clamp(32px, 4vw, 52px) / 1 var(--display);
+  font: var(--display-weight) clamp(24px, 2.4vw, 32px) / 1.15 var(--display);
+  letter-spacing: var(--display-tracking);
   color: var(--ink);
 }
 
@@ -2245,7 +2245,8 @@ ul.notes {
 }
 
 .done-state h2 {
-  font: 400 34px / 1.04 var(--display);
+  font: var(--display-weight) 28px / 1.15 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .done-state p {
@@ -2923,7 +2924,8 @@ button.reel {
 
 /* line-height 0.8 is the figures' own height, so the gaps above and below are the ones drawn */
 .steps b {
-  font: 400 40px / 0.8 var(--display);
+  font: var(--display-weight) 40px / 0.8 var(--display);
+  letter-spacing: var(--display-tracking);
   color: var(--ink);
 }
 
@@ -3042,7 +3044,8 @@ button.reel {
   align-items: baseline;
   gap: 10px;
   color: var(--ink);
-  font: 400 clamp(44px, 5vw, 72px) / 0.9 var(--display);
+  font: var(--display-weight) clamp(44px, 5vw, 72px) / 0.9 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
 }
 
@@ -3247,12 +3250,13 @@ button.reel {
 }
 
 .step + .step {
-  margin-top: clamp(56px, 7vw, 88px);
+  margin-top: 20px;
 }
 
 .step__title {
-  margin-bottom: 22px;
-  font: 400 clamp(26px, 2.4vw, 32px) / 1.05 var(--display);
+  margin-bottom: 18px;
+  font: var(--display-weight) clamp(20px, 1.8vw, 24px) / 1.2 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .source {
@@ -3279,7 +3283,8 @@ button.reel {
 }
 
 .source__title {
-  font: 400 clamp(22px, 2vw, 28px) / 1.12 var(--display);
+  font: var(--display-weight) clamp(22px, 2vw, 28px) / 1.12 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .source__facts {
@@ -3326,7 +3331,8 @@ button.reel {
 .drop__frame [data-side="l"] { top: 0; bottom: 0; left: 0; width: 1px; transform-origin: bottom; transform: scaleY(clamp(0, calc(var(--p) * 4 - 3), 1)); }
 
 .drop__title {
-  font: 400 clamp(26px, 2.6vw, 36px) / 1.05 var(--display);
+  font: var(--display-weight) clamp(20px, 1.8vw, 26px) / 1.2 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .drop__busy {
@@ -3413,7 +3419,8 @@ button.reel {
 
 .batch__n {
   color: var(--ink-3);
-  font: 400 18px / 1 var(--display);
+  font: var(--display-weight) 18px / 1 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .batch__title {
@@ -3724,7 +3731,8 @@ button.reel {
 }
 
 .summary__cost {
-  font: 400 clamp(56px, 6vw, 84px) / 0.9 var(--display);
+  font: var(--display-weight) clamp(40px, 3.6vw, 56px) / 0.95 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
   color: var(--ink);
 }
@@ -3759,6 +3767,16 @@ button.reel {
 
 .summary .notice {
   margin: 0;
+}
+
+/* beside the form the cost is a card like the steps; on a phone it stays the bar along the bottom (below) */
+@media (min-width: 900px) {
+  .summary {
+    padding: 24px;
+    border: 1px solid var(--hair);
+    border-radius: var(--radius-3);
+    background: var(--bg-1);
+  }
 }
 
 @media (max-width: 899px) {
@@ -3952,7 +3970,8 @@ button.reel {
   place-items: center;
   padding: 8%;
   color: var(--ink-2);
-  font: 400 clamp(22px, 2.8vw, 42px) / 1.06 var(--display);
+  font: var(--display-weight) clamp(22px, 2.8vw, 42px) / 1.06 var(--display);
+  letter-spacing: var(--display-tracking);
   text-align: center;
   text-wrap: balance;
 }
@@ -4365,7 +4384,8 @@ button.reel {
 
 .cut__n {
   color: var(--ink);
-  font: 400 44px / 0.9 var(--display);
+  font: var(--display-weight) 44px / 0.9 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
 }
 
@@ -4380,7 +4400,8 @@ button.reel {
 }
 
 .cut__post b {
-  font: 400 30px / 1 var(--display);
+  font: var(--display-weight) 30px / 1 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
   color: var(--ink);
 }
@@ -4472,7 +4493,8 @@ button.reel {
 }
 
 .package__head h3 {
-  font: 400 26px / 1.05 var(--display);
+  font: var(--display-weight) 22px / 1.2 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .package__tz {
@@ -4543,7 +4565,8 @@ button.reel {
 }
 
 .times strong {
-  font: 400 30px / 1 var(--display);
+  font: var(--display-weight) 30px / 1 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
   color: var(--ink);
 }
@@ -4607,12 +4630,14 @@ button.reel {
 }
 
 .price__name {
-  font: 400 clamp(26px, 2.6vw, 36px) / 1.02 var(--display);
+  font: var(--display-weight) clamp(26px, 2.6vw, 36px) / 1.02 var(--display);
+  letter-spacing: var(--display-tracking);
   color: var(--ink);
 }
 
 .price__amount {
-  font: 400 clamp(26px, 2.6vw, 36px) / 1.02 var(--display);
+  font: var(--display-weight) clamp(26px, 2.6vw, 36px) / 1.02 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
   color: var(--ink);
 }
@@ -4773,7 +4798,8 @@ button.reel {
 }
 
 .dropzone__title {
-  font: 400 26px / 1.05 var(--display);
+  font: var(--display-weight) 22px / 1.2 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .upload-progress {
@@ -5030,8 +5056,8 @@ body.auth-body {
 .auth__main h1 {
   margin-bottom: 20px;
   text-shadow: 0 2px 28px rgba(7, 7, 10, 0.7);
-  font: 400 clamp(44px, 5vw, 78px) / 0.96 var(--display);
-  letter-spacing: -0.012em;
+  font: var(--display-weight) clamp(34px, 3.6vw, 56px) / 1.08 var(--display);
+  letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
 
@@ -5639,7 +5665,8 @@ body.auth-body {
 
 .format__name {
   color: var(--ink);
-  font: 400 22px / 1 var(--display);
+  font: var(--display-weight) 22px / 1.02 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
 }
 
@@ -5731,7 +5758,8 @@ body.auth-body {
 
 .score__num b {
   color: var(--ink);
-  font: 400 60px / 0.86 var(--display);
+  font: var(--display-weight) 60px / 0.86 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
 }
 

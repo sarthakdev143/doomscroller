@@ -176,7 +176,7 @@ def test_the_loader(html):
 
 def test_d_downloads_only_its_own_fonts(site, html):
     head = html[:html.index("</head>")]
-    assert "gloock-latin-400-normal.woff2" in head and "hanken-grotesk-latin-wght-normal.woff2" in head
+    assert "inter-latin-wght-normal.woff2" in head
     assert "archivo" not in head and "ibm-plex-mono" not in head
     landing = (site / "index.html").read_text(encoding="utf-8")
     assert "archivo-latin-wdth-normal.woff2" in landing, "every other page keeps the base template's preloads"
@@ -309,12 +309,11 @@ def test_every_script_parses():
 
 def test_fonts_are_self_hosted_and_licensed():
     css = CSS_D.read_text(encoding="utf-8")
-    for font, licence in (("gloock-latin-400-normal.woff2", "Gloock-OFL.txt"),
-                          ("hanken-grotesk-latin-wght-normal.woff2", "HankenGrotesk-OFL.txt")):
+    for font, licence in (("inter-latin-wght-normal.woff2", "Inter-OFL.txt"),):
         assert f'url("/static/fonts/{font}")' in css
         assert (WEB / "static" / "fonts" / font).is_file()
         assert "SIL Open Font License" in (WEB / "static" / "fonts" / "licenses" / licence).read_text(encoding="utf-8")
-    for banned in ("Archivo", "Syne", "Space Grotesk", "Inter\"", "IBM Plex"):
+    for banned in ("Archivo", "Syne", "Space Grotesk", "Gloock", "Hanken", "IBM Plex"):
         assert banned not in css, banned
 
 

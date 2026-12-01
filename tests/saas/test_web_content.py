@@ -404,8 +404,7 @@ def test_ds_look_without_ds_weight(site):
         assert "/static/css/content-d.css" in sheets and "/static/css/redesign-d.css" not in sheets, path
         assert "/static/css/pages.css" not in sheets, path
         preloads = re.findall(r'<link rel="preload" href="([^"]+)" as="font"', head)
-        assert preloads == ["/static/fonts/gloock-latin-400-normal.woff2",
-                            "/static/fonts/hanken-grotesk-latin-wght-normal.woff2"], path
+        assert preloads == ["/static/fonts/inter-latin-wght-normal.woff2"], path
         assert '<meta name="theme-color" content="#07070a">' in head, path
         scripts = [s.split("?")[0] for s in re.findall(r'<script[^>]* src="([^"]+)"', page)]
         assert scripts == ["/static/js/site.js"], (path, scripts)

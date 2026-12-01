@@ -129,8 +129,7 @@ def test_the_page_wears_d(monkeypatch):
     assert "/static/css/pricing-d.css" in sheets
     assert "/static/css/pages.css" not in sheets and "/static/css/redesign-d.css" not in sheets
     preloads = re.findall(r'<link rel="preload" href="([^"]+)" as="font"', html)
-    assert preloads == ["/static/fonts/gloock-latin-400-normal.woff2",
-                        "/static/fonts/hanken-grotesk-latin-wght-normal.woff2"]
+    assert preloads == ["/static/fonts/inter-latin-wght-normal.woff2"]
     assert re.search(r'<body class="page-d page-pricing">', html)
     assert '<meta name="theme-color" content="#07070a">' in html
     assert re.findall(r"<h1\b", html) == ["<h1"]
@@ -268,9 +267,9 @@ def test_csp_clean_and_tracked(monkeypatch):
     assert re.search(r'<script type="module" src="/static/js/pricing-d\.js[^"]*"></script>', html)
 
 
-# ---- square calls to action on every D page ---------------------------------------------------------------------
+# ---- one softly rounded call to action on every D page (owner, 2026-12-01) ---------------------------------------
 
-def test_d_calls_to_action_share_one_square_shape():
+def test_d_calls_to_action_share_one_shape():
     def rule(css: str, selector: str) -> str:
         m = re.search(rf"(?m)^{re.escape(selector)} \{{(.*?)\n\}}", css, flags=re.S)
         assert m, selector
@@ -278,14 +277,14 @@ def test_d_calls_to_action_share_one_square_shape():
 
     d, legal, pricing = (p.read_text(encoding="utf-8") for p in (CSS_D, CSS_LEGAL, CSS))
     for css in (d, legal, pricing):
-        assert "--d-radius: 0px;" in css
+        assert "--d-radius: 8px;" in css
     assert "border-radius: var(--d-radius)" in rule(d, ".d-cta")
     assert "border-radius: var(--d-radius)" in rule(d, ".page-d .consent .btn")
     assert "border-radius: var(--d-radius)" in rule(legal, ".page-legal .ld-cta")
     assert "border-radius: var(--d-radius)" in rule(legal, ".page-legal .consent .btn")
     assert "border-radius: var(--d-radius)" in rule(pricing, ".page-pricing .pd-cta")
     assert "border-radius: var(--d-radius)" in rule(pricing, ".page-pricing .waitlist .btn")
-    assert "border-radius: 0;" in rule(d, ".page-d .waitlist .btn,\n.page-d .waitlist .btn--accent")
+    assert "border-radius: var(--d-radius)" in rule(d, ".page-d .waitlist .btn,\n.page-d .waitlist .btn--accent")
     # the header's way in reads the same on the home page and the legal pages
     assert "font: 600 13px / 1 var(--d-text)" in rule(d, ".d-cta--head")
     assert "font: 600 13px / 1 var(--d-text)" in rule(legal, ".page-legal .ld-cta")
