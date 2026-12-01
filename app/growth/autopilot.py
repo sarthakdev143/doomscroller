@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Optional, Sequence
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 
 from app import quota
 from app.config import settings
@@ -320,14 +320,29 @@ def _gap_is_clear(db, now: datetime, channel=None) -> bool:
     return last is None or now - aware(last) >= timedelta(minutes=gap)
 
 
-def _over_pace(db, now: datetime, channel=None) -> Optional[str]:
-    """A plan carried over from yesterday plus today's can post more than the pace; this counts what really went out."""
+def _over_pace(db, post: dict, channel=None) -> Optional[str]:
+    """Whether this post's plan day already holds the pace, counting what really went out.
+
+    Counted by plan day, not by clock: a post carried past midnight belongs to yesterday's plan, and counting it
+    against today would drop tonight's window, which is often the best one. A manual upload counts on its own day.
+    """
     cap = health(db, channel).get("cap")
-    if cap is None:
+    due = _iso(post.get("due"))
+    if cap is None or due is None:
         return None
-    since = aware(now) - timedelta(hours=24)
-    posted = db.scalar(select(func.count(Video.id)).where(*_posted_for_pacing(channel), Video.published_at >= since)) or 0
-    return f"{posted} posted in 24h, at this channel's pace of {cap}" if posted >= cap else None
+    zone = channel_zone(channel)
+    day = due.astimezone(zone).date()
+    start = due.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    rows = db.execute(select(Video.published_at, Video.meta).where(
+        *_posted_for_pacing(channel), Video.published_at >= start - timedelta(days=1),
+        Video.published_at < start + timedelta(days=2))).all()
+
+    def plan_day(published, meta):
+        planned = _iso(str((meta or {}).get("growth_post") or "").partition("@")[2])
+        return (planned or aware(published)).astimezone(zone).date()
+
+    posted = sum(plan_day(p, m) == day for p, m in rows)
+    return f"{posted} posted for {day.isoformat()}, at this channel's pace of {cap}" if posted >= cap else None
 
 
 def _post_id(post: dict) -> str:
@@ -577,7 +592,7 @@ def _autopilot_one(channel, now: datetime, rng: Optional[random.Random]) -> dict
                 if post["state"] == "waiting" and _past_grace(post, now):
                     _note_missed(db, post, channel)
             due = next((p for p in posts if p["state"] == "waiting" and (d := _iso(p.get("due"))) is not None and d <= now), None)
-            over = _over_pace(db, now, channel) if due else None
+            over = _over_pace(db, due, channel) if due else None
             if over:  # dropped, not missed: holding back is the plan working, not a problem to alert about
                 due.update(state="skipped", last_error=over)
                 set_state(db, key, {**plan, "posts": posts})

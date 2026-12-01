@@ -699,8 +699,8 @@ old flat result shape — so an existing single-channel deployment, and the whol
   `flatlined`, which pauses the channel (`safety.health_pause`, `by: health`; never over an owner's pause, and a strike
   replaces it); median under half the previous 30 → `steady` (2/day); otherwise `growing` (the configured pace). After a
   resume only newer uploads count: `recovering` at 1/day, and 3 new flat ones pause again. The plan holds to `cap`,
-  spends a reduced pace on the windows its draw favours, keeps `gap_minutes` (720/cap) between uploads, and drops
-  (state `skipped`, not `missed`) a carried-over post once 24h already holds `cap` uploads. `brain.benched_arms` extends
+  spends a reduced pace on the windows its draw favours, keeps `gap_minutes` (360/cap, at least `GROWTH_MIN_GAP_MINUTES`) between uploads, and drops
+  (state `skipped`, not `missed`) a post once its plan day already holds `cap` uploads (a post carried past midnight counts for yesterday's plan). `brain.benched_arms` extends
   slot benching to every chosen factor except `series` (that is `learn.benched`), including `language` as the clipper
   reported it: a failing arm is never picked or posted unless pinned.
 - **Every hold is one decision record** (`learn.note_decision`, kinds in `brain.DECISIONS`: `paused`, `slowed`, `pace`,

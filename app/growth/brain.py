@@ -37,7 +37,7 @@ def assess_health(results: Sequence, configured: int, since: Optional[datetime] 
     gentle = min(configured, 2)
 
     def verdict(state: str, cap: int, reason: str, recent: Sequence = (), base=None) -> dict:
-        return {"state": state, "cap": cap, "gap_minutes": max(min_gap_minutes, 720 // cap) if cap > 0 else 0,
+        return {"state": state, "cap": cap, "gap_minutes": max(min_gap_minutes, 360 // cap) if cap > 0 else 0,
                 "reason": reason, "evidence": {
                     "recent_views": [r.views for r in recent],
                     "recent_median": _median(r.views for r in recent),
