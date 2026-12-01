@@ -1,5 +1,9 @@
 # Legal pages: open items
 
+**2026-12-01:** the protective clauses (warranty, liability, indemnity, suspension, law and courts, copyright notices,
+changes, Grievance Officer, consumer remedies, cookie consent) are drafted for the lawyer and marked `DRAFTED` in the
+templates; the brief, with what is still open, is `docs/saas/legal-review.md`.
+
 **2026-11-30:** the four pages now carry the owner's approved short wording (`docs/saas/policies-draft.md`) in
 landing D's layout, effective 30 November 2026. The section numbers in the table below refer to the earlier long
 version; the review comments that still apply sit as Jinja comments beside the sentences they concern.

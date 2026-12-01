@@ -1,5 +1,6 @@
 {% extends "legal/_layout.html" %}
-{# The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30). #}
+{# The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30), plus clauses drafted on 2026-12-01 for the
+   lawyer, each marked DRAFTED (docs/saas/legal-review.md). #}
 {% block toc %}
 <nav class="legal__toc" aria-label="On this page">
   <p>On this page</p>
@@ -15,6 +16,8 @@
     <li><a href="#copyright" data-track="toc-copyright">Copyright</a></li>
     <li><a href="#closing" data-track="toc-closing">Closing an account</a></li>
     <li><a href="#fine-print" data-track="toc-fine-print">The fine print</a></li>
+    <li><a href="#law" data-track="toc-law">Law and courts</a></li>
+    <li><a href="#changes" data-track="toc-changes">Changes to these terms</a></li>
   </ol>
 </nav>
 {% endblock %}
@@ -25,11 +28,14 @@
   <a href="/privacy" data-track="terms-link-privacy">privacy</a> and <a href="/refunds" data-track="terms-link-refunds">refund policies</a>.</p>{# LAWYER REVIEW: legal name of the operator #}
 
 <p id="account"><strong>Your account.</strong> One account per person. You need to be old enough to sign a contract where
-  you live. Keep your API keys to yourself. While we’re on a waitlist, joining is by invite.</p>{# LAWYER REVIEW: minimum age #}
+  you live. Keep your API keys to yourself. While we’re on a waitlist, joining is by invite.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: no minimum age and no parental-consent wording on the pages; check against the DPDP Act (under 18 = child) and Gemini's terms (docs/saas/legal-review.md) #}
 
 <p id="videos"><strong>Your videos.</strong> Only send videos you own or have the rights to edit and publish. Your videos
   and the clips made from them stay yours; we only use them to make your clips. You publish each clip yourself, under
-  the rules of the platform you post to.</p>{# LAWYER REVIEW: licence wording #}
+  the rules of the platform you post to.</p>
+<p>To make your clips, you let us store, copy, edit and process your videos, and send them to the services listed in our
+  <a href="/privacy#processors" data-track="terms-link-processors">privacy policy</a>, only to run {{ brand_name }} for
+  you. That permission ends when the files are deleted.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: licence scope (limited to running the service, ends on deletion); the privacy list now names GitHub's render runners; check backups #}
 
 <p id="extras"><strong>Extras in your clips.</strong> Clips can include stock footage, sound effects and GIFs from
   libraries like Pexels, Pixabay and Giphy. Any credits they need are in the clip’s description; keep them when you
@@ -41,7 +47,9 @@
 
 <p id="credits"><strong>Credits and payment.</strong> Each job shows its cost before it starts, and the price you pay is
   the one at checkout. Credits for a failed or cancelled job come back automatically. Monthly plans renew until you
-  cancel. Payments go through Buy Me a Coffee.</p>{# OWNER + LAWYER REVIEW: do prices include or exclude taxes; VAT/GST handling per country; price-change notice #}
+  cancel. Payments go through Buy Me a Coffee.</p>
+<p>Prices include any taxes we have to charge. A new price applies only to what you buy after the change; on a monthly
+  plan, we’ll email you at least a month before you renew at the new price.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: prices include any taxes; check GST registration, buyers abroad, the one-month notice, and that Buy Me a Coffee can hold a member's old price that long #}
 
 <p id="free"><strong>Free tier.</strong> Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are
   free, whichever comes first, once per person.</p>
@@ -50,15 +58,61 @@
   including AI. Give each clip a look before you post it; what you publish is up to you.</p>
 
 <p id="api"><strong>API and MCP.</strong> They follow these terms and your key’s rate limits. If we change an endpoint,
-  we’ll give reasonable notice.</p>{# OWNER + LAWYER REVIEW: a concrete notice period #}
+  we’ll give reasonable notice.</p>
+<p>Reasonable notice means at least a month, unless a security problem or the law makes us act sooner.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION on the one-month period and its exceptions #}
 
 <p id="copyright"><strong>Copyright.</strong> If you think something made with {{ brand_name }} uses your work, email
   <a href="mailto:{{ support_email }}" data-track="terms-copyright-email">{{ support_email }}</a> with what you own and
-  where you saw it.</p>{# LAWYER REVIEW: copyright agent address and notice procedure (e.g. DMCA, IT Rules 2021 grievance officer) #}
+  where you saw it.</p>
+<p>So we can act on it, your notice needs:</p>
+<ul>
+  <li>the work you own, described well enough for us to find it;</li>
+  <li>proof that you own the copyright or hold an exclusive licence to it;</li>
+  <li>where you saw the copy (a link is best), and why it isn’t a lawful copy;</li>
+  <li>your name, address, phone number and email;</li>
+  <li>a promise to take the matter to court and send us the court’s order within 21 days;</li>
+  <li>a statement that everything in it is true, signed with your name.</li>
+</ul>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: notice contents after Copyright Rules 2013 r.75(2); whether DMCA-style wording is also wanted for US rights holders #}
+<p>Within 36 hours of a complete notice, we remove any copy we hold and email the account holder what we removed and why,
+  with a copy of the notice. A clip already posted on another platform is that platform’s to take down, so send your
+  notice there too.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: 36 hours (r.75(3)); check forwarding the complainant's contact details to the user #}
+<p>If something of yours was removed and you have the rights to it, reply to our email saying why. We pass your reply on
+  to the person who complained. If they haven’t sent us a court order within 21 days, you’re free to make it
+  again.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: counter-notice, 21 days after r.75(4); Indian law has no formal counter-notice #}
+<p>Complaints about anything else on {{ brand_name }} that breaks the law or these terms go to our
+  <a href="/privacy#grievance" data-track="terms-link-grievance">Grievance Officer</a>. An intimate image of someone
+  shared without their consent, or a faked one, comes down within 24 hours of their complaint.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: IT Rules 2021 r.3(2); whether the full r.3(1)(b) list of banned content must be added to Fair use #}
 
 <p id="closing"><strong>Closing an account.</strong> You can delete your account any time in Settings. We may close
-  accounts that break the fair use rules above.</p>{# LAWYER REVIEW: what happens to unused paid credits when an account is closed #}
+  accounts that break the fair use rules above.</p>
+<p>We may also suspend or close an account that breaks these terms, puts other people or {{ brand_name }} at risk, or
+  when the law requires it. We’ll email you to say why, unless the law stops us, and you can reply if you think we got
+  it wrong.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: right to suspend or terminate (admin can set suspended/banned); check the notice wording against IT Rules r.3(1)(c) #}
+<p>When an account closes, its unused credits go with it and aren’t refunded. That’s true whether you delete it, we ban
+  it for breaking these terms, or we close it or shut {{ brand_name }} down for any other reason.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: unused credits are never refunded at closing, including a shutdown; check against unfair contract terms (Consumer Protection Act 2019 s.2(46)) #}
 
 <p id="fine-print"><strong>The fine print.</strong> {{ brand_name }} is software and can make mistakes. Your consumer
-  rights where you live always apply. If something goes wrong, email us first; it’s the fastest way to fix it.</p>{# LAWYER REVIEW: warranty disclaimer, limitation of liability, governing law and courts, consumer-law carve-outs #}
+  rights where you live always apply. If something goes wrong, email us first; it’s the fastest way to fix it.</p>
+
+<p><strong>As is.</strong> We provide {{ brand_name }} as it is and as available. We don’t promise it will always work
+  or be free of errors, or that your clips will get views or pass a platform’s checks. Rights the law gives you that
+  can’t be excluded still apply.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: warranty disclaimer with the consumer-law carve-out #}
+
+<p><strong>Liability.</strong> We aren’t liable for indirect losses, such as lost income, data, followers or goodwill,
+  or a strike or ban on a platform you post to. Otherwise, the most we’re liable for is what you paid us in the 12
+  months before the claim. These limits don’t cover fraud, harm we cause on purpose, or anything else the law doesn’t
+  let us limit.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: cap at 12 months' payments (zero for free users: add a floor?); carve-outs; enforceability against consumers #}
+
+<p><strong>Your content, your responsibility.</strong> You’re responsible for what you upload or link to. If it
+  infringes someone’s rights or breaks the law and that leads to a claim against us, you cover our reasonable costs,
+  including legal fees, damages and settlements. We’ll tell you about any such claim quickly.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: user indemnity; check it is not an unfair term against consumers #}
+
+<p id="law"><strong>Law and courts.</strong> These terms are governed by the laws of {{ operator_country }}. Only the
+  courts at Indore, Madhya Pradesh, {{ operator_country }} decide disputes about them. If you’re a consumer, you can
+  still bring a claim where you live if the law lets you.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: exclusive jurisdiction of the courts at Indore, Madhya Pradesh; consumer carve-out kept; no arbitration #}
+
+<p id="changes"><strong>Changes to these terms.</strong> If we change these terms in a way that matters, we’ll email
+  account holders at least a month before the change takes effect. Changes the law requires, or that fix a security
+  problem, can take effect sooner. If you don’t agree, you can delete your account before the change; if you keep
+  using {{ brand_name }} after it, the new terms apply.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: one-month notice (owner); the page shows one date for both Last updated and Effective #}
 {% endblock %}
