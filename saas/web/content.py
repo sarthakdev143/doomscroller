@@ -9,7 +9,7 @@ Nothing on these pages is typed in twice:
   with the source tag the memo gives it; tests/saas/test_web_content.py checks each figure against the memo and each
   tag's URL against the memo's Sources list;
 - what Hindi clips get is read from the clipper itself (hindi_word_captions), so the copy changes when the clipper
-  does.
+  does; the languages clipped, and how many, from its registry (app/clipper/languages.py, redesign.language_facts).
 
 Markup in the copy below: {name} is a value from ours() (brand, per_minute, ...); [[TAG:words]] is a competitor fact
 from the memo, rendered as <span data-src="TAG">words</span> so the tests can tell their figures from ours.
@@ -68,8 +68,8 @@ KINDS = {"own": "their own page", "2nd": "a third-party page", "snip": "a search
 
 # ---- what Hindi clips get ------------------------------------------------------------------------------------------
 # Hindi clips get word-by-word captions only when Sarvam returns per-word timings for the speech (team/captions:
-# standalone.py `timed = language != "hi" or transcript.word_timed`), and nobody has yet checked that against a live
-# Sarvam reply. The owner flips this to True once the hindi-stt-eval workflow confirms Sarvam's per-word timings on
+# standalone.py `timed = languages.word_timed(transcript)`), and nobody has yet checked that against a live
+# Sarvam reply. The owner flips this to True once the stt-eval workflow (language hi) confirms Sarvam's per-word timings on
 # real Hindi speech; until then the pages state only what is guaranteed: the hook and summary lines on every Hindi
 # clip, and word captions where the speech engine times each word. This is the one place the claim is decided.
 HINDI_WORD_CAPTIONS_VERIFIED = False
@@ -239,6 +239,7 @@ def ours(*, static: bool) -> dict:
                      for k, v in rules.items()},
         "api_base": links["api_base"], "mcp_url": links["mcp_url"], "api_is_placeholder": links["api_is_placeholder"],
         "hindi": hindi_copy(),
+        "languages": d["languages"],  # the engine's registry (redesign.language_facts)
         "memo_date": MEMO_DATE,
         "caption_styles_text": _and([CAPTION_STYLE_LABELS[n] for n in _caption_styles()]),
         "caption_styles_count": _COUNTS.get(len(_caption_styles()), str(len(_caption_styles()))),
@@ -884,7 +885,7 @@ API_SCOPES = [
 ]
 API_OPTIONS = [  # (option, what it does); allowed values and defaults come from the model (api_options)
     ("clips", "How many Shorts to cut; auto cuts as many as the video holds"),
-    ("language", "The spoken language; auto detects it"),
+    ("language", "The spoken language, as an ISO 639-1 code; auto detects it"),
     ("layout", "framed keeps the whole frame over a dimmed copy of itself; fill crops to fill 9:16"),
     ("captions", "Burn in word-by-word captions"),
     ("caption_style", "The captions' look: bold is the house look"),

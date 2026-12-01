@@ -21,6 +21,8 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_v
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
+from app.clipper import languages
+
 from ..auth.errors import ApiError
 from ..billing import catalog, ledger
 from ..common import utcnow
@@ -40,6 +42,8 @@ ASPECTS = ("9:16", "1:1", "4:5", "16:9")
 # the engine; tests/saas/test_caption_style_option.py keeps the two in step.
 CAPTION_STYLES = ("bold", "minimal", "karaoke", "pop", "boxed", "twotone")
 CaptionStyleName = Literal["bold", "minimal", "karaoke", "pop", "boxed", "twotone"]
+# The spoken language: "auto" (detected), or one the engine captions (app/clipper/languages.py, stdlib only).
+LanguageCode = Literal[("auto", *languages.CODES)]
 
 
 def clip_count(value):
@@ -66,7 +70,7 @@ class JobOptions(BaseModel):
     model_config = {"extra": "forbid"}
 
     clips: ClipCount = 3
-    language: Literal["auto", "en", "hi"] = "auto"
+    language: LanguageCode = "auto"
     layout: Literal["framed", "fill"] = "framed"
     captions: bool = True
     caption_style: CaptionStyleName = "bold"
@@ -364,7 +368,7 @@ def clip_view(clip: Clip, *, signed: bool = False) -> dict:
            "description": clip.description, "hashtags": list(clip.hashtags or []), "duration_s": clip.duration_s,
            "start_s": clip.start_s, "end_s": clip.end_s, "score": score, "score_reason": reason,
            "score_parts": parts, "aspect": clip.aspect or "9:16", "primary_id": clip.primary_id,
-           "language": clip.language, "size_bytes": clip.size_bytes, "created_at": clip.created_at.isoformat()}
+           "language": clip.language, "language_name": languages.label(clip.language), "size_bytes": clip.size_bytes, "created_at": clip.created_at.isoformat()}
     if signed:
         out["video_url"], exp = storage.signed_file_url(clip.id, "video")
         out["download_url"], _ = storage.signed_file_url(clip.id, "download")
@@ -394,6 +398,12 @@ def job_view(db: Session, job: Job, *, include_clips: bool = True, signed: bool 
            # Waiting for AI capacity (stage "waiting_ai"): when it runs again.
            "resumes_at": (job.not_before.isoformat() if job.status == "queued" and job.stage == AI_WAIT_STAGE
                           and job.not_before else None)}
+    # The language: the one its clips were made in (detected or asked for), else the one asked for.
+    spoken = (db.query(Clip.language).filter(Clip.job_id == job.id, Clip.user_id == job.user_id,
+                                             Clip.language != "").order_by(Clip.idx).limit(1).scalar()
+              or str((job.options or {}).get("language") or ""))
+    out["language"] = "" if spoken == "auto" else spoken
+    out["language_name"] = languages.label(out["language"])
     if include_clips:
         clips = (db.query(Clip).filter(Clip.job_id == job.id, Clip.user_id == job.user_id, Clip.deleted_at.is_(None))
                  .order_by(Clip.idx).all())

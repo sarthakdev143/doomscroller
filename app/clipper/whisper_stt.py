@@ -37,6 +37,7 @@ from app.config import settings
 from app.logging_config import scrub_secrets
 
 from . import metering
+from .languages import LANGUAGES
 from .media import Interrupted, run_ffmpeg
 from .transcribe import Transcript, Word
 
@@ -44,9 +45,9 @@ log = logging.getLogger(__name__)
 
 _WINDOW_SEC = 600.0
 _TIMEOUT = httpx.Timeout(300, connect=15)
-_LANGUAGE_CODES = {"english": "en", "hindi": "hi", "urdu": "ur", "spanish": "es", "french": "fr", "german": "de",
-                   "portuguese": "pt", "italian": "it", "japanese": "ja", "korean": "ko", "chinese": "zh",
-                   "russian": "ru", "arabic": "ar", "bengali": "bn", "tamil": "ta", "telugu": "te", "marathi": "mr"}
+# Whisper names the language it heard in English ("tamil"): every captioned one, and a few it is often mistaken for.
+_LANGUAGE_CODES = {"urdu": "ur", "japanese": "ja", "korean": "ko", "chinese": "zh", "arabic": "ar",
+                   **{lang.name.lower(): lang.code for lang in LANGUAGES}}
 
 
 def available() -> bool:
@@ -354,17 +355,21 @@ def _fitted(words: list[Word], piece: str, offset: float, end: float = math.inf)
         return words
 
 
-def _request(path: str) -> dict:
+def _request(path: str, language: str = "") -> dict:
+    """``language``: an ISO 639-1 code the speech is known to be in, so Whisper transcribes it rather than guessing."""
     base = str(settings.clip_stt_base_url or "").strip().rstrip("/")
     raw_keys = settings.clip_stt_api_key
     keys = apikeys.candidates(raw_keys) or [""]
+    data = {"model": settings.clip_stt_model, "response_format": "verbose_json",
+            "timestamp_granularities[]": ["word", "segment"]}
+    if language:
+        data["language"] = language
     for index, key in enumerate(keys):
         with open(path, "rb") as audio:
             response = httpx.post(
                 f"{base}/audio/transcriptions",
                 headers={"authorization": f"Bearer {key}"},
-                data={"model": settings.clip_stt_model, "response_format": "verbose_json",
-                      "timestamp_granularities[]": ["word", "segment"]},
+                data=data,
                 files={"file": (os.path.basename(path), audio, "audio/mpeg")},
                 timeout=_TIMEOUT,
             )
@@ -385,8 +390,9 @@ def _request(path: str) -> dict:
     return body
 
 
-def transcribe(audio_path: str, duration: float) -> Optional[Transcript]:
-    """A transcript of an already-extracted audio file, or None on anything that goes wrong."""
+def transcribe(audio_path: str, duration: float, *, language: str = "") -> Optional[Transcript]:
+    """A transcript of an already-extracted audio file, or None on anything that goes wrong. ``language`` as in
+    ``_request``."""
     if not available() or not math.isfinite(duration) or duration <= 0:
         return None
     words: list[Word] = []
@@ -399,7 +405,7 @@ def transcribe(audio_path: str, duration: float) -> Optional[Transcript]:
                 length = min(_WINDOW_SEC, duration - start)
                 piece = os.path.join(tmp, f"part_{index}.mp3")
                 run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", audio_path, "-c", "copy", piece])
-                data = _request(piece)
+                data = _request(piece, language)
                 metering.record("stt", provider="openai_compatible", model=settings.clip_stt_model,
                                 audio_seconds=round(length, 2))
                 words += _fitted(punctuated_words(data, start), piece, start, start + length)

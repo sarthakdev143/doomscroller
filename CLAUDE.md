@@ -281,6 +281,20 @@ fonts-noto-core` brings Noto Sans/Serif Devanagari), and the clipper resolves th
 text so its captions and overlays use it. So a Hindi creator's title/credit renders instead of being
 dropped.
 
+**The language registry (2026-12-01): `app/clipper/languages.py`** is the one list of languages the clipper
+clips from speech (25: English, Hindi, 11 more Indian languages, 12 world languages), read by every surface: STT
+routing (`Language.stt`, best first: Sarvam → Deepgram → Whisper for Indian languages, Whisper → Deepgram
+elsewhere, Hindi Sarvam-only; `transcribe.transcribe` tries a known language's routes told the language, else
+detects and re-routes to a better-ranked engine), the caption font per script (`fonts.SCRIPTS`, bundled OFL Noto
+Sans Bold faces in `app/clipper/fonts/`; libass is handed the one font the clip's text needs), the AI's writing
+language (`moments._speech_prompt`), Indic B-roll glosses (`edit._native`), hashtags (`languages.hashtag`), the SaaS
+API/MCP `language` field and new-job picker, job/clip/editor language fields, the render capability keys
+(`language_<code>`) and the site's language count (`redesign.language_facts`). Word-by-word captions only where a
+route's timings are proven for the language (`Language.proven`: English, Hindi); the rest get the hook and summary
+lines until the hand-run `stt-eval` workflow (`scripts/stt_eval.py --language <code>`, FLEURS; spends the shared
+quotas, never on push) proves a route, and the job gets one plain note (`languages.caption_note`). Gemini was
+considered as STT and rejected: no word timings. RTL and unspaced scripts are not listed (see the module docstring).
+
 **Hindi word captions (2026-11-30).** Sarvam `saaras:v4` now returns per-word timestamps; when every window of a source has usable word timings, Hindi clips get the same word captions, word cuts and sentence-based edit as English (a danda followed by a pause ends a sentence). If any window lacks them, the clip keeps the phrase-timed behaviour described below (hook and summary lines, no word captions). The job log says "with their own timings" or "timed by the phrase". Caption looks are data in `app/clipper/caption_styles.py` (Bold default, Minimal, Karaoke, Pop, Boxed, Two-tone), chosen per job (`caption_style`).
 
 **Hindi speech is captioned by Sarvam** (`app/clipper/sarvam.py`), with Deepgram still the English
@@ -290,8 +304,8 @@ audio under 30s and returns only chunk-level timestamps, so `sarvam.transcribe` 
 windows, calls per window, offsets each window's timestamps back onto the source clock, and splits each
 phrase chunk into evenly-spaced `Word`s — so the rest of the speech path (sentence picking, caption timing)
 runs unchanged, if a little coarser than Deepgram's per-word timing. `Transcript.engine == "sarvam"` and
-`is_hindi_speech` gate it; the clip's `language` becomes `hi`. **Only Hindi** is routed this way, because the
-installed font is Devanagari — other Indic scripts would draw empty boxes, so they stay on the motion path.
+`is_hindi_speech` gate it; the clip's `language` becomes `hi`. In the owner's pipeline (`job.py`) **only Hindi**
+is captioned this way; other Indic speech stays on the motion path there.
 Fail-safe throughout: no key, a bad window, or any API error returns `None` and the clip falls back to the
 motion path exactly as before. A Hindi channel also needs `hi` in `TARGET_LANGUAGES`, or the clip gate
 (`channel_focus_reason`) rejects it. The key rides the `api-subscription-key` header, never a URL. Caption

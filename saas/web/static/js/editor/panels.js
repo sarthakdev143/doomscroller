@@ -82,8 +82,8 @@ export class Panels {
     const speaks = Boolean(ctx.transcript && ctx.transcript.timed) || ctx.words.length > 0;
     this.captions.none.hidden = speaks;
     this.captions.styles.hidden = !speaks;
-    // Each look as libass draws it, in the clip's own script.
-    if (String(ctx.language || "").startsWith("hi")) {
+    // Each look as libass draws it, in the clip's own script (the server says which stills show it).
+    if (ctx.captionPreview === "hi") {
       this.captions.styles.querySelectorAll("img[data-capstyle-img]").forEach((img) => {
         img.src = img.src.replace("-en-still.webp", "-hi-still.webp");
       });

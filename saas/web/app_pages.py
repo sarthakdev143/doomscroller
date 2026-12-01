@@ -13,6 +13,8 @@ from fastapi import Depends, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from app.clipper import languages
+
 from ..auth import google, policy
 from ..auth.deps import optional_user, require_user
 from ..auth.service import has_totp, safe_next
@@ -283,7 +285,7 @@ def app_new(request: Request, user: User = Depends(require_user), db: Session = 
     cap_mb = settings.max_file_mb
     gb = cap_mb / 1024
     return _app_page(request, db, user, "app/new.html", "new", sources=_source_names(),
-                     max_upload_mb=cap_mb,
+                     languages=languages.LANGUAGES, max_upload_mb=cap_mb,
                      max_upload=f"{gb:g} GB" if gb >= 1 else f"{cap_mb} MB")
 
 

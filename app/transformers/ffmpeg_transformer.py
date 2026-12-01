@@ -59,8 +59,7 @@ _NON_LATIN_RANGES = (
     (0x0700, 0x074F),  # Syriac
     (0x0900, 0x097F),  # Devanagari
     (0x0980, 0x09FF),  # Bengali
-    (0x0A00, 0x0A7F),  # Gurmukhi
-    (0x0B80, 0x0BFF),  # Tamil
+    (0x0A00, 0x0D7F),  # Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam
     (0x0E00, 0x0E7F),  # Thai
     (0x1000, 0x109F),  # Myanmar
     (0x3040, 0x30FF),  # Hiragana / Katakana
@@ -179,17 +178,20 @@ def _has_audio(path: str) -> bool:
 def is_renderable(text: str) -> bool:
     """Whether the resolvable fonts can plausibly draw ``text``.
 
-    Devanagari text is renderable when a Devanagari font is installed (and the renderer resolves it
-    per-text); otherwise a Latin font is assumed and text from a script it cannot draw is skipped, so
-    callers do not burn in a row of empty boxes.
+    Text mostly in one of fonts.SCRIPTS (Devanagari, Tamil...) is renderable when a font for that script exists
+    (the renderer resolves it per-text); otherwise a Latin font is assumed and text from a script it cannot draw is
+    skipped, so callers do not burn in a row of empty boxes.
     """
-    from .fonts import dominant_script, has_devanagari_font
+    from .fonts import dominant_script, has_devanagari_font, script_font
 
     letters = [c for c in (text or "") if c.isalpha()]
     if not letters:
         return False
-    if dominant_script(text) == "devanagari":
+    script = dominant_script(text)
+    if script == "devanagari":
         return has_devanagari_font()
+    if script != "default":
+        return script_font(script) is not None
     foreign = sum(
         1 for c in letters
         if any(low <= ord(c) <= high for low, high in _NON_LATIN_RANGES)

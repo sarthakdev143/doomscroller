@@ -175,6 +175,7 @@ function readEdit(raw) {
     formats: readFormats(raw.formats, opened),
     captionStyle: typeof raw.caption_style === "string" ? raw.caption_style : options.caption_style || "bold",
     language: String(raw.language || ""),
+    captionPreview: raw.caption_preview === "hi" ? "hi" : "en",
     layout: raw.layout === "fill" ? "fill" : "framed",
     sourceUrl: typeof preview.url === "string" ? preview.url : raw.preview_url || "",
     cutaways: Array.isArray(preview.broll) ? preview.broll.filter(isObj)

@@ -142,12 +142,14 @@
             <p class="hint">Each clip is cut once and rendered in every format you pick. The 9:16 cut opens in the editor.</p>
           </div>
           <div class="field">
-            <span class="label" id="opt-lang-label">Language</span>
-            <div class="seg" role="radiogroup" aria-labelledby="opt-lang-label">
-              <label data-track="new-opt-lang-auto"><input type="radio" name="language" value="auto" checked><span>Auto</span></label>
-              <label data-track="new-opt-lang-en"><input type="radio" name="language" value="en"><span>English</span></label>
-              <label data-track="new-opt-lang-hi"><input type="radio" name="language" value="hi"><span>Hindi</span></label>
-            </div>
+            <label class="label" for="opt-lang">Language</label>
+            {# Every language the engine captions (app/clipper/languages.py); the API takes the same codes. #}
+            <select class="select" id="opt-lang" name="language" data-track="new-opt-lang">
+              <option value="auto" selected>Auto-detect</option>
+              {%- for lang in languages %}
+              <option value="{{ lang.code }}" data-preview="{{ lang.caption_preview }}">{{ lang.name }}{% if lang.native != lang.name %} · {{ lang.native }}{% endif %}</option>
+              {%- endfor %}
+            </select>
           </div>
           <div class="field">
             <span class="label" id="opt-layout-label">Layout</span>
@@ -172,7 +174,7 @@
           </div>
           <div class="span-2">
             <div class="switches">
-              <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>English and Hindi</span></span><input type="checkbox" name="captions" checked data-track="new-opt-captions"></label>
+              <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>English word by word; {{ languages|length - 1 }} more languages with at least their hook and summary lines</span></span><input type="checkbox" name="captions" checked data-track="new-opt-captions"></label>
               <label class="switch"><span class="switch__text"><strong>B-roll</strong><span>Only when the speaker names something we can show</span></span><input type="checkbox" name="broll" checked data-track="new-opt-broll"></label>
               <label class="switch"><span class="switch__text"><strong>Reaction memes</strong><span>Up to three per clip</span></span><input type="checkbox" name="memes" checked data-track="new-opt-memes"></label>
               <label class="switch"><span class="switch__text"><strong>Sound effects</strong><span>On the emphasis</span></span><input type="checkbox" name="sfx" checked data-track="new-opt-sfx"></label>

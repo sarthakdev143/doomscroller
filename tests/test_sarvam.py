@@ -99,7 +99,7 @@ def test_deepgram_hindi_is_rerouted_through_sarvam(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "deepgram_api_key", "dg_test")
     monkeypatch.setattr(settings, "sarvam_api_key", "sk_test")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda *a, **k: None)
-    monkeypatch.setattr(transcribe, "_request", lambda path: _deepgram_payload("hi", "kuch", "bhi"))
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": _deepgram_payload("hi", "kuch", "bhi"))
     hindi = Transcript(words=[Word("नमस्ते", 0.0, 1.0)], language="hi", duration=60.0, engine="sarvam")
     monkeypatch.setattr(sarvam, "transcribe", lambda *a, **k: hindi)
     info = SimpleNamespace(has_audio=True, duration=60.0)
@@ -126,7 +126,7 @@ def test_deepgram_english_stays_on_deepgram(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "sarvam_api_key", "sk_test")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda *a, **k: None)
     monkeypatch.setattr(transcribe, "_request",
-                        lambda path: _deepgram_payload("en", *(["word"] * 60)))
+                        lambda path, language="": _deepgram_payload("en", *(["word"] * 60)))
     called = []
     monkeypatch.setattr(sarvam, "transcribe", lambda *a, **k: called.append(1))
     info = SimpleNamespace(has_audio=True, duration=60.0)

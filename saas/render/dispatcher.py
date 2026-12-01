@@ -343,7 +343,8 @@ def needed_capabilities(have, options) -> dict:
     """What a runner must have for this job: this machine's capabilities (so a runner without its keys does not make
     worse clips), with prompt search and extra formats required only by a job that uses them. Of the caption looks,
     only the job's own counts, and not the default ``bold``, which every runner version draws the same; Hindi word
-    timing does not count for a job asked for in English. So a runner on older code refuses only the jobs it would
+    timing does not count for a job asked for in English, nor the newer languages for one in English or Hindi
+    (app/clipper/languages.py). So a runner on older code refuses only the jobs it would
     get wrong, not every job, until ``SAAS_GHA_CODE_REF`` catches up."""
     from ..jobs.engine import search_and_format_kwargs
 
@@ -356,8 +357,13 @@ def needed_capabilities(have, options) -> dict:
     for name in [k for k in caps if k.startswith("caption_style_")]:
         if style == "bold" or name != f"caption_style_{style}" or not options.get("captions", True):
             caps.pop(name)
-    if options.get("language") == "en":
+    language = str(options.get("language") or "auto")
+    if language == "en":
         caps.pop("sarvam_word_timing", None)
+    # English and Hindi every runner version captions; a named language needs only its own key, "auto" every one.
+    for name in [k for k in caps if k.startswith("language_")]:
+        if language in ("en", "hi") or (language != "auto" and name != f"language_{language}"):
+            caps.pop(name)
     return caps
 
 

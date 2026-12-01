@@ -1,0 +1,71 @@
+# How well each speech-to-text engine we hold a key for writes and times one language (scripts/stt_eval.py): FLEURS
+# test utterances (CC BY 4.0) with gold transcripts, joined with known silences, scored on text (CER, WER, share of
+# letters in the language's script) and timing (onset/offset error against the real speech, words left in the
+# silences). The table, with whether app/clipper/languages.py captions the language word by word or line by line,
+# lands in the run summary; results.json in the artifact. Successor of hindi-stt-eval (language "hi").
+#
+# Spends a few minutes of each provider's speech-to-text per run (the shared free quotas live customers use), so it
+# runs only when the owner starts it by hand, one language at a time, never on push. Keys are mapped only into the step
+# that needs them and never printed. A route proven here is marked in Language.proven to draw word-by-word captions.
+name: stt-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      language:
+        description: "Language code from app/clipper/languages.py (hi, ta, es...)"
+        default: "hi"
+      utterances:
+        description: "How many FLEURS utterances (6-13s each)"
+        default: "14"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stt-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      FLEURS_CACHE: ${{ github.workspace }}/.fleurs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Score the engines
+        env:
+          CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}
+          DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+          SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+          LANGUAGE: ${{ inputs.language }}
+          UTTERANCES: ${{ inputs.utterances }}
+        run: python scripts/stt_eval.py stt-eval --language "$LANGUAGE" --utterances "$UTTERANCES"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stt-eval-${{ inputs.language }}
+          path: |
+            stt-eval/results.json
+          if-no-files-found: ignore

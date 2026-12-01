@@ -45,7 +45,7 @@ import httpx
 from app.config import settings
 from app.logging_config import scrub_secrets
 
-from . import metering
+from . import languages, metering
 from .media import Interrupted, read_ffmpeg, run_ffmpeg
 from .transcribe import Transcript, Word
 
@@ -111,7 +111,7 @@ def _call(path: str, language_code: str) -> dict:
                 # The same request without the field went through, so the field was what Sarvam refused: stop asking
                 # for it in this process. A 400 about anything else (a bad window) never turns word timing off.
                 _word_mode["on"] = False
-                log.warning("sarvam: word timestamps were refused, so Hindi keeps phrase timing from here on")
+                log.warning("sarvam: word timestamps were refused, so its languages keep phrase timing from here on")
             return response.json()
         if response.status_code in (400, 422) and "timestamp_granularity" in data:
             # Maybe the word-timestamp field: ask again the way every call did before it.
@@ -345,13 +345,16 @@ def _fitted(words: list[Word], active: Optional[np.ndarray], duration: float) ->
 
 
 def transcribe(audio_path: str, duration: float, *, language_code: str = "hi-IN") -> Optional[Transcript]:
-    """A Hindi transcript for an already-extracted audio file, or None on anything that goes wrong.
+    """A transcript in ``language_code`` (Sarvam's: "hi-IN", "ta-IN"...) of an already-extracted audio file, or None
+    on anything that goes wrong. Its ``language`` is the app/clipper/languages.py code ("hi", "ta").
 
     `audio_path` is the mono 16kHz file the clipper already made for Deepgram; `duration` is the source
     length. Never raises — a None here means the caller keeps the no-speech path.
     """
     if not (settings.sarvam_api_key or "").strip() or not math.isfinite(duration) or duration <= 0:
         return None
+    found = languages.get(language_code)
+    language = found.code if found else "hi"
 
     words: list[Word] = []
     timed: list[Word] = []
@@ -378,17 +381,18 @@ def transcribe(audio_path: str, duration: float, *, language_code: str = "hi-IN"
     except Interrupted:
         raise
     except Exception as exc:  # fail-safe: never break the clip job over the captioner
-        log.warning("sarvam: Hindi transcription failed, using the no-speech path: %s", type(exc).__name__)
+        log.warning("sarvam: %s transcription failed, using the no-speech path: %s", language_code,
+                    type(exc).__name__)
         return None
 
     timed = [w for w in timed if w.text]
     if every_window_timed and timed:
         timed = _fitted(timed, active, duration)
-        log.info("sarvam: %d words with their own timings across %.0fs of Hindi audio", len(timed), duration)
-        return Transcript(words=timed, language="hi", duration=duration, engine="sarvam", word_timed=True)
+        log.info("sarvam: %d words with their own timings across %.0fs of %s audio", len(timed), duration, language)
+        return Transcript(words=timed, language=language, duration=duration, engine="sarvam", word_timed=True)
     words = [w for w in words if w.text]
     if not words:
         return None
-    log.info("sarvam: %d words across %.0fs of Hindi audio, timed by the phrase (no usable word timings)",
-             len(words), duration)
-    return Transcript(words=words, language="hi", duration=duration, engine="sarvam", word_timed=False)
+    log.info("sarvam: %d words across %.0fs of %s audio, timed by the phrase (no usable word timings)",
+             len(words), duration, language)
+    return Transcript(words=words, language=language, duration=duration, engine="sarvam", word_timed=False)
