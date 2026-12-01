@@ -848,14 +848,15 @@
   gap: 0;
 }
 
+/* 10px a side: Inter sets a little wider than the old face, and 12px left the five tabs 7px over at 1000-1024px */
 .ed-inspector .tabs__tab {
-  padding: 14px var(--space-3) 15px;
+  padding: 14px 10px 15px;
   font-size: 14px;
 }
 
 .ed-inspector .tabs__tab[aria-selected="true"]::after {
-  left: var(--space-3);
-  right: var(--space-3);
+  left: 10px;
+  right: 10px;
 }
 
 .ed-panel {
