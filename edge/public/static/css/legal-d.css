@@ -1,5 +1,5 @@
 /* The legal pages (templates/legal/_layout.html) in landing direction D's look: near-black stage, warm off-white
-   ink, Gloock for the title and section heads, Hanken Grotesk for the rest, and one recording red, kept for the dot
+   ink, heavy Inter for the title and section heads, Inter for the rest, and one recording red, kept for the dot
    that marks the page you are on. Loaded after tokens/base/components (base.html's core styles, which the consent
    banner, the skip link and the tables build on); every rule here is scoped to body.page-legal so it wins over the
    classic look without touching it.
@@ -8,16 +8,9 @@
    short for it, it stops being sticky and scrolls with the page instead. */
 
 @font-face {
-  font-family: "Gloock";
-  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -32,14 +25,16 @@ body.page-legal {
   --d-hair-2: rgba(237, 230, 217, 0.16);
   --d-red: #e8352c;
   --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --d-display: "Gloock", "Iowan Old Style", Georgia, serif;
-  --d-text: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --d-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --d-text: "Inter", ui-sans-serif, system-ui, sans-serif;
   --d-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --d-edge: clamp(16px, 2.6vw, 40px);
   --ld-head: 64px;
   --ld-pad: clamp(20px, 4vw, 56px);
   --ld-max: 1200px;
-  --d-radius: 0px; /* D's calls to action are square (redesign-d.css) */
+  --d-radius: 8px;
 }
 
 :root:has(body.page-legal) {
@@ -268,12 +263,12 @@ body.page-legal {
 
 .page-legal .legal__head h1 {
   font-family: var(--d-display);
-  font-size: clamp(44px, 3.4vw + 24px, 76px);
-  font-weight: 400;
+    font-size: clamp(44px, 3.4vw + 24px, 76px);
+  font-weight: var(--display-weight);
   font-stretch: normal;
   font-synthesis: none;
   line-height: 1.02;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
 }
 
@@ -316,12 +311,12 @@ body.page-legal {
 .page-legal .legal__body h2 {
   margin-top: 2.1em;
   font-family: var(--d-display);
-  font-size: 30px;
-  font-weight: 400;
+    font-size: 30px;
+  font-weight: var(--display-weight);
   font-stretch: normal;
   font-synthesis: none;
   line-height: 1.15;
-  letter-spacing: -0.005em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
 }
 

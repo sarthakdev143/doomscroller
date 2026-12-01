@@ -36,8 +36,7 @@
 
   
   
-<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
   
   
@@ -45,12 +44,8 @@
   <link rel="stylesheet" href="/static/css/base.css?v=5e842148be">
   <link rel="stylesheet" href="/static/css/components.css?v=1f88fd091f">
   
+  <link rel="stylesheet" href="/static/css/redesign-e.css?v=9924fefd14">
   
-<link rel="stylesheet" href="/static/css/redesign-d.css?v=8f42376acd">
-<noscript><style>.d-loader{display:none}.d-still{display:block}.d-first .d-still img{opacity:1}</style></noscript>
-
-  
-
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 
 
@@ -62,314 +57,325 @@
   
   <script type="module" src="/static/js/site.js?v=226f1320bb"></script>
   
-<script type="module" src="/static/js/d/main.js?v=27c61dee1d"></script>
+<script type="module" src="/static/js/e.js?v=6e26b9fbdf"></script>
 <script type="module" src="/static/js/waitlist.js?v=d8a9fdc97d"></script>
 
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://doomscroller-studio.pages.dev/#organization","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","logo":{"@type":"ImageObject","url":"https://doomscroller-studio.pages.dev/static/icons/icon-512.png","width":512,"height":512},"email":"doomscroller.ops@proton.me"},{"@type":"WebSite","@id":"https://doomscroller-studio.pages.dev/#website","url":"https://doomscroller-studio.pages.dev/","name":"doomscroller","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"inLanguage":"en"},{"@type":"WebPage","@id":"https://doomscroller-studio.pages.dev/#webpage","url":"https://doomscroller-studio.pages.dev/","name":"doomscroller: long videos into Shorts, Reels and TikToks","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"inLanguage":"en","about":{"@id":"https://doomscroller-studio.pages.dev/#software"}},{"@type":"SoftwareApplication","@id":"https://doomscroller-studio.pages.dev/#software","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","applicationCategory":"MultimediaApplication","operatingSystem":"Web","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"INR","description":"Your first 10 Shorts or 10 minutes of video."},{"@type":"Offer","name":"Per minute of source video","price":"0.30","priceCurrency":"INR","priceSpecification":{"@type":"UnitPriceSpecification","price":"0.30","priceCurrency":"INR","referenceQuantity":{"@type":"QuantitativeValue","value":1,"unitCode":"MIN","unitText":"minute of source video"}}}]},{"@type":"FAQPage","@id":"https://doomscroller-studio.pages.dev/#faq","url":"https://doomscroller-studio.pages.dev/","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"mainEntity":[{"@type":"Question","name":"Whose videos can I clip?","acceptedAnswer":{"@type":"Answer","text":"Your own, or ones you have the rights to edit and publish."}},{"@type":"Question","name":"Which links work?","acceptedAnswer":{"@type":"Answer","text":"Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file: up to 500 MB free, 2 GB on paid plans."}},{"@type":"Question","name":"How many Shorts do I get?","acceptedAnswer":{"@type":"Answer","text":"As many as you want, up to what the video holds. You pay the video’s minutes, or three times the Shorts’ minutes if that is more."}},{"@type":"Question","name":"How long does a job take?","acceptedAnswer":{"@type":"Answer","text":"About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."}},{"@type":"Question","name":"Which languages are captioned?","acceptedAnswer":{"@type":"Answer","text":"English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions."}},{"@type":"Question","name":"Can my AI tools use it?","acceptedAnswer":{"@type":"Answer","text":"Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."}}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://doomscroller-studio.pages.dev/#organization","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","logo":{"@type":"ImageObject","url":"https://doomscroller-studio.pages.dev/static/icons/icon-512.png","width":512,"height":512},"email":"doomscroller.ops@proton.me"},{"@type":"WebSite","@id":"https://doomscroller-studio.pages.dev/#website","url":"https://doomscroller-studio.pages.dev/","name":"doomscroller","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"inLanguage":"en"},{"@type":"WebPage","@id":"https://doomscroller-studio.pages.dev/#webpage","url":"https://doomscroller-studio.pages.dev/","name":"doomscroller: long videos into Shorts, Reels and TikToks","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"inLanguage":"en","about":{"@id":"https://doomscroller-studio.pages.dev/#software"}},{"@type":"SoftwareApplication","@id":"https://doomscroller-studio.pages.dev/#software","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","applicationCategory":"MultimediaApplication","operatingSystem":"Web","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"INR","description":"Your first 10 Shorts or 10 minutes of video."},{"@type":"Offer","name":"Per minute of source video","price":"0.30","priceCurrency":"INR","priceSpecification":{"@type":"UnitPriceSpecification","price":"0.30","priceCurrency":"INR","referenceQuantity":{"@type":"QuantitativeValue","value":1,"unitCode":"MIN","unitText":"minute of source video"}}}]},{"@type":"FAQPage","@id":"https://doomscroller-studio.pages.dev/#faq","url":"https://doomscroller-studio.pages.dev/","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"mainEntity":[{"@type":"Question","name":"Whose videos can I clip?","acceptedAnswer":{"@type":"Answer","text":"Your own, or ones you have the rights to edit and publish."}},{"@type":"Question","name":"Which links work?","acceptedAnswer":{"@type":"Answer","text":"Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file: up to 500 MB free, 2 GB on paid plans."}},{"@type":"Question","name":"How many Shorts do I get?","acceptedAnswer":{"@type":"Answer","text":"As many as you want, up to what the video holds. You pay the video’s minutes, or three times the Shorts’ minutes if that is more."}},{"@type":"Question","name":"How long does a job take?","acceptedAnswer":{"@type":"Answer","text":"About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."}},{"@type":"Question","name":"Which languages are captioned?","acceptedAnswer":{"@type":"Answer","text":"English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Videos in other languages are clipped without word captions."}},{"@type":"Question","name":"Can I edit a Short before posting?","acceptedAnswer":{"@type":"Answer","text":"Yes. Open it in the editor to cut words from its transcript, change its captions, hook, logo, memes or sound, and render it again; the first 5 re-renders of each clip are free."}},{"@type":"Question","name":"What if a job fails?","acceptedAnswer":{"@type":"Answer","text":"You pay nothing for it: minutes are set aside while a job runs and taken only when it finishes. A job you cancel costs nothing either."}},{"@type":"Question","name":"Can my AI tools use it?","acceptedAnswer":{"@type":"Answer","text":"Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."}}]}]}</script>
 </head>
-<body class="page-d d-first">
+<body class="page-e">
   <a class="skip-link" href="#main" data-track="skip-to-content">Skip to content</a>
-  <header class="d-head" data-d-header>
-  <p class="d-corner d-corner--tl d-brand"><svg viewBox="4 6 92 88" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.4 77.44 L54.5 61.66 L54.5 34.88 L4.44 54.1ZM62.5 58.59 L95.56 45.9 L86.6 22.56 L62.5 31.81Z"/><path fill="#e8352c" d="M56 6 L61 6 L61 94 L56 94Z"/></svg><span>doomscroller</span></p>
-  <a class="d-cta d-cta--head" href="#join" data-d-cta data-track="d-head-cta">Join the waitlist</a>
+  
+<header class="e-head">
+  <div class="e-wrap e-head__in">
+    <a class="e-brand" href="/" data-track="e-home" aria-label="doomscroller home"><svg viewBox="4 6 92 88" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.4 77.44 L54.5 61.66 L54.5 34.88 L4.44 54.1ZM62.5 58.59 L95.56 45.9 L86.6 22.56 L62.5 31.81Z"/><path fill="#e8352c" d="M56 6 L61 6 L61 94 L56 94Z"/></svg><span>doomscroller</span></a>
+    <nav class="e-nav" aria-label="Sections">
+      <a href="#how" data-track="e-nav-how">How it works</a>
+      <a href="#features" data-track="e-nav-features">Features</a>
+      <a href="/pricing/" data-track="e-nav-pricing">Pricing</a>
+      <a href="#faq" data-track="e-nav-faq">FAQ</a>
+    </nav>
+    <a class="e-btn e-btn--google e-btn--sm" href="https://doomscroller-app.pages.dev/auth/google/start?intent=waitlist" data-track="e-head-google"><svg class="e-g" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Continue<span class="e-btn__more"> with Google</span></span></a>
+  </div>
 </header>
+
   <main id="main" tabindex="-1">
     
-
-<div class="d-loader" data-d-loader role="progressbar" aria-label="Loading footage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-  <div class="d-loader__frame" aria-hidden="true"><i data-side="t"></i><i data-side="r"></i><i data-side="b"></i><i data-side="l"></i></div>
-  <p class="d-loader__count" aria-hidden="true"><span data-d-digit>0</span><span data-d-digit>0</span><span data-d-digit>0</span></p>
-  <p class="d-corner d-corner--br">Loading footage</p>
-</div>
-
-
-
-
-<div class="d-stage" data-d-stage aria-hidden="true">
-  <canvas class="d-canvas" data-d-canvas></canvas>
-</div>
-
-<div class="d-story" data-d-story data-d-film="/static/media/d/film.json?v=443241630a">
-  
-  <section class="d-scene d-scene--1" data-d-scene="1" data-track-section="open" aria-labelledby="d-line-1">
-    <picture class="d-still">
-      <source media="(orientation: portrait)" srcset="/static/media/d/phone-s1.jpg?v=fba8421c5e">
-      <img src="/static/media/d/desk-s1.jpg?v=685186a680" alt="A long strip of glass tiles floating in the dark, each lit by a few seconds of a MrBeast video: a couple, MrBeast and a red Lamborghini at the start of a road trip." width="1280" height="720" fetchpriority="high" decoding="async">
-    </picture>
-    <h1 class="d-line" id="d-line-1" data-d-line="1"><span class="d-line__in">Long video in.</span></h1>
-    <a class="d-cta d-cta--hero" href="#join" data-d-cta data-track="d-hero-cta"><span>Join the waitlist</span><i aria-hidden="true"></i></a>
-  </section>
-  
-  <section class="d-scene d-scene--2" data-d-scene="2" data-track-section="moments" aria-labelledby="d-line-2">
-    <picture class="d-still">
-      <source media="(orientation: portrait)" srcset="/static/media/d/phone-s2.jpg?v=177baba638">
-      <img src="/static/media/d/desk-s2.jpg?v=56842277e3" alt="Thin lines of light between the tiles where each sentence ends; the stretch from the grocery store calorie challenge glows warmer than the rest." width="1280" height="720" loading="lazy" decoding="async">
-    </picture>
-    <h2 class="d-line" id="d-line-2" data-d-line="2"><span class="d-line__in">We find the moments worth posting.</span></h2>
-  </section>
-  
-  <section class="d-scene d-scene--3" data-d-scene="3" data-track-section="cut" aria-labelledby="d-line-3">
-    <picture class="d-still">
-      <source media="(orientation: portrait)" srcset="/static/media/d/phone-s3.jpg?v=f75f7d6e4b">
-      <img src="/static/media/d/desk-s3.jpg?v=2369a994ce" alt="Two stretches, cut free at sentence boundaries, stand upright as vertical clips: the grocery challenge beside the Lamborghini, and the couple driving to the port." width="1280" height="720" loading="lazy" decoding="async">
-    </picture>
-    <h2 class="d-line" id="d-line-3" data-d-line="3"><span class="d-line__in">Cut on the sentence.</span></h2>
-  </section>
-  
-  <p class="d-cue" data-d-cue aria-hidden="true"><span>Scroll</span><i></i></p>
-  
-  
-</div>
-
-<div class="d-after" data-d-after>
-  
-  
-  <section class="d-scene d-scene--4 d-pinned" data-d-pin="4" data-track-section="captioned" aria-labelledby="d-line-4">
-    <div class="d-pin">
-      <h2 class="d-line d-line--dom" id="d-line-4" data-d-dline="4"><span class="d-line__in">Every word, captioned.</span></h2>
-      <figure class="d-hero" data-d-hero>
-        <div class="d-hero__frame">
-          
-          <img class="d-poster" src="/static/media/d/short-mb_clip_01_42_84.jpg?v=88409d2db5" alt="" width="540" height="960" loading="lazy" decoding="async">
-          <video class="d-hero__video" data-d-video data-src="/static/media/d/short-mb_clip_01_42_84.mp4?v=e678c57189" data-handoff="4.09"
-                 muted playsinline loop preload="none" width="540" height="960"
-                 aria-label="Eating 10,000 Calories for a $10,000 Reward: a Short this product cut from a MrBeast video, “Drive Around Earth In Lamborghini, Keep It!”, with its word-by-word captions burned in"></video>
+<section class="e-hero" data-track-section="hero" aria-labelledby="e-title">
+  <div class="e-wrap e-hero__in">
+    <div class="e-hero__copy">
+      <p class="e-label">For podcasts, streams, interviews and lectures</p>
+      <h1 class="e-title" id="e-title">Turn long videos into Shorts that are ready to post.</h1>
+      <p class="e-lede">doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English and Hindi, ₹0.30 a minute of video.</p>
+      <div class="e-hero__go">
+        <a class="e-btn e-btn--google" href="https://doomscroller-app.pages.dev/auth/google/start?intent=waitlist" data-track="e-hero-google"><svg class="e-g" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Continue with Google</span></a>
+        <a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<i aria-hidden="true"></i></a>
+      </div>
+      <p class="e-hero__note">Your first 10 Shorts are free.</p>
+    </div>
+    
+    <figure class="e-reel">
+      <div class="e-reel__stage">
+        <img class="e-reel__side e-reel__side--1" src="/static/media/d/short-mb_clip_04_579_610.jpg?v=ccd7808116" alt="" width="540" height="960" loading="lazy" decoding="async">
+        <img class="e-reel__side e-reel__side--2" src="/static/media/d/short-mb_clip_04_126_152.jpg?v=ee29c2965d" alt="" width="540" height="960" loading="lazy" decoding="async">
+        <div class="e-reel__main">
+          <video class="e-reel__video" data-e-video src="/static/media/d/short-mb_clip_01_42_84.mp4?v=e678c57189" poster="/static/media/d/short-mb_clip_01_42_84.jpg?v=88409d2db5" muted loop playsinline preload="none"
+                 width="540" height="960" aria-label="Eating 10,000 Calories for a $10,000 Reward: a Short doomscroller cut from a long video, captions burned in"></video>
+          <button class="e-reel__play" type="button" data-e-play data-track="e-hero-play" aria-label="Play the Short"><i aria-hidden="true"></i><span data-e-play-label>Play</span></button>
         </div>
-        <figcaption class="d-hero__meta">
-          <span class="d-hero__real">Real output, as delivered</span>
-          
-        </figcaption>
-      </figure>
-      <div class="d-hero__controls" data-d-controls>
-        <button class="d-sound" type="button" data-d-sound aria-pressed="false" data-track="d-sound">
-          <span class="d-sound__dot" aria-hidden="true"></span><span data-d-sound-label>Sound off</span>
-        </button>
-        <div class="d-scrub" data-d-scrub role="slider" tabindex="0" aria-label="Position in the Short"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-d-scrub-fill></i></div>
       </div>
-    </div>
-  </section>
+      <figcaption class="e-reel__cap">
+        <span class="e-reel__title">Eating 10,000 Calories for a $10,000 Reward</span>
+        <span class="e-reel__meta">36 s &middot; 9:16 &middot; #challenge #food #cashprize #lamborghini #shorts</span>
+      </figcaption>
+    </figure>
+  </div>
+</section>
 
-  <section class="d-scene d-scene--5 d-pinned" data-d-pin="5" data-track-section="ready" aria-labelledby="d-line-5">
-    <div class="d-pin">
-      <h2 class="d-line d-line--dom" id="d-line-5" data-d-dline="5"><span class="d-line__in">Ready to post.</span></h2>
-      <div class="d-shelf" data-d-shelf data-schedule='{"label": "YouTube Shorts", "model": "rules-v1", "weekday": ["12:00", "15:00", "19:00"], "weekend": ["10:00", "14:00", "19:00"]}'>
-        <ol class="d-track" data-d-track role="list" aria-label="Three Shorts, each with its title and a suggested time">
-          
-          <li class="d-card" data-d-card="0">
-            <div class="d-card__frame">
-              <img class="d-poster" src="/static/media/d/short-mb_clip_01_42_84.jpg?v=88409d2db5" alt="" width="540" height="960" loading="lazy" decoding="async">
-              <video class="d-card__video" data-d-video data-src="/static/media/d/short-mb_clip_01_42_84.mp4?v=e678c57189" muted playsinline loop preload="none"
-                     width="540" height="960" aria-label="Eating 10,000 Calories for a $10,000 Reward"></video>
-            </div>
-            <p class="d-card__title">Eating 10,000 Calories for a $10,000 Reward</p>
-            <p class="d-card__when" data-d-when="0">YouTube Shorts, at its next window</p>
-            
-          </li>
-          
-          <li class="d-card" data-d-card="1">
-            <div class="d-card__frame">
-              <img class="d-poster" src="/static/media/d/short-mb_clip_04_579_610.jpg?v=ccd7808116" alt="" width="540" height="960" loading="lazy" decoding="async">
-              <video class="d-card__video" data-d-video data-src="/static/media/d/short-mb_clip_04_579_610.mp4?v=b8b3809e22" muted playsinline loop preload="none"
-                     width="540" height="960" aria-label="Shipping the Lamborghini to China"></video>
-            </div>
-            <p class="d-card__title">Shipping the Lamborghini to China</p>
-            <p class="d-card__when" data-d-when="1">YouTube Shorts, at its next window</p>
-            
-          </li>
-          
-          <li class="d-card" data-d-card="2">
-            <div class="d-card__frame">
-              <img class="d-poster" src="/static/media/d/short-mb_clip_04_126_152.jpg?v=ee29c2965d" alt="" width="540" height="960" loading="lazy" decoding="async">
-              <video class="d-card__video" data-d-video data-src="/static/media/d/short-mb_clip_04_126_152.mp4?v=b8f570e609" muted playsinline loop preload="none"
-                     width="540" height="960" aria-label="Getting Pulled Over in a Lamborghini"></video>
-            </div>
-            <p class="d-card__title">Getting Pulled Over in a Lamborghini</p>
-            <p class="d-card__when" data-d-when="2">YouTube Shorts, at its next window</p>
-            
-          </li>
-          
-        </ol>
-        <p class="d-shelf__hint" aria-hidden="true">Drag</p>
-      </div>
-    </div>
-  </section>
-  
-  
-  <section class="d-scene d-scene--pack d-pinned" data-d-plus="pack" data-track-section="package" aria-labelledby="d-line-pack">
-    <div class="d-pin">
-      <h2 class="d-line d-line--dom" id="d-line-pack" data-d-pline><span class="d-line__in">Everything you need to post.</span></h2>
-      <div class="d-pack" data-d-pack data-schedule='{"label": "YouTube Shorts", "model": "rules-v1", "weekday": ["12:00", "15:00", "19:00"], "weekend": ["10:00", "14:00", "19:00"]}'>
-        <figure class="d-pack__mp4" data-d-mp4>
-          <div class="d-pack__frame">
-            <img class="d-poster" src="/static/media/d/short-mb_clip_01_42_84.jpg?v=88409d2db5" alt="" width="540" height="960" loading="lazy" decoding="async" data-d-pack-poster>
-            <video class="d-pack__video" data-d-video data-d-pack-video data-src="/static/media/d/short-mb_clip_01_42_84.mp4?v=e678c57189" muted playsinline loop preload="none"
-                   width="540" height="960" aria-label="Eating 10,000 Calories for a $10,000 Reward: the MP4 in its package"></video>
-          </div>
-          <figcaption class="d-pack__cap"><span class="d-pack__label">MP4</span> 1080 &times; 1920, <span data-d-pack-dur>36</span> s</figcaption>
-        </figure>
-        
-        <div class="d-pack__set" data-d-set="0" data-card="0" data-idx="0" data-src="/static/media/d/short-mb_clip_01_42_84.mp4?v=e678c57189"
-             data-poster="/static/media/d/short-mb_clip_01_42_84.jpg?v=88409d2db5" data-title="Eating 10,000 Calories for a $10,000 Reward" data-dur="36">
-          <figure class="d-pack__thumb" data-d-piece>
-            <img src="/static/media/d/short-mb_clip_01_42_84.jpg?v=88409d2db5" alt="The thumbnail for Eating 10,000 Calories for a $10,000 Reward" width="540" height="960" loading="lazy" decoding="async">
-            <figcaption class="d-pack__label">Thumbnail</figcaption>
-          </figure>
-          <dl class="d-pack__fields">
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Title</dt>
-              <dd class="d-pack__title"><span data-d-title>Eating 10,000 Calories for a $10,000 Reward</span>
-                <button class="d-pill d-pack__copy" type="button" data-d-copy data-track="d-pack-copy" aria-label="Copy title"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy title</span></button></dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Description</dt>
-              <dd class="d-pack__desc">The team tries to eat 10,000 calories at a grocery store for a cash prize and celebrates when they finally hit the $10,000 reward.</dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Hashtags</dt>
-              <dd class="d-pack__tags">#challenge #food #cashprize #lamborghini #shorts</dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Suggested times</dt>
-              <dd data-d-pack-when="0">YouTube Shorts, its next three windows</dd>
-            </div>
-          </dl>
-          
-        </div>
-        
-        <div class="d-pack__set" data-d-set="1" data-card="1" data-idx="3" data-src="/static/media/d/short-mb_clip_04_579_610.mp4?v=b8b3809e22"
-             data-poster="/static/media/d/short-mb_clip_04_579_610.jpg?v=ccd7808116" data-title="Shipping the Lamborghini to China" data-dur="25" hidden>
-          <figure class="d-pack__thumb" data-d-piece>
-            <img src="/static/media/d/short-mb_clip_04_579_610.jpg?v=ccd7808116" alt="The thumbnail for Shipping the Lamborghini to China" width="540" height="960" loading="lazy" decoding="async">
-            <figcaption class="d-pack__label">Thumbnail</figcaption>
-          </figure>
-          <dl class="d-pack__fields">
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Title</dt>
-              <dd class="d-pack__title"><span data-d-title>Shipping the Lamborghini to China</span>
-                <button class="d-pill d-pack__copy" type="button" data-d-copy data-track="d-pack-copy" aria-label="Copy title"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy title</span></button></dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Description</dt>
-              <dd class="d-pack__desc">After crossing America, the crew prepares to ship their Lamborghini to China, marking the next massive adventure.</dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Hashtags</dt>
-              <dd class="d-pack__tags">#travel #lamborghini #shipping #china #shorts</dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Suggested times</dt>
-              <dd data-d-pack-when="1">YouTube Shorts, its next three windows</dd>
-            </div>
-          </dl>
-          
-        </div>
-        
-        <div class="d-pack__set" data-d-set="2" data-card="2" data-idx="3" data-src="/static/media/d/short-mb_clip_04_126_152.mp4?v=b8f570e609"
-             data-poster="/static/media/d/short-mb_clip_04_126_152.jpg?v=ee29c2965d" data-title="Getting Pulled Over in a Lamborghini" data-dur="24" hidden>
-          <figure class="d-pack__thumb" data-d-piece>
-            <img src="/static/media/d/short-mb_clip_04_126_152.jpg?v=ee29c2965d" alt="The thumbnail for Getting Pulled Over in a Lamborghini" width="540" height="960" loading="lazy" decoding="async">
-            <figcaption class="d-pack__label">Thumbnail</figcaption>
-          </figure>
-          <dl class="d-pack__fields">
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Title</dt>
-              <dd class="d-pack__title"><span data-d-title>Getting Pulled Over in a Lamborghini</span>
-                <button class="d-pill d-pack__copy" type="button" data-d-copy data-track="d-pack-copy" aria-label="Copy title"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy title</span></button></dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Description</dt>
-              <dd class="d-pack__desc">A state trooper pulls us over while driving the Lamborghini, leading to an unexpected, friendly interaction.</dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Hashtags</dt>
-              <dd class="d-pack__tags">#lamborghini #police #pullover #vlog #shorts</dd>
-            </div>
-            <div class="d-pack__field" data-d-piece>
-              <dt class="d-pack__label">Suggested times</dt>
-              <dd data-d-pack-when="2">YouTube Shorts, its next three windows</dd>
-            </div>
-          </dl>
-          
-        </div>
-        
-        <button class="d-pill d-pack__next" type="button" data-d-next data-track="d-pack-next"><span class="d-pill__dot" aria-hidden="true"></span><span>Next Short</span></button>
-        <p class="d-pack__hint" aria-hidden="true">Drag</p>
-        <p class="d-pack__status" role="status" data-d-status></p>
-      </div>
-    </div>
-  </section>
-  
+<section class="e-proof" data-track-section="proof" aria-label="At a glance">
+  <div class="e-wrap">
+    <ul class="e-proof__list" role="list">
+      <li><span class="e-proof__v">₹0.30</span> <span class="e-proof__k">a minute of video</span></li>
+      <li><span class="e-proof__v">10 Shorts</span> <span class="e-proof__k">free to start</span></li>
+      <li><span class="e-proof__v">4 formats</span> <span class="e-proof__k">9:16, 1:1, 4:5, 16:9</span></li>
+      <li><span class="e-proof__v">2 languages</span> <span class="e-proof__k">English and Hindi</span></li>
+      <li><span class="e-proof__v">No cap</span> <span class="e-proof__k">on Shorts per video</span></li>
+      <li><span class="e-proof__v">12 sites</span> <span class="e-proof__k">to send links from</span></li>
+    </ul>
+  </div>
+</section>
 
-  <section class="d-scene d-scene--6 d-pinned" data-d-pin="6" data-track-section="price" aria-labelledby="d-line-6">
-    <div class="d-pin">
-      <h2 class="d-line d-line--dom" id="d-line-6" data-d-dline="6"><span class="d-line__in">₹0.30 a minute.</span></h2>
-      
-      <div class="d-price" data-d-price data-price='{"max_minutes": 120, "multiplier": 3, "per_credit_minor": 29.98, "short_seconds": 30, "symbol": "\u20b9"}' data-quotes='{"rows": [[1, 1, 3, "\u20b90.90"], [2, 1, 3, "\u20b90.90"], [3, 2, 3, "\u20b90.90"], [4, 2, 4, "\u20b91.20"], [5, 2, 5, "\u20b91.50"], [6, 4, 6, "\u20b91.80"], [7, 4, 7, "\u20b92.10"], [8, 4, 8, "\u20b92.40"], [9, 6, 9, "\u20b92.70"], [10, 6, 10, "\u20b93.00"], [11, 6, 11, "\u20b93.30"], [12, 8, 12, "\u20b93.60"], [13, 8, 13, "\u20b93.90"], [14, 8, 14, "\u20b94.20"], [15, 10, 15, "\u20b94.50"], [16, 10, 16, "\u20b94.80"], [17, 10, 17, "\u20b95.10"], [18, 12, 18, "\u20b95.40"], [19, 12, 19, "\u20b95.70"], [20, 12, 20, "\u20b96.00"], [21, 14, 21, "\u20b96.30"], [22, 14, 22, "\u20b96.60"], [23, 14, 23, "\u20b96.90"], [24, 16, 24, "\u20b97.20"], [25, 16, 25, "\u20b97.50"], [26, 16, 26, "\u20b97.79"], [27, 18, 27, "\u20b98.09"], [28, 18, 28, "\u20b98.39"], [29, 18, 29, "\u20b98.69"], [30, 20, 30, "\u20b98.99"], [31, 20, 31, "\u20b99.29"], [32, 20, 32, "\u20b99.59"], [33, 22, 33, "\u20b99.89"], [34, 22, 34, "\u20b910.19"], [35, 22, 35, "\u20b910.49"], [36, 24, 36, "\u20b910.79"], [37, 24, 37, "\u20b911.09"], [38, 24, 38, "\u20b911.39"], [39, 26, 39, "\u20b911.69"], [40, 26, 40, "\u20b911.99"], [41, 26, 41, "\u20b912.29"], [42, 28, 42, "\u20b912.59"], [43, 28, 43, "\u20b912.89"], [44, 28, 44, "\u20b913.19"], [45, 30, 45, "\u20b913.49"], [46, 30, 46, "\u20b913.79"], [47, 30, 47, "\u20b914.09"], [48, 32, 48, "\u20b914.39"], [49, 32, 49, "\u20b914.69"], [50, 32, 50, "\u20b914.99"], [51, 34, 51, "\u20b915.29"], [52, 34, 52, "\u20b915.59"], [53, 34, 53, "\u20b915.89"], [54, 36, 54, "\u20b916.19"], [55, 36, 55, "\u20b916.49"], [56, 36, 56, "\u20b916.79"], [57, 38, 57, "\u20b917.09"], [58, 38, 58, "\u20b917.39"], [59, 38, 59, "\u20b917.69"], [60, 40, 60, "\u20b917.99"], [61, 40, 61, "\u20b918.29"], [62, 40, 62, "\u20b918.59"], [63, 42, 63, "\u20b918.89"], [64, 42, 64, "\u20b919.19"], [65, 42, 65, "\u20b919.49"], [66, 44, 66, "\u20b919.79"], [67, 44, 67, "\u20b920.09"], [68, 44, 68, "\u20b920.39"], [69, 46, 69, "\u20b920.69"], [70, 46, 70, "\u20b920.99"], [71, 46, 71, "\u20b921.29"], [72, 48, 72, "\u20b921.59"], [73, 48, 73, "\u20b921.89"], [74, 48, 74, "\u20b922.19"], [75, 50, 75, "\u20b922.48"], [76, 50, 76, "\u20b922.78"], [77, 50, 77, "\u20b923.08"], [78, 52, 78, "\u20b923.38"], [79, 52, 79, "\u20b923.68"], [80, 52, 80, "\u20b923.98"], [81, 54, 81, "\u20b924.28"], [82, 54, 82, "\u20b924.58"], [83, 54, 83, "\u20b924.88"], [84, 56, 84, "\u20b925.18"], [85, 56, 85, "\u20b925.48"], [86, 56, 86, "\u20b925.78"], [87, 58, 87, "\u20b926.08"], [88, 58, 88, "\u20b926.38"], [89, 58, 89, "\u20b926.68"], [90, 60, 90, "\u20b926.98"], [91, 60, 91, "\u20b927.28"], [92, 60, 92, "\u20b927.58"], [93, 62, 93, "\u20b927.88"], [94, 62, 94, "\u20b928.18"], [95, 62, 95, "\u20b928.48"], [96, 64, 96, "\u20b928.78"], [97, 64, 97, "\u20b929.08"], [98, 64, 98, "\u20b929.38"], [99, 66, 99, "\u20b929.68"], [100, 66, 100, "\u20b929.98"], [101, 66, 101, "\u20b930.28"], [102, 68, 102, "\u20b930.58"], [103, 68, 103, "\u20b930.88"], [104, 68, 104, "\u20b931.18"], [105, 70, 105, "\u20b931.48"], [106, 70, 106, "\u20b931.78"], [107, 70, 107, "\u20b932.08"], [108, 72, 108, "\u20b932.38"], [109, 72, 109, "\u20b932.68"], [110, 72, 110, "\u20b932.98"], [111, 74, 111, "\u20b933.28"], [112, 74, 112, "\u20b933.58"], [113, 74, 113, "\u20b933.88"], [114, 76, 114, "\u20b934.18"], [115, 76, 115, "\u20b934.48"], [116, 76, 116, "\u20b934.78"], [117, 78, 117, "\u20b935.08"], [118, 78, 118, "\u20b935.38"], [119, 78, 119, "\u20b935.68"], [120, 80, 120, "\u20b935.98"]]}'>
-        <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>20</span> <span data-d-unit>minutes</span></label>
-        <input class="d-price__range" id="d-minutes" type="range" min="1" max="120" step="1"
-               value="20" data-track="d-price-minutes">
-        <output class="d-price__out" for="d-minutes" data-d-price-out>
-          <span class="d-price__amount" data-d-amount>₹6.00</span>
-          <span class="d-price__shorts">for up to <span data-d-shorts>12</span> Shorts</span>
-        </output>
-        <p class="d-price__more">Or as many as the video holds: each extra minute of Shorts adds ₹0.90.</p>
-        <p class="d-price__free">Your first 10 Shorts or 10 minutes of video are free.</p>
-      </div>
-    </div>
-  </section>
-  
-  <section class="d-scene d-scene--faq d-pinned" id="faq" data-d-plus="faq" data-track-section="faq" aria-labelledby="d-line-faq">
-    <div class="d-pin">
-      <h2 class="d-line d-line--dom" id="d-line-faq" data-d-pline><span class="d-line__in">Before you ask.</span></h2>
-      <div class="d-faq" data-d-faq>
-        
-        <details class="d-faq__item" name="d-faq" data-d-q>
-          <summary class="d-faq__q" data-track="d-faq-rights"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">Whose videos can I clip?</span></summary>
-          <div class="d-faq__a" data-d-a><p class="d-faq__in">Your own, or ones you have the rights to edit and publish.</p></div>
-        </details>
-        
-        <details class="d-faq__item" name="d-faq" data-d-q>
-          <summary class="d-faq__q" data-track="d-faq-sources"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">Which links work?</span></summary>
-          <div class="d-faq__a" data-d-a><p class="d-faq__in">Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file: up to 500 MB free, 2 GB on paid plans.</p></div>
-        </details>
-        
-        <details class="d-faq__item" name="d-faq" data-d-q>
-          <summary class="d-faq__q" data-track="d-faq-shorts"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">How many Shorts do I get?</span></summary>
-          <div class="d-faq__a" data-d-a><p class="d-faq__in">As many as you want, up to what the video holds. You pay the video’s minutes, or three times the Shorts’ minutes if that is more.</p></div>
-        </details>
-        
-        <details class="d-faq__item" name="d-faq" data-d-q>
-          <summary class="d-faq__q" data-track="d-faq-time"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">How long does a job take?</span></summary>
-          <div class="d-faq__a" data-d-a><p class="d-faq__in">About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab.</p></div>
-        </details>
-        
-        <details class="d-faq__item" name="d-faq" data-d-q>
-          <summary class="d-faq__q" data-track="d-faq-languages"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">Which languages are captioned?</span></summary>
-          <div class="d-faq__a" data-d-a><p class="d-faq__in">English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions.</p></div>
-        </details>
-        
-        <details class="d-faq__item" name="d-faq" data-d-q>
-          <summary class="d-faq__q" data-track="d-faq-api"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">Can my AI tools use it?</span></summary>
-          <div class="d-faq__a" data-d-a><p class="d-faq__in">Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan.</p></div>
-        </details>
-        
-      </div>
-    </div>
-  </section>
+<section class="e-sec" id="how" data-track-section="how" aria-labelledby="e-how-title">
+  <div class="e-wrap">
+    <p class="e-label">How it works</p>
+    <h2 class="e-h2" id="e-how-title">Three steps from a long video to Shorts you can post.</h2>
+    <ol class="e-steps" role="list">
+      <li class="e-step"><span class="e-step__n" aria-hidden="true">01</span>
+        <h3 class="e-h3">Send a video</h3>
+        <p>Paste a link from YouTube, Vimeo and 10 other sites, or upload a file. You see its length and its price before anything runs.</p></li>
+      <li class="e-step"><span class="e-step__n" aria-hidden="true">02</span>
+        <h3 class="e-h3">Get the Shorts</h3>
+        <p>doomscroller reads the transcript, picks the moments worth posting and cuts each one on whole sentences, framed on the speaker and captioned.</p></li>
+      <li class="e-step"><span class="e-step__n" aria-hidden="true">03</span>
+        <h3 class="e-h3">Check and post</h3>
+        <p>Each Short comes with a score, a title, a description, hashtags and suggested times. Edit it in the browser if you like, then download it and post.</p></li>
+    </ol>
+  </div>
+</section>
 
-  <section class="d-scene d-scene--7" id="join" data-track-section="join" aria-labelledby="d-line-7">
-    <div class="d-join">
-      <h2 class="d-line d-line--dom" id="d-line-7" data-d-dline="7"><span class="d-line__in">Join the waitlist.</span></h2>
-      
-      <div class="d-join__form"><form class="waitlist" id="wl-end" action="/api/waitlist" method="post"
-      data-waitlist-form data-form-id="end" data-waitlist-inline data-clarity-mask="True" novalidate>
+<section class="e-sec" id="features" data-track-section="features" aria-labelledby="e-features-title">
+  <div class="e-wrap">
+    <p class="e-label">Features</p>
+    <h2 class="e-h2" id="e-features-title">Every Short comes out finished.</h2>
+    <ul class="e-grid" role="list">
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">Six caption styles</h3>
+        <p>English is captioned word by word, burned into the video. Pick the look per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone.</p>
+        <ul class="e-styles" role="list">
+          <li><img src="/static/media/caption-styles/bold-en-still.webp?v=a5a0ed7adf" alt="" width="540" height="130" loading="lazy" decoding="async"><span>Bold</span></li>
+          <li><img src="/static/media/caption-styles/minimal-en-still.webp?v=508eac18c1" alt="" width="540" height="130" loading="lazy" decoding="async"><span>Minimal</span></li>
+          <li><img src="/static/media/caption-styles/karaoke-en-still.webp?v=144d193f74" alt="" width="540" height="130" loading="lazy" decoding="async"><span>Karaoke</span></li>
+          <li><img src="/static/media/caption-styles/pop-en-still.webp?v=69d214ed63" alt="" width="540" height="130" loading="lazy" decoding="async"><span>Pop</span></li>
+          <li><img src="/static/media/caption-styles/boxed-en-still.webp?v=c9032364ba" alt="" width="540" height="130" loading="lazy" decoding="async"><span>Boxed</span></li>
+          <li><img src="/static/media/caption-styles/twotone-en-still.webp?v=06739ebeb6" alt="" width="540" height="130" loading="lazy" decoding="async"><span>Two-tone</span></li>
+        </ul>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">Edit by transcript</h3>
+        <p>Strike a word or a sentence from the transcript and the Short is cut without it. Change the captions, hook, logo, memes and sound in the same editor.</p>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">B-roll where it fits</h3>
+        <p>Stock footage cuts in only where the speaker names something it can show, so many Shorts have none.</p>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">Reaction memes</h3>
+        <p>A reaction lands on the moments that land: from the library, from memes you upload, or none at all.</p>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">API and MCP</h3>
+        <p>Start jobs and fetch Shorts over a REST API, or from Claude, Cursor and other assistants over MCP. On every paid plan.</p>
+        <p class="e-card__links"><a href="/docs/api/" data-track="e-feature-api">API docs</a> <a href="/docs/mcp/" data-track="e-feature-mcp">MCP setup</a></p>
+      </li>
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">4 formats from one cut</h3>
+        <p>Each Short is cut once and rendered in every frame you choose: 9:16 for Shorts, Reels and TikTok, and 1:1, 4:5, 16:9 when you want them.</p>
+        <ul class="e-frames" role="list">
+          <li class="e-frame e-frame--9x16"><span>9:16</span></li>
+          <li class="e-frame e-frame--1x1"><span>1:1</span></li>
+          <li class="e-frame e-frame--4x5"><span>4:5</span></li>
+          <li class="e-frame e-frame--16x9"><span>16:9</span></li>
+        </ul>
+      </li>
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">Ready to post</h3>
+        <p>A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok, a thumbnail, and three suggested times to post.</p>
+        
+        <dl class="e-pack">
+          <div><dt>Title</dt><dd>Eating 10,000 Calories for a $10,000 Reward</dd></div><div><dt>Description</dt><dd>The team tries to eat 10,000 calories at a grocery store for a cash prize and celebrates when they finally hit the $10,000 reward.</dd></div><div><dt>Hashtags</dt><dd>#challenge #food #cashprize #lamborghini #shorts</dd></div>
+        </dl>
+      </li>
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">English and Hindi</h3>
+        <p>For Hindi videos, doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.</p>
+        <p class="e-card__links"><a href="/hi/" lang="hi" hreflang="hi" data-track="e-feature-hindi">हिंदी में पढ़ें</a></p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="e-sec e-app" id="app" data-track-section="app" aria-labelledby="e-app-title">
+  <div class="e-wrap">
+    <p class="e-label">The app</p>
+    <h2 class="e-h2" id="e-app-title">See every Short before you post it.</h2>
+    <p class="e-sub">Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, then render it again.</p>
+    <div class="e-shots">
+      <picture class="e-shot e-shot--editor">
+        <source media="(max-width: 640px)" srcset="/static/media/e/app-editor-phone.webp?v=9d8d1f5ba5" width="780" height="1190">
+        <img src="/static/media/e/app-editor.webp?v=518c187d30" width="1440" height="900" loading="lazy" decoding="async"
+             alt="The editor: a Short's transcript beside its preview, with a sentence struck out and the words being cut highlighted.">
+      </picture>
+      <picture class="e-shot e-shot--results">
+        <source media="(max-width: 640px)" srcset="/static/media/e/app-results-phone.webp?v=cf659467fd" width="780" height="730">
+        <img src="/static/media/e/app-results.webp?v=b9c8d9751d" width="1248" height="600" loading="lazy" decoding="async"
+             alt="A finished Short in the app: its score, broken into hook, pacing, ending and story, and the time suggested to post it.">
+      </picture>
+    </div>
+    <ul class="e-points" role="list">
+      <li><h3 class="e-h3">Scored</h3><p>Every Short is scored on its hook, pacing, ending and story, with the reason in a line.</p></li>
+      <li><h3 class="e-h3">Timed</h3><p>Suggested times to post, in your own time zone, for each platform.</p></li>
+      <li><h3 class="e-h3">Editable</h3><p>The first 5 re-renders of each clip are free, in every format you made.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="e-sec" id="compare" data-track-section="compare" aria-labelledby="e-compare-title">
+  <div class="e-wrap">
+    <p class="e-label">Compare</p>
+    <h2 class="e-h2" id="e-compare-title">doomscroller beside Opus Clip.</h2>
+    <p class="e-sub">Opus Clip’s side as of 30 November 2026, from its own pages.</p>
+    <div class="e-table-wrap" data-hscroll>
+      <table class="e-table">
+        <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="e-us">doomscroller</th><th scope="col">Opus Clip</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Price per minute of video</th><td class="e-us" data-label="doomscroller">₹0.25 to ₹0.40, on a pack or a plan</td><td data-label="Opus Clip"><span class="ct-their" data-src="OP1">$0.097 to $0.100 (₹8.96 to ₹9.27)</span> <a class="e-src" href="/alternatives/opus-clip/#src-op1" aria-label="Source OP1: Opus Clip pricing" data-track="e-compare-src-op1-1">OP1</a> <a class="e-src" href="/alternatives/opus-clip/#src-op2" aria-label="Source OP2: Opus Clip help: plans and credits" data-track="e-compare-src-op2-2">OP2</a></td></tr>
+          <tr><th scope="row">Free to try</th><td class="e-us" data-label="doomscroller">Your first 10 Shorts or 10 minutes of video, once, watermarked</td><td data-label="Opus Clip"><span class="ct-their" data-src="OP1">60 credits a month, watermarked</span> <a class="e-src" href="/alternatives/opus-clip/#src-op1" aria-label="Source OP1: Opus Clip pricing" data-track="e-compare-src-op1-1">OP1</a></td></tr>
+          <tr><th scope="row">Hindi videos</th><td class="e-us" data-label="doomscroller">Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word</td><td data-label="Opus Clip"><span class="ct-their" data-src="OP9">Not supported</span> <a class="e-src" href="/alternatives/opus-clip/#src-op9" aria-label="Source OP9: Opus Clip help: Hindi" data-track="e-compare-src-op9-1">OP9</a></td></tr>
+          <tr><th scope="row">Captions</th><td class="e-us" data-label="doomscroller">English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word</td><td data-label="Opus Clip"><span class="ct-their" data-src="OP4">25+ languages, many in beta</span> <a class="e-src" href="/alternatives/opus-clip/#src-op4" aria-label="Source OP4: Opus Clip help: video languages" data-track="e-compare-src-op4-1">OP4</a></td></tr>
+          <tr><th scope="row">Posting</th><td class="e-us" data-label="doomscroller">A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times</td><td data-label="Opus Clip"><span class="ct-their" data-src="OP1">Straight to YouTube, TikTok and Instagram; nine platforms and a scheduler on Pro</span> <a class="e-src" href="/alternatives/opus-clip/#src-op1" aria-label="Source OP1: Opus Clip pricing" data-track="e-compare-src-op1-1">OP1</a></td></tr>
+          <tr><th scope="row">API and MCP</th><td class="e-us" data-label="doomscroller">Both, on every paid plan</td><td data-label="Opus Clip"><span class="ct-their" data-src="OP1">API on Pro (beta) and Business; MCP on Pro</span> <a class="e-src" href="/alternatives/opus-clip/#src-op1" aria-label="Source OP1: Opus Clip pricing" data-track="e-compare-src-op1-1">OP1</a> <a class="e-src" href="/alternatives/opus-clip/#src-op3" aria-label="Source OP3: Opus Clip API reference" data-track="e-compare-src-op3-2">OP3</a></td></tr>
+          <tr><th scope="row">Refunds</th><td class="e-us" data-label="doomscroller">A failed or cancelled job puts its credits back by itself</td><td data-label="Opus Clip"><span class="ct-their" data-src="OP5">Credits back when a job fails or runs over 90 minutes; no refund window</span> <a class="e-src" href="/alternatives/opus-clip/#src-op5" aria-label="Source OP5: Opus Clip help: failed tasks" data-track="e-compare-src-op5-1">OP5</a> <a class="e-src" href="/alternatives/opus-clip/#src-op8" aria-label="Source OP8: Opus Clip help: downgrading and cancelling" data-track="e-compare-src-op8-2">OP8</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 class="e-h3 e-bars__title">What a minute of video costs</h3>
+    <ol class="e-bars" role="list">
+      <li class="e-bar e-bar--ours">
+        <span class="e-bar__label">doomscroller, 5,000-minute pack</span>
+        <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="3.35" height="4"></rect></svg>
+        <span class="e-bar__value">₹0.30</span>
+      </li>
+      <li class="e-bar">
+        <span class="e-bar__label"><a href="/alternatives/2short/" data-track="e-compare-bar-2">2short.ai Premium</a></span>
+        <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="17.19" height="4"></rect></svg>
+        <span class="e-bar__value"><span class="ct-their" data-src="TS1">₹1.54</span></span>
+      </li>
+      <li class="e-bar">
+        <span class="e-bar__label"><a href="/alternatives/klap/" data-track="e-compare-bar-3">Klap Pro+, yearly</a></span>
+        <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="26.12" height="4"></rect></svg>
+        <span class="e-bar__value"><span class="ct-their" data-src="KL1">₹2.34</span></span>
+      </li>
+      <li class="e-bar">
+        <span class="e-bar__label"><a href="/alternatives/submagic/" data-track="e-compare-bar-4">Submagic Pro, yearly</a></span>
+        <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="41.29" height="4"></rect></svg>
+        <span class="e-bar__value"><span class="ct-their" data-src="SM1">₹3.70</span></span>
+      </li>
+      <li class="e-bar">
+        <span class="e-bar__label"><a href="/alternatives/quso/" data-track="e-compare-bar-5">Quso Growth</a></span>
+        <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="84.49" height="4"></rect></svg>
+        <span class="e-bar__value"><span class="ct-their" data-src="QU1">₹7.57</span></span>
+      </li>
+      <li class="e-bar">
+        <span class="e-bar__label"><a href="/alternatives/opus-clip/" data-track="e-compare-bar-6">Opus Clip Pro</a></span>
+        <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="100.0" height="4"></rect></svg>
+        <span class="e-bar__value"><span class="ct-their" data-src="OP1">₹8.96</span></span>
+      </li>
+    </ol>
+    <p class="e-note">Each tool on the cheapest plan its comparison page shows, used in full, as of 30 November 2026. doomscroller’s monthly plans go lower than the pack shown. <a href="/alternatives/opus-clip/" data-track="e-compare-more">The full comparison, with sources</a></p>
+  </div>
+</section>
+
+<section class="e-sec" id="pricing" data-track-section="pricing" aria-labelledby="e-pricing-title">
+  <div class="e-wrap">
+    <p class="e-label">Pricing</p>
+    <h2 class="e-h2" id="e-pricing-title">Pay for the minutes you send.</h2>
+    <p class="e-sub">A job costs your video’s length in minutes, or three times the length of the Shorts you take from it, whichever is more.</p>
+    <ul class="e-plans" role="list">
+      <li class="e-plan">
+        <h3 class="e-plan__name">Free</h3>
+        <p class="e-plan__price">₹0</p>
+        <p class="e-plan__what">Your first 10 Shorts or 10 minutes of video, once. Watermarked.</p>
+      </li>
+      <li class="e-plan">
+        <h3 class="e-plan__name">Packs</h3>
+        <p class="e-plan__price">from ₹99</p>
+        <p class="e-plan__what">Minutes that never expire.</p>
+        <ul class="e-plan__rows" role="list">
+          <li><span>250 min</span><span>₹99</span><span>₹0.40/min</span></li>
+          <li><span>1,000 min</span><span>₹349</span><span>₹0.35/min</span></li>
+          <li><span>5,000 min</span><span>₹1,499</span><span>₹0.30/min</span></li>
+        </ul>
+      </li>
+      <li class="e-plan">
+        <h3 class="e-plan__name">Monthly</h3>
+        <p class="e-plan__price">from ₹299<span> a month</span></p>
+        <p class="e-plan__what">API and MCP included. Unused minutes carry over a month.</p>
+        <ul class="e-plan__rows" role="list">
+          <li><span>Creator</span><span>₹299</span><span>1,000 min</span></li>
+          <li><span>Pro</span><span>₹799</span><span>3,000 min</span></li>
+          <li><span>Studio</span><span>₹2,499</span><span>10,000 min</span></li>
+        </ul>
+      </li>
+    </ul>
+    <p class="e-more"><a class="e-link" href="/pricing/" data-track="e-pricing-all">Every price, and what your video would cost<i aria-hidden="true"></i></a></p>
+  </div>
+</section>
+
+<section class="e-sec" id="faq" data-track-section="faq" aria-labelledby="e-faq-title">
+  <div class="e-wrap e-faq">
+    <div>
+      <p class="e-label">FAQ</p>
+      <h2 class="e-h2" id="e-faq-title">Questions, answered.</h2>
+    </div>
+    <div class="e-faq__list">
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-rights"><span>Whose videos can I clip?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>Your own, or ones you have the rights to edit and publish.</p></div>
+      </details>
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-sources"><span>Which links work?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file: up to 500 MB free, 2 GB on paid plans.</p></div>
+      </details>
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-shorts"><span>How many Shorts do I get?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>As many as you want, up to what the video holds. You pay the video’s minutes, or three times the Shorts’ minutes if that is more.</p></div>
+      </details>
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-time"><span>How long does a job take?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab.</p></div>
+      </details>
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-languages"><span>Which languages are captioned?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Videos in other languages are clipped without word captions.</p></div>
+      </details>
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-editing"><span>Can I edit a Short before posting?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>Yes. Open it in the editor to cut words from its transcript, change its captions, hook, logo, memes or sound, and render it again; the first 5 re-renders of each clip are free.</p></div>
+      </details>
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-failed"><span>What if a job fails?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>You pay nothing for it: minutes are set aside while a job runs and taken only when it finishes. A job you cancel costs nothing either.</p></div>
+      </details>
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-api"><span>Can my AI tools use it?</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="e-sec e-join" id="join" data-track-section="join" aria-labelledby="e-join-title">
+  <div class="e-wrap e-join__in">
+    <h2 class="e-h2" id="e-join-title">Your first 10 Shorts are free.</h2>
+    <p class="e-sub">Join the waitlist with your Google account or your email.</p>
+    <a class="e-btn e-btn--google" href="https://doomscroller-app.pages.dev/auth/google/start?intent=waitlist" data-track="e-join-google"><svg class="e-g" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Continue with Google</span></a>
+    <p class="e-or"><span>or</span></p>
+    <div class="e-join__form"><form class="waitlist" id="wl-end" action="/api/waitlist" method="post"
+      data-waitlist-form data-form-id="end" data-clarity-mask="True" novalidate>
   
   <label class="label" for="wl-end-email">Your email</label>
   <div class="inline-form">
     <input class="input" id="wl-end-email" name="email" type="email" autocomplete="email" inputmode="email"
-           required maxlength="254" placeholder="you@example.com" aria-describedby="wl-end-error" data-track-mask
-           autocapitalize="off" spellcheck="false" enterkeyhint="go">
+           required maxlength="254" placeholder="you@example.com" aria-describedby="wl-end-error" data-track-mask>
     <button class="btn btn--accent" type="submit" data-track="waitlist-submit-end">
       <span class="spinner" aria-hidden="true"></span><span data-label>Join</span>
     </button>
@@ -378,7 +384,7 @@
 
   <input type="hidden" name="ref" value="">
   
-  <input type="hidden" name="ts" value="1796050724789">
+  <input type="hidden" name="ts" value="1796130763633">
   <div class="hp" aria-hidden="true">
     <label for="wl-end-website">Leave this empty</label>
     <input id="wl-end-website" name="website" type="text" tabindex="-1" autocomplete="off">
@@ -388,27 +394,25 @@
   
   <p class="error-text" id="wl-end-error" data-form-error role="alert"></p>
 </form></div>
-      <div class="d-joined" data-d-joined hidden>
-        <p class="d-joined__title" data-d-joined-title data-already="You were already on the list." tabindex="-1">You’re on the list.</p>
-        <p class="d-joined__pos" data-d-pos hidden><span class="d-joined__label">Your place in line</span> <span class="d-joined__n" data-d-pos-n></span></p>
-        <div class="d-joined__ref" data-d-ref hidden>
-          <label class="d-joined__label" for="d-ref-url">Every person who joins with your link moves you up.</label>
-          <div class="d-joined__row">
-            <input class="d-joined__url" id="d-ref-url" type="text" readonly value="" data-track-mask>
-            <button class="d-pill" type="button" data-d-ref-copy data-track="d-join-copy" aria-label="Copy your link"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy link</span></button>
-          </div>
-        </div>
-        <p class="d-joined__status" role="status" data-d-join-status></p>
-      </div>
-      <p class="d-join__consent">By joining you agree to our <a href="/privacy" data-track="d-join-privacy">privacy policy</a>.</p>
-      
-    </div>
-  </section>
-</div>
+    <p class="e-join__consent">By joining you agree to our <a href="/privacy/" data-track="e-join-privacy">privacy policy</a>.</p>
+  </div>
+</section>
 
   </main>
   
-<footer class="d-foot"><nav class="site-links" aria-label="Guides, comparisons and docs">
+<footer class="e-foot">
+  <div class="e-wrap">
+    <div class="e-foot__top">
+      <div class="e-foot__about">
+        <a class="e-brand" href="/" data-track="e-footer-home" aria-label="doomscroller home"><svg viewBox="4 6 92 88" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.4 77.44 L54.5 61.66 L54.5 34.88 L4.44 54.1ZM62.5 58.59 L95.56 45.9 L86.6 22.56 L62.5 31.81Z"/><path fill="#e8352c" d="M56 6 L61 6 L61 94 L56 94Z"/></svg><span>doomscroller</span></a>
+        
+<div class="seo-summary">
+  <h2 class="seo-summary__title">What doomscroller does</h2>
+  <p class="seo-summary__text"><span class="seo-summary__s">doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English.</span>
+    <span class="seo-summary__s">Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from English or Hindi videos, at ₹0.30 a minute of source video, and your first 10 Shorts are free.</span></p>
+</div>
+      </div>
+      <nav class="site-links" aria-label="Guides, comparisons and docs">
   <div class="site-links__group">
     <p class="site-links__title">Compare</p>
     <ul class="site-links__list" role="list">
@@ -446,19 +450,20 @@
     </ul>
   </div>
 </nav>
-<div class="seo-summary">
-  <h2 class="seo-summary__title">What doomscroller does</h2>
-  <p class="seo-summary__text"><span class="seo-summary__s">doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English.</span>
-    <span class="seo-summary__s">Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from English or Hindi videos, at ₹0.30 a minute of source video, and your first 10 Shorts are free.</span></p>
-</div>
-  <nav class="d-foot__legal" aria-label="Pricing and legal">
-    <a href="/pricing/" data-track="d-footer-pricing">Pricing</a>
-    <a href="/privacy/" data-track="d-footer-privacy">Privacy</a>
-    <a href="/terms/" data-track="d-footer-terms">Terms</a>
-    <a href="/refunds/" data-track="d-footer-refunds">Refunds</a>
-    <a href="/cookies/" data-track="d-footer-cookies">Cookies</a>
-    <span>&copy; 2026 doomscroller</span>
-  </nav>
+    </div>
+    <div class="e-foot__base">
+      <nav class="e-foot__legal" aria-label="Pricing and legal">
+        <a href="/pricing/" data-track="e-footer-pricing">Pricing</a>
+        <a href="/privacy/" data-track="e-footer-privacy">Privacy</a>
+        <a href="/terms/" data-track="e-footer-terms">Terms</a>
+        <a href="/refunds/" data-track="e-footer-refunds">Refunds</a>
+        <a href="/cookies/" data-track="e-footer-cookies">Cookies</a>
+        <button type="button" data-consent-open data-track="e-footer-cookie-settings">Cookie settings</button>
+      </nav>
+      <p class="e-foot__who">doomscroller is run by Sarthak Parulekar in India.
+        <a href="mailto:doomscroller.ops@proton.me" data-track="e-footer-email">doomscroller.ops@proton.me</a> &middot; &copy; 2026 doomscroller</p>
+    </div>
+  </div>
 </footer>
 
   <div class="toasts" data-toasts role="status" aria-live="polite"></div>

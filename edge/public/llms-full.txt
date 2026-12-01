@@ -10,37 +10,99 @@ URL: https://doomscroller-studio.pages.dev/
 
 > Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
 
-## Long video in.
+For podcasts, streams, interviews and lectures
 
-Join the waitlist
+## Turn long videos into Shorts that are ready to post.
 
-### We find the moments worth posting.
+doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English and Hindi, ₹0.30 a minute of video.
 
-### Cut on the sentence.
+Continue with Google or join with email
 
-### Every word, captioned.
+Your first 10 Shorts are free.
 
-Real output, as delivered
+Eating 10,000 Calories for a $10,000 Reward 36 s · 9:16 · #challenge #food #cashprize #lamborghini #shorts
 
-### Ready to post.
+- ₹0.30 a minute of video
 
-Eating 10,000 Calories for a $10,000 Reward
+- 10 Shorts free to start
 
-YouTube Shorts, at its next window
+- 4 formats 9:16, 1:1, 4:5, 16:9
 
-Shipping the Lamborghini to China
+- 2 languages English and Hindi
 
-YouTube Shorts, at its next window
+- No cap on Shorts per video
 
-Getting Pulled Over in a Lamborghini
+- 12 sites to send links from
 
-YouTube Shorts, at its next window
+How it works
 
-### Everything you need to post.
+### Three steps from a long video to Shorts you can post.
 
-MP4 1080 × 1920, 36 s
+#### Send a video
 
-Thumbnail
+Paste a link from YouTube, Vimeo and 10 other sites, or upload a file. You see its length and its price before anything runs.
+
+#### Get the Shorts
+
+doomscroller reads the transcript, picks the moments worth posting and cuts each one on whole sentences, framed on the speaker and captioned.
+
+#### Check and post
+
+Each Short comes with a score, a title, a description, hashtags and suggested times. Edit it in the browser if you like, then download it and post.
+
+Features
+
+### Every Short comes out finished.
+
+#### Six caption styles
+
+English is captioned word by word, burned into the video. Pick the look per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone.
+
+- Bold
+
+- Minimal
+
+- Karaoke
+
+- Pop
+
+- Boxed
+
+- Two-tone
+
+#### Edit by transcript
+
+Strike a word or a sentence from the transcript and the Short is cut without it. Change the captions, hook, logo, memes and sound in the same editor.
+
+#### B-roll where it fits
+
+Stock footage cuts in only where the speaker names something it can show, so many Shorts have none.
+
+#### Reaction memes
+
+A reaction lands on the moments that land: from the library, from memes you upload, or none at all.
+
+#### API and MCP
+
+Start jobs and fetch Shorts over a REST API, or from Claude, Cursor and other assistants over MCP. On every paid plan.
+
+API docs MCP setup
+
+#### 4 formats from one cut
+
+Each Short is cut once and rendered in every frame you choose: 9:16 for Shorts, Reels and TikTok, and 1:1, 4:5, 16:9 when you want them.
+
+- 9:16
+
+- 1:1
+
+- 4:5
+
+- 16:9
+
+#### Ready to post
+
+A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok, a thumbnail, and three suggested times to post.
 
 **Title**
 
@@ -54,21 +116,109 @@ The team tries to eat 10,000 calories at a grocery store for a cash prize and ce
 
 #challenge #food #cashprize #lamborghini #shorts
 
-**Suggested times**
+#### English and Hindi
 
-YouTube Shorts, its next three windows
+For Hindi videos, doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
 
-### ₹0.30 a minute.
+हिंदी में पढ़ें
 
-Your video: 20 minutes
+The app
 
-₹6.00 for up to 12 Shorts
+### See every Short before you post it.
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90.
+Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, then render it again.
 
-Your first 10 Shorts or 10 minutes of video are free.
+#### Scored
 
-### Before you ask.
+Every Short is scored on its hook, pacing, ending and story, with the reason in a line.
+
+#### Timed
+
+Suggested times to post, in your own time zone, for each platform.
+
+#### Editable
+
+The first 5 re-renders of each clip are free, in every format you made.
+
+Compare
+
+### doomscroller beside Opus Clip.
+
+Opus Clip’s side as of 30 November 2026, from its own pages.
+
+What | doomscroller | Opus Clip
+
+Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.097 to $0.100 (₹8.96 to ₹9.27) OP1 OP2
+
+Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked OP1
+
+Hindi videos | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word | Not supported OP9
+
+Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 25+ languages, many in beta OP4
+
+Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Straight to YouTube, TikTok and Instagram; nine platforms and a scheduler on Pro OP1
+
+API and MCP | Both, on every paid plan | API on Pro (beta) and Business; MCP on Pro OP1 OP3
+
+Refunds | A failed or cancelled job puts its credits back by itself | Credits back when a job fails or runs over 90 minutes; no refund window OP5 OP8
+
+#### What a minute of video costs
+
+- doomscroller, 5,000-minute pack ₹0.30
+
+- 2short.ai Premium ₹1.54
+
+- Klap Pro+, yearly ₹2.34
+
+- Submagic Pro, yearly ₹3.70
+
+- Quso Growth ₹7.57
+
+- Opus Clip Pro ₹8.96
+
+Each tool on the cheapest plan its comparison page shows, used in full, as of 30 November 2026. doomscroller’s monthly plans go lower than the pack shown. The full comparison, with sources
+
+Pricing
+
+### Pay for the minutes you send.
+
+A job costs your video’s length in minutes, or three times the length of the Shorts you take from it, whichever is more.
+
+#### Free
+
+₹0
+
+Your first 10 Shorts or 10 minutes of video, once. Watermarked.
+
+#### Packs
+
+from ₹99
+
+Minutes that never expire.
+
+- 250 min₹99₹0.40/min
+
+- 1,000 min₹349₹0.35/min
+
+- 5,000 min₹1,499₹0.30/min
+
+#### Monthly
+
+from ₹299 a month
+
+API and MCP included. Unused minutes carry over a month.
+
+- Creator₹2991,000 min
+
+- Pro₹7993,000 min
+
+- Studio₹2,49910,000 min
+
+Every price, and what your video would cost
+
+FAQ
+
+### Questions, answered.
 
 **Whose videos can I clip?**
 
@@ -88,13 +238,27 @@ About 20 to 30 minutes for a typical video and three Shorts, longer if others ar
 
 **Which languages are captioned?**
 
-English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions.
+English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Videos in other languages are clipped without word captions.
+
+**Can I edit a Short before posting?**
+
+Yes. Open it in the editor to cut words from its transcript, change its captions, hook, logo, memes or sound, and render it again; the first 5 re-renders of each clip are free.
+
+**What if a job fails?**
+
+You pay nothing for it: minutes are set aside while a job runs and taken only when it finishes. A job you cancel costs nothing either.
 
 **Can my AI tools use it?**
 
 Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan.
 
-### Join the waitlist.
+### Your first 10 Shorts are free.
+
+Join the waitlist with your Google account or your email.
+
+Continue with Google
+
+or
 
 By joining you agree to our privacy policy.
 
@@ -228,7 +392,7 @@ URL: https://doomscroller-studio.pages.dev/privacy/
 
 What we collect, why, who processes it, how long we keep it, and your rights.
 
-Last updated: 30 November 2026 · Effective: 30 November 2026
+Last updated: 1 December 2026 · Effective: 1 December 2026
 
 **On this page**
 
@@ -236,7 +400,7 @@ doomscroller is run by Sarthak Parulekar in India. Questions about your data: do
 
 ### What we collect
 
-- Waitlist: your email, and if you tell us, what you make and your channel link; the referral code you came with and the page that sent you.
+- Waitlist: your email, and if you tell us, what you make and your channel link; the referral code you came with and the page that sent you. If you join with Google, we keep only the email address Google confirms, not your name.
 
 - Your account: your name, email and Google account ID.
 
@@ -249,6 +413,8 @@ doomscroller is run by Sarthak Parulekar in India. Questions about your data: do
 - Analytics, only if you press Accept: pages viewed, clicks and scrolling (Google Analytics and Microsoft Clarity). Clarity hides everything typed into forms.
 
 We don’t sell your data or use it for ads.
+
+We use it to run doomscroller for you, to keep it fair and safe, and to keep the records the law asks for. Joining the waitlist or signing up is your consent to this; analytics wait for their own yes.
 
 ### Who helps us run doomscroller
 
@@ -264,9 +430,15 @@ Buy Me a Coffee | Payments | What you enter at checkout
 
 Deepgram, Sarvam AI, Groq | Speech to text, choosing moments, writing titles | Your video’s audio, transcript and a few still frames
 
+Google Gemini | Choosing moments, writing titles | Your video’s transcript and a few still frames, only when Groq’s models are at their limits or unavailable
+
+GitHub | Rendering clips, when a job runs on GitHub Actions | Your video, logos and memes, only while the job renders
+
 Pexels, Pixabay, Giphy | Stock footage and GIFs | Search words only, never your video
 
 Proton Mail | Our mailbox | Your email address when we write to you
+
+Brevo | Sending invite emails and account notices | Your email address (and the invite link)
 
 Some of them are outside India, mostly in the US, so your data may be processed there.
 
@@ -284,7 +456,15 @@ Some of them are outside India, mostly in the US, so your data may be processed 
 
 You can see, export, correct or delete your data: most of it from Settings, the rest by email. You can change your analytics choice any time with . doomscroller isn’t for children.
 
+You can also name someone to use these rights for you if you die or can’t act for yourself.
+
 If this policy changes in a way that matters, we’ll update the date at the top and email account holders first.
+
+### Grievance Officer
+
+Our Grievance Officer is Sarthak Parulekar, at doomscroller.ops@proton.me. Write to them about your data, a refund, or anything on doomscroller you think breaks the law or our terms. We confirm every complaint within 24 hours and resolve it within 15 days.
+
+If you’re not happy with our answer, you can take a complaint about your data to the Data Protection Board, and one about content to the Grievance Appellate Committee.
 
 ---
 
@@ -298,7 +478,7 @@ URL: https://doomscroller-studio.pages.dev/terms/
 
 The agreement between you and us when you use the service.
 
-Last updated: 30 November 2026 · Effective: 30 November 2026
+Last updated: 1 December 2026 · Effective: 1 December 2026
 
 **On this page**
 
@@ -308,11 +488,15 @@ Your account. One account per person. You need to be old enough to sign a contra
 
 Your videos. Only send videos you own or have the rights to edit and publish. Your videos and the clips made from them stay yours; we only use them to make your clips. You publish each clip yourself, under the rules of the platform you post to.
 
+To make your clips, you let us store, copy, edit and process your videos, and send them to the services listed in our privacy policy, only to run doomscroller for you. That permission ends when the files are deleted.
+
 Extras in your clips. Clips can include stock footage, sound effects and GIFs from libraries like Pexels, Pixabay and Giphy. Any credits they need are in the clip’s description; keep them when you post.
 
 Fair use. Don’t use doomscroller for illegal content, content that sexualises minors, harassment or impersonation; to get around a platform’s copyright rules; to claim the free tier more than once; or to attack, overload or copy the service.
 
 Credits and payment. Each job shows its cost before it starts, and the price you pay is the one at checkout. Credits for a failed or cancelled job come back automatically. Monthly plans renew until you cancel. Payments go through Buy Me a Coffee.
+
+Prices include any taxes we have to charge. A new price applies only to what you buy after the change; on a monthly plan, we’ll email you at least a month before you renew at the new price.
 
 Free tier. Your first 10 Shorts or 10 minutes of video are free, whichever comes first, once per person.
 
@@ -320,11 +504,47 @@ AI picks. Moments, titles, descriptions, hashtags and posting times are chosen b
 
 API and MCP. They follow these terms and your key’s rate limits. If we change an endpoint, we’ll give reasonable notice.
 
+Reasonable notice means at least a month, unless a security problem or the law makes us act sooner.
+
 Copyright. If you think something made with doomscroller uses your work, email doomscroller.ops@proton.me with what you own and where you saw it.
+
+So we can act on it, your notice needs:
+
+- the work you own, described well enough for us to find it;
+
+- proof that you own the copyright or hold an exclusive licence to it;
+
+- where you saw the copy (a link is best), and why it isn’t a lawful copy;
+
+- your name, address, phone number and email;
+
+- a promise to take the matter to court and send us the court’s order within 21 days;
+
+- a statement that everything in it is true, signed with your name.
+
+Within 36 hours of a complete notice, we remove any copy we hold and email the account holder what we removed and why, with a copy of the notice. A clip already posted on another platform is that platform’s to take down, so send your notice there too.
+
+If something of yours was removed and you have the rights to it, reply to our email saying why. We pass your reply on to the person who complained. If they haven’t sent us a court order within 21 days, you’re free to make it again.
+
+Complaints about anything else on doomscroller that breaks the law or these terms go to our Grievance Officer. An intimate image of someone shared without their consent, or a faked one, comes down within 24 hours of their complaint.
 
 Closing an account. You can delete your account any time in Settings. We may close accounts that break the fair use rules above.
 
+We may also suspend or close an account that breaks these terms, puts other people or doomscroller at risk, or when the law requires it. We’ll email you to say why, unless the law stops us, and you can reply if you think we got it wrong.
+
+When an account closes, its unused credits go with it and aren’t refunded. That’s true whether you delete it, we ban it for breaking these terms, or we close it or shut doomscroller down for any other reason.
+
 The fine print. doomscroller is software and can make mistakes. Your consumer rights where you live always apply. If something goes wrong, email us first; it’s the fastest way to fix it.
+
+As is. We provide doomscroller as it is and as available. We don’t promise it will always work or be free of errors, or that your clips will get views or pass a platform’s checks. Rights the law gives you that can’t be excluded still apply.
+
+Liability. We aren’t liable for indirect losses, such as lost income, data, followers or goodwill, or a strike or ban on a platform you post to. Otherwise, the most we’re liable for is what you paid us in the 12 months before the claim. These limits don’t cover fraud, harm we cause on purpose, or anything else the law doesn’t let us limit.
+
+Your content, your responsibility. You’re responsible for what you upload or link to. If it infringes someone’s rights or breaks the law and that leads to a claim against us, you cover our reasonable costs, including legal fees, damages and settlements. We’ll tell you about any such claim quickly.
+
+Law and courts. These terms are governed by the laws of India. Only the courts at Indore, Madhya Pradesh, India decide disputes about them. If you’re a consumer, you can still bring a claim where you live if the law lets you.
+
+Changes to these terms. If we change these terms in a way that matters, we’ll email account holders at least a month before the change takes effect. Changes the law requires, or that fix a security problem, can take effect sooner. If you don’t agree, you can delete your account before the change; if you keep using doomscroller after it, the new terms apply.
 
 ---
 
@@ -338,7 +558,7 @@ URL: https://doomscroller-studio.pages.dev/refunds/
 
 When payments can be refunded, and how.
 
-Last updated: 30 November 2026 · Effective: 30 November 2026
+Last updated: 1 December 2026 · Effective: 1 December 2026
 
 **On this page**
 
@@ -347,6 +567,8 @@ Failed jobs cost nothing. If a job fails, or you cancel it before it finishes, i
 A clip came out wrong? If a finished clip isn’t usable (say the captions drift from the voice), email us the job ID and we’ll take a look. When it’s on our side, we put the credits back.
 
 Purchases are final. Credit packs never expire, so we don’t refund unused credits. On a monthly plan, unused credits roll over up to your plan’s limit.
+
+The same goes when an account closes, whether you delete it, we ban it, or we shut doomscroller down: its unused credits go with it, with no refund (see closing an account).
 
 Billing mistakes are always fixed. Charged twice, or the wrong amount? Email us and we refund the difference in full.
 
@@ -357,6 +579,8 @@ If a payment is reversed through your bank, the credits it bought come off your 
 How to reach us: email doomscroller.ops@proton.me from your account’s address, with the payment reference from your billing page. Refunds go back to the way you paid.
 
 This doesn’t affect any rights the law gives you where you live.
+
+Not happy with how we handled a refund? Write to our Grievance Officer. If we still can’t sort it out, you can call the National Consumer Helpline on 1915 or go to a consumer commission.
 
 ---
 
@@ -370,7 +594,7 @@ URL: https://doomscroller-studio.pages.dev/cookies/
 
 Every cookie and similar technology we use, and how to change your choice.
 
-Last updated: 30 November 2026 · Effective: 30 November 2026
+Last updated: 1 December 2026 · Effective: 1 December 2026
 
 We use a few small stores in your browser. Analytics cookies are only set after you press Accept.
 
@@ -397,6 +621,8 @@ _clck, _clsk, MUID and similar | Microsoft Clarity, after Accept | Groups page v
 cf_clearance | Cloudflare, only after a bot check | Remembers you passed it | Set by Cloudflare
 
 No advertising cookies. Change your choice any time with , or clear cookies in your browser.
+
+Saying no to analytics changes nothing else on the site. The stores marked doomscroller don’t wait for a choice: only doomscroller uses them, and never for ads.
 
 ---
 
