@@ -2,8 +2,9 @@
 
 **This is a draft for a qualified lawyer to review, not legal advice.** An AI coding agent drafted the clauses below on
 2026-12-01, when the owner asked for them. They follow the owner's approved plain style (`docs/saas/policies-draft.md`,
-2026-11-30), and none of the approved sentences were changed. Two rows were added to the approved processors table on
-2026-12-01: GitHub, on the owner's decision, and Google Gemini, because the live app now uses it (both listed below). They are not live yet. The site shows the approved pages
+2026-11-30), and none of the approved sentences were changed. Three rows were added to the approved processors table on
+2026-12-01: GitHub, on the owner's decision, and Google Gemini and Brevo, because the live app now uses them. One
+sentence was added to the approved waitlist bullet. All of these are listed below. They are not live yet. The site shows the approved pages
 (effective 30 November 2026) until this branch is merged and deployed.
 
 **Facts.** The operator is Sarthak Parulekar, an individual in India with no company. The service turns long videos
@@ -40,6 +41,8 @@ pages are `saas/web/templates/legal/*.html`. Each drafted clause has a comment n
 | 21 | Refunds, after "Purchases are final" | When an account closes (deletion, a ban, or a shutdown), its unused credits go with it, with no refund. Links to the terms | Keeps refunds consistent with #8 (owner decision 2026-12-01) | Same as #8 |
 | 22 | Privacy, processors table | GitHub: renders clips when a job runs on GitHub Actions, and gets the video, logos and memes only while the job renders | Owner decision 2026-12-01. Matches `render/gha/render.yml`, which removes the workspace after every run and uploads no artifacts | GitHub's terms forbid this use (`costs-and-pricing.md` §9.1). GitHub's own data terms |
 | 23 | Privacy, processors table | Google Gemini: choosing moments and writing titles. It gets the transcript and a few still frames, only when Groq's models are at their limits or unavailable | A fact since 2026-12-01: the live AI chain falls back to Gemini after Groq (`CLIP_AI_API_MODELS` / `CLIP_AI_API_VISION_MODELS`, `GEMINI_API_KEY`). `app/clipper/ai.py` moves on when a route hits a limit and also when it is down, hence "or unavailable" | Which Gemini tier is in use. Under the free tier's terms, Google may have humans review inputs and use them to improve its products, and the free tier may not serve the EEA or UK. Google's terms also restrict services likely to be used by under-18s, which matters because the pages set no minimum age (#1) |
+| 24 | Privacy, processors table | Brevo: sends invite emails and account notices, and gets the user's email address (and the invite link) | A fact since 2026-12-01: app mail goes through Brevo's SMTP relay (`smtp-relay.brevo.com`, `SAAS_SMTP_*`). Once SMTP is set, `saas/auth/policy.mail_allowed` also lets two-factor notices and waitlist confirmations out, hence "and account notices" | Brevo's data processing terms, and where it stores data |
+| 25 | Privacy, What we collect: Waitlist | Joining with Google keeps only the email address Google confirms, not the name | A fact since 2026-12-01: the join-with-Google flow (`saas.waitlist.service.join_verified`, branch `team/google-waitlist` at `e5f17c0`) stores only the verified email from Google's claims | Not yet on this branch's base; check it is merged before this ships |
 
 The DPDP Act's duties apply from 13 May 2027. The clauses above already follow it.
 
@@ -49,7 +52,7 @@ The DPDP Act's duties apply from 13 May 2027. The clauses above already follow i
   `deploy_site.ps1`). Is an individual's name enough?
 - **Privacy, intro:** postal address of the controller; a DPO or EU/UK representative.
 - **Privacy, Keeping it fair:** do the hashed IP and browser signals need consent?
-- **Privacy, processors table.** GitHub (#22) and Google Gemini (#23) are now listed. The table still does not
+- **Privacy, processors table.** GitHub (#22), Google Gemini (#23) and Brevo (#24) are now listed. The table still does not
   show `saas/publish`, which can post to YouTube and TikTok using the user's OAuth tokens. If that is switched on,
   both pages need it. Still to confirm for every provider: its data processing terms, and whether it trains on
   customer data.
@@ -70,8 +73,11 @@ Made on 2026-12-01 and applied to the pages:
 4. Prices include any taxes (#3).
 5. GitHub is listed as a processor for jobs rendered on GitHub Actions (#22).
 
-Done on 2026-12-01 because of a fact, not a decision: Google Gemini is listed, because the live AI chain falls back
-to it after Groq (#23).
+Done on 2026-12-01 because of facts about the live app, not decisions:
+
+- Google Gemini is listed, because the live AI chain falls back to it after Groq (#23).
+- Brevo is listed, because app emails go through its SMTP relay (#24).
+- The waitlist bullet says that joining with Google keeps only the email address (#25).
 
 Still open:
 

@@ -22,7 +22,8 @@
 <h2 id="collect">What we collect</h2>
 <ul>
   <li><strong>Waitlist:</strong> your email, and if you tell us, what you make and your channel link; the referral code
-    you came with and the page that sent you.</li>
+    you came with and the page that sent you. If you join with Google, we keep only the email address Google confirms,
+    not your name.{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: the live join-with-Google flow (team/google-waitlist e5f17c0, waitlist.join_verified) stores the verified email from Google's claims and no name; not yet on this branch's base #}</li>
   <li><strong>Your account:</strong> your name, email and Google account ID.</li>
   <li><strong>Your videos:</strong> the links and files you send, the logos and memes you upload, and everything we make
     from them (audio, transcript, clips, thumbnails, titles, descriptions, hashtags).</li>
@@ -51,6 +52,7 @@
       <tr><td>GitHub</td><td>Rendering clips, when a job runs on GitHub Actions</td><td>Your video, logos and memes, only while the job renders</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01 to list GitHub (SAAS_RENDER_BACKEND=gha; render.yml removes the workspace after every run); check GitHub's terms on this use (costs-and-pricing.md 9.1) #}
       <tr><td>Pexels, Pixabay, Giphy</td><td>Stock footage and GIFs</td><td>Search words only, never your video</td></tr>
       <tr><td>Proton Mail</td><td>Our mailbox</td><td>Your email address when we write to you</td></tr>
+      <tr><td>Brevo</td><td>Sending invite emails and account notices</td><td>Your email address (and the invite link)</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: app mail goes through Brevo's SMTP relay (smtp-relay.brevo.com, SAAS_SMTP_*); with SMTP set, saas/auth/policy.mail_allowed also sends two-factor notices and waitlist confirmations, hence "account notices"; check Brevo's data processing terms #}
     </tbody>
   </table>
 </div>
