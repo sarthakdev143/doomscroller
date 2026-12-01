@@ -23,7 +23,8 @@ RECIPE_FACTORS = {"pace": tuple(PACES), "broll": SWITCHES}
 _VALID_RECIPE_ARMS = {"pace": frozenset(PACES), "sfx": frozenset(SWITCHES), "broll": frozenset(SWITCHES)}
 # Facts about a finished clip, chosen between when picking what to post next.
 CLIP_FACTORS = ("kind", "length", "series", "pace", "broll")
-FACTORS = ("slot", "title_style", *CLIP_FACTORS)
+# Language is learned and can be benched, but not explored: the channel's languages are the owner's choice.
+FACTORS = ("slot", "title_style", *CLIP_FACTORS, "language")
 
 
 def _utc_zone():
@@ -83,6 +84,8 @@ def clip_arms(video) -> dict[str, str]:
         "kind": meta.get("clip_kind") or "visual",
         "length": length_of(video.duration_sec),
         "series": (video.author or meta.get("clip_parent") or "unknown")[:64],
+        # As the clipper reported it (the language registry's code), so a language that fails here gets benched.
+        "language": (video.language or "unknown").strip().lower()[:16] or "unknown",
     }
     raw_recipe = meta.get("growth_recipe")
     if isinstance(raw_recipe, dict):

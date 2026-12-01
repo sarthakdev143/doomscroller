@@ -27,7 +27,7 @@ from .youtube import get_insights, insights_for
 # Each of these fires once for an incident that matters for weeks, while routine events arrive about seven a day.
 _PROBLEM_KINDS = ("missing", "strike", "paused", "account_hold", "publish_failed", "publish_stuck", "collect_failed",
                   "analytics_failed", "finding_retracted", "starved", "missed", "transcribe_failed", "feed_empty",
-                  "clip_held")
+                  "clip_held", "slowed")
 # What ended a problem stays beside it, or a week-old strike reads as still open and its advice does nothing.
 _RESOLUTION_KINDS = ("strike_cleared", "resumed", "unblocked")
 _LISTED_KINDS = _PROBLEM_KINDS + _RESOLUTION_KINDS
