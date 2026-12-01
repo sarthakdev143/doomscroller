@@ -3052,6 +3052,7 @@ button.reel {
 .balance__num small {
   color: var(--ink-3);
   font: 500 14px / 1 var(--text);
+  letter-spacing: normal; /* the figure's tight display tracking crushed "min left" */
 }
 
 .balance__free {

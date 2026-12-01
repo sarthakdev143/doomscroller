@@ -276,6 +276,7 @@ body.page-pricing {
 
 .page-pricing .pd-unit {
   font: 500 14px / 1 var(--d-text);
+  letter-spacing: normal; /* not the figure's tight display tracking */
   color: var(--d-ink-2);
 }
 
