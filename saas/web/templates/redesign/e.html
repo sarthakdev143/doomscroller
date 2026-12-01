@@ -250,7 +250,7 @@
         </tbody>
       </table>
     </div>
-    <h3 class="e-h3 e-bars__title">The lowest price each lists for a minute of video</h3>
+    <h3 class="e-h3 e-bars__title">What a minute of video costs</h3>
     <ol class="e-bars" role="list">
       {%- for b in bars %}
       <li class="e-bar{% if not b.tag %} e-bar--ours{% endif %}">
@@ -260,7 +260,7 @@
       </li>
       {%- endfor %}
     </ol>
-    <p class="e-note">Each plan used in full, as each comparison page works it out. {{ brand_name }}’s plans go lower than the pack shown. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
+    <p class="e-note">Each tool on the cheapest plan its comparison page shows, used in full, as of {{ ours.memo_date }}. {{ brand_name }}’s monthly plans go lower than the pack shown. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
   </div>
 </section>
 

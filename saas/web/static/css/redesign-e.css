@@ -1343,12 +1343,14 @@ body.page-e {
   }
 }
 
-/* the smallest phones: the header's way in reads "Join" beside Google's mark, and is still named in full */
 @media (max-width: 400px) {
   .e-head__in {
     gap: 16px;
   }
+}
 
+/* the smallest phones: the header's way in reads "Join" beside Google's mark, and is still named in full */
+@media (max-width: 380px) {
   .e-head .e-btn__more {
     position: absolute;
     width: 1px;

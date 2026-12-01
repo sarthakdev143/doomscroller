@@ -17,7 +17,8 @@ the red for what is live (the logo's blade, a Short that is playing) and yellow 
 5. Features: caption styles (their real stills), edit by transcript, B-roll, reaction memes, API and MCP, the four
    formats, the publish package (the hero Short's real one), English and Hindi.
 6. The app: screenshots of the editor and a finished job.
-7. The comparison: Opus Clip row by row, and each tool's lowest price per minute.
+7. The comparison: Opus Clip row by row, and a minute of video on each tool's cheapest plan its comparison page
+   shows.
 8. Pricing: free, packs and monthly plans, linking to /pricing.
 9. Eight questions.
 10. The way in (#join): Google, or the waitlist form; then the footer with the content pages, the legal links, the
@@ -34,9 +35,10 @@ Nothing is typed into the page (saas/web/redesign.py `e_context`, beside `d_cont
 - formats and languages: the job options' model (saas/jobs/service.py `JobOptions`); caption styles: `CAPTION_STYLES`
   with the picker's labels; link sources and re-renders: config; what Hindi clips get: `content.hindi_copy` (the one
   place that is decided);
-- Opus Clip's rows and every tool's lowest price per minute: `content.RIVALS`, each figure held to
-  docs/saas/competitive-analysis-2026-11.md by tests/saas/test_web_content.py; ours is the cheapest pack's minute,
-  so the bar never flatters us (the plans go lower);
+- Opus Clip's rows and each tool's price per minute (the cheapest plan its comparison page charts, from the
+  vendor's own page; second-hand and promotional prices stay out, as they do there): `content.RIVALS`, each figure
+  held to docs/saas/competitive-analysis-2026-11.md by tests/saas/test_web_content.py; ours is the cheapest pack's
+  minute, so the bar never flatters us (the monthly plans go lower);
 - the Shorts: static/media/d/shorts.json (the same files as D);
 - the app's screenshots (static/media/e/): the app-ui-preview workflow's run 46610036190 (team/ui-inter at 2f44fe3),
   the app on scratch seeded demo data (scripts/app_preview/seed.py, the user asha@example.com), cropped and encoded
