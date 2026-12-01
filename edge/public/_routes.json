@@ -7,6 +7,8 @@
     "/static/*",
     "/.static-export.json",
     "/favicon.ico",
+    "/llms-full.txt",
+    "/llms.txt",
     "/og.png",
     "/robots.txt",
     "/site.webmanifest",

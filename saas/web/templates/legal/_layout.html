@@ -1,30 +1,83 @@
 {% extends "base.html" %}
+{% from "partials/marks.html" import mark %}
+{#
+  The legal pages in landing direction D's look (static/css/legal-d.css): the near-black stage, warm ink, heavy Inter for
+  the title and the section heads, Inter for the rest, and one red: the dot on the page you are reading.
+
+  The policy text is each page's legal block, placed untouched as the only content of .legal__body;
+  tests/saas/test_web_legal_d.py renders that block on its own and compares, so the frame can never alter the words.
+  The table of contents (each page's toc block) is drawn twice: in the rail on a wide screen, and folded under the
+  title on a phone. One of the two is always display: none, and neither carries an id.
+#}
 {% block title %}{{ page_title }} | {{ brand_name }}{% endblock %}
 {% block description %}{{ page_description }}{% endblock %}
+{% block theme_color %}#07070a{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/legal-d.css') }}">{% endblock %}
+{% block body_class %}page-d page-legal{% endblock %}
+
+{% block site_header %}
+<header class="ld-head">
+  <div class="ld-frame ld-head__in">
+    <a class="ld-brand" href="{{ site_url }}/" data-track="legal-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+    {% if launch_mode == "waitlist" %}
+    <a class="ld-cta" href="{{ site_url }}/#join" data-track="legal-cta">Join the waitlist</a>
+    {% else %}
+    <a class="ld-cta" href="/signup" data-track="legal-cta">Start free</a>
+    {% endif %}
+  </div>
+</header>
+{% endblock %}
 
 {% block content %}
-<article class="section legal" data-track-section="legal-{{ legal_slug }}" aria-labelledby="legal-title">
-  <div class="wrap grid">
-    <aside class="rubric legal__nav" aria-label="Legal pages">
-      <p>Legal</p>
-      <ul role="list">
+{% set toc = self.toc() %}
+{#- On a phone the four pages are one row that scrolls sideways; on the last two, it starts from its end so the page
+    you are on is in view (legal-d.css, .legal__pages--end). #}
+{% set from_end = legal_slug in (legal_pages|list)[2:] %}
+<article class="legal" data-track-section="legal-{{ legal_slug }}" aria-labelledby="legal-title">
+  <div class="ld-frame legal__grid">
+    <aside class="legal__rail" aria-label="Legal pages">
+      <p class="legal__label">Legal</p>
+      <ul class="legal__pages{% if from_end %} legal__pages--end{% endif %}" role="list" data-hscroll>
         {% for slug, (title, _desc) in legal_pages.items() %}
         <li><a href="/{{ slug }}" data-track="legal-nav-{{ slug }}"{% if slug == legal_slug %} aria-current="page"{% endif %}>{{ title }}</a></li>
         {% endfor %}
       </ul>
       {% block toc %}{% endblock %}
     </aside>
-    <div class="story">
+    <div class="legal__main">
       <header class="legal__head">
         <h1 id="legal-title">{{ page_title }}</h1>
-        <p class="lede">{{ page_description }}</p>
-        <p class="legal__dates mono">Last updated: {{ legal_date }} &middot; Effective: {{ legal_date }}{# LAWYER REVIEW: confirm the effective date; set SAAS_LEGAL_EFFECTIVE_DATE so it stops following the export date #}</p>
+        <p class="legal__lede">{{ page_description }}</p>
+        <p class="legal__dates">Last updated: {{ legal_date }} &middot; Effective: {{ legal_date }}{# LAWYER REVIEW: confirm the effective date; set SAAS_LEGAL_EFFECTIVE_DATE so it stops following the export date #}</p>
         {# LAWYER REVIEW: every legal page must be written or approved by a qualified lawyer for each country we sell in. The structure reflects what the product actually does. Open items: docs/saas/LEGAL_TODO.md #}
       </header>
-      <div class="prose legal__body">
+      {% if toc|trim %}
+      <details class="legal__fold">
+        <summary data-track="legal-toc-fold">On this page</summary>
+        {{ toc }}
+      </details>
+      {% endif %}
+      <div class="legal__body">
         {% block legal %}{% endblock %}
       </div>
     </div>
   </div>
 </article>
+{% endblock %}
+
+{% block site_footer %}
+<footer class="d-foot">
+  {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
+  <nav class="ld-frame d-foot__legal" aria-label="Pricing and legal">
+    <a href="{{ site_url }}/pricing" data-track="d-footer-pricing">Pricing</a>
+    <a href="{{ site_url }}/privacy" data-track="d-footer-privacy">Privacy</a>
+    <a href="{{ site_url }}/terms" data-track="d-footer-terms">Terms</a>
+    <a href="{{ site_url }}/refunds" data-track="d-footer-refunds">Refunds</a>
+    <a href="{{ site_url }}/cookies" data-track="d-footer-cookies">Cookies</a>
+    <span>&copy; {{ year }} {{ brand_name }}</span>
+  </nav>
+</footer>
 {% endblock %}

@@ -181,6 +181,12 @@ class Settings(BaseSettings):
     #   framed - the whole picture centred, over a zoomed and dimmed copy of itself
     #   fill   - cropped to fill the canvas, following faces and motion
     clip_layout: str = "framed"
+    # The frame a clip is rendered into (app/clipper/canvas.py): 9:16 for Shorts, or 1:1 / 4:5 / 16:9 for feeds.
+    # The owner's channels stay 9:16; the SaaS seam sets it per render.
+    clip_aspect: str = "9:16"
+    # The source's width / height, when the caller knows it (the SaaS seam): stock is then judged in the shape the
+    # framed picture really has. 0 keeps the old assumption (a wide source, about 16:9).
+    clip_source_ratio: float = 0.0
     # Blur on the framed backdrop, chosen by the owner over a sharp one. 0 keeps it sharp.
     clip_backdrop_blur: int = 14
     # Long-form chopper — turns long downloaded videos into multiple Shorts
@@ -226,6 +232,16 @@ class Settings(BaseSettings):
     # Finished clips skip review and go straight to the publish queue.
     clip_auto_queue: bool = False
     clip_font: str = ""
+    # The word-caption look (app/clipper/caption_styles.py): bold, minimal, karaoke, pop, boxed or twotone.
+    clip_caption_style: str = "bold"
+    # Where each clip is RENDERED (docs/saas/gha-render.md): "local" here, or "gha" on the SaaS app's GitHub Actions
+    # runners. Sources are still fetched here (YouTube blocks runner addresses), everything but the ffmpeg render
+    # (AI edit pass, stock footage, memes, recipes, titles, the Video rows) still runs here, and a hand-off that
+    # fails renders here. The runner reaches this machine only through the SaaS app's authenticated /_render API.
+    clip_render_backend: str = "local"
+    clip_render_saas_env_file: str = ""  # the SaaS app's env file (its SAAS_GHA_* settings); default <repo>/.env.saas
+    clip_render_code_ref: str = ""  # commit of this checkout runners run (pushed); default SAAS_GHA_CODE_REF
+    clip_render_wait_minutes: int = 45  # one clip's remote render, from asking to having it, before rendering here
     clip_ai_timeout_sec: int = 240
     # Where the clipper's AI calls go. "cli" (default) uses the local OpenCode CLI with the Claude CLI as the
     # fallback, on whatever accounts they are logged in to. "api" calls an HTTP API instead, for hosts with no
@@ -235,6 +251,9 @@ class Settings(BaseSettings):
     # it at one folder shared by every job (Pixabay's 24h cache rule, Giphy's quota) while each job's source
     # and transcript stay private under its own CONTENT_DIR.
     clip_shared_cache_dir: str = ""
+    # The CC0-only sound pack the seam uses by default (built by `scripts/fetch_sfx.py --cc0`, or synthesised
+    # on first use). Empty means CONTENT_DIR/sfx_cc0. The owner pipeline keeps CLIP_SFX_PACK_DIR.
+    clip_cc0_sfx_dir: str = ""
     # With the api backend: "anthropic" (Messages API) or "openai_compatible" (any /chat/completions endpoint,
     # e.g. Gemini https://generativelanguage.googleapis.com/v1beta/openai or Groq https://api.groq.com/openai/v1).
     clip_ai_api_provider: str = "anthropic"
@@ -243,14 +262,35 @@ class Settings(BaseSettings):
     clip_ai_api_key: str = ""
     # Empty means claude-haiku-5-5 for anthropic (cheapest); openai_compatible needs one named.
     clip_ai_api_model: str = ""
-    # Must accept images (stock-shot judging, frame strips). Empty means clip_ai_api_model.
+    # Must accept images (stock-shot judging, frame strips). Empty means clip_ai_api_model for anthropic (every
+    # current Claude model sees); for openai_compatible empty means "no vision", so picture checks are skipped
+    # (and B-roll with them) rather than sent to a text-only model.
     clip_ai_api_vision_model: str = ""
-    # Anthropic only: low | medium | high | xhigh | max; empty leaves the model's own default.
+    # anthropic: low | medium | high | xhigh | max. openai_compatible: low | medium | high, sent as
+    # reasoning_effort (gpt-oss on Groq). Empty leaves the model's own default.
     clip_ai_api_effort: str = ""
+    # The vision model's own reasoning_effort (openai_compatible; Groq's qwen3.8-27b also takes none | default, and
+    # "none" turns its reasoning off). Empty starts it at clip_ai_api_effort and steps down if it reasons itself out.
+    clip_ai_api_vision_effort: str = ""
+    # The reply budget per call; 0 means 16000 (anthropic) or 8192 (openai_compatible). Groq reserves it
+    # against the per-minute token limit (8K on its base tier), so a Groq setup wants ~2048.
+    clip_ai_api_max_tokens: int = 0
     # Anthropic only: server-side refusal fallback (beta), a declined request re-run on a fallback model.
     clip_ai_api_fallbacks: bool = True
     # Empty means https://api.anthropic.com for anthropic; openai_compatible needs one.
     clip_ai_api_base_url: str = ""
+    # The order of models a call tries when one is at a rate limit (a free tier's limits are per model). Comma-separated
+    # names on the endpoint above, or a JSON list whose items are a name or {"model", "base_url", "key_env", "effort"}:
+    # an entry with its own https base_url is another OpenAI-compatible provider whose key is in key_env (a *_API_KEY
+    # variable), and an entry whose key is empty is skipped. Empty: clip_ai_api_model / clip_ai_api_vision_model, then
+    # on Groq its other current models of that kind (app.clipper.ai.GROQ_TEXT_MODELS / GROQ_VISION_MODELS).
+    clip_ai_api_models: str = ""
+    clip_ai_api_vision_models: str = ""
+    # Where processes share which models are at a limit until when (SaaS workers are separate processes). Empty keeps
+    # it in this process only; the SaaS engine points it at its shared cache.
+    clip_ai_capacity_file: str = ""
+    # The owner's clip queue: a job the AI cannot serve goes back to the queue; after this long waiting it fails.
+    clip_ai_wait_max_hours: float = 6.0
     # Speech-to-text: "deepgram" (default) or "openai_compatible" (an /audio/transcriptions endpoint with word
     # timestamps, e.g. Groq's whisper-large-v3-turbo at https://api.groq.com/openai/v1).
     clip_stt_provider: str = "deepgram"
@@ -469,7 +509,7 @@ class Settings(BaseSettings):
         "max_uploads_per_day", "youtube_default_category", "growth_uploads_per_day",
         "growth_explore_days", "growth_horizon_hours", "growth_min_gap_minutes",
         "growth_min_inventory", "growth_clips_per_source", "growth_watch_minutes",
-        "growth_watch_min_seconds", "llm_timeout_sec",
+        "growth_watch_min_seconds", "llm_timeout_sec", "clip_ai_api_max_tokens",
         mode="before",
     )
     @classmethod
@@ -489,7 +529,7 @@ class Settings(BaseSettings):
         "zoom_min", "zoom_max", "speed_min", "speed_max",
         "source_crop_top_pct", "source_crop_bottom_pct", "clip_silence_gap_sec",
         "clip_speed", "clip_edit_gap_sec", "clip_music_db",
-        "growth_explore_rate", "growth_settled_explore_rate",
+        "growth_explore_rate", "growth_settled_explore_rate", "clip_ai_wait_max_hours",
         mode="before",
     )
     @classmethod

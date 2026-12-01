@@ -8,6 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SYNC_COLUMNS } from "../functions/_lib/sync.js";
 
 const EDGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WRANGLER = resolve(EDGE, "node_modules/wrangler/bin/wrangler.js");
@@ -16,6 +17,10 @@ const PORT = Number(process.env.EDGE_TEST_PORT || 8799);
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_PASSWORD = "correct-horse-battery-staple";
 const SALT = "test-salt-0123456789abcdef0123";
+const SYNC_TOKEN = "ab".repeat(32);
+// The first server runs with the Basic-auth dashboard switched on (it is off in wrangler.toml) and a sync token; the
+// second one keeps wrangler.toml's defaults, so it shows the dashboard off and the sync failing closed.
+const DASHBOARD_ON = ["--binding", "WAITLIST_ADMIN_ENABLED=true", "--binding", `WAITLIST_SYNC_TOKEN=${SYNC_TOKEN}`];
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PUBLIC = process.env.EDGE_PUBLIC || (existsSync(resolve(EDGE, "public/index.html")) ? "public" : "test/fixtures/public");
 
@@ -146,7 +151,7 @@ async function scenarios() {
   check("oversized body rejected", big.status === 413);
   const noJson = await fetch(`${BASE}/api/waitlist`, { method: "POST", headers: headers("203.0.113.4"), body: "{nope" });
   check("malformed JSON rejected", noJson.status === 400);
-  const hpRows = await admin("/admin/export.csv", basic(ADMIN_PASSWORD));
+  const hpRows = await admin("/waitlist-admin/export.csv", basic(ADMIN_PASSWORD));
   check("rejected joins stored nothing", !/bot@company|fast@company|mailinator|not-an-email|y@company/.test(hpRows.text));
 
   // ---- rate limits ---------------------------------------------------------------------------------
@@ -177,7 +182,7 @@ async function scenarios() {
   await join("100.95.0.1", { email: "burst3@company.io", ref: rCode }); // third from one IP within an hour: flagged
   after = await me(rCode);
   check("same-/24, sibling-network and flagged referrals do not count", after.data.referrals === 1, JSON.stringify(after.data));
-  const csv = await admin("/admin/export.csv", basic(ADMIN_PASSWORD));
+  const csv = await admin("/waitlist-admin/export.csv", basic(ADMIN_PASSWORD));
   const line = (email) => csv.text.split("\r\n").find((l) => l.includes(email)) || "";
   check("rejection reasons recorded", line("samenet@company.io").includes("same_network") &&
     line("sibling@company.io").includes("sibling_network") && line("burst3@company.io").includes("flagged"),
@@ -191,7 +196,7 @@ async function scenarios() {
   check("a real phone whose model contains 'bot' is accepted", cubot.status === 200 && cubot.data.ok, JSON.stringify(cubot.data));
   const crawler = await join("100.101.1.1", { email: "crawler@company.io" }, {
     "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" });
-  const uaCsv = (await admin("/admin/export.csv", basic(ADMIN_PASSWORD))).text.split("\r\n");
+  const uaCsv = (await admin("/waitlist-admin/export.csv", basic(ADMIN_PASSWORD))).text.split("\r\n");
   const crawlerRow = uaCsv.find((l) => l.includes("crawler@company.io")) || "";
   const cubotRow = uaCsv.find((l) => l.includes("cubot.owner@company.io")) || "";
   check("a self-declared crawler is accepted but flagged", crawler.status === 200 &&
@@ -226,29 +231,34 @@ async function scenarios() {
   check("/api/waitlist/me malformed code is 404", (await me("<script>")).status === 404);
 
   // ---- admin ---------------------------------------------------------------------------------------
-  const anon = await admin("/admin");
-  check("/admin without password is 401 + Basic challenge", anon.status === 401 &&
+  // The bare path never challenges: Basic credentials given on /waitlist-admin would cover the whole site.
+  const bare = await fetch(`${BASE}/waitlist-admin?q=x`, { redirect: "manual", headers: { "CF-Connecting-IP": "100.64.1.1" } });
+  check("/waitlist-admin redirects to /waitlist-admin/ before any challenge", bare.status === 308 &&
+    bare.headers.get("location") === "/waitlist-admin/?q=x" && !bare.headers.get("www-authenticate"),
+    `${bare.status} ${bare.headers.get("location")} ${bare.headers.get("www-authenticate")}`);
+  const anon = await admin("/waitlist-admin/");
+  check("/waitlist-admin without password is 401 + Basic challenge", anon.status === 401 &&
     (anon.headers.get("www-authenticate") || "").startsWith("Basic"));
-  check("/admin/export.csv without password is 401", (await admin("/admin/export.csv")).status === 401);
-  check("/admin wrong password is 401", (await admin("/admin", basic("wrong-password-123"))).status === 401);
-  const ok = await admin("/admin", basic(ADMIN_PASSWORD));
-  check("/admin works with the password", ok.status === 200 && ok.text.includes("Joins per day") &&
+  check("/waitlist-admin/export.csv without password is 401", (await admin("/waitlist-admin/export.csv")).status === 401);
+  check("/waitlist-admin wrong password is 401", (await admin("/waitlist-admin/", basic("wrong-password-123"))).status === 401);
+  const ok = await admin("/waitlist-admin/", basic(ADMIN_PASSWORD));
+  check("/waitlist-admin works with the password", ok.status === 200 && ok.text.includes("Joins per day") &&
     ok.text.includes("alice@company.io") && ok.text.includes("Top referrers"));
-  check("/admin is no-store and noindex", ok.headers.get("cache-control") === "no-store" &&
+  check("/waitlist-admin is no-store and noindex", ok.headers.get("cache-control") === "no-store" &&
     (ok.headers.get("x-robots-tag") || "").includes("noindex"));
-  check("/admin keeps its own strict CSP", (ok.headers.get("content-security-policy") || "").startsWith("default-src 'none'"));
-  const search = await admin("/admin?q=friend1", basic(ADMIN_PASSWORD));
-  check("/admin search", search.text.includes("friend1@company.io") && !search.text.includes("early0@company.io"));
+  check("/waitlist-admin keeps its own strict CSP", (ok.headers.get("content-security-policy") || "").startsWith("default-src 'none'"));
+  const search = await admin("/waitlist-admin/?q=friend1", basic(ADMIN_PASSWORD));
+  check("/waitlist-admin search", search.text.includes("friend1@company.io") && !search.text.includes("early0@company.io"));
   const xss = await join("100.97.0.1", { email: "xss@company.io", channel_url: "https://x.io/<script>alert(1)</script>" });
-  const esc = await admin("/admin?q=xss", basic(ADMIN_PASSWORD));
-  check("/admin escapes stored text", xss.status === 200 && !esc.text.includes("<script>alert(1)</script>"));
+  const esc = await admin("/waitlist-admin/?q=xss", basic(ADMIN_PASSWORD));
+  check("/waitlist-admin escapes stored text", xss.status === 200 && !esc.text.includes("<script>alert(1)</script>"));
 
   // CSV formula injection: emails and UTM values that a spreadsheet would execute.
   await join("100.98.0.1", { email: "=cmd@company.io" });
   await join("100.98.1.1", { email: "+sum@company.io" });
   await join("100.98.2.1", { email: "-neg@company.io" });
   await join("100.98.3.1", { email: "utm@company.io", page_url: `${BASE}/?utm_source=%40SUM(A1)&utm_campaign=%3DHYPERLINK(%22x%22)` });
-  const csvRes = await fetch(`${BASE}/admin/export.csv`, { headers: { ...basic(ADMIN_PASSWORD), "CF-Connecting-IP": "100.64.1.1" } });
+  const csvRes = await fetch(`${BASE}/waitlist-admin/export.csv`, { headers: { ...basic(ADMIN_PASSWORD), "CF-Connecting-IP": "100.64.1.1" } });
   const csvBytes = new Uint8Array(await csvRes.arrayBuffer());
   const csv2 = new TextDecoder().decode(csvBytes); // strips the BOM, which is checked on the raw bytes below
   const cells = csv2.split(/\r\n/).flatMap((l) => l.split(","));
@@ -259,13 +269,58 @@ async function scenarios() {
     csvBytes[2] === 0xbf && (csvRes.headers.get("content-disposition") || "").startsWith("attachment"));
 
   // Lockout: 10 wrong passwords from one IP, then even the right one is refused for 15 minutes.
-  for (let i = 0; i < 10; i++) await admin("/admin", basic(`wrong-${i}-password`), "100.99.0.1");
-  const locked = await admin("/admin", basic(ADMIN_PASSWORD), "100.99.0.1");
-  check("/admin locks out after repeated failures", locked.status === 429, String(locked.status));
-  check("lockout is per IP", (await admin("/admin", basic(ADMIN_PASSWORD), "100.99.0.2")).status === 200);
+  for (let i = 0; i < 10; i++) await admin("/waitlist-admin/", basic(`wrong-${i}-password`), "100.99.0.1");
+  const locked = await admin("/waitlist-admin/", basic(ADMIN_PASSWORD), "100.99.0.1");
+  check("/waitlist-admin locks out after repeated failures", locked.status === 429, String(locked.status));
+  check("lockout is per IP", (await admin("/waitlist-admin/", basic(ADMIN_PASSWORD), "100.99.0.2")).status === 200);
+
+  // ---- /api/waitlist/sync: the app's admin panel pulls the waitlist from here (waitlist-sync.test.mjs has the rest)
+  const sync = (q = "", extra = {}) => fetch(`${BASE}/api/waitlist/sync${q}`, { headers: { "CF-Connecting-IP": "100.64.3.1", ...extra } });
+  const noTok = await sync();
+  check("/api/waitlist/sync without the token is 401", noTok.status === 401, String(noTok.status));
+  const badTok = await sync("", { Authorization: `Bearer ${"cd".repeat(32)}` });
+  check("/api/waitlist/sync with a wrong token is 401", badTok.status === 401, String(badTok.status));
+  const feed = await sync("?after=0&limit=500", { Authorization: `Bearer ${SYNC_TOKEN}`, Origin: "https://evil.example" });
+  const fbody = await feed.json().catch(() => ({}));
+  const frows = fbody.rows || [];
+  const fx = (email) => frows.find((x) => x.email === email) || {};
+  check("/api/waitlist/sync returns the real joins in join order, flagged ones included", feed.status === 200 &&
+    frows.length > 10 && frows.every((x, i) => i === 0 || x.seq > frows[i - 1].seq) && fx("alice@company.io").seq === 1 &&
+    fx("burst3@company.io").flagged === 1 && fx("friend1@company.io").referral_status === "counted" &&
+    fx("referrer@company.io").referrals_counted === 1 && fbody.more === false, `${feed.status} ${JSON.stringify(fbody).slice(0, 300)}`);
+  // Keys, not text: a risk value such as "crawler_user_agent" is fine to send.
+  check("/api/waitlist/sync keeps hashes, user agents and places in D1, is no-store, sends no CORS",
+    frows.every((x) => Object.keys(x).sort().join() === [...SYNC_COLUMNS].sort().join()) &&
+    feed.headers.get("cache-control") === "no-store" && !feed.headers.get("access-control-allow-origin"));
+  const tail = await (await sync(`?after=${frows.length ? frows[frows.length - 2].seq : 0}`, { Authorization: `Bearer ${SYNC_TOKEN}` })).json();
+  check("/api/waitlist/sync pages by seq", tail.rows?.length === 1 && tail.rows[0].seq === frows[frows.length - 1].seq,
+    JSON.stringify(tail).slice(0, 200));
+
+  // ---- the product app's paths (functions/_lib/app.js) ------------------------------------------------
+  // The app has its own origin; this site has no way to reach it. A browser opening an app page here is sent there,
+  // a program gets a 404 naming it. (site-routing.test.mjs covers the whole table.)
+  const APP = "https://doomscroller-app.pages.dev";
+  for (const path of ["/admin", "/app", "/auth/google/start?next=%2Fapp", "/signup?invite=ABC"]) {
+    const r = await fetch(`${BASE}${path}`, { redirect: "manual", headers: { "CF-Connecting-IP": "100.64.2.1" } });
+    check(`${path} is sent to the app origin`, r.status === 302 && r.headers.get("location") === `${APP}${path}`,
+      `${r.status} ${r.headers.get("location")}`);
+  }
+  const api = await fetch(`${BASE}/api/me`, { redirect: "manual", headers: { "CF-Connecting-IP": "100.64.2.1" } });
+  const apiBody = await api.json().catch(() => ({}));
+  check("/api/me is a 404 naming the app origin", api.status === 404 && apiBody.error === "moved" &&
+    String(apiBody.message).includes(APP), `${api.status} ${JSON.stringify(apiBody)}`);
 }
 
 async function fixtureScenarios() {
+  // wrangler.toml's defaults: the Basic-auth dashboard is off, and the sync has no token.
+  for (const path of ["/waitlist-admin", "/waitlist-admin/", "/waitlist-admin/export.csv"]) {
+    const r = await fetch(`${BASE}${path}`, { redirect: "manual", headers: { ...basic(ADMIN_PASSWORD), "CF-Connecting-IP": "100.64.4.1" } });
+    const body = await r.text();
+    check(`dashboard off by default: ${path} is a 404 with no challenge, even with the password`, r.status === 404 &&
+      !r.headers.get("www-authenticate") && !body.includes("@"), `${r.status} ${r.headers.get("www-authenticate")}`);
+  }
+  const off = await fetch(`${BASE}/api/waitlist/sync`, { headers: { Authorization: `Bearer ${SYNC_TOKEN}`, "CF-Connecting-IP": "100.64.4.1" } });
+  check("sync without a WAITLIST_SYNC_TOKEN secret fails closed (503)", off.status === 503, String(off.status));
   // The fixture page has an inline <script> (like a GA / Clarity bootstrap snippet).
   const r = await fetch(`${BASE}/`, { headers: { Accept: "text/html", "If-None-Match": "\"abc\"" } });
   const html = await r.text();
@@ -296,7 +351,7 @@ async function main() {
   check("migrations apply to a fresh local D1", mig.status === 0 && mig.stdout.includes("0001_waitlist.sql"),
     mig.stderr || mig.stdout);
   console.log(`serving ${PUBLIC}`);
-  let server = startServer();
+  let server = startServer(DASHBOARD_ON);
   try {
     await waitReady(server);
     await scenarios();

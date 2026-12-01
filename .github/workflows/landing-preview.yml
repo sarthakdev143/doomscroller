@@ -1,0 +1,390 @@
+# Records landing direction D for the owner's review: desktop (1440x900) and phone (390x844) scroll-throughs of the
+# whole page, key-beat stills, the reduced-motion version, and load and frame measurements; and, on a macOS runner,
+# a real-time pass on whatever GL that machine really has (the Ubuntu runners have no GPU: SwiftShader).
+#
+# Assets and review files for this project's own website only, never customer work. Nothing here is deployed: the
+# static site is exported once (scripts/saas_export_static.py --previews --allow-placeholder), served with the
+# production CSP (scripts/landing_preview/serve.py) and recorded with Playwright driving Google Chrome
+# (scripts/landing_preview/capture.py; Chrome because the Shorts are H.264). The film's frames come either from the
+# repo (saas/web/static/media/d/, once accepted) or, while the look is still changing, from a landing-film run's
+# "film-web" artifact, so iterations do not pile up in git history: set scripts/landing_preview/preview.json's
+# film_run, or pass it when dispatching. The Shorts always come from the repo.
+#
+# Which pages: the dispatch input "page" (comma-separated), else preview.json's "pages", else /preview/d/. preview.json's
+# "landing" is the export's go-live switch (scripts/saas_export_static.py --landing): with "d", / is direction D exactly
+# as it would go live, and "/" can be recorded. Each page is recorded on desktop and phone, its artifacts named after it
+# (landing-preview-home-<kind> for /, landing-preview-d-<kind> for /preview/d/). A second export with analytics and
+# Turnstile keys (dummy ids, Turnstile's always-pass test key) gets a short real-time pass for stills of the consent
+# banner and the way in with the Turnstile widget (keys.json, stills/*-keys-*.png).
+#
+# The site's other pages (the content pages: comparisons, guides, use cases, /hi/, the docs) are screenshots, not
+# recordings: the dispatch input "shots" (comma-separated paths), else preview.json's "shots", each at 1440x900 and
+# 390x844, at the fold, as a full page, a screen at a time down the page and with a question open, plus a report of
+# console errors, failed requests, <h1> counts and sideways overflow (scripts/landing_preview/shots.py), in one
+# artifact, landing-shots. Dispatch with page "none" to take only the screenshots.
+name: landing-preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      film_run:
+        description: landing-film run id to take the frames from (blank = preview.json, then the repo's own)
+        type: string
+        default: ""
+      page:
+        description: pages to record, comma-separated, e.g. / or /preview/d/ (blank = preview.json's pages; none = no recording)
+        type: string
+        default: ""
+      shots:
+        description: other pages to screenshot, comma-separated, e.g. /hi/,/docs/api/ (blank = preview.json's shots)
+        type: string
+        default: ""
+  push:
+    paths:
+      - "saas/web/templates/redesign/d.html"
+      - "saas/web/templates/pricing.html"
+      - "saas/web/static/css/pricing-d.css"
+      - "saas/web/static/js/pricing-d.js"
+      - "saas/web/static/css/redesign-d.css"
+      - "saas/web/static/js/d/**"
+      - "saas/web/static/media/d/**"
+      - "scripts/landing_preview/**"
+      - "scripts/saas_export_static.py"
+      - "saas/web/content.py"
+      - "saas/web/templates/pages/**"
+      - "saas/web/static/css/content-d.css"
+      - ".github/workflows/landing-preview.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: landing-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      pages: ${{ steps.pages.outputs.pages }}
+      shots: ${{ steps.pages.outputs.shots }}
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      SAAS_ENV_FILE: ""
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-saas.txt
+
+      - name: Python packages
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet -r requirements-saas.txt
+
+      - name: The film's frames
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN: ${{ inputs.film_run }}
+        run: |
+          run="$INPUT_RUN"
+          if [ -z "$run" ] && [ -f scripts/landing_preview/preview.json ]; then
+            run=$(python -c "import json; print(json.load(open('scripts/landing_preview/preview.json')).get('film_run') or '')")
+          fi
+          media=saas/web/static/media/d
+          if [ -n "$run" ]; then
+            echo "frames from landing-film run $run"
+            mkdir -p "$RUNNER_TEMP/film-web"
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name film-web --dir "$RUNNER_TEMP/film-web"
+            # the film's files only: the Shorts (short-*, shorts.json) stay as committed
+            rm -f "$media"/desk-* "$media"/phone-* "$media"/film.json
+            cp "$RUNNER_TEMP"/film-web/* "$media"/
+          else
+            echo "frames from the repo"
+          fi
+          ls -la "$media" | head -40
+          du -sh "$media"
+
+      - name: Export the preview site
+        env:
+          SAAS_DEFAULT_CURRENCY: INR  # as scripts/deploy_site.ps1: /pricing shows the rupee catalog the live site does
+        run: |
+          landing=$(python -c "import json; print(json.load(open('scripts/landing_preview/preview.json')).get('landing') or 'classic')")
+          echo "home page: $landing"
+          python scripts/saas_export_static.py --previews --allow-placeholder --landing "$landing" --out "$RUNNER_TEMP/site"
+          # the same site with analytics and Turnstile keys, for the consent banner and the widget (never deployed)
+          GA4_MEASUREMENT_ID=G-PREVIEW00 CLARITY_PROJECT_ID=preview00 SAAS_TURNSTILE_SITE_KEY=1x00000000000000000000AA \
+            python scripts/saas_export_static.py --previews --allow-placeholder --landing "$landing" --out "$RUNNER_TEMP/site-keys"
+
+      - name: Pages to record
+        id: pages
+        env:
+          INPUT_PAGE: ${{ inputs.page }}
+          INPUT_SHOTS: ${{ inputs.shots }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          config = json.load(open("scripts/landing_preview/preview.json", encoding="utf-8"))
+          raw = os.environ.get("INPUT_PAGE", "").strip()
+          pages = [p for p in raw.split(",") if p.strip()] if raw else None
+          if not pages:
+              pages = config.get("pages")
+          # "/" stays "/" (the home page); anything else becomes "/a/b/"; "none" records nothing
+          if raw.lower() == "none":
+              pages = []
+          else:
+              pages = [("/" + p.strip().strip("/") + "/") if p.strip().strip("/") else "/" for p in (pages or ["/preview/d/"])]
+          pages = list(dict.fromkeys(pages))  # a page named twice is recorded once (artifact names must be unique)
+          for p in pages:
+              assert (p == "/" or p.startswith("/preview/")) and all(c.isalnum() or c in "/-" for c in p), p
+          print("pages=" + json.dumps(pages))
+          raw = os.environ.get("INPUT_SHOTS", "").strip()
+          shots = [p for p in raw.split(",") if p.strip()] if raw else (config.get("shots") or [])
+          shots = list(dict.fromkeys(("/" + p.strip().strip("/") + "/") if p.strip().strip("/") else "/" for p in shots))
+          for p in shots:
+              assert all(c.isalnum() or c in "/-" for c in p), p
+          print("shots=" + json.dumps(shots))
+          PY
+          cat "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: landing-site-keys
+          path: ${{ runner.temp }}/site-keys
+          retention-days: 3
+
+  record:
+    needs: site
+    if: needs.site.outputs.pages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [desktop, phone]
+        page: ${{ fromJSON(needs.site.outputs.pages) }}
+    env:
+      PYTHONUTF8: "1"
+      PAGE: ${{ matrix.page }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Page name
+        id: name
+        # "/" -> home, "/preview/d/" -> d (an artifact name cannot hold a slash)
+        run: echo "slug=$(python3 -c "import os; p = os.environ['PAGE'].strip('/'); print(p.split('/')[-1] if p else 'home')")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright, Google Chrome, ffmpeg
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet playwright==1.62.0
+          google-chrome --version || python -m playwright install --with-deps chrome
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site-keys
+          path: ${{ runner.temp }}/site-keys
+
+      - name: Record
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
+          sleep 1
+          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out preview-out --only ${{ matrix.kind }} --path "$PAGE"
+
+      - name: Consent banner and Turnstile
+        if: always()
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site-keys" 8081 &
+          sleep 1
+          python scripts/landing_preview/capture.py --base http://127.0.0.1:8081 --out preview-out --only ${{ matrix.kind }} --path "$PAGE" --keys
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-preview-${{ steps.name.outputs.slug }}-${{ matrix.kind }}
+          path: preview-out
+          retention-days: 14
+
+  # The checks, in minutes rather than the recording's half hour (scripts/landing_preview/capture.py --perf): a real-time
+  # scroll through the whole page with real input (wheel notches; touch scroll gestures on the phone) and the CPU
+  # throttled 4x, counting long tasks and frame intervals, plus a Chrome trace of its first seconds; does the page go
+  # with the scroll (it never moves by itself, the film's frame is a function of the scroll position, each line stays
+  # readable for a screen or more of scroll); does anything a scene draws touch the header's wordmark at twelve
+  # viewports from 360x640 to 1920x1080; is there a call to action in the first screen; when can a phone on Slow 4G
+  # (CPU 4x) first read the headline, and Chrome's LCP there; /pricing/ at 1440x900, 1024x540@125% and 390x844
+  # (stills/pricing-*.png); and the price estimator swept
+  # minute by minute. checks.json says what failed. SwiftShader here, so frame intervals are the software GL's; long
+  # tasks and the page's own JavaScript time are the page's.
+  checks:
+    needs: site
+    if: needs.site.outputs.pages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        page: ${{ fromJSON(needs.site.outputs.pages) }}
+    env:
+      PYTHONUTF8: "1"
+      PAGE: ${{ matrix.page }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Page name
+        id: name
+        run: echo "slug=$(python3 -c "import os; p = os.environ['PAGE'].strip('/'); print(p.split('/')[-1] if p else 'home')")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright, Google Chrome, Pillow (the header band's pixel check)
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet playwright==1.62.0 pillow==11.3.0
+          google-chrome --version || python -m playwright install --with-deps chrome
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+
+      - name: Checks
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
+          sleep 1
+          python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out checks-out --perf --path "$PAGE"
+          python - <<'PY'
+          import json
+          v = json.load(open("checks-out/checks.json", encoding="utf-8"))["verdict"]
+          print("checks:", "all passed" if v["ok"] else "FAILED")
+          for f in v["failed"]:
+              print("::warning::" + f)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-checks-${{ steps.name.outputs.slug }}
+          path: checks-out
+          retention-days: 14
+
+  # A real GPU, if this runner has one. GitHub's Apple-silicon runners are virtual machines; whether WebGL gets a
+  # (paravirtual) GPU there is exactly what this records, in gpu.json's webgl.renderer. It never fails the run.
+  gpu:
+    needs: site
+    if: needs.site.outputs.pages != '[]'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright and Google Chrome
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet playwright==1.62.0
+          test -d "/Applications/Google Chrome.app" || python -m playwright install chrome
+          system_profiler SPDisplaysDataType || true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+
+      - name: Measure
+        env:
+          PAGES: ${{ needs.site.outputs.pages }}
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
+          sleep 1
+          # every page gets its pass even if an earlier one fails; the step fails at the end if any did
+          status=0
+          for page in $(python -c "import json, os; print(' '.join(json.loads(os.environ['PAGES'])))"); do
+            slug=$(python -c "import sys; p = sys.argv[1].strip('/'); print(p.split('/')[-1] if p else 'home')" "$page")
+            python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out "gpu-out/$slug" --gpu --path "$page" \
+              || { echo "::warning::gpu pass on $page failed"; status=1; }
+            # the same page with the CPU throttled 4x, on this machine's GPU: long tasks and frame intervals
+            python scripts/landing_preview/capture.py --base http://127.0.0.1:8080 --out "gpu-out/$slug" --perf --gpu-checks \
+              --perf-only --path "$page" || { echo "::warning::4x CPU pass on $page failed"; status=1; }
+          done
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-gpu
+          path: gpu-out
+          retention-days: 14
+
+  # The content pages, as still screenshots (see the top of this file). Never fails the run on what it finds: the
+  # report says what needs a look.
+  shots:
+    needs: site
+    if: needs.site.outputs.shots != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright, Google Chrome, and a Devanagari font for /hi/
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet playwright==1.62.0
+          google-chrome --version || python -m playwright install --with-deps chrome
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-core > /dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: landing-site
+          path: ${{ runner.temp }}/site
+
+      - name: Screenshots
+        env:
+          SHOTS: ${{ needs.site.outputs.shots }}
+        run: |
+          python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
+          sleep 1
+          pages=$(python -c "import json, os; print(','.join(json.loads(os.environ['SHOTS'])))")
+          python scripts/landing_preview/shots.py --base http://127.0.0.1:8080 --out shots-out --pages "$pages" --slices 16
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: landing-shots
+          path: shots-out
+          retention-days: 14

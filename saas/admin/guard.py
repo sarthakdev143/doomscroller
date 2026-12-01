@@ -54,7 +54,7 @@ def ip_gate(request: Request) -> None:
 
 def admin_user(request: Request, _gate: None = Depends(ip_gate), user: Any = Depends(require_admin)) -> Any:
     if user is None or getattr(user, "role", None) != "admin":
-        raise AdminDenied(403, "forbidden", "Admins only.")
+        raise AdminDenied(403, "forbidden", "Sign in with an admin account.")
     if getattr(user, "status", "active") not in ("active", None):
         raise AdminDenied(403, "forbidden", "This admin account is not active.")
     request.state.admin = user
@@ -64,10 +64,21 @@ def admin_user(request: Request, _gate: None = Depends(ip_gate), user: Any = Dep
 # ---- errors -------------------------------------------------------------------------------------
 _DENIED_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>Admin</title><link rel="stylesheet" href="/static/css/tokens.css">
+<title>Admin</title><link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/admin-static/public.css"></head><body class="pub"><main class="pub-card">
 <p class="pub-brand">Admin</p><h1>{title}</h1><p class="pub-lead">{message}</p>
-<p><a class="pub-btn" href="/login?next=/admin">Sign in</a></p></main></body></html>"""
+{actions}</main></body></html>"""
+
+# Where a denied admin goes next. Admin access is Google sign-in (or a password, where those are on) plus 2FA on
+# the session, so the 2FA page offers both ways forward: prove the code on this session, or set 2FA up first.
+# Neither sends a signed-in admin back to /login?next=/admin, which would bounce straight back here.
+_ACTIONS = {
+    "mfa_required": ('<p><a class="pub-btn" href="/login?stepup=1&amp;next=/admin">Enter my 2FA code</a></p>'
+                     '<p><a href="/app/settings#mfa-title">No 2FA yet? Turn it on in Settings</a>, then come back.</p>'),
+}
+_DEFAULT_ACTIONS = ('<p><a class="pub-btn" href="/login?next=/admin">Sign in</a></p>'
+                    '<p><a href="/app">Back to the app</a></p>')
 
 _denied_seen: dict[str, float] = {}
 _denied_lock = threading.Lock()
@@ -104,8 +115,9 @@ def denied_response(request: Request, status: int, code: str, message: str) -> R
         return Response(status_code=303, headers={"Location": "/login?next=/admin"})
     import html
 
-    title = "Two-factor needed" if code == "mfa_required" else "Admins only"
-    return HTMLResponse(_DENIED_HTML.format(title=title, message=html.escape(message)), status_code=status)
+    title = "Two-factor needed." if code == "mfa_required" else "Admins only."
+    return HTMLResponse(_DENIED_HTML.format(title=title, message=html.escape(message),
+                                            actions=_ACTIONS.get(code, _DEFAULT_ACTIONS)), status_code=status)
 
 
 class AdminRoute(APIRoute):

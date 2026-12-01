@@ -28,8 +28,11 @@ from ..models.waitlist import InviteBatch, WaitlistEntry
 from ..security import bans as bans_mod
 from ..security import events
 from ..templating import SAAS_DIR, templates
+from ..tracking import consent
 from ..tracking import replay as replay_mod
 from ..tracking import retention
+from ..waitlist import auto_invite, edge_sync
+from ..waitlist import emails as wl_emails
 from ..waitlist import service as wl
 from . import charts, core_adapter, csvutil, guard, queries
 
@@ -39,7 +42,26 @@ PAGE = 50
 NAV = [("overview", "/admin", "Overview"), ("live", "/admin/live", "Live"), ("visitors", "/admin/visitors", "Visitors"),
        ("pages", "/admin/pages", "Pages"), ("funnel", "/admin/funnel", "Funnel"), ("sources", "/admin/sources", "Sources"),
        ("waitlist", "/admin/waitlist", "Waitlist"), ("users", "/admin/users", "Users"),
-       ("security", "/admin/security", "Security"), ("audit", "/admin/audit", "Audit log")]
+       ("security", "/admin/security", "Security"), ("render", "/admin/render", "Render"),
+       ("audit", "/admin/audit", "Audit log")]
+# The screens fed only by the first-party tracker. While it is off (the default) they leave the nav and 404.
+ANALYTICS_SCREENS = {"live", "visitors", "pages", "funnel", "sources"}
+
+
+def analytics_on() -> bool:
+    return consent.analytics_on()
+
+
+def _analytics_gate() -> None:
+    if not analytics_on():
+        raise guard.AdminDenied(404, "not_found", "Not found.")
+
+
+ANALYTICS = Depends(_analytics_gate)
+
+
+def nav_items() -> list:
+    return NAV if analytics_on() else [n for n in NAV if n[0] not in ANALYTICS_SCREENS]
 
 
 # ---- rendering helpers ---------------------------------------------------------------------------
@@ -99,7 +121,18 @@ def _qs(request: Request, **changes) -> str:
     return "?" + urlencode(params) if params else "?"
 
 
-H = SimpleNamespace(ago=_ago, num=_num, dur=_dur, money=_money, flag=_flag, sparkline=charts.sparkline)
+def _bytes(n) -> str:
+    if n is None:
+        return "—"
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,.0f} {unit}" if unit == "B" else f"{n:,.1f} {unit}"
+        n /= 1024
+    return f"{n:,.1f} GB"
+
+
+H = SimpleNamespace(ago=_ago, num=_num, dur=_dur, money=_money, flag=_flag, bytes=_bytes, sparkline=charts.sparkline)
 
 
 def _tokens_css() -> bool:
@@ -107,7 +140,8 @@ def _tokens_css() -> bool:
 
 
 def render(request: Request, name: str, ctx: dict, status: int = 200) -> HTMLResponse:
-    base = {"h": H, "nav": NAV, "admin": getattr(request.state, "admin", None), "tokens_css": _tokens_css(),
+    base = {"h": H, "nav": nav_items(), "analytics": analytics_on(), "admin": getattr(request.state, "admin", None),
+            "tokens_css": _tokens_css(),
             "qs": lambda **c: _qs(request, **c), "brand": settings.brand_name, "now": utcnow()}
     resp = templates.TemplateResponse(request, f"admin/{name}", base | ctx, status_code=status)
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -132,22 +166,42 @@ async def _body(request: Request) -> dict:
 # ---- pages ---------------------------------------------------------------------------------------
 @router.get("/admin", response_class=HTMLResponse)
 def overview(request: Request, range: str = "30d", db: Session = Depends(get_db)):
-    return render(request, "overview.html", {"active": "overview", "o": queries.overview(db, range)})
+    from ..jobs import offsite
+
+    return render(request, "overview.html", {"active": "overview", "o": queries.overview(db, range),
+                                             "backups": offsite.status(db)})
 
 
-@router.get("/admin/live", response_class=HTMLResponse)
+@router.get("/admin/backups/recovery-kit.txt")
+def backup_recovery_kit(request: Request, db: Session = Depends(get_db)):
+    """The off-site backups' key, token, site and restore command, for the owner to keep off the laptop. Audited."""
+    from ..jobs import offsite
+
+    try:
+        text = offsite.recovery_kit(db)
+    except offsite.OffsiteError as exc:
+        return _err(409, "backups_off", str(exc))
+    guard.audit(db, request, "backup_recovery_kit", target_kind="backups",
+                detail={"key_id": offsite.status(db).get("key_id")}, commit=True)
+    stamp = utcnow().strftime("%Y%m%d")
+    return Response(text, media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="doomscroller-recovery-kit-{stamp}.txt"',
+                             "Cache-Control": "no-store"})
+
+
+@router.get("/admin/live", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def live(request: Request, bots: int = 0, db: Session = Depends(get_db)):
     return render(request, "live.html", {"active": "live", "rows": queries.live_sessions(db, include_bots=bool(bots)),
                                          "bots": bots})
 
 
-@router.get("/admin/api/live")
+@router.get("/admin/api/live", dependencies=[ANALYTICS])
 def live_json(bots: int = 0, db: Session = Depends(get_db)):
     rows = queries.live_sessions(db, include_bots=bool(bots))
     return {"count": len({r["visitor"] for r in rows}), "rows": rows}
 
 
-@router.get("/admin/visitors", response_class=HTMLResponse)
+@router.get("/admin/visitors", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def visitors(request: Request, range: str = "30d", country: str = "", device: str = "", source: str = "",
              label: str = "", min_score: int = 0, consent: str = "", bots: str = "no", q: str = "",
              sort: str = "recent", page: int = Query(1, ge=1, le=500), db: Session = Depends(get_db)):
@@ -168,7 +222,7 @@ def visitors(request: Request, range: str = "30d", country: str = "", device: st
                                                    "bots": bots, "q": q, "sort": sort}})
 
 
-@router.get("/admin/visitors/{vid}", response_class=HTMLResponse)
+@router.get("/admin/visitors/{vid}", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def visitor(request: Request, vid: str, db: Session = Depends(get_db)):
     d = queries.visitor_detail(db, vid)
     if d is None:
@@ -178,7 +232,7 @@ def visitor(request: Request, vid: str, db: Session = Depends(get_db)):
     return render(request, "visitor.html", {"active": "visitors", "d": d, "notes": notes})
 
 
-@router.get("/admin/replay/{page_id}", response_class=HTMLResponse)
+@router.get("/admin/replay/{page_id}", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def replay_page(request: Request, page_id: str, db: Session = Depends(get_db)):
     from ..models.tracking import PageView
 
@@ -191,7 +245,7 @@ def replay_page(request: Request, page_id: str, db: Session = Depends(get_db)):
                                            "player_css": replay_mod.PLAYER_CSS})
 
 
-@router.get("/admin/api/replay/{page_id}")
+@router.get("/admin/api/replay/{page_id}", dependencies=[ANALYTICS])
 def replay_events(page_id: str, db: Session = Depends(get_db)):
     events_ = replay_mod.load_events(db, page_id)
     if not events_:
@@ -199,26 +253,26 @@ def replay_events(page_id: str, db: Session = Depends(get_db)):
     return Response(json.dumps(events_, separators=(",", ":")), media_type="application/json")
 
 
-@router.get("/admin/pages", response_class=HTMLResponse)
+@router.get("/admin/pages", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def pages(request: Request, range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "pages.html", {"active": "pages", "rows": queries.pages(db, since), "range": key})
 
 
-@router.get("/admin/pages/view", response_class=HTMLResponse)
+@router.get("/admin/pages/view", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def page_view(request: Request, path: str = "/", range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "page.html", {"active": "pages", "p": queries.page_detail(db, path[:512], since),
                                          "range": key})
 
 
-@router.get("/admin/funnel", response_class=HTMLResponse)
+@router.get("/admin/funnel", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def funnel(request: Request, range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "funnel.html", {"active": "funnel", "f": queries.funnel(db, since), "range": key})
 
 
-@router.get("/admin/sources", response_class=HTMLResponse)
+@router.get("/admin/sources", response_class=HTMLResponse, dependencies=[ANALYTICS])
 def sources(request: Request, range: str = "30d", db: Session = Depends(get_db)):
     key, since = queries.window(range)
     return render(request, "sources.html", {"active": "sources", "s": queries.sources(db, since), "range": key})
@@ -244,6 +298,9 @@ def _waitlist_query(q: str, status: str, flagged: str):
 @router.get("/admin/waitlist", response_class=HTMLResponse)
 def waitlist(request: Request, q: str = "", status: str = "", flagged: str = "", sort: str = "rank",
              page: int = Query(1, ge=1, le=1000), db: Session = Depends(get_db)):
+    # The website's waitlist comes in by itself (saas.waitlist.edge_sync); opening the page pulls the newest
+    # sign-ups first, at most once a minute and for a few seconds at most.
+    edge_sync.sync_on_view()
     stmt = _waitlist_query(q, status, flagged)
     total = int(db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one())
     order = (WaitlistEntry.created_at.desc(),) if sort == "recent" else (WaitlistEntry.rank_key, WaitlistEntry.seq)
@@ -253,7 +310,10 @@ def waitlist(request: Request, q: str = "", status: str = "", flagged: str = "",
     return render(request, "waitlist.html", {
         "active": "waitlist", "rows": rows, "total": total, "page": page, "pages": max(1, -(-total // PAGE)),
         "positions": positions, "counts": queries.waitlist_counts(db), "batches": batches,
-        "f": {"q": q, "status": status, "flagged": flagged, "sort": sort}})
+        "f": {"q": q, "status": status, "flagged": flagged, "sort": sort},
+        # Google-only mode sends no email: invites become links the admin copies to each person.
+        "mail_enabled": wl_emails.mail_allowed(), "invite_url": wl.invite_url, "site_sync": edge_sync.status(db),
+        "auto": auto_invite.overview(db)})
 
 
 @router.get("/admin/waitlist/export.csv")
@@ -413,7 +473,42 @@ async def waitlist_invite_batch(request: Request, db: Session = Depends(get_db))
                             note=str(data.get("note") or "")[:500], include_flagged=include_flagged)
     guard.audit(db, request, "waitlist_invite_batch", target_kind="invite_batch", target_id=batch.id,
                 detail={"requested": count, "invited": batch.invited, "include_flagged": include_flagged}, commit=True)
-    return {"ok": True, "batch": batch.id, "invited": batch.invited}
+    out = {"ok": True, "batch": batch.id, "invited": batch.invited}
+    if not wl_emails.mail_allowed():
+        links = [{"email": e.email, "invite_url": wl.invite_url(e)}
+                 for e in db.execute(select(WaitlistEntry).where(WaitlistEntry.invite_batch_id == batch.id)
+                                     .order_by(WaitlistEntry.rank_key, WaitlistEntry.seq)).scalars()]
+        out.update(links=links, message=f"Created {batch.invited} invite links. Nothing was emailed: copy each "
+                                        "person's link from the list (status: invited) and send it to them.")
+    return out
+
+
+@router.post("/admin/api/waitlist/auto-invite")
+async def waitlist_auto_invite_settings(request: Request, db: Session = Depends(get_db)):
+    data = await _body(request)
+    before = auto_invite.config(db)
+    try:
+        cfg = auto_invite.save_config(db, {k: data[k] for k in ("mode", *auto_invite.LIMITS) if k in data},
+                                      getattr(request.state.admin, "id", None))
+    except ValueError as exc:
+        return _err(400, "invalid_setting", str(exc))
+    guard.audit(db, request, "waitlist_auto_invite_settings", target_kind="auto_invite", target_id="auto",
+                detail={"from": before.__dict__, "to": cfg.__dict__}, commit=True)
+    return {"ok": True, "config": cfg.__dict__, "message": f"Auto-invite saved: {cfg.mode.replace('_', ' ')}."}
+
+
+@router.post("/admin/api/waitlist/auto-invite/run")
+def waitlist_auto_invite_run(request: Request, db: Session = Depends(get_db)):
+    out = auto_invite.run_once()
+    guard.audit(db, request, "waitlist_auto_invite_run", target_kind="auto_invite", target_id="auto",
+                detail={k: out.get(k) for k in ("mode", "decision", "reason", "count", "skipped", "error")}, commit=True)
+    if out.get("skipped") == "off":
+        return {"ok": True, **out, "message": "Auto-invite is off: nothing ran."}
+    if out.get("error") or out.get("skipped"):
+        return _err(409, "not_run", out.get("error") or f"Not run: {out['skipped']}.")
+    verb = {"invited": "Invited", "would_invite": "Dry run: would invite"}.get(out["decision"])
+    msg = f"{verb} {out['count']}." if verb else f"Held: {out['reason']}." if out["decision"] == "held" else "Nobody waiting."
+    return {"ok": True, **out, "message": msg}
 
 
 @router.post("/admin/api/waitlist/{entry_id}/{action}")
@@ -427,8 +522,13 @@ def waitlist_action(entry_id: str, action: str, request: Request, db: Session = 
             return _err(409, "bad_state", f"Cannot invite an entry that is {e.status}.")
         wl.invite(db, e)
         db.commit()
+        if not wl_emails.mail_allowed():
+            result.update(invite_url=wl.invite_url(e),
+                          message=f"Invite link created for {e.email}. Nothing was emailed: copy it from the row.")
     elif action == "resend":
         result["sent"] = wl.resend(db, e)
+        if result["sent"] == "link":
+            result.update(invite_url=wl.invite_url(e), message="Nothing is emailed here: copy the link from the row.")
     elif action in ("flag", "unflag"):
         e.flagged = action == "flag"
         db.commit()

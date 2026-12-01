@@ -13,7 +13,20 @@ $env:SAAS_PUBLIC_URL = "https://doomscroller-studio.pages.dev"
 $env:SAAS_SUPPORT_EMAIL = "doomscroller.ops@proton.me"
 $env:SAAS_OPERATOR_NAME = "Sarthak Parulekar"
 $env:SAAS_OPERATOR_COUNTRY = "India"
-$env:SAAS_LEGAL_EFFECTIVE_DATE = "27 November 2026"
+$env:SAAS_LEGAL_EFFECTIVE_DATE = "1 December 2026"  # the drafted protective clauses (docs/saas/legal-review.md), owner 2026-12-01
+# The home page is direction E (a product page in D's dark look), approved by the owner on 2026-12-01. "d" brings back
+# the MrBeast film page; "classic" brings back landing.html.
+$env:SAAS_LANDING = "e"
+# Prices are published in rupees (India first); /pricing and the home page read the same catalog.
+$env:SAAS_DEFAULT_CURRENCY = "INR"
+# Files go up in parts (saas/jobs/chunked.py), so Cloudflare's 100 MB request limit caps no file: the page quotes each
+# plan's own cap under SAAS_MAX_UPLOAD_GB, the app's default 5 GB (docs/saas/go-live.md step 3).
+$env:SAAS_MAX_UPLOAD_GB = "5"
+# The app has its own origin, set in one place (edge-app\app-origin.json; docs/saas/go-live.md). The landing page's
+# API and MCP examples name it, and the export points every link into the app (sign in, start, Google) at it.
+$appProject = ([IO.File]::ReadAllText("$root\edge-app\app-origin.json") | ConvertFrom-Json).pages_project
+$env:SAAS_APP_URL = "https://$appProject.pages.dev"
+$env:SAAS_API_BASE_URL = "$env:SAAS_APP_URL/api/v1"
 # Fill these in when you have them (empty = that script is left out of the pages).
 $env:GA4_MEASUREMENT_ID = "G-DGES64SC1M"       # Google Analytics 4 (direct; GTM container GTM-W4Q688DF not used)
 $env:CLARITY_PROJECT_ID = "zk56f31gue"         # Microsoft Clarity

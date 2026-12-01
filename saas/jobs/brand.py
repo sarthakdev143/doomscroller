@@ -50,10 +50,23 @@ MEME_MAX_PIXELS = 4096
 MEME_IMAGE_OUT_PX = 720
 MEME_GIF_OUT_PX = 480
 MEME_MAX_FRAMES = 300
+MEME_GIF_PIXEL_BUDGET = 150_000_000  # canvas pixels x frames decoded (480x480 x 300 frames is 69M)
 MAX_MEMES = 50
 _PIL_PIXEL_LIMIT = 40_000_000
 
 router = APIRouter(route_class=ApiRoute)
+
+
+def meme_key(path: Path) -> str:
+    """The id the clip engine gives this file as a custom meme (app.clipper.memes.custom_candidates:
+    "custom-" + the first 20 hex chars of the SHA-1 of its bytes). Editor specs reference memes by it."""
+    import hashlib
+
+    digest = hashlib.sha1()  # noqa: S324 - an identity, not a security hash; must match the engine
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return f"custom-{digest.hexdigest()[:20]}"
 
 
 def brand_dir(user_id: str) -> Path:
@@ -140,6 +153,10 @@ def process_image_meme(data: bytes, kind: str) -> tuple[bytes, str, int, int, fl
         for i, frame in enumerate(ImageSequence.Iterator(im)):
             if i >= MEME_MAX_FRAMES:
                 raise ApiError(415, "meme_too_long", f"Animated memes can be up to {int(MEME_MAX_SECONDS)} seconds.")
+            # Every frame is decoded at the full canvas: a 15 MB GIF of 300 near-empty 4096x4096 frames would
+            # otherwise hold a server thread for a minute of CPU.
+            if (i + 1) * im.width * im.height > MEME_GIF_PIXEL_BUDGET:
+                raise ApiError(415, "image_too_large", "That animation is too large. Make it smaller or shorter.")
             f = frame.convert("RGBA")
             f.thumbnail((MEME_GIF_OUT_PX, MEME_GIF_OUT_PX))
             frames.append(f)
@@ -280,7 +297,8 @@ def logo_file(user: User = Depends(require_user), db: Session = Depends(get_db))
     p = storage.resolve(logo.path) if logo else None
     if p is None or not p.is_file():
         raise ApiError(404, "not_found", "No logo uploaded.")
-    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+    # One URL for whichever logo is current, so the browser revalidates (ETag) rather than show a replaced one.
+    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "private, no-cache"})
 
 
 @router.post("/api/brand/memes", status_code=201)
@@ -312,7 +330,8 @@ async def upload_meme(request: Request, user: User = Depends(require_verified_us
     finally:
         tmp.unlink(missing_ok=True)
     asset = BrandAsset(user_id=user.id, kind="meme", path=storage.relative(final), media_type=media_type,
-                       original_name=name, size_bytes=stored, width=w, height=h, duration_s=dur)
+                       original_name=name, size_bytes=stored, width=w, height=h, duration_s=dur,
+                       meme_key=meme_key(final))
     db.add(asset)
     db.commit()
     return public(asset)

@@ -1,0 +1,56 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, costs, links with context %}
+{% set o = ours %}
+{% set content_title = "Podcast to Shorts: clip podcast episodes with AI" %}
+{% set content_description = "Turn a podcast episode into YouTube Shorts and Reels: the best moments, cut on whole sentences, captioned and framed on whoever is talking." %}
+{% set content_kicker = "Use case" %}
+{% set content_track = "use-podcasts" %}
+{% set content_still = 2 %}
+{% set faq_items = [
+  ("How do I turn a podcast into Shorts?",
+   "Send " ~ brand_name ~ " the episode's link, or upload the video file. It reads the whole conversation, picks the moments worth posting and cuts each one on whole sentences, with captions, framing on whoever is talking and the words to post it with."),
+  ("How many Shorts can one episode give?",
+   "As many as it holds. Ask for a number, or for as many as possible, and every moment strong enough to post is cut, each on its own whole sentences."),
+  ("Can I ask for the parts about one topic?",
+   "Yes. Say what the Shorts should be about, such as “the part about pricing”, and only the moments that match are cut."),
+  ("Will it cut someone off mid-sentence?",
+   "No. The AI picks moments by sentence number, so every Short starts and ends on a whole sentence."),
+  ("Does it take out the ums and long pauses?",
+   "Yes, in English. Stutters, filler and long pauses come out, and it errs on the side of keeping what someone said."),
+  ("What if two people are on camera?",
+   "The picture zooms on the face that is moving and changes only on the edit's beats or a cut in the footage, so a switch reads as an edit. It never splits the frame between two people."),
+  ("How long an episode can it take?",
+   "Up to " ~ o.free_source ~ " minutes on the free tier, and on a plan up to " ~ o.longest_text ~ "."),
+  ("Which podcast links work?",
+   "Links from " ~ o.sources_text ~ ", or a video file up to " ~ o.upload ~ "."),
+] %}
+
+{% block h1 %}Turn a podcast into Shorts.{% endblock %}
+{% block answer %}{{ brand_name }} turns a podcast episode into vertical Shorts. Send the YouTube link or the video file: it reads the whole conversation, picks the moments worth posting, cuts each one on whole sentences, takes out the filler and long pauses, captions it and keeps whoever is talking in frame. An hour-long episode costs {{ o.examples[2].amount }}, at {{ o.per_minute }} a minute.{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("The whole episode is read", "The speech is transcribed, and the AI reads it as numbered sentences, looking for the stretches that stand on their own: a claim, a story, a punchline."),
+  ("Each moment is cut on the sentence", "It answers with sentence numbers, so a Short never starts or stops mid-thought. Then a second pass drops the weak lines inside it."),
+  ("The talk is tightened", "Stutters, filler and long pauses come out (English). Captions follow the voice word by word, and the voice is levelled before any sound goes on top."),
+  ("The frame follows the talker", "A wide studio shot stays whole, centred over a dimmed copy of itself, and zooms to the face that moves, changing on the edit's beats."),
+], "What happens to an episode.", "How it works") }}
+
+{{ shorts(content_media, "Real Shorts, cut from a long video.") }}
+
+{{ facts([
+  ("Interview, two or more people", "Zooms on whoever is talking; never splits the screen"),
+  ("Solo show, one camera", "Framed on the speaker; the framing changes on the lines that land"),
+  ("Episode with its own captions", "Spotted, so the Short keeps its hook but never shows the words twice"),
+  ("Hindi episode", o.hindi.row),
+], "Every kind of episode.", "Formats", "ct-formats-title", "podcast-formats") }}
+
+{{ costs(title="What an episode costs.", noun="episode") }}
+
+{{ links([
+  ("/long-video-to-shorts/", "Long video to Shorts", "The whole process", "pod-to-guide"),
+  ("/use-cases/education/", "Lectures and courses", "One idea per Short", "pod-to-education"),
+  ("/alternatives/opus-clip/", "Opus Clip alternative", "Side by side", "pod-to-opus"),
+  ("/docs/api/", "The API", "Clip every new episode by itself", "pod-to-api"),
+], "Keep reading.", "More", "ct-pod-more-title", "pod-more") }}
+{% endblock %}

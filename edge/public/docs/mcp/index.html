@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP server: make Shorts from Claude, Cursor and VS Code | doomscroller</title>
+  <meta name="description" content="Connect Claude, Cursor, VS Code or another AI assistant to a remote MCP server that estimates, cuts and returns Shorts from a video link. On every paid plan.">
+  <link rel="canonical" href="https://doomscroller-studio.pages.dev/docs/mcp/">
+  
+  <meta name="theme-color" content="#07070a">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="doomscroller">
+  <meta property="og:title" content="MCP server: make Shorts from Claude, Cursor and VS Code | doomscroller">
+  <meta property="og:description" content="Connect Claude, Cursor, VS Code or another AI assistant to a remote MCP server that estimates, cuts and returns Shorts from a video link. On every paid plan.">
+  <meta property="og:url" content="https://doomscroller-studio.pages.dev/docs/mcp/">
+  <meta property="og:image" content="https://doomscroller-studio.pages.dev/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="doomscroller: Shorts that end where the sentence ends.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="MCP server: make Shorts from Claude, Cursor and VS Code | doomscroller">
+  <meta name="twitter:description" content="Connect Claude, Cursor, VS Code or another AI assistant to a remote MCP server that estimates, cuts and returns Shorts from a video link. On every paid plan.">
+  <meta name="twitter:image" content="https://doomscroller-studio.pages.dev/og.png">
+
+  
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/static/icons/favicon-32.png?v=918360c72e" type="image/png" sizes="32x32">
+  <link rel="icon" href="/static/icons/favicon-16.png?v=b18efb07d6" type="image/png" sizes="16x16">
+  <link rel="icon" href="/static/icons/icon.svg?v=9f07110192" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=a55e24d616">
+  <link rel="manifest" href="/site.webmanifest">
+
+  
+  
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+
+  
+  
+  <link rel="stylesheet" href="/static/css/tokens.css?v=05b3e06252">
+  <link rel="stylesheet" href="/static/css/base.css?v=5e842148be">
+  <link rel="stylesheet" href="/static/css/components.css?v=1f88fd091f">
+  
+  <link rel="stylesheet" href="/static/css/content-d.css?v=d59c053fdb">
+  
+
+  
+  
+  <meta name="ds:ga4" content="G-DGES64SC1M">
+  <meta name="ds:clarity" content="zk56f31gue">
+  <script type="module" src="/static/js/consent.js?v=6619266c2c"></script>
+  
+  <script type="module" src="/static/js/site.js?v=226f1320bb"></script>
+  
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://doomscroller-studio.pages.dev/#organization","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","logo":{"@type":"ImageObject","url":"https://doomscroller-studio.pages.dev/static/icons/icon-512.png","width":512,"height":512},"email":"doomscroller.ops@proton.me"},{"@type":"WebSite","@id":"https://doomscroller-studio.pages.dev/#website","url":"https://doomscroller-studio.pages.dev/","name":"doomscroller","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"inLanguage":"en"},{"@type":"WebPage","@id":"https://doomscroller-studio.pages.dev/docs/mcp/#webpage","url":"https://doomscroller-studio.pages.dev/docs/mcp/","name":"MCP server: make Shorts from Claude, Cursor and VS Code | doomscroller","description":"Connect Claude, Cursor, VS Code or another AI assistant to a remote MCP server that estimates, cuts and returns Shorts from a video link. On every paid plan.","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"inLanguage":"en","about":{"@id":"https://doomscroller-studio.pages.dev/#software"},"breadcrumb":{"@id":"https://doomscroller-studio.pages.dev/docs/mcp/#breadcrumb"}},{"@type":"SoftwareApplication","@id":"https://doomscroller-studio.pages.dev/#software","name":"doomscroller","url":"https://doomscroller-studio.pages.dev/","description":"Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.","applicationCategory":"MultimediaApplication","operatingSystem":"Web","publisher":{"@id":"https://doomscroller-studio.pages.dev/#organization"},"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"INR","description":"Your first 10 Shorts or 10 minutes of video."}]},{"@type":"BreadcrumbList","@id":"https://doomscroller-studio.pages.dev/docs/mcp/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"doomscroller","item":"https://doomscroller-studio.pages.dev/"},{"@type":"ListItem","position":2,"name":"MCP server: make Shorts from Claude, Cursor and VS Code","item":"https://doomscroller-studio.pages.dev/docs/mcp/"}]},{"@type":"FAQPage","@id":"https://doomscroller-studio.pages.dev/docs/mcp/#faq","url":"https://doomscroller-studio.pages.dev/docs/mcp/","isPartOf":{"@id":"https://doomscroller-studio.pages.dev/#website"},"mainEntity":[{"@type":"Question","name":"Which AI assistants work with it?","acceptedAnswer":{"@type":"Answer","text":"Any that speaks MCP over streamable HTTP and can send a header: Claude Code, Claude Desktop, Cursor and VS Code among them. ChatGPT's connectors sign in with OAuth rather than a key, so connect it through a bridge that adds the header, or use the REST API from a GPT Action."}},{"@type":"Question","name":"Which plans include it?","acceptedAnswer":{"@type":"Answer","text":"Every paid plan: Creator, Pro, Studio. The key is the same one the REST API uses."}},{"@type":"Question","name":"What does it cost to use?","acceptedAnswer":{"@type":"Answer","text":"The same credits as the app. estimate_video is free and says what a job will cost before it starts; ask your assistant to confirm that with you first."}},{"@type":"Question","name":"How long does a job take?","acceptedAnswer":{"@type":"Answer","text":"About 20 to 30 minutes for a typical video and three Shorts, longer with more Shorts or a queue ahead. The assistant checks get_job every 30 to 60 seconds."}},{"@type":"Question","name":"Does the assistant post the Shorts for me?","acceptedAnswer":{"@type":"Answer","text":"It hands you the download links and each Short's words for YouTube Shorts, Reels and TikTok, with suggested times; you post them."}}]}]}</script>
+</head>
+<body class="page-d page-content">
+  <a class="skip-link" href="#main" data-track="skip-to-content">Skip to content</a>
+  
+<header class="ct-head">
+  <div class="ct-frame ct-head__in">
+    <a class="ct-brand" href="/" data-track="content-home" aria-label="doomscroller home"><svg viewBox="4 6 92 88" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.4 77.44 L54.5 61.66 L54.5 34.88 L4.44 54.1ZM62.5 58.59 L95.56 45.9 L86.6 22.56 L62.5 31.81Z"/><path fill="#e8352c" d="M56 6 L61 6 L61 94 L56 94Z"/></svg><span>doomscroller</span></a>
+    <a class="ct-cta" href="/#join" data-track="content-head-cta">Join the waitlist</a>
+  </div>
+</header>
+
+  <main id="main" tabindex="-1">
+    
+<article class="ct" data-track-section="docs-mcp" aria-labelledby="ct-title">
+  <header class="ct-hero">
+    <div class="ct-frame ct-hero__in">
+      <p class="ct-kicker">Developers</p>
+      <h1 class="ct-title" id="ct-title">The doomscroller MCP server.</h1>
+      <p class="ct-answer">doomscroller runs a remote MCP server at https://doomscroller-app.pages.dev/mcp, so Claude, Cursor, VS Code and other AI assistants can check what a video will cost, cut it into Shorts and hand back the download links. It speaks the streamable HTTP transport, signs in with the same API key as the REST API, and comes with every paid plan.</p>
+      <p class="ct-hero__go">
+        <a class="ct-pill ct-pill--solid" href="/#join" data-track="content-hero-cta">Join the waitlist</a>
+        <a class="ct-pill" href="/docs/api/" data-track="mcp-to-api">REST API</a>
+      </p>
+    </div>
+  </header>
+  
+<section class="ct-sec" data-track-section="mcp-setup" aria-labelledby="ct-mcp-setup-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Set up</p>
+<h2 class="ct-h2" id="ct-mcp-setup-title">Connected in three steps.</h2>
+    <ol class="ct-steps" role="list">
+      <li class="ct-step"><span class="ct-step__n" aria-hidden="true">01</span>
+        <div><h3 class="ct-step__head">Get a key</h3><p>In Settings, Developers, on any paid plan. Copy the dsk_live_ value: it is shown once.</p></div></li>
+      <li class="ct-step"><span class="ct-step__n" aria-hidden="true">02</span>
+        <div><h3 class="ct-step__head">Add the server</h3><p>Point your assistant at https://doomscroller-app.pages.dev/mcp with the header Authorization: Bearer and your key. The snippets below do it.</p></div></li>
+      <li class="ct-step"><span class="ct-step__n" aria-hidden="true">03</span>
+        <div><h3 class="ct-step__head">Ask</h3><p>“Check what it costs to clip this video, then make three Shorts and give me the links when they are done.”</p></div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="mcp-tools" aria-labelledby="ct-mcp-tools-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Tools</p>
+<h2 class="ct-h2" id="ct-mcp-tools-title">What the assistant can do.</h2>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--api ct-table--stack">
+        <thead><tr><th scope="col">Tool</th><th scope="col">Does</th><th scope="col">Scope</th></tr></thead>
+        <tbody><tr><th scope="row"><code>get_balance()</code></th><td data-label="Does">Credits left (1 credit is 1 minute of video) and your plan</td><td data-label="Scope"><code>billing:read</code></td></tr><tr><th scope="row"><code>estimate_video(url, clips, max_clip_seconds)</code></th><td data-label="Does">Title, length, the cost range and how many Shorts your balance covers, or why it cannot be clipped; free</td><td data-label="Scope"><code>jobs:read</code></td></tr><tr><th scope="row"><code>create_clips(url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, max_clip_seconds, prompt, aspect)</code></th><td data-label="Does">Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what matches; aspect adds 1:1, 4:5 or 16:9 frames</td><td data-label="Scope"><code>jobs:write</code></td></tr><tr><th scope="row"><code>get_job(job_id)</code></th><td data-label="Does">Status, progress, credits charged, and the clips with download links when done</td><td data-label="Scope"><code>jobs:read</code></td></tr><tr><th scope="row"><code>list_jobs(status, limit)</code></th><td data-label="Does">Recent jobs</td><td data-label="Scope"><code>jobs:read</code></td></tr><tr><th scope="row"><code>list_clips(job_id, limit)</code></th><td data-label="Does">Finished clips with their titles, descriptions, hashtags and links</td><td data-label="Scope"><code>clips:read</code></td></tr><tr><th scope="row"><code>get_clip_links(clip_id)</code></th><td data-label="Does">Fresh signed links to the video, the download and the thumbnail</td><td data-label="Scope"><code>clips:read</code></td></tr><tr><th scope="row"><code>get_publish_package(clip_id, timezone)</code></th><td data-label="Does">The words for YouTube Shorts, Reels and TikTok, suggested times and a zip link</td><td data-label="Scope"><code>clips:read</code></td></tr><tr><th scope="row"><code>cancel_job(job_id)</code></th><td data-label="Does">Cancels a queued or running job; its credits come back in full</td><td data-label="Scope"><code>jobs:write</code></td></tr></tbody>
+      </table>
+    </div>
+    <p class="ct-note">Every call counts toward the key's 60 requests a minute, shared with the REST API. Errors come back as tool errors with a JSON body naming them.</p>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="mcp-clients" aria-labelledby="ct-mcp-clients-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Clients</p>
+<h2 class="ct-h2" id="ct-mcp-clients-title">Add it to your assistant.</h2>
+    <div class="ct-clients">
+      <div class="ct-client">
+        <h3 class="ct-h3">Claude Code</h3>
+        <figure class="ct-code"><figcaption class="ct-code__label">Terminal</figcaption><pre><code>claude mcp add --transport http doomscroller https://doomscroller-app.pages.dev/mcp \
+  --header &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34;</code></pre></figure>
+        <p class="ct-p">Check it with <code>claude mcp list</code>, or <code>/mcp</code> inside a session.</p>
+      </div>
+      <div class="ct-client">
+        <h3 class="ct-h3">Claude Desktop</h3>
+        <p class="ct-p">Settings, Connectors, Add custom connector, with the URL https://doomscroller-app.pages.dev/mcp. If your build cannot send a header to a custom connector, use the <code>mcp-remote</code> bridge (needs Node.js):</p>
+        <figure class="ct-code"><figcaption class="ct-code__label">claude_desktop_config.json</figcaption><pre><code>{
+  &#34;mcpServers&#34;: {
+    &#34;doomscroller&#34;: {
+      &#34;command&#34;: &#34;npx&#34;,
+      &#34;args&#34;: [&#34;-y&#34;, &#34;mcp-remote&#34;, &#34;https://doomscroller-app.pages.dev/mcp&#34;,
+               &#34;--header&#34;, &#34;Authorization:Bearer ${API_KEY}&#34;],
+      &#34;env&#34;: { &#34;API_KEY&#34;: &#34;dsk_live_YOUR_KEY&#34; }
+    }
+  }
+}</code></pre></figure>
+      </div>
+      <div class="ct-client">
+        <h3 class="ct-h3">Cursor</h3>
+        <figure class="ct-code"><figcaption class="ct-code__label">~/.cursor/mcp.json</figcaption><pre><code>{
+  &#34;mcpServers&#34;: {
+    &#34;doomscroller&#34;: {
+      &#34;url&#34;: &#34;https://doomscroller-app.pages.dev/mcp&#34;,
+      &#34;headers&#34;: { &#34;Authorization&#34;: &#34;Bearer dsk_live_YOUR_KEY&#34; }
+    }
+  }
+}</code></pre></figure>
+      </div>
+      <div class="ct-client">
+        <h3 class="ct-h3">VS Code</h3>
+        <figure class="ct-code"><figcaption class="ct-code__label">.vscode/mcp.json</figcaption><pre><code>{
+  &#34;inputs&#34;: [
+    { &#34;type&#34;: &#34;promptString&#34;, &#34;id&#34;: &#34;api-key&#34;,
+      &#34;description&#34;: &#34;API key&#34;, &#34;password&#34;: true }
+  ],
+  &#34;servers&#34;: {
+    &#34;doomscroller&#34;: {
+      &#34;type&#34;: &#34;http&#34;,
+      &#34;url&#34;: &#34;https://doomscroller-app.pages.dev/mcp&#34;,
+      &#34;headers&#34;: { &#34;Authorization&#34;: &#34;Bearer ${input:api-key}&#34; }
+    }
+  }
+}</code></pre></figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="mcp-test" aria-labelledby="ct-mcp-test-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Testing</p>
+<h2 class="ct-h2" id="ct-mcp-test-title">Try it by hand.</h2>
+    <figure class="ct-code"><figcaption class="ct-code__label">Terminal</figcaption><pre><code>curl -s https://doomscroller-app.pages.dev/mcp \
+  -H &#34;Authorization: Bearer dsk_live_YOUR_KEY&#34; \
+  -H &#34;Content-Type: application/json&#34; \
+  -H &#34;Accept: application/json, text/event-stream&#34; \
+  -H &#34;mcp-protocol-version: 2025-06-18&#34; \
+  -d &#39;{&#34;jsonrpc&#34;:&#34;2.0&#34;,&#34;id&#34;:1,&#34;method&#34;:&#34;tools/call&#34;,&#34;params&#34;:{&#34;name&#34;:&#34;get_balance&#34;,&#34;arguments&#34;:{}}}&#39;</code></pre></figure>
+    <p class="ct-p">Or open the MCP Inspector with <code>npx @modelcontextprotocol/inspector</code>, choose Streamable HTTP, and give it the URL and the header.</p>
+  </div>
+</section>
+
+<section class="ct-sec ct-more" data-track-section="mcp-more" aria-labelledby="ct-mcp-more-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">More</p>
+<h2 class="ct-h2" id="ct-mcp-more-title">Keep reading.</h2>
+    <ul class="ct-more__list" role="list">
+      <li><a class="ct-more__link" href="/docs/api/" data-track="mcp-more-api"><span class="ct-more__name">The REST API</span> <span class="ct-more__sub">The same jobs over HTTP</span></a></li>
+      <li><a class="ct-more__link" href="/long-video-to-shorts/" data-track="mcp-more-guide"><span class="ct-more__name">Long video to Shorts</span> <span class="ct-more__sub">What a job does</span></a></li>
+      <li><a class="ct-more__link" href="/pricing/" data-track="mcp-more-pricing"><span class="ct-more__name">Pricing</span> <span class="ct-more__sub">Packs and plans</span></a></li>
+    </ul>
+  </div>
+</section>
+
+  <section class="ct-sec ct-faq" id="faq" data-track-section="faq" aria-labelledby="ct-faq-title">
+  <div class="ct-frame ct-sec__in">
+    <p class="ct-label">Questions</p>
+<h2 class="ct-h2" id="ct-faq-title">Questions, answered.</h2>
+    <div class="ct-faq__list">
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-1"><span class="ct-faq__dot" aria-hidden="true"></span><span>Which AI assistants work with it?</span></summary>
+        <div class="ct-faq__a"><p>Any that speaks MCP over streamable HTTP and can send a header: Claude Code, Claude Desktop, Cursor and VS Code among them. ChatGPT&#39;s connectors sign in with OAuth rather than a key, so connect it through a bridge that adds the header, or use the REST API from a GPT Action.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-2"><span class="ct-faq__dot" aria-hidden="true"></span><span>Which plans include it?</span></summary>
+        <div class="ct-faq__a"><p>Every paid plan: Creator, Pro, Studio. The key is the same one the REST API uses.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-3"><span class="ct-faq__dot" aria-hidden="true"></span><span>What does it cost to use?</span></summary>
+        <div class="ct-faq__a"><p>The same credits as the app. estimate_video is free and says what a job will cost before it starts; ask your assistant to confirm that with you first.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-4"><span class="ct-faq__dot" aria-hidden="true"></span><span>How long does a job take?</span></summary>
+        <div class="ct-faq__a"><p>About 20 to 30 minutes for a typical video and three Shorts, longer with more Shorts or a queue ahead. The assistant checks get_job every 30 to 60 seconds.</p></div>
+      </details>
+      <details class="ct-faq__item" name="ct-faq">
+        <summary class="ct-faq__q" data-track="faq-5"><span class="ct-faq__dot" aria-hidden="true"></span><span>Does the assistant post the Shorts for me?</span></summary>
+        <div class="ct-faq__a"><p>It hands you the download links and each Short&#39;s words for YouTube Shorts, Reels and TikTok, with suggested times; you post them.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+  
+  <section class="ct-sec ct-join" data-track-section="content-join" aria-labelledby="ct-join-title">
+  <div class="ct-frame ct-join__in">
+    <h2 class="ct-join__line" id="ct-join-title">Long video in. Shorts out.</h2>
+    <p class="ct-join__free">Your first 10 Shorts or 10 minutes of video are free.</p>
+    <a class="ct-pill ct-pill--solid" href="/#join" data-track="content-join-cta">Join the waitlist</a>
+  </div>
+</section>
+</article>
+
+  </main>
+  
+<footer class="ct-foot">
+  <div class="ct-frame">
+    <nav class="site-links" aria-label="Guides, comparisons and docs">
+  <div class="site-links__group">
+    <p class="site-links__title">Compare</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/alternatives/opus-clip/" data-track="site-alternatives-opus-clip">Opus Clip alternative</a></li>
+      <li><a href="/alternatives/vizard/" data-track="site-alternatives-vizard">Vizard alternative</a></li>
+      <li><a href="/alternatives/klap/" data-track="site-alternatives-klap">Klap alternative</a></li>
+      <li><a href="/alternatives/submagic/" data-track="site-alternatives-submagic">Submagic alternative</a></li>
+      <li><a href="/alternatives/quso/" data-track="site-alternatives-quso">Quso alternative</a></li>
+      <li><a href="/alternatives/2short/" data-track="site-alternatives-2short">2short.ai alternative</a></li>
+      <li><a href="/alternatives/capcut/" data-track="site-alternatives-capcut">CapCut alternative</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Guides</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/long-video-to-shorts/" data-track="site-long-video-to-shorts">Long video to Shorts</a></li>
+      <li><a href="/youtube-shorts-maker/" data-track="site-youtube-shorts-maker">YouTube Shorts maker</a></li>
+      <li><a href="/hi/" data-track="site-hi" lang="hi" hreflang="hi">हिंदी में</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Use cases</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/use-cases/podcasts/" data-track="site-use-cases-podcasts">Podcasts</a></li>
+      <li><a href="/use-cases/gaming/" data-track="site-use-cases-gaming">Gaming</a></li>
+      <li><a href="/use-cases/education/" data-track="site-use-cases-education">Education</a></li>
+      <li><a href="/use-cases/hindi-creators/" data-track="site-use-cases-hindi-creators">Hindi creators</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Developers</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/docs/api/" data-track="site-docs-api">API</a></li>
+      <li><a href="/docs/mcp/" data-track="site-docs-mcp">MCP server</a></li>
+    </ul>
+  </div>
+</nav>
+    
+<div class="seo-summary">
+  <h2 class="seo-summary__title">What doomscroller does</h2>
+  <p class="seo-summary__text"><span class="seo-summary__s">doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English.</span>
+    <span class="seo-summary__s">Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from English or Hindi videos, at ₹0.30 a minute of source video, and your first 10 Shorts are free.</span></p>
+</div>
+    <nav class="ct-foot__legal" aria-label="Pricing and legal">
+      <a href="/pricing/" data-track="content-footer-pricing">Pricing</a>
+      <a href="/privacy/" data-track="content-footer-privacy">Privacy</a>
+      <a href="/terms/" data-track="content-footer-terms">Terms</a>
+      <a href="/refunds/" data-track="content-footer-refunds">Refunds</a>
+      <a href="/cookies/" data-track="content-footer-cookies">Cookies</a>
+      <span>&copy; 2026 doomscroller</span>
+    </nav>
+  </div>
+</footer>
+
+  <div class="toasts" data-toasts role="status" aria-live="polite"></div>
+  
+  <div class="consent" data-consent role="region" aria-labelledby="consent-title" hidden>
+    <p class="consent__title" id="consent-title">Analytics, only if you say yes</p>
+    <p class="consent__text">We would like to use Google Analytics and Microsoft Clarity
+      to see how this site is used, including recordings of clicks and scrolling with every form field hidden.
+      Nothing loads until you choose. <a href="/privacy#analytics" data-track="consent-privacy">Privacy</a> &middot; <a href="/cookies" data-track="consent-cookies">Cookies</a></p>
+    <div class="consent__actions">
+      <button class="btn" type="button" data-consent-choice="denied" data-track="consent-reject">Reject</button>
+      <button class="btn" type="button" data-consent-choice="granted" data-track="consent-accept">Accept</button>
+    </div>
+  </div>
+  
+</body>
+</html>

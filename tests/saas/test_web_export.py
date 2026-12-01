@@ -73,22 +73,107 @@ def test_every_page_and_extra_is_written(site):
     assert not (out / "styleguide").exists() and not (out / "app").exists()
 
 
-def test_signed_in_app_stays_off_the_static_site(site):
+ICONS = ("icon.svg", "favicon-16.png", "favicon-32.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png",
+         "icon-maskable-512.png")
+
+
+def test_the_logo_icons_ship_and_every_page_links_them(site):
+    """The live site carries the whole icon set (logo "Fall", saas/web/icons.py), and every page's head points at it."""
+    exporter, out = site
+    for name in ICONS:
+        assert (out / "static" / "icons" / name).is_file(), name
+    assert (out / "favicon.ico").read_bytes() == (out / "static" / "icons" / "favicon.ico").read_bytes()
+    for icon in json.loads((out / "site.webmanifest").read_text(encoding="utf-8"))["icons"]:
+        assert (out / icon["src"].lstrip("/")).is_file(), icon["src"]
+    for _template, file, _path in exporter.PAGES:
+        head = (out / file).read_text(encoding="utf-8").split("</head>")[0]
+        for needle in ('href="/favicon.ico"', 'href="/static/icons/icon.svg?v=', 'href="/static/icons/favicon-32.png?v=',
+                       'href="/static/icons/favicon-16.png?v=', 'rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=',
+                       'href="/site.webmanifest"'):
+            assert needle in head, (file, needle)
+
+
+def test_the_icons_are_what_the_generator_draws():
+    """The committed favicon SVG and the inline header mark are the generator's geometry, so they cannot drift."""
+    from saas.web import icons
+
+    static = ROOT / "saas" / "web" / "static" / "icons"
+    svg = (static / "icon.svg").read_text(encoding="utf-8")
+    assert svg == icons.favicon_svg()
+    assert "@media (prefers-color-scheme:dark)" in svg, "the SVG favicon follows the browser theme"
+    marks = (ROOT / "saas" / "web" / "templates" / "partials" / "marks.html").read_text(encoding="utf-8")
+    assert icons.mark_svg_paths(icons.HEADER) in marks
+    from PIL import Image
+
+    for name, size in (("favicon-16.png", 16), ("favicon-32.png", 32), ("apple-touch-icon.png", 180),
+                       ("icon-192.png", 192), ("icon-512.png", 512), ("icon-maskable-512.png", 512)):
+        assert Image.open(static / name).size == (size, size), name
+    with Image.open(static / "favicon.ico") as ico:
+        assert ico.info["sizes"] == {(16, 16), (32, 32), (48, 48)}
+
+
+def test_neither_app_pages_nor_app_assets_ship(site):
+    """The app has its own origin and serves its own CSS and JS there, so the site publishes neither its pages nor
+    the assets only they load."""
     exporter, out = site
     for page in ("login", "signup", "forgot", "verify-email", "reset", "app"):
         assert not (out / page).exists(), page
     shipped = {p.relative_to(out / "static").as_posix() for p in (out / "static").rglob("*") if p.is_file()}
-    assert not [p for p in shipped if exporter.app_only(p)], "app-only scripts and styles are not published"
-    for name in ("css/app.css", "js/api.js", "js/auth.js", "js/app-shell.js", "js/app-job.js"):
-        assert exporter.app_only(name) and name not in shipped
+    source = ROOT / "saas" / "web" / "static"
+    app_assets = {p.relative_to(source).as_posix() for p in source.rglob("*")
+                  if p.is_file() and exporter.app_only(p.relative_to(source).as_posix())}
+    assert {"css/editor.css", "js/api.js", "js/auth.js", "js/app-shell.js", "js/app-job.js",
+            "js/editor/main.js"} <= app_assets
+    assert not app_assets & shipped, sorted(app_assets & shipped)
     assert "js/site.js" in shipped and "css/components.css" in shipped
+    assert "css/app.css" in shipped  # the site's own 404 page is drawn with it (errors/404.html)
+    assert "vendor/google-signin/light-1x.png" in shipped  # a live landing page shows Google's button
     for html in out.rglob("*.html"):
         text = html.read_text(encoding="utf-8")
         assert 'href="/login"' not in text and "/static/js/auth.js" not in text, html.name
 
 
-def test_pages_have_no_request_time_dependencies(site):
+def test_every_relative_import_is_versioned(site):
+    """/static/* is cached as immutable, so an unversioned import would pin a module's old bytes for a year.
+    Covers `from "./x.js"` and `import("./x.js")`; the bare `import "./x.js"` form, which only app modules use (and
+    the site no longer ships), is covered by test_parent_path_imports_are_versioned."""
+    import hashlib
+
     _exporter_module, out = site
+    spec = re.compile(r"""\b(?:from|import)\s*\(?\s*["']((?:\.\.?/)+[\w./-]+\.js)(\?v=([0-9a-f]+))?["']""")
+    for js in (out / "static" / "js").rglob("*.js"):  # subfolders too (c/, d/)
+        text = "\n".join(line for line in js.read_text(encoding="utf-8").splitlines()
+                         if not line.lstrip().startswith(("//", "*", "/*")))  # code only
+        for target, version, digest in spec.findall(text):
+            assert version, f"{js.relative_to(out)} imports {target} without ?v="
+            published = (js.parent / target).resolve().read_bytes()
+            assert hashlib.sha256(published).hexdigest()[:10] == digest, (js.name, target)
+
+
+def test_parent_path_imports_are_versioned(tmp_path, monkeypatch):
+    """A module in a subfolder importing "../x.js" gets the same ?v= the page uses for x.js."""
+    import hashlib
+    import shutil
+
+    exporter = _exporter()
+    static = tmp_path / "static"
+    (static / "js" / "sub").mkdir(parents=True)
+    (static / "js" / "base.js").write_text("export const a = 1;\n", encoding="utf-8")
+    (static / "js" / "sub" / "deep.js").write_text('import { a } from "../base.js";\nimport "../base.js";\n',
+                                                     encoding="utf-8")
+    out = tmp_path / "out"
+    exporter._copy_static(static, out / "static")
+    deep = (out / "static" / "js" / "sub" / "deep.js").read_text(encoding="utf-8")
+    digest = hashlib.sha256((out / "static" / "js" / "base.js").read_bytes()).hexdigest()[:10]
+    assert deep.count(f'"../base.js?v={digest}"') == 2, deep
+    shutil.rmtree(out)
+
+
+def test_pages_have_no_request_time_dependencies(site):
+    exporter, out = site
+    # The content pages compare prices: theirs from the competitive analysis and ours from the seed catalog, each
+    # figure checked against its source in tests/saas/test_web_content.py. Every other page shows none here.
+    content = {out / f"{path.strip('/')}/index.html" for path in exporter.site_content.PAGES}
     for page in out.rglob("*.html"):
         html = page.read_text(encoding="utf-8")
         assert "/ts/t.js" not in html, page
@@ -96,7 +181,8 @@ def test_pages_have_no_request_time_dependencies(site):
         assert "{{" not in html and "{%" not in html, page
         assert "doomscroller" not in html.lower(), f"hardcoded brand in {page}"
         text = " ".join(" ".join(_parse(html).text).split())
-        assert not re.search(r"[$€£₹]\s?\d", text), f"a price on {page}"
+        if page not in content:
+            assert not re.search(r"[$€£₹]\s?\d", text), f"a price on {page}"
     landing = (out / "index.html").read_text(encoding="utf-8")
     assert "Prices are announced at launch." in landing
     assert '<link rel="canonical" href="https://zebracut.pages.dev/">' in landing
@@ -214,7 +300,9 @@ def test_cli_reads_the_environment(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("CLARITY_PROJECT_ID", raising=False)
     assert exporter.main(["--out", str(tmp_path / "site")]) == 0
     landing = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
-    assert "https://doomscroller.pages.dev/" in landing and 'content="G-ENV1234"' in landing
+    # unset SAAS_PUBLIC_URL is the site's own origin (edge/wrangler.toml), test_web_seo.py
+    assert f'<link rel="canonical" href="{exporter.DEFAULT_PUBLIC_URL}/">' in landing
+    assert 'content="G-ENV1234"' in landing
     assert "ds:clarity" not in landing
     monkeypatch.setenv("GA4_MEASUREMENT_ID", "nonsense")
     assert exporter.main(["--out", str(tmp_path / "site")]) == 2
@@ -256,8 +344,8 @@ def test_legal_pages_name_the_operator_and_date(tmp_path, monkeypatch):
     exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test")
     privacy = (out / "privacy" / "index.html").read_text(encoding="utf-8")
     terms = (out / "terms" / "index.html").read_text(encoding="utf-8")
-    assert "The controller of your personal data is Asha Rao, an individual based in India." in privacy
-    assert "between you and Asha Rao, an individual based in India" in terms
+    assert "Zebracut is run by Asha Rao in India." in " ".join(privacy.split())
+    assert "These terms are between you and Asha Rao, who runs Zebracut from India." in " ".join(terms.split())
     for page in ("privacy", "terms", "refunds", "cookies"):
         assert "Last updated: 1 December 2026" in (out / page / "index.html").read_text(encoding="utf-8"), page
 

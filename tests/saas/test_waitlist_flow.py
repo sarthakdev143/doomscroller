@@ -339,6 +339,7 @@ def test_resend(client, saas_db, outbox, proxy):
 
 
 def test_join_links_visitor_and_scores(client, saas_db, outbox, proxy, settings, monkeypatch):
+    monkeypatch.setattr(settings, "first_party_analytics", True)  # visitor linking needs the tracker on
     from saas.models.tracking import Visitor
 
     monkeypatch.setattr(settings, "consent_mode", "notice_only")

@@ -1,0 +1,75 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, costs, links with context %}
+{% set o = ours %}
+{% set yt = o.schedule.youtube_shorts %}
+{% set content_title = "YouTube Shorts maker: Shorts from your long videos, with AI" %}
+{% set content_description = "Make YouTube Shorts from a video you already have: 9:16 clips cut on whole sentences and captioned, with a title, description, tags and times to post." %}
+{% set content_kicker = "Guide" %}
+{% set content_track = "guide-shorts-maker" %}
+{% set content_still = 2 %}
+{% set faq_items = [
+  ("How do I make YouTube Shorts from a long video?",
+   "Send " ~ brand_name ~ " the video's YouTube link, or upload the file. It picks the moments worth posting, cuts each on whole sentences, frames it at 1080 × 1920 and captions it, then writes the title, the description with #Shorts and the tags."),
+  ("Does it upload to my channel?",
+   "You upload each Short yourself, in YouTube Studio or the YouTube app, with everything filled in: the title, description, tags and thumbnail, and three suggested times to post it."),
+  ("How long is each Short?",
+   "Between " ~ o.clip_lo ~ " and " ~ o.clip_hi ~ " seconds. You set the longest you want, and each Short ends where a sentence ends."),
+  ("What are the best times to post a Short?",
+   brand_name ~ " suggests " ~ yt.weekday|join(", ") ~ " on weekdays and " ~ yt.weekend|join(", ") ~ " at weekends, in your time zone, at least " ~ o.lead_minutes ~ " minutes ahead. The second Short of a video starts one slot later, so a set of Shorts goes out spread over the week."),
+  ("Can I use it on a video that is not mine?",
+   "Use it on your own videos, or ones you have the rights to edit and publish."),
+  ("What does it cost?",
+   o.per_minute ~ " a minute of the video you send, on a pack that never expires, or " ~ o.lo ~ " a minute on a plan. Your first " ~ o.free_shorts ~ " Shorts or " ~ o.free_minutes ~ " minutes of video are free."),
+] %}
+
+{% block h1 %}A YouTube Shorts maker for your long videos.{% endblock %}
+{% block answer %}{{ brand_name }} makes YouTube Shorts from a video you already have. Send the link or the file, and it picks the moments, cuts each one on whole sentences, frames it for 9:16 at 1080 &times; 1920, captions it and writes the title, the description with #Shorts and the tags, with three suggested times to post. {{ o.per_minute }} a minute of video; your first {{ o.free_shorts }} Shorts are free.{% endblock %}
+
+{% block body %}
+{{ facts([
+  ("Shape", "9:16, 1080 × 1920, 30 frames a second"),
+  ("Length", o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds, ending on a whole sentence"),
+  ("How many", "As many as the video holds, or the number you ask for"),
+  ("Opening", "A hook line on screen in the first seconds"),
+  ("Captions", o.hindi_captions),
+  ("Title", "Up to " ~ o.pkg.yt_title ~ " characters"),
+  ("Description", "Up to " ~ o.pkg.yt_desc ~ " characters, with #Shorts"),
+  ("Tags", "Up to " ~ o.pkg.yt_tags ~ ", within " ~ o.pkg.yt_tags_chars ~ " characters"),
+  ("Thumbnail", "A still from the Short"),
+], "Made to YouTube's format.", "YouTube Shorts", "ct-format-title", "yt-format") }}
+
+<section class="ct-sec" data-track-section="yt-times" aria-labelledby="ct-times-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("When to post", "Three times for every Short.", "ct-times-title") }}
+    <p class="ct-p">Each Short comes with its next three windows for {{ yt.label }}, in your time zone. A set of Shorts from one video steps through them, one slot apart, so they go out across the week.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--num">
+        <thead><tr><th scope="col">Platform</th><th scope="col">Weekdays</th><th scope="col">Weekends</th></tr></thead>
+        <tbody>
+          {%- for key in ("youtube_shorts", "instagram_reels", "tiktok") %}{% set r = o.schedule[key] %}
+          <tr><th scope="row">{{ r.label }}</th><td>{{ r.weekday|join(", ") }}</td><td>{{ r.weekend|join(", ") }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ct-note">The same Short's words come cut for Instagram Reels (up to {{ o.pkg.ig_caption }} characters and {{ o.pkg.ig_hashtags }} hashtags) and TikTok (up to {{ o.pkg.tt_caption }} characters and {{ o.pkg.tt_hashtags }} hashtags).</p>
+  </div>
+</section>
+
+{{ shorts(content_media) }}
+
+{{ steps([
+  ("Send the video", "A YouTube link, a link from " ~ (o.sources_count - 1) ~ " other sites, or a file up to " ~ o.upload ~ "."),
+  ("Get the Shorts", "Each one cut on whole sentences, captioned, framed on whoever is talking."),
+  ("Post them", "Copy the title, description and tags into YouTube Studio, or download the zip with everything in it."),
+], "Three steps to a Short.") }}
+
+{{ costs() }}
+
+{{ links([
+  ("/long-video-to-shorts/", "Long video to Shorts", "How a video becomes Shorts", "yt-to-guide"),
+  ("/use-cases/podcasts/", "Podcasts", "Episodes into Shorts", "yt-to-podcasts"),
+  ("/use-cases/hindi-creators/", "Hindi creators", "Shorts from Hindi videos", "yt-to-hindi"),
+  ("/alternatives/opus-clip/", "Opus Clip alternative", "Side by side", "yt-to-opus"),
+], "Keep reading.", "More", "ct-yt-more-title", "yt-more") }}
+{% endblock %}

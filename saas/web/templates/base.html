@@ -1,13 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ page_lang|default('en') }}"{% block html_attrs %}{% endblock %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ brand_name }}{% endblock %}</title>
-  <meta name="description" content="{% block description %}Turn a long video into publish-ready Shorts: cut on sentence boundaries, captioned word by word, framed on the speaker, with title, description, hashtags and thumbnail. Priced per minute of source video.{% endblock %}">
+  <meta name="description" content="{% block description %}Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.{% endblock %}">
   <link rel="canonical" href="{{ canonical }}">
+  {%- for lang, href in hreflang|default([]) %}
+  <link rel="alternate" hreflang="{{ lang }}" href="{{ href }}">
+  {%- endfor %}
   {% block robots %}{% endblock %}
-  <meta name="theme-color" content="#f4f4f0">
+  <meta name="theme-color" content="{% block theme_color %}#f4f4f0{% endblock %}">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{{ brand_name }}">
@@ -23,17 +26,27 @@
   <meta name="twitter:description" content="{{ self.description() }}">
   <meta name="twitter:image" content="{{ public_url }}/og.png">
 
+  {# The logo, "Fall" (saas/web/icons.py). The SVG follows the browser theme; the bitmaps are a near-black tile,
+     which reads on light and dark tabs alike. #}
   <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="{{ asset('/static/icons/favicon-32.png') }}" type="image/png" sizes="32x32">
+  <link rel="icon" href="{{ asset('/static/icons/favicon-16.png') }}" type="image/png" sizes="16x16">
   <link rel="icon" href="{{ asset('/static/icons/icon.svg') }}" type="image/svg+xml">
   <link rel="apple-touch-icon" href="{{ asset('/static/icons/apple-touch-icon.png') }}">
   <link rel="manifest" href="/site.webmanifest">
 
-  {# CSS url() cannot carry ?v=, so preload the same plain path or the font downloads twice. #}
+  {# CSS url() cannot carry ?v=, so preload the same plain path or the font downloads twice. A page with its own
+     faces (redesign/d.html) replaces the block. #}
+  {% block font_preloads %}
   <link rel="preload" href="/static/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  {% endblock %}
+  {# The signed-in app and the sign-in pages bring their own complete sheet (app.css) and empty this block. #}
+  {% block core_styles %}
   <link rel="stylesheet" href="{{ asset('/static/css/tokens.css') }}">
   <link rel="stylesheet" href="{{ asset('/static/css/base.css') }}">
   <link rel="stylesheet" href="{{ asset('/static/css/components.css') }}">
+  {% endblock %}
   {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/pages.css') }}">{% endblock %}
   {% block head_extra %}{% endblock %}
 
@@ -42,8 +55,11 @@
   {% if analytics.ga4 %}<meta name="ds:ga4" content="{{ analytics.ga4 }}">{% endif %}
   {% if analytics.clarity %}<meta name="ds:clarity" content="{{ analytics.clarity }}">{% endif %}
   {% if analytics.ga4 or analytics.clarity %}<script type="module" src="{{ asset('/static/js/consent.js') }}"></script>{% endif %}
-  {% else %}
+  {% elif first_party_analytics %}
   <script src="{{ asset('/ts/t.js') }}" defer></script>
+  {% else %}
+  {# First-party analytics are off (the default): only the device fingerprint the abuse checks use. #}
+  <script src="{{ asset('/ts/fp.js') }}" defer></script>
   {% endif %}
   <script type="module" src="{{ asset('/static/js/site.js') }}"></script>
   {% block scripts %}{% endblock %}

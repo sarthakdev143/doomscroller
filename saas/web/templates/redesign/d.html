@@ -1,0 +1,351 @@
+{% extends "base.html" %}
+{% from "partials/waitlist_form.html" import waitlist_form with context %}
+{% from "partials/google_button.html" import google_button, google_start %}
+{% from "partials/marks.html" import mark %}
+
+{#
+  Direction D, "the cut" (docs/saas/landing-d.md). A preview at /preview/d/ (noindex, never linked), and the home page
+  when the export's go-live switch is on (scripts/saas_export_static.py --landing d / SAAS_LANDING=d, which sets d_home).
+
+  Every line of copy is plain DOM, in reading order. static/js/d/ draws the film behind scenes 1-3: a pre-rendered
+  Blender Cycles sequence of the real footage (scripts/landing_film/, rendered on GitHub Actions) scrubbed by scroll,
+  with the pointer as a light on the glass and drag to scrub. Scenes 4-7 sit over the same stage, dimmed and still
+  breathing: the product's own Shorts (scene 4 grows out of the deck the film ends on), their titles and suggested
+  times, the price, and the way in. Under reduced motion, or without WebGL 2, the film becomes three stills and the
+  rest stays as it is, minus the motion.
+
+  Data (saas/web/redesign.py d_context): the price per minute, the charge rule and the free tier come from
+  saas/billing/seed_catalog.json and config, the posting windows from saas/jobs/schedule.py, the Shorts from
+  static/media/d/shorts.json. Credits sit with the footage they belong to (docs/saas/landing-d-sources.md).
+#}
+{% set media = "/static/media/d/" %}
+{% set scenes = [
+  {"n": 1, "tag": "h1", "line": "Long video in.", "track": "open"},
+  {"n": 2, "tag": "h2", "line": "We find the moments worth posting.", "track": "moments"},
+  {"n": 3, "tag": "h2", "line": "Cut on the sentence.", "track": "cut"},
+] %}
+{% set d_live = launch_mode != "waitlist" %}
+{#
+  d_plus: what was added after approval: two screens, the publish package (after "Ready to post.") and six questions
+  (after the price), and a Pricing link in the footer. On: the owner kept them. Rendered with d_plus=False the page is
+  the approved D byte for byte (tests/saas/test_web_redesign_d_plus.py renders it against the approved source).
+#}
+{% set d_plus = d_plus|default(true) %}
+{#
+  The way in, said once for every place that offers it (the header, the first screen, scene 7): waitlist mode goes to
+  the form (#join; the script cuts there rather than flying through the film), a live site with Google-only sign-in
+  goes straight to Google's sign-in, otherwise to /signup.
+#}
+{% set d_cta_label = "Start free" if d_live else "Join the waitlist" %}
+{% set d_cta_href = (google_start("/app") if google_only else "/signup") if d_live else "#join" %}
+{#
+  The footage's own words (the film's credit, the stills' descriptions, what the Shorts were cut from, each Short's
+  publish package: the pipeline's description and hashtags, and its index in its own job) come from the media
+  manifests through scripts/saas_export_static.py d_extras, so a footage swap is a data change. Missing (a render
+  without the exporter), they are left out: never another film's words.
+#}
+{% set dm = d_media|default({}) %}
+{% set d_pack = (d.shorts or [])|selectattr("id", "in", dm.packages or {})|list %}
+{#
+  Six questions, one line each. Every answer is what the code, the docs and config say:
+  - rights: the terms;
+  - links and uploads: the sources from config, and each plan's upload cap (d_uploads: the exporter takes the smaller
+    of the catalog's max_upload_mb and SAAS_MAX_UPLOAD_GB, free and paid; without it, no size is named);
+  - Shorts: no cap per job (the owner's decision, 2026-11-30): the video's length and its strong moments decide; billing
+    charges max(ceil(source minutes), 3 x ceil(finished minutes)) (saas/jobs/service.py charge_for);
+  - time: the whole-job medians measured on the render worker (docs/saas/costs-and-pricing.md: ~25 min English,
+    ~19 min Hindi, ~3 clips), plus the queue; jobs run in the worker, not the browser;
+  - languages: word captions are English only (app/clipper/standalone.py: timed = language != "hi"; CONTRACT.md:
+    Hindi clips carry no word-by-word captions, only the hook and summary lines; for other speech standalone.py keeps
+    no words at all);
+  - API and MCP: on every paid plan in the catalog.
+#}
+{% set d_links = (sources[0] ~ " and " ~ (sources|length - 1) ~ " other sites such as " ~ sources[1:3]|join(" and "))
+                 if sources|length > 2 else sources|join(" and ") %}
+{% if d_uploads is defined and d_uploads %}
+{% set d_upload = ("Or upload a file, up to " ~ d_uploads.free ~ ".") if d_uploads.free == d_uploads.paid else
+                  ("Or upload a file: up to " ~ d_uploads.free ~ " free, " ~ d_uploads.paid ~ " on paid plans.") %}
+{% else %}
+{% set d_upload = "Or upload a file." %}
+{% endif %}
+{% set d_faq = [
+  {"id": "rights", "q": "Whose videos can I clip?",
+   "a": "Your own, or ones you have the rights to edit and publish."},
+  {"id": "sources", "q": "Which links work?",
+   "a": "Links from " ~ d_links ~ ": send anything long as a link. " ~ d_upload},
+  {"id": "shorts", "q": "How many Shorts do I get?",
+   "a": "As many as you want, up to what the video holds. You pay the video’s minutes, or three times the Shorts’ minutes if that is more."},
+  {"id": "time", "q": "How long does a job take?",
+   "a": "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."},
+  {"id": "languages", "q": "Which languages are captioned?",
+   "a": "English, word by word. Hindi clips get their hook and summary lines but no word captions yet; other languages are clipped without word captions."},
+  {"id": "api", "q": "Can my AI tools use it?",
+   "a": "Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."},
+] %}
+
+{% block title %}{% if d_plus %}{{ brand_name }}: long videos into Shorts, Reels and TikToks{% else %}{{ brand_name }}: long video in, Shorts out{% endif %}{% endblock %}
+{% block robots %}{% if not d_home %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ asset('/static/css/redesign-d.css') }}">
+<noscript><style>.d-loader{display:none}.d-still{display:block}{% if d_plus %}.d-first .d-still img{opacity:1}{% endif %}</style></noscript>
+{% endblock %}
+{# As the home page, the one theme-color is D's near-black (a phone's browser takes the first one it finds, and
+   base.html's comes first); the preview keeps its approved head. #}
+{% block theme_color %}{% if d_home %}#07070a{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block head_extra %}
+{% if not d_home %}<meta name="theme-color" content="#07070a">{% endif %}
+{% if turnstile_site_key and not d_live %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ asset('/static/js/d/main.js') }}"></script>
+{% if not d_live %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endif %}
+{% endblock %}
+{#- d-first (d_plus): the first screen (its still, line 1 and the way in) is painted by the server and stays up while the
+    film loads; the film fades in behind it (redesign-d.css, "the first screen, painted first"; static/js/d/main.js). -#}
+{% block body_class %}page-d{% if d_plus %} d-first{% endif %}{% endblock %}
+{% block site_header %}{% if d_plus %}
+{#- The header: a band of the stage's own black, so nothing the film or a scene draws ever passes under the name.
+    The stage starts below it (redesign-d.css --d-head). -#}
+<header class="d-head" data-d-header>
+  <p class="d-corner d-corner--tl d-brand">{{ mark() }}<span>{{ brand_name }}</span></p>
+  <a class="d-cta d-cta--head" href="{{ d_cta_href }}" data-d-cta data-track="d-head-cta">{{ d_cta_label }}</a>
+</header>
+{%- endif %}{% endblock %}
+
+{% block content %}
+{# The loader: counts the bytes of the film's critical frames, while a 1 px frame draws itself round the screen. #}
+<div class="d-loader" data-d-loader role="progressbar" aria-label="Loading footage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div class="d-loader__frame" aria-hidden="true"><i data-side="t"></i><i data-side="r"></i><i data-side="b"></i><i data-side="l"></i></div>
+  <p class="d-loader__count" aria-hidden="true"><span data-d-digit>0</span><span data-d-digit>0</span><span data-d-digit>0</span></p>
+  <p class="d-corner d-corner--br">Loading footage</p>
+</div>
+{# The lockup: the mark, then the name from config in the corner's tracked caps. It steps aside while the blades
+   fall (story.js), as the label did. #}
+{% if not d_plus %}<p class="d-corner d-corner--tl d-brand">{{ mark() }}<span>{{ brand_name }}</span></p>{% endif %}
+
+{# The film. Decorative: everything it shows is said in the words below. #}
+<div class="d-stage" data-d-stage aria-hidden="true">
+  <canvas class="d-canvas" data-d-canvas></canvas>
+</div>
+
+<div class="d-story" data-d-story data-d-film="{{ asset(media ~ 'film.json') }}">
+  {% for s in scenes %}
+  <section class="d-scene d-scene--{{ s.n }}" data-d-scene="{{ s.n }}" data-track-section="{{ s.track }}" aria-labelledby="d-line-{{ s.n }}">
+    <picture class="d-still">
+      <source media="(orientation: portrait)" srcset="{{ asset(media ~ 'phone-s' ~ s.n ~ '.jpg') }}">
+      <img src="{{ asset(media ~ 'desk-s' ~ s.n ~ '.jpg') }}" alt="{{ dm.alts[s.n|string] if dm.alts else '' }}" width="1280" height="720" {% if d_plus and s.n == 1 %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
+    </picture>
+    <{{ s.tag }} class="d-line" id="d-line-{{ s.n }}" data-d-line="{{ s.n }}"><span class="d-line__in">{{ s.line }}</span></{{ s.tag }}>
+    {%- if d_plus and s.n == 1 %}
+    <a class="d-cta d-cta--hero" href="{{ d_cta_href }}" data-d-cta data-track="d-hero-cta"><span>{{ d_cta_label }}</span><i aria-hidden="true"></i></a>
+    {%- endif %}
+  </section>
+  {% endfor %}
+  <p class="d-cue" data-d-cue aria-hidden="true"><span>Scroll</span><i></i></p>
+  {# With the footage it credits (landing-d-sources.md: beside or directly under it). #}
+  {% if dm.credit %}<p class="d-credit" data-d-credit>{{ dm.credit }}</p>{% endif %}
+</div>
+
+<div class="d-after" data-d-after>
+  {% if d.shorts %}
+  {% set hero = d.shorts[0] %}
+  <section class="d-scene d-scene--4 d-pinned" data-d-pin="4" data-track-section="captioned" aria-labelledby="d-line-4">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-4" data-d-dline="4"><span class="d-line__in">Every word, captioned.</span></h2>
+      <figure class="d-hero" data-d-hero>
+        <div class="d-hero__frame">
+          {# the poster is a lazy image under the video, so it never competes with the film's first frames #}
+          <img class="d-poster" src="{{ hero.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
+          <video class="d-hero__video" data-d-video data-src="{{ hero.src }}" data-handoff="{{ hero.handoff_s }}"
+                 muted playsinline loop preload="none" width="540" height="960"
+                 aria-label="{{ hero.title }}: a Short this product cut from {{ dm.source or 'a long video' }}, with its word-by-word captions burned in"></video>
+        </div>
+        <figcaption class="d-hero__meta">
+          <span class="d-hero__real">Real output, as delivered</span>
+          {% if hero.credit or not d_plus %}<span class="d-hero__credit">{{ hero.credit }}</span>{% endif %}
+        </figcaption>
+      </figure>
+      <div class="d-hero__controls" data-d-controls>
+        <button class="d-sound" type="button" data-d-sound aria-pressed="false" data-track="d-sound">
+          <span class="d-sound__dot" aria-hidden="true"></span><span data-d-sound-label>Sound off</span>
+        </button>
+        <div class="d-scrub" data-d-scrub role="slider" tabindex="0" aria-label="Position in the Short"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i data-d-scrub-fill></i></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="d-scene d-scene--5 d-pinned" data-d-pin="5" data-track-section="ready" aria-labelledby="d-line-5">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-5" data-d-dline="5"><span class="d-line__in">Ready to post.</span></h2>
+      <div class="d-shelf" data-d-shelf data-schedule='{{ d.schedule|tojson }}'>
+        <ol class="d-track" data-d-track role="list" aria-label="Three Shorts, each with its title and a suggested time">
+          {% for s in d.shorts %}
+          <li class="d-card" data-d-card="{{ loop.index0 }}">
+            <div class="d-card__frame">
+              <img class="d-poster" src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
+              <video class="d-card__video" data-d-video data-src="{{ s.src }}" muted playsinline loop preload="none"
+                     width="540" height="960" aria-label="{{ s.title }}"></video>
+            </div>
+            <p class="d-card__title">{{ s.title }}</p>
+            <p class="d-card__when" data-d-when="{{ loop.index0 }}">{{ d.schedule.label }}, at its next window</p>
+            {% if s.credit or not d_plus %}<p class="d-card__credit">{{ s.credit }}</p>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+        <p class="d-shelf__hint" aria-hidden="true">Drag</p>
+      </div>
+    </div>
+  </section>
+  {%- if d_plus and d_pack %}
+  {% set p0 = d_pack[0] %}
+  {# The package: one Short's MP4 at the centre, its thumbnail and its words around it. Scrolling unpacks them from
+     behind the Short; a drag pulls them apart, and far enough flips to the next Short (static/js/d/plus.js). #}
+  <section class="d-scene d-scene--pack d-pinned" data-d-plus="pack" data-track-section="package" aria-labelledby="d-line-pack">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-pack" data-d-pline><span class="d-line__in">Everything you need to post.</span></h2>
+      <div class="d-pack" data-d-pack data-schedule='{{ d.schedule|tojson }}'>
+        <figure class="d-pack__mp4" data-d-mp4>
+          <div class="d-pack__frame">
+            <img class="d-poster" src="{{ p0.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async" data-d-pack-poster>
+            <video class="d-pack__video" data-d-video data-d-pack-video data-src="{{ p0.src }}" muted playsinline loop preload="none"
+                   width="540" height="960" aria-label="{{ p0.title }}: the MP4 in its package"></video>
+          </div>
+          <figcaption class="d-pack__cap"><span class="d-pack__label">MP4</span> 1080 &times; 1920, <span data-d-pack-dur>{{ p0.duration|round|int }}</span> s</figcaption>
+        </figure>
+        {% for s in d_pack %}{% set k = dm.packages[s.id] %}
+        <div class="d-pack__set" data-d-set="{{ loop.index0 }}" data-card="{{ d.shorts.index(s) }}" data-idx="{{ k.idx }}" data-src="{{ s.src }}"
+             data-poster="{{ s.poster_src }}" data-title="{{ s.title }}" data-dur="{{ s.duration|round|int }}"{% if not loop.first %} hidden{% endif %}>
+          <figure class="d-pack__thumb" data-d-piece>
+            <img src="{{ s.poster_src }}" alt="The thumbnail for {{ s.title }}" width="540" height="960" loading="lazy" decoding="async">
+            <figcaption class="d-pack__label">Thumbnail</figcaption>
+          </figure>
+          <dl class="d-pack__fields">
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Title</dt>
+              <dd class="d-pack__title"><span data-d-title>{{ s.title }}</span>
+                <button class="d-pill d-pack__copy" type="button" data-d-copy data-track="d-pack-copy" aria-label="Copy title"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy title</span></button></dd>
+            </div>
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Description</dt>
+              <dd class="d-pack__desc">{{ k.description }}</dd>
+            </div>
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Hashtags</dt>
+              <dd class="d-pack__tags">{{ k.hashtags|join(" ") }}</dd>
+            </div>
+            <div class="d-pack__field" data-d-piece>
+              <dt class="d-pack__label">Suggested times</dt>
+              <dd data-d-pack-when="{{ loop.index0 }}">{{ d.schedule.label }}, its next three windows</dd>
+            </div>
+          </dl>
+          {% if s.credit %}<p class="d-pack__credit">{{ s.credit }}</p>{% endif %}
+        </div>
+        {% endfor %}
+        <button class="d-pill d-pack__next" type="button" data-d-next data-track="d-pack-next"><span class="d-pill__dot" aria-hidden="true"></span><span>Next Short</span></button>
+        <p class="d-pack__hint" aria-hidden="true">Drag</p>
+        <p class="d-pack__status" role="status" data-d-status></p>
+      </div>
+    </div>
+  </section>
+  {%- endif %}
+  {% endif %}
+
+  <section class="d-scene d-scene--6 d-pinned" data-d-pin="6" data-track-section="price" aria-labelledby="d-line-6">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-6" data-d-dline="6"><span class="d-line__in">{{ d.per_minute }} a minute.</span></h2>
+      {%- if d_plus %}
+      {#- Every number here is a row of d.quotes, rendered by the server from billing's own rule; scenes.js only
+          looks rows up. The count is what the video's own price covers; there is no cap, and the line under it says
+          what more Shorts cost (d.more, from the same rule). #}
+      {% set ex = d.start %}
+      <div class="d-price" data-d-price data-price='{{ d.price|tojson }}' data-quotes='{{ d.quotes|tojson }}'>
+        <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ ex.minutes }}</span> <span data-d-unit>{{ "minute" if ex.minutes == 1 else "minutes" }}</span></label>
+        <input class="d-price__range" id="d-minutes" type="range" min="1" max="{{ d.price.max_minutes }}" step="1"
+               value="{{ ex.minutes }}" data-track="d-price-minutes">
+        <output class="d-price__out" for="d-minutes" data-d-price-out>
+          <span class="d-price__amount" data-d-amount>{{ ex.amount }}</span>
+          <span class="d-price__shorts">for up to <span data-d-shorts>{{ ex.shorts }}</span> Shorts</span>
+        </output>
+        <p class="d-price__more">{{ d.more }}</p>
+      {%- else %}
+      <div class="d-price" data-d-price data-price='{{ d.price|tojson }}'>
+        <label class="d-price__label" for="d-minutes">Your video: <span data-d-minutes>{{ d.example.minutes }}</span> <span data-d-unit>{{ "minute" if d.example.minutes == 1 else "minutes" }}</span></label>
+        <input class="d-price__range" id="d-minutes" type="range" min="1" max="{{ d.price.max_minutes }}" step="1"
+               value="{{ d.example.minutes }}" data-track="d-price-minutes">
+        <output class="d-price__out" for="d-minutes" data-d-price-out>
+          <span class="d-price__amount" data-d-amount>{{ d.example.amount }}</span>
+          <span class="d-price__shorts">for up to <span data-d-shorts>{{ d.example.shorts }}</span> Shorts</span>
+        </output>
+      {%- endif %}
+        <p class="d-price__free">Your first {{ d.free.shorts }} Shorts or {{ d.free.minutes }} minutes of video are free.</p>
+      </div>
+    </div>
+  </section>
+  {%- if d_plus %}
+  {# Six questions that open on a tap: <details>, so they work with no script at all; plus.js animates them. #}
+  <section class="d-scene d-scene--faq d-pinned" id="faq" data-d-plus="faq" data-track-section="faq" aria-labelledby="d-line-faq">
+    <div class="d-pin">
+      <h2 class="d-line d-line--dom" id="d-line-faq" data-d-pline><span class="d-line__in">Before you ask.</span></h2>
+      <div class="d-faq" data-d-faq>
+        {% for q in d_faq %}
+        <details class="d-faq__item" name="d-faq" data-d-q>
+          <summary class="d-faq__q" data-track="d-faq-{{ q.id }}"><span class="d-faq__dot" aria-hidden="true"></span><span class="d-faq__text">{{ q.q }}</span></summary>
+          <div class="d-faq__a" data-d-a><p class="d-faq__in">{{ q.a }}</p></div>
+        </details>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  {%- endif %}
+
+  <section class="d-scene d-scene--7" id="join" data-track-section="join" aria-labelledby="d-line-7">
+    <div class="d-join">
+      <h2 class="d-line d-line--dom" id="d-line-7" data-d-dline="7"><span class="d-line__in">{% if d_live %}Start free.{% else %}Join the waitlist.{% endif %}</span></h2>
+      {% if not d_live %}
+      {%- if d_plus %}
+      <div class="d-join__form">{{ waitlist_form("end", button="Join", inline=true, theme="dark") }}</div>
+      {#- what joining shows, in place (static/js/d/join.js fills it from the answer) #}
+      <div class="d-joined" data-d-joined hidden>
+        <p class="d-joined__title" data-d-joined-title data-already="You were already on the list." tabindex="-1">You’re on the list.</p>
+        <p class="d-joined__pos" data-d-pos hidden><span class="d-joined__label">Your place in line</span> <span class="d-joined__n" data-d-pos-n></span></p>
+        <div class="d-joined__ref" data-d-ref hidden>
+          <label class="d-joined__label" for="d-ref-url">Every person who joins with your link moves you up.</label>
+          <div class="d-joined__row">
+            <input class="d-joined__url" id="d-ref-url" type="text" readonly value="" data-track-mask>
+            <button class="d-pill" type="button" data-d-ref-copy data-track="d-join-copy" aria-label="Copy your link"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy link</span></button>
+          </div>
+        </div>
+        <p class="d-joined__status" role="status" data-d-join-status></p>
+      </div>
+      {%- else %}
+      <div class="d-join__form">{{ waitlist_form("end") }}</div>
+      {%- endif %}
+      <p class="d-join__consent">By joining you agree to our <a href="/privacy" data-track="d-join-privacy">privacy policy</a>.</p>
+      {% elif google_only %}
+      <div class="d-join__google">{{ google_button(google_start("/app"), "d-join-google") }}</div>
+      {% else %}
+      <p class="d-join__go"><a class="d-join__link" href="/signup" data-track="d-join-signup">Start free</a></p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block site_footer %}
+<footer class="d-foot">
+  {#- site_url: the marketing site's origin when the page is served from another one; "" (the export) keeps links relative #}
+  {%- if d_plus %}{% include "partials/site_links.html" %}{% include "partials/seo/summary.html" %}{% endif %}
+  <nav class="d-foot__legal" aria-label="{{ 'Pricing and legal' if d_plus else 'Legal' }}">
+    {% if d_plus %}<a href="{{ site_url }}/pricing/" data-track="d-footer-pricing">Pricing</a>
+    {% endif %}<a href="{{ site_url }}/privacy{{ '/' if d_plus }}" data-track="d-footer-privacy">Privacy</a>
+    <a href="{{ site_url }}/terms{{ '/' if d_plus }}" data-track="d-footer-terms">Terms</a>
+    <a href="{{ site_url }}/refunds{{ '/' if d_plus }}" data-track="d-footer-refunds">Refunds</a>
+    <a href="{{ site_url }}/cookies{{ '/' if d_plus }}" data-track="d-footer-cookies">Cookies</a>
+    <span>&copy; {{ year }} {{ brand_name }}</span>
+  </nav>
+</footer>
+{% endblock %}

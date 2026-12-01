@@ -1,21 +1,25 @@
 {% extends "base.html" %}
+{% from "partials/stop.html" import stop_page with context %}
 {% block title %}Page not found | {{ brand_name }}{% endblock %}
 {% block description %}This page does not exist.{% endblock %}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block theme_color %}#07070a{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block core_styles %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/app.css') }}">{% endblock %}
+{% block body_class %}stop-body{% endblock %}
+{% block site_header %}{% endblock %}
+{% block site_footer %}{% endblock %}
 
 {% block content %}
-<section class="section error-page" data-track-section="error-404" aria-labelledby="error-title">
-  <div class="wrap grid">
-    <p class="rubric">Not found</p>
-    <div class="story">
-      <p class="error-page__code mono" aria-hidden="true">404</p>
-      <h1 id="error-title">This page isn’t here.</h1>
-      <p class="lede">The link may be old, or the address mistyped. Nothing you sent us is affected.</p>
-      <div class="cluster error-page__actions">
-        <a class="btn" href="/" data-track="error-404-home">Go to the home page</a>
-        <a class="btn btn--ghost" href="mailto:{{ support_email }}" data-track="error-404-support">Email support</a>
-      </div>
-    </div>
-  </div>
-</section>
+{% call stop_page("404", "Not found", "error-404") %}
+<h1 class="line line--md" id="error-title">This page isn’t here.</h1>
+<p class="lede">The link may be old, or the address mistyped.</p>
+<div class="cluster stop__actions">
+  <a class="btn btn--accent" href="/" data-track="error-404-home">Go to the home page</a>
+  <a class="btn btn--ghost" href="mailto:{{ support_email }}" data-track="error-404-support">Email support</a>
+</div>
+{% endcall %}
 {% endblock %}

@@ -53,3 +53,16 @@ def _no_live_feed_reads(monkeypatch):
     from app.growth import watch
 
     monkeypatch.setattr(watch, "recent_uploads", lambda feed_url, *, client=None: [])
+
+
+@pytest.fixture(autouse=True)
+def _fresh_ai_capacity(monkeypatch):
+    """Which AI models are at a rate limit is process-wide state: no test may inherit another's, or share it through
+    a capacity file (the SaaS engine points one at its data dir)."""
+    from app.clipper import ai
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "clip_ai_capacity_file", "")
+    ai.reset_capacity()
+    yield
+    ai.reset_capacity()

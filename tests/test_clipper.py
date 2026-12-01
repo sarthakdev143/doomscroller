@@ -1,6 +1,7 @@
 """Fast tests for the clipper: everything except real rendering."""
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -646,6 +647,49 @@ def test_a_stat_without_a_number_becomes_a_punch(monkeypatch):
     words = _talk()
     beat = build_edit(Moment(10.0, words[-1].end), words).beats[0]
     assert beat.style == PUNCH and beat.text == ""
+
+
+def _beats_for(text, beats):
+    from app.clipper.edit import _reply_beats
+    words = _words(text, start=10.0)
+    sentences = build_sentences(words)
+    return _reply_beats({"beats": beats}, sentences, words, set(range(len(words))))
+
+
+def test_a_stat_showing_a_number_nobody_said_becomes_a_punch():
+    # The narrator said "about 3,000 miles"; a stat claiming "1,500 MILES" must never reach the screen.
+    from app.clipper.edit import PUNCH, STAT
+    text = "Voyager 2 passed about 3,000 miles above the north pole. It sent back pictures of a storm."
+    wrong = _beats_for(text, [{"sentence": 0, "phrase": "about 3,000 miles", "text": "1,500 MILES",
+                               "label": "distance", "style": "stat"}])
+    assert [(b.style, b.text) for b in wrong] == [(PUNCH, "")]
+    right = _beats_for(text, [{"sentence": 0, "phrase": "about 3,000 miles", "text": "3,000 MILES",
+                               "label": "distance", "style": "stat"}])
+    assert [(b.style, b.text) for b in right] == [(STAT, "3,000 MILES")]
+
+
+@pytest.mark.parametrize("shown, said, ok", [
+    ("3,000", "about 3,000 miles", True),
+    ("500K", "a 500,000 dollar ticket", True),
+    ("1.5M", "1.5 million views", True),
+    ("40°C", "it hit 40 degrees", True),
+    ("40m", "a 40m drop", True),
+    ("50%", "half, 50 percent", True),
+    ("1,500", "about 3,000 miles", False),
+    ("$500K", "five hundred thousand", False),  # spelled out: unverifiable, so not shown
+    ("3,000 TO 5,000", "about 3,000 miles", False),
+    ("2017", "", False),
+])
+def test_number_is_spoken_matches_written_forms(shown, said, ok):
+    from app.clipper.edit import number_is_spoken
+    assert number_is_spoken(shown, said) is ok
+
+
+def test_a_card_with_an_unspoken_number_loses_its_text():
+    from app.clipper.edit import PUNCH
+    beats = _beats_for("The ticket cost one dollar. Nobody expected what came next.",
+                       [{"sentence": 1, "phrase": "what came next", "text": "$500K LATER", "style": "card"}])
+    assert [(b.style, b.text) for b in beats] == [(PUNCH, "")]
 
 
 @pytest.mark.parametrize("text", ["", "BIG WORD", "x" * 99, "🔥"])
@@ -3209,29 +3253,169 @@ def test_channel_branding_shows_only_when_named():
     assert line.endswith("@MyChannel") and "0:00:30.00" in line
 
 
-def test_framed_text_sits_in_the_bands_around_a_wide_picture():
+def _picture_band(height):
+    top = (1920 - height) // 2
+    return top, top + height
+
+
+def _two_line_caption(layout):
+    """Rows a two-line caption's ink can reach, and the credit's (measured libass reach, see captions.py)."""
+    from app.clipper import captions
+
+    return ((layout.caption_y - captions._CAPTION_REACH_UP, layout.caption_y + captions._CAPTION_REACH_DOWN),
+            (layout.credit_y - captions._CREDIT_REACH, layout.credit_y + captions._CREDIT_REACH))
+
+
+def test_framed_captions_sit_directly_under_a_wide_picture_and_the_credit_under_them():
     from app.clipper.captions import framed_layout
 
     layout = framed_layout(608)  # 16:9, so the picture spans y=656 to y=1264
-    assert 1264 < layout.credit_y < layout.caption_y <= 1440
+    (cap_top, cap_bottom), (credit_top, credit_bottom) = _two_line_caption(layout)
+    assert 1264 + 16 <= cap_top <= 1264 + 48, "captions start just under the picture"
+    assert cap_bottom + 12 <= credit_top, "the credit sits under a two-line caption, clear of it"
+    assert credit_bottom <= 1552 and layout.credit_y <= 1530, "the credit stays above the title Shorts draws"
     assert layout.hook_y < layout.brand_y < 656
 
 
-def test_framed_text_stays_clear_of_the_shorts_buttons_on_a_tall_picture():
-    from app.clipper.captions import framed_layout
-
-    layout = framed_layout(1080)  # square
-    assert layout.caption_y <= 1440 and layout.credit_y <= 1530 and layout.hook_y >= 200
+# 21:9, 16:9 with its own captions cut off, 16:9, 16:10, 3:2, 4:3, 1:1, 4:5, 3:4 and a full 9:16 picture.
+_PICTURE_HEIGHTS = [462, 486, 608, 676, 720, 810, 1080, 1350, 1440, 1920]
 
 
-@pytest.mark.parametrize("height", [452, 608, 720, 810, 1080, 1350])
-def test_framed_captions_never_land_on_the_credit(height):
+@pytest.mark.parametrize("height", _PICTURE_HEIGHTS)
+def test_framed_captions_always_sit_above_the_credit_and_never_touch_it(height):
     from app.clipper.captions import framed_layout
 
     layout = framed_layout(height)
-    assert abs(layout.caption_y - layout.credit_y) >= 130, "two caption lines would cover the credit"
-    assert layout.caption_y <= 1440
-    assert layout.hook_y < layout.brand_y
+    (cap_top, cap_bottom), (credit_top, credit_bottom) = _two_line_caption(layout)
+    assert layout.caption_y < layout.credit_y
+    assert cap_bottom + 12 <= credit_top, "two caption lines would cover the credit"
+    assert layout.caption_y <= 1440, "a second caption line would run under the title Shorts draws"
+    assert layout.credit_y <= 1530 and credit_bottom <= 1552
+    assert 0 < layout.credit_alone_y <= 1530
+    if height <= 1350:  # taller still, the top band is too thin for both (unchanged by the caption/credit order)
+        assert layout.hook_y < layout.brand_y
+
+
+@pytest.mark.parametrize("height", _PICTURE_HEIGHTS)
+def test_framed_captions_cover_no_more_of_the_picture_than_the_old_layout(height):
+    """Before the swap the credit sat under the picture and the captions under it, or over the picture's lower edge
+    when there was no room: the new order may never reach further up into the picture than that did."""
+    from app.clipper import captions
+    from app.clipper.captions import framed_layout
+
+    top, bottom = _picture_band(height)
+    old_credit = min(bottom + 34, 1530)
+    old_caption = old_credit + 136 if old_credit + 136 <= 1440 else min(bottom, old_credit) - 150
+    layout = framed_layout(height)
+    covered = max(0, bottom - (layout.caption_y - captions._CAPTION_REACH_UP))
+    old_covered = max(0, bottom - (old_caption - captions._CAPTION_REACH_UP))
+    assert covered <= old_covered
+    if bottom + captions._PICTURE_GAP + captions._CAPTION_REACH_UP <= 1530 - captions._CAPTION_TO_CREDIT:
+        assert covered == 0, "with room below the picture, captions never cover it"
+
+
+@pytest.mark.parametrize("height", [720, 810, 1080, 1350])
+def test_a_tall_picture_keeps_the_credit_on_its_lowest_safe_line_and_lifts_the_captions(height):
+    """3:2, 4:3 and square leave no room for both under the picture: the credit stays at 1530, the captions sit as low
+    as a two-line caption can over it, and nothing moves into the top band (brand, hook and memes live there)."""
+    from app.clipper import captions
+    from app.clipper.captions import framed_layout
+
+    layout = framed_layout(height)
+    top, _bottom = _picture_band(height)
+    assert layout.credit_y == 1530
+    assert layout.caption_y == 1530 - captions._CAPTION_TO_CREDIT
+    assert layout.caption_y > top and layout.credit_y > top
+
+
+def test_full_canvas_layout_keeps_captions_over_the_credit_inside_the_safe_bands():
+    from app.clipper.captions import Layout
+
+    layout = Layout()  # a 9:16 source fills the canvas
+    (cap_top, cap_bottom), (credit_top, credit_bottom) = _two_line_caption(layout)
+    assert layout.caption_y < layout.credit_y and cap_bottom + 12 <= credit_top
+    assert layout.caption_y <= 1440 and layout.credit_y <= 1530 and credit_bottom <= 1552
+    assert cap_top > layout.beat_y and layout.hook_y > 160
+
+
+def _credit_line(ass):
+    return next(line for line in ass.splitlines() if ",Credit,," in line)
+
+
+def test_the_credit_sits_under_the_captions_or_just_under_a_picture_without_them():
+    from app.clipper.captions import build_ass, framed_layout
+
+    layout = framed_layout(608)
+    words = [Word("hello", 0.2, 0.5), Word("there", 0.6, 0.9)]
+    with_captions = build_ass(words, "", 5.0, "Arial", creator="Some Creator", layout=layout)
+    alone = build_ass([], "", 5.0, "Arial", creator="Some Creator", layout=layout)
+    assert f"\\pos(540,{layout.caption_y})" in with_captions
+    assert f"\\pos(540,{layout.credit_y})" in _credit_line(with_captions)
+    assert f"\\pos(540,{1264 + 34})" in _credit_line(alone), "no captions: the credit stays just under the picture"
+    cues = build_ass([], "", 5.0, "Arial", creator="Some Creator", layout=layout, summary_cues=[(0.5, 2.0, "THE SETUP")])
+    assert f"\\pos(540,{layout.credit_y})" in _credit_line(cues), "summary cues take the captions' place"
+
+
+def _measuring_font():
+    from app.transformers.fonts import resolve_font
+
+    font = resolve_font()
+    if not font:
+        pytest.skip("no system font to measure with")
+    return font
+
+
+def test_a_short_credit_keeps_the_credit_style_size():
+    from app.clipper.captions import build_ass
+
+    line = _credit_line(build_ass([], "", 5.0, "Arial", _measuring_font(), creator="Some Creator"))
+    assert "\\fs" not in line and line.endswith("Credit: Some Creator")
+
+
+def test_a_long_credit_shrinks_to_fit_between_the_shorts_buttons():
+    from app.clipper import captions
+
+    font = _measuring_font()
+    room = 1080 - 2 * captions._STEADY_PAD
+    name = "The Official Channel"
+    while captions._line_width(f"Credit: {name}", captions._CREDIT_SIZE, font) <= room:
+        name += " Of Podcasts"  # just too wide at the credit's own size, whatever this machine's font is
+    line = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator=name))
+    size = int(re.search(r"\\fs(\d+)", line).group(1))
+    assert captions._CREDIT_MIN_SIZE <= size < captions._CREDIT_SIZE
+    text = line.split("}", 1)[1]
+    assert text == f"Credit: {name}", "shrinking is enough here, so nothing is cut"
+    assert captions._line_width(text, size, font) <= 1080 - 2 * captions._STEADY_PAD
+
+
+def test_an_absurdly_long_credit_is_cut_short_rather_than_clipped():
+    from app.clipper import captions
+
+    font = _measuring_font()
+    name = " ".join(["Neverending"] * 12)
+    line = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator=name))
+    assert f"\\fs{captions._CREDIT_MIN_SIZE}" in line
+    text = line.split("}", 1)[1]
+    assert text.startswith("Credit: Neverending") and text.endswith("...")
+    assert captions._line_width(text, captions._CREDIT_MIN_SIZE, font) <= 1080 - 2 * captions._STEADY_PAD
+    unbroken = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator="X" * 200)).split("}", 1)[1]
+    assert unbroken.endswith("...")
+    assert captions._line_width(unbroken, captions._CREDIT_MIN_SIZE, font) <= 1080 - 2 * captions._STEADY_PAD
+    wordy = " ".join(["Channel", "Of", "A"] * 10)
+    cut = _credit_line(captions.build_ass([], "", 5.0, "Arial", font, creator=wordy)).split("}", 1)[1]
+    assert cut.endswith("Channel..."), "a cut never ends on a dangling 'Of A...'"
+
+
+def test_a_devanagari_credit_fits_without_being_cut():
+    from app.clipper import captions
+    from app.transformers.fonts import devanagari_font
+
+    font = devanagari_font()
+    if not font:
+        pytest.skip("no Devanagari font installed")
+    name = "प्रधानमंत्री कार्यालय"
+    line = _credit_line(captions.build_ass([], "", 5.0, "Nirmala UI", font, creator=name))
+    assert line.endswith(f"Credit: {name}")
 
 
 def test_visual_picks_leave_out_the_closing_credits():
@@ -3619,6 +3803,15 @@ def test_speech_prompt_asks_for_the_transcript_language():
     assert "Hinglish" in prompt and "same language as the transcript" in prompt
 
 
+def test_known_english_speech_is_never_offered_hinglish_titles():
+    """Told "Hinglish when Hindi, otherwise English", gpt-oss titled an English talk "Space ke liye cricket ka taste test!"."""
+    sentences = build_sentences(_words("we ate crickets on the station today"))
+    english = moments._speech_prompt(sentences, 2, "Space food", language="en")
+    assert "Hinglish" not in english and "plain English" in english
+    hindi = moments._speech_prompt(sentences, 2, "Space food", language="hi")
+    assert "Romanized Hinglish" in hindi and "plain English" not in hindi
+
+
 def test_the_ai_may_name_one_sound_from_the_pack_and_nothing_else():
     sentences = build_sentences(_words("a b c"))
     assert '"sound"' not in moments._speech_prompt(sentences, 2, "x")
@@ -3688,7 +3881,10 @@ def test_payoff_pass_extends_a_clip_that_stops_on_its_setup(monkeypatch):
     assert picked[0].end >= sentences[7].end - 0.01
 
 
-def test_payoff_pass_keeps_the_ending_and_drops_early_setup_when_too_long(monkeypatch):
+def test_payoff_pass_never_cuts_the_setup_its_title_describes(monkeypatch):
+    # Sentences 0-9 run 33s against a 25s cap: reaching the "outcome" would mean dropping the opening the title is
+    # about (a real run left "Tasting Space Crickets" with two lines of tasting and the channel's outro).
+    monkeypatch.setattr(settings, "clip_min_sec", 10)
     monkeypatch.setattr(settings, "clip_max_sec", 25)
     replies = iter([
         {"clips": [{"first": 0, "last": 3, "title": "Title", "score": 90}]},
@@ -3698,7 +3894,23 @@ def test_payoff_pass_keeps_the_ending_and_drops_early_setup_when_too_long(monkey
     words = _long_transcript()
     sentences = moments.build_sentences(words)
     picked = moments.pick_speech(words, _signals(300), count=1)
-    assert picked[0].end >= sentences[9].end - 0.01 and picked[0].start > sentences[0].start
+    assert picked[0].start <= sentences[0].start + 0.01
+    assert sentences[3].end - 0.01 <= picked[0].end < sentences[4].start
+
+
+def test_payoff_pass_refuses_an_outcome_longer_than_the_clip(monkeypatch):
+    # A 16.5s clip (sentences 2-6) whose "outcome" is sentence 13 would gain 23s: that is a new story, not its end.
+    monkeypatch.setattr(settings, "clip_min_sec", 10)
+    monkeypatch.setattr(settings, "clip_max_sec", 60)
+    replies = iter([
+        {"clips": [{"first": 2, "last": 6, "title": "Title", "score": 90}]},
+        {"clips": [{"clip": 0, "last": 13}]},
+    ])
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: next(replies))
+    words = _long_transcript()
+    sentences = moments.build_sentences(words)
+    picked = moments.pick_speech(words, _signals(300), count=1)
+    assert sentences[6].end - 0.01 <= picked[0].end < sentences[7].start
 
 
 @pytest.mark.parametrize("answer", [{"clips": [{"clip": 0, "last": 1}]}, {"clips": [{"clip": "x", "last": 1e999}]},

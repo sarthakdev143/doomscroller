@@ -24,7 +24,11 @@ from .crypto import sha256_hex
 from .errors import ApiError
 
 KEY_PREFIX = "dsk_live_"
-ALL_SCOPES = ("jobs:read", "jobs:write", "clips:read", "clips:write", "billing:read")
+DEFAULT_SCOPES = ("jobs:read", "jobs:write", "clips:read", "clips:write", "billing:read")
+# Posting to a customer's social accounts (saas/publish) is opt-in: never in a key's default set. So are webhooks
+# (saas/webhooks): an endpoint receives every job's clip links, so a key may only add one when it was given the right.
+OPT_IN_SCOPES = ("publish:read", "publish:write", "webhooks:read", "webhooks:write")
+ALL_SCOPES = DEFAULT_SCOPES + OPT_IN_SCOPES
 MAX_KEYS_PER_USER = 10
 _ALPHABET = string.ascii_letters + string.digits
 _TOUCH_EVERY = timedelta(seconds=60)
@@ -55,7 +59,7 @@ def plan_allows_api(db: Session, user: User) -> bool:
 
 
 def create(db: Session, user: User, name: str, scopes: Optional[Iterable[str]] = None) -> tuple[ApiKey, str]:
-    wanted = list(dict.fromkeys(scopes)) if scopes else list(ALL_SCOPES)
+    wanted = list(dict.fromkeys(scopes)) if scopes else list(DEFAULT_SCOPES)
     bad = [s for s in wanted if s not in ALL_SCOPES]
     if bad:
         raise ApiError(400, "invalid_scope", f"Unknown scope: {bad[0]}.", allowed=list(ALL_SCOPES))
@@ -110,7 +114,7 @@ def authenticate(db: Session, raw: Optional[str], request: Optional[Request], sc
     if user is None or user.status != "active":
         raise invalid
     if not plan_allows_api(db, user):
-        raise ApiError(403, "plan_required", "API and MCP access are part of the Studio plan.")
+        raise ApiError(403, "plan_required", "API and MCP access come with any paid plan.")
     missing = [s for s in scopes if s not in (key.scopes or [])]
     if missing:
         raise ApiError(403, "insufficient_scope", f"This key lacks the '{missing[0]}' scope.", required=missing)

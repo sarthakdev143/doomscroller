@@ -40,6 +40,7 @@ def _load_env_file() -> list[str]:
     path = (ROOT / name) if not Path(name).is_absolute() else Path(name)
     if path.resolve() == (ROOT / ".env").resolve():
         raise SystemExit("refusing to load the owner's .env as the SaaS env file")
+    os.environ["SAAS_ENV_FILE"] = str(path)  # saas.config reads it relative to the cwd otherwise
     if not path.is_file():
         return []
     from dotenv import dotenv_values
@@ -108,6 +109,20 @@ class WorkerPool:
                 p.kill()
 
 
+def _backup_loop(stop: threading.Event) -> None:
+    """SQLite: back up whenever the newest backup is older than SAAS_BACKUP_EVERY_HOURS (checked hourly)."""
+    from saas.jobs import backup
+
+    while not stop.is_set():
+        try:
+            if backup.due():
+                out = backup.run_backup()
+                print(f"[saas] backup written: {out.name}", flush=True)
+        except Exception as exc:  # a failed backup must not take the server down
+            print(f"[saas] BACKUP FAILED: {type(exc).__name__}: {exc}", flush=True)
+        stop.wait(3600)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--workers", type=int, default=None, help="worker processes (default SAAS_WORKER_CONCURRENCY)")
@@ -139,6 +154,17 @@ def main() -> int:
             problems.append("SAAS_PUBLIC_URL must be https in prod")
         if settings.engine != "clipper":
             problems.append("SAAS_ENGINE should be 'clipper' in prod (mock makes placeholder clips)")
+    from saas.auth import policy
+
+    print(f"[saas] sign-in={policy.describe()} mail={'on' if policy.mail_allowed() else 'off'}", flush=True)
+    if policy.google_only() and not policy.google_configured():
+        # Nobody, the owner included, could sign in: Google is the only door and it has no key.
+        msg = ("Google-only sign-in is on but SAAS_GOOGLE_CLIENT_ID / SAAS_GOOGLE_CLIENT_SECRET are empty, so nobody "
+               "can sign in (docs/saas/google-sign-in.md)")
+        if settings.is_prod:
+            problems.append(msg)
+        else:
+            print(f"[saas] WARNING: {msg}", flush=True)
     if settings.host == "0.0.0.0":
         print("[saas] WARNING: SAAS_HOST=0.0.0.0 exposes the server on every interface", flush=True)
     for p in problems:
@@ -158,6 +184,66 @@ def main() -> int:
     pool = WorkerPool(workers)
     sup = threading.Thread(target=pool.supervise, daemon=True, name="saas-workers")
     sup.start()
+    threading.Thread(target=_backup_loop, args=(pool.stop,), daemon=True, name="saas-backup").start()
+    if not args.no_web:
+        # Encrypted off-site copies on the website (saas/jobs/offsite.py). The key is made into .env.saas the first
+        # time; the admin panel's Backups card hands it to the owner as a recovery kit.
+        from saas.jobs import offsite
+
+        try:
+            offsite.ensure_key()
+        except Exception as exc:
+            print(f"[saas] off-site backup key: {type(exc).__name__}: {exc}", flush=True)
+        why = offsite.problem()
+        # Always started: it reads .env.saas each round, so a token added there later turns it on.
+        threading.Thread(target=offsite.run_forever, args=(pool.stop,), daemon=True, name="saas-offsite").start()
+        if why is None:
+            print(f"[saas] off-site backups every {offsite.offsite_settings.every_hours:g}h to "
+                  f"{offsite.endpoint().split('/api/')[0]}", flush=True)
+        else:
+            print(f"[saas] off-site backups are off: {why}", flush=True)
+        # Capacity-paced invites from the waitlist (saas/waitlist/auto_invite.py); its mode lives in the admin panel.
+        from saas.waitlist import auto_invite
+
+        threading.Thread(target=auto_invite.run_forever, args=(pool.stop,), daemon=True, name="saas-auto-invite").start()
+    from saas.render import monitor as render_monitor
+    from saas.render.config import render_settings
+
+    # Remote rendering's GitHub monitor (docs/saas/gha-render.md). Always started: with SAAS_RENDER_BACKEND=local and
+    # nothing in flight a tick is one query, and in-flight hand-offs still finish after a switch back to local.
+    # A database lease keeps a second server from polling too.
+    render_monitor.start(pool.stop)
+    print(f"[saas] render backend: {'gha' if render_settings.gha_enabled else 'local'}", flush=True)
+    from saas.billing import bmc_relay
+
+    if not args.no_web and bmc_relay.configured():
+        # Buy Me a Coffee posts to the edge Worker, which keeps events in D1 until we pull them (docs/saas/beta-edge.md).
+        threading.Thread(target=bmc_relay.run_forever, args=(pool.stop,), daemon=True, name="saas-bmc-relay").start()
+        print(f"[saas] pulling Buy Me a Coffee events from the edge relay every "
+              f"{max(5, bmc_relay.relay_settings.poll_seconds)}s", flush=True)
+    from saas.publish import runner as publish_runner
+
+    if not args.no_web and publish_runner.should_run():
+        # Social posting (docs/saas/CONTRACT.md, "Publishing"): off unless a SAAS_PUBLISH_<PLATFORM> flag is on.
+        threading.Thread(target=publish_runner.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-publish").start()
+        print("[saas] posting runner on (social publishing)", flush=True)
+    from saas.webhooks import dispatcher as webhook_dispatcher
+
+    if not args.no_web and webhook_dispatcher.configured():
+        # Outgoing webhooks (docs/saas/CONTRACT.md, "Webhooks"): job events to customers' endpoints, signed, retried.
+        threading.Thread(target=webhook_dispatcher.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-webhooks").start()
+        print("[saas] webhooks: delivering job events to customer endpoints", flush=True)
+    from saas.waitlist import edge_sync
+
+    if not args.no_web and edge_sync.configured():
+        # The website's waitlist comes into the admin panel by itself (saas/waitlist/edge_sync.py).
+        threading.Thread(target=edge_sync.run_forever, args=(pool.stop,), daemon=True, name="saas-waitlist-sync").start()
+        print(f"[saas] syncing the website waitlist into the admin panel every {int(edge_sync.interval())}s", flush=True)
+    elif not args.no_web:
+        print("[saas] website waitlist sync is off (set SAAS_WAITLIST_SYNC_URL and SAAS_WAITLIST_SYNC_TOKEN; "
+              "scripts/waitlist_sync_setup.ps1 does both)", flush=True)
     try:
         if args.no_web:
             while True:

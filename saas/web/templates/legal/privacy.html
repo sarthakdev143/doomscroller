@@ -1,129 +1,85 @@
 {% extends "legal/_layout.html" %}
+{# The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30), plus clauses drafted on 2026-12-01 for the
+   lawyer, each marked DRAFTED (docs/saas/legal-review.md). id="analytics" is where the consent banner's Privacy link
+   lands (base.html); id="grievance" is where the terms and refund pages send complaints. #}
 {% block toc %}
 <nav class="legal__toc" aria-label="On this page">
   <p>On this page</p>
   <ol role="list">
-    <li><a href="#who" data-track="toc-who">Who we are</a></li>
     <li><a href="#collect" data-track="toc-collect">What we collect</a></li>
-    <li><a href="#why" data-track="toc-why">Why we use it</a></li>
-    <li><a href="#analytics" data-track="toc-analytics">Analytics and recordings</a></li>
-    <li><a href="#fraud" data-track="toc-fraud">Bots and abuse</a></li>
-    <li><a href="#processors" data-track="toc-processors">Who processes it</a></li>
-    <li><a href="#transfers" data-track="toc-transfers">International transfers</a></li>
+    <li><a href="#processors" data-track="toc-processors">Who helps us run {{ brand_name }}</a></li>
     <li><a href="#retention" data-track="toc-retention">How long we keep it</a></li>
-    <li><a href="#rights" data-track="toc-rights">Your rights</a></li>
-    <li><a href="#children" data-track="toc-children">Children</a></li>
-    <li><a href="#security" data-track="toc-security">Security</a></li>
-    <li><a href="#changes" data-track="toc-changes">Changes</a></li>
+    <li><a href="#choices" data-track="toc-choices">Your choices</a></li>
+    <li><a href="#grievance" data-track="toc-grievance">Grievance Officer</a></li>
   </ol>
 </nav>
 {% endblock %}
 
 {% block legal %}
-<p>This policy covers {{ brand_name }}’s website and waitlist today, and the web app, API and MCP server when they open.
-  It says what we collect, why, and what you can do about it.</p>
+<p>{{ brand_name }} is run by {{ operator_name or "the operator of " ~ brand_name }} in {{ operator_country }}. Questions
+  about your data: <a href="mailto:{{ support_email }}" data-track="privacy-email">{{ support_email }}</a>.</p>{# LAWYER REVIEW: legal name and postal address of the controller (an individual, no company); data protection officer or EU/UK representative, if required #}
 
-<h2 id="who">1. Who we are</h2>
-<p>The controller of your personal data is {{ operator_name or "the operator of " ~ brand_name }}, an individual based in {{ operator_country }}.{# LAWYER REVIEW: legal name and postal address of the controller (an individual, no company) #}
-  Contact us about privacy at <a href="mailto:{{ support_email }}" data-track="privacy-email">{{ support_email }}</a>.{# LAWYER REVIEW: data protection officer or EU/UK representative, if required #}</p>
-
-<h2 id="collect">2. What we collect</h2>
-<h3>On the website, today</h3>
+<h2 id="collect">What we collect</h2>
 <ul>
-  <li><strong>Waitlist:</strong> your email address, and if you give them, what you make and a link to your channel; the referral code you arrived with, and the one we give you; the first page you opened on this visit (including any campaign tags in its link) and the site that sent you there.</li>
-  <li><strong>Technical data:</strong> a one-way hash of your IP address and of its network, the approximate location (country, region, city, time zone) and network provider worked out from it, which Cloudflare data centre answered, and your browser’s user agent. We use these to stop automated and repeated sign-ups.</li>
-  <li><strong>Analytics, only if you accept:</strong> pages you view, links and buttons you click, how far you scroll, the page that sent you, an approximate location from your IP address, and recordings of clicks and scrolling with every form field hidden. See <a href="#analytics" data-track="privacy-link-analytics">section 4</a>.</li>
+  <li><strong>Waitlist:</strong> your email, and if you tell us, what you make and your channel link; the referral code
+    you came with and the page that sent you. If you join with Google, we keep only the email address Google confirms,
+    not your name.{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: the live join-with-Google flow (team/google-waitlist e5f17c0, waitlist.join_verified) stores the verified email from Google's claims and no name; not yet on this branch's base #}</li>
+  <li><strong>Your account:</strong> your name, email and Google account ID.</li>
+  <li><strong>Your videos:</strong> the links and files you send, the logos and memes you upload, and everything we make
+    from them (audio, transcript, clips, thumbnails, titles, descriptions, hashtags).</li>
+  <li><strong>Payments:</strong> the status, amount and reference of each payment. Your card details stay with Buy Me a
+    Coffee.</li>
+  <li><strong>Keeping it fair:</strong> to keep the free tier one per person and stop bots, we look at signals like your
+    IP address and browser, stored as one-way hashes, plus sign-in records.{# LAWYER REVIEW: whether device signals need consent in each market #}</li>
+  <li id="analytics"><strong>Analytics, only if you press Accept:</strong> pages viewed, clicks and scrolling (Google
+    Analytics and Microsoft Clarity). Clarity hides everything typed into forms.</li>
 </ul>
-<h3>In the app, when it opens</h3>
-<ul>
-  <li><strong>Account:</strong> email, name, a password hash (never the password itself), and your Google account ID if you sign in with Google.</li>
-  <li><strong>Your videos:</strong> the links and files you submit, the logos and memes you upload, and what we make from them: the audio, the transcript, the clips, thumbnails, titles, descriptions, hashtags and suggested posting times.</li>
-  <li><strong>Payments:</strong> handled by our payment provider. We receive the payment’s status, amount, currency and a reference, not your card details.</li>
-  <li><strong>Security records:</strong> sign-ins, failed sign-ins and other signs of abuse.</li>
-</ul>
+<p>We don’t sell your data or use it for ads.</p>
+<p>We use it to run {{ brand_name }} for you, to keep it fair and safe, and to keep the records the law asks for. Joining
+  the waitlist or signing up is your consent to this; analytics wait for their own yes.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: one consent at sign-up for every purpose: check DPDP s.6 (specific, itemised notice) and the GDPR bases if EU users are served #}
 
-<h2 id="why">3. Why we use it</h2>
+<h2 id="processors">Who helps us run {{ brand_name }}</h2>
 <div class="table-wrap">
   <table class="table">
-    <thead><tr><th scope="col">Purpose</th><th scope="col">Data</th><th scope="col">Legal basis</th></tr></thead>
+    <thead><tr><th scope="col">Who</th><th scope="col">For</th><th scope="col">What they get</th></tr></thead>
     <tbody>
-      <tr><td>Run the waitlist and send your invite</td><td>Waitlist</td><td>Consent{# LAWYER REVIEW: legal basis for the waitlist #}</td></tr>
-      <tr><td>Understand which pages work</td><td>Analytics and recordings</td><td>Consent, given with the Accept button</td></tr>
-      <tr><td>Stop bots, fraud and repeat free-tier claims</td><td>Technical data, security records</td><td>Legitimate interests{# LAWYER REVIEW: balancing test #}</td></tr>
-      <tr><td>Make your clips, keep your account, take payment</td><td>Account, videos, payments</td><td>Contract{# LAWYER REVIEW: legal basis for providing the service #}</td></tr>
-      <tr><td>Keep tax and accounting records</td><td>Payments</td><td>Legal obligation{# LAWYER REVIEW: legal basis for tax and accounting records #}</td></tr>
-    </tbody>
-  </table>
-</div>
-<p>We do not sell your personal data, and we do not use it for advertising.</p>
-
-<h2 id="analytics">4. Analytics and recordings</h2>
-<p>We use Google Analytics 4 and Microsoft Clarity, and only after you press Accept on the banner. Until then neither
-  script is loaded, and Google’s consent mode stays set to “denied”.</p>
-<ul>
-  <li><strong>Google Analytics</strong> counts visits, pages and the buttons people press, so we know which parts of the page help.</li>
-  <li><strong>Microsoft Clarity</strong> records how pages respond to clicks and scrolling, and builds heatmaps. Form fields are masked, so what you type is never recorded.</li>
-  <li>Both set cookies, listed on the <a href="/cookies" data-track="privacy-link-cookies">cookie page</a>. Your choice is stored in your browser, and you can change it at any time with <button type="button" class="link-btn" data-consent-open data-track="privacy-cookie-settings">Cookie settings</button>.</li>
-</ul>
-{# LAWYER REVIEW: consent wording per region; Google and Microsoft as processors or independent controllers #}
-
-<h2 id="fraud">5. Bots and abuse</h2>
-<p>Forms on the website may be protected by Cloudflare Turnstile, which checks that a person, not a script, is
-  submitting them. It looks at technical signals from your browser and does not set advertising cookies.</p>
-<p>In the app, the free tier is once per person. To keep it that way we will combine signals such as your IP address,
-  network type and technical characteristics of your browser and device, stored as a one-way hash. A match may mean
-  an account gets no free tier or is reviewed by a person. We do not use these signals to follow you across other
-  websites.{# LAWYER REVIEW: whether device signals need consent in each market #}</p>
-
-<h2 id="processors">6. Who processes it for us</h2>
-<div class="table-wrap">
-  <table class="table">
-    <thead><tr><th scope="col">Provider</th><th scope="col">What for</th><th scope="col">What they receive</th></tr></thead>
-    <tbody>
-      <tr><td>Cloudflare</td><td>Hosting the website and waitlist, bot checks (Turnstile)</td><td>IP address, browser signals, waitlist entries</td></tr>
-      <tr><td>Google (Analytics 4)</td><td>Visit statistics, after you accept</td><td>Usage events, IP address, browser details</td></tr>
-      <tr><td>Microsoft (Clarity)</td><td>Recordings and heatmaps, after you accept</td><td>Masked page recordings, IP address, browser details</td></tr>
-      <tr><td>Our payment provider{# OWNER: name the payment provider here once it is final #}</td><td>Payments, in the app</td><td>What you enter at checkout</td></tr>
-      <tr><td>Deepgram, Sarvam AI</td><td>Speech to text, in the app</td><td>The audio of videos you submit</td></tr>
-      <tr><td>AI model providers{# OWNER: list the AI model providers by name #}</td><td>Choosing moments, writing titles, judging footage</td><td>Transcript text and still frames from your video</td></tr>
-      <tr><td>Pexels, Pixabay, Tenor, Giphy</td><td>Stock footage and reaction GIFs</td><td>Search words only, never your video</td></tr>
-      <tr><td>Our email provider{# OWNER: name the SMTP provider #}</td><td>Sending your invite and account emails</td><td>Your email address and the message</td></tr>
+      <tr><td>Cloudflare</td><td>Hosting, bot checks</td><td>IP address, browser signals, waitlist entries</td></tr>
+      <tr><td>Google</td><td>Sign-in; Analytics after you accept</td><td>Sign-in details; usage events</td></tr>
+      <tr><td>Microsoft Clarity</td><td>Heatmaps after you accept</td><td>Page recordings with form fields hidden</td></tr>
+      <tr><td>Buy Me a Coffee</td><td>Payments</td><td>What you enter at checkout</td></tr>
+      <tr><td>Deepgram, Sarvam AI, Groq</td><td>Speech to text, choosing moments, writing titles</td><td>Your video’s audio, transcript and a few still frames</td></tr>
+      <tr><td>Google Gemini</td><td>Choosing moments, writing titles</td><td>Your video’s transcript and a few still frames, only when Groq’s models are at their limits or unavailable</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: the live AI chain overflows to Gemini after Groq (CLIP_AI_API_MODELS / CLIP_AI_API_VISION_MODELS, GEMINI_API_KEY); app/clipper/ai.py also moves on when a Groq route is down; check Gemini's terms for the tier in use (human review, training, under-18s, EEA/UK) #}
+      <tr><td>GitHub</td><td>Rendering clips, when a job runs on GitHub Actions</td><td>Your video, logos and memes, only while the job renders</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01 to list GitHub (SAAS_RENDER_BACKEND=gha; render.yml removes the workspace after every run); check GitHub's terms on this use (costs-and-pricing.md 9.1) #}
+      <tr><td>Pexels, Pixabay, Giphy</td><td>Stock footage and GIFs</td><td>Search words only, never your video</td></tr>
+      <tr><td>Proton Mail</td><td>Our mailbox</td><td>Your email address when we write to you</td></tr>
+      <tr><td>Brevo</td><td>Sending invite emails and account notices</td><td>Your email address (and the invite link)</td></tr>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: app mail goes through Brevo's SMTP relay (smtp-relay.brevo.com, SAAS_SMTP_*); with SMTP set, saas/auth/policy.mail_allowed also sends two-factor notices and waitlist confirmations, hence "account notices"; check Brevo's data processing terms #}
     </tbody>
   </table>
 </div>
 {# LAWYER REVIEW: confirm every provider, data processing terms, and each provider’s terms on training with customer data #}
+<p>Some of them are outside {{ operator_country }}, mostly in the US, so your data may be processed there.</p>{# LAWYER REVIEW: transfer safeguards #}
 
-<h2 id="transfers">7. International transfers</h2>
-<p>{{ brand_name }} is run from {{ operator_country }}. Several of the providers above are based elsewhere, mostly in the United States, so your data may be stored or processed outside the country you live in.</p>{# LAWYER REVIEW: where data is stored, which providers are outside the customer's country, and the transfer safeguards used #}
+<h2 id="retention">How long we keep it</h2>
+<ul>
+  <li>Waitlist entries: until you get your invite, or you ask us to remove them.</li>
+  <li>Clips and uploads: {{ retention_days }} days after they’re made.</li>
+  <li>Your account: while it’s open. Deleting it removes your details, uploads and clips right away. We keep payment
+    records as tax law requires, and a one-way hash of your email so the free tier stays one per person.</li>
+  <li>Analytics: up to 14 months (Google); Clarity follows Microsoft’s own period.{# OWNER: the GA4 data-retention setting (2 or 14 months) #}</li>
+</ul>
 
-<h2 id="retention">8. How long we keep it</h2>
-<div class="table-wrap">
-  <table class="table">
-    <thead><tr><th scope="col">Data</th><th scope="col">Kept for</th></tr></thead>
-    <tbody>
-      <tr><td>Waitlist entries</td><td>Until you get your invite, or until you ask us to delete them{# LAWYER REVIEW: maximum retention period #}</td></tr>
-      <tr><td>Analytics and recordings</td><td>Google Analytics: at most 14 months. Clarity: the period Microsoft sets for Clarity{# OWNER: state the GA4 data-retention setting (2 or 14 months) and Clarity's current retention #}</td></tr>
-      <tr><td>Finished clips and uploads (app)</td><td>{{ retention_days }} days after they are made, then deleted</td></tr>
-      <tr><td>Account data (app)</td><td>While your account is open. When you delete it, your details, uploads and clips are deleted at once; we keep the payment records below and a one-way hash of your email address, so the free tier cannot be claimed twice.{# LAWYER REVIEW: retention after an account is closed #}</td></tr>
-      <tr><td>Payment records (app)</td><td>As long as tax law requires{# LAWYER REVIEW: period per country #}</td></tr>
-    </tbody>
-  </table>
-</div>
+<h2 id="choices">Your choices</h2>
+<p>You can see, export, correct or delete your data: most of it from Settings, the rest by email. You can change your
+  analytics choice any time with <button type="button" class="link-btn" data-consent-open data-track="privacy-cookie-settings">Cookie settings</button>.
+  {{ brand_name }} isn’t for children.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: OWNER DECISION 2026-12-01: no minimum age and no parental-consent wording; check DPDP s.9 (under 18 = child, verifiable parental consent) and Gemini's terms (docs/saas/legal-review.md) #}
+<p>You can also name someone to use these rights for you if you die or can’t act for yourself.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: DPDP s.14 right to nominate; GDPR / UK GDPR and CCPA wording not drafted (India first) #}
+<p>If this policy changes in a way that matters, we’ll update the date at the top and email account holders first.</p>
 
-<h2 id="rights">9. Your rights</h2>
-<p>Depending on where you live, you can ask to see, correct, export or delete your data, object to or restrict how we
-  use it, and withdraw consent. Email <a href="mailto:{{ support_email }}" data-track="privacy-rights-email">{{ support_email }}</a>
-  from the address you signed up with. You can also complain to your data protection authority.</p>
-{# LAWYER REVIEW: GDPR / UK GDPR, India DPDP Act 2023, California CCPA/CPRA wording and response times #}
-
-<h2 id="children">10. Children</h2>
-<p>The service is not for children.{# LAWYER REVIEW: minimum age per market #}</p>
-
-<h2 id="security">11. Security</h2>
-<p>The website is served over HTTPS only. In the app, passwords are stored as Argon2 hashes, sessions use secure,
-  HTTP-only cookies, and you can turn on two-factor authentication.{# LAWYER REVIEW: breach notification commitments #}</p>
-
-<h2 id="changes">12. Changes to this policy</h2>
-<p>If we change this policy in a way that matters, we will update the date at the top and, for waitlist members and
-  account holders, email you before the change takes effect.</p>
+<h2 id="grievance">Grievance Officer</h2>
+<p>Our Grievance Officer is {{ operator_name or "the operator of " ~ brand_name }}, at
+  <a href="mailto:{{ support_email }}" data-track="privacy-grievance-email">{{ support_email }}</a>. Write to them about
+  your data, a refund, or anything on {{ brand_name }} you think breaks the law or our terms. We confirm every complaint
+  within 24 hours and resolve it within 15 days.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: IT Rules 2021 r.3(2) and DPDP s.8(10); check whether a postal address must be shown; the name comes from SAAS_OPERATOR_NAME #}
+<p>If you’re not happy with our answer, you can take a complaint about your data to the Data Protection Board, and one
+  about content to the Grievance Appellate Committee.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: escalation (DPDP s.13(3): our process first; IT Rules r.3A: appeal within 30 days) #}
 {% endblock %}

@@ -24,9 +24,14 @@ def core(monkeypatch, tmp_path, saas_db):
 
     monkeypatch.setattr(settings, "hibp_enabled", False)
     monkeypatch.setattr(settings, "launch_mode", "open")
+    # The password/magic-link tests predate Google-only mode; test_auth_google_only.py switches it on itself.
+    monkeypatch.setattr(settings, "auth_google_only", False)
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
     monkeypatch.setattr(settings, "turnstile_secret_key", "")
     monkeypatch.setattr(settings, "engine", "mock")
+    # Most core tests are about reservation, settlement and isolation with whole source minutes; the
+    # max(source, 3 x finished) charge has its own tests (test_billing_charge_rule.py) at the real value.
+    monkeypatch.setattr(settings, "finished_minute_multiplier", 0)
     monkeypatch.setattr(mailer, "_SYNC_FOR_TESTS", True)
     mailer.outbox.clear()
     compat._local.reset()
@@ -41,7 +46,9 @@ def core(monkeypatch, tmp_path, saas_db):
                                                                    "grant_free_credits": True})
     from saas.billing import catalog
 
-    catalog.ensure_seeded(saas_db)
+    # Tests use a frozen, fully published catalog, not the provisional product price list.
+    catalog.seed_catalog(saas_db, Path(__file__).with_name("core_catalog.json"))
+    saas_db.commit()
     yield settings
     mailer.outbox.clear()
 

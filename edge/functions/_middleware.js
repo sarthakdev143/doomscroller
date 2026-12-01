@@ -1,10 +1,25 @@
-// Security headers for every response on the site: static pages from public/ and the Functions.
+// Three middlewares, in order (https://developers.cloudflare.com/pages/functions/middleware/):
+//
+// 1. appRoute (functions/_lib/app.js): the product app's paths (/app, /auth/*, /api/* except the waitlist,
+//    /admin*, /mcp, /files/*, /webhooks/*, /_relay/* ...) do not live here. Pages a browser opens are redirected
+//    to the app's own origin; machine endpoints get a 404 naming it. This project cannot reach the app.
+// 2. canonicalHost: every deployment also answers on its own <id>.doomscroller-studio.pages.dev address (and each
+//    branch alias), for as long as the deployment exists, with the code and bindings it was deployed with and the
+//    production D1. A Cloudflare Access application on doomscroller-studio.pages.dev does not cover those hosts.
+//    So nothing is served on them: every request to a host under the configured address (PUBLIC_URL) is sent to
+//    the same path there (307), and an older deployment left behind cannot be reached around this code. Local
+//    hosts (wrangler pages dev, tests) are left alone.
+// 3. securityHeaders: security headers for every other response on the site, static pages from public/ and
+//    the waitlist Functions.
 //
 // HTML pages get a strict CSP with a fresh per-response nonce, and HTMLRewriter stamps that nonce on
 // the page's own inline <script> tags (Google Analytics / Clarity bootstrap snippets) so they run
 // while any injected script would not. Because a cached page would carry a stale nonce, HTML is
 // served without validators (no ETag / Last-Modified, conditional headers stripped) and always 200.
-// A response that already set its own CSP (the /admin dashboard) keeps it.
+// A response that already set its own CSP (the /waitlist-admin dashboard) keeps it.
+
+import { appRoute } from "./_lib/app.js";
+import { ADMIN_PATH } from "./_lib/admin.js";
 
 const TURNSTILE = "https://challenges.cloudflare.com";
 const GA = ["https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com",
@@ -50,7 +65,7 @@ class NonceScripts {
   }
 }
 
-export async function onRequest(context) {
+async function securityHeaders(context) {
   const { request } = context;
   const url = new URL(request.url);
   const wantsHtml = request.method === "GET" && !url.pathname.startsWith("/api/") &&
@@ -76,16 +91,16 @@ export async function onRequest(context) {
   for (const [k, v] of Object.entries(BASE)) if (!headers.has(k)) headers.set(k, v);
   const https = url.protocol === "https:";
   if (https) headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin")) {
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith(ADMIN_PATH)) {
     headers.set("Cache-Control", "no-store");
     headers.set("X-Robots-Tag", "noindex, nofollow");
   }
 
   // Site pages always get this middleware's CSP, replacing any static fallback from public/_headers
   // (which cannot allow Turnstile / GA / Clarity safely without a nonce). Function pages that set
-  // their own (the /admin dashboard) keep theirs.
+  // their own (the /waitlist-admin dashboard) keep theirs.
   const isHtml = (headers.get("Content-Type") || "").includes("text/html");
-  const ownsCsp = url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/");
+  const ownsCsp = url.pathname.startsWith(ADMIN_PATH) || url.pathname.startsWith("/api/");
   if (isHtml && !(ownsCsp && headers.has("Content-Security-Policy"))) {
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
     headers.set("Content-Security-Policy", csp(nonce, https));
@@ -105,3 +120,37 @@ export async function onRequest(context) {
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
+
+// The configured site address (PUBLIC_URL) as a URL, or null when it is unset or not https (then nothing is redirected).
+function canonicalOrigin(env) {
+  try {
+    const u = new URL(env.PUBLIC_URL || "");
+    return u.protocol === "https:" ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export async function canonicalHost(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const canon = canonicalOrigin(env);
+  if (!canon || url.host === canon.host || LOCAL_HOSTS.has(url.hostname)) return context.next();
+  // "doomscroller-studio.pages.dev." (a trailing dot) reaches this same project, but it is another origin to a
+  // browser and another hostname to an Access application, so it is treated like an alias.
+  const host = url.hostname.replace(/\.+$/, "");
+  if (host === canon.hostname || host.endsWith(`.${canon.hostname}`)) {
+    // A deployment's own address, a branch alias or the dotted spelling: same path and query on the configured
+    // address. 307 keeps the method (a form post then meets the waitlist's same-origin check there); never cached,
+    // the alias is not ours to pin. Nothing is challenged or answered here, so no Basic password is ever typed there.
+    return new Response(null, {
+      status: 307,
+      headers: { Location: `${canon.origin}${url.pathname}${url.search}`, "Cache-Control": "no-store" },
+    });
+  }
+  return context.next();
+}
+
+export const onRequest = [appRoute, canonicalHost, securityHeaders];

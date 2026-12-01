@@ -1,0 +1,24 @@
+# The app's public address: a Cloudflare Pages project whose only content is functions/_middleware.js, which hands
+# every request to the Worker `doomscroller-app-edge` (../wrangler.toml) over a service binding.
+# Served at https://<name>.pages.dev. `name` must equal "pages_project" in ../app-origin.json, the one place the
+# app origin is set (a test checks); SAAS_PUBLIC_URL in .env.saas is that origin.
+# Run wrangler for this project from edge-app/pages/. Order and rollback: docs/saas/go-live.md.
+#
+# Claim it first (docs/saas/go-live.md step 1): when a name is taken, `pages project create` quietly assigns
+# <name>-xyz.pages.dev instead, and the configured origin is then someone else's. The Function refuses to serve or
+# redirect on any host but the configured one and its previews.
+# Claimed on 2026-11-29 (doomscroller-app -> exactly doomscroller-app.pages.dev). The Worker it binds has another
+# name (doomscroller-app-edge) on purpose: Pages is now part of Workers, and one name would be one resource.
+# Run Pages commands from this folder: its functions/ keeps wrangler from turning them into a Workers deploy.
+name = "doomscroller-app"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+
+[vars]
+BRAND_NAME = "doomscroller"                            # on the offline page shown when the Worker cannot be called
+SITE_URL = "https://doomscroller-studio.pages.dev"     # the marketing site, linked from that page
+
+# https://developers.cloudflare.com/pages/functions/bindings/#service-bindings
+[[services]]
+binding = "APP"
+service = "doomscroller-app-edge"

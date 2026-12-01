@@ -233,3 +233,127 @@ def test_concurrent_duplicate_webhooks_grant_once(file_db, core, monkeypatch, sa
     finally:
         db.close()
     assert all(code == 200 for code in results), results
+
+
+# ---- per-Short holds (no cap on Shorts per job) ---------------------------------------------------------------------
+
+def test_hold_tops_up_only_the_difference_and_settle_counts_every_hold(core, saas_db):
+    from saas.billing import ledger
+
+    u = make_user(saas_db, credits=30)
+    ledger.grant(saas_db, u.id, 20, kind="subscription_grant", idempotency_key="sub:h", bucket="sub")
+    ledger.reserve(saas_db, u.id, "job_h", 5)
+    assert ledger.hold(saas_db, "job_h", 9) and ledger.hold(saas_db, "job_h", 9)  # the second needs nothing
+    assert ledger.hold(saas_db, "job_h", 12)
+    assert ledger.held(saas_db, "job_h") == {"minutes": 12, "shorts": 0, "source": "credits"}
+    assert ledger.balance(saas_db, u.id) == 38
+    assert ledger.hold(saas_db, "job_h", 60) is False and ledger.balance(saas_db, u.id) == 38  # short: nothing taken
+    ledger.settle(saas_db, "job_h", 7)
+    saas_db.commit()
+    assert ledger.balance(saas_db, u.id) == 43  # 12 held, 7 charged
+    assert ledger.hold(saas_db, "job_h", 20) is False  # finalised: no hold leaks past the settlement
+    audit = ledger.audit(saas_db, u.id)
+    assert audit["ledger_sum"] == audit["balance"] == 43
+    from saas.models.billing import CreditAccount
+
+    acct = saas_db.get(CreditAccount, u.id)
+    assert 0 <= acct.sub_balance <= acct.balance  # the buckets survive several holds
+
+
+def test_free_holds_take_a_short_each_and_never_mix_with_paid_credits(core, saas_db):
+    from saas.billing import ledger
+
+    u = make_user(saas_db, credits=100)
+    ledger.grant_free(saas_db, u.id, 10, 2, idempotency_key="free:h")
+    # The free meters cover the whole job (cover), so they fund it, even though paid credits could too.
+    entry = ledger.reserve(saas_db, u.id, "job_f", 3, shorts=1, cover=(6, 2))
+    assert entry.meta["source"] == "free" and ledger.free_balance(saas_db, u.id) == (7, 1)
+    assert ledger.hold(saas_db, "job_f", 6, shorts=2)
+    assert ledger.hold(saas_db, "job_f", 6, shorts=3) is False  # no free Short left; paid credits are never used
+    assert ledger.balance(saas_db, u.id) == 100 and ledger.free_balance(saas_db, u.id) == (4, 0)
+    ledger.settle(saas_db, "job_f", 6, shorts=2)
+    saas_db.commit()
+    assert ledger.free_balance(saas_db, u.id) == (4, 0)
+    # Not covered whole: paid credits fund it.
+    assert ledger.reserve(saas_db, u.id, "job_g", 3, shorts=1, cover=(30, 10)).meta["source"] == "credits"
+
+
+def test_concurrent_holds_of_two_jobs_never_overdraw(file_db):
+    """Two jobs on one balance, each topping up Short after Short in its own thread."""
+    from saas.billing import ledger
+
+    uid = _user_in(file_db, 40)
+    db = file_db()
+    ledger.reserve(db, uid, "job_p", 5)
+    ledger.reserve(db, uid, "job_q", 5)
+    db.commit()
+    db.close()
+
+    def attempt(i):
+        job = "job_p" if i % 2 == 0 else "job_q"
+        made = 0
+        for target in range(6, 40, 3):
+            db = file_db()
+            try:
+                ok = ledger.hold(db, job, target)
+                db.commit()
+            except (IntegrityError, OperationalError):
+                db.rollback()
+                ok = None
+            finally:
+                db.close()
+            if ok is False:
+                break
+            made += 1
+        return made
+
+    _run_threads(4, attempt)
+    db = file_db()
+    try:
+        bal = ledger.balance(db, uid)
+        total = ledger.held(db, "job_p")["minutes"] + ledger.held(db, "job_q")["minutes"]
+        audit = ledger.audit(db, uid)
+        ledger.release(db, "job_p")
+        ledger.release(db, "job_q")
+        db.commit()
+        after = ledger.balance(db, uid)
+    finally:
+        db.close()
+    assert bal >= 0 and bal + total == 40 and audit["ledger_sum"] == bal
+    assert after == 40  # every hold came back
+
+
+def test_a_hold_racing_the_release_never_strands_credits(file_db):
+    """A lost worker topping up while recovery releases the job: whichever wins, nothing stays held."""
+    from saas.billing import ledger
+
+    uid = _user_in(file_db, 50)
+    db = file_db()
+    ledger.reserve(db, uid, "job_r", 5)
+    db.commit()
+    db.close()
+
+    def attempt(i):
+        db = file_db()
+        try:
+            if i % 2 == 0:
+                out = ledger.hold(db, "job_r", 5 + 3 * (i + 1))
+            else:
+                out = ledger.release(db, "job_r") is not None
+            db.commit()
+            return out
+        except (IntegrityError, OperationalError):
+            db.rollback()
+            return "lost_race"
+        finally:
+            db.close()
+
+    _run_threads(6, attempt)
+    db = file_db()
+    try:
+        assert ledger.is_finalised(db, "job_r")
+        assert ledger.balance(db, uid) == 50
+        audit = ledger.audit(db, uid)
+        assert audit["ledger_sum"] == 50
+    finally:
+        db.close()

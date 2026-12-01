@@ -1,0 +1,127 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps with context %}
+{#
+  One competitor beside us (saas/web/content.py RIVALS, from docs/saas/competitive-analysis-2026-11.md). Their side
+  lists only what the memo verified, each row with its source; our side is the catalog, config and code. Their facts
+  are <span data-src="TAG">, so tests/saas/test_web_content.py can hold every figure to the memo.
+#}
+{% set r = rival %}
+{% set content_title = r.title %}
+{% set content_description = r.description %}
+{% set content_kicker = "Compare" %}
+{% set content_track = "alternative-" ~ r.slug %}
+{% set content_still = 3 %}
+{% set faq_items = r.faq %}
+
+{% block h1 %}{{ r.h1 }}{% endblock %}
+{% block answer %}{{ r.answer }}{% endblock %}
+{% block hero_more %}<a class="ct-pill" href="#compare" data-track="alt-to-table">See the table</a>{% endblock %}
+
+{% block body %}
+<section class="ct-sec" id="compare" data-track-section="compare" aria-labelledby="ct-compare-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Side by side", brand_name ~ " and " ~ r.name ~ ".", "ct-compare-title") }}
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--vs ct-table--stack">
+        <thead><tr><th scope="col"><span class="ct-vh">What</span></th><th scope="col" class="ct-us">{{ brand_name }}</th><th scope="col">{{ r.name }}</th><th scope="col" class="ct-src-col">Source</th></tr></thead>
+        <tbody>
+          {%- for row in r.rows %}
+          <tr><th scope="row">{{ row.label }}</th><td class="ct-us" data-label="{{ brand_name }}">{{ row.ours }}</td><td data-label="{{ r.name }}">{{ row.theirs }}</td>
+            <td class="ct-src-col" data-label="Source">{% for t in row.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-src-{{ t|lower }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ct-note">Their side as of {{ ours.memo_date }}, from the sources listed below.</p>
+  </div>
+</section>
+
+{%- if r.prices %}
+<section class="ct-sec" data-track-section="price-per-minute" aria-labelledby="ct-ppm-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Price per minute", "What a minute of video costs.", "ct-ppm-title") }}
+    <p class="ct-p">Each price is the plan's cost divided by the minutes of video it includes, used in full. {{ brand_name }} counts a job as the video's length in minutes, or {{ ours.multiplier }} times the length of the Shorts taken, whichever is more.</p>
+    {%- if r.chart %}
+    {#- one line per price: its name, a hairline bar to scale, the rupees; each bar is its own small SVG (no inline
+        styles under the CSP), the words beside it are the text #}
+    <ol class="ct-bars" role="list">
+      {%- for b in r.chart %}
+      <li class="ct-bar{% if b.ours %} ct-bar--ours{% endif %}">
+        <span class="ct-bar__label">{{ b.label }}</span>
+        <svg class="ct-bar__svg" viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="ct-bar__track" width="100" height="2"></rect><rect class="ct-bar__fill" width="{{ b.w }}" height="2"></rect></svg>
+        <span class="ct-bar__value">{% if b.tag %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span>{% else %}{{ b.value }}{% endif %}</span>
+      </li>
+      {%- endfor %}
+    </ol>
+    <p class="ct-note">Rupees for a minute of video, with each plan used in full.</p>
+    {%- endif %}
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--num ct-table--stack">
+        <thead><tr><th scope="col">Plan</th><th scope="col">Price</th><th scope="col">Includes</th><th scope="col">A minute, in rupees</th><th scope="col">In dollars</th><th scope="col" class="ct-src-col">Source</th></tr></thead>
+        <tbody>
+          {%- for p in ours.packs %}
+          <tr class="ct-us-row"><th scope="row">{{ brand_name }} {{ p.name }}</th><td data-label="Price">{{ p.price }}, once</td><td data-label="Includes">{{ p.minutes }} minutes, never expire</td><td data-label="A minute">{{ p.per_minute }}</td><td class="ct-empty"></td><td class="ct-src-col" data-label="Source"><a class="ct-src" href="{{ site_url }}/pricing/" data-track="alt-src-pricing-{{ loop.index }}">Pricing</a></td></tr>
+          {%- endfor %}
+          {%- for p in ours.plans %}
+          <tr class="ct-us-row"><th scope="row">{{ brand_name }} {{ p.name }}</th><td data-label="Price">{{ p.price }} a month</td><td data-label="Includes">{{ p.minutes }} minutes</td><td data-label="A minute">{{ p.per_minute }}</td><td class="ct-empty"></td><td class="ct-src-col" data-label="Source"><a class="ct-src" href="{{ site_url }}/pricing/" data-track="alt-src-pricing-plan-{{ loop.index }}">Pricing</a></td></tr>
+          {%- endfor %}
+          {%- for p in r.prices %}
+          <tr><th scope="row">{{ r.name }} {{ p.plan }}</th><td data-label="Price">{{ p.price }}</td><td data-label="Includes">{{ p.includes }}</td><td data-label="A minute"{% if not p.inr %} class="ct-empty"{% endif %}>{{ p.inr }}</td><td data-label="In dollars">{{ p.usd }}</td>
+            <td class="ct-src-col" data-label="Source">{% for t in p.tags %}<a class="ct-src" href="#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ r.source_names[t] }}" data-track="alt-price-src-{{ t|lower }}-{{ loop.index }}">{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{%- endif %}
+
+{{ shorts(content_media, "Real Shorts, as " ~ brand_name ~ " delivers them.") }}
+
+<section class="ct-sec" data-track-section="choose" aria-labelledby="ct-choose-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Which one", "Pick the one that fits.", "ct-choose-title") }}
+    <div class="ct-choose">
+      <div class="ct-choose__col">
+        <h3 class="ct-h3">Choose {{ r.name }} if you</h3>
+        <ul class="ct-list" role="list">{% for t in r.them %}<li>{{ t }}</li>{% endfor %}</ul>
+      </div>
+      <div class="ct-choose__col ct-choose__col--us">
+        <h3 class="ct-h3">Choose {{ brand_name }} if you</h3>
+        <ul class="ct-list" role="list">{% for t in r.us %}<li>{{ t }}</li>{% endfor %}</ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+{{ steps([
+  ("Send the video", "Paste a link from " ~ ours.sources_text ~ ", or upload a file up to " ~ ours.upload ~ ". You see what it costs before it starts."),
+  ("We cut the Shorts", "The AI reads the transcript, picks the moments worth posting, and cuts each one on whole sentences. It captions, frames and adds the hook."),
+  ("Download and post", "Each Short comes with its title, description, hashtags, thumbnail and three suggested times for YouTube Shorts, Reels and TikTok."),
+], "Moving over takes one link.", "Switching", "ct-switch-title", "switch") }}
+{% endblock %}
+
+{% block after_faq %}
+<section class="ct-sec ct-sources" id="sources" data-track-section="sources" aria-labelledby="ct-sources-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Sources", "Where their figures come from.", "ct-sources-title") }}
+    <ol class="ct-sources__list" role="list">
+      {%- for s in r.sources %}
+      <li id="src-{{ s.tag|lower }}"><span class="ct-sources__tag">{{ s.tag }}</span> <a href="{{ s.url }}" rel="nofollow" data-track="alt-source-{{ s.tag|lower }}">{{ s.who }}</a> <span class="ct-sources__kind">{{ s.kind }}, checked {{ ours.memo_date }}</span></li>
+      {%- endfor %}
+    </ol>
+    <p class="ct-note">{% if r.chart %}Dollar prices are shown in rupees at <span class="ct-their" data-src="FX1">$1 = ₹92.67</span>, the US Federal Reserve's rate for 20 November 2026 (<a href="https://fred.stlouisfed.org/series/DEXINUS" rel="nofollow" data-track="alt-source-fx1">FRED</a>). {% endif %}{{ brand_name }}'s prices are on the <a href="{{ site_url }}/pricing/" data-track="alt-sources-pricing">pricing page</a>.</p>
+  </div>
+</section>
+
+<section class="ct-sec ct-more" data-track-section="other-alternatives" aria-labelledby="ct-others-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("More comparisons", "Other tools, side by side.", "ct-others-title") }}
+    <ul class="ct-more__list" role="list">
+      {%- for o in r.others %}
+      <li><a class="ct-more__link" href="{{ site_url }}{{ o.path }}" data-track="alt-other-{{ o.slug }}"><span class="ct-more__name">{{ o.name }} alternative</span></a></li>
+      {%- endfor %}
+    </ul>
+  </div>
+</section>
+{% endblock %}

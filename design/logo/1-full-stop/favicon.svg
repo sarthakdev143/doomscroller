@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>doomscroller - Full stop favicon</title>
+  <style>.i{fill:#07070a}@media (prefers-color-scheme:dark){.i{fill:#ede6d9}}</style>
+  <path class="i" d="M11 1.12V14.88C10.08 15.28 9.07 15.5 8 15.5C3.86 15.5 0.5 12.14 0.5 8C0.5 3.86 3.86 0.5 8 0.5C9.07 0.5 10.08 0.72 11 1.12ZM15.5 8C15.5 10.67 14.1 13.02 12 14.35V1.65C14.1 2.98 15.5 5.33 15.5 8Z"/>
+  <path fill="#e8352c" d="M11 14.88V1.12C11.35 1.28 11.68 1.45 12 1.65V14.35C11.68 14.55 11.35 14.72 11 14.88Z"/>
+</svg>

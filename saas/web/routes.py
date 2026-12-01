@@ -16,10 +16,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
+from ..billing.money import SYMBOLS, format_per_minute
 from ..common import client_country, utcnow
 from ..config import settings
 from ..db import get_db
@@ -33,8 +34,8 @@ WEB_DIR = Path(__file__).resolve().parent
 STATIC_DIR = WEB_DIR / "static"
 SEED_CATALOG = WEB_DIR.parent / "billing" / "seed_catalog.json"
 
-# Job option limits from the jobs contract (POST /api/jobs options): clips 1-20, 15-90 s per clip.
-MAX_CLIPS = 20
+# Job option limits from the jobs contract (POST /api/jobs options): 15-90 s per clip. There is no cap on how many
+# clips a job makes (the owner's decision, 2026-11-30): the video's length and its strong moments decide.
 CLIP_SECONDS = (15, 90)
 # The owner's free tier (2026-11-27): whichever of the two runs out first.
 FREE_SHORTS = 10
@@ -56,7 +57,7 @@ _SOURCE_NAMES = {
 # The fallback is saas/billing/seed_catalog.json: the same plans and packs with no prices on them, and a
 # top-level "prices" list of {item_kind, item_slug, interval, currency, tier, amount_minor}.
 
-_SEED_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "INR": "₹"}
+_SEED_SYMBOLS = SYMBOLS  # billing's own table (saas/billing/money.py)
 
 
 def _minor(view: Any) -> int | None:
@@ -82,12 +83,9 @@ def _symbol(display: str) -> str:
     return re.match(r"^[^\d]*", display).group(0)
 
 
-def _per_minute(minor: int, credits: int, symbol: str, currency: str) -> str:
-    """One source minute, to a tenth of a cent: enough to compare packs and plans."""
-    # shortcut: assumes 2-decimal currencies (USD, INR, EUR...); add a zero-decimal table if JPY is sold
-    value = minor / 100 / credits
-    text = f"{value:.3f}" if value < 1 else f"{value:.2f}"
-    return f"{symbol}{text}" if symbol else f"{text} {currency}"
+def _per_minute(minor: int, credits: int, currency: str) -> str:
+    """One source minute, as every page and the app write it: billing's rule (saas/billing/money.py), two decimals."""
+    return format_per_minute(minor, credits, currency)
 
 
 def _seed_as_live(raw: dict) -> dict:
@@ -102,10 +100,34 @@ def _seed_as_live(raw: dict) -> dict:
                 return {"amount_minor": r.get("amount_minor"), "currency": currency}
         return None
 
-    plans = [{**p, "prices": {"month": view("plan", p.get("slug"), "month")}}
-             for p in raw.get("plans") or [] if isinstance(p, dict)]
-    packs = [{**k, "price": view("pack", k.get("slug"), "once")} for k in raw.get("packs") or [] if isinstance(k, dict)]
-    return {"currency": currency, "plans": plans, "packs": packs}
+    # Only what the owner has approved: an item is published only when it says so, the same default as
+    # saas/billing/catalog.py, so provisional prices in the seed never reach a page.
+    def published(item: Any) -> bool:
+        return isinstance(item, dict) and item.get("published") is True
+
+    plans = [{**p, "prices": {"month": view("plan", p.get("slug"), "month"), "year": view("plan", p.get("slug"), "year")}}
+             for p in raw.get("plans") or [] if published(p)]
+    packs = [{**k, "price": view("pack", k.get("slug"), "once")} for k in raw.get("packs") or [] if published(k)]
+    out = {"currency": currency, "plans": plans, "packs": packs}
+    # the free plan is never listed (public: false), but its limits are what a free account gets (the live catalog's
+    # "free" carries the same)
+    free = next((p for p in raw.get("plans") or [] if isinstance(p, dict) and p.get("slug") == "free"), None)
+    if free and isinstance(free.get("features"), dict):
+        out["free"] = {"features": free["features"]}
+    return out
+
+
+def _int(value: Any) -> int | None:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _limits(features: Any) -> dict:
+    """What a plan's features say a customer gets, as the jobs code enforces them (saas/jobs/service.py: the longest
+    video, jobs at once, the queue's priority, the watermark; API and MCP keys)."""
+    f = features if isinstance(features, dict) else {}
+    return {"max_source_minutes": _int(f.get("max_source_minutes")), "concurrency": _int(f.get("concurrency")),
+            "priority": _int(f.get("priority")) or 0, "watermark": f.get("watermark") is True,
+            "api": bool(f.get("api") or f.get("mcp"))}
 
 
 def normalise_catalog(raw: Any) -> dict | None:
@@ -132,14 +154,20 @@ def normalise_catalog(raw: Any) -> dict | None:
                 continue
             features = item.get("features") if isinstance(item.get("features"), dict) else {}
             label = _display(minor, currency, view)
+            year = (item.get("prices") or {}).get("year") if kind == "plans" and isinstance(item.get("prices"), dict) else None
+            year_minor = _minor(year)
             out[kind].append({
+                "amount_minor": minor,
+                "year_label": _display(year_minor, currency, year) if year_minor else None,
+                "limits": _limits(features),
                 "slug": str(item.get("slug") or name),
                 "name": name,
                 "description": str(item.get("description") or "").strip(),
+                "never_expires": "never expire" in str(item.get("description") or "").lower(),
                 "credits": credits,
                 "price_label": label,
                 "symbol": _symbol(label),
-                "per_minute": _per_minute(minor, credits, _symbol(label), currency) if minor else None,
+                "per_minute": _per_minute(minor, credits, currency) if minor else None,
                 "per_minute_value": minor / 100 / credits,
                 "api": bool(features.get("api") or features.get("mcp")),
                 "rollover_months": item.get("rollover_months") if isinstance(item.get("rollover_months"), int) else 0,
@@ -149,6 +177,8 @@ def normalise_catalog(raw: Any) -> dict | None:
     paid = [e for e in out["plans"] + out["packs"] if e["per_minute_value"] > 0]
     out["cheapest"] = min(paid, key=lambda e: e["per_minute_value"]) if paid else None
     out["api_plans"] = [p["name"] for p in out["plans"] if p["api"]]
+    free = raw.get("free") if isinstance(raw.get("free"), dict) else None
+    out["free"] = _limits(free.get("features")) if free and isinstance(free.get("features"), dict) else None
     return out
 
 
@@ -238,10 +268,12 @@ def _demo() -> dict:
     }
 
 
-def _credit_examples() -> list[dict]:
+LANDING_EXAMPLES = (("An interview", 18 * 60 + 5), ("Episode 41, above", DEMO_SOURCE_SECONDS),
+                    ("A lecture", 1 * 3600 + 58 * 60), ("A stream replay", 3 * 3600 + 4 * 60 + 12))
+
+
+def _credit_examples(examples=LANDING_EXAMPLES) -> list[dict]:
     """Worked examples of the rounding rule (1 credit per source minute, rounded up per job)."""
-    examples = (("An interview", 18 * 60 + 5), ("Episode 41, above", DEMO_SOURCE_SECONDS),
-                ("A lecture", 1 * 3600 + 58 * 60), ("A stream replay", 3 * 3600 + 4 * 60 + 12))
     rows = []
     for label, seconds in examples:
         h, rest = divmod(seconds, 3600)
@@ -264,7 +296,19 @@ def common_context(path: str, public_url: str) -> dict:
         "is_dev": not settings.is_prod,
         "static_export": False,
         "analytics": {},
+        # The first-party tracker (t.js) or, while it is off, only the fingerprint script (fp.js).
+        "first_party_analytics": _analytics_on(),
+        "site_url": "",  # the marketing site's origin when it is not this one (_base_context); "" = links stay relative
     }
+
+
+def _analytics_on() -> bool:
+    try:
+        from ..tracking import consent  # late: keeps the web package importable on its own
+
+        return consent.analytics_on()
+    except Exception:  # tracking module unavailable: the safe answer is off
+        return False
 
 
 API_PLACEHOLDER = "https://<app-host>/api/v1"  # the static site, before the app has an address
@@ -289,23 +333,145 @@ def legal_date(today=None) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
-def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False) -> dict:
-    max_upload_gb = settings.max_upload_mb / 1024
+def _size(mb: int) -> str:
+    gb = mb / 1024
+    return f"{gb:g} GB" if gb >= 1 else f"{mb} MB"
+
+
+def upload_limits(db: Session | None = None) -> dict:
+    """The upload cap per plan, as saas.jobs.uploads.plan_cap_mb enforces it: the plan's features.max_upload_mb,
+    never above SAAS_MAX_UPLOAD_GB (big files go up in parts, saas/jobs/chunked.py). `free` is the free plan's, `paid`
+    the largest paid plan's. Live plans when a session is given, else the seed catalog (the static export)."""
+    plans: list[tuple[str, dict]] = []
+    if db is not None:
+        try:
+            from ..models.billing import Plan
+
+            plans = [(p.slug, p.features or {}) for p in db.query(Plan).filter(Plan.active.is_(True))]
+        except Exception:  # billing tables not there: fall back to the seed
+            db.rollback()
+            plans = []
+    if not plans and SEED_CATALOG.is_file():
+        try:
+            seed = json.loads(SEED_CATALOG.read_text(encoding="utf-8"))
+            plans = [(str(p.get("slug")), p.get("features") or {}) for p in seed.get("plans", [])]
+        except (OSError, ValueError):
+            plans = []
+    cap = int(settings.max_file_mb)
+    free_mb, paid_mb = min(500, cap), cap
+    paid_seen = [int(f["max_upload_mb"]) for slug, f in plans if slug != "free" and f.get("max_upload_mb")]
+    for slug, f in plans:
+        if slug == "free" and f.get("max_upload_mb"):
+            free_mb = min(int(f["max_upload_mb"]), cap)
+    if paid_seen:
+        paid_mb = min(max(paid_seen), cap)
+    return {"free": _size(free_mb), "paid": _size(paid_mb), "same": free_mb == paid_mb}
+
+
+def landing_context(pricing: dict | None, ref: str = "", *, static: bool = False, db: Session | None = None) -> dict:
+    max_upload_gb = settings.max_file_mb / 1024
     return {
+        "upload": upload_limits(db),
         **api_links(static),
         "pricing": pricing,
         "demo": _demo(),
         "credit_examples": _credit_examples(),
         "sources": _source_names(),
-        "max_upload": f"{max_upload_gb:g} GB" if max_upload_gb >= 1 else f"{settings.max_upload_mb} MB",
-        "max_clips": MAX_CLIPS,
+        "max_upload": f"{max_upload_gb:g} GB" if max_upload_gb >= 1 else f"{settings.max_file_mb} MB",
         "clip_seconds": CLIP_SECONDS,
         "ref": ref[:64],
     }
 
 
-def pricing_context(pricing: dict | None) -> dict:
-    return {"pricing": pricing, "credit_examples": _credit_examples(), "max_clips": MAX_CLIPS, "ref": ""}
+# /pricing's worked examples of the rounding rule (its own labels: the classic landing's refer to its demo above them)
+PRICING_EXAMPLES = (("An interview", 18 * 60 + 5), ("A podcast episode", DEMO_SOURCE_SECONDS),
+                    ("A lecture", 1 * 3600 + 58 * 60))
+
+
+def estimate(pricing: dict | None) -> dict:
+    """/pricing's estimator, as tables the page only looks up (static/js/pricing-d.js does no arithmetic of its own),
+    all from billing's own functions (saas/jobs/service.py):
+    - the video's term: credits_for; the slider moves in whole minutes, so it is the slider's own number;
+    - caps[m-1]: the most Shorts an m-minute video gives (clip_ceiling, one per 30 s: Shorts of about 30 s that never
+      overlap fill the video and no more), so "as many as you want, up to what the video holds";
+    - shorts[k-1]: the Shorts' term for k Shorts of about short_seconds each (finished_credits: N x their minutes,
+      rounded up);
+    - amounts[c-1]: what c minutes cost as a share of the pack with the lowest price per minute, written as the home
+      page's scene 6 writes it (redesign.d_amount); the page names that pack and its price beside the amount, so the
+      sum can be checked (20 minutes of 5,000 at ₹1,499 is ₹6.00); none without a catalog (minutes only).
+    A job costs the larger term (charge_for)."""
+    from ..jobs.service import clip_ceiling, credits_for, finished_credits
+    from .redesign import D_MAX_MINUTES, D_SHORT_SECONDS, D_START_MINUTES, d_amount
+
+    per = D_SHORT_SECONDS
+    minutes = range(1, D_MAX_MINUTES + 1)
+    if any(credits_for(m * 60) != m for m in minutes):  # pragma: no cover - billing would have to change its unit
+        raise ValueError("a whole minute of source no longer costs one credit")
+    caps = [clip_ceiling(m * 60) for m in minutes]
+    shorts = [finished_credits(k * per) for k in range(1, max(caps) + 1)]
+    top = max(D_MAX_MINUTES, max(shorts))
+    packs = [p for p in (pricing or {}).get("packs") or [] if p.get("per_minute_value", 0) > 0]
+    rate = min(packs, key=lambda p: p["per_minute_value"]) if packs else None
+    amounts = None
+    if rate:
+        price = {"per_credit_minor": round(rate["amount_minor"] / rate["credits"], 4), "symbol": rate["symbol"]}
+        amounts = [d_amount(c, price) for c in range(1, top + 1)]
+    start_m, start_k = D_START_MINUTES, 3  # a typical talk, and a typical job's three Shorts (the home page's FAQ)
+    fin = shorts[start_k - 1]
+    charged = max(start_m, fin)
+    return {"max_minutes": D_MAX_MINUTES, "short_seconds": per, "multiplier": int(settings.finished_minute_multiplier),
+            "caps": caps, "shorts": shorts, "amounts": amounts,
+            "rate": {"per_minute": rate["per_minute"], "pack": rate["name"], "price": rate["price_label"]} if rate else None,
+            "start": {"minutes": start_m, "shorts": start_k, "cap": caps[start_m - 1], "fin": fin, "charged": charged,
+                      "win": "shorts" if fin > start_m else "video",
+                      "amount": amounts[charged - 1] if amounts else None}}
+
+
+def _hours(minutes: int | None) -> str:
+    if not minutes:
+        return ""
+    return f"{minutes // 60} hours" if minutes >= 120 and minutes % 60 == 0 else f"{minutes} min"
+
+
+def plan_table(pricing: dict | None, upload: dict) -> dict | None:
+    """/pricing's comparison: the free tier and every monthly plan, a column each, and rows only for what the jobs
+    code enforces or the catalog sells (minutes, the price per minute, the longest video, the upload cap from
+    upload_limits, jobs at once, API and MCP, the priority queue where plans differ in it, the watermark, carry-over).
+    A cell is a string, or False for "not on this plan"."""
+    if not pricing or not pricing.get("plans"):
+        return None
+    free = pricing.get("free")
+    cols = []
+    if free:
+        symbol = (pricing["plans"][0].get("symbol") or "").strip() or f"{pricing['currency']} "
+        cols.append({"slug": "free", "name": "Free", "price": f"{symbol}0",
+                     "per": f"your first {FREE_SHORTS} Shorts or {FREE_MINUTES} min", "year": None, "limits": free,
+                     "minutes": f"{FREE_MINUTES}, once", "upload": upload["free"], "per_minute": None, "rollover": None})
+    for p in pricing["plans"]:
+        cols.append({"slug": p["slug"], "name": p["name"], "price": p["price_label"], "per": "a month",
+                     "year": p.get("year_label"), "limits": p["limits"], "minutes": f"{p['credits']:,} a month",
+                     "upload": upload["paid"], "per_minute": p["per_minute"], "rollover": p["rollover_months"] or None})
+    top = max(c["limits"]["priority"] for c in cols)
+    rows = [("Minutes", [c["minutes"] for c in cols]),
+            ("Per minute", [c["per_minute"] or False for c in cols]),
+            ("Longest video", [_hours(c["limits"]["max_source_minutes"]) or False for c in cols]),
+            ("Uploads up to", [c["upload"] for c in cols]),
+            ("Jobs at once", [str(c["limits"]["concurrency"]) if c["limits"]["concurrency"] else False for c in cols]),
+            ("API and MCP", ["Yes" if c["limits"]["api"] else False for c in cols])]
+    if len({c["limits"]["priority"] for c in cols if c["slug"] != "free"}) > 1:
+        rows.append(("Priority queue", ["Yes" if c["slug"] != "free" and c["limits"]["priority"] == top else False
+                                        for c in cols]))
+    rows.append(("Watermark", ["On" if c["limits"]["watermark"] else False for c in cols]))
+    if any(c["rollover"] for c in cols):
+        rows.append(("Unused minutes", [f"Carry over {c['rollover']} month{'s' if c['rollover'] != 1 else ''}"
+                                         if c["rollover"] else False for c in cols]))
+    return {"cols": cols, "rows": rows}
+
+
+def pricing_context(pricing: dict | None, db: Session | None = None) -> dict:
+    upload = upload_limits(db)
+    return {"pricing": pricing, "credit_examples": _credit_examples(PRICING_EXAMPLES), "ref": "", "upload": upload,
+            "estimate": estimate(pricing), "plan_table": plan_table(pricing, upload)}
 
 
 LEGAL = {
@@ -323,9 +489,31 @@ def legal_context(slug: str) -> dict:
             "operator_country": settings.operator_country.strip(), "legal_date": legal_date()}
 
 
+def site_url() -> str:
+    """SAAS_SITE_URL without a trailing slash: the marketing site's origin when it is not this app's, else ""."""
+    return settings.site_url.strip().rstrip("/")
+
+
+# The marketing site's own pages. The app still renders them (local development, and the edge redirects them away
+# from the app's origin), but when the site has its own origin they belong there. One list, shared with the edge
+# and checked against the export and the routes: site_pages.json.
+SITE_PAGES_FILE = Path(__file__).with_name("site_pages.json")
+MARKETING_PATHS = frozenset(json.loads(SITE_PAGES_FILE.read_text(encoding="utf-8"))["pages"])
+
+
 def _base_context(request: Request, **extra: Any) -> dict:
+    from ..auth import policy  # late: the auth package imports the db layer
+
     ctx = common_context(request.url.path, settings.public_url)
+    site = site_url()
+    if site:
+        ctx["site_url"] = site
+        if (request.url.path.rstrip("/") or "/") in MARKETING_PATHS:
+            ctx["canonical"] = f"{site}{request.url.path}"
     ctx["request"] = request
+    # Google-only sign-in (SAAS_AUTH_GOOGLE_ONLY). Read per request, never a frozen template global; the static
+    # export has no request, so its pages keep their plain /login and /signup links.
+    ctx["google_only"] = policy.google_only()
     ctx.update(extra)
     return ctx
 
@@ -339,12 +527,12 @@ def _render(request: Request, template: str, status_code: int = 200, **extra: An
 @router.get("/")
 def landing(request: Request, db: Session = Depends(get_db)):
     pricing = load_pricing(db, client_country(request))
-    return _render(request, "landing.html", **landing_context(pricing, request.query_params.get("ref") or ""))
+    return _render(request, "landing.html", **landing_context(pricing, request.query_params.get("ref") or "", db=db))
 
 
 @router.get("/pricing")
 def pricing_page(request: Request, db: Session = Depends(get_db)):
-    return _render(request, "pricing.html", **pricing_context(load_pricing(db, client_country(request))))
+    return _render(request, "pricing.html", **pricing_context(load_pricing(db, client_country(request)), db))
 
 
 @router.get("/waitlist/thanks")
@@ -362,6 +550,30 @@ def _legal_page(slug: str):
 
 for _slug in LEGAL:
     router.add_api_route(f"/{_slug}", _legal_page(_slug), methods=["GET"])
+
+
+# The content pages (saas/web/content.py): comparisons, guides, use cases, the Hindi page, the developer docs. The
+# app renders them for local work; with the site on its own origin the edge sends them there. Their footers (and
+# D's) list them all: content_index, a template global.
+from . import content as _content  # noqa: E402
+
+templates.env.globals["content_index"] = _content.index()
+
+
+def _content_page(path: str, template: str):
+    def page(request: Request):
+        from ..templating import asset
+
+        return _render(request, template, **_content.page_context(
+            path, brand=settings.brand_name, public_url=site_url() or settings.public_url, static=False,
+            with_media=True, static_dir=STATIC_DIR, asset=asset))
+
+    page.__name__ = "content_" + (path.strip("/").replace("/", "_").replace("-", "_") or "home")
+    return page
+
+
+for _path, (_template, _group, _label) in _content.PAGES.items():
+    router.add_api_route(_path.rstrip("/"), _content_page(_path, _template), methods=["GET"])
 
 
 @router.get("/styleguide")
@@ -403,32 +615,36 @@ def manifest():
 
 
 def robots_txt(public_url: str) -> str:
-    base = public_url.rstrip("/")
-    return "\n".join([
-        "User-agent: *",
-        "Disallow: /app",
-        "Disallow: /api/",
-        "Disallow: /admin",
-        "Disallow: /auth/",
-        f"Sitemap: {base}/sitemap.xml",
-        "",
-    ])
+    """Every crawler, the AI assistants by name, may read the marketing pages; the app's paths stay closed (seo.py)."""
+    from . import seo
+
+    return seo.robots_txt(public_url)
+
+
+# With the marketing site on its own origin (SAAS_SITE_URL), this origin is the app only: nothing here is for a
+# search engine, and the site's own robots.txt and sitemap.xml describe the pages that are.
+APP_ONLY_ROBOTS = "User-agent: *\nDisallow: /\n"
 
 
 @router.get("/robots.txt")
 def robots():
+    if site_url():
+        return PlainTextResponse(APP_ONLY_ROBOTS)
     return PlainTextResponse(robots_txt(settings.public_url))
 
 
 def sitemap_xml(public_url: str, paths: list[str]) -> str:
-    base = public_url.rstrip("/")
-    urls = "".join(f"<url><loc>{base}{path}</loc></url>" for path in paths)
-    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+    from . import seo
+
+    return seo.sitemap_xml(public_url, paths)
 
 
 @router.get("/sitemap.xml")
 def sitemap():
-    xml = sitemap_xml(settings.public_url, ["/", "/pricing", *(f"/{s}" for s in LEGAL)])
+    if site_url():
+        raise HTTPException(status_code=404)  # the site serves the sitemap; this origin lists nothing
+    xml = sitemap_xml(settings.public_url, ["/", "/pricing", *(f"/{s}" for s in LEGAL),
+                                            *(p.rstrip("/") for p in _content.PAGES)])
     return Response(xml, media_type="application/xml")
 
 
@@ -457,9 +673,10 @@ def og_png(brand: str) -> bytes:
     mono = ImageFont.truetype(mono_path, 26)
     draw.text((72, 520), "Long video in. Finished vertical clips out. Priced per source minute.", font=mono,
               fill="#45453f")
-    # A 9:16 frame with a caption bar: the same mark as the favicon.
-    draw.rounded_rectangle((1040, 60, 1128, 216), radius=10, fill="#111111")
-    draw.rectangle((1052, 168, 1116, 182), fill="#ffe500")
+    # The logo's mark, as on the favicon (saas/web/icons.py): the strip in the card's ink, the blade red.
+    from .icons import draw as draw_mark
+
+    img = draw_mark(156, box=1.0, ground=None, ink="#111111", canvas=img.convert("RGBA"), at=(990, 56)).convert("RGB")
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()

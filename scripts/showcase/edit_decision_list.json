@@ -1,0 +1,428 @@
+{
+  "_about": "Showcase sources for this project's website (landing direction D), cut by .github/workflows/showcase.yml. Times are seconds in the original (the NASA file, or the YouTube video). Licences and the reasons for every cut: docs/saas/landing-d-sources.md. A source is cut only when approved is true and it is pinned (sha256, or a YouTube source's video and channel ids); every source gets a vetting pack. on_push (skip, vet or cut; default from the older cut_on_push) says what a push does with it.",
+  "sources": {
+    "black_holes": {
+      "title": "Shedding Light on Black Holes",
+      "nasa_id": "301_BlackHoles",
+      "library_page": "https://images.nasa.gov/details/301_BlackHoles",
+      "url": "https://images-assets.nasa.gov/video/301_BlackHoles/301_BlackHoles~orig.mp4",
+      "captions_url": "https://images-assets.nasa.gov/video/301_BlackHoles/301_BlackHoles.srt",
+      "sha256": "e005569fd6b2c15f24585348541f5b15175fa118e543c18bc3cada8afa198b06",
+      "bytes": 161761840,
+      "audio_stream": 0,
+      "crop": {
+        "w": 1642,
+        "h": 924,
+        "x": 264,
+        "y": 152,
+        "why": "removes the persistent 'science @ NASA' insignia bug (top right, x 1650-1852, y 63-147 of 1920x1076) and the Event Horizon Telescope logo (top left on EHT frames); keeps the right-aligned image credits"
+      },
+      "snap_to_silence": false,
+      "segments": [
+        {
+          "start": 20.1,
+          "end": 84.2,
+          "why": "after the Science@NASA bumper and the science.nasa.gov screenshots (their crossfade's last ghost frame is 20.033 s); intro and myth 1"
+        },
+        {
+          "start": 138.6,
+          "end": 174.3,
+          "why": "myth 3. Drops 84.2-138.6 (myth 2): an artwork credited Robin Dienel, Carnegie Institution for Science, licence unverified; narration naming and quoting Dr. Dan Evans (NASA Headquarters) over his photo card"
+        },
+        {
+          "start": 203.95,
+          "end": 229.2,
+          "why": "outro. Drops 174.3-203.95 (myth 4): Stephen Hawking's photo and name card appear before its sentence ends. Ends before 'visit science.nasa.gov' and the NASA end card"
+        }
+      ],
+      "expected_duration": 125.05,
+      "dark_joins": true,
+      "approved": true,
+      "cut_on_push": false,
+      "count": 8,
+      "max_clip_seconds": 45,
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the myth 3 title card prints its spoken sentence for ~13 s and lands on one of subtitles.already_captioned's eight sample frames; it is a title, not running captions. The detector's real verdict is still logged to already_captioned_verdict.json",
+      "run_history": "run 46085200172 (2026-11-28): 3 clips; kept clip_01_20_50 and clip_02_64_85, rejected clip_03_86_117 (see docs/saas/landing-d-sources.md)",
+      "on_push": "skip"
+    },
+    "eye_on_neptune": {
+      "title": "Eye on Neptune",
+      "nasa_id": "302_EyeOnNeptune",
+      "library_page": "https://images.nasa.gov/details/302_EyeOnNeptune",
+      "url": "https://images-assets.nasa.gov/video/302_EyeOnNeptune/302_EyeOnNeptune~orig.mp4",
+      "captions_url": "https://images-assets.nasa.gov/video/302_EyeOnNeptune/302_EyeOnNeptune.srt",
+      "sha256": "63e01601b2964438a9a7650fdeb87bbaf3f69699aa9e87c2f9cb8cc9c4753e86",
+      "bytes": 92878849,
+      "audio_stream": 0,
+      "crop": null,
+      "output": {
+        "w": 1900,
+        "h": 1068
+      },
+      "insignia_bug": "'science @ NASA' with the NASA insignia, top right from 12 s to 2:56, x ~1635-1840, y ~55-142 of 1900x1068 (measured from the vetting pack's corner strips). No single 16:9 window clears it: a window below it is at most 1624 px wide, and the kept shots carry credits or labels at both edges. So each segment gets the treatment its frames allow.",
+      "snap_to_silence": false,
+      "segments": [
+        {
+          "start": 14.4,
+          "end": 21.4,
+          "crop": {
+            "x": 0,
+            "y": 158,
+            "w": 1618,
+            "h": 910
+          },
+          "why": "'It is an ice giant, a planet of monster storms, and a recluse rarely seen.' Speech 14.76-21.07 (-60 dB pauses 13.85-14.76 and 21.07-21.73). The Science@NASA wordmark is still faintly visible at 14.19 and gone by 14.29; 'September 9th' is drawn at ~22 s. Crop window left-aligned below the bug (dense starfield here, where delogo leaves a visible streak) keeps the left 'Artist Rendering' credit and the planet."
+        },
+        {
+          "start": 98.49,
+          "end": 128.9,
+          "crop": {
+            "x": 282,
+            "y": 158,
+            "w": 1618,
+            "h": 910
+          },
+          "why": "'Voyager 2 provided our closest glimpse ...' to '... observations of the planet from afar.' Speech 98.91-128.84. Drops 21.40-98.49: the dated opposition lines ('on the night of September 9', 'evenings in September', 'the 30th anniversary'), stargazer silhouettes and a person at a computer, and 64.6-69.6 Stellarium sky frames (Stellarium allows non-profit/CC use only) under a sentence that cannot be cut around. Crop window right-aligned below the bug: the Voyager photos pass under the bug at 1:50-1:58, where delogo would smear them; keeps the right-aligned credits. Ends before the Hubble-to-Neptune dissolve (~129.0)."
+        },
+        {
+          "start": 139.44,
+          "end": 161.4,
+          "delogo": {
+            "x": 1622,
+            "y": 44,
+            "w": 232,
+            "h": 112
+          },
+          "why": "'Scientists have determined that Neptune has seasons ...' to '... including right here on Earth.' Speech 139.86-161.34. Drops 128.90-139.44: 'NASA scientists have learned ...'. Full frame with delogo over the bug (black or sparse-star corner here; checked invisible on black at 149 s), because the 1996/1998/2002 labels sit at the left edge and the Sromovsky/Fry credit at the right. Ends before the dissolve into a Stellarium sky (~161.6) and before 'consider taking a look ... in September'."
+        }
+      ],
+      "expected_duration": 59.37,
+      "dark_joins": false,
+      "approved": true,
+      "cut_on_push": false,
+      "count": 4,
+      "max_clip_seconds": 45,
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the vetting pack's contact sheets and credit bands show no burned-in speech captions in the kept ranges (only image credits and the year labels 1996/1998/2002); a false positive would strip our captions from every clip, so the driver keeps them. The detector's real verdict is still logged to already_captioned_verdict.json",
+      "vetted": "2026-11-28 from the job's vetting pack (run with sha256 63e01601...): see docs/saas/landing-d-sources.md",
+      "run_history": [
+        "run 46092113147 (fdac9f4): 1 clip. Its stat was '3,000 MILES', correct; a contact-sheet still caught the count-up animation at 1,500 and was misread as an invented number. Re-cut anyway after e155f30/3f3f975.",
+        "run 46095409250 (93cb66c): 2 clips. KEEP clip_01_0_29 'Neptune's Monster Storms Revealed' (stat 3,000, card VORTEX). REJECT clip_02_30_59: ends 'right here on' - segment 3 ends before 'Earth.' because the next shot is the Stellarium chart (not licensed for commercial use)."
+      ],
+      "on_push": "skip"
+    },
+    "mrbeast_plane": {
+      "title": "$1 vs $500,000 Plane Ticket!",
+      "platform": "release",
+      "private_source": true,
+      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only. The source is the owner's own copy, encrypted (AES-256-CBC, PBKDF2, 200000 iterations) as an asset of this repository's release showcase-src-mrbeast and decrypted on the runner with the SHOWCASE_SOURCE_KEY secret. The repository and its artifacts are public, so the decrypted file, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
+      "url": "https://www.youtube.com/watch?v=1WEAJ-DFkHE",
+      "url_note": "provenance only: the job never downloads from YouTube (a runner got the bot check, run 46182190727)",
+      "video_id": "1WEAJ-DFkHE",
+      "channel": "MrBeast",
+      "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+      "published": "2023-04-01",
+      "release_tag": "showcase-src-mrbeast",
+      "release_asset": "mrbeast_plane.mp4.enc",
+      "encrypted_bytes": 90636928,
+      "sha256": "514aebbba45ae4b91a72d9a5c3c1d631e8a62b514b5e0b6eb347b144ec998e59",
+      "bytes": 90636907,
+      "duration": 631.01,
+      "language": "en",
+      "permission": "used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email",
+      "audio_stream": 0,
+      "crop": null,
+      "snap_to_silence": false,
+      "snap": "quiet",
+      "snap_why": "the cut points are estimates from YouTube's caption cue times; the soundtrack has a music bed, so the rebuild moves each to the quietest moment within snap_window s and refuses one with no dip of 4 dB under the level around it. Pin the snapped numbers from the cut run's checks/plan.json before the landing film rebuilds the copy",
+      "snap_window": 0.35,
+      "join_fade_ms": 30,
+      "segments": [
+        {
+          "start": 0.0,
+          "end": 66.55,
+          "why": "the opening and the $1 plane up to 'That guy pays my bills. Be careful.' Drops 66.55-74.15: 'And if you guys think this is crazy, wait until later in the video when we have the world's most expensive plane ticket on the planet.' (a teaser for the long video, wrong in a Short) and the pilot's reply to it"
+        },
+        {
+          "start": 74.15,
+          "end": 143.85,
+          "why": "'Oh my god, he's coming in hot.' through the $1,000 seat to '... my own in-seat drink bar, snacks.' Drops 143.85-145.95: 'This isn't Feastables chocolate. I want a refund.' (a plug for the creator's own chocolate brand; SponsorBlock selfpromo 143.82-145.89)"
+        },
+        {
+          "start": 145.95,
+          "end": 615.3,
+          "why": "'We're getting connected to the Wi-Fi.' to '... two days of all expense paid trips to do whatever you want.' / 'No way.' Drops 615.3-630.94: 'So, if you wanna fly on the most expensive jet ... subscribe.' (SponsorBlock interaction 615.34-620.74) and the outro (620.51-630.94)"
+        }
+      ],
+      "expected_duration": 605.6,
+      "expected_duration_note": "before snapping; a snapped plan is checked against its own length",
+      "dark_joins": false,
+      "approved": false,
+      "on_push": "skip",
+      "count": 8,
+      "max_clip_seconds": 45,
+      "broll": false,
+      "broll_why": "the source's own picture is the subject (the people on the planes); a stock cutaway would replace them",
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the video's on-screen text is price tags and titles, not running speech captions (its captions are YouTube's closed captions, with speaker tags); a false positive would strip our captions from every clip, and scene 4 of the page is 'Every word, captioned'. The detector's real verdict is still logged to already_captioned_verdict.json, and the judge's caption grabs show any double captions",
+      "run_history": [
+        "run 46182190727 (2026-11-28, vet only): BLOCKED. YouTube answered the runner with 'Sign in to confirm you're not a bot' before any format was listed (fetch_youtube.py exit 3). Nothing was downloaded. on_push is skip so no push retries it; a fallback (cookies, a proxy, another client, or a file from the owner) needs the owner's approval.",
+        "run 46234309020 (2026-11-29): 'bad decrypt'. The secret lacks the carriage return that `-pass file:` kept from the key file's CRLF line; decrypt_source.sh now tries that form (and others) and keeps only the pinned sha256.",
+        "run 46234618796 (2026-11-29): decrypted and verified; quiet snaps found 10-20 dB dips at every cut; the cut failed with no_moments. The owner's first copy carries a Japanese dub (one audio stream, tagged und): the clipper heard ja, skipped its speech path, and the visual ranker's reply ran out of tokens. The release asset is being replaced with the English original; language_check.py now stops a wrong-language source before any clip is cut.",
+        "run 46237181657 (2026-11-29, vet only): the language gate heard Japanese in all three samples (one audio stream, tagged und) and stopped the job before any clip was cut. on_push is skip until the English original's sha256, bytes and encrypted size are pinned here."
+      ],
+      "dropped": "2026-11-29: dropped by the owner. The only copy available carries a Japanese dub (one audio stream, tagged und); the showcase uses mrbeast_6c instead."
+    },
+    "mrbeast_6c": {
+      "title": "Drive Around Earth In Lamborghini, Keep It!",
+      "platform": "release",
+      "private_source": true,
+      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only. The source is the owner's own copy, encrypted (AES-256-CBC, PBKDF2, 200000 iterations) as an asset of this repository's release showcase-src-mrbeast and decrypted on the runner with the SHOWCASE_SOURCE_KEY secret. The decrypted file, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
+      "url": "https://www.youtube.com/watch?v=6C-xmYnZ_Rc",
+      "url_note": "provenance only: the job never downloads from YouTube",
+      "video_id": "6C-xmYnZ_Rc",
+      "channel": "MrBeast",
+      "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+      "published": "2026-11-28",
+      "release_tag": "showcase-src-mrbeast",
+      "release_asset": "mrbeast_6C-xmYnZ_Rc.mp4.enc",
+      "encrypted_bytes": 438634704,
+      "sha256": "0d4a331c0e1f9fb9f46be26ce3667c8ba32464c2b378d7002bf7d477adda0629",
+      "bytes": 438634686,
+      "duration": 2979.09,
+      "language": "en",
+      "permission": "used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email",
+      "audio_stream": 0,
+      "crop": null,
+      "snap_to_silence": false,
+      "snap_why": "pinned 2026-11-29 from run 46242384501's checks/plan.json: each cut moved to the quietest moment within 0.35 s of the transcript estimate (\"planned\"), except 720.84 and the old 1132.2, which sit in the middle of transcript gaps under loud music. Literal numbers now, so the landing film rebuilds the same copy",
+      "snap_window": 0.35,
+      "join_fade_ms": 30,
+      "segments": [
+        {
+          "start": 507.77,
+          "end": 592.405,
+          "why": "the $100,000 briefcase run across the USA: Jimmy's offer ('I'm gonna need you by the Lambo.') and the grocery store 10,000-calorie challenge, to its '$10,000.' Drops 0-507.9 (the Europe leg, the opening teaser that says 'at the end of this video', and the Beast Games season 3 date plug at 373-379). Drops 592.66-602.31: 'Do you think you could take a picture of the map and throw it into Gemini and ask it to plot a short route?' and the assistant's answer (a product placement for Google's Gemini; run 46239937891's clip_01 ended on it, mis-captioned 'Jim and I')",
+          "planned": [
+            507.9,
+            592.66
+          ]
+        },
+        {
+          "start": 602.31,
+          "end": 720.84,
+          "no_snap_why": "720.84 is the middle of a 0.96 s gap in the owner's transcript ('Chicago.' ends 720.36, 'Alright.' starts 721.32) under loud music: run 46239455423 measured only a 2.3 dB dip there (-13.0 against -10.7 dB), so the quiet snap refused it although no word is cut",
+          "why": "'You know, Jimmy's trying to tempt us with the briefcases ...', the couple's talk in the car, the drive to Chicago, to '... Chicago.'",
+          "planned": [
+            602.31,
+            720.84
+          ]
+        },
+        {
+          "start": 792.935,
+          "end": 845.705,
+          "why": "the ring store: 'We're pulling into Gage Diamonds.' to 'He's got what he needs.' Drops 720.84-793.0 and 845.75-858.62: the Starbucks scene, a brand integration with a sponsor read ('Do you remember the Cannonball drink ... Go on your favorite delivery app, and you can order from Starbucks right now.') and its return ('Let's head back to Starbucks ... Your shift is over.')",
+          "planned": [
+            793.0,
+            845.75
+          ]
+        },
+        {
+          "start": 858.925,
+          "end": 1253.195,
+          "why": "'We are in Chicago now.' through the stadium baseball catch, the state trooper stop, the Texas bull ride, the desert, Las Vegas, Santa Monica, shipping the car to China and Monica's broken fibula, to 'So what are we doing in the meantime?' Drops 1253.4-1261.8: 'Well, I did say at the start of the video that you two had to drive around the world together, but ...' (a line about the long video)",
+          "planned": [
+            858.62,
+            1253.4
+          ]
+        },
+        {
+          "start": 1262.14,
+          "end": 1307.325,
+          "why": "'And I think we should probably give them space ...' to 'Are you gonna be okay alone?' / 'I'll pretend like I am.' Ends in the gap before 'Eleven hour flight to China.' The video's later ads (MrBeast Lab toys at 2546-2553, Whatnot at 2681-2701) and the proposal finale are outside the window",
+          "planned": [
+            1261.8,
+            1307.4
+          ]
+        }
+      ],
+      "expected_duration": 695.39,
+      "dark_joins": false,
+      "approved": true,
+      "on_push": "skip",
+      "count": 8,
+      "max_clip_seconds": 45,
+      "broll": false,
+      "broll_why": "the source's own picture is the subject (the couple, the car, the challenges); a stock cutaway would replace them",
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the video's on-screen text is titles and graphics, not running speech captions; a false positive would strip our captions from every clip, and scene 4 of the page is 'Every word, captioned'. The detector's real verdict is still logged to already_captioned_verdict.json, and the judge's caption grabs show any double captions",
+      "fast_vet": true,
+      "fast_vet_why": "50 minutes of 720p: the vetting pack's whole-source sheets decode keyframes only",
+      "run_history": [
+        "run 46239455423 (2026-11-29): decrypted and verified; the language gate heard en, en, en (one stream, eng); the rebuild refused the cut at 720.84 (a 2.3 dB dip under loud music, inside a 0.96 s transcript gap). That edge now keeps its transcript position (no_snap); the other five snapped with 5.8-18.3 dB dips.",
+        "run 46239703747 (2026-11-29): the rebuild refused 1132.2 (a 3.5 dB dip inside a 5 s music-only gap); it keeps its transcript position too. The four snapped edges dip 5.8-16.0 dB.",
+        "run 46239937891 (2026-11-29, pipeline before 7fe4174): 4 clips for 8 asked. Kept clip_03_473_518 'Mechanical Bull Ride Wins $10,000'. Rejected clip_01_51_90 (ends on the Gemini product placement, mis-captioned 'Jim and I', a topic change after the payoff), clip_04_264_296 (ends mid-sentence on 'It', spans the Starbucks join, title says Grand Canyon but it shows the stadium arrival); clip_02_302_337 is marginal (18.9 s of set-up with no payoff). Re-cut on the merged pipeline with the Gemini placement cut and the window extended to Monica's injury (11.6 min).",
+        "run 46242384501 (2026-11-29, merged pipeline 7fe4174, window 695.4 s): 6 clips for 8 asked; kept 2 (with run 46239937891's bull ride: 3 kept). Snapped cuts pinned; on_push skip.",
+        "2026-11-29: the bull ride was dropped (captions unverifiable); the grocery and shipping Shorts ship with mrbeast_6c_b's trooper Short"
+      ],
+      "kept": [
+        {
+          "run": "46239937891",
+          "clip": "clip_03_473_518",
+          "title": "Mechanical Bull Ride Wins $10,000",
+          "seconds": 39.1,
+          "why": "the whole arc (the bull is sent in, 'survive 10 seconds to win 10 grand', the countdown, the ride, 'six seconds, seven, eight, nine, ten', the $10,000); whole sentences; faces framed; no black or flash frames. Cut on the pipeline before 7fe4174, from that run's working copy",
+          "faults": [
+            "captions disagree with the owner's own (Deepgram) transcript in three places, and only a listen settles which is right: 'At this point, y'all got to survive' / owner 'One of y'all gotta survive' (about 7.5 s); 'Come on, babe' / 'Hold on, babe' (about 12.8 s); 'Oh my god, serious, I can't look' / 'I'm serious. I can't work.' (about 21 s)",
+            "caption grab at 15.14 s shows 'THREE,' where 'countdown' was expected: one word ahead, 7 of 8 grabs on the word (cut before the Whisper timing fix)"
+          ],
+          "status": "dropped",
+          "dropped_why": "refine evidence (run 46255363549): Deepgram and Whisper large-v3 agree on no alternative for the disputed words ('At this point' -> 'One of' / 'You all'), both hear 'ball' where the picture is a mechanical bull, and the ride's captions ('serious, I can't look' twice) are confirmed by neither (crowd noise). Its captions cannot be verified, so it is not clean; mrbeast_6c_b replaces it"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_01_42_84",
+          "title": "Eating 10,000 Calories for a $10,000 Reward",
+          "seconds": 36.2,
+          "why": "set-up ('You can only have this $10,000 if you eat 10,000 calories'), the eating, the final bite and '$10,000!'; whole sentences; captions on the word in all 8 grabs; faces framed; no black or flash frames; the calorie counter on screen is the source's own graphic. It is deck 0 of the film stills",
+          "faults": [],
+          "status": "shipped (re-rendered)",
+          "fixed": "re-rendered through app.clipper.editor in refine run 46256324015 with the held-ending fix and the caption edits 'I'm having' -> 'I can make', 'is' -> \"it's\" (evidence run 46255363549); its last frame is now its own shot. Shipped as short-mb_clip_01_42_84 (the hero, deck 0)"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_04_579_610",
+          "title": "Shipping the Lamborghini to China",
+          "seconds": 24.8,
+          "why": "a complete beat from 'the challenge of driving across America has finally come to a close' to 'I'm excited to see China.'; card 'LAMBO TO CHINA' is said; captions match the owner's transcript word for word (only 'All right' / 'Alright'); captions in sync in all 8 grabs; faces framed; no black or flash frames. The one clean keep; deck 1 of the film stills",
+          "faults": [],
+          "status": "shipped",
+          "fixed": "evidence run 46255363549: clean as cut. Its render predates the hold fix but ends 0.08 s after its last caption, with no cut there"
+        }
+      ],
+      "rejected": [
+        {
+          "run": "46239937891",
+          "clip": "clip_01_51_90",
+          "why": "ends on 'take a picture of the map and throw it into Gemini' (a product placement, captioned 'Jim and I'), a topic change after the payoff; that stretch is now cut from the working copy"
+        },
+        {
+          "run": "46239937891",
+          "clip": "clip_02_302_337",
+          "why": "18.9 s of set-up with no payoff (ends 'drop another and you get nothing!'); caption 'a couple dits' for 'dents'"
+        },
+        {
+          "run": "46239937891",
+          "clip": "clip_04_264_296",
+          "why": "ends mid-sentence on 'It'; spans the Starbucks join; title says Grand Canyon, the clip shows the drive to the stadium"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_02_292_327",
+          "why": "mis-captions ('a couple deaths' for 'dents', 'I Pull in three hit the ground'); no payoff; brightness jumps at 12.4 and 13.2 s"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_03_467_482",
+          "why": "set-up only (ends 'Come on, babe, you got this.' before the ride); run 46239937891's bull clip has the whole arc"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_05_615_631",
+          "why": "caption 'the last thing that I want to do is lead this challenge' where she says 'leave' (changes the meaning); a contestant crying in a hospital bed with her X-ray is the wrong tone for a product page"
+        },
+        {
+          "run": "46242384501",
+          "clip": "clip_06_0_25",
+          "why": "'But, you see, that plane actually leaves in two weeks' has no antecedent (the edit dropped the line that introduces the plane); set-up only, 13.8 s"
+        }
+      ]
+    },
+    "mrbeast_6c_b": {
+      "title": "Drive Around Earth In Lamborghini, Keep It!",
+      "platform": "release",
+      "private_source": true,
+      "private_source_why": "used with written permission from MrBeast's team (on file with the owner) for the launch website only. The source is the owner's own copy, encrypted (AES-256-CBC, PBKDF2, 200000 iterations) as an asset of this repository's release showcase-src-mrbeast and decrypted on the runner with the SHOWCASE_SOURCE_KEY secret. The decrypted file, its working copy, its transcript and its log are never uploaded, committed or cached (see .github/workflows/showcase.yml)",
+      "url": "https://www.youtube.com/watch?v=6C-xmYnZ_Rc",
+      "url_note": "provenance only: the job never downloads from YouTube",
+      "video_id": "6C-xmYnZ_Rc",
+      "channel": "MrBeast",
+      "channel_id": "UCX6OQ3DkcsbYNE6H8uQQuVA",
+      "published": "2026-11-28",
+      "release_tag": "showcase-src-mrbeast",
+      "release_asset": "mrbeast_6C-xmYnZ_Rc.mp4.enc",
+      "encrypted_bytes": 438634704,
+      "sha256": "0d4a331c0e1f9fb9f46be26ce3667c8ba32464c2b378d7002bf7d477adda0629",
+      "bytes": 438634686,
+      "duration": 2979.09,
+      "language": "en",
+      "permission": "used with written permission from MrBeast's team (on file with the owner); credit wording: TBD from that email",
+      "audio_stream": 0,
+      "crop": null,
+      "snap_to_silence": false,
+      "snap_window": 0.35,
+      "join_fade_ms": 30,
+      "dark_joins": false,
+      "approved": true,
+      "on_push": "skip",
+      "count": 4,
+      "max_clip_seconds": 45,
+      "broll": false,
+      "broll_why": "the source's own picture is the subject (the couple, the car, the challenges); a stock cutaway would replace them",
+      "caption_detector_override": true,
+      "caption_detector_override_why": "the video's on-screen text is titles and graphics, not running speech captions; a false positive would strip our captions from every clip, and scene 4 of the page is 'Every word, captioned'. The detector's real verdict is still logged to already_captioned_verdict.json, and the judge's caption grabs show any double captions",
+      "fast_vet": true,
+      "fast_vet_why": "50 minutes of 720p: the vetting pack's whole-source sheets decode keyframes only",
+      "snap": "quiet",
+      "snap_why": "the window's edges come from the owner's transcript gaps; the rebuild snaps them to the quietest moment within 0.35 s (4 dB dip or the job stops before any AI call)",
+      "segments": [
+        {
+          "start": 858.925,
+          "end": 1034.1,
+          "why": "'We are in Chicago now.' through the stadium baseball catch, the drive through Texas and the state trooper stop, to 'Are we there yet? / No.' Ends in the 1.2 s gap before 'This is Texas, baby.'",
+          "no_snap": [
+            "end"
+          ],
+          "no_snap_why": "1034.1 is the middle of a 1.2 s gap in the owner's transcript ('No.' ends 1033.16, 'This is Texas, baby.' starts 1034.36) under music: run 46256088062 measured no dip there (-13.7 against -13.5 dB)"
+        }
+      ],
+      "expected_duration": 175.175,
+      "stt": "deepgram",
+      "stt_why": "Deepgram is the product's default speech-to-text; on this video Groq's Whisper turbo mis-heard words in three kept captions (refine evidence run 46255363549), Deepgram matched a second engine more often",
+      "purpose": "a third clean Short for the landing page: the trooper stop is a self-contained story in clear speech. mrbeast_6c's working copy (and the film) are unchanged",
+      "run_history": [
+        "run 46256088062 (2026-11-29): the language gate passed (en x3); the rebuild refused the end at 1034.1 (music-only transcript gap, no dip); no AI call was made. That edge now keeps its transcript position",
+        "run 46256781695 (2026-11-29): 4 clips. Candidate: clip_04_126_152 'Getting Pulled Over in a Lamborghini' (24.1 s), pending a second opinion on its captions; clip_01 (baseball payoff) drifts into the next leg; clip_02 and clip_03 (baseball set-up) carry 'a couple of deaths' for 'dents' and end without a payoff"
+      ],
+      "kept": [
+        {
+          "run": "46256781695",
+          "clip": "clip_04_126_152",
+          "title": "Getting Pulled Over in a Lamborghini",
+          "seconds": 24.1,
+          "status": "shipped (re-rendered)",
+          "why": "a self-contained story in clear speech; whole sentences; faces framed; no black or flash frames; its last frame is its own reaction shot",
+          "fixed": "re-rendered in refine run 46260272131 with 'ahead' -> 'ahead and' and 'something.' -> 'so.' (evidence run 46259310082)"
+        }
+      ],
+      "rejected": [
+        {
+          "run": "46256781695",
+          "clip": "clip_01_76_99",
+          "why": "the baseball payoff drifts into the next leg of the trip ('Jim and I think if we go down to Texas ...')"
+        },
+        {
+          "run": "46256781695",
+          "clip": "clip_02_33_49",
+          "why": "set-up with no payoff; caption 'a couple of deaths' for 'dents'"
+        },
+        {
+          "run": "46256781695",
+          "clip": "clip_03_49_72",
+          "why": "set-up with no payoff ('drop another and you get nothing'); brightness jumps at 2.0 and 3.0 s"
+        }
+      ]
+    }
+  }
+}

@@ -12,6 +12,14 @@ CHROME = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, 
 H = {"Origin": "http://testserver", "User-Agent": CHROME}
 
 
+@pytest.fixture(autouse=True)
+def _first_party_analytics_on(monkeypatch):
+    """These are the tracker's own tests; the tracker is off by default (SAAS_FIRST_PARTY_ANALYTICS)."""
+    from saas.config import settings as s
+
+    monkeypatch.setattr(s, "first_party_analytics", True)
+
+
 @pytest.fixture()
 def settings():
     from saas.config import settings as s

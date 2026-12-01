@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any, Callable, Literal, Optional
 
 import anyio
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -28,6 +28,7 @@ from starlette.requests import Request
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
+from ..auth import compat
 from ..auth import keys as keys_mod
 from ..auth.errors import ApiError
 from ..billing import catalog, ledger
@@ -41,13 +42,19 @@ log = logging.getLogger("saas.mcp")
 SCOPE_KEY = "saas.api_key_id"
 MAX_BODY = 1024 * 1024
 
+_N = int(settings.finished_minute_multiplier)
+_RULE = (f"a job costs max(source minutes, {_N} x finished minutes), each rounded up" if _N > 0
+         else "a job costs its source minutes, rounded up")
 INSTRUCTIONS = (
     "Turns a long video (a YouTube/Vimeo/Twitch/etc. link the user has rights to) into finished vertical "
-    "Shorts (1080x1920) with captions, framing, B-roll, sound effects and AI titles. Billing is in credits: "
-    "1 credit = 1 minute of SOURCE video, rounded up per job. Typical flow: get_balance -> estimate_video(url) "
+    "Shorts (1080x1920, or 1:1, 4:5 and 16:9 too) with captions, framing, B-roll, sound effects and AI titles. "
+    "Billing is in credits: "
+    f"{_RULE}. Typical flow: get_balance -> estimate_video(url) "
     "-> create_clips(url) -> poll get_job(job_id) every 30-60 s until status is done/failed/canceled -> "
-    "get_clip_links(clip_id) for download URLs. Jobs usually take 2-15 minutes. Always tell the user the "
-    "credit cost from estimate_video before calling create_clips."
+    "get_clip_links(clip_id) for download URLs. clips is a number of Shorts or \"auto\" (as many as the video "
+    "holds); there is no cap beyond what the video holds. A typical video with three Shorts takes about 20-30 "
+    "minutes, longer with more Shorts or when other jobs are queued ahead; it keeps running if the user goes away. "
+    "Always tell the user the cost range from estimate_video (credits to credits_max) before calling create_clips."
 )
 
 
@@ -83,26 +90,42 @@ async def _call(ctx: Context, scopes: tuple[str, ...], fn: Callable[[Any, User, 
             db.rollback()
             raise ToolError(_dump({"error": exc.code, "message": exc.message,
                                    **{k: v for k, v in exc.extra.items() if k != "supported"}}))
+        except HTTPException as exc:  # the rate limiter's 429
+            db.rollback()
+            detail = exc.detail if isinstance(exc.detail, dict) else {"error": "request_failed", "message": str(exc.detail)}
+            raise ToolError(_dump(detail))
         finally:
             db.close()
 
     return await anyio.to_thread.run_sync(work)
 
 
+def _user_limit(user: User, bucket: str, limit: int, window_s: int) -> None:
+    """The same per-user limits the web API and /api/v1 apply (an estimate or a job start spawns yt-dlp on the
+    owner's machine, so the per-key request limit alone, times ten keys, is far too loose)."""
+    compat.rate_limit(None, bucket, limit, window_s, key=f"user:{user.id}")
+
+
 def _job_summary(db, job, *, clips: bool) -> dict:
     v = service.job_view(db, job, include_clips=clips, signed=clips)
     out = {k: v[k] for k in ("id", "status", "stage", "progress", "credits_reserved", "credits_charged",
-                              "created_at", "finished_at", "error")}
+                              "created_at", "finished_at", "error", "resumes_at")}
     out["source"] = {"title": v["source"]["title"], "duration_s": v["source"]["duration_s"], "url": v["source"]["url"]}
     if clips:
-        out["clips"] = [{k: c[k] for k in ("id", "title", "duration_s", "score", "hashtags", "download_url")}
+        out["clips"] = [{**{k: c[k] for k in ("id", "title", "duration_s", "score", "score_reason", "hashtags",
+                                              "download_url", "aspect")},
+                         "formats": [{"aspect": f["aspect"], "clip_id": f["clip_id"], "download_url": f["download_url"]}
+                                     for f in c.get("formats", [])]}
                         for c in v.get("clips", [])]
     return out
 
 
 def build_server() -> MCPServer:
+    from ..publish import mcp_tools, service as publish_service
+
+    instructions = INSTRUCTIONS + (mcp_tools.INSTRUCTIONS if publish_service.any_flag_on() else "")
     server = MCPServer(settings.brand_name.lower().replace(" ", "-") + "-clips", title=f"{settings.brand_name} Clips",
-                       instructions=INSTRUCTIONS, version="1.0.0", website_url=settings.public_url)
+                       instructions=instructions, version="1.0.0", website_url=settings.public_url)
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
     @server.tool(description="Get the remaining credit balance (1 credit = 1 minute of source video) and the plan.",
@@ -114,16 +137,25 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("billing:read",), fn)
 
     @server.tool(description=(
-        "Check a video link before clipping it: returns title, duration_s and the credit cost, and ok=false with a "
-        "reason (e.g. insufficient_credits, source_too_long, source_private) if it can't be clipped. Costs nothing. "
+        "Check a video link before clipping it: returns title, duration_s and the cost range in credits: credits is "
+        "what the job needs to start and costs at least (the video's minutes, for one of 3 minutes or more), "
+        "credits_max the most it can cost if every Short it may make (clips_max) runs to max_clip_seconds; a job "
+        "costs max(source minutes, 3 x finished minutes). covers says how many Shorts the balance pays for. ok=false "
+        "with a reason (e.g. insufficient_credits, source_too_long, source_private) if it can't be clipped. Costs nothing. "
         "Supported: YouTube, Vimeo, Twitch, Loom, X/Twitter, TikTok, Instagram, Facebook, Google Drive, Dropbox, "
         "Rumble, Kick. One video per link (no playlists or live streams)."),
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
-    async def estimate_video(ctx: Context, url: Annotated[str, Field(description="Full https link to one video.",
-                                                                     max_length=2000)]) -> str:
+    async def estimate_video(
+        ctx: Context,
+        url: Annotated[str, Field(description="Full https link to one video.", max_length=2000)],
+        clips: Annotated[service.ClipCount, Field(description='Shorts you plan to ask for: a number, or "auto" for as '
+                                                             'many as the video holds (affects the cost).')] = 3,
+        max_clip_seconds: Annotated[int, Field(ge=15, le=90, description="Longest clip length you plan.")] = 60,
+    ) -> str:
         def fn(db, user, _key):
+            _user_limit(user, "estimate", settings.api_estimate_per_hour, 3600)
             try:
-                return service.estimate_url(db, user, url)
+                return service.estimate_url(db, user, url, clips=clips, max_clip_seconds=max_clip_seconds)
             except ApiError as exc:
                 if exc.status == 400:
                     return {"ok": False, "reason": exc.code, "message": exc.message}
@@ -131,27 +163,46 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("jobs:read",), fn)
 
     @server.tool(description=(
-        "Start a clipping job for one video link. Reserves credits (ceil of source minutes) immediately; unused "
-        "credits are returned if the job fails or is canceled. Returns the job (status 'queued'); poll get_job. "
-        "Ask the user to confirm the cost from estimate_video first."),
+        "Start a clipping job for one video link. Reserves what it needs to start (estimate_video's credits), then "
+        "sets aside each further Short's cost before making it; if the balance runs out the job stops there and keeps "
+        "the Shorts made, and its notes say so. It is charged for the Shorts it delivers, and nothing if it fails or "
+        "is canceled. Returns the job (status 'queued'); poll get_job. Ask the user to confirm the cost range from "
+        "estimate_video first."),
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
     async def create_clips(
         ctx: Context,
         url: Annotated[str, Field(description="Full https link to one video the user has rights to.", max_length=2000)],
-        clips: Annotated[int, Field(ge=1, le=20, description="How many Shorts to cut (plan limits apply).")] = 3,
+        clips: Annotated[service.ClipCount, Field(description='How many Shorts to cut: a number, or "auto" for as many '
+                                                             'as the video holds.')] = 3,
         language: Annotated[Literal["auto", "en", "hi"], Field(description="Spoken language; auto-detect by default.")] = "auto",
-        layout: Annotated[Literal["framed", "fill"], Field(description="framed: whole frame over a blurred backdrop; fill: crop to fill 9:16.")] = "framed",
-        captions: Annotated[bool, Field(description="Burn in word-by-word captions.")] = True,
+        layout: Annotated[Literal["framed", "fill"], Field(description="framed: whole frame over a blurred backdrop; fill: crop to fill the frame.")] = "framed",
+        captions: Annotated[bool, Field(description="Burn in word-by-word captions (English, and Hindi in Devanagari).")] = True,
+        caption_style: Annotated[Literal["bold", "minimal", "karaoke", "pop", "boxed", "twotone"], Field(
+            description="Caption look: bold (white capitals, the spoken word yellow), minimal (clean sentence case, "
+                        "words brighten as said), karaoke (each word fills yellow as said), pop (words land one at a "
+                        "time), boxed (the spoken word on a yellow box), twotone (numbers and key words in yellow).")] = "bold",
         broll: Annotated[bool, Field(description="Add stock B-roll cutaways.")] = True,
         memes: Annotated[bool, Field(description="Add reaction meme overlays on punchlines.")] = True,
         sfx: Annotated[bool, Field(description="Add sound effects on cuts and emphasis.")] = True,
         music: Annotated[bool, Field(description="Add a background music bed.")] = False,
         max_clip_seconds: Annotated[int, Field(ge=15, le=90, description="Longest clip length in seconds.")] = 60,
+        prompt: Annotated[Optional[str], Field(
+            description="What the clips should be about, e.g. 'the part about pricing', 'funny moments', 'every time "
+                        "they mention Tesla'. Only matching moments are returned (maybe fewer than clips); if nothing "
+                        "matches the job fails with error no_match and the credits come back. Omit for the best picks.",
+            max_length=200)] = None,
+        aspect: Annotated[list[Literal["9:16", "1:1", "4:5", "16:9"]], Field(
+            description="Frames to render each clip in, first one first: 9:16 (Shorts, Reels, TikTok), 1:1 or 4:5 "
+                        "(Instagram, Facebook, LinkedIn feeds), 16:9 (YouTube, X, LinkedIn). Each clip in get_job lists "
+                        "its formats.", min_length=1, max_length=4)] = ["9:16"],
     ) -> str:
-        options = {"clips": clips, "language": language, "layout": layout, "captions": captions, "broll": broll,
-                   "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds}
+        options = {"clips": clips, "language": language, "layout": layout, "captions": captions,
+                   "caption_style": caption_style, "broll": broll,
+                   "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds,
+                   "prompt": prompt, "aspect": list(aspect)}
 
         def fn(db, user, key):
+            _user_limit(user, "job_create", 30, 3600)
             job = service.create_job(db, user, source_url=url, options=options, via="mcp", api_key_id=key.id)
             return _job_summary(db, job, clips=False)
         return await _call(ctx, ("jobs:write",), fn)
@@ -161,8 +212,9 @@ def build_server() -> MCPServer:
         "progress 0-1, credits charged and, when done, its clips with signed download URLs (valid ~1 hour)."),
         annotations=read_only)
     async def get_job(ctx: Context, job_id: Annotated[str, Field(description="Job id (job_...).", max_length=40)]) -> str:
-        def fn(db, user, _key):
-            return _job_summary(db, service.get_job(db, user.id, job_id), clips=True)
+        def fn(db, user, key):
+            # Clips carry signed download links: only for a key that may read clips.
+            return _job_summary(db, service.get_job(db, user.id, job_id), clips="clips:read" in (key.scopes or []))
         return await _call(ctx, ("jobs:read",), fn)
 
     @server.tool(description="List recent jobs, newest first. Optional status filter.", annotations=read_only)
@@ -188,7 +240,8 @@ def build_server() -> MCPServer:
             rows = service.list_clips(db, user.id, job_id=job_id, limit=limit)
             return {"clips": [{k: v for k, v in service.clip_view(c, signed=True).items()
                                if k in ("id", "job_id", "title", "description", "hashtags", "duration_s", "score",
-                                        "download_url", "thumbnail_url")} for c in rows]}
+                                        "score_reason", "aspect", "primary_id", "download_url", "thumbnail_url")}
+                              for c in rows]}
         return await _call(ctx, ("clips:read",), fn)
 
     @server.tool(description="Fresh short-lived signed URLs (video for streaming, download as an attachment, "
@@ -206,7 +259,7 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("clips:read",), fn)
 
     @server.tool(description=(
-        "Everything needed to post one clip by hand (we never post for the user): per-platform copy already cut "
+        "Everything needed to post one clip by hand: per-platform copy already cut "
         "to each platform's limits (YouTube Shorts title/description/tags, Instagram Reels caption, TikTok caption), "
         "suggested posting times per platform in the user's time zone, and signed links to the MP4, thumbnail and "
         "a zip of it all."), annotations=read_only)
@@ -231,6 +284,7 @@ def build_server() -> MCPServer:
             return _job_summary(db, service.cancel_job(db, user.id, job_id), clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 
+    mcp_tools.register(server, _call)  # only when a publishing flag is on
     return server
 
 
@@ -250,7 +304,7 @@ class BearerGate:
                 principal = keys_mod.authenticate(db, raw, request, ())
                 feats = catalog.features_for(db, principal.user)
                 if not feats.get("mcp"):
-                    raise ApiError(403, "plan_required", "MCP access is part of the Studio plan.")
+                    raise ApiError(403, "plan_required", "MCP access comes with any paid plan.")
                 return principal.key.id
             finally:
                 db.close()

@@ -11,16 +11,45 @@
   {{ ui.stat('Joined', h.num(counts.joined), 'redeemed an invite') }}
   {{ ui.stat('Flagged', h.num(counts.flagged), 'held from batches', 'tone-warn' if counts.flagged else '') }}
 </section>
+{% if site_sync %}<p class="adm-muted adm-small" data-site-sync>
+  {%- if site_sync.last_error %}<span class="adm-warn">Website sign-ups: the last sync failed {{ h.ago(site_sync.last_run_at) }} ({{ site_sync.last_error }}). It retries by itself.</span>
+  {%- elif site_sync.last_ok_at %}Website sign-ups sync in by themselves: last checked {{ h.ago(site_sync.last_ok_at) }}{% if site_sync.stats.get('created') %}, {{ h.num(site_sync.stats.get('created')) }} new{% endif %}.
+  {%- else %}Website sign-ups sync in by themselves: the first sync is under way.{% endif %}</p>{% endif %}
 
 <section class="adm-card">
   <div class="adm-card-head"><h2>Invite the next batch</h2></div>
-  <form class="adm-inline-form" data-api="/admin/api/waitlist/invite" data-confirm="Send invites to the next people in line?">
+  {% if not mail_enabled %}<p class="adm-muted adm-small">This server sends no email (Google-only sign-in). Inviting creates a link per person: copy it from their row and send it yourself. The link opens the sign-up page, whose one button continues with Google; it only works for the Google account with that email.</p>{% endif %}
+  <form class="adm-inline-form" data-api="/admin/api/waitlist/invite" data-confirm="{{ 'Send invites to the next people in line?' if mail_enabled else 'Create invite links for the next people in line?' }}">
     <label class="adm-field adm-field-sm"><span>How many</span><input type="number" name="count" min="1" max="1000" value="25" required></label>
     <label class="adm-field adm-field-grow"><span>Note (for the log)</span><input type="text" name="note" maxlength="200" placeholder="e.g. creators wave 1"></label>
     <label class="adm-check"><input type="checkbox" name="include_flagged" value="1"> include flagged</label>
-    <button class="adm-btn adm-btn-primary" type="submit">Send invites</button>
+    <button class="adm-btn adm-btn-primary" type="submit">{{ 'Send invites' if mail_enabled else 'Create invite links' }}</button>
   </form>
   {% if batches %}<p class="adm-muted adm-small">Recent: {% for b in batches %}{{ b.invited }} on {{ b.created_at.strftime('%d %b') }}{{ ' (' ~ b.note ~ ')' if b.note }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+</section>
+
+{% set a = auto %}{% set c = a.config %}
+{% set mode_label = {'off': 'Off', 'dry_run': 'Dry run', 'on': 'On'} %}
+<section class="adm-card" data-auto-invite>
+  <div class="adm-card-head"><h2>Auto-invite</h2><span class="chip {{ 'chip-ok' if c.mode == 'on' else 'chip-warm' if c.mode == 'dry_run' else 'chip-plain' }}">{{ mode_label[c.mode] }}</span></div>
+  <p class="adm-muted adm-small">Every {{ '%g'|format(a.every_minutes) }} min it invites the next people by place in line while the render queue, the AI and the caps allow. Flagged and invalid addresses are skipped. Dry run records whom it would invite and invites nobody.</p>
+  <form class="adm-inline-form" data-api="/admin/api/waitlist/auto-invite" data-confirm="Save the auto-invite settings?">
+    <label class="adm-field"><span>Mode</span><select name="mode">{% for m in a.modes %}<option value="{{ m }}" {{ 'selected' if c.mode == m }}>{{ mode_label[m] }}</option>{% endfor %}</select></label>
+    <label class="adm-field adm-field-sm"><span>Per 24 h</span><input type="number" name="daily_cap" min="0" max="1000" value="{{ c.daily_cap }}" required></label>
+    <label class="adm-field adm-field-sm"><span>Per run</span><input type="number" name="per_run" min="1" max="100" value="{{ c.per_run }}" required></label>
+    <label class="adm-field adm-field-sm"><span>Hold at jobs</span><input type="number" name="max_queue" min="1" max="1000" value="{{ c.max_queue }}" required title="queued plus running"></label>
+    <label class="adm-field adm-field-sm"><span>Hold at AI failures / h</span><input type="number" name="max_ai_failures" min="1" max="1000" value="{{ c.max_ai_failures }}" required></label>
+    <button class="adm-btn adm-btn-primary" type="submit">Save</button>
+  </form>
+  <p class="adm-small" data-auto-signals>Last 24 h: {{ h.num(a.used) }} of {{ h.num(c.daily_cap) }} ·
+    jobs queued or running: <span class="{{ 'adm-warn' if a.render_queue >= c.max_queue }}">{{ h.num(a.render_queue) }}</span> ·
+    failed AI calls in the last hour: <span class="{{ 'adm-warn' if not a.ai_ok }}">{{ h.num(a.ai_failures) if a.ai_failures is not none else '—' }}</span></p>
+  <p class="adm-small">Next in line: {% for e in a.next %}<span class="adm-mono">{{ e.email }}</span>{{ ', ' if not loop.last }}{% else %}nobody waiting{% endfor %}{% if a.skipped_invalid %} <span class="adm-muted">({{ a.skipped_invalid }} invalid skipped)</span>{% endif %}</p>
+  {% if a.runs %}<ul class="adm-list adm-small" data-auto-runs>{% for r in a.runs %}
+    <li>{{ h.ago(r.at) }} · {{ mode_label.get(r.mode, r.mode) }} · {{ {'invited': 'invited', 'would_invite': 'would invite', 'held': 'held', 'idle': 'nobody waiting'}.get(r.decision, r.decision) }}{% if r.count %} {{ r.count }}{% endif %}{% if r.reason and r.decision == 'held' %}: {{ r.reason }}{% endif %}
+      {%- if r.picked %} <span class="adm-muted">({{ r.picked[:5]|map(attribute='email')|join(', ') }}{{ ', …' if r.picked|length > 5 }})</span>{% endif %}</li>
+  {% endfor %}</ul>{% endif %}
+  {% if c.mode != 'off' %}<button class="adm-btn adm-btn-quiet" type="button" data-api="/admin/api/waitlist/auto-invite/run" data-confirm="{{ 'Run auto-invite once now? It invites people.' if c.mode == 'on' else 'Run a dry run now?' }}">Run once now</button>{% endif %}
 </section>
 
 <form class="adm-filters" method="get" action="/admin/waitlist">
@@ -39,17 +68,19 @@
       <tr>
         <td class="num">{{ positions.get(e.id) or '' }}</td>
         <td><span class="adm-mono">{{ e.email }}</span>
-          {% if e.visitor_id %}<a class="adm-small" href="/admin/visitors/{{ e.visitor_id }}">journey</a>{% endif %}</td>
+          {% if analytics and e.visitor_id %}<a class="adm-small" href="/admin/visitors/{{ e.visitor_id }}">journey</a>{% endif %}</td>
         <td><span class="chip chip-plain">{{ e.status }}</span>{% if e.invite_code %} <span class="adm-mono adm-small">{{ e.invite_code }}</span>{% endif %}</td>
         <td>{{ e.role or '' }}{% if e.channel_url %}<br><span class="adm-small adm-break">{{ e.channel_url }}</span>{% endif %}</td>
         <td class="num">{{ e.referrals_counted }}{% if e.referred_by_id %}<br><span class="adm-small {{ 'adm-warn' if e.referral_status == 'rejected' }}">referred · {{ e.referral_status }}{{ ' (' ~ e.referral_reason ~ ')' if e.referral_reason }}</span>{% endif %}</td>
-        <td>{{ h.flag(e.country) }} {{ (e.source or {}).get('source') or '' }}</td>
+        <td>{{ h.flag(e.country) }} {{ (e.source or {}).get('source') or '' }}{% if (e.source or {}).get('via') %} <span class="adm-small">via {{ e.source.via }}</span>{% endif %}</td>
         <td>{% if e.flagged %}<span class="chip chip-bad">flagged</span>{% endif %}
           {% if e.risk_score %}<span class="adm-small" title="{{ (e.risk_reasons or [])|join(', ') }}">{{ e.risk_score }} · {{ (e.risk_reasons or [])[:2]|join(', ') }}</span>{% endif %}</td>
         <td class="adm-muted">{{ h.ago(e.created_at) }}</td>
         <td class="adm-row-actions">
-          {% if e.status in ('confirmed', 'pending') %}<button class="adm-btn adm-btn-xs" data-api="/admin/api/waitlist/{{ e.id }}/invite" data-confirm="Invite {{ e.email }} now?">Invite</button>{% endif %}
-          {% if e.status in ('pending', 'invited') %}<button class="adm-btn adm-btn-xs adm-btn-quiet" data-api="/admin/api/waitlist/{{ e.id }}/resend">Resend</button>{% endif %}
+          {% if e.status in ('confirmed', 'pending') %}<button class="adm-btn adm-btn-xs" data-api="/admin/api/waitlist/{{ e.id }}/invite" data-confirm="{{ ('Invite ' ~ e.email ~ ' now?') if mail_enabled else ('Create an invite link for ' ~ e.email ~ '?') }}">{{ 'Invite' if mail_enabled else 'Create link' }}</button>{% endif %}
+          {% if e.status == 'invited' and invite_url(e) %}<button class="adm-btn adm-btn-xs" type="button" data-copy-text="{{ invite_url(e) }}" title="{{ invite_url(e) }}">Copy invite link</button>{% endif %}
+          {% if mail_enabled and e.status in ('pending', 'invited') %}<button class="adm-btn adm-btn-xs adm-btn-quiet" data-api="/admin/api/waitlist/{{ e.id }}/resend">Resend</button>{% endif %}
+          {% if not mail_enabled and e.status == 'invited' and e.invite_expires_at and e.invite_expires_at < now %}<button class="adm-btn adm-btn-xs adm-btn-quiet" data-api="/admin/api/waitlist/{{ e.id }}/resend">Renew link</button>{% endif %}
           <button class="adm-btn adm-btn-xs adm-btn-quiet" data-api="/admin/api/waitlist/{{ e.id }}/{{ 'unflag' if e.flagged else 'flag' }}">{{ 'Unflag' if e.flagged else 'Flag' }}</button>
           {% if e.status != 'removed' %}<button class="adm-btn adm-btn-xs adm-btn-danger" data-api="/admin/api/waitlist/{{ e.id }}/remove" data-confirm="Remove {{ e.email }} from the waitlist?">Remove</button>
           {% else %}<button class="adm-btn adm-btn-xs" data-api="/admin/api/waitlist/{{ e.id }}/restore">Restore</button>{% endif %}

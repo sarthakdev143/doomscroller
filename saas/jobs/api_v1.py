@@ -1,7 +1,8 @@
 """Public API v1: Bearer API keys (`Authorization: Bearer dsk_live_...`), scoped, rate-limited per key.
 
 Mirrors the web API for jobs, clips and balance. File links are short-lived signed URLs, so scripts
-and AI clients can download without holding a session or sending the key to a CDN.
+and AI clients can download without holding a session or sending the key to a CDN. Uploads (one request, or in
+parts for big files) are in chunked.py, under this same prefix.
 """
 from __future__ import annotations
 
@@ -24,10 +25,13 @@ router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
 
 class EstimateIn(BaseModel):
     url: str = Field(max_length=2000)
+    clips: service.ClipCount = 3  # a number of Shorts, or "auto": as many as the video holds
+    max_clip_seconds: int = Field(default=60, ge=15, le=90)
 
 
 class JobIn(BaseModel):
-    source_url: str = Field(max_length=2000)
+    source_url: Optional[str] = Field(default=None, max_length=2000)
+    upload_id: Optional[str] = Field(default=None, max_length=40)  # POST /api/v1/uploads or .../sessions/{id}/complete
     options: Optional[dict] = None
 
 
@@ -48,16 +52,16 @@ def balance(p: ApiPrincipal = Depends(require_api_key("billing:read")), db: Sess
 def estimate(body: EstimateIn, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:read")),
              db: Session = Depends(get_db)):
     compat.rate_limit(request, "estimate", settings.api_estimate_per_hour, 3600, key=f"user:{p.user_id}")
-    return service.estimate_url(db, p.user, body.url)
+    return service.estimate_url(db, p.user, body.url, clips=body.clips, max_clip_seconds=body.max_clip_seconds)
 
 
 @router.post("/jobs", status_code=201)
 def create_job(body: JobIn, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
                db: Session = Depends(get_db)):
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{p.user_id}")
-    job = service.create_job(db, p.user, source_url=body.source_url, options=body.options, via="api",
-                             api_key_id=p.key.id)
-    return service.job_view(db, job, signed=True)
+    job = service.create_job(db, p.user, source_url=body.source_url, upload_id=body.upload_id, options=body.options,
+                             via="api", api_key_id=p.key.id)
+    return service.job_view(db, job, signed=True, include_clips=p.has("clips:read"))
 
 
 @router.get("/jobs")
@@ -70,12 +74,14 @@ def list_jobs(status: Optional[str] = None, limit: int = 20, before: Optional[st
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
-    return service.job_view(db, service.get_job(db, p.user_id, job_id), signed=True)
+    # Clips come with signed download links, so they need clips:read like /clips does, not just jobs:read.
+    return service.job_view(db, service.get_job(db, p.user_id, job_id), signed=True, include_clips=p.has("clips:read"))
 
 
 @router.post("/jobs/{job_id}/cancel")
 def cancel_job(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:write")), db: Session = Depends(get_db)):
-    return service.job_view(db, service.cancel_job(db, p.user_id, job_id), signed=True)
+    return service.job_view(db, service.cancel_job(db, p.user_id, job_id), signed=True,
+                            include_clips=p.has("clips:read"))
 
 
 @router.get("/clips")

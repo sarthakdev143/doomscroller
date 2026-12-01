@@ -69,12 +69,22 @@ def in_csrf_scope(path: str) -> bool:
     return path.startswith(_CSRF_SCOPES)
 
 
+_UPLOAD_PART = re.compile(r"^/api(?:/v1)?/uploads/sessions/[^/]+/parts/[^/]+$")
+_UPLOAD_COMPLETE = re.compile(r"^/api(?:/v1)?/uploads/sessions/[^/]+/complete$")
+
+
 def body_cap(path: str) -> int:
     """Max request body in bytes for this path."""
-    if path.startswith("/api/uploads"):
+    if path in ("/api/uploads", "/api/v1/uploads"):
         # The uploads route streams and enforces SAAS_MAX_UPLOAD_MB itself (413 upload_too_large).
         # This is only a backstop above it (multipart overhead + slack), so that route answers first.
         return (settings.max_upload_mb + 64) * 1024 * 1024
+    if _UPLOAD_PART.match(path):
+        # One part of a chunked upload (saas/jobs/chunked.py), a raw body of at most SAAS_UPLOAD_PART_MB: the route
+        # stops it at the part's exact size, this is the backstop.
+        return (max(5, min(95, settings.upload_part_mb)) + 1) * 1024 * 1024
+    if _UPLOAD_COMPLETE.match(path):
+        return 1024 * 1024  # the ordered list of part hashes
     if path == "/api/t/replay":
         return 1024 * 1024
     if path == "/api/t/csp":
@@ -85,6 +95,10 @@ def body_cap(path: str) -> int:
         return 512 * 1024
     if path == "/mcp" or path.startswith("/mcp/"):
         return 1024 * 1024
+    if path.startswith("/_render/"):  # render runners' uploads (saas.render.routes enforces the exact limits)
+        from ..render.config import request_cap
+
+        return request_cap(path)
     return settings.max_body_kb * 1024
 
 
@@ -128,20 +142,32 @@ def origin_ok(request: Request, *, require: bool = False) -> bool:
 
 
 # ---- CSP ----------------------------------------------------------------------------------------
-def _extra(csv: str) -> str:
-    return " ".join(x.strip() for x in (csv or "").split(",") if x.strip())
+# GA4 and Clarity belong to the static marketing site (its own CSP, edge/functions/_middleware.js). The app, sign-in
+# and admin pages never load them, so their hosts are dropped here even if an extra-source setting lists one.
+_ANALYTICS_HOSTS = ("googletagmanager.com", "google-analytics.com", "analytics.google.com", "clarity.ms")
+
+
+def _extra(csv: str, *, scripts: bool = False) -> str:
+    items = [x.strip() for x in (csv or "").split(",") if x.strip()]
+    if scripts:
+        items = [x for x in items if not any(h in x.lower() for h in _ANALYTICS_HOSTS)]
+    return " ".join(items)
 
 
 def content_security_policy(nonce: str, path: str = "/") -> str:
     style = "'self'" if settings.csp_strict_style and not path.startswith("/admin") else "'self' 'unsafe-inline'"
+    # The admin panel loads no outside image, and its session-replay player rebuilds visitor-supplied DOM in a
+    # same-origin frame that inherits this policy: an <img> or CSS url() there must not beacon to an outside host.
+    img = "'self' data: blob:" if path.startswith("/admin") else \
+        f"'self' data: blob: https: {_extra(settings.csp_extra_img_src)}".strip()
     directives = [
         "default-src 'self'",
-        f"script-src 'self' 'nonce-{nonce}' {TURNSTILE} {_extra(settings.csp_extra_script_src)}".strip(),
+        f"script-src 'self' 'nonce-{nonce}' {TURNSTILE} {_extra(settings.csp_extra_script_src, scripts=True)}".strip(),
         f"style-src {style}",
-        f"img-src 'self' data: blob: https: {_extra(settings.csp_extra_img_src)}".strip(),
+        f"img-src {img}",
         "font-src 'self' data:",
         "media-src 'self' blob:",
-        f"connect-src 'self' {TURNSTILE} {_extra(settings.csp_extra_connect_src)}".strip(),
+        f"connect-src 'self' {TURNSTILE} {_extra(settings.csp_extra_connect_src, scripts=True)}".strip(),
         f"frame-src {TURNSTILE} {_extra(settings.csp_extra_frame_src)}".strip(),
         "worker-src 'self' blob:",
         "manifest-src 'self'",
@@ -282,6 +308,14 @@ class SecurityMiddleware:
             await resp(scope, receive, send_wrapper)
 
         ip = client_ip(request)
+
+        # No route has a backslash or NUL in its path. On Windows, Starlette's StaticFiles (0.50) joins the rest of a
+        # /static/ path onto its folder and resolves it before checking containment, and "\\host\share" is an absolute
+        # UNC path: /static/%5C%5Chost%5Cshare%5Cx would make this machine open an SMB connection to that host and
+        # hand it the owner's NTLM credentials (CVE-2026-48818, fixed in Starlette 1.1). Refused before any route.
+        if "\\" in path or "\x00" in path:
+            await reject(400, "bad_path", "Invalid path.")
+            return
 
         if not is_static(path):
             # 1. bans

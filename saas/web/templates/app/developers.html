@@ -4,16 +4,17 @@
 
 {% block app %}
 <section data-track-section="app-developers" aria-labelledby="dev-title">
-  <header class="app-head">
-    <div>
-      <h1 id="dev-title">Developers</h1>
-      <p>Make clips from your own code with the API, or from Claude, Cursor and other assistants over MCP. Both use the same keys.</p>
+  <header class="head">
+    <div class="head__main">
+      <h1 class="line" id="dev-title">API and MCP.</h1>
+      <p class="head__sub">Make clips from your own code, or from Claude, Cursor and other assistants. Both use the same keys.</p>
     </div>
   </header>
 
-  <section class="app-section" aria-labelledby="keys-title" data-track-section="app-developers-keys">
-    <div class="app-section__head"><h2 id="keys-title">API keys</h2></div>
-    <form class="panel key-form" data-key-form novalidate>
+  <section class="sec" aria-labelledby="keys-title" data-track-section="app-developers-keys">
+    <div class="sec__head"><h2 class="title" id="keys-title">Keys</h2><span>Anyone with a key can spend your minutes.</span></div>
+    <div class="sec__body">
+    <form class="key-form" data-key-form novalidate>
       <div class="field">
         <label class="label" for="key-name">Name it after where it will live</label>
         <input class="input" id="key-name" name="name" maxlength="80" placeholder="Laptop, Zapier, Claude Code" autocomplete="off">
@@ -22,11 +23,21 @@
         <legend class="label">What it may do</legend>
         <div class="cluster">
           {% for scope in ["jobs:read", "jobs:write", "clips:read", "clips:write", "billing:read"] %}
-          <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" checked data-track="dev-scope-{{ scope|replace(':', '-') }}"> <span class="mono small">{{ scope }}</span></label>
+          <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" checked data-track="dev-scope-{{ scope|replace(':', '-') }}"> <span class="mono">{{ scope }}</span></label>
+          {% endfor %}
+          {%- if publish_ui is defined and publish_ui(request) %}
+          {# Posting to connected social accounts: opt-in, never ticked by default (saas/publish). #}
+          {% for scope in ["publish:read", "publish:write"] %}
+          <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" data-track="dev-scope-{{ scope|replace(':', '-') }}"> <span class="mono">{{ scope }}</span></label>
+          {% endfor %}
+          {%- endif %}
+          {# Managing webhooks: opt-in, never ticked by default (an endpoint receives every job's download links). #}
+          {% for scope in ["webhooks:read", "webhooks:write"] %}
+          <label class="check"><input type="checkbox" name="scopes" value="{{ scope }}" data-track="dev-scope-{{ scope|replace(':', '-') }}"> <span class="mono">{{ scope }}</span></label>
           {% endfor %}
         </div>
       </fieldset>
-      <button class="btn" type="submit" data-track="dev-key-create"><span class="spinner" aria-hidden="true"></span>Create key</button>
+      <p class="cluster"><button class="btn btn--accent" type="submit" data-track="dev-key-create"><span class="spinner" aria-hidden="true"></span>Create key</button></p>
     </form>
     <p class="notice notice--error" data-key-error hidden></p>
 
@@ -39,20 +50,61 @@
       </div>
     </div>
 
-    <div class="table-wrap app-section-gap">
-      <table class="table">
+    <div class="table-wrap keys-table">
+      <table class="table table--keys">
         <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Scopes</th><th scope="col">Last used</th><th scope="col" class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody data-keys><tr><td colspan="5"><span class="skeleton skeleton--text"></span></td></tr></tbody>
       </table>
     </div>
+    </div>
   </section>
 
-  <section class="app-section" aria-labelledby="mcp-title" data-track-section="app-developers-mcp">
-    <div class="app-section__head">
-      <h2 id="mcp-title">Connect an assistant (MCP)</h2>
-      <span class="small muted mono">{{ mcp_url }}</span>
+  <section class="sec" aria-labelledby="hooks-title" data-track-section="app-developers-webhooks">
+    <div class="sec__head"><h2 class="title" id="hooks-title">Webhooks</h2><span>Hear the moment a job is done.</span></div>
+    <div class="sec__body">
+    <p class="notice notice--error" data-hooks-off hidden></p>
+    <form class="key-form" data-hook-form novalidate>
+      <div class="field">
+        <label class="label" for="hook-url">Endpoint URL</label>
+        <input class="input" id="hook-url" name="url" type="url" inputmode="url" maxlength="2000" placeholder="https://example.com/hooks/shorts" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label class="label" for="hook-note">Note</label>
+        <input class="input" id="hook-note" name="description" maxlength="200" placeholder="Production" autocomplete="off">
+      </div>
+      <fieldset class="field key-scopes">
+        <legend class="label">Events</legend>
+        <div class="cluster">
+          {% for type, on in [("job.completed", true), ("job.failed", true), ("job.canceled", true), ("clip.ready", false), ("credits.low", false)] %}
+          <label class="check"><input type="checkbox" name="events" value="{{ type }}"{% if on %} checked{% endif %} data-track="dev-hook-event-{{ type|replace('.', '-') }}"> <span class="mono">{{ type }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <p class="cluster"><button class="btn btn--accent" type="submit" data-track="dev-hook-create"><span class="spinner" aria-hidden="true"></span>Add endpoint</button></p>
+    </form>
+    <p class="notice notice--error" data-hook-error hidden></p>
+
+    <div class="secret" data-hook-new hidden>
+      <p><strong>Copy this signing secret now. It is shown once.</strong> Check the <span class="mono">Webhook-Signature</span> header with it on every request.</p>
+      <div class="copy-field">
+        <label class="visually-hidden" for="new-hook-secret">Signing secret</label>
+        <input id="new-hook-secret" type="text" readonly data-hook-secret data-track-mask>
+        <button class="btn" type="button" data-copy="#new-hook-secret" data-track="dev-hook-copy">Copy</button>
+      </div>
     </div>
-    <p class="muted dev-intro">Add the server with your key in the <span class="mono">Authorization</span> header, then ask in plain words, for example “check what it costs to clip this video, then make three Shorts and give me the download links.”</p>
+
+    <ul class="hooks" role="list" aria-label="Webhook endpoints" data-hooks><li class="hook"><span class="skeleton skeleton--text"></span></li></ul>
+    <p class="hint dev-intro">Signed with HMAC-SHA256 and retried for about a day. <a href="{{ site_url }}/docs/api/#ct-api-webhooks-title" data-track="dev-hook-docs">Checking a signature</a></p>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="mcp-title" data-track-section="app-developers-mcp">
+    <div class="sec__head">
+      <h2 class="title" id="mcp-title">Connect an assistant</h2>
+      <span class="mono">{{ mcp_url }}</span>
+    </div>
+    <div class="sec__body">
+    <p class="dev-intro">Add the server with your key in the <span class="mono">Authorization</span> header, then ask in plain words, for example “check what it costs to clip this video, then make three Shorts and give me the download links.”</p>
     <div class="tabs" data-tabs>
       <div class="tabs__list" role="tablist" aria-label="Assistant">
         <button class="tabs__tab" role="tab" type="button" id="mcp-tab-cc" aria-controls="mcp-cc" aria-selected="true" data-track="dev-mcp-claude-code">Claude Code</button>
@@ -113,6 +165,7 @@
       </div>
     </div>
     <p class="hint dev-intro">ChatGPT connectors can’t send a fixed header yet; use the REST API from a GPT Action with API-key auth instead.</p>
+    </div>
   </section>
 </section>
 {% endblock %}

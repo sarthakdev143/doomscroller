@@ -1,72 +1,228 @@
-// /app: balance, the two free meters, the plan, and recent jobs (or a first-run guide).
-import { ago, api, clock, el, minutes, statusBadge } from "./api.js";
-import { freeGrant, me } from "./app-shell.js";
+// /app: one line that says what the account has, beside a deck of Shorts (its latest three, or on a new account
+// the three this product cut from a MrBeast video) whose front one plays and lights the page; then what is being
+// cut right now, more Shorts, and every job with its source's picture.
+import { ago, aiWait, api, clock, el, minutes, plural, statusBadge } from "./api.js";
+import { balanceParts, me } from "./app-shell.js";
+import { deck, sampleShorts } from "./app-deck.js";
+import { reel } from "./app-reel.js";
+import { followView } from "./app-media.js";
 
-function meter(text, bar, left, total) {
-  text.textContent = total ? `${left} of ${total} left` : String(left);
-  bar.style.width = `${total ? Math.max(0, Math.min(100, (left / total) * 100)) : 0}%`;
+const $ = (sel) => document.querySelector(sel);
+const FINAL = ["done", "failed", "canceled"];
+const STAGE = { queued: "Waiting its turn", fetching: "Fetching the video", transcribing: "Listening",
+  selecting: "Choosing moments", rendering: "Rendering" };
+const state = { jobs: null, clips: null };
+let lastRunning = null;
+let deckFor = "";
+let deckNow = null;
+let unfollow = () => {};
+
+/** The balance, said once (balanceParts): the big figure, its label, the one line that goes with it, and the plan
+ *  only when there is one to name. */
+function showBalance(account) {
+  if (!account) return;
+  const b = balanceParts(account);
+  const figure = $("[data-stat-balance]");
+  figure.textContent = b.figure.toLocaleString();
+  figure.nextElementSibling.textContent = b.unit;
+  const note = $("[data-free-note]");
+  note.textContent = b.note;
+  note.hidden = !b.note;
+  const plan = account.plan && account.plan.slug !== "free" ? `${account.plan.name} plan` : "";
+  const planBox = $("[data-stat-plan]");
+  planBox.textContent = plan;
+  planBox.hidden = !plan;
 }
 
-me.then((account) => {
-  if (!account) return;
-  document.querySelector("[data-stat-balance]").textContent = minutes(account.balance);
-  document.querySelector("[data-stat-plan]").textContent = account.plan?.name || "Free";
-  const grant = freeGrant();
-  const free = account.free || { minutes: 0, shorts: 0 };
-  meter(document.querySelector("[data-free-shorts-text]"), document.querySelector("[data-free-shorts-bar]"),
-    free.shorts, grant.shorts);
-  meter(document.querySelector("[data-free-minutes-text]"), document.querySelector("[data-free-minutes-bar]"),
-    free.minutes, grant.minutes);
-  const note = document.querySelector("[data-free-note]");
-  const teach = document.querySelector("[data-teach-free]");
-  if (!account.email_verified) {
-    note.textContent = "Unlocks when you confirm your email.";
-  } else if (!account.free_credits_granted) {
-    note.textContent = "Not available on this account. Paid minutes work as normal.";
-  } else if (free.shorts <= 0 || free.minutes <= 0) {
-    note.textContent = "Used up. Paid minutes from here.";
-  } else if (teach) {
-    teach.textContent = `Your first ${grant.shorts} Shorts or ${grant.minutes} minutes are free, whichever comes first.`;
+me.then(showBalance);
+
+/** The line and its kicker: what the account has, in the plainest words. */
+function writeLine() {
+  if (!state.jobs || !state.clips) return;
+  const running = state.jobs.filter((j) => !FINAL.includes(j.status)).length;
+  const n = state.clips.length;
+  let line = "Long video in.";
+  let kicker = "";
+  let tone = "";
+  if (n) {
+    line = "Ready to post.";
+    kicker = `${n >= 10 ? "10+" : n} ${n === 1 ? "Short" : "Shorts"} ready`;
+    tone = "ready";
+  } else if (running) {
+    line = "Your first Shorts are on the way.";
+    kicker = "Cutting now";
+    tone = "live";
+  } else if (state.jobs.length) {
+    line = "Try another video.";
   }
+  if (running && n) {
+    kicker = `${kicker} · ${running} cutting`;
+    tone = "live";
+  }
+  const h1 = $("[data-dash-line]");
+  h1.textContent = line;
+  h1.dataset.state = n ? "ready" : running ? "running" : state.jobs.length ? "tried" : "new";
+  const k = $("[data-dash-kicker]");
+  k.textContent = kicker;
+  k.dataset.tone = tone;
+  k.hidden = !kicker;
+  $("[data-steps]").hidden = Boolean(state.jobs.length);
+  showDeck();
+}
+
+/* ---- the deck ------------------------------------------------------------------------------------------ */
+
+async function showDeck() {
+  const own = state.clips.slice(0, 3);
+  const key = own.length ? own.map((c) => c.id).join() : "samples";
+  if (key === deckFor) return;
+  deckFor = key;
+  const items = own.length
+    ? own.map((c) => ({ clip: c, title: c.title || `Clip ${(c.index ?? 0) + 1}`, duration: c.duration_s,
+      poster: c.thumbnail_url, video: c.video_url }))
+    : await sampleShorts();
+  if (deckFor !== key) return; // the account's own clips arrived while the samples were loading
+  const box = $("[data-deck-box]");
+  if (!items.length) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.dataset.kind = own.length ? "own" : "samples";
+  $("[data-feature]").hidden = !own.length;
+  deckNow?.destroy();
+  deckNow = deck($("[data-deck]"), items, {
+    glow: $("[data-hero-glow]"),
+    track: own.length ? "dash-deck" : "dash-sample",
+    onFront: (item) => (own.length ? feature(item.clip) : sample(item)),
+  });
+}
+
+function sample(item) {
+  $("[data-deck-title]").textContent = item.title;
+  $("[data-deck-credit]").textContent = ["A sample Short.", item.credit].filter(Boolean).join(" ");
+}
+
+function feature(clip) {
+  $("[data-deck-title]").textContent = "";
+  $("[data-deck-credit]").textContent = "";
+  $("[data-feature-title]").textContent = clip.title || `Clip ${(clip.index ?? 0) + 1}`;
+  $("[data-feature-meta]").textContent = [clock(clip.duration_s), ago(clip.created_at)].filter(Boolean).join(" · ");
+  const dl = $("[data-feature-download]");
+  dl.href = clip.download_url;
+  const open = $("[data-feature-open]");
+  open.href = `/app/jobs/${encodeURIComponent(clip.job_id)}#clip-${clip.id}`;
+  const edit = $("[data-feature-edit]");
+  edit.href = `/app/clips/${encodeURIComponent(clip.id)}/edit`;
+}
+
+// The download button answers: a tick and "Saved" for a moment, then back to what it was.
+$("[data-feature-download]").addEventListener("click", (e) => {
+  const b = e.currentTarget;
+  if (!b.href) return;
+  b.classList.remove("is-done");
+  void b.offsetWidth;
+  b.classList.add("is-done");
+  window.setTimeout(() => b.classList.remove("is-done"), 1800);
 });
 
+/* ---- jobs ---------------------------------------------------------------------------------------------- */
+
+function costText(job) {
+  if (job.funding === "free") return plural(job.shorts_charged || job.shorts_reserved || 0, "free Short", "free Shorts");
+  return minutes(job.status === "done" ? job.credits_charged : job.credits_reserved);
+}
+
+/** The source's own picture (a remote image: no referrer, never drawn onto a canvas), or a quiet tile. */
+function thumb(job) {
+  const box = el("span", { class: "job__thumb", "aria-hidden": "true" });
+  const src = job.source?.thumbnail;
+  if (src && /^https:\/\//.test(src)) {
+    const img = el("img", { src, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => img.remove());
+    box.append(img);
+  } else {
+    box.append(el("span", { class: "job__file", text: job.source?.kind === "upload" ? "File" : "Link" }));
+  }
+  return box;
+}
+
+function jobRow(job, track) {
+  const title = job.source.title || job.source.url || "Uploaded video";
+  const live = !FINAL.includes(job.status);
+  const pct = Math.round((job.progress || 0) * 100);
+  const meta = live
+    ? aiWait(job) || [STAGE[job.stage] || STAGE[job.status] || "Working", `${pct}%`].join(" · ")
+    : [ago(job.created_at), job.source.duration_s ? clock(job.source.duration_s) : null,
+      job.options?.clips === "auto" ? "as many as it holds"
+        : job.options?.clips ? plural(job.options.clips, "Short", "Shorts") + " asked" : null].filter(Boolean).join(" · ");
+  const status = statusBadge(job.status);
+  const row = el("a", { class: `job${live ? " job--live" : ""}`, href: `/app/jobs/${encodeURIComponent(job.id)}`, "data-track": track },
+    thumb(job),
+    el("div", { class: "job__text" }, el("div", { class: "job__title", text: title }), el("div", { class: "job__meta", text: meta })),
+    el("div", { class: "job__cost", text: costText(job) }),
+    status);
+  if (live) {
+    const fill = el("span", { class: "strip__fill" });
+    fill.style.width = `${Math.max(2, pct)}%`;
+    row.append(el("span", { class: "strip", "aria-hidden": "true" }, fill));
+  }
+  return row;
+}
+
 async function loadJobs() {
-  const box = document.querySelector("[data-jobs]");
+  const box = $("[data-jobs]");
   try {
-    const { jobs } = await api("/api/jobs?limit=8");
+    const { jobs } = await api("/api/jobs?limit=12");
+    state.jobs = jobs;
     box.textContent = "";
     box.removeAttribute("aria-busy");
-    if (!jobs.length) {
-      box.hidden = true;
-      document.querySelector("[data-jobs-empty]").hidden = false;
-      return;
+    const running = jobs.filter((j) => !FINAL.includes(j.status));
+    const rest = jobs.filter((j) => FINAL.includes(j.status));
+    if (lastRunning !== null && running.length < lastRunning) {
+      loadShelf();
+      api("/api/me").then(showBalance).catch(() => {});
     }
-    const list = el("div", { class: "job-list" });
-    for (const job of jobs) {
-      const title = job.source.title || job.source.url || "Uploaded video";
-      const live = !["done", "failed", "canceled"].includes(job.status);
-      const meta = [
-        ago(job.created_at),
-        job.source.duration_s ? clock(job.source.duration_s) : null,
-        job.options?.clips ? `${job.options.clips} clips asked` : null,
-        live ? `${Math.round((job.progress || 0) * 100)}%` : null,
-      ].filter(Boolean).join(" · ");
-      const cost = job.funding === "free"
-        ? `${job.shorts_charged ?? job.shorts_reserved ?? 0} free Shorts`
-        : minutes(job.credits_charged ?? job.credits_reserved ?? 0);
-      list.append(el("a", { class: "job-row", href: `/app/jobs/${encodeURIComponent(job.id)}`, "data-track": "dash-job-row" },
-        el("div", {}, el("div", { class: "job-row__title", text: title }), el("div", { class: "job-row__meta", text: meta })),
-        el("div", { class: "job-row__credits", text: cost }),
-        statusBadge(job.status)));
-    }
-    box.append(list);
-    if (jobs.some((j) => !["done", "failed", "canceled"].includes(j.status))) setTimeout(loadJobs, 4000);
+    lastRunning = running.length;
+    const runBox = $("[data-running]");
+    runBox.textContent = "";
+    running.forEach((j) => runBox.append(jobRow(j, "dash-job-running")));
+    $("[data-running-section]").hidden = !running.length;
+    rest.forEach((j) => box.append(jobRow(j, "dash-job-row")));
+    $("[data-recent-section]").hidden = !rest.length;
+    $("[data-jobs-empty]").hidden = Boolean(jobs.length);
+    writeLine();
+    if (running.length) setTimeout(loadJobs, document.hidden ? 10000 : 4000);
   } catch (err) {
     box.hidden = true;
-    const out = document.querySelector("[data-jobs-error]");
+    box.removeAttribute("aria-busy");
+    const out = $("[data-jobs-error]");
     out.textContent = `Couldn’t load your jobs. ${err.message}`;
     out.hidden = false;
+    state.jobs = state.jobs || [];
+    writeLine();
   }
+}
+
+async function loadShelf() {
+  try {
+    const listed = (await api("/api/clips?limit=10")).clips;
+    // One card per clip: another format of a clip (primary_id) is reached from the clip's job page.
+    const clips = listed.filter((c) => !c.primary_id || !listed.some((p) => p.id === c.primary_id));
+    state.clips = clips;
+    const shelf = $("[data-shelf]");
+    shelf.textContent = "";
+    const more = clips.slice(3);
+    const reels = more.map((c) => reel(c, { track: "dash-shelf-clip", meta: ago(c.created_at) }));
+    shelf.append(...reels);
+    $("[data-shelf-section]").hidden = !more.length;
+    unfollow();
+    unfollow = followView(reels.map((r) => r.media).filter(Boolean));
+  } catch (_) {
+    state.clips = [];
+  }
+  writeLine();
 }
 
 loadJobs();
+loadShelf();

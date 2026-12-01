@@ -48,6 +48,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | Auth, billing, credits, jobs, API keys, public API v1, MCP | core agent | `saas/auth/**`, `saas/billing/**`, `saas/jobs/**`, `saas/mcp/**`, `saas/models/{core,billing,jobs}.py`, `scripts/saas_*.py` |
 | Tracking, consent, fingerprinting, security/abuse, waitlist backend, admin panel | tracking agent | `saas/tracking/**`, `saas/security/**`, `saas/waitlist/**`, `saas/admin/**`, `saas/models/{tracking,security,waitlist}.py` |
 | Costs & pricing research | research agent | `docs/saas/costs-and-pricing.md` |
+| Outgoing webhooks (API) | API team | `saas/webhooks/**`, `saas/models/webhooks.py`, `tests/saas/test_api_webhooks.py` |
+| Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/publishing-review-kit.md` |
 
 ## Cross-module interfaces
 
@@ -90,8 +92,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /auth/magic/{token}` | form post | 303 → `next` or `/app`; with TOTP → 303 `/login?mfa=<mfa_token>` (login page then posts `/auth/login/mfa`) |
 | `POST /auth/forgot` | `{email, fp, ts, website, cf_turnstile_response?}` | always `{ok: true}` |
 | `POST /auth/reset` | `{token, password}` | `{ok: true}`; every session revoked, user signs in again |
-| `GET /auth/google/start?next=/app` | – | 303 → Google (404 `google_disabled` when unconfigured) |
-| `GET /auth/google/callback` | Google's query | 303 → `next`, `/login?mfa=...`, or `/login?error=<code>` |
+| `GET /auth/google/start?next=/app` | `invite`, `ref`, `fp`, `link=1`, `reauth=1`, `intent=waitlist` | 303 → Google; a signed-in browser → `next`. Unconfigured: browsers → `/login?error=google_unavailable`, JSON → 404 `google_disabled` |
+| `GET /auth/google/callback` | Google's query | 303 → `next` (`/app?welcome=1` for a new account), `/login?mfa=...&next=...`, `/signup?waitlist=<referral code>` (joined the waitlist, no account), or `/login?error=<code>` (codes under "Google-only sign-in") |
 | `POST /auth/reauth` | `{password}` or `{code}` | `{ok: true, until}` |
 | `POST /auth/mfa/verify` | `{code}` | step-up for the current session (admins) `{ok: true}` |
 
@@ -115,13 +117,194 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /api/keys` | `{name, scopes?}` (verified; plan must include `api`) | 201 `{id, key, prefix, scopes}`; `key` is shown once |
 | `DELETE /api/keys/{id}` | – | `{ok}` |
 
-API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing:read`. Default: all.
+API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing:read`. Default: all of those.
+Opt-in, never in the default set: `publish:read`, `publish:write` (see Publishing), `webhooks:read`, `webhooks:write`
+(see Webhooks: an endpoint receives every job's download links, so a key adds one only when it was given the right).
+
+**Production mode** (core agent). `scripts/saas_manage.py init-prod` writes a persistent
+`SAAS_SECRET_KEY` (64 url-safe chars) into the SaaS env file (`SAAS_ENV_FILE`, default `.env.saas`,
+gitignored), never prints it and refuses to overwrite an existing one. With `SAAS_ENV=prod` the app
+refuses to start without a 32+ character secret (`create_app()` raises `SecretKeyMissing`; `saas_serve.py
+--check` reports it). `saas_manage.py backup [--keep N] [--dir D]` takes a SQLite online backup
+(`saas/jobs/backup.py`: consistent while serving, `PRAGMA quick_check`ed, `saas-YYYYMMDD-HHMMSS-mmm.db`,
+newest `SAAS_BACKUP_KEEP`=14 kept, default folder `backups/` beside the DB; Postgres: use pg_dump), and
+`saas_serve.py` runs one whenever the newest is older than `SAAS_BACKUP_EVERY_HOURS`=24.
+
+**Off-site backups** (`saas/jobs/offsite.py`; the site's side is `edge/functions/_lib/backup.js`). Every
+`SAAS_OFFSITE_BACKUP_EVERY_HOURS`=6 the web process snapshots the DB, zips it with `.env.saas` (the restored 2FA
+secrets need its `SAAS_SECRET_KEY`) and a manifest of row counts, encrypts the zip (AES-256-GCM; key fingerprint and
+backup id bound in) and uploads it to `<SAAS_SITE_URL>/api/backup` in `SAAS_OFFSITE_BACKUP_CHUNK_KB`=48 chunks:
+begin (or resume) -> PUT each missing chunk with its SHA-256 -> complete. The site keeps the newest `BACKUP_KEEP`=12
+completed backups by its own upload order and prunes only when a new one completes, in the same D1 transaction, so a
+failed upload never removes a good one. The encrypted file waits in `backups/offsite/` until the site has it and is
+resumed chunk by chunk. Settings: `SAAS_OFFSITE_BACKUP_TOKEN` (the site's `BACKUP_TOKEN` Pages secret, separate from
+the waitlist token), `SAAS_OFFSITE_BACKUP_KEY` (32 bytes, urlsafe base64, generated into `.env.saas` at the first
+start without one, under a lock file), `SAAS_OFFSITE_BACKUP_URL` (default `SAAS_SITE_URL` + `/api/backup`),
+`_RETRY_MINUTES`=30, `_ALERT_HOURS`=24. Failures are logged once a day (`offsite_backup_state.error_logged_on`) and
+shown on the admin Overview's Backups card every time; after 24 h without a good backup the owner gets one ntfy alert
+a day (`saas/alerts.py`, `SAAS_ALERT_NTFY_TOPIC`, off while empty). The card's "Download recovery kit"
+(`GET /admin/backups/recovery-kit.txt`, audited) holds the URL, token, key and the restore command.
+`saas_manage.py backup --offsite` also uploads (exit 3 when only the upload failed; `update-live.ps1` warns and
+continues). `saas_manage.py restore-offsite [--list | --id X] --out P [--env-out P] [--kit F] [--replace]` downloads,
+checks every chunk hash, the file hash, the authentication tag, `integrity_check` and the manifest's row counts, then
+writes a new file; an existing file needs `--replace` (it is kept beside the new one), the live DB also needs the app
+stopped (its port must not answer), and the old WAL is removed. It runs before `init_db`, so a fresh machine with the
+code and the kit is enough.
+
+**Email.** Plain SMTP: `SAAS_SMTP_HOST/PORT/USER/PASSWORD/FROM`, `SAAS_SMTP_STARTTLS` (default on) or
+`SAAS_SMTP_SSL` (465). Gmail: `smtp.gmail.com`, 587, STARTTLS, user and from = the Gmail address,
+password = a Google **App Password**. `saas_manage.py mail-test <to>` sends one message synchronously and
+prints OK or the reason (never the password).
+
+**Google-only sign-in** (`SAAS_AUTH_GOOGLE_ONLY`; `saas/auth/policy.py`; setup in docs/saas/google-sign-in.md).
+The owner's choice: Google is the only way in, and no sign-in email exists. With SMTP configured, invites and 2FA
+notices are still emailed (owner, 2026-12-01).
+- **Default.** Unset (or `auto`), it is on when `SAAS_GOOGLE_CLIENT_ID`/`SECRET` are set and `SAAS_SMTP_HOST` is
+  empty. `true`/`false` force it. `policy.google_only()` reads settings live, and pages get `google_only` from
+  `_base_context`. `saas_serve.py --check` prints `sign-in=...`, and in prod refuses Google-only with no Google client.
+- **Off in this mode:** `POST /auth/signup`, `/auth/login`, `/auth/magic`, `/auth/forgot`, `/auth/reset`,
+  `/auth/verify/resend` and `/api/me/password` answer 404 `{"error": "google_only", "sign_in": "/login"}`.
+  `/auth/reauth` refuses a password (400 `google_only`). `/forgot`, `/reset/*`, `/verify-email`, `/auth/verify/*`
+  and `/auth/magic/*` 303 to `/login?notice=google_only`.
+- **Still on:** `/auth/login/mfa`, `/auth/mfa/verify`, `/auth/logout`, and `/auth/reauth` with a TOTP code.
+- **Pages.** `/login` and `/signup` show Google's own button (`static/vendor/google-signin`, unmodified PNGs) and one
+  line saying we keep only name and email. The settings page drops the password panel. The re-auth dialog offers
+  Google (or a 2FA code). When the flag is false, the old email/password pages are unchanged.
+- **Mail only with SMTP.** `policy.mail_allowed()` is on in this mode only when `SAAS_SMTP_HOST` is set; then invites
+  (single, batch, resend, auto-invite), app-side waitlist confirmations and 2FA notices are emailed, while the
+  verification, magic-link and reset mail stays unreachable (its routes 404). Without SMTP, as below:
+  `mailer.send`, `mailer.send_test` and `waitlist.emails.send` return before doing anything.
+  Callers check `policy.mail_allowed()` first, so they never call them. App-side waitlist joins are confirmed at
+  once, with no double opt-in, as on the edge. Invites become links: the admin API returns `invite_url`, the batch
+  returns `links`, and `resend` returns `"link"`. `invite_sends` stays 0.
+- **Accounts.** `validate_id_token` refuses an address Google has not verified, so an existing account is linked only
+  through `email_verified`. `service.find_user_for_google` matches the exact address. For gmail.com it also matches
+  one verified account with the same canonical form (dots and +tags), which is how a password-era account gets in.
+  A new account gets `/app?welcome=1` and its free tier at once (Google verified the address).
+- **`/auth/google/start`** takes `next`, `invite`, `ref`, `fp`, `link=1`, `reauth=1` and `intent=waitlist` (see
+  "Waitlist with Google"). A signed-in browser without `link`/`reauth` is sent straight to `next`.
+  - `reauth=1` confirms the signed-in user: another Google account fails with `reauth_other_account`, and the new
+    session resets `reauth_at`.
+  - Google gets `login_hint` with an invite's address, or the signed-in user's on re-auth.
+  - Browser navigations get pages, not JSON: unconfigured or rate-limited goes to `/login?error=google_unavailable`
+    or `rate_limited`.
+- **`/auth/google/callback`** ends signed in, at `/login?mfa=<token>&next=<next>` (`/auth/login/mfa` then answers
+  `{ok, user, next}`), on the waitlist at `/signup?waitlist=<referral code>`, or at
+  `/login?error=<code>[&next=][&invite=][&reauth=1]`.
+  - Codes: `google_cancelled` (`access_denied`), `google_blocked` (policy/org errors), `oauth_state_mismatch`
+    (another browser), `oauth_state_expired` (over 10 min or already used), `google_failed`,
+    `google_unreachable`, `oauth_unverified_email`, `invite_required` (shown as `invite_other_email` or
+    `invite_expired` when the invite is known), `signup_blocked`, `account_unavailable`,
+    `google_linked_elsewhere` and `reauth_other_account`.
+  - `/login` renders `auth/error.html` for each. Its retry button repeats the same attempt.
+  - A replayed callback in a signed-in browser just continues to `next`.
+- **Admin.** `saas_manage.py grant-admin <email>` (alias `make-admin`) works before the first sign-in. It creates a
+  passwordless, unverified admin row, which the first Google sign-in claims. A Google-verified address on
+  `SAAS_ADMIN_EMAILS` skips the invite gate and the risk block. Admin access still needs TOTP:
+  Google → `/app/settings` 2FA → `/admin`. Later sign-ins pass the TOTP step and land on `next`. The 2FA-denied page
+  links `/login?stepup=1&next=/admin` (a session step-up through `/auth/mfa/verify`) and the settings page.
+- **Invites** are bound to the waitlist address. `saas_manage.py invite <email> [--add]` prints
+  `SAAS_PUBLIC_URL/signup?invite=<code>`. The admin waitlist page has "Copy invite link". That page's one button is
+  `/auth/google/start?invite=<code>`. A Google sign-in without the code uses the invite of the verified address's
+  waitlist entry, as if they opened the link (`routes._own_invite`): only the exact address, or any spelling of a
+  gmail.com one, since elsewhere a +tag may be another mailbox.
+- **Waitlist with Google** (owner, 2026-12-01). In `launch_mode=waitlist`, a Google sign-in with no account, no
+  invite in the attempt and no invite of their own joins the waitlist instead of ending on `invite_required`:
+  `saas.waitlist.service.join_verified` adds the Google-verified address confirmed at once (no double opt-in, no
+  email at all: the page is the confirmation), `source` `{"via": "google"}` (the admin list shows "via google"), the
+  attempt's `ref` as a waitlist referral code, the same risk refusals as `POST /api/waitlist` plus disposable
+  domains. Someone already listed (from the site or the app, any spelling) keeps their place; a pending entry is
+  confirmed. No account, session or name is kept. The callback then 303s to `/signup?waitlist=<referral code>`,
+  which shows their place in line and referral link (no address: the code is public) while the entry is
+  `confirmed`, else the normal sign-up page. Still `/login?error=invite_required`: an invite in the attempt that
+  failed (wrong account, expired, unknown), a `removed` entry, a refused address, an alias's entry that holds an
+  invite; an expired invite of their own shows `invite_expired`. `intent=waitlist` is the landing page's "Join the waitlist with Google" button; it needs no
+  handling, since a plain sign-in by the same person ends the same way. Existing accounts and admins sign in as usual.
+
+**Edge trust** (`SAAS_TRUST_PROXY=edge`, `SAAS_EDGE_SECRET`; `saas/auth/edge.py`, installed outermost by
+`saas.mcp.mount`). For a Cloudflare Pages Function in front of the origin. Every request must carry:
+- `X-DS-Edge-Auth: <SAAS_EDGE_SECRET>`, compared in constant time;
+- `X-DS-Client-IP: <visitor IP>` (from `CF-Connecting-IP`);
+- `X-DS-Client-Sig: hex(HMAC-SHA256(key=SAAS_EDGE_SECRET, msg="<ip>|<floor(unix_seconds/60)>"))`, accepted
+  for the current minute ±2.
+
+Anything else gets 403 (`edge_only`, `bad_client_ip`, or `edge_headers` for duplicated X-DS-* headers),
+so the raw origin URL is useless. An empty secret refuses everything. The verified IP becomes the
+connection address and the X-DS-* headers are removed, so `client_ip()` and every per-IP limit and ban
+see the real visitor. **The proxy must drop any client-sent `X-DS-*` headers before adding its own, and
+must also carry `/webhooks/*`** (BMC etc. can then only reach the origin through it).
+
+**Two origins** (order and rollback in docs/saas/go-live.md). The app and the marketing site never share an origin,
+because the site loads Google Analytics and Clarity, and a script on the app's origin could read the `csrf` cookie and
+call the API as the signed-in user.
+- **The app: `https://doomscroller-app.pages.dev`.** The Pages project `edge-app/pages/` is named in
+  `edge-app/app-origin.json` (`pages_project`), the one place the origin is set; `pages/wrangler.toml`'s `name` must
+  match, and a test checks it. `SAAS_PUBLIC_URL` and `SAAS_BMC_RELAY_URL` are exactly this origin. Its only Function
+  hands every path, `/static/*` included, to the Worker below over the service binding `APP`. The request goes on
+  unchanged: URL, headers, body stream and `redirect: "manual"`. The response comes back unchanged too: status, every
+  `Set-Cookie`, the app's CSP and cache headers, and the streamed body. So the app's own CSS and JS come from the
+  laptop with `Cache-Control: no-cache` and validators (`saas.main._RevalidatingStaticFiles`), never from an export.
+  On a preview or branch alias of that origin (`*.<origin host>`) requests 307 to it. On any other host the Function
+  fails closed with 503 `edge_misconfigured` and never forwards or redirects, because Pages silently suffixes a taken
+  project name and the configured origin would then be someone else's (go-live.md step 1 claims and checks the
+  name). When the binding is missing or the Worker throws, the Function serves the Worker's own offline page and JSON
+  envelope (`edge_error` for a throw).
+  The marketing site's own pages are not the app's: GET/HEAD of the pages in `saas/web/site_pages.json` (`/`,
+  `/pricing`, the legal pages, `/waitlist/thanks`; the one list, also read by `routes.MARKETING_PATHS` and checked
+  against the export's `PAGES`) get a 302 to the same path and query on the site, and `/api/waitlist*` a 404
+  `moved` naming it, before the Worker is called. `SAAS_SITE_URL` (the site's origin) tells the app the same:
+  `robots.txt` becomes `Disallow: /`, `/sitemap.xml` a 404, marketing pages it renders name the site as canonical,
+  and `partials/header.html` / `partials/footer.html` link to the site (`saas.web.routes._base_context`). Unset,
+  the app is its own marketing site, as in local development.
+- **The marketing site: `https://doomscroller-studio.pages.dev`** (`edge/`) has no binding to the app. Its first
+  middleware (`edge/functions/_lib/app.js`) recognises the app's paths, matched decoded, with slashes collapsed and
+  no trailing slash: exactly `/app`, `/login`, `/signup`, `/logout`, `/settings`, `/admin`, `/mcp`, `/verify-email`,
+  `/forgot` and `/_relay`, plus everything under `/app/`, `/auth/`, `/settings/`, `/admin/`, `/admin-static/`, `/api/`,
+  `/mcp/`, `/files/`, `/webhooks/`, `/_relay/`, `/billing/`, `/reset/`, `/ts/` and `/waitlist/confirm/`. The
+  exception is `/api/waitlist` and everything under it, the live waitlist. A GET or HEAD of an app page gets a 302 to
+  the same path and query on the app origin. `/api/*`, `/mcp*`, `/webhooks/*`, `/_relay/*` and every other method get
+  404 `{"error": "moved", "message": "... <app origin><path>"}`, because programs drop `Authorization` on a
+  cross-origin redirect and must not re-send bodies. `edge/test/site-routing.test.mjs` fails when `saas.main:app`
+  has a route the site neither recognises nor serves itself, so **a new top-level app path must be added to
+  `app.js`**. The static export points its links into the app (`href="/login"`, `/signup`, `/app...`, `/auth/...`) at
+  the app origin (`SAAS_APP_URL`, default from `app-origin.json`) and ships none of the app's own CSS or JS
+  (`APP_ONLY` in `scripts/saas_export_static.py`); `scripts/deploy_site.ps1` sets `SAAS_API_BASE_URL` to the app
+  origin, so the landing page's API and MCP examples are real.
+
+**Edge Worker and BMC relay** (`edge-app/`, `saas/billing/bmc_relay.py`; details in docs/saas/beta-edge.md).
+The proxy above is a Worker (`doomscroller-app-edge`; deliberately not the Pages project's name) with no public URL (`workers_dev = false`, `preview_urls = false`).
+Only the app's Pages project reaches it, and it reaches the laptop through a Workers VPC binding. It is the trust boundary:
+it drops client `X-DS-*`, `X-Forwarded-*`, `Forwarded`, `X-Real-IP`, `True-Client-IP` and `CF-*` headers, and any
+`Authorization` that is not `Bearer` (the app accepts nothing else), and signs the visitor's `CF-Connecting-IP`, as it arrives over the binding, in its canonical form
+(`str(ipaddress.ip_address(ip))`; shared vectors in `edge-app/test/vectors.json`). If the laptop is unreachable it answers 503 `studio_offline` (504 `studio_timeout`
+for a GET with no answer in 60 s). That is a branded HTML page for browsers and `{"error", "message"}` for
+`/api`, `/mcp`, `/files` and `/webhooks`. The app's own responses pass through unchanged. The Worker answers
+`POST /webhooks/bmc` itself; the app never sees it. Relay endpoints (`Authorization: Bearer <RELAY_TOKEN>` =
+`SAAS_BMC_RELAY_TOKEN`, 32+ chars):
+- `GET /_relay/bmc/events?after=<seq>&limit=<1-100>` → `{ok, events: [{seq, event_id, type, live_mode, created,
+  attempt, received_at, signature, body_b64, failures, last_error}], next_after, more}`. Returns unacked events
+  oldest first and does not consume them. `body_b64` is the exact signed body.
+- `POST /_relay/bmc/ack {acks: [{seq, result: /^[a-z_]{1,32}$/, detail?}]}` (≤200) → `{ok, acked,
+  errors_recorded}`. `result: "error"` counts a failure and keeps the event queued. Any other result removes it.
+- The Worker stores each distinct body once (by SHA-256). It refuses bad signatures with 400 and stale events
+  with 200 `ignored`, answers 503 when D1 fails, and deletes acked rows after 90 days.
+- The poller (`SAAS_BMC_RELAY_URL`, `SAAS_BMC_RELAY_TOKEN`, `SAAS_BMC_RELAY_POLL_SECONDS`=30; started by
+  `saas_serve.py` in the web process) re-runs the `/webhooks/bmc` checks with the same code:
+  `verify_bmc_signature`, the test-event rule, then `process_event` + `bmc.stable_key`. One difference: age is
+  measured from `received_at`, not now. It acks definitive results; 5xx, signature mismatches and undecodable
+  bodies stay queued.
 
 **Edge waitlist -> app invites** (core agent, `saas/auth/waitlist_bridge.py`). The live waitlist is D1
-(edge/); app signup redeems invites against the app's `waitlist_entries`. The owner bridges them with
+(edge/); app signup redeems invites against the app's `waitlist_entries`. **Automatic since 2026-11-30:**
+`saas/waitlist/edge_sync.py` pulls edge `GET /api/waitlist/sync` (bearer `SAAS_WAITLIST_SYNC_TOKEN` = the site's
+`WAITLIST_SYNC_TOKEN`; `SAAS_WAITLIST_SYNC_URL`) every 5 minutes in the web process and on opening `/admin/waitlist`
+(at most once a minute), with `import_rows(..., include_flagged=True, preserve_app_state=True)`: new people are added
+(flagged ones marked), existing ones keep their app status, flag and invite, canonical duplicates are skipped. The
+cursor (`seq`) is in `waitlist_sync_state`; a full pass from 0 runs hourly for referral counts. The edge dashboard
+is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 `scripts/saas_manage.py import-waitlist <export.csv> [--invite N] [--include-flagged] [--dry-run] [--out invites.csv]`
 (and `--outstanding` to re-export every issued, unredeemed invite):
-- Reads exactly what edge `/admin/export.csv` writes (admin.js `toCsv`: BOM, CRLF, quoting, and the
+- Reads exactly what edge `/waitlist-admin/export.csv` writes (admin.js `toCsv`: BOM, CRLF, quoting, and the
   `safeCell` formula apostrophe, which is undone).
 - Upserts by normalised email, keeping `seq` (join order), position (`rank_key = seq -
   waitlist_referral_bump x referrals_counted`, the formula both sides use), referral code/count and
@@ -131,7 +314,8 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   Idempotent: re-importing the same file changes nothing and never undoes issued invites.
 - `--invite N` invites the top N un-invited, unflagged, waiting entries by position (`saas.waitlist.service.invite`,
   no email sent) and prints/writes `email,invite_code,signup_url,expires_at` with
-  `signup_url = SAAS_PUBLIC_URL/signup?invite=<code>`. The owner mails them.
+  `signup_url = SAAS_PUBLIC_URL/signup?invite=<code>`. The owner sends them (the app itself never emails in
+  Google-only mode; that page's one button is `/auth/google/start?invite=<code>`).
 
 ### Security (tracking agent) — `saas.security`
 - `limits.enforce(request, bucket: str, limit: int, window_s: int, key: str | None = None)` — raises
@@ -156,7 +340,9 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   and `request.state.csrf_token`. `events.log(...)` commits the caller's session by default
   (`commit=False` to defer). `risk.assess_signup` also takes optional `honeypot=`, `form_ts=`,
   `turnstile_ok=`; call `risk.record_signup(db, user_id, email, ip, fingerprint)` after creating a user.
-  `/api/uploads` gets a body-cap backstop of `max_upload_mb + 64` MB so the route's own 413 fires first.
+  `/api/uploads` gets a body-cap backstop of `max_upload_mb + 64` MB so the route's own 413 fires first; a chunked
+  upload's part (`PUT .../uploads/sessions/{id}/parts/{n}`, both prefixes) gets `upload_part_mb + 1` MB and its
+  `complete` 1 MB.
   `saas.security.maintenance.run_once()` (retention + Tor list) is not wired to any scheduler yet.
   The waitlist mailer call adapts to the core's `mailer.send(to, subject, paragraphs, button)`.
 
@@ -178,6 +364,9 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
 - `GET /waitlist/confirm/{token}`; `GET /api/waitlist/me?code=<referral_code>` → position/referrals.
 - `waitlist.redeem_invite(db, code, email) -> WaitlistEntry | None` — core agent's signup calls it in
   `launch_mode=waitlist`.
+- `waitlist.service.find(db, email)` (the entry for an address or another spelling of it, earliest first) and
+  `join_verified(db, request, email, *, ref, fp) -> WaitlistEntry | None` (a Google-verified join; see "Waitlist
+  with Google" under Auth).
 - **Launch implementation: `edge/` (Cloudflare Pages Functions + D1), not Python.** Same request/response
   shape, with these differences: no double opt-in (entries are `joined`, `confirmed_at` reserved), no `fp`
   (ignored), optional extra body fields `page_url` (location.href, for UTM) and `referrer`
@@ -185,34 +374,105 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   `referral_code`. Errors: 400 `invalid_email` / `disposable_email` / `too_fast` / `turnstile_failed` /
   `bad_request`, 403 `bad_origin` / `blocked`, 413 `payload_too_large`, 429 `rate_limited` (+`Retry-After`),
   503 `misconfigured`. A filled honeypot gets a fake `200 {ok: true, position: null}`. `GET
-  /api/waitlist/me?code=` → `{ok, status, position, total, referrals, referral_url, referral_code}`.
-  Admin: `GET /admin`, `GET /admin/export.csv` (HTTP Basic `ADMIN_PASSWORD`, behind Cloudflare Access).
+  /api/waitlist/me?code=` → `{ok, status, position, total, referrals, referral_url, referral_code}`; `position` and
+  `total` count only people still waiting (`status = 'joined'`, unflagged), and an invited row also carries
+  `sign_in_url` (`<app>/signup?invite=<code>` while open, `<app>/login` once `signed_up`, null with
+  `invite_expired: true`) and `invite_expires_at`. The invite code works only for the Google account of its email, so
+  it may be shown to whoever holds the (public) referral code. `/waitlist/thanks/` shows "You're in" with that link.
+  Sync: `GET /api/waitlist/sync?after=&limit=` (bearer `WAITLIST_SYNC_TOKEN`, edge `functions/_lib/sync.js`).
+  Status push, the other way: `POST /api/waitlist/status {updates: [{id, seq, state: waiting|invited|redeemed|removed,
+  invite_code?, invite_expires_at?}]}` (same bearer, at most 100, matched on id AND seq, never email; one transaction;
+  `{ok, matched, missing}`). The app sends it after each good sync (`saas/waitlist/site_status.py`) for entries that
+  came from the site, once per decision (`waitlist_entries.site_state` holds what the site acknowledged).
+- **Auto-invite** (`saas/waitlist/auto_invite.py`, off by default). `SAAS_AUTO_INVITE=off|dry_run|on`,
+  `SAAS_AUTO_INVITE_DAILY_CAP`=20 (rolling 24 h, this job's own `InviteBatch(created_by="auto-invite")` rows),
+  `_PER_RUN`=5, `_MAX_QUEUE`=3 (hold while that many jobs are queued or running), `_MAX_AI_FAILURES`=3 (hold after that
+  many failed LLM calls, from finished jobs' `meter["llm"][*]["failed"]`, in the last hour; that count fails closed),
+  and it also holds while the engine's `ai_wait()` (the per-model capacity tracker) says every model is at its limit,
+  `_EVERY_MINUTES`=20. The admin Waitlist page's Auto-invite card
+  overrides mode and caps (`auto_invite_config`; audited), shows the last 24 h count, the live signals, the next five
+  in line and the last runs (`auto_invite_runs`, 30 days), and can run it once. Order: place in line (`rank_key`,
+  `seq`), as the manual batches; flagged and invalid/disposable addresses are skipped. Each pick is claimed with a
+  conditional UPDATE (`status='confirmed' AND invite_code IS NULL`), so nobody is invited twice.
+  Admin (404 unless `WAITLIST_ADMIN_ENABLED=true`): `GET /waitlist-admin/` (the bare path 308s there, before any challenge, so Basic credentials cover only
+  that directory), `GET /waitlist-admin/export.csv` (HTTP Basic `ADMIN_PASSWORD`, behind Cloudflare
+  Access; it was `/admin` until the app's admin panel took that path on the same address).
   Site-wide security headers and the page CSP (per-response nonce, Turnstile + GA4 + Clarity hosts)
   come from `edge/functions/_middleware.js`, which replaces any CSP in `public/_headers` on HTML pages.
 
 ### Billing (core agent) — `saas.billing`
-- Credits are **minutes of source video**, rounded up per job; 1 credit = 1 source minute.
+- Credits are **minutes of source video**; 1 credit = 1 source minute. **A job costs
+  max(ceil(source minutes), 3 x ceil(finished minutes))** (`SAAS_FINISHED_MINUTE_MULTIPLIER`=3; 0 = source
+  minutes only); `job.charge_basis` records which term won. Normal jobs pay source minutes (23 min, 3 x 25 s ->
+  23); a short source cut into many long clips pays for the output (5 min, 10 x 60 s -> 30). The free meters use
+  the same number. See docs/saas/pricing.md.
+- **No cap on Shorts per job** (owner decision, 2026-11-30). `clips` is a number (1 or more) or `"auto"` ("As many
+  as possible"); no plan carries a Shorts limit (the retired `features.max_clips` is stripped from live rows by
+  `catalog.ensure_seeded` and never served). The video decides: moments never overlap, each runs between the
+  configured min and max seconds, and only moments the AI scores at or above its threshold are cut. A number N gets
+  up to N of those; fewer means the job's first note says so ("This video had 7 strong moments."). The one limit is
+  an abuse guard that scales with length, not a product cap: **at most one Short per
+  `SAAS_SECONDS_PER_SHORT_GUARD`=30 seconds of source** (`service.clip_ceiling`; the clipper applies the same 30 s in
+  `standalone.clip_target`). Where nothing scores moments (no AI, or frames with a text-only model), `"auto"` takes
+  `standalone.AUTO_WITHOUT_A_JUDGE`=3 rather than tiling the video.
+- **Paying per Short** (`saas.jobs.budget`). Creating a job reserves what it needs to start: its first Short at its
+  longest, `charge_for(source, min(max_clip_seconds, source length))` (for a video of 3 minutes or more, its length
+  in minutes); `job_quote`'s `credits`. Before rendering each further Short the engine calls `allow_clip(index,
+  finished_s)`; the worker's `ClipGate` tops the hold up (`ledger.hold`, one guarded debit of the difference) to
+  `charge_for(source, finished so far + one more Short at its longest)`, and for a free job one more free Short. If
+  the balance (or a free meter) can't cover it, the run stops and keeps the Shorts made ("Your balance covered 4
+  Shorts, so the job stopped there."); it also stops starting Shorts `SAAS_JOB_CLIP_MARGIN_MINUTES` before
+  `SAAS_JOB_TIMEOUT_MINUTES`, so a long job keeps its Shorts instead of timing out with none. At the end
+  `budget.fit` makes the hold cover the real charge, topping it up as far as the balance goes or keeping only the
+  Shorts it pays for, in order (a render on GitHub Actions can't ask, so it is sent at most the Shorts the balance
+  pays for, `budget.affordable`, and is trimmed the same way), with 2 s per Short of tolerance
+  for an ending sting; then one settlement charges exactly `charge_for(source, finished)` of what was kept, never
+  above the hold. A failed or canceled job releases every hold. `Job.credits_reserved` / `shorts_reserved` track
+  the hold as it grows.
 - **Free tier**: once per verified identity (one inbox after Gmail dot/+tag folding, one device
   fingerprint, and the risk verdict must allow it), **10 shorts OR 10 source minutes, whichever runs out
   first**, watermarked. Two meters on the account (`free_minutes`, `free_shorts`), separate from paid
   credits; numbers live in the free plan's features (`free_grant_minutes`, `free_grant_shorts`), so
-  they are admin-editable. A job is funded entirely by the free meters when they cover its minutes
-  *and* its requested clip count, otherwise entirely by paid credits; settling a free job charges the
-  minutes used and the clips actually produced and returns the rest. Granted when the email is verified.
+  they are admin-editable. A job is funded entirely by the free meters or entirely by paid credits, in this
+  order: the free meters when they cover the whole job (`credits_max` minutes and every Short it may make), else
+  paid credits when they cover its start, else the free meters when they cover its start, in which case the job
+  stops where they run out. So a paying customer with free Shorts left is never held back by them, and someone
+  with only the free tier gets every Short it pays for. Settling a free job charges the minutes used and the
+  clips actually produced and returns the rest. Granted when the email is verified.
+- **Prices (owner-approved, published, rupees only)** in `seed_catalog.json`, comparison in
+  docs/saas/pricing.md:
+  - Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
+  - Plans, monthly / yearly (10x monthly, 1-month rollover): Creator 1,000/mo ₹299 / ₹2,990, Pro 3,000/mo
+    ₹799 / ₹7,990, Studio 10,000/mo ₹2,499 / ₹24,990.
+  - API + MCP on every paid plan; priority queue on Studio (paid plans also queue ahead of the free tier).
+  - No USD, PPP or BYOK rows; the code paths for regional tiers and other currencies remain.
+
+  `billing_plans.published` / `billing_packs.published` still gate listing and checkout (404), so an item
+  can be hidden by flipping it. If `SAAS_DEFAULT_CURRENCY` isn't INR, the catalog still shows and sells the
+  rupee prices (single-currency fallback); the owner's `.env.saas` sets INR. **Web agent:** the landing page's
+  seed-file fallback (`saas/web/routes.py`) should also skip `"published": false` items.
 - `catalog.public_catalog(db, country: str | None) -> {"currency", "plans": [...], "packs": [...],
   "free": {minutes, shorts, rule, features}}` —
   plans and packs are DB rows editable in admin (seeded from `saas/billing/seed_catalog.json`), with
-  per-currency prices and optional regional (PPP) price tiers.
+  per-currency prices and optional regional (PPP) price tiers. Each pack also carries `per_credit_minor` (exact, for
+  comparing packs) and `per_minute` (`"₹0.40"`: `saas/billing/money.py format_per_minute`, minor unit, half up, two
+  decimals). Every page prints a price per minute through that one function (the app prints `per_minute` as sent), so
+  /pricing, the home page and /app/billing can never round it differently.
 - `ledger.balance(db, user_id) -> int`; `ledger.grant/reserve/settle/release(...)` — append-only ledger,
   idempotency keys, never negative.
   - `ledger.grant(db, user_id, amount, *, kind, idempotency_key, note=None, actor_id=None, payment_id=None,
     bucket="other") -> CreditEntry | None` (None = that key was already applied). Admin adjustments use
     `kind="admin_adjust"` with `actor_id`; a negative adjustment goes through `ledger.debit(...)`, which
     clamps at the balance and records the shortfall in `meta`.
-  - `ledger.reserve(db, user_id, job_id, amount, *, shorts=0)` raises `ledger.InsufficientCredits`
-    (with `shorts>0` the free meters are tried first; `entry.meta["source"]` is `"free"` or `"credits"`);
-    `ledger.settle(db, job_id, actual, *, shorts=None)` / `ledger.release(db, job_id)` share one
-    finalisation key per job, so a second settle, a settle after a release, or a release after a settle
+  - `ledger.reserve(db, user_id, job_id, amount, *, shorts=0, cover=None)` raises `ledger.InsufficientCredits`
+    (with `shorts>0` the free meters can fund it, in the order above, `cover` = (minutes, Shorts) being the whole
+    job; `entry.meta["source"]` is `"free"` or `"credits"`). `ledger.hold(db, job_id, minutes, *, shorts=0) ->
+    bool` makes the job hold at least that much, debiting only the difference from whatever funds it (never
+    both); False when it can't, or once the job is finalised. `ledger.held(db, job_id) -> {"minutes", "shorts",
+    "source"}`. Every hold is a `reserve` row with the job's id; `hold` and the finalisation take the account row
+    lock before reading them, so a top-up and a settle/release of the same job serialise.
+    `ledger.settle(db, job_id, actual, *, shorts=None)` / `ledger.release(db, job_id)` sum every hold and share
+    one finalisation key per job, so a second settle, a settle after a release, or a release after a settle
     are no-ops. `ledger.grant_free(db, user_id, minutes, shorts, *, idempotency_key)` fills the free
     meters; `ledger.free_balance(db, user_id) -> (minutes, shorts)`. Ledger rows carry the meter changes
     in `free_minutes` / `free_shorts` (`amount` is only ever paid credits).
@@ -232,7 +492,10 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   `current_period_start`. Mapping is catalog data on `Price.provider_refs`: `bmc_level_id` /
   `bmc_level_name` (membership level -> plan price, same `duration_type`), `bmc_extra_id` (extra -> pack
   price, x quantity); fallback is an exact amount+currency match. Amounts are BMC major units; paid amount
-  must cover our price or the payment is rejected and flagged. Events handled: `donation.created`,
+  must cover what BMC charges for the item or the payment is rejected and flagged. BMC accounts default to
+  USD while our catalog is in rupees, so an item can record the BMC page's exact charge in `provider_refs`
+  (`bmc_amount_minor` + `bmc_currency`, set with `saas_manage.py bmc-map ... --bmc-amount 1.07 --bmc-currency
+  USD`). BMC checkouts and webhooks are then checked against it, and otherwise against our own price. Events handled: `donation.created`,
   `extra_purchase.created` (credit a pack), `membership.started`/`membership.updated` (an active
   membership with a new `current_period_start` = a paid period: monthly credits with the rollover cap),
   `membership.cancelled` (ends at period end), `membership.paused`, `donation.refunded`,
@@ -266,28 +529,83 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   and a `flags["chargeback"|"refund"]` note, and new jobs are refused until an admin clears the hold.
 
 ### Jobs (core agent) — `saas.jobs`
-- `POST /api/jobs/estimate {url}` → `{ok, title, duration_s, thumbnail, credits, balance, free: {minutes,
-  shorts}, funding: "free"|"credits", reason?, message?}` (a refused link answers 200 with `ok:false`).
-- `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits}`.
+- `POST /api/jobs/estimate {url, clips?=3 (a number or "auto"), max_clip_seconds?=60}` → `{ok, title, duration_s,
+  thumbnail, credits, basis: "source"|"finished", credits_source, credits_max, basis_max, credits_finished_max,
+  clips, clips_max, multiplier, seconds_per_short_guard, max_clip_seconds, balance, free: {minutes, shorts},
+  funding: "free"|"credits", covers, reason?, message?}`. The price range: `credits` is what the job needs to start
+  and costs at least (its first Short; the video's length for one of 3 minutes or more), `credits_max` the most it
+  can cost (`clips_max` Shorts, the count asked for or for "auto" the length guard, each at max_clip_seconds).
+  Past a third of the source minutes, each further finished minute costs `multiplier`. `covers` is how many Shorts
+  at their longest the funding pays for. `insufficient_credits` means the account can't start it; a refused link
+  answers 200 with `ok:false`. Same body and fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job
+  objects carry `charge_basis`.
+- `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits,
+  quote}` (`quote`: the estimate's price fields for the default options).
+  Files over `SAAS_MAX_UPLOAD_MB` go up in parts instead (`/api/uploads/sessions`, see Uploads below); both end
+  in the same Upload.
 - `POST /api/jobs {source_url | upload_id, options}` with options
-  `{clips: 1-20, language: "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool, broll: bool,
-  memes: bool, sfx: bool, music: bool, max_clip_seconds: 15-90, logo: bool (default true: use the
-  brand-kit logo), custom_memes: bool (default true: offer the brand-kit memes)}` → job. Reserves
-  credits (or the free meters, see Billing). Unknown option keys are a 400.
+  `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
+  "auto"|"en"|"hi", layout: "framed"|"fill", captions: bool,
+  caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
+  sfx: bool, music: bool,
+  max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
+  offer the brand-kit memes), prompt: str ≤ 200 | null (what the clips should be about; control characters and runs of
+  whitespace are folded, empty means null), aspect: "9:16"|"1:1"|"4:5"|"16:9" or a list of 1-4 of them (stored as
+  a list, repeats dropped, 9:16 first when listed, default ["9:16"])}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
+  guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
+  one Short at a time. Unknown option keys, an unknown caption style, and a `clips` that is not a whole number of 1
+  or more or "auto", are a 400.
+  `caption_style` is the word captions' look (`app/clipper/caption_styles.py`; `saas/jobs/service.py`
+  mirrors the names and a test keeps them in step): `bold` white capitals with the spoken word in yellow
+  (the house look), `minimal` clean sentence case with words brightening as they are said, `karaoke` each
+  word filling yellow over exactly the time it is spoken, `pop` words landing one at a time with a small
+  bounce, `boxed` the spoken word on a solid yellow box, `twotone` sentence case with numbers and key
+  words in yellow. Every style works in Devanagari and keeps to the same safe band. On the GitHub Actions render
+  backend the runner gets it in the spec's `options`, and `standalone.capabilities()` names every style it can draw
+  (`caption_style_<name>`) and whether it times Hindi by the word (`sarvam_word_timing`). The dispatch requires only
+  the job's own non-default look and, unless the job asked for English, Hindi word timing
+  (`saas.render.dispatcher.needed_capabilities`), so a runner checked out at older code refuses just the jobs it would
+  get wrong (they render on the owner's machine instead) until `SAAS_GHA_CODE_REF` is moved to this code.
+  - **Prompt search.** The engine returns only moments that match the prompt (relevance ≥ 60 of 100), so a job
+    may make fewer clips than asked; its note then reads "Only N of the M Shorts you asked for match “…”." (for
+    "auto": "N moments in this video match “…”.") Nothing
+    matching fails the job with `no_match`, a prompt that could not be searched at all (no AI answer and words
+    that name nothing to look for, like "funny moments") with `search_unavailable`; both return the credits and
+    tell the customer what to try.
+  - **Formats.** Each clip is cut once and rendered in every frame listed; the first (9:16 whenever it is listed) is the clip
+    itself. Every
+    other frame is a clip row of its own (`aspect`, `primary_id` = the first one's id), so download, package,
+    publishing and retention work per file, but it is never billed or counted as a Short (finished minutes, free
+    Shorts and the "Only N of M" note count one per moment). Deleting the first deletes every frame of it;
+    deleting another frame deletes only that one; title/description/hashtag edits on the first reach every frame.
+    Every format opens in the editor (it draws each frame); only the first frame carries the editing bundle, and every
+    other format edits and renders from it (see Editor).
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
   created_at, started_at, finished_at, cancel_requested, notes: [str], clips: [...], error: {code, message} | null}`;
-  `notes` are customer-safe engine warnings, led by "Only N of the M clips you asked for met our quality
-  bar" when the engine finds fewer strong moments than requested (credits are still per source minute).
+  `notes` are customer-safe engine warnings, led by one plain sentence when there is something to say: "This video
+  had N strong moments." (fewer than asked, or any "auto" job), "Your balance covered N Shorts, so the job stopped
+  there.", "Your free tier covered N Shorts, so the job stopped there." or "The job stopped at N Shorts to finish
+  inside its time limit."
   `POST /api/jobs/{id}/cancel` → job.
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
   429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
 - Clip object: `{id, job_id, index, title, description, hashtags, duration_s, start_s, end_s, score,
-  language, created_at, video_url, download_url, thumbnail_url}`.
+  score_reason, score_parts, aspect, primary_id, language, created_at, video_url, download_url, thumbnail_url}`.
+  - `score` is the 0-100 customers see (app/clipper/scoring.py), built only from measured parts:
+    `score_parts = {hook, pacing, completeness, story, relevance}` (each 0-100 or null when not measured;
+    `story` is the AI judge's rating, `relevance` exists only for a prompt job), and `score_reason` is one line
+    naming the strongest parts and the weakest. A clip made before the shown score has `score: null` (its stored
+    number was the picker's own, which is not this score). It says how well-made the clip is, not how many views
+    it will get.
+  - In a job object each clip is one moment: `clips[]` lists the first frame of each, with
+    `formats: [{aspect, clip_id, video_url, download_url, thumbnail_url}]` (itself first). `GET /api/clips`
+    lists every file, other frames included (`primary_id` set).
 - Clips: `GET /api/clips?job_id=&limit=&before=`, `GET/PATCH/DELETE /api/clips/{id}` (`title`, `description`, `hashtags`),
   `GET /api/clips/{id}/video` (inline, ranged), `GET /api/clips/{id}/download`, `.../thumbnail`.
-- **No auto-posting.** Each finished clip has a publish-ready package:
+- **No auto-posting unless a publishing flag is on** (see Publishing below). Each finished clip has a publish-ready
+  package (its `posting` line says "Post it from the clip's page, ..." once some platform's flag is `on`):
   `GET /api/clips/{id}/package?tz=` → `{clip_id, job_id, title, description, hashtags, duration_s, format,
   timezone, schedule_model: "rules-v1", schedule_note, posting, files: {video_url, download_url,
   thumbnail_url, zip_url}, platforms: {youtube_shorts: {label, title (≤100), description (≤5000, with
@@ -300,6 +618,98 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   rules-v1, fixed local times, 30-minute lead, clip N of a job starts N slots later): YouTube Shorts
   weekdays 12:00/15:00/19:00, weekends 10:00/14:00/19:00; Instagram Reels weekdays 09:00/12:00/19:00,
   weekends 10:00/13:00/19:00; TikTok weekdays 07:00/12:00/19:00/21:00, weekends 11:00/19:00/21:00.
+- **Editor** (`saas/jobs/editor.py`, against `app.clipper.standalone.rerender_clip(manifest_path, spec,
+  out_path, *, custom_memes, logo_path, on_stage)`):
+  - The engine leaves `<clip>_manifest.json`, `<clip>_source.mp4` and `<clip>_assets/` beside each clip
+    (clip dict keys `manifest_path`, `source_excerpt_path`). They are stored on the clip and deleted with
+    it (delete or retention), together with every version.
+  - `GET /api/clips/{id}/edit` → `{clip_id, version, duration_s, spec, options, words, memes: {in_clip,
+    available, editable}, cutaways, beats, hook, layout, language, logo: {available, url, in_clip, showing},
+    active_job_id, limits, transcript, aspect, formats, caption_style, caption_styles, preview}`. Any format of a clip
+    answers (the bundle is the first format's, `primary_id`), with one `spec` for every format: the spec of the format
+    rendered most recently (a save whose render failed on one format leaves that one behind, never the others).
+    - `transcript` (null for a clip with nothing to cut by: a visual clip) = `{words: [{text, start_s, end_s, i}],
+      sentences: [[first, last]] | null, cut: [[first, last]], segments, speed, timed, gap_s, excerpt_s, extra_s,
+      max_s}`. `words` is every word of the excerpt, the clip's and the sentences around it, in excerpt seconds and
+      exactly as the manifest has them; a word's number is its place in this list, and `i` its caption number when
+      the first render captioned it. `cut` is the words the clip plays now (each whose middle lies inside the first
+      render's `segments`). `gap_s`, `speed`, `excerpt_s` and `extra_s` (what the clip shows after its last word:
+      the held ending and a sting) are what the page needs to compute a new cut and its length exactly as the engine
+      will; `max_s` is the longest the clip may run (the job's `max_clip_seconds`, never below its first length,
+      never above 90). `timed: false` (Hindi timed by the phrase) cuts only at whole sentences.
+    - `aspect` is the format opened; `formats` = `[{aspect, clip_id, version, opened, video_url, download_url,
+      thumbnail_url, active_job_id, in_step, last_failed, cost}]`, the first format first, then 9:16, 1:1, 4:5,
+      16:9. `in_step` is false when that format's newest render is not of the edit the first format has (its last
+      render failed: `last_failed`); `cost` is what its next re-render reserves.
+    - `caption_style` is the clip's look (its options'), `caption_styles` every look; `preview` = `{url, burned_in,
+      broll}`: `GET /api/clips/{id}/edit/source` streams the clean excerpt the clip was cut from (any format's id;
+      ranged, `private, max-age=3600`; the bundle's light copy, `preview`, when it has one), for a preview of any
+      edit before it renders; `broll` lists the clip's stock
+      cutaways `[{at (excerpt seconds), seconds, url}]`, each window served by `GET /api/clips/{id}/edit/broll/{n}`
+      (only an MP4 inside the clip's `<stem>_assets/`; 404 otherwise), so the preview shows them where the cut puts
+      them.
+    - Every clip-timeline time is `*_s` seconds from the clip's first frame, in the manifest, the
+      MockEngine bundle and this view alike: `words` are the manifest's caption words
+      `{i, text, start_s, end_s}` (what `captions.edits[].i` refers to); `memes.in_clip` and `cutaways`
+      are `{…, start_s, duration_s}`; `beats` are `{start_s, style, text}`.
+    - `spec` is the clip's current spec (what differs from the first render), `options` the first
+      render's options from the manifest (`captions, caption_style, broll, memes, sfx, music,
+      max_clip_seconds`).
+    - `memes.editable` is false when the clip has no edit plan (not cut from speech): the engine refuses
+      memes on it. `memes.available` holds the clip's own library memes `{id, title, provider, mood,
+      thumb_url, media_type}` (provider lower-cased; `thumb_url`/`media_type` null when the file can't be
+      served), plus brand-kit memes `{id: "custom-<sha1 of the stored file[:20]>", title, provider:
+      "custom", media_type, url}` (an id already in the library is listed once). That id is the engine's
+      custom-meme id; internal file paths are never returned.
+    - `GET /api/clips/{id}/memes/{meme_id}/file` serves a library meme (`Cache-Control: private,
+      max-age=3600`): only an id the manifest lists, only a file inside the clip's `<stem>_assets/`, only
+      GIF/PNG/JPEG/WebP/MP4/WebM/MOV by suffix; anything else is 404.
+    - `logo.in_clip`: the first render had a logo; `logo.showing`: the current version shows one
+      (`spec.logo.enabled` when set, else `in_clip`); `logo.available`: there is a logo to show (the
+      brand kit's, at `url`, or the clip's own).
+    - `active_job_id`: the queued or running re-render of this clip, if any (a reload resumes following
+      `GET /api/jobs/{id}`).
+    - `limits` = `{max_memes 10, max_caption_chars 40, max_hook_chars 80, min_clip_s 3,
+      meme_duration_s [0.5, 4], logo_scale [0.06, 0.25], music_volume_db [-30, -6], free_rerenders,
+      rerenders_used, free_left, credit_cost_after_free, balance, save_cost, max_cut_s 90, cut_tolerance_s 2,
+      end_hold_s 0.45}`: `save_cost` is what saving now reserves across every format. The spec limits mirror
+      app/clipper/editor.py, and a test keeps them in step.
+    - A clip without a manifest answers 409 `not_editable`.
+  - `POST /api/clips/{id}/render {spec, formats?}` → 202 job (`kind: "rerender"`, `clip_id`) of the clip asked
+    about, with `formats: [{aspect, clip_id, job_id, funding, credits_reserved}]`: one re-render per format of the
+    clip, every one from this spec, rendered on its own canvas (`formats` limits it to those aspects, 400
+    `invalid_formats` otherwise). All are queued or none are. The spec is the pipeline's: top-level keys ⊆
+    `cut, trim, captions, hook, logo, memes, sfx, music, broll, watermark_text`, at most 32 KB (400 `invalid_spec` /
+    413 `spec_too_large` here; a `cut` on a clip with no transcript is a 400). The engine validates the rest; a
+    spec it can't apply fails the job with error `invalid_spec` and a customer-safe message.
+    - **The watermark is never the customer's.** `watermark_text` is dropped from every posted spec (and
+      from stored specs when shown); the worker always sends the engine an explicit `watermark_text` from
+      the customer's plan at render time: `SAAS_BRAND_NAME` on the free tier, `""` once they pay (a plan
+      without the flag keeps it). The job's `watermark` field says which.
+    - **A re-render never gains a logo by accident.** The brand-kit logo is passed (`logo_path`) only
+      when the first render had a logo or the spec sets `logo.enabled: true`, never when it says
+      `false`. Refused here with 400 `invalid_spec`: `logo` that isn't an object, `logo.enabled: true`
+      with no logo in the clip or the brand kit, and `position`/`scale` without `enabled` on a clip that
+      had no logo.
+    - The first `SAAS_RERENDER_FREE_PER_CLIP`=5 re-renders that haven't failed are `funding: "included"`.
+      After that each one reserves `SAAS_RERENDER_CREDIT_COST`=1 paid credit, charged on success and
+      released on failure (402 `insufficient_credits`, with `needed` for every format and nothing queued). Each
+      format is a clip file of its own and is billed as one: its own free re-renders, then the credit cost.
+    - One active re-render per clip, of any of its formats (409 `rerender_in_progress`); 3 edits rendering per
+      user, a save of every format counting once (429 `too_many_rerenders`); 30 saves per user per hour.
+    - Re-renders don't count against plan concurrency or daily-job caps and aren't in `GET /api/jobs`;
+      poll `GET /api/jobs/{job_id}`.
+  - On success the new file becomes the clip's file (`clip.version` +1, `clip.spec` = that spec);
+    earlier versions are kept until the clip's retention ends. Another format's file is written beside the first
+    one's bundle as `<stem>_<aspect>_v<n>.mp4`.
+  - `GET /api/clips/{id}/versions` → `{clip_id, current, versions: [{version, current, created_at,
+    duration_s, size_bytes, spec, credits_charged, job_id, video_url}]}`.
+  - `GET /api/clips/{id}/versions/{n}/video` streams a version (`private, max-age=3600`: a numbered
+    version never changes).
+  - `/api/clips/{id}/video|download|thumbnail` and the signed `/files/clips/{id}/{kind}` always name the
+    newest version, so they answer `Cache-Control: private, no-store` (a browser must never hand back a
+    copy cached before a re-render). `/api/brand/logo/file` is `private, no-cache`.
+  - Every editor route is owner-scoped (404 for anyone else's clip).
 - **Brand kit** (per user, under `SAAS_DATA_DIR/<user>/brand/`): `GET /api/brand` → `{logo, memes, limits}`;
   `POST /api/brand/logo` (multipart `file`; PNG/JPEG/WebP, SVG only when a server-side renderer is
   installed else 415 `svg_unsupported`; ≤5 MB, 16-4096 px; decoded and re-encoded to a ≤1024 px PNG);
@@ -313,9 +723,57 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   `DELETE /api/uploads/{id}` → `{ok}`. An upload is single-use: once its job is final (done, failed or
   canceled) the source file and the job's scratch dir are deleted; unused uploads expire after
   `SAAS_UPLOAD_TTL_HOURS`; clips are kept `SAAS_CLIP_RETENTION_DAYS`.
+- **Chunked, resumable uploads** (`saas/jobs/chunked.py`; tables `upload_sessions`, `upload_parts`). Cloudflare's free
+  plan refuses request bodies over 100 MB, so behind the edge `SAAS_MAX_UPLOAD_MB` is 95 and every bigger file
+  goes up in parts. The new-job page always uploads this way. Same routes under `/api/v1` for API keys (`jobs:write`).
+  - `POST /api/uploads/sessions {name, size, part_size?, duration_s?}` → 201 session `{upload_session_id, name,
+    size_bytes, part_size, part_count, state, received: [{n, size_bytes, sha256}], received_bytes, max_parallel: 3,
+    created_at, expires_at, upload_id, error}`. `part_size` defaults to `SAAS_UPLOAD_PART_MB` (50 MB); a client
+    may ask for 5 MB up to that, at most 10,000 parts. Refused before any byte: 415 `unsupported_type` (extension),
+    413 `upload_too_large` (the plan's `max_upload_mb`, never above `SAAS_MAX_UPLOAD_GB`, default 5 GB), 400
+    `source_too_long` (when `duration_s`, the browser's own reading, is over the plan), 400 `invalid_part_size`,
+    429 `too_many_uploads` (unfinished sessions count with unused uploads against the 10), 413 `upload_quota`
+    (`SAAS_UPLOAD_QUOTA_GB` per user, default 10: unfinished sessions at their full size plus upload files still
+    on disk), 507 `storage_full` (the data disk would drop under `SAAS_UPLOAD_DISK_RESERVE_GB`, default 5, counting
+    what every unfinished upload still owes). Session starts share the 20-an-hour `upload` bucket with
+    `POST /api/uploads`. Starting the same file again (same name and size) while its session has no part yet
+    returns that session, with the new `part_size`; such an empty session lives 2 hours, the first part gives it
+    the full TTL.
+  - `PUT /api/uploads/sessions/{id}/parts/{n}`, raw body (`application/octet-stream`), header
+    `X-Part-SHA256: <hex sha256 of the part>` → `{upload_session_id, n, size_bytes, sha256, duplicate,
+    received_count, part_count}`. `n` runs from 0; every part is exactly `part_size` bytes but the last. Any order,
+    up to 4 at once per user (429 `too_many_parts`, `Retry-After`; 503 `busy` past 24 for the whole server); parts
+    have their own bucket (3,000 an hour per user). Streamed to a temp file while hashed, cut off past its size
+    (413 `part_too_large`), then 400 `part_size_mismatch` / `checksum_mismatch` / `checksum_required`; a part
+    stalled for 120 s is dropped (408 `upload_interrupted`). A part already held answers at once: the same hash is
+    200 with `duplicate: true`, a different one 409 `part_conflict`, and nothing is overwritten. Part 0 must carry
+    its extension's magic bytes, or the session fails at once (415). A part being saved by another request: 409
+    `part_in_progress` (`Retry-After: 2`).
+  - `GET /api/uploads/sessions/{id}` → the session (plus `upload` once complete); `GET /api/uploads/sessions` →
+    `{sessions: [...]}`, the caller's unfinished ones, newest first. This is what resuming reads: send only the
+    parts not in `received`.
+  - `POST /api/uploads/sessions/{id}/complete {parts_sha256?: [hex, ...]}` (the part hashes in order; checked when
+    sent) → 201, the same object as `POST /api/uploads` plus `upload_session_id`; `POST /api/jobs {upload_id}` takes
+    it. 409 `parts_missing` with `missing: [n, ...]` until every part is in; 400 `checksum_mismatch` with
+    `mismatched`. The file then gets the single upload's checks (magic bytes, ffprobe, duration, dimensions,
+    bitrate): a refused file fails the session (state `failed`, `error: {code, message}`, its files deleted), while
+    a server error (5xx) leaves it open to complete again. ffprobe running out of time (60 s) is 503
+    `probe_timeout`, for single uploads too; the third on one session fails it. Parts are written at their offsets as they arrive, so
+    completing is a rename and one ffprobe. Repeating a finished complete returns the same upload.
+  - `DELETE /api/uploads/sessions/{id}` → `{ok}` (files deleted; a finished session's upload is not touched).
+  - States: `open`, `completing`, `complete`, `failed`, `aborted`, `expired`; parts on a closed session get 409
+    `upload_complete` / `upload_failed` / `upload_completing` or 410 `upload_expired`. A session no part has
+    reached for `SAAS_UPLOAD_SESSION_TTL_HOURS` (default 24) is deleted by the hourly retention sweep, which also
+    releases a completion that died (30 min), drops closed rows after 7 days and removes leftover folders.
+  - The browser (`saas/web/static/js/chunked-upload.js`) runs 3 parts at once, retries a part with backoff
+    (`Retry-After` first) and stalls rather than fails when the connection or the studio is away; it resumes on
+    `online`, every 30 s, or on Resume. After a reload, choosing the same file again finds its open session by size
+    and the first received part's hash and sends only what is missing.
 - `GET/POST/DELETE /api/keys` (API keys; secret shown once).
 - Public API: `/api/v1/*` mirrors jobs/clips/balance with Bearer keys. MCP at `/mcp` (streamable HTTP).
-  - `GET /api/v1/balance` → `{balance, plan}`; `POST /api/v1/estimate {url}`; `POST /api/v1/jobs`;
+  - `GET /api/v1/balance` → `{balance, plan}`; `POST /api/v1/estimate {url}`; `POST /api/v1/jobs`
+    `{source_url | upload_id, options}`; uploads (`jobs:write`): `POST /api/v1/uploads` (one request, up to
+    `SAAS_MAX_UPLOAD_MB`), `DELETE /api/v1/uploads/{id}` and the chunked session routes above;
     `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/cancel`; `GET /api/v1/clips`,
     `GET /api/v1/clips/{id}`, `GET /api/v1/clips/{id}/links` → `{video_url, download_url,
     thumbnail_url, expires_at}` (signed, no key needed, `SAAS_SIGNED_URL_TTL_S`),
@@ -325,7 +783,21 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
     list_clips, get_clip_links, get_publish_package, cancel_job.
   - Per-key rate limit `SAAS_API_RATE_PER_MINUTE`; 401 `invalid_api_key`, 403 `insufficient_scope` /
     `plan_required`.
-- Status machine: `queued → fetching → transcribing → selecting → rendering → done | failed | canceled`.
+- **Customer links never reach this machine's loopback or LAN** (`app/clipper/netguard.py`). `ssrf.validate_url`
+  checks only the pasted URL; yt-dlp then follows extractor hand-offs (`facebook.com/flx/warn/?u=<anything>`),
+  redirects and fresh DNS. So the estimate runs yt-dlp as `python -m app.clipper.netguard` and
+  `app.clipper.standalone` wraps the job's download in `ingest.customer_source()`: every TCP connect is checked
+  against the address actually connected to (non-public refused), and only the supported platforms' extractors run
+  (`netguard.PLATFORM_MODULES`; a domain added to `SAAS_ALLOWED_SOURCE_DOMAINS` without an entry gets yt-dlp's
+  defaults minus generic, still behind the socket guard). A proxy for customer fetches defeats the socket guard.
+  At most `probe.MAX_CONCURRENT_PROBES` (4) estimates run yt-dlp at once (503 `busy` past a 5 s wait).
+- **Failure text is the worker's, not the engine's.** Engine messages for `fetch_failed`, `media_error`,
+  `unreadable_source` and `render_failed` carry paths, ffmpeg stderr and operator hints, so customers get a fixed
+  sentence per code (`worker.customer_failure`) and notes go through `worker.customer_note`; the raw text is logged.
+- Job objects from `/api/v1/jobs*` and MCP `get_job` include `clips` (with signed links) only for a key with
+  `clips:read`. MCP `estimate_video` / `create_clips` share the per-user `estimate` and `job_create` limits.
+- Status machine: `queued → fetching → transcribing → selecting → rendering → done | failed | canceled`. A running
+  job whose AI is at capacity goes back to `queued` with stage `waiting_ai` and `resumes_at` (see "AI capacity").
 - Engine: `saas.jobs.engine.Engine` protocol; `MockEngine` for tests, `ClipperEngine` wraps
   `app.clipper` in a per-job working directory and wraps the run in `app.clipper.metering.metered()`,
   storing `meter.summary()` on the job (admin shows cost per job). `SAAS_ENGINE=mock|clipper`.
@@ -336,13 +808,256 @@ API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing
   job each). It forces `DOOMSCROLLER_ENV_FILE=""` before any `app.*` import and exports the non-`SAAS_`
   lines of `SAAS_ENV_FILE` (default `.env.saas`) to the workers: that is where the operator's AI/STT
   keys go (`CLIP_AI_*`, `CLIP_STT_*`, `DEEPGRAM_API_KEY`, `SARVAM_API_KEY`, ...). Never the owner's `.env`.
-  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim.
+  `scripts/saas_manage.py`: seed-catalog, make-admin, grant, set-plan, promo, bmc-map, claims, claim, render-status.
+
+### Remote rendering (saas.render) — `SAAS_RENDER_BACKEND=local|gha`
+**The owner's decision (2026-11-30), temporary until a VPS:** customer jobs may render on GitHub Actions, in render
+repos on a separate GitHub account, despite GitHub's terms (docs/saas/costs-and-pricing.md 9.1). The owner accepted
+the risk to that account so that a viral launch does not land on his laptop. Default `local`; setup, operation and the
+way back are in docs/saas/gha-render.md. Safeguards that must hold:
+- Runs happen only in render repos (`render/gha/render.yml`, pushed by `scripts/gha_render_setup.py`), never in this
+  repo's `.github/workflows/`.
+- The laptop fetches every link (YouTube blocks runner addresses). Runners only render, and download the fetched
+  source from the app.
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`; `ai_busy` puts it
+  back in the queue for the runner's reported `retry_after_s` (the runner shares the AI key).
+- Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
+  repo from `SAAS_SECRET_KEY`.
+- No artifacts. Runner logs show stage names, percentages and sizes only.
+
+How it fits the worker:
+- `Worker.process` calls `saas.render.dispatcher.offer` after the claim. It always supersedes the job's earlier
+  hand-offs. With `gha` it calls `engine.prepare(source=, work_dir=)`, picks a target and dispatches; when that
+  succeeds the worker returns without releasing the job's inputs.
+- `run_forever` also renders fallen-back hand-offs (`run_fallback`, which calls `process(job_id, local_only=True,
+  prepared=...)`). It holds new claims while every healthy target is at its cap (`may_claim`; backpressure, not a
+  fallback).
+- Engine seam additions (additive):
+  - `Engine.prepare(*, source, work_dir) -> dict`: `ClipperEngine` uses `standalone.prepare_source` plus `meter`
+    and `capabilities`; `MockEngine` writes a placeholder.
+  - `run(..., prepared=None)`.
+- Clipper seam additions:
+  - `standalone.prepare_source(source, cache_dir) -> {path, title, description, author, author_name, url, source,
+    source_id, keywords, title_from_filename, duration_s, size_bytes}` (`ClipError` as a run would raise). It uses
+    `ingest.customer_source` when that exists.
+  - `clip_to_directory(..., prepared=None)`: a copy of a fetched source keeps that source's title and keywords.
+  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, sarvam, stock, giphy}`.
+
+Settings (`saas/render/config.py`, SAAS_ prefix, same env file):
+- `RENDER_BACKEND`, `RENDER_APP_URL` (default `PUBLIC_URL`).
+- Upload bounds: `RENDER_PART_MB` (90), `RENDER_MAX_FILE_MB`, `RENDER_MAX_JOB_MB`, `RENDER_MAX_FILES`.
+- `GHA_TARGETS` (owner/repo list, JSON or commas).
+- `GHA_TOKEN` (comma-separated failover: a 401 drops a token for 30 minutes, a 403 or 404 skips it for that repo
+  only, and a rate limit rests it until GitHub's reset without switching).
+- `GHA_WORKFLOW` (`render.yml`), `GHA_REF` (`main`), `GHA_CODE_REPO`, `GHA_CODE_REF` (a pushed commit; checked
+  hourly without a token).
+- `GHA_ACCOUNT_CAP` (15), `GHA_OVERFLOW` (`wait`|`local`), `GHA_PICKUP_MINUTES` (15), `GHA_RUN_TIMEOUT_MINUTES`
+  (150, equal to render.yml's `timeout-minutes`), `GHA_POLL_S` (30), `GHA_FAILURES_TO_DISABLE` (3),
+  `GHA_DISABLE_MINUTES` (30).
+
+Tables: `render_dispatches` (one per hand-off, `origin` saas|owner; states and guarded transitions in
+`saas/models/render.py`), `render_requests` (an owner session's clips),
+`render_targets` (health, load, GitHub's count), `render_events` (the admin's log) and `render_leases` (one monitor).
+
+Runner endpoints (`saas/render/routes.py`):
+- Every route but `/ping` takes `Authorization: Bearer rt1.<dispatch>.<exp>.<sig>`, an HMAC over dispatch, job and
+  expiry. The token is accepted only for its own job, only while that job runs and is not canceled, and only while
+  the hand-off is live. Anything else gets 401 / 403 `wrong_job` / 410 `job_finished` | `job_canceled` / 409
+  `dispatch_inactive`. Failed tokens are limited per IP, and each hand-off is limited to 2,400 requests per
+  10 minutes.
+- Routes:
+  - `GET /_render/v1/jobs/{id}/spec`: options, watermark, recent memes, the source description, assets,
+    capabilities, limits, `protocol: 1`.
+  - `GET .../source` and `GET .../assets/{asset_id}`: streamed, with Range.
+  - `POST .../progress {stage, progress}` -> `{ok, cancel}`.
+  - `PUT .../files?path=&offset=&total=&sha256=` (raw body ≤ `RENDER_PART_MB`) -> `{have, complete}`, or 409
+    `offset_mismatch` with `have`. Names are allowlisted, and files are staged per hand-off.
+  - `POST .../result {result, files}`: the files move to `<job>/out/` and are saved by `Worker._succeed`.
+  - `POST .../failure {kind: job|infra, code, message}`.
+  - `GET /_render/v1/ping` (a selftest or job token).
+- The security middleware caps `/_render/*/files` bodies at `RENDER_PART_MB + 2` MB and every other `/_render/*`
+  body at 1 MB.
+- The edge: `/_render` is a machine path on the marketing site (`edge/functions/_lib/app.js`, 404 `moved`) and a
+  JSON path on the app's Worker.
+
+Owner sessions (`origin="owner"`; `app/clipper/remote.py`, the owner's `CLIP_RENDER_BACKEND=gha`):
+- The single-owner app renders its own clips on the same runners. Only `render.render_moment` moves; everything
+  else stays in `job.clip_source`.
+- It opens the SaaS database's render tables and `SAAS_DATA_DIR/_owner/<session job id>/`, and nothing else of the
+  SaaS. The SaaS never touches its database.
+- A session is one dispatch (`user_id="_owner"`, no `jobs` row). Its clips are `render_requests` rows
+  (`pending -> taken -> done | failed | canceled`, guarded).
+- The owner app beats `owner_seen_at`. The monitor abandons a session silent for 10 minutes. Customer workers never
+  take an owner fallback (`run_fallback` filters `origin="saas"`), and the owner app renders it itself.
+- The spec for an owner session is `{protocol: 2, kind: "owner", owner_protocol: 1, source, session: {latin_font,
+  devanagari_font, sfx_pack: [{id, name}]}, assets, limits, poll_s}`. Protocol 2 makes a runner from before
+  owner sessions refuse it, so the clip renders here instead of being read as a customer job.
+- Routes, owner tokens only:
+  - `GET /_render/v1/jobs/{id}/next?wait=` (async long poll, ≤25 s) -> `{request: {id, seq, payload, assets}}`,
+    `{request: null, done: false}`, or `{done: true}`;
+  - `GET .../requests/{rid}/assets/{aid}`;
+  - `PUT .../requests/{rid}/files` (the same resumable, sha256-checked parts);
+  - `POST .../requests/{rid}/result {plan, files}`;
+  - `POST .../requests/{rid}/failure {kind: media|infra, message}`.
+- `payload` = `{format: 1, settings, args}` (`app/clipper/remote_codec.py`: allowlisted dataclasses; absolute paths
+  become asset ids). Files are sent only from `content/`, the shared cache, the sound pack and the music folder.
+  Customer routes refuse owner tokens and owner routes refuse customer tokens.
+
+Monitor (`saas/render/monitor.py`, started by `saas_serve.py`, one holder by lease):
+- Heartbeats held jobs.
+- Finishes canceled jobs as canceled.
+- Falls back when a run is not picked up, missing, finished without a result, or past its deadline.
+- Cancels the runs of hand-offs that ended on our side.
+- Refreshes each target's GitHub count once a minute.
+
+Admin: `/admin/render` and `/admin/api/render` (`saas/render/admin.py`). CLI: `saas_manage.py render-status [--json]`.
+
+### Webhooks (API team) — `saas.webhooks`
+Per-account endpoints that hear about jobs without polling. Settings are `SAAS_WEBHOOK_*` in `saas/webhooks/config.py`
+(same env file). Tables (new only): `webhook_endpoints`, `webhook_events`, `webhook_deliveries`, `webhook_state`.
+- **Routes.** The app's are under `/api/webhooks` (session, CSRF on writes). The API's are under `/api/v1/webhooks`
+  (`webhooks:read` / `webhooks:write`, opt-in scopes). One implementation (`saas/webhooks/routes.py`) serves both, and a
+  test holds them equal:
+  - `GET /webhooks` → `{endpoints, api_enabled, disabled, events: [{type, description}], default_events, signature:
+    {header, scheme, tolerance_s}, limits}`.
+  - `POST /webhooks {url, description?, events?}` → 201 `{endpoint, secret}`; `secret` (`whsec_...`) is shown once.
+  - `GET /webhooks/{id}` → `{endpoint}`. `PATCH /webhooks/{id} {url?, description?, events?, enabled?}` → `{endpoint}`.
+    `DELETE /webhooks/{id}` → `{ok}`.
+  - `POST /webhooks/{id}/rotate {expire_previous_after_hours: 0-24 = 24}` → `{endpoint, secret}`.
+  - `POST /webhooks/{id}/test {type = "job.completed"}` → `{delivery}`: sent in the request, one attempt, sample data with
+    `job_test_` / `clp_test_` ids and `test: true`.
+  - `GET /webhooks/{id}/deliveries?limit=&before=&status=` → `{deliveries, next}`.
+  - `POST /webhooks/{id}/deliveries/{delivery_id}/resend` → `{delivery}` (sent now; same event id).
+  - Errors: 403 `plan_required` (create, test, resend, enable and url changes need a plan with the API), 400
+    `invalid_url` / `invalid_events` / `invalid_overlap`, 409 `endpoint_exists` / `too_many_endpoints` (10) /
+    `delivery_pending`, 429 `rate_limited` (10 creations an hour, 10 tests or resends per 10 minutes, per user).
+  - Endpoint object: `{id, url, description, events, enabled, status: active|disabled, disabled_reason: failing|owner|null,
+    disabled_at, notice, secret_fingerprint, secret_rotated_at, previous_secret_expires_at, consecutive_failures,
+    failing_since, last_success_at, last_failure_at, last_error, created_at, updated_at}`.
+  - Delivery object: `{id, endpoint_id, event: {id, type, test, created_at}, status: pending|succeeded|failed|canceled,
+    attempts, max_attempts, next_attempt_at, last_attempt_at, response_status, response_body (first 1 KB), request_body
+    (first 4 KB), error: {code, message}|null, duration_ms, attempt_log: [{at, attempt, status, error, duration_ms}] (last
+    10), created_at, completed_at}`.
+- **Events.** Defaults are `job.completed`, `job.failed` and `job.canceled` (clip jobs only); `clip.ready` and
+  `credits.low` are opt-in. `clip.ready` fires once per Short of a done job (never for its other frames) and once per
+  editor version saved. `credits.low` fires when the paid balance falls below `SAAS_WEBHOOK_CREDITS_LOW_THRESHOLD`
+  (60). It fires again only after the balance has been back above the line, and never twice within 12 hours.
+  - Envelope: `{id: "evt_...", object: "event", type, api_version: "2026-11-30", created (unix s), created_at, test,
+    data}`.
+  - `data.job` is exactly `GET /api/v1/jobs/{id}` with clips. `data` of `clip.ready` is `{clip (+formats, version),
+    job_id}`. `data` of `credits.low` is `{balance, threshold, plan, unit}`.
+  - The body is built at send time, so each attempt carries freshly signed links and `links_expire_at`.
+- **Signature.** The header is `Webhook-Signature: t=<unix s>,v1=<hex HMAC-SHA256(key = the whole secret, msg =
+  "<t>." + raw body)>`, with one `v1` per live secret during a rotation's overlap. Receivers refuse a `t` more than 5
+  minutes off. Also sent: `Webhook-Event`, `Webhook-Event-Id`, `Webhook-Delivery-Id`, `Webhook-Attempt`,
+  `Idempotency-Key` (the event id) and `User-Agent: <brand>-webhooks/1`. Header names carry no brand, so a rename never
+  breaks a receiver. `saas/webhooks/docs.py` holds the Python and Node verification snippets the docs page prints; the
+  tests run both against real deliveries.
+- **Secrets at rest.** Signing needs the secret in the clear, so it is sealed, never hashed (`saas.auth.crypto.seal`,
+  AES-256-GCM). The purpose `webhook:<user>:<endpoint>:secret|previous` is also the AEAD's associated data, so a blob moved
+  to another row or field does not open. A secret that no longer opens (`SAAS_SECRET_KEY` changed) fails the delivery
+  with `secret_unreadable` and is never sent unsigned.
+- **Delivery** (`saas/webhooks/dispatcher.py`; a thread in the web process, started by `saas_serve.py` unless
+  `SAAS_WEBHOOK_ENABLED=false`).
+  - Nothing is hooked into the job paths. Each tick (3 s) reads the final jobs, since a cursor with a 10-minute overlap,
+    of customers with an endpoint and an API plan. Each event is recorded once (`dedupe_key` unique: `job.completed:<job
+    id>`, ...) for each subscribed endpoint created before the job finished.
+  - A due delivery is claimed with a guarded UPDATE on `lease_until` (120 s), at most one in flight per endpoint, from a
+    pool of `SAAS_WEBHOOK_WORKERS` (4). A dead sender's lease runs out and the attempt repeats, so delivery is at least
+    once.
+  - Retries come after 1 min, 5 min, 30 min, 1 h, 3 h, 6 h and 12 h (±10%): 8 attempts over about 22.6 h, then
+    `failed`. A 2xx is success; any other status, a timeout or a 3xx (never followed) is a failure.
+  - After `SAAS_WEBHOOK_DISABLE_AFTER_FAILURES` (20) failed attempts in a row, spanning at least
+    `SAAS_WEBHOOK_DISABLE_MIN_HOURS` (6), the endpoint goes `disabled`/`failing`, and the Developers page shows the notice.
+    Test sends never count.
+  - Deliveries to an endpoint that is off wait (not claimed) and go out when it is turned back on, until 72 h old, then
+    `failed: expired`.
+  - A plan that loses the API holds deliveries for an hour at a time without spending attempts, and records no new
+    events. Inactive accounts get theirs canceled.
+  - Hourly: expiry; events and deliveries pruned after 30 days; previous secrets past their overlap wiped; endpoints of
+    deleted accounts forgotten. `delete_account` calls `saas.webhooks.service.forget_user` at once.
+- **SSRF** (`saas/webhooks/transport.py`; the laptop hosts this).
+  - URLs are checked at create, at update and before every send: https only, a host name (never an IP literal,
+    `localhost`, `.local`, `.internal`, `.lan`, ...), no credentials, port 443 or 1024-65535, an ASCII path, no fragment,
+    not this service's own host. Every resolved address must be public (`saas.jobs.ssrf.is_public_address`).
+  - The send resolves the name itself (time-limited), drops non-public answers and connects inside
+    `app.clipper.netguard.public_only()`, so the address actually connected to is checked at the socket.
+  - It is written on a raw socket, so no `HTTP(S)_PROXY` can route it. Redirects are never followed. One wall-clock
+    deadline (`SAAS_WEBHOOK_TIMEOUT_S` = 10, connect and TLS within `CONNECT_TIMEOUT_S` = 5) covers every wait, and at
+    most 64 KB of the answer is read.
+  - Error codes stored are generic (`blocked_address`, `dns_failed`, `connect_failed`, `tls_failed`, `timeout`,
+    `redirect`, `http_error`, `invalid_response`, `connection_lost`); a resolved address is never shown.
+  - `SAAS_WEBHOOK_ALLOW_INSECURE_LOCALHOST` (ignored in prod) lets tests use `http://127.0.0.1:<port>` without the guard.
+- No MCP tool: an assistant polls `get_job`; webhooks are for programs (docs/saas/MCP.md).
+
+### Publishing (publishing agent) — `saas.publish`
+Posting a finished clip to the customer's own YouTube channel, Instagram professional account or TikTok account,
+now or at a time. Review requirements and owner steps: docs/saas/publishing-review-kit.md.
+- **Flags, all off by default** (`saas/publish/config.py`, its own `SAAS_PUBLISH_*` settings, same env file):
+  `SAAS_PUBLISH_YOUTUBE|INSTAGRAM|TIKTOK = off|beta|on`; `beta` = admins and `SAAS_PUBLISH_BETA_EMAILS` only.
+  Off for a user: every route below answers 404 `publishing_disabled`, the pages render exactly as before (the
+  Jinja global `publish_ui(request)` is falsy), the MCP server registers no posting tools, and `saas_serve.py`
+  starts no runner. `SAAS_PUBLISH_PROVIDER=mock` swaps in a network-free provider (refused in prod).
+  Credentials: `SAAS_PUBLISH_YOUTUBE_CLIENT_ID/_SECRET` (an OAuth client of its own, never the sign-in client),
+  `SAAS_PUBLISH_INSTAGRAM_APP_ID/_APP_SECRET`, `SAAS_PUBLISH_TIKTOK_CLIENT_KEY/_SECRET`.
+- **Tables** (new only): `publish_connections` (one per user + platform + platform account; tokens AES-GCM sealed
+  with a purpose naming user, row and field, so a copied blob does not decrypt), `publish_posts`,
+  `publish_oauth_states`, `publish_quota` (YouTube's project-wide videos.insert count per Pacific day),
+  `publish_deletions` (Meta data-deletion confirmations).
+- **Connect** (browser): `GET /auth/connect/{platform}/start?next=` → 303 to the platform with a single-use state
+  bound to this browser (`pub_state` cookie, path `/auth/connect`) and to the signed-in user; `GET
+  /auth/connect/{platform}/callback` → 303 to `next` with `?publish=connected&platform=` or
+  `?publish_error=<code>&platform=` (`connect_cancelled`, `connect_failed`, `connect_state_mismatch`,
+  `connect_expired`, `connect_other_user`, `scope_missing`, `no_channel`, `not_professional`, `oauth_exchange`,
+  `publishing_disabled`, `publishing_not_configured`, `rate_limited`). Redirect URIs to register:
+  `<SAAS_PUBLIC_URL>/auth/connect/{youtube|instagram|tiktok}/callback`.
+- **Signed-in JSON** (CSRF on writes): `GET /api/publish/platforms`; `GET /api/publish/connections` → `{enabled,
+  platforms, connections: [{id, platform, label, status: active|needs_reconnect|mismatch, account: {id, name, handle,
+  avatar_url}, scopes, created_at, last_used_at, needs_reconnect, reconnect_url}]}`; `DELETE
+  /api/publish/connections/{id}` → `{ok, canceled_posts}` (revokes at the platform where it can, deletes the
+  tokens and the account's data, cancels waiting posts); `GET /api/publish/connections/{id}/creator` → TikTok
+  `creator_info` (nickname, privacy options, disabled interactions, max duration); `GET /api/publish/clips/{clip_id}`
+  → per-platform defaults, connections and this clip's posts; `GET/POST /api/publish/posts`,
+  `GET/PATCH /api/publish/posts/{id}`, `POST /api/publish/posts/{id}/cancel|retry`.
+  - `POST /api/publish/posts {clip_id, connection_id, at?: ISO with offset | null, title?, caption?, tags?, options,
+    mode?: direct|inbox}` → 201 post. Options: YouTube `{privacy: public|unlisted|private, made_for_kids: bool,
+    guidelines: true, synthetic_media?, paid_promotion?}` (all sent to YouTube explicitly); Instagram
+    `{share_to_feed?}`; TikTok direct `{privacy_level (one of creator_info's), allow_comment|duet|stitch?,
+    brand_organic?, brand_content?, is_aigc?, consent: true}`. Errors: 409 `already_posted` (one live or published
+    post per clip and account), 409 `reconnect_required`, 400 `invalid_options` / `guidelines_required` /
+    `consent_required` / `invalid_text` / `invalid_time` / `time_in_past` / `time_too_far` (28 days) /
+    `time_after_retention` / `clip_too_long` / `watermarked` (TikTok refuses free-tier clips), 429 `too_many_posts`.
+  - Post object: `{id, clip_id, platform, label, connection_id, status: scheduled|uploading|processing|checking|
+    published|failed|canceled, mode, scheduled_for, native_schedule, title, caption, tags, options, remote_id,
+    remote_url, notice, error: {code, message}|null, attempts, via, created_at, published_at, finished_at,
+    can_cancel, can_retry, connection}`.
+- **Runner** (`saas/publish/runner.py`; a thread in the web process, or `python -m saas.publish.runner --once|--loop`):
+  claims with `UPDATE ... WHERE status='scheduled' AND lease free AND due` (rowcount decides), one post per connection
+  at a time (connection lease), saves the platform's handle (resumable session sealed / container id / publish id)
+  before the irreversible step, and settles a dropped upload by asking the platform, never by uploading again
+  (`checking` → `published` | back to `scheduled` | `failed: unknown_outcome`). Failure kinds: content → failed;
+  account → connection `needs_reconnect`, post held; transient/quota → retried without counting an attempt; all
+  inside the post's window (`run_at + SAAS_PUBLISH_LATE_GRACE_HOURS`=6, else `missed_window`; YouTube posts for
+  later upload at once with `publishAt` when they are public; unlisted and private ones go out at the time, since
+  YouTube turns a `publishAt` video public). Before any token is unsealed the post, clip and connection must share one
+  user. Hourly: Instagram tokens renewed, account data rechecked every 25 days, connections broken for 30 days
+  forgotten, posts of deleted clips canceled, tokens of deleted accounts wiped (`delete_account` also calls
+  `saas.publish.service.forget_user`; `export_account` adds `connected_accounts` and `posts`, never tokens).
+- **Platform callbacks** (CSRF-exempt, signature-checked): `POST /webhooks/instagram/deauthorize` and
+  `POST /webhooks/instagram/data-deletion` (Meta `signed_request`, HMAC-SHA256 with the Instagram app secret; the
+  latter answers `{url, confirmation_code}`), `GET /webhooks/instagram/deletion/{code}` (status), `POST
+  /webhooks/tiktok` (`TikTok-Signature: t=..,s=..`; `authorization.removed` forgets the connection).
+- **API v1 / MCP**: `GET /api/v1/publish/accounts`, `GET /api/v1/publish/posts[/{id}]` (`publish:read`),
+  `POST /api/v1/publish/posts {clip_id, account_id, at?, title?, caption?, tags?, options}`,
+  `POST /api/v1/publish/posts/{id}/cancel` (`publish:write`). MCP tools, registered only when a flag is on:
+  list_social_accounts, post_clip, get_post, list_posts, cancel_post. From a program, TikTok always goes to the
+  creator's TikTok inbox (`mode: inbox`): TikTok's direct-post rules need our posting screen in front of a person.
 
 ### Clipper seam (pipeline agent) — `app.clipper.standalone`
 The SaaS must not go through `job.clip_source` (it writes the growth DB and reads per-channel state).
 The pipeline agent provides:
 ```python
-def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: str = "auto",
+def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"] = 3, language: str = "auto",
                       layout: str = "framed", captions: bool = True, broll: bool = True,
                       memes: bool = True, sfx: bool = True, music: bool = False,
                       max_clip_seconds: int = 60, brand_name: str | None = None,
@@ -350,10 +1065,26 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int = 3, language: s
                       on_stage: Callable[[str, float], None] | None = None,
                       logo_path: str | None = None, custom_memes: Sequence[str] = (),
                       cache_dir: Path | None = None, sfx_pack_dir: Path | None = None,
-                      music_dir: Path | None = None, shared_cache_dir: Path | None = None) -> dict
+                      music_dir: Path | None = None, shared_cache_dir: Path | None = None,
+                      prepared: dict | None = None,
+                      allow_clip: Callable[[int, float], bool] | None = None,
+                      prompt: str = "", aspects: Sequence[str] | str = ("9:16",),
+                      caption_style: str = "bold") -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
-#     "start_s", "end_s", "title", "description", "hashtags", "score", "language", "memes_used",
-#     "kind", "hook"}], "warnings": [str], "meter": <metering summary>}
+#     "start_s", "end_s", "title", "description", "hashtags", "score", "score_reason", "score_parts",
+#     "language", "memes_used", "kind", "hook", "manifest_path", "source_excerpt_path", "aspect",
+#     "renditions": [{"aspect", "path", "thumbnail_path", "duration_s"}]}], "warnings": [str],
+#     "moments_found": int, "stopped_early": bool, "meter": <metering summary>}
+# count: up to that many moments the judge passes, or "auto" for all of them; at most one per 30 s of source.
+# allow_clip(index, finished_s) is asked before each render (index counts clips made, 1 for the first); False stops
+# the run and keeps the clips made. saas.jobs.engine passes the worker's ClipGate through it.
+
+def rerender_clip(manifest_path: str | Path, spec: dict | None, out_path: str | Path, *,
+                  custom_memes: Sequence[str] = (), logo_path: str | None = None,
+                  sfx_pack_dir: Path | None = None, music_dir: Path | None = None,
+                  cache_dir: Path | None = None,
+                  on_stage: Callable[[str, float], None] | None = None) -> dict
+# -> the same clip dict (+ "manifest_path", "source_excerpt_path" of the ORIGINAL bundle, + "meter")
 ```
 Landed (pipeline agent). No DB writes, no reads of channel/growth state, every file under `out_dir`
 (downloads, stock/meme caches and transcripts go to `out_dir/.cache` unless `cache_dir` is given).
@@ -363,7 +1094,30 @@ transcript always stay private under `cache_dir`.
 `on_stage(stage, progress)` gets `fetching`, `transcribing`, `selecting`, `rendering`, `done` with
 monotonic progress 0-1; an exception raised from it stops the run (use it to cancel). Raises
 `app.clipper.standalone.ClipError(code, message)` when no clip is made; codes: `fetch_failed`,
-`unreadable_source`, `no_moments`, `render_failed`, `media_error`. One run at a time per process (the
+`unreadable_source`, `no_moments`, `render_failed`, `media_error`, `no_match` (a prompt that nothing in the
+video matches), `search_unavailable` (a prompt no AI could judge and whose words name nothing to look for),
+`ai_busy` (every AI model at its limit; `retry_after_s` says when to run it again) and `ai_unavailable` (the AI gave
+no usable answer where picking needed one).
+- `prompt` (app/clipper/search.py) steers both pickers: the speech picker's AI gets the request beside the
+  numbered sentences and rates each clip's `relevance`, the visual picker's vision model gets it beside the frame
+  strips (twice the usual candidates); clips under 60 are dropped and the quality floor eases from 75 to 60. A
+  search never falls back to motion-ranked footage no model looked at. With no AI answer the request's own words
+  are searched in the transcript.
+- `aspects` (app/clipper/canvas.py, setting `clip_aspect`): the first frame is each clip's own; every other one
+  re-renders the same edit (`produce.prepare_edit` once, `produce.render_edit` per frame: one AI edit pass, one
+  stock judgement, one set of memes) and is listed in `renditions`. 9:16 renders exactly as before. Feed frames
+  place every line of text inside a 5% title-safe margin (centre lines; a line too long for the width shrinks to
+  fit it as on 9:16, so only an unusually long one comes nearer the edge); framed letterboxes a wider source and puts a much taller one between
+  side bands; fill crops (a deep crop of a tall source keeps its upper part). Stock is judged in the shape it
+  plays, and on feed frames Pexels is asked for that orientation. The manifest's `render_settings` carry
+  `clip_aspect`, so a re-render keeps the frame. Anything that builds the call from job options (the SaaS
+  engine, a remote renderer) passes `saas.jobs.engine.search_and_format_kwargs(options)`. `capabilities()` names
+  `prompt_search` and `formats`; a hand-off requires them only for a job that uses them
+  (`saas.render.dispatcher.needed_capabilities`), so a runner whose clipper predates them refuses that job (it
+  renders on the laptop) and still takes the others. render/gha/run_job.py forwards both options and uploads each
+  clip's `renditions`, which the result route checks and files beside the clip.
+- `score` is the shown 0-100 (app/clipper/scoring.py), or None when nothing about the clip could be measured;
+  the picker's own number (`Moment.score`, floored at 75 for AI picks) stays in the manifest's `moment.score`. One run at a time per process (the
 clipper's options are process-wide settings applied under a lock). Uses the active `metering` meter when
 the caller opened one, else its own; `meter` is its summary.
 - `memes_used` is a list of opaque meme identity keys (canonical ids and content hashes). Store them per
@@ -374,26 +1128,180 @@ the caller opened one, else its own; `meter` is its summary.
 - `custom_memes`: the customer's GIF/MP4/WebM/MOV/PNG/JPG/WebP files, offered before the meme library on
   each reaction beat, deduped and given a sound like library memes. Not credited in the description.
 - `language`: `"en"`/`"hi"` is a hint (Hindi skips the Deepgram pass and goes to Sarvam); clips follow
-  the detected speech. `sfx_pack_dir` defaults to the deployment's configured pack; `music_dir` defaults
-  to an empty folder, i.e. the zero-copyright synthesised bed.
+  the detected speech. Hindi gets word-by-word captions in Devanagari when Sarvam times each word
+  (`saaras:v4` with `timestamp_granularity=word`; `Transcript.word_timed`): such clips are `timed`, cut by
+  sentence (a danda followed by a pause ends one) and edited like English, B-roll included. The stock library
+  reads English tags, so a Hindi candidate's `subject` stays the speaker's own Devanagari words (found in the
+  sentence by `edit.grounded_subject`), the AI adds an English `gloss` that the `query` must contain, and a blind
+  second reading of the line (`edit._confirm_glosses`, one call per clip, never shown the gloss) must name the same
+  physical thing before anything is searched. The judge and the confirm see `"<gloss> (<subject>)"`, and the
+  subject-only retry searches the gloss. No answer at any step means no cutaway. When Sarvam returns only phrase timing for any part of the
+  source, the clip keeps the old behaviour: not `timed`, the hook and short summary lines only, and an
+  empty manifest `captions` list.
+- `caption_style`: the captions' look (see the job options above); unknown names get `"bold"`. It is
+  stored with the clip (`render_settings.clip_caption_style`), so a re-render keeps it, and a spec's
+  `captions.style` changes it. `music_dir` defaults to an
+  empty folder, i.e. the zero-copyright synthesised bed.
+- Sound licensing: `sfx_pack_dir` defaults to the **CC0-only pack** (`CLIP_CC0_SFX_DIR`, default
+  `CONTENT_DIR/sfx_cc0`), never the owner's meme-sound pack. It is synthesised on first use if missing;
+  rebuild it with `python scripts/fetch_sfx.py --cc0` (CC0 Freesound sounds per reaction mood when
+  `FREESOUND_API_KEY` is set, else synthesised; `--source synth` forces synthesis). Its `MANIFEST.json`
+  names every file's source URL, author and licence; `content/` is gitignored, so a deployment builds it.
 - AI calls in a SaaS process should use `CLIP_AI_BACKEND=api` with `CLIP_AI_API_PROVIDER=anthropic`
   (`ANTHROPIC_API_KEY`) or `openai_compatible` (`CLIP_AI_API_BASE_URL`, `CLIP_AI_API_KEY`,
-  `CLIP_AI_API_MODEL`; Gemini and Groq free tiers work). Optional STT: `CLIP_STT_PROVIDER=openai_compatible`
-  with `CLIP_STT_BASE_URL`/`CLIP_STT_API_KEY` (Groq `whisper-large-v3-turbo`).
+  `CLIP_AI_API_MODEL`, plus `CLIP_AI_API_VISION_MODEL` for a model that takes images). Optional STT:
+  `CLIP_STT_PROVIDER=openai_compatible` with `CLIP_STT_BASE_URL`/`CLIP_STT_API_KEY`/`CLIP_STT_MODEL`.
+  On `openai_compatible` an empty `CLIP_AI_API_VISION_MODEL` means no vision: pictures are never sent to
+  the text model, B-roll is off (warning per clip), burned-in captions are not checked, and visual moments
+  are ranked by rules (one job warning).
+- **Groq free preset** (Groq's model list checked 2026-11-27: `openai/gpt-oss-120b` and
+  `whisper-large-v3-turbo` are production models; its image models are under "AI capacity" below; base-tier limits for
+  gpt-oss-120b are 30 RPM / 1K RPD / 8K TPM / 200K TPD, whisper 7,200 audio-seconds per hour, 28,800 per day):
+  ```
+  CLIP_AI_BACKEND=api
+  CLIP_AI_API_PROVIDER=openai_compatible
+  CLIP_AI_API_BASE_URL=https://api.groq.com/openai/v1
+  CLIP_AI_API_KEY=<groq key>
+  CLIP_AI_API_MODEL=openai/gpt-oss-120b
+  CLIP_AI_API_EFFORT=low
+  CLIP_AI_API_MAX_TOKENS=2048
+  CLIP_STT_PROVIDER=openai_compatible
+  CLIP_STT_BASE_URL=https://api.groq.com/openai/v1
+  CLIP_STT_API_KEY=<groq key>
+  CLIP_STT_MODEL=whisper-large-v3-turbo
+  ```
+  Groq reserves the reply budget (`max_tokens`) against the 8K tokens-per-minute limit, so the budget is
+  capped at 2048; a "Request too large" reply is retried once with a budget that fits. A long source's
+  moment-picking prompt can still exceed 8K on its own; that call then fails and moments are picked by
+  rules. Not yet run against the live API (waits for the owner's key).
+- **AI capacity: model rotation and waiting** (`app/clipper/ai.py`). A free tier's limits are per model: Groq's
+  rate-limit table (console.groq.com/docs/rate-limits, Developer-plan base, read 2026-11-30) gives each model ID its
+  own row (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`: 30 RPM, 1K RPD, 8K TPM, 200K TPD each),
+  its 429 names the model ("Rate limit reached for model `qwen/qwen3.8-27b` ... on tokens per day (TPD)"), and limits
+  are per organization, so every key of one account shares them. One job makes ~14 calls of 5-7K tokens, so one
+  model's day covers a handful of jobs. Each call therefore walks a chain of routes:
+  - `CLIP_AI_API_MODELS` (text) and `CLIP_AI_API_VISION_MODELS` (pictures): comma-separated model names on
+    `CLIP_AI_API_BASE_URL` with `CLIP_AI_API_KEY`, or a JSON list mixing names and objects
+    `{"model", "base_url", "key_env", "effort"}`. An object with its own https `base_url` is another
+    OpenAI-compatible provider whose key is in `key_env` (a `*_API_KEY` variable, never a `SAAS_*` one); an entry
+    whose key is empty is skipped. `effort` is that model's `reasoning_effort` (otherwise only the configured
+    `CLIP_AI_API_MODEL`/`CLIP_AI_API_VISION_MODEL` get `CLIP_AI_API_EFFORT`/`_VISION_EFFORT`, and others start at
+    their own default and step down if they reason themselves out). Example, adding Gemini's free tier after Groq:
+    ```
+    CLIP_AI_API_MODELS=["openai/gpt-oss-120b","openai/gpt-oss-20b",{"model":"gemini-2.5-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
+    ```
+  - Unset, the chain is the configured model, then (only on `api.groq.com`) Groq's other current models of that kind:
+    text `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `llama-3.3-70b-versatile`; vision `qwen/qwen3.8-27b`,
+    `meta-models/muse-spark-open` (Groq's two image models; the second is a limited preview, skipped for 6 h when the
+    account has no access). `qwen/qwen3.8-27b` stays out of the text chain: it is the vision budget.
+  - A 429 asking to wait up to ~65 s (a per-minute limit) is waited out on the same model, twice at most. A longer
+    wait, or a named daily limit, marks that route busy until its retry-after (header, else "try again in 9m38s"), and
+    the call moves to the next route. 5xx or no connection after retries rests a route 60 s; a missing model or one
+    the account cannot use rests it 6 h; refused keys move the call on (apikeys rests them). Rate-limited requests are
+    metered as `rate_limited`,
+    not as failed calls. `CLIP_AI_CAPACITY_FILE` shares which routes are busy across processes (the SaaS engine sets
+    it to `<SAAS_DATA_DIR>/_shared_cache/ai_capacity.json`, holding route ids with a hashed key, never a key).
+  - When every route is busy, `ai.AIBusy(retry_after_s)` is raised; a reply the AI could not give where picking needs
+    one is `ai.AIUnavailable`, never "no moments". `clip_to_directory` raises `ClipError("ai_busy", retry_after_s=)` /
+    `ClipError("ai_unavailable")`, and checks capacity before fetching anything. Picking, the edit pass and the
+    caption check wait for the AI; optional passes (stock-shot judging, the Hindi gloss check, the reaction-meme check)
+    leave their decoration out with a job note instead. A busy AI after at least one Short is made ends the run there
+    with `stopped_by: "ai_busy"` (the Shorts made are kept and paid for).
+  - SaaS: an `ai_busy` job goes back to `queued` with stage `waiting_ai` and `resumes_at` (job API, MCP summary),
+    keeping its credit hold (one settlement when it finishes), its fetched source and its attempts count. It runs again
+    after the retry-after (at least 2 min, doubling per wait, at most `SAAS_JOB_AI_RETRY_MAX_MINUTES`=60); past
+    `SAAS_JOB_AI_WAIT_MAX_HOURS`=6 since the first wait it fails as `ai_busy_timeout` and is refunded. A runner
+    reports `ai_busy` with `retry_after_s` (`/_render/v1/jobs/{id}/failure`) and the app defers the job the same way.
+    The owner's clip queue does the same (`ClipJob.not_before`, `CLIP_AI_WAIT_MAX_HOURS`).
+
+**Editing (re-render) seam.** Clips stay burned-in; an edit is a server-side re-render. For every clip,
+`clip_to_directory` also writes, beside it:
+- `<clip>_source.mp4`: the source from 2s before the cut to 2s after (starting on a whole second), and for a
+  speech clip from 2s before up to two whole sentences either side of it (none reaching more than 15s from the cut),
+  so an edit can add the sentence before or after; re-encoded near-losslessly (x264 CRF 16, AAC 192k) so its first
+  frame is exactly `excerpt_offset_s`;
+- `<clip>_assets/`: the stock windows, meme files and sounds, music bed, ending sting and logo it used, and
+  `preview.mp4`, a light copy of the excerpt for the editor (at most 720 high, x264 CRF 28, a keyframe every 15 frames
+  so a cut seeks fast; none if it could not be made);
+- `<clip>_manifest.json` (`version: 1`): `duration_s`, `excerpt`, `excerpt_offset_s`, `moment`
+  (start/end in excerpt seconds, `hook`, `title`, ...), the per-second `signals` slice, `language`, `timed`,
+  `layout`, `options`, `brand`, `watermark_text`, `logo`, `music`, `render_settings`, the full `edit` plan
+  (segments, words, beats, reactions, memes, cutaways in excerpt seconds) and the clip-timeline view an
+  editor shows, every time in seconds from the clip's first frame:
+  `captions: [{i, text, start_s, end_s}]`, `memes: [{id, start_s, duration_s, sound}]`,
+  `cutaways: [{stock_id, start_s, duration_s, query}]`, `beats: [{start_s, style, text}]`,
+  `memes_available: [{id, title, provider, mood, ...}]`. `words` is every word of the excerpt, `sentences` its
+  sentences as `[first, last]` word numbers, `edit_gap_s` the pause a transcript cut keeps. Asset paths are relative
+  to the manifest's folder and a re-render refuses any that resolve outside it.
+A failed bundle costs only later editing (a warning; the clip still ships, with `manifest_path: null`).
+
+`rerender_clip` applies `spec` to the ORIGINAL manifest: the spec is the whole desired edit, not a delta
+on the last re-render, and a re-render writes no new manifest. Every key is optional; an omitted key means
+"as the original". Times are on the timeline of the spec's cut (the original clip's when it has no `cut`), whatever
+the trim. `rerender_clip(..., aspect=)` renders the same edit on another canvas ("9:16", "1:1", "4:5", "16:9").
+```
+{"cut": {"keep": [[first, last], ...]},                # the words the clip plays: ascending ranges of manifest
+                                                       # word numbers; rebuilt as the pipeline cuts speech
+ "trim": {"start_s", "end_s"},                         # >= 3s kept; clamped to the clip
+ "captions": {"enabled": bool, "edits": [{"i" | "w", "text"}],  # i: a caption number, w: a word number; <= 40 chars
+              "style": "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone"},  # omitted: the clip's own
+ "hook": {"enabled": bool, "text": str},               # <= 80 chars
+ "logo": {"enabled": bool, "position": "top-left"|"top-right"|"bottom-left"|"bottom-right",
+          "scale": 0.06-0.25},                         # share of the 1080px width; top-right moves memes left
+ "memes": [{"id", "start_s", "duration_s": 0.5-4.0, "sound": bool}],  # the full list; [] removes all
+ "sfx": {"enabled": bool},                             # off also drops the ending sting and its held frame
+ "music": {"enabled": bool, "volume_db": -30..-6},
+ "broll": {"enabled": bool},                           # false drops the cutaways; true keeps the original ones
+ "watermark_text": str | null}                         # <= 40 chars; null or "" removes it
+```
+A `cut` is rebuilt exactly as the pipeline cuts speech (`timeline.edit_segments` over the excerpt's words: every
+boundary on a word edge on the 30 fps grid, the pause before a removed word always cut), so words and sentences can
+be deleted, what the first edit dropped taken back, and the sentences around the clip added. A cut equal to the
+clip's own is no cut (its segments stay as rendered). Beats, cutaways, reactions and memes anchored on words the cut
+no longer plays go with them; the ending sting and its held frame stay only while the clip ends on its first last
+word. Phrase-timed speech (`timed: false`) is cut only at whole sentences (`invalid_spec` otherwise), each edge moved
+into the pause beside it (read from the excerpt). A cut must play 3-`max(first length, min(90, max_clip_seconds))`
+seconds at the clip's speed (2 s of tolerance for a kept sting). A fix by `w` stays on its word through any cut.
+Unknown keys, wrong types, unknown caption indexes, text a font cannot draw and memes whose id is neither
+in `memes_available` nor one of the passed `custom_memes` raise `ClipError("invalid_spec")`; numbers are
+clamped; control characters are removed and ASS override braces neutralised. Memes overlapping in time are
+shortened to end where the next begins (two starting <0.5s apart is an error). Memes can only be placed
+on speech clips (a visual clip's manifest has `edit: null`). A missing or tampered bundle raises
+`invalid_manifest`; an ffmpeg failure `render_failed`. A trim that cuts the end also drops the ending sting
+(it belonged to the original last line). Logo corners: top corners sit under the progress bar; in the
+framed layout the bottom corners are the picture's own lower corners (captions sit under the picture), in
+fill they sit under the captions and above the Shorts title; bottom-right keeps clear of the Shorts button
+column. A top-right logo moves memes to the left. `logo_path` is the customer's current logo: it
+replaces the clip's own logo file, and is what a spec that turns a logo on uses for a clip made without
+one; it never adds a logo the spec did not ask for. `custom_memes` are the customer's files whose ids
+(`custom-<sha1>`) the spec may name. A re-render makes no network call and no AI call,
+renders the same output for the same manifest and spec, and is metered (`meter` in the result, or the
+caller's active meter). Whether a plan may clear `watermark_text` is the core's decision.
 
 ### Customer pages (web agent) — `saas.web`
 `/` landing · `/pricing` · `/waitlist/thanks` · `/login` · `/signup` · `/verify-email` · `/forgot` ·
 `/reset/{token}` · `/privacy` · `/terms` · `/refunds` · `/cookies` · `/developers` (API + MCP docs) ·
 `/app` · `/app/new` · `/app/jobs/{id}` · `/app/clips` · `/app/billing` · `/app/settings` ·
-`/app/developers` (API keys, MCP connect). Pages call the JSON endpoints above with `fetch`, sending
+`/app/developers` (API keys, webhook endpoints, MCP connect). Pages call the JSON endpoints above with `fetch`, sending
 `X-CSRF-Token` read from the `csrf` cookie. Design tokens live in `saas/web/static/css/tokens.css`;
 the admin panel imports them.
+- **Content pages** (`saas/web/content.py`, templates in `saas/web/templates/pages/`, `content-d.css`): `/alternatives/
+  {opus-clip,vizard,klap,submagic,quso,2short,capcut}/`, `/long-video-to-shorts/`, `/youtube-shorts-maker/`, `/hi/`,
+  `/use-cases/{podcasts,gaming,education,hindi-creators}/`, `/docs/api/`, `/docs/mcp/`. Our prices come from the
+  seed catalog; competitor figures only from `docs/saas/competitive-analysis-2026-11.md` with its source tags, and
+  competitor prices only where the analysis read them on the vendor's own page; Hindi word captions are claimed only
+  once the owner sets `content.HINDI_WORD_CAPTIONS_VERIFIED` (after the hindi-stt-eval workflow confirms Sarvam's
+  per-word timings), and until then the pages promise the hook and summary lines, with word captions where the speech
+  engine times each word. `tests/saas/test_web_content.py` holds all of it, and fails when a job option or an MCP tool
+  argument is left out of the docs pages. A new page goes in `content.PAGES` and `site_pages.json`; the export, the
+  sitemap, `llms.txt` and the footers pick it up. Deploy the site before the app's edge, which redirects these paths.
 
-## Preliminary pricing (placeholder until docs/saas/costs-and-pricing.md lands)
+## Pricing (owner-approved, in rupees)
 
-Seed only; every number is admin-editable data, not code.
+Seeded data, admin-editable; details and the competitor comparison in docs/saas/pricing.md.
 - Free: 10 shorts OR 10 source minutes, whichever comes first, once per verified identity (not per
   email), watermark on output (seeded in the free plan's features; see Billing).
-- Packs (never expire): 60 / 300 / 1000 credits.
-- Plans: Starter, Pro, Studio monthly with included credits, 1-month rollover cap, annual = 2 months free.
-  Studio includes API + MCP access and priority queue.
+- Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
+- Plans: Creator ₹299 (1,000 min/mo), Pro ₹799 (3,000), Studio ₹2,499 (10,000); yearly = 10x monthly;
+  1-month rollover cap; API + MCP on every paid plan; priority queue on Studio.
+- A job costs max(ceil(source minutes), 3 x ceil(finished minutes)).

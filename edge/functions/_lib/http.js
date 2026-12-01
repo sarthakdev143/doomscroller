@@ -174,12 +174,37 @@ export function tooMany(retryAfter) {
   });
 }
 
+/**
+ * The body as text, or null once it passes maxBytes. Read in chunks and stopped there, so a body sent without a
+ * Content-Length (chunked) is never buffered whole before its size is known.
+ */
+async function textCapped(request, maxBytes) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { bytes.set(c, at); at += c.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
 /** Parse a JSON or form-encoded body into a plain object of strings. Returns null when unreadable. */
 export async function readBody(request, maxBytes = 16 * 1024) {
   const len = Number(request.headers.get("Content-Length") || 0);
   if (len > maxBytes) return { tooLarge: true };
-  const raw = await request.text();
-  if (raw.length > maxBytes) return { tooLarge: true };
+  const raw = await textCapped(request, maxBytes);
+  if (raw === null) return { tooLarge: true };
   const type = request.headers.get("Content-Type") || "";
   try {
     if (type.includes("application/json")) {

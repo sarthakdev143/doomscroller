@@ -4,22 +4,30 @@
 
 {% block app %}
 <section data-track-section="app-clips" aria-labelledby="clips-title">
-  <header class="app-head">
-    <div>
-      <h1 id="clips-title">Clips</h1>
-      <p>Every clip you have made, newest first. Clips are kept for {{ retention_days }} days, then deleted.</p>
+  <header class="head">
+    <div class="head__main">
+      <h1 class="line" id="clips-title">Your clips.</h1>
+      <p class="head__sub">Newest first. Each is kept for {{ retention_days }} days, then deleted.</p>
     </div>
-    <a class="btn btn--accent" href="/app/new" data-track="clips-new-job">New job</a>
+    <div class="head__side" data-clips-head-new><a class="btn btn--accent" href="/app/new" data-track="clips-new-job">New job</a></div>
   </header>
-  <div class="thumb-grid" data-clips aria-busy="true">
-    <span class="skeleton skeleton--clip"></span><span class="skeleton skeleton--clip"></span><span class="skeleton skeleton--clip"></span><span class="skeleton skeleton--clip"></span>
+  <div class="reels" data-clips aria-busy="true">
+    <span class="skeleton skeleton--clip"></span><span class="skeleton skeleton--clip"></span><span class="skeleton skeleton--clip"></span><span class="skeleton skeleton--clip"></span><span class="skeleton skeleton--clip"></span>
   </div>
-  <div class="empty" data-clips-empty hidden>
-    <p class="empty__title">No clips yet.</p>
-    <p>Finished clips from every job show up here, ready to edit and download.</p>
-    <a class="btn btn--accent" href="/app/new" data-track="clips-empty-new">Make your first clips</a>
+  {# Nothing yet: what will land here, playing (the three Shorts this product cut from a MrBeast video). #}
+  <div class="hero hero--empty" data-clips-empty hidden>
+    <div class="hero__glow" aria-hidden="true"><canvas width="18" height="32" data-clips-glow></canvas></div>
+    <div class="hero__words">
+      <p class="empty__title">Nothing cut yet.</p>
+      <p class="head__sub">Every Short from every job lands here, ready to edit and download.</p>
+      <p class="feature__actions"><a class="btn btn--accent btn--lg" href="/app/new" data-track="clips-empty-new">Make your first clips</a></p>
+    </div>
+    <figure class="hero__deck">
+      <div class="deck" data-clips-deck role="group" aria-roledescription="carousel" aria-label="Sample Shorts"></div>
+      <figcaption class="deck__caption"><span data-clips-deck-title></span><small data-clips-deck-credit></small></figcaption>
+    </figure>
   </div>
   <p class="notice notice--error" data-clips-error hidden></p>
-  <p class="app-more"><button class="btn btn--ghost" type="button" data-clips-more hidden data-track="clips-more">Show more</button></p>
+  <p class="app-more"><button class="btn btn--ghost" type="button" data-clips-more hidden data-track="clips-more"><span class="spinner" aria-hidden="true"></span>Show more</button></p>
 </section>
 {% endblock %}

@@ -109,7 +109,8 @@ def test_ytdlp_is_locked_down(core, dns, monkeypatch):
     assert meta["duration_s"] == 754.2 and meta["title"] == "Talk"
     cmd = captured[0]
     assert "--ignore-config" in cmd and "--skip-download" in cmd and "--no-playlist" in cmd
-    assert cmd[cmd.index("--use-extractors") + 1] == "default,-generic"
+    # yt-dlp runs inside the network guard, which sets the platform-only extractor list itself.
+    assert cmd[1:3] == ["-m", "app.clipper.netguard"] and "--use-extractors" not in cmd
     assert cmd[-2] == "--" and cmd[-1] == "https://www.youtube.com/watch?v=abc"
     probe.ytdlp_metadata("https://www.youtube.com/watch?v=abc")
     assert len(captured) == 1  # cached

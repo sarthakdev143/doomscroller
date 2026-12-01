@@ -1,13 +1,17 @@
 <!doctype html>
+{% from "partials/marks.html" import mark %}
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="same-origin">
-  <meta name="theme-color" content="#141413">
+  <meta name="theme-color" content="#07070a">
+  <meta name="color-scheme" content="dark">
   <title>{% block title %}Admin{% endblock %} · {{ brand }}</title>
-  {% if tokens_css %}<link rel="stylesheet" href="{{ asset('/static/css/tokens.css') }}">{% endif %}
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="{{ asset('/static/icons/icon.svg') }}" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ asset('/admin-static/admin.css') }}">
   {% block head %}{% endblock %}
   <script src="{{ asset('/admin-static/admin.js') }}" defer></script>
@@ -16,10 +20,10 @@
   <a class="adm-skip" href="#main">Skip to content</a>
   <header class="adm-side">
     <div class="adm-brand">
-      <span class="adm-brand-mark" aria-hidden="true"></span>
+      {{ mark() }}
       <span>{{ brand }} <em>admin</em></span>
     </div>
-    <nav class="adm-nav" aria-label="Admin sections">
+    <nav class="adm-nav" aria-label="Admin sections" data-hscroll>
       {% for key, href, label in nav %}
         <a href="{{ href }}" class="{{ 'is-active' if active == key else '' }}"{% if active == key %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}

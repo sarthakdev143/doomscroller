@@ -139,6 +139,8 @@ class ClipJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
+    # Back in the queue because the AI was at capacity: not taken again before this time.
+    not_before: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class LongJob(Base):

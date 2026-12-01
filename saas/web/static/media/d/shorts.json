@@ -1,0 +1,72 @@
+{
+ "size": [
+  540,
+  960
+ ],
+ "crf": 33,
+ "shorts": [
+  {
+   "id": "mb_clip_01_42_84",
+   "file": "short-mb_clip_01_42_84.mp4",
+   "bytes": 2037209,
+   "v": "e678c57189",
+   "poster": "short-mb_clip_01_42_84.jpg",
+   "poster_v": "88409d2db5",
+   "duration": 35.71,
+   "title": "Eating 10,000 Calories for a $10,000 Reward",
+   "hook": "Can you eat 10,000 calories?",
+   "handoff_s": 4.09,
+   "description": "The team tries to eat 10,000 calories at a grocery store for a cash prize and celebrates when they finally hit the $10,000 reward.",
+   "hashtags": [
+    "#challenge",
+    "#food",
+    "#cashprize",
+    "#lamborghini",
+    "#shorts"
+   ],
+   "idx": 0
+  },
+  {
+   "id": "mb_clip_04_579_610",
+   "file": "short-mb_clip_04_579_610.mp4",
+   "bytes": 1450680,
+   "v": "b8b3809e22",
+   "poster": "short-mb_clip_04_579_610.jpg",
+   "poster_v": "ccd7808116",
+   "duration": 24.83,
+   "title": "Shipping the Lamborghini to China",
+   "hook": "Lamborghini heads to Asia",
+   "handoff_s": 0.0,
+   "description": "After crossing America, the crew prepares to ship their Lamborghini to China, marking the next massive adventure.",
+   "hashtags": [
+    "#travel",
+    "#lamborghini",
+    "#shipping",
+    "#china",
+    "#shorts"
+   ],
+   "idx": 3
+  },
+  {
+   "id": "mb_clip_04_126_152",
+   "file": "short-mb_clip_04_126_152.mp4",
+   "bytes": 1066986,
+   "v": "b8f570e609",
+   "poster": "short-mb_clip_04_126_152.jpg",
+   "poster_v": "ee29c2965d",
+   "duration": 24.15,
+   "title": "Getting Pulled Over in a Lamborghini",
+   "hook": "Officer spots our supercar",
+   "handoff_s": 0.0,
+   "description": "A state trooper pulls us over while driving the Lamborghini, leading to an unexpected, friendly interaction.",
+   "hashtags": [
+    "#lamborghini",
+    "#police",
+    "#pullover",
+    "#vlog",
+    "#shorts"
+   ],
+   "idx": 3
+  }
+ ]
+}

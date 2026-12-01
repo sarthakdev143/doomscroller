@@ -1,0 +1,2296 @@
+/* Landing direction D, the opening (templates/redesign/d.html). Near-black stage, warm off-white ink, one
+   recording red (used by the film's blade, never by the page chrome), one easing family.
+
+   Two layouts. The default is the calm one: three stills from the film with a line each. html[data-d="film"]
+   (set by static/js/d/main.js once WebGL 2 is there and motion is allowed) switches to the film: a fixed canvas,
+   tall scroll spacers, and the lines pinned where the film leaves room for them. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+body.page-d {
+  --d-bg: #07070a;
+  --d-ink: #ede6d9;
+  --d-ink-2: rgba(237, 230, 217, 0.66);
+  --d-ink-3: rgba(237, 230, 217, 0.42);
+  --d-hair: rgba(237, 230, 217, 0.5);
+  --d-red: #e8352c;
+  --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --d-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --d-text: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --d-edge: clamp(16px, 2.6vw, 40px);
+  /* every call to action on D is square, like the form's button and the app's: one value, so the shape is one decision
+     (the chips with a dot, .d-pill and .d-sound, are controls, not ways in, and stay round) */
+  --d-radius: 8px;
+}
+
+:root:has(body.page-d) {
+  background: #07070a;
+  scroll-behavior: auto;
+}
+
+body.page-d {
+  background: var(--d-bg);
+  color: var(--d-ink);
+  font-family: var(--d-text);
+  font-stretch: normal;
+}
+
+.page-d ::selection {
+  background: rgba(232, 53, 44, 0.42);
+  color: var(--d-ink);
+}
+
+.page-d :focus-visible {
+  outline: 1px solid var(--d-ink);
+  outline-offset: 4px;
+}
+
+/* ---- the loader ---------------------------------------------------------------------------------------- */
+
+.d-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--d-bg);
+  color: var(--d-ink);
+}
+
+.d-loader[hidden] {
+  display: none;
+}
+
+.d-loader__frame {
+  position: absolute;
+  inset: var(--d-edge);
+  pointer-events: none;
+}
+
+.d-loader__frame i {
+  position: absolute;
+  background: var(--d-hair);
+}
+
+.d-loader__frame [data-side="t"] { left: 0; right: 0; top: 0; height: 1px; transform-origin: left; transform: scaleX(0); }
+.d-loader__frame [data-side="r"] { top: 0; bottom: 0; right: 0; width: 1px; transform-origin: top; transform: scaleY(0); }
+.d-loader__frame [data-side="b"] { left: 0; right: 0; bottom: 0; height: 1px; transform-origin: right; transform: scaleX(0); }
+.d-loader__frame [data-side="l"] { top: 0; bottom: 0; left: 0; width: 1px; transform-origin: bottom; transform: scaleY(0); }
+
+.d-loader__count {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: 0;
+  display: flex;
+  transform: translate(-50%, -52%);
+  font: var(--display-weight) clamp(108px, 19vw, 300px) / 0.8 var(--d-display);
+  letter-spacing: var(--display-tracking);
+  font-variant-numeric: lining-nums;
+}
+
+/* fixed cells, so the number never shifts as its digits change */
+.d-loader__count span {
+  display: inline-block;
+  width: 0.64em;
+  text-align: center;
+}
+
+.d-corner {
+  position: fixed;
+  z-index: 61;
+  margin: 0;
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-2);
+  pointer-events: none;
+}
+
+.d-corner--tl {
+  top: calc(var(--d-edge) + 18px);
+  left: calc(var(--d-edge) + 20px);
+}
+
+.d-corner--br {
+  right: calc(var(--d-edge) + 20px);
+  bottom: calc(var(--d-edge) + 18px);
+}
+
+/* the lockup (logo "Fall"): the mark about twice the caps' height, centred on them; raised so the name stays
+   where the plain label sat */
+.d-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -5px;
+}
+
+.d-brand svg {
+  width: 23px;
+  height: 22px;
+  flex: none;
+}
+
+/* no script: no loader; motion off: no loader either (the stills need none) */
+@media (prefers-reduced-motion: reduce) {
+  .d-loader {
+    display: none;
+  }
+}
+
+/* belt and braces: if the script never runs at all, the loader steps aside on its own */
+html:not([data-d]) .d-loader {
+  animation: d-giveup 0.01s linear 12s forwards;
+}
+
+@keyframes d-giveup {
+  to {
+    visibility: hidden;
+  }
+}
+
+html[data-d-phase="load"] {
+  overflow: hidden;
+}
+
+/* ---- the calm layout (default; reduced motion, no WebGL 2, no script) ----------------------------------- */
+
+.d-stage {
+  display: none;
+}
+
+.d-scene {
+  position: relative;
+  min-height: 100svh;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 7vw 12svh;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.d-still {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: block;
+}
+
+.d-still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.d-scene::after {
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  z-index: -1;
+  background: linear-gradient(to bottom, rgba(7, 7, 10, 0), rgba(7, 7, 10, 0.72));
+  pointer-events: none;
+}
+
+.d-line {
+  margin: 0;
+  max-width: 14ch;
+  font: var(--display-weight) clamp(46px, 7.4vw, 132px) / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
+  color: var(--d-ink);
+  text-wrap: balance;
+}
+
+.d-scene--2 .d-line {
+  max-width: 20ch;
+  font-size: clamp(40px, 5.8vw, 104px);
+}
+
+.d-line__in {
+  display: block;
+}
+
+.d-cue {
+  display: none;
+}
+
+/* ---- the film -------------------------------------------------------------------------------------------- */
+
+html[data-d="film"] body.page-d {
+  cursor: grab;
+  touch-action: pan-y; /* a sideways drag scrubs the film; up and down still scroll */
+}
+
+html.d-dragging body.page-d {
+  cursor: grabbing;
+  user-select: none;
+}
+
+html[data-d="film"] .d-stage {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh; /* the largest viewport: the canvas keeps its size while a phone's toolbars come and go */
+  background: var(--d-bg);
+}
+
+.d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+html[data-d="film"] .d-story {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-d="film"] .d-still,
+html[data-d="film"] .d-scene::after {
+  display: none;
+}
+
+html[data-d="film"] .d-scene {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+/* the scroll the opening gets: 790 viewport heights of travel (static/js/d/story.js maps it onto the film; every rest
+   holds for a screen or more) */
+html[data-d="film"] .d-scene--1 { height: 160vh; }
+html[data-d="film"] .d-scene--2 { height: 300vh; }
+html[data-d="film"] .d-scene--3 { height: 430vh; }
+
+/* a line is a mask; its words rise into it and leave upward, keyed to film frames by story.js */
+html[data-d="film"] .d-line {
+  position: fixed;
+  z-index: 2;
+  overflow: hidden;
+  padding: 0.04em 0 0.14em;
+  pointer-events: none;
+  text-shadow: 0 0 48px rgba(7, 7, 10, 0.55);
+}
+
+html[data-d="film"] .d-line:not(.is-on) {
+  visibility: hidden;
+}
+
+html[data-d="film"] .d-line__in {
+  transform: translate3d(0, 108%, 0);
+  will-change: transform;
+}
+
+html[data-d="film"] .d-scene--1 .d-line {
+  left: 6.4vw;
+  bottom: 10.5vh;
+  font-size: clamp(58px, 9vw, 164px);
+}
+
+html[data-d="film"] .d-scene--2 .d-line {
+  left: 6.4vw;
+  top: 12vh;
+}
+
+html[data-d="film"] .d-scene--3 .d-line {
+  left: 6.4vw;
+  bottom: 10.5vh;
+  font-size: clamp(52px, 7.6vw, 138px);
+}
+
+/* bottom right, clear of the lines (which sit left) */
+html[data-d="film"] .d-cue {
+  position: fixed;
+  right: calc(var(--d-edge) + 20px);
+  bottom: calc(var(--d-edge) + 10px);
+  z-index: 2;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  font: 520 10px / 1 var(--d-text);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+  opacity: 0;
+  transition: opacity 700ms var(--d-ease);
+  pointer-events: none;
+}
+
+html[data-d="film"] .d-cue.is-on {
+  opacity: 1;
+}
+
+.d-cue i {
+  position: relative;
+  width: 1px;
+  height: 36px;
+  overflow: hidden;
+  background: rgba(237, 230, 217, 0.16);
+}
+
+.d-cue i::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -40%;
+  width: 1px;
+  height: 40%;
+  background: var(--d-ink-2);
+  animation: d-cue 2.4s var(--d-ease) infinite;
+}
+
+@keyframes d-cue {
+  0% { transform: translateY(0); }
+  70%, 100% { transform: translateY(350%); }
+}
+
+/* ---- phones ---------------------------------------------------------------------------------------------- */
+
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  .d-corner {
+    font-size: 10px;
+    letter-spacing: 0.18em;
+  }
+
+  .d-corner--tl {
+    top: calc(var(--d-edge) + 14px);
+    left: calc(var(--d-edge) + 14px);
+  }
+
+  .d-brand svg {
+    width: 21px;
+    height: 20px;
+  }
+
+  .d-corner--br {
+    right: calc(var(--d-edge) + 14px);
+    bottom: calc(var(--d-edge) + 14px);
+  }
+
+  .d-line {
+    font-size: clamp(40px, 12.5vw, 72px);
+  }
+
+  .d-scene--2 .d-line {
+    font-size: clamp(34px, 10.4vw, 60px);
+  }
+
+  html[data-d="film"] .d-scene--1 .d-line {
+    left: 7vw;
+    right: 7vw;
+    bottom: 12svh;
+    font-size: clamp(46px, 15vw, 84px);
+  }
+
+  html[data-d="film"] .d-scene--2 .d-line {
+    left: 7vw;
+    right: 7vw;
+    top: 11svh;
+    font-size: clamp(36px, 10.8vw, 64px);
+  }
+
+  html[data-d="film"] .d-scene--3 .d-line {
+    left: 7vw;
+    right: 7vw;
+    top: 11svh;
+    bottom: auto;
+    font-size: clamp(42px, 12.8vw, 76px);
+  }
+}
+
+/* ---- the film's credit: with the footage, quiet, while the film is on screen ------------------------------- */
+
+.d-credit {
+  margin: 0;
+  padding: 0 7vw 10svh;
+  color: var(--d-ink-3);
+  font: 400 11px / 1.55 var(--d-text);
+  max-width: 120ch;
+}
+
+html[data-d="film"] .d-credit {
+  position: fixed;
+  right: calc(var(--d-edge) + 20px);
+  bottom: 16px;
+  z-index: 2;
+  max-width: min(100ch, 44vw);
+  padding: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  text-align: right;
+  color: rgba(237, 230, 217, 0.4);
+  opacity: 0;
+  transition: opacity 700ms var(--d-ease);
+  pointer-events: none;
+}
+
+html[data-d="film"] .d-credit.is-on {
+  opacity: 1;
+}
+
+/* ---- scenes 4-7 ------------------------------------------------------------------------------------------- */
+
+.d-after {
+  position: relative;
+  z-index: 1;
+}
+
+.d-pinned,
+.d-scene--7 {
+  display: block;
+  min-height: 100svh;
+  padding: 12svh 7vw;
+  overflow: visible;
+}
+
+.d-pinned::after,
+.d-scene--7::after {
+  display: none;
+}
+
+.d-pin {
+  position: relative;
+}
+
+html[data-d="film"] .d-pinned {
+  padding: 0;
+}
+
+/* each pinned screen holds for its height less one screen: the Short 2, the shelf 2.2 (a card each), the price 1.2 */
+html[data-d="film"] .d-scene--4 { height: 300vh; }
+html[data-d="film"] .d-scene--5 { height: 320vh; }
+html[data-d="film"] .d-scene--6 { height: 220vh; }
+
+html[data-d="film"] .d-pinned .d-pin {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+
+html[data-d="film"] .d-line--dom {
+  position: absolute;
+  left: 6.4vw;
+  top: 12vh;
+  font-size: clamp(44px, 6.2vw, 112px);
+}
+
+html[data-d="film"] .d-scene--7 .d-line--dom {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  margin-bottom: 6vh;
+}
+
+/* scene 4: the Short */
+.d-hero {
+  margin: 6svh 0 0;
+  width: min(72vw, 44svh);
+  transform-origin: 0 0;
+  cursor: pointer;
+}
+
+.d-hero__frame {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1), 0 40px 120px rgba(0, 0, 0, 0.6);
+}
+
+.d-hero__video,
+.d-card__video,
+.d-poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* a video shows only once it has a picture; until then (and while a card waits) its poster does */
+.d-hero__video,
+.d-card__video {
+  opacity: 0;
+  transition: opacity 260ms var(--d-ease);
+}
+
+.d-hero__video.is-live,
+.d-card__video.is-live {
+  opacity: 1;
+}
+
+html[data-d="film"] .d-after {
+  cursor: auto;
+  /* scene 4 begins where the film's last rest ends, not a screen later: no dead scroll between them (its pin sticks
+     under the header, so it starts the header's height higher) */
+  margin-top: calc(var(--d-head) - 100vh);
+}
+
+/* while the film's last rest is still on screen, scene 4 (rising under it) takes no pointer: drag still scrubs */
+.d-pinned.is-ahead {
+  pointer-events: none;
+}
+
+.d-hero__meta {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  font: 400 11px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+  transition: opacity 500ms var(--d-ease);
+}
+
+.d-hero__real {
+  font-weight: 560;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 10px;
+  color: var(--d-ink-2);
+}
+
+.d-hero.is-handing .d-hero__meta {
+  opacity: 0;
+}
+
+html[data-d="film"] .d-hero {
+  position: absolute;
+  left: calc(64vw - 22vh);
+  top: 10vh;
+  width: 44vh;
+  margin: 0;
+  will-change: transform, opacity;
+}
+
+.d-hero__controls {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-top: 4svh;
+}
+
+html[data-d="film"] .d-hero__controls {
+  position: absolute;
+  left: 6.4vw;
+  top: calc(12vh + 2 * clamp(44px, 6.2vw, 112px) + 3vh);
+  margin: 0;
+}
+
+.d-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border: 1px solid rgba(237, 230, 217, 0.22);
+  border-radius: 999px;
+  background: rgba(7, 7, 10, 0.4);
+  color: var(--d-ink);
+  font: 520 12px / 1 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.d-sound:hover {
+  border-color: rgba(237, 230, 217, 0.5);
+}
+
+.d-sound__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--d-ink-3);
+}
+
+.d-sound[aria-pressed="true"] .d-sound__dot {
+  background: var(--d-red);
+  box-shadow: 0 0 10px var(--d-red);
+}
+
+.d-scrub {
+  position: relative;
+  width: min(220px, 30vw);
+  height: 24px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.d-scrub::before,
+.d-scrub i {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(237, 230, 217, 0.22);
+}
+
+.d-scrub i {
+  background: var(--d-ink);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+/* scene 5: the shelf */
+.d-shelf {
+  position: relative;
+  margin-top: 6svh;
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+html[data-d="film"] .d-shelf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 25vh;
+  bottom: 3vh;
+  margin: 0;
+}
+
+.d-track {
+  display: flex;
+  gap: 4vw;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  will-change: transform;
+}
+
+.d-card {
+  --d-near: 1;
+  flex: 0 0 auto;
+  width: min(62vw, 30vh);
+  transform: scale(calc(0.86 + 0.14 * var(--d-near)));
+  opacity: calc(0.35 + 0.65 * var(--d-near));
+  transform-origin: 50% 40%;
+}
+
+.d-card__frame {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1), 0 30px 90px rgba(0, 0, 0, 0.55);
+}
+
+.d-card__title {
+  margin: 16px 0 6px;
+  font: 600 16px / 1.3 var(--d-text);
+  color: var(--d-ink);
+}
+
+.d-card__when {
+  margin: 0 0 8px;
+  font: 500 12px / 1.4 var(--d-text);
+  letter-spacing: 0.04em;
+  color: var(--d-ink-2);
+}
+
+.d-card__credit {
+  margin: 0;
+  font: 400 10px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+.d-shelf__hint {
+  position: absolute;
+  right: calc(var(--d-edge) + 20px);
+  bottom: 8px;
+  margin: 0;
+  font: 520 10px / 1 var(--d-text);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+}
+
+/* scene 6: one control */
+.d-price {
+  display: grid;
+  gap: 18px;
+  max-width: 640px;
+  margin-top: 6svh;
+}
+
+html[data-d="film"] .d-price {
+  position: absolute;
+  left: 6.4vw;
+  right: 6.4vw;
+  top: 40vh;
+  margin: 0;
+}
+
+.d-price__label {
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-2);
+}
+
+.d-price__range {
+  --d-fill: 25%;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  background: transparent;
+  cursor: ew-resize;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.d-price__range::-webkit-slider-runnable-track {
+  height: 1px;
+  background: linear-gradient(to right, var(--d-ink) var(--d-fill), rgba(237, 230, 217, 0.22) var(--d-fill));
+}
+
+.d-price__range::-moz-range-track {
+  height: 1px;
+  background: linear-gradient(to right, var(--d-ink) var(--d-fill), rgba(237, 230, 217, 0.22) var(--d-fill));
+}
+
+.d-price__range::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--d-ink);
+  box-shadow: 0 0 0 8px rgba(237, 230, 217, 0.08);
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background 200ms var(--d-ease), box-shadow 200ms var(--d-ease);
+}
+
+.d-price__range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--d-ink);
+}
+
+/* the live moment: the control turns recording red while a hand is on it */
+.d-price__range.is-live::-webkit-slider-thumb,
+.d-price__range:focus-visible::-webkit-slider-thumb {
+  background: var(--d-red);
+  box-shadow: 0 0 0 10px rgba(232, 53, 44, 0.16), 0 0 24px rgba(232, 53, 44, 0.5);
+}
+
+.d-price__range.is-live::-moz-range-thumb {
+  background: var(--d-red);
+}
+
+.d-price__out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 22px;
+}
+
+.d-price__amount {
+  font: var(--display-weight) clamp(56px, 8vw, 132px) / 0.9 var(--d-display);
+  letter-spacing: var(--display-tracking);
+  color: var(--d-ink);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.d-price__shorts {
+  font: 500 15px / 1.4 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+.d-price__more {
+  margin: 0;
+  font: 500 15px / 1.4 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+.d-price__free {
+  margin: 0;
+  font: 400 13px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+/* scene 7: the way in */
+html[data-d="film"] .d-scene--7 {
+  display: flex;
+  align-items: center;
+  min-height: 100vh;
+  padding: 0 6.4vw;
+}
+
+.d-join {
+  width: min(560px, 100%);
+}
+
+/* the calm layout too: the line and the form never touch */
+.d-join .d-line--dom {
+  margin-bottom: 5svh;
+}
+
+.d-join__consent {
+  margin: 14px 0 0;
+  font: 400 12px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+.d-join__consent a,
+.d-join__link {
+  color: var(--d-ink-2);
+}
+
+.d-join__link {
+  font: 600 18px / 1 var(--d-text);
+}
+
+.page-d .waitlist .label {
+  display: block;
+  margin-bottom: 10px;
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-2);
+}
+
+.page-d .waitlist .inline-form {
+  display: flex;
+  gap: 10px;
+}
+
+.page-d .waitlist .input {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  padding: 0 18px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  border-radius: 0;
+  background: rgba(7, 7, 10, 0.55);
+  color: var(--d-ink);
+  font: 400 16px / 1 var(--d-text);
+}
+
+.page-d .waitlist .input::placeholder {
+  color: rgba(237, 230, 217, 0.38);
+}
+
+.page-d .waitlist .input:focus,
+.page-d .waitlist .input:focus-visible {
+  outline: none;
+  border-color: var(--d-ink);
+  box-shadow: 0 0 0 1px var(--d-ink); /* the shared components ring is caption yellow; D has none */
+}
+
+.page-d .waitlist .btn,
+.page-d .waitlist .btn--accent {
+  height: 54px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--d-radius);
+  background: var(--d-ink);
+  color: var(--d-bg);
+  font: 600 15px / 1 var(--d-text);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.page-d .waitlist .btn:hover {
+  background: #fff;
+}
+
+.page-d .waitlist .error-text {
+  min-height: 1.4em;
+  margin: 10px 0 0;
+  color: #ff8a80;
+  font: 400 13px / 1.4 var(--d-text);
+}
+
+.page-d .waitlist__turnstile {
+  margin-top: 14px;
+}
+
+.page-d .gsi-btn {
+  display: inline-block;
+  line-height: 0;
+  border-radius: 4px;
+}
+
+.page-d .gsi-btn img {
+  width: 13.5rem;
+  max-width: 100%;
+  height: auto;
+}
+
+/* phones: everything stacks; the Short and the shelf take the width */
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  html[data-d="film"] .d-line--dom {
+    left: 7vw;
+    right: 7vw;
+    top: 10svh;
+    font-size: clamp(36px, 10.8vw, 64px);
+  }
+
+  html[data-d="film"] .d-hero {
+    left: 18vw;
+    top: calc(10svh + 2.3 * clamp(36px, 10.8vw, 64px));
+    width: 64vw;
+  }
+
+  html[data-d="film"] .d-hero__controls {
+    left: 7vw;
+    right: 7vw;
+    top: auto;
+    bottom: 5svh;
+    justify-content: space-between;
+  }
+
+  .d-hero__meta {
+    display: none;
+  }
+
+  html[data-d="film"] .d-shelf {
+    top: calc(10svh + 1.4 * clamp(36px, 10.8vw, 64px) + 4svh);
+  }
+
+  .d-card {
+    width: 62vw;
+  }
+
+  /* the control sits low, where a thumb is */
+  html[data-d="film"] .d-price {
+    top: auto;
+    bottom: 14svh;
+    left: 7vw;
+    right: 7vw;
+  }
+
+  .page-d .waitlist .inline-form {
+    flex-direction: column;
+  }
+
+  /* in the band under the phone's picture, clear of line 1 (bottom: 12svh) */
+  html[data-d="film"] .d-credit {
+    left: 7vw;
+    right: 7vw;
+    bottom: 10px;
+    max-width: none;
+    text-align: left;
+    font-size: 8px;
+    line-height: 1.36;
+  }
+}
+
+/* ---- footer: legal links only (credits sit with the footage) --------------------------------------------- */
+
+.d-foot {
+  position: relative;
+  z-index: 3;
+  padding: 40px 6.4vw 36px;
+  background: var(--d-bg);
+  border-top: 1px solid rgba(237, 230, 217, 0.08);
+  color: var(--d-ink-3);
+  font: 400 12px / 1.65 var(--d-text);
+  cursor: auto;
+}
+
+/* The content pages by group (partials/content/site_links.html, d_plus): four short columns above the summary. */
+.site-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 12rem));
+  gap: 24px 40px;
+  margin: 0 0 28px;
+}
+
+.site-links__title {
+  margin: 0 0 8px;
+  color: var(--d-ink-2);
+  font: 600 11px / 1.3 var(--d-text);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.site-links__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-links__list a {
+  display: inline-block;
+  padding-block: 3px;
+  color: var(--d-ink-2);
+  text-decoration: none;
+}
+
+.site-links__list a:hover,
+.site-links__list a:focus-visible {
+  color: var(--d-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 899.98px) {
+  .site-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* What the product is, in plain words (partials/seo/summary.html): visible, small and quiet, above the links. */
+.seo-summary {
+  max-width: 64ch;
+  margin: 0 0 32px;
+}
+
+/* (the UX pass, 2026-11-30: five sentences of 12px grey read as fine print; now two sentences, each its own line, at a
+   size that reads as a sentence) */
+
+.seo-summary__title {
+  margin: 0 0 12px;
+  color: var(--d-ink-2);
+  font: 600 11px / 1.3 var(--d-text);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.seo-summary__text {
+  margin: 0;
+  color: var(--d-ink-2);
+  font: 400 15px / 1.6 var(--d-text);
+}
+
+.seo-summary__s {
+  display: block;
+}
+
+.seo-summary__s + .seo-summary__s {
+  margin-top: 10px;
+}
+
+.d-foot__legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+}
+
+.d-foot__legal a {
+  color: var(--d-ink-2);
+  text-decoration: none;
+}
+
+.d-foot__legal a:hover,
+.d-foot__legal a:focus-visible {
+  color: var(--d-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.d-foot__legal span {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .d-hero__meta,
+  .d-credit,
+  .d-hero__video,
+  .d-card__video {
+    transition: none;
+  }
+}
+
+/* ---- the header, the way in, and the stage under them (the live page, d_plus) -----------------------------------
+   The header is a band of the stage's own black: the film's stage and every pinned screen start below it, so nothing
+   a scene draws (the film's light lines included) ever passes under the name. On the approved page (no header)
+   --d-head is 0 and nothing here applies. The header comes right before <main>, so a sibling selector sets the offset
+   for everything in it, in every browser (no :has()). */
+
+:root {
+  --d-head: 0px;
+}
+
+/* A slim bar (owner, 2026-12-01: the old 84px band was a slab of black above the page), translucent so a line that
+   scrolls under it passes beneath glass rather than being cut by a wall. */
+.d-head ~ main {
+  --d-head: 60px;
+}
+
+.d-head {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 62;
+  height: 60px;
+  border-bottom: 1px solid rgba(237, 230, 217, 0.08);
+  background: rgba(7, 7, 10, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  pointer-events: none;
+}
+
+/* while the loader counts, the header is only the name in its corner, inside the loader's frame */
+html[data-d-phase="load"] .d-head {
+  border-bottom-color: transparent;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* once the film is up, the name and the way in sit centred in the bar */
+html:not([data-d-phase="load"]) .d-head .d-brand {
+  top: 30px;
+  margin-top: 0;
+  transform: translateY(-50%);
+}
+
+.d-head .d-brand {
+  position: absolute;
+}
+
+.d-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: var(--d-radius);
+  text-decoration: none;
+  white-space: nowrap;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* the header's: small, always there once the film is */
+.d-cta--head {
+  position: absolute;
+  right: calc(var(--d-edge) + 8px);
+  top: 30px;
+  transform: translateY(-50%);
+  padding: 10px 16px;
+  border: 1px solid rgba(237, 230, 217, 0.28);
+  color: var(--d-ink);
+  font: 600 13px / 1 var(--d-text);
+  letter-spacing: 0.01em;
+}
+
+.d-cta--head:hover,
+.d-cta--head:focus-visible {
+  border-color: var(--d-ink);
+}
+
+html[data-d-phase="load"] .d-cta--head {
+  visibility: hidden;
+}
+
+/* the first screen's: the primary, under its line */
+.d-cta--hero {
+  margin-top: 30px;
+  padding: 17px 24px 17px 26px;
+  background: var(--d-ink);
+  color: var(--d-bg);
+  font: 650 16px / 1 var(--d-text);
+  letter-spacing: 0.005em;
+}
+
+.d-cta--hero:hover,
+.d-cta--hero:focus-visible {
+  background: #fff;
+}
+
+/* an arrow drawn in two strokes, so it needs no icon font or image */
+.d-cta--hero i {
+  position: relative;
+  width: 16px;
+  height: 1.5px;
+  background: currentColor;
+}
+
+.d-cta--hero i::after {
+  content: "";
+  position: absolute;
+  right: 0.5px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: translate(0, -50%) rotate(45deg);
+  transform-origin: 50% 50%;
+}
+
+.d-scene--1 {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+/* in the film it rides with line 1: it rises a beat after the words and leaves with them (story.js), and takes a click
+   only while it is really there */
+html[data-d="film"] .d-cta--hero {
+  position: fixed;
+  z-index: 3;
+  left: 6.4vw;
+  bottom: 10.5vh;
+  margin: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+html[data-d="film"] .d-cta--hero.is-on {
+  visibility: visible;
+}
+
+html[data-d="film"] .d-cta--hero.is-live {
+  pointer-events: auto;
+}
+
+html[data-d="film"] .d-head ~ main .d-scene--1 .d-line {
+  bottom: calc(10.5vh + 82px);
+}
+
+/* the cut to the way in: down to black, jump, back up (main.js) */
+.d-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: var(--d-bg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.d-veil.is-on {
+  visibility: visible;
+}
+
+/* the stage and the pins start below the header */
+html[data-d="film"] .d-stage {
+  top: var(--d-head);
+  height: calc(100vh - var(--d-head));
+  height: calc(100lvh - var(--d-head));
+}
+
+html[data-d="film"] .d-pinned .d-pin {
+  top: var(--d-head);
+  height: calc(100vh - var(--d-head));
+  height: calc(100svh - var(--d-head));
+}
+
+/* line 2 sits in the dark above the strip, on one line where the screen is wide enough, so its words never touch the
+   tiles (the stage now starts below the header, which moved the strip down) */
+html[data-d="film"] .d-scene--2 .d-line {
+  top: calc(var(--d-head) + 4vh);
+  max-width: none;
+  white-space: nowrap;
+  font-size: clamp(36px, 4.6vw, 88px);
+}
+
+html[data-d="film"] .d-line--dom {
+  top: 7vh;
+}
+
+html[data-d="film"] .d-hero {
+  top: 4vh;
+  width: calc((100svh - var(--d-head) - 9vh) * 9 / 16);
+  left: calc(64vw - (100svh - var(--d-head) - 9vh) * 9 / 32);
+}
+
+html[data-d="film"] .d-hero__controls {
+  top: calc(7vh + 2 * clamp(44px, 6.2vw, 112px) + 3vh);
+}
+
+/* the calm layout: the first screen clears the header */
+.d-head ~ main .d-scene--1 {
+  padding-top: calc(var(--d-head) + 6svh);
+}
+
+/* the cards carry their own layer: the shelf rescales them every frame it moves */
+html[data-d="film"] .d-card {
+  will-change: transform, opacity;
+}
+
+/* scene 7: the form, its states, and what joining shows, in place */
+.page-d .waitlist[hidden] {
+  display: none;
+}
+
+.page-d .waitlist.is-busy .btn {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.page-d .waitlist .btn .spinner {
+  display: none;
+}
+
+.page-d .waitlist.is-busy .btn .spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 10px;
+  border: 1.5px solid rgba(7, 7, 10, 0.25);
+  border-top-color: var(--d-bg);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: d-spin 0.8s linear infinite;
+}
+
+@keyframes d-spin {
+  to { transform: rotate(360deg); }
+}
+
+.page-d .waitlist.is-error .input {
+  border-color: var(--d-red);
+  box-shadow: 0 0 0 1px var(--d-red);
+}
+
+.page-d .waitlist .error-text {
+  color: var(--d-ink);
+}
+
+.page-d .waitlist.is-error .error-text:not(:empty)::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: var(--d-red);
+  vertical-align: 1px;
+}
+
+.d-joined {
+  display: grid;
+  gap: 18px;
+}
+
+.d-joined[hidden] {
+  display: none;
+}
+
+.d-joined__title {
+  margin: 0;
+  font: var(--display-weight) clamp(34px, 4.2vw, 60px) / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
+  color: var(--d-ink);
+  outline: none;
+}
+
+.d-joined__pos {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.d-joined__label {
+  font: 520 11px / 1.4 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-2);
+}
+
+.d-joined__n {
+  font: var(--display-weight) clamp(40px, 5vw, 72px) / 1 var(--d-display);
+  letter-spacing: var(--display-tracking);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.d-joined__ref {
+  display: grid;
+  gap: 10px;
+}
+
+.d-joined__ref[hidden],
+.d-joined__pos[hidden] {
+  display: none;
+}
+
+.d-joined__ref .d-joined__label {
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-size: 14px;
+}
+
+.d-joined__row {
+  display: flex;
+  gap: 10px;
+}
+
+.d-joined__url {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  background: rgba(7, 7, 10, 0.55);
+  color: var(--d-ink);
+  font: 400 14px / 1 var(--d-text);
+}
+
+.d-joined__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  .d-head .d-brand {
+    top: calc(var(--d-edge) + 14px);
+    left: calc(var(--d-edge) + 14px);
+  }
+
+  .d-head ~ main {
+    --d-head: 56px;
+  }
+
+  .d-head {
+    height: 56px;
+  }
+
+  html:not([data-d-phase="load"]) .d-head .d-brand {
+    top: 28px;
+  }
+
+  .d-cta--head {
+    right: calc(var(--d-edge) + 4px);
+    top: 28px;
+    padding: 9px 14px;
+    font-size: 12px;
+  }
+
+  html[data-d="film"] .d-cta--hero {
+    left: 7vw;
+    bottom: 12svh;
+  }
+
+  html[data-d="film"] .d-head ~ main .d-scene--1 .d-line {
+    bottom: calc(12svh + 76px);
+  }
+
+  html[data-d="film"] .d-scene--2 .d-line,
+  html[data-d="film"] .d-scene--3 .d-line {
+    top: calc(var(--d-head) + 4svh);
+  }
+
+  html[data-d="film"] .d-scene--2 .d-line {
+    max-width: 20ch;
+    white-space: normal;
+    font-size: clamp(36px, 10.8vw, 64px);
+  }
+
+  html[data-d="film"] .d-line--dom {
+    top: 5svh;
+  }
+
+  html[data-d="film"] .d-hero {
+    top: calc(5svh + 2.3 * clamp(36px, 10.8vw, 64px));
+    width: min(64vw, calc((100svh - var(--d-head) - 5svh - 2.3 * clamp(36px, 10.8vw, 64px) - 14svh) * 9 / 16));
+    left: calc(50vw - min(32vw, calc((100svh - var(--d-head) - 5svh - 2.3 * clamp(36px, 10.8vw, 64px) - 14svh) * 9 / 32)));
+  }
+
+  html[data-d="film"] .d-hero__controls {
+    top: auto;
+  }
+
+  html[data-d="film"] .d-shelf {
+    top: calc(5svh + 1.4 * clamp(36px, 10.8vw, 64px) + 4svh);
+  }
+
+  .d-joined__row {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-d .waitlist.is-busy .btn .spinner {
+    animation: none;
+  }
+}
+
+/* ---- the first screen, painted first (the live page: body.d-first, d.html's d_plus) ----------------------------
+   The server's HTML is the first screen: scene 1's still, line 1 ("Long video in.", the <h1>) and the way in, laid out
+   exactly where the film puts them (the same size, left and bottom as html[data-d="film"]'s fixed line and button),
+   so nothing moves when the film takes over. While the film's frames load, the still waits with the lights down (the
+   loader counts over it, its frame drawing round the screen, but never covers the words), and at the cut the film
+   fades in behind the line, lit (main.js drives the fade on its own clock; the recordings step a fake one). With no
+   film coming (no script, reduced motion, no WebGL 2), the still is simply lit. */
+
+/* (the film's own layout has no padding: its lines and button are fixed, and its scroll map measures the scenes) */
+html:not([data-d="film"]) body.d-first .d-scene--1 {
+  padding-right: 6.4vw;
+  padding-bottom: 10.5vh;
+  padding-left: 6.4vw;
+}
+
+/* the still fills the stage's box (below the header, the largest viewport's height), as the film's canvas will */
+body.d-first .d-scene--1 .d-still {
+  top: var(--d-head);
+  bottom: auto;
+  height: calc(100vh - var(--d-head));
+  height: calc(100lvh - var(--d-head));
+  background: var(--d-bg);
+}
+
+html:not([data-d="still"]) body.d-first .d-scene--1 .d-still img {
+  opacity: 0.42;
+}
+
+/* belt and braces, as the loader's: if the script never runs, the lights come up on their own */
+html:not([data-d]) body.d-first .d-scene--1 .d-still img {
+  animation: d-lights 0.01s linear 12s forwards;
+}
+
+@keyframes d-lights {
+  to {
+    opacity: 1;
+  }
+}
+
+/* the film draws no shade under its lines, and neither does its still: the line carries the film's own shadow */
+body.d-first .d-scene--1::after {
+  display: none;
+}
+
+body.d-first .d-scene--1 .d-line {
+  overflow: hidden;
+  padding: 0.04em 0 0.14em;
+  font-size: clamp(58px, 9vw, 164px);
+  text-shadow: 0 0 48px rgba(7, 7, 10, 0.55);
+}
+
+/* the film's line sits 82 px above its button's foot: the button is 50 px tall, so 32 px between them */
+html:not([data-d="film"]) body.d-first .d-scene--1 .d-cta--hero {
+  margin-top: 32px;
+}
+
+/* while the film loads: its layout is on, but the first screen stays as the server drew it */
+html[data-d="film"]:not([data-d-lit]) body.d-first .d-scene--1 .d-still {
+  display: block;
+  position: fixed;
+  left: 0;
+  width: 100%;
+}
+
+html[data-d-phase="load"] body.d-first .d-scene--1 .d-line {
+  visibility: visible;
+}
+
+html[data-d-phase="load"] body.d-first .d-scene--1 .d-line__in {
+  transform: none;
+}
+
+html[data-d-phase="load"] body.d-first .d-cta--hero {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+html[data-d-phase="load"] body.d-first .d-cta--head {
+  visibility: visible;
+}
+
+/* the loader: the count and the frame over the waiting still, never over the words or the way in */
+body.d-first .d-loader {
+  background: transparent;
+  pointer-events: none;
+}
+
+html:not([data-d-phase="load"]) body.d-first .d-loader {
+  visibility: hidden;
+}
+
+body.d-first .d-loader__count {
+  top: 36%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(72px, min(19vw, 22vh), 300px);
+}
+
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  html:not([data-d="film"]) body.d-first .d-scene--1 {
+    padding-right: 7vw;
+    padding-bottom: 12svh;
+    padding-left: 7vw;
+  }
+
+  body.d-first .d-scene--1 .d-line {
+    font-size: clamp(46px, 15vw, 84px);
+  }
+
+  /* the phone's: 76 px above the button's foot */
+  html:not([data-d="film"]) body.d-first .d-scene--1 .d-cta--hero {
+    margin-top: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.d-first .d-scene--1 .d-still img {
+    opacity: 1;
+  }
+}
+
+/* ---- the optional screens (d_plus): the publish package, then five questions ----------------------------------
+   Nothing here matches the approved page's markup. Every movement is written by static/js/d/plus.js on its tick
+   (the recordings step a fake clock, which a CSS transition would not follow). */
+
+html[data-d="film"] .d-scene--pack { height: 300vh; }
+html[data-d="film"] .d-scene--faq { height: 240vh; }
+
+/* one line on a wide screen: the package needs the room under it */
+html[data-d="film"] .d-scene--pack .d-line--dom {
+  max-width: none;
+  white-space: nowrap;
+}
+
+/* the pill controls, as scene 4's sound button; the dot turns recording red at the live moment (copied) */
+.d-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border: 1px solid rgba(237, 230, 217, 0.22);
+  border-radius: 999px;
+  background: rgba(7, 7, 10, 0.4);
+  color: var(--d-ink);
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.d-pill:hover {
+  border-color: rgba(237, 230, 217, 0.5);
+}
+
+.d-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--d-ink-3);
+}
+
+.d-pill.is-done .d-pill__dot {
+  background: var(--d-red);
+  box-shadow: 0 0 10px var(--d-red);
+}
+
+/* the package: thumbnail | MP4 | words. A set is display: contents, so the three Shorts' pieces share the same
+   cells and only the shown one is visible. */
+.d-pack {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 430px);
+  grid-template-areas:
+    "thumb mp4 fields"
+    ". next credit";
+  column-gap: clamp(28px, 4vw, 64px);
+  row-gap: 16px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6svh;
+}
+
+html[data-d="film"] .d-pack {
+  position: absolute;
+  left: 6.4vw;
+  right: 6.4vw;
+  top: 27vh;
+  bottom: 4vh;
+  margin: 0;
+  align-content: center;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+html.d-dragging .d-pack {
+  cursor: grabbing;
+}
+
+.d-pack__set {
+  display: contents;
+}
+
+/* without a script only the first Short's package shows (display: contents would otherwise beat [hidden]) */
+.d-pack__set[hidden] {
+  display: none;
+}
+
+.d-pack__set.is-off > * {
+  visibility: hidden;
+}
+
+.d-pack__mp4 {
+  grid-area: mp4;
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  transform-origin: 50% 50%;
+}
+
+.d-pack__frame {
+  position: relative;
+  width: min(60vw, 30vh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1), 0 40px 120px rgba(0, 0, 0, 0.6);
+}
+
+.d-pack__video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.d-pack__video.is-live {
+  opacity: 1;
+}
+
+.d-pack__cap {
+  margin-top: 12px;
+  font: 400 12px / 1.4 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+.d-pack__cap .d-pack__label {
+  display: inline;
+  margin-right: 8px;
+}
+
+.d-pack__next {
+  grid-area: next;
+  justify-self: start;
+}
+
+.d-pack__hint {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  font: 520 10px / 1 var(--d-text);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+}
+
+html:not([data-d="film"]) .d-pack__hint {
+  display: none;
+}
+
+/* what a tap did (copied, which Short is showing), for screen readers; the buttons keep their names */
+.d-pack__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* a piece: plain type at rest; while it travels (packed behind the Short, or pulled apart) it is a sheet of dark
+   glass, --k from plus.js. The padding and the equal negative margin give the sheet room without moving the type. */
+.d-pack [data-d-piece] {
+  --k: 0;
+  --t: 1;
+  position: relative;
+  z-index: 1;
+  padding: 14px 16px;
+  margin: -14px -16px;
+  border-radius: 2px;
+  transform-origin: 50% 50%;
+}
+
+/* the sheet is drawn once at full strength and faded by --k: an opacity the compositor applies, where a shadow whose
+   alpha changed every frame was repainted every frame */
+.d-pack [data-d-piece]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 2px;
+  background: rgba(17, 17, 22, 0.94);
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.16), 0 24px 60px rgba(0, 0, 0, 0.5);
+  opacity: var(--k);
+  pointer-events: none;
+}
+
+html[data-d="film"] .d-pack [data-d-piece]::before {
+  will-change: opacity;
+}
+
+.d-pack [data-d-piece] > * {
+  opacity: var(--t);
+}
+
+html[data-d="film"] .d-pack [data-d-piece],
+html[data-d="film"] .d-pack__mp4 {
+  will-change: transform;
+}
+
+.d-pack__thumb {
+  grid-area: thumb;
+}
+
+.d-pack__thumb img {
+  display: block;
+  width: min(30vw, 15vh);
+  height: auto;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(237, 230, 217, 0.1);
+}
+
+.d-pack__thumb figcaption {
+  margin-top: 10px;
+}
+
+.d-pack__fields {
+  grid-area: fields;
+  display: grid;
+  gap: 24px;
+  margin: 0;
+}
+
+.d-pack__field dd {
+  margin: 0;
+  font: 400 15px / 1.5 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+.d-pack__label {
+  display: block;
+  margin: 0 0 8px;
+  font: 520 10px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--d-ink-3);
+}
+
+.d-pack .d-pack__title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 18px;
+  font: 600 20px / 1.3 var(--d-text);
+  color: var(--d-ink);
+}
+
+.d-pack .d-pack__tags {
+  font-size: 14px;
+  word-spacing: 0.3em;
+}
+
+.d-pack__credit {
+  grid-area: credit;
+  align-self: start;
+  margin: 0;
+  font: 400 10px / 1.5 var(--d-text);
+  color: var(--d-ink-3);
+}
+
+/* five questions */
+.d-faq {
+  margin-top: 6svh;
+  max-width: 820px;
+  border-bottom: 1px solid rgba(237, 230, 217, 0.12);
+}
+
+html[data-d="film"] .d-faq {
+  position: absolute;
+  left: 6.4vw;
+  right: 6.4vw;
+  top: 31vh;
+  margin: 0;
+}
+
+.d-faq__item {
+  border-top: 1px solid rgba(237, 230, 217, 0.12);
+}
+
+.d-faq__q {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 0;
+  list-style: none;
+  font: var(--display-weight) clamp(24px, 2.5vw, 38px) / 1.12 var(--d-display);
+  letter-spacing: var(--display-tracking);
+  color: var(--d-ink-2);
+  cursor: pointer;
+}
+
+.d-faq__q::-webkit-details-marker {
+  display: none;
+}
+
+.d-faq__q:hover,
+.d-faq__item.is-open > .d-faq__q,
+html:not([data-d]) .d-faq__item[open] > .d-faq__q {
+  color: var(--d-ink);
+}
+
+.d-faq__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--d-ink-3);
+}
+
+/* the open question is the live moment */
+.d-faq__item.is-open .d-faq__dot,
+html:not([data-d]) .d-faq__item[open] .d-faq__dot {
+  background: var(--d-red);
+  box-shadow: 0 0 10px var(--d-red);
+}
+
+.d-faq__a {
+  overflow: hidden;
+}
+
+.d-faq__in {
+  margin: 0;
+  padding: 0 0 22px 28px;
+  max-width: 60ch;
+  font: 400 16px / 1.55 var(--d-text);
+  color: var(--d-ink-2);
+}
+
+/* phones: the Short and its thumbnail side by side, the words under them */
+@media (max-width: 700px), (orientation: portrait) and (max-width: 900px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom {
+    white-space: normal;
+  }
+
+  .d-pack {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "mp4 thumb"
+      "mp4 next"
+      "fields fields"
+      "credit credit";
+    column-gap: 6vw;
+    row-gap: 12px;
+    align-items: end;
+    justify-content: start;
+  }
+
+  html[data-d="film"] .d-pack {
+    left: 7vw;
+    right: 7vw;
+    top: calc(10svh + 2.3 * clamp(36px, 10.8vw, 64px));
+    bottom: 3svh;
+    align-content: start;
+  }
+
+  .d-pack__frame {
+    width: 30vw;
+  }
+
+  .d-pack__thumb {
+    align-self: start;
+  }
+
+  .d-pack__thumb img {
+    width: 21vw;
+  }
+
+  .d-pack__next {
+    align-self: end;
+  }
+
+  .d-pack__cap {
+    margin-top: 8px;
+    font-size: 11px;
+  }
+
+  .d-pack__fields {
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .d-pack .d-pack__title {
+    display: block;
+    font-size: 16px;
+  }
+
+  .d-pack__copy {
+    margin-top: 8px;
+    padding: 7px 12px;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .d-pack__label {
+    margin-bottom: 6px;
+  }
+
+  .d-pack__credit {
+    font-size: 9px;
+  }
+
+  .d-pack__hint {
+    display: none;
+  }
+
+  html[data-d="film"] .d-faq {
+    left: 7vw;
+    right: 7vw;
+    top: calc(10svh + 1.6 * clamp(36px, 10.8vw, 64px));
+  }
+
+  .d-faq__q {
+    gap: 14px;
+    padding: 15px 0;
+    font-size: clamp(21px, 6.2vw, 28px);
+  }
+
+  .d-faq__in {
+    padding: 0 0 18px 22px;
+    font-size: 14px;
+  }
+}
+
+/* short screens (a 1280x600 laptop, a phone on its side): the package and the questions shrink to the height they
+   have, so nothing is cut by the 100vh stage. Only the optional screens' own lines are touched, never scenes 1-7. */
+@media (orientation: landscape) and (max-height: 720px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom,
+  html[data-d="film"] .d-scene--faq .d-line--dom {
+    top: 8vh;
+    font-size: min(6.2vw, 11vh);
+    white-space: nowrap;
+  }
+
+  .d-pack {
+    grid-template-columns: auto auto minmax(0, 430px);
+    grid-template-areas:
+      "thumb mp4 fields"
+      ". next credit";
+    column-gap: clamp(20px, 3.4vw, 56px);
+    row-gap: 10px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  html[data-d="film"] .d-pack {
+    left: 6.4vw;
+    right: 6.4vw;
+    top: 25vh;
+    bottom: 3vh;
+    align-content: center;
+  }
+
+  /* the Short takes what the height leaves after its caption and the Next row */
+  .d-pack__frame {
+    width: calc((72vh - 76px) * 0.5625);
+  }
+
+  .d-pack__thumb {
+    align-self: center;
+  }
+
+  .d-pack__thumb img {
+    width: calc((72vh - 76px) * 0.3);
+  }
+
+  .d-pack__next {
+    align-self: start;
+    justify-self: start;
+  }
+
+  .d-pack__cap {
+    margin-top: 6px;
+    font-size: 11px;
+  }
+
+  .d-pack__fields {
+    gap: 10px;
+    margin-top: 0;
+  }
+
+  .d-pack .d-pack__title {
+    display: grid;
+    gap: 12px;
+    font-size: 15px;
+  }
+
+  .d-pack__copy {
+    margin-top: 0;
+    padding: 7px 12px;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .d-pack__desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  .d-pack__label {
+    margin-bottom: 4px;
+    font-size: 9px;
+  }
+
+  .d-pack__credit {
+    align-self: start;
+    font-size: 9px;
+  }
+
+  .d-pack__hint {
+    display: none;
+  }
+
+  html[data-d="film"] .d-faq {
+    left: 6.4vw;
+    right: 6.4vw;
+    top: 25vh;
+  }
+
+  .d-faq__q {
+    gap: 14px;
+    padding: 1.5vh 0;
+    font-size: min(2.5vw, 5vh);
+  }
+
+  .d-faq__in {
+    padding: 0 0 1.6vh 22px;
+    font-size: 13px;
+  }
+}
+
+/* short phones held upright (a 375x667 screen): a smaller line, Short and thumbnail, so the words still fit */
+@media (orientation: portrait) and (max-width: 900px) and (max-height: 740px) {
+  html[data-d="film"] .d-scene--pack .d-line--dom,
+  html[data-d="film"] .d-scene--faq .d-line--dom {
+    top: 8svh;
+    font-size: 9vw;
+  }
+
+  html[data-d="film"] .d-pack {
+    top: calc(8svh + 2.3 * 9vw);
+    bottom: 2svh;
+  }
+
+  .d-pack__frame {
+    width: 26vw;
+  }
+
+  .d-pack__thumb img {
+    width: 16vw;
+  }
+
+  .d-pack__fields {
+    gap: 9px;
+  }
+
+  .d-pack .d-pack__title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    font-size: 15px;
+  }
+
+  .d-pack__copy {
+    margin-top: 0;
+  }
+
+  .d-pack__field dd,
+  .d-pack .d-pack__tags {
+    font-size: 12.5px;
+  }
+
+  .d-pack__desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  html[data-d="film"] .d-faq {
+    top: calc(8svh + 1.6 * 9vw);
+  }
+}
+
+/* ---- the consent banner (the static site with analytics on: base.html renders it, consent.js opens it) ----------
+   D's own look: near-black, a hairline, warm ink, Reject and Accept equal. Under the loader (z 60), so it appears
+   with the film rather than over the count. */
+.page-d .consent {
+  z-index: 50;
+  right: calc(var(--d-edge) + 8px);
+  bottom: calc(var(--d-edge) + 8px);
+  width: min(24rem, calc(100vw - 2 * var(--d-edge)));
+  padding: 20px 22px;
+  border: 1px solid rgba(237, 230, 217, 0.18);
+  border-radius: 0;
+  background: rgba(7, 7, 10, 0.94);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  color: var(--d-ink);
+  font: 400 13px / 1.5 var(--d-text);
+  color-scheme: dark;
+}
+
+.page-d .consent__title {
+  font: 600 14px / 1.3 var(--d-text);
+  color: var(--d-ink);
+}
+
+.page-d .consent__text {
+  color: var(--d-ink-2);
+}
+
+.page-d .consent__text a {
+  color: var(--d-ink);
+}
+
+.page-d .consent .btn {
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  border-radius: var(--d-radius);
+  background: transparent;
+  color: var(--d-ink);
+  font: 600 13px / 1 var(--d-text);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.page-d .consent .btn:hover,
+.page-d .consent .btn:focus-visible {
+  border-color: var(--d-ink);
+}

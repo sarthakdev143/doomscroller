@@ -46,7 +46,45 @@ function shareLinks(url) {
   }
 }
 
+// The link comes from this site's own /api/waitlist/me; only the app's sign-up and sign-in pages are followed.
+function appLink(url) {
+  if (!url) return null;
+  try {
+    const u = new URL(url, location.href);
+    const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+    return (u.protocol === "https:" || local) && ["/signup", "/login"].includes(u.pathname) ? u.href : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Invited (POST /api/waitlist/status on the site, from the app): the sign-up link, a sign-in link once they have an
+// account, or a note that the link expired.
+function renderInvited(result) {
+  const link = appLink(result.sign_in_url || "");
+  const part = result.signed_up ? "done" : link ? "open" : "expired";
+  root.querySelector("[data-invite-open]").hidden = part !== "open";
+  root.querySelector("[data-invite-done]").hidden = part !== "done";
+  root.querySelector("[data-invite-expired]").hidden = part !== "expired";
+  if (part === "open") {
+    root.querySelector("[data-invite-link]").href = link;
+    const until = Date.parse(result.invite_expires_at || "");
+    if (Number.isFinite(until)) {
+      root.querySelector("[data-invite-date]").textContent = new Date(until).toLocaleDateString(undefined,
+        { day: "numeric", month: "long" });
+      root.querySelector("[data-invite-expires]").hidden = false;
+    }
+  } else if (part === "done" && link) {
+    root.querySelector("[data-signin-link]").href = link;
+  }
+  show("invited");
+}
+
 function render(result) {
+  if (result.status === "invited") {
+    renderInvited(result);
+    return;
+  }
   const position = Number(result.position);
   const posEl = root.querySelector("[data-thanks-position]");
   if (Number.isFinite(position) && position > 0) {

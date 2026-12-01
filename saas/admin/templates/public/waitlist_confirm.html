@@ -5,10 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#07070a">
+  <meta name="color-scheme" content="dark">
   <title>{% if state == 'ready' %}Confirm your spot{% else %}Link problem{% endif %} · {{ brand }}</title>
-  <link rel="stylesheet" href="{{ asset('/static/css/tokens.css') }}">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="{{ asset('/static/icons/icon.svg') }}" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ asset('/admin-static/public.css') }}">
-  <script src="{{ asset('/ts/t.js') }}" defer></script>
+  {# Only the device fingerprint the confirmation records (abuse checks); never the analytics tracker. #}
+  <script src="{{ asset('/ts/fp.js') }}" defer></script>
 </head>
 <body class="pub">
   <main class="pub-card">
@@ -40,11 +45,11 @@
         })();
       </script>
     {% elif state == 'expired' %}
-      <h1>This link has expired</h1>
-      <p class="pub-lead">Confirmation links work for a few days. Join again with the same email and we'll send a fresh one.</p>
+      <h1>This link has expired.</h1>
+      <p class="pub-lead">Confirmation links work for a few days. Join again with the same email and we’ll send a fresh one.</p>
       <p><a class="pub-btn" href="/">Back to the waitlist</a></p>
     {% else %}
-      <h1>That link doesn't work</h1>
+      <h1>That link doesn’t work.</h1>
       <p class="pub-lead">It may have been copied incompletely, or already replaced by a newer email. Use the most recent email we sent, or join again.</p>
       <p><a class="pub-btn" href="/">Back to the waitlist</a></p>
     {% endif %}

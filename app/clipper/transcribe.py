@@ -5,8 +5,9 @@ moment picker should never pay to transcribe the same file twice. It is tied to
 the file's contents, so a new video saved under an old name is not cut and
 captioned from the old words, and fetching a link again is not a new video.
 
-The first release only captions English. Anything else, like music or ambience
-that Deepgram hears a few stray words in, goes down the no-speech path instead.
+English is captioned from Deepgram (or Whisper) and Hindi from Sarvam (sarvam.py), word by word when
+Sarvam times each word. Anything else, like music or ambience that Deepgram hears a few stray words in,
+goes down the no-speech path instead.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from typing import Optional
 
 import httpx
 
+from app import apikeys
 from app.config import settings
 from app.logging_config import scrub_secrets
 
@@ -54,9 +56,17 @@ class Transcript:
     words: list[Word] = field(default_factory=list)
     language: str = ""
     duration: float = 0.0
-    # Which service produced this. "sarvam" is the Hindi captioner (app/clipper/sarvam.py); its words
-    # come from chunk-level timestamps rather than Deepgram's per-word ones, so it has its own speech gate.
+    # Which service produced this. "sarvam" is the Hindi captioner (app/clipper/sarvam.py), with its own speech gate.
     engine: str = "deepgram"
+    # Whether every word carries the engine's own start and end (Deepgram, Whisper, Sarvam's word timestamps), rather
+    # than a phrase's time spread over its words (Sarvam's chunk timestamps). Only word-timed Hindi gets word captions,
+    # word cuts and the sentence edit; phrase-timed Hindi keeps the clean-vlog edit with no word captions. Left unsaid,
+    # a Sarvam transcript is phrase-timed: only sarvam.transcribe's word-timestamp path marks one word-timed.
+    word_timed: Optional[bool] = None
+
+    def __post_init__(self) -> None:
+        if self.word_timed is None:
+            self.word_timed = self.engine != "sarvam"
 
     @property
     def is_english_speech(self) -> bool:
@@ -151,18 +161,27 @@ def _request(audio_path: str) -> dict:
         "punctuate": "true",
         "detect_language": "true",
     }
-    headers = {
-        "Authorization": f"Token {(settings.deepgram_api_key or '').strip()}",
-        "Content-Type": "audio/mpeg",
-    }
-    try:
-        with open(audio_path, "rb") as audio:
-            response = httpx.post(
-                _LISTEN_URL, params=params, headers=headers, content=audio,
-                timeout=httpx.Timeout(900, connect=30),
-            )
-    except httpx.HTTPError as exc:
-        raise TranscribeError(f"could not reach Deepgram: {scrub_secrets(str(exc))}") from exc
+    raw_keys = settings.deepgram_api_key
+    keys = apikeys.candidates(raw_keys) or [""]
+    for index, key in enumerate(keys):
+        headers = {"Authorization": f"Token {key}", "Content-Type": "audio/mpeg"}
+        try:
+            with open(audio_path, "rb") as audio:
+                response = httpx.post(
+                    _LISTEN_URL, params=params, headers=headers, content=audio,
+                    timeout=httpx.Timeout(900, connect=30),
+                )
+        except httpx.HTTPError as exc:
+            raise TranscribeError(f"could not reach Deepgram: {scrub_secrets(str(exc))}") from exc
+        if response.status_code not in apikeys.REFUSED_STATUSES:
+            if response.status_code == 200:
+                apikeys.accept(key)
+            break
+        # DEEPGRAM_API_KEY may hold a backup key ("key1,key2"): a refused key passes the request to the next.
+        apikeys.refuse(key)
+        if index + 1 < len(keys):
+            log.warning("transcribe: Deepgram refused %s (HTTP %s); trying %s", apikeys.label(key, raw_keys),
+                        response.status_code, apikeys.label(keys[index + 1], raw_keys))
     if response.status_code != 200:
         raise TranscribeError(f"Deepgram returned {response.status_code}: {scrub_secrets(response.text[:300])}")
     try:
@@ -187,6 +206,11 @@ def _load_cache(path: str, fingerprint: dict, duration: float) -> Optional[Trans
             data = json.load(handle)
         if not isinstance(data, dict) or data.get("source") != fingerprint:
             return None
+        engine = str(data.get("engine") or "deepgram")
+        # A Sarvam transcript from before Sarvam timed each word was timed by the phrase. With a key to ask again, it
+        # is fetched once more, so the source gets word captions; the new cache says which timing it got.
+        if engine == "sarvam" and "word_timed" not in data and (settings.sarvam_api_key or "").strip():
+            return None
         raw_words = data["words"]
         if not isinstance(raw_words, list):
             return None
@@ -208,7 +232,8 @@ def _load_cache(path: str, fingerprint: dict, duration: float) -> Optional[Trans
             words=words,
             language=str(data.get("language") or ""),
             duration=safe_duration,
-            engine=str(data.get("engine") or "deepgram"),
+            engine=engine,
+            word_timed=bool(data.get("word_timed", engine != "sarvam")),
         )
     except (AttributeError, OSError, ValueError, KeyError, TypeError):
         return None
@@ -216,7 +241,7 @@ def _load_cache(path: str, fingerprint: dict, duration: float) -> Optional[Trans
 
 def _write_cache(paths: tuple[str, str], fingerprint: dict, transcript: Transcript) -> None:
     body = {"source": fingerprint, "language": transcript.language, "engine": transcript.engine,
-            "words": [asdict(w) for w in transcript.words]}
+            "word_timed": bool(transcript.word_timed), "words": [asdict(w) for w in transcript.words]}
     for path in paths:
         tmp_path = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
@@ -256,6 +281,11 @@ def _sample_language(audio_path: str, duration: float) -> str:
             payload = _request(sample)
             metering.record("stt", provider="deepgram", model=settings.deepgram_model, audio_seconds=_SAMPLE_SEC)
             piece = parse_response(payload, _SAMPLE_SEC)
+        except TranscribeError as exc:
+            # Deepgram itself refused (a revoked key, no credit, a malformed DEEPGRAM_API_KEY such as two keys
+            # joined by a comma): say so, because every later Deepgram call fails the same way.
+            log.warning("transcribe: no language from the sample: %s", exc)
+            return ""
         except Exception as exc:  # the full pass still runs, so a failed sample only costs the saving
             log.info("transcribe: no language from the sample (%s)", type(exc).__name__)
             return ""

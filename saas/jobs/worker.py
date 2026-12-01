@@ -9,12 +9,19 @@
   until SAAS_JOB_MAX_ATTEMPTS, then fail with their credits released.
 * Finishing goes through one guarded transition (`WHERE status IN running`), and the ledger allows
   one finalisation per job, so a recovered job and a late-finishing worker can't both charge.
+* Paying per Short (saas.jobs.budget): the engine asks a ClipGate before each Short, which tops the job's hold up
+  first; `_succeed` makes the hold cover the real charge (or keeps only the Shorts it pays for), then settles.
 * SIGINT/SIGTERM: stop claiming, finish (or cancel at the next stage boundary) the current job, exit.
+* SAAS_RENDER_BACKEND=gha (saas.render): after the claim the job is fetched here and handed to a GitHub Actions
+  runner, which finishes it through /_render/v1; this worker moves on. Hand-offs that fail come back here
+  (`run_fallback`), and a full backend holds new claims back (`may_claim`).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
+import re
 import signal
 import socket
 import threading
@@ -31,17 +38,83 @@ from ..common import utcnow
 from ..config import settings
 from ..db import SessionLocal
 from ..models.core import User
-from ..models.jobs import FINAL_STATUSES, RUNNING_STATUSES, Clip, Job, Upload
+from ..models.jobs import AI_WAIT_STAGE, FINAL_STATUSES, RUNNING_STATUSES, Clip, ClipVersion, Job, Upload
 from ..auth.errors import ApiError
-from . import brand, service, ssrf, storage
-from .engine import Engine, EngineError, JobCanceled, get_engine
+from . import brand, budget, editor, probe, service, ssrf, storage
+from .engine import AI_BUSY, Engine, EngineError, JobCanceled, get_engine
 
 log = logging.getLogger("saas.jobs.worker")
 
 _SAFE_ERRORS = {"canceled", "source_unavailable", "source_private", "source_too_long", "no_clips", "engine_unavailable",
                 "engine_crashed", "timeout", "worker_lost", "source_not_allowed", "clip_failed", "no_speech",
                 "download_failed", "invalid_media", "fetch_failed", "unreadable_source",
-                "no_moments", "render_failed", "media_error"}
+                "no_moments", "render_failed", "media_error", "no_match", "search_unavailable",
+                "ai_unavailable", "ai_busy", "ai_busy_timeout"}
+
+# The engine's failure text and warnings can carry internals: absolute paths (the owner's user name and folder
+# layout), ffmpeg's stderr, yt-dlp's own output and operator instructions ("set COOKIES_FROM_BROWSER in .env").
+# Customers get a fixed sentence for these codes and path-free notes; the engine's own text goes to the log only.
+_CUSTOMER_FAILURES = {
+    "fetch_failed": "We couldn't download that video. Check that the link is public, or upload the file instead.",
+    "media_error": "We couldn't read that video. Try another link, or export it again as an MP4 and upload it.",
+    "unreadable_source": "That video has no playable length.",
+    "render_failed": "Rendering failed on our side.",
+    "ai_unavailable": "Our AI couldn't judge this video.",
+    "ai_busy": "Our AI is at capacity.",
+    "ai_busy_timeout": "Our AI stayed at capacity for hours, so this job stopped.",
+}
+# A search that found nothing: the engine's sentence names what was asked for, and it is built to be shown as it is.
+_SEARCH_FAILURES = {
+    "no_match": "Try a broader prompt, or leave it empty for our best picks.",
+    "search_unavailable": "Try a prompt that names what is said (a name, a product, a topic), or leave it empty "
+                          "for our best picks.",
+}
+_GONE = "That video isn't available: it may be private, removed or blocked where we are."
+# fetch_failed text from app.clipper.ingest (its VIMEO_LOCKED and DRM_PROTECTED; a test keeps them in step), most
+# specific first. The sentences are probe.py's, so the estimate and a failed job say the same thing.
+_FETCH_FAILURES = (
+    ("source is not available: vimeo only lets this video play", probe.VIMEO_LOCKED),
+    ("source is not available: the video is copy-protected (drm)", probe.DRM_PROTECTED),
+    ("source is not available", _GONE),
+)
+_WIN_PATH = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s'\"<>|]*")
+_POSIX_PATH = re.compile(r"(?<![\w:/.])/(?:[^\s/'\"<>]+/)+[^\s'\"<>]*")
+_CLIP_NOTE = re.compile(r"^clip (\d+) (failed|cannot be edited later):", re.I)
+
+
+def scrub_internal(text: str) -> str:
+    """`text` with filesystem paths replaced, for anything engine-written that a customer sees."""
+    return _POSIX_PATH.sub("<file>", _WIN_PATH.sub("<file>", str(text or "")))
+
+
+def customer_failure(code: str, message: str) -> str:
+    """What a customer is told about a failed job."""
+    if code in _SEARCH_FAILURES:
+        said = scrub_internal(message).strip() or "Nothing in this video matches what you asked for."
+        return f"{said} {_SEARCH_FAILURES[code]} Your credits were returned."
+    base = _CUSTOMER_FAILURES.get(code)
+    if base is None:
+        return scrub_internal(message)
+    if code == "fetch_failed":
+        said = str(message or "").lower()
+        base = next((sentence for prefix, sentence in _FETCH_FAILURES if said.startswith(prefix)), base)
+    return f"{base} Your credits were returned."
+
+
+def customer_note(warning: str) -> str:
+    """An engine warning as a job note: the gist without the engine's internals."""
+    text = str(warning or "")
+    if text.lower().startswith("transcription failed"):
+        return "Transcription failed, so these clips have no captions."
+    text = scrub_internal(text)
+    m = _CLIP_NOTE.match(text)
+    if m:
+        reason = text[m.end():].strip()
+        if len(reason) > 120 or any(k in reason.lower() for k in ("ffmpeg", "ffprobe", "<file>", "traceback",
+                                                                    "exit code", "error:")):
+            verb = "couldn't be rendered" if m.group(2).lower() == "failed" else "can't be edited later"
+            return f"Clip {m.group(1)} {verb}."
+    return text
 
 
 class Worker:
@@ -53,20 +126,26 @@ class Worker:
         self.stop = stop_event or threading.Event()
         self._last_maintenance = 0.0
         self._last_retention = 0.0
+        self._gates: dict[str, budget.ClipGate] = {}  # job id -> the gate its engine run asks before each Short
 
     # ---- queue ------------------------------------------------------------------------------------
 
-    def claim(self) -> Optional[str]:
+    def claim(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
         db: Session = self.sessions()
         try:
-            candidates = (db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False))
-                          .order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all())
             now = utcnow()
+            # A job waiting for AI capacity is skipped until its time, in the query itself: filtered after the limit,
+            # five waiting jobs would starve every job behind them.
+            q = db.query(Job.id).filter(Job.status == "queued", Job.cancel_requested.is_(False),
+                                        or_(Job.not_before.is_(None), Job.not_before <= now))
+            if kinds:
+                q = q.filter(Job.kind.in_(kinds))
+            candidates = q.order_by(Job.priority.desc(), Job.created_at.asc()).limit(5).all()
             for (job_id,) in candidates:
                 res = db.execute(update(Job).where(Job.id == job_id, Job.status == "queued")
                                  .values(status="fetching", stage="fetching", worker_id=self.worker_id,
                                          claimed_at=now, heartbeat_at=now, started_at=now,
-                                         attempts=Job.attempts + 1, progress=0.0))
+                                         attempts=Job.attempts + 1, progress=0.0, not_before=None))
                 db.commit()
                 if res.rowcount == 1:
                     return job_id
@@ -74,8 +153,8 @@ class Worker:
         finally:
             db.close()
 
-    def run_one(self) -> Optional[str]:
-        job_id = self.claim()
+    def run_one(self, kinds: Optional[tuple[str, ...]] = None) -> Optional[str]:
+        job_id = self.claim(kinds)
         if job_id is not None:
             self.process(job_id)
         return job_id
@@ -99,12 +178,18 @@ class Worker:
         finally:
             db.close()
 
-    def process(self, job_id: str) -> None:
+    def process(self, job_id: str, *, local_only: bool = False, prepared: Optional[dict] = None) -> None:
+        """Run one claimed job. `local_only` (a remote hand-off that fell back) renders here, from `prepared`, the
+        source the hand-off already fetched, when it is still on disk."""
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
             user = db.get(User, job.user_id) if job else None
             if job is None or user is None:
+                return
+            if job.kind == "rerender":
+                db.close()
+                self._process_rerender(job_id)
                 return
             source = self._source(db, job)
             jdir = storage.job_dir(job.user_id, job.id)
@@ -113,9 +198,20 @@ class Worker:
             out_dir.mkdir(parents=True, exist_ok=True)
             memes = service.recent_memes(db, job.user_id)
             options = dict(job.options or {})
+            if options.get("clips") != "auto" and job.source_duration_s:  # the length guard, whatever engine renders
+                options["clips"] = service.wanted_clips(options.get("clips", 3), job.source_duration_s)
             watermark = settings.brand_name if job.watermark else None
             logo_path, custom_memes = brand.engine_assets(db, job.user_id, options)
             started = time.monotonic()
+            gate = budget.ClipGate(self.sessions, job_id, source_s=float(job.source_duration_s or 0),
+                                   max_clip_seconds=int(options.get("max_clip_seconds", 60)),
+                                   free=job.funding == "free", started=started)
+            self._gates[job_id] = gate
+            # A render elsewhere can't ask the gate before each Short: it is sent at most what the balance pays for.
+            remote_options = dict(options)
+            can_pay = budget.affordable(db, job, int(options.get("max_clip_seconds", 60)))
+            if can_pay < service.wanted_clips(options.get("clips", 3), job.source_duration_s or 0):
+                remote_options["clips"] = can_pay
         except EngineError as exc:
             db.close()
             self._fail(job_id, exc.code, exc.message)
@@ -131,11 +227,59 @@ class Worker:
             return
         db.close()
 
-        hb_stop = threading.Event()
-        hb = threading.Thread(target=self._heartbeat, args=(job_id, hb_stop, started), daemon=True,
+        # Before the source is fetched or handed to a runner: a job the AI cannot serve now waits for it, and spends
+        # no download or transcription it would pay for again.
+        ai_wait = self._ai_wait()
+        if ai_wait > 0:
+            self._defer(job_id, ai_wait)
+            self._gates.pop(job_id, None)
+            return
+
+        hb_stop, hb = self._start_heartbeat(job_id, started)
+        on_stage = self._stage_callback(job_id)
+        handed_off = False
+
+        try:
+            if not local_only:
+                from ..render import dispatcher as render_dispatcher
+
+                offered = render_dispatcher.offer(self, job_id, source=source, options=remote_options,
+                                                  watermark_text=watermark,
+                                                  recent_memes=memes, logo_path=logo_path, custom_memes=custom_memes,
+                                                  work_dir=jdir / "work", on_stage=on_stage)
+                handed_off, prepared = offered.dispatched, offered.prepared or prepared
+            if not handed_off:  # a runner owns it otherwise, and finishes it through /_render/v1
+                result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
+                                         watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
+                                         logo_path=logo_path, custom_memes=custom_memes,
+                                         allow_clip=gate,
+                                         **({"prepared": prepared} if prepared else {}))
+                self._succeed(job_id, result, out_dir)
+        except JobCanceled:
+            self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
+        except EngineError as exc:
+            if exc.code == AI_BUSY:
+                self._defer(job_id, exc.retry_after, meter=exc.meter)
+            else:
+                self._fail(job_id, exc.code, exc.message, meter=exc.meter)
+        except Exception:
+            log.exception("job %s crashed", job_id)
+            self._fail(job_id, "engine_crashed", "Something went wrong while making your clips.")
+        finally:
+            self._gates.pop(job_id, None)
+            hb_stop.set()
+            hb.join(timeout=5)
+            if not handed_off:  # the runner is still downloading the fetched source
+                self._release_inputs(job_id)
+
+    def _start_heartbeat(self, job_id: str, started: float) -> tuple[threading.Event, threading.Thread]:
+        stop = threading.Event()
+        hb = threading.Thread(target=self._heartbeat, args=(job_id, stop, started), daemon=True,
                               name=f"hb-{job_id[-6:]}")
         hb.start()
+        return stop, hb
 
+    def _stage_callback(self, job_id: str):
         def on_stage(stage: str, progress: float) -> None:
             if stage not in RUNNING_STATUSES:
                 stage = "rendering"
@@ -145,23 +289,126 @@ class Worker:
             self._update(job_id, **values)
             if self._cancel_requested(job_id):
                 raise JobCanceled()
+        return on_stage
 
+    # ---- editor re-renders ------------------------------------------------------------------------
+
+    def _process_rerender(self, job_id: str) -> None:
+        db = self.sessions()
         try:
-            result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
-                                     watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
-                                     logo_path=logo_path, custom_memes=custom_memes)
-            self._succeed(job_id, result, out_dir)
+            job = db.get(Job, job_id)
+            clip = (db.query(Clip).filter(Clip.id == job.clip_id, Clip.user_id == job.user_id,
+                                          Clip.deleted_at.is_(None)).one_or_none())
+            if clip is None:
+                raise EngineError("clip_gone", "That clip was deleted.")
+            # Every format of a clip renders from the bundle kept with the first one made (editor.primary_of).
+            primary = clip
+            if clip.primary_id:
+                primary = (db.query(Clip).filter(Clip.id == clip.primary_id, Clip.user_id == job.user_id,
+                                                 Clip.deleted_at.is_(None)).one_or_none())
+                if primary is None:
+                    raise EngineError("not_editable", "This format can't be edited: the clip it was made from was "
+                                                      "deleted.")
+            aspect = str((job.options or {}).get("aspect") or clip.aspect or "9:16")
+            manifest = storage.resolve(primary.manifest_path)
+            if manifest is None or not manifest.is_file():
+                raise EngineError("not_editable", "This clip can't be edited (it was made before editing existed).")
+            try:
+                bundle = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                bundle = None
+            if not isinstance(bundle, dict):
+                raise EngineError("not_editable", "This clip's edit data is unreadable.")
+            user = db.get(User, job.user_id)
+            if user is None:
+                raise EngineError("clip_gone", "That clip was deleted.")
+            version = int(clip.version or 1) + 1
+            stem = manifest.name[: -len("_manifest.json")] if manifest.name.endswith("_manifest.json") else manifest.stem
+            frame = f"_{aspect.replace(':', 'x')}" if clip.primary_id else ""
+            out_path = manifest.parent / f"{stem}{frame}_v{version}.mp4"
+            # What the customer asked for (stored on the version) never carries a watermark; the render gets
+            # the one the customer's plan says, always explicitly, so the engine never falls back to the
+            # watermark the clip was first made with.
+            spec = editor.customer_spec((job.options or {}).get("spec"))
+            watermark = editor.plan_watermark(db, user)
+            render_spec = {**spec, "watermark_text": watermark}
+            logo_path, custom_memes = brand.engine_assets(
+                db, job.user_id, {"logo": editor.logo_wanted(bundle, spec), "custom_memes": True})
+            db.execute(update(Job).where(Job.id == job_id).values(watermark=bool(watermark)))
+            db.commit()
+            started = time.monotonic()
+        except EngineError as exc:
+            db.close()
+            self._fail(job_id, exc.code, exc.message)
+            return
+        except Exception:
+            db.close()
+            log.exception("re-render %s could not start", job_id)
+            self._fail(job_id, "engine_crashed", "Something went wrong while starting your edit.")
+            return
+        db.close()
+        hb_stop, hb = self._start_heartbeat(job_id, started)
+        try:
+            # Another format of the clip: the same edit on that canvas. The first format renders on its own.
+            extra = {"aspect": aspect} if clip.primary_id else {}
+            result = self.engine.rerender(manifest_path=str(manifest), spec=render_spec, out_path=out_path,
+                                          on_stage=self._stage_callback(job_id), logo_path=logo_path,
+                                          custom_memes=custom_memes, **extra)
+            self._succeed_rerender(job_id, result, manifest.parent, version, spec)
         except JobCanceled:
             self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
         except EngineError as exc:
-            self._fail(job_id, exc.code, exc.message)
+            self._fail(job_id, exc.code, exc.message, meter=exc.meter)
         except Exception:
-            log.exception("job %s crashed", job_id)
-            self._fail(job_id, "engine_crashed", "Something went wrong while making your clips.")
+            log.exception("re-render %s crashed", job_id)
+            self._fail(job_id, "engine_crashed", "Something went wrong while rendering your edit.")
         finally:
             hb_stop.set()
             hb.join(timeout=5)
-            self._release_inputs(job_id)
+
+    def _succeed_rerender(self, job_id: str, result: dict, clip_dir: Path, version: int, spec: dict) -> None:
+        vid = Path(str((result or {}).get("path") or ""))
+        if not vid.is_file() or not storage.within(vid, clip_dir):
+            self._fail(job_id, "render_failed", "The edit didn't produce a video. Your credits were returned.")
+            return
+        db = self.sessions()
+        try:
+            job = db.get(Job, job_id)
+            clip = db.query(Clip).filter(Clip.id == job.clip_id, Clip.user_id == job.user_id).one_or_none()
+            if job is None or clip is None or job.status not in RUNNING_STATUSES:
+                return
+            thumb = Path(str(result.get("thumbnail_path") or ""))
+            thumb_rel = storage.relative(thumb) if result.get("thumbnail_path") and thumb.is_file() and \
+                storage.within(thumb, clip_dir) else None
+            now = utcnow()
+            res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
+                             .values(status="done", stage="done", progress=1.0, finished_at=now,
+                                     credits_charged=job.credits_reserved, meter=_safe_meter(result.get("meter"))))
+            if res.rowcount != 1:
+                db.rollback()
+                return
+            duration = float(result.get("duration_s") or clip.duration_s or 0)
+            db.add(ClipVersion(clip_id=clip.id, user_id=clip.user_id, version=version, path=storage.relative(vid),
+                               thumbnail_path=thumb_rel, size_bytes=vid.stat().st_size, duration_s=duration,
+                               spec=spec, job_id=job_id, credits_charged=job.credits_reserved))
+            clip.path = storage.relative(vid)
+            clip.thumbnail_path = thumb_rel or clip.thumbnail_path
+            clip.size_bytes = vid.stat().st_size
+            clip.duration_s = duration
+            clip.version = version
+            clip.spec = spec
+            if result.get("memes_used"):
+                clip.memes_used = [str(m)[:200] for m in result["memes_used"]][:20]
+            ledger.settle(db, job_id, job.credits_reserved)
+            db.commit()
+        except Exception:
+            db.rollback()
+            log.exception("re-render %s: saving the new version failed", job_id)
+            db.close()
+            self._fail(job_id, "engine_crashed", "Something went wrong while saving your edit.")
+            return
+        finally:
+            db.close()
 
     def _source(self, db: Session, job: Job) -> str:
         if job.source_kind == "url":
@@ -192,13 +439,19 @@ class Worker:
 
     def _release_inputs(self, job_id: str) -> None:
         """Once a job is final its inputs go: the engine's scratch dir (source download, transcript) and,
-        for an upload, the uploaded source file. Clips stay until retention."""
+        for an upload, the uploaded source file. Clips stay until retention.
+
+        A clip job that ended without Shorts (failed, canceled) also loses what the engine wrote before it stopped:
+        a Short rendered before the customer pressed Cancel has no row, and retention only deletes files a row
+        names, so it would otherwise stay on the server for good."""
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
-            if job is None:
-                return
+            if job is None or job.status == "queued":
+                return  # waiting for AI capacity: the fetched source stays for the next try (yt-dlp reuses it)
             storage.remove_tree(storage.job_dir(job.user_id, job.id) / "work")
+            if job.status in ("failed", "canceled") and job.kind != "rerender":
+                storage.remove_tree(storage.job_dir(job.user_id, job.id))
             if job.status in FINAL_STATUSES and job.upload_id:
                 up = db.query(Upload).filter(Upload.id == job.upload_id, Upload.user_id == job.user_id).one_or_none()
                 if up is not None and up.deleted_at is None:
@@ -223,6 +476,8 @@ class Worker:
             if job is None or job.status not in RUNNING_STATUSES:
                 return
             rows = []
+            formats: list = []  # (the clip's row, the engine's other frames of it)
+            lost_frames: list = []
             for i, c in enumerate(clips_in):
                 vid = Path(str(c.get("path", "")))
                 if not vid.is_file() or not storage.within(vid, out_dir):
@@ -231,14 +486,23 @@ class Worker:
                 thumb = Path(str(c.get("thumbnail_path") or ""))
                 thumb_rel = storage.relative(thumb) if c.get("thumbnail_path") and thumb.is_file() and \
                     storage.within(thumb, out_dir) else None
+                bundle = {}
+                for key, src_key in (("manifest_path", "manifest_path"), ("source_path", "source_excerpt_path")):
+                    p = Path(str(c.get(src_key) or ""))
+                    bundle[key] = storage.relative(p) if c.get(src_key) and p.is_file() and storage.within(p, out_dir) \
+                        else None
                 rows.append(Clip(job_id=job.id, user_id=job.user_id, idx=i, path=storage.relative(vid),
+                                 manifest_path=bundle["manifest_path"], source_path=bundle["source_path"], version=1,
+                                 spec={},
                                  thumbnail_path=thumb_rel, size_bytes=vid.stat().st_size,
                                  duration_s=float(c.get("duration_s") or 0), start_s=float(c.get("start_s") or 0),
                                  end_s=float(c.get("end_s") or 0), title=str(c.get("title") or "")[:200],
                                  description=str(c.get("description") or "")[:5000],
                                  hashtags=[str(h)[:60] for h in (c.get("hashtags") or [])][:30],
                                  score=float(c.get("score") or 0), language=str(c.get("language") or "")[:8],
-                                 memes_used=[str(m)[:200] for m in (c.get("memes_used") or [])][:20]))
+                                 memes_used=[str(m)[:200] for m in (c.get("memes_used") or [])][:20],
+                                 **_score_fields(c), aspect=_aspect(c.get("aspect"))))
+                formats.append((rows[-1], c.get("renditions")))
             if not rows:
                 db.close()
                 self._fail(job_id, "no_clips", "We couldn't produce clips from that video. Your credits were returned.")
@@ -248,25 +512,63 @@ class Worker:
                 actual_s = float(src.get("duration_s") or 0)
             except (TypeError, ValueError):
                 actual_s = 0.0
-            charge = job.credits_reserved
-            if actual_s > 0:
-                charge = min(job.credits_reserved, service.credits_for(actual_s))
-            shorts = min(len(rows), job.shorts_reserved) if job.funding == "free" else 0
-            notes = [str(w)[:300] for w in (result.get("warnings") or []) if w][:10]
-            asked = int((job.options or {}).get("clips", len(rows)))
-            if len(rows) < asked:
-                notes.insert(0, f"Only {len(rows)} of the {asked} clips you asked for met our quality bar in this video.")
+            # max(ceil(source minutes), 3 x ceil(finished minutes)), measured. The hold must cover it: topped up as
+            # far as the balance goes, else only the Shorts it pays for are kept (saas.jobs.budget.fit).
+            free = job.funding == "free"
+            made = len(rows)
+            kept, charge, basis = budget.fit(db, job_id, [float(r.duration_s or 0) for r in rows],
+                                             actual_s if actual_s > 0 else job.source_duration_s, free=free)
+            rows, dropped = rows[:kept], rows[kept:]
+            shorts = len(rows) if free else 0
+            gate = self._gates.get(job_id)
+            stopped = gate.stopped if gate is not None else None
+            if stopped is None and result.get("stopped_by") == "ai_busy":
+                stopped = "ai"  # the AI ran out of capacity after these Shorts; they are kept and paid for
+            if dropped:
+                stopped = "free" if free else "balance"
+            try:
+                found = max(int(result.get("moments_found") or made), made)
+            except (TypeError, ValueError):
+                found = made
+            asked = (job.options or {}).get("clips", made)
+            if (stopped is None and found > len(rows) and (asked == "auto" or len(rows) < service.wanted_clips(
+                    asked, job.source_duration_s or 0))
+                    and budget.affordable(db, job, int((job.options or {}).get("max_clip_seconds", 60))) <= len(rows)):
+                stopped = "free" if free else "balance"  # e.g. a render elsewhere was sent only what the balance paid
+            notes = list(dict.fromkeys(customer_note(w)[:300] for w in (result.get("warnings") or []) if w))[:10]
+            lead = budget.shortfall_note(asked=asked, found=found, made=len(rows), stopped=stopped)
+            prompt = (job.options or {}).get("prompt")
+            if prompt and stopped is None:  # a search found only so many: say so in the prompt's own words
+                lead = prompt_note(asked=asked, found=found, prompt=prompt) or lead
+            if lead:
+                notes.insert(0, lead)
             now = utcnow()
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
                              .values(status="done", stage="done", progress=1.0, finished_at=now, credits_charged=charge,
-                                     shorts_charged=shorts, notes=notes,
-                                     meter=_safe_meter(result.get("meter")),
+                                     credits_reserved=ledger.held(db, job_id)["minutes"],
+                                     charge_basis=basis, shorts_charged=shorts, notes=notes,
+                                     meter=_safe_meter(_with_earlier_spend(job, result.get("meter"))),
                                      source_title=(str(src.get("title"))[:300] if src.get("title") else job.source_title)))
             if res.rowcount != 1:
                 db.rollback()
                 return
             for r in rows:
                 db.add(r)
+            db.flush()
+            # The other frames of each clip: rows of their own (download, package and posting work per clip), never
+            # counted as Shorts or finished minutes, which were settled on the clips above.
+            # Only the paid-for clips' frames: a clip the balance did not cover goes with every frame of it.
+            kept_ids = {id(r) for r in rows}
+            extra = [r for first, made in formats if id(first) in kept_ids
+                     for r in _format_rows(first, made, out_dir, job_id)]
+            lost_frames = [made for first, made in formats if id(first) not in kept_ids]
+            for r in extra:
+                db.add(r)
+            db.flush()
+            for r in (*rows, *extra):
+                db.add(ClipVersion(clip_id=r.id, user_id=r.user_id, version=1, path=r.path,
+                                   thumbnail_path=r.thumbnail_path, size_bytes=r.size_bytes, duration_s=r.duration_s,
+                                   spec={}, job_id=job_id))
             ledger.settle(db, job_id, charge, shorts=len(rows))
             db.commit()
         except Exception:
@@ -277,12 +579,26 @@ class Worker:
             return
         finally:
             db.close()
+        for r in dropped:  # made, but not paid for: their files go now (no row will ever point at them)
+            video = storage.resolve(r.path)
+            for rel in (r.path, r.thumbnail_path, r.manifest_path, r.source_path):
+                if rel:
+                    storage.remove_file(rel)
+            if video is not None:
+                storage.remove_tree(video.with_name(f"{video.stem}_assets"))
+        for made in lost_frames:  # the other frames of those clips, likewise
+            for r in made if isinstance(made, list) else []:
+                for key in ("path", "thumbnail_path"):
+                    p = Path(str((r or {}).get(key) or "")) if isinstance(r, dict) else None
+                    if p is not None and str(p) and p.is_file() and storage.within(p, out_dir):
+                        p.unlink(missing_ok=True)
 
     def _finish_without_clips(self, job_id: str, status: str, code: str, message: str,
                               meter: Optional[dict] = None) -> None:
         db = self.sessions()
         try:
             now = utcnow()
+            meter = _with_earlier_spend(db.get(Job, job_id), meter)
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES + ("queued",)))
                              .values(status=status, stage=status, finished_at=now, credits_charged=0,
                                      error_code=code, error_message=message[:500], meter=_safe_meter(meter)))
@@ -298,7 +614,74 @@ class Worker:
     def _fail(self, job_id: str, code: str, message: str, meter: Optional[dict] = None) -> None:
         if code not in _SAFE_ERRORS:
             log.info("job %s failed with engine code %s", job_id, code)
-        self._finish_without_clips(job_id, "failed", code[:40], message, meter)
+        shown = customer_failure(code, message)
+        if shown != message:
+            log.info("job %s failed (%s): %s", job_id, code, str(message)[:1000])
+        self._finish_without_clips(job_id, "failed", code[:40], shown, meter)
+
+    # ---- waiting for AI capacity ------------------------------------------------------------------
+
+    def _ai_wait(self) -> float:
+        probe_wait = getattr(self.engine, "ai_wait", None)
+        if probe_wait is None:
+            return 0.0
+        try:
+            wait = float(probe_wait() or 0.0)
+        except Exception:
+            log.exception("asking the engine for AI capacity failed")
+            return 0.0
+        return wait if wait > 0 and wait == wait else 0.0
+
+    def _defer(self, job_id: str, retry_after: Optional[float], meter: Optional[dict] = None) -> None:
+        """Every AI model is at its limit: the job goes back to the queue until the provider's retry-after (at least 2
+        minutes, doubling with each wait up to SAAS_JOB_AI_RETRY_MAX_MINUTES), keeping everything it holds. The hold
+        stays as it is (a finalised hold can never be taken again, so releasing and reserving anew could not work),
+        and the job is still settled once, when it finishes. A wait is not an attempt (recover_stuck counts those).
+        Past SAAS_JOB_AI_WAIT_MAX_HOURS since its first wait it fails as ai_busy_timeout and is refunded."""
+        db = self.sessions()
+        try:
+            job = db.get(Job, job_id)
+            if job is None:
+                return
+            now = utcnow()
+            since = job.ai_wait_since or now
+            deadline = since + timedelta(hours=float(settings.job_ai_wait_max_hours))
+            canceled = bool(job.cancel_requested)
+            waits = int(job.ai_waits or 0)
+            spent = merge_meters(job.meter, meter)  # each try's spend adds up while the job waits
+        finally:
+            db.close()
+        if canceled:  # claim skips a flagged job, so queued it would hold its credits forever
+            self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.", meter=meter)
+            self._release_inputs(job_id)
+            return
+        if now >= deadline:
+            self._fail(job_id, "ai_busy_timeout", "The AI stayed at capacity too long.", meter=meter)
+            self._release_inputs(job_id)
+            return
+        try:
+            wait = float(retry_after) if retry_after is not None else 0.0
+        except (TypeError, ValueError):
+            wait = 0.0
+        backoff = 120.0 * (2 ** min(waits, 10))
+        cap = max(60.0, float(settings.job_ai_retry_max_minutes) * 60)
+        wait = min(max(wait if wait == wait else 0.0, backoff), cap)
+        resume = min(now + timedelta(seconds=wait), deadline)
+        moved = self._update(job_id, status="queued", stage=AI_WAIT_STAGE, progress=0.0, worker_id=None,
+                             not_before=resume, ai_wait_since=since, ai_waits=waits + 1,
+                             attempts=Job.attempts - 1, meter=spent)
+        if not moved:
+            return
+        log.info("job %s: the AI is at capacity; back in the queue until %s (wait %d)", job_id,
+                 resume.isoformat(timespec="seconds"), waits + 1)
+        db = self.sessions()
+        try:
+            flagged = db.query(Job.cancel_requested).filter(Job.id == job_id).scalar()
+        finally:
+            db.close()
+        if flagged:  # canceled while it was being put back: end it now rather than hold its credits
+            self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
+            self._release_inputs(job_id)
 
     # ---- maintenance ------------------------------------------------------------------------------
 
@@ -366,10 +749,18 @@ class Worker:
                 db.close()
 
     def run_forever(self) -> None:
+        from ..render import dispatcher as render_dispatcher
+
         log.info("worker %s started (engine=%s)", self.worker_id, getattr(self.engine, "name", "?"))
         while not self.stop.is_set():
             try:
                 self.maintenance()
+                if render_dispatcher.run_fallback(self):
+                    continue
+                if not render_dispatcher.may_claim(self):  # the remote backend is full: clip jobs wait in the queue,
+                    if self.run_one(kinds=("rerender",)) is None:  # editor re-renders (always local) do not
+                        self.stop.wait(settings.worker_poll_s)
+                    continue
                 if self.run_one() is None:
                     self.stop.wait(settings.worker_poll_s)
             except Exception:
@@ -378,8 +769,87 @@ class Worker:
         log.info("worker %s stopped", self.worker_id)
 
 
+def prompt_note(*, asked, found: int, prompt: str) -> Optional[str]:
+    """A search's lead note: how many moments matched the prompt, when that is fewer than asked or the job asked
+    for as many as possible. None when every Short asked for was found."""
+    about = str(prompt).strip()
+    about = about if len(about) <= 60 else about[:60].rsplit(" ", 1)[0] + "\u2026"
+    if asked == "auto":
+        return (f"{found} moment{'' if found == 1 else 's'} in this video match"
+                f"{'es' if found == 1 else ''} \u201c{about}\u201d.")
+    try:
+        if found < int(asked):
+            return f"Only {found} of the {int(asked)} Shorts you asked for match \u201c{about}\u201d."
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def _aspect(raw) -> Optional[str]:
+    text = str(raw or "").strip()
+    return text if text in service.ASPECTS else None
+
+
+def _score_fields(c: dict) -> dict:
+    """The shown score's reason and parts as the engine sent them (bounded), or none from an engine without them."""
+    parts = c.get("score_parts")
+    if not isinstance(parts, dict):
+        return {}
+    clean = {}
+    for key in ("hook", "pacing", "completeness", "story", "relevance"):
+        value = parts.get(key)
+        clean[key] = round(max(0.0, min(100.0, float(value))), 1) if isinstance(value, (int, float)) else None
+    return {"score_reason": str(c.get("score_reason") or "")[:200], "score_parts": clean}
+
+
+def _format_rows(first: Clip, renditions, out_dir: Path, job_id: str) -> list:
+    """Clip rows for the other frames the engine rendered of ``first``: each file checked to be in the job's folder."""
+    rows = []
+    for r in renditions if isinstance(renditions, list) else []:
+        if not isinstance(r, dict) or _aspect(r.get("aspect")) is None:
+            continue
+        vid = Path(str(r.get("path") or ""))
+        if not vid.is_file() or not storage.within(vid, out_dir):
+            log.error("job %s: engine returned a format outside its folder: %s", job_id, vid)
+            continue
+        thumb = Path(str(r.get("thumbnail_path") or ""))
+        thumb_rel = storage.relative(thumb) if r.get("thumbnail_path") and thumb.is_file() and \
+            storage.within(thumb, out_dir) else None
+        rows.append(Clip(job_id=first.job_id, user_id=first.user_id, idx=first.idx, path=storage.relative(vid),
+                         manifest_path=None, source_path=None, version=1, spec={}, thumbnail_path=thumb_rel,
+                         size_bytes=vid.stat().st_size, duration_s=float(r.get("duration_s") or first.duration_s),
+                         start_s=first.start_s, end_s=first.end_s, title=first.title, description=first.description,
+                         hashtags=list(first.hashtags or []), score=first.score, language=first.language,
+                         memes_used=[], score_reason=first.score_reason, score_parts=first.score_parts,
+                         aspect=_aspect(r.get("aspect")), primary_id=first.id))
+    return rows
+
+
 def _safe_meter(meter) -> dict:
     return meter if isinstance(meter, dict) else {}
+
+
+def merge_meters(a: object, b: object) -> dict:
+    """Sum two app.clipper.metering summaries (numbers add, nested buckets merge)."""
+    out = dict(b) if isinstance(b, dict) else {}
+    for k, v in (a.items() if isinstance(a, dict) else []):
+        mine = out.get(k)
+        if isinstance(v, bool) or isinstance(mine, bool):
+            out.setdefault(k, v)
+        elif isinstance(v, (int, float)) and isinstance(mine, (int, float)):
+            out[k] = round(mine + v, 2)
+        elif isinstance(v, dict):
+            out[k] = merge_meters(v, mine if isinstance(mine, dict) else {})
+        elif k not in out:
+            out[k] = v
+    return out
+
+
+def _with_earlier_spend(job: Optional[Job], meter) -> dict:
+    """This run's meter, plus what the job's earlier tries spent while it waited for AI capacity (kept on the row)."""
+    if job is not None and int(job.ai_waits or 0) > 0 and isinstance(job.meter, dict) and job.meter:
+        return merge_meters(job.meter, meter)
+    return _safe_meter(meter)
 
 
 def main(argv: Optional[list[str]] = None) -> int:

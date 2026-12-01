@@ -1,7 +1,7 @@
 """Bridge the live waitlist (Cloudflare D1, edge/) into the app's waitlist table and issue invites.
 
 The public waitlist runs at the edge; app signup (launch_mode=waitlist) redeems invites against the
-app's own `waitlist_entries` (saas.waitlist). The owner exports `/admin/export.csv` from the edge and runs
+app's own `waitlist_entries` (saas.waitlist). The owner exports `/waitlist-admin/export.csv` from the edge and runs
 
     python scripts/saas_manage.py import-waitlist waitlist-YYYYMMDDHHMM.csv [--invite N] [--dry-run]
 
@@ -16,6 +16,11 @@ app's own `waitlist_entries` (saas.waitlist). The owner exports `/admin/export.c
   already created from an invite (`joined`) is never touched, and re-imports never undo issued invites.
 * Idempotent: re-importing the same file changes nothing. `issue_invites(n)` invites the top n
   un-invited, unflagged, waiting entries by position and returns rows to mail (no email is sent).
+* `preserve_app_state=True` is the automatic sync's mode (saas.waitlist.edge_sync, rows from the site's
+  /api/waitlist/sync): the admin panel owns status and flags once someone is here, so an existing entry only gets
+  the site's facts refreshed (referrals and place, role, channel, country, source, risk), never its status, flag,
+  confirmation or invite; and an address that is a different spelling of one already here (gmail dots, +tags) is
+  counted as `duplicate` and never added twice.
 """
 from __future__ import annotations
 
@@ -81,8 +86,13 @@ def _clip(v: str, n: int) -> Optional[str]:
     return v[:n] if v else None
 
 
-def import_rows(db: Session, rows: Iterable[dict[str, str]], *, include_flagged: bool = False) -> dict:
-    """Upsert edge rows into waitlist_entries. Flushes; the caller commits (or rolls back for a dry run)."""
+def import_rows(db: Session, rows: Iterable[dict[str, str]], *, include_flagged: bool = False,
+                preserve_app_state: bool = False) -> dict:
+    """Upsert edge rows into waitlist_entries. Flushes; the caller commits (or rolls back for a dry run).
+
+    preserve_app_state: the automatic sync's mode (module docstring): existing entries keep their status, flag and
+    invite, and a canonical duplicate of an entry already here is skipped (stats["duplicate"]).
+    """
     from ..models.waitlist import WaitlistEntry
     from ..security import disposable
     from ..waitlist import service as wl
@@ -91,6 +101,8 @@ def import_rows(db: Session, rows: Iterable[dict[str, str]], *, include_flagged:
 
     bump = int(settings.waitlist_referral_bump)
     stats = {"rows": 0, "created": 0, "updated": 0, "unchanged": 0, "skipped_flagged": 0, "skipped_invalid": 0}
+    if preserve_app_state:
+        stats["duplicate"] = 0
     by_seq: dict[int, Any] = {}
     referrals: list[tuple[Any, int]] = []
 
@@ -107,6 +119,10 @@ def import_rows(db: Session, rows: Iterable[dict[str, str]], *, include_flagged:
             continue
         flagged = (row.get("flagged") or "").strip() in ("1", "true", "True")
         entry = db.query(WaitlistEntry).filter(WaitlistEntry.email == email).one_or_none()
+        if entry is None and preserve_app_state and db.query(WaitlistEntry.id).filter(
+                WaitlistEntry.email_canonical == disposable.canonical(email)).first() is not None:
+            stats["duplicate"] += 1
+            continue
         if entry is None and flagged and not include_flagged:
             stats["skipped_flagged"] += 1
             continue
@@ -114,6 +130,9 @@ def import_rows(db: Session, rows: Iterable[dict[str, str]], *, include_flagged:
         referrals_counted = max(0, _int(row.get("referrals_counted"), 0) or 0)
         created = _ts(row.get("created_at", ""))
         source = {k: row[k].strip() for k in _SOURCE_KEYS if (row.get(k) or "").strip()}
+        if source.get("utm_source") or source.get("referrer_host"):
+            # The admin waitlist's "Came from" column reads `source`, as the app's own join stores it.
+            source["source"] = source.get("utm_source") or source["referrer_host"]
         risk = [r.strip() for r in (row.get("risk") or "").split(",") if r.strip()]
         edge_status = (row.get("status") or "joined").strip().lower()
         fields = {
@@ -151,12 +170,17 @@ def import_rows(db: Session, rows: Iterable[dict[str, str]], *, include_flagged:
         else:
             changed = False
             for k, v in fields.items():
+                if preserve_app_state and k == "flagged":
+                    continue  # the admin panel's flag/unflag decides from here on
                 if getattr(entry, k) != v:
                     setattr(entry, k, v)
                     changed = True
             # App-side progress (an issued or redeemed invite) is never undone by a re-import, except that a
             # removal at the edge (the person asked to leave) voids an invite they haven't used yet.
-            if entry.status == "invited" and edge_status == "removed":
+            # In the sync's mode none of this runs: status, confirmation and invites are the admin panel's.
+            if preserve_app_state:
+                pass
+            elif entry.status == "invited" and edge_status == "removed":
                 entry.status = "removed"
                 changed = True
             elif entry.status not in ("invited", "joined"):

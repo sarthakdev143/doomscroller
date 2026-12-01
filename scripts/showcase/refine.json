@@ -1,0 +1,69 @@
+{
+ "_about": [
+  "Second opinions on the kept mrbeast_6c Shorts' captions, and their re-renders through the product's own editor,",
+  "run by the 'refine' job of .github/workflows/showcase.yml on the decrypted private source (scripts/showcase/refine.py).",
+  "on_push: 'evidence' transcribes what each clip says with Deepgram and Whisper large-v3; 'rerender' renders the clips",
+  "marked rerender with their caption edits; 'skip' does nothing. A caption word changes only where two independent",
+  "sources agree against it; each decision is recorded here and in the owner's kept.json."
+ ],
+ "on_push": "skip",
+ "source_id": "mrbeast_6c",
+ "clips": [],
+ "done": [
+  {
+   "name": "01_bull_ride",
+   "run": "46239937891",
+   "clip": "clip_03_473_518",
+   "rerender": false,
+   "edits": [],
+   "why": "dropped: its captions cannot be verified (see the edit list's mrbeast_6c kept entry)"
+  },
+  {
+   "name": "02_grocery_10000_calories",
+   "run": "46242384501",
+   "clip": "clip_01_42_84",
+   "rerender": true,
+   "edits": [
+    {
+     "i": 57,
+     "text": "I can"
+    },
+    {
+     "i": 58,
+     "text": "make"
+    },
+    {
+     "i": 61,
+     "text": "it's"
+    }
+   ],
+   "why": "evidence run 46255363549: 'I'm having' -> 'I can make' (Deepgram and Whisper large-v3 both); 'is' -> \"it's\" (Deepgram, on the excerpt and in the owner's full transcript, and run 46239937891's own transcript of the same line; Whisper large-v3 heard \"that's\": all three reject 'is'). Not changed: 'Mmm.' and 'Oh,' (both engines omit them, but they are interjections and the editor cannot delete a caption word), 'from'/'in', 'want to'/'wanna', '130'/'One thirty' (no agreement or style only)"
+  },
+  {
+   "name": "03_lambo_to_china",
+   "run": "46242384501",
+   "clip": "clip_04_579_610",
+   "rerender": false,
+   "edits": [],
+   "why": "clean: no two sources agree against any caption word (only 'All right'/'Alright', 'freaking'/'freakin')"
+  },
+  {
+   "name": "04_pulled_over",
+   "run": "46256781695",
+   "clip": "clip_04_126_152",
+   "rerender": true,
+   "edits": [
+    {
+     "i": 44,
+     "text": "ahead and"
+    },
+    {
+     "i": 82,
+     "text": "so."
+    }
+   ],
+   "why": "evidence run 46259310082 (Deepgram on the excerpt, Whisper large-v3; the captions are Deepgram's): 'go ahead step' -> 'go ahead and step' (both engines and the owner's transcript hear 'and'; the editor cannot insert a word, so 'ahead' carries it); 'He said something.' -> 'He said so.' (Whisper large-v3 and the owner's transcript). Kept: 'this'/'the', 'It's alright.'/'I'm sorry,', 'You were', 'we'/'you', and single-engine insertions (no two independent sources agree against them)",
+   "rendered_in": "46260272131"
+  }
+ ]
+}

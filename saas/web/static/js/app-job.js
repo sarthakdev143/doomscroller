@@ -1,16 +1,21 @@
-// /app/jobs/{id}: live stage and progress, then each clip with its player, editable text and publish package.
-import { api, browserTimeZone, busy, clock, dateTime, el, fail, minutes, plural, statusBadge } from "./api.js";
+// /app/jobs/{id}: while it runs, the source's picture going through the stages (app-theatre.js) beside the real
+// progress counted 000-100 over the strip and its blade; once done, each clip as a row (the Short playing, its
+// words to fix, when to post it, the downloads), and its publish package.
+import { aiWait, api, browserTimeZone, busy, clock, dateTime, el, fail, minutes, plural, statusBadge } from "./api.js";
 import { me } from "./app-shell.js";
+import { theatre } from "./app-theatre.js";
 import { copyText, toast } from "./site.js";
 
 const root = document.querySelector("[data-job]");
 const jobId = root.dataset.job;
 const STAGES = ["queued", "fetching", "transcribing", "selecting", "rendering", "done"];
 const FINAL = ["done", "failed", "canceled"];
-const rendered = new Set();
+const rendered = new Map();
+const stageShow = theatre(root.querySelector("[data-theatre]"));
 let accountTz = "";
+let clipCount = 0;
 
-me.then((account) => {
+const tzReady = me.then((account) => {
   accountTz = account?.timezone && account.timezone !== "UTC" ? account.timezone : "";
 });
 
@@ -24,7 +29,10 @@ function facts(job) {
     box.append(el("div", {}, el("dt", { text: label }), el("dd", { text: value })));
   };
   add("Length", job.source.duration_s ? clock(job.source.duration_s) : "");
-  add("Clips asked", job.options?.clips);
+  add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
+  if (job.options?.prompt) add("About", `“${job.options.prompt}”`);
+  const frames = job.options?.aspect || [];
+  if (frames.length > 1 || (frames[0] && frames[0] !== "9:16")) add("Formats", frames.join(" · "));
   if (job.funding === "free") {
     add(job.status === "done" ? "Free Shorts used" : "Free Shorts set aside", job.status === "done" ? job.shorts_charged : job.shorts_reserved);
   } else {
@@ -39,16 +47,31 @@ function stages(job) {
   const running = !FINAL.includes(job.status);
   live.hidden = !running;
   if (!running) return;
+  stageShow.update(job);
   const now = Math.max(0, STAGES.indexOf(job.stage || job.status));
   root.querySelectorAll("[data-stage]").forEach((li) => {
     const i = STAGES.indexOf(li.dataset.stage);
     li.dataset.state = i < now ? "done" : i === now ? "now" : "todo";
   });
   const pct = Math.round((job.progress || 0) * 100);
-  root.querySelector("[data-job-bar]").style.width = `${pct}%`;
+  root.querySelector("[data-job-bar]").style.width = `${Math.max(1, pct)}%`;
   root.querySelector("[data-job-progress]").setAttribute("aria-valuenow", String(pct));
+  const cells = root.querySelector("[data-job-digits]").children;
+  String(pct).padStart(3, "0").split("").forEach((d, i) => {
+    cells[i].textContent = d;
+  });
   root.querySelector("[data-job-cancel]").hidden = Boolean(job.cancel_requested);
-  if (job.cancel_requested) root.querySelector("[data-job-hint]").textContent = "Stopping at the next step. Your minutes come back in full.";
+  const hint = root.querySelector("[data-job-hint]");
+  if (hint.dataset.usual === undefined) hint.dataset.usual = hint.textContent;
+  const waiting = aiWait(job);
+  if (job.cancel_requested) hint.textContent = "Stopping at the next step. Your minutes come back in full.";
+  else hint.textContent = waiting ? `${waiting}.` : hint.dataset.usual;
+}
+
+function heading() {
+  root.querySelector("[data-clips-heading]").textContent = clipCount
+    ? `${plural(clipCount, "clip", "clips")}, ready to post.`
+    : "No clips left from this job.";
 }
 
 function render(job) {
@@ -60,22 +83,31 @@ function render(job) {
   facts(job);
   stages(job);
   if (FINAL.includes(job.status)) root.querySelector("[data-job-cancel]").hidden = true;
-  const error = root.querySelector("[data-job-error]");
   if (job.error && job.status !== "done") {
-    error.textContent = `${job.error.message || "The job stopped."} ${job.status === "canceled" ? "" : "Any minutes set aside went back to your balance."}`.trim();
-    error.hidden = false;
+    root.querySelector("[data-job-error]").textContent =
+      `${job.error.message || "The job stopped."} ${job.status === "canceled" ? "" : "Any minutes set aside went back to your balance."}`.trim();
+    root.querySelector("[data-job-error-box]").hidden = false;
+    const retry = root.querySelector("[data-job-retry]");
+    if (job.source.kind === "url" && job.source.url) retry.href = `/app/new?url=${encodeURIComponent(job.source.url)}`;
+    else retry.hidden = true;
   }
-  root.querySelector("[data-job-watermark]").hidden = !job.watermark;
+  root.querySelector("[data-job-watermark]").hidden = !job.watermark || job.status !== "done";
+  const notes = root.querySelector("[data-job-notes]");
+  notes.textContent = "";
+  (job.notes || []).forEach((n) => notes.append(el("li", { text: n })));
+  notes.hidden = !(job.notes || []).length;
   const clips = job.clips || [];
-  if (clips.length) {
+  if (clips.length || job.status === "done") {
     root.querySelector("[data-job-clips-section]").hidden = false;
-    root.querySelector("[data-clips-heading]").textContent = plural(clips.length, "clip", "clips");
     clips.forEach((clip) => {
       if (!rendered.has(clip.id)) {
-        rendered.add(clip.id);
-        root.querySelector("[data-clip-grid]").append(clipCard(clip));
+        const node = clipCard(clip);
+        rendered.set(clip.id, node);
+        root.querySelector("[data-clip-grid]").append(node);
       }
     });
+    clipCount = rendered.size;
+    heading();
     if (location.hash && !root.dataset.scrolled) {
       root.dataset.scrolled = "1";
       document.querySelector(location.hash)?.scrollIntoView();
@@ -126,21 +158,53 @@ function counters(form) {
   });
 }
 
+function zone() {
+  return accountTz || browserTimeZone();
+}
+
+/** The first suggested time to post on YouTube Shorts, in the account's zone: "Post at 19:00, Sat 30 Nov". */
+async function postAt(clip, node) {
+  await tzReady;
+  try {
+    const data = await api(`/api/clips/${encodeURIComponent(clip.id)}/package?tz=${encodeURIComponent(zone())}`);
+    const first = Object.values(data.platforms || {})[0]?.suggested_times?.[0];
+    const zip = node.querySelector("[data-zip]");
+    if (data.files?.zip_url) zip.href = data.files.zip_url;
+    if (!first) return;
+    const day = new Date(`${String(first.local).slice(0, 10)}T12:00:00`);
+    const label = Number.isFinite(day.getTime())
+      ? day.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })
+      : first.day;
+    const box = node.querySelector("[data-clip-post]");
+    box.replaceChildren(el("span", { text: "Post at" }), el("b", { text: String(first.local).slice(11, 16) }),
+      el("span", { text: [label, first.part_of_day, data.timezone].filter(Boolean).join(" · ") }));
+    box.hidden = false;
+  } catch (_) {
+    /* the package panel says what went wrong if they open it */
+  }
+}
+
 function clipCard(clip) {
   const node = document.querySelector("[data-clip-template]").content.firstElementChild.cloneNode(true);
   node.id = `clip-${clip.id}`;
+  const n = (clip.index ?? 0) + 1;
   const video = node.querySelector("[data-video]");
   video.src = clip.video_url;
   video.poster = clip.thumbnail_url;
-  video.setAttribute("aria-label", `Clip ${clip.index + 1}: ${clip.title || ""}`);
+  const glow = node.querySelector("[data-glow]");
+  glow.src = clip.thumbnail_url;
+  glow.addEventListener("error", () => glow.remove(), { once: true });
+  video.addEventListener("play", () => node.classList.add("is-playing"));
+  video.addEventListener("pause", () => node.classList.remove("is-playing"));
+  video.setAttribute("aria-label", `Clip ${n}: ${clip.title || ""}`);
   video.addEventListener("error", () => {
     node.querySelector("[data-player-fallback]").hidden = false;
   });
 
-  const head = node.querySelector("[data-clip-head]");
-  head.append(el("span", { class: "badge badge--accent", text: `Clip ${clip.index + 1}` }),
-    el("span", { class: "mono", text: clock(clip.duration_s) }),
-    el("span", { text: `From ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }));
+  node.querySelector("[data-clip-head]").append(
+    el("span", { class: "cut__n", text: String(n).padStart(2, "0") }),
+    el("span", { text: clock(clip.duration_s) }),
+    el("span", { text: `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }));
 
   const form = node.querySelector("[data-clip-form]");
   form.querySelectorAll("[data-for]").forEach((label) => {
@@ -154,7 +218,7 @@ function clipCard(clip) {
   counters(form);
   const saveState = node.querySelector("[data-save-state]");
   form.addEventListener("input", () => {
-    saveState.textContent = "Unsaved changes";
+    saveState.textContent = "Not saved yet";
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -180,6 +244,28 @@ function clipCard(clip) {
   const download = node.querySelector("[data-download]");
   download.href = clip.download_url;
   download.setAttribute("download", "");
+  download.addEventListener("click", () => {
+    download.classList.remove("is-done");
+    void download.offsetWidth;
+    download.classList.add("is-done");
+    window.setTimeout(() => download.classList.remove("is-done"), 1800);
+  });
+  const zip = node.querySelector("[data-zip]");
+  zip.href = `/api/clips/${encodeURIComponent(clip.id)}/package.zip?tz=${encodeURIComponent(zone())}`;
+  zip.setAttribute("download", "");
+
+  // The clip editor (saas/web/editor_routes.py). It draws the 9:16 frame, so it opens only the 9:16 cut.
+  const edit = node.querySelector("[data-clip-edit]");
+  edit.href = `/app/clips/${encodeURIComponent(clip.id)}/edit`;
+  edit.setAttribute("aria-label", `Edit clip ${n}`);
+  const nineSixteen = (clip.formats || []).find((f) => f.aspect === "9:16");
+  if ((clip.aspect || "9:16") !== "9:16") {
+    if (nineSixteen) edit.href = `/app/clips/${encodeURIComponent(nineSixteen.clip_id)}/edit`;
+    else edit.hidden = true;
+  }
+
+  scoreBlock(clip, node);
+  formatSwitch(clip, node, { video, glow, download, zip });
 
   const toggle = node.querySelector("[data-package-toggle]");
   const pkg = node.querySelector("[data-package]");
@@ -189,7 +275,83 @@ function clipCard(clip) {
     pkg.hidden = !open;
     if (open && !pkg.dataset.loaded) loadPackage(clip, pkg);
   });
+
+  node.querySelector("[data-clip-discard]").addEventListener("click", async (e) => {
+    if (!window.confirm(`Discard clip ${n}? It is deleted for good, with its package.`)) return;
+    await busy(e.currentTarget, async () => {
+      try {
+        await api(`/api/clips/${encodeURIComponent(clip.id)}`, { method: "DELETE" });
+        // Focus goes to the next clip (or the one before it), else the heading, never to the top of the page.
+        const after = node.nextElementSibling || node.previousElementSibling || root.querySelector("[data-clips-heading]");
+        node.remove();
+        if (after) {
+          after.setAttribute("tabindex", "-1");
+          after.focus({ preventScroll: false });
+        }
+        rendered.delete(clip.id);
+        clipCount = rendered.size;
+        heading();
+        toast(`Clip ${n} discarded.`);
+      } catch (err) {
+        fail(err);
+      }
+    });
+  });
+
+  postAt(clip, node);
   return node;
+}
+
+/* ---- score and formats ---------------------------------------------------------------------------- */
+
+const PARTS = [["hook", "Hook"], ["pacing", "Pacing"], ["completeness", "Ending"], ["story", "Story"],
+  ["relevance", "On topic"]];
+
+/** The clip's score, its one line, and each part that was measured (none is shown for a clip without one). */
+function scoreBlock(clip, node) {
+  if (clip.score === null || clip.score === undefined) return;
+  const box = node.querySelector("[data-clip-score]");
+  box.style.setProperty("--s", String(clip.score));
+  box.querySelector("[data-score-num]").textContent = String(clip.score);
+  box.querySelector("[data-score-why]").textContent = clip.score_reason || "";
+  const parts = box.querySelector("[data-score-parts]");
+  PARTS.forEach(([key, label]) => {
+    const value = clip.score_parts?.[key];
+    if (value === null || value === undefined) return;
+    const row = el("div", {}, el("dt", { text: label }), el("dd", { text: String(Math.round(value)) }));
+    row.style.setProperty("--v", String(Math.round(value)));
+    parts.append(row);
+  });
+  box.setAttribute("aria-label", `Score ${clip.score} out of 100. ${clip.score_reason || ""}`.trim());
+  box.hidden = false;
+}
+
+/** One frame per format the clip was made in; picking one plays and downloads that file. */
+function formatSwitch(clip, node, { video, glow, download, zip }) {
+  const shape = (aspect) => {
+    node.dataset.aspect = aspect || "9:16";
+    node.style.setProperty("--clip-ar", (aspect || "9:16").replace(":", " / "));
+  };
+  shape(clip.aspect);
+  const formats = clip.formats || [];
+  if (formats.length < 2) return;
+  const box = node.querySelector("[data-formats]");
+  formats.forEach((format, i) => {
+    const button = el("button", { type: "button", class: "formats-switch__opt", "aria-pressed": String(i === 0),
+      "data-track": "clip-format", text: format.aspect });
+    button.addEventListener("click", () => {
+      box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      shape(format.aspect);
+      video.pause();
+      video.src = format.video_url;
+      video.poster = format.thumbnail_url;
+      glow.src = format.thumbnail_url;
+      download.href = format.download_url;
+      zip.href = `/api/clips/${encodeURIComponent(format.clip_id)}/package.zip?tz=${encodeURIComponent(zone())}`;
+    });
+    box.append(button);
+  });
+  box.hidden = false;
 }
 
 /* ---- the publish package ------------------------------------------------------------------------ */
@@ -225,13 +387,13 @@ function times(list) {
 }
 
 async function loadPackage(clip, box, tz) {
-  const zone = tz || box.dataset.tz || accountTz || browserTimeZone();
-  box.dataset.tz = zone;
+  const zoneNow = tz || box.dataset.tz || zone();
+  box.dataset.tz = zoneNow;
   box.textContent = "";
   box.append(el("span", { class: "skeleton skeleton--text" }), el("span", { class: "skeleton skeleton--text" }));
   let data;
   try {
-    data = await api(`/api/clips/${encodeURIComponent(clip.id)}/package?tz=${encodeURIComponent(zone)}`);
+    data = await api(`/api/clips/${encodeURIComponent(clip.id)}/package?tz=${encodeURIComponent(zoneNow)}`);
   } catch (err) {
     box.textContent = "";
     box.append(el("p", { class: "notice notice--error", text: `Couldn’t build the package. ${err.message}` }));
@@ -241,12 +403,11 @@ async function loadPackage(clip, box, tz) {
   box.textContent = "";
 
   const select = el("select", { class: "select", "aria-label": "Time zone for the suggested times", "data-track": "package-tz" });
-  zones(data.timezone || zone).forEach((z) => select.append(el("option", { value: z, selected: z === (data.timezone || zone), text: z })));
+  zones(data.timezone || zoneNow).forEach((z) => select.append(el("option", { value: z, selected: z === (data.timezone || zoneNow), text: z })));
   select.addEventListener("change", () => loadPackage(clip, box, select.value));
 
-  const zip = el("a", { class: "btn btn--sm", href: data.files?.zip_url || `/api/clips/${clip.id}/package.zip?tz=${encodeURIComponent(zone)}`, download: "", "data-track": "package-zip", text: "Download package (.zip)" });
   box.append(el("div", { class: "package__head" },
-    el("h3", { class: "h4", text: "Ready to post" }),
+    el("h3", { text: "What to post with it" }),
     el("label", { class: "package__tz" }, el("span", { text: "Times in" }), select)));
 
   const platforms = data.platforms || {};
@@ -259,29 +420,35 @@ async function loadPackage(clip, box, tz) {
     const tab = el("button", { class: "tabs__tab", role: "tab", type: "button", id: tabId, "aria-controls": panelId,
       "aria-selected": String(i === 0), tabindex: i === 0 ? "0" : "-1", "data-track": `package-tab-${key}`, text: p.label || key });
     list.append(tab);
-    const panel = el("div", { class: "tabs__panel", role: "tabpanel", id: panelId, "aria-labelledby": tabId, hidden: i !== 0 });
+    const panel = el("div", { class: "tabs__panel", role: "tabpanel", id: panelId, "aria-labelledby": tabId, hidden: i !== 0,
+      "data-platform": key });
     if (p.title) panel.append(copyBlock("Title", p.title, `package-copy-title-${key}`));
     if (p.description) panel.append(copyBlock("Description", p.description, `package-copy-description-${key}`));
     if (p.caption) panel.append(copyBlock("Caption", p.caption, `package-copy-caption-${key}`));
     if (p.tags && p.tags.length) panel.append(copyBlock("Tags", p.tags.join(", "), `package-copy-tags-${key}`));
-    panel.append(el("p", { class: "label package__times-label", text: "Suggested times to post" }), times(p.suggested_times));
+    panel.append(el("p", { class: "label package__times-label", text: "Times to post" }), times(p.suggested_times));
     tabs.append(panel);
   });
   wireTabs(tabs);
   box.append(tabs);
   if (data.schedule_note) box.append(el("p", { class: "hint", text: data.schedule_note }));
-  box.append(el("div", { class: "clip-card__actions" }, zip));
+  const zip = el("a", { class: "btn btn--sm", href: data.files?.zip_url || `/api/clips/${clip.id}/package.zip?tz=${encodeURIComponent(zoneNow)}`,
+    download: "", "data-track": "package-zip", text: "Download the package (.zip)" });
+  box.append(el("div", { class: "clip-card__actions" }, zip,
+    el("span", { class: "hint", text: "The MP4, its thumbnail, and the text for each platform." })));
+  // Posting from here (app-publish.js, only loaded when a platform is switched on) fills each platform's tab.
+  document.dispatchEvent(new CustomEvent("ds:package", { detail: { clip, box, data, tz: zoneNow } }));
 }
 
 /** Tabs built after load: the same keyboard behaviour as site.js gives server-rendered tabs. */
-function wireTabs(root) {
-  const tabs = [...root.querySelectorAll('[role="tab"]')];
+function wireTabs(tabsRoot) {
+  const tabs = [...tabsRoot.querySelectorAll('[role="tab"]')];
   const select = (tab, focus) => {
     tabs.forEach((t) => {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
       t.tabIndex = on ? 0 : -1;
-      root.querySelector(`#${CSS.escape(t.getAttribute("aria-controls"))}`).hidden = !on;
+      tabsRoot.querySelector(`#${CSS.escape(t.getAttribute("aria-controls"))}`).hidden = !on;
     });
     if (focus) tab.focus();
   };

@@ -85,28 +85,50 @@ venv/Scripts/python.exe scripts/channels.py clone tech tech-clips --name "Tech C
 only a fallback if the plain HTTP scrape is ever challenged, and it is not in `requirements.txt`
 (`pip install playwright && playwright install chromium` to enable it). GitHub Actions CI (`.github/workflows/ci.yml`) runs `node --check` on `app.review_ui.PAGE`, `scripts/final_audit.py --offline`, and `pytest -q -m "not slow"` across Ubuntu and Windows; contributor rules and hard invariants are summarized in `CONTRIBUTING.md`.
 
-## SaaS (`saas/`, `edge/`)
+## SaaS (`saas/`, `edge/`, `edge-app/`)
 
 The clipper is also sold as a multi-tenant SaaS ("doomscroller"). Ownership, interfaces and rules live in
-`docs/saas/CONTRACT.md`; costs and pricing in `docs/saas/costs-and-pricing.md`; MCP setup in `docs/saas/MCP.md`.
+`docs/saas/CONTRACT.md`; costs and pricing in `docs/saas/costs-and-pricing.md`; MCP setup in `docs/saas/MCP.md`;
+the go-live order, with verification and rollback per step, in `docs/saas/go-live.md`.
 
-- **Marketing site + waitlist** run free on Cloudflare Pages: `scripts/saas_export_static.py` renders
-  `saas/web/templates` to static `edge/public/`, and `edge/functions/` (Pages Functions + D1) serve `/api/waitlist`,
-  `/api/waitlist/me` and a Basic-auth `/admin`. Deploy steps: `edge/README.md`. Tests: `cd edge && npm test`.
+Two origins, both free Cloudflare Pages projects, and they never share one: the site loads Google Analytics and
+Clarity, and a script on the app's origin could act as the signed-in user.
+- **Marketing site + waitlist, https://doomscroller-studio.pages.dev** (`edge/`): `scripts/saas_export_static.py`
+  renders `saas/web/templates` to static `edge/public/` (no app pages or app-only assets; links into the app name the
+  app origin), and `edge/functions/` (Pages Functions + D1) serve `/api/waitlist`, `/api/waitlist/me` and a
+  Basic-auth `/waitlist-admin/`. It has no binding to the app: app pages there 302 to the app origin, app API paths
+  answer 404 `moved` (`edge/functions/_lib/app.js`). Deploy: `scripts/deploy_site.ps1`. Tests: `cd edge && npm test`.
+  The export's search layer (`saas/web/seo.py`) reads the pages it just rendered: JSON-LD on every indexable page
+  (FAQPage from the `<details>` under `data-track-section="faq"`; an Offer only for a price the page shows), and
+  robots.txt (AI crawlers named), sitemap.xml, `llms.txt` and `llms-full.txt`. A page added to `PAGES` is listed in all
+  of them unless its head says noindex; never hand-write those files.
+- **The app's origin, https://doomscroller-app.pages.dev** (`edge-app/pages/`; the name is set once, in
+  `edge-app/app-origin.json`): one Function hands every path to the Worker in `edge-app/` (no public URL), which
+  signs the request and reaches the laptop through Workers VPC and `cloudflared`, except the site's own pages (302 to
+  the site) and `/api/waitlist*` (404). The Worker also relays Buy Me a Coffee webhooks through D1.
+  `SAAS_PUBLIC_URL` is this origin, and `SAAS_SITE_URL` the site's. Tests: `cd edge-app && npm test`.
 - **Product app** (`saas.main:app`, :8700, its own DB and `SAAS_*` settings from `.env.saas`; never the owner's
   `.env` or `doomscroller.db`): auth, credits ledger (Buy Me a Coffee webhooks), jobs + worker, publish packages,
   brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`.
   Run: `.venv-saas/Scripts/python.exe scripts/saas_serve.py --workers 1`; tests:
   `.venv-saas/Scripts/python.exe -m pytest tests/saas -q -m "not slow"` (separate venv: `requirements-saas.txt`).
-- Never render customer jobs on GitHub Actions: its terms forbid serverless use unrelated to the repo's software.
-  The render worker is the owner's own machine.
+- **Customer renders on GitHub Actions: the owner's decision (2026-11-30), temporary until a VPS.** GitHub's terms
+  forbid Actions as compute unrelated to the repo's software. The owner accepted the risk to a separate render
+  account so that a viral launch does not land on his laptop. `SAAS_RENDER_BACKEND=gha` (default `local`, `saas/render/`,
+  docs/saas/gha-render.md). Safeguards, keep all of them:
+  - Runs happen only in render repos on that other account, never in this repo's `.github/workflows/`. The kit
+    lives in `render/gha/`.
+  - The laptop still fetches every link, because YouTube blocks runner addresses. Runners only render.
+  - Every failed hand-off falls back to a local render, never a failed job or a second charge.
+  - Dispatch inputs carry only a ticket sealed per repo. Runner logs print stages, percentages and sizes only. No
+    artifacts.
 
 ## Architecture
 
 ### Single unified slim process (`scripts/serve_slim.py`), one SQLite file
 
 - **Private FastAPI API (`app/main.py`, `127.0.0.1:8000`)** — internal REST API *and* host of the APScheduler `BackgroundScheduler`, started/stopped in the `lifespan` context manager. Never exposed to the public internet.
-- **Authenticated Control Panel (`app/review.py` + `app/review_ui.py`, `127.0.0.1:8600`)** — mobile-first & desktop-responsive dark-mode PWA gated by `REVIEW_TOKEN` (`?key=` -> `HttpOnly` cookie). Kept as a thin HTTP shell delegating to `app/growth/approval.py`, `app/growth/channels.py`, `app/growth/controls.py`, `app/clipper/job.py`, and `app/scheduler.py`. When `CLOUDFLARE_TUNNEL=true`, `serve_slim.py` supervises `cloudflared` pointing strictly at port `8600`.
+- **Authenticated Control Panel (`app/review.py` + `app/review_ui.py`, `127.0.0.1:8600`)** — mobile-first & desktop-responsive dark-mode PWA gated by `REVIEW_TOKEN` (`?key=` -> `HttpOnly` cookie). Kept as a thin HTTP shell delegating to `app/growth/approval.py`, `app/growth/channels.py`, `app/growth/controls.py`, `app/clipper/job.py`, and `app/scheduler.py`. On Windows `serve_slim.py` supervises a `cloudflared` quick tunnel pointing strictly at port `8600` by default (the owner's phone review link); `DOOMSCROLLER_EMBED_TUNNEL=0` turns it off, `=1` turns it on elsewhere. The panel's only gate is the `REVIEW_TOKEN` (32+ random chars, constant-time compare), so keep it long.
 - **Low-overhead resource profile (`app/winproc.py`)** — runs at `BELOW_NORMAL_PRIORITY_CLASS` on Windows with `CREATE_NO_WINDOW` and `stdin=DEVNULL` on every background subprocess (`ffmpeg`, `ffprobe`, `yt-dlp`, `opencode`, `claude`, `z-ai`, `earshot`, `cloudflared`), SQLite WAL mode with bounded cache, and lazy heavy imports (`numpy` is never imported at idle server startup; `cv2` is not used in `shots.py`).
 
 ### Pipeline and status machine
@@ -259,6 +281,8 @@ fonts-noto-core` brings Noto Sans/Serif Devanagari), and the clipper resolves th
 text so its captions and overlays use it. So a Hindi creator's title/credit renders instead of being
 dropped.
 
+**Hindi word captions (2026-11-30).** Sarvam `saaras:v4` now returns per-word timestamps; when every window of a source has usable word timings, Hindi clips get the same word captions, word cuts and sentence-based edit as English (a danda followed by a pause ends a sentence). If any window lacks them, the clip keeps the phrase-timed behaviour described below (hook and summary lines, no word captions). The job log says "with their own timings" or "timed by the phrase". Caption looks are data in `app/clipper/caption_styles.py` (Bold default, Minimal, Karaoke, Pop, Boxed, Two-tone), chosen per job (`caption_style`).
+
 **Hindi speech is captioned by Sarvam** (`app/clipper/sarvam.py`), with Deepgram still the English
 captioner. When Deepgram detects Hindi (`detected_language` starts with `hi`) but can't caption it, and
 `SARVAM_API_KEY` is set, the same extracted 16kHz audio is sent to Sarvam. Sarvam's REST STT is meant for
@@ -301,12 +325,36 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   non-English speech for now, is ranked on measured motion, loudness and cuts, and the AI re-ranks frame
   strips of the best candidates. Without AI both paths fall back to rules; without a Deepgram key every video
   takes the no-speech path.
+- **A sentence is only as good as the transcript's punctuation** (`moments.build_sentences`). Runs longer than 40
+  words are split by a cap; such a split is marked `Sentence.forced`, and ranges widen, shrink, grow and trim only by
+  whole sentences, so a cap split is never a clip edge. Whisper writes "circle. and as..." (a period before a lowercase
+  word): with a pause of 0.3s or more after it, that is a sentence end, not an abbreviation; missing it once merged two
+  sentences and a NASA clip ended on "...about the properties". In a sparsely punctuated transcript (under one mark per
+  40 words) or one punctuated mostly by Hindi danda, which is not yet read as a sentence end, cap splits still act as
+  edges (`is_punctuated`).
+- **Yield is asked for, not just filtered** (`moments.pick_speech`). One ask was not enough: the AI's list often holds
+  two takes on one story, the dedupe keeps one, and the sentences the other covered were never offered again (Eye on
+  Neptune cut 1 of its 2 possible clips that way). While fewer than `count` are found and an unused run of sentences in
+  one passage holds `min_sec` of speech (`_room_left`), the AI is asked again, at most twice, with the taken sentences
+  named; floor, whole sentences, payoff check and limits are unchanged, and an ask that adds nothing stops it. A pick
+  whose outcome another clip already tells is dropped as unfinished (extended it would repeat that clip). Each
+  ask logs how many clips were proposed and why each dropped one was. Expect few clips from a short source: the full
+  set of non-overlapping whole-sentence 15-45s clips was 5 on a 125s narration and 2 on a 59s one.
 - **Claude is the fallback** (`ai.py`). When OpenCode fails or times out, the call goes to the `claude` CLI and
   OpenCode is skipped for 30 minutes, since one timeout costs four minutes. Claude runs with `--tools ""`,
   `--strict-mcp-config`, `--safe-mode`, no session and its own system prompt, from an empty directory, and images travel
   inside a `stream-json` message, so it never needs a tool to read a file. A clip no AI titled waits for review, so
   `doctor` requires one of the two. `CLAUDE_FALLBACK=false` turns it off; tests set `CLAUDE_BIN` to nothing.
 - **Model.** The owner wants `opencode-go/muse-spark-1.3-contributor` for every OpenCode call, text and images alike.
+- **AI capacity** (`ai.py`, docs/saas/CONTRACT.md "AI capacity"). With `CLIP_AI_BACKEND=api` each call walks a chain of
+  models (`CLIP_AI_API_MODELS` / `CLIP_AI_API_VISION_MODELS`, entries may name their own OpenAI-compatible endpoint and
+  key variable; on Groq the default chain adds its other current models). A per-minute 429 is waited out; a daily or
+  long one rests that model until its retry-after and the call moves on. When every model rests, `ai.AIBusy` is raised,
+  and a reply the pickers needed but did not get is `ai.AIUnavailable`: neither may ever read as "judged, nothing
+  found", which failed real jobs as `no_moments`. Clip jobs (SaaS and the owner's queue) go back to the queue until the
+  AI frees; optional passes (stock judging, gloss and reaction checks) drop their decoration with a note instead;
+  callers with no queue use `ask_json_or_none`. Broad `except Exception` blocks in the clip path must let `AIBusy`
+  through, as they do `Interrupted`.
 - **OpenCode is locked down on purpose** (`ai.py`). It is an agent with shell access and the user's MCP
   servers, and transcripts are untrusted text. Every call uses `--standalone` (the background service would
   ignore `OPENCODE_CONFIG_CONTENT`), all tools denied, an empty working directory, and stdin supplied or
@@ -327,21 +375,46 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   `content/broll/` and credited in the description. It is optional at every step: no key, no results or a failed
   download just means fewer cutaways. A 429 stops further searches. Pixabay requires searches cached for 24h, and
   its key travels in the URL, so the httpx logger stays at WARNING and errors must never include the URL.
-  The AI proposes B-roll only where the speaker names a concrete filmable thing (`subject`); `edit.grounded_subject`
-  drops ungrounded or generic subjects. Cutaways never cover a beat, a reaction or the final sentence. Candidates are
-  planned 1s apart; the 4s gap and 30% share apply among shots that actually get footage, so a rejected one never
-  blocks the next. Searches match tags rather than meaning, so `shots.py` shows the vision model the results, cropped as
-  they will render, with the subject and the words spoken over them. When every result is rejected, one more search
+  The edit pass names a candidate for each concrete filmable thing a kept sentence names (`subject`, at most one per
+  sentence): candidates, not a quota, because each is checked against the real footage and dropped unless it plainly
+  shows the thing, while "most clips need none" in the prompt left all but one cutaway unproposed across the showcase
+  runs. `edit.grounded_subject` drops ungrounded or generic subjects. Cutaways never cover a beat, a reaction or the
+  final sentence (that rule alone leaves 8-41% of a typical clip open to one). Candidates are planned 1s apart; the 4s
+  gap and 30% share apply among shots that actually get footage, so a rejected one never blocks the next. There is no
+  cap on how many a clip gets (owner, Nov 2026: "quality should be A+, no B-roll limit"): only those quality rules
+  place them. What is budgeted is the searching, about one search per 7s of clip (`edit.search_budget`), because each
+  costs a library search and a look or two by the vision model. Every drop is logged with its reason. A failed judge call stops stock for the rest of the job
+  on a CLI backend (a timeout costs minutes) and on the second failure with an API backend (a per-minute limit passes). Searches match tags rather than meaning, so `shots.py` shows
+  the vision model the results in tiles of their on-screen shape (16:9 in the framed layout: portrait tiles shrank each
+  shot to 270x152), cropped as they will render, with the subject and the words spoken over them. A reply naming shots
+  as "3" or 3.0 is still an answer. When every result is rejected, one more search
   uses the subject alone (the speaker's own words, never the judge's broader suggestion: that is how a duck
   illustrated a wet ball). The chosen clip plays from its first lit stretch (`broll.visible_offset`; dark openings
   rendered as black boxes) and `shots.confirm` checks the seconds that will actually play before use, because library
-  thumbnails are often a different moment. No judge (no AI, no thumbnails, a failed reply) means no cutaway, never the
+  thumbnails are often a different moment; its frames are scaled to cover and centre-cut like the render (forcing
+  480x270 squashed portrait clips to a third of their height). No judge (no AI, no thumbnails, a failed reply) means no cutaway, never the
   first unjudged match: unjudged matches put a sapphire ring and Alcatraz into a 1940 film. Stock and meme caches can
   live in `CLIP_SHARED_CACHE_DIR` (the SaaS shares them across customers; sources stay private per job).
   Files are test-decoded before use, because a CDN can answer 200 with an error page, and a render that still
   fails is retried once without B-roll.
+  **Hindi** (word-timed clips) gets B-roll through an English gloss, because the libraries' tags are English.
+  - The edit prompt switches only when the sentences are Devanagari; the English prompt is byte-identical. The
+    `subject` stays the speaker's own Devanagari words, and every word of it must be in the sentence
+    (`grounded_subject`, nukta and chandrabindu folded, Hindi stopwords and abstract nouns such as "बात" excluded).
+    The `gloss` is 1-3 English words naming a concrete thing, and the `query` must contain it.
+  - `_confirm_glosses` then reads each line again, blind (never shown the gloss), and keeps a cutaway only when that
+    reading names the same physical thing. That is what stops "आम आदमी" (the common man) becoming a mango.
+  - The judge and the confirm see `gloss (subject)`, and the subject-only retry searches the gloss, never Devanagari.
+  - No answer at any step, or a Hindi cutaway without a confirmed gloss, means no cutaway.
 - **Tidying speech is conservative.** A rule that removes words changes what someone said, so `droppable_indices`
-  errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay.
+  errs towards keeping them: "money. Money", "50 50" and "As you know, ..." all stay. Cutting the wrong sentence changes
+  it too: `edit.with_antecedents` keeps the sentence before a kept one that counts or concludes from it ("One we
+  call...", "Another...", "That's why...") and before a pronoun-led one that would open the cut. Bare "And/So/But" do
+  not count, or the edit would keep everything.
+- **Hooks are whole phrases.** `moments.hook_is_complete` validates the AI's hook; one that would have to be cut is
+  asked for again (`_rewrite_hooks`) and meanwhile takes the title when that is a short whole phrase, else no hook.
+  Never show a hook's first few words: "How the Ozone Layer Blocks", "Why UV never reaches" (clean_hook used to pop
+  object pronouns like "us" as dangling words).
 - **Audio order.** The voice is levelled first and effects mixed on top. Mixing first lets the effects drown a quiet
   recording.
 - **Graphics.** ASS captions via libass rather than `drawtext`: the text lives outside the filter graph, so
@@ -349,17 +422,30 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Layout.** `CLIP_LAYOUT=framed` (the default, chosen by the owner after watching cropped clips) centres a wide
   source at full width over a zoomed, dimmed copy of itself, because a crop kept losing the subject. Zooms are halved,
   the crop's face tracking is skipped (speech clips use speaker focus instead), and cutaways replace only the picture, so the shape holds. Tall sources still fill the
-  canvas. `captions.framed_layout` keeps text in the bands and above the Shorts buttons, and moves captions onto the
-  picture when a 4:3 or square source leaves no room below it.
+  canvas. `captions.framed_layout` puts the word captions directly under the picture and the `Credit:` line under
+  them (owner, Nov 2026), spaced by the libass ink reach measured in `captions.py`, so a two-line caption never touches
+  the credit. The credit never goes below y=1530 (the title Shorts draws), so a 3:2, 4:3 or square picture keeps the
+  credit there and lifts the captions over the picture's lower edge only as far as that takes; nothing moves into the
+  top band, which the brand, hook and memes own. A clip with no captions keeps the credit just under the picture. A
+  credit too wide for the space between the Shorts buttons shrinks, then is cut short with "...", never clipped.
 - **Visual picks leave out the closing 15% of a long source.** Scrolling credits score as busy motion, and without AI
   nothing else rejects them. Any unattended clip no AI has titled stays `PENDING`: rule-based titles are a raw first
   sentence or "<source> - part N".
 - **Speaker focus.** In the framed layout a speech clip's picture zooms to 1.35x on the face that moves most
   (`speaker_pieces`), changing only at the edit's own beats or a cut in the footage, so a switch reads as an edit.
+  The frontal-face cascade fires on striped sleeves and hands, most when the real face turns away (a NASA speaker's
+  cuff at the frame's bottom edge put the crop on his torso, head cut off). So `faces._plausible` refuses boxes in the
+  frame's lowest quarter or touching its bottom edge, `choose_speaker` follows the speaker within a shot (a face away
+  from them needs two of three looks; no face found holds the framing; a footage cut starts afresh), and `head_guard`
+  raises the crop so no head in it loses its top. Keep `speaker_position`'s (x, y) contract: the slow tier patches it.
 - **Downloads.** YouTube serves formats only after a JavaScript challenge, so `network_options` gives yt-dlp any
   deno/node/bun on PATH and its official solver (`remote_components: ejs:github`). Without one only storyboard images
   come back ("Requested format is not available"). The original audio is preferred over dubs, and `COOKIES_FILE` takes
-  a cookies.txt when the host gets YouTube's bot check.
+  a cookies.txt when the host gets YouTube's bot check. A vimeo.com page link needs a signed-in client since 2026, so
+  `netguard.fetchable_url` (shared by the SaaS estimate and the download) rewrites it to its player URL, rebuilt from
+  the parsed id and hash only and re-checked by the SSRF guard. Vimeo's HLS hides FairPlay DRM until a format is
+  fetched, so Vimeo fetches test the picked format (`check_formats`), and a DRM-only or owner-locked video is refused
+  at the estimate with its own sentence. Only public, embeddable, unprotected Vimeo videos can work.
 - **Sources with their own captions** (`subtitles.py`). Big channels burn captions in, and ours on top showed every
   word twice. One vision call per speech source looks at eight frames (some channels caption only stretches) and, if
   any show speech captions, the clips keep the hook, graphics and credit but drop our word captions.
@@ -385,7 +471,13 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **On-screen text.** `Credit: <name>` runs the whole clip whenever the source names a creator, and `BRAND_NAME`, when
   set, does the same for the channel.
 - **Memes.** Memes go only on reaction beats the edit pass marks by meaning (`reactions`, a mood from
-  `reactions.py`), at most one per 20s; Hindi clean-vlog edits get `mark_reactions`, never fixed points. Each meme
+  `reactions.py`), at most one per 20s; Hindi clean-vlog edits get `mark_reactions`, never fixed points. Each mood is
+  defined by what the line itself must be (`reactions.GUIDE`, in both marking prompts), and when a meme is about to
+  be placed (in `attach_memes`, so never with memes off or no meme library) each new mark is checked once more on its
+  own (`edit._check_reactions`, one call per clip): only marks that check keeps get a meme (`Reaction.meme`), and no
+  answer means no meme, because one pass alone put a "mind blown" GIF on a fact about cabbage. Every mark stays on the
+  plan whatever the check says: marks also keep stock footage off the speaker's moments, and dropping the rejected
+  ones let a cutaway cover a punchline. An interesting fact, a number or a definition gets no reaction. Each meme
   searches its mood and skips memes this job or the last 30 placed memes used (`content/meme_history.json`, identity =
   canonical id plus content hash). A small pool means fewer memes, never a repeat. Every meme carries sound: its own
   audio, else a mood-matched pack sting (`sfx.mood_sting`), else a synthesised hit, at half peak under the voice. Clips
@@ -399,6 +491,49 @@ drive it through the `ClipJob` table, so queued work survives a restart.
   With a Hindi hint or two agreeing 20s Deepgram samples of clear Hindi speech, Sarvam goes first and the full
   Deepgram pass is skipped. `metering.record`/`metering.timed` sit at every point of spend and are no-ops without a
   meter.
+- **Backup keys** (`app/apikeys.py`). The owner pastes a second key "for backup" into the same line, which as one
+  string is no key at all (every call 401). So `DEEPGRAM_API_KEY`, `CLIP_AI_API_KEY` and `CLIP_STT_API_KEY` are read
+  as comma-separated lists: a 401/403 marks a key refused for 30 minutes and the same request goes to the next; a 429
+  never switches keys. Logs say "key 2 of 3", never a key, and `scrub_secrets` redacts each key of a multi-key value.
+  Never "fix" such a line by deleting a key that fails a quick test: a separator left on it is the usual cause.
+- **The API backend adapts to the provider instead of failing safe** (`ai.py`, found running the SaaS on Groq). A 400
+  naming a per-request picture cap ("supports up to 3 images") is learned per endpoint and model, and the pictures go
+  as that many numbered sheets; a reply cut off at `max_tokens` is never an answer. Effort is per model:
+  `CLIP_AI_API_EFFORT` is the text model's and `CLIP_AI_API_VISION_EFFORT` the vision model's (Groq's qwen3.8-27b takes
+  none | default | low | medium | high; gpt-oss only low | medium | high). Sent `low` for gpt-oss, qwen spent its whole
+  reply budget reasoning on every frame-ranking call and a no-speech source had no clips. An effort nobody chose for
+  the model a call goes to (none set, or the vision model inheriting the text model's) steps down one level when the
+  reply is cut off while reasoning ("" / medium -> low -> none), and every later call to that model starts there; a
+  model that refuses "none", or takes it and still reasons, stays at "low" and is never sent "none" again (pinning an
+  ignored "none" would pin the provider's default). An effort the operator chose is never overridden. On Groq, set
+  `CLIP_AI_API_VISION_EFFORT=none` for qwen3.8-27b to skip the one wasted call per process the step-down costs;
+  `docs/saas/CONTRACT.md` does not list this setting yet.
+  A "request too large" on reply tokens alone (Groq's vision model: "OTPM: Limit 1000, Requested 2048") is fitted to
+  half the limit (two calls a minute even when each is charged its whole budget) even under the usual 1024 floor, and
+  remembered per endpoint and model; refused on every retry, it had switched stock footage off for the whole job. Only
+  a request over the limit itself is fitted: one over what is left of the minute waits, and a per-minute 429's
+  retry-after is honoured up to 65s, not the usual 30s. A whole-request (TPM) limit keeps the 1024 floor.
+- **Whisper timing** (`whisper_stt.align_to_speech`). Whisper's word timings are gapless, so each word is trimmed to
+  the speaking frames (`sarvam.speech_frames`), or captions run seconds ahead across pauses. Trimming only shrinks a
+  word inside its own span, so first the whole window's offset is measured (`timing_offset`: the shift, -0.15..+0.4s,
+  that lands Whisper's own pauses on the audio's). A wrong shift makes words late, so it needs real evidence: at least 6
+  pauses and 2s of pause time; both edges of the pauses calling for the same shift within 0.10s (a real offset moves
+  the word before a pause and the word after it alike, while Whisper stretching the word after back over the pause
+  moves only one, and shifting for that made on-time words late); both halves of the pauses agreeing within 0.06s;
+  and a gain of 0.10 of pause time on silence. Anything less means no shift. Groq timed NASA's black holes narration
+  0.24s early throughout (ends 0.21s, starts 0.27s) and Eye on Neptune not at all; uncorrected, captions led the voice and the
+  cuts dropped 2.3s of speech at word ends. After trimming, `snap_to_pauses` moves an edge that stops just short of a
+  pause out to it, never past a neighbour: an end up to 0.5s (an early end is a word clipped by the cut), a start only
+  when the shift is what made it late (a cut at a late start clips the word). A start Whisper itself put after the
+  speech began stays: the 0.24s before "Myth 3" that the mask calls speech is the narrator's breath. Words are put in order (`in_order`: Whisper once started "disk's" 0.68s inside "the"), and a trimmed start
+  leads its first speaking frame by 0.03s, not 0.08s (measured audible onsets came within 20ms). The fit logs what it
+  moved: one showcase run saved Whisper's timings unfitted and nothing said so. Deepgram's timings are used as they
+  come.
+- **Remote renders** (`remote.py`, `CLIP_RENDER_BACKEND=gha`, default `local`). Only `render_moment` moves, to the
+  SaaS app's GitHub Actions runners, through its authenticated `/_render/v1` API (this app's :8000 is never exposed).
+  Everything else (fetch, AI edit, recipe, stock, memes, rows) stays in `clip_source`. Any failure renders here. A
+  new `render_moment` argument must be a type `remote_codec` can carry, or remote clips will fall back.
+  docs/saas/gha-render.md.
 - Changes to the filter graph need the `slow` tier in `tests/test_clipper_render.py`.
 
 ### Growth loop (`app/growth/`)

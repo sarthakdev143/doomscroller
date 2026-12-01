@@ -23,6 +23,7 @@ from app.config import settings
 from app.transformers.fonts import resolve_font
 
 from .captions import Layout, build_ass, font_family, framed_layout
+from . import canvas as canvases
 from . import metering
 from .edit import BEAT_SECONDS, CARD, EditPlan
 from .faces import face_centre, speaker_position
@@ -30,7 +31,7 @@ from .media import MediaError, MediaInfo, probe, read_ffmpeg, run_ffmpeg
 from .moments import Moment
 from .sfx import IMPACT, MEME_STING_GAIN, POP, RATE, WHOOSH, Cue, build_track, sting as load_sting
 from .signals import Signals
-from .timeline import FPS, Segment, keep_segments, on_grid, output_time, source_time, total_duration
+from .timeline import FPS, TAIL_SEC, Segment, keep_segments, on_grid, output_time, source_time, total_duration
 from .transcribe import Word
 
 log = logging.getLogger(__name__)
@@ -81,6 +82,13 @@ _HALF_FRAME = 0.5 / FPS
 _SQUARE_PIXELS = "scale=trunc(iw*sar/2)*2:ih,setsar=1"
 _CUT_SEARCH_FRAMES = 8
 _CUT_WIDTH, _CUT_HEIGHT = 64, 36
+# A held ending stops at a frame this different (mean grey level, 0-255) from the one before it, and this many times
+# the window's median difference: a hard cut, not motion inside a shot.
+_HOLD_CUT_DIFF = 22.0
+_HOLD_CUT_RATIO = 3.0
+# How far before its own end a last segment may be shortened for a stop: its tail after the last word (TAIL_SEC) and a
+# frame of rounding. Never further, or a visual clip (no words) would end at its first shot change.
+_HOLD_TAIL_ROOM = TAIL_SEC + 2.0 / FPS
 # The edit's rhythm: how far each beat zooms, how soon the framing must change, and
 # the slow push between changes. The high anchor keeps a head in frame as it grows.
 _ZOOM_LEVELS = (1.0, 1.12, 1.26, 1.06, 1.18)
@@ -101,6 +109,17 @@ _MEME_BAND_GAP = 90
 _MEME_FILL_Y = 230
 # A customer logo fits inside this box, centred where the brand handle sits.
 _LOGO_BOX = (220, 88)
+# The editor can move the logo to a corner, clear of the progress bar at the top, of the title Shorts draws
+# over the bottom fifth and of its button column on the right. Captions sit under the picture in the framed
+# layout, so there a bottom corner is the picture's own corner (a station bug); in fill it is under the captions.
+LOGO_POSITIONS = ("center", "top-left", "top-right", "bottom-left", "bottom-right")
+_LOGO_MARGIN_X = 40
+_LOGO_BUTTONS_MARGIN_X = 140  # bottom-right keeps clear of the like/comment/share column
+_LOGO_TOP_Y = 120
+_LOGO_FILL_BOTTOM_Y = 1530  # the logo's lower edge in fill: under the captions, above the Shorts title
+_LOGO_PICTURE_INSET = 24
+# A meme the editor silenced: drawn, with no sound of its own.
+NO_SOUND = "none"
 
 
 @dataclass
@@ -126,9 +145,21 @@ class ClipPlan:
     focus_y_expr: str = ""
     tail: float = 0.0  # seconds the last frame is held at the end, under a meme sound
     logo: str = ""  # an image shown small where the brand handle would be, for the whole clip
+    logo_position: str = "center"
+    logo_scale: float = 0.0  # share of the canvas width; 0 keeps the default box
+    # The cut as rendered, before the end hold: an opening the render skipped is already gone. The editor
+    # keeps these, so a clip rendered again from them comes out the same length.
+    edit_segments: tuple[Segment, ...] = ()
+    moment_start: float = 0.0
+    moment_end: float = 0.0
     end_fade: float = _END_FADE
     ass_path: str = "clip.ass"
     fonts_dir: str = "fonts"
+    # The canvas (app.clipper.canvas). A framed picture spans its whole width unless ``picture_width`` says less:
+    # a source taller than the canvas sits between side bands, at the canvas's full height.
+    width: int = WIDTH
+    height: int = HEIGHT
+    picture_width: int = 0
 
 
 _STILL_MEME_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
@@ -317,6 +348,8 @@ def sound_cues(edit: EditPlan, points: Sequence[float] = (), *, effects: bool = 
         for start, _seconds, _path, _offset in _broll_shots(edit):
             cues.append(Cue(max(0.0, start - 0.14), WHOOSH))
     for start, seconds, _path, sound in _meme_shots(edit):
+        if sound == NO_SOUND:
+            continue
         if sound in (IMPACT, POP, WHOOSH):
             cues.append(Cue(start, sound))
         else:
@@ -401,57 +434,192 @@ def _zoom_expression(windows: Sequence[tuple[float, float]]) -> str:
 
 
 def _needs_side_crop(info: MediaInfo) -> bool:
+    """The source is wider than the canvas."""
     if info.width <= 0 or info.height <= 0:
         return False
     ratio = info.width / info.height
-    return ratio > _TARGET_RATIO + _RATIO_TOLERANCE
+    return ratio > canvases.current().ratio + _RATIO_TOLERANCE
+
+
+def _needs_top_crop(info: MediaInfo) -> bool:
+    """The source is taller than the canvas (a phone video on a square or landscape canvas)."""
+    if info.width <= 0 or info.height <= 0:
+        return False
+    return info.width / info.height < canvases.current().ratio - _RATIO_TOLERANCE
+
+
+def _picture_size(info: MediaInfo, crop_bottom: float = 0.0) -> tuple[int, int]:
+    """(width, height) of the centred picture in the framed layout, or (0, 0) when this source fills the canvas.
+
+    A source wider than the canvas spans its width, with bands above and below. One taller than the canvas spans its
+    height between side bands, unless it would cover most of the width anyway (``canvas.PILLARBOX_BELOW``): then it
+    fills, losing a little of its height rather than showing two thin bars."""
+    if settings.clip_layout != "framed":
+        return 0, 0
+    canvas = canvases.current()
+    if _needs_side_crop(info):
+        safe_crop = min(0.9, max(0.0, crop_bottom)) if math.isfinite(crop_bottom) else 0.0
+        return canvas.width, max(2, round(canvas.width * info.height * (1 - safe_crop) / info.width / 2) * 2)
+    if _needs_top_crop(info):
+        width = max(2, round(canvas.height * info.width / info.height / 2) * 2)
+        if width < canvas.width * canvases.PILLARBOX_BELOW:
+            return width, canvas.height
+    return 0, 0
 
 
 def _picture_height(info: MediaInfo, crop_bottom: float = 0.0) -> int:
     """Height of the centred picture, or 0 when this source fills the canvas instead."""
-    if settings.clip_layout != "framed" or not _needs_side_crop(info):
-        return 0
-    safe_crop = min(0.9, max(0.0, crop_bottom)) if math.isfinite(crop_bottom) else 0.0
-    return max(2, round(WIDTH * info.height * (1 - safe_crop) / info.width / 2) * 2)
+    return _picture_size(info, crop_bottom)[1]
 
 
-def with_end_hold(segments: Sequence[Segment], source_duration: float) -> list[Segment]:
-    """Let the last segment run on briefly, so the clip does not stop dead on its final syllable."""
+def _letterboxed(info: MediaInfo) -> bool:
+    """A framed picture spanning the canvas's width: the layout that has bands for text above and below it."""
+    width, height = _picture_size(info)
+    return bool(height) and width >= canvases.current().width
+
+
+def with_end_hold(segments: Sequence[Segment], source_duration: float, stops: Sequence[float] = (),
+                  floor: Optional[float] = None) -> list[Segment]:
+    """Let the last segment run on briefly, so the clip does not stop dead on its final syllable.
+
+    The run-on never reaches a stop (``hold_stops``: the next word after the clip's last kept word, a hard cut in the
+    picture). Past one, the hold would show the next shot or the next line, and the frame held under an ending sting
+    would be that shot's: a clip cut from a stretch that ends where an edit removed what followed (a sponsor read,
+    say) closed on a frozen frame of the scene after it. A stop inside the last segment's own tail (after ``floor``,
+    the clip's last kept word) shortens the segment to the frame before it, so the last frame is the clip's own.
+    """
     held = list(segments)
     if held:
         begin, finish = held[-1]
         limit = source_duration if math.isfinite(source_duration) and source_duration > 0 else finish + _END_HOLD
-        held[-1] = (begin, max(begin, on_grid(min(finish + _END_HOLD, limit))))
+        target = min(finish + _END_HOLD, limit)
+        low = _hold_low(begin, finish, floor)
+        stop = min((t for t in stops if math.isfinite(t) and t > low), default=None)
+        if stop is not None and stop < target:
+            # The frame before the stop: frames before `end` are kept, and the one at the stop is the next shot's.
+            end = max(math.floor(stop * FPS + 1e-6) / FPS, on_grid(low) if on_grid(low) < stop else low)
+        else:
+            end = on_grid(target)
+        held[-1] = (begin, max(begin, end))
     return held
+
+
+def _hold_low(begin: float, finish: float, floor: Optional[float]) -> float:
+    """Where the held ending's stops may start: after the last kept word, and never earlier than the last segment's
+    own tail (without a word, its end). A stop earlier than that is part of the clip, not after it."""
+    low = finish if floor is None or not math.isfinite(floor) else floor
+    return max(begin, low, finish - _HOLD_TAIL_ROOM)
+
+
+def _cut_after(source: str, start: float, end: float) -> Optional[float]:
+    """The time of the first frame of a new shot in (start, end], frame by frame, or None.
+
+    ``signals.cuts`` is a 4 fps scan, too coarse for a hold of a few frames. A hard cut is a frame that differs from
+    the one before it by far more than the frames around it do."""
+    if not (math.isfinite(start) and math.isfinite(end)) or end - start < 1.0 / FPS:
+        return None
+    seek = max(0.0, start - 3.0 / FPS)
+    try:
+        raw = read_ffmpeg([*_seek_args(seek), "-i", source, "-map", "0:v:0", "-an", "-t", f"{end - seek + 2.0 / FPS:.3f}",
+                           "-vf", f"{_SQUARE_PIXELS},fps={FPS}:start_time=0,"
+                                  f"scale={_CUT_WIDTH}:{_CUT_HEIGHT}:flags=fast_bilinear,format=gray",
+                           "-f", "rawvideo", "-"])
+    except MediaError as exc:
+        log.warning("render: could not look for a cut under the held ending: %s", exc)
+        return None
+    pixels = np.frombuffer(raw, dtype=np.uint8)
+    count = pixels.size // (_CUT_WIDTH * _CUT_HEIGHT)
+    if count < 2:
+        return None
+    frames = pixels[:count * _CUT_WIDTH * _CUT_HEIGHT].reshape(count, _CUT_HEIGHT, _CUT_WIDTH).astype(np.int16)
+    diffs = np.abs(frames[1:] - frames[:-1]).mean(axis=(1, 2))
+    calm = float(np.median(diffs)) if diffs.size else 0.0
+    for index, diff in enumerate(diffs):
+        when = seek + (index + 1) / FPS          # the frame after the jump
+        if when <= start + 1e-6:
+            continue
+        if when > end + 1e-6:
+            break
+        if diff >= _HOLD_CUT_DIFF and diff >= _HOLD_CUT_RATIO * max(calm, 1.0):
+            return when
+    return None
+
+
+def hold_stops(source: str, segments: Sequence[Segment], words: Sequence[Word],
+               floor: Optional[float]) -> list[float]:
+    """Where the held ending must stop: the next word after the clip's last kept word (``floor``), and the first hard
+    cut in the picture between that word and the end of the hold, a frame early (a frame of the next shot is still a
+    flash of it)."""
+    if not segments:
+        return []
+    begin, finish = segments[-1]
+    low = _hold_low(begin, finish, floor)
+    stops = [min((w.start for w in words if math.isfinite(w.start) and w.start > low + 1e-3), default=math.inf)]
+    cut = _cut_after(source, low, finish + _END_HOLD)
+    if cut is not None:
+        stops.append(cut - 1.0 / FPS)
+    return sorted(t for t in stops if math.isfinite(t) and t > low)
+
+
+def _last_kept_word_end(segments: Sequence[Segment], edit: Optional[EditPlan], words: Sequence[Word]) -> Optional[float]:
+    """The end of the clip's last spoken word, in source time (the held ending never cuts into it)."""
+    if not segments:
+        return None
+    pool = (edit.words or edit.opening_words) if edit else words
+    begin, finish = segments[-1]
+    ends = [w.end for w in pool if math.isfinite(w.end) and w.start < finish and w.end > begin]
+    return min(max(ends), finish) if ends else None
 
 
 def speaker_pieces(source: str, info: MediaInfo, signals: Signals, moment: Moment, segments: Sequence[Segment],
                    edit: Optional[EditPlan], speed: float) -> list[tuple[float, float, float]]:
     """(clip time, x, y) of the person talking. It changes only where the framing changes anyway:
-    at a beat of the edit or a cut in the footage, so a switch to the other speaker reads as an edit."""
+    at a beat of the edit or a cut in the footage, so a switch to the other speaker reads as an edit. x and y are NaN
+    for a shot where nobody was found: plan_clip shows that stretch whole instead of moving in on a place.
+
+    Within one shot the speaker is followed: a stretch where no face is found, or only a one-off detection away from
+    them, keeps the framing it had (faces.choose_speaker). A cut in the footage starts a new shot, where they may stand
+    anywhere, so it starts afresh. An edit's own join does not: the camera did not move."""
     safe_speed = speed if math.isfinite(speed) and speed > 0 else 1.0
     duration = total_duration(segments) / safe_speed
     points = set(rhythm_points(edit)) if edit else {0.0}
+    shots: set[float] = set()
     for cut in signals.cuts:
         if math.isfinite(cut) and moment.start < cut < moment.end:
             when = output_time(segments, cut)
             if when is not None:
                 points.add(when / safe_speed)
+                shots.add(when / safe_speed)
     bounds: list[float] = []
     for point in sorted(p for p in points if 0 <= p < duration):
         if not bounds or point - bounds[-1] >= _FOCUS_MIN_PIECE_SEC:
             bounds.append(point)
     bounds = bounds or [0.0]
     pieces: list[tuple[float, float, float]] = []
+    follow: Optional[tuple[float, float]] = None
+    previous = -1.0
     for index, start in enumerate(bounds):
         end = bounds[index + 1] if index + 1 < len(bounds) else duration
-        found = speaker_position(source, source_time(segments, start * safe_speed), source_time(segments, end * safe_speed), info)
+        if any(previous < shot <= start + _HALF_FRAME for shot in shots):
+            follow = None
+        previous = start + _HALF_FRAME
+        new_shot = follow is None and index > 0
+        found = speaker_position(source, source_time(segments, start * safe_speed),
+                                 source_time(segments, end * safe_speed), info, follow)
         if found is None:
+            # Nobody found in a new shot: the framing of the shot before belongs to other footage (a close-up after a
+            # wide shot), so this one is shown whole until a face turns up.
+            if new_shot and pieces and math.isfinite(pieces[-1][1]):
+                pieces.append((start, math.nan, math.nan))
             continue
+        follow = (found[0], found[1])
         if pieces and abs(found[0] - pieces[-1][1]) < _FOCUS_STEADY and abs(found[1] - pieces[-1][2]) < _FOCUS_STEADY:
             continue
         pieces.append((start, found[0], found[1]))
-    if pieces:
+    if pieces and any(0.0 < shot <= pieces[0][0] + _HALF_FRAME for shot in shots):
+        # The first face was found after a cut: the shot before it is other footage, with nobody found in it.
+        pieces.insert(0, (0.0, math.nan, math.nan))
+    elif pieces:
         pieces[0] = (0.0, pieces[0][1], pieces[0][2])
     return pieces
 
@@ -460,17 +628,23 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
               has_graphics: bool, exact_cuts: Optional[dict[float, float]] = None,
               faces: Optional[dict[float, float]] = None, edit: Optional[EditPlan] = None,
               focus: Sequence[tuple[float, float, float]] = (), crop_bottom: float = 0.0,
-              end_fade: float = _END_FADE, hold_end: Optional[bool] = None) -> ClipPlan:
+              end_fade: float = _END_FADE, hold_end: Optional[bool] = None, hold_at: Sequence[float] = (),
+              hold_floor: Optional[float] = None) -> ClipPlan:
     segments = edit.segments if edit else keep_segments(moment.start, moment.end, words, settings.clip_silence_gap_sec)
     if hold_end if hold_end is not None else (not settings.clip_loop_ending):
-        segments = with_end_hold(segments, info.duration)
+        segments = with_end_hold(segments, info.duration, hold_at, hold_floor)
     raw_speed = edit.speed if edit else 1.0
     speed = raw_speed if math.isfinite(raw_speed) and raw_speed > 0 else 1.0
     safe_crop_bottom = min(0.9, max(0.0, crop_bottom)) if math.isfinite(crop_bottom) else 0.0
-    picture_height = _picture_height(info, safe_crop_bottom)
+    canvas = canvases.current()
+    picture_width, picture_height = _picture_size(info, safe_crop_bottom)
+    # Between side bands the picture has no spare width to move in on anyone, and nothing was cut from its bottom.
+    pillarbox = bool(picture_height) and picture_width < canvas.width
+    if pillarbox:
+        safe_crop_bottom = 0.0
     side_crop = _needs_side_crop(info) and not picture_height
-    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else WIDTH
-    crop_width = max(2, int(info.height * _TARGET_RATIO) // 2 * 2) if side_crop else even_w
+    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else canvas.width
+    crop_width = max(2, int(info.height * canvas.ratio) // 2 * 2) if side_crop else even_w
     use_blur = (side_crop and moment.kind == "visual" and not faces
                 and signals.centre_spread(moment.start, moment.end) > _WIDE_SPREAD)
     pieces = (_crop_pieces(moment, segments, signals, info, crop_width, exact_cuts, faces, speed)
@@ -481,9 +655,18 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         shake = _edit_shake(edit)
     else:
         zoom, shake = _zoom_expression(_zoom_windows(moment, segments, signals)), "0"
-    focus = focus if picture_height else ()
-    if focus:
-        zoom = f"{_FOCUS_ZOOM:g}+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
+    # A landscape canvas showing the whole of a source its own shape keeps the edit's own zooms, and they lean
+    # toward whoever is talking: the same speaker focus a framed picture gets, without its standing 1.35x.
+    whole_frame = (canvas.landscape and not picture_height and not side_crop and not _needs_top_crop(info))
+    focus = focus if ((picture_height and not pillarbox) or whole_frame) else ()
+    known = [(t, 1 if math.isfinite(x) and math.isfinite(y) else 0) for t, x, y in focus]
+    if focus and not any(on for _t, on in known):
+        focus = ()
+    if focus and picture_height:
+        # A shot where nobody was found (NaN) gets no standing move-in: centred on a place, it cut off a head.
+        standing = (f"{_FOCUS_ZOOM:g}" if all(on for _t, on in known)
+                    else f"(1+{_FOCUS_ZOOM - 1:g}*({_piecewise(known)}))")
+        zoom = f"{standing}+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
     elif picture_height:
         zoom = f"1+(({zoom})-1)*{_FRAMED_ZOOM_SHARE:g}"
     return ClipPlan(
@@ -503,38 +686,78 @@ def plan_clip(moment: Moment, words: Sequence[Word], signals: Signals, info: Med
         memes=_meme_shots(edit) if edit and info.has_audio else (),
         picture_height=picture_height,
         picture_crop_bottom=safe_crop_bottom if picture_height else 0.0,
-        focus_x_expr=_piecewise([(t, round(x, 3)) for t, x, _y in focus]) if focus else "",
-        focus_y_expr=_piecewise([(t, round(y, 3)) for t, _x, y in focus]) if focus else "",
+        focus_x_expr=_piecewise([(t, round(x, 3) if math.isfinite(x) else 0.5) for t, x, _y in focus]) if focus else "",
+        focus_y_expr=_piecewise([(t, round(y, 3) if math.isfinite(y) else 0.5) for t, _x, y in focus]) if focus else "",
         end_fade=end_fade,
+        width=canvas.width,
+        height=canvas.height,
+        picture_width=picture_width if pillarbox else 0,
     )
 
 
 def _framing(plan: ClipPlan, info: MediaInfo) -> str:
     """Filters taking [cut] to a full canvas [canvas], or to [backdrop] and [picture] when framed."""
+    width, height = plan.width, plan.height
     if plan.picture_height:
         blur = f",boxblur={settings.clip_backdrop_blur}:1" if settings.clip_backdrop_blur > 0 else ""
         return (f"[cut]split=2[backsrc][picsrc];"
                 # The backdrop leaves out the bottom of the frame, where a source's own captions sit: blown
                 # up behind the picture they would show every word a second time, huge and blurred.
                 f"[backsrc]crop=iw:ih*{_BACKDROP_KEEP:g}:0:ih*{_BACKDROP_TOP:g},"
-                f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=fast_bilinear,"
-                f"crop={WIDTH}:{HEIGHT},{_BACKDROP_LOOK}{blur},setsar=1[backdrop];"
+                f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=fast_bilinear,"
+                f"crop={width}:{height},{_BACKDROP_LOOK}{blur},setsar=1[backdrop];"
                 + (f"[picsrc]crop=iw:trunc(ih*{1 - plan.picture_crop_bottom:g}/2)*2:0:0," if plan.picture_crop_bottom
                    else "[picsrc]")
-                + f"scale={WIDTH}:{plan.picture_height}:flags=lanczos,setsar=1[picture]")
+                + f"scale={plan.picture_width or width}:{plan.picture_height}:flags=lanczos,setsar=1[picture]")
     if plan.use_blur_fill:
         return (f"[cut]split=2[bgsrc][fgsrc];"
-                f"[bgsrc]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
-                f"crop={WIDTH}:{HEIGHT},boxblur=25:2[bg];"
-                f"[fgsrc]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
+                f"[bgsrc]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},boxblur=25:2[bg];"
+                f"[fgsrc]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
                 f"[bg][fg]overlay=(W-w)/2:(H-h)/2[canvas]")
-    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else WIDTH
-    even_h = max(2, int(info.height) // 2 * 2) if info.height > 0 else HEIGHT
+    even_w = max(2, int(info.width) // 2 * 2) if info.width > 0 else width
+    even_h = max(2, int(info.height) // 2 * 2) if info.height > 0 else height
     if plan.crop_width < even_w:
         return (f"[cut]crop={plan.crop_width}:{even_h}:x='{plan.crop_x_expr}':y=0,"
-                f"scale={WIDTH}:{HEIGHT}:flags=lanczos,setsar=1[canvas]")
-    return (f"[cut]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={WIDTH}:{HEIGHT},setsar=1[canvas]")
+                f"scale={width}:{height}:flags=lanczos,setsar=1[canvas]")
+    if _deep_top_crop(info, width, height):
+        # A tall source on a square or wide canvas keeps its upper part, where a face sits in vertical footage;
+        # a centred cut through a phone video lands on the speaker's chin.
+        return (f"[cut]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={width}:{height}:(iw-ow)/2:(ih-oh)*{_TALL_ANCHOR:g},setsar=1[canvas]")
+    return (f"[cut]scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={width}:{height},setsar=1[canvas]")
+
+
+# A fill crop that throws away more than this share of a tall source's height keeps its upper part instead of the
+# middle, cut this far down the spare height.
+_DEEP_CROP_SHARE = 0.25
+_TALL_ANCHOR = 0.3
+
+
+def _deep_top_crop(info: MediaInfo, width: int, height: int) -> bool:
+    if info.width <= 0 or info.height <= 0:
+        return False
+    scaled_height = width * info.height / info.width
+    return scaled_height > height and (scaled_height - height) / scaled_height > _DEEP_CROP_SHARE
+
+
+def _text_layout(plan: ClipPlan) -> Layout:
+    """Where the ASS text goes on this plan's canvas: in the bands of a picture framed across it, else over it all."""
+    canvas = _plan_canvas(plan)
+    letterbox = bool(plan.picture_height) and (plan.picture_width or plan.width) >= plan.width
+    if not letterbox:
+        return canvas.text_layout()
+    top = (plan.height - plan.picture_height) // 2
+    return canvas.text_layout(top, top + plan.picture_height, framed=True)
+
+
+def _plan_canvas(plan: ClipPlan) -> canvases.Canvas:
+    """The canvas a plan was made for (its own size decides, not whatever the settings say now)."""
+    for candidate in canvases.CANVASES.values():
+        if (candidate.width, candidate.height) == (plan.width, plan.height):
+            return candidate
+    return canvases.current()
 
 
 def _crop_offset(focus_expr: str, size: int, zoom: str, room: str, anchor: str) -> str:
@@ -584,46 +807,64 @@ def build_filtergraph(plan: ClipPlan, info: MediaInfo, seek: float) -> str:
     # crop only clamps against the first frame's size, which is wrong as the zoom changes,
     # so the position must stay inside this frame's real margins. A shake past them
     # reads outside the image, and ffmpeg crashes.
-    height = max(2, plan.picture_height // 2 * 2) if plan.picture_height else HEIGHT
-    room_x = f"(2*trunc({WIDTH // 2}*({zoom}))-{WIDTH})"
+    canvas = _plan_canvas(plan)
+    pic_w = (plan.picture_width or plan.width) if plan.picture_height else plan.width
+    height = max(2, plan.picture_height // 2 * 2) if plan.picture_height else plan.height
+    room_x = f"(2*trunc({pic_w // 2}*({zoom}))-{pic_w})"
     room_y = f"(2*trunc({height // 2}*({zoom}))-{height})"
     chain = (f"{'[picture]' if plan.picture_height else '[canvas]'}"
-             f"scale=w='2*trunc({WIDTH // 2}*({zoom}))':h='2*trunc({height // 2}*({zoom}))':eval=frame,"
-             f"crop={WIDTH}:{height}:x='clip({_crop_offset(plan.focus_x_expr, WIDTH, zoom, room_x, '0.5')}+({shake}),0,{room_x})':"
+             f"scale=w='2*trunc({pic_w // 2}*({zoom}))':h='2*trunc({height // 2}*({zoom}))':eval=frame,"
+             f"crop={pic_w}:{height}:x='clip({_crop_offset(plan.focus_x_expr, pic_w, zoom, room_x, '0.5')}+({shake}),0,{room_x})':"
              f"y='clip({_crop_offset(plan.focus_y_expr, height, zoom, room_y, f'{plan.anchor_y:g}')}+({shake}),0,{room_y})',setsar=1")
     # Cutaways replace the picture only, so a framed clip keeps its shape through them.
     # They go under the graphics, so captions stay on top.
     first_input = 3 if plan.has_sfx else 2
-    top = (HEIGHT - height) // 2
+    top = (plan.height - height) // 2
+    left = (plan.width - pic_w) // 2
+    letterbox = bool(plan.picture_height) and pic_w >= plan.width
     for index, (start, seconds, _path, _offset) in enumerate(plan.broll):
-        parts.append(f"[{first_input + index}:v]scale={WIDTH}:{height}:force_original_aspect_ratio=increase,"
-                     f"crop={WIDTH}:{height},setsar=1,fps={FPS},setpts=PTS-STARTPTS+{start:.3f}/TB[broll{index}]")
+        parts.append(f"[{first_input + index}:v]scale={pic_w}:{height}:force_original_aspect_ratio=increase,"
+                     f"crop={pic_w}:{height},setsar=1,fps={FPS},setpts=PTS-STARTPTS+{start:.3f}/TB[broll{index}]")
         parts.append(chain + f"[under{index}]")
         parts.append(f"[under{index}][broll{index}]overlay=eof_action=pass:repeatlast=0:"
                      f"enable='between(t,{start - _HALF_FRAME:.3f},{start + seconds - _HALF_FRAME:.3f})'[over{index}]")
         chain = f"[over{index}]null"
     if plan.picture_height:
         parts.append(chain + "[framed]")
-        chain = f"[backdrop][framed]overlay=x=0:y={top}"
+        chain = f"[backdrop][framed]overlay=x={left}:y={top}"
     # Memes pop in from the right on the canvas, under captions. In the framed layout they sit in the
     # band above the picture, so they never cover the speaker's face; on a full canvas, under the brand.
     meme_base = first_input + len(plan.broll)
-    meme_y = f"'max(120,{top - _MEME_BAND_GAP}-h)'" if plan.picture_height else str(_MEME_FILL_Y)
+    meme_y = canvas.meme_y(top, letterbox, _MEME_BAND_GAP)
     for index, (start, seconds, _path, _sound) in enumerate(plan.memes):
-        parts.append(f"[{meme_base + index}:v]scale={_MEME_WIDTH}:-2:flags=lanczos,setsar=1,fps={FPS},"
+        parts.append(f"[{meme_base + index}:v]scale={canvas.meme_width}:-2:flags=lanczos,setsar=1,fps={FPS},"
                      f"setpts=PTS-STARTPTS+{start:.3f}/TB[meme{index}]")
         parts.append(chain + f"[munder{index}]")
-        parts.append(f"[munder{index}][meme{index}]overlay=x='W-w-40+max(0,(1-(t-{start:.3f})/0.14))*140':y={meme_y}:"
+        # A logo in the top-right corner owns that slot, so memes slide in on the left instead.
+        meme_x = (f"40-max(0,(1-(t-{start:.3f})/0.14))*140" if plan.logo and plan.logo_position == "top-right"
+                  else f"W-w-40+max(0,(1-(t-{start:.3f})/0.14))*140")
+        parts.append(f"[munder{index}][meme{index}]overlay=x='{meme_x}':y={meme_y}:"
                      f"eof_action=pass:enable='between(t,{start - _HALF_FRAME:.3f},{start + seconds - _HALF_FRAME:.3f})'"
                      f"[mover{index}]")
         chain = f"[mover{index}]null"
     if plan.logo:
         logo_input = meme_base + len(plan.memes) + (1 if plan.music else 0)
-        brand_y = max(160, top - 48) if plan.picture_height else 175
-        parts.append(f"[{logo_input}:v]scale={_LOGO_BOX[0]}:{_LOGO_BOX[1]}:force_original_aspect_ratio=decrease:"
+        brand_y = canvas.brand_y(top, letterbox)
+        scale = plan.logo_scale if math.isfinite(plan.logo_scale) and plan.logo_scale > 0 else 0.0
+        # A scaled logo is a share of the canvas's short side: 1080 px on every canvas.
+        box_w = max(2, int(round(canvas.short_side * scale)) // 2 * 2) if scale else _LOGO_BOX[0]
+        box_h = max(2, int(round(box_w * 0.5)) // 2 * 2) if scale else _LOGO_BOX[1]
+        parts.append(f"[{logo_input}:v]scale={box_w}:{box_h}:force_original_aspect_ratio=decrease:"
                      f"flags=lanczos,format=rgba,setsar=1[logo]")
         parts.append(chain + "[unlogo]")
-        chain = f"[unlogo][logo]overlay=x=(W-w)/2:y={brand_y}-h/2:shortest=0:eof_action=repeat"
+        position = plan.logo_position if plan.logo_position in LOGO_POSITIONS else "center"
+        bottom = canvas.logo_bottom_y(top + height if letterbox else None, _LOGO_PICTURE_INSET)
+        margin_x, right_bottom_x = canvas.logo_margin_x, canvas.logo_right_bottom_margin_x
+        x = {"top-left": str(margin_x), "bottom-left": str(margin_x),
+             "top-right": f"W-w-{margin_x}", "bottom-right": f"W-w-{right_bottom_x}"}.get(position, "(W-w)/2")
+        y = {"top-left": str(canvas.logo_top_y), "top-right": str(canvas.logo_top_y),
+             "bottom-left": f"{bottom}-h", "bottom-right": f"{bottom}-h"}.get(position, f"{brand_y}-h/2")
+        chain = f"[unlogo][logo]overlay=x={x}:y={y}:shortest=0:eof_action=repeat"
     if plan.has_graphics:
         chain += f",ass={_filter_path_arg(plan.ass_path)}:fontsdir={_filter_path_arg(plan.fonts_dir)}"
     parts.append(chain + "[graphics]")
@@ -853,7 +1094,8 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
                   words: Sequence[Word], out_path: str, edit: Optional[EditPlan] = None, creator: str = "",
                   music: Optional[str] = None, captions: bool = True, source_captioned: bool = False,
                   brand: Optional[str] = None, sting: Optional[str] = None, language: str = "",
-                  watermark: str = "", logo: str = "") -> ClipPlan:
+                  watermark: str = "", logo: str = "", logo_position: str = "center", logo_scale: float = 0.0,
+                  summary: bool = True, skip_dark_opening: bool = True) -> ClipPlan:
     """Write the finished clip to ``out_path`` and return its plan.
 
     ``source_captioned`` means the footage burns in its own captions. In the framed layout their band is cut
@@ -870,7 +1112,8 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     # Only speech clips close up their pauses; captions apply to either kind.
     cut_on = words if moment.kind == "speech" else []
     segments = list(edit.segments) if edit else keep_segments(moment.start, moment.end, cut_on, settings.clip_silence_gap_sec)
-    if segments and segments[0][1] - segments[0][0] >= 4.0:
+    # A re-render starts from a cut this already trimmed, so it never shaves the opening twice.
+    if skip_dark_opening and segments and segments[0][1] - segments[0][0] >= 4.0:
         seg0_start, seg0_end = segments[0]
         word_source = (edit.words or edit.opening_words or words) if edit else words
         first_w = next((w for w in word_source if w.end > seg0_start and w.start < seg0_end), None)
@@ -900,9 +1143,12 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
         beats = []
     sound = load_sting(sting) if sting and info.has_audio and settings.clip_sfx else None
     loop_clean = bool(settings.clip_loop_ending) and sound is None
+    cut = tuple(segments)
+    hold_floor = _last_kept_word_end(cut, edit, words)
+    stops = [] if loop_clean else hold_stops(os.path.abspath(source), cut, words, hold_floor)
     if not loop_clean:
-        segments = with_end_hold(segments, info.duration)
-    crop_bottom = _CAPTION_BAND if source_captioned and _picture_height(info) else 0.0
+        segments = with_end_hold(segments, info.duration, stops, hold_floor)
+    crop_bottom = _CAPTION_BAND if source_captioned and _letterboxed(info) else 0.0
     if not captions or (source_captioned and not crop_bottom):
         clip_words = []
     brand = settings.brand_name if brand is None else brand
@@ -924,16 +1170,21 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
             if centre is not None:
                 faces[first] = centre
     focus: list[tuple[float, float, float]] = []
-    if _picture_height(info) and moment.kind == "speech":
+    # Framed across the canvas, or the whole frame of a source shaped like a landscape canvas: plan_clip decides
+    # how far the picture moves in, this finds who to move toward.
+    canvas = canvases.current()
+    whole_frame = (canvas.landscape and edit is not None and not _picture_height(info)
+                   and not _needs_side_crop(info) and not _needs_top_crop(info))
+    if (_letterboxed(info) or whole_frame) and moment.kind == "speech":
         focus = speaker_pieces(os.path.abspath(source), info, signals, moment, segments, edit,
                                edit.speed if edit else 1.0)
         # Face heights were measured on the whole frame; the picture may have lost its bottom band.
-        focus = [(t, x, min(1.0, y / (1 - crop_bottom))) for t, x, y in focus]
+        focus = [(t, x, min(1.0, y / (1 - crop_bottom)) if math.isfinite(y) else y) for t, x, y in focus]
     speed_est = edit.speed if edit and math.isfinite(edit.speed) and edit.speed > 0 else 1.0
     est_dur = total_duration(segments) / speed_est
     summary_cues = (
         _clean_vlog_summary_cues(moment, est_dur, moment.hook, language=language)
-        if (not captions and not clip_words and not (source_captioned and not crop_bottom))
+        if (summary and not captions and not clip_words and not (source_captioned and not crop_bottom))
         else []
     )
     has_text = bool(font and os.path.isfile(font)) and bool(
@@ -941,17 +1192,21 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     )
     plan = plan_clip(moment, cut_on, signals, info, has_graphics=has_text, exact_cuts=exact_cuts, faces=faces,
                      edit=edit, focus=focus, crop_bottom=crop_bottom,
-                     end_fade=0.02 if loop_clean else _END_FADE, hold_end=not loop_clean)
+                     end_fade=0.02 if loop_clean else _END_FADE, hold_end=not loop_clean, hold_at=stops,
+                     hold_floor=hold_floor)
     if music and info.has_audio:
         plan.music = os.path.abspath(music)
+    plan.edit_segments, plan.moment_start, plan.moment_end = cut, moment.start, moment.end
     plan.logo = logo
+    plan.logo_position = logo_position if logo_position in LOGO_POSITIONS else "center"
+    plan.logo_scale = min(0.25, max(0.06, logo_scale)) if math.isfinite(logo_scale) and logo_scale > 0 else 0.0
     sting_at = plan.duration
     if sound is not None:
         # Hold the last frame under the sound, so it lands after the punchline and never over a word.
         plan.tail = round(len(sound) / RATE + _STING_PAD_SEC, 3)
         plan.duration += plan.tail
         plan.has_sfx = True
-    if not captions and not clip_words and not (source_captioned and not crop_bottom):
+    if summary and not captions and not clip_words and not (source_captioned and not crop_bottom):
         summary_cues = _clean_vlog_summary_cues(moment, plan.duration, moment.hook, language=language)
 
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
@@ -968,8 +1223,9 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
                     handle.write(build_ass(
                         clip_words, moment.hook, plan.duration, font_family(font), font, beats,
                         creator=creator, brand=brand,
-                        layout=framed_layout(plan.picture_height) if plan.picture_height else Layout(),
+                        layout=_text_layout(plan),
                         summary_cues=summary_cues, watermark=watermark, logo=bool(logo),
+                        caption_style=settings.clip_caption_style,
                     ))
             if plan.has_sfx:
                 cues = sound_cues(edit, effects=settings.clip_sfx) if edit else []
@@ -982,7 +1238,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
             # The bar needs an end: an endless source keeps ffmpeg running forever if
             # the moment turns out to have no frames.
             args = [*_seek_args(seek), "-i", os.path.abspath(source),
-                    "-f", "lavfi", "-i", f"color=c=0xFFE500:s={WIDTH}x10:r={FPS}:d={plan.duration + 1:.3f}",
+                    "-f", "lavfi", "-i", f"color=c=0xFFE500:s={plan.width}x10:r={FPS}:d={plan.duration + 1:.3f}",
                     *(["-i", "sfx.wav"] if plan.has_sfx else []),
                     *[item for start, seconds, path, offset in plan.broll
                       for item in ("-ss", f"{offset:.3f}", "-t", f"{seconds + 0.2:.3f}", "-i", os.path.abspath(path))],

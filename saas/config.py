@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
+from typing import Any, Optional
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,11 @@ class SaasSettings(BaseSettings):
     env: str = "dev"  # dev | prod. prod turns on Secure cookies, HSTS and strict checks.
     brand_name: str = "doomscroller"  # the owner's name and spelling (lowercase)
     public_url: str = "http://127.0.0.1:8700"
+    # The marketing site's origin when it is not this app's: the app runs on its own origin and the site, with its
+    # analytics, on another (docs/saas/go-live.md). Set, the site's own pages name it as their canonical URL, the
+    # site header and footer link there, and robots.txt / sitemap.xml stop advertising this origin. Empty (local
+    # development, tests, the static export): this app is also the marketing site, as before.
+    site_url: str = ""
     host: str = "127.0.0.1"
     port: int = 8700
     database_url: str = "sqlite:///saas.db"
@@ -64,6 +70,14 @@ class SaasSettings(BaseSettings):
     login_max_per_account_15m: int = 10  # failed logins per account before throttling
     login_max_per_ip_15m: int = 30  # login attempts per IP
     signup_max_per_ip_hour: int = 5
+    # Google is the only way in: no passwords, magic links, verification or reset mail, and no mail at all.
+    # Unset (or "auto") = on when Google is configured and SMTP isn't. Resolved live by saas.auth.policy.
+    auth_google_only: Optional[bool] = None
+
+    @field_validator("auth_google_only", mode="before")
+    @classmethod
+    def _auto_is_unset(cls, v: Any) -> Any:
+        return None if isinstance(v, str) and v.strip().lower() in ("", "auto") else v
 
     # ---- billing (core agent) ------------------------------------------------------------------
     default_currency: str = "USD"
@@ -110,6 +124,40 @@ class SaasSettings(BaseSettings):
     job_timeout_minutes: int = 120
     worker_poll_s: float = 2.0
     signed_url_ttl_s: int = 3600
+    backup_dir: str = ""  # SQLite backups; default: a "backups" folder next to the database file
+    backup_keep: int = 14  # newest N backups kept
+    backup_every_hours: int = 24  # saas_serve runs one when the newest is older than this
+    # A job costs max(ceil(source minutes), N x ceil(finished minutes)): a finished minute costs us ~16x a source
+    # minute, so many long clips from a short source pay for what they use (memo section 4.3). 0 disables it.
+    finished_minute_multiplier: int = 3
+    # There is no cap on Shorts per job: the video's length and its strong moments decide. This is only the guard
+    # against abuse, and it scales with length: at most one Short per this many seconds of source (a 10-minute
+    # video can give at most 20). Shorts never overlap and run at least 15 s, so a real video rarely gets near it.
+    seconds_per_short_guard: int = 30
+    # A job stops starting new Shorts this many minutes before job_timeout_minutes, and keeps the ones it made.
+    job_clip_margin_minutes: int = 10
+    # A job the AI cannot serve (every model at its rate limit) goes back to the queue, its credits still held, and
+    # runs again after the provider's retry-after, backing off from 2 minutes up to job_ai_retry_max_minutes between
+    # tries. Waiting past job_ai_wait_max_hours since the first time, it fails as ai_busy_timeout and is refunded.
+    job_ai_retry_max_minutes: int = 60
+    job_ai_wait_max_hours: float = 6.0
+    rerender_free_per_clip: int = 5  # editor re-renders included per clip
+    rerender_credit_cost: int = 1  # credits per re-render after the free ones
+
+    # ---- chunked uploads (uploads team) ---------------------------------------------------------
+    # max_upload_mb above caps a single-request upload (POST /api/uploads): behind Cloudflare's free plan that is 95,
+    # because the edge refuses request bodies over 100 MB. Bigger files go up in parts (saas/jobs/chunked.py), each
+    # one request under that limit, so the real cap is this one (and each plan's features.max_upload_mb under it).
+    max_upload_gb: float = 5.0
+    upload_part_mb: int = 50  # largest part a client may send; API clients may choose smaller (>= 5 MB)
+    upload_quota_gb: float = 10.0  # per user: unfinished uploads (their full size) plus uploaded files not yet used up
+    upload_session_ttl_hours: int = 24  # an unfinished upload with no new part this long is deleted
+    upload_disk_reserve_gb: float = 5.0  # a new upload is refused if it would leave less than this free on the disk
+
+    @property
+    def max_file_mb(self) -> int:
+        """The largest file any upload route takes, in MB (a plan's max_upload_mb can only lower it)."""
+        return max(1, int(self.max_upload_gb * 1024))
 
     # ---- tracking & security (tracking agent) --------------------------------------------------
     turnstile_site_key: str = ""
@@ -121,6 +169,12 @@ class SaasSettings(BaseSettings):
     # What eu_strict does when the country is unknown (no GeoIP db, not behind Cloudflare): ask | notice.
     consent_unknown_country: str = "ask"
     tracking_enabled: bool = True  # false: /api/t accepts and drops everything; forms still get fp
+    # First-party visitor analytics, off by the owner's decision (GA4/Clarity cover the marketing site): the tracker
+    # script t.js and its consent banner, page events, session replays, and the admin's Live, Visitors, Pages,
+    # Funnel and Sources screens. Off: pages load /ts/fp.js instead (the device fingerprint for abuse checks, no
+    # network, no cookie), /api/t and /api/t/replay accept and drop, those admin screens 404 and leave the nav.
+    # The code stays; true (with tracking_enabled) turns it all back on. Analytics run only when both are true.
+    first_party_analytics: bool = False
     tracking_allowed_origins: str = ""  # extra beacon origins (comma-separated); public_url's always counts
     event_retention_days: int = 90  # raw tracker events
     replay_retention_days: int = 30
@@ -155,6 +209,9 @@ class SaasSettings(BaseSettings):
     cost_rates_json: str = ""
 
     # ---- mcp / public api (core agent, phase 2) ------------------------------------------------
+    # SAAS_TRUST_PROXY=edge: every request must come through the Cloudflare Pages Function proxy, which
+    # sends X-DS-Edge-Auth = this secret and a signed client IP (saas/auth/edge.py). Empty = refuse all.
+    edge_secret: str = ""
     mcp_enabled: bool = True
     api_rate_per_minute: int = 60  # per API key, shared by /api/v1 and /mcp
     api_estimate_per_hour: int = 120  # estimates spawn yt-dlp; cap them per key/user

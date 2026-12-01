@@ -23,14 +23,21 @@ from ..models.jobs import Clip, Upload
 from . import package, service, storage, uploads
 from .api_v1 import router as v1_router
 from .brand import router as brand_router
+from .chunked import router as chunked_router, v1_router as chunked_v1_router
+from .editor import router as editor_router
 
 router = APIRouter(route_class=ApiRoute)
 router.include_router(v1_router)
 router.include_router(brand_router)
+router.include_router(editor_router)
+router.include_router(chunked_router)  # files over SAAS_MAX_UPLOAD_MB, in parts (chunked.py)
+router.include_router(chunked_v1_router)
 
 
 class EstimateIn(BaseModel):
     url: str = Field(max_length=2000)
+    clips: service.ClipCount = 3  # a number of Shorts, or "auto": as many as the video holds
+    max_clip_seconds: int = Field(default=60, ge=15, le=90)
 
 
 class JobIn(BaseModel):
@@ -47,7 +54,9 @@ class ClipPatch(BaseModel):
 
 def _download_name(clip: Clip) -> str:
     base = re.sub(r"[^A-Za-z0-9 _-]+", "", clip.title or "").strip().replace(" ", "_")[:60] or "clip"
-    return f"{base}_{clip.idx + 1}.mp4"
+    # Every format of a clip shares its number, so a frame other than 9:16 says which it is ("..._1_1x1.mp4").
+    frame = f"_{clip.aspect.replace(':', 'x')}" if clip.aspect and clip.aspect != "9:16" else ""
+    return f"{base}_{clip.idx + 1}{frame}.mp4"
 
 
 async def serve_package_zip(clip: Clip, tz: Optional[str]) -> FileResponse:
@@ -64,10 +73,13 @@ async def serve_package_zip(clip: Clip, tz: Optional[str]) -> FileResponse:
 
 
 def serve_clip_file(clip: Clip, kind: str) -> FileResponse:
+    # These URLs always name the clip's newest version, and a re-render can replace it at any moment (even
+    # the first one, cached before any edit existed), so a browser must never keep a copy. Fixed versions
+    # are cacheable at /api/clips/{id}/versions/{n}/video.
     path = service.clip_file(clip, kind)
+    headers = {"Cache-Control": "private, no-store"}
     if kind == "thumbnail":
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
-    headers = {"Cache-Control": "private, max-age=3600"}
+        return FileResponse(path, media_type="image/jpeg", headers=headers)
     if kind == "download":
         return FileResponse(path, media_type="video/mp4", filename=_download_name(clip), headers=headers)
     return FileResponse(path, media_type="video/mp4", headers=headers)  # Starlette answers Range with 206
@@ -79,7 +91,7 @@ def serve_clip_file(clip: Clip, kind: str) -> FileResponse:
 def estimate(body: EstimateIn, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     compat.rate_limit(request, "estimate", settings.api_estimate_per_hour, 3600, key=f"user:{user.id}")
     try:
-        return service.estimate_url(db, user, body.url)
+        return service.estimate_url(db, user, body.url, clips=body.clips, max_clip_seconds=body.max_clip_seconds)
     except ApiError as exc:
         if exc.status == 400:
             return {"ok": False, "reason": exc.code, "message": exc.message, "title": None, "duration_s": None,

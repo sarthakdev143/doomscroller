@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..common import new_id, utcnow
@@ -19,6 +19,8 @@ JOB_STATUSES = ("queued", "fetching", "transcribing", "selecting", "rendering", 
 ACTIVE_STATUSES = ("queued", "fetching", "transcribing", "selecting", "rendering")
 RUNNING_STATUSES = ("fetching", "transcribing", "selecting", "rendering")
 FINAL_STATUSES = ("done", "failed", "canceled")
+# The stage of a queued job waiting for AI capacity (its status stays "queued"; `not_before` says when it runs again).
+AI_WAIT_STAGE = "waiting_ai"
 
 
 class Upload(Base):
@@ -28,7 +30,7 @@ class Upload(Base):
     user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id", ondelete="CASCADE"), index=True)
     original_name: Mapped[str] = mapped_column(String(200), default="")  # sanitised, display only
     path: Mapped[str] = mapped_column(String(500))  # relative to SAAS_DATA_DIR
-    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)  # chunked uploads pass 2 GB (int4 on Postgres)
     duration_s: Mapped[float] = mapped_column(Float, default=0.0)
     width: Mapped[int] = mapped_column(Integer, default=0)
     height: Mapped[int] = mapped_column(Integer, default=0)
@@ -48,7 +50,9 @@ class Job(Base):
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     stage: Mapped[str] = mapped_column(String(16), default="queued")
     progress: Mapped[float] = mapped_column(Float, default=0.0)
-    source_kind: Mapped[str] = mapped_column(String(8))  # url | upload
+    kind: Mapped[str] = mapped_column(String(12), default="clip", index=True)  # clip | rerender
+    clip_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)  # rerender target
+    source_kind: Mapped[str] = mapped_column(String(8))  # url | upload | clip
     source_url: Mapped[Optional[str]] = mapped_column(String(2000), nullable=True)
     upload_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     source_title: Mapped[str] = mapped_column(String(300), default="")
@@ -57,6 +61,7 @@ class Job(Base):
     options: Mapped[dict] = mapped_column(JSON, default=dict)
     credits_reserved: Mapped[int] = mapped_column(Integer, default=0)
     credits_charged: Mapped[int] = mapped_column(Integer, default=0)
+    charge_basis: Mapped[str] = mapped_column(String(8), default="source")  # source | finished
     funding: Mapped[str] = mapped_column(String(8), default="credits")  # credits | free
     shorts_reserved: Mapped[int] = mapped_column(Integer, default=0)
     shorts_charged: Mapped[int] = mapped_column(Integer, default=0)
@@ -77,6 +82,11 @@ class Job(Base):
     started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    # Waiting for AI capacity (stage "waiting_ai"): back in the queue, not claimed before `not_before`. `ai_wait_since`
+    # is the first such wait (the job fails as ai_busy_timeout past SAAS_JOB_AI_WAIT_MAX_HOURS); `ai_waits` counts them.
+    not_before: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    ai_wait_since: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    ai_waits: Mapped[int] = mapped_column(Integer, default=0)
 
 
 Index("ix_jobs_queue", Job.status, Job.priority, Job.created_at)
@@ -102,12 +112,48 @@ class Clip(Base):
     score: Mapped[float] = mapped_column(Float, default=0.0)
     language: Mapped[str] = mapped_column(String(8), default="")
     memes_used: Mapped[list] = mapped_column(JSON, default=list)
+    # Editing: the engine's manifest and source excerpt (relative to SAAS_DATA_DIR), the current version
+    # and the edit spec it was rendered with ({} = as first made).
+    manifest_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    source_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    spec: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # Formats and the shown score. All nullable, so a database from before them gains them in place (saas.db).
+    # The frame (app.clipper.canvas): "9:16", "1:1", "4:5" or "16:9"; None on older clips, which are all 9:16.
+    aspect: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    # The same clip in another frame is a clip of its own, pointing at the first one made; the first has none.
+    primary_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)
+    # `score` is the 0-100 customers see (app.clipper.scoring) once these are set: its one-line reason and the
+    # measured parts it was built from. None on older clips, whose `score` is the picker's own number.
+    score_reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    score_parts: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
 
 Index("ix_clips_user_created", Clip.user_id, Clip.created_at)
+
+
+class ClipVersion(Base):
+    """Every render of a clip: v1 is the original, each editor re-render adds one. The newest is the clip's file."""
+
+    __tablename__ = "clip_versions"
+    __table_args__ = (UniqueConstraint("clip_id", "version", name="uq_clip_version"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("clv_"))
+    clip_id: Mapped[str] = mapped_column(String(40), ForeignKey("clips.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    path: Mapped[str] = mapped_column(String(500))
+    thumbnail_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    duration_s: Mapped[float] = mapped_column(Float, default=0.0)
+    spec: Mapped[dict] = mapped_column(JSON, default=dict)
+    job_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    credits_charged: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
 
 
 class BrandAsset(Base):
@@ -125,5 +171,6 @@ class BrandAsset(Base):
     width: Mapped[int] = mapped_column(Integer, default=0)
     height: Mapped[int] = mapped_column(Integer, default=0)
     duration_s: Mapped[float] = mapped_column(Float, default=0.0)
+    meme_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # engine meme id: custom-<sha1[:20]>
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)

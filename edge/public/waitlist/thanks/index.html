@@ -23,17 +23,25 @@
   <meta name="twitter:description" content="Your place on the doomscroller waitlist, and your link to move up.">
   <meta name="twitter:image" content="https://doomscroller-studio.pages.dev/og.png">
 
+  
   <link rel="icon" href="/favicon.ico" sizes="48x48">
-  <link rel="icon" href="/static/icons/icon.svg?v=0b9ef38bb7" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=c93a504d34">
+  <link rel="icon" href="/static/icons/favicon-32.png?v=918360c72e" type="image/png" sizes="32x32">
+  <link rel="icon" href="/static/icons/favicon-16.png?v=b18efb07d6" type="image/png" sizes="16x16">
+  <link rel="icon" href="/static/icons/icon.svg?v=9f07110192" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=a55e24d616">
   <link rel="manifest" href="/site.webmanifest">
 
   
+  
   <link rel="preload" href="/static/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  
+  
+  
   <link rel="stylesheet" href="/static/css/tokens.css?v=05b3e06252">
   <link rel="stylesheet" href="/static/css/base.css?v=5e842148be">
-  <link rel="stylesheet" href="/static/css/components.css?v=d9c0b7e8a4">
+  <link rel="stylesheet" href="/static/css/components.css?v=1f88fd091f">
+  
   <link rel="stylesheet" href="/static/css/pages.css?v=53bfcc1c5e">
   
 
@@ -44,14 +52,14 @@
   <script type="module" src="/static/js/consent.js?v=6619266c2c"></script>
   
   <script type="module" src="/static/js/site.js?v=226f1320bb"></script>
-  <script type="module" src="/static/js/thanks.js?v=38e85123d3"></script>
+  <script type="module" src="/static/js/thanks.js?v=f3970e59e4"></script>
 </head>
 <body class="">
   <a class="skip-link" href="#main" data-track="skip-to-content">Skip to content</a>
   
 <header class="site-header" data-site-header>
   <div class="wrap site-header__inner">
-    <a class="wordmark" href="/" data-track="nav-home" aria-label="doomscroller home"><svg viewBox="0 0 18 32" aria-hidden="true" focusable="false"><rect width="18" height="32" rx="3" fill="#111"/><rect x="3" y="20" width="12" height="4" fill="#ffe500"/><rect x="0" y="0" width="7" height="1.6" fill="#ffe500"/></svg><span>doomscroller</span></a>
+    <a class="wordmark" href="/" data-track="nav-home" aria-label="doomscroller home"><svg viewBox="4 6 92 88" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.4 77.44 L54.5 61.66 L54.5 34.88 L4.44 54.1ZM62.5 58.59 L95.56 45.9 L86.6 22.56 L62.5 31.81Z"/><path fill="#e8352c" d="M56 6 L61 6 L61 94 L56 94Z"/></svg><span>doomscroller</span></a>
     <nav class="site-nav" aria-label="Main">
       <div class="site-nav__links" id="site-menu">
         <a href="/#how" data-track="nav-how">How it works</a>
@@ -111,6 +119,22 @@
             <a class="btn btn--ghost btn--sm" data-share="email" href="#" data-track="referral-share-email">Email</a>
           </div>
           <p class="small muted" data-referrals hidden></p>
+        </div>
+      </div>
+
+      <div data-thanks-state="invited" hidden>
+        <h1 class="thanks__title">You’re in.</h1>
+        <div data-invite-open hidden>
+          <p class="lede">Create your account with the Google account you joined with.</p>
+          <p><a class="btn btn--accent" href="#" data-invite-link data-track="thanks-invite-signup">Create my account</a></p>
+          <p class="small muted" data-invite-expires hidden>The link works until <span data-invite-date></span>.</p>
+        </div>
+        <div data-invite-done hidden>
+          <p class="lede">You already have an account.</p>
+          <p><a class="btn btn--accent" href="#" data-signin-link data-track="thanks-invite-signin">Sign in</a></p>
+        </div>
+        <div data-invite-expired hidden>
+          <p class="lede">Your invite link expired. Write to <a href="mailto:doomscroller.ops@proton.me" data-track="thanks-invite-expired-email">doomscroller.ops@proton.me</a> for a new one.</p>
         </div>
       </div>
 

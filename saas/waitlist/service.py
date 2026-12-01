@@ -39,6 +39,7 @@ _INVITE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 ROLES = {"creator", "agency", "editor", "marketer", "developer", "podcaster", "educator", "business", "other"}
 REFERRAL_DAILY_CAP = 25
 WAITING = ("confirmed",)
+_REFUSED = {"banned", "automation", "ip_velocity"}  # risk reasons that keep someone off the list
 
 
 def _code(n: int, alphabet: str = _ALPHABET) -> str:
@@ -158,21 +159,81 @@ def join(db: Session, request: Request, data: dict) -> Outcome:
         events.log(db, "turnstile_failed", "medium", ip=ip, fingerprint=fp, visitor_id=vid, path=request.url.path)
         return _err(400, "turnstile_failed", "Please complete the verification and try again.")
 
-    canon = disposable.canonical(email)
-    existing = db.execute(select(WaitlistEntry).where(or_(WaitlistEntry.email == email,
-                                                          WaitlistEntry.email_canonical == canon))
-                          .order_by(WaitlistEntry.seq).limit(1)).scalar_one_or_none()
+    existing = find(db, email)
     if existing is not None and existing.status != "removed":
         return _already(db, request, existing, ip=ip, fp=fp, vid=vid)
 
     verdict = risk.assess(db, request, email, fp, context="waitlist", turnstile_ok=None)
-    hard = set(verdict.reasons) & {"banned", "automation", "ip_velocity"}
+    hard = set(verdict.reasons) & _REFUSED
     if "banned" in hard:
         return _err(403, "blocked", "This sign-up can't be accepted.")
     if hard:
         return _err(429 if "ip_velocity" in hard else 403, "blocked",
                     "Too many sign-ups from this network. Try again later.")
 
+    try:
+        entry, tok = _insert(db, request, email, data, verdict, ip=ip, fp=fp, vid=vid)
+    except IntegrityError:
+        db.rollback()  # lost a race with the same email
+        existing = db.execute(select(WaitlistEntry).where(WaitlistEntry.email == email)).scalar_one_or_none()
+        if existing is None:
+            return _err(409, "conflict", "Please try again.")
+        return _already(db, request, existing, ip=ip, fp=fp, vid=vid)
+    if not emails.mail_allowed():
+        # Google-only mode sends no email, so there is no double opt-in: the entry is confirmed now, as on
+        # the live edge waitlist (CONTRACT: "no double opt-in").
+        confirm(db, request, tok, fp)
+        return Outcome(200, {"ok": True, "already": False, "confirm_required": False,
+                             "position": position(db, entry), "referral_url": referral_url(entry),
+                             "referral_code": entry.referral_code}, entry)
+    pos = position_if_confirmed(db, entry)
+    emails.confirm_email(email, tok, pos)
+    return Outcome(200, {"ok": True, "already": False, "confirm_required": True, "position": pos,
+                         "referral_url": referral_url(entry), "referral_code": entry.referral_code}, entry)
+
+
+def join_verified(db: Session, request: Request, email: str, *, ref: str | None = None,
+                  fp: str | None = None) -> WaitlistEntry | None:
+    """A Google sign-in with no account and no invite while sign-ups are invite-only: Google verified the address,
+    so it joins confirmed at once and nothing is emailed. Someone already on the list (this address or another
+    spelling of it, from the site or the app) keeps their place; a pending entry is confirmed. None when the address
+    was removed from the list or the risk check refuses it as join() would."""
+    from ..tracking import identity
+
+    email = disposable.normalise(email)
+    entry = find(db, email)
+    if entry is None:
+        verdict = risk.assess(db, request, email, fp, context="waitlist", turnstile_ok=None)
+        if (_REFUSED | {"disposable_email"}) & set(verdict.reasons):
+            return None
+        try:
+            entry, tok = _insert(db, request, email, {"ref": ref}, verdict, ip=client_ip(request), fp=fp,
+                                 vid=identity.visitor_id(request), via="google")
+        except IntegrityError:
+            db.rollback()  # lost a race with the same email: that entry is theirs
+            entry = find(db, email)
+        else:
+            confirm(db, request, tok, fp)
+    if entry is None or entry.status == "removed":
+        return None
+    if entry.status == "pending":
+        _confirm_now(db, request, entry, fp)
+    return entry
+
+
+def find(db: Session, email: str) -> WaitlistEntry | None:
+    """The entry for this address or another spelling of it (gmail dots, +tags), the earliest joined."""
+    return db.execute(select(WaitlistEntry).where(or_(WaitlistEntry.email == email,
+                                                      WaitlistEntry.email_canonical == disposable.canonical(email)))
+                      .order_by(WaitlistEntry.seq).limit(1)).scalar_one_or_none()
+
+
+def _insert(db: Session, request: Request, email: str, data: dict, verdict, *, ip: str, fp: str | None,
+            vid: str | None, via: str | None = None) -> tuple[WaitlistEntry, str]:
+    """Add a pending entry and commit. -> (entry, confirm token). IntegrityError when the email was taken meanwhile."""
+    from ..tracking import identity
+
+    canon = disposable.canonical(email)
     ref_code = str(data.get("ref") or "").strip().lower()[:16]
     referrer = None
     if ref_code and re.fullmatch(r"[a-z0-9]{6,16}", ref_code):
@@ -192,6 +253,8 @@ def join(db: Session, request: Request, data: dict) -> Outcome:
         source = {k: v for k, v in {"source": vis.first_source, "medium": vis.first_medium,
                                     "campaign": vis.first_campaign, "referrer": vis.first_referrer_host,
                                     "landing": vis.first_landing}.items() if v}
+    if via:
+        source = {**(source or {}), "via": via}
 
     now = utcnow()
     tok = secrets.token_urlsafe(32)
@@ -208,14 +271,7 @@ def join(db: Session, request: Request, data: dict) -> Outcome:
     )
     entry.rank_key = _rank_key(entry)
     db.add(entry)
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()  # lost a race with the same email
-        existing = db.execute(select(WaitlistEntry).where(WaitlistEntry.email == email)).scalar_one_or_none()
-        if existing is None:
-            return _err(409, "conflict", "Please try again.")
-        return _already(db, request, existing, ip=ip, fp=fp, vid=vid)
+    db.flush()
     touch_signal(db, "ip", ip, "waitlist", entry.id, now)
     touch_signal(db, "fp", fp, "waitlist", entry.id, now)
     touch_signal(db, "email", canon, "waitlist", entry.id, now)
@@ -229,10 +285,7 @@ def join(db: Session, request: Request, data: dict) -> Outcome:
 
             scoring.rescore(vis)
     db.commit()
-    pos = position_if_confirmed(db, entry)
-    emails.confirm_email(email, tok, pos)
-    return Outcome(200, {"ok": True, "already": False, "confirm_required": True, "position": pos,
-                         "referral_url": referral_url(entry), "referral_code": entry.referral_code}, entry)
+    return entry, tok
 
 
 def position_if_confirmed(db: Session, entry: WaitlistEntry) -> int:
@@ -252,7 +305,10 @@ def _already(db: Session, request: Request, entry: WaitlistEntry, *, ip: str, fp
     """
     now = utcnow()
     same = _same_person(entry, ip=ip, fp=fp, vid=vid)
-    if entry.status == "pending":
+    if not emails.mail_allowed():
+        if entry.status == "pending":  # joined before mail was switched off: confirm it now, as join() does
+            _confirm_now(db, request, entry, fp)
+    elif entry.status == "pending":
         recently = entry.confirm_sent_at and now - entry.confirm_sent_at < timedelta(minutes=10)
         if not recently and (entry.confirm_sends or 0) < 6:
             tok = secrets.token_urlsafe(32)
@@ -273,6 +329,15 @@ def _already(db: Session, request: Request, entry: WaitlistEntry, *, ip: str, fp
         body["referral_url"] = referral_url(entry)
         body["referral_code"] = entry.referral_code
     return Outcome(200, body, entry)
+
+
+def _confirm_now(db: Session, request: Request, entry: WaitlistEntry, fp: str | None) -> None:
+    """Confirm a pending entry without the email round trip, through confirm() (referral settlement included)."""
+    tok = secrets.token_urlsafe(32)
+    entry.confirm_token_hash = _hash(tok)
+    entry.confirm_expires_at = utcnow() + timedelta(hours=settings.waitlist_confirm_hours)
+    db.commit()
+    confirm(db, request, tok, fp)
 
 
 # ---- confirmation -----------------------------------------------------------------------------
@@ -409,12 +474,23 @@ def invite(db: Session, entry: WaitlistEntry, *, batch_id: str | None = None, se
     entry.invited_at = now
     entry.invite_expires_at = now + timedelta(days=settings.waitlist_invite_days)
     entry.invite_batch_id = batch_id or entry.invite_batch_id
+    send = send and emails.mail_allowed()  # Google-only mode: the admin copies invite_url() instead
     entry.invite_sends = int(entry.invite_sends or 0) + (1 if send else 0)
     entry.updated_at = now
     db.flush()
     if send:
         emails.invite_email(entry.email, entry.invite_code, settings.waitlist_invite_days)
     return entry
+
+
+def invite_url(entry: WaitlistEntry) -> str | None:
+    """The link to hand an invited person: the sign-up page, whose one button starts Google sign-in with
+    this invite (/auth/google/start?invite=<code>). The invite is bound to entry.email."""
+    if not entry.invite_code:
+        return None
+    from urllib.parse import quote
+
+    return f"{settings.public_url.rstrip('/')}/signup?invite={quote(entry.invite_code)}"
 
 
 def invite_batch(db: Session, count: int, *, actor_id: str | None = None, note: str | None = None,
@@ -437,7 +513,17 @@ def invite_batch(db: Session, count: int, *, actor_id: str | None = None, note: 
 
 
 def resend(db: Session, entry: WaitlistEntry) -> str:
-    """Re-send whatever this entry is waiting on. -> 'confirm' | 'invite' | 'nothing'."""
+    """Re-send whatever this entry is waiting on. -> 'confirm' | 'invite' | 'link' | 'nothing'.
+
+    Without mail (Google-only mode) nothing is sent: an expired invite is renewed and 'link' tells the caller
+    to show invite_url(entry) for the admin to copy."""
+    if not emails.mail_allowed():
+        if entry.status == "invited":
+            if entry.invite_expires_at and entry.invite_expires_at < utcnow():
+                invite(db, entry, send=False)
+            db.commit()
+            return "link"
+        return "nothing"
     if entry.status == "pending":
         tok = secrets.token_urlsafe(32)
         now = utcnow()

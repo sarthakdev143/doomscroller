@@ -562,6 +562,52 @@ def test_creator_credit_is_really_on_screen(landscape, tmp_path):
     assert np.abs(band(credited) - band(plain)).mean() > 2
 
 
+def _ass_frame(tmp_path, ass_text, font, when):
+    """A black 1080x1920 frame with ``ass_text`` drawn by libass at ``when``, as grey levels."""
+    fonts = tmp_path / "fonts"
+    fonts.mkdir(exist_ok=True)
+    shutil.copy(font, fonts)
+    (tmp_path / "graphics.ass").write_text(ass_text, encoding="utf-8")
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:r=30:d=4",
+                          "-vf", "ass=graphics.ass:fontsdir=fonts", "-ss", f"{when:.2f}", "-frames:v", "1",
+                          "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                         cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(1920, 1080).astype(int)
+
+
+@pytest.mark.parametrize("height", [608, 810, 1080])  # 16:9, 4:3 and square pictures
+@pytest.mark.parametrize("script", ["latin", "devanagari"])
+def test_framed_two_line_captions_sit_over_the_credit_without_touching_it(tmp_path, height, script):
+    """The measured reach in captions.py holds for the fonts this machine really renders with."""
+    from app.clipper import captions
+    from app.transformers.fonts import devanagari_font, resolve_font
+
+    if script == "devanagari":
+        font, text, creator = devanagari_font(), "प्रधानमंत्री ने समझाया", "प्रधानमंत्री कार्यालय"
+    else:
+        font, text, creator = resolve_font(), "EVERYBODY WANTS SOMETHING,", "Jaypee gQy"
+    if not font:
+        pytest.skip(f"no {script} font installed")
+    words = [Word(token, 0.5 + i * 0.5, 0.95 + i * 0.5, 0.99) for i, token in enumerate(text.split())]
+    assert len(captions._line_breaks(text.split())) == 2
+    layout = captions.framed_layout(height)
+    family = captions.font_family(font)
+    when = words[-1].start + 0.25  # the last word, on the second line, highlighted at full size
+    caption = _ass_frame(tmp_path, captions.build_ass(words, "", 4.0, family, font, layout=layout), font, when)
+    both = _ass_frame(tmp_path, captions.build_ass(words, "", 4.0, family, font, creator=creator, layout=layout),
+                      font, when)
+    caption_rows = np.where(caption.max(axis=1) > 12)[0]
+    credit_rows = np.where(np.abs(both - caption).max(axis=1) > 12)[0]
+    assert len(caption_rows) and len(credit_rows)
+    assert caption_rows.min() >= layout.caption_y - captions._CAPTION_REACH_UP
+    assert caption_rows.max() <= layout.caption_y + captions._CAPTION_REACH_DOWN
+    assert credit_rows.min() >= caption_rows.max() + 12, "the credit sits under the captions, clear of them"
+    assert credit_rows.max() <= 1552, "the credit stays above the title Shorts draws"
+    bottom = (1920 - height) // 2 + height
+    if height == 608:
+        assert caption_rows.min() >= bottom + 16, "on a 16:9 picture the captions sit under it, not on it"
+
+
 def _striped_source(path, seconds=25):
     """Red left edge, blue right edge: both are on screen only if the width is uncropped."""
     run_args = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x808080:s=1280x720:d={seconds}:r=30",
@@ -730,3 +776,135 @@ def test_stat_and_card_leave_the_picture_unwashed_and_a_meme_and_logo_render(tmp
     assert rows.size and rows.max() < top, "the meme sits in the band above the picture, off the speaker"
     green = (frame[..., 1] > 180) & (frame[..., 0] < 80) & (frame[..., 2] < 80)
     assert 2000 < green.sum() < 220 * 88 + 500, "the logo is small"
+
+
+def test_the_held_ending_never_shows_the_next_shot(tmp_path):
+    """A clip whose last word ends just before a hard cut (a removed span, the next scene) ends on its own picture.
+
+    The 0.45 s hold, and the frame held under an ending sting, used to run into the next shot: a showcase Short
+    closed on a frozen frame of the following scene. Navy until 6.0 s, then yellow; the last word ends at 5.92."""
+    source = tmp_path / "cut.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+         "-f", "lavfi", "-i", "color=c=navy:s=1280x720:r=30:d=6",
+         "-f", "lavfi", "-i", "color=c=yellow:s=1280x720:r=30:d=4",
+         "-f", "lavfi", "-i", "sine=frequency=300:duration=10",
+         "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)],
+        check=True, capture_output=True,
+    )
+    info = probe(str(source))
+    words = [Word(token, 1.0 + i * 0.62, 1.0 + i * 0.62 + 0.5, 0.99)
+             for i, token in enumerate("so we ate the whole store".split())]
+    words.append(Word("today.", 5.5, 5.92, 0.99))
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), Moment(1.0, 5.95, kind="speech"),
+                         words, str(out))
+    assert plan.segments[-1][1] < 6.0, "the kept picture stops before the cut"
+    raw = read_ffmpeg(["-sseof", "-0.1", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+    frame = np.frombuffer(raw, np.uint8)[:1920 * 1080 * 3].reshape(1920, 1080, 3).astype(int)
+    r, g, b = frame[900:1020, 480:600].reshape(-1, 3).mean(axis=0)
+    assert b > r and b > g, f"the last frame is the clip's own navy shot, not the next one (rgb {r:.0f},{g:.0f},{b:.0f})"
+
+
+def test_a_visual_clip_keeps_its_length_across_a_cut_inside_it(tmp_path):
+    """The held ending's cut scan only looks after the clip's own end: a shot change inside a visual clip (no words)
+    is part of it. Navy until 8.0 s, then yellow; the moment runs 2-15 s."""
+    source = tmp_path / "inside.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+         "-f", "lavfi", "-i", "color=c=navy:s=1280x720:r=30:d=8",
+         "-f", "lavfi", "-i", "color=c=yellow:s=1280x720:r=30:d=12",
+         "-f", "lavfi", "-i", "sine=frequency=300:duration=20",
+         "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)],
+        check=True, capture_output=True,
+    )
+    info = probe(str(source))
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info), Moment(2.0, 15.0, kind="visual"), [], str(out))
+    assert plan.segments[-1][1] >= 15.0, "the clip runs to its own end"
+    assert probe(str(out)).duration > 12.5
+
+
+@pytest.mark.parametrize("aspect", ["9:16", "1:1", "4:5", "16:9"])
+@pytest.mark.parametrize("size, layout", [("1280x720", "framed"), ("720x1280", "framed"), ("1280x720", "fill"),
+                                          ("720x1280", "fill")])
+def test_every_format_renders_at_its_own_size_with_every_overlay(tmp_path, monkeypatch, aspect, size, layout):
+    """Each frame (app.clipper.canvas) through the real ffmpeg: framed (letterboxed or between side bands) and fill,
+    with captions, a hook, a number graphic, a B-roll cutaway, a meme, a logo and the free tier's watermark."""
+    from PIL import Image
+
+    from app.clipper import canvas
+    from app.clipper.edit import MemeOverlay
+    from app.clipper.memes import MemeClip
+
+    monkeypatch.setattr(settings, "clip_aspect", aspect)
+    monkeypatch.setattr(settings, "clip_layout", layout)
+    source = _make(tmp_path / "source.mp4", size=size, seconds=30)
+    stock = _make(tmp_path / "stock.mp4", size="720x1280", seconds=6, audio=False)
+    meme = tmp_path / "meme.png"
+    Image.new("RGB", (240, 180), (255, 0, 255)).save(meme)
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (200, 80), (255, 255, 255, 255)).save(logo)
+    info = probe(source)
+    words = _speech_words(start=3.0, repeat=2)
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(len(words))), 0.12), speed=1.05,
+                    beats=[Beat(words[8].start, "40%", STAT, "UP"), Beat(words[16].start, "", PUNCH)],
+                    cutaways=[Cutaway(words[20].start, 1.5, "rain", StockClip("1", stock, 6.0, offset=0.2))])
+    edit.meme_overlays = [MemeOverlay(words[12].start, 1.2, MemeClip("giphy-x", str(meme), "lol", "Giphy"))]
+    out = tmp_path / "out.mp4"
+    plan = render_moment(source, info, analyse(source, info), Moment(3.0, 26.0, hook="Why this works", kind="speech"),
+                         words, str(out), edit=edit, watermark="made free", logo=str(logo))
+    target = canvas.get(aspect)
+    got = probe(str(out))
+    assert (got.width, got.height) == (target.width, target.height)
+    assert (plan.width, plan.height) == (target.width, target.height)
+    assert got.has_audio and abs(got.duration - plan.duration) < 0.5
+    if layout == "framed" and size == "720x1280" and not target.shorts:
+        assert plan.picture_width and plan.picture_width < target.width  # a phone video between side bands
+
+
+@pytest.mark.parametrize("aspect", ["9:16", "1:1", "4:5", "16:9"])
+@pytest.mark.parametrize("size", ["1280x720", "720x1280"])
+def test_every_formats_text_is_drawn_inside_its_safe_margin(tmp_path, monkeypatch, aspect, size):
+    """On a black source the only bright pixels are what the render draws: the hook's yellow box early on, the white
+    captions (and their yellow highlighted word) later. All of it must sit inside the canvas's title-safe margin, the
+    hook in the upper part and the captions in the lower part."""
+    from app.clipper import canvas
+
+    monkeypatch.setattr(settings, "clip_aspect", aspect)
+    monkeypatch.setattr(settings, "clip_layout", "framed")
+    source = tmp_path / "black.mp4"
+    subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                    "-i", f"color=c=black:s={size}:r=30:d=20", "-f", "lavfi", "-i", "sine=frequency=300:duration=20",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)],
+                   check=True, capture_output=True)
+    info = probe(str(source))
+    words = [Word(w, 1.0 + i * 0.45, 1.38 + i * 0.45, 0.99)
+             for i, w in enumerate(("why nobody tells you the real price of this, ever. " * 3).split())]
+    edit = EditPlan(words=words, segments=timeline.edit_segments(words, list(range(len(words))), 0.12), speed=1.0)
+    out = tmp_path / "out.mp4"
+    plan = render_moment(str(source), info, analyse(str(source), info),
+                         Moment(1.0, 14.0, hook="Nobody tells you this", kind="speech"), words, str(out), edit=edit)
+    target = canvas.get(aspect)
+    w, h, m = target.width, target.height, target.margin
+
+    def frame(at):
+        raw = read_ffmpeg(["-ss", f"{at:.2f}", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                           "-"])
+        return np.frombuffer(raw[:w * h * 3], np.uint8).reshape(h, w, 3).astype(int)
+
+    for at, upper in ((0.9, True), (min(plan.duration - 1.0, 6.0), False)):
+        rgb = frame(at)
+        rgb[:14] = 0  # the progress bar runs along the top edge on every canvas
+        drawn = (rgb.max(axis=2) > 150)
+        rows, cols = np.nonzero(drawn)
+        assert rows.size > 200, f"nothing drawn at {at}s"
+        assert cols.min() >= m // 2 and cols.max() <= w - 1 - m // 2, (at, cols.min(), cols.max())
+        assert rows.min() >= m // 2 and rows.max() <= h - 1 - m // 2, (at, rows.min(), rows.max())
+        if upper:  # the hook, in its yellow box, sits high on the canvas
+            yellow = (rgb[:, :, 0] > 180) & (rgb[:, :, 1] > 160) & (rgb[:, :, 2] < 100)
+            assert np.nonzero(yellow)[0].size and np.median(np.nonzero(yellow)[0]) < h * 0.45
+        else:  # the captions, in the lower part
+            assert np.median(rows) > h * 0.5

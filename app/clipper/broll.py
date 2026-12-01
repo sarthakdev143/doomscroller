@@ -28,6 +28,7 @@ import httpx
 from app.config import settings
 from app.logging_config import scrub_secrets as _scrub_secrets
 
+from . import canvas
 from . import metering
 from .media import MediaError, probe, read_ffmpeg
 
@@ -98,6 +99,7 @@ class StockSession:
     stopped: bool = False
     failed_files: int = 0
     picking_failed: bool = False
+    judge_failures: int = 0
 
 
 @dataclass(frozen=True)
@@ -135,8 +137,9 @@ def available() -> bool:
     return bool(settings.clip_broll and provider())
 
 
-def best_file(video: dict) -> Optional[dict]:
-    """The portrait MP4 nearest full HD. HLS playlists and small files are no use here."""
+def best_file(video: dict, orientation: str = "portrait") -> Optional[dict]:
+    """The MP4 of that orientation nearest full HD (its short side nearest 1080). HLS playlists and small files are no
+    use here."""
     usable = []
     files = video.get("video_files")
     for item in files if isinstance(files, list) else []:
@@ -145,10 +148,15 @@ def best_file(video: dict) -> Optional[dict]:
         width, height = item.get("width"), item.get("height")
         if isinstance(width, bool) or isinstance(height, bool) or not isinstance(width, int) or not isinstance(height, int):
             continue
-        if item.get("file_type") != "video/mp4" or width < _MIN_FILE_WIDTH or height <= width:
+        if item.get("file_type") != "video/mp4" or min(width, height) < _MIN_FILE_WIDTH:
+            continue
+        shaped = {"portrait": height > width, "landscape": width > height,
+                  "square": 0.8 <= width / max(1, height) <= 1.25}.get(orientation, height > width)
+        if not shaped:
             continue
         usable.append(item)
-    return min(usable, key=lambda f: abs((f.get("width") or 0) - _IDEAL_FILE_WIDTH), default=None)
+    return min(usable, key=lambda f: abs(min(f.get("width") or 0, f.get("height") or 0) - _IDEAL_FILE_WIDTH),
+               default=None)
 
 
 def _number(raw: object) -> float:
@@ -161,12 +169,12 @@ def _number(raw: object) -> float:
     return value if math.isfinite(value) and value >= 0 else 0.0
 
 
-def _pexels_candidates(videos: object) -> list[Candidate]:
+def _pexels_candidates(videos: object, orientation: str = "portrait") -> list[Candidate]:
     found = []
     for video in videos if isinstance(videos, list) else []:
         if not isinstance(video, dict) or not video.get("id"):
             continue
-        chosen = best_file(video)
+        chosen = best_file(video, orientation)
         if chosen is None:
             continue
         user = video.get("user") if isinstance(video.get("user"), dict) else {}
@@ -279,18 +287,20 @@ def search(query: str) -> list[Candidate]:
     if library is None:
         raise StockError("no stock video API key is set")
     query = query[:_MAX_QUERY_CHARS]
-    cache = _search_cache(library, query)
+    # Pexels is asked for the shape the cutaway has on this canvas, and each shape keeps its own cached results.
+    orientation = canvas.stock_orientation() if library == PEXELS else "portrait"
+    cache = _search_cache(library, query if orientation == "portrait" else f"{query}|{orientation}")
     cached = _read_search_cache(cache)
     if library == PEXELS:
         if cached is None:
-            body = _request(_PEXELS_URL, {"query": query, "orientation": "portrait", "size": "medium",
+            body = _request(_PEXELS_URL, {"query": query, "orientation": orientation, "size": "medium",
                                           "per_page": _RESULTS_PER_SEARCH},
                             {"Authorization": settings.pexels_api_key})
             cached = body.get("videos") if isinstance(body, dict) else None
             if not isinstance(cached, list):
                 raise StockError("Pexels sent an unreadable reply")
             _write_search_cache(cache, cached)
-        return _pexels_candidates(cached)
+        return _pexels_candidates(cached, orientation)
     if cached is None:
         body = _request(_PIXABAY_URL, {"key": settings.pixabay_api_key, "q": query, "video_type": "film",
                                        "safesearch": "true", "per_page": _RESULTS_PER_SEARCH})

@@ -115,11 +115,17 @@ export function upload(path, file, { field = "file", onProgress, signal } = {}) 
 
 let identityPromise = null;
 
-/** Ask for the password (or a 2FA code) in the page's reauth dialog, post /auth/reauth, resolve true on success. */
+/** Ask for the password (or a 2FA code) in the page's reauth dialog, post /auth/reauth, resolve true on success.
+ *  In Google-only mode the dialog has no password field: its Google button leaves for Google and comes back to
+ *  this page with a fresh session (the action is then repeated), and a 2FA code still works in place. */
 export function confirmIdentity() {
   if (identityPromise) return identityPromise;
   const dialog = document.querySelector("[data-reauth]");
   if (!dialog || typeof dialog.showModal !== "function") return Promise.resolve(false);
+  const google = dialog.querySelector("[data-google-start]");
+  if (google) {
+    google.href = `/auth/google/start?reauth=1&next=${encodeURIComponent(location.pathname + location.search)}`;
+  }
   identityPromise = new Promise((resolve) => {
     const form = dialog.querySelector("form");
     const error = dialog.querySelector("[data-form-error]");
@@ -134,10 +140,12 @@ export function confirmIdentity() {
     const onSubmit = async (e) => {
       e.preventDefault();
       error.textContent = "";
-      const password = form.elements.password.value;
-      const code = form.elements.code.value.trim();
+      const password = form.elements.password ? form.elements.password.value : "";
+      const code = form.elements.code ? form.elements.code.value.trim() : "";
       if (!password && !code) {
-        error.textContent = "Enter your password, or a code from your authenticator app.";
+        error.textContent = form.elements.password
+          ? "Enter your password, or a code from your authenticator app."
+          : "Enter the code from your authenticator app, or confirm with Google.";
         return;
       }
       try {
@@ -152,7 +160,7 @@ export function confirmIdentity() {
     dialog.addEventListener("close", onClose, { once: true });
     error.textContent = "";
     dialog.showModal();
-    form.elements.password.focus();
+    (form.elements.password || form.elements.code || google)?.focus();
   });
   return identityPromise;
 }
@@ -197,13 +205,22 @@ export function dateTime(iso) {
 export const STATUS_LABEL = {
   queued: "Queued",
   fetching: "Fetching",
-  transcribing: "Transcribing",
+  transcribing: "Listening",
   selecting: "Choosing moments",
   rendering: "Rendering",
   done: "Done",
   failed: "Failed",
   canceled: "Canceled",
 };
+
+/** A job back in the queue because the AI is at capacity: "Waiting for AI capacity — resumes about 14:20" in the
+ *  viewer's own clock. Empty for any other job. */
+export function aiWait(job) {
+  if (!job || job.stage !== "waiting_ai") return "";
+  const t = Date.parse(job.resumes_at || "");
+  const at = Number.isFinite(t) ? new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
+  return at ? `Waiting for AI capacity — resumes about ${at}` : "Waiting for AI capacity";
+}
 
 export function statusBadge(status) {
   const el = document.createElement("span");
@@ -264,6 +281,8 @@ export function browserTimeZone() {
 }
 
 export function safeNext(raw, fallback = "/app") {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return fallback;
+  // Same rule as the server's safe_next: browsers drop tabs/newlines and read "\" as "/", so "/%09/evil.com"
+  // or "/\evil.com" would leave the site.
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(raw)) return fallback;
   return raw;
 }

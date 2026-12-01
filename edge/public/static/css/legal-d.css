@@ -1,0 +1,760 @@
+/* The legal pages (templates/legal/_layout.html) in landing direction D's look: near-black stage, warm off-white
+   ink, heavy Inter for the title and section heads, Inter for the rest, and one recording red, kept for the dot
+   that marks the page you are on. Loaded after tokens/base/components (base.html's core styles, which the consent
+   banner, the skip link and the tables build on); every rule here is scoped to body.page-legal so it wins over the
+   classic look without touching it.
+
+   The rail is never a scroll box of its own: it is sized to fit beside the text at 1280x720, and on a window too
+   short for it, it stops being sticky and scrolls with the page instead. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+body.page-legal {
+  --d-bg: #07070a;
+  --d-ink: #ede6d9;
+  --d-ink-2: rgba(237, 230, 217, 0.66);
+  --d-ink-3: rgba(237, 230, 217, 0.42);
+  --d-hair: rgba(237, 230, 217, 0.1);
+  --d-hair-2: rgba(237, 230, 217, 0.16);
+  --d-red: #e8352c;
+  --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --d-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --d-text: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --d-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --d-edge: clamp(16px, 2.6vw, 40px);
+  --ld-head: 64px;
+  --ld-pad: clamp(20px, 4vw, 56px);
+  --ld-max: 1200px;
+  --d-radius: 8px;
+}
+
+:root:has(body.page-legal) {
+  background: #07070a;
+  color-scheme: dark;
+  scroll-padding-top: 0; /* every anchor in the text carries its own scroll-margin, measured from this page's header */
+}
+
+body.page-legal {
+  background: var(--d-bg);
+  color: var(--d-ink);
+  font-family: var(--d-text);
+  font-stretch: normal;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.page-legal ::selection {
+  background: rgba(232, 53, 44, 0.42);
+  color: var(--d-ink);
+}
+
+.page-legal :focus-visible {
+  outline: 1px solid var(--d-ink);
+  outline-offset: 4px;
+}
+
+.page-legal a {
+  color: inherit;
+  text-decoration-color: rgba(237, 230, 217, 0.36);
+}
+
+.page-legal a:hover {
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+}
+
+.page-legal code {
+  font-family: var(--d-mono);
+  font-size: 0.86em;
+  color: var(--d-ink);
+}
+
+.page-legal .skip-link {
+  background: var(--d-ink);
+  color: var(--d-bg);
+  font: 600 13px / 1 var(--d-text);
+}
+
+/* one frame for the header, the page and the footer, so the wordmark, the rail and the footer links share an edge */
+.page-legal .ld-frame {
+  width: 100%;
+  max-width: calc(var(--ld-max) + 2 * var(--ld-pad));
+  margin-inline: auto;
+  padding-inline: var(--ld-pad);
+}
+
+/* ---- header: a solid band the text scrolls under ------------------------------------------------------------- */
+
+.page-legal .ld-head {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--d-bg);
+  border-bottom: 1px solid rgba(237, 230, 217, 0.08);
+}
+
+.page-legal .ld-head__in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--ld-head);
+}
+
+/* the lockup as D's corner draws it: the mark about twice the caps' height, then the name in tracked caps */
+.page-legal .ld-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--d-ink-2);
+  font: 520 11px / 1 var(--d-text);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-legal .ld-brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-legal .ld-brand:hover {
+  color: var(--d-ink);
+}
+
+.page-legal .ld-brand svg {
+  width: 23px;
+  height: 22px;
+  flex: none;
+  color: var(--d-ink);
+}
+
+/* the one call to action, as D's header draws it (redesign-d.css .d-cta--head): square, in sentence case */
+.page-legal .ld-cta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  border-radius: var(--d-radius);
+  color: var(--d-ink);
+  font: 600 13px / 1 var(--d-text);
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-legal .ld-cta:hover {
+  border-color: var(--d-ink);
+}
+
+/* ---- the page: rail | reading column ----------------------------------------------------------------------- */
+
+.page-legal .legal {
+  padding-block: clamp(40px, 6vw, 88px) clamp(72px, 9vw, 128px);
+}
+
+.page-legal .legal__grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 44rem) minmax(0, 1fr);
+  column-gap: clamp(32px, 5vw, 80px);
+  align-items: start;
+}
+
+.page-legal .legal__rail {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.page-legal .legal__main {
+  grid-column: 2;
+  min-width: 0;
+}
+
+/* labels: D's tracked caps, at the secondary ink (the tertiary is too faint to read at 11px) */
+.page-legal .legal__label,
+.page-legal .legal__toc > p {
+  color: var(--d-ink-2);
+  font: 600 11px / 1.3 var(--d-text);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.page-legal .legal__pages {
+  margin-top: 12px;
+}
+
+/* every link starts on the same edge; the page you are on is marked by a dot hung in the margin, not by a shift */
+.page-legal .legal__pages a {
+  position: relative;
+  display: block;
+  padding-block: 6px;
+  color: var(--d-ink-2);
+  font-size: 15px;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.page-legal .legal__pages a:hover,
+.page-legal .legal__pages a[aria-current="page"] {
+  color: var(--d-ink);
+}
+
+.page-legal .legal__pages a[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -15px;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--d-red);
+}
+
+.page-legal .legal__rail .legal__toc {
+  margin-top: 36px;
+}
+
+.page-legal .legal__toc ol {
+  margin-top: 10px;
+}
+
+.page-legal .legal__toc a {
+  display: block;
+  padding-block: 4px;
+  color: var(--d-ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.page-legal .legal__toc a:hover {
+  color: var(--d-ink);
+}
+
+/* sticky only where the whole rail fits under the header; on a shorter window it scrolls with the page */
+@media (min-width: 900px) and (min-height: 680px) {
+  .page-legal .legal__rail {
+    position: sticky;
+    top: calc(var(--ld-head) + 40px);
+  }
+}
+
+/* ---- the title -------------------------------------------------------------------------------------------- */
+
+.page-legal .legal__head {
+  padding-bottom: 36px;
+  border-bottom: 1px solid var(--d-hair);
+}
+
+.page-legal .legal__head h1 {
+  font-family: var(--d-display);
+    font-size: clamp(44px, 3.4vw + 24px, 76px);
+  font-weight: var(--display-weight);
+  font-stretch: normal;
+  font-synthesis: none;
+  line-height: 1.02;
+  letter-spacing: var(--display-tracking);
+  color: var(--d-ink);
+}
+
+.page-legal .legal__lede {
+  max-width: 36ch;
+  margin-top: 20px;
+  color: var(--d-ink-2);
+  font-size: 20px;
+  line-height: 1.5;
+}
+
+.page-legal .legal__dates {
+  margin-top: 26px;
+  color: var(--d-ink-2);
+  font: 500 11px / 1.6 var(--d-text);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the text --------------------------------------------------------------------------------------------- */
+
+.page-legal .legal__body {
+  max-width: 66ch;
+  padding-top: 8px;
+  color: var(--d-ink);
+  font-size: 18px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+.page-legal .legal__body > * {
+  margin-top: 1.1em;
+}
+
+.page-legal .legal__body > :first-child {
+  margin-top: 36px;
+}
+
+.page-legal .legal__body h2 {
+  margin-top: 2.1em;
+  font-family: var(--d-display);
+    font-size: 30px;
+  font-weight: var(--display-weight);
+  font-stretch: normal;
+  font-synthesis: none;
+  line-height: 1.15;
+  letter-spacing: var(--display-tracking);
+  color: var(--d-ink);
+}
+
+.page-legal .legal__body h3 {
+  margin-top: 40px;
+  color: var(--d-ink-2);
+  font: 600 12px / 1.4 var(--d-text);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.page-legal .legal__body h2 + * {
+  margin-top: 14px;
+}
+
+.page-legal .legal__body h3 + * {
+  margin-top: 12px;
+}
+
+.page-legal .legal__body h2 + h3 {
+  margin-top: 26px;
+}
+
+/* contents entries land below the header: on a heading, or on a paragraph that opens with its bold lead-in */
+.page-legal .legal__body [id] {
+  scroll-margin-top: calc(var(--ld-head) + 32px);
+}
+
+.page-legal .legal__body ul,
+.page-legal .legal__body ol {
+  padding-left: 1.2em;
+}
+
+.page-legal .legal__body li + li {
+  margin-top: 0.6em;
+}
+
+.page-legal .legal__body li::marker {
+  color: var(--d-ink-3);
+}
+
+.page-legal .legal__body strong {
+  font-weight: 600;
+  color: var(--d-ink);
+}
+
+.page-legal .legal__body a,
+.page-legal .legal__body .link-btn {
+  color: var(--d-ink);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: rgba(237, 230, 217, 0.42);
+}
+
+.page-legal .legal__body a:hover,
+.page-legal .legal__body .link-btn:hover {
+  text-decoration-color: currentColor;
+}
+
+/* the cookie-settings button reads as a link in the sentence, not as a 44px block that opens the line */
+.page-legal .legal__body .link-btn {
+  min-height: 0;
+  font-weight: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+}
+
+/* tables: hairlines on the stage; a wide one scrolls inside its own box, never the page */
+.page-legal .legal__body .table-wrap {
+  margin-top: 1.4em;
+  border: 0;
+  border-top: 1px solid var(--d-hair-2);
+  border-radius: 0;
+  background: none;
+  overscroll-behavior-x: contain;
+}
+
+.page-legal .legal__body h2 + .table-wrap {
+  margin-top: 18px;
+}
+
+.page-legal .legal__body .table-wrap + * {
+  margin-top: 1.4em;
+}
+
+.page-legal .legal__body .table {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.page-legal .legal__body .table th,
+.page-legal .legal__body .table td {
+  padding: 14px 20px 14px 0;
+  border-bottom: 1px solid var(--d-hair);
+}
+
+.page-legal .legal__body .table :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.page-legal .legal__body .table th {
+  background: none;
+  color: var(--d-ink-2);
+  font: 600 11px / 1.4 var(--d-text);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.page-legal .legal__body .table td {
+  color: var(--d-ink);
+}
+
+.page-legal .legal__body .table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* ---- the folded contents (phones only) ------------------------------------------------------------------- */
+
+.page-legal .legal__fold {
+  display: none;
+}
+
+.page-legal .legal__fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  color: var(--d-ink-2);
+  font: 600 11px / 1.3 var(--d-text);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  list-style: none;
+  cursor: pointer;
+}
+
+.page-legal .legal__fold summary::-webkit-details-marker {
+  display: none;
+}
+
+/* a plus that turns into a cross */
+.page-legal .legal__fold summary::after {
+  content: "";
+  width: 11px;
+  height: 11px;
+  flex: none;
+  background:
+    linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+}
+
+.page-legal .legal__fold[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.page-legal .legal__fold .legal__toc > p {
+  display: none;
+}
+
+.page-legal .legal__fold .legal__toc ol {
+  margin-top: 0;
+  padding-bottom: 14px;
+}
+
+.page-legal .legal__fold .legal__toc a {
+  padding-block: 9px;
+  font-size: 15px;
+}
+
+/* ---- footer: D's, on the same frame -------------------------------------------------------------------- */
+
+.page-legal .d-foot {
+  position: relative;
+  padding: 40px 0 36px;
+  background: var(--d-bg);
+  border-top: 1px solid rgba(237, 230, 217, 0.08);
+  color: var(--d-ink-3);
+  font: 400 12px / 1.65 var(--d-text);
+}
+
+.page-legal .d-foot__legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+}
+
+.page-legal .d-foot__legal a {
+  color: var(--d-ink-2);
+  text-decoration: none;
+}
+
+.page-legal .d-foot__legal a:hover,
+.page-legal .d-foot__legal a:focus-visible {
+  color: var(--d-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.page-legal .d-foot__legal span {
+  margin-left: auto;
+}
+
+/* ---- the consent banner (static site with analytics on), as D draws it ------------------------------------ */
+
+.page-legal .consent {
+  z-index: 150;
+  right: calc(var(--d-edge) + 8px);
+  bottom: calc(var(--d-edge) + 8px);
+  width: min(24rem, calc(100% - 2 * (var(--d-edge) + 8px))); /* even margins, whatever the scrollbar takes */
+  padding: 20px 22px;
+  border: 1px solid rgba(237, 230, 217, 0.18);
+  border-radius: 0;
+  background: rgba(7, 7, 10, 0.94);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  color: var(--d-ink);
+  font: 400 13px / 1.5 var(--d-text);
+  color-scheme: dark;
+}
+
+.page-legal .consent__title {
+  font: 600 14px / 1.3 var(--d-text);
+  color: var(--d-ink);
+}
+
+.page-legal .consent__text {
+  color: var(--d-ink-2);
+}
+
+.page-legal .consent__text a {
+  color: var(--d-ink);
+}
+
+.page-legal .consent .btn {
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid rgba(237, 230, 217, 0.3);
+  border-radius: var(--d-radius);
+  background: transparent;
+  color: var(--d-ink);
+  font: 600 13px / 1 var(--d-text);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.page-legal .consent .btn:hover,
+.page-legal .consent .btn:focus-visible {
+  border-color: var(--d-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-legal .ld-brand,
+  .page-legal .ld-cta,
+  .page-legal .legal__pages a,
+  .page-legal .legal__toc a {
+    transition: color 0.2s var(--d-ease), border-color 0.2s var(--d-ease);
+  }
+
+  .page-legal .legal__fold summary::after {
+    transition: transform 0.3s var(--d-ease);
+  }
+}
+
+/* ---- phones and narrow windows: the pages become one row, the contents fold under the title ----------------- */
+
+@media (max-width: 899.98px) {
+  body.page-legal {
+    --ld-head: 56px;
+  }
+
+  .page-legal .legal {
+    padding-top: 0;
+  }
+
+  .page-legal .legal__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-legal .legal__rail,
+  .page-legal .legal__main {
+    grid-column: 1;
+  }
+
+  /* the row bleeds to the screen's edges, with a hairline under it */
+  .page-legal .legal__rail {
+    margin-inline: calc(-1 * var(--ld-pad));
+    border-bottom: 1px solid var(--d-hair);
+  }
+
+  .page-legal .legal__label,
+  .page-legal .legal__rail .legal__toc {
+    display: none;
+  }
+
+  .page-legal .legal__pages {
+    display: flex;
+    gap: 26px;
+    margin-top: 0;
+    padding-inline: var(--ld-pad);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .page-legal .legal__pages::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-legal .legal__pages > li {
+    flex: none;
+  }
+
+  .page-legal .legal__pages a {
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+    padding-block: 0;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .page-legal .legal__pages a[aria-current="page"]::before {
+    left: -12px;
+  }
+
+  .page-legal .legal__head {
+    padding-top: 36px;
+    padding-bottom: 28px;
+  }
+
+  .page-legal .legal__lede {
+    font-size: 18px;
+  }
+
+  .page-legal .legal__fold {
+    display: block;
+    border-bottom: 1px solid var(--d-hair);
+  }
+
+  .page-legal .legal__body {
+    padding-top: 0;
+    font-size: 17px;
+  }
+
+  .page-legal .legal__body > :first-child {
+    margin-top: 28px;
+  }
+
+  .page-legal .legal__body h2 {
+    font-size: 26px;
+  }
+
+  /* Three or more columns do not fit a phone. Scrolled inside its box, the last column was cut off mid-word at the
+     screen's edge; instead each row stacks, its first cell (who, or the cookie's name) over the rest. */
+  .page-legal .legal__body .table:has(thead th:nth-child(3)),
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) :is(tbody, tr, td) {
+    display: block;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) tr {
+    padding: 16px 0;
+    border-bottom: 1px solid var(--d-hair);
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) tr:last-child {
+    border-bottom: 0;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) td {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) td:first-child {
+    font-weight: 600;
+  }
+
+  .page-legal .legal__body .table:has(thead th:nth-child(3)) td + td {
+    margin-top: 4px;
+    color: var(--d-ink-2);
+  }
+}
+
+/* Below this width the four titles no longer fit one row, so it scrolls. A fade marks the side with more; on the
+   last two pages the row starts from its end, so the page you are on is in view without a script: a right-to-left
+   box opens at its right edge, and `order` lays the four back out left to right. Tab order follows the markup, which
+   reads the same way. */
+@media (max-width: 499.98px) {
+  .page-legal .legal__pages {
+    -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--ld-pad));
+    mask-image: linear-gradient(to left, transparent, #000 var(--ld-pad));
+  }
+
+  .page-legal .legal__pages--end {
+    direction: rtl;
+    justify-content: safe flex-end; /* where the row fits after all, it still sits on the left */
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--ld-pad));
+    mask-image: linear-gradient(to right, transparent, #000 var(--ld-pad));
+  }
+
+  .page-legal .legal__pages--end > li {
+    direction: ltr;
+  }
+
+  .page-legal .legal__pages--end > li:nth-child(1) { order: 4; }
+  .page-legal .legal__pages--end > li:nth-child(2) { order: 3; }
+  .page-legal .legal__pages--end > li:nth-child(3) { order: 2; }
+  .page-legal .legal__pages--end > li:nth-child(4) { order: 1; }
+}
+
+@media (max-width: 480px) {
+  .page-legal .ld-brand {
+    font-size: 10px;
+    letter-spacing: 0.18em;
+  }
+
+  .page-legal .ld-brand svg {
+    width: 21px;
+    height: 20px;
+  }
+
+  .page-legal .ld-cta {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .page-legal .d-foot__legal span {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
