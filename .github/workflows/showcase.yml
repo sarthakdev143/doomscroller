@@ -6,7 +6,6 @@
 # never renders customer jobs; those run only on the owner's machine (CLAUDE.md, "SaaS").
 #
 # What it does per source in scripts/showcase/edit_decision_list.json:
-  # By hand only since the repo went private (owner, 2026-12-01): pushes would spend the free 2,000 minutes a month.
 #   1. downloads the original (never committed) and checks its size and sha256: a NASA file from
 #      images-assets.nasa.gov, or a "release" source: an AES-256 encrypted asset on this repository's own release
 #      (public, but useless without the key), decrypted on the runner with the SHOWCASE_SOURCE_KEY secret, which is
@@ -43,6 +42,10 @@ on:
         description: Only build the vetting pack (no AI calls, no secrets needed)
         type: boolean
         default: false
+  push:
+    paths:
+      - "scripts/showcase/**"
+      - ".github/workflows/showcase.yml"
 
 permissions:
   contents: read

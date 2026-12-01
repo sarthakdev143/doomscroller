@@ -7,8 +7,11 @@
 name: formats-samples
 
 on:
-  # By hand only since the repo went private (owner, 2026-12-01): pushes would spend the free 2,000 minutes a month.
   workflow_dispatch:
+  push:
+    paths:
+      - "scripts/samples/**"
+      - ".github/workflows/formats-samples.yml"
 
 permissions:
   contents: read

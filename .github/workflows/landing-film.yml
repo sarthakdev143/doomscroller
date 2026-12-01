@@ -28,7 +28,6 @@
 name: landing-film
 
 on:
-  # By hand only since the repo went private (owner, 2026-12-01): pushes would spend the free 2,000 minutes a month.
   workflow_dispatch:
     inputs:
       mode:
@@ -40,6 +39,10 @@ on:
         description: Film config in scripts/landing_film (empty = push.json's, else film.json)
         type: string
         default: ""
+  push:
+    paths:
+      - "scripts/landing_film/**"
+      - ".github/workflows/landing-film.yml"
 
 permissions:
   contents: read

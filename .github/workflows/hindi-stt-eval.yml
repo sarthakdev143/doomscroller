@@ -9,12 +9,15 @@
 name: hindi-stt-eval
 
 on:
-  # By hand only since the repo went private (owner, 2026-12-01): pushes would spend the free 2,000 minutes a month.
   workflow_dispatch:
     inputs:
       utterances:
         description: "How many FLEURS utterances (6-13s each)"
         default: "14"
+  push:
+    paths:
+      - "scripts/hindi_stt_eval.py"
+      - ".github/workflows/hindi-stt-eval.yml"
 
 permissions:
   contents: read
