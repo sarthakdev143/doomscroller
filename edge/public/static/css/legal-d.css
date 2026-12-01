@@ -486,40 +486,6 @@ body.page-legal {
   font-size: 15px;
 }
 
-/* ---- footer: D's, on the same frame -------------------------------------------------------------------- */
-
-.page-legal .d-foot {
-  position: relative;
-  padding: 40px 0 36px;
-  background: var(--d-bg);
-  border-top: 1px solid rgba(237, 230, 217, 0.08);
-  color: var(--d-ink-3);
-  font: 400 12px / 1.65 var(--d-text);
-}
-
-.page-legal .d-foot__legal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 24px;
-}
-
-.page-legal .d-foot__legal a {
-  color: var(--d-ink-2);
-  text-decoration: none;
-}
-
-.page-legal .d-foot__legal a:hover,
-.page-legal .d-foot__legal a:focus-visible {
-  color: var(--d-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.page-legal .d-foot__legal span {
-  margin-left: auto;
-}
-
 /* ---- the consent banner (static site with analytics on), as D draws it ------------------------------------ */
 
 .page-legal .consent {
@@ -569,7 +535,6 @@ body.page-legal {
 
 @media (prefers-reduced-motion: no-preference) {
   .page-legal .ld-brand,
-  .page-legal .ld-cta,
   .page-legal .legal__pages a,
   .page-legal .legal__toc a {
     transition: color 0.2s var(--d-ease), border-color 0.2s var(--d-ease);
@@ -753,8 +718,4 @@ body.page-legal {
     font-size: 12px;
   }
 
-  .page-legal .d-foot__legal span {
-    margin-left: 0;
-    flex-basis: 100%;
-  }
 }

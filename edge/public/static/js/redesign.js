@@ -1,6 +1,6 @@
 // Landing previews (redesign/a.html, redesign/b.html): the before/after cut, the three drawn Shorts, and the
 // waitlist count slot. The hero clip itself is landing.js (data-demo).
-import { track } from "./site.js?v=226f1320bb";
+import { track } from "./site.js?v=31a94ca337";
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const SVG = "http://www.w3.org/2000/svg";

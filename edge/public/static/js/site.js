@@ -112,6 +112,39 @@ function header() {
   });
 }
 
+/** A header's way in ([data-head-cta], hidden by site.css) shows once the hero's own ([data-hero-cta]) is off screen,
+ *  so the two never sit on one screen. Where the browser cannot tell, it simply shows. */
+function headerCta() {
+  const head = document.querySelectorAll("[data-head-cta]");
+  const hero = document.querySelector("[data-hero-cta]");
+  if (!head.length) return;
+  const show = (on) => head.forEach((a) => a.classList.toggle("is-on", on));
+  if (!hero || !("IntersectionObserver" in window)) {
+    show(true);
+    return;
+  }
+  new IntersectionObserver((entries) => show(!entries[entries.length - 1].isIntersecting)).observe(hero);
+}
+
+/** [data-reveal] sections rise in once as they come into view (site.css); never under reduced motion. */
+function reveal() {
+  const items = document.querySelectorAll("[data-reveal]");
+  if (!items.length || !("IntersectionObserver" in window)) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (!e.isIntersecting) return;
+      e.target.classList.add("is-in");
+      io.unobserve(e.target);
+    });
+  }, { rootMargin: "0px 0px -6% 0px" });
+  items.forEach((el) => {
+    if (el.getBoundingClientRect().top < window.innerHeight) el.classList.add("is-in"); // on the first screen: no rise
+    else io.observe(el);
+  });
+  document.documentElement.classList.add("reveal-on");
+}
+
 /** WAI-ARIA tabs: arrow keys move between tabs, Home/End jump. */
 function tabs() {
   document.querySelectorAll("[data-tabs]").forEach((root) => {
@@ -156,17 +189,50 @@ function copyButtons() {
   });
 }
 
-/** Native <dialog> modals: [data-modal-open="#id"] opens, [data-modal-close] closes. */
+/** Open a modal <dialog>: its media load only now (video[data-src], with data-src-portrait for a tall screen, and
+ *  their posters), a video[data-play-on-open] starts, and every medium in it pauses when it closes. */
+function openModal(dialog) {
+  dialog.querySelectorAll("video[data-src]").forEach((v) => {
+    if (v.getAttribute("src")) return;
+    const tall = Boolean(v.dataset.srcPortrait) && window.matchMedia("(max-aspect-ratio: 3 / 4)").matches;
+    const poster = tall ? v.dataset.posterPortrait : v.dataset.poster;
+    if (poster) v.poster = poster;
+    v.src = tall ? v.dataset.srcPortrait : v.dataset.src;
+  });
+  if (!dialog.dataset.modalReady) {
+    dialog.dataset.modalReady = "1";
+    dialog.addEventListener("close", () => dialog.querySelectorAll("video, audio").forEach((m) => m.pause()));
+  }
+  dialog.showModal();
+  dialog.querySelector("video[data-play-on-open]")?.play().catch(() => {}); // a refused start leaves the controls
+}
+
+/** Native <dialog> modals, one pattern for every page: [data-modal-open="#id"] opens it (the browser keeps focus
+ *  inside and Esc closes it, handing focus back to the opener), [data-modal-close] closes it, and so does a click on
+ *  the backdrop of a [data-modal-backdrop] dialog. An opener that needs a script starts hidden and shows here. */
 function modals() {
+  if (typeof HTMLDialogElement !== "function") return;
+  document.querySelectorAll("[data-modal-open][hidden]").forEach((b) => {
+    b.hidden = false;
+  });
   document.addEventListener("click", (e) => {
     const opener = e.target.closest("[data-modal-open]");
     if (opener) {
       const dialog = document.querySelector(opener.getAttribute("data-modal-open"));
-      if (dialog && typeof dialog.showModal === "function") dialog.showModal();
+      if (dialog && typeof dialog.showModal === "function") openModal(dialog);
       return;
     }
     const closer = e.target.closest("[data-modal-close]");
-    if (closer) closer.closest("dialog")?.close();
+    if (closer) {
+      closer.closest("dialog")?.close();
+      return;
+    }
+    const d = e.target;
+    if (d instanceof HTMLDialogElement && d.open && d.hasAttribute("data-modal-backdrop")) {
+      const r = d.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) d.close();
+    }
   });
 }
 
@@ -190,6 +256,8 @@ if (!window.__dsSiteReady) {
   rememberLanding();
   rememberReferral();
   header();
+  headerCta();
+  reveal();
   tabs();
   copyButtons();
   modals();

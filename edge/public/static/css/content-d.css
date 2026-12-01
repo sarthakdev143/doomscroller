@@ -820,84 +820,6 @@ body.page-content {
   font-size: 18px;
 }
 
-/* ---- footer: every content page, what the product is, the legal links -------------------------------------- */
-
-.page-content .ct-foot {
-  padding: 56px 0 40px;
-  background: var(--d-bg);
-  border-top: 1px solid rgba(237, 230, 217, 0.08);
-  color: var(--d-ink-2);
-  font: 400 13px / 1.65 var(--d-text);
-}
-
-.page-content .site-links {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 32px;
-  margin-bottom: 40px;
-}
-
-.page-content .site-links__title {
-  margin: 0 0 10px;
-  color: var(--d-ink);
-  font: 600 11px / 1.3 var(--d-text);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.page-content .site-links__list a {
-  display: inline-block;
-  padding-block: 5px;
-  color: var(--d-ink-2);
-  text-decoration: none;
-}
-
-.page-content .site-links__list a:hover,
-.page-content .site-links__list a:focus-visible {
-  color: var(--d-ink);
-  text-decoration: underline;
-}
-
-.page-content .seo-summary {
-  max-width: 68ch;
-  margin: 0 0 28px;
-}
-
-.page-content .seo-summary__title {
-  margin: 0 0 6px;
-  color: var(--d-ink);
-  font: 500 13px / 1.4 var(--d-text);
-}
-
-.page-content .seo-summary__text {
-  margin: 0;
-  color: var(--d-ink-2);
-}
-
-.page-content .ct-foot__legal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--d-hair);
-}
-
-.page-content .ct-foot__legal a {
-  color: var(--d-ink-2);
-  text-decoration: none;
-}
-
-.page-content .ct-foot__legal a:hover,
-.page-content .ct-foot__legal a:focus-visible {
-  color: var(--d-ink);
-  text-decoration: underline;
-}
-
-.page-content .ct-foot__legal span {
-  margin-left: auto;
-}
-
 /* ---- the consent banner (static site with analytics on), as D draws it ------------------------------------ */
 
 .page-content .consent {
@@ -974,10 +896,7 @@ body.page-content {
 
 @media (prefers-reduced-motion: no-preference) {
   .page-content .ct-brand,
-  .page-content .ct-cta,
-  .page-content .ct-pill,
-  .page-content .ct-src,
-  .page-content .site-links__list a {
+  .page-content .ct-src {
     transition: color 0.2s var(--d-ease), border-color 0.2s var(--d-ease), background-color 0.2s var(--d-ease);
   }
 
@@ -1120,10 +1039,6 @@ body.page-content {
     scroll-snap-align: start;
   }
 
-  .page-content .site-links {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
 }
 
 @media (max-width: 480px) {
@@ -1148,8 +1063,4 @@ body.page-content {
     flex: 1 1 100%;
   }
 
-  .page-content .ct-foot__legal span {
-    margin-left: 0;
-    flex-basis: 100%;
-  }
 }

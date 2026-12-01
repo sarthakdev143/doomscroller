@@ -14,7 +14,7 @@ For podcasts, streams, interviews and lectures
 
 ## Turn long videos into Shorts that are ready to post.
 
-doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English and Hindi, ₹0.30 a minute of video.
+doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English, Hindi and 23 more languages, ₹0.30 a minute of video.
 
 Continue with Google or join with email
 
@@ -28,7 +28,7 @@ Eating 10,000 Calories for a $10,000 Reward 36 s · 9:16 · #challenge #food #ca
 
 - 4 formats 9:16, 1:1, 4:5, 16:9
 
-- 2 languages English and Hindi
+- 25 languages word-by-word in English and Hindi
 
 - No cap on Shorts per video
 
@@ -116,7 +116,9 @@ The team tries to eat 10,000 calories at a grocery store for a cash prize and ce
 
 #challenge #food #cashprize #lamborghini #shorts
 
-#### English and Hindi
+#### 25 languages
+
+Word-by-word captions in English and Hindi. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian and Vietnamese get the hook and summary lines, with titles and hashtags in the video's own language.
 
 For Hindi videos, doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
 
@@ -160,7 +162,7 @@ Posting | A ready package for YouTube Shorts, Reels and TikTok: title, descripti
 
 API and MCP | Both, on every paid plan | API on Pro (beta) and Business; MCP on Pro OP1 OP3
 
-Refunds | A failed or cancelled job puts its credits back by itself | Credits back when a job fails or runs over 90 minutes; no refund window OP5 OP8
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Credits back when a job fails or runs over 90 minutes; no refund window OP5 OP8
 
 #### What a minute of video costs
 
@@ -214,6 +216,8 @@ API and MCP included. Unused minutes carry over a month.
 
 - Studio₹2,49910,000 min
 
+Prices exclude GST.
+
 Every price, and what your video would cost
 
 FAQ
@@ -238,7 +242,7 @@ About 20 to 30 minutes for a typical video and three Shorts, longer if others ar
 
 **Which languages are captioned?**
 
-English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Videos in other languages are clipped without word captions.
+English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian and Vietnamese clips get their hook and summary lines, with word captions once each language’s timings are measured; videos in other languages are clipped without word captions.
 
 **Can I edit a Short before posting?**
 
@@ -246,7 +250,7 @@ Yes. Open it in the editor to cut words from its transcript, change its captions
 
 **What if a job fails?**
 
-You pay nothing for it: minutes are set aside while a job runs and taken only when it finishes. A job you cancel costs nothing either.
+A failed or cancelled job uses no credits. Its minutes are set aside while it runs and taken only if it makes Shorts.
 
 **Can my AI tools use it?**
 
@@ -285,6 +289,8 @@ About 30 s each, up to 40 from this video
 ₹6.00 for 20 minutes, from 5,000 minutes at ₹1,499
 
 Your first 10 Shorts or 10 minutes of video are free.
+
+Prices exclude GST.
 
 ### Buy minutes when you need them.
 
@@ -332,7 +338,7 @@ As many Shorts as you want, up to what the video holds. When together they run l
 
 03
 
-Failed jobs are free. Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you cancel, costs nothing.
+A failed or cancelled job uses no credits. Minutes are set aside while a job runs and taken only if it makes Shorts. Purchases are final and never refunded.
 
 04
 
@@ -418,27 +424,23 @@ We use it to run doomscroller for you, to keep it fair and safe, and to keep the
 
 ### Who helps us run doomscroller
 
-Who | For | What they get
+Service | What it gets
 
-Cloudflare | Hosting, bot checks | IP address, browser signals, waitlist entries
+Hosting and security | IP address, browser signals, waitlist entries
 
-Google | Sign-in; Analytics after you accept | Sign-in details; usage events
+Sign-in | Sign-in details
 
-Microsoft Clarity | Heatmaps after you accept | Page recordings with form fields hidden
+Payments | What you enter at checkout
 
-Buy Me a Coffee | Payments | What you enter at checkout
+Speech-to-text and AI services | Your video’s audio, transcript and a few still frames
 
-Deepgram, Sarvam AI, Groq | Speech to text, choosing moments, writing titles | Your video’s audio, transcript and a few still frames
+Stock footage and media libraries | Search words only, never your video
 
-Google Gemini | Choosing moments, writing titles | Your video’s transcript and a few still frames, only when Groq’s models are at their limits or unavailable
+Email delivery | Your email address, and the invite link when we send one
 
-GitHub | Rendering clips, when a job runs on GitHub Actions | Your video, logos and memes, only while the job renders
+Analytics, only with your consent | Usage events, and page recordings with form fields hidden
 
-Pexels, Pixabay, Giphy | Stock footage and GIFs | Search words only, never your video
-
-Proton Mail | Our mailbox | Your email address when we write to you
-
-Brevo | Sending invite emails and account notices | Your email address (and the invite link)
+Code hosting and rendering | Your video, logos and memes, only while the job renders
 
 Some of them are outside India, mostly in the US, so your data may be processed there.
 
@@ -494,9 +496,9 @@ Extras in your clips. Clips can include stock footage, sound effects and GIFs fr
 
 Fair use. Don’t use doomscroller for illegal content, content that sexualises minors, harassment or impersonation; to get around a platform’s copyright rules; to claim the free tier more than once; or to attack, overload or copy the service.
 
-Credits and payment. Each job shows its cost before it starts, and the price you pay is the one at checkout. Credits for a failed or cancelled job come back automatically. Monthly plans renew until you cancel. Payments go through Buy Me a Coffee.
+Credits and payment. Each job shows its cost before it starts, and the price you pay is the one at checkout. A failed or cancelled job uses no credits. Purchases are final and never refunded. See the refund policy. Monthly plans renew until you cancel. Payments go through Buy Me a Coffee.
 
-Prices include any taxes we have to charge. A new price applies only to what you buy after the change; on a monthly plan, we’ll email you at least a month before you renew at the new price.
+Prices don’t include GST or other taxes, which are added where they apply. A new price applies only to what you buy after the change; on a monthly plan, we’ll email you at least a month before you renew at the new price.
 
 Free tier. Your first 10 Shorts or 10 minutes of video are free, whichever comes first, once per person.
 
@@ -562,25 +564,23 @@ Last updated: 1 December 2026 · Effective: 1 December 2026
 
 **On this page**
 
-Failed jobs cost nothing. If a job fails, or you cancel it before it finishes, its credits go straight back to your balance. You don’t have to ask.
+Purchases are final and never refunded. That holds for every reason: unused credits, a failed job, an account you delete, one we ban or close, or if we shut doomscroller down. Credits you buy stay until you use them: packs never expire, and on a monthly plan unused credits roll over up to your plan’s limit.
+
+A failed or cancelled job uses no credits. A job sets its credits aside when it starts and takes them only if it makes Shorts. If it fails, or you cancel it before it finishes, they all go back to your balance by themselves.
 
 A clip came out wrong? If a finished clip isn’t usable (say the captions drift from the voice), email us the job ID and we’ll take a look. When it’s on our side, we put the credits back.
 
-Purchases are final. Credit packs never expire, so we don’t refund unused credits. On a monthly plan, unused credits roll over up to your plan’s limit.
-
-The same goes when an account closes, whether you delete it, we ban it, or we shut doomscroller down: its unused credits go with it, with no refund (see closing an account).
-
-Billing mistakes are always fixed. Charged twice, or the wrong amount? Email us and we refund the difference in full.
+Billing mistakes are corrected. Charged twice, or the wrong amount? Email us and we’ll put it right.
 
 Monthly plans can be cancelled any time. You keep the month you paid for, and you won’t be charged again.
 
 If a payment is reversed through your bank, the credits it bought come off your balance.
 
-How to reach us: email doomscroller.ops@proton.me from your account’s address, with the payment reference from your billing page. Refunds go back to the way you paid.
+How to reach us: email doomscroller.ops@proton.me from your account’s address, with the payment reference from your billing page.
 
 This doesn’t affect any rights the law gives you where you live.
 
-Not happy with how we handled a refund? Write to our Grievance Officer. If we still can’t sort it out, you can call the National Consumer Helpline on 1915 or go to a consumer commission.
+Not happy with how we handled a payment? Write to our Grievance Officer. If we still can’t sort it out, you can call the National Consumer Helpline on 1915 or go to a consumer commission.
 
 ---
 
@@ -664,7 +664,7 @@ Biggest upload | 500 MB free, 2 GB on paid plans | 10 GB; 30 GB on Pro | OP1
 
 API and MCP | Both, on every paid plan | API on Pro (beta) and Business; MCP on Pro | OP1 OP3
 
-Refunds | A failed or cancelled job puts its credits back by itself | Credits back when a job fails or runs over 90 minutes; no refund window | OP5 OP8
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Credits back when a job fails or runs over 90 minutes; no refund window | OP5 OP8
 
 Billed in | Rupees | US dollars | OP1
 
@@ -824,7 +824,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -864,7 +864,7 @@ Longest video | 10 minutes free; 2 hours to 4 hours on a plan | 60 minutes free;
 
 API and MCP | Both, on every paid plan | API on every paid plan; an MCP server is listed | VZ3
 
-Refunds | A failed or cancelled job puts its credits back by itself | Case by case | VZ6
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Case by case | VZ6
 
 Their side as of 30 November 2026, from the sources listed below.
 
@@ -978,7 +978,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1174,7 +1174,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1218,7 +1218,7 @@ Longest video | 10 minutes free; 2 hours to 4 hours on a plan | 3 hours | SM1
 
 API and MCP | Both, on every paid plan | An API with 10 to 100 minutes a month | SM1
 
-Refunds | A failed or cancelled job puts its credits back by itself | No refunds | SM5
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | No refunds | SM5
 
 Billed in | Rupees | Rupees, on its Indian page | SM1
 
@@ -1378,7 +1378,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1418,7 +1418,7 @@ Sources | Links from 12 sites, or a file up to 500 MB free, 2 GB on paid plans |
 
 API and MCP | Both, on every paid plan | MCP on every plan, free included | QU1
 
-Refunds | A failed or cancelled job puts its credits back by itself | At its discretion | QU4
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | At its discretion | QU4
 
 Billed in | Rupees | US dollars | QU1
 
@@ -1522,7 +1522,7 @@ Quso's credits are about a minute each, so its plans work out at $0.082 to $0.29
 
 **Does Quso give refunds?**
 
-Its terms leave refunds to its discretion. On doomscroller, a failed or cancelled job puts its credits back by itself, and billing mistakes are refunded in full.
+Its terms leave refunds to its discretion. On doomscroller, a failed or cancelled job puts its credits back by itself. Purchases are final and never refunded.
 
 **Does Quso have an MCP server?**
 
@@ -1566,7 +1566,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1752,7 +1752,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1894,7 +1894,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2042,7 +2042,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 **Which languages does it caption?**
 
-English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Videos in other languages are still clipped, on motion, loudness and scene changes, without captions.
+English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian and Vietnamese clips get a captioned hook and summary. Speech in any other language is still clipped, on motion, loudness and scene changes, without captions.
 
 **Can I change a Short after it is made?**
 
@@ -2050,7 +2050,7 @@ Yes. Trim it, fix a caption, rewrite the hook, move your logo, or switch the mem
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2200,7 +2200,7 @@ Use it on your own videos, or ones you have the rights to edit and publish.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2219,6 +2219,14 @@ URL: https://doomscroller-studio.pages.dev/hi/
 doomscroller आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी। कीमत ₹0.30 प्रति मिनट, और पहले 10 Shorts मुफ़्त।
 
 वेटलिस्ट में जुड़ें
+
+- ₹0.30 प्रति मिनट वीडियो
+
+- 10 Shorts मुफ़्त शुरुआत
+
+- हिंदी और अंग्रेज़ी दोनों भाषाओं के वीडियो
+
+- 9:16 YouTube Shorts, Reels और TikTok
 
 कैसे काम करता है
 
@@ -2244,65 +2252,51 @@ AI पूरी बातचीत पढ़कर वो हिस्से च
 
 ### हिंदी वीडियो पर क्या मिलता है।
 
-पल | हिंदी बोली से ही चुने जाते हैं
+**पल**
 
-स्क्रीन पर | हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी।
+हिंदी बोली से ही चुने जाते हैं
 
-कैप्शन | अंग्रेज़ी में शब्द-दर-शब्द; हिंदी क्लिप में हुक और सारांश की लाइनें, और जहाँ हर शब्द का समय मिले वहाँ शब्द-दर-शब्द कैप्शन
+**स्क्रीन पर**
 
-लंबाई | हिंदी Short 15 से 30 सेकंड का; जहाँ हर शब्द का समय मिले, वहाँ 90 सेकंड तक
+हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी।
 
-साउंड | असरदार पलों पर इफ़ेक्ट और रिएक्शन मीम
+**कैप्शन**
 
-कीमत | रुपये में; पैक कभी एक्सपायर नहीं होते
+अंग्रेज़ी में शब्द-दर-शब्द; हिंदी क्लिप में हुक और सारांश की लाइनें, और जहाँ हर शब्द का समय मिले वहाँ शब्द-दर-शब्द कैप्शन
+
+**लंबाई**
+
+हिंदी Short 15 से 30 सेकंड का; जहाँ हर शब्द का समय मिले, वहाँ 90 सेकंड तक
+
+**साउंड**
+
+असरदार पलों पर इफ़ेक्ट और रिएक्शन मीम
+
+**कीमत**
+
+रुपये में; पैक कभी एक्सपायर नहीं होते
 
 कीमत
 
 ### ₹0.30 प्रति मिनट।
 
-जितने मिनट का वीडियो, उतने मिनट का क्रेडिट। पैक एक बार ख़रीदिए, कभी एक्सपायर नहीं होगा; या हर महीने का प्लान लीजिए।
+जितने मिनट का वीडियो, उतने मिनट का क्रेडिट। पैक एक बार ख़रीदिए, कभी एक्सपायर नहीं होगा; या हर महीने का प्लान लीजिए। कीमतों में GST शामिल नहीं है।
 
-क्या | कीमत | मिनट | प्रति मिनट
+#### पैक
 
-पैक | ₹99, एक बार | 250 | ₹0.40
+- 250 मिनट₹99, एक बार₹0.40
 
-पैक | ₹349, एक बार | 1,000 | ₹0.35
+- 1,000 मिनट₹349, एक बार₹0.35
 
-पैक | ₹1,499, एक बार | 5,000 | ₹0.30
+- 5,000 मिनट₹1,499, एक बार₹0.30
 
-Creator प्लान | ₹299 महीना | 1,000 हर महीने | ₹0.30
+#### हर महीने
 
-Pro प्लान | ₹799 महीना | 3,000 हर महीने | ₹0.27
+- Creator प्लान₹299 महीना1,000 हर महीने
 
-Studio प्लान | ₹2,499 महीना | 10,000 हर महीने | ₹0.25
+- Pro प्लान₹799 महीना3,000 हर महीने
 
-नमूने
-
-### असली Shorts, जैसे बनकर आते हैं।
-
-Eating 10,000 Calories for a $10,000 Reward
-
-1080 × 1920 · 36 s
-
-Shipping the Lamborghini to China
-
-1080 × 1920 · 25 s
-
-Getting Pulled Over in a Lamborghini
-
-1080 × 1920 · 24 s
-
-आगे
-
-### और पढ़िए।
-
-- Hindi creators (English) हिंदी वीडियो पर पूरी जानकारी
-
-- CapCut alternative भारत में CapCut बंद है
-
-- Opus Clip alternative कीमत और हिंदी की तुलना
-
-- English पूरी साइट अंग्रेज़ी में
+- Studio प्लान₹2,499 महीना10,000 हर महीने
 
 सवाल
 
@@ -2339,6 +2333,26 @@ YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google Drive, Drop
 **कितना लंबा वीडियो चल सकता है?**
 
 मुफ़्त में 10 मिनट तक। प्लान पर Creator, Pro, Studio में क्रमशः 120, 180, 240 मिनट तक।
+
+आगे
+
+### और पढ़िए।
+
+#### Hindi creators (English)
+
+हिंदी वीडियो पर पूरी जानकारी
+
+#### CapCut alternative
+
+भारत में CapCut बंद है
+
+#### Opus Clip alternative
+
+कीमत और हिंदी की तुलना
+
+#### English
+
+पूरी साइट अंग्रेज़ी में
 
 ### लंबा वीडियो दीजिए। Shorts लीजिए।
 
@@ -2478,7 +2492,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2600,7 +2614,7 @@ Its length in minutes, or 3 times the length of the Shorts you take, whichever i
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2730,7 +2744,7 @@ Up to 10 minutes on the free tier, and on a plan up to 2 hours on Creator, 3 hou
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2876,7 +2890,7 @@ Yes, the same story in Hindi is at /hi/.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -3008,7 +3022,7 @@ Option | Values | Default | Does
 
 clips | 1 or more, or auto | 3 | How many Shorts to cut; auto cuts as many as the video holds
 
-language | auto, en or hi | auto | The spoken language; auto detects it
+language | auto, en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, es, pt, fr, de, it, nl, id, tr, pl, ru, uk or vi | auto | The spoken language, as an ISO 639-1 code; auto detects it
 
 layout | framed or fill | framed | framed keeps the whole frame over a dimmed copy of itself; fill crops to fill 9:16
 
@@ -3276,7 +3290,7 @@ Yes, through the MCP server, which speaks to Claude, Cursor, VS Code and other a
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -3460,6 +3474,6 @@ It hands you the download links and each Short's words for YouTube Shorts, Reels
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist

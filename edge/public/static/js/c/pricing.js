@@ -2,7 +2,7 @@
 //   - the strip: dots that share a price are dodged into rows for the real width; hover or focus shows the plan;
 //     labels that would collide are dropped (the table under "All plans" has every row);
 //   - the plans: a switch shows yearly prices (the markup carries both, so it works without this script as well).
-import { track } from "../site.js?v=226f1320bb";
+import { track } from "../site.js?v=31a94ca337";
 
 const ROW_GAP = 15;
 

@@ -1,5 +1,5 @@
 // Landing page: the live clip demo and the source timeline under it.
-import { track } from "./site.js?v=226f1320bb";
+import { track } from "./site.js?v=31a94ca337";
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 

@@ -5,7 +5,7 @@
 //              story (three.js, GSAP, Lenis) is fetched and started. Any failure falls back to rc-static.
 //
 // ?rc=static forces the poster, for checking it without changing system settings.
-import { initPricing } from "./pricing.js?v=4f901523c4";
+import { initPricing } from "./pricing.js?v=39d8fe19a0";
 
 const html = document.documentElement;
 const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -67,7 +67,7 @@ async function startStory() {
   await afterFirstPaint();
   if (reduce.matches) return;
   try {
-    const [mod, refreshMs] = await Promise.all([import("./story.js?v=d63088932d"), measureRefresh()]);
+    const [mod, refreshMs] = await Promise.all([import("./story.js?v=aa18c96753"), measureRefresh()]);
     story = await mod.start({ onFail: toStatic, refreshMs });
   } catch (err) {
     console.warn("[rc] story unavailable, showing the still version", err);
