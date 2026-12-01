@@ -3,8 +3,8 @@
 {% from "partials/google_button.html" import google_button, google_start %}
 {% from "partials/marks.html" import mark %}
 {#
-  /pricing in landing direction D's look (static/css/pricing-d.css): the near-black stage, warm ink, Gloock for the
-  lines and the numbers, Hanken Grotesk for the rest, one recording red (the term a job is charged on, and a control
+  /pricing in landing direction D's look (static/css/pricing-d.css): the near-black stage, warm ink, heavy Inter for the
+  lines and the numbers, Inter for the rest, one recording red (the term a job is charged on, and a control
   while a hand is on it).
 
   Every number comes from billing (saas/web/routes.py pricing_context): the prices and the price per minute from the
@@ -22,8 +22,7 @@
 {% block description %}Pay per minute of video you send, as you go or monthly. Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free.{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
-<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/pricing-d.css') }}">{% endblock %}
 {% block head_extra %}

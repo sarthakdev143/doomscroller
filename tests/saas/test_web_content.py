@@ -1,6 +1,6 @@
 """The content pages (saas/web/content.py): comparisons, guides, use cases, the Hindi page and the developer docs.
 
-What must hold, for the classic export and for direction D as the home page:
+What must hold, for the classic export and for direction D or E as the home page:
 - every page exports, is indexable, has exactly one <h1>, a canonical URL at its own trailing-slash path, OG tags, an
   answer straight after the title, questions whose FAQPage is word for word what the page shows, and a place in the
   sitemap, llms.txt and llms-full.txt; its internal links use trailing slashes and land on exported pages;
@@ -54,7 +54,14 @@ def home_d(tmp_path_factory):
     return _export(tmp_path_factory.mktemp("content-d") / "public", landing="d")
 
 
-@pytest.fixture(params=["classic", "home_d"])
+@pytest.fixture(scope="module")
+def home_e(tmp_path_factory):
+    if not (MEDIA / "shorts.json").is_file():
+        pytest.skip("D's Shorts are not committed")
+    return _export(tmp_path_factory.mktemp("content-e") / "public", landing="e")
+
+
+@pytest.fixture(params=["classic", "home_d", "home_e"])
 def site(request):
     return request.getfixturevalue(request.param)
 
@@ -404,8 +411,7 @@ def test_ds_look_without_ds_weight(site):
         assert "/static/css/content-d.css" in sheets and "/static/css/redesign-d.css" not in sheets, path
         assert "/static/css/pages.css" not in sheets, path
         preloads = re.findall(r'<link rel="preload" href="([^"]+)" as="font"', head)
-        assert preloads == ["/static/fonts/gloock-latin-400-normal.woff2",
-                            "/static/fonts/hanken-grotesk-latin-wght-normal.woff2"], path
+        assert preloads == ["/static/fonts/inter-latin-wght-normal.woff2"], path
         assert '<meta name="theme-color" content="#07070a">' in head, path
         scripts = [s.split("?")[0] for s in re.findall(r'<script[^>]* src="([^"]+)"', page)]
         assert scripts == ["/static/js/site.js"], (path, scripts)

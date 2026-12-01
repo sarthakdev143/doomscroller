@@ -6,16 +6,9 @@
    tall scroll spacers, and the lines pinned where the film leaves room for them. */
 
 @font-face {
-  font-family: "Gloock";
-  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -29,12 +22,14 @@ body.page-d {
   --d-hair: rgba(237, 230, 217, 0.5);
   --d-red: #e8352c;
   --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --d-display: "Gloock", "Iowan Old Style", Georgia, serif;
-  --d-text: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --d-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --d-text: "Inter", ui-sans-serif, system-ui, sans-serif;
   --d-edge: clamp(16px, 2.6vw, 40px);
   /* every call to action on D is square, like the form's button and the app's: one value, so the shape is one decision
      (the chips with a dot, .d-pill and .d-sound, are controls, not ways in, and stay round) */
-  --d-radius: 0px;
+  --d-radius: 8px;
 }
 
 :root:has(body.page-d) {
@@ -96,8 +91,8 @@ body.page-d {
   margin: 0;
   display: flex;
   transform: translate(-50%, -52%);
-  font: 400 clamp(108px, 19vw, 300px) / 0.8 var(--d-display);
-  letter-spacing: 0;
+  font: var(--display-weight) clamp(108px, 19vw, 300px) / 0.8 var(--d-display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
 }
 
@@ -208,8 +203,8 @@ html[data-d-phase="load"] {
 .d-line {
   margin: 0;
   max-width: 14ch;
-  font: 400 clamp(46px, 7.4vw, 132px) / 0.94 var(--d-display);
-  letter-spacing: -0.018em;
+  font: var(--display-weight) clamp(46px, 7.4vw, 132px) / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
   text-wrap: balance;
 }
@@ -812,7 +807,8 @@ html[data-d="film"] .d-price {
 }
 
 .d-price__amount {
-  font: 400 clamp(56px, 8vw, 132px) / 0.9 var(--d-display);
+  font: var(--display-weight) clamp(56px, 8vw, 132px) / 0.9 var(--d-display);
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
   font-variant-numeric: lining-nums tabular-nums;
 }
@@ -908,7 +904,7 @@ html[data-d="film"] .d-scene--7 {
   height: 54px;
   padding: 0 24px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--d-radius);
   background: var(--d-ink);
   color: var(--d-bg);
   font: 600 15px / 1 var(--d-text);
@@ -1130,8 +1126,10 @@ html[data-d="film"] .d-scene--7 {
   --d-head: 0px;
 }
 
+/* A slim bar (owner, 2026-12-01: the old 84px band was a slab of black above the page), translucent so a line that
+   scrolls under it passes beneath glass rather than being cut by a wall. */
 .d-head ~ main {
-  --d-head: calc(clamp(16px, 2.6vw, 40px) + 44px);
+  --d-head: 60px;
 }
 
 .d-head {
@@ -1140,14 +1138,27 @@ html[data-d="film"] .d-scene--7 {
   left: 0;
   right: 0;
   z-index: 62;
-  height: calc(clamp(16px, 2.6vw, 40px) + 44px);
-  background: var(--d-bg);
+  height: 60px;
+  border-bottom: 1px solid rgba(237, 230, 217, 0.08);
+  background: rgba(7, 7, 10, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
   pointer-events: none;
 }
 
 /* while the loader counts, the header is only the name in its corner, inside the loader's frame */
 html[data-d-phase="load"] .d-head {
+  border-bottom-color: transparent;
   background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* once the film is up, the name and the way in sit centred in the bar */
+html:not([data-d-phase="load"]) .d-head .d-brand {
+  top: 30px;
+  margin-top: 0;
+  transform: translateY(-50%);
 }
 
 .d-head .d-brand {
@@ -1169,7 +1180,7 @@ html[data-d-phase="load"] .d-head {
 .d-cta--head {
   position: absolute;
   right: calc(var(--d-edge) + 8px);
-  top: calc(var(--d-edge) + 24px);
+  top: 30px;
   transform: translateY(-50%);
   padding: 10px 16px;
   border: 1px solid rgba(237, 230, 217, 0.28);
@@ -1377,7 +1388,8 @@ html[data-d="film"] .d-card {
 
 .d-joined__title {
   margin: 0;
-  font: 400 clamp(34px, 4.2vw, 60px) / 1 var(--d-display);
+  font: var(--display-weight) clamp(34px, 4.2vw, 60px) / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
   outline: none;
 }
@@ -1397,7 +1409,8 @@ html[data-d="film"] .d-card {
 }
 
 .d-joined__n {
-  font: 400 clamp(40px, 5vw, 72px) / 1 var(--d-display);
+  font: var(--display-weight) clamp(40px, 5vw, 72px) / 1 var(--d-display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
 }
 
@@ -1448,9 +1461,21 @@ html[data-d="film"] .d-card {
     left: calc(var(--d-edge) + 14px);
   }
 
+  .d-head ~ main {
+    --d-head: 56px;
+  }
+
+  .d-head {
+    height: 56px;
+  }
+
+  html:not([data-d-phase="load"]) .d-head .d-brand {
+    top: 28px;
+  }
+
   .d-cta--head {
     right: calc(var(--d-edge) + 4px);
-    top: calc(var(--d-edge) + 19px);
+    top: 28px;
     padding: 9px 14px;
     font-size: 12px;
   }
@@ -1914,7 +1939,8 @@ html[data-d="film"] .d-faq {
   gap: 20px;
   padding: 18px 0;
   list-style: none;
-  font: 400 clamp(24px, 2.5vw, 38px) / 1.12 var(--d-display);
+  font: var(--display-weight) clamp(24px, 2.5vw, 38px) / 1.12 var(--d-display);
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink-2);
   cursor: pointer;
 }

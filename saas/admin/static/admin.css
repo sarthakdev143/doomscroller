@@ -1,6 +1,6 @@
 /* The owner's console, in landing direction D: the customer app's language (saas/web/static/css/app.css),
-   set as a quiet ledger. A near-black stage, warm off-white ink, Gloock for page titles, section names and the
-   big numbers, Hanken Grotesk for everything else, IBM Plex Mono only for ids, IPs and paths. Hairlines
+   set as a quiet ledger. A near-black stage, warm off-white ink, heavy Inter for page titles, section names and the
+   big numbers, Inter for everything else, IBM Plex Mono only for ids, IPs and paths. Hairlines
    instead of boxes, square corners, no shadows on the page. One recording red, and only for what is live
    (the visitors on the site now). Errors and destructive actions are a pale salmon with a 1px rule, never
    the red.
@@ -13,17 +13,9 @@
    --ink-4 is never text: field borders and idle dots only. */
 
 @font-face {
-  font-family: "Gloock";
-  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2-variations"),
-       url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -57,8 +49,10 @@
   --error-rule: rgba(255, 143, 133, 0.5);
   --error-wash: rgba(255, 143, 133, 0.08);
 
-  --display: "Gloock", "Iowan Old Style", Georgia, serif;
-  --text: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --text: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -273,8 +267,8 @@
   min-width: 0;
   margin: 0;
   color: var(--ink);
-  font: 400 clamp(32px, 3.4vw, 48px) / 1 var(--display);
-  letter-spacing: -0.012em;
+  font: var(--display-weight) clamp(32px, 3.4vw, 48px) / 1.02 var(--display);
+  letter-spacing: var(--display-tracking);
   overflow-wrap: anywhere;
 }
 
@@ -321,7 +315,7 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* ---- sections: a hairline above, the name in Gloock, no box ------------------------------------------- */
+/* ---- sections: a hairline above, the name in heavy Inter, no box ------------------------------------------- */
 
 .adm-card {
   min-width: 0;
@@ -356,8 +350,8 @@
 .adm-card-head h2 {
   margin: 0;
   color: var(--ink);
-  font: 400 clamp(21px, 1.5vw, 24px) / 1.1 var(--display);
-  letter-spacing: -0.005em;
+  font: var(--display-weight) clamp(21px, 1.5vw, 24px) / 1.1 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .adm-card-head > a,
@@ -412,7 +406,7 @@
   font-size: 14px;
 }
 
-/* ---- the numbers: Gloock, set inline on a hairline row ---------------------------------------------- */
+/* ---- the numbers: heavy Inter, set inline on a hairline row ---------------------------------------------- */
 
 .adm-kpis {
   display: grid;
@@ -443,8 +437,8 @@
 
 .adm-stat-value {
   color: var(--ink);
-  font: 400 clamp(32px, 1.6vw + 16px, 44px) / 0.95 var(--display);
-  letter-spacing: -0.01em;
+  font: var(--display-weight) clamp(32px, 1.6vw + 16px, 44px) / 0.95 var(--display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -745,7 +739,7 @@ a.adm-stat:hover .adm-stat-value {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* the funnel: each step a ledger row, the count in Gloock over a track it fills */
+/* the funnel: each step a ledger row, the count in heavy Inter over a track it fills */
 .adm-funnel {
   list-style: none;
   margin: 0;
@@ -806,7 +800,8 @@ a.adm-stat:hover .adm-stat-value {
 .adm-funnel-bar em {
   order: -1;
   color: var(--ink);
-  font: 400 clamp(32px, 1.6vw + 16px, 44px) / 0.95 var(--display);
+  font: var(--display-weight) clamp(32px, 1.6vw + 16px, 44px) / 1.02 var(--display);
+  letter-spacing: var(--display-tracking);
   font-style: normal;
   font-variant-numeric: lining-nums tabular-nums;
 }
@@ -1246,8 +1241,8 @@ a.adm-stat:hover .adm-stat-value {
 }
 
 .adm-hero-score .adm-score span {
-  font: 400 68px / 0.85 var(--display);
-  letter-spacing: -0.02em;
+  font: var(--display-weight) 68px / 0.85 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .adm-hero-score p {
@@ -1259,7 +1254,8 @@ a.adm-stat:hover .adm-stat-value {
 .adm-hero h2 {
   margin: 0 0 14px;
   color: var(--ink);
-  font: 400 21px / 1.1 var(--display);
+  font: var(--display-weight) 21px / 1.1 var(--display);
+  letter-spacing: var(--display-tracking);
 }
 
 .adm-reasons {

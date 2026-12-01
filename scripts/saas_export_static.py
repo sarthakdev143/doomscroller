@@ -22,8 +22,10 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
                            https://<pages_project>.pages.dev from edge-app/app-origin.json
   SAAS_MAX_UPLOAD_GB       the deployed app's upload cap (default 5; files go up in parts, so Cloudflare's 100 MB
                            request limit is not one); D's questions name each plan's real cap under it
-  SAAS_LANDING             the home page: "classic" (default, landing.html) or "d" (direction D, with its film and
-                           Shorts published under /static/media/d/); --landing overrides it. Anything else fails.
+  SAAS_LANDING             the home page: "classic" (default, landing.html), "d" (direction D, with its film and
+                           Shorts published under /static/media/d/) or "e" (direction E: D's Shorts and stills without
+                           the film, and its app screenshots under /static/media/e/); --landing overrides it. Anything
+                           else fails.
 
 Direction D's footage is data. Everything on the page that belongs to the footage comes from its media manifests in
 saas/web/static/media/d/, so swapping the footage is a data change:
@@ -93,9 +95,10 @@ PREVIEWS = [
     ("redesign/b.html", "preview/b/index.html", "/preview/b/"),
     ("redesign/c.html", "preview/c/index.html", "/preview/c/"),
     ("redesign/d.html", "preview/d/index.html", "/preview/d/"),
+    ("redesign/e.html", "preview/e/index.html", "/preview/e/"),
 ]
 # The home page: the go-live switch (SAAS_LANDING / --landing). Off ("classic") until the owner says go.
-LANDINGS = {"classic": "landing.html", "d": "redesign/d.html"}
+LANDINGS = {"classic": "landing.html", "d": "redesign/d.html", "e": "redesign/e.html"}
 SEED_CATALOG = ROOT / "saas" / "billing" / "seed_catalog.json"
 MEDIA_D = ROOT / "saas" / "web" / "static" / "media" / "d"
 
@@ -239,9 +242,12 @@ JS_IMPORT = re.compile(
 # sign-in PAGE is ever exported either. media/app/ is the sign-in pages' film loop (scripts/app_media/).
 # css/app.css is not app-only: the exported 404.html (errors/404.html) is styled with it.
 APP_ONLY = re.compile(r"^(css/editor\.css|js/(?:api|auth)\.js|js/app-[\w-]+\.js|js/editor/.+|media/app/.+)$")
-# Media only direction D uses (static/media/d: the film and the Shorts, ~13 MB for both cameras; a visitor loads one
-# camera's film and the Shorts). Exported with --previews, or with D as the home page; the classic site never carries it.
-PREVIEW_ONLY = re.compile(r"^media/d/")
+# Media only the landing directions use (static/media/d: D's film and the Shorts, ~13 MB for both cameras, a visitor
+# loading one camera's film and the Shorts; static/media/e: E's screenshots of the app). Exported with --previews, or
+# for the home page that uses it: D takes media/d/, E media/e/ and D's Shorts and stills without the film (its frame
+# packs and film.json). The classic site never carries any of it.
+PREVIEW_ONLY = re.compile(r"^media/[de]/")
+HOME_MEDIA = {"d": re.compile(r"^media/d/"), "e": re.compile(r"^media/(?:e/|d/(?!film\.json$)[^/]+(?<!\.bin)$)")}
 
 
 def app_only(rel: str) -> bool:
@@ -337,16 +343,18 @@ def exported_asset(out: Path):
     return asset
 
 
-def _copy_static(src: Path, dst: Path, previews: bool = False) -> list[Path]:
+def _copy_static(src: Path, dst: Path, previews: bool = False, landing: str = "classic") -> list[Path]:
     """saas/web/static -> <out>/static. A module's imports carry the same ?v= the pages use for that module,
     so the page's <script> and another module's import are one URL, evaluated once."""
     written = []
+    home = HOME_MEDIA.get(landing)
     for f in sorted(src.rglob("*")):
         if not f.is_file() or f.suffix == ".md" or "__pycache__" in f.parts:
             continue
-        if not previews and PREVIEW_ONLY.match(f.relative_to(src).as_posix()):
+        rel = f.relative_to(src).as_posix()
+        if PREVIEW_ONLY.match(rel) and not previews and not (home and home.match(rel)):
             continue
-        if app_only(f.relative_to(src).as_posix()):
+        if app_only(rel):
             continue
         target = dst / f.relative_to(src)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -402,7 +410,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
            turnstile: str = "", previews: bool = False, app_url: str | None = None,
            landing: str = "classic") -> list[Path]:
     """Write the site to `out` and return every file written. previews=True adds the landing directions;
-    landing="d" makes direction D the home page (and publishes its media)."""
+    landing="d" or "e" makes that direction the home page (and publishes the media it uses)."""
     landing = landing_choice(landing)
     if previews and Path(out).resolve() == DEFAULT_OUT.resolve():
         raise ValueError(f"previews are never written to {DEFAULT_OUT}; pass --out with a scratch folder")
@@ -428,7 +436,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
 
     if landing == "d":
         d_media(strict=True)  # before anything is written: the home page never ships footage without its words
-    written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews or landing == "d")
+    written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews, landing=landing)
     overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": turnstile,
                  "launch_mode": "waitlist", "support_email": support_email or env.globals.get("support_email", ""),
                  "asset": exported_asset(out)}
@@ -446,6 +454,8 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
                 ctx.update(redesign.context(routes.STATIC_DIR, exported_asset(out)))
                 if template == "redesign/d.html":
                     ctx.update(d_extras(strict=path == "/", home=path == "/"))
+                elif template == "redesign/e.html":
+                    ctx.update(redesign.e_context(brand), e_home=path == "/")
             ctx.update(static_export=True, analytics={"ga4": ga4, "clarity": clarity})
             if template == "landing.html":
                 ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
@@ -461,7 +471,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
             elif template.startswith("pages/"):
                 # D's Shorts and stills only where this export publishes static/media/d/
                 ctx.update(site_content.page_context(path, brand=brand, public_url=public_url, static=True,
-                                                     with_media=previews or landing == "d",
+                                                     with_media=previews or landing != "classic",
                                                      static_dir=routes.STATIC_DIR, asset=exported_asset(out)))
             if path in site_content.HREFLANG_PAGES:  # the Hindi page and its English counterpart, the home page
                 ctx["hreflang"] = site_content.hreflang(public_url)
@@ -503,9 +513,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-placeholder", action="store_true",
                         help="build even though SAAS_SUPPORT_EMAIL is unset or an example address (preview only)")
     parser.add_argument("--previews", action="store_true",
-                        help="also write the landing directions to preview/{a,b,c,d}/ (scratch --out only)")
+                        help="also write the landing directions to preview/{a,b,c,d,e}/ (scratch --out only)")
     parser.add_argument("--landing", default=None,
-                        help="the home page: classic (default) or d; overrides SAAS_LANDING")
+                        help="the home page: classic (default), d or e; overrides SAAS_LANDING")
     args = parser.parse_args(argv)
     support = os.environ.get("SAAS_SUPPORT_EMAIL", "").strip()
     if is_placeholder_email(support) and not args.allow_placeholder:
@@ -531,7 +541,8 @@ def main(argv: list[str] | None = None) -> int:
     pages = [f for f in files if f.suffix == ".html"]
     print(f"wrote {len(files)} files ({len(pages)} pages) to {args.out}")
     home = landing_choice(args.landing if args.landing is not None else os.environ.get("SAAS_LANDING", ""))
-    print(f"home page: {'direction D' if home == 'd' else 'the classic landing page'} (SAAS_LANDING={home})")
+    print(f"home page: {'the classic landing page' if home == 'classic' else 'direction ' + home.upper()} "
+          f"(SAAS_LANDING={home})")
     if is_placeholder_email(support):
         print("warning: --allow-placeholder: pages show a placeholder contact address; do not ship this build",
               file=sys.stderr)

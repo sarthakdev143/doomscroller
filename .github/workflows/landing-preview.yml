@@ -380,7 +380,7 @@ jobs:
           python scripts/landing_preview/serve.py "$RUNNER_TEMP/site" 8080 &
           sleep 1
           pages=$(python -c "import json, os; print(','.join(json.loads(os.environ['SHOTS'])))")
-          python scripts/landing_preview/shots.py --base http://127.0.0.1:8080 --out shots-out --pages "$pages"
+          python scripts/landing_preview/shots.py --base http://127.0.0.1:8080 --out shots-out --pages "$pages" --slices 16
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,0 +1,356 @@
+{% extends "base.html" %}
+{% from "partials/waitlist_form.html" import waitlist_form with context %}
+{% from "partials/marks.html" import mark %}
+
+{#
+  Direction E (docs/saas/landing-e.md): a plain product page in D's look (the near-black stage, warm ink, Inter, 8 px
+  ways in). A preview at /preview/e/ (noindex, never linked), and the home page when the export's switch says so
+  (scripts/saas_export_static.py --landing e / SAAS_LANDING=e, which sets e_home).
+
+  Every fact is data (saas/web/redesign.py e_context and d_context): prices, the free tier and the charge rule from
+  saas/billing/seed_catalog.json and config; formats, languages, caption styles, sources and re-renders from the job
+  options and config (content.ours, the facts the content pages state); Opus Clip's figures from content.RIVALS, each
+  held to the research memo; the Shorts from static/media/d/shorts.json; the app's screenshots (static/media/e/) are the
+  app rendered on seeded demo data (scripts/app_preview/, the app-ui-preview workflow).
+
+  The way in: Google's sign-in for the waitlist (the export points /auth/... at the app's origin, SAAS_APP_URL), or the
+  email form at #join. static/js/e.js plays the hero's Short (muted, on screen only, never under reduced motion until
+  asked) and puts the cursor in the form.
+#}
+{% set google_href = "/auth/google/start?intent=waitlist" %}
+{% set media = "/static/media/e/" %}
+{% set e_home = e_home|default(false) %}
+{% macro g() -%}
+<svg class="e-g" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+{%- endmacro %}
+{#
+  Eight questions, one or two sentences each, every answer what the code, the measurements or config say
+  (tests/saas/test_web_redesign_e.py holds each to its source): the terms; the link sources from config and each plan's
+  upload cap (routes.upload_limits); no cap on Shorts per job and billing's charge rule; the whole-job medians in
+  docs/saas/costs-and-pricing.md; what each language gets (content.hindi_copy, the one place that is decided); the
+  editor's panels and free re-renders (config); credits held and given back (billing); API and MCP on every paid plan.
+#}
+{% set times = "three" if ours.multiplier == 3 else ours.multiplier %}
+{% set e_links = (sources[0] ~ " and " ~ (sources|length - 1) ~ " other sites such as " ~ sources[1:3]|join(" and "))
+                 if sources|length > 2 else sources|join(" and ") %}
+{% set e_faq = [
+  {"id": "rights", "q": "Whose videos can I clip?",
+   "a": "Your own, or ones you have the rights to edit and publish."},
+  {"id": "sources", "q": "Which links work?",
+   "a": "Links from " ~ e_links ~ ": send anything long as a link. Or upload a file: up to " ~ ours.upload ~ "."},
+  {"id": "shorts", "q": "How many Shorts do I get?",
+   "a": "As many as you want, up to what the video holds. You pay the video’s minutes, or " ~ times ~ " times the Shorts’ minutes if that is more."},
+  {"id": "time", "q": "How long does a job take?",
+   "a": "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."},
+  {"id": "languages", "q": "Which languages are captioned?",
+   "a": ours.hindi.captions ~ ". Videos in other languages are clipped without word captions."},
+  {"id": "editing", "q": "Can I edit a Short before posting?",
+   "a": "Yes. Open it in the editor to cut words from its transcript, change its captions, hook, logo, memes or sound, and render it again; the first " ~ ours.rerenders ~ " re-renders of each clip are free."},
+  {"id": "failed", "q": "What if a job fails?",
+   "a": "You pay nothing for it: minutes are set aside while a job runs and taken only when it finishes. A job you cancel costs nothing either."},
+  {"id": "api", "q": "Can my AI tools use it?",
+   "a": "Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."},
+] %}
+
+{% block title %}{{ brand_name }}: long videos into Shorts, Reels and TikToks{% endblock %}
+{% block robots %}{% if not e_home %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
+{% block theme_color %}#07070a{% endblock %}
+{% block font_preloads %}
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/redesign-e.css') }}">{% endblock %}
+{% block head_extra %}
+{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ asset('/static/js/e.js') }}"></script>
+<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>
+{% endblock %}
+{% block body_class %}page-e{% endblock %}
+
+{% block site_header %}
+<header class="e-head">
+  <div class="e-wrap e-head__in">
+    <a class="e-brand" href="{{ site_url }}/" data-track="e-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+    <nav class="e-nav" aria-label="Sections">
+      <a href="#how" data-track="e-nav-how">How it works</a>
+      <a href="#features" data-track="e-nav-features">Features</a>
+      <a href="{{ site_url }}/pricing/" data-track="e-nav-pricing">Pricing</a>
+      <a href="#faq" data-track="e-nav-faq">FAQ</a>
+    </nav>
+    <a class="e-btn e-btn--google e-btn--sm" href="{{ google_href }}" data-track="e-head-google">{{ g() }}<span>Join<span class="e-btn__more"> with Google</span></span></a>
+  </div>
+</header>
+{% endblock %}
+
+{% block content %}
+<section class="e-hero" data-track-section="hero" aria-labelledby="e-title">
+  <div class="e-wrap e-hero__in">
+    <div class="e-hero__copy">
+      <p class="e-label">For podcasts, streams, interviews and lectures</p>
+      <h1 class="e-title" id="e-title">Turn long videos into Shorts that are ready to post.</h1>
+      <p class="e-lede">{{ brand_name }} finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English and Hindi, {{ d.per_minute }} a minute of video.</p>
+      <div class="e-hero__go">
+        <a class="e-btn e-btn--google" href="{{ google_href }}" data-track="e-hero-google">{{ g() }}<span>Join with Google</span></a>
+        <a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<i aria-hidden="true"></i></a>
+      </div>
+      <p class="e-hero__note">Your first {{ d.free.shorts }} Shorts are free.</p>
+    </div>
+    {%- if d.shorts %}
+    {% set hero = d.shorts[0] %}
+    <figure class="e-reel">
+      <div class="e-reel__stage">
+        {%- for s in d.shorts[1:3] %}
+        <img class="e-reel__side e-reel__side--{{ loop.index }}" src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
+        {%- endfor %}
+        <div class="e-reel__main">
+          <video class="e-reel__video" data-e-video src="{{ hero.src }}" poster="{{ hero.poster_src }}" muted loop playsinline preload="none"
+                 width="540" height="960" aria-label="{{ hero.title }}: a Short {{ brand_name }} cut from a long video, captions burned in"></video>
+          <button class="e-reel__play" type="button" data-e-play data-track="e-hero-play" aria-label="Play the Short"><i aria-hidden="true"></i><span data-e-play-label>Play</span></button>
+        </div>
+      </div>
+      <figcaption class="e-reel__cap">
+        <span class="e-reel__title">{{ hero.title }}</span>
+        <span class="e-reel__meta">{{ hero.duration|round|int }} s &middot; 9:16 &middot; {{ hero.hashtags|join(" ") }}</span>
+      </figcaption>
+    </figure>
+    {%- endif %}
+  </div>
+</section>
+
+<section class="e-proof" data-track-section="proof" aria-label="At a glance">
+  <div class="e-wrap">
+    <ul class="e-proof__list" role="list">
+      <li><span class="e-proof__v">{{ d.per_minute }}</span> <span class="e-proof__k">a minute of video</span></li>
+      <li><span class="e-proof__v">{{ d.free.shorts }} Shorts</span> <span class="e-proof__k">free to start</span></li>
+      <li><span class="e-proof__v">{{ formats|length }} formats</span> <span class="e-proof__k">{{ formats|join(", ") }}</span></li>
+      <li><span class="e-proof__v">2 languages</span> <span class="e-proof__k">English and Hindi</span></li>
+      <li><span class="e-proof__v">No cap</span> <span class="e-proof__k">on Shorts per video</span></li>
+      <li><span class="e-proof__v">{{ ours.sources_count }} sites</span> <span class="e-proof__k">to send links from</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="e-sec" id="how" data-track-section="how" aria-labelledby="e-how-title">
+  <div class="e-wrap">
+    <p class="e-label">How it works</p>
+    <h2 class="e-h2" id="e-how-title">Three steps from a long video to Shorts you can post.</h2>
+    <ol class="e-steps" role="list">
+      <li class="e-step"><span class="e-step__n" aria-hidden="true">01</span>
+        <h3 class="e-h3">Send a video</h3>
+        <p>Paste a link from {{ ours.sources[0] }}, {{ ours.sources[1] }} and {{ ours.sources_count - 2 }} other sites, or upload a file. You see its length and its price before anything runs.</p></li>
+      <li class="e-step"><span class="e-step__n" aria-hidden="true">02</span>
+        <h3 class="e-h3">Get the Shorts</h3>
+        <p>{{ brand_name }} reads the transcript, picks the moments worth posting and cuts each one on whole sentences, framed on the speaker and captioned.</p></li>
+      <li class="e-step"><span class="e-step__n" aria-hidden="true">03</span>
+        <h3 class="e-h3">Check and post</h3>
+        <p>Each Short comes with a score, a title, a description, hashtags and suggested times. Edit it in the browser if you like, then download it and post.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="e-sec" id="features" data-track-section="features" aria-labelledby="e-features-title">
+  <div class="e-wrap">
+    <p class="e-label">Features</p>
+    <h2 class="e-h2" id="e-features-title">Every Short comes out finished.</h2>
+    <ul class="e-grid" role="list">
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">{{ ours.caption_styles_count }} caption styles</h3>
+        <p>English is captioned word by word, burned into the video. Pick the look per job: {{ ours.caption_styles_text }}.</p>
+        <ul class="e-styles" role="list">
+          {%- for slug, label in styles %}
+          <li><img src="{{ asset('/static/media/caption-styles/' ~ slug ~ '-en-still.webp') }}" alt="" width="540" height="130" loading="lazy" decoding="async"><span>{{ label }}</span></li>
+          {%- endfor %}
+        </ul>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">Edit by transcript</h3>
+        <p>Strike a word or a sentence from the transcript and the Short is cut without it. Change the captions, hook, logo, memes and sound in the same editor.</p>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">B-roll where it fits</h3>
+        <p>Stock footage cuts in only where the speaker names something it can show, so many Shorts have none.</p>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">Reaction memes</h3>
+        <p>A reaction lands on the moments that land: from the library, from memes you upload, or none at all.</p>
+      </li>
+      <li class="e-card">
+        <h3 class="e-h3">API and MCP</h3>
+        <p>Start jobs and fetch Shorts over a REST API, or from Claude, Cursor and other assistants over MCP. On every paid plan.</p>
+        <p class="e-card__links"><a href="{{ site_url }}/docs/api/" data-track="e-feature-api">API docs</a> <a href="{{ site_url }}/docs/mcp/" data-track="e-feature-mcp">MCP setup</a></p>
+      </li>
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">{{ formats|length }} formats from one cut</h3>
+        <p>Each Short is cut once and rendered in every frame you choose: {{ formats[0] }} for Shorts, Reels and TikTok, and {{ formats[1:]|join(", ") }} when you want them.</p>
+        <ul class="e-frames" role="list">
+          {%- for f in formats %}
+          <li class="e-frame e-frame--{{ f|replace(':', 'x') }}"><span>{{ f }}</span></li>
+          {%- endfor %}
+        </ul>
+      </li>
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">Ready to post</h3>
+        <p>A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok, a thumbnail, and three suggested times to post.</p>
+        {%- if d.shorts %}
+        {% set p = d.shorts[0] %}
+        <dl class="e-pack">
+          <div><dt>Title</dt><dd>{{ p.title }}</dd></div>
+          {%- if p.description %}<div><dt>Description</dt><dd>{{ p.description }}</dd></div>{% endif %}
+          {%- if p.hashtags %}<div><dt>Hashtags</dt><dd>{{ p.hashtags|join(" ") }}</dd></div>{% endif %}
+        </dl>
+        {%- endif %}
+      </li>
+      <li class="e-card e-card--wide">
+        <h3 class="e-h3">English and Hindi</h3>
+        <p>For Hindi videos, {{ brand_name }} {{ ours.hindi_line }}.</p>
+        <p class="e-card__links"><a href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="e-feature-hindi">हिंदी में पढ़ें</a></p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="e-sec e-app" id="app" data-track-section="app" aria-labelledby="e-app-title">
+  <div class="e-wrap">
+    <p class="e-label">The app</p>
+    <h2 class="e-h2" id="e-app-title">See every Short before you post it.</h2>
+    <p class="e-sub">Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, then render it again.</p>
+    <div class="e-shots">
+      <picture class="e-shot e-shot--editor">
+        <source media="(max-width: 640px)" srcset="{{ asset(media ~ 'app-editor-phone.webp') }}" width="780" height="1190">
+        <img src="{{ asset(media ~ 'app-editor.webp') }}" width="1440" height="900" loading="lazy" decoding="async"
+             alt="The editor: a Short's transcript beside its preview, with a sentence struck out and the words being cut highlighted.">
+      </picture>
+      <picture class="e-shot e-shot--results">
+        <source media="(max-width: 640px)" srcset="{{ asset(media ~ 'app-results-phone.webp') }}" width="780" height="730">
+        <img src="{{ asset(media ~ 'app-results.webp') }}" width="1248" height="600" loading="lazy" decoding="async"
+             alt="A finished Short in the app: its score, broken into hook, pacing, ending and story, and the time suggested to post it.">
+      </picture>
+    </div>
+    <ul class="e-points" role="list">
+      <li><h3 class="e-h3">Scored</h3><p>Every Short is scored on its hook, pacing, ending and story, with the reason in a line.</p></li>
+      <li><h3 class="e-h3">Timed</h3><p>Suggested times to post, in your own time zone, for each platform.</p></li>
+      <li><h3 class="e-h3">Editable</h3><p>The first {{ ours.rerenders }} re-renders of each clip are free, in every format you made.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="e-sec" id="compare" data-track-section="compare" aria-labelledby="e-compare-title">
+  <div class="e-wrap">
+    <p class="e-label">Compare</p>
+    <h2 class="e-h2" id="e-compare-title">{{ brand_name }} beside {{ rival.name }}.</h2>
+    <p class="e-sub">{{ rival.name }}’s side as of {{ ours.memo_date }}, from its own pages.</p>
+    <div class="e-table-wrap" data-hscroll>
+      <table class="e-table">
+        <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="e-us">{{ brand_name }}</th><th scope="col">{{ rival.name }}</th></tr></thead>
+        <tbody>
+          {%- for row in rival.rows %}
+          <tr><th scope="row">{{ row.label }}</th><td class="e-us" data-label="{{ brand_name }}">{{ row.ours }}</td><td data-label="{{ rival.name }}">{{ row.theirs }}{% for t in row.tags %} <a class="e-src" href="{{ site_url }}/alternatives/{{ rival.slug }}/#src-{{ t|lower }}" aria-label="Source {{ t }}: {{ rival.source_names[t] }}" data-track="e-compare-src-{{ t|lower }}-{{ loop.index }}">{{ t }}</a>{% endfor %}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <h3 class="e-h3 e-bars__title">What a minute of video costs</h3>
+    <ol class="e-bars" role="list">
+      {%- for b in bars %}
+      <li class="e-bar{% if not b.tag %} e-bar--ours{% endif %}">
+        <span class="e-bar__label">{% if b.path %}<a href="{{ site_url }}{{ b.path }}" data-track="e-compare-bar-{{ loop.index }}">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span>
+        <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="{{ b.w }}" height="4"></rect></svg>
+        <span class="e-bar__value">{% if b.tag %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span>{% else %}{{ b.value }}{% endif %}</span>
+      </li>
+      {%- endfor %}
+    </ol>
+    <p class="e-note">Each tool on the cheapest plan its comparison page shows, used in full, as of {{ ours.memo_date }}. {{ brand_name }}’s monthly plans go lower than the pack shown. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
+  </div>
+</section>
+
+<section class="e-sec" id="pricing" data-track-section="pricing" aria-labelledby="e-pricing-title">
+  <div class="e-wrap">
+    <p class="e-label">Pricing</p>
+    <h2 class="e-h2" id="e-pricing-title">Pay for the minutes you send.</h2>
+    <p class="e-sub">A job costs your video’s length in minutes, or {{ times }} times the length of the Shorts you take from it, whichever is more.</p>
+    <ul class="e-plans" role="list">
+      <li class="e-plan">
+        <h3 class="e-plan__name">Free</h3>
+        <p class="e-plan__price">{{ d.price.symbol }}0</p>
+        <p class="e-plan__what">Your first {{ d.free.shorts }} Shorts or {{ d.free.minutes }} minutes of video, once. Watermarked.</p>
+      </li>
+      <li class="e-plan">
+        <h3 class="e-plan__name">Packs</h3>
+        <p class="e-plan__price">from {{ ours.pack_from }}</p>
+        <p class="e-plan__what">Minutes that never expire.</p>
+        <ul class="e-plan__rows" role="list">
+          {%- for p in ours.packs %}
+          <li><span>{{ p.minutes }} min</span><span>{{ p.price }}</span><span>{{ p.per_minute }}/min</span></li>
+          {%- endfor %}
+        </ul>
+      </li>
+      <li class="e-plan">
+        <h3 class="e-plan__name">Monthly</h3>
+        <p class="e-plan__price">from {{ ours.plans[0].price }}<span> a month</span></p>
+        <p class="e-plan__what">API and MCP included. Unused minutes carry over a month.</p>
+        <ul class="e-plan__rows" role="list">
+          {%- for p in ours.plans %}
+          <li><span>{{ p.name }}</span><span>{{ p.price }}</span><span>{{ p.minutes }} min</span></li>
+          {%- endfor %}
+        </ul>
+      </li>
+    </ul>
+    <p class="e-more"><a class="e-link" href="{{ site_url }}/pricing/" data-track="e-pricing-all">Every price, and what your video would cost<i aria-hidden="true"></i></a></p>
+  </div>
+</section>
+
+<section class="e-sec" id="faq" data-track-section="faq" aria-labelledby="e-faq-title">
+  <div class="e-wrap e-faq">
+    <div>
+      <p class="e-label">FAQ</p>
+      <h2 class="e-h2" id="e-faq-title">Questions, answered.</h2>
+    </div>
+    <div class="e-faq__list">
+      {%- for q in e_faq %}
+      <details class="e-faq__item" name="e-faq">
+        <summary class="e-faq__q" data-track="e-faq-{{ q.id }}"><span>{{ q.q }}</span><i aria-hidden="true"></i></summary>
+        <div class="e-faq__a"><p>{{ q.a }}</p></div>
+      </details>
+      {%- endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="e-sec e-join" id="join" data-track-section="join" aria-labelledby="e-join-title">
+  <div class="e-wrap e-join__in">
+    <h2 class="e-h2" id="e-join-title">Your first {{ d.free.shorts }} Shorts are free.</h2>
+    <p class="e-sub">Join the waitlist with your Google account or your email.</p>
+    <a class="e-btn e-btn--google" href="{{ google_href }}" data-track="e-join-google">{{ g() }}<span>Join with Google</span></a>
+    <p class="e-or"><span>or</span></p>
+    <div class="e-join__form">{{ waitlist_form("end", button="Join", theme="dark") }}</div>
+    <p class="e-join__consent">By joining you agree to our <a href="{{ site_url }}/privacy/" data-track="e-join-privacy">privacy policy</a>.</p>
+  </div>
+</section>
+{% endblock %}
+
+{% block site_footer %}
+<footer class="e-foot">
+  <div class="e-wrap">
+    <div class="e-foot__top">
+      <div class="e-foot__about">
+        <a class="e-brand" href="{{ site_url }}/" data-track="e-footer-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
+        {% include "partials/seo/summary.html" %}
+      </div>
+      {% include "partials/site_links.html" %}
+    </div>
+    <div class="e-foot__base">
+      <nav class="e-foot__legal" aria-label="Pricing and legal">
+        <a href="{{ site_url }}/pricing/" data-track="e-footer-pricing">Pricing</a>
+        <a href="{{ site_url }}/privacy/" data-track="e-footer-privacy">Privacy</a>
+        <a href="{{ site_url }}/terms/" data-track="e-footer-terms">Terms</a>
+        <a href="{{ site_url }}/refunds/" data-track="e-footer-refunds">Refunds</a>
+        <a href="{{ site_url }}/cookies/" data-track="e-footer-cookies">Cookies</a>
+        <button type="button" data-consent-open data-track="e-footer-cookie-settings">Cookie settings</button>
+      </nav>
+      <p class="e-foot__who">{% if operator.name %}{{ brand_name }} is run by {{ operator.name }} in {{ operator.country }}.{% else %}{{ brand_name }} is run from {{ operator.country }}.{% endif %}
+        <a href="mailto:{{ support_email }}" data-track="e-footer-email">{{ support_email }}</a> &middot; &copy; {{ year }} {{ brand_name }}</p>
+    </div>
+  </div>
+</footer>
+{% endblock %}

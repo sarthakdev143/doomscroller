@@ -1,24 +1,17 @@
-/* /pricing (templates/pricing.html) in landing direction D's look: the near-black stage, warm off-white ink, Gloock
-   for the lines and every number, Hanken Grotesk for the rest, hairlines for structure, and one recording red: the
+/* /pricing (templates/pricing.html) in landing direction D's look: the near-black stage, warm off-white ink, heavy Inter
+   for the lines and every number, Inter for the rest, hairlines for structure, and one recording red: the
    term a job is charged on, and a control while a hand is on it. Loaded after tokens/base/components (base.html's
    core styles: the consent banner, the skip link and the waitlist form build on them); every rule is scoped to
    body.page-pricing, so the classic look is untouched. Self-contained: it shares the legal pages' frame, header and
    footer measurements (legal-d.css) without loading that sheet.
 
-   Calls to action are square, as everywhere on D (--d-radius): the form's button, the app's buttons and the header's
-   way in share one shape. */
+   Calls to action share one softly rounded shape, as everywhere on D (--d-radius): the form's button, the app's
+   buttons and the header's way in. */
 
 @font-face {
-  font-family: "Gloock";
-  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -33,10 +26,12 @@ body.page-pricing {
   --d-hair-2: rgba(237, 230, 217, 0.18);
   --d-red: #e8352c;
   --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --d-display: "Gloock", "Iowan Old Style", Georgia, serif;
-  --d-text: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --d-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --d-text: "Inter", ui-sans-serif, system-ui, sans-serif;
   --d-edge: clamp(16px, 2.6vw, 40px);
-  --d-radius: 0px;
+  --d-radius: 8px;
   --pd-head: 64px;
   --pd-pad: clamp(20px, 4vw, 56px);
   --pd-max: 1200px;
@@ -206,9 +201,9 @@ body.page-pricing {
 
 .page-pricing .pd-title {
   margin-top: 18px;
-  font: 400 clamp(48px, 5.6vw, 100px) / 0.96 var(--d-display);
+  font: var(--display-weight) clamp(48px, 5.6vw, 100px) / 1.02 var(--d-display);
   font-synthesis: none;
-  letter-spacing: -0.018em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
   text-wrap: balance;
 }
@@ -273,13 +268,15 @@ body.page-pricing {
 }
 
 .page-pricing .pd-ctl__val {
-  font: 400 clamp(34px, 3vw, 48px) / 1 var(--d-display);
+  font: var(--display-weight) clamp(34px, 3vw, 48px) / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--d-ink);
 }
 
 .page-pricing .pd-unit {
   font: 500 14px / 1 var(--d-text);
+  letter-spacing: normal; /* not the figure's tight display tracking */
   color: var(--d-ink-2);
 }
 
@@ -424,9 +421,9 @@ body.page-pricing {
 }
 
 .page-pricing .pd-est__amount {
-  font: 400 clamp(56px, 6vw, 104px) / 0.9 var(--d-display);
+  font: var(--display-weight) clamp(56px, 6vw, 104px) / 0.9 var(--d-display);
   font-variant-numeric: lining-nums tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
 }
 
@@ -463,9 +460,9 @@ body.page-pricing {
 
 .page-pricing .pd-h2 {
   max-width: 13ch;
-  font: 400 clamp(38px, 3.6vw + 8px, 68px) / 1.02 var(--d-display);
+  font: var(--display-weight) clamp(38px, 3.6vw + 8px, 68px) / 1.02 var(--d-display);
   font-synthesis: none;
-  letter-spacing: -0.012em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
   text-wrap: balance;
 }
@@ -496,7 +493,8 @@ body.page-pricing {
 
 .page-pricing .pd-pack__name,
 .page-pricing .pd-pack__price {
-  font: 400 clamp(26px, 2vw + 10px, 40px) / 1.1 var(--d-display);
+  font: var(--display-weight) clamp(26px, 2vw + 10px, 40px) / 1.1 var(--d-display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--d-ink);
 }
@@ -542,7 +540,8 @@ body.page-pricing {
 
 .page-pricing .pd-plan__price {
   margin-top: 14px;
-  font: 400 clamp(32px, 2.4vw + 10px, 52px) / 1 var(--d-display);
+  font: var(--display-weight) clamp(32px, 2.4vw + 10px, 52px) / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--d-ink);
 }
@@ -596,7 +595,8 @@ body.page-pricing {
 
 .page-pricing .pd-n {
   color: var(--d-ink-3);
-  font: 400 20px / 1 var(--d-display);
+  font: var(--display-weight) 20px / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
 }
 
@@ -652,7 +652,8 @@ body.page-pricing {
 }
 
 .page-pricing .pd-receipt td:last-child {
-  font: 400 22px / 1 var(--d-display);
+  font: var(--display-weight) 22px / 1.02 var(--d-display);
+  letter-spacing: var(--display-tracking);
 }
 
 /* what every Short comes with: two columns of short lines */
@@ -678,9 +679,9 @@ body.page-pricing {
 }
 
 .page-pricing .pd-join__title {
-  font: 400 clamp(48px, 5vw + 12px, 96px) / 0.98 var(--d-display);
+  font: var(--display-weight) clamp(48px, 5vw + 12px, 96px) / 1.02 var(--d-display);
   font-synthesis: none;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
 }
 

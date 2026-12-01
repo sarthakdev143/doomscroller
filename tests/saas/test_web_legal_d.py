@@ -292,8 +292,7 @@ def test_the_layout_keeps_its_review_notes_and_dates_line():
 @pytest.mark.parametrize("slug", SLUGS)
 def test_d_faces_are_preloaded_and_the_classic_ones_are_not(slug):
     page = _parse(_render(slug))
-    assert page.preloads == ["/static/fonts/gloock-latin-400-normal.woff2",
-                             "/static/fonts/hanken-grotesk-latin-wght-normal.woff2"]
+    assert page.preloads == ["/static/fonts/inter-latin-wght-normal.woff2"]
     sheets = [s.split("?")[0] for s in page.stylesheets]
     assert "/static/css/legal-d.css" in sheets
     assert "/static/css/pages.css" not in sheets and "/static/css/redesign-d.css" not in sheets
@@ -304,7 +303,7 @@ def test_d_faces_are_preloaded_and_the_classic_ones_are_not(slug):
 
 def test_nothing_on_the_page_asks_for_a_classic_face():
     css = CSS.read_text(encoding="utf-8")
-    for face in ("gloock-latin-400-normal.woff2", "hanken-grotesk-latin-wght-normal.woff2"):
+    for face in ("inter-latin-wght-normal.woff2",):
         assert f'url("/static/fonts/{face}")' in css
     for classic in ("Archivo", "Plex", "var(--font-sans)", "var(--font-mono)", "var(--font-deva)"):
         assert classic not in css, classic

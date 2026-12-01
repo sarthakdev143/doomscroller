@@ -1,28 +1,21 @@
 /* The content pages (templates/pages/: comparisons, guides, use cases, the Hindi page, the developer docs) in landing
-   direction D's look: near-black stage, warm off-white ink, Gloock for the title and the section heads, Hanken
-   Grotesk for the rest, and one recording red, kept for what is ours (our column, our bar, the dot on a question).
+   direction D's look: near-black stage, warm off-white ink, heavy Inter for the title and the section heads, Inter
+   for the rest, and one recording red, kept for what is ours (our column, our bar, the dot on a question).
    Loaded after tokens/base/components (base.html's core styles, which the consent banner and the skip link build on);
    every rule is scoped to body.page-content so it wins over the classic look without touching it.
 
    No film, no loader, no script: the page is its words, a few of the film's stills and the product's own Shorts. */
 
 @font-face {
-  font-family: "Gloock";
-  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
-/* Devanagari, only for the characters Gloock and Hanken do not have, so an English page never downloads it (the
+/* Devanagari, only for the characters Inter does not have, so an English page never downloads it (the
    rupee sign is left to the system: it would pull 120 KB onto every page with a price). */
 @font-face {
   font-family: "Content Devanagari";
@@ -43,8 +36,10 @@ body.page-content {
   --d-panel: rgba(237, 230, 217, 0.04);
   --d-red: #e8352c;
   --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --d-display: "Gloock", "Content Devanagari", "Iowan Old Style", Georgia, serif;
-  --d-text: "Hanken Grotesk", "Content Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --d-display: "Inter", "Content Devanagari", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --d-text: "Inter", "Content Devanagari", ui-sans-serif, system-ui, sans-serif;
   --d-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --ct-head: 64px;
   --ct-pad: clamp(16px, 4vw, 56px);
@@ -274,12 +269,12 @@ body.page-content {
   max-width: 15ch;
   margin: 22px 0 0;
   font-family: var(--d-display);
-  font-size: clamp(44px, 5.4vw + 12px, 96px);
-  font-weight: 400;
+    font-size: clamp(44px, 5.4vw + 12px, 96px);
+  font-weight: var(--display-weight);
   font-stretch: normal;
   font-synthesis: none;
   line-height: 1.02;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
   text-wrap: balance;
 }
@@ -310,11 +305,11 @@ body.page-content {
   max-width: 20ch;
   margin: 16px 0 0;
   font-family: var(--d-display);
-  font-size: clamp(34px, 2.6vw + 16px, 56px);
-  font-weight: 400;
+    font-size: clamp(34px, 2.6vw + 16px, 56px);
+  font-weight: var(--display-weight);
   font-synthesis: none;
   line-height: 1.06;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
   text-wrap: balance;
 }
@@ -572,7 +567,8 @@ body.page-content {
 
 .page-content .ct-step__n {
   color: var(--d-ink-3);
-  font: 400 44px / 1 var(--d-display);
+  font: var(--display-weight) 44px / 1 var(--d-display);
+  letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
 }
 
@@ -723,7 +719,8 @@ body.page-content {
 
 .page-content .ct-more__name {
   color: var(--d-ink);
-  font: 400 24px / 1.15 var(--d-display);
+  font: var(--display-weight) 24px / 1.15 var(--d-display);
+  letter-spacing: var(--display-tracking);
 }
 
 .page-content .ct-more__sub {
@@ -811,9 +808,9 @@ body.page-content {
 
 .page-content .ct-join__line {
   margin: 0;
-  font: 400 clamp(44px, 5vw + 12px, 92px) / 1.02 var(--d-display);
+  font: var(--display-weight) clamp(44px, 5vw + 12px, 92px) / 1.02 var(--d-display);
   font-synthesis: none;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--display-tracking);
   color: var(--d-ink);
 }
 
@@ -956,8 +953,8 @@ body.page-content {
 .page-content:lang(hi) .ct-join__line,
 .page-content:lang(hi) .ct-more__name {
   font-family: "Content Devanagari", var(--d-display);
-  font-weight: 600;
-  letter-spacing: 0;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
   line-height: 1.22;
 }
 

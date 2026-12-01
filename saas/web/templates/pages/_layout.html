@@ -3,8 +3,8 @@
 {% from "pages/_macros.html" import faq, join_band with context %}
 {#
   The content pages (saas/web/content.py: comparisons, guides, use cases, the Hindi page, the developer docs) in
-  landing direction D's look (static/css/content-d.css): the near-black stage, warm ink, Gloock for the title and the
-  section heads, Hanken Grotesk for the rest, one recording red. No film and no loader: a page opens on its title and
+  landing direction D's look (static/css/content-d.css): the near-black stage, warm ink, heavy Inter for the title and the
+  section heads, Inter for the rest, one recording red. No film and no loader: a page opens on its title and
   its answer. Where the export publishes D's footage (D as the home page), the opening sits over one of the film's
   stills and the pages show the real Shorts; otherwise they show neither.
 
@@ -24,8 +24,7 @@
 {% block description %}{{ content_description }}{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
-<link rel="preload" href="/static/fonts/gloock-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/content-d.css') }}">{% endblock %}
 {% block body_class %}page-d page-content{% endblock %}

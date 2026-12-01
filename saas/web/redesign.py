@@ -171,6 +171,38 @@ def d_context(static_dir: Path, asset) -> dict:
     }
 
 
+E_RIVAL = "opus-clip"  # the one tool direction E sets beside us row by row
+E_ROWS = ("price", "free", "hindi", "captions", "posting", "api", "refunds")  # its rows, in content.OUR_ROWS' words
+
+
+def e_context(brand: str) -> dict:
+    """Direction E's data (templates/redesign/e.html), beside d_context's price, free tier and Shorts. Nothing is typed
+    in here: every product fact is content.ours (the catalog, config and code: the same facts the content pages state),
+    the Opus Clip rows and each tool's lowest price per minute are content.RIVALS' (every figure held to the research
+    memo by tests/saas/test_web_content.py), and who runs the service is config."""
+    from ..config import settings
+    from ..jobs.service import JobOptions
+    from . import content
+
+    facts = content._facts(content.ours(static=True), brand)
+    rival = content.rival_context(E_RIVAL, facts)
+    rival["rows"] = [r for r in rival["rows"] if r["key"] in E_ROWS]
+    # each tool at the lowest price per minute its comparison page works out (its plan used in full), against our
+    # cheapest pack's: our own plans go lower, so the comparison never flatters us
+    lowest = [(slug, f"{r['name']} {label}", value, tag) for slug, r in content.RIVALS.items() if r["chart"]
+              for label, value, tag in [min(r["chart"], key=lambda c: c[1])]]
+    ours_value = float(facts["per_minute"].lstrip("₹"))
+    top = max([v for _s, _l, v, _t in lowest] + [ours_value])
+    bars = [{"label": f"{brand}, {facts['best_pack']} pack", "value": facts["per_minute"], "tag": "", "path": "",
+             "w": round(max(ours_value / top, 0.006) * 100, 2)}]
+    bars += [{"label": label, "value": f"₹{v:.2f}", "tag": tag, "path": f"/alternatives/{slug}/",
+              "w": round(v / top * 100, 2)} for slug, label, v, tag in sorted(lowest, key=lambda x: x[2])]
+    return {"ours": facts, "rival": rival, "bars": bars,
+            "formats": list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__),  # the job options'
+            "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()],
+            "operator": {"name": settings.operator_name.strip(), "country": settings.operator_country.strip()}}
+
+
 def context(static_dir: Path, asset) -> dict:
     refs = []
     for row in COMPARISON:

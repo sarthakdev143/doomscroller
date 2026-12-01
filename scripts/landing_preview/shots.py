@@ -96,7 +96,7 @@ def shoot(base: str, pages: list[str], out: Path, slices: int) -> dict:
                             page.screenshot(path=str(out / f"{name}-s{i + 1:02d}.png"))
                     # the first question opened (set in the DOM: a click can land on the sticky header)
                     opened = page.evaluate("""() => {
-                      const d = document.querySelector('details.ct-faq__item');
+                      const d = document.querySelector('[data-track-section="faq"] details');
                       if (!d) return false;
                       d.open = true;
                       d.scrollIntoView({ block: 'center' });

@@ -1,6 +1,6 @@
 """What search engines and AI assistants read about the marketing site (saas/web/seo.py, via the static export).
 
-What must hold, for the classic home page and for direction D as the home page:
+What must hold, for the classic home page and for direction D or E as the home page:
 - robots.txt: every crawler, the AI assistants by name, may read the marketing pages and llms.txt; each named group
   repeats the app's Disallow lines (a named group replaces "*" for that crawler);
 - sitemap.xml lists exactly the indexable pages the export wrote, at their canonical URLs;
@@ -53,7 +53,14 @@ def home_d(tmp_path_factory):
     return _export(tmp_path_factory.mktemp("seo-d") / "public", landing="d")
 
 
-@pytest.fixture(params=["classic", "home_d"])
+@pytest.fixture(scope="module")
+def home_e(tmp_path_factory):
+    if not (MEDIA / "shorts.json").is_file():
+        pytest.skip("D's Shorts are not committed")
+    return _export(tmp_path_factory.mktemp("seo-e") / "public", landing="e")
+
+
+@pytest.fixture(params=["classic", "home_d", "home_e"])
 def site(request):
     return request.getfixturevalue(request.param)
 

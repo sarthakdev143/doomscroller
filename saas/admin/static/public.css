@@ -1,6 +1,6 @@
 /* The few public pages the admin and tracking agent serve: the waitlist confirmation, and the admin "denied"
-   page (guard.py). Landing direction D, as the customer app: a near-black stage, warm off-white ink, Gloock
-   for the one line the page says, Hanken Grotesk for the rest, an ink button, square corners.
+   page (guard.py). Landing direction D, as the customer app: a near-black stage, warm off-white ink, heavy Inter
+   for the one line the page says, Inter for the rest, an ink button, square corners.
 
    The denied page still loads tokens.css (the light marketing tokens) before this sheet, so every colour is
    set here on .pub rather than read from a token. The legacy names below (accent, night-*, radius-*, ...) are
@@ -10,17 +10,9 @@
    Contrast on #07070a: ink 16.2, ink-2 9.0, ink-3 6.2; #07070a on the ink button 16.2. */
 
 @font-face {
-  font-family: "Gloock";
-  src: url("/static/fonts/gloock-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2-variations"),
-       url("/static/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -35,8 +27,10 @@
   --ink-3: #948e84;
   --hair: rgba(237, 230, 217, 0.1);
   --hair-3: rgba(237, 230, 217, 0.32);
-  --display: "Gloock", "Iowan Old Style", Georgia, serif;
-  --text: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display-weight: 650;
+  --display-tracking: -0.025em;
+  --text: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* read by t.css (the consent banner) */
@@ -49,7 +43,7 @@
   --night-text: #ede6d9;
   --night-muted: #948e84;
   --focus-on-dark: #ede6d9;
-  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-2: 0;
   --radius-3: 0;
   --shadow-3: 0 24px 80px rgba(0, 0, 0, 0.6);
@@ -101,8 +95,8 @@
 :where(.pub-card) h1 {
   margin: 0 0 18px;
   color: var(--ink);
-  font: 400 clamp(36px, 7vw, 56px) / 1 var(--display);
-  letter-spacing: -0.012em;
+  font: var(--display-weight) clamp(36px, 7vw, 56px) / 1.02 var(--display);
+  letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
 
