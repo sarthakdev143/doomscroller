@@ -1126,8 +1126,10 @@ html[data-d="film"] .d-scene--7 {
   --d-head: 0px;
 }
 
+/* A slim bar (owner, 2026-12-01: the old 84px band was a slab of black above the page), translucent so a line that
+   scrolls under it passes beneath glass rather than being cut by a wall. */
 .d-head ~ main {
-  --d-head: calc(clamp(16px, 2.6vw, 40px) + 44px);
+  --d-head: 60px;
 }
 
 .d-head {
@@ -1136,14 +1138,27 @@ html[data-d="film"] .d-scene--7 {
   left: 0;
   right: 0;
   z-index: 62;
-  height: calc(clamp(16px, 2.6vw, 40px) + 44px);
-  background: var(--d-bg);
+  height: 60px;
+  border-bottom: 1px solid rgba(237, 230, 217, 0.08);
+  background: rgba(7, 7, 10, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
   pointer-events: none;
 }
 
 /* while the loader counts, the header is only the name in its corner, inside the loader's frame */
 html[data-d-phase="load"] .d-head {
+  border-bottom-color: transparent;
   background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* once the film is up, the name and the way in sit centred in the bar */
+html:not([data-d-phase="load"]) .d-head .d-brand {
+  top: 30px;
+  margin-top: 0;
+  transform: translateY(-50%);
 }
 
 .d-head .d-brand {
@@ -1165,7 +1180,7 @@ html[data-d-phase="load"] .d-head {
 .d-cta--head {
   position: absolute;
   right: calc(var(--d-edge) + 8px);
-  top: calc(var(--d-edge) + 24px);
+  top: 30px;
   transform: translateY(-50%);
   padding: 10px 16px;
   border: 1px solid rgba(237, 230, 217, 0.28);
@@ -1446,9 +1461,21 @@ html[data-d="film"] .d-card {
     left: calc(var(--d-edge) + 14px);
   }
 
+  .d-head ~ main {
+    --d-head: 56px;
+  }
+
+  .d-head {
+    height: 56px;
+  }
+
+  html:not([data-d-phase="load"]) .d-head .d-brand {
+    top: 28px;
+  }
+
   .d-cta--head {
     right: calc(var(--d-edge) + 4px);
-    top: calc(var(--d-edge) + 19px);
+    top: 28px;
     padding: 9px 14px;
     font-size: 12px;
   }

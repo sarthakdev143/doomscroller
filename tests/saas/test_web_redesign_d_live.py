@@ -260,11 +260,12 @@ def test_a_header_and_a_call_to_action_in_the_first_screen(mode, google, href):
 def test_the_stage_and_the_pins_start_below_the_header():
     css = CSS_D.read_text(encoding="utf-8")
     # set by a sibling selector (the header comes right before <main>), so browsers without :has() get it too
-    assert re.search(r"\.d-head ~ main \{\s*--d-head: calc\(", css) and ":has(.d-head)" not in css
-    assert re.search(r"\.d-head \{[^}]*height: calc\(clamp\(", css), "the band's own height, not the variable"
+    assert re.search(r"\.d-head ~ main \{\s*--d-head: 60px;", css) and ":has(.d-head)" not in css
+    assert re.search(r"\.d-head \{[^}]*height: 60px;", css), "the bar's own height, not the variable"
     assert re.search(r'html\[data-d="film"\] \.d-stage \{\s*top: var\(--d-head\);', css)
     assert re.search(r'html\[data-d="film"\] \.d-pinned \.d-pin \{\s*top: var\(--d-head\);', css)
-    assert re.search(r"\.d-head \{[^}]*background: var\(--d-bg\);", css), "a band of the stage's own black"
+    # a slim translucent bar (owner, 2026-12-01), not the old 84px band of solid black
+    assert re.search(r"\.d-head \{[^}]*background: rgba\(7, 7, 10, 0\.72\);[^}]*backdrop-filter: blur", css)
     assert re.search(r"\.d-head \{[^}]*z-index: 62;", css), "above the loader (60) and every scene"
 
 
