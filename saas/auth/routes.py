@@ -421,8 +421,9 @@ def reset_password(body: ResetIn, request: Request, db: Session = Depends(get_db
 # ---- Google ---------------------------------------------------------------------------------------
 #
 # Every way out of the round trip that is not a signed-in redirect is a 303 to /login?error=<code> (with the
-# attempt's next/invite/reauth), which renders a page for that code with a retry button. Redirecting rather
-# than rendering on the callback URL means a refresh never replays Google's code.
+# attempt's next/invite/reauth), which renders a page for that code with a retry button, or, for someone the
+# invite-only gate turns away, to their place on the waitlist (/signup?waitlist=<referral code>). Redirecting
+# rather than rendering on the callback URL means a refresh never replays Google's code.
 
 # What the callback can raise -> the page code /login renders (saas.web.app_pages.AUTH_ERRORS).
 _CALLBACK_CODES = {
@@ -541,6 +542,8 @@ def google_callback(request: Request, state: Optional[str] = None, code: Optiona
     except ApiError as exc:
         db.rollback()
         log.info("google sign-in refused: %s", exc.code)
+        if exc.code == "invite_required" and not (row.data or {}).get("invite"):
+            return _join_waitlist(db, request, claims, row)
         return _login_error(_CALLBACK_CODES.get(exc.code, exc.code), row)
     if user.status != "active":
         db.rollback()
@@ -598,14 +601,42 @@ def _google_user(db: Session, request: Request, claims: dict, data: dict) -> tup
                 compat.log_event(db, "prehijack_reset", "medium", ip=client_ip(request), user_id=user.id)
             service.mark_verified(db, user)
     if user is None:
+        invite = data.get("invite")
+        if not invite and settings.launch_mode == "waitlist":
+            invite = _own_invite(db, email)
         user = service.create_account(db, request, email=email, name=str(claims.get("name") or "")[:120],
-                                      invite=data.get("invite"), ref=data.get("ref"), fingerprint=data.get("fp"),
+                                      invite=invite, ref=data.get("ref"), fingerprint=data.get("fp"),
                                       method="google", email_verified=True)
         created = True
     service.apply_admin_list(db, user)
     db.add(Identity(user_id=user.id, provider="google", subject=sub, email=email, last_login_at=utcnow()))
     db.flush()
     return user, created
+
+
+def _own_invite(db: Session, email: str) -> Optional[str]:
+    """The invite of this Google-verified address's waitlist entry, used as if they had opened their link. Only when
+    the entry is surely the same inbox: the exact address, or any spelling of a gmail.com one (Google owns that
+    namespace). Elsewhere a +tag may be another mailbox, which must not inherit someone's invite."""
+    from ..waitlist import service as waitlist
+
+    own = waitlist.find(db, email)
+    return own.invite_code if own is not None and (own.email == email or email.endswith("@gmail.com")) else None
+
+
+def _join_waitlist(db: Session, request: Request, claims: dict, row) -> RedirectResponse:
+    """Sign-ups are invite-only and this Google-verified address has neither an account nor a usable invite: it
+    joins the waitlist (no account is made) and lands on its place in line."""
+    from ..waitlist import service as waitlist
+
+    data = row.data or {}
+    email = service.normalise_email(claims["email"])
+    entry = waitlist.join_verified(db, request, email, ref=data.get("ref"), fp=data.get("fp"))
+    if entry is None or entry.status != "confirmed":  # removed, refused, or their invite expired
+        return _login_error("invite_required", row, invite=_own_invite(db, email))
+    resp = RedirectResponse("/signup?" + urlencode({"waitlist": entry.referral_code}), status_code=303)
+    resp.delete_cookie(google.STATE_COOKIE, path="/auth/google")
+    return resp
 
 
 # ---- re-auth & step-up ----------------------------------------------------------------------------

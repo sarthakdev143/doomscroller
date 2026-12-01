@@ -221,6 +221,14 @@ def signup_page(request: Request, user: Optional[User] = Depends(optional_user),
     if user is not None:
         return RedirectResponse("/app", status_code=303)
     q = request.query_params
+    code = (q.get("waitlist") or "")[:16]  # a (public) referral code: where a Google sign-in joined the waitlist
+    if code:
+        from ..models.waitlist import WaitlistEntry
+        from ..waitlist import service as waitlist
+
+        entry = db.query(WaitlistEntry).filter(WaitlistEntry.referral_code == code).one_or_none()
+        if entry is not None and entry.status == "confirmed":
+            return _auth_page(request, "auth/waitlisted.html", "auth-waitlisted", wl=waitlist.public_view(db, entry))
     invite = (q.get("invite") or "")[:64]
     state, hint = _invite_view(db, invite) if policy.google_only() and settings.launch_mode == "waitlist" else ("", "")
     return _auth_page(request, "auth/signup.html", "auth-signup", invite=invite, ref=(q.get("ref") or "")[:64],

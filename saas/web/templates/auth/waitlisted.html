@@ -1,0 +1,18 @@
+{% extends "auth/_layout.html" %}
+{% block title %}You’re on the waitlist | {{ brand_name }}{% endblock %}
+{% block description %}Your place on the {{ brand_name }} waitlist.{% endblock %}
+
+{% block auth %}
+<div data-waitlisted>
+  <h1 id="auth-title">You’re on the waitlist.</h1>
+  <p class="auth__lede">You’re number <strong>{{ wl.position }}</strong> in line. Invites go out by email, from the top of the list.</p>
+  <div class="field auth__cta">
+    <label class="label" for="referral-url">Your referral link</label>
+    <div class="copy-field">
+      <input id="referral-url" type="text" readonly value="{{ wl.referral_url }}">
+      <button class="btn" type="button" data-copy="#referral-url" data-track="waitlisted-referral-copy">Copy</button>
+    </div>
+    <p class="hint">Each person who joins with it moves you up the list.</p>
+  </div>
+</div>
+{% endblock %}

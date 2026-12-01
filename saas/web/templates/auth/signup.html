@@ -20,13 +20,13 @@
   <p class="auth__lede">Check you opened the whole link from your invite. If it still doesn’t work, join the waitlist and we’ll get you in.</p>
   {% elif launch_mode == "waitlist" %}
   <h1 id="auth-title">Sign-ups are invite-only for now.</h1>
-  <p class="auth__lede">We’re opening in batches. Join the waitlist and we’ll send you an invite link. Already have an account? Sign in below.</p>
+  <p class="auth__lede">We’re opening in batches. Continue with Google to join the waitlist and see your place in line.</p>
   {% else %}
   <h1 id="auth-title">Create your account.</h1>
   <p class="auth__lede">Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free. No card needed.</p>
   {% endif %}
 
-  {% if launch_mode == "waitlist" and invite_state in ("expired", "invalid", "") %}
+  {% if launch_mode == "waitlist" and invite_state in ("expired", "invalid") %}
   <p class="auth__cta"><a class="btn btn--accent btn--lg" href="{{ site_url }}/#join" data-track="signup-waitlist">Join the waitlist</a></p>
   {% endif %}
 
