@@ -362,7 +362,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Model.** The owner wants `opencode-go/muse-spark-1.3-contributor` for every OpenCode call, text and images alike.
 - **AI capacity** (`ai.py`, docs/saas/CONTRACT.md "AI capacity"). With `CLIP_AI_BACKEND=api` each call walks a chain of
   models (`CLIP_AI_API_MODELS` / `CLIP_AI_API_VISION_MODELS`, entries may name their own OpenAI-compatible endpoint and
-  key variable; on Groq the default chain adds its other current models). A per-minute 429 is waited out; a daily or
+  key variable; on Groq the default chain adds its other current models, then the free providers in
+  docs/saas/ai-providers.md, each skipped until its key is set). A simple judgement passes `size=ai.SMALL` (hook
+  rewrite, reaction check, caption check, stock confirm) and tries each provider's small model first; never name a model
+  in a caller. The SaaS edit pass decides three clips per request (`edit.EditPass`). A per-minute 429 is waited out; a daily or
   long one rests that model until its retry-after and the call moves on. When every model rests, `ai.AIBusy` is raised,
   and a reply the pickers needed but did not get is `ai.AIUnavailable`: neither may ever read as "judged, nothing
   found", which failed real jobs as `no_moments`. Clip jobs (SaaS and the owner's queue) go back to the queue until the

@@ -290,7 +290,7 @@ def confirm(path: str, offset: float, seconds: float, spoken: str, subject: str 
         if not _write_sheet(frames, sheet):
             return None
         reply = ai.ask_json(_confirm_prompt(spoken, subject, len(frames)), files=[sheet],
-                            model=settings.opencode_vision_model)
+                            model=settings.opencode_vision_model, size=ai.SMALL)
     fits = reply.get("fits") if isinstance(reply, dict) else None
     if isinstance(fits, str) and fits.strip().lower() in ("true", "yes", "false", "no"):
         fits = fits.strip().lower() in ("true", "yes")

@@ -37,7 +37,8 @@ from .ingest import IngestError, SourceVideo, customer_source, fetch
 from .media import Interrupted, MediaError, probe, require_tools, run_ffmpeg
 from .memes import MemeSession, custom_candidates
 from .moments import Moment, pick_speech, pick_visual
-from .produce import produce_clip, render_edit
+from .edit import EditPass
+from .produce import Steps, produce_clip, render_edit
 from .signals import analyse
 from .transcribe import TranscribeError, transcribe
 
@@ -510,6 +511,8 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
         warn("the logo file is not a readable image, so clips carry no logo")
         logo = ""
     chosen = moments[:target]
+    # One edit-pass request covers several clips (their instructions are the same), asked for as the clips are reached.
+    steps = Steps(build_edit=EditPass([m for m in chosen if m.kind == "speech"]))
     # Stock is judged in the shape the framed picture really has, which needs the source's own shape.
     if info.width > 0 and info.height > 0:
         settings.clip_source_ratio = round(info.width / info.height, 4)
@@ -530,7 +533,7 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
             made = produce_clip(shown_src, info, signals, moment, words, str(clip_path), timed=timed,
                                 language=language, burned_in=burned_in, stings=stings, stock=stock, mstock=mstock,
                                 warn=warn, track=track, brand=brand, watermark=watermark, logo=logo,
-                                max_sec=max_clip_seconds, captions=captions)
+                                max_sec=max_clip_seconds, captions=captions, steps=steps)
         except Interrupted:
             raise
         except ai.AIBusy:

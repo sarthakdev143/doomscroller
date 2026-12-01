@@ -80,11 +80,12 @@ def _transport(monkeypatch, replies):
 
 
 def test_groq_routes_default_to_its_current_models_after_the_configured_one(groq):
-    assert [r.model for r in ai._routes(False)] == ["openai/gpt-oss-120b", "openai/gpt-oss-20b",
-                                                     "llama-3.3-70b-versatile"]
-    assert [r.model for r in ai._routes(True)] == ["qwen/qwen3.8-27b", "meta-models/muse-spark-open"]
+    # No free-provider key set: Groq's own free models only.
+    assert [r.model for r in ai._routes(False)] == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert [r.model for r in ai._routes(True)] == ["qwen/qwen3.8-27b"]
+    assert [r.small for r in ai._routes(False)] == [False, True]
     # The configured model keeps the operator's effort; the others start at their own default.
-    assert [(r.effort, r.effort_chosen) for r in ai._routes(False)] == [("low", True), ("", False), ("", False)]
+    assert [(r.effort, r.effort_chosen) for r in ai._routes(False)] == [("low", True), ("", False)]
     assert ai._routes(True)[0].effort == "none"
     assert "gsk_test_only" not in repr(ai._routes(False))  # a route never prints its key
 
@@ -138,12 +139,12 @@ def test_the_wait_is_read_from_groq_and_gemini_messages():
 
 
 def test_every_model_spent_raises_ai_busy_with_the_shortest_wait(groq, monkeypatch):
-    waits = {"openai/gpt-oss-120b": "1h2m3s", "openai/gpt-oss-20b": "9m38.4s", "llama-3.3-70b-versatile": "45m"}
+    waits = {"openai/gpt-oss-120b": "1h2m3s", "openai/gpt-oss-20b": "9m38.4s"}
     sent = _transport(monkeypatch, lambda model, *_: _limited(model, wait=waits[model]))
     with pytest.raises(ai.AIBusy) as busy:
         ai.ask_json("Pick.")
     assert math.isclose(busy.value.retry_after_s, 578.4, abs_tol=2.0)
-    assert len(sent) == 3 and groq == []
+    assert len(sent) == 2 and groq == []
     # Known now: the next call raises without a request, and a job can check before it spends anything.
     sent.clear()
     with pytest.raises(ai.AIBusy):
@@ -208,8 +209,100 @@ def test_comma_separated_models_are_a_chain_on_the_configured_endpoint(groq, mon
     assert routes[1].effort == "low" and routes[0].effort_chosen is False  # the configured model keeps its effort
 
 
+ACCOUNT = "0123456789abcdef0123456789abcdef"
+CLOUDFLARE = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/ai/v1"
+
+
+@pytest.fixture
+def free(groq, monkeypatch):
+    """Every free provider's key set, as the owner pastes them into .env.saas."""
+    for name in ("GEMINI_API_KEY", "CLOUDFLARE_AI_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.setenv(name, f"{name.lower()}_test_only")
+    monkeypatch.setattr(settings, "clip_ai_cloudflare_account_id", ACCOUNT)
+    return groq
+
+
+def test_free_providers_follow_groq_each_once_its_key_is_set(free, monkeypatch):
+    assert [r.model for r in ai._routes(False)] == [
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite",
+        "@cf/openai/gpt-oss-120b", "@cf/google/gemma-4-26b-a4b-it", "nvidia/nemotron-3-ultra-550b-a55b:free"]
+    assert [r.model for r in ai._routes(True)] == [
+        "qwen/qwen3.8-27b", "gemini-3.8-flash", "gemini-3.5-flash-lite", "@cf/google/gemma-4-26b-a4b-it",
+        "google/gemma-4-31b-it:free"]
+    cloudflare = [r for r in ai._routes(False) if r.model.startswith("@cf/")]
+    assert {r.base for r in cloudflare} == {CLOUDFLARE} and {r.key_env for r in cloudflare} == {"CLOUDFLARE_AI_API_KEY"}
+    # No key, or Cloudflare without its account ID (or with one that is not one): that provider is simply left out.
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    monkeypatch.setattr(settings, "clip_ai_cloudflare_account_id", "https://evil.example/")
+    assert not [r for r in ai._routes(False) if r.model.startswith("@cf/") or r.model.endswith(":free")]
+    monkeypatch.setattr(settings, "clip_ai_cloudflare_account_id", "")
+    assert [r.model for r in ai._routes(True)] == ["qwen/qwen3.8-27b", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+
+def test_a_configured_chain_replaces_the_defaults_and_may_use_the_cloudflare_account(free, monkeypatch):
+    chain = ["openai/gpt-oss-120b", {"model": "@cf/openai/gpt-oss-20b", "base_url": ai.CLOUDFLARE_BASE,
+                                     "key_env": "CLOUDFLARE_AI_API_KEY", "size": "small"}]
+    monkeypatch.setattr(settings, "clip_ai_api_models", json.dumps(chain))
+    routes = ai._routes(False)
+    assert [(r.model, r.base, r.small) for r in routes] == [("openai/gpt-oss-120b", GROQ, False),
+                                                           ("@cf/openai/gpt-oss-20b", CLOUDFLARE, True)]
+
+
+def test_a_small_task_takes_each_providers_small_model_first_and_never_leaves_groq_sooner(free, monkeypatch):
+    sent = _transport(monkeypatch, lambda model, *_: _ok(model))
+    assert ai.ask_json("Rewrite these hooks.", size=ai.SMALL) == {"ok": 1}
+    assert ai.ask_json("Pick the moments.") == {"ok": 1}
+    assert [m for m, _ in sent] == ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+    assert [r.model for r in ai._sized(ai._routes(False), ai.SMALL)] == [
+        "openai/gpt-oss-20b", "openai/gpt-oss-120b", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash",
+        "@cf/google/gemma-4-26b-a4b-it", "@cf/openai/gpt-oss-120b", "nvidia/nemotron-3-ultra-550b-a55b:free"]
+
+
+def test_a_call_rotates_across_providers_each_on_its_own_endpoint_and_key(free, monkeypatch):
+    import time
+
+    reset_ms = str(int((time.time() + 5 * 3600) * 1000))
+
+    def replies(model, body, headers, url):
+        if model.startswith("openai/") or model.startswith("gemini-"):
+            return _limited(model)  # Groq and Gemini spent for the day
+        if model.startswith("@cf/"):
+            return _Response(402, {"errors": [{"message": "This model requires a paid plan."}]})
+        return _ok(model)
+
+    seen: list[tuple[str, str, str]] = []
+    _transport(monkeypatch, lambda model, body, headers, url: seen.append((model, url, headers["authorization"]))
+               or replies(model, body, headers, url))
+    assert ai.ask_json("Pick.") == {"ok": 1}
+    assert [m for m, _, _ in seen] == [
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite",
+        "@cf/openai/gpt-oss-120b", "@cf/google/gemma-4-26b-a4b-it", "nvidia/nemotron-3-ultra-550b-a55b:free"]
+    assert seen[2][1:] == (f"{ai.GEMINI_BASE}/chat/completions", "Bearer gemini_api_key_test_only")
+    assert seen[5][1:] == (f"{CLOUDFLARE}/chat/completions", "Bearer cloudflare_ai_api_key_test_only")
+    assert seen[-1][1:] == (f"{ai.OPENROUTER_BASE}/chat/completions", "Bearer openrouter_api_key_test_only")
+    # OpenRouter's free daily cap names no wait in its words, only in X-RateLimit-Reset: the route rests until then.
+    _transport(monkeypatch, lambda model, *_: _Response(
+        429, {"error": {"message": "Rate limit exceeded: free-models-per-day", "code": 429}},
+        {"x-ratelimit-reset": reset_ms}))
+    with pytest.raises(ai.AIBusy) as busy:
+        ai.ask_json("Pick again.")
+    assert math.isclose(busy.value.retry_after_s, 578.4, abs_tol=2.0)  # the first to free is Groq's
+    openrouter = next(r for r in ai._routes(False) if r.model.endswith(":free"))
+    assert 5 * 3600 - 60 < ai._route_busy[openrouter.ident][0] - time.time() <= 5 * 3600
+
+
+def test_a_named_daily_limit_without_a_wait_rests_the_route_an_hour(groq, monkeypatch):
+    _transport(monkeypatch, lambda model, *_: _Response(
+        429, {"errors": [{"message": "You have used up your daily free allocation of 10,000 neurons."}]}))
+    with pytest.raises(ai.AIBusy) as busy:
+        ai.ask("x")
+    assert busy.value.retry_after_s == ai._DAILY_DEFAULT_SEC
+
+
 def test_a_model_the_account_cannot_use_is_skipped_without_refusing_the_key(groq, monkeypatch, tmp_path):
     from PIL import Image
+
+    monkeypatch.setattr(settings, "clip_ai_api_vision_models", "qwen/qwen3.8-27b, meta-models/muse-spark-open")
 
     def replies(model, *_):
         if model == "qwen/qwen3.8-27b":

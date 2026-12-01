@@ -67,18 +67,15 @@ _SECRET_DICT_KEYS = frozenset({
     "client_secret",
 })
 _BOT_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]{4,}")
+# Any *_API_KEY: an AI route may name its key in any such variable (app.clipper.ai._KEY_ENV_RE).
 _ENV_SECRET_RE = re.compile(
-    r"(\b(?:REVIEW_TOKEN|TELEGRAM_BOT_TOKEN|PIXABAY_API_KEY|PEXELS_API_KEY|TENOR_API_KEY|GIPHY_API_KEY|FREESOUND_API_KEY|"
-    r"DEEPGRAM_API_KEY|SARVAM_API_KEY|ELEVENLABS_API_KEY|ELEVEN_LABS_API_KEY|CARTESIA_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|"
-    r"ANTHROPIC_API_KEY|CLIP_AI_API_KEY|CLIP_STT_API_KEY|CEREBRAS_API_KEY|ACCEPT_CLIP_AI_API_KEY)\s*[=:]\s*)"
+    r"(\b(?:REVIEW_TOKEN|TELEGRAM_BOT_TOKEN|[A-Z][A-Z0-9_]*_API_KEY)\s*[=:]\s*)"
     # A key setting may list backup keys ("k1,k2", app/apikeys.py), so commas inside the value are redacted too.
     r"([^\s;'\">&]+(?:,[^\s,;'\">&]+)*)",
     re.IGNORECASE,
 )
 _JSON_SECRET_RE = re.compile(
-    r'("(?:review_token|telegram_bot_token|pixabay_api_key|pexels_api_key|tenor_api_key|giphy_api_key|freesound_api_key|'
-    r'deepgram_api_key|sarvam_api_key|elevenlabs_api_key|eleven_labs_api_key|cartesia_api_key|openai_api_key|gemini_api_key|'
-    r'anthropic_api_key|clip_ai_api_key|clip_stt_api_key|cerebras_api_key|accept_clip_ai_api_key|access_token|'
+    r'("(?:review_token|telegram_bot_token|[a-z][a-z0-9_]*_api_key|access_token|'
     r'refresh_token|client_secret)"\s*:\s*")([^"]*)(")',
     re.IGNORECASE,
 )

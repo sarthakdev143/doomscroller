@@ -1,0 +1,90 @@
+# Free AI providers
+
+Every AI call a job makes walks one chain of models (`app/clipper/ai.py`, CONTRACT.md "AI capacity"). Groq comes
+first, as before. When its models are at their daily limits the call moves on to the providers below, in this order.
+Each one is skipped until its key is set, so adding a key is all it takes; nothing else changes.
+
+Paste each key into `.env.saas` under the exact name given. The integrator copies them to the live settings, and
+`scripts/gha_render_setup.py` sends them to the render runners as secrets (`render/gha/render.yml` reads the same
+names; a test keeps the two lists equal).
+
+Checked against each provider's own docs on 2026-12-02. Free limits change: the links say where to look.
+
+## Already set: Groq
+
+- Key: https://console.groq.com/keys, "Create API Key".
+- Env name: `CLIP_AI_API_KEY` (with `CLIP_AI_API_BASE_URL=https://api.groq.com/openai/v1`).
+- Free limit, per model: `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` each get 30 requests a
+  minute, 1,000 a day, 8K tokens a minute and 200K tokens a day (https://console.groq.com/docs/rate-limits). The Llama
+  models and `meta-models/muse-spark-open` are Enterprise-only now (https://console.groq.com/docs/models), so the chain
+  no longer tries them.
+
+## 1. Google Gemini (free tier)
+
+- Sign up: https://aistudio.google.com (a Google account).
+- Key: https://aistudio.google.com/apikey, "Create API key".
+- Env name: `GEMINI_API_KEY` (one key; a second account's key can follow after a comma as a backup).
+- Models used: text `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small tasks); pictures
+  `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small tasks). All are "Free of charge" on the free tier
+  (https://ai.google.dev/gemini-api/docs/pricing); Gemini 4 Neon, Argon and Carbon are not free and are not used.
+- Free limit: per model and per project, shown at https://aistudio.google.com/rate-limit (Google no longer prints
+  the numbers in its docs); daily limits reset at midnight Pacific time
+  (https://ai.google.dev/gemini-api/docs/rate-limits).
+- OpenAI-compatible at `https://generativelanguage.googleapis.com/v1beta/openai`, takes images, answers in JSON
+  (https://ai.google.dev/gemini-api/docs/openai).
+- Note for the privacy page: on the free tier Google uses prompts "to improve our products" (the pricing page's
+  "Used to improve our products: Yes"). Customer transcripts and frames reach Gemini only when Groq's models are spent.
+
+## 2. Cloudflare Workers AI
+
+- Sign up: https://dash.cloudflare.com/sign-up (the free Workers plan is enough).
+- Key: https://dash.cloudflare.com/profile/api-tokens, "Create Token", the "Workers AI" template.
+- Env names: the token under `CLOUDFLARE_AI_API_KEY`, and the account ID (32 characters, on the dashboard's account
+  home, "Account ID") under `CLIP_AI_CLOUDFLARE_ACCOUNT_ID`. Both are needed; without the ID the Cloudflare routes are
+  skipped.
+- Models used: text `@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it` (small tasks); pictures
+  `@cf/google/gemma-4-26b-a4b-it` (vision, zero data retention:
+  https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/).
+- Free limit: 10,000 Neurons a day for the whole account, reset at 00:00 UTC
+  (https://developers.cloudflare.com/workers-ai/platform/pricing/). At the listed rates that is about 38 calls of
+  6K tokens in and 1K out on gpt-oss-120b, or about 120 on gemma-4.
+- OpenAI-compatible at `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`
+  (https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/).
+
+## 3. OpenRouter (free models)
+
+- Sign up: https://openrouter.ai.
+- Key: https://openrouter.ai/settings/keys, "Create Key".
+- Env name: `OPENROUTER_API_KEY`.
+- Models used: text `nvidia/nemotron-3-ultra-550b-a55b:free`; pictures `google/gemma-4-31b-it:free` (from the free
+  `:free` models listed at https://openrouter.ai/api/v1/models). Free models come and go; one that disappears answers
+  404 and is rested for 6 hours, never a failed job.
+- Free limit: 20 requests a minute and 50 a day for the whole account, across every free model; 1,000 a day once the
+  account has bought 10 credits (https://openrouter.ai/docs/api-reference/limits). That is why it comes last.
+- Privacy: OpenRouter keeps no prompts unless you opt in, but it documents which providers may train on them and lets
+  you choose (https://openrouter.ai/docs/guides/privacy/data-collection, settings at
+  https://openrouter.ai/settings/privacy). Keep the strictest setting you can; a free model that needs a looser one
+  is then skipped.
+
+## Checked and left out
+
+- **Cerebras**: no lasting free tier. New accounts get $5 of credits that expire after 30 days and need a payment
+  method (https://inference-docs.cerebras.ai/support/rate-limits, FAQ "Is there a permanently free tier?": "No").
+  `CEREBRAS_API_KEY` still reaches the runners for a chain configured by hand.
+- **Mistral**: its Free mode includes no API usage; chat completions answer 402 until pay-as-you-go credits are
+  bought ("Usage and rate limits", https://docs.mistral.ai/deployment/laplateforme/tier/: "Free mode includes a
+  monthly allowance for trying Vibe and Studio, but no API usage").
+- **GitHub Models**: retired on 2026-07-30; the inference API no longer exists
+  (https://docs.github.com/en/github-models/use-github-models/prototyping-with-ai-models).
+
+## What to paste into `.env.saas`
+
+```
+GEMINI_API_KEY=
+CLOUDFLARE_AI_API_KEY=
+CLIP_AI_CLOUDFLARE_ACCOUNT_ID=
+OPENROUTER_API_KEY=
+```
+
+Leave `CLIP_AI_API_MODELS` and `CLIP_AI_API_VISION_MODELS` unset: the defaults above are the chain. Setting them
+replaces the whole default chain with your own list.

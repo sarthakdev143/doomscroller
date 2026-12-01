@@ -139,9 +139,9 @@ def test_english_grounding_is_unchanged_and_ignores_a_gloss():
 
 
 def test_the_hindi_prompt_asks_for_a_gloss_and_the_english_prompt_does_not():
-    english = edit._edit_prompt(build_sentences([Word(t, i, i + 0.5) for i, t in
-                                                 enumerate("It has a big airport. We flew.".split())]), "x")
-    hindi = edit._edit_prompt(build_sentences(_words()), "x")
+    english = edit._edit_prompt([build_sentences([Word(t, i, i + 0.5) for i, t in
+                                                  enumerate("It has a big airport. We flew.".split())])], "x")
+    hindi = edit._edit_prompt([build_sentences(_words())], "x")
     assert '"gloss"' not in english and '"query" is a 2-3 word stock video search that contains the subject.' in english
     assert '"gloss"' in hindi and "searched in English" in hindi and "copied in the script the sentence uses" in hindi
     for rule in ("Never for an abstract idea", "or the final sentence", "When in doubt whether the thing is concrete"):

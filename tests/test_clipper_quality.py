@@ -144,7 +144,7 @@ def test_the_edit_prompt_asks_for_candidates_not_a_quota_and_keeps_every_never_r
     """No quota (that is what filled clips with nonsense), but no "most clips need none" either: every candidate is
     checked against the real footage downstream, so a concrete thing left unnamed is simply lost (one cutaway in all
     the showcase runs). What may never get B-roll is unchanged."""
-    prompt = edit._edit_prompt([], "x")
+    prompt = edit._edit_prompt([[]], "x")
     assert "do not hold back" not in prompt and "for every 5 seconds" not in prompt
     assert "most clips need none" not in prompt and "checked by eye against the real footage" in prompt
     assert "When in doubt whether the thing is concrete and filmable, leave it out" in prompt and '"subject"' in prompt
