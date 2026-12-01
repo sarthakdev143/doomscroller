@@ -1,6 +1,7 @@
 {% extends "legal/_layout.html" %}
-{# The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30). id="analytics" is where the consent banner's
-   Privacy link lands (base.html). #}
+{# The owner's approved wording (docs/saas/policies-draft.md, 2026-11-30), plus clauses drafted on 2026-12-01 for the
+   lawyer, each marked DRAFTED (docs/saas/legal-review.md). id="analytics" is where the consent banner's Privacy link
+   lands (base.html); id="grievance" is where the terms and refund pages send complaints. #}
 {% block toc %}
 <nav class="legal__toc" aria-label="On this page">
   <p>On this page</p>
@@ -9,6 +10,7 @@
     <li><a href="#processors" data-track="toc-processors">Who helps us run {{ brand_name }}</a></li>
     <li><a href="#retention" data-track="toc-retention">How long we keep it</a></li>
     <li><a href="#choices" data-track="toc-choices">Your choices</a></li>
+    <li><a href="#grievance" data-track="toc-grievance">Grievance Officer</a></li>
   </ol>
 </nav>
 {% endblock %}
@@ -31,7 +33,9 @@
   <li id="analytics"><strong>Analytics, only if you press Accept:</strong> pages viewed, clicks and scrolling (Google
     Analytics and Microsoft Clarity). Clarity hides everything typed into forms.</li>
 </ul>
-<p>We don’t sell your data or use it for ads.</p>{# LAWYER REVIEW: the legal basis for each purpose (consent, contract, legitimate interests, legal obligation), which the short version leaves out #}
+<p>We don’t sell your data or use it for ads.</p>
+<p>We use it to run {{ brand_name }} for you, to keep it fair and safe, and to keep the records the law asks for. Joining
+  the waitlist or signing up is your consent to this; analytics wait for their own yes.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: one consent at sign-up for every purpose: check DPDP s.6 (specific, itemised notice) and the GDPR bases if EU users are served #}
 
 <h2 id="processors">Who helps us run {{ brand_name }}</h2>
 <div class="table-wrap">
@@ -63,6 +67,17 @@
 <h2 id="choices">Your choices</h2>
 <p>You can see, export, correct or delete your data: most of it from Settings, the rest by email. You can change your
   analytics choice any time with <button type="button" class="link-btn" data-consent-open data-track="privacy-cookie-settings">Cookie settings</button>.
-  {{ brand_name }} isn’t for children.</p>{# LAWYER REVIEW: GDPR / UK GDPR, India DPDP Act 2023, California CCPA/CPRA wording and response times; complaints to a data protection authority; minimum age per market #}
+  {{ brand_name }} isn’t for children.</p>
+<p>You must be at least 18 to use it. If you think someone younger has given us their data, email us and we’ll delete
+  it.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: minimum age 18 (owner decision; DPDP s.9 needs verifiable parental consent under 18) #}
+<p>You can also name someone to use these rights for you if you die or can’t act for yourself.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: DPDP s.14 right to nominate; GDPR / UK GDPR and CCPA wording not drafted (India first) #}
 <p>If this policy changes in a way that matters, we’ll update the date at the top and email account holders first.</p>
+
+<h2 id="grievance">Grievance Officer</h2>
+<p>Our Grievance Officer is {{ operator_name or "the operator of " ~ brand_name }}, at
+  <a href="mailto:{{ support_email }}" data-track="privacy-grievance-email">{{ support_email }}</a>. Write to them about
+  your data, a refund, or anything on {{ brand_name }} you think breaks the law or our terms. We confirm every complaint
+  within 24 hours and resolve it within 15 days.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: IT Rules 2021 r.3(2) and DPDP s.8(10); check whether a postal address must be shown; the name comes from SAAS_OPERATOR_NAME #}
+<p>If you’re not happy with our answer, you can take a complaint about your data to the Data Protection Board, and one
+  about content to the Grievance Appellate Committee.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: escalation (DPDP s.13(3): our process first; IT Rules r.3A: appeal within 30 days) #}
 {% endblock %}
