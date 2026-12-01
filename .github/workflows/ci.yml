@@ -30,6 +30,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.11"]
+        # The repo is private (owner, 2026-12-01): Windows minutes count double against the free 2,000 a month, so
+        # Windows runs on the launch branch and by hand; every other push tests on Ubuntu.
+        exclude:
+          - os: ${{ (github.ref == 'refs/heads/worktree-saas-launch' || github.event_name == 'workflow_dispatch') && 'none' || 'windows-latest' }}
 
     steps:
       - name: Checkout repository
@@ -87,7 +91,9 @@ jobs:
         run: pytest -q -m "not slow" --ignore=tests/saas
 
   slow:
-    # The real-ffmpeg tier (renders, filter graphs, long-form audio): ~20 minutes and several GB of memory.
+    # The real-ffmpeg tier (renders, filter graphs, long-form audio): ~20 minutes and several GB of memory. On the
+    # launch branch and by hand only, to fit the private repo's free minutes.
+    if: github.ref == 'refs/heads/worktree-saas-launch' || github.event_name == 'workflow_dispatch'
     name: Slow tier (real ffmpeg)
     runs-on: ubuntu-latest
     timeout-minutes: 75

@@ -4,16 +4,8 @@
 name: clip-quality-rerender
 
 on:
+  # By hand only since the repo went private (owner, 2026-12-01): pushes would spend the free 2,000 minutes a month.
   workflow_dispatch:
-  push:
-    branches: [team/clip-quality]
-    paths:
-      - "app/clipper/faces.py"
-      - "app/clipper/render.py"
-      - "app/clipper/captions.py"
-      - "app/clipper/canvas.py"
-      - "scripts/acceptance/rerender.py"
-      - ".github/workflows/clip-quality-rerender.yml"
 
 permissions:
   contents: read

@@ -25,6 +25,7 @@
 name: landing-preview
 
 on:
+  # By hand only since the repo went private (owner, 2026-12-01): pushes would spend the free 2,000 minutes a month.
   workflow_dispatch:
     inputs:
       film_run:
@@ -39,21 +40,6 @@ on:
         description: other pages to screenshot, comma-separated, e.g. /hi/,/docs/api/ (blank = preview.json's shots)
         type: string
         default: ""
-  push:
-    paths:
-      - "saas/web/templates/redesign/d.html"
-      - "saas/web/templates/pricing.html"
-      - "saas/web/static/css/pricing-d.css"
-      - "saas/web/static/js/pricing-d.js"
-      - "saas/web/static/css/redesign-d.css"
-      - "saas/web/static/js/d/**"
-      - "saas/web/static/media/d/**"
-      - "scripts/landing_preview/**"
-      - "scripts/saas_export_static.py"
-      - "saas/web/content.py"
-      - "saas/web/templates/pages/**"
-      - "saas/web/static/css/content-d.css"
-      - ".github/workflows/landing-preview.yml"
 
 permissions:
   contents: read

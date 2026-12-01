@@ -12,32 +12,8 @@
 name: app-ui-preview
 
 on:
+  # By hand only since the repo went private (owner, 2026-12-01): pushes would spend the free 2,000 minutes a month.
   workflow_dispatch:
-  push:
-    paths:
-      - "saas/web/templates/app/**"
-      - "saas/web/templates/auth/**"
-      - "saas/web/templates/base.html"
-      - "saas/web/templates/partials/**"
-      - "saas/web/templates/pricing.html"
-      - "saas/web/templates/legal/**"
-      - "saas/web/static/css/tokens.css"
-      - "saas/web/static/css/base.css"
-      - "saas/web/static/css/components.css"
-      - "saas/web/static/css/pages.css"
-      - "saas/web/static/css/legal-d.css"
-      - "saas/web/static/css/app.css"
-      - "saas/web/static/css/editor.css"
-      - "saas/web/static/css/caption-styles.css"
-      - "saas/web/static/media/caption-styles/**"
-      - "saas/web/static/js/app*.js"
-      - "saas/web/static/js/auth.js"
-      - "saas/web/static/js/editor/**"
-      - "saas/web/static/media/app/**"
-      - "saas/admin/templates/**"
-      - "saas/admin/static/**"
-      - "scripts/app_preview/**"
-      - ".github/workflows/app-ui-preview.yml"
 
 permissions:
   contents: read

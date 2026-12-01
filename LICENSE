@@ -1,0 +1,9 @@
+Copyright (c) 2026 Sarthak Parulekar. All rights reserved.
+
+This software, including its source code, documentation, designs and media, is proprietary and confidential.
+No licence is granted to use, copy, modify, merge, publish, distribute, sublicense, sell, or create derivative
+works from any part of it, in source or compiled form, without the prior written permission of the copyright
+holder. Viewing or obtaining a copy of this repository does not grant any of these rights.
+
+Third-party components included in this repository (fonts, libraries, sound and footage) remain under their own
+licences, which are kept beside them (for example saas/web/static/fonts/licenses/).
