@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import session_scope
 from app.models import ClipJob, GrowthEvent, GrowthState, Video, VideoSnapshot, VideoStatus
 
-from . import channels
+from . import brain, channels
 from .factors import FACTORS, author_names, aware, channel_zone, published_arms
 
 if TYPE_CHECKING:
@@ -300,6 +300,51 @@ def _baseline(result: Result, results: Sequence[Result]) -> list[Result]:
     return earlier + [o for o in others if o.day > result.day][:_MIN_BASELINE - len(earlier)]
 
 
+HEALTH = "health"
+
+
+def _last_resume(db, channel) -> Optional[datetime]:
+    cid = _ev(channel)
+    at = db.scalar(select(GrowthEvent.created_at).where(
+        GrowthEvent.kind == "resumed",
+        GrowthEvent.channel_id.is_(None) if cid is None else GrowthEvent.channel_id == cid)
+        .order_by(GrowthEvent.created_at.desc()).limit(1))
+    return aware(at)
+
+
+def note_decision(db, channel, kind: str, reason: str, evidence: Optional[dict] = None) -> None:
+    """The one record of the brain choosing not to post, or to post less: the daily plan and the alerts both read it."""
+    assert kind in brain.DECISIONS, kind
+    cid, since = _ev(channel), datetime.now(timezone.utc) - timedelta(days=1)
+    # A hold re-checked every tick says the same thing; once a day is enough.
+    if db.scalar(select(GrowthEvent.id).where(
+            GrowthEvent.kind == kind, GrowthEvent.summary == reason, GrowthEvent.created_at >= since,
+            GrowthEvent.channel_id.is_(None) if cid is None else GrowthEvent.channel_id == cid).limit(1)):
+        return
+    db.add(GrowthEvent(kind=kind, channel_id=cid, summary=reason,
+                       data={"decision": kind, "reason": reason, "evidence": evidence or {}}))
+
+
+def _note_health(db, channel, results: Sequence[Result], now: datetime) -> dict:
+    """Save the channel's health, record a change of pace, and pause a channel YouTube stopped showing."""
+    from . import safety
+
+    configured = settings.growth_uploads_per_day if channel is None else channels.uploads_per_day(channel)
+    health = brain.assess_health(results, configured, _last_resume(db, channel),
+                                 min_gap_minutes=settings.growth_min_gap_minutes)
+    state = db.get(GrowthState, _skey(channel, HEALTH))
+    old = (state.value or {}) if state else {}
+    health["at"] = now.isoformat()
+    set_state(db, _skey(channel, HEALTH), health)
+    if health["state"] == "flatlined":
+        safety.health_pause(db, channel, health["reason"], health["evidence"])
+    elif old.get("state") != health["state"]:
+        kind = "slowed" if old.get("cap") is not None and health["cap"] < old["cap"] else "pace"
+        note_decision(db, channel, kind, f"Pace {health['cap']}/day ({health['state']}): {health['reason']}",
+                      health["evidence"])
+    return health
+
+
 def _clipjob_scope(channel_id: Optional[str]):
     return ClipJob.channel_id.is_(None) if channel_id is None else ClipJob.channel_id == channel_id
 
@@ -476,7 +521,9 @@ def _learn_one(channel, now: datetime) -> dict:
         summary = summarise(results) if results else {}
         set_state(db, _skey(channel, "summary"), summary)
         findings = _note_findings(db, summary, len(results), channel)
-    return {"matured": len(results), "diagnosed": counts, "focus": focus, "findings": findings}
+        shorts = channel is None or (channels.uploads_per_day(channel) > 0 and not channels.is_procedural(channel))
+        pace = _note_health(db, channel, results, now)["state"] if shorts else None
+    return {"matured": len(results), "diagnosed": counts, "focus": focus, "findings": findings, "health": pace}
 
 
 def learn_job(now: Optional[datetime] = None) -> dict:
