@@ -625,7 +625,9 @@ def test_a_simulated_month_learns_the_best_window(tmp_path, monkeypatch, publish
                             .order_by(Video.published_at)).scalars().all()
         slots = [(factors.slot_of(v.published_at), factors.aware(v.published_at)) for v in posted]
         summary = db.get(GrowthState, "summary").value
-    assert len(slots) > 80
+    # 3 a day for 40 days, less the brain's deliberate 2 a day until 6 uploads are judged and any dip below half the
+    # channel's typical views (brain.assess_health): fewer posts by design, still enough to learn the window.
+    assert len(slots) > 70
     assert {s for s, _ in slots} == set(factors.SLOTS)  # the first month really did test every window
     assert summary["slot"][0]["arm"] == best_slot and summary["slot"][0]["p_best"] > 0.9
     share = lambda rows: sum(s == best_slot for s, _ in rows) / len(rows)
