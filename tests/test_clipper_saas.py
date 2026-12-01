@@ -69,7 +69,7 @@ def test_deepgram_spend_is_metered_with_its_audio_length(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "deepgram_api_key", "k")
     monkeypatch.setattr(settings, "sarvam_api_key", "")
     monkeypatch.setattr(tr, "run_ffmpeg", lambda args, **k: Path(args[-1]).write_bytes(b"mp3"))
-    monkeypatch.setattr(tr, "_request", lambda path: {"results": {"channels": [{"detected_language": "en", "alternatives": [
+    monkeypatch.setattr(tr, "_request", lambda path, language="": {"results": {"channels": [{"detected_language": "en", "alternatives": [
         {"words": [{"word": "hi", "punctuated_word": "Hi.", "start": 0.1, "end": 0.3, "confidence": 0.99}]}]}]}})
     video = tmp_path / "v.mp4"
     video.write_bytes(b"video")
@@ -729,7 +729,7 @@ def test_hindi_audio_skips_the_wasted_full_deepgram_pass(monkeypatch, tmp_path):
     from app.clipper import sarvam
     video = _stt(monkeypatch, tmp_path)
     sent = []
-    monkeypatch.setattr(tr, "_request", lambda path: sent.append(Path(path).name) or _deepgram_reply("hi", ("नमस्ते.",) * 60))
+    monkeypatch.setattr(tr, "_request", lambda path, language="": sent.append(Path(path).name) or _deepgram_reply("hi", ("नमस्ते.",) * 60))
     hindi = Transcript(words=[Word("नमस्ते", 0.0, 0.5)], language="hi", duration=600.0, engine="sarvam")
     monkeypatch.setattr(sarvam, "transcribe", lambda *a, **k: hindi)
     with metering.metered() as meter:
@@ -744,7 +744,7 @@ def test_a_sample_that_is_not_clearly_hindi_speech_keeps_the_full_deepgram_pass(
     video = _stt(monkeypatch, tmp_path)
     replies = iter([_deepgram_reply("hi"), _deepgram_reply("hi", ("la",) * 3), _deepgram_reply("en", ("Hello.",) * 900)])
     sent = []
-    monkeypatch.setattr(tr, "_request", lambda path: sent.append(Path(path).name) or next(replies))
+    monkeypatch.setattr(tr, "_request", lambda path, language="": sent.append(Path(path).name) or next(replies))
     monkeypatch.setattr(sarvam, "transcribe", lambda *a, **k: pytest.fail("not two clear Hindi samples"))
     got = tr.transcribe(str(video), INFO)
     assert got.is_english_speech and sent == ["sample_0.mp3", "sample_1.mp3", "audio.mp3"]
@@ -753,7 +753,7 @@ def test_a_sample_that_is_not_clearly_hindi_speech_keeps_the_full_deepgram_pass(
 def test_a_known_language_skips_the_sample_too(monkeypatch, tmp_path):
     from app.clipper import sarvam
     video = _stt(monkeypatch, tmp_path)
-    monkeypatch.setattr(tr, "_request", lambda path: pytest.fail("Hindi was declared, so Deepgram is not asked"))
+    monkeypatch.setattr(tr, "_request", lambda path, language="": pytest.fail("Hindi was declared, so Deepgram is not asked"))
     hindi = Transcript(words=[Word("नमस्ते", 0.0, 0.5)], language="hi", duration=600.0, engine="sarvam")
     monkeypatch.setattr(sarvam, "transcribe", lambda *a, **k: hindi)
     assert tr.transcribe(str(video), INFO, language_hint="hi") is hindi
@@ -763,7 +763,7 @@ def test_english_audio_costs_a_sample_plus_one_full_pass_and_no_sarvam(monkeypat
     from app.clipper import sarvam
     video = _stt(monkeypatch, tmp_path)
     sent = []
-    monkeypatch.setattr(tr, "_request", lambda path: sent.append(Path(path).name) or _deepgram_reply("en", ("Hello.",) * 900))
+    monkeypatch.setattr(tr, "_request", lambda path, language="": sent.append(Path(path).name) or _deepgram_reply("en", ("Hello.",) * 900))
     monkeypatch.setattr(sarvam, "transcribe", lambda *a, **k: pytest.fail("English never goes to Sarvam"))
     got = tr.transcribe(str(video), INFO)
     assert got.is_english_speech and sent == ["sample_0.mp3", "audio.mp3"]
@@ -775,7 +775,7 @@ def test_a_refused_deepgram_sample_is_a_warning_that_names_the_reason(monkeypatc
     video = _stt(monkeypatch, tmp_path)
     monkeypatch.setattr(ws, "available", lambda: False)
 
-    def refused(path):
+    def refused(path, language=""):
         raise tr.TranscribeError('Deepgram returned 401: {"err_code":"INVALID_AUTH","err_msg":"Invalid credentials."}')
 
     monkeypatch.setattr(tr, "_request", refused)
@@ -790,7 +790,7 @@ def test_a_failed_sarvam_still_falls_back_to_deepgram_once(monkeypatch, tmp_path
     from app.clipper import sarvam
     video = _stt(monkeypatch, tmp_path)
     sent, asked = [], []
-    monkeypatch.setattr(tr, "_request", lambda path: sent.append(Path(path).name) or _deepgram_reply("hi"))
+    monkeypatch.setattr(tr, "_request", lambda path, language="": sent.append(Path(path).name) or _deepgram_reply("hi"))
     monkeypatch.setattr(sarvam, "transcribe", lambda *a, **k: asked.append(1) or None)
     tr.transcribe(str(video), INFO)
     assert sent == ["sample_0.mp3", "sample_1.mp3", "audio.mp3"] and len(asked) == 1

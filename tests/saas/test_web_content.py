@@ -209,7 +209,7 @@ WORD_CLAIMS = ("Hindi, word by word", "captioned word by word in Devanagari", "c
 
 def test_hindi_lines_claim_only_what_is_verified(site):
     """Hindi word captions depend on Sarvam's per-word timings, not yet checked against a live reply, so the claim
-    is one explicit constant (content.HINDI_WORD_CAPTIONS_VERIFIED, the owner's to flip after hindi-stt-eval). While
+    is one explicit constant (content.HINDI_WORD_CAPTIONS_VERIFIED, the owner's to flip after stt-eval for hi). While
     it is False: no page claims Hindi word captions outright; the Hindi pages promise the hook and summary lines,
     with word captions only where the speech engine times each word; and the clipper really does work that way."""
     from saas.web import content
@@ -226,9 +226,9 @@ def test_hindi_lines_claim_only_what_is_verified(site):
         assert "hook and summary lines" in text or "हुक और सारांश की लाइनें" in text, path
     assert "where the speech engine times each word" in _text(_body(_page(site, "/use-cases/hindi-creators/")))
     standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
-    # word captions on Hindi exactly when the transcript is word-timed; otherwise the 15-30 s clean-vlog picks
-    assert re.search(r'timed = language != "hi" or bool\(transcript is not None and transcript\.word_timed\)',
-                     standalone)
+    # word captions on Hindi (any language) exactly when the transcript is word-timed; otherwise the 15-30 s
+    # clean-vlog picks
+    assert "timed = languages.word_timed(transcript)" in standalone
     assert '"min_sec": 15, "max_sec": min(max_clip_seconds, 30)' in standalone
     assert "clean_vlog = speech and not timed" in standalone
 

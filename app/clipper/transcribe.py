@@ -28,7 +28,7 @@ from app import apikeys
 from app.config import settings
 from app.logging_config import scrub_secrets
 
-from . import metering
+from . import languages, metering
 from .media import MediaInfo, content_id, run_ffmpeg
 
 log = logging.getLogger(__name__)
@@ -76,15 +76,22 @@ class Transcript:
 
     @property
     def is_hindi_speech(self) -> bool:
-        """Sarvam only runs when we already want Hindi captions, so words from it mean real speech. Its
+        """Sarvam only runs when we already want its captions, so words from it mean real speech. Its
         word count and (absent) per-word confidence are not Deepgram's, so the Deepgram heuristic is skipped."""
-        return self.engine == "sarvam" and bool(self.words)
+        return self.engine == "sarvam" and bool(self.words) and self.language.lower() in ("", "hi")
+
+    @property
+    def speech_language(self) -> str:
+        """The code of the language (app/clipper/languages.py) this is captionable speech in, else ""."""
+        from .languages import speech_language
+
+        return speech_language(self)
 
     @property
     def spoken_language(self) -> str:
         """Empty unless this really is speech: a language detected from lyrics or noise says nothing about the video."""
-        if self.is_hindi_speech:
-            return "hi"
+        if self.engine == "sarvam" and self.words:
+            return self.language.lower() or "hi"
         return self.language.lower() if self._is_speech else ""
 
     @property
@@ -154,12 +161,13 @@ def parse_response(payload: dict, duration: float) -> Transcript:
     )
 
 
-def _request(audio_path: str) -> dict:
+def _request(audio_path: str, language: str = "") -> dict:
+    """Deepgram's reply for the audio: in ``language`` when it is known, else in the language Deepgram detects."""
     params = {
         "model": settings.deepgram_model,
         "smart_format": "true",
         "punctuate": "true",
-        "detect_language": "true",
+        **({"language": language} if language else {"detect_language": "true"}),
     }
     raw_keys = settings.deepgram_api_key
     keys = apikeys.candidates(raw_keys) or [""]
@@ -265,8 +273,21 @@ _SAMPLE_SEC = 20.0
 _SAMPLE_AT = (0.35, 0.65)
 
 
+def _deepgram(audio_path: str, duration: float, language: str = "") -> Transcript:
+    """Deepgram's transcript of the audio, in ``language`` when given (its reply then names no language)."""
+    payload = _request(audio_path, language)
+    metering.record("stt", provider="deepgram", model=settings.deepgram_model, audio_seconds=round(duration, 2))
+    try:
+        transcript = parse_response(payload, duration)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+        raise TranscribeError(f"unexpected Deepgram reply: {exc!r}") from exc
+    transcript.language = transcript.language or language
+    return transcript
+
+
 def _sample_language(audio_path: str, duration: float) -> str:
-    """"hi" only when two 20-second Deepgram samples are both real speech and both Hindi, else "".
+    """A language Sarvam transcribes first ("hi", "ta"...) only when two 20-second Deepgram samples are both real
+    speech in it, else "".
 
     One window can land on music, a guest or a code-switched aside, and a wrong "hi" would send an
     English video to Sarvam and lose its captions, so anything short of two clear agreeing samples
@@ -289,11 +310,11 @@ def _sample_language(audio_path: str, duration: float) -> str:
         except Exception as exc:  # the full pass still runs, so a failed sample only costs the saving
             log.info("transcribe: no language from the sample (%s)", type(exc).__name__)
             return ""
-        language = piece.language.lower()[:2]
-        if language != "hi" or not piece._is_speech:
+        found = languages.get(piece.language)
+        if found is None or not languages.sarvam_code(found.code) or not piece._is_speech:
             return ""
-        heard.append(language)
-    return "hi" if heard == ["hi"] * len(_SAMPLE_AT) else ""
+        heard.append(found.code)
+    return heard[0] if heard == heard[:1] * len(_SAMPLE_AT) else ""
 
 
 def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, language_hint: str = "") -> Optional[Transcript]:
@@ -302,9 +323,10 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
     ``sidecar=False`` keeps the cache under content/transcripts only, never beside the video: a caller
     that must write nothing outside its own directory (the SaaS seam) points content/ there.
 
-    Hindi is captioned by Sarvam, and a full Deepgram pass over Hindi audio is paid for and thrown away.
-    So when ``language_hint`` says Hindi, or a 30-second Deepgram sample from the middle hears Hindi,
-    Sarvam goes first and the full Deepgram pass only runs if Sarvam fails.
+    The engines are tried in the order app/clipper/languages.py gives the language (``Language.stt``): when
+    ``language_hint`` names one (or, with Sarvam configured, two Deepgram samples from the middle agree on one Sarvam
+    leads for), its routes run first, told the language. Otherwise Whisper (else Deepgram) detects it, and a
+    language another engine ranks above it (Hindi or Tamil: Sarvam) is transcribed again by that one.
     """
     from . import whisper_stt
 
@@ -322,8 +344,9 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
     deepgram = bool((settings.deepgram_api_key or "").strip())
     whisper = whisper_stt.available()
     has_sarvam = bool((settings.sarvam_api_key or "").strip())
-    hint = str(language_hint or "").strip().lower()[:2]
-    if not (deepgram or whisper or (has_sarvam and hint == "hi")):
+    known = languages.get(language_hint)
+    hint = known.code if known else ""
+    if not (deepgram or whisper or (has_sarvam and languages.sarvam_code(hint))):
         log.warning("DEEPGRAM_API_KEY not set; treating this video as no-speech")
         return None
     from . import sarvam
@@ -333,34 +356,49 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
         with metering.timed("render", stage="extract", output_seconds=round(info.duration, 2)):
             run_ffmpeg(["-i", video_path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000",
                         "-b:a", "48k", audio_path])
+        # Each engine for a language code ("" = detect it), or None when its key is missing.
+        engines = {
+            "sarvam": (lambda code: sarvam.transcribe(audio_path, info.duration,
+                                                      language_code=languages.sarvam_code(code)))
+            if has_sarvam else None,
+            "whisper": (lambda code: whisper_stt.transcribe(audio_path, info.duration, language=code))
+            if whisper else None,
+            "deepgram": (lambda code: _deepgram(audio_path, info.duration, code)) if deepgram else None,
+        }
+        tried: set[str] = set()
+
+        def run(name: str, code: str) -> Optional[Transcript]:
+            tried.add(name)
+            return engines[name](code)
+
         transcript: Optional[Transcript] = None
-        tried_sarvam = False
-        if has_sarvam and hint != "en":
-            if not hint and deepgram and info.duration > _SAMPLE_MIN_SEC:
-                hint = _sample_language(audio_path, info.duration)
-            if hint == "hi":
-                tried_sarvam = True
-                transcript = sarvam.transcribe(audio_path, info.duration, language_code="hi-IN")
-        if transcript is None and whisper:
-            transcript = whisper_stt.transcribe(audio_path, info.duration)
+        if has_sarvam and not hint and deepgram and info.duration > _SAMPLE_MIN_SEC:
+            hint = _sample_language(audio_path, info.duration)
+        # A known language: its routes, best first (languages.Language.stt).
+        for name in (languages.BY_CODE[hint].stt if hint else ()):
+            if transcript is None and engines[name] is not None:
+                try:
+                    transcript = run(name, hint)
+                except TranscribeError as exc:  # the next route, as Sarvam's and Whisper's failures do
+                    log.warning("transcribe: %s could not transcribe the %s speech: %s", name,
+                                languages.label(hint), exc)
+        # Otherwise the engine detects the language, as before: Whisper when configured, else Deepgram.
+        for name in ("whisper", "deepgram"):
+            if transcript is None and engines[name] is not None and name not in tried:
+                transcript = run(name, "")
         if transcript is None:
-            if not deepgram:
-                return None
-            payload = _request(audio_path)
-            metering.record("stt", provider="deepgram", model=settings.deepgram_model,
-                            audio_seconds=round(info.duration, 2))
-            try:
-                transcript = parse_response(payload, info.duration)
-            except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
-                raise TranscribeError(f"unexpected Deepgram reply: {exc!r}") from exc
-        # Deepgram (or Whisper) heard Hindi, which it does not caption well. Sarvam does — and the Devanagari
-        # font renders it. Only Hindi: the installed font is Devanagari, so other Indic scripts stay on the
-        # motion path rather than dropping to empty boxes. Any Sarvam failure keeps the first result.
-        if (has_sarvam and not tried_sarvam and transcript.engine != "sarvam" and not transcript.is_english_speech
-                and transcript.language.lower().startswith("hi")):
-            hindi = sarvam.transcribe(audio_path, info.duration, language_code="hi-IN")
-            if hindi is not None:
-                transcript = hindi
+            return None
+        # It heard a language another engine transcribes better (Hindi or Tamil: Sarvam). Any failure there keeps
+        # the first result.
+        heard = languages.get(transcript.language)
+        if heard is not None and not transcript.is_english_speech:
+            better = next((n for n in heard.stt if engines[n] is not None and n not in tried), None)
+            ranked = heard.stt.index(transcript.engine) if transcript.engine in heard.stt else len(heard.stt)
+            if better is not None and heard.stt.index(better) < ranked:
+                try:
+                    transcript = run(better, heard.code) or transcript
+                except TranscribeError as exc:
+                    log.warning("transcribe: %s could not transcribe the %s speech: %s", better, heard.name, exc)
     _write_cache(caches, fingerprint, transcript)
     log.info("transcribe: %d words, language=%s, via=%s",
              len(transcript.words), transcript.language or "?", transcript.engine)

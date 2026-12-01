@@ -183,12 +183,12 @@ def test_a_thing_read_as_not_physical_is_dropped(monkeypatch):
     assert _prepare().cutaways == [] and world.searched == []
 
 
-def test_when_the_judge_rejects_every_shot_the_retry_searches_the_gloss_not_devanagari(monkeypatch):
+def test_when_the_judge_rejects_every_shot_the_retry_searches_the_gloss_not_native(monkeypatch):
     world = World(monkeypatch, judge_fits=False)
     plan = _prepare()
     assert plan.cutaways == []
     assert world.searched == ["cow grazing", "cow"], "the subject-only retry is the English of the speaker's word"
-    assert not any(edit._devanagari(q) for q in world.searched)
+    assert not any(edit._native(q) for q in world.searched)
 
 
 def test_no_judge_means_no_cutaway_for_hindi_too(monkeypatch):

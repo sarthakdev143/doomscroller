@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 import threading
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -27,7 +26,7 @@ from typing import Callable, Iterator, Optional, Sequence, Union
 from app.config import settings
 from app.logging_config import scrub_secrets
 
-from . import ai, cc0_sfx, editor, metering, subtitles
+from . import ai, cc0_sfx, editor, languages, metering, subtitles
 from . import canvas as canvases
 from . import scoring, search
 from . import music as music_mod
@@ -46,7 +45,6 @@ log = logging.getLogger(__name__)
 
 STAGES = ("queued", "fetching", "transcribing", "selecting", "rendering", "done")
 _LAYOUTS = ("framed", "fill")
-_LANGUAGES = ("auto", "en", "hi")
 _MAX_HASHTAGS = 5
 _lock = threading.RLock()
 # How many Shorts: no product cap. A caller asks for a number or "auto" (as many as the video holds); the only bound
@@ -109,7 +107,7 @@ def hashtags(tags: Sequence[str], title: str = "") -> list[str]:
     """Up to five clean hashtags from the AI's topic tags, always ending with #shorts."""
     out: list[str] = []
     for raw in list(tags or ()):
-        tag = re.sub(r"[^0-9A-Za-zऀ-ॿ]+", "", str(raw or "")).lower()
+        tag = languages.hashtag(raw).replace("_", "").lower()
         if tag and not tag.isdigit() and f"#{tag}" not in out:
             out.append(f"#{tag}")
         if len(out) >= _MAX_HASHTAGS - 1:
@@ -227,6 +225,9 @@ def capabilities() -> dict:
         # Hindi captioned word by word (Sarvam's per-word timestamps): code from before it would cut Hindi with phrase
         # timing and no word captions, so a runner that does not name this refuses a job from a machine that does.
         "sarvam_word_timing": sarvam,
+        # Every language in app/clipper/languages.py with its fonts: a runner on code from before the registry would
+        # leave a Tamil or Spanish job's speech uncaptioned.
+        **{f"language_{code}": True for code in languages.CODES},
         "stock": bool(broll.provider()),
         "giphy": bool(str(getattr(settings, "giphy_api_key", "") or "").strip()),
         # Features a job's options can ask for: a runner whose clipper predates them lacks the key and refuses it.
@@ -366,7 +367,7 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
         except (TypeError, ValueError):
             count = 3
     max_clip_seconds = max(15, min(90, int(max_clip_seconds)))
-    wanted_language = language if language in _LANGUAGES else "auto"
+    wanted_language = language if language in ("auto", *languages.CODES) else "auto"
     formats = canvases.aspects(aspects)
     prompt = search.clean_prompt(prompt)
 
@@ -450,10 +451,11 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
         warn(f"transcription failed, so no captions: {exc}")
     except MediaError as exc:
         warn(f"transcription failed, so no captions: {exc}")
-    speech = transcript is not None and (transcript.is_english_speech or transcript.is_hindi_speech)
+    # Speech in a language app/clipper/languages.py captions; any other keeps no words and takes the visual path.
+    language = transcript.speech_language if transcript is not None else ""
+    speech = bool(language)
     words = [w for w in transcript.words if w.end <= info.duration] if speech else []
-    language = (("hi" if transcript.is_hindi_speech else "en") if speech
-                else (transcript.spoken_language if transcript else ""))
+    language = language or (transcript.spoken_language if transcript else "")
     if wanted_language != "auto" and language and language != wanted_language:
         warn(f"asked for {wanted_language}, but the speech sounds like {language}; clips follow the speech")
     burned_in = speech and subtitles.already_captioned(src.path, info)
@@ -463,9 +465,12 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
 
     report("selecting", 0.3)
     signals = analyse(src.path, info)
-    # Hindi gets word captions, word cuts and the sentence edit when Sarvam timed each word; timed by the phrase, it
-    # keeps the clean-vlog edit with no word captions.
-    timed = language != "hi" or bool(transcript is not None and transcript.word_timed)
+    # Word captions, word cuts and the sentence edit only where the engine timed each word and its timings are proven
+    # for the language (languages.word_timed); otherwise the clean-vlog edit with the hook and summary lines.
+    timed = languages.word_timed(transcript)
+    note = languages.caption_note(wanted_language, transcript, timed)
+    if note:
+        warn(note)
     clean_vlog = speech and not timed
     stings = sfx_mod.trending(language=language) if settings.clip_sfx else {}
     min_score = 75.0 if ai.available() else 0.0

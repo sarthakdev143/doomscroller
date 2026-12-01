@@ -17,6 +17,8 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
+from app.clipper import languages
+
 from ..config import settings
 from ..models.jobs import Clip
 from . import schedule, storage
@@ -33,7 +35,7 @@ TT_HASHTAGS_MAX = 8
 def _hashtags(clip: Clip) -> list[str]:
     tags = []
     for t in clip.hashtags or []:
-        t = "".join(ch for ch in str(t) if ch.isalnum() or ch == "_")
+        t = languages.hashtag(t)
         if t and f"#{t}" not in tags:
             tags.append(f"#{t}")
     return tags

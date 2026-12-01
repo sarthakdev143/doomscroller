@@ -168,7 +168,22 @@ def d_context(static_dir: Path, asset) -> dict:
         "schedule": {"label": rules["label"], "weekday": rules["weekday"], "weekend": rules["weekend"],
                      "model": schedule.MODEL},
         "shorts": shorts,
+        "languages": language_facts(),
     }
+
+
+def language_facts() -> dict:
+    """The languages clipped from their speech, from the engine's registry (app/clipper/languages.py): their names
+    (English and Hindi first), and those captioned line by line (hook and summary lines) until a route's word timings
+    are measured for them."""
+    from app.clipper import languages
+
+    def listed(names: list[str]) -> str:
+        return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+    names = [lang.name for lang in languages.LANGUAGES]
+    return {"names": names, "count": len(names),
+            "line_text": listed([lang.name for lang in languages.LANGUAGES if lang.captions == "line"])}
 
 
 E_RIVAL = "opus-clip"  # the one tool direction E sets beside us row by row

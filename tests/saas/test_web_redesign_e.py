@@ -260,13 +260,19 @@ def test_the_facts_at_a_glance(html):
     free = next(p for p in cat["plans"] if p["slug"] == "free")["features"]
     formats = list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__)
     assert formats == ["9:16", "1:1", "4:5", "16:9"]
-    assert list(JobOptions.model_fields["language"].annotation.__args__) == ["auto", "en", "hi"], "English and Hindi"
+    from app.clipper import languages
+
+    count = len(languages.LANGUAGES)
+    assert list(JobOptions.model_fields["language"].annotation.__args__) == ["auto", *languages.CODES], "the registry"
+    assert languages.CODES[:2] == ("en", "hi") and count > 2
     assert not any("max_clips" in p["features"] for p in cat["plans"]), "no cap on Shorts per video"
     items = [_text(li) for li in re.findall(r"<li>(.*?)</li>", _section(html, "proof"), re.S)]
     assert items == [f"{d['per_minute']} a minute of video", f"{free['free_grant_shorts']} Shorts free to start",
-                     f"{len(formats)} formats {', '.join(formats)}", "2 languages English and Hindi",
+                     f"{len(formats)} formats {', '.join(formats)}",
+                     f"{count} languages English, Hindi and {count - 2} more",
                      "No cap on Shorts per video", f"{len(routes._source_names())} sites to send links from"]
-    assert f"English and Hindi, {d['per_minute']} a minute of video." in _text(_section(html, "hero"))
+    assert f"English, Hindi and {count - 2} more languages, {d['per_minute']} a minute of video." in \
+        _text(_section(html, "hero"))
 
 
 def test_the_features_are_what_the_product_does(html):
@@ -419,7 +425,10 @@ def test_eight_questions_say_only_what_is_true(html):
     assert "close the tab" in a["time"] and "Claim:" in (ROOT / "saas" / "jobs" / "worker.py").read_text(encoding="utf-8")
     assert a["languages"].startswith(content.hindi_copy()["captions"] + "."), "content.hindi_copy decides"
     standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
-    assert "is_english_speech or transcript.is_hindi_speech" in standalone, "other speech keeps no words"
+    assert "language = transcript.speech_language if transcript is not None else" in standalone, "other speech: no words"
+    from saas.web import redesign
+
+    assert f"{redesign.language_facts()['line_text']} clips get their hook and summary lines" in a["languages"]
     assert f"the first {settings.rerender_free_per_clip} re-renders of each clip are free" in a["editing"]
     pricing = (WEB / "templates" / "pricing.html").read_text(encoding="utf-8")
     assert "Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you " \

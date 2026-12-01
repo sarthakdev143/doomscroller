@@ -65,7 +65,26 @@ _DEVANAGARI_CANDIDATES: dict[str, tuple[str, ...]] = {
               "/system/fonts/NotoSansDevanagariUI-Bold.ttf"),
 }
 _DEVANAGARI_NAME_HINTS = ("devanagari", "mangal", "nirmala", "lohit-devanagari", "kohinoor")
-_DEVANAGARI_RANGE = (0x0900, 0x097F)
+
+# The non-Latin scripts captions are drawn in, by Unicode block, each with the free (SIL OFL) Noto Sans Bold face
+# bundled for it in app/clipper/fonts/ (its README). Latin, Cyrillic and Greek are drawn by the system Latin font.
+SCRIPTS: dict[str, tuple[int, int]] = {
+    "devanagari": (0x0900, 0x097F), "bengali": (0x0980, 0x09FF), "gurmukhi": (0x0A00, 0x0A7F),
+    "gujarati": (0x0A80, 0x0AFF), "oriya": (0x0B00, 0x0B7F), "tamil": (0x0B80, 0x0BFF),
+    "telugu": (0x0C00, 0x0C7F), "kannada": (0x0C80, 0x0CFF), "malayalam": (0x0D00, 0x0D7F),
+}
+BUNDLED_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "clipper", "fonts")
+
+
+def bundled_font(script: str) -> str | None:
+    path = os.path.join(BUNDLED_DIR, f"NotoSans{script.capitalize()}-Bold.ttf")
+    return path if script in SCRIPTS and os.path.isfile(path) else None
+
+
+def script_of(char: str) -> str:
+    """The SCRIPTS name ``char`` belongs to, or "default"."""
+    code = ord(char)
+    return next((name for name, (low, high) in SCRIPTS.items() if low <= code <= high), "default")
 
 
 def _font_roots() -> tuple[str, ...]:
@@ -87,17 +106,22 @@ _FONT_ROOTS = _font_roots()
 
 
 def dominant_script(text: str) -> str:
-    """'devanagari' when most of the letters are Devanagari, else 'default'. Used to pick a font."""
+    """The SCRIPTS name most of the letters are written in (e.g. 'devanagari', 'tamil'), else 'default'. Used to
+    pick a font."""
     letters = [c for c in (text or "") if c.isalpha()]
     if not letters:
         return "default"
-    deva = sum(1 for c in letters if _DEVANAGARI_RANGE[0] <= ord(c) <= _DEVANAGARI_RANGE[1])
-    return "devanagari" if deva / len(letters) >= 0.5 else "default"
+    counts: dict[str, int] = {}
+    for c in letters:
+        script = script_of(c)
+        counts[script] = counts.get(script, 0) + 1
+    best = max((s for s in counts if s != "default"), key=counts.get, default="default")
+    return best if counts.get(best, 0) / len(letters) >= 0.5 else "default"
 
 
 @lru_cache(maxsize=1)
 def devanagari_font() -> str | None:
-    """A Devanagari-capable font on this machine, or None."""
+    """A Devanagari-capable font on this machine (the system's first, as before), else the bundled one."""
     for path in _DEVANAGARI_CANDIDATES.get(platform.system(), ()):
         if os.path.isfile(path):
             return path
@@ -109,11 +133,16 @@ def devanagari_font() -> str | None:
                 low = name.lower()
                 if low.endswith((".ttf", ".otf", ".ttc")) and any(h in low for h in _DEVANAGARI_NAME_HINTS):
                     return os.path.join(dirpath, name)
-    return None
+    return bundled_font("devanagari")
 
 
 def has_devanagari_font() -> bool:
     return devanagari_font() is not None
+
+
+def script_font(script: str) -> str | None:
+    """The font captions in ``script`` are drawn with: Devanagari's as it always was, the others bundled."""
+    return devanagari_font() if script == "devanagari" else bundled_font(script)
 
 
 @lru_cache(maxsize=1)
@@ -138,14 +167,15 @@ def resolve_font(configured: str = "", text: str = "") -> str | None:
     """Return a usable font file path, or ``None`` if there is none.
 
     ``None`` means callers must skip text rendering rather than hand ffmpeg a
-    path that does not exist. When ``text`` is predominantly Devanagari and a
-    Devanagari font exists, that font is returned so Hindi overlays actually draw.
+    path that does not exist. When ``text`` is predominantly in one of SCRIPTS (Devanagari, Tamil...) and a
+    font for it exists, that font is returned so the overlays actually draw.
     """
-    if text and dominant_script(text) == "devanagari":
-        deva = devanagari_font()
-        if deva is not None:
-            return deva
-        # No Devanagari font: fall through to the Latin font (the caller's is_renderable check
+    script = dominant_script(text) if text else "default"
+    if script != "default":
+        own = script_font(script)
+        if own is not None:
+            return own
+        # No font for it: fall through to the Latin font (the caller's is_renderable check
         # will have already decided whether to draw this text at all).
     candidate = (configured or "").replace("\x00", "").strip().strip('"').strip("'").strip()
     if candidate and os.path.isfile(candidate):

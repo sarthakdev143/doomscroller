@@ -1694,7 +1694,7 @@ def test_transcript_cache_avoids_a_second_paid_call(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
     calls = []
-    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": calls.append(path) or PAYLOAD)
     info = MediaInfo(60.0, 1280, 720, 30.0, True)
     first = transcribe.transcribe(str(video), info)
     second = transcribe.transcribe(str(video), info)
@@ -1708,7 +1708,7 @@ def test_replaced_file_is_transcribed_again(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
     calls = []
-    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": calls.append(path) or PAYLOAD)
     info = MediaInfo(60.0, 1280, 720, 30.0, True)
     transcribe.transcribe(str(video), info)
     video.write_bytes(b"different and longer")
@@ -1722,7 +1722,7 @@ def test_a_touched_file_is_not_transcribed_again(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
     calls = []
-    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": calls.append(path) or PAYLOAD)
     info = MediaInfo(60.0, 1280, 720, 30.0, True)
     transcribe.transcribe(str(video), info)
     os.utime(video, (1000, 1000))
@@ -1738,7 +1738,7 @@ def test_a_refetched_link_keeps_its_paid_transcript(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
     calls = []
-    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": calls.append(path) or PAYLOAD)
     info = MediaInfo(60.0, 1280, 720, 30.0, True)
     for _ in range(3):
         os.utime(video, (1000, 1000))  # the second fetch must have something to move
@@ -1752,7 +1752,7 @@ def test_a_file_replaced_by_one_of_the_same_size_is_transcribed_again(tmp_path, 
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
     calls = []
-    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": calls.append(path) or PAYLOAD)
     info = MediaInfo(60.0, 1280, 720, 30.0, True)
     transcribe.transcribe(str(video), info)
     video.write_bytes(b"two")
@@ -1767,7 +1767,7 @@ def test_old_cache_without_a_fingerprint_is_not_trusted(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
     calls = []
-    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": calls.append(path) or PAYLOAD)
     transcribe.transcribe(str(video), MediaInfo(60.0, 1280, 720, 30.0, True))
     assert calls
 
@@ -1785,7 +1785,7 @@ def test_read_only_folder_still_keeps_the_paid_transcript(tmp_path, monkeypatch)
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
     calls = []
-    monkeypatch.setattr(transcribe, "_request", lambda path: calls.append(path) or PAYLOAD)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": calls.append(path) or PAYLOAD)
     info = MediaInfo(60.0, 1280, 720, 30.0, True)
     try:
         assert transcribe.transcribe(str(video), info).words
@@ -1805,7 +1805,7 @@ def test_strange_deepgram_replies_become_transcribe_errors(tmp_path, monkeypatch
     video.write_bytes(b"x")
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args: Path(args[-1]).write_bytes(b"a"))
-    monkeypatch.setattr(transcribe, "_request", lambda path: payload)
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": payload)
     with pytest.raises(transcribe.TranscribeError):
         transcribe.transcribe(str(video), MediaInfo(60.0, 1280, 720, 30.0, True))
 
@@ -1830,7 +1830,7 @@ def test_no_key_and_no_audio_cost_nothing(tmp_path, monkeypatch):
     video = tmp_path / "v.mp4"
     video.write_bytes(b"x")
     monkeypatch.setattr(settings, "deepgram_api_key", "")
-    monkeypatch.setattr(transcribe, "_request", lambda path: pytest.fail("should not call Deepgram"))
+    monkeypatch.setattr(transcribe, "_request", lambda path, language="": pytest.fail("should not call Deepgram"))
     assert transcribe.transcribe(str(video), MediaInfo(60.0, 1280, 720, 30.0, True)) is None
     monkeypatch.setattr(settings, "deepgram_api_key", "key")
     assert transcribe.transcribe(str(video), MediaInfo(60.0, 1280, 720, 30.0, False)) is None

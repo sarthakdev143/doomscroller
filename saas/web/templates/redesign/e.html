@@ -43,7 +43,7 @@
   {"id": "time", "q": "How long does a job take?",
    "a": "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."},
   {"id": "languages", "q": "Which languages are captioned?",
-   "a": ours.hindi.captions ~ ". Videos in other languages are clipped without word captions."},
+   "a": ours.hindi.captions ~ ". " ~ ours.languages.line_text ~ " clips get their hook and summary lines, with word captions once each language’s timings are measured; videos in other languages are clipped without word captions."},
   {"id": "editing", "q": "Can I edit a Short before posting?",
    "a": "Yes. Open it in the editor to cut words from its transcript, change its captions, hook, logo, memes or sound, and render it again; the first " ~ ours.rerenders ~ " re-renders of each clip are free."},
   {"id": "failed", "q": "What if a job fails?",
@@ -89,7 +89,7 @@
     <div class="e-hero__copy">
       <p class="e-label">For podcasts, streams, interviews and lectures</p>
       <h1 class="e-title" id="e-title">Turn long videos into Shorts that are ready to post.</h1>
-      <p class="e-lede">{{ brand_name }} finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English and Hindi, {{ d.per_minute }} a minute of video.</p>
+      <p class="e-lede">{{ brand_name }} finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English, Hindi and {{ ours.languages.count - 2 }} more languages, {{ d.per_minute }} a minute of video.</p>
       <div class="e-hero__go">
         <a class="e-btn e-btn--google" href="{{ google_href }}" data-track="e-hero-google">{{ g() }}<span>Continue with Google</span></a>
         <a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<i aria-hidden="true"></i></a>
@@ -124,7 +124,7 @@
       <li><span class="e-proof__v">{{ d.per_minute }}</span> <span class="e-proof__k">a minute of video</span></li>
       <li><span class="e-proof__v">{{ d.free.shorts }} Shorts</span> <span class="e-proof__k">free to start</span></li>
       <li><span class="e-proof__v">{{ formats|length }} formats</span> <span class="e-proof__k">{{ formats|join(", ") }}</span></li>
-      <li><span class="e-proof__v">2 languages</span> <span class="e-proof__k">English and Hindi</span></li>
+      <li><span class="e-proof__v">{{ ours.languages.count }} languages</span> <span class="e-proof__k">English, Hindi and {{ ours.languages.count - 2 }} more</span></li>
       <li><span class="e-proof__v">No cap</span> <span class="e-proof__k">on Shorts per video</span></li>
       <li><span class="e-proof__v">{{ ours.sources_count }} sites</span> <span class="e-proof__k">to send links from</span></li>
     </ul>
