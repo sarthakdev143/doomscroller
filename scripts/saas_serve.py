@@ -62,10 +62,11 @@ class WorkerPool:
         self.restarts = [0] * n
 
     def _spawn(self, i: int) -> subprocess.Popen:
-        # stdin is a pipe we never write to: when this supervisor dies, however abruptly, the worker reads
-        # EOF and stops after its current job instead of living on as an orphan.
-        kwargs: dict = {"cwd": str(ROOT), "stdin": subprocess.PIPE,
-                        "env": {**os.environ, "SAAS_WORKER_WATCH_STDIN": "1"}}
+        # The worker watches this process (saas.jobs.worker.wait_for_exit) and stops after its current job when it
+        # dies, however abruptly. Its stdin is DEVNULL: a thread blocked reading a stdin pipe froze every job on
+        # Windows (DLL loads and child processes stall on that handle, 2026-12-01).
+        kwargs: dict = {"cwd": str(ROOT), "stdin": subprocess.DEVNULL,
+                        "env": {**os.environ, "SAAS_WORKER_PARENT_PID": str(os.getpid())}}
         if os.name == "nt":
             kwargs["creationflags"] = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
                                        | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))

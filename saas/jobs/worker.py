@@ -852,6 +852,33 @@ def _with_earlier_spend(job: Optional[Job], meter) -> dict:
     return _safe_meter(meter)
 
 
+def wait_for_exit(pid: int) -> bool:
+    """Block until process `pid` (the supervisor) exits: True then, False when it cannot be watched.
+
+    Never by reading stdin: on Windows a thread blocked reading a pipe stalls every other use of that handle, and DLL
+    loads and child processes touch it, so the first job froze while importing the clipper (2026-12-01)."""
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE: a handle to wait on, no other rights
+        if not handle:
+            return kernel32.GetLastError() == 87  # ERROR_INVALID_PARAMETER: no such process, so it is gone
+        try:
+            kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+        finally:
+            kernel32.CloseHandle(handle)
+        return True
+    while True:
+        try:
+            os.kill(pid, 0)  # signal 0 only checks that the process exists (POSIX)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        time.sleep(5)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")  # before anything can import app.config
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -868,16 +895,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     signal.signal(signal.SIGTERM, _stop)
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, _stop)  # Windows console close / CTRL_BREAK
-    if os.environ.get("SAAS_WORKER_WATCH_STDIN") == "1":
+    parent = os.environ.get("SAAS_WORKER_PARENT_PID", "")
+    if parent.isdigit():
         def _watch_parent() -> None:
-            import sys
-
-            try:
-                sys.stdin.buffer.read()  # blocks until the supervisor's end of the pipe closes
-            except Exception:
-                pass
-            log.info("supervisor gone; stopping after the current job")
-            stop.set()
+            if wait_for_exit(int(parent)):
+                log.info("supervisor gone; stopping after the current job")
+                stop.set()
 
         threading.Thread(target=_watch_parent, daemon=True, name="parent-watch").start()
     Worker(stop_event=stop).run_forever()
