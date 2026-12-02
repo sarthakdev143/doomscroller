@@ -932,6 +932,24 @@ def _shift_words(words: Sequence[Word], segments: Sequence[Segment], start: floa
     return shifted
 
 
+def phrase_cues(phrases: Sequence[tuple[float, float, str]], segments: Sequence[Segment],
+                speed: float) -> list[tuple[float, float, str]]:
+    """Caption lines from the source clock onto the clip's: each from the first to the last of its speech the cut
+    keeps; a line whose speech was all cut is gone."""
+    out = []
+    for start, end, text in phrases:
+        clock, first, last = 0.0, None, None
+        for a, b in segments:
+            lo, hi = max(a, start), min(b, end)
+            if hi > lo:
+                first = clock + lo - a if first is None else first
+                last = clock + hi - a
+            clock += max(0.0, b - a)
+        if first is not None:
+            out.append((first / speed, last / speed, text))
+    return out
+
+
 def _seek_args(seek: float) -> list[str]:
     # -noaccurate_seek keeps the frame before the seek point, so a sparse source does
     # not start on a later frame. At zero, -ss would also lose audio before the first frame.
@@ -1073,10 +1091,12 @@ def _clean_vlog_summary_cues(
         setup = ""
     raw_payoff = moment.reveal or (moment.description.split(".", 1)[0] if moment.description else "")
     payoff = _short_cue_line(raw_payoff)
-    if str(language or "").strip().lower().startswith("hi") and payoff and not has_devanagari(payoff) and not is_hinglish_text(payoff):
+    hindi = str(language or "").strip().lower().startswith("hi")
+    if hindi and payoff and not has_devanagari(payoff) and not is_hinglish_text(payoff):
         payoff = ""
     if not payoff or payoff.lower() in (hook_key, setup.lower()) or not is_renderable(payoff):
-        payoff = "END TAK DEKHO" if setup and duration >= 8.0 else ""
+        # Hinglish: only a Hindi clip's text may close on it (a Spanish clip, or a clip translated, must not).
+        payoff = "END TAK DEKHO" if hindi and setup and duration >= 8.0 else ""
 
     if setup and payoff:
         mid = min(duration - 1.6, max(4.5, duration * 0.54))
@@ -1095,7 +1115,8 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
                   music: Optional[str] = None, captions: bool = True, source_captioned: bool = False,
                   brand: Optional[str] = None, sting: Optional[str] = None, language: str = "",
                   watermark: str = "", logo: str = "", logo_position: str = "center", logo_scale: float = 0.0,
-                  summary: bool = True, skip_dark_opening: bool = True) -> ClipPlan:
+                  summary: bool = True, skip_dark_opening: bool = True,
+                  phrases: Sequence[tuple[float, float, str]] = (), text_language: str = "") -> ClipPlan:
     """Write the finished clip to ``out_path`` and return its plan.
 
     ``source_captioned`` means the footage burns in its own captions. In the framed layout their band is cut
@@ -1103,11 +1124,16 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     always leaves ours out. ``brand`` is the handle shown on screen: a managed channel passes its own, and
     ``None`` means ``BRAND_NAME``. ``sting`` is a meme sound file, played over the held last frame.
     ``watermark`` is a small line of text kept on screen in the safe band (the SaaS free tier's mark).
-    ``logo`` is an image file shown small in the brand's place for the whole clip; it replaces the handle."""
+    ``logo`` is an image file shown small in the brand's place for the whole clip; it replaces the handle.
+    ``phrases`` are translated caption lines ((source start, source end, text): app.clipper.translate), drawn in place
+    of the word captions, each for as long as its original is spoken; ``text_language`` is the on-screen text's
+    language when it is not the speech's ``language`` (which the sound keeps)."""
     # Resolve the font from the clip's own text: a Devanagari clip gets a Devanagari font (if installed)
     # for its captions and overlays, while a Latin clip resolves the same font as before.
-    font_words = words or ((edit.words or edit.opening_words) if edit else ())
-    sample = " ".join(w.text for w in font_words) + f" {moment.title or ''} {moment.hook or ''} {moment.reveal or ''} {creator}"
+    # A translated version draws none of the spoken words: its font follows the translation alone.
+    font_words = () if (phrases or text_language) else (words or ((edit.words or edit.opening_words) if edit else ()))
+    sample = (" ".join([w.text for w in font_words] + [p[2] for p in phrases])
+              + f" {moment.title or ''} {moment.hook or ''} {moment.reveal or ''} {creator}")
     font = resolve_font(settings.clip_font, sample)
     # Only speech clips close up their pauses; captions apply to either kind.
     cut_on = words if moment.kind == "speech" else []
@@ -1151,6 +1177,11 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     crop_bottom = _CAPTION_BAND if source_captioned and _letterboxed(info) else 0.0
     if not captions or (source_captioned and not crop_bottom):
         clip_words = []
+    lines = []
+    if phrases:
+        if clip_words:  # a translation is drawn line by line on the speech's own clock, never as the spoken words
+            lines = phrase_cues(phrases, cut, edit._effective_speed if edit else 1.0)
+        clip_words = []
     brand = settings.brand_name if brand is None else brand
     logo = os.path.abspath(logo) if logo and os.path.isfile(logo) else ""
     if logo:
@@ -1183,12 +1214,12 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     speed_est = edit.speed if edit and math.isfinite(edit.speed) and edit.speed > 0 else 1.0
     est_dur = total_duration(segments) / speed_est
     summary_cues = (
-        _clean_vlog_summary_cues(moment, est_dur, moment.hook, language=language)
+        _clean_vlog_summary_cues(moment, est_dur, moment.hook, language=text_language or language)
         if (summary and not captions and not clip_words and not (source_captioned and not crop_bottom))
         else []
     )
     has_text = bool(font and os.path.isfile(font)) and bool(
-        clip_words or summary_cues or moment.hook or creator or brand or watermark
+        clip_words or lines or summary_cues or moment.hook or creator or brand or watermark
     )
     plan = plan_clip(moment, cut_on, signals, info, has_graphics=has_text, exact_cuts=exact_cuts, faces=faces,
                      edit=edit, focus=focus, crop_bottom=crop_bottom,
@@ -1207,7 +1238,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
         plan.duration += plan.tail
         plan.has_sfx = True
     if summary and not captions and not clip_words and not (source_captioned and not crop_bottom):
-        summary_cues = _clean_vlog_summary_cues(moment, plan.duration, moment.hook, language=language)
+        summary_cues = _clean_vlog_summary_cues(moment, plan.duration, moment.hook, language=text_language or language)
 
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     # A row may already point at out_path, so a half-written file must never appear there.
@@ -1225,7 +1256,7 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
                         creator=creator, brand=brand,
                         layout=_text_layout(plan),
                         summary_cues=summary_cues, watermark=watermark, logo=bool(logo),
-                        caption_style=settings.clip_caption_style,
+                        caption_style=settings.clip_caption_style, phrases=lines,
                     ))
             if plan.has_sfx:
                 cues = sound_cues(edit, effects=settings.clip_sfx) if edit else []

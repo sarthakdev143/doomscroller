@@ -234,6 +234,25 @@ def test_no_speech_windows_do_not_overlap():
     assert len(moments._dedupe(picked, 5)) == 5
 
 
+def test_visual_clips_over_speech_never_cut_a_sentence(monkeypatch):
+    # Talky gameplay fell back to visual picks and every Short was a fixed 30s window cut mid-word (2026-12-02).
+    monkeypatch.setattr(ai, "available", lambda: False)
+    monkeypatch.setattr(ai, "can_see", lambda: False)
+    words = [Word(text, t + a, t + b) for t in range(2, 300, 5)
+             for text, a, b in (("one", 0.0, 1.0), ("two", 1.2, 2.2), ("three.", 2.4, 3.5))]
+    sentences = moments.build_sentences(words)
+    info = MediaInfo(duration=300.0, width=1920, height=1080, fps=30.0, has_audio=True)
+
+    def mid_sentence(m):
+        return any(s.start < edge < s.end for s in sentences for edge in (m.start, m.end))
+
+    signals = _signals(300, loud_at=(150, 180))
+    assert any(mid_sentence(m) for m in moments.pick_visual("v.mp4", info, signals, count=3, max_sec=30))
+    picked = moments.pick_visual("v.mp4", info, signals, count=3, max_sec=30, words=words)
+    assert picked and not any(mid_sentence(m) for m in picked)
+    assert all(settings.clip_min_sec <= m.duration <= 30 for m in picked)
+
+
 def test_short_video_becomes_one_clip():
     picked = moments.rank_windows(_signals(10), 3)
     assert len(picked) == 1 and picked[0].end == 10.0

@@ -202,8 +202,10 @@ def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: ob
                  edit: Optional[EditPlan], plan: ClipPlan, words: Sequence[Word], language: str, timed: bool,
                  burned_in: bool, captions: bool, track: Optional[str], sting: Optional[str], brand: str,
                  watermark: str, logo: str, options: dict, title: str, description: str,
-                 hashtags: Sequence[str], score: float, custom_memes: Sequence[str] = ()) -> Path:
-    """Write the excerpt, assets and manifest beside ``clip_path``. Returns the manifest's path."""
+                 hashtags: Sequence[str], score: float, custom_memes: Sequence[str] = (),
+                 translations: Optional[dict] = None) -> Path:
+    """Write the excerpt, assets and manifest beside ``clip_path``. Returns the manifest's path. ``translations`` are
+    the clip's other languages (app.clipper.translate.translate_clip), kept so each re-renders with the edit."""
     clip_path = Path(clip_path)
     base = clip_path.parent
     stem = clip_path.stem
@@ -356,6 +358,10 @@ def write_bundle(clip_path: Path, *, src_path: str, info: MediaInfo, signals: ob
         "cutaways": cutaways_out,
         "beats": beats_out,
         "memes_available": list(available.values()),
+        # Excerpt seconds, like the edit's own times.
+        "translations": {code: {**t, "lines": [[s - lo, e - lo, text] for s, e, text in t["lines"]],
+                                "beats": [[at - lo, text, label] for at, text, label in t["beats"]]}
+                         for code, t in (translations or {}).items()},
     }
     path = base / f"{stem}_manifest.json"
     partial = path.with_suffix(".json.tmp")
@@ -802,13 +808,16 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
                   custom_memes: Sequence[str] = (), logo_path: Optional[str] = None,
                   sfx_pack_dir: Optional[Path] = None, music_dir: Optional[Path] = None,
                   cache_dir: Optional[Path] = None,
-                  on_stage: Optional[Callable[[str, float], None]] = None, aspect: Optional[str] = None) -> dict:
+                  on_stage: Optional[Callable[[str, float], None]] = None, aspect: Optional[str] = None,
+                  caption_language: Optional[str] = None) -> dict:
     """Render a clip again from its manifest and excerpt with ``spec`` applied. Returns the clip dict.
 
     Spec times are on the timeline of the spec's cut (the ORIGINAL clip's, the manifest's, when the spec has no
     ``cut``), whatever the trim. ``aspect`` renders the edit on another canvas (app.clipper.canvas: "9:16", "1:1",
-    "4:5", "16:9"); by default the clip's own. Raises :class:`app.clipper.standalone.ClipError` with code
-    ``invalid_manifest``, ``invalid_spec`` or ``render_failed``.
+    "4:5", "16:9"); by default the clip's own. ``caption_language`` renders the clip's version in that language (the
+    manifest's ``translations``): the same edit, with its translated lines kept on the speech they carry, and its own
+    hook (a hook the spec turns off is off; hook text typed in the editor is the original's) and graphics. Raises
+    :class:`app.clipper.standalone.ClipError` with code ``invalid_manifest``, ``invalid_spec`` or ``render_failed``.
     """
     from . import canvas as canvases
     from . import standalone
@@ -824,6 +833,11 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
     if aspect is not None and canvases.normalise(aspect) is None:
         raise standalone.ClipError("invalid_spec", f"the format {str(aspect)[:20]} is not one of "
                                                    f"{', '.join(canvases.ASPECTS)}")
+    translation = None
+    if caption_language is not None:
+        translation = (manifest.get("translations") or {}).get(caption_language)
+        if not isinstance(translation, dict):
+            raise standalone.ClipError("invalid_spec", f"this clip has no {str(caption_language)[:20]} version")
     available = {m["id"]: m for m in manifest.get("memes_available") or []}
     customs = custom_candidates(custom_memes)
     for cand in customs:
@@ -929,6 +943,20 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
         raise standalone.ClipError("invalid_manifest", str(exc)) from None
     except SpecError as exc:
         raise standalone.ClipError("invalid_spec", str(exc)) from None
+    phrases: list = []
+    if translation is not None:
+        from .translate import translated_beats
+
+        try:
+            moment = replace(moment, hook=str(translation["hook"]) if moment.hook else "",
+                             title=str(translation["title"]), reveal=str(translation["reveal"]),
+                             description=str(translation["description"]))
+            phrases = [(float(s), float(e), str(text)) for s, e, text in translation["lines"]]
+            if edit is not None:
+                edit.beats = translated_beats(edit.beats, [(float(at), str(t), str(lb))
+                                                           for at, t, lb in translation["beats"]])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise standalone.ClipError("invalid_manifest", f"the clip's translation is damaged: {exc}") from None
     # logo_path is the customer's current logo: it replaces the clip's own logo file, and is what a spec that
     # turns a logo on uses for a clip made without one. It never adds a logo nobody asked for.
     logo_spec = spec.get("logo", {})
@@ -960,7 +988,8 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
                        timed=timed, captions_on=captions_on, summary=summary, logo=logo, logo_spec=logo_spec,
                        watermark=watermark, music_spec=music_spec, music_on=music_on, track=track, sfx_on=sfx_on,
                        sting=sting, sfx_pack_dir=sfx_pack_dir, music_dir=music_dir, report=report,
-                       aspect=canvases.normalise(aspect) if aspect is not None else None)
+                       aspect=canvases.normalise(aspect) if aspect is not None else None,
+                       phrases=phrases, translation=translation, caption_language=caption_language or "")
 
 
 def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[EditPlan], moment: Moment,
@@ -968,7 +997,8 @@ def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[Ed
             timed: bool, captions_on: bool, summary: bool,
             logo: str, logo_spec: dict, watermark: str, music_spec: dict, music_on: bool, track: Optional[str],
             sfx_on: bool, sting: Optional[str], sfx_pack_dir: Optional[Path], music_dir: Optional[Path],
-            report: Callable[[str, float], None], aspect: Optional[str] = None) -> dict:
+            report: Callable[[str, float], None], aspect: Optional[str] = None, phrases: Sequence = (),
+            translation: Optional[dict] = None, caption_language: str = "") -> dict:
     from . import standalone
     from .render import render_moment
     from .signals import analyse
@@ -1004,7 +1034,8 @@ def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[Ed
                                  language=manifest.get("language") or "", watermark=watermark, logo=logo,
                                  logo_position=logo_spec.get("position", "center"),
                                  logo_scale=float(logo_spec.get("scale", 0.0)), summary=summary,
-                                 skip_dark_opening=False)
+                                 skip_dark_opening=False,
+                                 **({"phrases": phrases, "text_language": caption_language} if translation else {}))
         except MediaError as exc:
             raise standalone.ClipError("render_failed", str(exc)) from None
         thumb = standalone.make_thumbnail(out_path, plan.duration)
@@ -1019,11 +1050,11 @@ def _render(manifest: dict, manifest_path: Path, excerpt: str, edit: Optional[Ed
         "duration_s": round(plan.duration, 2),
         "start_s": round(offset + cut[0][0], 2),
         "end_s": round(offset + cut[-1][1], 2),
-        "title": manifest.get("title", ""),
-        "description": manifest.get("description", ""),
-        "hashtags": list(manifest.get("hashtags") or []),
+        "title": (translation or manifest).get("title", ""),
+        "description": (translation or manifest).get("description", ""),
+        "hashtags": list((translation or manifest).get("hashtags") or []),
         "score": manifest.get("score", 0.0),
-        "language": manifest.get("language", ""),
+        "language": caption_language or manifest.get("language", ""),
         "kind": moment.kind,
         "hook": moment.hook,
         "memes_used": [key for clip in used for key in identity_keys(clip)],
