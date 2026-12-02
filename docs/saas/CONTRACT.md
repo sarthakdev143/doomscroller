@@ -1197,27 +1197,42 @@ the caller opened one, else its own; `meter` is its summary.
   rate-limit table (console.groq.com/docs/rate-limits, Developer-plan base, read 2026-11-30) gives each model ID its
   own row (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`: 30 RPM, 1K RPD, 8K TPM, 200K TPD each),
   its 429 names the model ("Rate limit reached for model `qwen/qwen3.8-27b` ... on tokens per day (TPD)"), and limits
-  are per organization, so every key of one account shares them. One job makes ~14 calls of 5-7K tokens, so one
-  model's day covers a handful of jobs. Each call therefore walks a chain of routes:
+  are per organization, so every key of one account shares them. One job (10-minute talk, three clips, stock and memes
+  on) makes 13 calls, 15.5K tokens in, 3 of them (6.1K tokens) on gpt-oss-120b (`tests/test_ai_budget.py`; it was 15
+  calls, 18.7K tokens, 8 calls and 11K tokens on gpt-oss-120b): the edit pass decides three clips per request
+  (`edit.EditPass`, a clip the reply leaves out is asked about alone), the payoff check lists each sentence once and is
+  not asked about a clip nothing can follow, and simple judgements go to small models. Each call walks a chain of
+  routes:
   - `CLIP_AI_API_MODELS` (text) and `CLIP_AI_API_VISION_MODELS` (pictures): comma-separated model names on
     `CLIP_AI_API_BASE_URL` with `CLIP_AI_API_KEY`, or a JSON list mixing names and objects
-    `{"model", "base_url", "key_env", "effort"}`. An object with its own https `base_url` is another
+    `{"model", "base_url", "key_env", "effort", "size"}`. An object with its own https `base_url` is another
     OpenAI-compatible provider whose key is in `key_env` (a `*_API_KEY` variable, never a `SAAS_*` one); an entry
     whose key is empty is skipped. `effort` is that model's `reasoning_effort` (otherwise only the configured
     `CLIP_AI_API_MODEL`/`CLIP_AI_API_VISION_MODEL` get `CLIP_AI_API_EFFORT`/`_VISION_EFFORT`, and others start at
-    their own default and step down if they reason themselves out). Example, adding Gemini's free tier after Groq:
+    their own default and step down if they reason themselves out). `"size": "small"` marks a model a small task tries
+    first on its provider. `{cloudflare_account_id}` in a `base_url` is `CLIP_AI_CLOUDFLARE_ACCOUNT_ID` (32 hex
+    characters; unset or malformed skips the entry). Example:
     ```
-    CLIP_AI_API_MODELS=["openai/gpt-oss-120b","openai/gpt-oss-20b",{"model":"gemini-2.5-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
+    CLIP_AI_API_MODELS=["openai/gpt-oss-120b",{"model":"gemini-3.8-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
     ```
-  - Unset, the chain is the configured model, then (only on `api.groq.com`) Groq's other current models of that kind:
-    text `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `llama-3.3-70b-versatile`; vision `qwen/qwen3.8-27b`,
-    `meta-models/muse-spark-open` (Groq's two image models; the second is a limited preview, skipped for 6 h when the
-    account has no access). `qwen/qwen3.8-27b` stays out of the text chain: it is the vision budget.
+  - Unset, the chain is the configured model, then (only on `api.groq.com`) Groq's other current free models of that
+    kind (text `openai/gpt-oss-120b`, `openai/gpt-oss-20b` (small); vision `qwen/qwen3.8-27b`; Groq's Llama models and
+    `muse-spark-open` are Enterprise-only since 2026-12), then the free providers (`ai.FREE_TEXT_ROUTES` /
+    `FREE_VISION_ROUTES`, each skipped until its key is set; sign-up, keys and limits in `docs/saas/ai-providers.md`):
+    text Gemini `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small), Cloudflare
+    `@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it` (small), OpenRouter
+    `nvidia/nemotron-3-ultra-550b-a55b:free`; vision Gemini `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small),
+    Cloudflare `@cf/google/gemma-4-26b-a4b-it`, OpenRouter `google/gemma-4-31b-it:free`. `qwen/qwen3.8-27b` stays out
+    of the text chain: it is the vision budget.
+  - Task size: `ai.ask_json(..., size=ai.SMALL)` (the hook rewrite, the reaction check, the caption check, the stock
+    confirm) takes each provider's small routes before its large ones; providers keep their chain order, so a small
+    task never leaves Groq sooner. Callers never name a model; the CLI backend ignores the hint.
   - A 429 asking to wait up to ~65 s (a per-minute limit) is waited out on the same model, twice at most. A longer
-    wait, or a named daily limit, marks that route busy until its retry-after (header, else "try again in 9m38s"), and
-    the call moves to the next route. 5xx or no connection after retries rests a route 60 s; a missing model or one
-    the account cannot use rests it 6 h; refused keys move the call on (apikeys rests them). Rate-limited requests are
-    metered as `rate_limited`,
+    wait, or a named daily limit, marks that route busy until its retry-after (header, OpenRouter's
+    `X-RateLimit-Reset`, else "try again in 9m38s"; a daily limit that names no wait rests it 1 h), and the call moves
+    to the next route. 5xx or no connection after retries rests a route 60 s; a missing model, one the account cannot
+    use, or a 402 (paid plan only) rests it 6 h; refused keys move the call on (apikeys rests them). Rate-limited
+    requests are metered as `rate_limited`,
     not as failed calls. `CLIP_AI_CAPACITY_FILE` shares which routes are busy across processes (the SaaS engine sets
     it to `<SAAS_DATA_DIR>/_shared_cache/ai_capacity.json`, holding route ids with a hashed key, never a key).
   - When every route is busy, `ai.AIBusy(retry_after_s)` is raised; a reply the AI could not give where picking needs

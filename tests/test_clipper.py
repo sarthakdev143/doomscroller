@@ -708,7 +708,7 @@ def test_big_word_text_is_gone_for_good(monkeypatch):
     _edit_reply(monkeypatch, {"keep": list(range(12)), "beats": [
         {"sentence": 3, "phrase": "useful words", "text": "BIG", "style": "slam"}]})
     assert "BIG" not in [b.text for b in build_edit(Moment(10.0, words[-1].end), words).beats]
-    assert "slam" not in _edit_prompt([], "x")
+    assert "slam" not in _edit_prompt([[]], "x")
     assert "Dialogue" not in captions.build_ass([], "", 20.0, "Font", None, [(4.0, "BIG", "slam", "", 1.2)])
 
 

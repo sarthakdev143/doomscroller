@@ -95,7 +95,7 @@ def already_captioned(path: str, info: MediaInfo) -> bool:
                 frames.append(frame)
         if not frames:
             return False
-        reply = ai.ask_json(_PROMPT, files=frames, model=_vision_model())
+        reply = ai.ask_json(_PROMPT, files=frames, model=_vision_model(), size=ai.SMALL)
     return isinstance(reply, dict) and reply.get("captions") is True
 
 

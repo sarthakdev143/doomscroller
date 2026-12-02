@@ -106,8 +106,11 @@ jobs:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
           FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          # Optional second AI providers named by key_env in CLIP_AI_API_MODELS (docs/saas/CONTRACT.md); unset is skipped.
+          # The free AI providers after Groq (docs/saas/ai-providers.md) and any other key_env in CLIP_AI_API_MODELS;
+          # unset is skipped. Keep in step with SECRET_NAMES in scripts/gha_render_setup.py.
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLOUDFLARE_AI_API_KEY: ${{ secrets.CLOUDFLARE_AI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
         run: python render/gha/run_job.py
 
