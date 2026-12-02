@@ -386,8 +386,9 @@ def test_the_footer_is_the_sites(client):
     html = client.get("/terms").text
     foot = html[html.index('<footer class="sf">'):]
     tracks = re.findall(r'data-track="(footer-(?:pricing|privacy|terms|refunds|cookies|cookie-settings))"', foot)
-    assert tracks == ["footer-pricing", "footer-privacy", "footer-terms", "footer-refunds", "footer-cookies",
-                      "footer-cookie-settings"]
+    # the company's pages sit under the logo, before the link columns (owner, 2026-12-02)
+    assert tracks == ["footer-privacy", "footer-terms", "footer-refunds", "footer-cookies", "footer-cookie-settings",
+                      "footer-pricing"]
     assert re.search(r'<p class="sf__copy">&copy; \d{4} [^<]+</p>', foot)
 
 

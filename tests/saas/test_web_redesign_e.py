@@ -739,7 +739,7 @@ def test_the_footer_names_who_runs_it(monkeypatch):
     for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
         assert f'href="https://site.example/{path}/" data-track="footer-{path}"' in foot, path
     assert "data-consent-open" in foot and 'class="site-links"' in foot
-    assert [t for t in re.findall(r'<p class="sf__title">([^<]+)</p>', foot)] == ["Product", "Company"]
+    assert [t for t in re.findall(r'<p class="sf__title">([^<]+)</p>', foot)] == ["Company", "Product"]
     monkeypatch.setattr(settings, "operator_url", "")
     assert '<a href="https://www.linkedin' not in _render(launch_mode="waitlist"), "no page given, plain text"
     monkeypatch.setattr(settings, "operator_name", "")
