@@ -1467,14 +1467,21 @@ input[type="checkbox"].check__box {
   display: none;
 }
 
-/* a choice of a few: a row of toggles, the chosen one filled (the format tiles' edge and radius); wraps when narrow */
-.seg {
+/* Toggles: the one choice control. A row that wraps; each a hairline box at the control radius.
+   One of a few (.seg, the job page's format and language switch): the chosen one is filled with ink.
+   Several (.langs, like the format tiles): a ticked one takes the caption-yellow edge.
+   .formats-switch and .langs are the compact size: long rows of them. */
+.seg,
+.langs,
+.formats-switch {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.seg label {
+.seg label,
+.langs__opt,
+.formats-switch__opt {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -1482,13 +1489,22 @@ input[type="checkbox"].check__box {
   padding: 8px 16px;
   border: 1px solid var(--hair-2);
   border-radius: var(--radius-2);
+  background: transparent;
   color: var(--ink-2);
   font: 500 14px / 1.25 var(--text);
   cursor: pointer;
   transition: color 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease);
 }
 
-.seg input {
+.langs__opt,
+.formats-switch__opt {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.seg input,
+.langs__opt input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1498,18 +1514,37 @@ input[type="checkbox"].check__box {
   cursor: pointer;
 }
 
-.seg label:hover {
+.seg label:hover,
+.langs__opt:hover,
+.formats-switch__opt:hover {
   border-color: var(--ink-3);
   color: var(--ink);
 }
 
-.seg label:has(input:checked) {
+.seg label:has(input:checked),
+.formats-switch__opt[aria-pressed="true"] {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--bg);
 }
 
-.seg label:has(input:focus-visible) {
+.langs__opt:has(input:checked) {
+  border-color: var(--cap);
+  background: rgba(255, 229, 0, 0.08);
+  color: var(--ink);
+}
+
+.langs__opt:has(input:disabled) {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.langs__opt:has(input:disabled) input {
+  cursor: not-allowed;
+}
+
+.seg label:has(input:focus-visible),
+.langs__opt:has(input:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
@@ -5620,58 +5655,6 @@ body.auth-body {
   outline-offset: 2px;
 }
 
-/* extra caption languages: chips like the prompt ideas, ticked like a format */
-.langs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.langs__opt {
-  position: relative;
-  padding: 6px 12px;
-  border: 1px solid var(--hair);
-  border-radius: 999px;
-  color: var(--ink-3);
-  font: 500 13px / 1.2 var(--text);
-  cursor: pointer;
-  transition: color 200ms var(--ease), border-color 200ms var(--ease);
-}
-
-.langs__opt input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.langs__opt:hover {
-  border-color: var(--ink-3);
-  color: var(--ink);
-}
-
-.langs__opt:has(input:checked) {
-  border-color: var(--cap);
-  color: var(--ink);
-}
-
-.langs__opt:has(input:disabled) {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.langs__opt:has(input:disabled) input {
-  cursor: not-allowed;
-}
-
-.langs__opt:has(input:focus-visible) {
-  outline: 2px solid var(--cap);
-  outline-offset: 2px;
-}
-
 /* the player takes the clip's own shape; a wider clip gets a wider column */
 .cut .player {
   aspect-ratio: var(--clip-ar, 9 / 16);
@@ -5691,31 +5674,13 @@ body.auth-body {
   }
 }
 
+/* under the player: its format and language switches (the toggles above) */
 .formats-switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   margin-top: 14px;
 }
 
-.formats-switch__opt {
-  padding: 6px 11px;
-  border: 1px solid var(--hair);
-  background: rgba(7, 7, 10, 0.6);
-  color: var(--ink-3);
-  font: 500 12px / 1 var(--mono);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: color 200ms var(--ease), border-color 200ms var(--ease);
-}
-
-.formats-switch__opt:hover {
-  color: var(--ink);
-}
-
-.formats-switch__opt[aria-pressed="true"] {
-  border-color: var(--cap);
-  color: var(--ink);
+.formats-switch + .formats-switch {
+  margin-top: 8px;
 }
 
 .score {

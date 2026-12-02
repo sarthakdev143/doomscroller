@@ -311,6 +311,9 @@ def test_new_job_layout_guards(signed_in):
     assert re.search(r"@media \(min-width: 1000px\) and \(max-width: 1439px\) \{\s*\.bar__email \{\s*display: none", css)
     assert "overflow-wrap: anywhere" in _rule(css, ".notice")  # .hint, .error-text, .notice: a pasted link wraps
     assert "outline: 2px solid var(--ink)" in _rule(css, ":focus-visible")  # the marketing site's ring
+    # one toggle style: the option rows, the caption-language chips and the job page's format/language switch
+    assert "border-radius: var(--radius-2)" in _rule(css, ".seg label,\n.langs__opt,\n.formats-switch__opt")
+    assert not re.search(r"\}\s*\n\.(langs__opt|formats-switch__opt) \{", css), "no second chip style"
 
 
 def test_dashboard_first_run_field_posts_to_the_new_job_page(signed_in):
