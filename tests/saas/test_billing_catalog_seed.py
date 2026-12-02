@@ -53,6 +53,7 @@ def test_catalog_shows_rupees_whatever_the_default_currency(client, saas_db, rea
     from saas.config import settings
 
     monkeypatch.setattr(settings, "default_currency", default_currency)
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
     body = client.get("/api/billing/catalog?country=US").json()
     assert body["currency"] == "INR"
     shown = {k["slug"]: k["price"]["display"] for k in body["packs"]}
@@ -75,6 +76,42 @@ def test_rupee_checkout_and_unpublished_items(client, saas_db, real_catalog):
     saas_db.commit()
     assert "pack-l" not in [k["slug"] for k in client.get("/api/billing/catalog").json()["packs"]]
     assert client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-l"}, headers=h).status_code == 404
+
+
+def test_the_autopilot_plan_is_listed_and_sold_only_while_on_sale(client, saas_db, real_catalog, monkeypatch):
+    """SAAS_AUTOPILOT_ON_SALE (saas/web/policy.on_sale, default off): the app's catalog, the upsell and checkout follow
+    the same flag as the marketing pages, so a plan whose payment link is not mapped is never offered or sold."""
+    from saas.autopilot import service as autopilot
+    from saas.config import settings
+    from saas.models.billing import Payment
+    from saas.web import content, routes
+
+    assert settings.autopilot_on_sale is False
+    make_user(saas_db, "ap@example.com")
+    h = login(client, "ap@example.com")
+
+    def listed() -> dict:
+        return {
+            "app": [p["slug"] for p in client.get("/api/billing/catalog").json()["plans"]],
+            "pricing": [p["slug"] for p in routes.normalise_catalog(real_catalog.public_catalog(saas_db, None))["plans"]],
+            "home": [p["name"] for p in content.price_rows()["plans"]],
+            "upsell": [p["slug"] for p in autopilot.autopilot_plans(saas_db)],
+        }
+
+    assert listed() == {"app": ["creator", "pro", "studio"], "pricing": ["creator", "pro", "studio"],
+                        "home": ["Creator", "Pro", "Studio"], "upsell": ["studio"]}
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "autopilot"}, headers=h)
+    assert r.status_code == 404 and r.json()["error"] == "not_found"
+    assert saas_db.query(Payment).count() == 0
+    assert client.post("/api/billing/checkout", json={"kind": "plan", "slug": "pro"}, headers=h).status_code == 200
+
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
+    assert listed() == {"app": ["creator", "pro", "autopilot", "studio"],
+                        "pricing": ["creator", "pro", "autopilot", "studio"],
+                        "home": ["Creator", "Pro", "Autopilot", "Studio"], "upsell": ["autopilot", "studio"]}
+    make_user(saas_db, "ap2@example.com")
+    h2 = login(client, "ap2@example.com")
+    assert client.post("/api/billing/checkout", json={"kind": "plan", "slug": "autopilot"}, headers=h2).status_code == 200
 
 
 def test_no_plan_caps_shorts_and_a_live_database_loses_the_old_cap(saas_db, monkeypatch):

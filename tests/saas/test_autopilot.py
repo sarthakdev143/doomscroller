@@ -600,10 +600,13 @@ def test_the_page_renders_in_the_apps_style(client, core, saas_db, ready):
     assert "Community Guidelines" in html  # what turning it on confirms
 
 
-def test_seed_catalog_sells_autopilot_and_pages_read_it(client, saas_db):
+def test_seed_catalog_sells_autopilot_and_pages_read_it(client, saas_db, monkeypatch):
     from saas.billing import catalog
+    from saas.config import settings
     from saas.models.billing import Plan
     from saas.web import routes
+
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)  # /pricing lists the plan once it is on sale
 
     # A live database seeded before Autopilot: Studio gains the feature keys it lacks, keeping an admin's edit.
     saas_db.add(Plan(slug="studio", name="Studio", features={"priority": 7}, published=True, monthly_credits=10000))

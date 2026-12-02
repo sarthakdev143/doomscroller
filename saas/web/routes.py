@@ -153,6 +153,8 @@ def normalise_catalog(raw: Any) -> dict | None:
         for item in raw.get(kind) or []:
             if not isinstance(item, dict) or item.get("public") is False or item.get("active") is False:
                 continue
+            if kind == "plans" and not policy.on_sale(item.get("slug")):
+                continue
             if kind == "plans":
                 view = (item.get("prices") or {}).get("month") if isinstance(item.get("prices"), dict) else None
                 credits = item.get("monthly_credits")

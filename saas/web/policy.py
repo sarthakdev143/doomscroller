@@ -13,3 +13,13 @@ GST_HI = "कीमतों में GST शामिल नहीं है�
 TAX = "Prices don’t include GST or other taxes, which are added where they apply."
 NO_REFUNDS = "Purchases are final and never refunded."
 FAILED_JOB = "A failed or cancelled job uses no credits."
+AUTOPILOT_PLAN = "autopilot"
+
+
+def on_sale(slug: object) -> bool:
+    """Whether a plan is on sale: listed on the marketing pages (home, /pricing, the content pages) and in the app's
+    billing catalog, and open to checkout. Every plan, except the Autopilot plan until SAAS_AUTOPILOT_ON_SALE says
+    its payment link is mapped."""
+    from ..config import settings
+
+    return slug != AUTOPILOT_PLAN or settings.autopilot_on_sale

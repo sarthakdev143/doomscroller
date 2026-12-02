@@ -1141,7 +1141,11 @@ only): `autopilot_channels`, `autopilot_videos` (unique per channel + video id),
 - **Plans** (features, enforced on every write and every round): `autopilot_channels` (channels at once) and
   `autopilot_daily_posts` (Shorts a day per channel, the ceiling of `daily_posts`). Seeded: `autopilot` (₹999 a month,
   ₹9,990 a year: Pro's minutes and features, 1 channel, 3 a day) and Studio (3 channels, 3 a day each); free, Creator and
-  Pro have 0 (`DEFAULT_FEATURES`) and the page shows an upsell naming the plans that have it, from the catalog.
+  Pro have 0 (`DEFAULT_FEATURES`) and the page shows an upsell naming the plans that have it, from the catalog. The
+  marketing pages (home, /pricing, content pages), `public_catalog()` (`/api/billing/catalog`, the billing page, the
+  upsell) list the `autopilot` plan, and checkout accepts it (else 404 `not_found`), only while
+  `SAAS_AUTOPILOT_ON_SALE` is on (default off; `saas/web/policy.on_sale`, set by `scripts/deploy_site.ps1` once its
+  payment link is mapped).
   `seed_catalog` adds a feature key a live plan lacks (never changes one it has), so `saas_manage.py seed-catalog`
   gives a live database the new plan, its prices and Studio's keys. A plan that loses Autopilot (or channels) turns the
   extra channels off at the next round with a notice (`notice_code: "plan"`).
