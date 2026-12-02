@@ -90,6 +90,11 @@
           <label class="ed-format" data-format data-track="editor-format-45"><input type="radio" name="ed-format" value="4:5"><span class="ed-format__frame ed-format__frame--45" aria-hidden="true"></span><span>4:5</span></label>
           <label class="ed-format" data-format data-track="editor-format-169"><input type="radio" name="ed-format" value="16:9"><span class="ed-format__frame ed-format__frame--169" aria-hidden="true"></span><span>16:9</span></label>
         </fieldset>
+        {# The clip's caption languages (its speech's, then each translated version): one edit renders them all. #}
+        <fieldset class="ed-formats" data-languages hidden>
+          <legend class="visually-hidden">Caption language</legend>
+        </fieldset>
+        <p class="hint ed-langhint" data-language-hint hidden></p>
         <div class="ed-viewbar">
           <label class="visually-hidden" for="ed-version">Showing</label>
           <select class="select ed-viewbar__select" id="ed-version" data-version disabled data-track="editor-version">

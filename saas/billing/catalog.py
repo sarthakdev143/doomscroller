@@ -216,10 +216,10 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
     shown = [v["currency"] for p in plans for v in p["prices"].values() if v] + [k["price"]["currency"] for k in packs]
     if shown and currency not in shown:
         currency = max(set(shown), key=shown.count)  # the currency the prices are actually in
-    from ..jobs.service import highlights_terms  # jobs imports billing: late, so neither waits on the other
+    from ..jobs.service import MAX_CAPTION_LANGUAGES, highlights_terms  # late: jobs imports billing
 
     return {"currency": currency, "tier": tier, "country": (country or "").upper() or None,
-            "highlights": highlights_terms(),
+            "highlights": highlights_terms(), "translated_caption_languages": MAX_CAPTION_LANGUAGES,
             "provider": provider_name_for(currency), "promo_codes_at_checkout": not fixed_price_checkout(currency),
             "credit_unit": "1 credit = 1 minute of source video (rounded up per job)",
             "charge_rule": (f"a job costs max(ceil(source minutes), {settings.finished_minute_multiplier} x "

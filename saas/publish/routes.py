@@ -343,10 +343,18 @@ async def tiktok_webhook(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/webhooks/instagram/deletion/{code}")
 def instagram_deletion_status(code: str, request: Request, db: Session = Depends(get_db)):
+    """The page Meta links a person to after a data-deletion request: its status in words, with the code."""
+    from ..web.app_pages import _auth_page
+    from ..web.routes import site_url
+
     compat.rate_limit(request, "publish_deletion_status", 60, 60)
     row = db.query(PublishDeletion).filter(PublishDeletion.code == code[:40]).one_or_none()
     if row is None:
         raise ApiError(404, "not_found", "No deletion request with that code.")
-    return {"confirmation_code": row.code, "status": "completed", "requested_at": row.created_at.isoformat(),
-            "message": f"{settings.brand_name} deleted the Instagram data it held for this account: the access "
-                       "token, the account name and picture, and any posts still waiting to go out."}
+    problem = {"code": "instagram_deletion", "kicker": "Data deletion", "title": "Your Instagram data is deleted.",
+               "message": f"{settings.brand_name} deleted the Instagram data it held for this account: the access "
+                          "token, the account name and picture, and any posts still waiting to go out.",
+               "detail": f"Confirmation code {row.code}, requested {row.created_at:%d %B %Y}.", "retry": "",
+               "links": [{"href": f"{site_url()}/privacy#connected", "label": "Privacy policy",
+                          "track": "privacy"}]}
+    return _auth_page(request, "auth/error.html", "deletion", problem=problem)

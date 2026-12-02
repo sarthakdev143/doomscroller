@@ -15,7 +15,7 @@
 //   GET  /api/clips/{id}           the clip (download_url is the newest version)
 // Spec times are on the timeline of the spec's cut (the clip's own until the transcript is edited), whatever the
 // trim. A stored spec lists only what differs from the first render ({} = as first made).
-import { STATUS_LABEL, ago, api, plural } from "../api.js";
+import { STATUS_LABEL, ago, api, el, plural } from "../api.js";
 import "../app-shell.js";
 import { ambient } from "../app-media.js";
 import { toast } from "../site.js";
@@ -56,6 +56,8 @@ const ui = {
   version: $("[data-version]"),
   compare: $("[data-compare]"),
   formats: $("[data-formats]"),
+  languages: $("[data-languages]"),
+  languageHint: $("[data-language-hint]"),
   play: $("[data-play]"),
   playLabel: $("[data-play-label]"),
   iconPlay: $("[data-icon-play]"),
@@ -82,6 +84,7 @@ let selected = null;
 let labels = new Map();
 let formats = []; // every format of the clip: [{aspect, clip_id, version, in_step, last_failed, cost, ...}]
 let aspect = "9:16"; // the format on screen
+let lang = ""; // the caption language on screen: the speech's (formats[0]) or a translated version's
 let model = null; // the cut on screen (transcript.js cutModel), null without a transcript
 let modelKey = null;
 let capKey = "";
@@ -116,6 +119,8 @@ function readFormats(raw, opened) {
   const list = (Array.isArray(raw) ? raw : []).filter((f) => isObj(f) && typeof f.clip_id === "string" && f.clip_id)
     .map((f) => ({
       aspect: typeof f.aspect === "string" ? f.aspect : "9:16",
+      language: typeof f.language === "string" ? f.language : "",
+      languageName: typeof f.language_name === "string" ? f.language_name : "",
       clip_id: f.clip_id,
       version: finite(f.version, 1),
       video_url: f.video_url || `/api/clips/${encodeURIComponent(f.clip_id)}/video`,
@@ -125,8 +130,8 @@ function readFormats(raw, opened) {
       failed: Boolean(f.last_failed),
       cost: finite(f.cost, 0),
     }));
-  return list.length ? list : [{ aspect: opened, clip_id: clipId, version: 1, video_url: "", download_url: "", active: null,
-    inStep: true, failed: false, cost: 0 }];
+  return list.length ? list : [{ aspect: opened, language: "", languageName: "", clip_id: clipId, version: 1,
+    video_url: "", download_url: "", active: null, inStep: true, failed: false, cost: 0 }];
 }
 
 /** GET /edit in one shape, whichever fields the server sends. */
@@ -252,13 +257,52 @@ function captionWords(state) {
 
 /* ---- formats ---------------------------------------------------------------------------------- */
 
-const formatOf = (a = aspect) => formats.find((f) => f.aspect === a) || formats[0];
+/** The formats in the caption language on screen; the clip's own language is the first format's. */
+const inLanguage = () => formats.filter((f) => f.language === lang);
+const formatOf = (a = aspect) => inLanguage().find((f) => f.aspect === a) || inLanguage()[0] || formats[0];
+const translated = (f) => f.language !== formats[0].language;
+/** A format as the page names it: "1:1", or "Spanish 1:1" for a translated version. */
+const formatName = (f) => (translated(f) ? `${f.languageName || f.language} ${f.aspect}` : f.aspect);
+
+function drawLanguages() {
+  const box = ui.languages;
+  const names = new Map(formats.map((f) => [f.language, f.languageName || f.language || "Original"]));
+  box.hidden = names.size < 2;
+  if (box.hidden) return;
+  if (!box.querySelector("input")) {
+    names.forEach((name, code) => {
+      const input = el("input", { type: "radio", name: "ed-language", value: code });
+      box.append(el("label", { class: "ed-format", lang: code || null, "data-track": "editor-language" }, input,
+        el("span", { text: name })));
+    });
+  }
+  box.querySelectorAll("input").forEach((input) => { input.checked = input.value === lang; });
+  const hint = ui.languageHint;
+  hint.hidden = !translated(formatOf());
+  // The live preview draws the speech's own captions; a translated version's lines render with the edit.
+  if (!hint.hidden) hint.textContent = `The preview shows the ${formats[0].languageName || "original"} captions; the ${formatOf().languageName} lines are drawn when the edit renders.`;
+}
+
+async function showLanguage(next) {
+  if (!formats.some((f) => f.language === next)) return;
+  lang = next;
+  if (!inLanguage().some((f) => f.aspect === aspect)) {
+    aspect = inLanguage()[0].aspect;
+    root.dataset.aspect = aspect;
+    player.setFormat(aspect, { layout: edit.layout, burnedIn: edit.burnedIn });
+  }
+  drawLanguages();
+  drawFormats();
+  versions = await loadVersions(formatOf().clip_id);
+  fillVersions();
+  await showView(translated(formatOf()) || view !== "preview" ? latest().n : "preview");
+}
 
 function drawFormats() {
   const box = ui.formats;
-  box.hidden = formats.length < 2;
+  box.hidden = inLanguage().length < 2;
   if (box.hidden) return;
-  const have = new Set(formats.map((f) => f.aspect));
+  const have = new Set(inLanguage().map((f) => f.aspect));
   box.querySelectorAll("[data-format]").forEach((label) => {
     const input = label.querySelector("input");
     label.hidden = !have.has(input.value);
@@ -269,7 +313,7 @@ function drawFormats() {
 }
 
 async function showFormat(next) {
-  if (!formats.some((f) => f.aspect === next)) return;
+  if (!inLanguage().some((f) => f.aspect === next)) return;
   aspect = next;
   root.dataset.aspect = next;
   player.setFormat(next, { layout: edit.layout, burnedIn: edit.burnedIn });
@@ -384,7 +428,7 @@ function quotaText() {
 function renderLabel(dirty) {
   if (rendering) return "Rendering…";
   if (!dirty && behind().length) {
-    return `Render ${behind().map((f) => f.aspect).join(", ")}${behind().some((f) => f.failed) ? " again" : ""}`;
+    return `Render ${behind().map(formatName).join(", ")}${behind().some((f) => f.failed) ? " again" : ""}`;
   }
   return formats.length > 1 ? `Render ${formats.length} formats` : "Render changes";
 }
@@ -411,15 +455,15 @@ function chrome() {
             ? "Unsaved changes: render to apply them"
             : behind().length
               ? behind().some((f) => f.failed)
-                ? `${behind().map((f) => f.aspect).join(", ")} didn’t render`
-                : `${behind().map((f) => f.aspect).join(", ")} ${behind().length > 1 ? "are" : "is"} from an earlier edit`
+                ? `${behind().map(formatName).join(", ")} didn’t render`
+                : `${behind().map(formatName).join(", ")} ${behind().length > 1 ? "are" : "is"} from an earlier edit`
               : versions.length > 1 ? "All changes rendered" : "No changes yet";
   ui.quota.textContent = quotaText();
 
   const top = latest();
   const shown = view === "preview" ? top : versions.find((v) => v.n === view) || top;
   ui.download.href = downloadUrl(shown);
-  const tag = formats.length > 1 ? `-${aspect.replace(":", "x")}` : "";
+  const tag = formats.length > 1 ? `-${aspect.replace(":", "x")}${translated(formatOf()) ? `-${lang}` : ""}` : "";
   ui.download.setAttribute("download", `clip-${clipId}${tag}-v${shown.n}.mp4`);
   ui.download.textContent = versions.length > 1 ? `Download v${shown.n}` : "Download";
 
@@ -519,9 +563,11 @@ async function load() {
   adoptServer(edit);
   store = new Store(rendered);
   aspect = edit.aspect;
+  lang = (formats.find((f) => f.clip_id === clipId) || formats[0]).language;
   root.dataset.aspect = aspect;
   root.dataset.transcript = String(Boolean(edit.transcript));
   versions = await loadVersions(formatOf().clip_id);
+  drawLanguages();
 
   labels = new Map(edit.available.map((m) => [m.id, m.label]));
   player.setThumbs(edit.available);
@@ -642,7 +688,7 @@ async function watchRender(started, mine) {
     if (failed.length === finals.length) throw new Error(failureText(failed[0]));
     await adoptRender(mine);
     if (failed.length) {
-      const which = behind().map((f) => f.aspect).join(", ");
+      const which = behind().map(formatName).join(", ");
       showError(`${which ? `${which} didn’t render. ` : ""}${failureText(failed[0])}`);
     }
   } catch (err) {
@@ -706,6 +752,9 @@ ui.compare.addEventListener("click", () => {
 ui.formats.addEventListener("change", (e) => {
   if (e.target.name === "ed-format") showFormat(e.target.value);
 });
+ui.languages.addEventListener("change", (e) => {
+  if (e.target.name === "ed-language") showLanguage(e.target.value);
+});
 
 const TYPING = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]), textarea, select, [contenteditable]";
 
@@ -739,9 +788,10 @@ document.addEventListener("keydown", (e) => {
     const t = player.time;
     const at = model ? model.words.find((w) => w.end_s > t) : null;
     script.focusWord(at ? at.w : ctx.transcript.cut[0][0]);
-  } else if (key === "f" && formats.length > 1) {
-    const n = formats.findIndex((f) => f.aspect === aspect);
-    showFormat(formats[(n + 1) % formats.length].aspect);
+  } else if (key === "f" && inLanguage().length > 1) {
+    const mine = inLanguage();
+    const n = mine.findIndex((f) => f.aspect === aspect);
+    showFormat(mine[(n + 1) % mine.length].aspect);
   }
 });
 

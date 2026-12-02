@@ -297,9 +297,11 @@ class YouTubeProvider:
         snippet = {"title": clean_title(ctx.title), "description": clean_description(ctx.caption),
                    "tags": clean_tags(ctx.tags), "categoryId": publish_settings.youtube_category_id}
         lang = (ctx.language or "").strip().lower()
+        audio = (ctx.audio_language or "").strip().lower() or lang
         if lang and len(lang) <= 8 and lang.replace("-", "").isalpha():
             snippet["defaultLanguage"] = lang
-            snippet["defaultAudioLanguage"] = lang
+        if audio and len(audio) <= 8 and audio.replace("-", "").isalpha():
+            snippet["defaultAudioLanguage"] = audio
         return {"snippet": snippet, "status": status, "paidProductPlacementDetails": placement}
 
     def publish(self, ctx: PublishContext) -> StepResult:

@@ -92,7 +92,7 @@ def _fake_stages(monkeypatch, tmp_path, *, moments, words=()):
         speech_language="en", words=list(words)))
     monkeypatch.setattr(highlights, "analyse", lambda path, info: None)
     monkeypatch.setattr(highlights, "pick_speech", lambda *a, **k: list(moments))
-    monkeypatch.setattr(highlights, "pick_visual", lambda *a, **k: [])
+    monkeypatch.setattr(highlights, "pick_visual", lambda *a, **k: seen.setdefault("visual", k) and [])
     monkeypatch.setattr(highlights, "_excerpts", lambda chosen, assets: [f"{assets.name}/ch_{i:02d}.mp4"
                                                                          for i in range(1, len(chosen) + 1)])
     monkeypatch.setattr(highlights, "_thumbnail", lambda *a, **k: None)
@@ -119,6 +119,7 @@ def test_a_match_is_planned_in_order_with_grounded_titles(monkeypatch, tmp_path)
     assert clip["chapters"][0]["start_s"] == 0.0 and clip["aspect"] == "16:9" and clip["duration_s"] <= 180
     assert clip["title"] == "Match a | Highlights" and "#highlights" in clip["hashtags"]
     assert plan.segments[1].transcript_excerpt == "Six!"
+    assert seen["visual"]["words"] == [word]  # the top-up's windows keep to whole sentences
     manifest = json.loads((tmp_path / "out" / "highlights_manifest.json").read_text(encoding="utf-8"))
     assert manifest["kind"] == "highlights" and manifest["chapters"][0]["excerpt"] == "highlights_assets/ch_01.mp4"
 

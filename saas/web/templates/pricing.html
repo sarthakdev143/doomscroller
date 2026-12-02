@@ -213,7 +213,8 @@
     </header>
     <ul class="pd-included" role="list">
       <li>Cuts on the sentence, never mid-sentence</li>
-      <li>Word-by-word captions in English; a hook and summary lines on Hindi clips</li>
+      <li>Word-by-word captions in {{ languages.word_text }}; the hook and summary lines in the other {{ languages.count - languages.word_count }} languages</li>
+      {% if languages.translated %}<li>Captions translated into up to {{ languages.translated }} more languages, free</li>{% endif %}
       <li>Framing that stays on whoever is speaking</li>
       <li>A hook title for the opening seconds</li>
       <li>Stock B-roll where the speaker names something we can show (often none)</li>

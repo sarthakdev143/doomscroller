@@ -216,7 +216,7 @@ def test_the_hindi_page_is_es(site):
 
 UNCAPTIONED_LINES = ("hook and summary lines", "English only for now", "no word-by-word captions",
                      "where the speech engine times each word", "15 to 30 seconds", "Hindi captioned word by word today",
-                     "Hindi captions in Devanagari", "हुक और सारांश की लाइनें", "सिर्फ़ अंग्रेज़ी में", "15 से 30")
+                     "word-by-word Hindi captions", "हुक और सारांश की लाइनें", "सिर्फ़ अंग्रेज़ी में", "15 से 30")
 WORD_CLAIMS = ("Hindi, word by word", "captioned word by word in Devanagari", "captions every word in Devanagari",
                "हिंदी, शब्द-दर-शब्द", "हर शब्द का कैप्शन")
 

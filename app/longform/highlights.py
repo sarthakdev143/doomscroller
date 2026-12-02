@@ -101,8 +101,9 @@ def _segments(n: int, src, info, link: str, *, need: int, budget_s: float, langu
                              target_sec=SEG_TARGET_S, min_score=floor, language=language)
     if sum(m.duration for m in picked) < budget_s and len(picked) < need:
         try:
+            # With the transcript's words, no visual window starts or ends mid-sentence.
             picked += pick_visual(src.path, info, signals, count=need - len(picked), title=src.title, used=picked,
-                                  min_sec=SEG_MIN_S, max_sec=SEG_MAX_S, min_score=floor)
+                                  min_sec=SEG_MIN_S, max_sec=SEG_MAX_S, min_score=floor, words=words)
         except ai.AIUnavailable:
             if not picked:
                 raise

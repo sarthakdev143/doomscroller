@@ -58,10 +58,28 @@ def test_minutes_belong_to_highlights_and_default_to_five():
     assert parse_options({"output": "highlights"}).minutes == 5
     assert parse_options({"output": "highlights", "minutes": 10}).minutes == 10
     assert parse_options({}).output == "shorts" and parse_options({}).minutes is None
-    for bad in ({"minutes": 5}, {"output": "highlights", "minutes": 7}, {"output": "longform"}):
+    for bad in ({"minutes": 5}, {"output": "highlights", "minutes": 7}, {"output": "longform"},
+                {"output": "highlights", "caption_languages": ["es"]}):
         with pytest.raises(ApiError) as err:
             parse_options(bad)
         assert err.value.code == "invalid_options"
+    assert parse_options({"caption_languages": ["es"]}).caption_languages == ["es"]  # Shorts keep them
+
+
+def test_highlights_refuse_caption_languages_with_one_clear_message(client, core, saas_db, sources):
+    make_user(saas_db, "nolangs@example.com", plan="pro", credits=50)
+    h = login(client, "nolangs@example.com")
+    r = _create(client, h, caption_languages=["es", "fr"])
+    assert r.status_code == 400 and r.json()["error"] == "invalid_options"
+    assert "caption_languages is for Shorts only: a highlights video has no captions" in r.json()["message"]
+
+
+def test_the_catalog_carries_both_features(client, core, saas_db):
+    from saas.jobs import service
+
+    cat = client.get("/api/billing/catalog").json()
+    assert cat["highlights"] == service.highlights_terms()
+    assert cat["translated_caption_languages"] == service.MAX_CAPTION_LANGUAGES
 
 
 def test_the_engine_and_the_api_offer_the_same_lengths():

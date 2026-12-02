@@ -5,9 +5,10 @@ Nothing on these pages is typed in twice:
   redesign.d_context and the same formatting), the free tier from the catalog's free plan, the upload cap from
   routes.upload_limits (the catalog capped by SAAS_MAX_UPLOAD_MB), the link sources from config, the posting times
   from saas/jobs/schedule.py, the API's limits from the job options model;
-- every competitor figure is copied from docs/saas/competitive-analysis-2026-11.md (research of 30 November 2026)
-  with the source tag the memo gives it; tests/saas/test_web_content.py checks each figure against the memo and each
-  tag's URL against the memo's Sources list;
+- every competitor figure is copied from docs/saas/competitive-analysis-2026-11.md (research of 30 November 2026,
+  each source fetched again on 2 December 2026: the memo's "Re-check" section) with the source tag the memo gives it;
+  tests/saas/test_web_content.py checks each figure against the memo and each tag's URL against the memo's Sources
+  list. A tool's price is its whole range, yearly billing included, so ours is never set against their dearest plan;
 - what Hindi clips get is read from the clipper itself (hindi_word_captions), so the copy changes when the clipper
   does; the languages clipped, and how many, from its registry (app/clipper/languages.py, redesign.language_facts).
 
@@ -26,7 +27,7 @@ from . import policy
 
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = "docs/saas/competitive-analysis-2026-11.md"
-MEMO_DATE = "30 November 2026"
+MEMO_DATE = "2 December 2026"  # the day every source below was last fetched
 SEED_CATALOG = ROOT / "saas" / "billing" / "seed_catalog.json"
 
 # ---- sources ------------------------------------------------------------------------------------------------------
@@ -39,9 +40,9 @@ SOURCES = {
     "OP4": ("Opus Clip help: video languages", "https://help.opus.pro/docs/article/video-languages-supported", "own"),
     "OP5": ("Opus Clip help: failed tasks", "https://help.opus.pro/docs/article/why-did-my-task-fail-or-processing",
             "own"),
-    "OP8": ("Opus Clip help: downgrading and cancelling",
-            "https://help.opus.pro/docs/article/downgrading-and-cancelling", "own"),
     "OP9": ("Opus Clip help: Hindi", "https://help.opus.pro/docs/article/does-opusclip-support-hindi", "own"),
+    "OP20": ("Opus Clip help: refunding a project", "https://help.opus.pro/docs/article/can-i-reprocess-a-project",
+             "own"),
     "VZ1": ("Vizard pricing", "https://vizard.ai/pricing", "own"),
     "VZ3": ("Vizard API pricing", "https://docs.vizard.ai/docs/pricing", "own"),
     "VZ4": ("Layer3 Labs: Vizard pricing", "https://www.layer3labs.io/guides/vizard-ai-pricing", "2nd"),
@@ -63,6 +64,9 @@ SOURCES = {
     "TT2": ("Business Standard: TikTok in India",
             "https://www.business-standard.com/india-news/tiktok-return-india-bytedance-job-openings-gurugram-office-"
             "125083100202_1.html", "snip"),
+    "SS1": ("Ssemble pricing", "https://www.ssemble.com/pricing", "own"),
+    "WV1": ("WayinVideo pricing", "https://wayin.ai/pricing/", "own"),
+    "RP1": ("Reap pricing", "https://reap.video/pricing", "own"),
     "FX1": ("FRED: Indian rupees to one US dollar", "https://fred.stlouisfed.org/series/DEXINUS", "own"),
 }
 # How the sources list names each kind.
@@ -331,60 +335,64 @@ RIVALS: dict[str, dict] = {
                        "posting and captions, every figure linked to its source.",
         "h1": "An Opus Clip alternative at {per_minute} a minute.",
         "answer": "{brand} turns a long video into captioned vertical Shorts the way Opus Clip does, for {per_minute} "
-                  "a minute of video against [[OP1:$0.100 a minute (about ₹9.27)]] on Opus Clip's Starter plan. "
-                  "It also clips Hindi videos, which [[OP9:Opus Clip does not support]], and a job that fails costs "
-                  "nothing. Opus Clip is ahead on posting straight to platforms and on caption languages.",
+                  "a minute of video against [[OP1:$0.048 a minute (about ₹4.48)]] on Opus Clip's lowest, Pro billed "
+                  "yearly. It also clips Hindi videos, which [[OP9:Opus Clip does not support]]. Opus Clip is ahead "
+                  "on posting straight to platforms, caption languages, a free allowance every month, and refunds.",
         "rows": {
-            "price": ("[[OP1:$0.097 to $0.100 (₹8.96 to ₹9.27)]]", ["OP1", "OP2"]),
+            "price": ("[[OP1:$0.048 to $0.100 (₹4.48 to ₹9.27)]]", ["OP1", "OP2"]),
             "free": ("[[OP1:60 credits a month, watermarked]]", ["OP1"]),
             "hindi": ("[[OP9:Not supported]]", ["OP9"]),
             "captions": ("[[OP4:25+ languages, many in beta]]", ["OP4"]),
             "styles": ("[[OP1:Caption templates]]", ["OP1"]),
-            "broll": ("[[OP1:AI B-roll: 3+3 a month on Starter, unlimited on Pro]]", ["OP1"]),
+            "broll": ("[[OP1:AI B-roll]]", ["OP1"]),
             "posting": ("[[OP1:Straight to YouTube, TikTok and Instagram; nine platforms and a scheduler on Pro]]",
                         ["OP1"]),
             "upload": ("[[OP1:10 GB; 30 GB on Pro]]", ["OP1"]),
-            "api": ("[[OP1:API on Pro (beta) and Business; MCP on Pro]]", ["OP1", "OP3"]),
-            "refunds": ("[[OP5:Credits back when a job fails or runs over 90 minutes; no refund window]]",
-                        ["OP5", "OP8"]),
+            "api": ("[[OP1:Limited API access on Pro, the full API on Business, and an MCP server]]", ["OP1"]),
+            "refunds": ("[[OP5:Credits back when a job fails or runs over 90 minutes]]; [[OP20:on Pro, a project's "
+                        "credits back within 14 days if no clip was downloaded]]", ["OP5", "OP20"]),
             "currency": ("[[OP1:US dollars]]", ["OP1"]),
         },
         "prices": [
             ("Starter", "[[OP1:$15 a month]]", "[[OP2:150 minutes]]", "[[OP1:$0.100]]", "[[OP1:₹9.27]]", ["OP1", "OP2"]),
             ("Pro", "[[OP1:$29 a month]]", "[[OP2:300 minutes]]", "[[OP1:$0.097]]", "[[OP1:₹8.96]]", ["OP1", "OP2"]),
+            ("Pro, billed yearly", "[[OP1:$14.50 a month ($174 a year)]]", "[[OP1:3,600 minutes a year]]",
+             "[[OP1:$0.048]]", "[[OP1:₹4.48]]", ["OP1", "OP2"]),
         ],
-        "chart": [("Starter", 9.27, "OP1"), ("Pro", 8.96, "OP1")],
+        "chart": [("Starter", 9.27, "OP1"), ("Pro", 8.96, "OP1"), ("Pro, yearly", 4.48, "OP1")],
         "them": [
             "post straight to YouTube, TikTok and Instagram from the app, on a schedule",
             "want caption templates of your own, or captions in one of 25+ languages",
             "send files bigger than {upload_max}",
             "want a whole batch back in minutes rather than half an hour",
+            "want a free allowance every month, or the option of a refund on Pro",
         ],
         "us": [
             "make videos in Hindi, or want to pay in rupees",
             "post a few Shorts a week and would rather buy minutes than a plan: packs never expire",
             "want every Short to start and end on a whole sentence, with the filler taken out",
-            "want an API and an MCP server on the cheapest paid plan",
+            "want the full API and an MCP server on the cheapest paid plan",
         ],
         "faq": [
             ("Is there a cheaper alternative to Opus Clip?",
              "Yes. {brand} costs {per_minute} a minute of video on its {best_pack} pack and {lo} on the {best_plan} "
-             "plan. Opus Clip's monthly plans work out at [[OP1:$0.097 to $0.100 a minute]], about "
-             "[[OP1:₹8.96 to ₹9.27]]."),
+             "plan. Opus Clip's plans work out at [[OP1:$0.048 to $0.100 a minute]], about "
+             "[[OP1:₹4.48 to ₹9.27]], the lowest on Pro billed yearly."),
             ("Does Opus Clip support Hindi?",
              "No. Its help centre says [[OP9:OpusClip does not support Hindi at this time]]. {brand} "
              "{hindi_line}."),
             ("What happens to my credits if a job fails?",
-             "On {brand} they go back to your balance by themselves, and a job you cancel costs nothing. Opus Clip "
-             "[[OP5:gives credits back for jobs that fail or run over 90 minutes]], with "
-             "[[OP8:no refund window]]."),
+             "On {brand} they go back to your balance by themselves, and a job you cancel costs nothing; past that, "
+             "{brand}'s purchases are final. Opus Clip [[OP5:gives credits back for jobs that fail or run over 90 "
+             "minutes]], and on Pro [[OP20:you can refund a project's credits within 14 days if you haven't "
+             "downloaded a clip]]."),
             ("Can I post to YouTube from {brand}?",
              "You post each Short yourself, with everything ready: a title, description and hashtags for YouTube "
              "Shorts, Instagram Reels and TikTok, a thumbnail, and three suggested times for each. Opus Clip "
              "[[OP1:posts for you and schedules on Pro]]."),
             ("Do both have an API and an MCP server?",
              "Yes. {brand} includes both on every paid plan. Opus Clip has "
-             "[[OP1:an API on Pro (beta) and Business, and MCP on Pro]]."),
+             "[[OP1:limited API access on Pro, the full API on Business, and an MCP server]]."),
             ("Is there a free plan?",
              "Your first {free_shorts} Shorts or {free_minutes} minutes of video are free, with a watermark. "
              "Opus Clip gives [[OP1:60 credits a month, watermarked]]."),
@@ -402,19 +410,19 @@ RIVALS: dict[str, dict] = {
                   "platforms, team seats and very large uploads; {brand} cuts every Short on whole sentences and "
                   "gives a failed job's credits back by itself.",
         "rows": {
-            "free": ("[[VZ1:60 minutes a month, at 720p]]", ["VZ1"]),
-            "styles": ("[[VZ1:Auto subtitles; brand templates on paid plans]]", ["VZ1"]),
-            "broll": ("[[VZ1:AI B-roll]]", ["VZ1"]),
+            "free": ("[[VZ1:60 minutes a month, at 720p, no watermark]]", ["VZ1"]),
+            "styles": ("[[VZ1:A brand kit on every plan]]", ["VZ1"]),
             "posting": ("[[VZ1:Straight to six platforms, with a scheduler]]", ["VZ1"]),
             "upload": ("[[VZ1:1 GB free; 30 GB paid]]", ["VZ1"]),
             "longest": ("[[VZ1:60 minutes free; 10 hours paid]]", ["VZ1"]),
-            "api": ("[[VZ3:API on every paid plan; an MCP server is listed]]", ["VZ3"]),
-            "refunds": ("[[VZ6:Case by case]]", ["VZ6"]),
+            "api": ("[[VZ3:An API on every paid plan]]", ["VZ3"]),
+            "refunds": ("[[VZ6:Within 7 days of purchase, if unused]]", ["VZ6"]),
         },
         "prices": [],
         "chart": [],
         "them": [
             "post to six platforms from the app, on a schedule",
+            "want a free allowance every month, or a refund window",
             "work in a team, with a seat each",
             "upload files of many gigabytes, or videos up to 10 hours",
             "want captions translated into other languages",
@@ -431,8 +439,9 @@ RIVALS: dict[str, dict] = {
              "expire, or {lo} a minute on a plan. Your first {free_shorts} Shorts or {free_minutes} minutes of video "
              "are free."),
             ("Does Vizard refund unused credits?",
-             "Vizard handles refunds [[VZ6:case by case]]. On {brand}, a failed or cancelled job puts its credits "
-             "back by itself, and packs never expire, so unused minutes wait for your next video."),
+             "Vizard refunds [[VZ6:a request made within 7 days of purchase, if you haven't used it]]. {brand}'s "
+             "purchases are final, but a failed or cancelled job puts its credits back by itself, and packs never "
+             "expire, so unused minutes wait for your next video."),
             ("Can I post to YouTube from {brand}?",
              "You post each Short yourself, with its title, description, hashtags, thumbnail and three suggested "
              "times ready. Vizard [[VZ1:posts to six platforms and schedules]]."),
@@ -451,15 +460,15 @@ RIVALS: dict[str, dict] = {
                        "and captions, every figure linked to its source.",
         "h1": "A Klap alternative at {per_minute} a minute.",
         "answer": "{brand} turns a long video into captioned vertical Shorts like Klap, but charges by the minute of "
-                  "video instead of by the clip: {per_minute} a minute, against [[KL1:$0.077 a minute (about ₹7.17)]] "
-                  "on Klap's Basic plan, counted as 8 clips from a 30-minute video. Klap is ahead on split-screen "
-                  "layouts, posting straight to platforms and caption languages.",
+                  "video instead of by the clip: {per_minute} a minute, against [[KL1:$0.025 to $0.077 a minute "
+                  "(about ₹2.34 to ₹7.17)]] on Klap's plans, counted as 8 clips from a 30-minute video. Klap is ahead "
+                  "on posting straight to platforms, post analytics and caption languages.",
         "rows": {
             "price": ("[[KL1:$0.025 to $0.077 (₹2.34 to ₹7.17)]], counted as 8 clips per 30-minute video", ["KL1"]),
             "free": ("[[KL1:One video, no download]]", ["KL1"]),
             "captions": ("[[KL1:99+ languages]]", ["KL1"]),
             "styles": ("[[KL1:Animated caption styles]]", ["KL1"]),
-            "layouts": ("[[KL1:Split screen and active speaker]]", ["KL1"]),
+            "layouts": ("[[KL1:Active-speaker reframing]]", ["KL1"]),
             "broll": ("[[KL1:B-roll]]", ["KL1"]),
             "posting": ("[[KL1:Straight to five platforms, with a scheduler]]", ["KL1"]),
             "longest": ("[[KL1:3 hours]]", ["KL1"]),
@@ -478,7 +487,7 @@ RIVALS: dict[str, dict] = {
         "chart": [("Basic", 7.17, "KL1"), ("Basic, yearly", 3.58, "KL1"), ("Pro+, yearly", 2.34, "KL1"),
                   ("API", 21.13, "KL3")],
         "them": [
-            "want split-screen or active-speaker layouts",
+            "want post analytics and unlimited social accounts",
             "post to five platforms from the app, on a schedule",
             "caption in one of 99+ languages",
             "work with videos up to three hours long",
@@ -497,14 +506,14 @@ RIVALS: dict[str, dict] = {
              "they run longer than a third of the video."),
             ("How much is Klap's API?",
              "Klap's API [[KL3:costs $0.44 per video, $0.32 per Short and $0.48 per export]], about "
-             "[[KL3:$0.228 a minute]] for a 30-minute video cut into 8 Shorts. {brand}'s API spends the same "
-             "credits as the app: {per_minute} a minute on a pack."),
+             "[[KL3:$0.228 a minute]] for a 30-minute video cut into 8 Shorts. {brand}'s API comes with a monthly "
+             "plan and spends the same credits as the app: {lo} to {hi} a minute."),
             ("Does Klap have a free plan?",
              "Klap's free plan is [[KL1:one video, without a download]]. On {brand}, your first {free_shorts} Shorts "
              "or {free_minutes} minutes of video are free to download, with a watermark."),
             ("Can {brand} make split-screen clips?",
              "No. A wide shot stays whole, centred over a dimmed copy of itself, and zooms on whoever is talking. "
-             "Klap [[KL1:has split-screen and active-speaker layouts]]."),
+             "Klap [[KL1:reframes on the active speaker]] too."),
             ("Can I post to YouTube from {brand}?",
              "You post each Short yourself, with its title, description, hashtags, thumbnail and three suggested "
              "times ready. Klap [[KL1:posts to five platforms and schedules]]."),
@@ -517,20 +526,19 @@ RIVALS: dict[str, dict] = {
                        "posting and caption styles, every figure linked to its source.",
         "h1": "A Submagic alternative at {per_minute} a minute.",
         "answer": "{brand} turns a long video into captioned vertical Shorts like Submagic, for {per_minute} a minute "
-                  "of video. Submagic prices by the video: its Starter plan is "
-                  "[[SM1:₹799 a month for 5 long videos]], about [[SM1:₹5.33 a minute]] when each runs 30 minutes. "
-                  "Submagic is ahead on {submagic_ahead}; {brand} costs less per minute and gives a failed job's "
-                  "credits back by itself.",
+                  "of video. Submagic prices by the video: its plans work out at [[SM1:₹3.70 to ₹5.40 a minute]] "
+                  "when each video runs 30 minutes, from [[SM1:₹799 a month for 5 long videos]]. Submagic is ahead "
+                  "on {submagic_ahead}; {brand} costs less per minute and gives a failed job's credits back by "
+                  "itself.",
         "rows": {
             "price": ("[[SM1:₹3.70 to ₹5.40]], counted as 30-minute videos", ["SM1"]),
             "free": ("[[SM1:A trial, no card]]", ["SM1"]),
-            "hindi": ("[[SM8:Captions in Devanagari; no Hinglish option]]", ["SM8"]),
+            "hindi": ("[[SM8:Hindi among its caption languages]]", ["SM8"]),
             "captions": ("[[SM2:118 languages]]", ["SM2"]),
             "styles": ("[[SM2:Dozens of caption styles]]", ["SM2"]),
             "broll": ("[[SM1:A free library, or Storyblocks]]", ["SM1"]),
-            "posting": ("[[SM1:Straight to platforms, with a scheduler, on Pro and up]]", ["SM1"]),
-            "longest": ("[[SM1:3 hours]]", ["SM1"]),
-            "api": ("[[SM1:An API with 10 to 100 minutes a month]]", ["SM1"]),
+            "posting": ("[[SM2:Publishes for you]]", ["SM2"]),
+            "api": ("[[SM1:An API, 100 minutes a month on Business]]", ["SM1"]),
             "refunds": ("[[SM5:No refunds]]", ["SM5"]),
             "currency": ("[[SM1:Rupees, on its Indian page]]", ["SM1"]),
         },
@@ -557,21 +565,21 @@ RIVALS: dict[str, dict] = {
         ],
         "faq": [
             ("How much does Submagic cost in India?",
-             "Submagic shows prices in rupees: [[SM1:₹799 a month for 5 long videos on Starter]], about "
-             "[[SM1:₹5.33 a minute]] when each video runs 30 minutes. {brand} is {per_minute} a minute of video "
-             "on a pack and {lo} on a plan."),
+             "Submagic shows prices in rupees, from [[SM1:₹799 a month for 5 long videos on Starter]]. Its plans "
+             "work out at [[SM1:₹3.70 to ₹5.40 a minute]] when each video runs 30 minutes. {brand} is "
+             "{per_minute} a minute of video on a pack and {lo} on a plan."),
             ("Does Submagic caption Hindi?",
-             "Yes, [[SM8:in Devanagari, with no Hinglish option]]. {brand} {hindi_line}."),
+             "Yes, [[SM8:Hindi is among its caption languages]]. {brand} {hindi_line}."),
             ("Does Submagic give refunds?",
              "Its help centre says [[SM5:it does not offer refunds]]. On {brand}, a job that fails or that you "
              "cancel puts its credits back by itself, and a clip that is wrong on our side gets its credits back "
              "when you tell us."),
             ("Can I post to YouTube from {brand}?",
              "You post each Short yourself, with its title, description, hashtags, thumbnail and three suggested "
-             "times ready. Submagic [[SM1:posts and schedules on Pro and up]]."),
+             "times ready. Submagic [[SM2:publishes for you]]."),
             ("Is there an API?",
              "{brand} has a REST API and an MCP server on every paid plan, spending the same credits as the app. "
-             "Submagic has [[SM1:an API with 10 to 100 minutes a month]]."),
+             "Submagic has [[SM1:an API, with 100 minutes a month on Business]]."),
         ],
     },
     "quso": {
@@ -581,26 +589,29 @@ RIVALS: dict[str, dict] = {
                        "refunds, every figure linked to its source.",
         "h1": "A Quso alternative at {per_minute} a minute.",
         "answer": "{brand} turns a long video into captioned vertical Shorts like Quso, for {per_minute} a minute "
-                  "of video against [[QU1:$0.082 a minute (about ₹7.57)]] on Quso's Growth plan. Quso is ahead on "
-                  "posting to seven platforms, Zoom imports and an MCP server on its free plan; {brand} bills in "
-                  "rupees, keeps unused minutes for good and gives a failed job's credits back by itself.",
+                  "of video against [[QU1:$0.041 a minute (about ₹3.78)]] on Quso's lowest, Growth billed yearly. "
+                  "Quso is ahead on posting to seven platforms, Zoom imports and an MCP server on its free plan; "
+                  "{brand} bills in rupees, keeps unused minutes for good and gives a failed job's credits back by "
+                  "itself.",
         "rows": {
-            "price": ("[[QU1:$0.082 to $0.29]] at full use", ["QU1"]),
+            "price": ("[[QU1:$0.041 to $0.29]] at full use", ["QU1"]),
             "free": ("[[QU1:75 credits at 720p, watermarked]]", ["QU1"]),
             "captions": ("[[QU1:99 languages]]", ["QU1"]),
             "editing": ("[[QU1:Filler and silence removal on Essential and up]]", ["QU1"]),
             "posting": ("[[QU1:Straight to seven platforms, with a scheduler, on Essential and up]]", ["QU1"]),
             "links": ("[[QU2:Links from 11 sites, Zoom included]]", ["QU2"]),
-            "api": ("[[QU1:MCP on every plan, free included]]", ["QU1"]),
-            "refunds": ("[[QU4:At its discretion]]", ["QU4"]),
+            "api": ("[[QU1:Works inside Claude and ChatGPT on every plan, free included]]", ["QU1"]),
+            "refunds": ("[[QU4:No refunds]]", ["QU4"]),
             "currency": ("[[QU1:US dollars]]", ["QU1"]),
         },
         "prices": [
             ("Lite", "[[QU1:$29 a month]]", "[[QU1:100 credits]]", "[[QU1:$0.29]]", "", ["QU1"]),
             ("Essential", "[[QU1:$39 a month]]", "[[QU1:300 credits]]", "[[QU1:$0.13]]", "", ["QU1"]),
             ("Growth", "[[QU1:$49 a month]]", "[[QU1:600 credits]]", "[[QU1:$0.082]]", "[[QU1:₹7.57]]", ["QU1"]),
+            ("Growth, billed yearly", "[[QU1:$24.50 a month ($294 a year)]]", "[[QU1:600 credits]]",
+             "[[QU1:$0.041]]", "[[QU1:₹3.78]]", ["QU1"]),
         ],
-        "chart": [("Growth", 7.57, "QU1")],
+        "chart": [("Growth", 7.57, "QU1"), ("Growth, yearly", 3.78, "QU1")],
         "them": [
             "import recordings straight from Zoom",
             "post to seven platforms from the app, on a schedule",
@@ -615,12 +626,12 @@ RIVALS: dict[str, dict] = {
         ],
         "faq": [
             ("How much does Quso cost per minute?",
-             "Quso's credits are about a minute each, so its plans work out at [[QU1:$0.082 to $0.29 a minute]] "
-             "at full use; Growth is about [[QU1:₹7.57]]. {brand} is {per_minute} a minute of video on a pack and "
-             "{lo} on a plan."),
+             "Quso's credits are about a minute each, so its plans work out at [[QU1:$0.041 to $0.29 a minute]] "
+             "at full use; Growth billed yearly is about [[QU1:₹3.78]]. {brand} is {per_minute} a minute of video "
+             "on a pack and {lo} on a plan."),
             ("Does Quso give refunds?",
-             "Its terms leave refunds [[QU4:to its discretion]]. On {brand}, a failed or cancelled job puts its "
-             "credits back by itself. " + policy.NO_REFUNDS),
+             "No: its terms say [[QU4:payments are non-refundable]]. Neither does {brand}, but a failed or cancelled "
+             "job puts its credits back by itself."),
             ("Does Quso have an MCP server?",
              "Yes, [[QU1:on every plan, free included]]. {brand} has an MCP server and a REST API on every paid "
              "plan."),
@@ -647,7 +658,7 @@ RIVALS: dict[str, dict] = {
             "price": ("[[TS1:$0.0166 to $0.033 (₹1.54 to ₹3.06)]]", ["TS1"]),
             "free": ("[[TS1:15 to 30 minutes a month]]", ["TS1"]),
             "captions": ("[[TS1:26 languages]]", ["TS1"]),
-            "styles": ("[[TS1:Caption styles and brand presets]]", ["TS1"]),
+            "styles": ("[[TS1:Brand presets]]", ["TS1"]),
             "links": ("[[TS2:YouTube, Google Drive and video links]]", ["TS2"]),
             "formats": ("[[TS1:1080p]]", ["TS1"]),
             "billing": ("[[TS1:Monthly plans only]]", ["TS1"]),
@@ -698,7 +709,7 @@ RIVALS: dict[str, dict] = {
                   "minute of video, billed in rupees.",
         "rows": {
             "india": ("[[CC6:Blocked in India since 2020]]", ["CC6"]),
-            "captions": ("[[CC1:Up to 20 languages]]", ["CC1"]),
+            "captions": ("[[CC1:Automatic captions in various languages]]", ["CC1"]),
             "formats": ("[[CC1:9:16 and 16:9]]", ["CC1"]),
             "posting": ("[[CC1:Exports to platforms]]", ["CC1"]),
         },
@@ -733,6 +744,12 @@ RIVALS: dict[str, dict] = {
         ],
     },
 }
+
+
+# The clippers with the lowest price per minute in the memo (section 1c) that have no comparison page: the home page's
+# price chart shows them too, so it is never only the tools we beat by most. Each at its lowest, as RIVALS' charts.
+PRICE_ONLY = [("Ssemble", "Business, yearly", 0.74, "SS1"), ("WayinVideo", "Pro, yearly", 0.89, "WV1"),
+              ("Reap", "Creator, yearly", 1.54, "RP1")]
 
 
 def rival_pages() -> list[tuple[str, str]]:
@@ -777,7 +794,7 @@ def _facts(base: dict, brand: str) -> dict:
             "hindi_captions": hindi["captions"], "hindi_captions_tail": hindi["captions_tail"],
             # what Submagic is ahead on, which includes Hindi word captions only while ours have none
             "submagic_ahead": ("caption styles and caption languages" if hindi["word"] else
-                               "caption styles, caption languages and Hindi captions in Devanagari")}
+                               "caption styles, caption languages and word-by-word Hindi captions")}
 
 
 def media(static_dir: Path, asset) -> dict | None:
@@ -900,6 +917,9 @@ API_OPTIONS = [  # (option, what it does); allowed values and defaults come from
     ("custom_memes", "Offer your brand-kit memes before the library's"),
     ("prompt", "What the Shorts should be about, such as \"the part about pricing\"; only matching moments are cut"),
     ("aspect", "The frames each clip is rendered in, the first one first: 9:16 for Shorts, Reels and TikTok"),
+    ("caption_languages", "More languages to caption each Short in: each comes again, its captions translated line by "
+                          "line on the speech and its title, description and hashtags translated; free, like frames "
+                          "(Shorts only)"),
     ("output", "shorts, or highlights for one long 16:9 video with chapters (send several links as source_urls)"),
     ("minutes", "How long the highlights video runs at most (highlights only; 5 when not set)"),
 ]
@@ -920,13 +940,14 @@ MCP_TOOLS = [
      "Title, length, the cost range and how many Shorts your balance covers, or why it cannot be clipped; free",
      "jobs:read"),
     ("create_clips", "url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, "
-     "max_clip_seconds, prompt, aspect", "Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what "
-     "matches; aspect adds 1:1, 4:5 or 16:9 frames", "jobs:write"),
+     "max_clip_seconds, prompt, aspect, caption_languages", "Starts a job; clips is a number or auto, for as many as the "
+     "video holds; prompt cuts only what matches; aspect adds 1:1, 4:5 or 16:9 frames; caption_languages adds each "
+     "Short captioned in more languages", "jobs:write"),
     ("estimate_highlights", "urls, minutes",
      "The exact price of one highlights video from one or several links, or why they cannot make one; free",
      "jobs:read"),
     ("create_highlights", "urls, minutes, language, sfx",
-     "Starts a highlights job: one 16:9 video with chapters, charged exactly as estimated", "jobs:write"),
+     "Starts a highlights job: one 16:9 video with chapters, charged exactly as estimated; no captions", "jobs:write"),
     ("get_job", "job_id", "Status, progress, credits charged, and the clips with download links when done",
      "jobs:read"),
     ("list_jobs", "status, limit", "Recent jobs", "jobs:read"),
@@ -956,6 +977,9 @@ def api_options() -> list[dict]:
         elif name == "aspect":
             frames = list(ann.__args__[0].__args__)  # list[Literal["9:16", "1:1", "4:5", "16:9"]]
             allowed = _and(frames).replace(" and ", " or ") + ", or a list of them"
+        elif name == "caption_languages":
+            limit = next(m.max_length for m in meta if hasattr(m, "max_length"))
+            allowed = f"a list of up to {limit} codes, as for language (not auto)"
         elif name == "minutes":  # Optional[Literal[3, 5, 10]]
             allowed = _and([str(m) for m in ann.__args__[0].__args__]).replace(" and ", " or ")
         elif any(hasattr(m, "ge") for m in meta):
@@ -971,7 +995,7 @@ def api_options() -> list[dict]:
         default = field.get_default(call_default_factory=True)
         if isinstance(default, bool):
             shown = "true" if default else "false"
-        elif default is None:
+        elif default is None or default == []:
             shown = "none"
         elif isinstance(default, list):
             shown = ", ".join(default)

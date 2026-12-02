@@ -128,6 +128,7 @@ function syncOutput() {
   $("[data-options-title]").textContent = mode === "highlights" ? "The highlights" : "The Shorts";
   $("[data-sum-clips-label]").textContent = mode === "highlights" ? "Highlights" : "Shorts";
   $("[data-sum-formats-row]").hidden = mode === "highlights";
+  syncCaptionLanguages(); // the chips sit with the Shorts options; their summary line follows them
   optionsChanged();
 }
 
@@ -200,8 +201,35 @@ function options() {
   const prompt = f.prompt.value.replace(/\s+/g, " ").trim();
   if (prompt) out.prompt = prompt;
   out.aspect = chosenFormats();
+  const langs = chosenCaptionLanguages();
+  if (langs.length) out.caption_languages = langs;
   return out;
 }
+
+/* ---- caption languages ------------------------------------------------------------------------- */
+
+const langBox = form.querySelector("[data-caption-langs]");
+
+/** The extra caption languages ticked (never the language picked for the speech: that is the Short itself). */
+function chosenCaptionLanguages() {
+  return [...langBox.querySelectorAll("input:checked:not(:disabled)")].map((input) => input.value);
+}
+
+/** At most data-max ticked; the speech's own language is not offered. */
+function syncCaptionLanguages() {
+  const spoken = form.elements.language.value;
+  const full = chosenCaptionLanguages().length >= Number(langBox.dataset.max);
+  langBox.querySelectorAll("input").forEach((input) => {
+    if (input.value === spoken) input.checked = false;
+    input.disabled = input.value === spoken || (full && !input.checked);
+  });
+  const names = [...langBox.querySelectorAll("input:checked")].map((input) => input.nextElementSibling.textContent);
+  const row = form.querySelector("[data-sum-langs-row]");
+  row.hidden = !names.length || isHighlights(); // a highlights video has no captions to translate
+  row.querySelector("[data-sum-langs]").textContent = names.join(" · ");
+}
+langBox.addEventListener("change", syncCaptionLanguages);
+form.elements.language.addEventListener("change", syncCaptionLanguages);
 
 /* ---- prompt and formats ------------------------------------------------------------------------ */
 

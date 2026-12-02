@@ -57,6 +57,11 @@ log = logging.getLogger("saas.publish.runner")
 MISSED = "We couldn't post at the time you picked (our posting service was offline), so it didn't go out. Pick a new time."
 UNKNOWN = ("We couldn't confirm whether it went out. Check your account before trying again, so it isn't posted "
            "twice.")
+# YouTube's developer policies (III.E.4): data of a user whose token can't be refreshed (access removed in Google's
+# settings) is deleted within 30 calendar days. A token is tried at least every RECHECK_DAYS and a broken connection
+# forgotten FORGET_DAYS later, so the two together stay under that (tests/saas/test_publish_flow.py).
+RECHECK_DAYS = 7
+FORGET_DAYS = 21
 
 
 class _LostClaim(Exception):
@@ -202,10 +207,11 @@ class Runner:
         return n
 
     def _recheck(self, db: Session, now: datetime) -> int:
-        """Data we hold about an account (its name, picture) is refreshed at least every 30 days, as YouTube's
-        developer policies require of authorised data; a connection that can't be refreshed is marked for reconnect."""
+        """Data we hold about an account (its name, picture) is refreshed at least every RECHECK_DAYS, inside the 30 days
+        YouTube's developer policies allow for authorised data; a connection that can't be refreshed is marked for
+        reconnect."""
         n = 0
-        cutoff = now - timedelta(days=25)
+        cutoff = now - timedelta(days=RECHECK_DAYS)
         rows = (db.query(PublishConnection).filter(PublishConnection.status == "active",
                                                    PublishConnection.access_token.is_not(None)).limit(500).all())
         for conn in rows:
@@ -235,7 +241,7 @@ class Runner:
         return n
 
     def _expire_broken(self, db: Session, now: datetime) -> int:
-        """A connection that has needed reconnecting for 30 days is forgotten (tokens and account data deleted)."""
+        """A connection that has needed reconnecting for FORGET_DAYS is forgotten (tokens and account data deleted)."""
         n = 0
         for conn in (db.query(PublishConnection)
                      .filter(PublishConnection.status.in_(("needs_reconnect", "mismatch"))).limit(200).all()):
@@ -243,9 +249,9 @@ class Runner:
             if conn.status not in ("needs_reconnect", "mismatch"):
                 continue
             since = access.broken_since(conn)
-            if since is not None and now - since >= timedelta(days=30):
+            if since is not None and now - since >= timedelta(days=FORGET_DAYS):
                 service.forget_connection(db, conn, reason="reconnect_expired",
-                                          message="The account wasn't reconnected within 30 days.")
+                                          message=f"The account wasn't reconnected within {FORGET_DAYS} days.")
                 db.commit()
                 n += 1
         return n
@@ -414,9 +420,13 @@ class Runner:
                  or (post.platform == "instagram" and publish_settings.instagram_upload != "resumable"))
         if frm == "scheduled" and pulls:
             source_url, _exp = storage.signed_file_url(clip.id, "video", ttl=3 * 3600)
+        # A translated version (another frame of the clip, in its own language) speaks the first clip's language.
+        spoken = (db.query(Clip.language).filter(Clip.id == clip.primary_id, Clip.user_id == clip.user_id).scalar()
+                  if clip is not None and clip.primary_id else None)
         return PublishContext(access_token=t.access_token, account_id=conn.account_id, file=file, title=post.title,
                               caption=post.caption, tags=list(post.tags or []), options=opts, mode=post.mode,
                               publish_at=post.publish_at, language=(clip.language if clip else "") or "",
+                              audio_language=spoken or "",
                               account_handle=conn.account_handle or "", source_url=source_url,
                               save=self._saver(db, post))
 

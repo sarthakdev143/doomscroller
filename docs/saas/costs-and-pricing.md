@@ -159,6 +159,10 @@ Speech path, N clips, B-roll on. Titles, descriptions and hashtags come back ins
   The cost model budgets 4 per clip.
 - **Retries:** `ask_json` retries once on a non-JSON reply, so the model adds 10% to LLM cost.
 - **Visual path:** the no-speech path replaces calls 2-5 with one vision call of 2N frame strips.
+- **Translated captions** (`caption_languages`, 2026-12-02): one more text call per clip for every language asked
+  together (`translate.py`: ~25 caption lines + metadata in, the same back per language), and one more render of
+  every frame per language. Not billed, by the same rule as extra frames (CONTRACT.md "Translated captions"): the
+  cost is AI quota and render time, not credits.
 - **Image tokens:** Claude counts `ceil(w/28) x ceil(h/28)` visual tokens per image, and none of these images is
   large enough to be downscaled [S10].
 - **Text tokens:** English is estimated at ~1.7 tokens per word, derived from ~1.3 on the old tokenizer plus the

@@ -181,6 +181,16 @@
             </div>
             <p class="hint">Framed keeps the whole picture over a dimmed copy of itself. Fill crops to the speaker.</p>
           </div>
+          <div class="field span-2">
+            {# Translated captions (app/clipper/translate.py): the same registry; the API's caption_languages. #}
+            <div class="label-row"><span class="label" id="opt-caplangs-label">Also caption in</span><span class="optional">Optional, up to {{ max_caption_languages }}</span></div>
+            <div class="langs" role="group" aria-labelledby="opt-caplangs-label" data-caption-langs data-max="{{ max_caption_languages }}">
+              {%- for lang in languages %}
+              <label class="langs__opt" data-track="new-opt-caplang"><input type="checkbox" name="caption_languages" value="{{ lang.code }}"><span>{{ lang.name }}</span></label>
+              {%- endfor %}
+            </div>
+            <p class="hint">Each Short comes again in each language: its captions translated line by line, shown while the speech they carry plays, and its hook, title, description and hashtags translated. Free, like extra formats.</p>
+          </div>
           <div class="span-2 field capstyle" data-capstyle>
             {# Each look as libass draws it (scripts/caption_previews.py, rendered on Actions); the preview plays the chosen one. #}
             <span class="label" id="opt-capstyle-label">Caption style</span>
@@ -226,6 +236,7 @@
         <div><dt>Video length</dt><dd data-sum-length>&ndash;</dd></div>
         <div><dt data-sum-clips-label>Shorts</dt><dd data-sum-clips>3</dd></div>
         <div data-sum-formats-row><dt>Formats</dt><dd data-sum-formats>9:16</dd></div>
+        <div data-sum-langs-row hidden><dt>Also captioned in</dt><dd data-sum-langs></dd></div>
         <div><dt>You have</dt><dd data-sum-balance>&ndash;</dd></div>
       </dl>
       <p class="hint" data-sum-note>Check a link or upload a file to see the cost.</p>

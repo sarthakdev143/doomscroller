@@ -72,9 +72,11 @@ class Engine(Protocol):
         ...
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
-                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None) -> dict:
+                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None,
+                 caption_language: Optional[str] = None) -> dict:
         """Render the clip again from its manifest with `spec` applied (app.clipper.standalone.rerender_clip), on the
-        clip's own canvas or `aspect`'s (another format of it). -> {"path", "thumbnail_path", "duration_s",
+        clip's own canvas or `aspect`'s (another format of it), in `caption_language`'s translated version when given.
+        -> {"path", "thumbnail_path", "duration_s",
         "memes_used", "meter", ...}. Raises EngineError ("invalid_spec" with a customer-safe message for a spec the
         engine cannot apply)."""
         ...
@@ -93,9 +95,10 @@ class Engine(Protocol):
 
 
 def search_and_format_kwargs(options: dict) -> dict:
-    """The clipper keywords for a job's prompt and frames (`standalone.clip_to_directory(prompt=, aspects=)`), only
-    when the job sets them, so a job without them calls the clipper exactly as before. Anything that runs the clipper
-    from job options (this engine, a remote renderer) should pass these through."""
+    """The clipper keywords for a job's prompt, frames and caption languages (`standalone.clip_to_directory(prompt=,
+    aspects=, caption_languages=)`), only when the job sets them, so a job without them calls the clipper exactly as
+    before. Anything that runs the clipper from job options (this engine, a remote renderer) should pass these
+    through."""
     out: dict = {}
     prompt = str(options.get("prompt") or "").strip()
     if prompt:
@@ -104,6 +107,9 @@ def search_and_format_kwargs(options: dict) -> dict:
     aspects = [aspects] if isinstance(aspects, str) else list(aspects or [])
     if aspects and aspects != ["9:16"]:
         out["aspects"] = tuple(str(a) for a in aspects)
+    caption_languages = [str(c) for c in options.get("caption_languages") or []]
+    if caption_languages:
+        out["caption_languages"] = tuple(caption_languages)
     return out
 
 
@@ -125,6 +131,8 @@ class MockEngine:
         self.moments = moments  # how many strong moments the mock "finds" when asked for as many as possible
         # With a prompt, how many moments "match" (None: as many as asked; 0: none, which fails as no_match).
         self.prompt_matches = prompt_matches
+        # Caption languages the mock "AI" cannot translate: left out with a note, as the engine does.
+        self.untranslatable: set[str] = set()
         self.capabilities = {"ai": True, "vision": True, "deepgram": True, "whisper": False, "sarvam": False,
                              "stock": False, "giphy": False}
         self.ai_wait_s = 0.0  # tests: seconds the AI is known to be at capacity (ClipperEngine.ai_wait)
@@ -192,11 +200,20 @@ class MockEngine:
                           "memes_used": [f"meme-{i}"] if options.get("memes") else [],
                           "manifest_path": str(manifest), "source_excerpt_path": str(excerpt),
                           "aspect": (extra.get("aspects") or ("9:16",))[0],
-                          "renditions": _mock_renditions(video, extra.get("aspects", ())[1:], length)})
+                          "renditions": _mock_renditions(video, extra.get("aspects", ())[1:], length)
+                          + [r for code in extra.get("caption_languages", ()) if code != "en"
+                             and code not in self.untranslatable
+                             for r in _mock_renditions(video, extra.get("aspects") or ("9:16",), length, code)]})
             finished += length
             on_stage("rendering", 0.7 + 0.3 * (i + 1) / max(1, found))
+        from app.clipper import languages  # stdlib only
+
+        # The engine's note for a language a clip was not translated into (app.clipper.translate.missing_note).
+        warnings = [f"Clip {n} has no {languages.label(code)} version: the AI could not translate it."
+                    for n in range(1, len(clips) + 1) for code in extra.get("caption_languages", ())
+                    if code in self.untranslatable]
         return {"source": {"title": "Mock source", "duration_s": self.source_duration_s, "author": "mock"},
-                "clips": clips, "moments_found": found,
+                "clips": clips, "moments_found": found, "warnings": warnings,
                 "meter": {"wall_seconds": 0.01, "stt_seconds": {}, "llm": {}, "render": {"calls": len(clips)},
                           "download": {}, "api_requests": {}, "entries": 0}}
 
@@ -245,9 +262,11 @@ class MockEngine:
                 "meter": {"wall_seconds": 0.01, "render": {"calls": 1}}}
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
-                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None) -> dict:
+                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None,
+                 caption_language: Optional[str] = None) -> dict:
         self.rerenders.append({"manifest_path": manifest_path, "spec": dict(spec), "out_path": str(out_path),
-                               "logo_path": logo_path, "custom_memes": list(custom_memes), "aspect": aspect})
+                               "logo_path": logo_path, "custom_memes": list(custom_memes), "aspect": aspect,
+                               "caption_language": caption_language})
         manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         on_stage("rendering", 0.5)
         if self.rerender_fail_with is not None:
@@ -288,15 +307,19 @@ class MockEngine:
                 "meter": {"wall_seconds": 0.01, "render": {"calls": 1}}}
 
 
-def _mock_renditions(video: Path, aspects: Sequence[str], length: float) -> list[dict]:
-    """The clip's other frames, as clip_to_directory lists them."""
+def _mock_renditions(video: Path, aspects: Sequence[str], length: float, language: str = "") -> list[dict]:
+    """The clip's other frames, or its frames translated into ``language``, as clip_to_directory lists them."""
     out = []
     for aspect in aspects:
-        other = video.with_name(f"{video.stem}_{aspect.replace(':', 'x')}.mp4")
-        other.write_bytes(_MOCK_MP4 + aspect.encode("ascii"))
+        other = video.with_name(f"{video.stem}_{aspect.replace(':', 'x')}{f'_{language}' if language else ''}.mp4")
+        other.write_bytes(_MOCK_MP4 + f"{aspect}{language}".encode("ascii"))
         thumb = other.with_suffix(".jpg")
         thumb.write_bytes(_MOCK_JPG)
-        out.append({"aspect": aspect, "path": str(other), "thumbnail_path": str(thumb), "duration_s": length})
+        row = {"aspect": aspect, "path": str(other), "thumbnail_path": str(thumb), "duration_s": length}
+        if language:
+            row.update(language=language, title=f"Mock clip ({language})", description=f"A mock clip in {language}.",
+                       hashtags=["#shorts", f"#{language}"])
+        out.append(row)
     return out
 
 
@@ -498,7 +521,8 @@ class ClipperEngine:
         return result
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
-                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None) -> dict:
+                 logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None,
+                 caption_language: Optional[str] = None) -> dict:
         os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")
         if os.environ.get("DOOMSCROLLER_ENV_FILE"):
             raise EngineError("engine_misconfigured", "The clip engine is misconfigured.")
@@ -514,7 +538,8 @@ class ClipperEngine:
             try:
                 result = standalone.rerender_clip(manifest_path, spec, out_path, custom_memes=tuple(custom_memes),
                                                   logo_path=logo_path, on_stage=on_stage,
-                                                  **({"aspect": aspect} if aspect else {}))
+                                                  **({"aspect": aspect} if aspect else {}),
+                                                  **({"caption_language": caption_language} if caption_language else {}))
             except JobCanceled:
                 raise
             except Exception as exc:

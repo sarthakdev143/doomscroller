@@ -129,17 +129,22 @@ def render_edit(src: SourceVideo, info: MediaInfo, signals: Signals, moment: Mom
                 out_path: str, edit: Optional[EditPlan], *, timed: bool, language: str, burned_in: bool,
                 stings: dict, warn: Callable[[str], None], track=None, brand: Optional[str] = None,
                 watermark: str = "", logo: str = "", captions: Optional[bool] = None,
-                steps: Optional[Steps] = None) -> Produced:
+                steps: Optional[Steps] = None, phrases: Sequence = (), text_language: str = "") -> Produced:
     """Render a prepared edit on the current canvas. Raises MediaError when the clip cannot be rendered at all.
 
     Pictures that will not render (B-roll, memes, a logo) are dropped from ``edit`` itself, so the caller's plan says
-    what the clip really has: to render one edit on several canvases, pass each render its own copy."""
+    what the clip really has: to render one edit on several canvases, pass each render its own copy. ``phrases`` and
+    ``text_language`` render a translated version (app.clipper.translate; render.render_moment)."""
     run = steps or Steps()
     from app.transformers.ffmpeg_transformer import is_renderable
 
     if (not moment.hook or not is_renderable(moment.hook)) and moment.title:
         moment.hook = fallback_hook(moment.title)
     extras: dict = {}
+    if phrases:
+        extras["phrases"] = list(phrases)
+    if text_language:
+        extras["text_language"] = text_language
     if brand is not None:
         extras["brand"] = brand
     if language:

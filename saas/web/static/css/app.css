@@ -5591,6 +5591,58 @@ body.auth-body {
   outline-offset: 2px;
 }
 
+/* extra caption languages: chips like the prompt ideas, ticked like a format */
+.langs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.langs__opt {
+  position: relative;
+  padding: 6px 12px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  color: var(--ink-3);
+  font: 500 13px / 1.2 var(--text);
+  cursor: pointer;
+  transition: color 200ms var(--ease), border-color 200ms var(--ease);
+}
+
+.langs__opt input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.langs__opt:hover {
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+.langs__opt:has(input:checked) {
+  border-color: var(--cap);
+  color: var(--ink);
+}
+
+.langs__opt:has(input:disabled) {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.langs__opt:has(input:disabled) input {
+  cursor: not-allowed;
+}
+
+.langs__opt:has(input:focus-visible) {
+  outline: 2px solid var(--cap);
+  outline-offset: 2px;
+}
+
 /* the player takes the clip's own shape; a wider clip gets a wider column */
 .cut .player {
   aspect-ratio: var(--clip-ar, 9 / 16);

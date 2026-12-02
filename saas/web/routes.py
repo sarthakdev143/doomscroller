@@ -475,10 +475,12 @@ def plan_table(pricing: dict | None, upload: dict) -> dict | None:
 
 def pricing_context(pricing: dict | None, db: Session | None = None) -> dict:
     from ..jobs.service import highlights_terms  # the catalog's own "highlights" entry
+    from .redesign import language_facts
 
     upload = upload_limits(db)
     return {"pricing": pricing, "credit_examples": _credit_examples(PRICING_EXAMPLES), "ref": "", "upload": upload,
-            "estimate": estimate(pricing), "plan_table": plan_table(pricing, upload), "highlights": highlights_terms()}
+            "estimate": estimate(pricing), "plan_table": plan_table(pricing, upload), "languages": language_facts(),
+            "highlights": highlights_terms()}
 
 
 LEGAL = {
