@@ -88,7 +88,10 @@ jobs:
             code/requirements-saas.txt
 
       - name: Python packages
-        run: python -m pip install --quiet -r code/requirements-saas.txt -r code/requirements-local-stt.txt
+        # A pinned code_ref from before local Whisper has no requirements-local-stt.txt: it renders without it.
+        run: |
+          python -m pip install --quiet -r code/requirements-saas.txt
+          if [ -f code/requirements-local-stt.txt ]; then python -m pip install --quiet -r code/requirements-local-stt.txt; fi
 
       # The local Whisper model (public weights, ~1.6 GB), so the last speech-to-text route does not download it per job.
       - uses: actions/cache@v4
