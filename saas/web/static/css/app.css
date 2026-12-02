@@ -642,17 +642,25 @@ main:focus {
 /* just above the menu's breakpoint the bar has no slack: the names close up a little so the balance ("10 free
    Shorts"), New job and Sign out stay in the window */
 @media (min-width: 1000px) and (max-width: 1179px) {
+  .bar__wrap {
+    gap: 14px;
+  }
+
+  .bar__nav ul {
+    gap: 0;
+  }
+
   .bar__nav a {
-    padding: 0 9px;
+    padding: 0 6px;
   }
 
   .bar__nav a[aria-current="page"]::after {
-    left: 9px;
-    right: 9px;
+    left: 6px;
+    right: 6px;
   }
 
   .bar__end {
-    gap: 16px;
+    gap: 12px;
   }
 }
 
@@ -711,6 +719,7 @@ main:focus {
   .bar[data-menu="open"] .bar__nav li:nth-child(4) { transition-delay: 120ms; }
   .bar[data-menu="open"] .bar__nav li:nth-child(5) { transition-delay: 160ms; }
   .bar[data-menu="open"] .bar__nav li:nth-child(6) { transition-delay: 200ms; }
+  .bar[data-menu="open"] .bar__nav li:nth-child(7) { transition-delay: 240ms; }
 
   .bar__nav a {
     height: auto;
