@@ -301,6 +301,9 @@ class Settings(BaseSettings):
     clip_stt_base_url: str = ""
     clip_stt_api_key: str = ""
     clip_stt_model: str = "whisper-large-v3-turbo"
+    # The last speech-to-text route: this faster-whisper model run on this machine's CPU (requirements-local-stt.txt;
+    # the render runners set it). Empty, or the package missing, leaves the route off.
+    clip_local_stt_model: str = ""
     deepgram_api_key: str = ""
     deepgram_model: str = "nova-3"
     # Hindi speech-to-text (Sarvam), wired in app/clipper/sarvam.py. Empty = Hindi speech clips take the

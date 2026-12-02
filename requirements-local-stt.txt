@@ -1,0 +1,6 @@
+# The last speech-to-text route: Whisper on this machine's CPU (app/clipper/whisper_stt.py, local=True). Installed on
+# the render runners (render/gha/render.yml) and by .github/workflows/local-stt.yml, on top of requirements.txt; not on
+# the owner's laptop, which keeps its hosted routes. Turned on by CLIP_LOCAL_STT_MODEL.
+faster-whisper==1.2.1
+# faster-whisper 1.2.1 opens audio with av.open(..., metadata_errors=...), which PyAV 15+ no longer takes.
+av==14.2.0
