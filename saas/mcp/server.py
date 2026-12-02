@@ -343,6 +343,75 @@ def build_server() -> MCPServer:
             return _job_summary(db, service.cancel_job(db, user.id, job_id), clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 
+    @server.tool(description=(
+        "Autopilot: the plan's allowance (channels, Shorts a day), whether posting is on, and each watched YouTube "
+        "channel with its settings, the channel brain's pace in plain words, what it learned and its queue counts."),
+        annotations=read_only)
+    async def get_autopilot(ctx: Context) -> str:
+        def fn(db, user, _key):
+            from ..autopilot import service as autopilot
+
+            return autopilot.overview(db, user)
+        return await _call(ctx, ("jobs:read",), fn)
+
+    @server.tool(description=(
+        "Add a YouTube channel to Autopilot (channel: its link, @handle or UC id; only the user's own channel, connected "
+        "in the app's Settings, else error channel_not_yours) or change one (channel_id: apc_...). "
+        "When on, every new upload becomes a normal Shorts job with these options (billed as any job) and its Shorts "
+        "are posted at post_times in the account's time zone, at most daily_posts a day (the plan's limit) and fewer "
+        "when the channel brain slows down. resume=true restarts posting after the brain paused it on flat views. "
+        "Confirm with the user before turning it on: it starts jobs and posts publicly by itself."),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True))
+    async def set_autopilot(
+        ctx: Context,
+        channel_id: Annotated[Optional[str], Field(description="An Autopilot channel's id (apc_...) to change.",
+                                                   max_length=40)] = None,
+        channel: Annotated[Optional[str], Field(description="A YouTube channel to add: link, @handle or UC id.",
+                                                max_length=300)] = None,
+        enabled: Annotated[Optional[bool], Field(description="Turn Autopilot on or off for the channel.")] = None,
+        daily_posts: Annotated[Optional[int], Field(ge=1, le=24, description="Shorts a day at most (up to the "
+                                                                             "plan's limit).")] = None,
+        post_times: Annotated[Optional[list[str]], Field(description="Posting times, 24-hour HH:MM.",
+                                                         max_length=12)] = None,
+        options: Annotated[Optional[dict], Field(description="Job options for its Shorts, as create_clips takes "
+                                                             "them (clips, language, caption_style, ...).")] = None,
+        made_for_kids: Annotated[Optional[bool], Field(description="YouTube's 'made for kids' declaration for its "
+                                                                   "posts.")] = None,
+        resume: Annotated[Optional[bool], Field(description="Resume posting after the brain paused it.")] = None,
+    ) -> str:
+        def fn(db, user, _key):
+            from ..autopilot import service as autopilot
+
+            if channel_id:
+                row = autopilot.update_channel(db, user, channel_id, autopilot.ChannelPatch(
+                    enabled=enabled, options=options, daily_posts=daily_posts, post_times=post_times,
+                    made_for_kids=made_for_kids, resume=resume))
+            elif channel:
+                _user_limit(user, "autopilot_channel", 20, 3600)
+                row = autopilot.create_channel(db, user, autopilot.ChannelIn(
+                    channel=channel, enabled=bool(enabled), options=options, daily_posts=daily_posts,
+                    post_times=post_times, made_for_kids=bool(made_for_kids)))
+            else:
+                raise ApiError(400, "invalid_request", "Send channel_id to change a channel, or channel to add one.")
+            return autopilot.channel_view(db, row)
+        return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "Autopilot's queue, upcoming first: each Short with its planned time (slot_at, UTC), status (queued, posting, "
+        "posted, held while posting is off, skipped, failed), views once posted, and a download link."),
+        annotations=read_only)
+    async def list_autopilot_queue(
+        ctx: Context,
+        channel_id: Annotated[Optional[str], Field(description="Only this Autopilot channel (apc_...).",
+                                                   max_length=40)] = None,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> str:
+        def fn(db, user, _key):
+            from ..autopilot import service as autopilot
+
+            return autopilot.queue(db, user, channel_row_id=channel_id, limit=limit)
+        return await _call(ctx, ("jobs:read",), fn)
+
     mcp_tools.register(server, _call)  # only when a publishing flag is on
     return server
 

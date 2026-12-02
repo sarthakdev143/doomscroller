@@ -67,7 +67,7 @@ class Job(Base):
     shorts_charged: Mapped[int] = mapped_column(Integer, default=0)
     priority: Mapped[int] = mapped_column(Integer, default=0)
     watermark: Mapped[bool] = mapped_column(Boolean, default=False)
-    via: Mapped[str] = mapped_column(String(8), default="web")  # web | api | mcp
+    via: Mapped[str] = mapped_column(String(12), default="web")  # web | api | mcp | autopilot
     api_key_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     worker_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)

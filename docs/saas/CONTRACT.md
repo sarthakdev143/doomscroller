@@ -49,6 +49,7 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | Tracking, consent, fingerprinting, security/abuse, waitlist backend, admin panel | tracking agent | `saas/tracking/**`, `saas/security/**`, `saas/waitlist/**`, `saas/admin/**`, `saas/models/{tracking,security,waitlist}.py` |
 | Costs & pricing research | research agent | `docs/saas/costs-and-pricing.md` |
 | Outgoing webhooks (API) | API team | `saas/webhooks/**`, `saas/models/webhooks.py`, `tests/saas/test_api_webhooks.py` |
+| Autopilot (watch a channel, make and pace Shorts) | autopilot team | `saas/autopilot/**`, `saas/models/autopilot.py`, `saas/web/templates/app/autopilot.html`, `saas/web/static/js/app-autopilot.js`, `tests/saas/test_autopilot.py` |
 | Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/platform-approvals.md` |
 
 ## Cross-module interfaces
@@ -452,7 +453,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   docs/saas/pricing.md:
   - Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
   - Plans, monthly / yearly (10x monthly, 1-month rollover): Creator 1,000/mo ₹299 / ₹2,990, Pro 3,000/mo
-    ₹799 / ₹7,990, Studio 10,000/mo ₹2,499 / ₹24,990.
+    ₹799 / ₹7,990, Autopilot 3,000/mo ₹999 / ₹9,990 (Pro plus Autopilot; see Autopilot), Studio 10,000/mo
+    ₹2,499 / ₹24,990.
   - API + MCP on every paid plan; priority queue on Studio (paid plans also queue ahead of the free tier).
   - No USD, PPP or BYOK rows; the code paths for regional tiers and other currencies remain.
 
@@ -852,7 +854,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     `GET /api/v1/clips/{id}/package?tz=` (same JSON as above, signed links), `PATCH/DELETE /api/v1/clips/{id}`.
   - Signed file URLs: `GET /files/clips/{id}/{kind}?exp=&sig=` (`kind` = video|download|thumbnail|package).
   - MCP tools (docs/saas/MCP.md): get_balance, estimate_video, create_clips, estimate_highlights, create_highlights,
-    get_job, list_jobs, list_clips, get_clip_links, get_publish_package, cancel_job. `POST /api/v1/jobs` takes
+    get_job, list_jobs, list_clips, get_clip_links, get_publish_package, cancel_job, get_autopilot, set_autopilot,
+    list_autopilot_queue (see Autopilot). `POST /api/v1/jobs` takes
     `source_urls` and `/api/v1/estimate` `urls`/`output`/`minutes` as above.
   - Per-key rate limit `SAAS_API_RATE_PER_MINUTE`; 401 `invalid_api_key`, 403 `insufficient_scope` /
     `plan_required`.
@@ -1129,6 +1132,73 @@ now or at a time. Review requirements and owner steps: docs/saas/platform-approv
   `POST /api/v1/publish/posts/{id}/cancel` (`publish:write`). MCP tools, registered only when a flag is on:
   list_social_accounts, post_clip, get_post, list_posts, cancel_post. From a program, TikTok always goes to the
   creator's TikTok inbox (`mode: inbox`): TikTok's direct-post rules need our posting screen in front of a person.
+
+### Autopilot — `saas.autopilot`
+Owner-approved 2026-12-02. A customer adds their YouTube channel and turns Autopilot on; every new upload is then cut
+into Shorts by a normal Shorts job (`via="autopilot"`, the channel's saved job options and the brand kit, the same
+billing, AI-capacity waits and render backends) and the Shorts are posted on the channel brain's pace. Tables (new
+only): `autopilot_channels`, `autopilot_videos` (unique per channel + video id), `autopilot_items` (unique clip).
+- **Plans** (features, enforced on every write and every round): `autopilot_channels` (channels at once) and
+  `autopilot_daily_posts` (Shorts a day per channel, the ceiling of `daily_posts`). Seeded: `autopilot` (₹999 a month,
+  ₹9,990 a year: Pro's minutes and features, 1 channel, 3 a day) and Studio (3 channels, 3 a day each); free, Creator and
+  Pro have 0 (`DEFAULT_FEATURES`) and the page shows an upsell naming the plans that have it, from the catalog.
+  `seed_catalog` adds a feature key a live plan lacks (never changes one it has), so `saas_manage.py seed-catalog`
+  gives a live database the new plan, its prices and Studio's keys. A plan that loses Autopilot (or channels) turns the
+  extra channels off at the next round with a notice (`notice_code: "plan"`).
+- **Only the customer's own channel** (owner, 2026-12-02: automating other creators' videos gets the app banned).
+  Proof is a connected YouTube account (saas.publish): its `account_id` is the channel id YouTube's
+  `channels.list(mine=true)` answered at connect time. Adding a channel, and saving one that is on (turning it on,
+  resuming, any change while on), needs a YouTube connection (`active` or `needs_reconnect`) whose `account_id` equals
+  the Autopilot channel's id; otherwise 400 `channel_not_yours`, "Connect this channel's YouTube account first, so we
+  know it's yours." (the app, `/api/v1` and MCP share the check). While YouTube connecting is not live for the user
+  (`SAAS_PUBLISH_YOUTUBE` off, or not configured) the same code says Autopilot turns on once it is, before any lookup:
+  a pasted channel is never trusted. Turning a channel off never needs it. Each round re-checks: a connection revoked
+  (disconnected, forgotten) or `mismatch` (re-authorised as another channel) turns the channel off with the notice
+  `notice_code: "not_yours"`. `GET /api/autopilot` carries `youtube: {connectable, channels: [{channel_id, name}],
+  message}`; the page prefills the connected channel and links to Settings to connect one.
+- **Watching** (`saas/autopilot/feed.py`): the channel's public RSS feed (`/feeds/videos.xml?channel_id=`, no API
+  quota), read every 15 minutes by `saas/autopilot/runner.py` (a thread `scripts/saas_serve.py` starts in the web
+  process; one round a minute, one query when no channel is on). All of it goes to www.youtube.com at fixed paths. The
+  first read is the baseline (`seen`, never clipped); an upload older than 7 days when first seen is not clipped; the
+  customer's own Shorts (`/shorts/<id>` answers 200) are skipped. A video row is unique, and claimed `new -> starting`
+  by a guarded UPDATE before its job is created; a round that died in between finds the job by its link after 10
+  minutes, so a restart never makes a second job.
+- **Pace** (`app.growth.brain`, the owner pipeline's own, with per-customer state on the channel row): a Short is judged
+  48 h after it posts, with the views the feed reports. `assess_health(judged, daily_posts, resumed_at)` gives the
+  state, the daily cap and the gap; `flatlined` sets the cap to 0 (nothing more is posted or made) with a notice, and
+  `resume: true` restarts from 1 a day. With 8 judged Shorts, `app.growth.model` (numpy, imported only there) learns
+  what worked over posting time and length (`brain.lessons`), and a posting time it benches is skipped while others
+  remain.
+- **Jobs**: at most one running job per channel, only while the queue holds fewer Shorts than the day's cap and the
+  engine's `ai_wait()` is 0, newest upload first. `insufficient_credits` keeps the video waiting and sets the notice
+  "You're out of minutes, so Autopilot stopped making Shorts..." (`notice_code: "credits"`), cleared by the next job that
+  starts; a job that stops on the balance sets it too. A failed job costs nothing (the jobs' rule) and its video says so.
+- **Queue and posting**: each finished Short (the first frame of each moment) gets the next free posting time
+  (`post_times`, the account's time zone, at most the cap a day, the brain's gap apart; a customer's own time is
+  `pinned`). When it comes due it goes to `saas.publish.service.create_post(via="autopilot")` for every active
+  connection on a platform that is on (YouTube public with the channel's `made_for_kids`, TikTok to the inbox as for
+  programs). While no platform is on, or none is connected, a due Short becomes `held` with the sentence "Posting turns
+  on when YouTube approves us..." and is the customer's to download and post: nothing is ever marked posted that a
+  platform did not publish. Item states: `queued`, `posting`, `posted` (with `remote_id` and `views`), `held`, `skipped`,
+  `failed`.
+- **Routes** (session + CSRF; the same service for the API): `GET /api/autopilot` -> `{plan: {channels, daily_posts,
+  included}, upsell: [{slug, name, channels, daily_posts, price}], timezone, posting: {on, code: on|posting_off|no_account,
+  platforms, message, accounts?}, default_times, channels: [channel]}`; `POST /api/autopilot/channels {channel (link,
+  @handle or UC id), enabled?, options?, daily_posts?, post_times?, made_for_kids?}` -> 201 channel; `PATCH
+  /api/autopilot/channels/{id} {enabled?, options?, daily_posts?, post_times?, made_for_kids?, resume?}`; `DELETE
+  .../{id}`; `GET /api/autopilot/queue?channel_id=&limit=` -> `{items: [{id, channel_id, clip_id, job_id, title,
+  duration_s, thumbnail_url, video_url, download_url, status, slot_at, pinned, posted_at, views, remote_url, message,
+  can_skip, can_edit, can_post_now}]}`; `PATCH /api/autopilot/queue/{id} {at?, title?, description?}`; `POST
+  .../{id}/skip`; `POST .../{id}/post-now` (409 `posting_off` / `no_account` while it can't). Channel object: `{id,
+  channel_id, title, url, enabled, options, daily_posts, post_times, made_for_kids, brain: {state, cap, reason, evidence,
+  checked_at}, memory: {works, fails, skipped_times, judged}, status (plain words), notice, notice_code, queue: {status:
+  count}, next_post_at, checked_at, created_at}`. Errors: 403 `plan_required` / `plan_limit`, 400 `invalid_channel` /
+  `channel_not_found` / `channel_unreachable` / `channel_not_yours` / `invalid_settings` / `invalid_options` (the job options' own validation;
+  `output` must be shorts), 409 `channel_exists` / `already_started`, 503 `youtube_unreachable`.
+- **API v1** (`jobs:read` / `jobs:write`): `GET /api/v1/autopilot`, `POST /api/v1/autopilot/channels`, `PATCH
+  /api/v1/autopilot/channels/{id}`, `GET /api/v1/autopilot/queue`. **MCP**: `get_autopilot`, `set_autopilot`,
+  `list_autopilot_queue`.
+- **Page**: `/app/autopilot` (nav "Autopilot"; `app-autopilot.js`, app.css's shared rows, switches and tables).
 
 ### Clipper seam (pipeline agent) — `app.clipper.standalone`
 The SaaS must not go through `job.clip_source` (it writes the growth DB and reads per-channel state).
@@ -1435,6 +1505,7 @@ Seeded data, admin-editable; details and the competitor comparison in docs/saas/
 - Free: 10 shorts OR 10 source minutes, whichever comes first, once per verified identity (not per
   email), watermark on output (seeded in the free plan's features; see Billing).
 - Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
-- Plans: Creator ₹299 (1,000 min/mo), Pro ₹799 (3,000), Studio ₹2,499 (10,000); yearly = 10x monthly;
+- Plans: Creator ₹299 (1,000 min/mo), Pro ₹799 (3,000), Autopilot ₹999 (3,000: Pro plus Autopilot on 1 channel,
+  3 Shorts a day), Studio ₹2,499 (10,000, Autopilot on 3 channels, 3 a day each); yearly = 10x monthly;
   1-month rollover cap; API + MCP on every paid plan; priority queue on Studio.
 - A job costs max(ceil(source minutes), 3 x ceil(finished minutes)).

@@ -156,7 +156,8 @@ def price_rows(catalog: dict | None = None) -> dict:
         minor = prices[("plan", p["slug"], "month")]
         plans.append({"name": p["name"], "price": _rupees(minor), "minutes": f"{p['monthly_credits']:,}",
                       "per_minute": per_minute(minor, p["monthly_credits"]), "value": minor / p["monthly_credits"],
-                      "max_source_minutes": int(p["features"]["max_source_minutes"])})
+                      "max_source_minutes": int(p["features"]["max_source_minutes"]),
+                      "autopilot": int(p["features"].get("autopilot_channels") or 0)})
     rows = packs + plans
     lo, hi = min(rows, key=lambda r: r["value"]), max(rows, key=lambda r: r["value"])
     free = next(p for p in cat["plans"] if p["slug"] == "free")["features"]
@@ -956,6 +957,12 @@ MCP_TOOLS = [
     ("get_publish_package", "clip_id, timezone",
      "The words for YouTube Shorts, Reels and TikTok, suggested times and a zip link", "clips:read"),
     ("cancel_job", "job_id", "Cancels a queued or running job; its credits come back in full", "jobs:write"),
+    ("get_autopilot", "", "Autopilot's channels, their settings, the pace the channel brain chose and why", "jobs:read"),
+    ("set_autopilot", "channel_id, channel, enabled, daily_posts, post_times, options, made_for_kids, resume",
+     "Adds a YouTube channel to Autopilot or changes one: on or off, Shorts a day, posting times, job options",
+     "jobs:write"),
+    ("list_autopilot_queue", "channel_id, limit", "Autopilot's Shorts, upcoming first, with their times and status",
+     "jobs:read"),
 ]
 
 

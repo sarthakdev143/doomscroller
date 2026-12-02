@@ -24,7 +24,9 @@ put the rupee at ₹93.5-94.1, so a ₹1-2 move changes every converted figure b
 1 credit = 1 minute of source video. A job costs **max(ceil(source minutes), 3 × ceil(finished minutes))**. That is
 the source length for normal jobs; the second term only applies when someone cuts many long clips from a short
 video (section "The charge rule"). Packs never expire. Plans roll over at most one month of credits. Yearly = 10×
-monthly (2 months free). API and MCP are on every paid plan; Studio has the priority queue.
+monthly (2 months free). API and MCP are on every paid plan; Studio has the priority queue. Autopilot (owner,
+2026-12-02) is Pro plus Autopilot on 1 YouTube channel (3 Shorts a day); Studio includes it on 3 channels. The ₹200
+over Pro pays for the watching, pacing and posting, not more minutes. Prices exclude GST; purchases are final.
 
 | item | price | source minutes | ₹ / min | $ / min |
 |---|---|---|---|---|
@@ -36,6 +38,8 @@ monthly (2 months free). API and MCP are on every paid plan; Studio has the prio
 | Creator yearly | ₹2,990 | 12,000 / yr | ₹0.249 | $0.0027 |
 | Pro monthly | ₹799 | 3,000 / mo | ₹0.266 | $0.0029 |
 | Pro yearly | ₹7,990 | 36,000 / yr | ₹0.222 | $0.0024 |
+| Autopilot monthly | ₹999 | 3,000 / mo | ₹0.333 | $0.0036 |
+| Autopilot yearly | ₹9,990 | 36,000 / yr | ₹0.278 | $0.0030 |
 | Studio monthly | ₹2,499 | 10,000 / mo | ₹0.250 | $0.0027 |
 | Studio yearly | ₹24,990 | 120,000 / yr | **₹0.208** | $0.0022 |
 

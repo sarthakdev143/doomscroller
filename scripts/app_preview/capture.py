@@ -273,12 +273,14 @@ def screens(seed: dict) -> list[dict]:
          "wait": "[data-mfa-setup]:not([hidden])"},
         {"name": "app-developers", "path": "/app/developers", "as": "main"},
         {"name": "app-brand", "path": "/app/brand", "as": "main"},
+        {"name": "app-autopilot", "path": "/app/autopilot", "as": "main"},
         {"name": "app-menu", "path": "/app", "as": "main", "click": "[data-app-menu]", "only": "phone"},
         # a brand-new account: the first-run states
         {"name": "app-dashboard-empty", "path": "/app", "as": "fresh"},
         {"name": "app-clips-empty", "path": "/app/clips", "as": "fresh"},
         {"name": "app-new-empty", "path": "/app/new", "as": "fresh"},
         {"name": "app-billing-empty", "path": "/app/billing", "as": "fresh"},
+        {"name": "app-autopilot-upsell", "path": "/app/autopilot", "as": "fresh"},
         # the free meters apart (7 Shorts, 2 min), and bought minutes beside free Shorts (ME_PATCHES)
         {"name": "app-dashboard-free-part", "path": "/app", "as": "fresh", "me": "free-part"},
         {"name": "app-billing-free-part", "path": "/app/billing", "as": "fresh", "me": "free-part"},

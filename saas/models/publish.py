@@ -100,7 +100,7 @@ class PublishPost(Base):
     error_message: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     notice: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)  # customer-safe status line
     dedupe_key: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, unique=True)
-    via: Mapped[str] = mapped_column(String(8), default="web")  # web | api | mcp
+    via: Mapped[str] = mapped_column(String(12), default="web")  # web | api | mcp | autopilot
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
