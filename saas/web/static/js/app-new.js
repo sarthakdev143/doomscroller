@@ -34,7 +34,8 @@ const state = {
 
 /* ---- the preview --------------------------------------------------------------------------------- */
 
-const look = preview(document.querySelector("[data-preview]"));
+// div: the language options carry data-preview too, and now come first in the page
+const look = preview(document.querySelector("div[data-preview]"));
 let ownPicture = false;
 sampleShorts().then((items) => {
   const pick = items[2] || items[0];

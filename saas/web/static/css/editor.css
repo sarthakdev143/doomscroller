@@ -1505,6 +1505,12 @@
   display: none;
 }
 
+/* up to four language names ("Indonesian", "Portuguese"): the group wraps on a phone rather than run past its edge */
+.ed-formats[data-languages] {
+  flex-wrap: wrap;
+  border-radius: 21px;
+}
+
 .ed-format {
   position: relative;
   display: inline-flex;

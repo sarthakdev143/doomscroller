@@ -103,24 +103,7 @@
           </div>
           <p class="hint span-2">One link plays in the order it happened, like a match or a podcast. Several links make a best-of that ends on its strongest moment. Every chapter is named from what is said or shown, and you can drop or rename chapters once it is made.</p>
         </div>
-        <div class="look" data-for-output="shorts">
-        {# The preview: a Short laid out as the renderer will, from the video's own picture, redrawn as the options
-           move (app-preview.js). Until there is a source, a picture from the sample Shorts. #}
-        <figure class="look__preview">
-          <div class="preview" data-preview data-layout="framed" data-captions="on" data-memes="on" data-source="none" aria-hidden="true">
-            <span class="preview__stack" data-preview-stack></span>
-            <span class="preview__frame">
-              <span class="preview__back"><img alt="" data-preview-img></span>
-              <span class="preview__pic"><img alt="" data-preview-img></span>
-              <span class="preview__bar"></span>
-              <span class="preview__meme"><img alt="" data-preview-img></span>
-              <img class="preview__logo" alt="" data-preview-logo hidden>
-              <span class="preview__caps"><i></i><i></i><i></i></span>
-              <img class="preview__style" alt="" data-preview-style>
-            </span>
-          </div>
-          <figcaption class="preview__label" data-preview-label>Framed · word captions · memes</figcaption>
-        </figure>
+        <div data-for-output="shorts">
         <div class="options">
           <div class="field span-2">
             <div class="label-row"><label class="label" for="opt-prompt">What should the clips be about?</label><span class="optional">Optional</span></div>
@@ -229,6 +212,26 @@
       </section>
     </div>
 
+    {# One side column: the preview and the cost, so the form keeps the width it needs (three columns squeezed it). #}
+    <div class="nj__side">
+    {# The preview: a Short laid out as the renderer will, from the video's own picture, redrawn as the options
+       move (app-preview.js). Until there is a source, a picture from the sample Shorts. #}
+    <figure class="look__preview" data-for-output="shorts">
+      <div class="preview" data-preview data-layout="framed" data-captions="on" data-memes="on" data-source="none" aria-hidden="true">
+        <span class="preview__stack" data-preview-stack></span>
+        <span class="preview__frame">
+          <span class="preview__back"><img alt="" data-preview-img></span>
+          <span class="preview__pic"><img alt="" data-preview-img></span>
+          <span class="preview__bar"></span>
+          <span class="preview__meme"><img alt="" data-preview-img></span>
+          <img class="preview__logo" alt="" data-preview-logo hidden>
+          <span class="preview__caps"><i></i><i></i><i></i></span>
+          <img class="preview__style" alt="" data-preview-style>
+        </span>
+      </div>
+      <figcaption class="preview__label" data-preview-label>Framed · word captions · memes</figcaption>
+    </figure>
+
     <aside class="summary" aria-labelledby="sum-title" data-summary>
       <h2 class="kicker" id="sum-title">This job costs</h2>
       <p class="summary__cost" data-sum-cost>&ndash;</p>
@@ -244,6 +247,7 @@
       <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 3 Shorts</span></button>
       <p class="error-text" data-submit-error role="alert"></p>
     </aside>
+    </div>
   </form>
 </section>
 {% endblock %}
