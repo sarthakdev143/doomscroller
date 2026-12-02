@@ -12,13 +12,13 @@ URL: https://doomscroller-studio.pages.dev/
 
 For podcasts, streams, interviews and lectures
 
-## Turn long videos into Shorts that are ready to post.
+## The last clipping tool you’ll need.
 
 doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English, Hindi and 37 more languages, ₹0.30 a minute of video.
 
 Continue with Google or join with email
 
-Your first 10 Shorts are free.
+Your first 10 Shorts are free. Every claim below comes with its proof.
 
 Eating 10,000 Calories for a $10,000 Reward 36 s · 9:16 · #challenge #food #cashprize #lamborghini #shorts
 
@@ -50,13 +50,59 @@ doomscroller reads the transcript, picks the moments worth posting and cuts each
 
 Each Short comes with a score, a title, a description, hashtags and suggested times. Edit it in the browser if you like, then download it and post.
 
-Features
+Everything it does
+
+### Not another clipper. The whole job, in 8 chapters.
+
+Each chapter shows what it does and its proof: a real output, a number from the product, or a source you can check.
+
+- 01Finds the moments
+
+- 02Finishes every Short
+
+- 0339 languages
+
+- 04Long highlights
+
+- 05The editor
+
+- 06AutopilotComing
+
+- 07API and MCP
+
+- 08The price
+
+Chapter 01 · Finds the moments
+
+### It finds the minutes worth posting.
+
+The problem A long video hides the few minutes people would share, and finding them by hand takes longer than watching it.
+
+It reads the speech, scores each moment on its hook, pacing, ending and story, and cuts the best on whole sentences, framed on whoever is talking. When a video has little speech, it cuts on motion, sound and scene changes instead. Tell it what to look for, such as “the part about pricing”, and it cuts only what matches.
+
+The proof: 3 Shorts it cut from long videos
+
+Eating 10,000 Calories for a $10,000 Reward
+
+36 s, opening on “Can you eat 10,000 calories?”
+
+Shipping the Lamborghini to China
+
+25 s, opening on “Lamborghini heads to Asia”
+
+Getting Pulled Over in a Lamborghini
+
+24 s, opening on “Officer spots our supercar”
+
+Chapter 02 · Finishes every Short
 
 ### Every Short comes out finished.
 
+The problem A raw cut still needs captions, sound, the right frame and a title before it can go out.
+
 #### Six caption styles
 
-English is captioned word by word, burned into the video. Pick the look per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone.
+Captions burned into the video, word by word where the timing is measured. Pick the look per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone.
 
 - Bold
 
@@ -70,23 +116,33 @@ English is captioned word by word, burned into the video. Pick the look per job:
 
 - Two-tone
 
-#### Edit by transcript
+#### Sound, pictures and your brand
 
-Strike a word or a sentence from the transcript and the Short is cut without it. Change the captions, hook, logo, memes and sound in the same editor.
+Each one on or off per job.
 
-#### B-roll where it fits
+**B-roll**
 
-Stock footage cuts in only where the speaker names something it can show, so many Shorts have none.
+Stock footage, only where the speaker names something it can show
 
-#### Reaction memes
+**Reaction memes**
 
-A reaction lands on the moments that land: from the library, from memes you upload, or none at all.
+On the moments that land, from the library
 
-#### API and MCP
+**Sound effects**
 
-Start jobs and fetch Shorts over a REST API, or from Claude, Cursor and other assistants over MCP. On every paid plan.
+On the emphasis
 
-API docs MCP setup
+**Music**
+
+A bed under the voice, kept low
+
+**Your logo**
+
+From your brand kit
+
+**Your memes**
+
+From your brand kit, before the library's
 
 #### 4 formats from one cut
 
@@ -116,21 +172,129 @@ The team tries to eat 10,000 calories at a grocery store for a cash prize and ce
 
 #challenge #food #cashprize #lamborghini #shorts
 
-#### 39 languages
+Chapter 03 · 39 languages
 
-Word-by-word captions in English. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian and Galician get the hook and summary lines, with titles and hashtags in the video's own language.
+### 39 languages, and captions in 3 more at no extra cost.
 
-Each Short can also come captioned in up to 3 more of them: the captions translated line by line and shown while the speech they carry plays, with the hook, title and hashtags translated too.
+The problem Your viewers don’t all speak the language you recorded in.
 
-For Hindi videos, doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+It clips the speech in each of them. Word-by-word captions in English, where each word’s timing is measured; the others get their hook and summary lines on screen, with titles and hashtags in the video’s own language. For Hindi videos, doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
+
+Each Short can also come captioned in up to 3 more of them: the captions translated line by line and shown while the speech they carry plays, with the hook, title and hashtags translated too. Translated versions are not billed or counted as Shorts.
+
+The proof: every language it clips, from the codeword by word
+
+- English, word by word
+
+- Hindi
+
+- Bengali
+
+- Tamil
+
+- Telugu
+
+- Marathi
+
+- Gujarati
+
+- Kannada
+
+- Malayalam
+
+- Punjabi
+
+- Odia
+
+- Assamese
+
+- Nepali
+
+- Spanish
+
+- Portuguese
+
+- French
+
+- German
+
+- Italian
+
+- Dutch
+
+- Indonesian
+
+- Turkish
+
+- Polish
+
+- Russian
+
+- Ukrainian
+
+- Vietnamese
+
+- Catalan
+
+- Malay
+
+- Swedish
+
+- Finnish
+
+- Norwegian
+
+- Romanian
+
+- Slovak
+
+- Czech
+
+- Croatian
+
+- Greek
+
+- Danish
+
+- Bulgarian
+
+- Hungarian
+
+- Galician
 
 हिंदी में पढ़ें
 
-The app
+Chapter 04 · Long highlights
+
+### One long video, or 10, into one highlights video.
+
+The problem Some stories don’t fit in a minute: a match, a podcast, a week of streams.
+
+Send one long video or up to 10 links. It keeps the strongest moments in order and joins them into one 16:9 video of at most 3, 5 or 10 minutes, with chapters you can keep or drop.
+
+The proof: the terms the app holds every highlights job to
+
+- 3 minfrom 9+ min of video
+
+- 5 minfrom 15+ min of video
+
+- 10 minfrom 30+ min of video
+
+**Links**
+
+One, or up to 10, each chapter credited to its video
+
+**Price**
+
+A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them.
+
+Chapter 05 · The editor
 
 ### See every Short before you post it.
 
-Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, then render it again.
+The problem An AI’s cut is never exactly the one you would make.
+
+Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, hook, logo, memes or sound, then render it again.
 
 #### Scored
 
@@ -144,11 +308,81 @@ Suggested times to post, in your own time zone, for each platform.
 
 The first 5 re-renders of each clip are free, in every format you made.
 
-Compare
+Chapter 06 · Autopilot Coming
 
-### doomscroller beside Opus Clip.
+### Autopilot: your new uploads become Shorts.
 
-Opus Clip’s side as of 2 December 2026, from its own pages.
+The problem Posting every day is a second job.
+
+Turn it on for your own YouTube channel. It looks for new uploads every 15 minutes and makes Shorts from each with your saved settings and brand kit, queued at your posting times. A channel brain judges each Short 48 hours after it posts and sets the pace; when views flatline it pauses until you resume.
+
+Coming as each platform approves us: it runs only on a YouTube channel you connect, so we know it’s yours.
+
+The proof: the rules it runs on
+
+**New uploads**
+
+Checked every 15 minutes; only uploads made after you turn it on
+
+**Each Short**
+
+Judged on its views 48 hours after it posts
+
+**Flat views**
+
+Pauses, and says why
+
+**Studio**
+
+3 channels, up to 3 Shorts a day each, ₹2,499 a month
+
+Chapter 07 · API and MCP
+
+### Run it from your code, or from your AI assistant.
+
+The problem Your own tools should be able to make Shorts too.
+
+A REST API to start jobs and fetch Shorts, and an MCP server so Claude, Cursor and other assistants can do the same. Both come with every paid plan: Creator, Pro and Studio.
+
+The proof: its 14 MCP tools
+
+- get_balance
+
+- estimate_video
+
+- create_clips
+
+- estimate_highlights
+
+- create_highlights
+
+- get_job
+
+- list_jobs
+
+- list_clips
+
+- get_clip_links
+
+- get_publish_package
+
+- cancel_job
+
+- get_autopilot
+
+- set_autopilot
+
+- list_autopilot_queue
+
+API docs MCP setup
+
+Chapter 08 · The price
+
+### ₹0.30 a minute of video, the lowest of the tools here.
+
+The problem Clipping tools price in credits, clips and plans that are hard to set side by side.
+
+So here they are side by side, per minute of video. Opus Clip’s side as of 2 December 2026, from its own pages; every figure of theirs links to its source.
 
 What | doomscroller | Opus Clip
 
@@ -156,9 +390,9 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.048 to 
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked OP1
 
-Hindi videos | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word | Not supported OP9
+Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported OP9
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 25+ languages, many in beta OP4
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 25+ languages, many in beta OP4
 
 Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Straight to YouTube, TikTok and Instagram; nine platforms and a scheduler on Pro OP1
 
@@ -224,7 +458,9 @@ API and MCP included. Unused minutes carry over a month.
 
 - Studio₹2,49910,000 min
 
-Prices exclude GST.
+Autopilot on Studio: every new upload on your own YouTube channel becomes Shorts, paced by the channel brain. Coming as each platform approves us.
+
+A failed or cancelled job uses no credits. Purchases are final and never refunded. Prices exclude GST.
 
 Every price, and what your video would cost
 
@@ -250,7 +486,7 @@ About 20 to 30 minutes for a typical video and three Shorts, longer if others ar
 
 **Which languages are captioned?**
 
-English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian and Galician clips get their hook and summary lines, with word captions once each language’s timings are measured; videos in other languages are clipped without word captions.
+39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short. Line captions are the hook and summary lines on screen, in the video’s own language; a video in any other language is clipped without captions.
 
 **Can I edit a Short before posting?**
 
@@ -331,6 +567,8 @@ Uploads up to | 500 MB | 2 GB | 2 GB | 2 GB
 Jobs at once | 1 | 1 | 2 | 4
 
 API and MCP | No | Yes | Yes | Yes
+
+Autopilot | No | No | No | 3 channels, 3 Shorts a day each
 
 Priority queue | No | No | No | Yes
 
@@ -684,9 +922,9 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.048 to 
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked | OP1
 
-Hindi videos | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word | Not supported | OP9
+Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported | OP9
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 25+ languages, many in beta | OP4
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 25+ languages, many in beta | OP4
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Caption templates | OP1
 
@@ -808,7 +1046,7 @@ Yes. doomscroller costs ₹0.30 a minute of video on its 5,000-minute pack and �
 
 **Does Opus Clip support Hindi?**
 
-No. Its help centre says OpusClip does not support Hindi at this time. doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+No. Its help centre says OpusClip does not support Hindi at this time. doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **What happens to my credits if a job fails?**
 
@@ -1046,7 +1284,7 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.025 to 
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | One video, no download | KL1
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 99+ languages | KL1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 99+ languages | KL1
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Animated caption styles | KL1
 
@@ -1242,9 +1480,9 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | ₹3.70 to
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | A trial, no card | SM1
 
-Hindi videos | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word | Hindi among its caption languages | SM8
+Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Hindi among its caption languages | SM8
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 118 languages | SM2
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 118 languages | SM2
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Dozens of caption styles | SM2
 
@@ -1368,7 +1606,7 @@ Submagic shows prices in rupees, from ₹799 a month for 5 long videos on Starte
 
 **Does Submagic caption Hindi?**
 
-Yes, Hindi is among its caption languages. doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes, Hindi is among its caption languages. doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **Does Submagic give refunds?**
 
@@ -1444,7 +1682,7 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.041 to 
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 75 credits at 720p, watermarked | QU1
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 99 languages | QU1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 99 languages | QU1
 
 The cut | Whole sentences; filler, stutters and pauses taken out (English) | Filler and silence removal on Essential and up | QU1
 
@@ -1636,7 +1874,7 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.0166 to
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 15 to 30 minutes a month | TS1
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 26 languages | TS1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 26 languages | TS1
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Brand presets | TS1
 
@@ -1754,7 +1992,7 @@ Its plans are billed monthly only. doomscroller sells packs of minutes that neve
 
 **Which languages does each caption?**
 
-2short.ai captions 26 languages. doomscroller captions English word by word, and gives Hindi clips their hook and summary lines, with word captions where the speech engine times each word.
+2short.ai captions 26 languages. doomscroller captions 39 languages: English word by word, the other 38 with line captions.
 
 **Is there a free plan?**
 
@@ -1820,7 +2058,7 @@ What | doomscroller | CapCut | Source
 
 In India | Works in India, in the browser; billed in rupees | Blocked in India since 2020 | CC6
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | Automatic captions in various languages | CC1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | Automatic captions in various languages | CC1
 
 Output | 9:16 at 1080 × 1920 for Shorts, Reels and TikTok; 1:1, 4:5 and 16:9 when you ask | 9:16 and 16:9 | CC1
 
@@ -1902,7 +2140,7 @@ Yes, in the phone's browser. There is no app to install.
 
 **Does it work with Hindi videos?**
 
-Yes. It picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes. It picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 Sources
 
@@ -1988,7 +2226,7 @@ Score | 0 to 100 for how well each Short is made, with the reason
 
 Length | 15 to 90 seconds, as you choose
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone
 
@@ -2022,7 +2260,7 @@ Sources
 
 People talking | Podcasts, interviews, lectures, commentary: cut on whole sentences and captioned
 
-Hindi | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Hindi | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 No speech, or another language | Picked on motion, loudness and scene changes, without captions
 
@@ -2082,7 +2320,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 **Which languages does it caption?**
 
-English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian and Galician clips get a captioned hook and summary. Speech in any other language is still clipped, on motion, loudness and scene changes, without captions.
+39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short. Line captions are a captioned hook and summary. Speech in any other language is still clipped, on motion, loudness and scene changes, without captions.
 
 **Can I change a Short after it is made?**
 
@@ -2122,7 +2360,7 @@ How many | As many as the video holds, or the number you ask for
 
 Opening | A hook line on screen in the first seconds
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short
 
 Title | Up to 100 characters
 
@@ -2256,7 +2494,7 @@ URL: https://doomscroller-studio.pages.dev/hi/
 
 ## लंबे वीडियो से YouTube Shorts बनाइए।
 
-doomscroller आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी। कीमत ₹0.30 प्रति मिनट, और पहले 10 Shorts मुफ़्त।
+doomscroller आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में। कीमत ₹0.30 प्रति मिनट, और पहले 10 Shorts मुफ़्त।
 
 वेटलिस्ट में जुड़ें
 
@@ -2298,15 +2536,15 @@ AI पूरी बातचीत पढ़कर वो हिस्से च
 
 **स्क्रीन पर**
 
-हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी।
+हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में।
 
 **कैप्शन**
 
-अंग्रेज़ी में शब्द-दर-शब्द; हिंदी क्लिप में हुक और सारांश की लाइनें, और जहाँ हर शब्द का समय मिले वहाँ शब्द-दर-शब्द कैप्शन
+39 भाषाएँ; अंग्रेज़ी में शब्द-दर-शब्द, बाकी 38 में लाइन कैप्शन; हर Short के अनुवादित कैप्शन 3 और भाषाओं तक
 
 **लंबाई**
 
-हिंदी Short 15 से 30 सेकंड का; जहाँ हर शब्द का समय मिले, वहाँ 90 सेकंड तक
+हिंदी Short 15 से 30 सेकंड का
 
 **साउंड**
 
@@ -2344,7 +2582,7 @@ AI पूरी बातचीत पढ़कर वो हिस्से च
 
 **क्या AI हिंदी वीडियो से Shorts बना सकता है?**
 
-हाँ। doomscroller हिंदी बोली सुनकर ही पोस्ट करने लायक पल चुनता है और हर Short पूरे वाक्य पर काटता है। हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी।
+हाँ। doomscroller हिंदी बोली सुनकर ही पोस्ट करने लायक पल चुनता है और हर Short पूरे वाक्य पर काटता है। हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में।
 
 **एक वीडियो का कितना ख़र्च आता है?**
 
@@ -2462,7 +2700,7 @@ Solo show, one camera | Framed on the speaker; the framing changes on the lines 
 
 Episode with its own captions | Spotted, so the Short keeps its hook but never shows the words twice
 
-Hindi episode | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Hindi episode | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 Price
 
@@ -2558,7 +2796,7 @@ Streams
 
 Commentary in English | Cut on whole sentences, captioned word by word, with a reaction meme where the edit marks one
 
-Commentary in Hindi | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Commentary in Hindi | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 No commentary | Picked on motion, loudness and scene changes, without captions
 
@@ -2704,7 +2942,7 @@ Screen recording or slides | Kept whole at full width, over a dimmed copy of its
 
 Interview or panel | Zooms on whoever is talking
 
-Hindi lecture | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Hindi lecture | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 Links | YouTube, Vimeo, Loom, Google Drive, Dropbox and more; or a file up to 500 MB free, 2 GB on paid plans
 
@@ -2776,7 +3014,7 @@ Clip your own videos, or ones you have the rights to edit and publish.
 
 **Does it work for Hindi lectures?**
 
-Yes. It picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes. It picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **How long a lecture can it take?**
 
@@ -2800,7 +3038,7 @@ Use case
 
 ## Shorts from Hindi videos.
 
-doomscroller cuts Hindi videos into vertical Shorts: it picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word. It works in India, in the browser, for ₹0.30 a minute of video, billed in rupees, and your first 10 Shorts are free.
+doomscroller cuts Hindi videos into vertical Shorts: it picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. It works in India, in the browser, for ₹0.30 a minute of video, billed in rupees, and your first 10 Shorts are free.
 
 Join the waitlist हिंदी में पढ़ें
 
@@ -2810,9 +3048,9 @@ Hindi
 
 Moments | Picked from the Hindi speech itself
 
-On screen | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+On screen | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
-Length | 15 to 30 seconds, or up to 90 where the speech engine times each word, on whole sentences
+Length | 15 to 30 seconds, on whole sentences
 
 Sound | Effects on the moments that land, and a reaction meme where the edit marks one
 
@@ -2826,7 +3064,7 @@ Elsewhere
 
 Tool | Hindi | Source
 
-doomscroller | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+doomscroller | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 Opus Clip | Not supported: “OpusClip does not support Hindi at this time” | opus.pro
 
@@ -2906,15 +3144,15 @@ Questions
 
 **Can AI make Shorts from Hindi videos?**
 
-Yes. doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes. doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **Does it caption Hindi word by word?**
 
-Where the speech engine times each word, yes, in Devanagari. Every Hindi Short gets its hook and summary lines on screen.
+Not yet. It picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **How long is a Hindi Short?**
 
-15 to 30 seconds, or up to 90 where the speech engine times each word. Each one starts and ends on a whole sentence.
+15 to 30 seconds. Each one starts and ends on a whole sentence.
 
 **Can I pay in rupees?**
 
@@ -3399,6 +3637,12 @@ get_clip_links(clip_id) | Fresh signed links to the video, the download and the 
 get_publish_package(clip_id, timezone) | The words for YouTube Shorts, Reels and TikTok, suggested times and a zip link | clips:read
 
 cancel_job(job_id) | Cancels a queued or running job; its credits come back in full | jobs:write
+
+get_autopilot() | Autopilot's channels, their settings, the pace the channel brain chose and why | jobs:read
+
+set_autopilot(channel_id, channel, enabled, daily_posts, post_times, options, made_for_kids, resume) | Adds a YouTube channel to Autopilot or changes one: on or off, Shorts a day, posting times, job options | jobs:write
+
+list_autopilot_queue(channel_id, limit) | Autopilot's Shorts, upcoming first, with their times and status | jobs:read
 
 Every call counts toward the key's 60 requests a minute, shared with the REST API. Errors come back as tool errors with a JSON body naming them.
 
