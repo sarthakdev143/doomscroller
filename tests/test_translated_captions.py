@@ -345,7 +345,7 @@ LETTERS = "àèéíïòóúüçŀ åäöæøéőűáíóöúüșțâîăčďěň
 def test_the_added_languages_are_whisper_and_deepgram_routes_with_line_captions():
     for code in ADDED:
         lang = languages.BY_CODE[code]
-        assert lang.stt == ("whisper", "deepgram") and lang.proven == () and lang.captions == "line", code
+        assert lang.stt == ("whisper", "deepgram", "local_whisper") and lang.proven == () and lang.captions == "line", code
         assert lang.system_font and lang.font is None, code
     assert languages.BY_CODE["el"].script == "greek" and languages.BY_CODE["bg"].script == "cyrillic"
     for left_out in ("sr", "tl", "fil", "et", "sl", "lv", "lt", "cy", "is", "af", "sw", "eu"):

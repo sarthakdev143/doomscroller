@@ -28,7 +28,7 @@ def test_every_row_is_complete_and_consistent():
     assert len(codes) == len(set(codes)) and all(re.fullmatch(r"[a-z]{2}", c) for c in codes)
     assert languages.CODES[:2] == ("en", "hi"), "English and Hindi first, as every surface lists them"
     for lang in languages.LANGUAGES:
-        assert lang.stt and set(lang.stt) <= {"sarvam", "deepgram", "whisper"}, lang.code
+        assert lang.stt and set(lang.stt) <= {"sarvam", "deepgram", "whisper", "local_whisper"}, lang.code
         assert set(lang.proven) <= set(lang.stt), f"{lang.code}: a proven route is a route"
         assert bool(lang.sarvam) == ("sarvam" in lang.stt), lang.code
         assert lang.sarvam == "" or lang.stt[0] == "sarvam", f"{lang.code}: Sarvam leads where it transcribes"
@@ -39,7 +39,7 @@ def test_every_row_is_complete_and_consistent():
 
 def test_english_and_hindi_keep_their_routes_and_word_captions():
     en, hi = languages.BY_CODE["en"], languages.BY_CODE["hi"]
-    assert en.stt == ("whisper", "deepgram") and en.proven == en.stt
+    assert en.stt == ("whisper", "deepgram", "local_whisper") and en.proven == ("whisper", "deepgram")
     assert hi.stt == ("sarvam",) and hi.proven == ("sarvam",) and hi.sarvam == "hi-IN"
     assert [lang.code for lang in languages.LANGUAGES if lang.proven] == ["en", "hi"], \
         "no other route's word timings are measured yet: they caption line by line"

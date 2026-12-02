@@ -33,7 +33,11 @@ languages, then Deepgram, then Whisper; Whisper leads elsewhere (its free quota 
 not), Deepgram behind it. Hindi stays Sarvam-only, as it was (Whisper writes Hindi in Urdu script or romanised:
 scripts/stt_eval.py). Gemini was considered and is not a route: its audio understanding returns text, with timestamps
 only as MM:SS segments the model writes itself (https://ai.google.dev/gemini-api/docs/audio), never word timings,
-and every language here already has a word-timed route.
+and every language here already has a word-timed route. ``local_whisper`` (faster-whisper on the render machine's
+CPU, app/clipper/whisper_stt.py) is the last route wherever Whisper is one: it spends no quota, so captions survive
+every hosted service being out of quota or down. It is proven for no language: on FLEURS English its word starts came
+out ~270ms early (median, .github/workflows/local-stt.yml), so its transcripts get line captions everywhere until
+stt-eval proves its timings.
 
 ``proven``: the engines whose word timings have been measured right for the language (scripts/stt_eval.py, the
 stt-eval workflow). Only those draw word-by-word captions; any other transcript of it is captioned line by line
@@ -51,7 +55,8 @@ class Language:
     name: str  # in English
     native: str
     script: str  # "latin", "cyrillic", "greek" (the system font draws them) or an app.transformers.fonts.SCRIPTS name
-    stt: tuple[str, ...]  # engines ("sarvam", "deepgram", "whisper") whose transcript of it is used, best first
+    # engines ("sarvam", "deepgram", "whisper", "local_whisper") whose transcript of it is used, best first
+    stt: tuple[str, ...]
     proven: tuple[str, ...] = ()  # engines whose word timings are measured right for it: word-by-word captions
     sarvam: str = ""  # Sarvam's language_code, when Sarvam transcribes it
     fleurs: str = ""  # its FLEURS test set (scripts/stt_eval.py)
@@ -78,11 +83,11 @@ class Language:
         return "word" if self.proven else "line"
 
 
-_INDIC = ("sarvam", "deepgram", "whisper")
-_WORLD = ("whisper", "deepgram")
+_INDIC = ("sarvam", "deepgram", "whisper", "local_whisper")
+_WORLD = ("whisper", "deepgram", "local_whisper")
 
 LANGUAGES: tuple[Language, ...] = (
-    Language("en", "English", "English", "latin", _WORLD, _WORLD, fleurs="en_us"),
+    Language("en", "English", "English", "latin", _WORLD, ("whisper", "deepgram"), fleurs="en_us"),
     Language("hi", "Hindi", "हिन्दी", "devanagari", ("sarvam",), ("sarvam",), "hi-IN", "hi_in"),
     Language("bn", "Bengali", "বাংলা", "bengali", _INDIC, (), "bn-IN", "bn_in"),
     Language("ta", "Tamil", "தமிழ்", "tamil", _INDIC, (), "ta-IN", "ta_in"),

@@ -20,13 +20,20 @@ of the evidence agree it fits clearly better than none. One shift leaves a few w
 trim an edge stopping just short of a pause is moved out to it (``snap_to_pauses``). Whisper also sometimes starts a
 word inside the one before it ("disk's" began 0.68s before "the" ended); words are spoken in order, so a word now
 starts no earlier than the previous one ends.
+
+The same windows, punctuation and fitting serve the last route, ``local=True``: Whisper run on this machine by
+faster-whisper (CPU, int8), when ``CLIP_LOCAL_STT_MODEL`` names a model and the package is installed (the render
+runners install it from requirements-local-stt.txt; the laptop does not). It spends no quota, so it is what is left
+when every hosted service is out of quota or down; it is capped at ``_LOCAL_MAX_SEC`` of transcribing per source.
 """
 from __future__ import annotations
 
+import importlib.util
 import logging
 import math
 import os
 import tempfile
+import time
 import unicodedata
 from typing import Optional
 
@@ -44,6 +51,8 @@ from .transcribe import Transcript, Word
 log = logging.getLogger(__name__)
 
 _WINDOW_SEC = 600.0
+# The most one source may spend in local transcription, so the render runner's job (150 min) keeps time to render.
+_LOCAL_MAX_SEC = 40 * 60.0
 _TIMEOUT = httpx.Timeout(300, connect=15)
 # Whisper names the language it heard in English ("tamil"): every captioned one, and a few it is often mistaken for.
 _LANGUAGE_CODES = {"urdu": "ur", "japanese": "ja", "korean": "ko", "chinese": "zh", "arabic": "ar",
@@ -54,6 +63,11 @@ def available() -> bool:
     provider = str(getattr(settings, "clip_stt_provider", "") or "").strip().lower().replace("-", "_")
     return (provider == "openai_compatible" and bool(str(settings.clip_stt_base_url or "").strip())
             and bool(str(settings.clip_stt_api_key or "").strip()))
+
+
+def local_available() -> bool:
+    """faster-whisper is installed here and ``CLIP_LOCAL_STT_MODEL`` names its model. Nothing heavy is imported."""
+    return bool(str(settings.clip_local_stt_model or "").strip()) and importlib.util.find_spec("faster_whisper") is not None
 
 
 def language_code(raw: object) -> str:
@@ -390,13 +404,36 @@ def _request(path: str, language: str = "") -> dict:
     return body
 
 
-def transcribe(audio_path: str, duration: float, *, language: str = "") -> Optional[Transcript]:
+_local_model = None  # (name, faster_whisper.WhisperModel): loading takes seconds, so once per process
+
+
+def _local_request(path: str, language: str, deadline: float) -> dict:
+    """``_request``'s reply shape from faster-whisper on this machine. Raises TimeoutError past ``deadline``."""
+    global _local_model
+    from faster_whisper import WhisperModel
+
+    name = str(settings.clip_local_stt_model).strip()
+    if _local_model is None or _local_model[0] != name:
+        _local_model = (name, WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4))
+    segments, info = _local_model[1].transcribe(path, language=language or None, word_timestamps=True, beam_size=1)
+    out: dict = {"language": info.language, "segments": [], "words": []}
+    for segment in segments:  # decoded lazily: the cap is checked every ~30s of audio
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"local transcription passed its {_LOCAL_MAX_SEC / 60:.0f}-minute cap")
+        out["segments"].append({"text": segment.text})
+        out["words"] += [{"word": w.word, "start": w.start, "end": w.end} for w in segment.words or ()]
+    return out
+
+
+def transcribe(audio_path: str, duration: float, *, language: str = "", local: bool = False) -> Optional[Transcript]:
     """A transcript of an already-extracted audio file, or None on anything that goes wrong. ``language`` as in
-    ``_request``."""
-    if not available() or not math.isfinite(duration) or duration <= 0:
+    ``_request``. ``local``: faster-whisper on this machine instead of the endpoint (engine "local_whisper")."""
+    if not (local_available() if local else available()) or not math.isfinite(duration) or duration <= 0:
         return None
     words: list[Word] = []
     languages: list[str] = []
+    deadline = time.monotonic() + _LOCAL_MAX_SEC
+    model = str(settings.clip_local_stt_model if local else settings.clip_stt_model)
     try:
         with tempfile.TemporaryDirectory(prefix="clipper-whisper-", ignore_cleanup_errors=True) as tmp:
             start = 0.0
@@ -405,8 +442,8 @@ def transcribe(audio_path: str, duration: float, *, language: str = "") -> Optio
                 length = min(_WINDOW_SEC, duration - start)
                 piece = os.path.join(tmp, f"part_{index}.mp3")
                 run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", audio_path, "-c", "copy", piece])
-                data = _request(piece, language)
-                metering.record("stt", provider="openai_compatible", model=settings.clip_stt_model,
+                data = _local_request(piece, language, deadline) if local else _request(piece, language)
+                metering.record("stt", provider="local" if local else "openai_compatible", model=model,
                                 audio_seconds=round(length, 2))
                 words += _fitted(punctuated_words(data, start), piece, start, start + length)
                 if data.get("language"):
@@ -416,7 +453,7 @@ def transcribe(audio_path: str, duration: float, *, language: str = "") -> Optio
     except Interrupted:
         raise
     except Exception as exc:  # optional transcriber: a failure means the caller's fallback
-        log.warning("whisper: transcription failed: %s", scrub_secrets(str(exc))[:200])
+        log.warning("whisper%s: transcription failed: %s", " (local)" if local else "", scrub_secrets(str(exc))[:200])
         return None
     language = max(set(languages), key=languages.count) if languages else ""
-    return Transcript(words=words, language=language, duration=duration, engine="whisper")
+    return Transcript(words=words, language=language, duration=duration, engine="local_whisper" if local else "whisper")

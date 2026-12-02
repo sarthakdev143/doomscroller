@@ -6,7 +6,7 @@
 # app. Inputs carry no readable secret: `ticket` is sealed with this repo's RENDER_TICKET_KEY secret, so a public
 # repo's visible inputs and logs give nobody the job's token or the app's address. No input is ever expanded inside
 # a script (they travel as environment variables), nothing is uploaded as an artifact or kept in a cache (only the
-# pip cache of public packages), and the workspace is removed.
+# pip cache of public packages and the public local Whisper model), and the workspace is removed.
 name: render
 run-name: render ${{ inputs.corr }}
 
@@ -88,7 +88,16 @@ jobs:
             code/requirements-saas.txt
 
       - name: Python packages
-        run: python -m pip install --quiet -r code/requirements-saas.txt
+        # A pinned code_ref from before local Whisper has no requirements-local-stt.txt: it renders without it.
+        run: |
+          python -m pip install --quiet -r code/requirements-saas.txt
+          if [ -f code/requirements-local-stt.txt ]; then python -m pip install --quiet -r code/requirements-local-stt.txt; fi
+
+      # The local Whisper model (public weights, ~1.6 GB), so the last speech-to-text route does not download it per job.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: faster-whisper-large-v3-turbo-${{ hashFiles('code/requirements-local-stt.txt') }}
 
       - name: Render
         working-directory: code
@@ -96,6 +105,8 @@ jobs:
           RENDER_SHARED_CACHE: ${{ runner.temp }}/shared
           RENDER_TICKET_KEY: ${{ secrets.RENDER_TICKET_KEY }}
           RENDER_ENV: ${{ vars.RENDER_ENV }}
+          # faster-whisper's model for the last speech-to-text route (docs/saas/ai-providers.md, measured in local-stt.yml).
+          CLIP_LOCAL_STT_MODEL: large-v3-turbo
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
           CLIP_STT_API_KEY: ${{ secrets.CLIP_STT_API_KEY }}

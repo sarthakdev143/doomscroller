@@ -254,6 +254,8 @@ def capabilities() -> dict:
         "vision": bool(ai.can_see()),
         "deepgram": bool(str(settings.deepgram_api_key or "").strip()),
         "whisper": bool(whisper_stt.available()),
+        # faster-whisper on this machine, the route left when every hosted one is out of quota (render runners).
+        "local_whisper": bool(whisper_stt.local_available()),
         "sarvam": sarvam,
         # Hindi captioned word by word (Sarvam's per-word timestamps): code from before it would cut Hindi with phrase
         # timing and no word captions, so a runner that does not name this refuses a job from a machine that does.
@@ -494,6 +496,9 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
         warn(f"transcription failed, so no captions: {exc}")
     except MediaError as exc:
         warn(f"transcription failed, so no captions: {exc}")
+    if transcript is not None and transcript.engine == "local_whisper":
+        warn("every hosted speech-to-text service was out of quota or unavailable, so the speech was transcribed on "
+             "the render machine (local Whisper)")
     # Speech in a language app/clipper/languages.py captions; any other keeps no words and takes the visual path.
     language = transcript.speech_language if transcript is not None else ""
     speech = bool(language)
