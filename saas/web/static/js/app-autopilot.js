@@ -237,6 +237,15 @@ async function load() {
   reveal(posting, included);
   const channels = overview.channels || [];
   reveal($("[data-ap-add]"), included && channels.length < overview.plan.channels);
+  // Only the customer's own channel: one they connected in Settings (the server refuses any other).
+  const yt = overview.youtube;
+  const added = new Set(channels.map((c) => c.channel_id));
+  const own = (yt.channels || []).filter((c) => !added.has(c.channel_id));
+  const form = $("[data-ap-add-form]");
+  reveal(form, yt.connectable && own.length > 0);
+  reveal($("[data-ap-connect]"), yt.connectable && own.length === 0);
+  if (!yt.connectable || !own.length) $("[data-ap-add-note]").textContent = yt.message;
+  if (own.length && !form.elements.channel.value) form.elements.channel.value = own[0].channel_id;
   const list = $("[data-ap-channels]");
   list.textContent = "";
   channels.forEach((ch) => list.append(channelCard(ch)));

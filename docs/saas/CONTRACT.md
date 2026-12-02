@@ -1145,6 +1145,17 @@ only): `autopilot_channels`, `autopilot_videos` (unique per channel + video id),
   `seed_catalog` adds a feature key a live plan lacks (never changes one it has), so `saas_manage.py seed-catalog`
   gives a live database the new plan, its prices and Studio's keys. A plan that loses Autopilot (or channels) turns the
   extra channels off at the next round with a notice (`notice_code: "plan"`).
+- **Only the customer's own channel** (owner, 2026-12-02: automating other creators' videos gets the app banned).
+  Proof is a connected YouTube account (saas.publish): its `account_id` is the channel id YouTube's
+  `channels.list(mine=true)` answered at connect time. Adding a channel, and saving one that is on (turning it on,
+  resuming, any change while on), needs a YouTube connection (`active` or `needs_reconnect`) whose `account_id` equals
+  the Autopilot channel's id; otherwise 400 `channel_not_yours`, "Connect this channel's YouTube account first, so we
+  know it's yours." (the app, `/api/v1` and MCP share the check). While YouTube connecting is not live for the user
+  (`SAAS_PUBLISH_YOUTUBE` off, or not configured) the same code says Autopilot turns on once it is, before any lookup:
+  a pasted channel is never trusted. Turning a channel off never needs it. Each round re-checks: a connection revoked
+  (disconnected, forgotten) or `mismatch` (re-authorised as another channel) turns the channel off with the notice
+  `notice_code: "not_yours"`. `GET /api/autopilot` carries `youtube: {connectable, channels: [{channel_id, name}],
+  message}`; the page prefills the connected channel and links to Settings to connect one.
 - **Watching** (`saas/autopilot/feed.py`): the channel's public RSS feed (`/feeds/videos.xml?channel_id=`, no API
   quota), read every 15 minutes by `saas/autopilot/runner.py` (a thread `scripts/saas_serve.py` starts in the web
   process; one round a minute, one query when no channel is on). All of it goes to www.youtube.com at fixed paths. The
@@ -1182,7 +1193,7 @@ only): `autopilot_channels`, `autopilot_videos` (unique per channel + video id),
   channel_id, title, url, enabled, options, daily_posts, post_times, made_for_kids, brain: {state, cap, reason, evidence,
   checked_at}, memory: {works, fails, skipped_times, judged}, status (plain words), notice, notice_code, queue: {status:
   count}, next_post_at, checked_at, created_at}`. Errors: 403 `plan_required` / `plan_limit`, 400 `invalid_channel` /
-  `channel_not_found` / `channel_unreachable` / `invalid_settings` / `invalid_options` (the job options' own validation;
+  `channel_not_found` / `channel_unreachable` / `channel_not_yours` / `invalid_settings` / `invalid_options` (the job options' own validation;
   `output` must be shorts), 409 `channel_exists` / `already_started`, 503 `youtube_unreachable`.
 - **API v1** (`jobs:read` / `jobs:write`): `GET /api/v1/autopilot`, `POST /api/v1/autopilot/channels`, `PATCH
   /api/v1/autopilot/channels/{id}`, `GET /api/v1/autopilot/queue`. **MCP**: `get_autopilot`, `set_autopilot`,

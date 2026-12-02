@@ -23,6 +23,7 @@ from ..jobs import service as jobs
 from ..models.autopilot import AutopilotChannel, AutopilotItem, AutopilotVideo
 from ..models.core import User
 from ..models.jobs import Clip
+from ..models.publish import PublishConnection
 from . import feed
 
 DEFAULT_TIMES = tuple(schedule.RULES["youtube_shorts"]["weekday"])
@@ -103,10 +104,46 @@ def _times(raw: list[str]) -> list[str]:
     return times
 
 
+# ---- ownership: only the customer's own channel -----------------------------------------------------------------
+# A connected YouTube account (saas.publish) records its channel id as `account_id`, read from channels.list(mine=true)
+# when it connects: the only proof the channel is the customer's. A pasted channel is never trusted on its own.
+OWNED_STATUSES = ("active", "needs_reconnect")  # needs_reconnect: an expired token, still their channel
+NOT_YOURS = "Connect this channel's YouTube account first, so we know it's yours."
+NOT_LIVE = ("Autopilot turns on once connecting YouTube is live here: it only runs on a channel you've connected, so "
+            "we know it's yours.")
+
+
+def youtube_connectable(user: User) -> bool:
+    from ..publish import service as publish
+
+    return publish.visible_to(user, "youtube") and publish.configured("youtube")
+
+
+def owned_channels(db: Session, user: User) -> list[PublishConnection]:
+    if not youtube_connectable(user):
+        return []
+    return (db.query(PublishConnection)
+            .filter(PublishConnection.user_id == user.id, PublishConnection.platform == "youtube",
+                    PublishConnection.status.in_(OWNED_STATUSES)).order_by(PublishConnection.created_at).all())
+
+
+def owns(db: Session, user: User, channel_id: str) -> bool:
+    return any(c.account_id == channel_id for c in owned_channels(db, user))
+
+
+def _require_owner(db: Session, user: User, channel_id: str) -> None:
+    if not youtube_connectable(user):
+        raise ApiError(400, "channel_not_yours", NOT_LIVE)
+    if not owns(db, user, channel_id):
+        raise ApiError(400, "channel_not_yours", NOT_YOURS)
+
+
 def _check(db: Session, user: User, row: AutopilotChannel) -> None:
     lim = limits(db, user)
     if lim["channels"] <= 0:
         raise _plan_required(db)
+    if row.enabled:
+        _require_owner(db, user, row.channel_id)
     if row.enabled:
         others = (db.query(AutopilotChannel.id).filter(AutopilotChannel.user_id == user.id, AutopilotChannel.enabled,
                                                        AutopilotChannel.id != row.id).count())
@@ -137,7 +174,10 @@ def create_channel(db: Session, user: User, body: ChannelIn) -> AutopilotChannel
     if have >= lim["channels"]:
         raise ApiError(403, "plan_limit", f"Your plan runs Autopilot on {lim['channels']} channel"
                        f"{'s' if lim['channels'] != 1 else ''}. Remove one first, or move to a bigger plan.")
+    if not youtube_connectable(user):
+        raise ApiError(400, "channel_not_yours", NOT_LIVE)
     channel_id = feed.resolve(body.channel)
+    _require_owner(db, user, channel_id)
     try:
         info = feed.read(channel_id)
     except feed.FeedError:
@@ -271,6 +311,10 @@ def overview(db: Session, user: User) -> dict:
     lim = limits(db, user)
     return {"plan": {**lim, "included": lim["channels"] > 0}, "upsell": autopilot_plans(db) if not lim["channels"] else [],
             "timezone": schedule.valid_timezone(user.timezone) or "UTC", "posting": posting_state(db, user),
+            "youtube": {"connectable": youtube_connectable(user),
+                        "channels": [{"channel_id": c.account_id, "name": c.account_name}
+                                     for c in owned_channels(db, user)],
+                        "message": NOT_LIVE if not youtube_connectable(user) else NOT_YOURS},
             "default_times": list(DEFAULT_TIMES), "channels": [channel_view(db, r) for r in rows]}
 
 

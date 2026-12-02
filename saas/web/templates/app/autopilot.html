@@ -20,7 +20,11 @@
   <p class="notice notice--error" data-ap-error role="alert" hidden></p>
 
   <section class="row" aria-labelledby="ap-add-title" data-ap-add hidden data-track-section="app-autopilot-add">
-    <div class="row__head"><h2 class="title" id="ap-add-title">Add your channel</h2><p data-ap-add-note>Autopilot starts from your next upload; videos already on the channel are left alone.</p></div>
+    <div class="row__head">
+      <h2 class="title" id="ap-add-title">Add your channel</h2>
+      <p data-ap-add-note>Autopilot runs only on a YouTube channel you’ve connected, and starts from your next upload; videos already on the channel are left alone.</p>
+      <p data-ap-connect hidden><a class="btn btn--sm" href="/app/settings#connections" data-track="autopilot-connect">Connect YouTube</a></p>
+    </div>
     <div class="row__body">
       <form class="stack-form" data-ap-add-form novalidate>
         <div class="field">

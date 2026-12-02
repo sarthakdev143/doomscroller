@@ -112,19 +112,30 @@ def autopilot_jobs(db):
     return db.query(Job).filter(Job.via == "autopilot").all()
 
 
+def connect_youtube(client, channel_id: str = CHANNEL) -> dict:
+    """Connect a YouTube account (the publish mock provider) whose channel is `channel_id`: as at a real connect, the
+    connection's account_id is the channel id YouTube's channels.list(mine=true) answered."""
+    from saas.publish.providers.mock import MockProvider
+
+    MockProvider.accounts["youtube"] = channel_id
+    return connected(client, "youtube")
+
+
 @pytest.fixture()
-def ready(client, core, saas_db, yt, sources):
-    """A verified customer on the Autopilot plan, signed in, with their channel added and switched on. The feed held
-    two uploads before Autopilot looked: the baseline, never clipped."""
+def ready(client, core, saas_db, yt, sources, pub):
+    """A verified customer on the Autopilot plan, signed in, their own YouTube channel connected (YouTube connecting is
+    live), and that channel added and switched on. The feed held two uploads before Autopilot looked: the baseline,
+    never clipped."""
     u = make_user(saas_db, "ap@example.com", credits=200)
     give_plan(saas_db, u)
     yt.upload("old00000001", ago=timedelta(days=3))
     yt.upload("old00000002", ago=timedelta(days=2))
     h = login(client, "ap@example.com")
+    conn = connect_youtube(client)
     r = client.post("/api/autopilot/channels", json={"channel": "https://www.youtube.com/@mychannel", "enabled": True,
                                                      "options": {"clips": 2}}, headers=h)
     assert r.status_code == 201, r.text
-    return {"user": u, "h": h, "channel": r.json()}
+    return {"user": u, "h": h, "channel": r.json(), "conn": conn}
 
 
 def _later(minutes: int) -> datetime:
@@ -156,9 +167,10 @@ def test_feed_parses_and_channels_resolve(yt):
 
 # ---- the plan ---------------------------------------------------------------------------------------------------
 
-def test_plan_limits_are_enforced_on_the_server(client, core, saas_db, yt):
+def test_plan_limits_are_enforced_on_the_server(client, core, saas_db, yt, pub):
     u = make_user(saas_db, "pro@example.com", plan="pro", credits=10)
     h = login(client, "pro@example.com")
+    connect_youtube(client)
     r = client.post("/api/autopilot/channels", json={"channel": CHANNEL}, headers=h)
     assert r.status_code == 403 and r.json()["error"] == "plan_required"
     assert client.get("/api/autopilot").json()["plan"] == {"channels": 0, "daily_posts": 0, "included": False}
@@ -197,6 +209,76 @@ def test_another_customer_sees_nothing(client, core, saas_db, ready):
     assert client.patch(f"/api/autopilot/channels/{cid}", json={"enabled": False}, headers=h2).status_code == 404
     assert client.get(f"/api/autopilot/queue?channel_id={cid}").status_code == 404
     assert client.get("/api/autopilot").json()["channels"] == []
+
+
+# ---- only the customer's own channel ----------------------------------------------------------------------------
+
+def _ap_customer(client, saas_db, email="own@example.com"):
+    u = make_user(saas_db, email, credits=50)
+    give_plan(saas_db, u)
+    return u, login(client, email)
+
+
+def test_own_channel_matches_the_connected_youtube_account(client, core, saas_db, yt, pub):
+    _u, h = _ap_customer(client, saas_db)
+    connect_youtube(client, CHANNEL)
+    body = client.get("/api/autopilot").json()
+    assert body["youtube"]["connectable"] is True and body["youtube"]["channels"][0]["channel_id"] == CHANNEL
+    r = client.post("/api/autopilot/channels", json={"channel": "@mychannel", "enabled": True}, headers=h)
+    assert r.status_code == 201 and r.json()["channel_id"] == CHANNEL and r.json()["enabled"] is True
+
+
+def test_another_channel_is_refused_everywhere(client, core, saas_db, yt, pub):
+    u, h = _ap_customer(client, saas_db)
+    connect_youtube(client, "UCzzzzzzzzzzzzzzzzzzzzzz")  # their own channel is a different one
+    r = client.post("/api/autopilot/channels", json={"channel": CHANNEL}, headers=h)
+    assert r.status_code == 400 and r.json() == {
+        "error": "channel_not_yours", "message": "Connect this channel's YouTube account first, so we know it's yours."}
+    key = make_key(saas_db, saas_db.merge(u))
+    client.cookies.clear()
+    r = client.post("/api/v1/autopilot/channels", json={"channel": CHANNEL}, headers={"Authorization": f"Bearer {key}"})
+    assert r.status_code == 400 and r.json()["error"] == "channel_not_yours"
+    assert tool(client, key, "set_autopilot", channel=CHANNEL)["_error"]["error"] == "channel_not_yours"
+    assert client.get("/api/v1/autopilot", headers={"Authorization": f"Bearer {key}"}).json()["channels"] == []
+
+
+def test_no_connection_means_no_autopilot(client, core, saas_db, yt, pub):
+    _u, h = _ap_customer(client, saas_db)
+    r = client.post("/api/autopilot/channels", json={"channel": CHANNEL}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "channel_not_yours" and "Connect this channel" in r.json()["message"]
+
+
+def test_while_youtube_connecting_is_off_autopilot_cant_be_turned_on(client, core, saas_db, yt, pub, monkeypatch):
+    _u, h = _ap_customer(client, saas_db)
+    connect_youtube(client, CHANNEL)
+    monkeypatch.setattr(pub, "youtube", "off")  # not approved yet: a pasted channel is never trusted instead
+    calls = len(yt.calls)
+    r = client.post("/api/autopilot/channels", json={"channel": CHANNEL}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "channel_not_yours"
+    assert "once connecting YouTube is live" in r.json()["message"] and len(yt.calls) == calls  # refused before a lookup
+    body = client.get("/api/autopilot").json()
+    assert body["youtube"] == {"connectable": False, "channels": [], "message": r.json()["message"]}
+
+
+@pytest.mark.parametrize("how", ["revoked", "mismatch"])
+def test_a_revoked_or_changed_connection_pauses_autopilot(client, core, saas_db, ready, yt, how):
+    cid, h = ready["channel"]["id"], ready["h"]
+    if how == "revoked":
+        assert client.delete(f"/api/publish/connections/{ready['conn']['id']}", headers=h).status_code == 200
+    else:
+        _expire_connection(saas_db, ready["conn"]["id"], "mismatch")  # re-authorised as another channel
+    yt.upload("new00000001")
+    tick(saas_db)
+    row = channel_row(saas_db)
+    assert row.enabled is False and row.notice_code == "not_yours" and "Autopilot paused" in row.notice
+    assert autopilot_jobs(saas_db) == []
+    r = client.patch(f"/api/autopilot/channels/{cid}", json={"enabled": True}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "channel_not_yours"
+    # Turning it off, or changing a setting while off, never needs the connection.
+    assert client.patch(f"/api/autopilot/channels/{cid}", json={"daily_posts": 1}, headers=h).status_code == 200
+    connect_youtube(client, CHANNEL)  # the right account again
+    r = client.patch(f"/api/autopilot/channels/{cid}", json={"enabled": True}, headers=h)
+    assert r.status_code == 200 and r.json()["enabled"] is True and r.json()["notice"] is None
 
 
 # ---- the watcher ------------------------------------------------------------------------------------------------
@@ -285,9 +367,20 @@ def _made_shorts(saas_db, yt, start=16):
     return items(saas_db)
 
 
-def test_posting_off_makes_and_queues_the_shorts_and_never_fakes_a_post(client, core, saas_db, ready, yt):
+def _expire_connection(db, conn_id: str, status: str = "needs_reconnect") -> None:
+    from saas.models.publish import PublishConnection
+
+    db.expire_all()
+    db.get(PublishConnection, conn_id).status = status
+    db.commit()
+
+
+def test_when_it_cant_post_it_queues_and_never_fakes_a_post(client, core, saas_db, ready, yt):
+    """The channel is still the customer's but its token expired (needs_reconnect), so nothing can be posted: the
+    Shorts are made, queued, and held for the customer when their time comes."""
     from saas.models.publish import PublishPost
 
+    _expire_connection(saas_db, ready["conn"]["id"])
     made = _made_shorts(saas_db, yt)
     assert len(made) == 2 and all(i.status == "queued" for i in made)
     # Planned in the posting times, in order, the brain's gentle start for a new channel (2 a day of the plan's 3).
@@ -295,18 +388,19 @@ def test_posting_off_makes_and_queues_the_shorts_and_never_fakes_a_post(client, 
     assert all(s is not None for s in slots) and slots == sorted(slots)
     assert {s.astimezone(timezone.utc).strftime("%H:%M") for s in slots} <= {"12:00", "15:00", "19:00"}
     body = client.get("/api/autopilot").json()
-    assert body["posting"]["on"] is False and "when YouTube approves us" in body["posting"]["message"]
+    assert body["posting"]["on"] is False and body["posting"]["code"] == "no_account"
+    assert body["channels"][0]["enabled"] is True  # still theirs: an expired token doesn't pause Autopilot
     assert body["channels"][0]["brain"]["state"] == "new" and body["channels"][0]["brain"]["cap"] == 2
     assert "Getting to know your channel" in body["channels"][0]["status"]
 
     queue = client.get("/api/autopilot/queue").json()["items"]
     assert [q["status"] for q in queue] == ["queued", "queued"] and queue[0]["can_post_now"] is False
     r = client.post(f"/api/autopilot/queue/{queue[0]['id']}/post-now", headers=ready["h"])
-    assert r.status_code == 409 and r.json()["error"] == "posting_off"
+    assert r.status_code == 409 and r.json()["error"] == "no_account"
 
     tick(saas_db, slots[0] + timedelta(minutes=1))
     first = items(saas_db)[0]
-    assert first.status == "held" and "when YouTube approves us" in first.message
+    assert first.status == "held" and "Connect an account" in first.message
     assert saas_db.query(PublishPost).count() == 0  # nothing pretends to have gone out
     # A held Short frees the queue: the next upload gets its job.
     yt.upload("new00000002")
@@ -314,10 +408,10 @@ def test_posting_off_makes_and_queues_the_shorts_and_never_fakes_a_post(client, 
     assert len(autopilot_jobs(saas_db)) == 2
 
 
-def test_posting_on_hands_the_short_to_the_publish_runner(client, core, saas_db, ready, yt, pub):
+def test_posting_on_hands_the_short_to_the_publish_runner(client, core, saas_db, ready, yt):
     from saas.models.publish import PublishPost
 
-    conn = connected(client, "youtube")
+    conn = ready["conn"]
     made = _made_shorts(saas_db, yt)
     state = client.get("/api/autopilot").json()["posting"]
     assert state["on"] is True and state["accounts"][0]["id"] == conn["id"]
@@ -485,7 +579,7 @@ def test_mcp_tools_get_set_and_list(client, core, saas_db, ready, yt):
     client.cookies.clear()
     got = tool(client, key, "get_autopilot")
     cid = got["channels"][0]["id"]
-    assert got["posting"]["on"] is False
+    assert got["posting"]["on"] is True and got["youtube"]["channels"][0]["channel_id"] == CHANNEL
     changed = tool(client, key, "set_autopilot", channel_id=cid, daily_posts=1, post_times=["18:00"])
     assert changed["daily_posts"] == 1 and changed["post_times"] == ["18:00"]
     bad = tool(client, key, "set_autopilot", channel_id=cid, post_times=["7pm"])

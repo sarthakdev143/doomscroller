@@ -102,6 +102,12 @@ def _allowed(db: Session, ch: AutopilotChannel, user: Optional[User]) -> bool:
         _notice(ch, "plan", "Your plan no longer includes Autopilot on this channel, so it is off. Choose a plan with "
                             "Autopilot on the Billing page to turn it back on.")
         return False
+    if not service.owns(db, user, ch.channel_id):
+        ch.enabled = False
+        _notice(ch, "not_yours", "Autopilot paused: this channel's YouTube connection was removed or now belongs to "
+                                 "another channel. Connect this channel's YouTube account again, then turn Autopilot "
+                                 "back on.")
+        return False
     if ch.daily_posts > lim["daily_posts"]:
         ch.daily_posts = lim["daily_posts"]
     return True

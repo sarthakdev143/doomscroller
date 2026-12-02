@@ -355,7 +355,8 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("jobs:read",), fn)
 
     @server.tool(description=(
-        "Add a YouTube channel to Autopilot (channel: its link, @handle or UC id) or change one (channel_id: apc_...). "
+        "Add a YouTube channel to Autopilot (channel: its link, @handle or UC id; only the user's own channel, connected "
+        "in the app's Settings, else error channel_not_yours) or change one (channel_id: apc_...). "
         "When on, every new upload becomes a normal Shorts job with these options (billed as any job) and its Shorts "
         "are posted at post_times in the account's time zone, at most daily_posts a day (the plan's limit) and fewer "
         "when the channel brain slows down. resume=true restarts posting after the brain paused it on flat views. "
