@@ -928,6 +928,28 @@ def _snap_to_cuts(start: float, end: float, signals: Signals, *,
     return start, end
 
 
+def _fit_to_sentences(moment: Moment, sentences: Sequence[Sentence], lo_sec: float, hi_sec: float,
+                      duration: float) -> Moment:
+    """An activity window moved off mid-sentence edges: each edge goes to the nearest sentence boundary that keeps the
+    clip within ``lo_sec``..``hi_sec``, or stays put. Talky gameplay came out as fixed 30s cuts mid-word (2026-12-02)."""
+    start, end = moment.start, moment.end
+    for i, s in enumerate(sentences):
+        if s.start < start < s.end:
+            options = [s.start] + ([sentences[i + 1].start] if i + 1 < len(sentences) else [])
+            fits = [o for o in options if lo_sec <= end - o <= hi_sec]
+            if fits:
+                start = min(fits, key=lambda o: abs(o - start))
+            break
+    for i, s in enumerate(sentences):
+        if s.start < end < s.end:
+            options = [min(s.end, duration)] + ([sentences[i - 1].end] if i > 0 else [])
+            fits = [o for o in options if o > start and lo_sec <= o - start <= hi_sec]
+            if fits:
+                end = min(fits, key=lambda o: abs(o - end))
+            break
+    return replace(moment, start=start, end=end) if (start, end) != (moment.start, moment.end) else moment
+
+
 def rank_windows(signals: Signals, count: int, used: Sequence[Moment] = (), *,
                  min_sec: Optional[int] = None, max_sec: Optional[int] = None) -> list[Moment]:
     """Best non-overlapping windows by measured activity, leaving out where end credits would be.
@@ -1003,8 +1025,9 @@ Reply with JSON only:
 def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, title: str = "",
                 used: Sequence[Moment] = (), min_sec: Optional[int] = None,
                 max_sec: Optional[int] = None, min_score: float = 0.0, prompt: str = "",
-                outcome: Optional[search.Outcome] = None) -> list[Moment]:
+                outcome: Optional[search.Outcome] = None, words: Sequence[Word] = ()) -> list[Moment]:
     """The most watchable windows by measured activity, re-ranked and titled by a vision model when there is one.
+    With ``words`` (speech too short or too weak for a speech clip), no window starts or ends mid-sentence.
 
     With ``prompt`` it is a search: the model is told what to look for and rates each candidate's relevance, those
     under :data:`search.MIN_RELEVANCE` are dropped, and twice as many windows are offered, since what was asked for
@@ -1018,8 +1041,14 @@ def pick_visual(path: str, info: MediaInfo, signals: Signals, *, count: int, tit
         return []
     # A search offers twice the windows (what was asked for need not be the busiest footage), within one call's cap.
     wanted = min((count + len(used)) * (4 if prompt else 2), _VISUAL_CANDIDATES)
-    candidates = [c for c in rank_windows(signals, wanted, used, min_sec=min_sec, max_sec=max_sec)
-                  if not any(clashes(c, other) for other in used)]  # snapping to a cut can move an edge into used footage
+    candidates = rank_windows(signals, wanted, used, min_sec=min_sec, max_sec=max_sec)
+    if words:
+        sentences = build_sentences(words)
+        lo_sec = settings.clip_min_sec if min_sec is None else min_sec
+        hi_sec = settings.clip_max_sec if max_sec is None else max_sec
+        candidates = [_fit_to_sentences(c, sentences, lo_sec, hi_sec, signals.duration) for c in candidates]
+    # Snapping to a cut or a sentence can move an edge into used footage.
+    candidates = [c for c in candidates if not any(clashes(c, other) for other in used)]
     if not candidates:
         return []
     sees = ai.can_see()

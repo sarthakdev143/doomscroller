@@ -405,7 +405,7 @@ def clip_source(source: str | SourceVideo, *, count: Optional[int] = None,
         if not speech:
             moments = pick_visual(
                 src.path, info, signals, count=left, title=src.title, used=used,
-                min_score=min_clip_score, max_sec=min(settings.clip_max_sec, 30),
+                min_score=min_clip_score, max_sec=min(settings.clip_max_sec, 30), words=words,
             )
         kind = "speech" if speech else "visual"
         if not moments and used:

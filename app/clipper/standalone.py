@@ -495,7 +495,7 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
     if not moments and (not prompt or ai.can_see()):
         moments = pick_visual(src.path, info, signals, count=visual_count, title=src.title, min_score=min_score,
                               max_sec=min(max_clip_seconds, settings.clip_visual_sec),
-                              prompt=prompt, outcome=searched)
+                              prompt=prompt, outcome=searched, words=words)
     if not moments and prompt:
         raise no_match(prompt, searched.searched)
     if not moments:
