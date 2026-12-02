@@ -152,12 +152,14 @@ def price_rows(catalog: dict | None = None) -> dict:
         packs.append({"name": k["name"], "price": _rupees(minor), "minutes": f"{k['credits']:,}",
                       "per_minute": per_minute(minor, k["credits"]), "value": minor / k["credits"]})
     plans = []
-    for p in sorted((p for p in cat["plans"] if p.get("public") and p.get("published")), key=lambda p: p["sort"]):
+    for p in sorted((p for p in cat["plans"] if p.get("public") and p.get("published") and policy.on_sale(p["slug"])),
+                    key=lambda p: p["sort"]):
         minor = prices[("plan", p["slug"], "month")]
         plans.append({"name": p["name"], "price": _rupees(minor), "minutes": f"{p['monthly_credits']:,}",
                       "per_minute": per_minute(minor, p["monthly_credits"]), "value": minor / p["monthly_credits"],
                       "max_source_minutes": int(p["features"]["max_source_minutes"]),
-                      "autopilot": int(p["features"].get("autopilot_channels") or 0)})
+                      "autopilot": int(p["features"].get("autopilot_channels") or 0),
+                      "autopilot_daily": int(p["features"].get("autopilot_daily_posts") or 0)})
     rows = packs + plans
     lo, hi = min(rows, key=lambda r: r["value"]), max(rows, key=lambda r: r["value"])
     free = next(p for p in cat["plans"] if p["slug"] == "free")["features"]
@@ -1016,7 +1018,8 @@ def api_plans() -> list[str]:
     """The public plans whose features include the API (and MCP)."""
     cat = _catalog()
     return [p["name"] for p in sorted(cat["plans"], key=lambda p: p["sort"])
-            if p.get("public") and p.get("published") and p["features"].get("api") and p["features"].get("mcp")]
+            if p.get("public") and p.get("published") and policy.on_sale(p["slug"])
+            and p["features"].get("api") and p["features"].get("mcp")]
 
 
 def docs_context() -> dict:

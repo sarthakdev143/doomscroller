@@ -1,6 +1,6 @@
 {#- Direction E's sections as parts fed by data, shared by the home page (redesign/e.html) and the Hindi page
-    (pages/hi.html), so a page in this look is a list of facts, steps and questions, not hand-laid markup; the coming
-    storytelling home page extends the same parts. Styled by static/css/redesign-e.css; each section rises in through
+    (pages/hi.html), so a page in this look is a list of facts, steps, chapters and questions, not hand-laid markup.
+    Styled by static/css/redesign-e.css; each section rises in through
     the shared motion system (data-reveal, static/css/site.css). -#}
 
 {#- The facts at a glance: [(value, what)], from the page's data (catalog, config, the job options). -#}
@@ -14,6 +14,14 @@
     </ul>
   </div>
 </section>
+{%- endmacro %}
+
+{#- A chapter's head on the storytelling home page (docs/saas/home-story.md): its number and name, "Coming" while its
+    feature is not open to customers, the heading, then the problem it answers in one muted line. -#}
+{% macro chapter(n, name, title, title_id, problem, state="live") -%}
+<p class="e-label">Chapter {{ "%02d"|format(n) }} &middot; {{ name }}{% if state == "coming" %} <span class="e-tag">Coming</span>{% endif %}</p>
+<h2 class="e-h2" id="{{ title_id }}">{{ title }}</h2>
+<p class="e-problem"><span>The problem</span> {{ problem }}</p>
 {%- endmacro %}
 
 {#- The steps: [(head, text)]. -#}

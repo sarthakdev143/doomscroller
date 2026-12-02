@@ -20,6 +20,9 @@ $env:SAAS_LEGAL_EFFECTIVE_DATE = "2 December 2026"  # posting to your accounts s
 $env:SAAS_LANDING = "e"
 # Prices are published in rupees (India first); /pricing and the home page read the same catalog.
 $env:SAAS_DEFAULT_CURRENCY = "INR"
+# The Autopilot plan (Rs 999) is listed on the home page and /pricing only once it can be bought: set "true" after its
+# payment link is mapped (saas/web/policy.on_sale).
+$env:SAAS_AUTOPILOT_ON_SALE = "false"
 # Files go up in parts (saas/jobs/chunked.py), so Cloudflare's 100 MB request limit caps no file: the page quotes each
 # plan's own cap under SAAS_MAX_UPLOAD_GB, the app's default 5 GB (docs/saas/go-live.md step 3).
 $env:SAAS_MAX_UPLOAD_GB = "5"

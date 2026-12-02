@@ -5,8 +5,8 @@ What must hold:
 - it is a noindex preview that never reaches the sitemap or a default export; as the home page it is indexable, ships
   D's Shorts and stills and its own app screenshots, never D's film;
 - the brand comes from config: no literal in the page, its styles or its script;
-- a classic page in a fixed order (hero, the facts at a glance, how it works, features, the app, the comparison, the
-  prices, the questions, the way in), one <h1>, a header with its four links and the way in;
+- a story in a fixed order (docs/saas/home-story.md: hero, the facts at a glance, how it works, the chapter index, one
+  section per chapter, the prices, the questions, the way in), one <h1>, a header with its four links and the way in;
 - the way in: every "Continue with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
   the app-origin setting by the export; "or join with email" goes to the waitlist form at #join;
 - every fact is the product's: the price, the free tier, formats, languages, sources, caption styles, re-renders, the
@@ -41,7 +41,8 @@ SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
 MEMO = ROOT / "docs" / "saas" / "competitive-analysis-2026-11.md"
 APP = "https://app.zebracut.test"
 GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
-TRACKS = ["hero", "proof", "how", "features", "app", "compare", "pricing", "faq", "join"]
+TRACKS = ["hero", "proof", "how", "story", "moments", "finish", "languages", "highlights", "app", "autopilot", "api",
+          "compare", "pricing", "faq", "join"]
 THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
 NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 MONEY = re.compile(rf"([$₹])\s?({NUMBER})")
@@ -196,13 +197,13 @@ def test_a_classic_page_in_order(html):
     assert re.findall(r'<section\b[^>]*data-track-section="([\w-]+)"', main) == TRACKS
     assert html.count("<h1") == 1
     assert _text(re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S).group(1)) == \
-        "Turn long videos into Shorts that are ready to post."
+        "The last clipping tool you’ll need."
     for track in TRACKS[2:]:
         assert len(re.findall(r"<h2\b", _section(html, track))) == 1, track
     head = re.search(r'<header class="e-head">(.*?)</header>', html, re.S).group(1)
     nav = re.findall(r'<a href="([^"]+)" data-track="e-nav-\w+">([^<]+)</a>', head)
     assert nav == [("#how", "How it works"), ("#features", "Features"), ("/pricing/", "Pricing"), ("#faq", "FAQ")]
-    for anchor in ("how", "features", "faq", "join"):
+    for anchor in ("how", "features", "finish", "faq", "join"):
         assert f'id="{anchor}"' in main, anchor
 
 
@@ -287,13 +288,14 @@ def test_the_features_are_what_the_product_does(html):
     from saas.jobs.service import CAPTION_STYLES
     from saas.web import content
 
-    text = _text(_section(html, "features"))
+    text = _text(_section(html, "finish"))
     labels = [content.CAPTION_STYLE_LABELS[n] for n in CAPTION_STYLES]
     assert f"Pick the look per job: {', '.join(labels[:-1])} and {labels[-1]}." in text
-    stills = re.findall(r'/static/media/caption-styles/(\w+)-en-still\.webp', _section(html, "features"))
+    stills = re.findall(r'/static/media/caption-styles/(\w+)-en-still\.webp', _section(html, "finish"))
     assert stills == list(CAPTION_STYLES)
-    assert f"For Hindi videos, Zebracut {content.hindi_copy()['line']}." in text, "content.hindi_copy decides"
-    frames = re.findall(r'<li class="e-frame e-frame--\w+"><span>([^<]+)</span></li>', _section(html, "features"))
+    assert f"For Hindi videos, Zebracut {content.hindi_copy()['line']}." in _text(_section(html, "languages")), \
+        "content.hindi_copy decides"
+    frames = re.findall(r'<li class="e-frame e-frame--\w+"><span>([^<]+)</span></li>', _section(html, "finish"))
     assert frames == ["9:16", "1:1", "4:5", "16:9"]
     options = dict(content.API_OPTIONS)
     assert "where the speaker names something it can show" in options["broll"] and \
@@ -304,7 +306,7 @@ def test_the_features_are_what_the_product_does(html):
         assert re.search(rf'role="tab"[^>]*>{tab}</button>', editor), tab
     # the package is the hero Short's own, as the pipeline wrote it and package.py hands it over
     short = _shorts()[0]
-    pack = re.search(r'<dl class="e-pack">(.*?)</dl>', html, re.S).group(1)
+    pack = re.search(r'Ready to post</h3>.*?<dl class="e-pack">(.*?)</dl>', html, re.S).group(1)
     assert _text(pack) == f"Title {short['title']} Description {short['description']} Hashtags {' '.join(short['hashtags'])}"
     from types import SimpleNamespace
 

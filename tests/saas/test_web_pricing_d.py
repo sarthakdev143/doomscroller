@@ -177,9 +177,11 @@ def test_the_rules_are_billings(monkeypatch):
 
 
 def test_the_plan_table_is_the_catalogs_features(monkeypatch):
+    from saas.config import settings
     from saas.web import routes
 
     _inr(monkeypatch)
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
     pricing = routes.normalise_catalog(_seed())
     upload = routes.upload_limits(None)
     table = routes.plan_table(pricing, upload)
@@ -198,6 +200,24 @@ def test_the_plan_table_is_the_catalogs_features(monkeypatch):
     assert rows["Per minute"] == [False] + [p["per_minute"] for p in pricing["plans"]]
     text = _text(_render_pricing(monkeypatch))
     assert "Uploads up to 500 MB 2 GB 2 GB 2 GB 2 GB" in text
+
+
+def test_the_autopilot_plan_is_listed_only_while_on_sale(monkeypatch):
+    """SAAS_AUTOPILOT_ON_SALE (default off, saas/web/policy.on_sale): until the owner maps its payment link, /pricing
+    lists every plan but Autopilot; Studio still says it includes Autopilot."""
+    from saas.config import settings
+    from saas.web import routes
+
+    _inr(monkeypatch)
+    assert settings.autopilot_on_sale is False, "off by default"
+    pricing = routes.normalise_catalog(_seed())
+    assert [p["slug"] for p in pricing["plans"]] == ["creator", "pro", "studio"]
+    table = routes.plan_table(pricing, routes.upload_limits(None))
+    assert dict(table["rows"])["Autopilot"] == [False, False, False, "3 channels, 3 Shorts a day each"]
+    assert "₹999" not in _text(_render_pricing(monkeypatch)), "the Autopilot plan's price"
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
+    assert [p["slug"] for p in routes.normalise_catalog(_seed())["plans"]] == ["creator", "pro", "autopilot", "studio"]
+    assert "₹999" in _text(_render_pricing(monkeypatch))
 
 
 def test_the_estimator_is_billings_rule(monkeypatch):
