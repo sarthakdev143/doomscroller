@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models.billing import Pack, Plan, Price, RegionTier
+from ..web.policy import on_sale  # the marketing pages and the app list the same plans
 from .money import SYMBOLS, ZERO_DECIMAL, format_per_minute
 
 log = logging.getLogger("saas.billing.catalog")
@@ -198,7 +199,7 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
     currency, tier = pricing_region(db, country)
     plans = []
     for p in db.query(Plan).filter(Plan.active.is_(True), Plan.published.is_(True)).order_by(Plan.sort, Plan.slug):
-        if not p.public:
+        if not p.public or not on_sale(p.slug):
             continue
         month = price_for(db, "plan", p.slug, "month", country)
         year = price_for(db, "plan", p.slug, "year", country)

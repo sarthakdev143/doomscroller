@@ -17,7 +17,7 @@
 {#- Hindi clips run 15-30 s while they are cut without word timings (standalone.py's clean-vlog picks); with word
     timings they take the same lengths as English ones. #}
 {% set hi_len = (o.clip_lo ~ " से " ~ o.clip_hi ~ " सेकंड का") if o.hindi.word else
-   ("15 से 30 सेकंड का; जहाँ हर शब्द का समय मिले, वहाँ " ~ o.clip_hi ~ " सेकंड तक") %}
+   "15 से 30 सेकंड का" %}
 {% set faq_pairs = [
   ("क्या AI हिंदी वीडियो से Shorts बना सकता है?",
    "हाँ। " ~ brand_name ~ " हिंदी बोली सुनकर ही पोस्ट करने लायक पल चुनता है और हर Short पूरे वाक्य पर काटता है। " ~ o.hindi.hi_line),

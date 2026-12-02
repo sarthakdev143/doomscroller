@@ -24,6 +24,7 @@ from ..common import client_country, utcnow
 from ..config import settings
 from ..models.billing import Payment, PromoCode, PromoRedemption, Referral, Subscription
 from ..models.core import User
+from ..web.policy import on_sale
 from . import catalog, ledger, providers
 
 log = logging.getLogger("saas.billing")
@@ -89,7 +90,7 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
         if interval not in ("month", "year"):
             raise ApiError(400, "invalid_interval", "Choose monthly or yearly billing.")
         plan = catalog.get_plan(db, slug)
-        if plan is None or not plan.active or not plan.public or not plan.published:
+        if plan is None or not plan.active or not plan.public or not plan.published or not on_sale(plan.slug):
             raise ApiError(404, "not_found", "That plan doesn't exist.")
         active = (db.query(Subscription)
                   .filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due"))).first())

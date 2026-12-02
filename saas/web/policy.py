@@ -17,8 +17,9 @@ AUTOPILOT_PLAN = "autopilot"
 
 
 def on_sale(slug: object) -> bool:
-    """Whether the marketing pages (home, /pricing, the content pages) list a plan: every plan, except the Autopilot
-    plan until SAAS_AUTOPILOT_ON_SALE says its payment link is mapped."""
+    """Whether a plan is on sale: listed on the marketing pages (home, /pricing, the content pages) and in the app's
+    billing catalog, and open to checkout. Every plan, except the Autopilot plan until SAAS_AUTOPILOT_ON_SALE says
+    its payment link is mapped."""
     from ..config import settings
 
     return slug != AUTOPILOT_PLAN or settings.autopilot_on_sale

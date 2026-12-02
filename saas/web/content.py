@@ -76,8 +76,8 @@ KINDS = {"own": "their own page", "2nd": "a third-party page", "snip": "a search
 # Hindi clips get word-by-word captions only when Sarvam returns per-word timings for the speech (team/captions:
 # standalone.py `timed = languages.word_timed(transcript)`), and nobody has yet checked that against a live
 # Sarvam reply. The owner flips this to True once the stt-eval workflow (language hi) confirms Sarvam's per-word timings on
-# real Hindi speech; until then the pages state only what is guaranteed: the hook and summary lines on every Hindi
-# clip, and word captions where the speech engine times each word. This is the one place the claim is decided.
+# real Hindi speech; until then the pages state only what is guaranteed: line captions (the hook and summary lines)
+# on every Hindi clip, never word by word. This is the one place the claim is decided.
 HINDI_WORD_CAPTIONS_VERIFIED = False
 
 
@@ -86,34 +86,41 @@ def hindi_word_captions() -> bool:
     return bool(HINDI_WORD_CAPTIONS_VERIFIED)
 
 
+_HI_NAMES = {"English": "अंग्रेज़ी", "Hindi": "हिंदी"}  # the registry's names as the Hindi page writes them
+
+
 def hindi_copy() -> dict:
-    """The Hindi lines every page uses, in English and in Hindi. Verified: word by word, at the English lengths.
-    Not yet: only what every Hindi clip is sure to get, with word captions where the speech engine times each word
-    (untimed Hindi clips are picked at 15-30 s, standalone.py's clean-vlog path; timed ones at the usual lengths)."""
+    """The caption and Hindi lines every page uses, in English and in Hindi, from the language registry
+    (redesign.language_facts: how many languages, which are word by word) and HINDI_WORD_CAPTIONS_VERIFIED.
+    Verified: Hindi word by word in Devanagari. Not yet: Hindi gets line captions, its hook and summary lines on
+    screen in Hindi, and no page says word by word for it."""
+    from .redesign import language_facts
+
+    lang = language_facts()
+    word, others, extra = lang["word"], lang["count"] - lang["word_count"], lang["translated"]
+    more = f"; translated captions in up to {extra} more per Short" if extra else ""
+    hi_more = f"; हर Short के अनुवादित कैप्शन {extra} और भाषाओं तक" if extra else ""
+    shared = {
+        "captions": f"{lang['count']} languages; word by word in {_and(word)}, line captions in the other {others}{more}",
+        "captions_tail": f"{lang['count']} languages: {_and(word)} word by word, the other {others} with line captions",
+        "hi_captions": (f"{lang['count']} भाषाएँ; {' और '.join(_HI_NAMES.get(n, n) for n in word)} में शब्द-दर-शब्द, "
+                        f"बाकी {others} में लाइन कैप्शन{hi_more}"),
+    }
     if hindi_word_captions():
         return {
             "word": True,
             "row": "Clipped from the Hindi speech and captioned word by word in Devanagari",
             "line": "picks the moments from the Hindi speech itself and captions every word in Devanagari",
-            "captions": "English and Hindi, word by word",
-            "captions_tail": "English and Hindi word by word",
             "hi_line": "हिंदी क्लिप में हर शब्द का कैप्शन देवनागरी में आता है।",
-            "hi_captions": "अंग्रेज़ी और हिंदी, शब्द-दर-शब्द",
+            **shared,
         }
     return {
         "word": False,
-        "row": ("Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions "
-                "where the speech engine times each word"),
-        "line": ("picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in "
-                 "Hindi, with word-by-word captions where the speech engine times each word"),
-        "captions": ("English, word by word; Hindi clips get their hook and summary lines, and word captions where "
-                     "the speech engine times each word"),
-        "captions_tail": ("English word by word, and gives Hindi clips their hook and summary lines, with word "
-                          "captions where the speech engine times each word"),
-        "hi_line": ("हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, "
-                    "वहाँ शब्द-दर-शब्द कैप्शन भी।"),
-        "hi_captions": ("अंग्रेज़ी में शब्द-दर-शब्द; हिंदी क्लिप में हुक और सारांश की लाइनें, और जहाँ हर शब्द का समय "
-                        "मिले वहाँ शब्द-दर-शब्द कैप्शन"),
+        "row": "Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi",
+        "line": ("picks the moments from the Hindi speech itself and gives them line captions: the hook and summary "
+                 "lines on screen in Hindi"),
+        "hi_line": "हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में।",
+        **shared,
     }
 
 

@@ -443,9 +443,8 @@ def test_nine_questions_say_only_what_is_true(html):
     assert a["languages"].startswith(content.hindi_copy()["captions"] + "."), "content.hindi_copy decides"
     standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
     assert "language = transcript.speech_language if transcript is not None else" in standalone, "other speech: no words"
-    from saas.web import redesign
-
-    assert f"{redesign.language_facts()['line_text']} clips get their hook and summary lines" in a["languages"]
+    assert a["languages"].endswith("Line captions are the hook and summary lines on screen, in the video’s own "
+                                   "language; a video in any other language is clipped without captions.")
     assert f"the first {settings.rerender_free_per_clip} re-renders of each clip are free" in a["editing"]
     pricing = (WEB / "templates" / "pricing.html").read_text(encoding="utf-8")
     assert "{{ policy.FAILED_JOB }}</strong> Minutes are set aside while a job runs and taken only if it makes Shorts." \

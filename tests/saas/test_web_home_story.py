@@ -195,6 +195,38 @@ def test_the_lowest_price_is_said_only_while_it_is_true(off):
     assert "the lowest" not in head and "Zebracut beside Opus Clip." in head
 
 
+@pytest.mark.parametrize("verified", [False, True])
+def test_caption_and_hindi_rows_are_the_registry_and_the_flag(off, monkeypatch, verified):
+    """Chapter 08's (and every comparison page's) "Captions" and "Hindi videos" rows, and the FAQ, are
+    content.hindi_copy: the language count and the word-by-word names from the registry (language_facts), the rest as
+    line captions, translated captions when the job options have them; Hindi word by word only once verified."""
+    from saas.web import content, redesign
+
+    monkeypatch.setattr(content, "HINDI_WORD_CAPTIONS_VERIFIED", verified)
+    facts, copy = redesign.language_facts(), content.hindi_copy()
+    assert facts["word"] == (["English", "Hindi"] if verified else ["English"])
+    others = facts["count"] - facts["word_count"]
+    assert copy["captions"] == (f"{facts['count']} languages; word by word in {' and '.join(facts['word'])}, "
+                                f"line captions in the other {others}"
+                                + (f"; translated captions in up to {facts['translated']} more per Short"
+                                   if facts["translated"] else ""))
+    if verified:
+        assert "word by word" in copy["row"] and "line captions" not in copy["row"]
+    else:
+        for key in ("row", "line", "hi_line"):
+            assert "word" not in copy[key] and "शब्द" not in copy[key], key
+        assert "line captions: the hook and summary lines on screen in Hindi" in copy["row"]
+    page = _render()
+    table = _text(_section(page, "compare"))
+    assert f"Captions {copy['captions']}" in table
+    assert f"Hindi videos {copy['row']}" in table
+    faq = _text(_section(page, "faq"))
+    assert f"{copy['captions']}. Line captions are the hook and summary lines on screen" in faq
+    rival = content.rival_context("opus-clip", content._facts(content.ours(static=True), "Zebracut"))
+    rows = {r["key"]: str(r["ours"]) for r in rival["rows"]}
+    assert htmllib.unescape(rows["captions"]) == copy["captions"] and htmllib.unescape(rows["hindi"]) == copy["row"]
+
+
 def test_the_deploy_script_sets_the_flag():
     from pathlib import Path
 
