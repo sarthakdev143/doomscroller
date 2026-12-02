@@ -79,7 +79,7 @@ def test_rupee_checkout_and_unpublished_items(client, saas_db, real_catalog):
 
 
 def test_the_autopilot_plan_is_listed_and_sold_only_while_on_sale(client, saas_db, real_catalog, monkeypatch):
-    """SAAS_AUTOPILOT_ON_SALE (saas/web/policy.on_sale, default off): the app's catalog, the upsell and checkout follow
+    """SAAS_AUTOPILOT_ON_SALE (saas/billing/catalog.on_sale, default off): the app's catalog, the upsell and checkout follow
     the same flag as the marketing pages, so a plan whose payment link is not mapped is never offered or sold."""
     from saas.autopilot import service as autopilot
     from saas.config import settings

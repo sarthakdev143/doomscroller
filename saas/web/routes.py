@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
+from ..billing.catalog import on_sale
 from ..billing.money import SYMBOLS, format_per_minute
 from ..common import client_country, utcnow
 from ..config import settings
@@ -153,7 +154,7 @@ def normalise_catalog(raw: Any) -> dict | None:
         for item in raw.get(kind) or []:
             if not isinstance(item, dict) or item.get("public") is False or item.get("active") is False:
                 continue
-            if kind == "plans" and not policy.on_sale(item.get("slug")):
+            if kind == "plans" and not on_sale(item.get("slug")):
                 continue
             if kind == "plans":
                 view = (item.get("prices") or {}).get("month") if isinstance(item.get("prices"), dict) else None

@@ -24,7 +24,7 @@ from ..common import client_country, utcnow
 from ..config import settings
 from ..models.billing import Payment, PromoCode, PromoRedemption, Referral, Subscription
 from ..models.core import User
-from ..web.policy import on_sale
+from .catalog import on_sale
 from . import catalog, ledger, providers
 
 log = logging.getLogger("saas.billing")

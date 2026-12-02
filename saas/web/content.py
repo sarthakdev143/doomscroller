@@ -24,6 +24,7 @@ from pathlib import Path
 from markupsafe import Markup, escape
 
 from . import policy
+from ..billing.catalog import on_sale
 
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = "docs/saas/competitive-analysis-2026-11.md"
@@ -159,7 +160,7 @@ def price_rows(catalog: dict | None = None) -> dict:
         packs.append({"name": k["name"], "price": _rupees(minor), "minutes": f"{k['credits']:,}",
                       "per_minute": per_minute(minor, k["credits"]), "value": minor / k["credits"]})
     plans = []
-    for p in sorted((p for p in cat["plans"] if p.get("public") and p.get("published") and policy.on_sale(p["slug"])),
+    for p in sorted((p for p in cat["plans"] if p.get("public") and p.get("published") and on_sale(p["slug"])),
                     key=lambda p: p["sort"]):
         minor = prices[("plan", p["slug"], "month")]
         plans.append({"name": p["name"], "price": _rupees(minor), "minutes": f"{p['monthly_credits']:,}",
@@ -1025,7 +1026,7 @@ def api_plans() -> list[str]:
     """The public plans whose features include the API (and MCP)."""
     cat = _catalog()
     return [p["name"] for p in sorted(cat["plans"], key=lambda p: p["sort"])
-            if p.get("public") and p.get("published") and policy.on_sale(p["slug"])
+            if p.get("public") and p.get("published") and on_sale(p["slug"])
             and p["features"].get("api") and p["features"].get("mcp")]
 
 

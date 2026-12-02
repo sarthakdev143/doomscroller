@@ -203,7 +203,7 @@ def test_the_plan_table_is_the_catalogs_features(monkeypatch):
 
 
 def test_the_autopilot_plan_is_listed_only_while_on_sale(monkeypatch):
-    """SAAS_AUTOPILOT_ON_SALE (default off, saas/web/policy.on_sale): until the owner maps its payment link, /pricing
+    """SAAS_AUTOPILOT_ON_SALE (default off, saas/billing/catalog.on_sale): until the owner maps its payment link, /pricing
     lists every plan but Autopilot; Studio still says it includes Autopilot."""
     from saas.config import settings
     from saas.web import routes

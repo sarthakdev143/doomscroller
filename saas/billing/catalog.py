@@ -24,10 +24,19 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models.billing import Pack, Plan, Price, RegionTier
-from ..web.policy import on_sale  # the marketing pages and the app list the same plans
 from .money import SYMBOLS, ZERO_DECIMAL, format_per_minute
 
 log = logging.getLogger("saas.billing.catalog")
+
+AUTOPILOT_PLAN = "autopilot"
+
+
+def on_sale(slug: object) -> bool:
+    """Whether a plan is on sale: listed on the marketing pages (home, /pricing, the content pages) and in the app's
+    billing catalog, and open to checkout. Every plan, except the Autopilot plan until SAAS_AUTOPILOT_ON_SALE says
+    its payment link is mapped."""
+    return slug != AUTOPILOT_PLAN or settings.autopilot_on_sale
+
 
 SEED_PATH = Path(__file__).with_name("seed_catalog.json")
 _SYMBOLS = SYMBOLS  # one table (saas/billing/money.py), so a price and a price per minute share their symbol

@@ -102,7 +102,7 @@ class SaasSettings(BaseSettings):
     referral_max_rewards: int = 50  # per referrer, lifetime
     promo_pending_hours: int = 24  # an unpaid checkout holds its promo redemption this long
     # The Autopilot plan is listed (marketing pages, the app's billing) and sold only once its payment link is mapped;
-    # read in one place, saas/web/policy.on_sale. Off until the owner turns it on in scripts/deploy_site.ps1.
+    # read in one place, saas/billing/catalog.on_sale. Off until the owner turns it on in scripts/deploy_site.ps1.
     autopilot_on_sale: bool = False
 
     # ---- jobs (core agent) ---------------------------------------------------------------------
