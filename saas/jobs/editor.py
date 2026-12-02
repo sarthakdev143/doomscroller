@@ -15,7 +15,8 @@ the engine validates it fully (a spec it can't apply fails the job with code `in
   files inside the clip's `<stem>_assets/`).
 * `POST /api/clips/{id}/render {spec, formats?}` -> 202 the queued re-render job (kind "rerender") of the clip
   opened, with `formats`: one job per format of the clip, all from the same spec (every format, or the `formats`
-  listed). Each is billed as any re-render: the first SAAS_RERENDER_FREE_PER_CLIP re-renders of that clip file are
+  listed; a translated version is a format of the clip and re-renders in its own language, `languages.py` codes in
+  each format's `language`). Each is billed as any re-render: the first SAAS_RERENDER_FREE_PER_CLIP re-renders of that clip file are
   included; after that each reserves SAAS_RERENDER_CREDIT_COST credits (released if it fails). All or none are
   queued. One re-render at a time per clip, and a save counts once against the per-account limit.
 * `GET /api/clips/{id}/versions` and `GET /api/clips/{id}/versions/{n}/video`. The newest version is the
@@ -116,11 +117,13 @@ def primary_of(db: Session, clip: Clip) -> Clip:
 
 
 def formats_of(db: Session, primary: Clip) -> list[Clip]:
-    """Every format of a clip: the first one made, then the others tallest frame first (9:16, 1:1, 4:5, 16:9)."""
+    """Every format of a clip: the first one made, then its other frames tallest first (9:16, 1:1, 4:5, 16:9), then
+    each translated version (a language of its own) likewise, language by language. All render from one edit."""
     others = (db.query(Clip).filter(Clip.primary_id == primary.id, Clip.user_id == primary.user_id,
                                     Clip.deleted_at.is_(None)).all())
     order = {aspect: n for n, aspect in enumerate(ASPECTS)}
-    return [primary, *sorted(others, key=lambda c: (order.get(c.aspect or "9:16", len(order)), c.id))]
+    return [primary, *sorted(others, key=lambda c: ((c.language or "") != (primary.language or ""), c.language or "",
+                                                    order.get(c.aspect or "9:16", len(order)), c.id))]
 
 
 def _bundle(clip: Clip) -> tuple[Path, dict]:
@@ -328,7 +331,8 @@ def _format_view(db: Session, row: Clip, spec: dict, opened: Clip) -> dict:
     last = (db.query(Job.status, Job.error_message).filter(Job.kind == "rerender", Job.clip_id == row.id,
                                                           Job.user_id == row.user_id)
             .order_by(Job.created_at.desc()).first())
-    return {"aspect": row.aspect or "9:16", "clip_id": row.id, "version": int(row.version or 1),
+    return {"aspect": row.aspect or "9:16", "language": row.language or "", "language_name": languages.label(row.language),
+            "clip_id": row.id, "version": int(row.version or 1),
             "opened": row.id == opened.id, "video_url": f"/api/clips/{row.id}/video",
             "download_url": f"/api/clips/{row.id}/download", "thumbnail_url": f"/api/clips/{row.id}/thumbnail",
             "active_job_id": active.id if active else None,
@@ -536,8 +540,9 @@ def render_edit(clip_id: str, body: RenderIn, request: Request, user: User = Dep
     queued = queue_rerenders(db, user, clip, body.spec, formats=body.formats)
     job = next((job for row, job in queued if row.id == clip.id), queued[0][1])
     out = service.job_view(db, job, include_clips=False)
-    out["formats"] = [{"aspect": row.aspect or "9:16", "clip_id": row.id, "job_id": j.id, "funding": j.funding,
-                       "credits_reserved": j.credits_reserved} for row, j in queued]
+    out["formats"] = [{"aspect": row.aspect or "9:16", "language": row.language or "", "clip_id": row.id,
+                       "job_id": j.id, "funding": j.funding, "credits_reserved": j.credits_reserved}
+                      for row, j in queued]
     return out
 
 

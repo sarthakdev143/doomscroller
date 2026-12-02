@@ -114,8 +114,8 @@ def _job_summary(db, job, *, clips: bool) -> dict:
     if clips:
         out["clips"] = [{**{k: c[k] for k in ("id", "title", "duration_s", "score", "score_reason", "hashtags",
                                               "download_url", "aspect")},
-                         "formats": [{"aspect": f["aspect"], "clip_id": f["clip_id"], "download_url": f["download_url"]}
-                                     for f in c.get("formats", [])]}
+                         "formats": [{"aspect": f["aspect"], "language": f["language"], "clip_id": f["clip_id"],
+                                      "download_url": f["download_url"]} for f in c.get("formats", [])]}
                         for c in v.get("clips", [])]
     return out
 
@@ -196,11 +196,17 @@ def build_server() -> MCPServer:
             description="Frames to render each clip in, first one first: 9:16 (Shorts, Reels, TikTok), 1:1 or 4:5 "
                         "(Instagram, Facebook, LinkedIn feeds), 16:9 (YouTube, X, LinkedIn). Each clip in get_job lists "
                         "its formats.", min_length=1, max_length=4)] = ["9:16"],
+        caption_languages: Annotated[list[service.CaptionLanguageCode], Field(
+            description="Up to 3 more languages (ISO 639-1 codes, as for language) to caption each Short in: each "
+                        "Short comes again with its captions translated line by line (timed to the speech), and its "
+                        "hook, title, description and hashtags translated, in every frame. Free, like extra frames. A "
+                        "language the AI cannot translate for a clip is left out with a job note.",
+            max_length=service.MAX_CAPTION_LANGUAGES)] = [],
     ) -> str:
         options = {"clips": clips, "language": language, "layout": layout, "captions": captions,
                    "caption_style": caption_style, "broll": broll,
                    "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds,
-                   "prompt": prompt, "aspect": list(aspect)}
+                   "prompt": prompt, "aspect": list(aspect), "caption_languages": list(caption_languages)}
 
         def fn(db, user, key):
             _user_limit(user, "job_create", 30, 3600)
@@ -241,7 +247,8 @@ def build_server() -> MCPServer:
             rows = service.list_clips(db, user.id, job_id=job_id, limit=limit)
             return {"clips": [{k: v for k, v in service.clip_view(c, signed=True).items()
                                if k in ("id", "job_id", "title", "description", "hashtags", "duration_s", "score",
-                                        "score_reason", "aspect", "primary_id", "download_url", "thumbnail_url")}
+                                        "score_reason", "aspect", "language", "primary_id", "download_url",
+                                        "thumbnail_url")}
                               for c in rows]}
         return await _call(ctx, ("clips:read",), fn)
 

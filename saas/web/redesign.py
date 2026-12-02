@@ -176,10 +176,13 @@ def language_facts() -> dict:
     """The languages clipped from their speech, from the engine's registry (app/clipper/languages.py): their names
     (English and Hindi first), and those captioned line by line (hook and summary lines) until a route's word timings
     are measured for them. Hindi is claimed word by word only once the owner has checked Sarvam's timings
-    (content.hindi_word_captions); until then it is in neither list and the pages use content.hindi_copy for it."""
+    (content.hindi_word_captions); until then it is in neither list and the pages use content.hindi_copy for it.
+    ``translated``: how many more of them a job may caption each Short in (the job options' ``caption_languages``;
+    0 if the job API has no such option)."""
     from app.clipper import languages
 
     from . import content
+    from ..jobs.service import MAX_CAPTION_LANGUAGES, JobOptions
 
     def listed(names: list[str]) -> str:
         return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
@@ -189,7 +192,8 @@ def language_facts() -> dict:
     word = [lang.name for lang in languages.LANGUAGES if lang.captions == "word" and (lang.code != "hi" or hindi_word)]
     line = [lang.name for lang in languages.LANGUAGES if lang.captions == "line" and lang.code != "hi"]
     return {"names": names, "count": len(names), "word_count": len(word),
-            "word_text": listed(word), "line_text": listed(line)}
+            "word_text": listed(word), "line_text": listed(line),
+            "translated": MAX_CAPTION_LANGUAGES if "caption_languages" in JobOptions.model_fields else 0}
 
 
 E_RIVAL = "opus-clip"  # the one tool direction E sets beside us row by row

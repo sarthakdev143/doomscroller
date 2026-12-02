@@ -546,7 +546,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
   "auto" | a code from app/clipper/languages.py (en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, es, pt, fr, de,
-  it, nl, id, tr, pl, ru, uk, vi; anything else is 400 invalid_options), layout: "framed"|"fill", captions: bool,
+  it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, cs, hr, el, da, bg, hu, gl; anything else is 400
+  invalid_options), caption_languages: a list of 0-3 of those codes (not "auto"; repeats dropped, default []),
+  layout: "framed"|"fill", captions: bool,
   caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
   sfx: bool, music: bool,
   max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
@@ -581,6 +583,22 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     deleting another frame deletes only that one; title/description/hashtag edits on the first reach every frame.
     Every format opens in the editor (it draws each frame); only the first frame carries the editing bundle, and every
     other format edits and renders from it (see Editor).
+  - **Translated captions** (`caption_languages`, app/clipper/translate.py). Each Short comes again in each language
+    listed (the speech's own is the Short itself and is skipped), in every frame: one more clip row per (frame,
+    language), `primary_id` = the first one's, `language` = the registry code, and its own `title`, `description`
+    (the credits line stays as it is) and `hashtags`. The captions are translated line by line: the Short's caption
+    words grouped into short lines (a sentence or clause mark, a 0.5 s pause, or 7 words / 40 characters), each shown
+    for exactly as long as the speech it carries plays, in the same caption look (whole lines, never highlighted word
+    by word: those words were never spoken) and in the font of the translation's own script. The hook, the on-screen
+    graphics and the clean-vlog summary lines are translated too; the sound is the original. One AI call per Short
+    covers every language asked. A language the AI does not translate completely (no reply, a line missing or empty,
+    the wrong script, text left untranslated) is left out of that Short with the note "Clip N has no <Language>
+    version: the AI could not translate it."; it never fails or holds up the job, and a half-translated Short is never
+    made. Billing: exactly the extra-frame rule. Translated versions are never billed or counted as Shorts (finished
+    minutes, free Shorts and every note count one per moment); each later re-render of one is billed as any re-render
+    of a clip file (see Editor). Title/description/hashtag edits reach every frame in the edited file's language and
+    never another language's. The runner hand-off requires `translated_captions` and each caption language's
+    `language_<code>` capability only for a job that asks for them.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -603,8 +621,12 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     number was the picker's own, which is not this score). It says how well-made the clip is, not how many views
     it will get.
   - In a job object each clip is one moment: `clips[]` lists the first frame of each, with
-    `formats: [{aspect, clip_id, video_url, download_url, thumbnail_url}]` (itself first). `GET /api/clips`
-    lists every file, other frames included (`primary_id` set).
+    `formats: [{aspect, language, language_name, title, description, hashtags, clip_id, video_url, download_url,
+    thumbnail_url}]` (itself first, then its other frames, then each translated version's frames). `GET /api/clips`
+    lists every file, other frames and translated versions included (`primary_id` set). A job object also carries
+    `caption_language_names` (the registry names of `options.caption_languages`). A package (`/package`) carries the
+    file's `language` and `language_name`; publishing to YouTube sets `defaultLanguage` to the file's language and
+    `defaultAudioLanguage` to the speech's (the first clip's).
 - Clips: `GET /api/clips?job_id=&limit=&before=`, `GET/PATCH/DELETE /api/clips/{id}` (`title`, `description`, `hashtags`),
   `GET /api/clips/{id}/video` (inline, ranged), `GET /api/clips/{id}/download`, `.../thumbnail`.
 - **No auto-posting unless a publishing flag is on** (see Publishing below). Each finished clip has a publish-ready
@@ -680,9 +702,14 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       app/clipper/editor.py, and a test keeps them in step.
     - A clip without a manifest answers 409 `not_editable`.
   - `POST /api/clips/{id}/render {spec, formats?}` → 202 job (`kind: "rerender"`, `clip_id`) of the clip asked
-    about, with `formats: [{aspect, clip_id, job_id, funding, credits_reserved}]`: one re-render per format of the
-    clip, every one from this spec, rendered on its own canvas (`formats` limits it to those aspects, 400
-    `invalid_formats` otherwise). All are queued or none are. The spec is the pipeline's: top-level keys ⊆
+    about, with `formats: [{aspect, language, clip_id, job_id, funding, credits_reserved}]`: one re-render per format
+    of the clip, every one from this spec, rendered on its own canvas (`formats` limits it to those aspects, 400
+    `invalid_formats` otherwise). A translated version is a format of the clip: it re-renders in its own language
+    (`rerender_clip(caption_language=)`), its lines following the new cut; hook text typed in the editor is the
+    original's (a translated version keeps its own hook unless the spec turns the hook off), and caption spelling fixes
+    apply to the original's words. The editor's `formats` carry each one's `language` and `language_name`, and the
+    page switches between languages (its live preview draws the original's captions; a translated version's lines
+    show in its rendered versions). All are queued or none are. The spec is the pipeline's: top-level keys ⊆
     `cut, trim, captions, hook, logo, memes, sfx, music, broll, watermark_text`, at most 32 KB (400 `invalid_spec` /
     413 `spec_too_large` here; a `cut` on a clip with no transcript is a 400). The engine validates the rest; a
     spec it can't apply fails the job with error `invalid_spec` and a customer-safe message.
@@ -1074,12 +1101,13 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"
                       prepared: dict | None = None,
                       allow_clip: Callable[[int, float], bool] | None = None,
                       prompt: str = "", aspects: Sequence[str] | str = ("9:16",),
-                      caption_style: str = "bold") -> dict
+                      caption_style: str = "bold", caption_languages: Sequence[str] = ()) -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
 #     "start_s", "end_s", "title", "description", "hashtags", "score", "score_reason", "score_parts",
 #     "language", "memes_used", "kind", "hook", "manifest_path", "source_excerpt_path", "aspect",
-#     "renditions": [{"aspect", "path", "thumbnail_path", "duration_s"}]}], "warnings": [str],
-#     "moments_found": int, "stopped_early": bool, "meter": <metering summary>}
+#     "renditions": [{"aspect", "path", "thumbnail_path", "duration_s",
+#                     "language"?, "title"?, "description"?, "hashtags"?}]}],   # the 4 keys: a translated version
+#     "warnings": [str], "moments_found": int, "stopped_early": bool, "meter": <metering summary>}
 # count: up to that many moments the judge passes, or "auto" for all of them; at most one per 30 s of source.
 # allow_clip(index, finished_s) is asked before each render (index counts clips made, 1 for the first); False stops
 # the run and keeps the clips made. saas.jobs.engine passes the worker's ClipGate through it.
@@ -1088,8 +1116,10 @@ def rerender_clip(manifest_path: str | Path, spec: dict | None, out_path: str | 
                   custom_memes: Sequence[str] = (), logo_path: str | None = None,
                   sfx_pack_dir: Path | None = None, music_dir: Path | None = None,
                   cache_dir: Path | None = None,
-                  on_stage: Callable[[str, float], None] | None = None) -> dict
-# -> the same clip dict (+ "manifest_path", "source_excerpt_path" of the ORIGINAL bundle, + "meter")
+                  on_stage: Callable[[str, float], None] | None = None, aspect: str | None = None,
+                  caption_language: str | None = None) -> dict
+# -> the same clip dict (+ "manifest_path", "source_excerpt_path" of the ORIGINAL bundle, + "meter"); with
+#    caption_language, that translated version (the manifest's "translations"), its own title/description/hashtags
 ```
 Landed (pipeline agent). No DB writes, no reads of channel/growth state, every file under `out_dir`
 (downloads, stock/meme caches and transcripts go to `out_dir/.cache` unless `cache_dir` is given).
@@ -1121,6 +1151,15 @@ no usable answer where picking needed one).
   (`saas.render.dispatcher.needed_capabilities`), so a runner whose clipper predates them refuses that job (it
   renders on the laptop) and still takes the others. render/gha/run_job.py forwards both options and uploads each
   clip's `renditions`, which the result route checks and files beside the clip.
+- `caption_languages` (app/clipper/translate.py; at most `translate.MAX_EXTRA` = 3, unknown codes and the speech's
+  own skipped): after a clip is made, one AI call translates its caption lines (`translate.phrases` of the edit's
+  words, on the source clock), hook, title, reveal, description, hashtags and graphics into every language asked;
+  each complete translation is rendered on every frame (`render_edit(..., phrases=, text_language=)`: the renderer
+  maps each line onto the cut with `render.phrase_cues` and draws it whole with `captions._phrase_events`, in the
+  clip's caption look) and listed in `renditions` with its `language` and words. The translations are kept in the
+  manifest (`translations`, excerpt seconds) for `rerender_clip(caption_language=)`. A language not translated
+  completely gets the warning "Clip N has no <Language> version: the AI could not translate it." `capabilities()`
+  names `translated_captions`.
 - `score` is the shown 0-100 (app/clipper/scoring.py), or None when nothing about the clip could be measured;
   the picker's own number (`Moment.score`, floored at 75 for AI picks) stays in the manifest's `moment.score`. One run at a time per process (the
 clipper's options are process-wide settings applied under a lock). Uses the active `metering` meter when
