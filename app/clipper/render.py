@@ -1130,7 +1130,8 @@ def render_moment(source: str, info: MediaInfo, signals: Signals, moment: Moment
     language when it is not the speech's ``language`` (which the sound keeps)."""
     # Resolve the font from the clip's own text: a Devanagari clip gets a Devanagari font (if installed)
     # for its captions and overlays, while a Latin clip resolves the same font as before.
-    font_words = () if phrases else (words or ((edit.words or edit.opening_words) if edit else ()))
+    # A translated version draws none of the spoken words: its font follows the translation alone.
+    font_words = () if (phrases or text_language) else (words or ((edit.words or edit.opening_words) if edit else ()))
     sample = (" ".join([w.text for w in font_words] + [p[2] for p in phrases])
               + f" {moment.title or ''} {moment.hook or ''} {moment.reveal or ''} {creator}")
     font = resolve_font(settings.clip_font, sample)

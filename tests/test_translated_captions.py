@@ -195,6 +195,22 @@ def test_captions_off_or_the_sources_own_captions_hide_translated_lines_too(monk
     assert captured["phrases"] == []
 
 
+def test_a_translated_line_captioned_clip_shows_only_translated_summary_lines(monkeypatch, tmp_path):
+    """A clip captioned by its hook and summary lines (unproven word timings): its translated version's summary lines
+    come from the translated title and description, and its font from them, never from the spoken Tamil words."""
+    captured = {}
+    src, info, signals = _render_stubs(monkeypatch, tmp_path, captured)
+    tamil = [Word(t, 10.0 + i * 0.5, 10.4 + i * 0.5) for i, t in enumerate("இது ஒரு சின்ன கதை".split() * 4)]
+    edit = EditPlan(words=[], segments=[(10.0, 22.0)], opening_words=tamil)
+    moment = Moment(10.0, 22.0, kind="speech", hook="A small story", title="Why the village moved",
+                    description="Everyone left in one night. Then they came back.")
+    render.render_moment(src, info, signals, moment, [], str(tmp_path / "en.mp4"), edit=edit, captions=False,
+                         language="ta", text_language="en")
+    texts = [t for _, _, t in captured["summary"]]
+    assert texts == ["Why the village moved", "Everyone left in one night"]
+    assert "இது" not in captured["sample"]
+
+
 def test_the_hinglish_closing_line_is_for_hindi_clips_only():
     moment = Moment(0.0, 20.0, kind="speech", title="Por qué nos mudamos")
     texts = [t for _, _, t in render._clean_vlog_summary_cues(moment, 20.0, "Mira esto", language="es")]
@@ -223,7 +239,7 @@ def _speech_seam(monkeypatch, tmp_path):
 
     def render_edit(src, info, signals, moment, words, out_path, own, **kw):
         rendered.append({"aspect": settings.clip_aspect, "out": Path(out_path).name, "hook": moment.hook,
-                         "beats": [(b.at, b.text) for b in own.beats], **kw})
+                         "description": moment.description, "beats": [(b.at, b.text) for b in own.beats], **kw})
         Path(out_path).write_bytes(b"clip")
         return produce.Produced(plan=_Plan(20.0), edit=own)
 
@@ -252,6 +268,8 @@ def test_each_clip_comes_in_each_language_in_every_frame_with_its_own_words(monk
     assert [r for r in rendered if not r.get("text_language")][0].get("phrases") is None
     kept = calls["bundle"][0]["translations"]
     assert list(kept) == ["es"] and kept["es"]["lines"][0][2] == "Nos mudamos a Lisboa."
+    assert kept["es"]["description"] == "Una mudanza que salió bien.", "the summary lines read it: no credits in it"
+    assert spoken[0]["description"] == "Una mudanza que salió bien.", "the summary lines' fallback is translated too"
     assert len(_reply.prompts) == 1 and "Tamil" in _reply.prompts[0]
 
 

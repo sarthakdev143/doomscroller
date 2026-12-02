@@ -191,8 +191,9 @@ def renditions(aspects: Sequence[str], *, src, info, signals, moment: Moment, wo
     itself."""
     out: list[dict] = []
     extra: dict = {}
-    if translation is not None:
-        moment = replace(moment, hook=translation["hook"], title=translation["title"], reveal=translation["reveal"])
+    if translation is not None:  # every word on screen is the translation's (the summary lines read these fields)
+        moment = replace(moment, hook=translation["hook"], title=translation["title"], reveal=translation["reveal"],
+                         description=translation["description"])
         extra = {"phrases": translation["lines"], "text_language": language}
     named = f"{languages.label(language)} " if language else ""
     for aspect in aspects:
@@ -212,8 +213,9 @@ def renditions(aspects: Sequence[str], *, src, info, signals, moment: Moment, wo
         thumb = make_thumbnail(path, other.plan.duration)
         row = {"aspect": aspect, "path": str(path), "thumbnail_path": str(thumb) if thumb else None,
                "duration_s": round(other.plan.duration, 2)}
-        if translation is not None:
-            row.update(language=language, title=translation["title"], description=translation["description"],
+        if translation is not None:  # the credits stay as they are: they name the footage's and music's owners
+            row.update(language=language, title=translation["title"],
+                       description=" ".join(p for p in (translation["description"], made.credit) if p)[:5000],
                        hashtags=list(translation["hashtags"]))
         out.append(row)
     return out
@@ -586,9 +588,8 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
             for code in wanted:
                 if code not in translations:
                     warn(translate.missing_note(number, code))
-                else:  # the credits stay as they are: they name the footage's and music's owners
+                else:
                     own = translations[code]
-                    own["description"] = " ".join(p for p in (own["description"], made.credit) if p)[:5000]
                     own["title"] = own["title"][:100]
                     own["hashtags"] = hashtags(own["hashtags"], own["title"])
         manifest = None

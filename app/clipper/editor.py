@@ -949,7 +949,8 @@ def rerender_clip(manifest_path: str | Path, spec: Optional[dict], out_path: str
 
         try:
             moment = replace(moment, hook=str(translation["hook"]) if moment.hook else "",
-                             title=str(translation["title"]), reveal=str(translation["reveal"]))
+                             title=str(translation["title"]), reveal=str(translation["reveal"]),
+                             description=str(translation["description"]))
             phrases = [(float(s), float(e), str(text)) for s, e, text in translation["lines"]]
             if edit is not None:
                 edit.beats = translated_beats(edit.beats, [(float(at), str(t), str(lb))
