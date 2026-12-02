@@ -18,7 +18,7 @@ from ..auth.deps import optional_user, require_user
 from ..auth.service import has_totp, safe_next
 from ..config import settings
 from ..db import get_db
-from ..jobs.service import MAX_CAPTION_LANGUAGES
+from ..jobs.service import CAPTION_STYLES, MAX_CAPTION_LANGUAGES
 from ..models.core import User
 from .routes import FREE_MINUTES, FREE_SHORTS, _render, _source_names, router
 
@@ -295,6 +295,12 @@ def app_clips(request: Request, user: User = Depends(require_user), db: Session 
 @router.get("/app/brand")
 def app_brand(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     return _app_page(request, db, user, "app/brand.html", "brand")
+
+
+@router.get("/app/autopilot")
+def app_autopilot(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    return _app_page(request, db, user, "app/autopilot.html", "autopilot", languages=languages.LANGUAGES,
+                     caption_styles=CAPTION_STYLES)
 
 
 @router.get("/app/billing")

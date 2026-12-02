@@ -184,18 +184,20 @@ def test_the_plan_table_is_the_catalogs_features(monkeypatch):
     upload = routes.upload_limits(None)
     table = routes.plan_table(pricing, upload)
     rows = dict(table["rows"])
-    assert [c["name"] for c in table["cols"]] == ["Free", "Creator", "Pro", "Studio"]
+    slugs = ("free", "creator", "pro", "autopilot", "studio")
+    assert [c["name"] for c in table["cols"]] == ["Free", "Creator", "Pro", "Autopilot", "Studio"]
     feats = {p["slug"]: p["features"] for p in _seed()["plans"]}
-    assert rows["Longest video"] == ["10 min", "2 hours", "3 hours", "4 hours"]
-    assert [feats[s]["max_source_minutes"] for s in ("free", "creator", "pro", "studio")] == [10, 120, 180, 240]
-    assert rows["Jobs at once"] == [str(feats[s]["concurrency"]) for s in ("free", "creator", "pro", "studio")]
-    assert rows["Uploads up to"] == [upload["free"]] + [upload["paid"]] * 3
-    assert rows["API and MCP"] == [False, "Yes", "Yes", "Yes"]
-    assert rows["Priority queue"] == [False, False, False, "Yes"], "the highest priority, Studio's"
-    assert rows["Watermark"] == ["On", False, False, False]
+    assert rows["Longest video"] == ["10 min", "2 hours", "3 hours", "3 hours", "4 hours"]
+    assert [feats[s]["max_source_minutes"] for s in slugs] == [10, 120, 180, 180, 240]
+    assert rows["Jobs at once"] == [str(feats[s]["concurrency"]) for s in slugs]
+    assert rows["Uploads up to"] == [upload["free"]] + [upload["paid"]] * 4
+    assert rows["API and MCP"] == [False, "Yes", "Yes", "Yes", "Yes"]
+    assert rows["Priority queue"] == [False, False, False, False, "Yes"], "the highest priority, Studio's"
+    assert rows["Watermark"] == ["On", False, False, False, False]
+    assert rows["Autopilot"] == [False, False, False, "1 channel, 3 Shorts a day", "3 channels, 3 Shorts a day each"]
     assert rows["Per minute"] == [False] + [p["per_minute"] for p in pricing["plans"]]
     text = _text(_render_pricing(monkeypatch))
-    assert "Uploads up to 500 MB 2 GB 2 GB 2 GB" in text
+    assert "Uploads up to 500 MB 2 GB 2 GB 2 GB 2 GB" in text
 
 
 def test_the_estimator_is_billings_rule(monkeypatch):

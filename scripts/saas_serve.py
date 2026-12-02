@@ -229,6 +229,13 @@ def main() -> int:
         threading.Thread(target=publish_runner.run_forever, args=(pool.stop,), daemon=True,
                          name="saas-publish").start()
         print("[saas] posting runner on (social publishing)", flush=True)
+    if not args.no_web:
+        # Autopilot (docs/saas/CONTRACT.md, "Autopilot"): new uploads on customers' channels become Shorts, posted on
+        # the channel brain's pace. Always started: with no channel on, a round is one query.
+        from saas.autopilot import runner as autopilot_runner
+
+        threading.Thread(target=autopilot_runner.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-autopilot").start()
     from saas.webhooks import dispatcher as webhook_dispatcher
 
     if not args.no_web and webhook_dispatcher.configured():

@@ -299,6 +299,10 @@
           <li><span>{{ p.name }}</span><span>{{ p.price }}</span><span>{{ p.minutes }} min</span></li>
           {%- endfor %}
         </ul>
+        {%- set autopilot = ours.plans|selectattr("autopilot")|map(attribute="name")|list %}
+        {%- if autopilot %}
+        <p class="e-plan__what">Autopilot on {{ autopilot|join(" and ") }}: every new upload on your YouTube channel becomes Shorts, paced by the channel brain. Posting turns on as each platform approves us.</p>
+        {%- endif %}
       </li>
     </ul>
     <p class="e-note">{{ policy.GST }}</p>

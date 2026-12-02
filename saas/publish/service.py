@@ -531,7 +531,7 @@ def create_post(db: Session, user: User, *, clip_id: str, connection_id: str, at
     mode = mode if mode in ("direct", "inbox") else "direct"
     if platform != "tiktok":
         mode = "direct"
-    elif via in ("api", "mcp"):
+    elif via in ("api", "mcp", "autopilot"):
         mode = "inbox"  # TikTok's posting screen is ours to show; programs send to the creator's inbox instead
     if platform == "tiktok" and mode == "inbox" and "video.upload" not in (conn.scopes or []):
         raise ApiError(409, "reconnect_required", "Connect TikTok again to allow sending to your inbox.")
@@ -556,7 +556,7 @@ def create_post(db: Session, user: User, *, clip_id: str, connection_id: str, at
     post = PublishPost(id=new_id("pst_"), user_id=user.id, clip_id=clip.id, connection_id=conn.id, platform=platform,
                        status="scheduled", mode=mode, run_at=run_at, publish_at=publish_at,
                        requested_at=_parse_at(at) or now, title=t, caption=c, tags=g, options=clean,
-                       dedupe_key=f"{clip.id}:{conn.id}", via=via if via in ("web", "api", "mcp") else "web",
+                       dedupe_key=f"{clip.id}:{conn.id}", via=via if via in ("web", "api", "mcp", "autopilot") else "web",
                        created_at=now)
     db.add(post)
     try:

@@ -1,5 +1,5 @@
 {
-  "_note": "Owner-approved launch prices, in rupees (docs/saas/pricing.md). Seeded once into the DB (missing rows only); everything is admin-editable data. Amounts are paise. Annual = 10x monthly (2 months free). 1 credit = 1 minute of source video; a job costs max(ceil(source minutes), 3 x ceil(finished minutes)). The free tier (10 shorts or 10 source minutes, whichever comes first) lives in the free plan's features. There is no cap on Shorts per job: plans differ by credits and price, and one video gives as many Shorts as it holds (at most one per 30 s of source, an abuse guard). API + MCP on every paid plan; priority queue on Studio.",
+  "_note": "Owner-approved launch prices, in rupees (docs/saas/pricing.md). Seeded once into the DB (missing rows only); everything is admin-editable data. Amounts are paise. Annual = 10x monthly (2 months free). 1 credit = 1 minute of source video; a job costs max(ceil(source minutes), 3 x ceil(finished minutes)). The free tier (10 shorts or 10 source minutes, whichever comes first) lives in the free plan's features. There is no cap on Shorts per job: plans differ by credits and price, and one video gives as many Shorts as it holds (at most one per 30 s of source, an abuse guard). API + MCP on every paid plan; priority queue on Studio. Autopilot (features autopilot_channels / autopilot_daily_posts) on the Autopilot plan (Pro plus 1 channel) and Studio (3 channels); seeding adds a feature key a live plan lacks, never changes one it has.",
   "plans": [
     {"slug": "free", "name": "Free", "description": "Try it once per verified person: 10 shorts or 10 source minutes, whichever comes first. Watermarked output.",
      "monthly_credits": 0, "rollover_months": 0, "public": false, "published": true, "sort": 0,
@@ -14,10 +14,16 @@
      "monthly_credits": 3000, "rollover_months": 1, "public": true, "published": true, "sort": 20,
      "features": {"api": true, "mcp": true, "priority": 1, "watermark": false, "max_source_minutes": 180,
                   "concurrency": 2, "daily_jobs": 50, "max_upload_mb": 2048}},
-    {"slug": "studio", "name": "Studio", "description": "10,000 source minutes a month with the priority queue. API and MCP included.",
+    {"slug": "autopilot", "name": "Autopilot", "description": "Everything in Pro: 3,000 source minutes a month. Autopilot on 1 YouTube channel: every new upload becomes Shorts, up to 3 a day, paced by the channel brain. API and MCP included.",
+     "monthly_credits": 3000, "rollover_months": 1, "public": true, "published": true, "sort": 25,
+     "features": {"api": true, "mcp": true, "priority": 1, "watermark": false, "max_source_minutes": 180,
+                  "concurrency": 2, "daily_jobs": 50, "max_upload_mb": 2048,
+                  "autopilot_channels": 1, "autopilot_daily_posts": 3}},
+    {"slug": "studio", "name": "Studio", "description": "10,000 source minutes a month with the priority queue. Autopilot on 3 YouTube channels, up to 3 Shorts a day each. API and MCP included.",
      "monthly_credits": 10000, "rollover_months": 1, "public": true, "published": true, "sort": 30,
      "features": {"api": true, "mcp": true, "priority": 10, "watermark": false, "max_source_minutes": 240,
-                  "concurrency": 4, "daily_jobs": 200, "max_upload_mb": 2048}}
+                  "concurrency": 4, "daily_jobs": 200, "max_upload_mb": 2048,
+                  "autopilot_channels": 3, "autopilot_daily_posts": 3}}
   ],
   "packs": [
     {"slug": "pack-s", "name": "250 minutes", "credits": 250, "sort": 10, "published": true, "description": "250 source minutes. Never expires."},
@@ -32,6 +38,8 @@
     {"item_kind": "plan", "item_slug": "creator", "interval": "year", "currency": "INR", "tier": "default", "amount_minor": 299000},
     {"item_kind": "plan", "item_slug": "pro", "interval": "month", "currency": "INR", "tier": "default", "amount_minor": 79900},
     {"item_kind": "plan", "item_slug": "pro", "interval": "year", "currency": "INR", "tier": "default", "amount_minor": 799000},
+    {"item_kind": "plan", "item_slug": "autopilot", "interval": "month", "currency": "INR", "tier": "default", "amount_minor": 99900},
+    {"item_kind": "plan", "item_slug": "autopilot", "interval": "year", "currency": "INR", "tier": "default", "amount_minor": 999000},
     {"item_kind": "plan", "item_slug": "studio", "interval": "month", "currency": "INR", "tier": "default", "amount_minor": 249900},
     {"item_kind": "plan", "item_slug": "studio", "interval": "year", "currency": "INR", "tier": "default", "amount_minor": 2499000}
   ],

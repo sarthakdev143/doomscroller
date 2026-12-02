@@ -128,7 +128,17 @@ def _limits(features: Any) -> dict:
     f = features if isinstance(features, dict) else {}
     return {"max_source_minutes": _int(f.get("max_source_minutes")), "concurrency": _int(f.get("concurrency")),
             "priority": _int(f.get("priority")) or 0, "watermark": f.get("watermark") is True,
-            "api": bool(f.get("api") or f.get("mcp"))}
+            "api": bool(f.get("api") or f.get("mcp")),
+            "autopilot_channels": _int(f.get("autopilot_channels")) or 0,
+            "autopilot_daily_posts": _int(f.get("autopilot_daily_posts")) or 0}
+
+
+def autopilot_label(limits: dict) -> str | bool:
+    """'1 channel, 3 Shorts a day' from a plan's features (saas.autopilot enforces the same two), or False."""
+    n, per = limits.get("autopilot_channels") or 0, limits.get("autopilot_daily_posts") or 0
+    if not n:
+        return False
+    return f"{n} channel{'s' if n != 1 else ''}, {per} Short{'s' if per != 1 else ''} a day" + (" each" if n > 1 else "")
 
 
 def normalise_catalog(raw: Any) -> dict | None:
@@ -463,6 +473,8 @@ def plan_table(pricing: dict | None, upload: dict) -> dict | None:
             ("Uploads up to", [c["upload"] for c in cols]),
             ("Jobs at once", [str(c["limits"]["concurrency"]) if c["limits"]["concurrency"] else False for c in cols]),
             ("API and MCP", ["Yes" if c["limits"]["api"] else False for c in cols])]
+    if any(c["limits"].get("autopilot_channels") for c in cols):
+        rows.append(("Autopilot", [autopilot_label(c["limits"]) for c in cols]))
     if len({c["limits"]["priority"] for c in cols if c["slug"] != "free"}) > 1:
         rows.append(("Priority queue", ["Yes" if c["slug"] != "free" and c["limits"]["priority"] == top else False
                                         for c in cols]))

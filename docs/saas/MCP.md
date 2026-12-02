@@ -24,6 +24,9 @@ responses) and authenticates with the same API keys as the REST API.
 | `get_clip_links(clip_id)` | fresh signed video / download / thumbnail URLs (~1 hour) | `clips:read` |
 | `get_publish_package(clip_id, timezone?)` | per-platform copy (YouTube Shorts, Reels, TikTok) + suggested posting times + zip link | `clips:read` |
 | `cancel_job(job_id)` | cancels a queued/running job; reserved credits return in full | `jobs:write` |
+| `get_autopilot()` | Autopilot: the plan's allowance, whether posting is on, each watched channel's settings and the channel brain's pace in plain words | `jobs:read` |
+| `set_autopilot(channel_id? \| channel?, enabled?, daily_posts?, post_times?, options?, made_for_kids?, resume?)` | adds a YouTube channel to Autopilot or changes one; the plan's limits are enforced | `jobs:write` |
+| `list_autopilot_queue(channel_id?, limit?)` | Autopilot's Shorts, upcoming first, with their times, status and views | `jobs:read` |
 | `estimate_highlights(urls, minutes=5)` | the exact price of one long highlights video (docs/saas/highlights.md) from 1-10 links: the minutes of video sent, rounded up (`credits == credits_max`); `ok=false` with `source_too_short` when the videos run under 3 x `minutes`, `duplicate_source` for the same video twice | `jobs:read` |
 | `create_highlights(urls, minutes=5, language, sfx)` | starts a highlights job: one 16:9 video with chapters (`minutes` 3, 5 or 10). One link plays in order (a match, a podcast); several make a best-of. Holds exactly the estimate; `no_highlights` (too few strong moments) fails it and returns the credits. `get_job` lists its one clip with `chapters` | `jobs:write` |
 
