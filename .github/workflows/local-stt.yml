@@ -31,7 +31,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [large-v3-turbo, small]
+        # The model render/gha/render.yml uses. "small" was measured once (docs/saas/ai-providers.md): faster, too many
+        # wrong words. Add a model here to compare it.
+        model: [large-v3-turbo]
     env:
       DOOMSCROLLER_ENV_FILE: ""
       PYTHONUTF8: "1"

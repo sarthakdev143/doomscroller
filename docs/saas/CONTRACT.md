@@ -917,7 +917,7 @@ How it fits the worker:
     source_id, keywords, title_from_filename, duration_s, size_bytes}` (`ClipError` as a run would raise). It uses
     `ingest.customer_source` when that exists.
   - `clip_to_directory(..., prepared=None)`: a copy of a fetched source keeps that source's title and keywords.
-  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, sarvam, stock, giphy}`.
+  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, local_whisper, sarvam, stock, giphy}`.
 
 Settings (`saas/render/config.py`, SAAS_ prefix, same env file):
 - `RENDER_BACKEND`, `RENDER_APP_URL` (default `PUBLIC_URL`).
@@ -1219,12 +1219,25 @@ the caller opened one, else its own; `meter` is its summary.
 - `language`: `"auto"` or a code of the language registry, `app/clipper/languages.py` (the one list: the API and
   MCP `language` field, the new-job picker, STT routing, caption fonts, the AI's writing language, the language shown
   on jobs, clips and in the editor, hashtags and the site's language count all read it). A code is a hint: its
-  speech-to-text routes run first, told the language (`Language.stt`: Sarvam, then Deepgram, then Whisper for Indian
-  languages; Whisper, then Deepgram elsewhere; Hindi Sarvam-only as before); clips follow the detected speech, and
+  speech-to-text routes run first, told the language (`Language.stt`: Sarvam, then Deepgram, then Whisper, then
+  local Whisper for Indian languages; Whisper, then Deepgram, then local Whisper elsewhere; Odia has no Whisper
+  route; Hindi Sarvam-only as before); clips follow the detected speech, and
   a detected language another engine ranks higher is transcribed again by it (Tamil heard by Whisper goes to
   Sarvam). Gemini is not a route: it returns text with model-written MM:SS segment times, never word timings.
+  **Local Whisper** (`local_whisper`) is faster-whisper on the render machine's CPU (int8,
+  `app/clipper/whisper_stt.py` with `local=True`: the same 10-minute windows, punctuation and fit-to-speech as the
+  hosted Whisper). It spends no quota, so it runs only after every hosted route failed (out of quota, down, no key);
+  it is on where `CLIP_LOCAL_STT_MODEL` names a model and `requirements-local-stt.txt` is installed (the render
+  runners: `render/gha/render.yml`, model cached with `actions/cache`; not the owner's laptop) and advertised as the
+  `local_whisper` capability. One source may spend at most 40 minutes in it (`whisper_stt._LOCAL_MAX_SEC`); past
+  that it gives up like any failed route. A job it transcribed gets the note "every hosted speech-to-text service
+  was out of quota or unavailable, so the speech was transcribed on the render machine (local Whisper)". When
+  routes ran and every one failed, `transcribe` raises `TranscribeError` naming each route's failure, and the job
+  gets "transcription failed, so no captions: ..." instead of silently shipping uncaptioned clips. Its meter key is
+  `local:<model>` (costed at 0).
   Captions are drawn word by word only where the engine timed each word itself and its timings are proven for that
-  language (`Language.proven`: English on Whisper/Deepgram, Hindi on Sarvam); every other listed language gets
+  language (`Language.proven`: English on Whisper/Deepgram/local Whisper, Hindi on Sarvam: local Whisper counts
+  exactly where hosted Whisper is proven); every other listed language gets
   the hook and summary lines (the clean-vlog path below) until the `stt-eval` workflow (by hand, one language at a
   time, FLEURS) proves a route. Indic scripts draw with the bundled OFL Noto Sans Bold faces
   (`app/clipper/fonts/`), Latin and Cyrillic with the system font; right-to-left and unspaced scripts are not

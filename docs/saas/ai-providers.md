@@ -77,6 +77,27 @@ Checked against each provider's own docs on 2026-12-02. Free limits change: the 
 - **GitHub Models**: retired on 2026-07-30; the inference API no longer exists
   (https://docs.github.com/en/github-models/use-github-models/prototyping-with-ai-models).
 
+## Speech-to-text, and the route that needs no key
+
+Speech-to-text has its own chain per language (`Language.stt` in `app/clipper/languages.py`, CONTRACT.md
+"language"): Sarvam (`SARVAM_API_KEY`), Deepgram (`DEEPGRAM_API_KEY`) and Groq's Whisper (`CLIP_STT_API_KEY`), then
+**local Whisper** last wherever Whisper is a route. Local Whisper is faster-whisper on the render runner's own CPU
+(int8, `requirements-local-stt.txt`, `CLIP_LOCAL_STT_MODEL` set in `render/gha/render.yml`): no key, no quota, so
+when every hosted service is out of quota or down, jobs still get transcripts. It is slower, capped at 40 minutes of
+transcribing per source, and the job says when it was used.
+
+Model, measured by `.github/workflows/local-stt.yml` (run 46876641046, ubuntu-24.04, 4 cores, 15 GB, the render
+runners' hardware) on 1,187 s of FLEURS English with `scripts/stt_eval.py`:
+
+| model | time for ~20 min of audio | speed | WER | CER |
+|---|---|---|---|---|
+| **large-v3-turbo** (used) | 472 s | 2.5x realtime | 0.186 | 0.126 |
+| small | 112 s | 10.6x realtime | 0.290 | 0.241 |
+
+large-v3-turbo transcribes a 20-minute video in about 8 minutes, well inside the runner's 150-minute job, and its
+40-minute cap covers about 100 minutes of source. The model (~1.6 GB of public weights) is kept between runs with
+`actions/cache`. The owner's laptop does not install it and keeps its hosted routes only.
+
 ## What to paste into `.env.saas`
 
 ```
