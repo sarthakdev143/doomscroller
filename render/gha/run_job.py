@@ -37,7 +37,7 @@ PROTOCOL = 1
 OWNER_PROTOCOL = 1  # owner sessions: app/clipper/remote.py on the owner's machine, render_owner() here
 OWNER_SPEC_PROTOCOL = 2  # an owner session's spec; runners from before owner sessions refuse it
 SPEC_PROTOCOL = 3  # a customer job's spec; 3: options.clips may be "auto", so runners from before refuse it
-DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
+DEFINITIVE = frozenset({"no_moments", "unreadable_source", "no_highlights"})
 # Every AI model at its limit: not the video's fault and not this machine's. The app puts the job back in its queue
 # until the retry-after this runner reports (a render on the app's machine would meet the same limit).
 AI_BUSY = "ai_busy"
@@ -363,6 +363,19 @@ def _default_clipper():
     return clip
 
 
+def _default_highlighter():
+    from app.clipper import metering
+    from app.longform import highlights
+
+    def make(sources, out_dir, **kw):
+        with metering.metered() as meter:
+            result = dict(highlights.highlights_to_directory(sources, out_dir, **kw))
+            result["meter"] = result.get("meter") or meter.summary()
+            return result
+
+    return make
+
+
 def _local_capabilities() -> dict:
     from app.clipper import standalone
 
@@ -377,7 +390,8 @@ def _clip_error(exc: BaseException) -> Optional[tuple[str, str]]:
 
 
 def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=None, quiet_logs: bool = False,
-           owner_renderer=None, owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None) -> int:
+           owner_renderer=None, owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None,
+           highlighter=None) -> int:
     spec = api.json("GET", "/spec")
     expected = OWNER_SPEC_PROTOCOL if spec.get("kind") == "owner" else SPEC_PROTOCOL
     if int(spec.get("protocol") or 0) != expected:
@@ -425,17 +439,23 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
                   on_stage=progress.on_stage, logo_path=logo_path, custom_memes=tuple(memes),
                   cache_dir=cache_dir, shared_cache_dir=shared, prepared=source.get("meta") or {})
     kwargs.update(search_and_format_kwargs(options))
+    if options.get("output") == "highlights":  # one long video with chapters (app.longform.highlights)
+        clip = highlighter or _default_highlighter()
+        kwargs = dict(minutes=int(options.get("minutes") or 5), language=options.get("language", "auto"),
+                      sfx=bool(options.get("sfx", True)), watermark_text=spec.get("watermark_text"),
+                      on_stage=progress.on_stage, cache_dir=cache_dir, prepared=source.get("meta") or {})
+    source_arg = [str(src_path)] if options.get("output") == "highlights" else str(src_path)
     say("rendering")
     try:
         if quiet_logs:
             with quiet(workspace / "clipper.log") as real:
                 say.stream = real
                 try:
-                    result = clip(str(src_path), out_dir, **kwargs)
+                    result = clip(source_arg, out_dir, **kwargs)
                 finally:
                     say.stream = sys.stdout
         else:
-            result = clip(str(src_path), out_dir, **kwargs)
+            result = clip(source_arg, out_dir, **kwargs)
         if progress.cancel:
             raise Canceled()
         files = []
@@ -644,7 +664,7 @@ def _http_factory(base_url: str):
 
 def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, clipper=None, capabilities=None,
         workspace_root: Optional[Path] = None, say: Optional[Say] = None, sleep=time.sleep, owner_renderer=None,
-        owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None) -> int:
+        owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None, highlighter=None) -> int:
     environ = os.environ if environ is None else environ
     say = say or Say()
     actions = environ.get("GITHUB_ACTIONS") == "true"
@@ -673,7 +693,7 @@ def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, cl
             try:
                 return render(api, say, workspace, clipper=clipper, capabilities=capabilities, quiet_logs=actions,
                               owner_renderer=owner_renderer, owner_poll=owner_poll,
-                              owner_max_requests=owner_max_requests)
+                              owner_max_requests=owner_max_requests, highlighter=highlighter)
             except Stop as exc:
                 say(f"stopped: {exc}")
                 return 0

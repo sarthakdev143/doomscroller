@@ -129,6 +129,7 @@ $("[data-feature-download]").addEventListener("click", (e) => {
 /* ---- jobs ---------------------------------------------------------------------------------------------- */
 
 function costText(job) {
+  if (job.funding === "free" && job.output === "highlights") return "Free";
   if (job.funding === "free") return plural(job.shorts_charged || job.shorts_reserved || 0, "free Short", "free Shorts");
   return minutes(job.status === "done" ? job.credits_charged : job.credits_reserved);
 }
@@ -154,8 +155,9 @@ function jobRow(job, track) {
   const meta = live
     ? aiWait(job) || [STAGE[job.stage] || STAGE[job.status] || "Working", `${pct}%`].join(" · ")
     : [ago(job.created_at), job.source.duration_s ? clock(job.source.duration_s) : null,
-      job.options?.clips === "auto" ? "as many as it holds"
-        : job.options?.clips ? plural(job.options.clips, "Short", "Shorts") + " asked" : null].filter(Boolean).join(" · ");
+      job.output === "highlights" ? `${job.options?.minutes || 5} min highlights`
+        : job.options?.clips === "auto" ? "as many as it holds"
+          : job.options?.clips ? plural(job.options.clips, "Short", "Shorts") + " asked" : null].filter(Boolean).join(" · ");
   const status = statusBadge(job.status);
   const row = el("a", { class: `job${live ? " job--live" : ""}`, href: `/app/jobs/${encodeURIComponent(job.id)}`, "data-track": track },
     thumb(job),

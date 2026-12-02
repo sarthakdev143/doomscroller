@@ -24,6 +24,8 @@ responses) and authenticates with the same API keys as the REST API.
 | `get_clip_links(clip_id)` | fresh signed video / download / thumbnail URLs (~1 hour) | `clips:read` |
 | `get_publish_package(clip_id, timezone?)` | per-platform copy (YouTube Shorts, Reels, TikTok) + suggested posting times + zip link | `clips:read` |
 | `cancel_job(job_id)` | cancels a queued/running job; reserved credits return in full | `jobs:write` |
+| `estimate_highlights(urls, minutes=5)` | the exact price of one long highlights video (docs/saas/highlights.md) from 1-10 links: the minutes of video sent, rounded up (`credits == credits_max`); `ok=false` with `source_too_short` when the videos run under 3 x `minutes`, `duplicate_source` for the same video twice | `jobs:read` |
+| `create_highlights(urls, minutes=5, language, sfx)` | starts a highlights job: one 16:9 video with chapters (`minutes` 3, 5 or 10). One link plays in order (a match, a podcast); several make a best-of. Holds exactly the estimate; `no_highlights` (too few strong moments) fails it and returns the credits. `get_job` lists its one clip with `chapters` | `jobs:write` |
 
 Posting tools, listed only while a platform's posting flag is on (docs/saas/CONTRACT.md, "Publishing"). Accounts
 are connected in the app, never through MCP, and the key needs the opt-in `publish:*` scopes:

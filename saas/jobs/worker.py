@@ -49,7 +49,7 @@ _SAFE_ERRORS = {"canceled", "source_unavailable", "source_private", "source_too_
                 "engine_crashed", "timeout", "worker_lost", "source_not_allowed", "clip_failed", "no_speech",
                 "download_failed", "invalid_media", "fetch_failed", "unreadable_source",
                 "no_moments", "render_failed", "media_error", "no_match", "search_unavailable",
-                "ai_unavailable", "ai_busy", "ai_busy_timeout"}
+                "ai_unavailable", "ai_busy", "ai_busy_timeout", "no_highlights"}
 
 # The engine's failure text and warnings can carry internals: absolute paths (the owner's user name and folder
 # layout), ffmpeg's stderr, yt-dlp's own output and operator instructions ("set COOKIES_FROM_BROWSER in .env").
@@ -62,6 +62,8 @@ _CUSTOMER_FAILURES = {
     "ai_unavailable": "Our AI couldn't judge this video.",
     "ai_busy": "Our AI is at capacity.",
     "ai_busy_timeout": "Our AI stayed at capacity for hours, so this job stopped.",
+    "no_highlights": "There weren't enough strong moments for a highlights video. Try a shorter cut, more links, "
+                     "or Shorts.",
 }
 # A search that found nothing: the engine's sentence names what was asked for, and it is built to be shown as it is.
 _SEARCH_FAILURES = {
@@ -192,6 +194,10 @@ class Worker:
                 self._process_rerender(job_id)
                 return
             source = self._source(db, job)
+            # A highlights job from several links: every one re-checked, as the first is (DNS may have changed).
+            sources = [ssrf.validate_url(str(s.get("url") or "")) for s in job.source_urls] if job.source_urls \
+                else [source]
+            highlights = (job.options or {}).get("output") == "highlights"
             jdir = storage.job_dir(job.user_id, job.id)
             out_dir = jdir / "out"
             storage.remove_tree(out_dir)
@@ -248,7 +254,11 @@ class Worker:
                                                   recent_memes=memes, logo_path=logo_path, custom_memes=custom_memes,
                                                   work_dir=jdir / "work", on_stage=on_stage)
                 handed_off, prepared = offered.dispatched, offered.prepared or prepared
-            if not handed_off:  # a runner owns it otherwise, and finishes it through /_render/v1
+            if not handed_off and highlights:  # held whole at creation: no per-Short gate
+                result = self.engine.highlights(sources=sources, out_dir=out_dir, options=options,
+                                                watermark_text=watermark, on_stage=on_stage, prepared=prepared)
+                self._succeed(job_id, result, out_dir)
+            elif not handed_off:  # a runner owns it otherwise, and finishes it through /_render/v1
                 result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
                                          watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
                                          logo_path=logo_path, custom_memes=custom_memes,
@@ -399,6 +409,9 @@ class Worker:
             clip.spec = spec
             if result.get("memes_used"):
                 clip.memes_used = [str(m)[:200] for m in result["memes_used"]][:20]
+            if clip.chapters is not None and isinstance(result.get("chapters"), list):  # a highlights edit
+                clip.chapters = clean_chapters(result["chapters"])
+                clip.end_s = duration
             ledger.settle(db, job_id, job.credits_reserved)
             db.commit()
         except Exception:
@@ -501,7 +514,8 @@ class Worker:
                                  hashtags=[str(h)[:60] for h in (c.get("hashtags") or [])][:30],
                                  score=float(c.get("score") or 0), language=str(c.get("language") or "")[:8],
                                  memes_used=[str(m)[:200] for m in (c.get("memes_used") or [])][:20],
-                                 **_score_fields(c), aspect=_aspect(c.get("aspect"))))
+                                 **_score_fields(c), aspect=_aspect(c.get("aspect")),
+                                 chapters=clean_chapters(c.get("chapters"))))
                 formats.append((rows[-1], c.get("renditions")))
             if not rows:
                 db.close()
@@ -516,8 +530,13 @@ class Worker:
             # far as the balance goes, else only the Shorts it pays for are kept (saas.jobs.budget.fit).
             free = job.funding == "free"
             made = len(rows)
-            kept, charge, basis = budget.fit(db, job_id, [float(r.duration_s or 0) for r in rows],
-                                             actual_s if actual_s > 0 else job.source_duration_s, free=free)
+            target_s = _highlights_target(job)
+            if target_s:  # a highlights video: charged as quoted, a finished output of at most its target length
+                kept, charge, basis = budget.fit(db, job_id, [min(float(r.duration_s or 0), target_s) for r in rows],
+                                                 job.source_duration_s, free=free)
+            else:
+                kept, charge, basis = budget.fit(db, job_id, [float(r.duration_s or 0) for r in rows],
+                                                 actual_s if actual_s > 0 else job.source_duration_s, free=free)
             rows, dropped = rows[:kept], rows[kept:]
             shorts = len(rows) if free else 0
             gate = self._gates.get(job_id)
@@ -540,6 +559,9 @@ class Worker:
             prompt = (job.options or {}).get("prompt")
             if prompt and stopped is None:  # a search found only so many: say so in the prompt's own words
                 lead = prompt_note(asked=asked, found=found, prompt=prompt) or lead
+            if target_s:
+                lead = highlights_note(rows[0].duration_s if rows else 0.0, target_s, found,
+                                       several=bool(job.source_urls))
             if lead:
                 notes.insert(0, lead)
             now = utcnow()
@@ -783,6 +805,38 @@ def prompt_note(*, asked, found: int, prompt: str) -> Optional[str]:
     except (TypeError, ValueError):
         pass
     return None
+
+
+def _highlights_target(job: Job) -> float:
+    """A highlights job's target length in seconds, 0 for a Shorts job."""
+    opts = job.options or {}
+    return float(int(opts.get("minutes") or 5) * 60) if opts.get("output") == "highlights" else 0.0
+
+
+def highlights_note(made_s: float, target_s: float, found: int, *, several: bool = False) -> Optional[str]:
+    """A highlights job's lead note, when the video came out well short of the length asked for."""
+    if made_s >= 0.85 * target_s:
+        return None
+    m, s = divmod(int(round(made_s)), 60)
+    return f"{'These videos' if several else 'This video'} had {found} strong moments, enough for {m}:{s:02d} of highlights."
+
+
+def clean_chapters(raw) -> Optional[list]:
+    """A highlights video's chapters as the engine sent them, bounded; None for a Short."""
+    if not isinstance(raw, list):
+        return None
+    out = []
+    for c in raw[:100]:
+        if not isinstance(c, dict):
+            continue
+        num = {k: round(float(c.get(k) or 0), 2) for k in ("start_s", "end_s", "source_start_s", "source_end_s")
+               if isinstance(c.get(k), (int, float)) and not isinstance(c.get(k), bool)}
+        url = str(c.get("source_url") or "")
+        out.append({**num, "title": str(c.get("title") or "")[:80],
+                    "source_index": int(c.get("source_index") or 0) if str(c.get("source_index") or 0).isdigit() else 0,
+                    "source_title": str(c.get("source_title") or "")[:300],
+                    "source_url": url[:2000] if url.startswith(("https://", "http://")) else ""})
+    return out
 
 
 def _aspect(raw) -> Optional[str]:

@@ -552,6 +552,9 @@ def _render_segment(
     elif not show_pill:
         lower = ""
         hold = 0.0
+    elif format_kind == "highlights":  # a customer's chapter: its own title, no rank or creator badge
+        lower = cap
+        hold = 3.2
     elif format_kind == "vs":
         lower = f"ROUND {index} · {creator_label}".strip()
         if cap:
@@ -852,8 +855,11 @@ def render_compilation(
                         warnings.append(f"voiceover skipped: {scrub_secrets(str(exc))}")
                         voiceover = None
 
+            # Highlights (app/longform/highlights.py) open on their first chapter: a teaser would repeat a moment and
+            # make a first chapter under the 10 s YouTube asks of each.
+            highlights = plan.format_kind == "highlights"
             parts_to_concat: list[Path] = []
-            chapters: list[tuple[float, str]] = [(0.0, "Intro / Preview")]
+            chapters: list[tuple[float, str]] = [] if highlights else [(0.0, "Intro / Preview")]
             thumb_stamps: list[float] = []
             cursor = 0.0
             climax = max(plan.segments, key=lambda s: s.score) if plan.segments else plan.cold_open
@@ -861,7 +867,7 @@ def render_compilation(
             cold_file = tmp_dir / "part_00_cold_open.mp4"
             cold_rendered_with_vo = False
             hook_text = (script.get("hook") or script.get("intro") or "").strip() if voiceover is not None else ""
-            if voiceover is not None and hook_text:
+            if voiceover is not None and hook_text and not highlights:
                 hook_wav = tmp_dir / "hook.wav"
                 try:
                     vo_dur = voiceover.synthesize_wav(hook_text, hook_wav, language=plan.language)
@@ -884,13 +890,14 @@ def render_compilation(
                     )
                     cold_rendered_with_vo = True
 
-            if not cold_rendered_with_vo:
+            if not cold_rendered_with_vo and not highlights:
                 co_dur = _render_segment(
                     plan.cold_open, cold_file, tmp_dir,
                     index=0, is_cold_open=True, format_kind=plan.format_kind, brand_name=brand_name,
                 )
-            parts_to_concat.append(cold_file)
-            cursor += co_dur
+            if not highlights:
+                parts_to_concat.append(cold_file)
+                cursor += co_dur
 
             total_segs = len(plan.segments)
             bridges = list(script.get("bridges") or [])
@@ -898,7 +905,7 @@ def render_compilation(
                 rank = (total_segs - idx + 1) if plan.format_kind != "vs" else idx
                 prefix = f"Round {idx}" if plan.format_kind == "vs" else f"#{rank}"
                 cname = display_creator_name(seg.creator)
-                label = f"{prefix} {cname} — {seg.moment_title}".strip(" —")
+                label = seg.moment_title if highlights else f"{prefix} {cname} — {seg.moment_title}".strip(" —")
                 clean_headline = _short_caption(seg.moment_title, max_words=6, max_chars=38) or "Key Moment"
                 badge = f"ROUND {idx} · {cname.upper()}" if plan.format_kind == "vs" else f"#{rank} · {cname.upper()}"
 

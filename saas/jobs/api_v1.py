@@ -6,10 +6,10 @@ parts for big files) are in chunked.py, under this same prefix.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from ..auth import compat
@@ -24,14 +24,29 @@ router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
 
 
 class EstimateIn(BaseModel):
-    url: str = Field(max_length=2000)
+    url: Optional[str] = Field(default=None, max_length=2000)
     clips: service.ClipCount = 3  # a number of Shorts, or "auto": as many as the video holds
     max_clip_seconds: int = Field(default=60, ge=15, le=90)
+    output: Literal["shorts", "highlights"] = "shorts"
+    minutes: Optional[Literal[3, 5, 10]] = None  # highlights only
+    urls: Optional[list[str]] = Field(default=None, min_length=1, max_length=service.MAX_HIGHLIGHT_LINKS)
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        if bool(self.url) == bool(self.urls) or (self.urls and self.output != "highlights"):
+            raise ValueError('send url, or urls with output "highlights"')
+        return self
+
+    def estimate(self, db: Session, user) -> dict:
+        return service.estimate_url(db, user, self.url, clips=self.clips, max_clip_seconds=self.max_clip_seconds,
+                                    output=self.output, minutes=self.minutes, urls=self.urls)
 
 
 class JobIn(BaseModel):
     source_url: Optional[str] = Field(default=None, max_length=2000)
     upload_id: Optional[str] = Field(default=None, max_length=40)  # POST /api/v1/uploads or .../sessions/{id}/complete
+    # Several links make one highlights video (options.output "highlights").
+    source_urls: Optional[list[str]] = Field(default=None, min_length=1, max_length=service.MAX_HIGHLIGHT_LINKS)
     options: Optional[dict] = None
 
 
@@ -52,7 +67,7 @@ def balance(p: ApiPrincipal = Depends(require_api_key("billing:read")), db: Sess
 def estimate(body: EstimateIn, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:read")),
              db: Session = Depends(get_db)):
     compat.rate_limit(request, "estimate", settings.api_estimate_per_hour, 3600, key=f"user:{p.user_id}")
-    return service.estimate_url(db, p.user, body.url, clips=body.clips, max_clip_seconds=body.max_clip_seconds)
+    return body.estimate(db, p.user)
 
 
 @router.post("/jobs", status_code=201)
@@ -60,7 +75,7 @@ def create_job(body: JobIn, request: Request, p: ApiPrincipal = Depends(require_
                db: Session = Depends(get_db)):
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{p.user_id}")
     job = service.create_job(db, p.user, source_url=body.source_url, upload_id=body.upload_id, options=body.options,
-                             via="api", api_key_id=p.key.id)
+                             source_urls=body.source_urls, via="api", api_key_id=p.key.id)
     return service.job_view(db, job, signed=True, include_clips=p.has("clips:read"))
 
 

@@ -429,6 +429,15 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   for an ending sting; then one settlement charges exactly `charge_for(source, finished)` of what was kept, never
   above the hold. A failed or canceled job releases every hold. `Job.credits_reserved` / `shorts_reserved` track
   the hold as it grows.
+- **Long highlights, one rule with Shorts** (docs/saas/highlights.md). A highlights video is a finished output of
+  its length, so it costs `charge_for(source, its length)` like any job; its source minutes are every link's
+  together. The target (`options.minutes`: 3, 5 or 10) may be at most 1/`SAAS_FINISHED_MINUTE_MULTIPLIER` of the
+  source (at least 1x when the rule is off; 400 `source_too_short` otherwise), and the engine never runs past it, so
+  the source term always wins: the quote (`service.highlights_quote`, `credits == credits_max`) is exactly the charge,
+  the total source minutes rounded up. The job holds all of it at creation (`ledger.reserve`, `shorts=1`: the free
+  tier counts the video as one Short), settles it on the video (its finished length capped at the target), and
+  releases it on failure or cancel; no per-Short gate. The catalog (`public_catalog()["highlights"]`) and /pricing
+  print the same terms (`service.highlights_terms()`).
 - **Free tier**: once per verified identity (one inbox after Gmail dot/+tag folding, one device
   fingerprint, and the risk verdict must allow it), **10 shorts OR 10 source minutes, whichever runs out
   first**, watermarked. Two meters on the account (`free_minutes`, `free_shorts`), separate from paid
@@ -539,6 +548,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   at their longest the funding pays for. `insufficient_credits` means the account can't start it; a refused link
   answers 200 with `ok:false`. Same body and fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job
   objects carry `charge_basis`.
+  A highlights estimate: `{url | urls: [1-10 links], output: "highlights", minutes?: 3|5|10}` (`urls` only with
+  highlights, else 422 `invalid_request`) → the same fields with `credits == credits_max` (exact), `clips: 1`,
+  `output`, `minutes`, `min_source_s` and `sources: [{url, title, duration_s}]`; `ok:false` with `source_too_short`
+  or `duplicate_source` (`/api/v1/estimate`, MCP `estimate_highlights`).
 - `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits,
   quote}` (`quote`: the estimate's price fields for the default options).
   Files over `SAAS_MAX_UPLOAD_MB` go up in parts instead (`/api/uploads/sessions`, see Uploads below); both end
@@ -552,7 +565,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
   offer the brand-kit memes), prompt: str ≤ 200 | null (what the clips should be about; control characters and runs of
   whitespace are folded, empty means null), aspect: "9:16"|"1:1"|"4:5"|"16:9" or a list of 1-4 of them (stored as
-  a list, repeats dropped, 9:16 first when listed, default ["9:16"])}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
+  a list, repeats dropped, 9:16 first when listed, default ["9:16"]), output: "shorts"|"highlights" (default
+  "shorts"), minutes: 3|5|10 (highlights only, default 5; set on a Shorts job it is a 400)}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
   guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
   one Short at a time. Unknown option keys, an unknown caption style, and a `clips` that is not a whole number of 1
   or more or "auto", are a 400.
@@ -581,6 +595,18 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     deleting another frame deletes only that one; title/description/hashtag edits on the first reach every frame.
     Every format opens in the editor (it draws each frame); only the first frame carries the editing bundle, and every
     other format edits and renders from it (see Editor).
+- **Long highlights** (`options.output = "highlights"`, docs/saas/highlights.md): one 16:9 video with chapters, from
+  `source_url`, `upload_id`, or `source_urls: [2-10 links]` (one job; a one-link list is a `source_url`). Several links
+  are only for highlights (400 `invalid_source`); each is checked and probed as a single link, and the same page or
+  the same video re-uploaded (title and length) is 400 `duplicate_source`. The plan's `max_source_minutes` caps their
+  total ("Highlights can draw on up to N minutes of video on your plan."). Billing: see "Long highlights, one rule"
+  under Billing. The same stages, AI-capacity waits, cancel, notes and failure path as Shorts; the engine
+  (`Engine.highlights(sources, out_dir, options, watermark_text, on_stage, prepared?)`, app/longform/highlights.py)
+  fails with `no_highlights` when the sources hold fewer than three strong moments or under 45 s of them, and the
+  credits come back. A cut well short of the target leads its notes: "This video had 6 strong moments, enough for 3:40
+  of highlights." The job object says `output`, and `source.urls: [{url, title, duration_s, thumbnail}]` for several
+  links; its one clip (`aspect: "16:9"`, `score: null`) carries `chapters: [{start_s, end_s, title, source_index,
+  source_title, source_url, source_start_s, source_end_s}]` (tables `jobs.source_urls`, `clips.chapters`).
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -591,7 +617,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   inside its time limit."
   `POST /api/jobs/{id}/cancel` → job.
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
-  429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
+  429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`
+  (highlights also `source_too_short` / `duplicate_source` / `invalid_source`).
 - Clip object: `{id, job_id, index, title, description, hashtags, duration_s, start_s, end_s, score,
   score_reason, score_parts, aspect, primary_id, language, language_name, created_at, video_url, download_url,
   thumbnail_url}`. `language_name` is the registry's English name for `language` ("" when not listed); a job object
@@ -617,7 +644,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   each `suggested_times` is 3 × `{local (ISO with offset), utc, day, part_of_day}`.
   `GET /api/clips/{id}/package.zip?tz=` → zip of the MP4, thumbnail, `package.json`,
   `youtube_shorts.txt`, `instagram_reels.txt`, `tiktok.txt`, `README.txt`. The time zone is `?tz=`, else
-  the account's `timezone` (`PATCH /api/me`), else UTC. Posting-time model (`saas/jobs/schedule.py`,
+  the account's `timezone` (`PATCH /api/me`), else UTC. A highlights video's package has one platform, `youtube`
+  `{label: "YouTube", title (≤100), description (≤5000: its description, "Chapters" with a timestamp per chapter, the
+  first at 0:00, "Clips from" naming every source, three hashtags, no #Shorts), tags, suggested_times}` (the YouTube
+  Shorts rules-v1 times), and its zip carries `youtube.txt` with its 1280x720 thumbnail. Posting-time model (`saas/jobs/schedule.py`,
   rules-v1, fixed local times, 30-minute lead, clip N of a job starts N slots later): YouTube Shorts
   weekdays 12:00/15:00/19:00, weekends 10:00/14:00/19:00; Instagram Reels weekdays 09:00/12:00/19:00,
   weekends 10:00/13:00/19:00; TikTok weekdays 07:00/12:00/19:00/21:00, weekends 11:00/19:00/21:00.
@@ -703,6 +733,15 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       user, a save of every format counting once (429 `too_many_rerenders`); 30 saves per user per hour.
     - Re-renders don't count against plan concurrency or daily-job caps and aren't in `GET /api/jobs`;
       poll `GET /api/jobs/{job_id}`.
+  - **A highlights video** edits its chapters (on its job page; the Shorts editor page draws a 9:16 frame). Its
+    bundle is `highlights_manifest.json` (`kind: "highlights"`) with one clean excerpt per chapter in
+    `highlights_assets/` (`source_excerpt_path` = the first). `GET /api/clips/{id}/edit` → `{clip_id, kind:
+    "highlights", version, duration_s, spec, chapters (as first made: title, start_s, end_s, source_*), current (the
+    clip's chapters now), active_job_id, limits (+ max_title_chars 80), aspect, formats}`. `POST .../render {spec:
+    {chapters: [{keep: bool, title?: str ≤80}, one per chapter as first made, in order]}}` (at least one kept; any other
+    key, or `chapters` on a Short, is 400 `invalid_spec`) queues the same re-render job, billed and limited as any;
+    `standalone.rerender_clip` sends a highlights manifest to `app.longform.highlights.rerender`, and the clip's
+    `chapters` are replaced by the render's.
   - On success the new file becomes the clip's file (`clip.version` +1, `clip.spec` = that spec);
     earlier versions are kept until the clip's retention ends. Another format's file is written beside the first
     one's bundle as `<stem>_<aspect>_v<n>.mp4`.
@@ -783,8 +822,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     thumbnail_url, expires_at}` (signed, no key needed, `SAAS_SIGNED_URL_TTL_S`),
     `GET /api/v1/clips/{id}/package?tz=` (same JSON as above, signed links), `PATCH/DELETE /api/v1/clips/{id}`.
   - Signed file URLs: `GET /files/clips/{id}/{kind}?exp=&sig=` (`kind` = video|download|thumbnail|package).
-  - MCP tools (docs/saas/MCP.md): get_balance, estimate_video, create_clips, get_job, list_jobs,
-    list_clips, get_clip_links, get_publish_package, cancel_job.
+  - MCP tools (docs/saas/MCP.md): get_balance, estimate_video, create_clips, estimate_highlights, create_highlights,
+    get_job, list_jobs, list_clips, get_clip_links, get_publish_package, cancel_job. `POST /api/v1/jobs` takes
+    `source_urls` and `/api/v1/estimate` `urls`/`output`/`minutes` as above.
   - Per-key rate limit `SAAS_API_RATE_PER_MINUTE`; 401 `invalid_api_key`, 403 `insufficient_scope` /
     `plan_required`.
 - **Customer links never reach this machine's loopback or LAN** (`app/clipper/netguard.py`). `ssrf.validate_url`
@@ -823,7 +863,10 @@ way back are in docs/saas/gha-render.md. Safeguards that must hold:
   repo's `.github/workflows/`.
 - The laptop fetches every link (YouTube blocks runner addresses). Runners only render, and download the fetched
   source from the app.
-- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`; `ai_busy` puts it
+- A one-link highlights job may render on a runner: the dispatch requires the `highlights` capability
+  (`standalone.capabilities()`), so a runner on older code refuses it. A highlights job from several links always
+  renders locally (each link is fetched here).
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source` / `no_highlights`; `ai_busy` puts it
   back in the queue for the runner's reported `retry_after_s` (the runner shares the AI key).
 - Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
   repo from `SAAS_SECRET_KEY`.

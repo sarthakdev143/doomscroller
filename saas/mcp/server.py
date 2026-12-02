@@ -54,7 +54,9 @@ INSTRUCTIONS = (
     "get_clip_links(clip_id) for download URLs. clips is a number of Shorts or \"auto\" (as many as the video "
     "holds); there is no cap beyond what the video holds. A typical video with three Shorts takes about 20-30 "
     "minutes, longer with more Shorts or when other jobs are queued ahead; it keeps running if the user goes away. "
-    "Always tell the user the cost range from estimate_video (credits to credits_max) before calling create_clips."
+    "Always tell the user the cost range from estimate_video (credits to credits_max) before calling create_clips. "
+    "For one long 16:9 video with chapters instead (a match's highlights, a creator's best of several links): "
+    "estimate_highlights(urls, minutes) -> create_highlights(urls, minutes); its price is exact."
 )
 
 
@@ -108,12 +110,14 @@ def _user_limit(user: User, bucket: str, limit: int, window_s: int) -> None:
 
 def _job_summary(db, job, *, clips: bool) -> dict:
     v = service.job_view(db, job, include_clips=clips, signed=clips)
-    out = {k: v[k] for k in ("id", "status", "stage", "progress", "credits_reserved", "credits_charged",
+    out = {k: v[k] for k in ("id", "output", "status", "stage", "progress", "credits_reserved", "credits_charged",
                               "created_at", "finished_at", "error", "resumes_at")}
-    out["source"] = {"title": v["source"]["title"], "duration_s": v["source"]["duration_s"], "url": v["source"]["url"]}
+    out["source"] = {"title": v["source"]["title"], "duration_s": v["source"]["duration_s"], "url": v["source"]["url"],
+                     **({"urls": [u["url"] for u in v["source"]["urls"]]} if v["source"].get("urls") else {})}
     if clips:
         out["clips"] = [{**{k: c[k] for k in ("id", "title", "duration_s", "score", "score_reason", "hashtags",
                                               "download_url", "aspect")},
+                         **({"chapters": c["chapters"]} if "chapters" in c else {}),
                          "formats": [{"aspect": f["aspect"], "clip_id": f["clip_id"], "download_url": f["download_url"]}
                                      for f in c.get("formats", [])]}
                         for c in v.get("clips", [])]
@@ -205,6 +209,52 @@ def build_server() -> MCPServer:
         def fn(db, user, key):
             _user_limit(user, "job_create", 30, 3600)
             job = service.create_job(db, user, source_url=url, options=options, via="mcp", api_key_id=key.id)
+            return _job_summary(db, job, clips=False)
+        return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "Check one or several video links (up to 10) before making one long highlights video of them: returns the "
+        "total duration_s and the exact price in credits (credits == credits_max: a highlights video costs the "
+        "minutes of video sent, rounded up). The cut runs at most minutes long and the videos must run at least "
+        f"{service.highlights_ratio()} times that (ok=false, reason source_too_short, otherwise). Costs nothing."),
+        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+    async def estimate_highlights(
+        ctx: Context,
+        urls: Annotated[list[str], Field(description="Full https links, one video each.", min_length=1,
+                                         max_length=service.MAX_HIGHLIGHT_LINKS)],
+        minutes: Annotated[Literal[3, 5, 10], Field(description="Length of the highlights video in minutes.")] = 5,
+    ) -> str:
+        def fn(db, user, _key):
+            _user_limit(user, "estimate", settings.api_estimate_per_hour, 3600)
+            try:
+                return service.estimate_url(db, user, None, output="highlights", minutes=minutes, urls=list(urls))
+            except ApiError as exc:
+                if exc.status == 400:
+                    return {"ok": False, "reason": exc.code, "message": exc.message}
+                raise
+        return await _call(ctx, ("jobs:read",), fn)
+
+    @server.tool(description=(
+        "Make one long 16:9 highlights video with chapters from one long video (a match, a podcast, a stream: "
+        "chronological) or several links (a 'best of': best moment last). Reserves exactly estimate_highlights' "
+        "credits and charges them when the video is made; nothing if it fails (error no_highlights when the videos "
+        "hold too few strong moments) or is canceled. Returns the job; poll get_job. Its one clip carries chapters "
+        "(start_s, title, source). Ask the user to confirm the price from estimate_highlights first."),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
+    async def create_highlights(
+        ctx: Context,
+        urls: Annotated[list[str], Field(description="Full https links, one video each, that the user has rights to.",
+                                         min_length=1, max_length=service.MAX_HIGHLIGHT_LINKS)],
+        minutes: Annotated[Literal[3, 5, 10], Field(description="Length of the highlights video in minutes.")] = 5,
+        language: Annotated[service.LanguageCode, Field(description="Spoken language as an ISO 639-1 code; "
+                                                                    "auto-detect by default.")] = "auto",
+        sfx: Annotated[bool, Field(description="A whoosh on each chapter's transition.")] = True,
+    ) -> str:
+        options = {"output": "highlights", "minutes": minutes, "language": language, "sfx": sfx}
+
+        def fn(db, user, key):
+            _user_limit(user, "job_create", 30, 3600)
+            job = service.create_job(db, user, source_urls=list(urls), options=options, via="mcp", api_key_id=key.id)
             return _job_summary(db, job, clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 

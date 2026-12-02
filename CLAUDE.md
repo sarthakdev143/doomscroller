@@ -109,7 +109,11 @@ Clarity, and a script on the app's origin could act as the signed-in user.
   `SAAS_PUBLIC_URL` is this origin, and `SAAS_SITE_URL` the site's. Tests: `cd edge-app && npm test`.
 - **Product app** (`saas.main:app`, :8700, its own DB and `SAAS_*` settings from `.env.saas`; never the owner's
   `.env` or `doomscroller.db`): auth, credits ledger (Buy Me a Coffee webhooks), jobs + worker, publish packages,
-  brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`.
+  brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`, and a
+  job with `options.output = "highlights"` (one 16:9 video with chapters from one link or several) through
+  `app.longform.highlights.highlights_to_directory`: the clipper's pickers, the long-form renderer
+  (`format_kind="highlights"`: no cold open, no voice-over, chapter titles as lower-thirds). Design and billing in
+  `docs/saas/highlights.md`.
   Run: `.venv-saas/Scripts/python.exe scripts/saas_serve.py --workers 1`; tests:
   `.venv-saas/Scripts/python.exe -m pytest tests/saas -q -m "not slow"` (separate venv: `requirements-saas.txt`).
 - **Customer renders on GitHub Actions: the owner's decision (2026-11-30), temporary until a VPS.** GitHub's terms

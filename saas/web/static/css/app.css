@@ -4463,6 +4463,46 @@ button.reel {
   font-size: 13px;
 }
 
+/* a highlights video's chapters: where each starts (it seeks the player), its title, and whether it stays */
+.chapters {
+  display: grid;
+  gap: 12px;
+}
+
+.chapters__list {
+  display: grid;
+  gap: 8px;
+}
+
+.chapters__list li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hair-2);
+}
+
+.chapters__list li[data-kept="false"] .input {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.chapters__at {
+  color: var(--ink);
+  font: var(--display-weight) 20px / 1 var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: left;
+}
+
+.chapters__keep {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
 @media (max-width: 799px) {
   .cut {
     grid-template-columns: 1fr;

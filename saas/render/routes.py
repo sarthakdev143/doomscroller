@@ -61,7 +61,7 @@ OWNER_PROTOCOL = 1  # the owner-session format (app/clipper/remote.py <-> render
 OWNER_SPEC_PROTOCOL = 2
 OWNER = "_owner"  # the owner sessions' folder under SAAS_DATA_DIR (it is never a customer id)
 # Failures that a second render would only repeat: the job fails. Anything else renders here instead.
-DEFINITIVE = frozenset({"no_moments", "unreadable_source"})
+DEFINITIVE = frozenset({"no_moments", "unreadable_source", "no_highlights"})
 _SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$")
 _SUFFIXES = frozenset({".mp4", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".webm", ".mov", ".json", ".wav", ".mp3",
                        ".ogg", ".m4a", ".aac", ".flac", ".opus", ""})

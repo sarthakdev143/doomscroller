@@ -29,11 +29,18 @@ function facts(job) {
     box.append(el("div", {}, el("dt", { text: label }), el("dd", { text: value })));
   };
   add("Length", job.source.duration_s ? clock(job.source.duration_s) : "");
-  add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
+  if (job.output === "highlights") {
+    add("Highlights", `Up to ${plural(job.options?.minutes || 5, "minute", "minutes")}`);
+    if (job.source.urls) add("Videos", String(job.source.urls.length));
+  } else {
+    add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
+  }
   add("Language", job.language_name);
   if (job.options?.prompt) add("About", `“${job.options.prompt}”`);
   const frames = job.options?.aspect || [];
-  if (frames.length > 1 || (frames[0] && frames[0] !== "9:16")) add("Formats", frames.join(" · "));
+  if (job.output !== "highlights" && (frames.length > 1 || (frames[0] && frames[0] !== "9:16"))) {
+    add("Formats", frames.join(" · "));
+  }
   if (job.funding === "free") {
     add(job.status === "done" ? "Free Shorts used" : "Free Shorts set aside", job.status === "done" ? job.shorts_charged : job.shorts_reserved);
   } else {
@@ -70,13 +77,15 @@ function stages(job) {
 }
 
 function heading() {
+  const highlights = root.dataset.output === "highlights";
   root.querySelector("[data-clips-heading]").textContent = clipCount
-    ? `${plural(clipCount, "clip", "clips")}, ready to post.`
+    ? (highlights ? "Your highlights, ready to post." : `${plural(clipCount, "clip", "clips")}, ready to post.`)
     : "No clips left from this job.";
 }
 
 function render(job) {
   document.title = `${job.source.title || "Job"} | ${document.title.split(" | ").pop()}`;
+  root.dataset.output = job.output || "shorts";
   root.querySelector("[data-job-title]").textContent = job.source.title || job.source.url || "Uploaded video";
   const status = root.querySelector("[data-job-status]");
   status.textContent = "";
@@ -205,7 +214,8 @@ function clipCard(clip) {
   node.querySelector("[data-clip-head]").append(
     el("span", { class: "cut__n", text: String(n).padStart(2, "0") }),
     el("span", { text: clock(clip.duration_s) }),
-    el("span", { text: `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }),
+    el("span", { text: clip.chapters ? plural(clip.chapters.length, "chapter", "chapters")
+      : `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }),
     ...(clip.language_name ? [el("span", { text: clip.language_name })] : []));
 
   const form = node.querySelector("[data-clip-form]");
@@ -265,6 +275,7 @@ function clipCard(clip) {
     if (nineSixteen) edit.href = `/app/clips/${encodeURIComponent(nineSixteen.clip_id)}/edit`;
     else edit.hidden = true;
   }
+  if (clip.chapters) chapterEditor(clip, node, video); // a highlights video edits its chapters right here
 
   scoreBlock(clip, node);
   formatSwitch(clip, node, { video, glow, download, zip });
@@ -302,6 +313,93 @@ function clipCard(clip) {
 
   postAt(clip, node);
   return node;
+}
+
+/* ---- a highlights video's chapters ---------------------------------------------------------------- */
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** Every chapter the video was first made with (GET /api/clips/{id}/edit), each with where it starts now (a click
+ *  seeks the player), its title and whether it stays. Saving queues the editor's re-render job with
+ *  {chapters: [{keep, title}]}, follows it, then plays the new version. */
+async function chapterEditor(clip, node, video) {
+  const box = node.querySelector("[data-chapters]");
+  const list = box.querySelector("[data-chapter-list]");
+  const state = box.querySelector("[data-chapters-state]");
+  const save = box.querySelector("[data-chapters-save]");
+  const id = encodeURIComponent(clip.id);
+  let view = null;
+  try {
+    view = await api(`/api/clips/${id}/edit`);
+  } catch (_) {
+    view = null; // not editable (its footage is gone): the chapters still show
+  }
+  const rows = [];
+  const draw = (current, spec) => {
+    list.textContent = "";
+    rows.length = 0;
+    let k = 0;
+    (view?.chapters || current).forEach((ch, i) => {
+      const part = spec[i] || {};
+      const keep = part.keep !== false;
+      const at = keep ? current[k++]?.start_s : null;
+      const seek = el("button", { type: "button", class: "link-btn chapters__at", "data-track": "clip-chapter-seek",
+        text: at === null || at === undefined ? "–" : clock(at), disabled: at === null || at === undefined,
+        "aria-label": `Play chapter ${i + 1}` });
+      seek.addEventListener("click", () => {
+        video.currentTime = Number(at);
+        video.play().catch(() => {});
+      });
+      const title = el("input", { class: "input", maxlength: String(view?.limits?.max_title_chars || 80),
+        "aria-label": `Chapter ${i + 1} title`, value: part.title || ch.title || "" });
+      const keepBox = el("input", { type: "checkbox", checked: keep, "data-track": "clip-chapter-keep" });
+      const li = el("li", { "data-kept": String(keep) }, seek, title,
+        el("label", { class: "chapters__keep" }, keepBox, el("span", { text: "Keep" })));
+      keepBox.addEventListener("change", () => {
+        li.dataset.kept = String(keepBox.checked);
+        state.textContent = "Not rendered yet";
+      });
+      title.addEventListener("input", () => { state.textContent = "Not rendered yet"; });
+      title.disabled = !view;
+      keepBox.disabled = !view;
+      rows.push({ title, keepBox });
+      list.append(li);
+    });
+  };
+  draw(view?.current || clip.chapters, view?.spec?.chapters || []);
+  box.hidden = false;
+  if (!view) {
+    save.hidden = true;
+    return;
+  }
+  const cost = Number(view.limits?.save_cost || 0);
+  state.textContent = cost ? `Rendering the edit costs ${minutes(cost)}.` : "";
+  save.addEventListener("click", async () => {
+    const chapters = rows.map(({ title, keepBox }) => ({ keep: keepBox.checked, title: title.value.trim() }));
+    await busy(save, async () => {
+      try {
+        const job = await api(`/api/clips/${id}/render`, { method: "POST", body: { spec: { chapters } } });
+        state.textContent = "Rendering the edit…";
+        let done = job;
+        while (!FINAL.includes(done.status)) {
+          await wait(document.hidden ? 8000 : 3000);
+          done = await api(`/api/jobs/${encodeURIComponent(job.id)}`);
+        }
+        if (done.status !== "done") {
+          state.textContent = done.error?.message || "The edit didn’t render.";
+          return;
+        }
+        const fresh = await api(`/api/clips/${id}`);
+        video.src = `${clip.video_url}?v=${fresh.created_at}-${Date.now()}`;
+        node.querySelector("[data-clip-head] span:nth-child(2)").textContent = clock(fresh.duration_s);
+        draw(fresh.chapters || [], chapters);
+        state.textContent = "Rendered. The package has the new chapters.";
+        node.querySelector("[data-package]").dataset.loaded = "";
+      } catch (err) {
+        state.textContent = err.message;
+      }
+    });
+  });
 }
 
 /* ---- score and formats ---------------------------------------------------------------------------- */

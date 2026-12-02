@@ -863,10 +863,10 @@ def rival_context(slug: str, facts: dict) -> dict:
 # Every endpoint is a route of saas/jobs/api_v1.py and every tool a tool of saas/mcp/server.py; the tests check both.
 API_ENDPOINTS = [
     ("GET", "/balance", "Credits left (1 credit is 1 minute of video) and your plan", "billing:read"),
-    ("POST", "/estimate", "Title, length, the cost range and how many Shorts your balance covers; free",
-     "jobs:read"),
+    ("POST", "/estimate", "Title, length, the cost range and how many Shorts your balance covers; for highlights "
+     "(output, minutes, url or urls) the exact price; free", "jobs:read"),
     ("POST", "/jobs", "Start a job from a link; it holds its first Short's cost and adds each further Short's before "
-     "making it", "jobs:write"),
+     "making it. Highlights: one link or source_urls, held and charged exactly as estimated", "jobs:write"),
     ("GET", "/jobs", "Your recent jobs, newest first (status, limit, before)", "jobs:read"),
     ("GET", "/jobs/{id}", "One job: status, stage, progress, credits, and its clips when done", "jobs:read"),
     ("POST", "/jobs/{id}/cancel", "Cancel a queued or running job; its credits come back in full", "jobs:write"),
@@ -900,9 +900,12 @@ API_OPTIONS = [  # (option, what it does); allowed values and defaults come from
     ("custom_memes", "Offer your brand-kit memes before the library's"),
     ("prompt", "What the Shorts should be about, such as \"the part about pricing\"; only matching moments are cut"),
     ("aspect", "The frames each clip is rendered in, the first one first: 9:16 for Shorts, Reels and TikTok"),
+    ("output", "shorts, or highlights for one long 16:9 video with chapters (send several links as source_urls)"),
+    ("minutes", "How long the highlights video runs at most (highlights only; 5 when not set)"),
 ]
 API_ERRORS = [
-    ("400", "invalid_options, source_not_allowed, source_too_long", "The request or the link cannot be used"),
+    ("400", "invalid_options, source_not_allowed, source_too_long, source_too_short, duplicate_source",
+     "The request or the link cannot be used"),
     ("401", "invalid_api_key", "The key is missing, wrong or revoked"),
     ("402", "insufficient_credits", "The job needs more credits than you have"),
     ("403", "insufficient_scope, plan_required, email_unverified, billing_hold",
@@ -919,6 +922,11 @@ MCP_TOOLS = [
     ("create_clips", "url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, "
      "max_clip_seconds, prompt, aspect", "Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what "
      "matches; aspect adds 1:1, 4:5 or 16:9 frames", "jobs:write"),
+    ("estimate_highlights", "urls, minutes",
+     "The exact price of one highlights video from one or several links, or why they cannot make one; free",
+     "jobs:read"),
+    ("create_highlights", "urls, minutes, language, sfx",
+     "Starts a highlights job: one 16:9 video with chapters, charged exactly as estimated", "jobs:write"),
     ("get_job", "job_id", "Status, progress, credits charged, and the clips with download links when done",
      "jobs:read"),
     ("list_jobs", "status, limit", "Recent jobs", "jobs:read"),
@@ -948,6 +956,8 @@ def api_options() -> list[dict]:
         elif name == "aspect":
             frames = list(ann.__args__[0].__args__)  # list[Literal["9:16", "1:1", "4:5", "16:9"]]
             allowed = _and(frames).replace(" and ", " or ") + ", or a list of them"
+        elif name == "minutes":  # Optional[Literal[3, 5, 10]]
+            allowed = _and([str(m) for m in ann.__args__[0].__args__]).replace(" and ", " or ")
         elif any(hasattr(m, "ge") for m in meta):
             lo = next(m.ge for m in meta if hasattr(m, "ge"))
             hi = next(m.le for m in meta if hasattr(m, "le"))

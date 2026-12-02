@@ -83,6 +83,16 @@
         </div>
       </div>
       <p class="cut__post" data-clip-post hidden></p>
+      {# A highlights video's chapters (app-job.js): each one's start seeks the player; keep or drop it and fix its
+         title, then render the edit (the same re-render job as the Shorts editor, POST /api/clips/{id}/render). #}
+      <div class="chapters" data-chapters hidden>
+        <p class="label" data-chapters-title>Chapters</p>
+        <ol class="chapters__list" role="list" data-chapter-list></ol>
+        <div class="cluster">
+          <button class="btn btn--sm" type="button" data-chapters-save data-track="clip-chapters-save"><span class="spinner" aria-hidden="true"></span>Render the edit</button>
+          <span class="save-state" data-chapters-state role="status"></span>
+        </div>
+      </div>
       <form class="stack-form" data-clip-form novalidate>
         <div class="field">
           <div class="label-row"><label class="label" data-for="title">Title</label><span class="count" data-count="title"></span></div>

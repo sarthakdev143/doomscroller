@@ -316,6 +316,10 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
         job = db.get(Job, job_id)
         if job is None or job.kind != "clip" or not enabled():
             return Outcome(False)
+        if job.source_urls:  # highlights from several links: each fetched here, so it renders here too
+            event(db, "local", job_id=job_id, detail="several_sources")
+            db.commit()
+            return Outcome(False, reason="several_sources")
         first = plan(db, ignore_cap=True)  # claimed already: a full target only means GitHub queues the run
         if first.action != "remote":
             event(db, "local", job_id=job_id, detail=first.reason)
@@ -353,6 +357,7 @@ def needed_capabilities(have, options) -> dict:
     asked = search_and_format_kwargs(options)
     caps["prompt_search"] = "prompt" in asked
     caps["formats"] = "aspects" in asked
+    caps["highlights"] = options.get("output") == "highlights"
     style = str(options.get("caption_style") or "bold")
     for name in [k for k in caps if k.startswith("caption_style_")]:
         if style == "bold" or name != f"caption_style_{style}" or not options.get("captions", True):

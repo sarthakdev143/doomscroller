@@ -87,6 +87,9 @@ class Job(Base):
     not_before: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     ai_wait_since: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     ai_waits: Mapped[int] = mapped_column(Integer, default=0)
+    # A highlights job made from several links: [{url, title, duration_s, thumbnail}], in order (`source_url` is the
+    # first). None for every other job.
+    source_urls: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
 
 Index("ix_jobs_queue", Job.status, Job.priority, Job.created_at)
@@ -130,6 +133,9 @@ class Clip(Base):
     # measured parts it was built from. None on older clips, whose `score` is the picker's own number.
     score_reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     score_parts: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    # A highlights video's chapters (app/longform/highlights.py): [{start_s, end_s, title, source_index, source_title,
+    # source_url, source_start_s, source_end_s}]. None on a Short.
+    chapters: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
 
 Index("ix_clips_user_created", Clip.user_id, Clip.created_at)

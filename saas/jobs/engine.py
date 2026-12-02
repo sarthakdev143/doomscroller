@@ -79,6 +79,13 @@ class Engine(Protocol):
         engine cannot apply)."""
         ...
 
+    def highlights(self, *, sources: Sequence[str], out_dir: Path, options: dict, watermark_text: Optional[str],
+                   on_stage: StageCallback, prepared: Optional[dict] = None) -> dict:
+        """One highlights video of `options["minutes"]` from `sources` (app.longform.highlights): run()'s result
+        shape with one clip, which also carries "chapters". Raises EngineError ("no_highlights" when the sources hold
+        too little)."""
+        ...
+
     # Optional, for saas.render (rendering on another machine): `prepare(source=, work_dir=)` fetches the source
     # here and describes it -> app.clipper.standalone.prepare_source's dict ({"path", "title", ...,
     # "duration_s", "size_bytes"}) plus "meter" and "capabilities". `run(..., prepared=that dict)` then renders
@@ -193,6 +200,50 @@ class MockEngine:
                 "meter": {"wall_seconds": 0.01, "stt_seconds": {}, "llm": {}, "render": {"calls": len(clips)},
                           "download": {}, "api_requests": {}, "entries": 0}}
 
+    def highlights(self, *, sources: Sequence[str], out_dir: Path, options: dict, watermark_text: Optional[str],
+                   on_stage: StageCallback, prepared: Optional[dict] = None) -> dict:
+        """A placeholder highlights video: `self.moments` chapters of 40 s each, cut to fit the target (fewer than
+        three fail as no_highlights, as the engine does), with the engine's bundle beside it."""
+        self.calls.append({"sources": list(sources), "options": dict(options), "watermark_text": watermark_text,
+                           "prepared": prepared, "output": "highlights"})
+        for stage, progress in (("fetching", 0.1), ("transcribing", 0.3), ("selecting", 0.5), ("rendering", 0.7)):
+            on_stage(stage, progress)
+        if self.fail_with is not None:
+            raise self.fail_with
+        target = int(options.get("minutes") or 5) * 60
+        count = min(int(self.moments), int((target - 2) // 40.2))
+        if count < 3:
+            raise EngineError("no_highlights", "This video doesn't have enough strong moments for a highlights cut.")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        video = out_dir / "highlights.mp4"
+        video.write_bytes(_MOCK_MP4 + b"highlights")
+        thumb = video.with_suffix(".jpg")
+        thumb.write_bytes(_MOCK_JPG)
+        assets = out_dir / "highlights_assets"
+        assets.mkdir(exist_ok=True)
+        chapters = []
+        for i in range(count):
+            k = i % max(1, len(sources))
+            (assets / f"ch_{i + 1:02d}.mp4").write_bytes(_MOCK_MP4)
+            chapters.append({"start_s": 40.0 * i, "end_s": 40.0 * (i + 1), "title": f"Mock moment {i + 1}",
+                             "source_index": k, "source_title": f"Mock source {k + 1}",
+                             "source_url": str(sources[k]) if "://" in str(sources[k]) else "",
+                             "source_start_s": 100.0 * i, "source_end_s": 100.0 * i + 40.0})
+        duration = 40.0 * count
+        manifest = video.with_name("highlights_manifest.json")
+        manifest.write_text(json.dumps({"version": 1, "kind": "highlights", "clip": video.name, "duration_s": duration,
+                                        "title": "Mock highlights", "watermark_text": (watermark_text or "").strip(),
+                                        "chapters": [{**c, "excerpt": f"highlights_assets/ch_{i + 1:02d}.mp4"}
+                                                     for i, c in enumerate(chapters)]}), encoding="utf-8")
+        return {"source": {"title": "Mock source", "duration_s": self.source_duration_s, "author": "mock"},
+                "clips": [{"path": str(video), "thumbnail_path": str(thumb), "duration_s": duration, "start_s": 0.0,
+                           "end_s": duration, "title": "Mock highlights", "description": "The best moments.",
+                           "hashtags": ["#mock", "#highlights"], "score": None, "language": "en", "memes_used": [],
+                           "chapters": chapters, "manifest_path": str(manifest),
+                           "source_excerpt_path": str(assets / "ch_01.mp4"), "aspect": "16:9", "renditions": []}],
+                "moments_found": count, "warnings": [],
+                "meter": {"wall_seconds": 0.01, "render": {"calls": 1}}}
+
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
                  logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None) -> dict:
         self.rerenders.append({"manifest_path": manifest_path, "spec": dict(spec), "out_path": str(out_path),
@@ -201,6 +252,25 @@ class MockEngine:
         on_stage("rendering", 0.5)
         if self.rerender_fail_with is not None:
             raise self.rerender_fail_with
+        if manifest.get("kind") == "highlights":  # the engine's own check of the chapter edit, then their sum
+            from app.clipper.standalone import ClipError
+            from app.longform.highlights import check_spec
+
+            try:
+                kept = check_spec(manifest, spec)
+            except ClipError as exc:
+                raise EngineError(exc.code, exc.message)
+            Path(out_path).write_bytes(_MOCK_MP4 + json.dumps(spec, sort_keys=True).encode("utf-8"))
+            at, chapters = 0.0, []
+            for ch in kept:
+                length = float(ch["end_s"]) - float(ch["start_s"])
+                chapters.append({k: v for k, v in ch.items() if k != "excerpt"} | {"start_s": at,
+                                                                                    "end_s": at + length})
+                at += length
+            thumb = Path(out_path).with_suffix(".jpg")
+            thumb.write_bytes(_MOCK_JPG)
+            return {"path": str(out_path), "thumbnail_path": str(thumb), "duration_s": at, "chapters": chapters,
+                    "memes_used": [], "meter": {"wall_seconds": 0.01, "render": {"calls": 1}}}
         trim = spec.get("trim") or {}
         duration = float(trim.get("end_s", manifest["duration_s"])) - float(trim.get("start_s", 0.0))
         out_path = Path(out_path)
@@ -386,6 +456,43 @@ class ClipperEngine:
             summary = meter.summary()
         if not isinstance(result, dict):
             raise EngineError("engine_crashed", "The clip engine returned nothing.")
+        result = dict(result)
+        result["meter"] = result.get("meter") or summary
+        return result
+
+    def highlights(self, *, sources: Sequence[str], out_dir: Path, options: dict, watermark_text: Optional[str],
+                   on_stage: StageCallback, prepared: Optional[dict] = None) -> dict:
+        os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")
+        if os.environ.get("DOOMSCROLLER_ENV_FILE"):
+            raise EngineError("engine_misconfigured", "The clip engine is misconfigured.")
+        try:
+            from app.clipper import metering, standalone
+            from app.longform import highlights
+        except ImportError as exc:
+            log.error("highlights engine unavailable: %s", exc)
+            raise EngineError("engine_unavailable", "The clip engine is not available right now.", retryable=True)
+        _share_ai_capacity()
+        fetched = str((prepared or {}).get("path") or "")
+        if prepared and fetched and Path(fetched).is_file() and len(sources) == 1:
+            sources = [fetched]  # already fetched (saas.render): never download the link again
+        else:
+            prepared = None
+        with metering.metered() as meter:
+            try:
+                result = highlights.highlights_to_directory(
+                    list(sources), out_dir, minutes=int(options.get("minutes") or 5),
+                    language=options.get("language", "auto"), sfx=bool(options.get("sfx", True)),
+                    watermark_text=watermark_text, on_stage=on_stage, cache_dir=Path(out_dir).parent / "work",
+                    **({"prepared": prepared_fields(prepared)} if prepared else {}))
+            except JobCanceled:
+                raise
+            except standalone.ClipError as exc:
+                raise clip_error_to_engine(exc, meter.summary(), "clip_failed")
+            except Exception:
+                log.exception("highlights engine crashed")
+                raise EngineError("engine_crashed", "Something went wrong while making your highlights.",
+                                  retryable=True, meter=meter.summary())
+            summary = meter.summary()
         result = dict(result)
         result["meter"] = result.get("meter") or summary
         return result

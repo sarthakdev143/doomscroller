@@ -15,6 +15,7 @@ Every stage is a module-level name (``fetch``, ``transcribe``, ``analyse``, ``pi
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import threading
@@ -152,10 +153,22 @@ def rerender_clip(manifest_path, spec, out_path, *, custom_memes: Sequence[str] 
                   cache_dir: Optional[Path] = None,
                   on_stage: Optional[Callable[[str, float], None]] = None, aspect: Optional[str] = None) -> dict:
     """Render a clip again from its manifest with an edit spec applied, on its own canvas or ``aspect``'s. See
-    :func:`app.clipper.editor.rerender_clip`."""
+    :func:`app.clipper.editor.rerender_clip`; a highlights video's manifest goes to app.longform.highlights."""
+    if _manifest_kind(manifest_path) == "highlights":
+        from app.longform import highlights
+
+        return highlights.rerender(manifest_path, spec, out_path, on_stage=on_stage)
     return editor.rerender_clip(manifest_path, spec, out_path, custom_memes=custom_memes, logo_path=logo_path,
                                 sfx_pack_dir=sfx_pack_dir, music_dir=music_dir, cache_dir=cache_dir,
                                 on_stage=on_stage, aspect=aspect)
+
+
+def _manifest_kind(manifest_path) -> str:
+    try:
+        data = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""  # editor.rerender_clip reports an unreadable manifest itself
+    return str(data.get("kind") or "") if isinstance(data, dict) else ""
 
 
 def no_match(prompt: str, searched: bool) -> ClipError:
@@ -234,6 +247,7 @@ def capabilities() -> dict:
         # Features a job's options can ask for: a runner whose clipper predates them lacks the key and refuses it.
         "prompt_search": True,
         "formats": True,
+        "highlights": True,  # app.longform.highlights (options.output "highlights")
         # Every caption look this code can draw: a runner checked out at older code lacks a newer style's name and
         # refuses the job (it then renders here) rather than drawing a customer's chosen look as the default.
         **{f"caption_style_{name}": True for name in _CAPTION_STYLES},

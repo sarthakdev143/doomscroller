@@ -17,7 +17,7 @@ import re
 from datetime import timedelta
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
@@ -88,6 +88,18 @@ class JobOptions(BaseModel):
     # One value or a list; stored as a list.
     aspect: list[Literal["9:16", "1:1", "4:5", "16:9"]] = Field(default_factory=lambda: ["9:16"],
                                                                 min_length=1, max_length=4)
+    # What the job makes: Shorts, or one long highlights video (docs/saas/highlights.md) of `minutes` (3, 5 or 10,
+    # default 5; only for highlights).
+    output: Literal["shorts", "highlights"] = "shorts"
+    minutes: Optional[Literal[3, 5, 10]] = None
+
+    @model_validator(mode="after")
+    def _highlights_minutes(self):
+        if self.output == "highlights":
+            self.minutes = self.minutes or 5
+        elif self.minutes is not None:
+            raise ValueError('minutes is for output "highlights" only')
+        return self
 
     @field_validator("prompt", mode="before")
     @classmethod
@@ -115,7 +127,7 @@ def parse_options(raw: Optional[dict]) -> JobOptions:
         return JobOptions(**(raw or {}))
     except ValidationError as exc:
         first = exc.errors()[0] if exc.errors() else {}
-        field = ".".join(str(p) for p in first.get("loc", ()))
+        field = ".".join(str(p) for p in first.get("loc", ())) or "options"
         raise ApiError(400, "invalid_options", f"Invalid option {field}: {first.get('msg', 'invalid')}.")
     except TypeError:
         raise ApiError(400, "invalid_options", "Options must be an object.")
@@ -179,6 +191,46 @@ def job_quote(source_s: float, clips, max_clip_seconds: int) -> dict:
             "seconds_per_short_guard": int(settings.seconds_per_short_guard)}
 
 
+# Long highlights (docs/saas/highlights.md). Mirrors app.longform.highlights.MINUTES / MAX_SOURCES (a test keeps them
+# in step), so this module loads without the engine.
+HIGHLIGHT_MINUTES = (3, 5, 10)
+MAX_HIGHLIGHT_LINKS = 10
+
+
+def highlights_ratio() -> int:
+    """How many times the target length the source must run: the finished-minute multiplier (at least 1), so the
+    source term of charge_for always wins and the quote is exactly the charge."""
+    return max(1, int(settings.finished_minute_multiplier))
+
+
+def highlights_quote(source_s: float, minutes: int) -> dict:
+    """A highlights job's price: charge_for(source, the target length), which is its source minutes whenever the
+    source is long enough (check_highlights_source). The same fields as job_quote, low and high equal: exact."""
+    credits, basis = charge_for(source_s, int(minutes) * 60)
+    return {"credits": credits, "basis": basis, "credits_source": credits_for(source_s), "credits_max": credits,
+            "basis_max": basis, "credits_finished_max": finished_credits(int(minutes) * 60), "clips_max": 1,
+            "multiplier": int(settings.finished_minute_multiplier),
+            "seconds_per_short_guard": int(settings.seconds_per_short_guard),
+            "output": "highlights", "minutes": int(minutes), "min_source_s": highlights_ratio() * int(minutes) * 60}
+
+
+def check_highlights_source(source_s: float, minutes: int) -> None:
+    need = highlights_ratio() * int(minutes) * 60
+    if float(source_s) < need:
+        raise ApiError(400, "source_too_short",
+                       f"Highlights of {minutes} minutes need at least {need // 60} minutes of video. Pick a shorter "
+                       "cut, or add more links.", min_source_s=need)
+
+
+def highlights_terms() -> dict:
+    """What /pricing, the catalog and CONTRACT.md say about highlights, from the numbers the code uses."""
+    n = highlights_ratio()
+    return {"minutes": list(HIGHLIGHT_MINUTES), "min_source_ratio": n, "max_links": MAX_HIGHLIGHT_LINKS,
+            "rule": ("A highlights video costs the minutes of video you send, exactly as quoted"
+                     + (f": it runs at most 1/{n} of them, so {n} times its length never passes them." if n > 1
+                        else "."))}
+
+
 def shorts_covered(source_s: float, max_clip_seconds: int, minutes: int, *, limit: int) -> int:
     """How many Shorts at their longest (max_clip_seconds, or the whole video if shorter: what the worker holds for
     each) `minutes` credits pay for, at most `limit`; 0 when not even one."""
@@ -216,16 +268,55 @@ def _short_hint(free_m: int, free_s: int, credits: int) -> str:
             f"{credits} minutes this video needs to start.")
 
 
-def estimate_url(db: Session, user: Optional[User], url: str, *, clips=3, max_clip_seconds: int = 60) -> dict:
+def probe_links(links: list[str]) -> list[dict]:
+    """Each link of a highlights job checked and probed as a single link is, in order; the same page twice, or the
+    same video re-uploaded (same title and length to the second), is 400 `duplicate_source`."""
+    if not 1 <= len(links) <= MAX_HIGHLIGHT_LINKS:
+        raise ApiError(400, "invalid_source", f"Send 1 to {MAX_HIGHLIGHT_LINKS} links.")
+    out, seen = [], set()
+    for n, link in enumerate(links, 1):
+        if not isinstance(link, str) or not link.strip() or len(link) > 2000:
+            raise ApiError(400, "invalid_source", f"Link {n} is not a link.")
+        safe = ssrf.validate_url(link.strip())
+        meta = probe.ytdlp_metadata(safe)
+        keys = {("page", str(meta.get("webpage_url") or safe).rstrip("/").lower()),
+                ("video", str(meta.get("title") or "").strip().lower(), int(float(meta["duration_s"])))}
+        if keys & seen:
+            raise ApiError(400, "duplicate_source", f"Link {n} is the same video as an earlier one.", link=n)
+        seen |= keys
+        out.append({**meta, "url": safe})
+    return out
+
+
+def estimate_url(db: Session, user: Optional[User], url: Optional[str], *, clips=3, max_clip_seconds: int = 60,
+                 output: str = "shorts", minutes: Optional[int] = None, urls: Optional[list[str]] = None) -> dict:
     """The price range. `credits` is what the job needs to start and costs at least (for a video of three minutes or
     more, its length); `credits_max` is the most it can cost, every Short it may make (`clips_max`) at its longest.
     Past a third of the video's length, each further minute of Shorts costs `multiplier` credits. With an account:
-    its balance, which pool funds the job (ledger.reserve's order) and how many Shorts that pays for (`covers`)."""
-    meta = probe.ytdlp_metadata(url)
-    quote = job_quote(meta["duration_s"], clips, max_clip_seconds)
+    its balance, which pool funds the job (ledger.reserve's order) and how many Shorts that pays for (`covers`).
+    A highlights estimate (`output="highlights"`, one `url` or several `urls`) is exact: `credits` == `credits_max`."""
+    highlights = output == "highlights"
+    if highlights:
+        if minutes not in HIGHLIGHT_MINUTES:
+            minutes = 5
+        metas = probe_links(list(urls) if urls else [url])
+        meta = {"title": metas[0]["title"] if len(metas) == 1 else f"{metas[0]['title']} and {len(metas) - 1} more",
+                "duration_s": round(sum(float(m["duration_s"]) for m in metas), 2),
+                "thumbnail": metas[0]["thumbnail"], "extractor": metas[0].get("extractor")}
+        quote = highlights_quote(meta["duration_s"], minutes)
+    else:
+        meta = probe.ytdlp_metadata(url)
+        quote = job_quote(meta["duration_s"], clips, max_clip_seconds)
     credits = quote["credits"]
     out = {"ok": True, "title": meta["title"], "duration_s": meta["duration_s"], "thumbnail": meta["thumbnail"],
            **quote, "clips": clips, "max_clip_seconds": max_clip_seconds, "source": meta.get("extractor")}
+    if highlights:
+        out["clips"] = 1
+        out["sources"] = [{"url": m["url"], "title": m["title"], "duration_s": m["duration_s"]} for m in metas]
+        try:
+            check_highlights_source(meta["duration_s"], minutes)
+        except ApiError as exc:
+            out.update(ok=False, reason=exc.code, message=exc.message)
     if user is not None:
         feats = catalog.features_for(db, user)
         max_s = int(feats.get("max_source_minutes", 30)) * 60
@@ -236,9 +327,13 @@ def estimate_url(db: Session, user: Optional[User], url: str, *, clips=3, max_cl
         fund = funding_for(db, user.id, quote, max_clip_seconds, meta["duration_s"])
         out["funding"] = fund["funding"] or "credits"
         out["covers"] = fund["covers"]  # Shorts the funding pays for at their longest (shorter ones cost less)
-        if meta["duration_s"] > max_s:
+        if not out["ok"]:
+            pass  # the source can't make this cut: that reason stands
+        elif meta["duration_s"] > max_s:
             out.update(ok=False, reason="source_too_long",
-                       message=f"Videos can be up to {max_s // 60} minutes on your plan.")
+                       message=f"Videos can be up to {max_s // 60} minutes on your plan."
+                       if not highlights else f"Highlights can draw on up to {max_s // 60} minutes of video on "
+                                              "your plan.")
         elif fund["funding"] is None:
             out.update(ok=False, reason="insufficient_credits",
                        message=f"This video needs {credits} credits to start; you have {bal}."
@@ -268,10 +363,14 @@ def _check_caps(db: Session, user: User, feats: dict, options: JobOptions) -> No
 
 
 def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upload_id: Optional[str] = None,
-               options: Optional[dict] = None, via: str = "web", api_key_id: Optional[str] = None) -> Job:
-    if bool(source_url) == bool(upload_id):
-        raise ApiError(400, "invalid_source", "Send exactly one of source_url or upload_id.")
+               options: Optional[dict] = None, via: str = "web", api_key_id: Optional[str] = None,
+               source_urls: Optional[list[str]] = None) -> Job:
+    if sum(1 for s in (source_url, upload_id, source_urls) if s) != 1:
+        raise ApiError(400, "invalid_source", "Send exactly one of source_url, source_urls or upload_id.")
     opts = parse_options(options)
+    highlights = opts.output == "highlights"
+    if source_urls is not None and not highlights:
+        raise ApiError(400, "invalid_source", 'Several links make one video only with options.output "highlights".')
     feats = catalog.features_for(db, user)
     _check_caps(db, user, feats, opts)
     max_s = int(feats.get("max_source_minutes", 30)) * 60
@@ -279,7 +378,18 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
     job = Job(user_id=user.id, status="queued", stage="queued", progress=0.0, options=opts.model_dump(),
               priority=int(feats.get("priority", 0)), watermark=bool(feats.get("watermark", True)), via=via,
               api_key_id=api_key_id)
-    if source_url:
+    if source_urls is not None and len(source_urls) == 1:
+        source_url, source_urls = source_urls[0], None
+    if source_urls:
+        metas = probe_links(list(source_urls))
+        duration = round(sum(float(m["duration_s"]) for m in metas), 2)
+        job.source_kind = "url"
+        job.source_url = metas[0]["url"]
+        job.source_urls = [{"url": m["url"], "title": m["title"], "duration_s": m["duration_s"],
+                            "thumbnail": m["thumbnail"]} for m in metas]
+        job.source_title = f"{metas[0]['title']} and {len(metas) - 1} more"[:300]
+        job.source_thumbnail = metas[0]["thumbnail"]
+    elif source_url:
         safe = ssrf.validate_url(source_url)
         meta = probe.ytdlp_metadata(safe)
         duration = meta["duration_s"]
@@ -299,9 +409,14 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
         job.upload_id = up.id
         job.source_title = up.original_name
     if duration > max_s:
-        raise ApiError(400, "source_too_long", f"Videos can be up to {max_s // 60} minutes on your plan.")
+        raise ApiError(400, "source_too_long", f"Videos can be up to {max_s // 60} minutes on your plan." if not
+                       highlights else f"Highlights can draw on up to {max_s // 60} minutes of video on your plan.")
     job.source_duration_s = float(duration)
-    quote = job_quote(duration, opts.clips, opts.max_clip_seconds)
+    if highlights:  # exact: the whole job is held now, and charged as quoted when the video is made
+        check_highlights_source(duration, opts.minutes)
+        quote = highlights_quote(duration, opts.minutes)
+    else:
+        quote = job_quote(duration, opts.clips, opts.max_clip_seconds)
     credits = quote["credits"]  # the job with its first Short; the worker holds more before each further one
     job.credits_reserved = credits
     job.charge_basis = quote["basis"]
@@ -369,6 +484,8 @@ def clip_view(clip: Clip, *, signed: bool = False) -> dict:
            "start_s": clip.start_s, "end_s": clip.end_s, "score": score, "score_reason": reason,
            "score_parts": parts, "aspect": clip.aspect or "9:16", "primary_id": clip.primary_id,
            "language": clip.language, "language_name": languages.label(clip.language), "size_bytes": clip.size_bytes, "created_at": clip.created_at.isoformat()}
+    if clip.chapters is not None:  # a highlights video
+        out["chapters"] = list(clip.chapters)
     if signed:
         out["video_url"], exp = storage.signed_file_url(clip.id, "video")
         out["download_url"], _ = storage.signed_file_url(clip.id, "download")
@@ -383,9 +500,11 @@ def clip_view(clip: Clip, *, signed: bool = False) -> dict:
 
 def job_view(db: Session, job: Job, *, include_clips: bool = True, signed: bool = False) -> dict:
     out = {"id": job.id, "kind": job.kind, "clip_id": job.clip_id, "status": job.status, "stage": job.stage, "progress": round(float(job.progress or 0), 3),
+           "output": str((job.options or {}).get("output") or "shorts"),
            "source": {"kind": job.source_kind, "url": job.source_url, "upload_id": job.upload_id,
                       "title": job.source_title, "duration_s": job.source_duration_s,
-                      "thumbnail": job.source_thumbnail},
+                      "thumbnail": job.source_thumbnail,
+                      **({"urls": list(job.source_urls)} if job.source_urls else {})},
            "options": job.options, "credits_reserved": job.credits_reserved, "credits_charged": job.credits_charged,
            "funding": job.funding, "charge_basis": job.charge_basis,
            "shorts_reserved": job.shorts_reserved, "shorts_charged": job.shorts_charged,
