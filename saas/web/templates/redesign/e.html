@@ -25,11 +25,13 @@
 {% set media = "/static/media/e/" %}
 {% set e_home = e_home|default(false) %}
 {#
-  Eight questions, one or two sentences each, every answer what the code, the measurements or config say
+  Nine questions, one or two sentences each, every answer what the code, the measurements or config say
   (tests/saas/test_web_redesign_e.py holds each to its source): the terms; the link sources from config and each plan's
   upload cap (routes.upload_limits); no cap on Shorts per job and billing's charge rule; the whole-job medians in
   docs/saas/costs-and-pricing.md; what each language gets (content.hindi_copy, the one place that is decided); the
-  editor's panels and free re-renders (config); credits held and given back (billing); API and MCP on every paid plan.
+  editor's panels and free re-renders (config); credits held and given back (billing); API and MCP on every paid plan;
+  what is kept from a Google account (the privacy policy), with YouTube posting once its flag is not off (Google's
+  OAuth review wants the home page to say why the app asks for user data: docs/saas/platform-approvals.md).
 #}
 {% set times = "three" if ours.multiplier == 3 else ours.multiplier %}
 {% set e_links = (sources[0] ~ " and " ~ (sources|length - 1) ~ " other sites such as " ~ sources[1:3]|join(" and "))
@@ -51,6 +53,9 @@
    "a": policy.FAILED_JOB ~ " Its minutes are set aside while it runs and taken only if it makes Shorts."},
   {"id": "api", "q": "Can my AI tools use it?",
    "a": "Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."},
+  {"id": "google", "q": "What does it do with my Google account?",
+   "a": "It keeps your email address to hold your place, and once you have an account your name and Google account ID, to sign you in."
+        ~ (" If you connect a YouTube channel, it uploads only the Shorts you choose and reads only the channel’s name and picture." if youtube_posting else "")},
 ] %}
 
 {% block title %}{{ brand_name }}: long videos into Shorts, Reels and TikToks{% endblock %}
@@ -252,11 +257,11 @@
       <li class="e-bar{% if not b.tag %} e-bar--ours{% endif %}">
         <span class="e-bar__label">{% if b.path %}<a href="{{ site_url }}{{ b.path }}" data-track="e-compare-bar-{{ loop.index }}">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span>
         <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="{{ b.w }}" height="4"></rect></svg>
-        <span class="e-bar__value">{% if b.tag %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span>{% else %}{{ b.value }}{% endif %}</span>
+        <span class="e-bar__value">{% if b.tag %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span> <a class="e-src" href="{{ b.src }}" rel="nofollow" aria-label="Source {{ b.tag }}: {{ b.label }} pricing" data-track="e-compare-bar-src-{{ loop.index }}">{{ b.tag }}</a>{% else %}{{ b.value }}{% endif %}</span>
       </li>
       {%- endfor %}
     </ol>
-    <p class="e-note">Each tool on the cheapest plan its comparison page shows, used in full, as of {{ ours.memo_date }}. {{ brand_name }}’s monthly plans go lower than the pack shown. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
+    <p class="e-note">Each tool at its lowest price for a minute of video on its own pricing page, yearly billing included, with the plan used in full, as of {{ ours.memo_date }}; dollars at <span class="ct-their" data-src="FX1">$1 = ₹92.67</span>. {{ brand_name }}’s monthly plans go as low as {{ ours.lo }}. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
   </div>
 </section>
 

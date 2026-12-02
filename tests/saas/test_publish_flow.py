@@ -593,5 +593,16 @@ def test_instagram_deauthorize_and_data_deletion(client, pub, saas_db, monkeypat
     row = saas_db.get(PublishConnection, conn["id"])
     assert row.access_token is None and row.account_id.startswith("forgotten:") and row.account_name == ""
     assert post_row(saas_db, post["id"]).status == "canceled"
-    status = client.get(f"/webhooks/instagram/deletion/{body['confirmation_code']}").json()
-    assert status["status"] == "completed"
+    # Meta: the link and code must give the person "a human-readable explanation of the status"
+    status = client.get(f"/webhooks/instagram/deletion/{body['confirmation_code']}")
+    assert status.status_code == 200 and status.headers["content-type"].startswith("text/html")
+    assert "Your Instagram data is deleted." in status.text and body["confirmation_code"] in status.text
+    assert client.get("/webhooks/instagram/deletion/del_nope").status_code == 404
+
+
+def test_a_revoked_youtube_users_data_goes_within_30_days():
+    """YouTube's developer policies III.E.4: data of a user whose token can no longer be refreshed is deleted within
+    30 calendar days. The runner tries each token every RECHECK_DAYS and forgets a broken one FORGET_DAYS later."""
+    from saas.publish import runner
+
+    assert runner.RECHECK_DAYS + runner.FORGET_DAYS < 30

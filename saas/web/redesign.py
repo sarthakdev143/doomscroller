@@ -175,16 +175,21 @@ def d_context(static_dir: Path, asset) -> dict:
 def language_facts() -> dict:
     """The languages clipped from their speech, from the engine's registry (app/clipper/languages.py): their names
     (English and Hindi first), and those captioned line by line (hook and summary lines) until a route's word timings
-    are measured for them."""
+    are measured for them. Hindi is claimed word by word only once the owner has checked Sarvam's timings
+    (content.hindi_word_captions); until then it is in neither list and the pages use content.hindi_copy for it."""
     from app.clipper import languages
+
+    from . import content
 
     def listed(names: list[str]) -> str:
         return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
+    hindi_word = content.hindi_word_captions()
     names = [lang.name for lang in languages.LANGUAGES]
-    return {"names": names, "count": len(names),
-            "word_text": listed([lang.name for lang in languages.LANGUAGES if lang.captions == "word"]),
-            "line_text": listed([lang.name for lang in languages.LANGUAGES if lang.captions == "line"])}
+    word = [lang.name for lang in languages.LANGUAGES if lang.captions == "word" and (lang.code != "hi" or hindi_word)]
+    line = [lang.name for lang in languages.LANGUAGES if lang.captions == "line" and lang.code != "hi"]
+    return {"names": names, "count": len(names), "word_count": len(word),
+            "word_text": listed(word), "line_text": listed(line)}
 
 
 E_RIVAL = "opus-clip"  # the one tool direction E sets beside us row by row
@@ -202,17 +207,21 @@ def e_context(brand: str) -> dict:
     facts = content._facts(content.ours(static=True), brand)
     rival = content.rival_context(E_RIVAL, facts)
     rival["rows"] = [r for r in rival["rows"] if r["key"] in E_ROWS]
-    # each tool at the lowest price per minute its comparison page works out (its plan used in full), against our
-    # cheapest pack's: our own plans go lower, so the comparison never flatters us
-    lowest = [(slug, f"{r['name']} {label}", value, tag) for slug, r in content.RIVALS.items() if r["chart"]
-              for label, value, tag in [min(r["chart"], key=lambda c: c[1])]]
+    # each tool at its lowest price per minute (its plan used in full, yearly billing included), the cheapest tools
+    # without a comparison page among them, against our cheapest pack's: our own plans go lower, so the comparison
+    # never flatters us. Every bar links its source.
+    lowest = [(f"/alternatives/{slug}/", f"{r['name']} {label}", value, tag) for slug, r in content.RIVALS.items()
+              if r["chart"] for label, value, tag in [min(r["chart"], key=lambda c: c[1])]]
+    lowest += [("", f"{name} {label}", value, tag) for name, label, value, tag in content.PRICE_ONLY]
     ours_value = float(facts["per_minute"].lstrip("₹"))
-    top = max([v for _s, _l, v, _t in lowest] + [ours_value])
+    top = max([v for _p, _l, v, _t in lowest] + [ours_value])
     bars = [{"label": f"{brand}, {facts['best_pack']} pack", "value": facts["per_minute"], "tag": "", "path": "",
-             "w": round(max(ours_value / top, 0.006) * 100, 2)}]
-    bars += [{"label": label, "value": f"₹{v:.2f}", "tag": tag, "path": f"/alternatives/{slug}/",
-              "w": round(v / top * 100, 2)} for slug, label, v, tag in sorted(lowest, key=lambda x: x[2])]
-    return {"ours": facts, "rival": rival, "bars": bars,
+             "src": "", "w": round(max(ours_value / top, 0.006) * 100, 2)}]
+    bars += [{"label": label, "value": f"₹{v:.2f}", "tag": tag, "path": path, "src": content.SOURCES[tag][1],
+              "w": round(v / top * 100, 2)} for path, label, v, tag in sorted(lowest, key=lambda x: x[2])]
+    from ..publish.config import publish_settings
+
+    return {"ours": facts, "rival": rival, "bars": bars, "youtube_posting": publish_settings.youtube != "off",
             "formats": list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__),  # the job options'
             "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()]}
 
