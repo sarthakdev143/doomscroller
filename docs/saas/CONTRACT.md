@@ -49,7 +49,7 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | Tracking, consent, fingerprinting, security/abuse, waitlist backend, admin panel | tracking agent | `saas/tracking/**`, `saas/security/**`, `saas/waitlist/**`, `saas/admin/**`, `saas/models/{tracking,security,waitlist}.py` |
 | Costs & pricing research | research agent | `docs/saas/costs-and-pricing.md` |
 | Outgoing webhooks (API) | API team | `saas/webhooks/**`, `saas/models/webhooks.py`, `tests/saas/test_api_webhooks.py` |
-| Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/publishing-review-kit.md` |
+| Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/platform-approvals.md` |
 
 ## Cross-module interfaces
 
@@ -996,7 +996,7 @@ Per-account endpoints that hear about jobs without polling. Settings are `SAAS_W
 
 ### Publishing (publishing agent) — `saas.publish`
 Posting a finished clip to the customer's own YouTube channel, Instagram professional account or TikTok account,
-now or at a time. Review requirements and owner steps: docs/saas/publishing-review-kit.md.
+now or at a time. Review requirements and owner steps: docs/saas/platform-approvals.md.
 - **Flags, all off by default** (`saas/publish/config.py`, its own `SAAS_PUBLISH_*` settings, same env file):
   `SAAS_PUBLISH_YOUTUBE|INSTAGRAM|TIKTOK = off|beta|on`; `beta` = admins and `SAAS_PUBLISH_BETA_EMAILS` only.
   Off for a user: every route below answers 404 `publishing_disabled`, the pages render exactly as before (the
@@ -1044,12 +1044,13 @@ now or at a time. Review requirements and owner steps: docs/saas/publishing-revi
   inside the post's window (`run_at + SAAS_PUBLISH_LATE_GRACE_HOURS`=6, else `missed_window`; YouTube posts for
   later upload at once with `publishAt` when they are public; unlisted and private ones go out at the time, since
   YouTube turns a `publishAt` video public). Before any token is unsealed the post, clip and connection must share one
-  user. Hourly: Instagram tokens renewed, account data rechecked every 25 days, connections broken for 30 days
-  forgotten, posts of deleted clips canceled, tokens of deleted accounts wiped (`delete_account` also calls
+  user. Hourly: Instagram tokens renewed, account data rechecked every 7 days, connections broken for 21 days
+  forgotten (together under the 30 days YouTube allows for a revoked user's data), posts of deleted clips canceled, tokens of deleted accounts wiped (`delete_account` also calls
   `saas.publish.service.forget_user`; `export_account` adds `connected_accounts` and `posts`, never tokens).
 - **Platform callbacks** (CSRF-exempt, signature-checked): `POST /webhooks/instagram/deauthorize` and
   `POST /webhooks/instagram/data-deletion` (Meta `signed_request`, HMAC-SHA256 with the Instagram app secret; the
-  latter answers `{url, confirmation_code}`), `GET /webhooks/instagram/deletion/{code}` (status), `POST
+  latter answers `{url, confirmation_code}`), `GET /webhooks/instagram/deletion/{code}` (the status as a page a
+  person can read, as Meta requires), `POST
   /webhooks/tiktok` (`TikTok-Signature: t=..,s=..`; `authorization.removed` forgets the connection).
 - **API v1 / MCP**: `GET /api/v1/publish/accounts`, `GET /api/v1/publish/posts[/{id}]` (`publish:read`),
   `POST /api/v1/publish/posts {clip_id, account_id, at?, title?, caption?, tags?, options}`,

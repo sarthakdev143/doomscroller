@@ -4,6 +4,7 @@
   (tests/saas/test_web_legal_d.py checks the names):
   - sid: saas/auth/sessions.py, lasts session_days; csrf: saas/security/middleware.py, Max-Age one year;
     g_state: saas/auth/google.py + auth/routes.py, ten minutes, while a Google sign-in is under way (not in the draft);
+    pub_state: saas/publish/service.py, ten minutes, while an account is being connected for posting;
   - ds_consent, ds_ref (localStorage) and ds_landing, ds_waitlist (sessionStorage): static/js/consent.js, site.js;
     ds:frame:<job> (sessionStorage): static/js/app-new.js, a still from an uploaded file for its job page (not in the
     draft).
@@ -22,6 +23,7 @@
       <tr><td><code>sid</code></td><td>{{ brand_name }}</td><td>Keeps you signed in</td><td>{{ session_days }} days</td></tr>
       <tr><td><code>csrf</code></td><td>{{ brand_name }}</td><td>Protects your forms</td><td>1 year</td></tr>
       <tr><td><code>g_state</code></td><td>{{ brand_name }}</td><td>Finishes signing you in with Google</td><td>10 minutes</td></tr>
+      <tr><td><code>pub_state</code></td><td>{{ brand_name }}</td><td>Ties a platform’s reply to the browser that started connecting an account</td><td>10 minutes</td></tr>
       <tr><td><code>ds_consent</code></td><td>{{ brand_name }}</td><td>Remembers your analytics choice</td><td>Until you clear it</td></tr>
       <tr><td><code>ds_ref</code></td><td>{{ brand_name }}</td><td>Remembers who referred you, for the waitlist</td><td>Until you clear it</td></tr>
       <tr><td><code>ds_landing</code>, <code>ds_waitlist</code></td><td>{{ brand_name }}</td><td>Your first page this visit, and your waitlist result</td><td>Until you close the tab</td></tr>
