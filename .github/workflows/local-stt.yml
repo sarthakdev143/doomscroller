@@ -1,0 +1,73 @@
+# The last speech-to-text route, faster-whisper on a runner's CPU (app/clipper/whisper_stt.py, local=True), measured on
+# the same hardware the render runners get (ubuntu-24.04: 4 cores, 16 GB): its slow test on a short clip, then
+# scripts/stt_eval.py on ~20 minutes of FLEURS English (CC BY 4.0) for accuracy, timing and speed per model. The table
+# lands in the run summary. No key is mapped, so no hosted service and no quota is touched. The model download is
+# cached between runs, as the render runners cache it.
+name: local-stt
+
+on:
+  push:
+    paths:
+      - app/clipper/whisper_stt.py
+      - app/clipper/transcribe.py
+      - requirements-local-stt.txt
+      - scripts/stt_eval.py
+      - tests/test_local_whisper.py
+      - .github/workflows/local-stt.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-stt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: Local Whisper (${{ matrix.model }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The model render/gha/render.yml uses. "small" was measured once (docs/saas/ai-providers.md): faster, too many
+        # wrong words. Add a model here to compare it.
+        model: [large-v3-turbo]
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      CLIP_LOCAL_STT_MODEL: ${{ matrix.model }}
+      FLEURS_CACHE: ${{ github.workspace }}/.fleurs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-local-stt.txt
+
+      - name: ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+
+      - name: Python packages
+        run: python -m pip install --quiet -r requirements.txt -r requirements-local-stt.txt pytest
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: faster-whisper-${{ matrix.model }}-${{ hashFiles('requirements-local-stt.txt') }}
+
+      - name: CPU
+        run: nproc && free -g
+
+      - name: Real transcription of a short clip (slow test)
+        run: python -m pytest -q -m slow tests/test_local_whisper.py -rs
+
+      - name: Accuracy, timing and speed on ~20 minutes of English
+        run: python scripts/stt_eval.py local-stt --language en --utterances 110

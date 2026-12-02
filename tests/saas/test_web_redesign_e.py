@@ -5,8 +5,8 @@ What must hold:
 - it is a noindex preview that never reaches the sitemap or a default export; as the home page it is indexable, ships
   D's Shorts and stills and its own app screenshots, never D's film;
 - the brand comes from config: no literal in the page, its styles or its script;
-- a classic page in a fixed order (hero, the facts at a glance, how it works, features, the app, the comparison, the
-  prices, the questions, the way in), one <h1>, a header with its four links and the way in;
+- a story in a fixed order (docs/saas/home-story.md: hero, the facts at a glance, how it works, the chapter index, one
+  section per chapter, the prices, the questions, the way in), one <h1>, a header with its four links and the way in;
 - the way in: every "Continue with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
   the app-origin setting by the export; "or join with email" goes to the waitlist form at #join;
 - every fact is the product's: the price, the free tier, formats, languages, sources, caption styles, re-renders, the
@@ -41,7 +41,8 @@ SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
 MEMO = ROOT / "docs" / "saas" / "competitive-analysis-2026-11.md"
 APP = "https://app.zebracut.test"
 GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
-TRACKS = ["hero", "proof", "how", "features", "app", "compare", "pricing", "faq", "join"]
+TRACKS = ["hero", "proof", "how", "story", "moments", "finish", "languages", "highlights", "app", "autopilot", "api",
+          "compare", "pricing", "faq", "join"]
 THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
 NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 MONEY = re.compile(rf"([$₹])\s?({NUMBER})")
@@ -159,7 +160,7 @@ def test_e_as_the_home_page(home):
     nodes = {n["@type"]: n for n in json.loads(graph)["@graph"]}
     per_minute = redesign.d_context(routes.STATIC_DIR, lambda u: u)["per_minute"]
     assert [o["price"] for o in nodes["SoftwareApplication"]["offers"]] == ["0", per_minute[1:]]
-    assert len(nodes["FAQPage"]["mainEntity"]) == 8
+    assert len(nodes["FAQPage"]["mainEntity"]) == 9
     assert '<meta name="ds:ga4" content="G-TEST12345">' in index and 'data-consent role="region"' in index
 
 
@@ -196,13 +197,13 @@ def test_a_classic_page_in_order(html):
     assert re.findall(r'<section\b[^>]*data-track-section="([\w-]+)"', main) == TRACKS
     assert html.count("<h1") == 1
     assert _text(re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S).group(1)) == \
-        "Turn long videos into Shorts that are ready to post."
+        "The last clipping tool you’ll need."
     for track in TRACKS[2:]:
         assert len(re.findall(r"<h2\b", _section(html, track))) == 1, track
     head = re.search(r'<header class="e-head">(.*?)</header>', html, re.S).group(1)
     nav = re.findall(r'<a href="([^"]+)" data-track="e-nav-\w+">([^<]+)</a>', head)
     assert nav == [("#how", "How it works"), ("#features", "Features"), ("/pricing/", "Pricing"), ("#faq", "FAQ")]
-    for anchor in ("how", "features", "faq", "join"):
+    for anchor in ("how", "features", "finish", "faq", "join"):
         assert f'id="{anchor}"' in main, anchor
 
 
@@ -256,7 +257,7 @@ def test_every_section_and_control_is_tracked(html):
 
 def test_the_facts_at_a_glance(html):
     from saas.jobs.service import JobOptions
-    from saas.web import redesign, routes
+    from saas.web import content, redesign, routes
 
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
     cat = json.loads(SEED.read_text(encoding="utf-8"))
@@ -272,8 +273,10 @@ def test_the_facts_at_a_glance(html):
     items = [_text(li) for li in re.findall(r"<li>(.*?)</li>", _section(html, "proof"), re.S)]
     assert items == [f"{d['per_minute']} a minute of video", f"{free['free_grant_shorts']} Shorts free to start",
                      f"{len(formats)} formats {', '.join(formats)}",
-                     # only the languages with proven word timings are claimed word by word (the registry's proven)
-                     f"{count} languages word-by-word in English and Hindi",
+                     # only the languages with proven word timings are claimed word by word (the registry's proven),
+                     # Hindi only once the owner has checked it (content.hindi_word_captions), as every page says
+                     f"{count} languages word-by-word in English"
+                     + (" and Hindi" if content.hindi_word_captions() else ""),
                      "No cap on Shorts per video", f"{len(routes._source_names())} sites to send links from"]
     assert f"English, Hindi and {count - 2} more languages, {d['per_minute']} a minute of video." in \
         _text(_section(html, "hero"))
@@ -285,13 +288,14 @@ def test_the_features_are_what_the_product_does(html):
     from saas.jobs.service import CAPTION_STYLES
     from saas.web import content
 
-    text = _text(_section(html, "features"))
+    text = _text(_section(html, "finish"))
     labels = [content.CAPTION_STYLE_LABELS[n] for n in CAPTION_STYLES]
     assert f"Pick the look per job: {', '.join(labels[:-1])} and {labels[-1]}." in text
-    stills = re.findall(r'/static/media/caption-styles/(\w+)-en-still\.webp', _section(html, "features"))
+    stills = re.findall(r'/static/media/caption-styles/(\w+)-en-still\.webp', _section(html, "finish"))
     assert stills == list(CAPTION_STYLES)
-    assert f"For Hindi videos, Zebracut {content.hindi_copy()['line']}." in text, "content.hindi_copy decides"
-    frames = re.findall(r'<li class="e-frame e-frame--\w+"><span>([^<]+)</span></li>', _section(html, "features"))
+    assert f"For Hindi videos, Zebracut {content.hindi_copy()['line']}." in _text(_section(html, "languages")), \
+        "content.hindi_copy decides"
+    frames = re.findall(r'<li class="e-frame e-frame--\w+"><span>([^<]+)</span></li>', _section(html, "finish"))
     assert frames == ["9:16", "1:1", "4:5", "16:9"]
     options = dict(content.API_OPTIONS)
     assert "where the speaker names something it can show" in options["broll"] and \
@@ -302,7 +306,7 @@ def test_the_features_are_what_the_product_does(html):
         assert re.search(rf'role="tab"[^>]*>{tab}</button>', editor), tab
     # the package is the hero Short's own, as the pipeline wrote it and package.py hands it over
     short = _shorts()[0]
-    pack = re.search(r'<dl class="e-pack">(.*?)</dl>', html, re.S).group(1)
+    pack = re.search(r'Ready to post</h3>.*?<dl class="e-pack">(.*?)</dl>', html, re.S).group(1)
     assert _text(pack) == f"Title {short['title']} Description {short['description']} Hashtags {' '.join(short['hashtags'])}"
     from types import SimpleNamespace
 
@@ -330,15 +334,24 @@ def test_the_comparison_is_the_content_pages_own(html):
     for row in rows:
         assert f'<th scope="row">{row["label"]}</th><td class="e-us" data-label="Zebracut">{row["ours"]}</td>' \
                f'<td data-label="{rival["name"]}">{row["theirs"]}' in section, row["key"]
-    # every tool at its lowest price per minute, as its own comparison page charts it; ours at the pack's
+    # every tool at its lowest price per minute (yearly billing included), as its own comparison page charts it, and
+    # the cheapest tools without a page (content.PRICE_ONLY); ours at the pack's; every bar links its source
     bars = re.findall(r'<li class="e-bar[^"]*">.*?</li>', section, re.S)
     assert "Zebracut, 5,000-minute pack" in bars[0] and f">{facts['per_minute']}</span>" in bars[0]
-    expected = sorted(((min(r["chart"], key=lambda c: c[1]), slug) for slug, r in content.RIVALS.items() if r["chart"]),
-                      key=lambda x: x[0][1])
-    assert len(bars) == len(expected) + 1
-    for bar, ((label, value, tag), slug) in zip(bars[1:], expected):
+    expected = [(min(r["chart"], key=lambda c: c[1]), f"/alternatives/{slug}/", r["name"])
+                for slug, r in content.RIVALS.items() if r["chart"]]
+    expected += [((label, value, tag), "", name) for name, label, value, tag in content.PRICE_ONLY]
+    expected.sort(key=lambda x: x[0][1])
+    assert len(bars) == len(expected) + 1 and len(content.PRICE_ONLY) >= 3
+    for bar, ((label, value, tag), path, name) in zip(bars[1:], expected):
         assert f'<span class="ct-their" data-src="{tag}">₹{value:.2f}</span>' in bar
-        assert f'href="/alternatives/{slug}/"' in bar and f"{content.RIVALS[slug]['name']} {label}" in bar
+        assert f"{name} {label}" in bar and f'href="{content.SOURCES[tag][1]}"' in bar
+        assert (f'href="{path}"' in bar) if path else "/alternatives/" not in bar
+    # no tool's lowest is left out for a dearer plan: each chart's lowest is the lowest price its table shows
+    for slug, r in content.RIVALS.items():
+        if r["chart"]:
+            shown = [float(re.sub(r"[^\d.]", "", p[4].split(":")[1])) for p in r["prices"] if p[4]]
+            assert min(v for _l, v, _t in r["chart"]) == min(shown), slug
     # every figure of theirs is the memo's, from the vendor's own page
     memo = MEMO.read_text(encoding="utf-8")
     numbers = set(re.findall(NUMBER, memo))
@@ -396,13 +409,13 @@ def _answers(page: str) -> dict:
     return {key: (_text(q), _text(a)) for key, q, a in items}
 
 
-def test_eight_questions_say_only_what_is_true(html):
+def test_nine_questions_say_only_what_is_true(html):
     from saas.config import settings
     from saas.jobs.service import charge_for
     from saas.web import content, policy, routes
 
     qa = _answers(html)
-    assert list(qa) == ["rights", "sources", "shorts", "time", "languages", "editing", "failed", "api"]
+    assert list(qa) == ["rights", "sources", "shorts", "time", "languages", "editing", "failed", "api", "google"]
     a = {k: v for k, (_q, v) in qa.items()}
     for q, ans in qa.values():
         assert len(q.split()) <= 8 and q.endswith("?")
@@ -430,9 +443,8 @@ def test_eight_questions_say_only_what_is_true(html):
     assert a["languages"].startswith(content.hindi_copy()["captions"] + "."), "content.hindi_copy decides"
     standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
     assert "language = transcript.speech_language if transcript is not None else" in standalone, "other speech: no words"
-    from saas.web import redesign
-
-    assert f"{redesign.language_facts()['line_text']} clips get their hook and summary lines" in a["languages"]
+    assert a["languages"].endswith("Line captions are the hook and summary lines on screen, in the video’s own "
+                                   "language; a video in any other language is clipped without captions.")
     assert f"the first {settings.rerender_free_per_clip} re-renders of each clip are free" in a["editing"]
     pricing = (WEB / "templates" / "pricing.html").read_text(encoding="utf-8")
     assert "{{ policy.FAILED_JOB }}</strong> Minutes are set aside while a job runs and taken only if it makes Shorts." \
@@ -445,6 +457,21 @@ def test_eight_questions_say_only_what_is_true(html):
     assert content.OUR_ROWS["refunds"][1] == f"{policy.NO_REFUNDS} {policy.FAILED_JOB}"
     mcp = (docs / "MCP.md").read_text(encoding="utf-8")
     assert "any paid plan" in mcp and "any paid plan" in a["api"]
+    # what is kept from a Google account is what the privacy policy says; YouTube only while its flag is not off
+    privacy = (WEB / "templates" / "legal" / "privacy.html").read_text(encoding="utf-8")
+    assert "we keep only the email address Google confirms" in privacy and "name, email and Google account ID" in privacy
+    assert a["google"].startswith("It keeps your email address to hold your place, and once you have an account your "
+                                  "name and Google account ID, to sign you in.")
+    assert "YouTube" not in a["google"], "posting is off in the test settings"
+
+
+def test_the_google_answer_names_youtube_posting_once_its_flag_is_on(monkeypatch):
+    from saas.publish.config import publish_settings
+
+    monkeypatch.setattr(publish_settings, "youtube", "beta")
+    a = {k: v for k, (_q, v) in _answers(_render()).items()}
+    assert a["google"].endswith("If you connect a YouTube channel, it uploads only the Shorts you choose and reads "
+                                "only the channel’s name and picture.")
 
 
 BANNED = ("used with permission", "with permission", "footage:", "credit:", "we never see your password",
@@ -713,7 +740,7 @@ def test_the_footer_names_who_runs_it(monkeypatch):
     for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
         assert f'href="https://site.example/{path}/" data-track="footer-{path}"' in foot, path
     assert "data-consent-open" in foot and 'class="site-links"' in foot
-    assert [t for t in re.findall(r'<p class="sf__title">([^<]+)</p>', foot)] == ["Product", "Company"]
+    assert [t for t in re.findall(r'<p class="sf__title">([^<]+)</p>', foot)] == ["Company", "Product"]
     monkeypatch.setattr(settings, "operator_url", "")
     assert '<a href="https://www.linkedin' not in _render(launch_mode="waitlist"), "no page given, plain text"
     monkeypatch.setattr(settings, "operator_name", "")

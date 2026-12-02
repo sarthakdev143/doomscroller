@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
+from ..billing.catalog import on_sale
 from ..billing.money import SYMBOLS, format_per_minute
 from ..common import client_country, utcnow
 from ..config import settings
@@ -128,7 +129,17 @@ def _limits(features: Any) -> dict:
     f = features if isinstance(features, dict) else {}
     return {"max_source_minutes": _int(f.get("max_source_minutes")), "concurrency": _int(f.get("concurrency")),
             "priority": _int(f.get("priority")) or 0, "watermark": f.get("watermark") is True,
-            "api": bool(f.get("api") or f.get("mcp"))}
+            "api": bool(f.get("api") or f.get("mcp")),
+            "autopilot_channels": _int(f.get("autopilot_channels")) or 0,
+            "autopilot_daily_posts": _int(f.get("autopilot_daily_posts")) or 0}
+
+
+def autopilot_label(limits: dict) -> str | bool:
+    """'1 channel, 3 Shorts a day' from a plan's features (saas.autopilot enforces the same two), or False."""
+    n, per = limits.get("autopilot_channels") or 0, limits.get("autopilot_daily_posts") or 0
+    if not n:
+        return False
+    return f"{n} channel{'s' if n != 1 else ''}, {per} Short{'s' if per != 1 else ''} a day" + (" each" if n > 1 else "")
 
 
 def normalise_catalog(raw: Any) -> dict | None:
@@ -142,6 +153,8 @@ def normalise_catalog(raw: Any) -> dict | None:
     for kind in ("plans", "packs"):
         for item in raw.get(kind) or []:
             if not isinstance(item, dict) or item.get("public") is False or item.get("active") is False:
+                continue
+            if kind == "plans" and not on_sale(item.get("slug")):
                 continue
             if kind == "plans":
                 view = (item.get("prices") or {}).get("month") if isinstance(item.get("prices"), dict) else None
@@ -463,6 +476,8 @@ def plan_table(pricing: dict | None, upload: dict) -> dict | None:
             ("Uploads up to", [c["upload"] for c in cols]),
             ("Jobs at once", [str(c["limits"]["concurrency"]) if c["limits"]["concurrency"] else False for c in cols]),
             ("API and MCP", ["Yes" if c["limits"]["api"] else False for c in cols])]
+    if any(c["limits"].get("autopilot_channels") for c in cols):
+        rows.append(("Autopilot", [autopilot_label(c["limits"]) for c in cols]))
     if len({c["limits"]["priority"] for c in cols if c["slug"] != "free"}) > 1:
         rows.append(("Priority queue", ["Yes" if c["slug"] != "free" and c["limits"]["priority"] == top else False
                                         for c in cols]))
@@ -474,9 +489,13 @@ def plan_table(pricing: dict | None, upload: dict) -> dict | None:
 
 
 def pricing_context(pricing: dict | None, db: Session | None = None) -> dict:
+    from ..jobs.service import highlights_terms  # the catalog's own "highlights" entry
+    from .redesign import language_facts
+
     upload = upload_limits(db)
     return {"pricing": pricing, "credit_examples": _credit_examples(PRICING_EXAMPLES), "ref": "", "upload": upload,
-            "estimate": estimate(pricing), "plan_table": plan_table(pricing, upload)}
+            "estimate": estimate(pricing), "plan_table": plan_table(pricing, upload), "languages": language_facts(),
+            "highlights": highlights_terms()}
 
 
 LEGAL = {

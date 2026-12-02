@@ -216,7 +216,7 @@ def test_the_hindi_page_is_es(site):
 
 UNCAPTIONED_LINES = ("hook and summary lines", "English only for now", "no word-by-word captions",
                      "where the speech engine times each word", "15 to 30 seconds", "Hindi captioned word by word today",
-                     "Hindi captions in Devanagari", "हुक और सारांश की लाइनें", "सिर्फ़ अंग्रेज़ी में", "15 से 30")
+                     "word-by-word Hindi captions", "हुक और सारांश की लाइनें", "सिर्फ़ अंग्रेज़ी में", "15 से 30")
 WORD_CLAIMS = ("Hindi, word by word", "captioned word by word in Devanagari", "captions every word in Devanagari",
                "हिंदी, शब्द-दर-शब्द", "हर शब्द का कैप्शन")
 
@@ -238,7 +238,10 @@ def test_hindi_lines_claim_only_what_is_verified(site):
     for path in ("/use-cases/hindi-creators/", "/hi/", "/alternatives/opus-clip/"):
         text = _text(_body(_page(site, path)))
         assert "hook and summary lines" in text or "हुक और सारांश की लाइनें" in text, path
-    assert "where the speech engine times each word" in _text(_body(_page(site, "/use-cases/hindi-creators/")))
+    for path in _paths():  # no hedged word-caption claim for Hindi either: line captions until verified
+        text = _text(_body(_page(site, path)))
+        assert "where the speech engine times each word" not in text and "हर शब्द का समय" not in text, path
+    assert "line captions" in _text(_body(_page(site, "/use-cases/hindi-creators/")))
     standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
     # word captions on Hindi (any language) exactly when the transcript is word-timed; otherwise the 15-30 s
     # clean-vlog picks
@@ -258,7 +261,8 @@ def test_hindi_word_captions_flip_every_line(tmp_path, monkeypatch):
         text = _text(_body(_page(out, path)))
         for line in UNCAPTIONED_LINES:
             assert line not in text, (path, line)
-    assert "English and Hindi, word by word" in _text(_body(_page(out, "/alternatives/opus-clip/")))
+    assert "word by word in English and Hindi" in content.hindi_copy()["captions"]
+    assert content.hindi_copy()["captions"] in _text(_body(_page(out, "/alternatives/opus-clip/")))
     assert "हर शब्द का कैप्शन" in _text(_body(_page(out, "/hi/")))
 
 

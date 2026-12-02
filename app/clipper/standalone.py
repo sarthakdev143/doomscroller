@@ -15,6 +15,7 @@ Every stage is a module-level name (``fetch``, ``transcribe``, ``analyse``, ``pi
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import threading
@@ -28,7 +29,7 @@ from app.logging_config import scrub_secrets
 
 from . import ai, cc0_sfx, editor, languages, metering, subtitles
 from . import canvas as canvases
-from . import scoring, search
+from . import scoring, search, translate
 from . import music as music_mod
 from . import sfx as sfx_mod
 from .broll import StockSession
@@ -37,7 +38,8 @@ from .ingest import IngestError, SourceVideo, customer_source, fetch
 from .media import Interrupted, MediaError, probe, require_tools, run_ffmpeg
 from .memes import MemeSession, custom_candidates
 from .moments import Moment, pick_speech, pick_visual
-from .produce import produce_clip, render_edit
+from .edit import EditPass
+from .produce import Steps, produce_clip, render_edit
 from .signals import analyse
 from .transcribe import TranscribeError, transcribe
 
@@ -149,12 +151,26 @@ def write_bundle(*args, **kwargs):
 def rerender_clip(manifest_path, spec, out_path, *, custom_memes: Sequence[str] = (), logo_path: Optional[str] = None,
                   sfx_pack_dir: Optional[Path] = None, music_dir: Optional[Path] = None,
                   cache_dir: Optional[Path] = None,
-                  on_stage: Optional[Callable[[str, float], None]] = None, aspect: Optional[str] = None) -> dict:
-    """Render a clip again from its manifest with an edit spec applied, on its own canvas or ``aspect``'s. See
-    :func:`app.clipper.editor.rerender_clip`."""
+                  on_stage: Optional[Callable[[str, float], None]] = None, aspect: Optional[str] = None,
+                  caption_language: Optional[str] = None) -> dict:
+    """Render a clip again from its manifest with an edit spec applied, on its own canvas or ``aspect``'s, in its own
+    language or ``caption_language``'s version. See :func:`app.clipper.editor.rerender_clip`; a highlights video's
+    manifest (no captions, so no language versions) goes to app.longform.highlights."""
+    if _manifest_kind(manifest_path) == "highlights":
+        from app.longform import highlights
+
+        return highlights.rerender(manifest_path, spec, out_path, on_stage=on_stage)
     return editor.rerender_clip(manifest_path, spec, out_path, custom_memes=custom_memes, logo_path=logo_path,
                                 sfx_pack_dir=sfx_pack_dir, music_dir=music_dir, cache_dir=cache_dir,
-                                on_stage=on_stage, aspect=aspect)
+                                on_stage=on_stage, aspect=aspect, caption_language=caption_language)
+
+
+def _manifest_kind(manifest_path) -> str:
+    try:
+        data = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""  # editor.rerender_clip reports an unreadable manifest itself
+    return str(data.get("kind") or "") if isinstance(data, dict) else ""
 
 
 def no_match(prompt: str, searched: bool) -> ClipError:
@@ -177,28 +193,45 @@ def shown_score(moment: Moment, made, words: Sequence, signals) -> dict:
                               relevance=moment.relevance)
 
 
-def rendition_path(clip_path: Path, aspect: str) -> Path:
-    return clip_path.with_name(f"{clip_path.stem}_{aspect.replace(':', 'x')}.mp4")
+def rendition_path(clip_path: Path, aspect: str, language: str = "") -> Path:
+    return clip_path.with_name(f"{clip_path.stem}_{aspect.replace(':', 'x')}{f'_{language}' if language else ''}.mp4")
 
 
 def renditions(aspects: Sequence[str], *, src, info, signals, moment: Moment, words: Sequence, clip_path: Path,
-               made, number: int, warn: Callable[[str], None], options: dict) -> list[dict]:
-    """The clip's edit rendered again on each other canvas asked for. One that fails costs only itself."""
+               made, number: int, warn: Callable[[str], None], options: dict, language: str = "",
+               translation: Optional[dict] = None) -> list[dict]:
+    """The clip's edit rendered again on each other canvas asked for, or with ``translation`` (one language of
+    :func:`app.clipper.translate.translate_clip`, ``language`` its code) on each canvas. One that fails costs only
+    itself."""
     out: list[dict] = []
+    extra: dict = {}
+    if translation is not None:  # every word on screen is the translation's (the summary lines read these fields)
+        moment = replace(moment, hook=translation["hook"], title=translation["title"], reveal=translation["reveal"],
+                         description=translation["description"])
+        extra = {"phrases": translation["lines"], "text_language": language}
+    named = f"{languages.label(language)} " if language else ""
     for aspect in aspects:
-        path = rendition_path(clip_path, aspect)
+        path = rendition_path(clip_path, aspect, language)
         try:
             with _overrides({"clip_aspect": aspect}):
                 own = replace(made.edit) if made.edit is not None else None  # a failed picture costs this frame only
-                other = render_edit(src, info, signals, moment, words, str(path), own, warn=warn, **options)
+                if own is not None and translation is not None:
+                    own.beats = translate.translated_beats(own.beats, translation["beats"])
+                other = render_edit(src, info, signals, replace(moment), words, str(path), own, warn=warn,
+                                    **options, **extra)
         except Interrupted:
             raise
         except Exception as exc:  # the clip stands; it only lacks this frame
-            warn(f"clip {number} has no {aspect} version: {exc}")
+            warn(f"clip {number} has no {named}{aspect} version: {exc}")
             continue
         thumb = make_thumbnail(path, other.plan.duration)
-        out.append({"aspect": aspect, "path": str(path), "thumbnail_path": str(thumb) if thumb else None,
-                    "duration_s": round(other.plan.duration, 2)})
+        row = {"aspect": aspect, "path": str(path), "thumbnail_path": str(thumb) if thumb else None,
+               "duration_s": round(other.plan.duration, 2)}
+        if translation is not None:  # the credits stay as they are: they name the footage's and music's owners
+            row.update(language=language, title=translation["title"],
+                       description=" ".join(p for p in (translation["description"], made.credit) if p)[:5000],
+                       hashtags=list(translation["hashtags"]))
+        out.append(row)
     return out
 
 
@@ -221,6 +254,8 @@ def capabilities() -> dict:
         "vision": bool(ai.can_see()),
         "deepgram": bool(str(settings.deepgram_api_key or "").strip()),
         "whisper": bool(whisper_stt.available()),
+        # faster-whisper on this machine, the route left when every hosted one is out of quota (render runners).
+        "local_whisper": bool(whisper_stt.local_available()),
         "sarvam": sarvam,
         # Hindi captioned word by word (Sarvam's per-word timestamps): code from before it would cut Hindi with phrase
         # timing and no word captions, so a runner that does not name this refuses a job from a machine that does.
@@ -233,6 +268,8 @@ def capabilities() -> dict:
         # Features a job's options can ask for: a runner whose clipper predates them lacks the key and refuses it.
         "prompt_search": True,
         "formats": True,
+        "translated_captions": True,
+        "highlights": True,  # app.longform.highlights (options.output "highlights")
         # Every caption look this code can draw: a runner checked out at older code lacks a newer style's name and
         # refuses the job (it then renders here) rather than drawing a customer's chosen look as the default.
         **{f"caption_style_{name}": True for name in _CAPTION_STYLES},
@@ -311,7 +348,7 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
                       prepared: Optional[dict] = None,
                       allow_clip: Optional[Callable[[int, float], bool]] = None,
                       prompt: str = "", aspects: Sequence[str] | str = (canvases.DEFAULT_ASPECT,),
-                      caption_style: str = _DEFAULT_CAPTION_STYLE) -> dict:
+                      caption_style: str = _DEFAULT_CAPTION_STYLE, caption_languages: Sequence[str] = ()) -> dict:
     """Cut up to ``count`` finished clips from ``source`` into ``out_dir``: a number, or ``"auto"`` for as many as the
     video holds. Either way only moments the judge scores as worth posting are cut, they never overlap, and there are
     at most one per :data:`SECONDS_PER_SHORT` seconds of source. Raises :class:`ClipError` if none can be made.
@@ -350,6 +387,12 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
     ``caption_style`` is the word captions' look (``app.clipper.caption_styles``: bold, minimal, karaoke, pop,
     boxed, twotone); anything else gets the default, bold. A clip re-rendered from its manifest keeps it.
 
+    ``caption_languages`` (registry codes, at most :data:`app.clipper.translate.MAX_EXTRA`; the speech's own and
+    unknown ones are skipped) adds the clip in each language: its captions as translated lines timed to the speech they
+    carry, its hook, graphics, title, description and hashtags translated (one AI call per clip), rendered on every
+    canvas asked for. Each is listed in ``renditions`` with its ``language``, ``title``, ``description`` and
+    ``hashtags``. A language the AI did not translate completely is left out of that clip, with a warning.
+
     ``shared_cache_dir`` holds only stock-footage and meme searches and downloads, so jobs share them
     (Pixabay asks for 24h caching; Giphy's quota is small). The source, transcript and everything else
     stay private under ``cache_dir``. Without it those caches live under ``cache_dir`` too.
@@ -369,6 +412,7 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
     max_clip_seconds = max(15, min(90, int(max_clip_seconds)))
     wanted_language = language if language in ("auto", *languages.CODES) else "auto"
     formats = canvases.aspects(aspects)
+    extra_languages = tuple(dict.fromkeys(c for c in caption_languages if c in languages.CODES))[:translate.MAX_EXTRA]
     prompt = search.clean_prompt(prompt)
 
     def report(stage: str, progress: float) -> None:
@@ -401,7 +445,7 @@ def clip_to_directory(source: str, out_dir: Path, *, count: Union[int, str] = 3,
                           max_clip_seconds=max_clip_seconds, brand=(brand_name or "").strip(),
                           watermark=(watermark_text or "").strip(), recent_memes=recent_memes, report=report,
                           logo=str(logo_path or "").strip(), custom_memes=custom_memes, prepared=prepared,
-                          allow_clip=allow_clip, prompt=prompt, formats=formats)
+                          allow_clip=allow_clip, prompt=prompt, formats=formats, caption_languages=extra_languages)
         except (ClipError, Interrupted):
             raise
         except ai.AIBusy as exc:
@@ -420,7 +464,8 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
          max_clip_seconds: int, brand: str, watermark: str, recent_memes: Sequence[str],
          report: Callable[[str, float], None], logo: str = "", custom_memes: Sequence[str] = (),
          prepared: Optional[dict] = None, allow_clip: Optional[Callable[[int, float], bool]] = None,
-         prompt: str = "", formats: Sequence[str] = (canvases.DEFAULT_ASPECT,)) -> dict:
+         prompt: str = "", formats: Sequence[str] = (canvases.DEFAULT_ASPECT,),
+         caption_languages: Sequence[str] = ()) -> dict:
     warnings: list[str] = []
 
     def warn(message: str) -> None:
@@ -451,6 +496,9 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
         warn(f"transcription failed, so no captions: {exc}")
     except MediaError as exc:
         warn(f"transcription failed, so no captions: {exc}")
+    if transcript is not None and transcript.engine == "local_whisper":
+        warn("every hosted speech-to-text service was out of quota or unavailable, so the speech was transcribed on "
+             "the render machine (local Whisper)")
     # Speech in a language app/clipper/languages.py captions; any other keeps no words and takes the visual path.
     language = transcript.speech_language if transcript is not None else ""
     speech = bool(language)
@@ -494,7 +542,7 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
     if not moments and (not prompt or ai.can_see()):
         moments = pick_visual(src.path, info, signals, count=visual_count, title=src.title, min_score=min_score,
                               max_sec=min(max_clip_seconds, settings.clip_visual_sec),
-                              prompt=prompt, outcome=searched)
+                              prompt=prompt, outcome=searched, words=words)
     if not moments and prompt:
         raise no_match(prompt, searched.searched)
     if not moments:
@@ -510,6 +558,8 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
         warn("the logo file is not a readable image, so clips carry no logo")
         logo = ""
     chosen = moments[:target]
+    # One edit-pass request covers several clips (their instructions are the same), asked for as the clips are reached.
+    steps = Steps(build_edit=EditPass([m for m in chosen if m.kind == "speech"]))
     # Stock is judged in the shape the framed picture really has, which needs the source's own shape.
     if info.width > 0 and info.height > 0:
         settings.clip_source_ratio = round(info.width / info.height, 4)
@@ -530,7 +580,7 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
             made = produce_clip(shown_src, info, signals, moment, words, str(clip_path), timed=timed,
                                 language=language, burned_in=burned_in, stings=stings, stock=stock, mstock=mstock,
                                 warn=warn, track=track, brand=brand, watermark=watermark, logo=logo,
-                                max_sec=max_clip_seconds, captions=captions)
+                                max_sec=max_clip_seconds, captions=captions, steps=steps)
         except Interrupted:
             raise
         except ai.AIBusy:
@@ -547,6 +597,21 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
         title = moment.title or (f"{src.title} - part {number}" if src.title else f"Clip {number}")
         description = " ".join(p for p in (moment.description, made.credit) if p).strip()
         tags = hashtags(moment.tags or tuple(src.keywords), title)
+        translations: dict = {}
+        wanted = [code for code in caption_languages if code != language]
+        if wanted:
+            edit = made.edit
+            translations = translate.translate_clip(
+                wanted, spoken=language, lines=translate.phrases(edit.words if edit is not None and timed else []),
+                hook=moment.hook, title=title, reveal=moment.reveal, description=moment.description, tags=tags,
+                beats=[(b.at, b.text, b.label) for b in edit.beats] if edit is not None else [])
+            for code in wanted:
+                if code not in translations:
+                    warn(translate.missing_note(number, code))
+                else:
+                    own = translations[code]
+                    own["title"] = own["title"][:100]
+                    own["hashtags"] = hashtags(own["hashtags"], own["title"])
         manifest = None
         try:
             manifest = write_bundle(
@@ -557,6 +622,7 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
                 watermark=watermark, logo=logo if getattr(made.plan, "logo", "") else "", title=title[:100],
                 description=description[:5000], hashtags=tags,
                 score=float(shown["score"] if shown["score"] is not None else 0.0), custom_memes=custom_memes,
+                translations=translations,
                 options={"captions": captions, "caption_style": settings.clip_caption_style,
                          "broll": settings.clip_broll, "memes": settings.clip_memes,
                          "sfx": settings.clip_sfx, "music": settings.clip_music, "max_clip_seconds": max_clip_seconds})
@@ -583,9 +649,14 @@ def _run(source: str, out: Path, *, count: Union[int, str], wanted_language: str
             "manifest_path": str(manifest) if manifest else None,
             "source_excerpt_path": str(clip_path.with_name(f"{clip_path.stem}_source.mp4")) if manifest else None,
             "aspect": formats[0],
-            "renditions": renditions(formats[1:], src=shown_src, info=info, signals=signals, moment=moment,
-                                     words=words, clip_path=clip_path, made=made, number=number, warn=warn,
-                                     options=render_options),
+            "renditions": [*renditions(formats[1:], src=shown_src, info=info, signals=signals, moment=moment,
+                                       words=words, clip_path=clip_path, made=made, number=number, warn=warn,
+                                       options=render_options),
+                           *(r for code, own in translations.items()
+                             for r in renditions(formats, src=shown_src, info=info, signals=signals, moment=moment,
+                                                 words=words, clip_path=clip_path, made=made, number=number,
+                                                 warn=warn, options=render_options, language=code,
+                                                 translation=own))],
         })
         finished += float(made.plan.duration or 0.0)
     if not clips:

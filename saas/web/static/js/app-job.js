@@ -29,11 +29,19 @@ function facts(job) {
     box.append(el("div", {}, el("dt", { text: label }), el("dd", { text: value })));
   };
   add("Length", job.source.duration_s ? clock(job.source.duration_s) : "");
-  add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
+  if (job.output === "highlights") {
+    add("Highlights", `Up to ${plural(job.options?.minutes || 5, "minute", "minutes")}`);
+    if (job.source.urls) add("Videos", String(job.source.urls.length));
+  } else {
+    add("Shorts asked", job.options?.clips === "auto" ? "As many as it holds" : job.options?.clips);
+  }
   add("Language", job.language_name);
+  add("Also captioned in", (job.caption_language_names || []).join(" · "));
   if (job.options?.prompt) add("About", `“${job.options.prompt}”`);
   const frames = job.options?.aspect || [];
-  if (frames.length > 1 || (frames[0] && frames[0] !== "9:16")) add("Formats", frames.join(" · "));
+  if (job.output !== "highlights" && (frames.length > 1 || (frames[0] && frames[0] !== "9:16"))) {
+    add("Formats", frames.join(" · "));
+  }
   if (job.funding === "free") {
     add(job.status === "done" ? "Free Shorts used" : "Free Shorts set aside", job.status === "done" ? job.shorts_charged : job.shorts_reserved);
   } else {
@@ -70,13 +78,15 @@ function stages(job) {
 }
 
 function heading() {
+  const highlights = root.dataset.output === "highlights";
   root.querySelector("[data-clips-heading]").textContent = clipCount
-    ? `${plural(clipCount, "clip", "clips")}, ready to post.`
+    ? (highlights ? "Your highlights, ready to post." : `${plural(clipCount, "clip", "clips")}, ready to post.`)
     : "No clips left from this job.";
 }
 
 function render(job) {
   document.title = `${job.source.title || "Job"} | ${document.title.split(" | ").pop()}`;
+  root.dataset.output = job.output || "shorts";
   root.querySelector("[data-job-title]").textContent = job.source.title || job.source.url || "Uploaded video";
   const status = root.querySelector("[data-job-status]");
   status.textContent = "";
@@ -205,7 +215,8 @@ function clipCard(clip) {
   node.querySelector("[data-clip-head]").append(
     el("span", { class: "cut__n", text: String(n).padStart(2, "0") }),
     el("span", { text: clock(clip.duration_s) }),
-    el("span", { text: `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }),
+    el("span", { text: clip.chapters ? plural(clip.chapters.length, "chapter", "chapters")
+      : `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }),
     ...(clip.language_name ? [el("span", { text: clip.language_name })] : []));
 
   const form = node.querySelector("[data-clip-form]");
@@ -214,9 +225,14 @@ function clipCard(clip) {
     label.setAttribute("for", id);
     form.elements[label.dataset.for].id = id;
   });
-  form.elements.title.value = clip.title || "";
-  form.elements.description.value = clip.description || "";
-  form.elements.hashtags.value = (clip.hashtags || []).join(" ");
+  // The file the card shows: its words (another language's, for a translated version) are what the form edits.
+  const active = { id: clip.id };
+  const fill = (words) => {
+    form.elements.title.value = words.title || "";
+    form.elements.description.value = words.description || "";
+    form.elements.hashtags.value = (words.hashtags || []).join(" ");
+  };
+  fill(clip);
   counters(form);
   const saveState = node.querySelector("[data-save-state]");
   form.addEventListener("input", () => {
@@ -228,14 +244,18 @@ function clipCard(clip) {
       .map((t) => (t.startsWith("#") ? t : `#${t}`));
     await busy(form.querySelector("button[type=submit]"), async () => {
       try {
-        const saved = await api(`/api/clips/${encodeURIComponent(clip.id)}`, {
+        const saved = await api(`/api/clips/${encodeURIComponent(active.id)}`, {
           method: "PATCH",
           body: { title: form.elements.title.value.trim(), description: form.elements.description.value, hashtags },
         });
         form.elements.hashtags.value = (saved.hashtags || hashtags).join(" ");
         saveState.textContent = "Saved";
+        // Every file of this clip in that language now carries these words.
+        (clip.formats || []).filter((f) => f.language === saved.language).forEach((f) => {
+          Object.assign(f, { title: saved.title, description: saved.description, hashtags: saved.hashtags });
+        });
         const pkg = node.querySelector("[data-package]");
-        if (!pkg.hidden) loadPackage(clip, pkg);
+        if (!pkg.hidden) loadPackage(active, pkg);
         else pkg.dataset.loaded = "";
       } catch (err) {
         saveState.textContent = err.message;
@@ -260,14 +280,12 @@ function clipCard(clip) {
   const edit = node.querySelector("[data-clip-edit]");
   edit.href = `/app/clips/${encodeURIComponent(clip.id)}/edit`;
   edit.setAttribute("aria-label", `Edit clip ${n}`);
-  const nineSixteen = (clip.formats || []).find((f) => f.aspect === "9:16");
+  const nineSixteen = (clip.formats || []).find((f) => f.aspect === "9:16" && f.language === clip.language);
   if ((clip.aspect || "9:16") !== "9:16") {
     if (nineSixteen) edit.href = `/app/clips/${encodeURIComponent(nineSixteen.clip_id)}/edit`;
     else edit.hidden = true;
   }
-
-  scoreBlock(clip, node);
-  formatSwitch(clip, node, { video, glow, download, zip });
+  if (clip.chapters) chapterEditor(clip, node, video); // a highlights video edits its chapters right here
 
   const toggle = node.querySelector("[data-package-toggle]");
   const pkg = node.querySelector("[data-package]");
@@ -275,7 +293,18 @@ function clipCard(clip) {
     const open = toggle.getAttribute("aria-expanded") !== "true";
     toggle.setAttribute("aria-expanded", String(open));
     pkg.hidden = !open;
-    if (open && !pkg.dataset.loaded) loadPackage(clip, pkg);
+    if (open && !pkg.dataset.loaded) loadPackage(active, pkg);
+  });
+
+  scoreBlock(clip, node);
+  formatSwitch(clip, node, { video, glow, download, zip }, (format) => {
+    if (format.clip_id === active.id) return;
+    active.id = format.clip_id;
+    fill(format);
+    form.querySelectorAll("[data-limit]").forEach((input) => input.dispatchEvent(new Event("input")));
+    saveState.textContent = "";
+    pkg.dataset.loaded = "";
+    if (!pkg.hidden) loadPackage(active, pkg);
   });
 
   node.querySelector("[data-clip-discard]").addEventListener("click", async (e) => {
@@ -304,6 +333,93 @@ function clipCard(clip) {
   return node;
 }
 
+/* ---- a highlights video's chapters ---------------------------------------------------------------- */
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** Every chapter the video was first made with (GET /api/clips/{id}/edit), each with where it starts now (a click
+ *  seeks the player), its title and whether it stays. Saving queues the editor's re-render job with
+ *  {chapters: [{keep, title}]}, follows it, then plays the new version. */
+async function chapterEditor(clip, node, video) {
+  const box = node.querySelector("[data-chapters]");
+  const list = box.querySelector("[data-chapter-list]");
+  const state = box.querySelector("[data-chapters-state]");
+  const save = box.querySelector("[data-chapters-save]");
+  const id = encodeURIComponent(clip.id);
+  let view = null;
+  try {
+    view = await api(`/api/clips/${id}/edit`);
+  } catch (_) {
+    view = null; // not editable (its footage is gone): the chapters still show
+  }
+  const rows = [];
+  const draw = (current, spec) => {
+    list.textContent = "";
+    rows.length = 0;
+    let k = 0;
+    (view?.chapters || current).forEach((ch, i) => {
+      const part = spec[i] || {};
+      const keep = part.keep !== false;
+      const at = keep ? current[k++]?.start_s : null;
+      const seek = el("button", { type: "button", class: "link-btn chapters__at", "data-track": "clip-chapter-seek",
+        text: at === null || at === undefined ? "–" : clock(at), disabled: at === null || at === undefined,
+        "aria-label": `Play chapter ${i + 1}` });
+      seek.addEventListener("click", () => {
+        video.currentTime = Number(at);
+        video.play().catch(() => {});
+      });
+      const title = el("input", { class: "input", maxlength: String(view?.limits?.max_title_chars || 80),
+        "aria-label": `Chapter ${i + 1} title`, value: part.title || ch.title || "" });
+      const keepBox = el("input", { type: "checkbox", checked: keep, "data-track": "clip-chapter-keep" });
+      const li = el("li", { "data-kept": String(keep) }, seek, title,
+        el("label", { class: "chapters__keep" }, keepBox, el("span", { text: "Keep" })));
+      keepBox.addEventListener("change", () => {
+        li.dataset.kept = String(keepBox.checked);
+        state.textContent = "Not rendered yet";
+      });
+      title.addEventListener("input", () => { state.textContent = "Not rendered yet"; });
+      title.disabled = !view;
+      keepBox.disabled = !view;
+      rows.push({ title, keepBox });
+      list.append(li);
+    });
+  };
+  draw(view?.current || clip.chapters, view?.spec?.chapters || []);
+  box.hidden = false;
+  if (!view) {
+    save.hidden = true;
+    return;
+  }
+  const cost = Number(view.limits?.save_cost || 0);
+  state.textContent = cost ? `Rendering the edit costs ${minutes(cost)}.` : "";
+  save.addEventListener("click", async () => {
+    const chapters = rows.map(({ title, keepBox }) => ({ keep: keepBox.checked, title: title.value.trim() }));
+    await busy(save, async () => {
+      try {
+        const job = await api(`/api/clips/${id}/render`, { method: "POST", body: { spec: { chapters } } });
+        state.textContent = "Rendering the edit…";
+        let done = job;
+        while (!FINAL.includes(done.status)) {
+          await wait(document.hidden ? 8000 : 3000);
+          done = await api(`/api/jobs/${encodeURIComponent(job.id)}`);
+        }
+        if (done.status !== "done") {
+          state.textContent = done.error?.message || "The edit didn’t render.";
+          return;
+        }
+        const fresh = await api(`/api/clips/${id}`);
+        video.src = `${clip.video_url}?v=${fresh.created_at}-${Date.now()}`;
+        node.querySelector("[data-clip-head] span:nth-child(2)").textContent = clock(fresh.duration_s);
+        draw(fresh.chapters || [], chapters);
+        state.textContent = "Rendered. The package has the new chapters.";
+        node.querySelector("[data-package]").dataset.loaded = "";
+      } catch (err) {
+        state.textContent = err.message;
+      }
+    });
+  });
+}
+
 /* ---- score and formats ---------------------------------------------------------------------------- */
 
 const PARTS = [["hook", "Hook"], ["pacing", "Pacing"], ["completeness", "Ending"], ["story", "Story"],
@@ -328,8 +444,9 @@ function scoreBlock(clip, node) {
   box.hidden = false;
 }
 
-/** One frame per format the clip was made in; picking one plays and downloads that file. */
-function formatSwitch(clip, node, { video, glow, download, zip }) {
+/** One button per caption language the clip was made in (its speech's, then each translated version), and one per
+ *  frame in that language; picking one plays and downloads that file, and `onPick(format)` hands the card its words. */
+function formatSwitch(clip, node, { video, glow, download, zip }, onPick) {
   const shape = (aspect) => {
     node.dataset.aspect = aspect || "9:16";
     node.style.setProperty("--clip-ar", (aspect || "9:16").replace(":", " / "));
@@ -337,23 +454,49 @@ function formatSwitch(clip, node, { video, glow, download, zip }) {
   shape(clip.aspect);
   const formats = clip.formats || [];
   if (formats.length < 2) return;
+  let shown = formats[0];
+  const show = (format) => {
+    shown = format;
+    shape(format.aspect);
+    video.pause();
+    video.src = format.video_url;
+    video.poster = format.thumbnail_url;
+    glow.src = format.thumbnail_url;
+    download.href = format.download_url;
+    zip.href = `/api/clips/${encodeURIComponent(format.clip_id)}/package.zip?tz=${encodeURIComponent(zone())}`;
+    onPick(format);
+  };
   const box = node.querySelector("[data-formats]");
-  formats.forEach((format, i) => {
-    const button = el("button", { type: "button", class: "formats-switch__opt", "aria-pressed": String(i === 0),
-      "data-track": "clip-format", text: format.aspect });
-    button.addEventListener("click", () => {
-      box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
-      shape(format.aspect);
-      video.pause();
-      video.src = format.video_url;
-      video.poster = format.thumbnail_url;
-      glow.src = format.thumbnail_url;
-      download.href = format.download_url;
-      zip.href = `/api/clips/${encodeURIComponent(format.clip_id)}/package.zip?tz=${encodeURIComponent(zone())}`;
+  const frames = () => {
+    const mine = formats.filter((f) => f.language === shown.language);
+    box.replaceChildren(...mine.map((format) => {
+      const button = el("button", { type: "button", class: "formats-switch__opt",
+        "aria-pressed": String(format === shown), "data-track": "clip-format", text: format.aspect });
+      button.addEventListener("click", () => {
+        show(format);
+        frames();
+      });
+      return button;
+    }));
+    box.hidden = mine.length < 2;
+  };
+  const langs = [...new Map(formats.map((f) => [f.language, f.language_name || f.language || "Original"])).entries()];
+  if (langs.length > 1) {
+    const langBox = node.querySelector("[data-languages]");
+    langs.forEach(([code, name]) => {
+      const button = el("button", { type: "button", class: "formats-switch__opt", lang: code || null,
+        "aria-pressed": String(code === shown.language), "data-track": "clip-language", text: name });
+      button.addEventListener("click", () => {
+        langBox.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+        const mine = formats.filter((f) => f.language === code);
+        show(mine.find((f) => f.aspect === shown.aspect) || mine[0]);
+        frames();
+      });
+      langBox.append(button);
     });
-    box.append(button);
-  });
-  box.hidden = false;
+    langBox.hidden = false;
+  }
+  frames();
 }
 
 /* ---- the publish package ------------------------------------------------------------------------ */

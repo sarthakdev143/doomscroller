@@ -17,7 +17,13 @@ printed):
 - ``sarvam``: the clipper's own path, ``app.clipper.sarvam.transcribe`` (saaras:v4 word timestamps, fitted to speech);
 - ``deepgram-nova-3``: ``model=nova-3&language=<code>``;
 - ``groq-whisper-large-v3`` and ``groq-whisper-large-v3-turbo``: ``language=<code>``, word timestamps, fitted to speech
-  as the clipper fits Whisper's.
+  as the clipper fits Whisper's;
+- ``local-whisper-<model>``: the clipper's own last route, faster-whisper on this machine's CPU
+  (``whisper_stt.transcribe(..., local=True)``), when ``CLIP_LOCAL_STT_MODEL`` is set and requirements-local-stt.txt is
+  installed. No key, no quota: .github/workflows/local-stt.yml scores it on every change to it.
+
+Each row also says how long the engine took (``seconds``) and how many seconds of audio it got through per second
+(``speed``), which is what decides the local model: it must get through a long source inside the runner's budget.
 
 The report's first line says whether the clipper captions the language word by word today (an engine in
 ``Language.proven``) or line by line; a route whose timing errors here match English's earns a place in ``proven``.
@@ -33,6 +39,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 import unicodedata
 import wave
 from pathlib import Path
@@ -222,6 +229,13 @@ def _deepgram(mp3: Path, duration: float, code: str) -> list[Word]:
     return tr.parse_response(response.json(), duration).words
 
 
+def _local(mp3: Path, duration: float, code: str) -> tuple[list[Word], bool]:
+    transcript = whisper_stt.transcribe(str(mp3), duration, language=code, local=True)
+    if transcript is None:
+        raise RuntimeError("no transcript (the log says why)")
+    return transcript.words, transcript.word_timed
+
+
 def _sarvam(mp3: Path, duration: float, sarvam_code: str) -> tuple[list[Word], bool]:
     settings.sarvam_api_key = os.environ["SARVAM_API_KEY"]
     transcript = sarvam.transcribe(str(mp3), duration, language_code=sarvam_code)
@@ -252,17 +266,22 @@ def main() -> int:
     if os.environ.get("CLIP_STT_API_KEY") and "whisper" in lang.stt:
         for model in ("whisper-large-v3", "whisper-large-v3-turbo"):
             engines[f"groq-{model}"] = (lambda m=model: (_groq(mp3, m, duration, active, lang.code), True))
+    if whisper_stt.local_available() and "local_whisper" in lang.stt:
+        engines[f"local-whisper-{settings.clip_local_stt_model}"] = lambda: _local(mp3, duration, lang.code)
     results = {"language": lang.code, "captions": lang.captions, "proven": list(lang.proven),
                "audio": {"utterances": len(rows), "seconds": round(duration, 1), "source": f"FLEURS {lang.fleurs} test",
                          "ids": [r["id"] for r in rows]}, "engines": {}}
     for name, run in engines.items():
+        began = time.monotonic()
         try:
             words, word_timed = run()
         except Exception as exc:  # one engine failing costs only its row
             results["engines"][name] = {"error": scrub_secrets(str(exc))[:200]}
             continue
+        took = time.monotonic() - began
         text = _normalise(" ".join(w.text for w in words))
         results["engines"][name] = {
+            "seconds": round(took, 1), "speed": round(duration / max(took, 0.001), 2),
             "words": len(words), "word_timed": word_timed,
             "cer": round(_edits(list(text), list(gold)) / max(1, len(gold)), 4),
             "wer": round(_edits(text.split(), gold.split()) / max(1, len(gold.split())), 4),
@@ -272,19 +291,19 @@ def main() -> int:
         }
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     head = (f"| engine | CER | WER | {lang.script} | Arabic | onset med/p90/bias ms | offset med/p90/bias ms |"
-            " words in silence | word time on speech |\n|---|---|---|---|---|---|---|---|---|")
+            " words in silence | word time on speech | seconds (x realtime) |\n|---|---|---|---|---|---|---|---|---|---|")
     mode = (f"word by word ({', '.join(lang.proven)} proven)" if lang.proven
             else "line by line (no route's word timings proven yet)")
     lines = [f"{lang.name} ({lang.code}) STT on {len(rows)} FLEURS utterances ({duration:.0f}s), "
              f"{len(gold.split())} gold words. The clipper captions {lang.name} {mode}.", "", head]
     for name, r in results["engines"].items():
         if "error" in r:
-            lines.append(f"| {name} | error: {r['error']} |||||||| ")
+            lines.append(f"| {name} | error: {r['error']} ||||||||| ")
             continue
         lines.append(f"| {name} | {r['cer']:.3f} | {r['wer']:.3f} | {r['script']['own']:.2f} | "
                      f"{r['script']['arabic']:.2f} | {r['onset_median_ms']}/{r['onset_p90_ms']}/{r['onset_bias_ms']} | "
                      f"{r['offset_median_ms']}/{r['offset_p90_ms']}/{r['offset_bias_ms']} | {r['words_in_silence']} | "
-                     f"{r['word_time_on_speech']} |")
+                     f"{r['word_time_on_speech']} | {r['seconds']} ({r['speed']}x) |")
     report = "\n".join(lines)
     print(report)
     print(json.dumps(results, ensure_ascii=False, indent=2))

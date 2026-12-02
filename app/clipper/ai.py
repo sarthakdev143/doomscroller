@@ -35,6 +35,8 @@ OpenAI-compatible endpoint with its own key variable). A per-minute limit is wai
 marks that route busy until its retry-after, process-wide (and across processes through ``CLIP_AI_CAPACITY_FILE``),
 and the call moves on. When every route is busy, :class:`AIBusy` says how long until the first frees: "the AI could
 not answer now" must never read as "the AI judged and found nothing", which is what failed jobs as "no moments".
+On Groq with no chain configured, the free providers follow Groq's own models (:data:`FREE_TEXT_ROUTES`), each
+skipped until its key is set, and a call marked ``size=SMALL`` tries each provider's small models first.
 """
 from __future__ import annotations
 
@@ -478,14 +480,43 @@ def _openai_reply(data: dict) -> tuple[Optional[str], dict]:
 
 # ---- routes: the models a call may use, in order, each on its own endpoint and key when it names them ----------
 
-# Groq's current models (console.groq.com/docs/models, docs/rate-limits and docs/vision, read 2026-11-30). Its limits
-# are kept per model: a 429 names the model whose budget ran out, and each model ID has its own row (gpt-oss-120b,
-# gpt-oss-20b and qwen3.8-27b: 30 RPM, 1K RPD, 8K TPM, 200K TPD each). So a job that exhausted one model's daily
-# tokens can go on with the next. Text: every Groq chat model answers in JSON when told to; qwen3.8-27b stays out of
-# the text chain because it is the vision budget. Vision: the two models Groq lists as taking images (muse-spark-open
-# is a limited preview: without access it is skipped like a missing model).
-GROQ_TEXT_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile")
-GROQ_VISION_MODELS = ("qwen/qwen3.8-27b", "meta-models/muse-spark-open")
+# Groq's current models (console.groq.com/docs/models and docs/rate-limits, read 2026-12-02). Its limits are kept per
+# model: a 429 names the model whose budget ran out, and each model ID has its own row (gpt-oss-120b, gpt-oss-20b and
+# qwen3.8-27b on the free plan: 30 RPM, 1K RPD, 8K TPM, 200K TPD each). So a job that exhausted one model's daily
+# tokens can go on with the next. qwen3.8-27b stays out of the text chain because it is the vision budget; the Llama
+# models and muse-spark-open are Enterprise-only now, so they are not listed.
+GROQ_TEXT_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+GROQ_SMALL_MODELS = frozenset({"openai/gpt-oss-20b"})
+GROQ_VISION_MODELS = ("qwen/qwen3.8-27b",)
+# A task-size hint (ask(..., size=SMALL)): a short, simple judgement (a yes/no, a hook rewrite) that a provider's small
+# model answers as well as its large one. It goes to each provider's "size": "small" routes first, so the large models'
+# daily budgets are left for picking and editing. Providers keep their order: a small task never leaves Groq sooner.
+SMALL = "small"
+# The free providers after Groq, each skipped while its key is unset (docs/saas/ai-providers.md has the sign-up links,
+# free limits and the docs each line was read from, 2026-12-02). Ordered by quality, then by how much each gives a day:
+# Gemini's free tier (per-model limits), Cloudflare Workers AI (10,000 Neurons a day for the whole account, about 38
+# gpt-oss-120b calls or 120 gemma-4 calls), and OpenRouter's free models (50 requests a day for the whole account).
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
+CLOUDFLARE_BASE = "https://api.cloudflare.com/client/v4/accounts/{cloudflare_account_id}/ai/v1"
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+_GEMINI = {"base_url": GEMINI_BASE, "key_env": "GEMINI_API_KEY"}
+_CLOUDFLARE = {"base_url": CLOUDFLARE_BASE, "key_env": "CLOUDFLARE_AI_API_KEY"}
+_OPENROUTER = {"base_url": OPENROUTER_BASE, "key_env": "OPENROUTER_API_KEY"}
+# Gemini: the models the live key answered on 2026-12-01 (3.8-flash returned 503 and Gemini 4 is not on the free tier).
+FREE_TEXT_ROUTES = (
+    {"model": "gemini-3.6-flash", **_GEMINI},
+    {"model": "gemini-3.5-flash-lite", "size": SMALL, **_GEMINI},
+    {"model": "@cf/openai/gpt-oss-120b", **_CLOUDFLARE},
+    {"model": "@cf/google/gemma-4-26b-a4b-it", "size": SMALL, **_CLOUDFLARE},
+    {"model": "nvidia/nemotron-3-ultra-550b-a55b:free", **_OPENROUTER},
+)
+FREE_VISION_ROUTES = (
+    {"model": "gemini-3.6-flash", **_GEMINI},
+    {"model": "gemini-3.5-flash-lite", "size": SMALL, **_GEMINI},
+    {"model": "@cf/google/gemma-4-26b-a4b-it", **_CLOUDFLARE},
+    {"model": "google/gemma-4-31b-it:free", **_OPENROUTER},
+)
+_CLOUDFLARE_ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$")
 # An entry may name the variable holding its key, never an arbitrary one: a typo must not send SAAS_SECRET_KEY or an
 # OAuth secret to a third party.
 _KEY_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,62}_API_KEY$")
@@ -502,6 +533,7 @@ class Route:
     effort: str = ""
     effort_chosen: bool = False
     primary: bool = False  # the configured CLIP_AI_API_MODEL / CLIP_AI_API_VISION_MODEL
+    small: bool = False  # a SMALL task tries it before its provider's other models
 
     @property
     def ident(self) -> str:
@@ -516,7 +548,7 @@ def _is_groq(base: str) -> bool:
 
 def _chain_entries(vision: bool) -> list[dict]:
     """CLIP_AI_API_MODELS / CLIP_AI_API_VISION_MODELS: comma-separated models, or a JSON list whose items are a model
-    name or {"model", "base_url", "key_env", "effort"}."""
+    name or {"model", "base_url", "key_env", "effort", "size"}."""
     raw = str(getattr(settings, "clip_ai_api_vision_models" if vision else "clip_ai_api_models", "") or "").strip()
     if not raw:
         return []
@@ -569,7 +601,7 @@ def _env_value(name: str) -> str:
 
 def _routes(vision: bool) -> list[Route]:
     """The routes a call may take, in order. Without a configured chain: the configured model, then (on Groq) Groq's
-    other current models of that kind. Routes whose key is empty are left out."""
+    other current models of that kind and the free providers after it. Routes whose key is empty are left out."""
     provider, base, keys = api_provider(), _api_base(), _api_keys_raw()
     primary = _api_model(("frame.jpg",) if vision else ())
     entries = _chain_entries(vision)
@@ -577,9 +609,13 @@ def _routes(vision: bool) -> list[Route]:
         if not primary:
             return []
         names = [primary]
-        if provider == OPENAI_COMPATIBLE and _is_groq(base):
+        groq = provider == OPENAI_COMPATIBLE and _is_groq(base)
+        if groq:
             names += [m for m in (GROQ_VISION_MODELS if vision else GROQ_TEXT_MODELS) if m not in names]
-        entries = [{"model": name} for name in names]
+        entries = [{"model": name, **({"size": SMALL} if groq and name in GROQ_SMALL_MODELS else {})}
+                   for name in names]
+        if groq:
+            entries += FREE_VISION_ROUTES if vision else FREE_TEXT_ROUTES
     routes: list[Route] = []
     seen: set[str] = set()
     for entry in entries:
@@ -588,6 +624,14 @@ def _routes(vision: bool) -> list[Route]:
         key_env = str(entry.get("key_env") or "").strip()
         if not model:
             continue
+        if "{cloudflare_account_id}" in own_base:
+            account = str(getattr(settings, "clip_ai_cloudflare_account_id", "") or "").strip().lower()
+            if not _CLOUDFLARE_ACCOUNT_RE.match(account):
+                if account:
+                    _warn_once("cf-account", "AI route %s skipped: CLIP_AI_CLOUDFLARE_ACCOUNT_ID is not a 32-character "
+                                             "account ID", model)
+                continue  # no account ID, no Cloudflare: like an entry whose key is unset
+            own_base = own_base.replace("{cloudflare_account_id}", account)
         if own_base and not own_base.lower().startswith("https://"):
             _warn_once(f"base:{own_base}", "AI route %s skipped: its base_url must be https", model)
             continue
@@ -610,7 +654,7 @@ def _routes(vision: bool) -> list[Route]:
             effort, chosen = "", False  # another model: its own idea of effort, stepped down if it reasons itself out
         route = Route(model=model, base=route_base, provider=OPENAI_COMPATIBLE if own_base else provider,
                       keys=route_keys, key_env=key_env or _DEFAULT_KEY_ENV, effort=effort, effort_chosen=chosen,
-                      primary=is_primary)
+                      primary=is_primary, small=str(entry.get("size") or "").strip().lower() == SMALL)
         if route.ident not in seen:
             seen.add(route.ident)
             routes.append(route)
@@ -761,7 +805,10 @@ class _RouteDown(Exception):
         self.seconds, self.why, self.busy, self.refused = seconds, why, busy, refused
 
 
-_PER_DAY_RE = re.compile(r"per day|\b[TR]PD\b|\bASD\b|PerDay|daily", re.IGNORECASE)
+_PER_DAY_RE = re.compile(r"per[ -]day|\b[TR]PD\b|\bASD\b|PerDay|daily", re.IGNORECASE)
+# A daily limit that names no wait (OpenRouter's "free-models-per-day", Cloudflare's daily Neurons) rests the route
+# this long rather than the 2 minutes of an unnamed limit: asking again every 2 minutes only collects refusals.
+_DAILY_DEFAULT_SEC = 3600.0
 # Groq and OpenAI: "Please try again in 9m38.4s"; Gemini: "Please retry in 41.3s" or "retryDelay": "41s".
 _TRY_AGAIN_RE = re.compile(r"(?:(?:try again|retry)(?: after)? in|retryDelay\W+)\s*((?:\d+(?:\.\d+)?(?:ms|h|m|s)\s*)+)",
                            re.IGNORECASE)
@@ -788,6 +835,13 @@ def _limit_wait(response: httpx.Response) -> float:
         wait = 0.0
     if math.isfinite(wait) and wait > 0:
         return wait
+    try:
+        # OpenRouter: X-RateLimit-Reset, the time the limit lifts in milliseconds since the epoch.
+        reset = float(response.headers.get("x-ratelimit-reset", "")) / 1000.0 - time.time()
+    except (TypeError, ValueError):
+        reset = 0.0
+    if math.isfinite(reset) and 0 < reset <= 2 * 86400:
+        return reset
     match = _TRY_AGAIN_RE.search(_response_text(response))
     if not match:
         return 0.0
@@ -801,13 +855,24 @@ def _dead_model(response: httpx.Response) -> bool:
                                            and bool(_DEAD_MODEL_RE.search(_response_text(response))))
 
 
-def _ask_api(prompt: str, *, files: Sequence[str] = ()) -> Optional[str]:
+def _ask_api(prompt: str, *, files: Sequence[str] = (), size: str = "") -> Optional[str]:
     """One HTTP API call through the route chain. None on a refusal, an empty or unusable reply, or a request no
     route will take; raises :class:`AIBusy` when every route is at a limit or down."""
     if not files:
-        return _ask_api_with(prompt, ())
+        return _ask_api_with(prompt, (), size=size)
     with tempfile.TemporaryDirectory(prefix="clipper-ai-", ignore_cleanup_errors=True) as sheets_dir:
-        return _ask_api_with(prompt, files, sheets_dir)
+        return _ask_api_with(prompt, files, sheets_dir, size=size)
+
+
+def _sized(routes: list[Route], size: str) -> list[Route]:
+    """The routes in the order a task of this size tries them: a SMALL task takes each provider's small models before
+    its large ones, every provider staying where the chain puts it; any other task keeps the chain's order."""
+    if size != SMALL:
+        return routes
+    place: dict[str, int] = {}
+    for index, route in enumerate(routes):
+        place.setdefault(route.base, index)
+    return sorted(routes, key=lambda route: (place[route.base], not route.small))
 
 
 # Some vision models take only a few pictures per request: Groq's answered the eight-frame caption check with
@@ -883,12 +948,12 @@ def _fit_images(prompt: str, files: Sequence[str], cap: int, out_dir: str) -> tu
     return f"{prompt.rstrip()}{note}", sheets
 
 
-def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "") -> Optional[str]:
+def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "", *, size: str = "") -> Optional[str]:
     """Walk the routes for this kind of call: the first that answers wins. A route at a limit or down is remembered
     and skipped; when every route is, the call raises :class:`AIBusy` with the shortest wait among them."""
     waits: list[float] = []
     refused: set[tuple[str, str]] = set()  # (endpoint, keys) that refused every key, for every model behind them
-    for route in _routes(bool(files)):
+    for route in _sized(_routes(bool(files)), size):
         if (route.base, route.keys) in refused:
             continue
         with _busy_lock:
@@ -966,8 +1031,9 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
             spent(False)
             raise _RouteDown(_OUTAGE_SEC, f"could not be reached ({type(exc).__name__})")
         status = response.status_code
-        if _dead_model(response):
-            # Missing, retired or not open to this account (a limited preview): the key is fine, the model is not.
+        if _dead_model(response) or status == 402:
+            # Missing, retired, not open to this account (a limited preview) or only on a paid plan (402): the key is
+            # fine, the model is not, so the call moves on.
             spent(False)
             raise _RouteDown(_DEAD_MODEL_SEC, f"is not available to this key (HTTP {status})", busy=False)
         if status in apikeys.REFUSED_STATUSES:
@@ -1024,7 +1090,7 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                 attempt += 1
                 continue
             spent(False, rate_limited=True)
-            raise _RouteDown(wait if wait > 0 else _BUSY_DEFAULT_SEC,
+            raise _RouteDown(wait if wait > 0 else _DAILY_DEFAULT_SEC if daily else _BUSY_DEFAULT_SEC,
                              "is at its daily limit" if daily else "is at its rate limit")
         if (status in (408, 409) or status >= 500) and attempt < _API_RETRIES:
             time.sleep(_retry_wait(response, attempt))
@@ -1172,12 +1238,13 @@ def _cli_busy_for() -> float:
     return min(waits) if waits and all(w > 0 for w in waits) else 0.0
 
 
-def ask(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[str]:
+def ask(prompt: str, *, files: Sequence[str] = (), model: str = "", size: str = "") -> Optional[str]:
     """Return the model's reply, or None when no route gave one. Raises :class:`AIBusy` when every route is at a
-    limit (or down), so a caller can tell "could not answer now" from an answer."""
+    limit (or down), so a caller can tell "could not answer now" from an answer. ``size=SMALL`` marks a simple task
+    (see :data:`SMALL`); the CLI backend has one model per call and ignores it."""
     _last_provider.name = None
     if backend() == "api":
-        reply = _ask_api(prompt, files=files)
+        reply = _ask_api(prompt, files=files, size=size)
         if reply is not None:
             _last_provider.name = api_provider()
         return reply
@@ -1392,7 +1459,7 @@ _STRICT_JSON_SUFFIX = (
 )
 
 
-def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Optional[dict]:
+def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "", size: str = "") -> Optional[dict]:
     """Like :func:`ask`, for a JSON object. Retries once with strict raw-JSON enforcement.
 
     With images attached the format is also stated first: vision models shown a contact sheet tend to
@@ -1404,7 +1471,7 @@ def ask_json(prompt: str, *, files: Sequence[str] = (), model: str = "") -> Opti
         prompt = f"{_IMAGE_JSON_PREFIX}{prompt}"
     for attempt in range(2):
         req_prompt = prompt if attempt == 0 else f"{prompt.rstrip()}{_STRICT_JSON_SUFFIX}"
-        reply = ask(req_prompt, files=files, model=model)
+        reply = ask(req_prompt, files=files, model=model, size=size)
         if reply is None:
             return None
         parsed = _extract_json(reply)

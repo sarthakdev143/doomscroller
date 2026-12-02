@@ -115,6 +115,14 @@ dialog[open] {
   gap: 40px 48px;
 }
 
+/* the logo with the company's pages under it, so the link columns stay one row */
+.sf__side {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 32px;
+}
+
 .sf .sf__brand {
   display: inline-flex;
   align-self: start;

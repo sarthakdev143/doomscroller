@@ -33,6 +33,8 @@ from typing import Optional
 from sqlalchemy import or_, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.clipper import languages
+
 from ..billing import ledger
 from ..common import utcnow
 from ..config import settings
@@ -49,7 +51,7 @@ _SAFE_ERRORS = {"canceled", "source_unavailable", "source_private", "source_too_
                 "engine_crashed", "timeout", "worker_lost", "source_not_allowed", "clip_failed", "no_speech",
                 "download_failed", "invalid_media", "fetch_failed", "unreadable_source",
                 "no_moments", "render_failed", "media_error", "no_match", "search_unavailable",
-                "ai_unavailable", "ai_busy", "ai_busy_timeout"}
+                "ai_unavailable", "ai_busy", "ai_busy_timeout", "no_highlights"}
 
 # The engine's failure text and warnings can carry internals: absolute paths (the owner's user name and folder
 # layout), ffmpeg's stderr, yt-dlp's own output and operator instructions ("set COOKIES_FROM_BROWSER in .env").
@@ -62,6 +64,8 @@ _CUSTOMER_FAILURES = {
     "ai_unavailable": "Our AI couldn't judge this video.",
     "ai_busy": "Our AI is at capacity.",
     "ai_busy_timeout": "Our AI stayed at capacity for hours, so this job stopped.",
+    "no_highlights": "There weren't enough strong moments for a highlights video. Try a shorter cut, more links, "
+                     "or Shorts.",
 }
 # A search that found nothing: the engine's sentence names what was asked for, and it is built to be shown as it is.
 _SEARCH_FAILURES = {
@@ -79,7 +83,7 @@ _FETCH_FAILURES = (
 )
 _WIN_PATH = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s'\"<>|]*")
 _POSIX_PATH = re.compile(r"(?<![\w:/.])/(?:[^\s/'\"<>]+/)+[^\s'\"<>]*")
-_CLIP_NOTE = re.compile(r"^clip (\d+) (failed|cannot be edited later):", re.I)
+_CLIP_NOTE = re.compile(r"^clip (\d+) (failed|cannot be edited later|has no [^:]{1,40} version):", re.I)
 
 
 def scrub_internal(text: str) -> str:
@@ -112,7 +116,10 @@ def customer_note(warning: str) -> str:
         reason = text[m.end():].strip()
         if len(reason) > 120 or any(k in reason.lower() for k in ("ffmpeg", "ffprobe", "<file>", "traceback",
                                                                     "exit code", "error:")):
-            verb = "couldn't be rendered" if m.group(2).lower() == "failed" else "can't be edited later"
+            what = m.group(2).lower()
+            if what.startswith("has no"):  # a frame or translated version that would not render
+                return f"Clip {m.group(1)} {m.group(2)}: it couldn't be rendered."
+            verb = "couldn't be rendered" if what == "failed" else "can't be edited later"
             return f"Clip {m.group(1)} {verb}."
     return text
 
@@ -192,6 +199,10 @@ class Worker:
                 self._process_rerender(job_id)
                 return
             source = self._source(db, job)
+            # A highlights job from several links: every one re-checked, as the first is (DNS may have changed).
+            sources = [ssrf.validate_url(str(s.get("url") or "")) for s in job.source_urls] if job.source_urls \
+                else [source]
+            highlights = (job.options or {}).get("output") == "highlights"
             jdir = storage.job_dir(job.user_id, job.id)
             out_dir = jdir / "out"
             storage.remove_tree(out_dir)
@@ -248,7 +259,11 @@ class Worker:
                                                   recent_memes=memes, logo_path=logo_path, custom_memes=custom_memes,
                                                   work_dir=jdir / "work", on_stage=on_stage)
                 handed_off, prepared = offered.dispatched, offered.prepared or prepared
-            if not handed_off:  # a runner owns it otherwise, and finishes it through /_render/v1
+            if not handed_off and highlights:  # held whole at creation: no per-Short gate
+                result = self.engine.highlights(sources=sources, out_dir=out_dir, options=options,
+                                                watermark_text=watermark, on_stage=on_stage, prepared=prepared)
+                self._succeed(job_id, result, out_dir)
+            elif not handed_off:  # a runner owns it otherwise, and finishes it through /_render/v1
                 result = self.engine.run(source=source, out_dir=out_dir, options=options, brand_name=None,
                                          watermark_text=watermark, recent_memes=memes, on_stage=on_stage,
                                          logo_path=logo_path, custom_memes=custom_memes,
@@ -324,7 +339,10 @@ class Worker:
                 raise EngineError("clip_gone", "That clip was deleted.")
             version = int(clip.version or 1) + 1
             stem = manifest.name[: -len("_manifest.json")] if manifest.name.endswith("_manifest.json") else manifest.stem
+            # A translated version re-renders in its own language (the bundle keeps its translation).
+            translated = clip.primary_id is not None and bool(clip.language) and clip.language != primary.language
             frame = f"_{aspect.replace(':', 'x')}" if clip.primary_id else ""
+            frame += f"_{clip.language}" if translated else ""
             out_path = manifest.parent / f"{stem}{frame}_v{version}.mp4"
             # What the customer asked for (stored on the version) never carries a watermark; the render gets
             # the one the customer's plan says, always explicitly, so the engine never falls back to the
@@ -351,6 +369,8 @@ class Worker:
         try:
             # Another format of the clip: the same edit on that canvas. The first format renders on its own.
             extra = {"aspect": aspect} if clip.primary_id else {}
+            if translated:
+                extra["caption_language"] = clip.language
             result = self.engine.rerender(manifest_path=str(manifest), spec=render_spec, out_path=out_path,
                                           on_stage=self._stage_callback(job_id), logo_path=logo_path,
                                           custom_memes=custom_memes, **extra)
@@ -399,6 +419,9 @@ class Worker:
             clip.spec = spec
             if result.get("memes_used"):
                 clip.memes_used = [str(m)[:200] for m in result["memes_used"]][:20]
+            if clip.chapters is not None and isinstance(result.get("chapters"), list):  # a highlights edit
+                clip.chapters = clean_chapters(result["chapters"])
+                clip.end_s = duration
             ledger.settle(db, job_id, job.credits_reserved)
             db.commit()
         except Exception:
@@ -501,7 +524,8 @@ class Worker:
                                  hashtags=[str(h)[:60] for h in (c.get("hashtags") or [])][:30],
                                  score=float(c.get("score") or 0), language=str(c.get("language") or "")[:8],
                                  memes_used=[str(m)[:200] for m in (c.get("memes_used") or [])][:20],
-                                 **_score_fields(c), aspect=_aspect(c.get("aspect"))))
+                                 **_score_fields(c), aspect=_aspect(c.get("aspect")),
+                                 chapters=clean_chapters(c.get("chapters"))))
                 formats.append((rows[-1], c.get("renditions")))
             if not rows:
                 db.close()
@@ -516,8 +540,13 @@ class Worker:
             # far as the balance goes, else only the Shorts it pays for are kept (saas.jobs.budget.fit).
             free = job.funding == "free"
             made = len(rows)
-            kept, charge, basis = budget.fit(db, job_id, [float(r.duration_s or 0) for r in rows],
-                                             actual_s if actual_s > 0 else job.source_duration_s, free=free)
+            target_s = _highlights_target(job)
+            if target_s:  # a highlights video: charged as quoted, a finished output of at most its target length
+                kept, charge, basis = budget.fit(db, job_id, [min(float(r.duration_s or 0), target_s) for r in rows],
+                                                 job.source_duration_s, free=free)
+            else:
+                kept, charge, basis = budget.fit(db, job_id, [float(r.duration_s or 0) for r in rows],
+                                                 actual_s if actual_s > 0 else job.source_duration_s, free=free)
             rows, dropped = rows[:kept], rows[kept:]
             shorts = len(rows) if free else 0
             gate = self._gates.get(job_id)
@@ -540,6 +569,9 @@ class Worker:
             prompt = (job.options or {}).get("prompt")
             if prompt and stopped is None:  # a search found only so many: say so in the prompt's own words
                 lead = prompt_note(asked=asked, found=found, prompt=prompt) or lead
+            if target_s:
+                lead = highlights_note(rows[0].duration_s if rows else 0.0, target_s, found,
+                                       several=bool(job.source_urls))
             if lead:
                 notes.insert(0, lead)
             now = utcnow()
@@ -785,6 +817,38 @@ def prompt_note(*, asked, found: int, prompt: str) -> Optional[str]:
     return None
 
 
+def _highlights_target(job: Job) -> float:
+    """A highlights job's target length in seconds, 0 for a Shorts job."""
+    opts = job.options or {}
+    return float(int(opts.get("minutes") or 5) * 60) if opts.get("output") == "highlights" else 0.0
+
+
+def highlights_note(made_s: float, target_s: float, found: int, *, several: bool = False) -> Optional[str]:
+    """A highlights job's lead note, when the video came out well short of the length asked for."""
+    if made_s >= 0.85 * target_s:
+        return None
+    m, s = divmod(int(round(made_s)), 60)
+    return f"{'These videos' if several else 'This video'} had {found} strong moments, enough for {m}:{s:02d} of highlights."
+
+
+def clean_chapters(raw) -> Optional[list]:
+    """A highlights video's chapters as the engine sent them, bounded; None for a Short."""
+    if not isinstance(raw, list):
+        return None
+    out = []
+    for c in raw[:100]:
+        if not isinstance(c, dict):
+            continue
+        num = {k: round(float(c.get(k) or 0), 2) for k in ("start_s", "end_s", "source_start_s", "source_end_s")
+               if isinstance(c.get(k), (int, float)) and not isinstance(c.get(k), bool)}
+        url = str(c.get("source_url") or "")
+        out.append({**num, "title": str(c.get("title") or "")[:80],
+                    "source_index": int(c.get("source_index") or 0) if str(c.get("source_index") or 0).isdigit() else 0,
+                    "source_title": str(c.get("source_title") or "")[:300],
+                    "source_url": url[:2000] if url.startswith(("https://", "http://")) else ""})
+    return out
+
+
 def _aspect(raw) -> Optional[str]:
     text = str(raw or "").strip()
     return text if text in service.ASPECTS else None
@@ -803,11 +867,16 @@ def _score_fields(c: dict) -> dict:
 
 
 def _format_rows(first: Clip, renditions, out_dir: Path, job_id: str) -> list:
-    """Clip rows for the other frames the engine rendered of ``first``: each file checked to be in the job's folder."""
+    """Clip rows for the other frames and the translated versions the engine rendered of ``first``: each file checked
+    to be in the job's folder. A translated version (a registry ``language`` of its own) carries its own words."""
     rows = []
     for r in renditions if isinstance(renditions, list) else []:
         if not isinstance(r, dict) or _aspect(r.get("aspect")) is None:
             continue
+        language = str(r.get("language") or "")
+        translated = bool(language) and languages.get(language) is not None and language != first.language
+        if language and not translated:
+            continue  # a version in a language we do not list (or the clip's own) is not a translation we made
         vid = Path(str(r.get("path") or ""))
         if not vid.is_file() or not storage.within(vid, out_dir):
             log.error("job %s: engine returned a format outside its folder: %s", job_id, vid)
@@ -818,8 +887,12 @@ def _format_rows(first: Clip, renditions, out_dir: Path, job_id: str) -> list:
         rows.append(Clip(job_id=first.job_id, user_id=first.user_id, idx=first.idx, path=storage.relative(vid),
                          manifest_path=None, source_path=None, version=1, spec={}, thumbnail_path=thumb_rel,
                          size_bytes=vid.stat().st_size, duration_s=float(r.get("duration_s") or first.duration_s),
-                         start_s=first.start_s, end_s=first.end_s, title=first.title, description=first.description,
-                         hashtags=list(first.hashtags or []), score=first.score, language=first.language,
+                         start_s=first.start_s, end_s=first.end_s,
+                         title=str(r.get("title") or "")[:200] if translated else first.title,
+                         description=str(r.get("description") or "")[:5000] if translated else first.description,
+                         hashtags=([str(h)[:60] for h in (r.get("hashtags") or [])][:30] if translated
+                                   else list(first.hashtags or [])),
+                         score=first.score, language=language if translated else first.language,
                          memes_used=[], score_reason=first.score_reason, score_parts=first.score_parts,
                          aspect=_aspect(r.get("aspect")), primary_id=first.id))
     return rows
@@ -852,6 +925,33 @@ def _with_earlier_spend(job: Optional[Job], meter) -> dict:
     return _safe_meter(meter)
 
 
+def wait_for_exit(pid: int) -> bool:
+    """Block until process `pid` (the supervisor) exits: True then, False when it cannot be watched.
+
+    Never by reading stdin: on Windows a thread blocked reading a pipe stalls every other use of that handle, and DLL
+    loads and child processes touch it, so the first job froze while importing the clipper (2026-12-01)."""
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE: a handle to wait on, no other rights
+        if not handle:
+            return kernel32.GetLastError() == 87  # ERROR_INVALID_PARAMETER: no such process, so it is gone
+        try:
+            kernel32.WaitForSingleObject(handle, 0xFFFFFFFF)
+        finally:
+            kernel32.CloseHandle(handle)
+        return True
+    while True:
+        try:
+            os.kill(pid, 0)  # signal 0 only checks that the process exists (POSIX)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        time.sleep(5)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")  # before anything can import app.config
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -868,16 +968,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     signal.signal(signal.SIGTERM, _stop)
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, _stop)  # Windows console close / CTRL_BREAK
-    if os.environ.get("SAAS_WORKER_WATCH_STDIN") == "1":
+    parent = os.environ.get("SAAS_WORKER_PARENT_PID", "")
+    if parent.isdigit():
         def _watch_parent() -> None:
-            import sys
-
-            try:
-                sys.stdin.buffer.read()  # blocks until the supervisor's end of the pipe closes
-            except Exception:
-                pass
-            log.info("supervisor gone; stopping after the current job")
-            stop.set()
+            if wait_for_exit(int(parent)):
+                log.info("supervisor gone; stopping after the current job")
+                stop.set()
 
         threading.Thread(target=_watch_parent, daemon=True, name="parent-watch").start()
     Worker(stop_event=stop).run_forever()

@@ -7,6 +7,7 @@
   <p>On this page</p>
   <ol role="list">
     <li><a href="#collect" data-track="toc-collect">What we collect</a></li>
+    <li><a href="#connected" data-track="toc-connected">Posting to your accounts</a></li>
     <li><a href="#processors" data-track="toc-processors">Who helps us run {{ brand_name }}</a></li>
     <li><a href="#retention" data-track="toc-retention">How long we keep it</a></li>
     <li><a href="#choices" data-track="toc-choices">Your choices</a></li>
@@ -39,6 +40,34 @@
 <p>We use it to run {{ brand_name }} for you, to keep it fair and safe, and to keep the records the law asks for. Joining
   the waitlist or signing up is your consent to this; analytics wait for their own yes.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: one consent at sign-up for every purpose: check DPDP s.6 (specific, itemised notice) and the GDPR bases if EU users are served #}
 
+{#- DRAFTED 2026-12-02 for the platforms' reviews (docs/saas/platform-approvals.md), PENDING LAWYER REVIEW. The
+    platforms are named here, unlike the processors below, because their rules require it: YouTube's developer
+    policies III.A.2 (say we use YouTube API Services, link Google's privacy policy and security settings), Google's
+    API Services User Data Policy (the Limited Use statement), and Meta's Platform Terms (how to ask for deletion).
+    What the code does: saas/publish (tokens sealed, Disconnect revokes and deletes, Meta and TikTok callbacks forget
+    the account, saas/publish/runner.py rechecks every RECHECK_DAYS and forgets a broken connection FORGET_DAYS later). #}
+<h2 id="connected">Posting to your accounts</h2>
+<p>Only if you connect YouTube, Instagram or TikTok in Settings. We then keep the access that platform gives us
+  (encrypted), your account’s ID, name and picture, and the posts you send from {{ brand_name }}: when, where, and the
+  link once it’s live. We use them only to post the clips you choose, to the account you choose, when you choose, and
+  to show you which account that is. We don’t read your other videos, messages, comments or stats, and none of it is
+  used for ads or to train AI.</p>
+<p>{{ brand_name }} uses YouTube API Services to post to YouTube, so the
+  <a href="https://www.youtube.com/t/terms" rel="nofollow" data-track="privacy-youtube-terms">YouTube Terms of Service</a>
+  and the <a href="http://www.google.com/policies/privacy" rel="nofollow" data-track="privacy-google-privacy">Google Privacy Policy</a>
+  apply too. {{ brand_name }}’s use and transfer of information received from Google APIs follows the
+  <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="nofollow" data-track="privacy-google-udp">Google API Services User Data Policy</a>,
+  including its Limited Use requirements.</p>
+<p id="delete-connected">To delete what we hold about an account, press Disconnect next to it in Settings: we withdraw
+  our access where the platform lets us, cancel what was waiting to go out, and straight away delete its access, its
+  name and picture and the links to what you posted there, keeping only a one-way hash of its ID. You can also
+  remove our access from the platform’s side: in
+  <a href="https://security.google.com/settings/security/permissions" rel="nofollow" data-track="privacy-google-permissions">Google’s security settings</a>,
+  in Instagram under Settings, then Apps and websites, or in TikTok under Settings, then Security, then Manage app
+  permissions. We delete what we hold as soon as the platform tells us, and we check every connected account at least
+  once a week: one we can no longer reach is deleted within a month. Deleting your {{ brand_name }} account deletes
+  all of it too.</p>
+
 <h2 id="processors">Who helps us run {{ brand_name }}</h2>
 <div class="table-wrap">
   <table class="table">
@@ -52,12 +81,15 @@
       <tr><td>Email delivery</td><td>Your email address, and the invite link when we send one</td></tr>
       <tr><td>Analytics, only with your consent</td><td>Usage events, and page recordings with form fields hidden</td></tr>
       <tr><td>Code hosting and rendering</td><td>Your video, logos and memes, only while the job renders</td></tr>
+      <tr><td>The platforms you connect, only if you post from here</td><td>The clip, its title, caption and settings</td></tr>
     </tbody>
   </table>
 </div>
 {# OWNER DECISION 2026-12-01: categories, no vendor names. Who is in each, for the lawyer: hosting and security =
-   Cloudflare; sign-in = Google; payments = Buy Me a Coffee; speech-to-text and AI = Deepgram, Sarvam AI, Groq, and
-   Google Gemini only when Groq's models are at their limits or unavailable (CLIP_AI_API_MODELS); stock footage and
+   Cloudflare; sign-in = Google; payments = Buy Me a Coffee; speech-to-text and AI = Deepgram, Sarvam AI, Groq, and,
+   only when Groq's models are at their limits or unavailable and only once their keys are set, Google Gemini (free
+   tier: Google may use prompts to improve its products), Cloudflare Workers AI and OpenRouter's free models
+   (docs/saas/ai-providers.md); stock footage and
    media = Pexels, Pixabay, Giphy; email = Brevo (invites, account notices) and Proton Mail (our mailbox); analytics =
    Google Analytics and Microsoft Clarity (named on the cookie page and in the banner); code hosting and rendering =
    GitHub Actions (SAAS_RENDER_BACKEND=gha; render.yml removes the workspace after every run). #}
@@ -68,6 +100,8 @@
 <ul>
   <li>Waitlist entries: until you get your invite, or you ask us to remove them.</li>
   <li>Clips and uploads: {{ retention_days }} days after they’re made.</li>
+  <li>Connected accounts: until you disconnect them or delete your account, then deleted straight away (see
+    <a href="#connected" data-track="privacy-retention-connected">Posting to your accounts</a>).</li>
   <li>Your account: while it’s open. Deleting it removes your details, uploads and clips right away. We keep payment
     records as tax law requires, and a one-way hash of your email so the free tier stays one per person.</li>
   <li>Analytics: up to 14 months (Google); Clarity follows Microsoft’s own period.{# OWNER: the GA4 data-retention setting (2 or 14 months) #}</li>

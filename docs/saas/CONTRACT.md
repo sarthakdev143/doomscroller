@@ -49,7 +49,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | Tracking, consent, fingerprinting, security/abuse, waitlist backend, admin panel | tracking agent | `saas/tracking/**`, `saas/security/**`, `saas/waitlist/**`, `saas/admin/**`, `saas/models/{tracking,security,waitlist}.py` |
 | Costs & pricing research | research agent | `docs/saas/costs-and-pricing.md` |
 | Outgoing webhooks (API) | API team | `saas/webhooks/**`, `saas/models/webhooks.py`, `tests/saas/test_api_webhooks.py` |
-| Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/publishing-review-kit.md` |
+| Autopilot (watch a channel, make and pace Shorts) | autopilot team | `saas/autopilot/**`, `saas/models/autopilot.py`, `saas/web/templates/app/autopilot.html`, `saas/web/static/js/app-autopilot.js`, `tests/saas/test_autopilot.py` |
+| Social publishing (YouTube Shorts, Instagram Reels, TikTok) | publishing agent | `saas/publish/**`, `saas/models/publish.py`, `saas/web/static/js/app-publish*.js`, `saas/web/static/js/app-connections.js`, `tests/saas/test_publish_*.py`, `tests/saas/publish_fixtures.py`, `docs/saas/platform-approvals.md` |
 
 ## Cross-module interfaces
 
@@ -429,6 +430,15 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   for an ending sting; then one settlement charges exactly `charge_for(source, finished)` of what was kept, never
   above the hold. A failed or canceled job releases every hold. `Job.credits_reserved` / `shorts_reserved` track
   the hold as it grows.
+- **Long highlights, one rule with Shorts** (docs/saas/highlights.md). A highlights video is a finished output of
+  its length, so it costs `charge_for(source, its length)` like any job; its source minutes are every link's
+  together. The target (`options.minutes`: 3, 5 or 10) may be at most 1/`SAAS_FINISHED_MINUTE_MULTIPLIER` of the
+  source (at least 1x when the rule is off; 400 `source_too_short` otherwise), and the engine never runs past it, so
+  the source term always wins: the quote (`service.highlights_quote`, `credits == credits_max`) is exactly the charge,
+  the total source minutes rounded up. The job holds all of it at creation (`ledger.reserve`, `shorts=1`: the free
+  tier counts the video as one Short), settles it on the video (its finished length capped at the target), and
+  releases it on failure or cancel; no per-Short gate. The catalog (`public_catalog()["highlights"]`) and /pricing
+  print the same terms (`service.highlights_terms()`).
 - **Free tier**: once per verified identity (one inbox after Gmail dot/+tag folding, one device
   fingerprint, and the risk verdict must allow it), **10 shorts OR 10 source minutes, whichever runs out
   first**, watermarked. Two meters on the account (`free_minutes`, `free_shorts`), separate from paid
@@ -443,7 +453,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   docs/saas/pricing.md:
   - Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
   - Plans, monthly / yearly (10x monthly, 1-month rollover): Creator 1,000/mo ₹299 / ₹2,990, Pro 3,000/mo
-    ₹799 / ₹7,990, Studio 10,000/mo ₹2,499 / ₹24,990.
+    ₹799 / ₹7,990, Autopilot 3,000/mo ₹999 / ₹9,990 (Pro plus Autopilot; see Autopilot), Studio 10,000/mo
+    ₹2,499 / ₹24,990.
   - API + MCP on every paid plan; priority queue on Studio (paid plans also queue ahead of the free tier).
   - No USD, PPP or BYOK rows; the code paths for regional tiers and other currencies remain.
 
@@ -539,6 +550,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   at their longest the funding pays for. `insufficient_credits` means the account can't start it; a refused link
   answers 200 with `ok:false`. Same body and fields on `/api/v1/estimate` and the MCP `estimate_video` tool. Job
   objects carry `charge_basis`.
+  A highlights estimate: `{url | urls: [1-10 links], output: "highlights", minutes?: 3|5|10}` (`urls` only with
+  highlights, else 422 `invalid_request`) → the same fields with `credits == credits_max` (exact), `clips: 1`,
+  `output`, `minutes`, `min_source_s` and `sources: [{url, title, duration_s}]`; `ok:false` with `source_too_short`
+  or `duplicate_source` (`/api/v1/estimate`, MCP `estimate_highlights`).
 - `POST /api/uploads` (multipart, streamed, size-capped, ffprobe-validated) → `{upload_id, duration_s, credits,
   quote}` (`quote`: the estimate's price fields for the default options).
   Files over `SAAS_MAX_UPLOAD_MB` go up in parts instead (`/api/uploads/sessions`, see Uploads below); both end
@@ -546,13 +561,16 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
   "auto" | a code from app/clipper/languages.py (en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, es, pt, fr, de,
-  it, nl, id, tr, pl, ru, uk, vi; anything else is 400 invalid_options), layout: "framed"|"fill", captions: bool,
+  it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, cs, hr, el, da, bg, hu, gl; anything else is 400
+  invalid_options), caption_languages: a list of 0-3 of those codes (not "auto"; repeats dropped, default []),
+  layout: "framed"|"fill", captions: bool,
   caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
   sfx: bool, music: bool,
   max_clip_seconds: 15-90, logo: bool (default true: use the brand-kit logo), custom_memes: bool (default true:
   offer the brand-kit memes), prompt: str ≤ 200 | null (what the clips should be about; control characters and runs of
   whitespace are folded, empty means null), aspect: "9:16"|"1:1"|"4:5"|"16:9" or a list of 1-4 of them (stored as
-  a list, repeats dropped, 9:16 first when listed, default ["9:16"])}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
+  a list, repeats dropped, 9:16 first when listed, default ["9:16"]), output: "shorts"|"highlights" (default
+  "shorts"), minutes: 3|5|10 (highlights only, default 5; set on a Shorts job it is a 400)}` → job. `options.clips` keeps what was asked; the engine gets it capped by the length
   guard. Reserves what the job needs to start, from credits or the free meters (see Billing), and the hold grows
   one Short at a time. Unknown option keys, an unknown caption style, and a `clips` that is not a whole number of 1
   or more or "auto", are a 400.
@@ -581,6 +599,36 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     deleting another frame deletes only that one; title/description/hashtag edits on the first reach every frame.
     Every format opens in the editor (it draws each frame); only the first frame carries the editing bundle, and every
     other format edits and renders from it (see Editor).
+  - **Translated captions** (`caption_languages`, app/clipper/translate.py). Each Short comes again in each language
+    listed (the speech's own is the Short itself and is skipped), in every frame: one more clip row per (frame,
+    language), `primary_id` = the first one's, `language` = the registry code, and its own `title`, `description`
+    (the credits line stays as it is) and `hashtags`. The captions are translated line by line: the Short's caption
+    words grouped into short lines (a sentence or clause mark, a 0.5 s pause, or 7 words / 40 characters), each shown
+    for exactly as long as the speech it carries plays, in the same caption look (whole lines, never highlighted word
+    by word: those words were never spoken) and in the font of the translation's own script. The hook, the on-screen
+    graphics and the clean-vlog summary lines are translated too; the sound is the original. One AI call per Short
+    covers every language asked. A language the AI does not translate completely (no reply, a line missing or empty,
+    the wrong script, text left untranslated) is left out of that Short with the note "Clip N has no <Language>
+    version: the AI could not translate it."; it never fails or holds up the job, and a half-translated Short is never
+    made. Billing: exactly the extra-frame rule. Translated versions are never billed or counted as Shorts (finished
+    minutes, free Shorts and every note count one per moment); each later re-render of one is billed as any re-render
+    of a clip file (see Editor). Title/description/hashtag edits reach every frame in the edited file's language and
+    never another language's. The runner hand-off requires `translated_captions` and each caption language's
+    `language_<code>` capability only for a job that asks for them.
+- **Long highlights** (`options.output = "highlights"`, docs/saas/highlights.md): one 16:9 video with chapters, from
+  `source_url`, `upload_id`, or `source_urls: [2-10 links]` (one job; a one-link list is a `source_url`). Several links
+  are only for highlights (400 `invalid_source`); each is checked and probed as a single link, and the same page or
+  the same video re-uploaded (title and length) is 400 `duplicate_source`. The plan's `max_source_minutes` caps their
+  total ("Highlights can draw on up to N minutes of video on your plan."). Billing: see "Long highlights, one rule"
+  under Billing. The same stages, AI-capacity waits, cancel, notes and failure path as Shorts; the engine
+  (`Engine.highlights(sources, out_dir, options, watermark_text, on_stage, prepared?)`, app/longform/highlights.py)
+  fails with `no_highlights` when the sources hold fewer than three strong moments or under 45 s of them, and the
+  credits come back. A cut well short of the target leads its notes: "This video had 6 strong moments, enough for 3:40
+  of highlights." The job object says `output`, and `source.urls: [{url, title, duration_s, thumbnail}]` for several
+  links; its one clip (`aspect: "16:9"`, `score: null`) carries `chapters: [{start_s, end_s, title, source_index,
+  source_title, source_url, source_start_s, source_end_s}]` (tables `jobs.source_urls`, `clips.chapters`). It has
+  no captions, so `caption_languages` with `output: "highlights"` is 400 `invalid_options` ("caption_languages is for
+  Shorts only: a highlights video has no captions"); the new-job page hides the language chips in Highlights mode.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -591,7 +639,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   inside its time limit."
   `POST /api/jobs/{id}/cancel` → job.
 - Job creation errors: 402 `insufficient_credits`, 403 `email_unverified` / `billing_hold`,
-  429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`.
+  429 `too_many_active_jobs` / `daily_limit`, 400 `source_not_allowed` / `source_too_long` / `invalid_options`
+  (highlights also `source_too_short` / `duplicate_source` / `invalid_source`).
 - Clip object: `{id, job_id, index, title, description, hashtags, duration_s, start_s, end_s, score,
   score_reason, score_parts, aspect, primary_id, language, language_name, created_at, video_url, download_url,
   thumbnail_url}`. `language_name` is the registry's English name for `language` ("" when not listed); a job object
@@ -603,8 +652,12 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     number was the picker's own, which is not this score). It says how well-made the clip is, not how many views
     it will get.
   - In a job object each clip is one moment: `clips[]` lists the first frame of each, with
-    `formats: [{aspect, clip_id, video_url, download_url, thumbnail_url}]` (itself first). `GET /api/clips`
-    lists every file, other frames included (`primary_id` set).
+    `formats: [{aspect, language, language_name, title, description, hashtags, clip_id, video_url, download_url,
+    thumbnail_url}]` (itself first, then its other frames, then each translated version's frames). `GET /api/clips`
+    lists every file, other frames and translated versions included (`primary_id` set). A job object also carries
+    `caption_language_names` (the registry names of `options.caption_languages`). A package (`/package`) carries the
+    file's `language` and `language_name`; publishing to YouTube sets `defaultLanguage` to the file's language and
+    `defaultAudioLanguage` to the speech's (the first clip's).
 - Clips: `GET /api/clips?job_id=&limit=&before=`, `GET/PATCH/DELETE /api/clips/{id}` (`title`, `description`, `hashtags`),
   `GET /api/clips/{id}/video` (inline, ranged), `GET /api/clips/{id}/download`, `.../thumbnail`.
 - **No auto-posting unless a publishing flag is on** (see Publishing below). Each finished clip has a publish-ready
@@ -617,7 +670,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   each `suggested_times` is 3 × `{local (ISO with offset), utc, day, part_of_day}`.
   `GET /api/clips/{id}/package.zip?tz=` → zip of the MP4, thumbnail, `package.json`,
   `youtube_shorts.txt`, `instagram_reels.txt`, `tiktok.txt`, `README.txt`. The time zone is `?tz=`, else
-  the account's `timezone` (`PATCH /api/me`), else UTC. Posting-time model (`saas/jobs/schedule.py`,
+  the account's `timezone` (`PATCH /api/me`), else UTC. A highlights video's package has one platform, `youtube`
+  `{label: "YouTube", title (≤100), description (≤5000: its description, "Chapters" with a timestamp per chapter, the
+  first at 0:00, "Clips from" naming every source, three hashtags, no #Shorts), tags, suggested_times}` (the YouTube
+  Shorts rules-v1 times), and its zip carries `youtube.txt` with its 1280x720 thumbnail. Posting-time model (`saas/jobs/schedule.py`,
   rules-v1, fixed local times, 30-minute lead, clip N of a job starts N slots later): YouTube Shorts
   weekdays 12:00/15:00/19:00, weekends 10:00/14:00/19:00; Instagram Reels weekdays 09:00/12:00/19:00,
   weekends 10:00/13:00/19:00; TikTok weekdays 07:00/12:00/19:00/21:00, weekends 11:00/19:00/21:00.
@@ -680,9 +736,14 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       app/clipper/editor.py, and a test keeps them in step.
     - A clip without a manifest answers 409 `not_editable`.
   - `POST /api/clips/{id}/render {spec, formats?}` → 202 job (`kind: "rerender"`, `clip_id`) of the clip asked
-    about, with `formats: [{aspect, clip_id, job_id, funding, credits_reserved}]`: one re-render per format of the
-    clip, every one from this spec, rendered on its own canvas (`formats` limits it to those aspects, 400
-    `invalid_formats` otherwise). All are queued or none are. The spec is the pipeline's: top-level keys ⊆
+    about, with `formats: [{aspect, language, clip_id, job_id, funding, credits_reserved}]`: one re-render per format
+    of the clip, every one from this spec, rendered on its own canvas (`formats` limits it to those aspects, 400
+    `invalid_formats` otherwise). A translated version is a format of the clip: it re-renders in its own language
+    (`rerender_clip(caption_language=)`), its lines following the new cut; hook text typed in the editor is the
+    original's (a translated version keeps its own hook unless the spec turns the hook off), and caption spelling fixes
+    apply to the original's words. The editor's `formats` carry each one's `language` and `language_name`, and the
+    page switches between languages (its live preview draws the original's captions; a translated version's lines
+    show in its rendered versions). All are queued or none are. The spec is the pipeline's: top-level keys ⊆
     `cut, trim, captions, hook, logo, memes, sfx, music, broll, watermark_text`, at most 32 KB (400 `invalid_spec` /
     413 `spec_too_large` here; a `cut` on a clip with no transcript is a 400). The engine validates the rest; a
     spec it can't apply fails the job with error `invalid_spec` and a customer-safe message.
@@ -703,6 +764,15 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
       user, a save of every format counting once (429 `too_many_rerenders`); 30 saves per user per hour.
     - Re-renders don't count against plan concurrency or daily-job caps and aren't in `GET /api/jobs`;
       poll `GET /api/jobs/{job_id}`.
+  - **A highlights video** edits its chapters (on its job page; the Shorts editor page draws a 9:16 frame). Its
+    bundle is `highlights_manifest.json` (`kind: "highlights"`) with one clean excerpt per chapter in
+    `highlights_assets/` (`source_excerpt_path` = the first). `GET /api/clips/{id}/edit` → `{clip_id, kind:
+    "highlights", version, duration_s, spec, chapters (as first made: title, start_s, end_s, source_*), current (the
+    clip's chapters now), active_job_id, limits (+ max_title_chars 80), aspect, formats}`. `POST .../render {spec:
+    {chapters: [{keep: bool, title?: str ≤80}, one per chapter as first made, in order]}}` (at least one kept; any other
+    key, or `chapters` on a Short, is 400 `invalid_spec`) queues the same re-render job, billed and limited as any;
+    `standalone.rerender_clip` sends a highlights manifest to `app.longform.highlights.rerender`, and the clip's
+    `chapters` are replaced by the render's.
   - On success the new file becomes the clip's file (`clip.version` +1, `clip.spec` = that spec);
     earlier versions are kept until the clip's retention ends. Another format's file is written beside the first
     one's bundle as `<stem>_<aspect>_v<n>.mp4`.
@@ -783,8 +853,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     thumbnail_url, expires_at}` (signed, no key needed, `SAAS_SIGNED_URL_TTL_S`),
     `GET /api/v1/clips/{id}/package?tz=` (same JSON as above, signed links), `PATCH/DELETE /api/v1/clips/{id}`.
   - Signed file URLs: `GET /files/clips/{id}/{kind}?exp=&sig=` (`kind` = video|download|thumbnail|package).
-  - MCP tools (docs/saas/MCP.md): get_balance, estimate_video, create_clips, get_job, list_jobs,
-    list_clips, get_clip_links, get_publish_package, cancel_job.
+  - MCP tools (docs/saas/MCP.md): get_balance, estimate_video, create_clips, estimate_highlights, create_highlights,
+    get_job, list_jobs, list_clips, get_clip_links, get_publish_package, cancel_job, get_autopilot, set_autopilot,
+    list_autopilot_queue (see Autopilot). `POST /api/v1/jobs` takes
+    `source_urls` and `/api/v1/estimate` `urls`/`output`/`minutes` as above.
   - Per-key rate limit `SAAS_API_RATE_PER_MINUTE`; 401 `invalid_api_key`, 403 `insufficient_scope` /
     `plan_required`.
 - **Customer links never reach this machine's loopback or LAN** (`app/clipper/netguard.py`). `ssrf.validate_url`
@@ -823,7 +895,10 @@ way back are in docs/saas/gha-render.md. Safeguards that must hold:
   repo's `.github/workflows/`.
 - The laptop fetches every link (YouTube blocks runner addresses). Runners only render, and download the fetched
   source from the app.
-- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source`; `ai_busy` puts it
+- A one-link highlights job may render on a runner: the dispatch requires the `highlights` capability
+  (`standalone.capabilities()`), so a runner on older code refuses it. A highlights job from several links always
+  renders locally (each link is fetched here).
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source` / `no_highlights`; `ai_busy` puts it
   back in the queue for the runner's reported `retry_after_s` (the runner shares the AI key).
 - Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
   repo from `SAAS_SECRET_KEY`.
@@ -845,7 +920,7 @@ How it fits the worker:
     source_id, keywords, title_from_filename, duration_s, size_bytes}` (`ClipError` as a run would raise). It uses
     `ingest.customer_source` when that exists.
   - `clip_to_directory(..., prepared=None)`: a copy of a fetched source keeps that source's title and keywords.
-  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, sarvam, stock, giphy}`.
+  - `standalone.capabilities() -> {ai, vision, deepgram, whisper, local_whisper, sarvam, stock, giphy}`.
 
 Settings (`saas/render/config.py`, SAAS_ prefix, same env file):
 - `RENDER_BACKEND`, `RENDER_APP_URL` (default `PUBLIC_URL`).
@@ -996,7 +1071,7 @@ Per-account endpoints that hear about jobs without polling. Settings are `SAAS_W
 
 ### Publishing (publishing agent) — `saas.publish`
 Posting a finished clip to the customer's own YouTube channel, Instagram professional account or TikTok account,
-now or at a time. Review requirements and owner steps: docs/saas/publishing-review-kit.md.
+now or at a time. Review requirements and owner steps: docs/saas/platform-approvals.md.
 - **Flags, all off by default** (`saas/publish/config.py`, its own `SAAS_PUBLISH_*` settings, same env file):
   `SAAS_PUBLISH_YOUTUBE|INSTAGRAM|TIKTOK = off|beta|on`; `beta` = admins and `SAAS_PUBLISH_BETA_EMAILS` only.
   Off for a user: every route below answers 404 `publishing_disabled`, the pages render exactly as before (the
@@ -1044,18 +1119,90 @@ now or at a time. Review requirements and owner steps: docs/saas/publishing-revi
   inside the post's window (`run_at + SAAS_PUBLISH_LATE_GRACE_HOURS`=6, else `missed_window`; YouTube posts for
   later upload at once with `publishAt` when they are public; unlisted and private ones go out at the time, since
   YouTube turns a `publishAt` video public). Before any token is unsealed the post, clip and connection must share one
-  user. Hourly: Instagram tokens renewed, account data rechecked every 25 days, connections broken for 30 days
-  forgotten, posts of deleted clips canceled, tokens of deleted accounts wiped (`delete_account` also calls
+  user. Hourly: Instagram tokens renewed, account data rechecked every 7 days, connections broken for 21 days
+  forgotten (together under the 30 days YouTube allows for a revoked user's data), posts of deleted clips canceled, tokens of deleted accounts wiped (`delete_account` also calls
   `saas.publish.service.forget_user`; `export_account` adds `connected_accounts` and `posts`, never tokens).
 - **Platform callbacks** (CSRF-exempt, signature-checked): `POST /webhooks/instagram/deauthorize` and
   `POST /webhooks/instagram/data-deletion` (Meta `signed_request`, HMAC-SHA256 with the Instagram app secret; the
-  latter answers `{url, confirmation_code}`), `GET /webhooks/instagram/deletion/{code}` (status), `POST
+  latter answers `{url, confirmation_code}`), `GET /webhooks/instagram/deletion/{code}` (the status as a page a
+  person can read, as Meta requires), `POST
   /webhooks/tiktok` (`TikTok-Signature: t=..,s=..`; `authorization.removed` forgets the connection).
 - **API v1 / MCP**: `GET /api/v1/publish/accounts`, `GET /api/v1/publish/posts[/{id}]` (`publish:read`),
   `POST /api/v1/publish/posts {clip_id, account_id, at?, title?, caption?, tags?, options}`,
   `POST /api/v1/publish/posts/{id}/cancel` (`publish:write`). MCP tools, registered only when a flag is on:
   list_social_accounts, post_clip, get_post, list_posts, cancel_post. From a program, TikTok always goes to the
   creator's TikTok inbox (`mode: inbox`): TikTok's direct-post rules need our posting screen in front of a person.
+
+### Autopilot — `saas.autopilot`
+Owner-approved 2026-12-02. A customer adds their YouTube channel and turns Autopilot on; every new upload is then cut
+into Shorts by a normal Shorts job (`via="autopilot"`, the channel's saved job options and the brand kit, the same
+billing, AI-capacity waits and render backends) and the Shorts are posted on the channel brain's pace. Tables (new
+only): `autopilot_channels`, `autopilot_videos` (unique per channel + video id), `autopilot_items` (unique clip).
+- **Plans** (features, enforced on every write and every round): `autopilot_channels` (channels at once) and
+  `autopilot_daily_posts` (Shorts a day per channel, the ceiling of `daily_posts`). Seeded: `autopilot` (₹999 a month,
+  ₹9,990 a year: Pro's minutes and features, 1 channel, 3 a day) and Studio (3 channels, 3 a day each); free, Creator and
+  Pro have 0 (`DEFAULT_FEATURES`) and the page shows an upsell naming the plans that have it, from the catalog. The
+  marketing pages (home, /pricing, content pages), `public_catalog()` (`/api/billing/catalog`, the billing page, the
+  upsell) list the `autopilot` plan, and checkout accepts it (else 404 `not_found`), only while
+  `SAAS_AUTOPILOT_ON_SALE` is on (default off; `saas/web/policy.on_sale`, set by `scripts/deploy_site.ps1` once its
+  payment link is mapped).
+  `seed_catalog` adds a feature key a live plan lacks (never changes one it has), so `saas_manage.py seed-catalog`
+  gives a live database the new plan, its prices and Studio's keys. A plan that loses Autopilot (or channels) turns the
+  extra channels off at the next round with a notice (`notice_code: "plan"`).
+- **Only the customer's own channel** (owner, 2026-12-02: automating other creators' videos gets the app banned).
+  Proof is a connected YouTube account (saas.publish): its `account_id` is the channel id YouTube's
+  `channels.list(mine=true)` answered at connect time. Adding a channel, and saving one that is on (turning it on,
+  resuming, any change while on), needs a YouTube connection (`active` or `needs_reconnect`) whose `account_id` equals
+  the Autopilot channel's id; otherwise 400 `channel_not_yours`, "Connect this channel's YouTube account first, so we
+  know it's yours." (the app, `/api/v1` and MCP share the check). While YouTube connecting is not live for the user
+  (`SAAS_PUBLISH_YOUTUBE` off, or not configured) the same code says Autopilot turns on once it is, before any lookup:
+  a pasted channel is never trusted. Turning a channel off never needs it. Each round re-checks: a connection revoked
+  (disconnected, forgotten) or `mismatch` (re-authorised as another channel) turns the channel off with the notice
+  `notice_code: "not_yours"`. `GET /api/autopilot` carries `youtube: {connectable, channels: [{channel_id, name}],
+  message}`; the page prefills the connected channel and links to Settings to connect one.
+- **Watching** (`saas/autopilot/feed.py`): the channel's public RSS feed (`/feeds/videos.xml?channel_id=`, no API
+  quota), read every 15 minutes by `saas/autopilot/runner.py` (a thread `scripts/saas_serve.py` starts in the web
+  process; one round a minute, one query when no channel is on). All of it goes to www.youtube.com at fixed paths. The
+  first read is the baseline (`seen`, never clipped); an upload older than 7 days when first seen is not clipped; the
+  customer's own Shorts (`/shorts/<id>` answers 200) are skipped. A video row is unique, and claimed `new -> starting`
+  by a guarded UPDATE before its job is created; a round that died in between finds the job by its link after 10
+  minutes, so a restart never makes a second job.
+- **Pace** (`app.growth.brain`, the owner pipeline's own, with per-customer state on the channel row): a Short is judged
+  48 h after it posts, with the views the feed reports. `assess_health(judged, daily_posts, resumed_at)` gives the
+  state, the daily cap and the gap; `flatlined` sets the cap to 0 (nothing more is posted or made) with a notice, and
+  `resume: true` restarts from 1 a day. With 8 judged Shorts, `app.growth.model` (numpy, imported only there) learns
+  what worked over posting time and length (`brain.lessons`), and a posting time it benches is skipped while others
+  remain.
+- **Jobs**: at most one running job per channel, only while the queue holds fewer Shorts than the day's cap and the
+  engine's `ai_wait()` is 0, newest upload first. `insufficient_credits` keeps the video waiting and sets the notice
+  "You're out of minutes, so Autopilot stopped making Shorts..." (`notice_code: "credits"`), cleared by the next job that
+  starts; a job that stops on the balance sets it too. A failed job costs nothing (the jobs' rule) and its video says so.
+- **Queue and posting**: each finished Short (the first frame of each moment) gets the next free posting time
+  (`post_times`, the account's time zone, at most the cap a day, the brain's gap apart; a customer's own time is
+  `pinned`). When it comes due it goes to `saas.publish.service.create_post(via="autopilot")` for every active
+  connection on a platform that is on (YouTube public with the channel's `made_for_kids`, TikTok to the inbox as for
+  programs). While no platform is on, or none is connected, a due Short becomes `held` with the sentence "Posting turns
+  on when YouTube approves us..." and is the customer's to download and post: nothing is ever marked posted that a
+  platform did not publish. Item states: `queued`, `posting`, `posted` (with `remote_id` and `views`), `held`, `skipped`,
+  `failed`.
+- **Routes** (session + CSRF; the same service for the API): `GET /api/autopilot` -> `{plan: {channels, daily_posts,
+  included}, upsell: [{slug, name, channels, daily_posts, price}], timezone, posting: {on, code: on|posting_off|no_account,
+  platforms, message, accounts?}, default_times, channels: [channel]}`; `POST /api/autopilot/channels {channel (link,
+  @handle or UC id), enabled?, options?, daily_posts?, post_times?, made_for_kids?}` -> 201 channel; `PATCH
+  /api/autopilot/channels/{id} {enabled?, options?, daily_posts?, post_times?, made_for_kids?, resume?}`; `DELETE
+  .../{id}`; `GET /api/autopilot/queue?channel_id=&limit=` -> `{items: [{id, channel_id, clip_id, job_id, title,
+  duration_s, thumbnail_url, video_url, download_url, status, slot_at, pinned, posted_at, views, remote_url, message,
+  can_skip, can_edit, can_post_now}]}`; `PATCH /api/autopilot/queue/{id} {at?, title?, description?}`; `POST
+  .../{id}/skip`; `POST .../{id}/post-now` (409 `posting_off` / `no_account` while it can't). Channel object: `{id,
+  channel_id, title, url, enabled, options, daily_posts, post_times, made_for_kids, brain: {state, cap, reason, evidence,
+  checked_at}, memory: {works, fails, skipped_times, judged}, status (plain words), notice, notice_code, queue: {status:
+  count}, next_post_at, checked_at, created_at}`. Errors: 403 `plan_required` / `plan_limit`, 400 `invalid_channel` /
+  `channel_not_found` / `channel_unreachable` / `channel_not_yours` / `invalid_settings` / `invalid_options` (the job options' own validation;
+  `output` must be shorts), 409 `channel_exists` / `already_started`, 503 `youtube_unreachable`.
+- **API v1** (`jobs:read` / `jobs:write`): `GET /api/v1/autopilot`, `POST /api/v1/autopilot/channels`, `PATCH
+  /api/v1/autopilot/channels/{id}`, `GET /api/v1/autopilot/queue`. **MCP**: `get_autopilot`, `set_autopilot`,
+  `list_autopilot_queue`.
+- **Page**: `/app/autopilot` (nav "Autopilot"; `app-autopilot.js`, app.css's shared rows, switches and tables).
 
 ### Clipper seam (pipeline agent) — `app.clipper.standalone`
 The SaaS must not go through `job.clip_source` (it writes the growth DB and reads per-channel state).
@@ -1073,12 +1220,13 @@ def clip_to_directory(source: str, out_dir: Path, *, count: int | Literal["auto"
                       prepared: dict | None = None,
                       allow_clip: Callable[[int, float], bool] | None = None,
                       prompt: str = "", aspects: Sequence[str] | str = ("9:16",),
-                      caption_style: str = "bold") -> dict
+                      caption_style: str = "bold", caption_languages: Sequence[str] = ()) -> dict
 # -> {"source": {"title", "duration_s", "author"}, "clips": [{"path", "thumbnail_path", "duration_s",
 #     "start_s", "end_s", "title", "description", "hashtags", "score", "score_reason", "score_parts",
 #     "language", "memes_used", "kind", "hook", "manifest_path", "source_excerpt_path", "aspect",
-#     "renditions": [{"aspect", "path", "thumbnail_path", "duration_s"}]}], "warnings": [str],
-#     "moments_found": int, "stopped_early": bool, "meter": <metering summary>}
+#     "renditions": [{"aspect", "path", "thumbnail_path", "duration_s",
+#                     "language"?, "title"?, "description"?, "hashtags"?}]}],   # the 4 keys: a translated version
+#     "warnings": [str], "moments_found": int, "stopped_early": bool, "meter": <metering summary>}
 # count: up to that many moments the judge passes, or "auto" for all of them; at most one per 30 s of source.
 # allow_clip(index, finished_s) is asked before each render (index counts clips made, 1 for the first); False stops
 # the run and keeps the clips made. saas.jobs.engine passes the worker's ClipGate through it.
@@ -1087,8 +1235,10 @@ def rerender_clip(manifest_path: str | Path, spec: dict | None, out_path: str | 
                   custom_memes: Sequence[str] = (), logo_path: str | None = None,
                   sfx_pack_dir: Path | None = None, music_dir: Path | None = None,
                   cache_dir: Path | None = None,
-                  on_stage: Callable[[str, float], None] | None = None) -> dict
-# -> the same clip dict (+ "manifest_path", "source_excerpt_path" of the ORIGINAL bundle, + "meter")
+                  on_stage: Callable[[str, float], None] | None = None, aspect: str | None = None,
+                  caption_language: str | None = None) -> dict
+# -> the same clip dict (+ "manifest_path", "source_excerpt_path" of the ORIGINAL bundle, + "meter"); with
+#    caption_language, that translated version (the manifest's "translations"), its own title/description/hashtags
 ```
 Landed (pipeline agent). No DB writes, no reads of channel/growth state, every file under `out_dir`
 (downloads, stock/meme caches and transcripts go to `out_dir/.cache` unless `cache_dir` is given).
@@ -1120,6 +1270,15 @@ no usable answer where picking needed one).
   (`saas.render.dispatcher.needed_capabilities`), so a runner whose clipper predates them refuses that job (it
   renders on the laptop) and still takes the others. render/gha/run_job.py forwards both options and uploads each
   clip's `renditions`, which the result route checks and files beside the clip.
+- `caption_languages` (app/clipper/translate.py; at most `translate.MAX_EXTRA` = 3, unknown codes and the speech's
+  own skipped): after a clip is made, one AI call translates its caption lines (`translate.phrases` of the edit's
+  words, on the source clock), hook, title, reveal, description, hashtags and graphics into every language asked;
+  each complete translation is rendered on every frame (`render_edit(..., phrases=, text_language=)`: the renderer
+  maps each line onto the cut with `render.phrase_cues` and draws it whole with `captions._phrase_events`, in the
+  clip's caption look) and listed in `renditions` with its `language` and words. The translations are kept in the
+  manifest (`translations`, excerpt seconds) for `rerender_clip(caption_language=)`. A language not translated
+  completely gets the warning "Clip N has no <Language> version: the AI could not translate it." `capabilities()`
+  names `translated_captions`.
 - `score` is the shown 0-100 (app/clipper/scoring.py), or None when nothing about the clip could be measured;
   the picker's own number (`Moment.score`, floored at 75 for AI picks) stays in the manifest's `moment.score`. One run at a time per process (the
 clipper's options are process-wide settings applied under a lock). Uses the active `metering` meter when
@@ -1134,12 +1293,26 @@ the caller opened one, else its own; `meter` is its summary.
 - `language`: `"auto"` or a code of the language registry, `app/clipper/languages.py` (the one list: the API and
   MCP `language` field, the new-job picker, STT routing, caption fonts, the AI's writing language, the language shown
   on jobs, clips and in the editor, hashtags and the site's language count all read it). A code is a hint: its
-  speech-to-text routes run first, told the language (`Language.stt`: Sarvam, then Deepgram, then Whisper for Indian
-  languages; Whisper, then Deepgram elsewhere; Hindi Sarvam-only as before); clips follow the detected speech, and
+  speech-to-text routes run first, told the language (`Language.stt`: Sarvam, then Deepgram, then Whisper, then
+  local Whisper for Indian languages; Whisper, then Deepgram, then local Whisper elsewhere; Odia has no Whisper
+  route; Hindi Sarvam-only as before); clips follow the detected speech, and
   a detected language another engine ranks higher is transcribed again by it (Tamil heard by Whisper goes to
   Sarvam). Gemini is not a route: it returns text with model-written MM:SS segment times, never word timings.
+  **Local Whisper** (`local_whisper`) is faster-whisper on the render machine's CPU (int8,
+  `app/clipper/whisper_stt.py` with `local=True`: the same 10-minute windows, punctuation and fit-to-speech as the
+  hosted Whisper). It spends no quota, so it runs only after every hosted route failed (out of quota, down, no key);
+  it is on where `CLIP_LOCAL_STT_MODEL` names a model and `requirements-local-stt.txt` is installed (the render
+  runners: `render/gha/render.yml`, model cached with `actions/cache`; not the owner's laptop) and advertised as the
+  `local_whisper` capability. One source may spend at most 40 minutes in it (`whisper_stt._LOCAL_MAX_SEC`); past
+  that it gives up like any failed route. A job it transcribed gets the note "every hosted speech-to-text service
+  was out of quota or unavailable, so the speech was transcribed on the render machine (local Whisper)". When
+  routes ran and every one failed, `transcribe` raises `TranscribeError` naming each route's failure, and the job
+  gets "transcription failed, so no captions: ..." instead of silently shipping uncaptioned clips. Its meter key is
+  `local:<model>` (costed at 0).
   Captions are drawn word by word only where the engine timed each word itself and its timings are proven for that
-  language (`Language.proven`: English on Whisper/Deepgram, Hindi on Sarvam); every other listed language gets
+  language (`Language.proven`: English on Whisper/Deepgram, Hindi on Sarvam; local Whisper for no language, since
+  its English word starts measured ~270ms early, so its transcripts always get line captions); every other listed
+  language, and any route not proven for it, gets
   the hook and summary lines (the clean-vlog path below) until the `stt-eval` workflow (by hand, one language at a
   time, FLEURS) proves a route. Indic scripts draw with the bundled OFL Noto Sans Bold faces
   (`app/clipper/fonts/`), Latin and Cyrillic with the system font; right-to-left and unspaced scripts are not
@@ -1197,27 +1370,42 @@ the caller opened one, else its own; `meter` is its summary.
   rate-limit table (console.groq.com/docs/rate-limits, Developer-plan base, read 2026-11-30) gives each model ID its
   own row (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`: 30 RPM, 1K RPD, 8K TPM, 200K TPD each),
   its 429 names the model ("Rate limit reached for model `qwen/qwen3.8-27b` ... on tokens per day (TPD)"), and limits
-  are per organization, so every key of one account shares them. One job makes ~14 calls of 5-7K tokens, so one
-  model's day covers a handful of jobs. Each call therefore walks a chain of routes:
+  are per organization, so every key of one account shares them. One job (10-minute talk, three clips, stock and memes
+  on) makes 13 calls, 15.5K tokens in, 3 of them (6.1K tokens) on gpt-oss-120b (`tests/test_ai_budget.py`; it was 15
+  calls, 18.7K tokens, 8 calls and 11K tokens on gpt-oss-120b): the edit pass decides three clips per request
+  (`edit.EditPass`, a clip the reply leaves out is asked about alone), the payoff check lists each sentence once and is
+  not asked about a clip nothing can follow, and simple judgements go to small models. Each call walks a chain of
+  routes:
   - `CLIP_AI_API_MODELS` (text) and `CLIP_AI_API_VISION_MODELS` (pictures): comma-separated model names on
     `CLIP_AI_API_BASE_URL` with `CLIP_AI_API_KEY`, or a JSON list mixing names and objects
-    `{"model", "base_url", "key_env", "effort"}`. An object with its own https `base_url` is another
+    `{"model", "base_url", "key_env", "effort", "size"}`. An object with its own https `base_url` is another
     OpenAI-compatible provider whose key is in `key_env` (a `*_API_KEY` variable, never a `SAAS_*` one); an entry
     whose key is empty is skipped. `effort` is that model's `reasoning_effort` (otherwise only the configured
     `CLIP_AI_API_MODEL`/`CLIP_AI_API_VISION_MODEL` get `CLIP_AI_API_EFFORT`/`_VISION_EFFORT`, and others start at
-    their own default and step down if they reason themselves out). Example, adding Gemini's free tier after Groq:
+    their own default and step down if they reason themselves out). `"size": "small"` marks a model a small task tries
+    first on its provider. `{cloudflare_account_id}` in a `base_url` is `CLIP_AI_CLOUDFLARE_ACCOUNT_ID` (32 hex
+    characters; unset or malformed skips the entry). Example:
     ```
-    CLIP_AI_API_MODELS=["openai/gpt-oss-120b","openai/gpt-oss-20b",{"model":"gemini-2.5-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
+    CLIP_AI_API_MODELS=["openai/gpt-oss-120b",{"model":"gemini-3.6-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
     ```
-  - Unset, the chain is the configured model, then (only on `api.groq.com`) Groq's other current models of that kind:
-    text `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `llama-3.3-70b-versatile`; vision `qwen/qwen3.8-27b`,
-    `meta-models/muse-spark-open` (Groq's two image models; the second is a limited preview, skipped for 6 h when the
-    account has no access). `qwen/qwen3.8-27b` stays out of the text chain: it is the vision budget.
+  - Unset, the chain is the configured model, then (only on `api.groq.com`) Groq's other current free models of that
+    kind (text `openai/gpt-oss-120b`, `openai/gpt-oss-20b` (small); vision `qwen/qwen3.8-27b`; Groq's Llama models and
+    `muse-spark-open` are Enterprise-only since 2026-12), then the free providers (`ai.FREE_TEXT_ROUTES` /
+    `FREE_VISION_ROUTES`, each skipped until its key is set; sign-up, keys and limits in `docs/saas/ai-providers.md`):
+    text Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite` (small), Cloudflare
+    `@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it` (small), OpenRouter
+    `nvidia/nemotron-3-ultra-550b-a55b:free`; vision Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite` (small),
+    Cloudflare `@cf/google/gemma-4-26b-a4b-it`, OpenRouter `google/gemma-4-31b-it:free`. `qwen/qwen3.8-27b` stays out
+    of the text chain: it is the vision budget.
+  - Task size: `ai.ask_json(..., size=ai.SMALL)` (the hook rewrite, the reaction check, the caption check, the stock
+    confirm) takes each provider's small routes before its large ones; providers keep their chain order, so a small
+    task never leaves Groq sooner. Callers never name a model; the CLI backend ignores the hint.
   - A 429 asking to wait up to ~65 s (a per-minute limit) is waited out on the same model, twice at most. A longer
-    wait, or a named daily limit, marks that route busy until its retry-after (header, else "try again in 9m38s"), and
-    the call moves to the next route. 5xx or no connection after retries rests a route 60 s; a missing model or one
-    the account cannot use rests it 6 h; refused keys move the call on (apikeys rests them). Rate-limited requests are
-    metered as `rate_limited`,
+    wait, or a named daily limit, marks that route busy until its retry-after (header, OpenRouter's
+    `X-RateLimit-Reset`, else "try again in 9m38s"; a daily limit that names no wait rests it 1 h), and the call moves
+    to the next route. 5xx or no connection after retries rests a route 60 s; a missing model, one the account cannot
+    use, or a 402 (paid plan only) rests it 6 h; refused keys move the call on (apikeys rests them). Rate-limited
+    requests are metered as `rate_limited`,
     not as failed calls. `CLIP_AI_CAPACITY_FILE` shares which routes are busy across processes (the SaaS engine sets
     it to `<SAAS_DATA_DIR>/_shared_cache/ai_capacity.json`, holding route ids with a hashed key, never a key).
   - When every route is busy, `ai.AIBusy(retry_after_s)` is raised; a reply the AI could not give where picking needs
@@ -1321,6 +1509,7 @@ Seeded data, admin-editable; details and the competitor comparison in docs/saas/
 - Free: 10 shorts OR 10 source minutes, whichever comes first, once per verified identity (not per
   email), watermark on output (seeded in the free plan's features; see Billing).
 - Packs (never expire): ₹99 = 250 min, ₹349 = 1,000 min, ₹1,499 = 5,000 min.
-- Plans: Creator ₹299 (1,000 min/mo), Pro ₹799 (3,000), Studio ₹2,499 (10,000); yearly = 10x monthly;
+- Plans: Creator ₹299 (1,000 min/mo), Pro ₹799 (3,000), Autopilot ₹999 (3,000: Pro plus Autopilot on 1 channel,
+  3 Shorts a day), Studio ₹2,499 (10,000, Autopilot on 3 channels, 3 a day each); yearly = 10x monthly;
   1-month rollover cap; API + MCP on every paid plan; priority queue on Studio.
 - A job costs max(ceil(source minutes), 3 x ceil(finished minutes)).

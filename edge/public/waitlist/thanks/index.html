@@ -43,6 +43,7 @@
   <link rel="stylesheet" href="/static/css/components.css?v=1f88fd091f">
   
   <link rel="stylesheet" href="/static/css/pages.css?v=53bfcc1c5e">
+<link rel="stylesheet" href="/static/css/site.css?v=fc6db64d0c">
   
 
   
@@ -51,8 +52,8 @@
   <meta name="ds:clarity" content="zk56f31gue">
   <script type="module" src="/static/js/consent.js?v=6619266c2c"></script>
   
-  <script type="module" src="/static/js/site.js?v=226f1320bb"></script>
-  <script type="module" src="/static/js/thanks.js?v=f3970e59e4"></script>
+  <script type="module" src="/static/js/site.js?v=31a94ca337"></script>
+  <script type="module" src="/static/js/thanks.js?v=0918c42702"></script>
 </head>
 <body class="">
   <a class="skip-link" href="#main" data-track="skip-to-content">Skip to content</a>
@@ -160,37 +161,78 @@
 </section>
 
   </main>
-  <footer class="site-footer on-dark">
-  <div class="wrap">
-    <div class="site-footer__top">
-      <div>
-        <p class="site-footer__brand">doomscroller</p>
-        <p class="site-footer__tagline">Long video in, publish-ready Shorts out. Priced by the minute of source video.</p>
+  
+
+<footer class="sf">
+  <div class="sf__in">
+    <div class="sf__top">
+      <div class="sf__side">
+        <a class="sf__brand" href="/" data-track="footer-home" aria-label="doomscroller home"><svg viewBox="4 6 92 88" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.4 77.44 L54.5 61.66 L54.5 34.88 L4.44 54.1ZM62.5 58.59 L95.56 45.9 L86.6 22.56 L62.5 31.81Z"/><path fill="#e8352c" d="M56 6 L61 6 L61 94 L56 94Z"/></svg><span>doomscroller</span></a>
+        <nav aria-label="Company">
+          <p class="sf__title">Company</p>
+          <ul role="list">
+            <li><a href="/privacy/" data-track="footer-privacy">Privacy</a></li>
+            <li><a href="/terms/" data-track="footer-terms">Terms</a></li>
+            <li><a href="/refunds/" data-track="footer-refunds">Refunds</a></li>
+            <li><a href="/cookies/" data-track="footer-cookies">Cookies</a></li>
+            <li><button type="button" data-consent-open data-track="footer-cookie-settings">Cookie settings</button></li>
+          </ul>
+        </nav>
       </div>
-      <div>
-        <h2>Product</h2>
-        <ul role="list">
-          <li><a href="/#how" data-track="footer-how">How it works</a></li>
-          <li><a href="/#clip" data-track="footer-clip">What a clip contains</a></li>
-          <li><a href="/pricing" data-track="footer-pricing">Pricing</a></li>
-          <li><a href="/#api" data-track="footer-api">API and MCP</a></li>
-          <li><a href="/#faq" data-track="footer-faq">FAQ</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Legal</h2>
-        <ul role="list">
-          <li><a href="/privacy" data-track="footer-privacy">Privacy</a></li>
-          <li><a href="/terms" data-track="footer-terms">Terms</a></li>
-          <li><a href="/refunds" data-track="footer-refunds">Refunds</a></li>
-          <li><a href="/cookies" data-track="footer-cookies">Cookies</a></li>
-          <li><button type="button" data-consent-open data-track="footer-cookie-settings">Cookie settings</button></li>
-        </ul>
+      <div class="sf__cols">
+        <nav aria-label="Product">
+          <p class="sf__title">Product</p>
+          <ul role="list">
+            <li><a href="/#how" data-track="footer-how">How it works</a></li>
+            <li><a href="/#features" data-track="footer-features">Features</a></li>
+            <li><a href="/pricing/" data-track="footer-pricing">Pricing</a></li>
+            <li><a href="/#faq" data-track="footer-faq">FAQ</a></li>
+          </ul>
+        </nav>
+        <nav class="site-links" aria-label="Guides, comparisons and docs">
+  <div class="site-links__group">
+    <p class="site-links__title">Compare</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/alternatives/opus-clip/" data-track="site-alternatives-opus-clip">Opus Clip alternative</a></li>
+      <li><a href="/alternatives/vizard/" data-track="site-alternatives-vizard">Vizard alternative</a></li>
+      <li><a href="/alternatives/klap/" data-track="site-alternatives-klap">Klap alternative</a></li>
+      <li><a href="/alternatives/submagic/" data-track="site-alternatives-submagic">Submagic alternative</a></li>
+      <li><a href="/alternatives/quso/" data-track="site-alternatives-quso">Quso alternative</a></li>
+      <li><a href="/alternatives/2short/" data-track="site-alternatives-2short">2short.ai alternative</a></li>
+      <li><a href="/alternatives/capcut/" data-track="site-alternatives-capcut">CapCut alternative</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Guides</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/long-video-to-shorts/" data-track="site-long-video-to-shorts">Long video to Shorts</a></li>
+      <li><a href="/youtube-shorts-maker/" data-track="site-youtube-shorts-maker">YouTube Shorts maker</a></li>
+      <li><a href="/hi/" data-track="site-hi" lang="hi" hreflang="hi">हिंदी में</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Use cases</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/use-cases/podcasts/" data-track="site-use-cases-podcasts">Podcasts</a></li>
+      <li><a href="/use-cases/gaming/" data-track="site-use-cases-gaming">Gaming</a></li>
+      <li><a href="/use-cases/education/" data-track="site-use-cases-education">Education</a></li>
+      <li><a href="/use-cases/hindi-creators/" data-track="site-use-cases-hindi-creators">Hindi creators</a></li>
+    </ul>
+  </div>
+  <div class="site-links__group">
+    <p class="site-links__title">Developers</p>
+    <ul class="site-links__list" role="list">
+      <li><a href="/docs/api/" data-track="site-docs-api">API</a></li>
+      <li><a href="/docs/mcp/" data-track="site-docs-mcp">MCP server</a></li>
+    </ul>
+  </div>
+</nav>
       </div>
     </div>
-    <div class="site-footer__base">
-      <span>&copy; 2026 doomscroller</span>
-      <a href="mailto:doomscroller.ops@proton.me" data-track="footer-support-email">doomscroller.ops@proton.me</a>
+    <div class="sf__base">
+      <p class="sf__who">doomscroller is built and run by <a href="https://www.linkedin.com/in/sarthak-parulekar" rel="noopener" target="_blank" data-track="footer-operator">Sarthak Parulekar</a>, alone, in India.</p>
+      <p class="sf__mail"><a href="mailto:doomscroller.ops@proton.me" data-track="footer-email">doomscroller.ops@proton.me</a></p>
+      <p class="sf__copy">&copy; 2026 doomscroller</p>
     </div>
   </div>
 </footer>

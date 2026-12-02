@@ -316,6 +316,10 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
         job = db.get(Job, job_id)
         if job is None or job.kind != "clip" or not enabled():
             return Outcome(False)
+        if job.source_urls:  # highlights from several links: each fetched here, so it renders here too
+            event(db, "local", job_id=job_id, detail="several_sources")
+            db.commit()
+            return Outcome(False, reason="several_sources")
         first = plan(db, ignore_cap=True)  # claimed already: a full target only means GitHub queues the run
         if first.action != "remote":
             event(db, "local", job_id=job_id, detail=first.reason)
@@ -341,7 +345,9 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
 
 def needed_capabilities(have, options) -> dict:
     """What a runner must have for this job: this machine's capabilities (so a runner without its keys does not make
-    worse clips), with prompt search and extra formats required only by a job that uses them. Of the caption looks,
+    worse clips), with prompt search, extra formats, translated captions and highlights required only by a job that
+    uses them.
+    Of the caption looks,
     only the job's own counts, and not the default ``bold``, which every runner version draws the same; Hindi word
     timing does not count for a job asked for in English, nor the newer languages for one in English or Hindi
     (app/clipper/languages.py). So a runner on older code refuses only the jobs it would
@@ -353,6 +359,9 @@ def needed_capabilities(have, options) -> dict:
     asked = search_and_format_kwargs(options)
     caps["prompt_search"] = "prompt" in asked
     caps["formats"] = "aspects" in asked
+    caps["translated_captions"] = "caption_languages" in asked
+    captioned = set(asked.get("caption_languages", ()))
+    caps["highlights"] = options.get("output") == "highlights"
     style = str(options.get("caption_style") or "bold")
     for name in [k for k in caps if k.startswith("caption_style_")]:
         if style == "bold" or name != f"caption_style_{style}" or not options.get("captions", True):
@@ -360,8 +369,11 @@ def needed_capabilities(have, options) -> dict:
     language = str(options.get("language") or "auto")
     if language == "en":
         caps.pop("sarvam_word_timing", None)
-    # English and Hindi every runner version captions; a named language needs only its own key, "auto" every one.
+    # English and Hindi every runner version captions; a named language needs only its own key, "auto" every one. A
+    # caption language needs its own key too: the runner must know it to translate into it.
     for name in [k for k in caps if k.startswith("language_")]:
+        if name[len("language_"):] in captioned:
+            continue
         if language in ("en", "hi") or (language != "auto" and name != f"language_{language}"):
             caps.pop(name)
     return caps

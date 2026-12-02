@@ -45,7 +45,7 @@ WORKFLOW_PATH = ".github/workflows/render.yml"
 # Keep in step with the Render step's env in render/gha/render.yml.
 SECRET_NAMES = ("ANTHROPIC_API_KEY", "CLIP_AI_API_KEY", "CLIP_STT_API_KEY", "DEEPGRAM_API_KEY", "SARVAM_API_KEY",
                 "PIXABAY_API_KEY", "PEXELS_API_KEY", "GIPHY_API_KEY", "FREESOUND_API_KEY", "OPENAI_API_KEY",
-                "GEMINI_API_KEY", "CEREBRAS_API_KEY")
+                "GEMINI_API_KEY", "CLOUDFLARE_AI_API_KEY", "OPENROUTER_API_KEY", "CEREBRAS_API_KEY")
 # A secret's name ends in the word (DEEPGRAM_API_KEY, BOT_TOKEN); CLIP_AI_API_MAX_TOKENS is a number, not a secret.
 _SECRETISH = re.compile(r"(?:KEYS?|TOKEN|SECRETS?|PASSWORD|PASSWD)$|COOKIE|CREDENTIAL", re.I)
 _LOCAL_ONLY = re.compile(r"(_DIR|_PATH|_FILE|_BIN)$")

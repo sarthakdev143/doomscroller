@@ -134,7 +134,7 @@
   --measure: 38rem;
   --radius-1: 6px;
   --radius-2: 8px;
-  --radius-3: 14px;
+  --radius-3: 12px; /* the marketing site's card (--e-card); --radius-2 is its 8px control radius */
   --radius-pill: 999px;
   --border: 1px solid var(--hair-2);
   --border-strong: 1px solid var(--ink);
@@ -260,6 +260,11 @@ h4 {
   font-weight: 400;
 }
 
+/* a long address, link or title with no space in it breaks rather than pushing the page sideways */
+:where(h1, h2, h3, h4, p, li, dt, dd, figcaption) {
+  overflow-wrap: break-word;
+}
+
 /* :where() keeps this reset at zero specificity: written as ol[role="list"] (0,1,1) it beat every single-class rule,
    and zeroed .steps' padding, so the rule above the numerals sat on them. */
 :where(ul[role="list"], ol[role="list"]) {
@@ -300,8 +305,9 @@ a:hover {
   color: var(--ink);
 }
 
+/* the marketing site's ring (redesign-e.css): 2px of ink, 3px off */
 :focus-visible {
-  outline: 1px solid var(--ink);
+  outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
 
@@ -564,7 +570,7 @@ main:focus {
 }
 
 .bar__email {
-  max-width: 190px;
+  max-width: 260px;
   min-width: 4em;
   overflow: hidden;
   color: var(--ink-3);
@@ -625,7 +631,9 @@ main:focus {
   display: none;
 }
 
-@media (max-width: 1279px) {
+/* the address only where the bar has room for it (Settings names the account everywhere else; the phone menu shows
+   it): below 1440 it was cut to a few letters and squeezed Sign out */
+@media (min-width: 1000px) and (max-width: 1439px) {
   .bar__email {
     display: none;
   }
@@ -634,17 +642,25 @@ main:focus {
 /* just above the menu's breakpoint the bar has no slack: the names close up a little so the balance ("10 free
    Shorts"), New job and Sign out stay in the window */
 @media (min-width: 1000px) and (max-width: 1179px) {
+  .bar__wrap {
+    gap: 14px;
+  }
+
+  .bar__nav ul {
+    gap: 0;
+  }
+
   .bar__nav a {
-    padding: 0 9px;
+    padding: 0 6px;
   }
 
   .bar__nav a[aria-current="page"]::after {
-    left: 9px;
-    right: 9px;
+    left: 6px;
+    right: 6px;
   }
 
   .bar__end {
-    gap: 16px;
+    gap: 12px;
   }
 }
 
@@ -703,6 +719,7 @@ main:focus {
   .bar[data-menu="open"] .bar__nav li:nth-child(4) { transition-delay: 120ms; }
   .bar[data-menu="open"] .bar__nav li:nth-child(5) { transition-delay: 160ms; }
   .bar[data-menu="open"] .bar__nav li:nth-child(6) { transition-delay: 200ms; }
+  .bar[data-menu="open"] .bar__nav li:nth-child(7) { transition-delay: 240ms; }
 
   .bar__nav a {
     height: auto;
@@ -882,6 +899,12 @@ main:focus {
   .row {
     grid-template-columns: 1fr;
   }
+}
+
+/* a row drawn as a card (billing's promo code) keeps the card's padding; .row's own zeroed its sides */
+.sec.row {
+  padding: clamp(20px, 2.4vw, 32px);
+  border: 1px solid var(--hair);
 }
 
 /* ---- buttons ---------------------------------------------------------------------------------------------- */
@@ -1137,6 +1160,13 @@ legend.label {
   line-height: 1.45;
 }
 
+/* messages quote what came in (a link, a file name): they wrap anywhere, even inside a grid that sized to them */
+.hint,
+.error-text,
+.notice {
+  overflow-wrap: anywhere;
+}
+
 .error-text:empty {
   display: none;
 }
@@ -1197,10 +1227,10 @@ legend.label {
 
 .select {
   appearance: none;
-  padding-right: 42px;
+  padding-right: 36px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23b4ada1' stroke-width='1.3'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 16px center;
+  background-position: right 14px center;
   background-size: 11px 8px;
   cursor: pointer;
 }
@@ -1362,15 +1392,19 @@ input[type="checkbox"].check__box {
   outline: none;
 }
 
+/* the slider takes the row; the value beside it never squeezes it to a stub */
 .range-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) auto;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
+  min-height: 48px;
 }
 
 .range-row output {
   min-width: 3.2ch;
-  font: var(--display-weight) 30px / 1 var(--display);
+  font: var(--display-weight) 22px / 1 var(--display);
+  white-space: nowrap;
   letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums tabular-nums;
   text-align: right;
@@ -1437,31 +1471,49 @@ input[type="checkbox"].check__box {
   outline: none;
 }
 
+/* "as many as possible": no number to set, so no stepper (its input is disabled by app-new.js, not sent) */
 .count[data-off="true"] {
-  opacity: 0.35;
+  display: none;
 }
 
-.count[data-off="true"] .count__step {
-  cursor: default;
-}
-
-/* a choice of a few: words, the chosen one underlined */
-.seg {
+/* Toggles: the one choice control. A row that wraps; each a hairline box at the control radius.
+   One of a few (.seg, the job page's format and language switch): the chosen one is filled with ink.
+   Several (.langs, like the format tiles): a ticked one takes the caption-yellow edge.
+   .formats-switch and .langs are the compact size: long rows of them. */
+.seg,
+.langs,
+.formats-switch {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 24px;
+  gap: 8px;
 }
 
-.seg label {
+.seg label,
+.langs__opt,
+.formats-switch__opt {
   position: relative;
-  padding: 10px 0;
-  color: var(--ink-3);
-  font: 500 15px / 1.2 var(--text);
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--hair-2);
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 14px / 1.25 var(--text);
   cursor: pointer;
-  transition: color 200ms var(--ease);
+  transition: color 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease);
 }
 
-.seg input {
+.langs__opt,
+.formats-switch__opt {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.seg input,
+.langs__opt input {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1471,34 +1523,39 @@ input[type="checkbox"].check__box {
   cursor: pointer;
 }
 
-.seg label:hover {
-  color: var(--ink-2);
-}
-
-.seg label:has(input:checked) {
+.seg label:hover,
+.langs__opt:hover,
+.formats-switch__opt:hover {
+  border-color: var(--ink-3);
   color: var(--ink);
 }
 
-.seg label::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 3px;
-  height: 1px;
+.seg label:has(input:checked),
+.formats-switch__opt[aria-pressed="true"] {
+  border-color: var(--ink);
   background: var(--ink);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 420ms var(--ease);
+  color: var(--bg);
 }
 
-.seg label:has(input:checked)::after {
-  transform: scaleX(1);
+.langs__opt:has(input:checked) {
+  border-color: var(--cap);
+  background: rgba(255, 229, 0, 0.08);
+  color: var(--ink);
 }
 
-.seg label:has(input:focus-visible) {
-  outline: 1px solid var(--ink);
-  outline-offset: 4px;
+.langs__opt:has(input:disabled) {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.langs__opt:has(input:disabled) input {
+  cursor: not-allowed;
+}
+
+.seg label:has(input:focus-visible),
+.langs__opt:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
 }
 
 /* an option that is on or off: a dot, filled when on */
@@ -2435,6 +2492,7 @@ ul.notes {
   display: -webkit-box;
   margin-top: 12px;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--ink);
   font: 600 14px / 1.35 var(--text);
   -webkit-line-clamp: 2;
@@ -3243,11 +3301,40 @@ button.reel {
 
 /* ---- new job ---------------------------------------------------------------------------------------------- */
 
+/* two columns: the form, and one side column holding the preview over the cost. The side column runs the form's full
+   height so the cost card can stick inside it; on a window tall enough for both, the whole column sticks. */
 .nj {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(17rem, 21rem);
-  gap: clamp(40px, 6vw, 96px);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+  gap: clamp(20px, 3vw, 40px);
+}
+
+.nj > :first-child {
+  align-self: start;
+  min-width: 0;
+}
+
+.nj__side {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) and (min-height: 880px) {
+  .nj__side {
+    position: sticky;
+    top: calc(var(--bar-h) + 24px);
+    align-self: start;
+  }
+
+  .nj__side .summary {
+    position: static;
+  }
+}
+
+.step {
+  container-type: inline-size;
 }
 
 .step + .step {
@@ -3262,8 +3349,8 @@ button.reel {
 
 .source {
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: clamp(96px, 30%, 168px) minmax(0, 1fr);
+  gap: clamp(14px, 2vw, 20px);
   align-items: center;
   margin-top: 28px;
   padding-top: 24px;
@@ -3283,9 +3370,14 @@ button.reel {
   object-fit: cover;
 }
 
+/* a video's title can run to 300 characters: three lines at most */
 .source__title {
-  font: var(--display-weight) clamp(22px, 2vw, 28px) / 1.12 var(--display);
-  letter-spacing: var(--display-tracking);
+  display: -webkit-box;
+  overflow: hidden;
+  font: 600 clamp(17px, 1.4vw, 20px) / 1.3 var(--display);
+  letter-spacing: -0.01em;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 .source__facts {
@@ -3336,19 +3428,31 @@ button.reel {
   letter-spacing: var(--display-tracking);
 }
 
+.drop {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .drop__busy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
+  width: 100%;
   gap: 18px;
 }
 
+/* the file's name gives way to an ellipsis; the share sent beside it always shows */
 .drop__name {
-  max-width: 32ch;
-  overflow: hidden;
+  display: flex;
+  max-width: min(100%, 44ch);
   color: var(--ink-2);
   font-size: 14px;
+  white-space: pre; /* keeps the spaces around the " · " between the flex items */
+}
+
+.drop__name [data-upload-name] {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .drop[data-state="uploading"] .drop__idle {
@@ -3455,11 +3559,13 @@ button.reel {
   color: var(--ink);
 }
 
+/* two columns only while each is wide enough for its control (the language select's longest name, a usable slider);
+   otherwise one */
 .options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   align-items: start;
-  gap: 36px 48px;
+  gap: 32px 40px;
 }
 
 .options > .field + .field {
@@ -3470,39 +3576,33 @@ button.reel {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 699px) {
-  .options {
-    grid-template-columns: 1fr;
-  }
+/* a one-column form would stretch the select across the card; it needs about 17rem for its longest language */
+.options .select {
+  max-width: 26rem;
 }
 
-/* the clips step: the options beside a preview of the Short they make */
-.look {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "options preview";
-  align-items: start;
-  gap: 40px clamp(28px, 4vw, 56px);
-}
-
-.look > .options {
-  grid-area: options;
-}
-
+/* the preview of the Short the options make: a card at the top of the side column */
 .look__preview {
-  grid-area: preview;
-  position: sticky;
-  top: calc(var(--bar-h) + 28px);
   display: grid;
   justify-items: center;
   gap: 14px;
   margin: 0;
+  padding: 20px;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-3);
+  background: var(--bg-1);
 }
 
 .preview {
+  --fan: 6px; /* each card behind the Short sits this much up and right; app-preview.js draws up to 6 */
   position: relative;
-  width: clamp(150px, 15vw, 204px);
+  width: clamp(130px, 11vw, 160px);
   aspect-ratio: 9 / 16;
+}
+
+/* room for the fan inside the card, so the cards behind never poke past it */
+.look__preview .preview {
+  margin: calc(var(--fan) * 6) calc(var(--fan) * 6) 0 0;
 }
 
 /* one card behind it per further clip asked for */
@@ -3519,7 +3619,7 @@ button.reel {
 
 .preview__stack i.is-on {
   opacity: calc(1 - var(--k) * 0.12);
-  transform: translate(calc(var(--k) * 8px), calc(var(--k) * -8px));
+  transform: translate(calc(var(--k) * var(--fan)), calc(var(--k) * var(--fan) * -1));
 }
 
 .preview__frame {
@@ -3695,18 +3795,6 @@ button.reel {
   text-align: center;
 }
 
-@media (max-width: 1099px) {
-  .look {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "preview" "options";
-  }
-
-  .look__preview {
-    position: relative;
-    top: auto;
-  }
-}
-
 .brand-pick {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -3729,13 +3817,16 @@ button.reel {
   gap: 22px;
   padding: 26px 0 0;
   border-top: 1px solid var(--ink);
+  container-type: inline-size;
 }
 
+/* sized from the card's width so a range ("22 min to 126 min") fits on one line; a longer one wraps, balanced */
 .summary__cost {
-  font: var(--display-weight) clamp(40px, 3.6vw, 56px) / 0.95 var(--display);
+  font: var(--display-weight) min(44px, 10cqi) / 1.05 var(--display);
   letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
   color: var(--ink);
+  text-wrap: balance;
 }
 
 /* the empty cost is a dash: at the display weight it read as a solid bar */
@@ -3784,7 +3875,12 @@ button.reel {
 
 @media (max-width: 899px) {
   .nj {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* one column: the preview after the options, the cost along the bottom (both still ride on .nj) */
+  .nj__side {
+    display: contents;
   }
 
   /* on a phone the cost and the button ride along at the bottom */
@@ -3811,7 +3907,7 @@ button.reel {
   }
 
   .summary__cost {
-    font-size: 40px;
+    font-size: clamp(20px, 5.6vw, 32px);
   }
 
   .summary .notice,
@@ -3823,6 +3919,17 @@ button.reel {
   .summary .btn--lg {
     height: 52px;
     padding: 0 22px;
+  }
+}
+
+/* a phone: the cost on its own line over a full-width button, so a range never wraps beside the button */
+@media (max-width: 599px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .summary__cost {
+    font-size: 22px;
   }
 }
 
@@ -4463,6 +4570,46 @@ button.reel {
   font-size: 13px;
 }
 
+/* a highlights video's chapters: where each starts (it seeks the player), its title, and whether it stays */
+.chapters {
+  display: grid;
+  gap: 12px;
+}
+
+.chapters__list {
+  display: grid;
+  gap: 8px;
+}
+
+.chapters__list li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hair-2);
+}
+
+.chapters__list li[data-kept="false"] .input {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.chapters__at {
+  color: var(--ink);
+  font: var(--display-weight) 20px / 1 var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: left;
+}
+
+.chapters__keep {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
 @media (max-width: 799px) {
   .cut {
     grid-template-columns: 1fr;
@@ -4929,10 +5076,7 @@ input[type="file"].visually-hidden:focus-visible + label {
 
 /* ---- sign-in ------------------------------------------------------------------------------------------------ */
 
-/* Landing D's film, its camera swaying slowly along the strip of tiles (a muted loop app-film.js lays over the still
-   once the page has loaded); the pointer is a light grazing it and leans it a few pixels. On a wide screen the film
-   fills the right of the stage, full height, and fades in from the left, so the words (however many lines a page
-   has, on however short a laptop) always stand on the dark stage; on a phone it is a band above them. */
+/* The home page's look (direction E): the near-black stage, one soft light, the words in one quiet column. */
 body.auth-body {
   overflow-x: hidden;
 }
@@ -4947,83 +5091,14 @@ body.auth-body {
   overflow: hidden;
 }
 
-.auth__film {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(90deg, transparent 30%, #000 58%), linear-gradient(180deg, #000 74%, transparent 100%);
-  mask-composite: intersect;
-}
-
-/* the camera: the still and the loop move as one, so they stay locked when the loop takes over */
-.auth__cam {
-  position: absolute;
-  inset: -2% -2% -2% 30%;
-  translate: var(--px, 0) var(--py, 0);
-  transform-origin: 30% 40%;
-  animation: drift 38s var(--ease) infinite alternate;
-  will-change: transform;
-}
-
-.auth__cam picture,
-.auth__cam img,
-.auth__loop {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 6% 42%;
-}
-
-/* a little shade at the very top, so the brand reads over a bright tile when the camera swings under it */
-.auth__film::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 140px;
-  background: linear-gradient(180deg, rgba(7, 7, 10, 0.62), rgba(7, 7, 10, 0));
-  pointer-events: none;
-}
-
-.auth__loop {
-  opacity: 0;
-  transition: opacity 900ms var(--ease);
-}
-
-.auth__film[data-film="on"] .auth__loop {
-  opacity: 1;
-}
-
-/* the scrim: the film stays bright up top, the words get a dark floor */
 .auth::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -30% -20% auto 30%;
+  height: 90%;
   z-index: -1;
-  background:
-    linear-gradient(90deg, rgba(7, 7, 10, 0.5) 0%, rgba(7, 7, 10, 0) 55%);
+  background: radial-gradient(closest-side, rgba(232, 53, 44, 0.12), rgba(232, 53, 44, 0) 70%);
   pointer-events: none;
-}
-
-.auth__light {
-  --lx: 30%;
-  --ly: 38%;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(520px circle at var(--lx) var(--ly), rgba(255, 236, 214, 0.13), transparent 62%);
-  mix-blend-mode: screen;
-  opacity: 0;
-  transition: opacity 900ms var(--ease);
-  pointer-events: none;
-}
-
-.auth[data-light="on"] .auth__light {
-  opacity: 1;
 }
 
 .auth__top {
@@ -5050,16 +5125,16 @@ body.auth-body {
 }
 
 .auth__main {
-  align-self: end;
-  width: min(100%, 40rem);
-  padding: 0 clamp(18px, 6.4vw, 104px) clamp(28px, 6svh, 72px);
-  animation: rise 900ms var(--ease) both;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 30rem);
+  padding: 32px clamp(20px, 5vw, 40px) 48px;
+  animation: rise var(--motion-slow, 600ms) var(--ease-out, var(--ease)) both;  /* site.css's motion tokens */
 }
 
 .auth__main h1 {
-  margin-bottom: 20px;
-  text-shadow: 0 2px 28px rgba(7, 7, 10, 0.7);
-  font: var(--display-weight) clamp(34px, 3.6vw, 56px) / 1.08 var(--display);
+  margin-bottom: 16px;
+  font: var(--display-weight) clamp(32px, 3vw, 44px) / 1.08 var(--display);
   letter-spacing: var(--display-tracking);
   text-wrap: balance;
 }
@@ -5085,9 +5160,7 @@ body.auth-body {
 .auth__alt {
   display: grid;
   gap: 8px;
-  margin-top: 30px;
-  padding-top: 20px;
-  border-top: 1px solid var(--hair);
+  margin-top: 32px;
   color: var(--ink-3);
   font-size: 14px;
   line-height: 1.5;
@@ -5206,66 +5279,19 @@ body.auth-body {
   color: var(--ink);
 }
 
-.auth__credit {
-  max-width: 64ch;
-  color: var(--ink-3);
-  font-size: 10px;
-  line-height: 1.5;
-  text-align: right;
-}
-
 .cf-turnstile {
   min-height: 65px;
 }
 
-@media (max-width: 699px), (orientation: portrait) and (max-width: 900px) {
-  /* on a phone the film is its own band at the top, in the flow, and the words follow it */
-  .auth {
-    grid-template-rows: auto 1fr auto;
-  }
-
-  .auth__film {
-    position: relative;
-    inset: auto;
-    height: 50svh;
-    -webkit-mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
-  }
-
-  .auth__cam {
-    inset: -2%;
-  }
-
-  .auth__cam img,
-  .auth__loop {
-    object-position: 50% 42%;
-  }
-
-  .auth__top {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-  }
-
-  .auth::before {
-    display: none;
-  }
-
+@media (max-width: 699px) {
   .auth__main {
     align-self: start;
-    margin-top: -5svh;
-    padding-bottom: 32px;
+    padding-top: 8svh;
   }
 
   .auth__foot {
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .auth__credit {
-    text-align: left;
-    font-size: 9px;
   }
 }
 
@@ -5559,16 +5585,6 @@ body.auth-body {
   }
 }
 
-@keyframes drift {
-  from {
-    transform: scale(1.02) translate3d(0, 0, 0);
-  }
-
-  to {
-    transform: scale(1.09) translate3d(-1.2%, 0.8%, 0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -5577,20 +5593,6 @@ body.auth-body {
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
-  }
-
-  .auth__cam {
-    animation: none;
-    transform: none;
-    translate: none;
-  }
-
-  .auth__loop {
-    display: none;
-  }
-
-  .auth__light {
-    display: none;
   }
 }
 
@@ -5620,13 +5622,14 @@ body.auth-body {
   color: var(--ink);
 }
 
+/* four equal tiles in a row, two by two when the step is narrow */
 .formats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 
-@media (max-width: 559px) {
+@container (max-width: 560px) {
   .formats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -5637,8 +5640,11 @@ body.auth-body {
   display: grid;
   align-content: start;
   gap: 6px;
+  min-width: 0;
   padding: 14px 14px 12px;
   border: 1px solid var(--hair);
+  border-radius: var(--radius-2);
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
 }
@@ -5653,18 +5659,20 @@ body.auth-body {
   cursor: pointer;
 }
 
+/* the shape at a fixed height, never wider than its tile (16:9 is the wide one) */
 .format__frame {
   justify-self: start;
-  height: 34px;
+  width: min(100%, calc(34px * var(--ar)));
+  aspect-ratio: var(--ar);
   margin-bottom: 6px;
   border: 1.5px solid var(--ink-3);
   transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
 }
 
-.format__frame--9x16 { aspect-ratio: 9 / 16; }
-.format__frame--1x1 { aspect-ratio: 1 / 1; }
-.format__frame--4x5 { aspect-ratio: 4 / 5; }
-.format__frame--16x9 { aspect-ratio: 16 / 9; }
+.format__frame--9x16 { --ar: 9 / 16; }
+.format__frame--1x1 { --ar: 1 / 1; }
+.format__frame--4x5 { --ar: 4 / 5; }
+.format__frame--16x9 { --ar: 16 / 9; }
 
 .format__name {
   color: var(--ink);
@@ -5715,31 +5723,13 @@ body.auth-body {
   }
 }
 
+/* under the player: its format and language switches (the toggles above) */
 .formats-switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   margin-top: 14px;
 }
 
-.formats-switch__opt {
-  padding: 6px 11px;
-  border: 1px solid var(--hair);
-  background: rgba(7, 7, 10, 0.6);
-  color: var(--ink-3);
-  font: 500 12px / 1 var(--mono);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: color 200ms var(--ease), border-color 200ms var(--ease);
-}
-
-.formats-switch__opt:hover {
-  color: var(--ink);
-}
-
-.formats-switch__opt[aria-pressed="true"] {
-  border-color: var(--cap);
-  color: var(--ink);
+.formats-switch + .formats-switch {
+  margin-top: 8px;
 }
 
 .score {

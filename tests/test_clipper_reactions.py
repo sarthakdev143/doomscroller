@@ -134,7 +134,7 @@ def test_the_clean_vlog_marks_face_the_same_check(monkeypatch):
 def test_every_mood_is_defined_by_what_the_line_must_be_in_both_marking_prompts():
     from app.clipper.moments import build_sentences
     sentences = build_sentences(_words())
-    for prompt in (edit._edit_prompt(sentences, "t"), edit._reaction_prompt(sentences, "t")):
+    for prompt in (edit._edit_prompt([sentences], "t"), edit._reaction_prompt(sentences, "t")):
         assert reactions.GUIDE in prompt
     for mood in reactions.MOODS:
         assert f'- "{mood}":' in reactions.GUIDE

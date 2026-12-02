@@ -164,6 +164,18 @@ def test_disabled_targets_are_skipped_and_all_disabled_means_local(gha, saas_db)
     assert p.action == "local" and p.reason == "targets_disabled"
 
 
+def test_an_unset_code_ref_pins_the_running_commit():
+    """SAAS_GHA_CODE_REF was a by-hand step nobody took, so every job rendered locally ("no_code_ref", 2026-12-01)."""
+    import subprocess
+    from pathlib import Path
+
+    from saas.render import config
+
+    root = Path(__file__).resolve().parents[2]
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
+    assert config.running_commit() == head and len(head) == 40
+
+
 def test_misconfiguration_renders_locally(gha, saas_db, monkeypatch):
     from saas.render import dispatcher
     from saas.render.config import render_settings

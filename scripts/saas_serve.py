@@ -62,10 +62,11 @@ class WorkerPool:
         self.restarts = [0] * n
 
     def _spawn(self, i: int) -> subprocess.Popen:
-        # stdin is a pipe we never write to: when this supervisor dies, however abruptly, the worker reads
-        # EOF and stops after its current job instead of living on as an orphan.
-        kwargs: dict = {"cwd": str(ROOT), "stdin": subprocess.PIPE,
-                        "env": {**os.environ, "SAAS_WORKER_WATCH_STDIN": "1"}}
+        # The worker watches this process (saas.jobs.worker.wait_for_exit) and stops after its current job when it
+        # dies, however abruptly. Its stdin is DEVNULL: a thread blocked reading a stdin pipe froze every job on
+        # Windows (DLL loads and child processes stall on that handle, 2026-12-01).
+        kwargs: dict = {"cwd": str(ROOT), "stdin": subprocess.DEVNULL,
+                        "env": {**os.environ, "SAAS_WORKER_PARENT_PID": str(os.getpid())}}
         if os.name == "nt":
             kwargs["creationflags"] = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
                                        | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
@@ -228,6 +229,13 @@ def main() -> int:
         threading.Thread(target=publish_runner.run_forever, args=(pool.stop,), daemon=True,
                          name="saas-publish").start()
         print("[saas] posting runner on (social publishing)", flush=True)
+    if not args.no_web:
+        # Autopilot (docs/saas/CONTRACT.md, "Autopilot"): new uploads on customers' channels become Shorts, posted on
+        # the channel brain's pace. Always started: with no channel on, a round is one query.
+        from saas.autopilot import runner as autopilot_runner
+
+        threading.Thread(target=autopilot_runner.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-autopilot").start()
     from saas.webhooks import dispatcher as webhook_dispatcher
 
     if not args.no_web and webhook_dispatcher.configured():

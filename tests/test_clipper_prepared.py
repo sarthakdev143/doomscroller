@@ -82,8 +82,10 @@ def test_capabilities_name_what_this_configuration_can_do(monkeypatch):
     from app.clipper.caption_styles import NAMES
     from app.clipper.languages import CODES
 
-    assert set(caps) == ({"ai", "vision", "deepgram", "whisper", "sarvam", "sarvam_word_timing", "stock", "giphy",
-                          "prompt_search", "formats"} | {f"caption_style_{name}" for name in NAMES}
+    assert set(caps) == ({"ai", "vision", "deepgram", "whisper", "local_whisper", "sarvam", "sarvam_word_timing", "stock", "giphy",
+                          "prompt_search", "formats", "translated_captions", "highlights"}
+                         | {f"caption_style_{name}" for name in NAMES}
                          | {f"language_{code}" for code in CODES})
     assert caps["deepgram"] is False and caps["sarvam"] is True and caps["sarvam_word_timing"] is True
     assert caps["prompt_search"] is True and caps["formats"] is True  # what a job's options can ask of this clipper
+    assert caps["translated_captions"] is True

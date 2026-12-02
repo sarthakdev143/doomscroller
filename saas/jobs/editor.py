@@ -15,7 +15,8 @@ the engine validates it fully (a spec it can't apply fails the job with code `in
   files inside the clip's `<stem>_assets/`).
 * `POST /api/clips/{id}/render {spec, formats?}` -> 202 the queued re-render job (kind "rerender") of the clip
   opened, with `formats`: one job per format of the clip, all from the same spec (every format, or the `formats`
-  listed). Each is billed as any re-render: the first SAAS_RERENDER_FREE_PER_CLIP re-renders of that clip file are
+  listed; a translated version is a format of the clip and re-renders in its own language, `languages.py` codes in
+  each format's `language`). Each is billed as any re-render: the first SAAS_RERENDER_FREE_PER_CLIP re-renders of that clip file are
   included; after that each reserves SAAS_RERENDER_CREDIT_COST credits (released if it fails). All or none are
   queued. One re-render at a time per clip, and a save counts once against the per-account limit.
 * `GET /api/clips/{id}/versions` and `GET /api/clips/{id}/versions/{n}/video`. The newest version is the
@@ -64,6 +65,8 @@ MAX_ACTIVE_PER_USER = 3
 SPEC_LIMITS = {"max_memes": 10, "max_caption_chars": 40, "max_hook_chars": 80, "max_watermark_chars": 40,
                "min_clip_s": 3.0, "meme_duration_s": [0.5, 4.0], "logo_scale": [0.06, 0.25],
                "music_volume_db": [-30.0, -6.0], "max_cut_s": 90.0, "cut_tolerance_s": 2.0, "end_hold_s": 0.45}
+# A highlights chapter title (app.longform.highlights.check_spec).
+HIGHLIGHT_TITLE_MAX = 80
 # The frames a clip can be rendered in (app.clipper.canvas.ASPECTS, mirrored by service.ASPECTS).
 ASPECTS = service.ASPECTS
 
@@ -116,11 +119,13 @@ def primary_of(db: Session, clip: Clip) -> Clip:
 
 
 def formats_of(db: Session, primary: Clip) -> list[Clip]:
-    """Every format of a clip: the first one made, then the others tallest frame first (9:16, 1:1, 4:5, 16:9)."""
+    """Every format of a clip: the first one made, then its other frames tallest first (9:16, 1:1, 4:5, 16:9), then
+    each translated version (a language of its own) likewise, language by language. All render from one edit."""
     others = (db.query(Clip).filter(Clip.primary_id == primary.id, Clip.user_id == primary.user_id,
                                     Clip.deleted_at.is_(None)).all())
     order = {aspect: n for n, aspect in enumerate(ASPECTS)}
-    return [primary, *sorted(others, key=lambda c: (order.get(c.aspect or "9:16", len(order)), c.id))]
+    return [primary, *sorted(others, key=lambda c: ((c.language or "") != (primary.language or ""), c.language or "",
+                                                    order.get(c.aspect or "9:16", len(order)), c.id))]
 
 
 def _bundle(clip: Clip) -> tuple[Path, dict]:
@@ -328,7 +333,8 @@ def _format_view(db: Session, row: Clip, spec: dict, opened: Clip) -> dict:
     last = (db.query(Job.status, Job.error_message).filter(Job.kind == "rerender", Job.clip_id == row.id,
                                                           Job.user_id == row.user_id)
             .order_by(Job.created_at.desc()).first())
-    return {"aspect": row.aspect or "9:16", "clip_id": row.id, "version": int(row.version or 1),
+    return {"aspect": row.aspect or "9:16", "language": row.language or "", "language_name": languages.label(row.language),
+            "clip_id": row.id, "version": int(row.version or 1),
             "opened": row.id == opened.id, "video_url": f"/api/clips/{row.id}/video",
             "download_url": f"/api/clips/{row.id}/download", "thumbnail_url": f"/api/clips/{row.id}/thumbnail",
             "active_job_id": active.id if active else None,
@@ -338,9 +344,42 @@ def _format_view(db: Session, row: Clip, spec: dict, opened: Clip) -> dict:
             "cost": _next_cost(db, row)}
 
 
+def highlights_view(db: Session, user: User, clip: Clip, manifest: dict) -> dict:
+    """A highlights video's chapter editor: every chapter it was first made with (what `spec.chapters` lists, in
+    order), the edit it has now, and the re-render's cost, as the Shorts editor gets them."""
+    active = _active_rerender(db, user.id, clip)
+    chapters = [{k: c.get(k) for k in ("title", "start_s", "end_s", "source_title", "source_url", "source_start_s",
+                                       "source_end_s")}
+                for c in manifest.get("chapters") or [] if isinstance(c, dict)]
+    return {"clip_id": clip.id, "kind": "highlights", "version": clip.version,
+            "duration_s": clip.duration_s, "spec": customer_spec(clip.spec), "chapters": chapters,
+            "current": list(clip.chapters or []), "active_job_id": active.id if active else None,
+            "limits": {**_limits(db, user, clip), "max_title_chars": HIGHLIGHT_TITLE_MAX},
+            "aspect": clip.aspect or "16:9", "formats": [_format_view(db, clip, customer_spec(clip.spec), clip)]}
+
+
+def _check_chapters(spec: dict, manifest: dict) -> None:
+    """The shape of a chapter edit (app.longform.highlights.check_spec is the engine's full check)."""
+    have = manifest.get("chapters") if isinstance(manifest.get("chapters"), list) else []
+    asked = spec.get("chapters")
+    if set(spec) - {"chapters"} or not isinstance(asked, list) or len(asked) != len(have):
+        raise ApiError(400, "invalid_spec", f"A highlights edit is {{\"chapters\": [...]}}, one entry for each of its "
+                                            f"{len(have)} chapters, in order.")
+    for i, part in enumerate(asked, 1):
+        title = part.get("title") if isinstance(part, dict) else None
+        if not isinstance(part, dict) or not isinstance(part.get("keep", True), bool) or (
+                title is not None and (not isinstance(title, str) or not 1 <= len(title.strip()) <= HIGHLIGHT_TITLE_MAX)):
+            raise ApiError(400, "invalid_spec", f"Chapter {i} needs keep (true or false) and a title of 1 to "
+                                                f"{HIGHLIGHT_TITLE_MAX} characters.")
+    if not any(part.get("keep", True) for part in asked):
+        raise ApiError(400, "invalid_spec", "Keep at least one chapter.")
+
+
 def edit_view(db: Session, user: User, clip: Clip) -> dict:
     primary = primary_of(db, clip)
     manifest_path, manifest = _bundle(primary)
+    if manifest.get("kind") == "highlights":
+        return highlights_view(db, user, primary, manifest)
     rows = formats_of(db, primary)
     brand_memes = (db.query(BrandAsset).filter(BrandAsset.user_id == user.id, BrandAsset.kind == "meme",
                                                BrandAsset.deleted_at.is_(None), BrandAsset.meme_key.is_not(None))
@@ -398,7 +437,7 @@ def edit_view(db: Session, user: User, clip: Clip) -> dict:
 def _check_spec(spec: Any) -> dict:
     if not isinstance(spec, dict):
         raise ApiError(400, "invalid_spec", "The edit must be an object.")
-    unknown = sorted(set(spec) - SPEC_KEYS)
+    unknown = sorted(set(spec) - SPEC_KEYS - {"chapters"})  # chapters: a highlights video's (_check_chapters)
     if unknown:
         raise ApiError(400, "invalid_spec", f"Unknown edit field: {unknown[0]}.", allowed=sorted(SPEC_KEYS))
     if len(json.dumps(spec)) > MAX_SPEC_BYTES:
@@ -420,6 +459,10 @@ def queue_rerenders(db: Session, user: User, clip: Clip, spec: Any, *, via: str 
     spec = customer_spec(_check_spec(spec))
     primary = primary_of(db, clip)
     manifest = _bundle(primary)[1]
+    if manifest.get("kind") == "highlights":
+        _check_chapters(spec, manifest)
+    elif "chapters" in spec:
+        raise ApiError(400, "invalid_spec", "Unknown edit field: chapters.", allowed=sorted(SPEC_KEYS))
     rows = formats_of(db, primary)
     if formats is not None:
         if not isinstance(formats, list) or not formats or any(f not in ASPECTS for f in formats):
@@ -536,8 +579,9 @@ def render_edit(clip_id: str, body: RenderIn, request: Request, user: User = Dep
     queued = queue_rerenders(db, user, clip, body.spec, formats=body.formats)
     job = next((job for row, job in queued if row.id == clip.id), queued[0][1])
     out = service.job_view(db, job, include_clips=False)
-    out["formats"] = [{"aspect": row.aspect or "9:16", "clip_id": row.id, "job_id": j.id, "funding": j.funding,
-                       "credits_reserved": j.credits_reserved} for row, j in queued]
+    out["formats"] = [{"aspect": row.aspect or "9:16", "language": row.language or "", "clip_id": row.id,
+                       "job_id": j.id, "funding": j.funding, "credits_reserved": j.credits_reserved}
+                      for row, j in queued]
     return out
 
 

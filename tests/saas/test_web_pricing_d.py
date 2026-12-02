@@ -177,25 +177,47 @@ def test_the_rules_are_billings(monkeypatch):
 
 
 def test_the_plan_table_is_the_catalogs_features(monkeypatch):
+    from saas.config import settings
     from saas.web import routes
 
     _inr(monkeypatch)
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
     pricing = routes.normalise_catalog(_seed())
     upload = routes.upload_limits(None)
     table = routes.plan_table(pricing, upload)
     rows = dict(table["rows"])
-    assert [c["name"] for c in table["cols"]] == ["Free", "Creator", "Pro", "Studio"]
+    slugs = ("free", "creator", "pro", "autopilot", "studio")
+    assert [c["name"] for c in table["cols"]] == ["Free", "Creator", "Pro", "Autopilot", "Studio"]
     feats = {p["slug"]: p["features"] for p in _seed()["plans"]}
-    assert rows["Longest video"] == ["10 min", "2 hours", "3 hours", "4 hours"]
-    assert [feats[s]["max_source_minutes"] for s in ("free", "creator", "pro", "studio")] == [10, 120, 180, 240]
-    assert rows["Jobs at once"] == [str(feats[s]["concurrency"]) for s in ("free", "creator", "pro", "studio")]
-    assert rows["Uploads up to"] == [upload["free"]] + [upload["paid"]] * 3
-    assert rows["API and MCP"] == [False, "Yes", "Yes", "Yes"]
-    assert rows["Priority queue"] == [False, False, False, "Yes"], "the highest priority, Studio's"
-    assert rows["Watermark"] == ["On", False, False, False]
+    assert rows["Longest video"] == ["10 min", "2 hours", "3 hours", "3 hours", "4 hours"]
+    assert [feats[s]["max_source_minutes"] for s in slugs] == [10, 120, 180, 180, 240]
+    assert rows["Jobs at once"] == [str(feats[s]["concurrency"]) for s in slugs]
+    assert rows["Uploads up to"] == [upload["free"]] + [upload["paid"]] * 4
+    assert rows["API and MCP"] == [False, "Yes", "Yes", "Yes", "Yes"]
+    assert rows["Priority queue"] == [False, False, False, False, "Yes"], "the highest priority, Studio's"
+    assert rows["Watermark"] == ["On", False, False, False, False]
+    assert rows["Autopilot"] == [False, False, False, "1 channel, 3 Shorts a day", "3 channels, 3 Shorts a day each"]
     assert rows["Per minute"] == [False] + [p["per_minute"] for p in pricing["plans"]]
     text = _text(_render_pricing(monkeypatch))
-    assert "Uploads up to 500 MB 2 GB 2 GB 2 GB" in text
+    assert "Uploads up to 500 MB 2 GB 2 GB 2 GB 2 GB" in text
+
+
+def test_the_autopilot_plan_is_listed_only_while_on_sale(monkeypatch):
+    """SAAS_AUTOPILOT_ON_SALE (default off, saas/billing/catalog.on_sale): until the owner maps its payment link, /pricing
+    lists every plan but Autopilot; Studio still says it includes Autopilot."""
+    from saas.config import settings
+    from saas.web import routes
+
+    _inr(monkeypatch)
+    assert settings.autopilot_on_sale is False, "off by default"
+    pricing = routes.normalise_catalog(_seed())
+    assert [p["slug"] for p in pricing["plans"]] == ["creator", "pro", "studio"]
+    table = routes.plan_table(pricing, routes.upload_limits(None))
+    assert dict(table["rows"])["Autopilot"] == [False, False, False, "3 channels, 3 Shorts a day each"]
+    assert "₹999" not in _text(_render_pricing(monkeypatch)), "the Autopilot plan's price"
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
+    assert [p["slug"] for p in routes.normalise_catalog(_seed())["plans"]] == ["creator", "pro", "autopilot", "studio"]
+    assert "₹999" in _text(_render_pricing(monkeypatch))
 
 
 def test_the_estimator_is_billings_rule(monkeypatch):

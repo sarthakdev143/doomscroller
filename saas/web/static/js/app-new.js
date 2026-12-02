@@ -5,6 +5,8 @@
 // How many Shorts has no cap: a number, or "As many as possible" (clips: "auto"). The cost is a range: a job starts at
 // what one Short needs (the video's length, for one of three minutes or more) and sets each further Short's cost aside
 // as it is made, so the page shows from-to and how many Shorts the balance pays for.
+// Or "Long highlights": one 16:9 video with chapters from the link, the file or the several links together, at one
+// exact price (the minutes of video sent).
 import { ApiError, api, busy, clock, el, messageFor, minutes, plural } from "./api.js";
 import { balanceParts, me } from "./app-shell.js";
 import { createUpload, formatBytes, formatEta, formatRate } from "./chunked-upload.js";
@@ -32,7 +34,8 @@ const state = {
 
 /* ---- the preview --------------------------------------------------------------------------------- */
 
-const look = preview(document.querySelector("[data-preview]"));
+// div: the language options carry data-preview too, and now come first in the page
+const look = preview(document.querySelector("div[data-preview]"));
 let ownPicture = false;
 sampleShorts().then((items) => {
   const pick = items[2] || items[0];
@@ -108,10 +111,80 @@ form.querySelectorAll('input[name="clips_mode"]').forEach((radio) => radio.addEv
   optionsChanged();
 }));
 
+/* ---- Shorts or long highlights (docs/saas/highlights.md) ---------------------------------------- */
+
+function isHighlights() {
+  return form.elements.output.value === "highlights";
+}
+
+/** The page says what it makes: the options shown, the hints, and what several links do. */
+function syncOutput() {
+  const mode = isHighlights() ? "highlights" : "shorts";
+  form.querySelectorAll("[data-for-output]").forEach((box) => {
+    box.hidden = box.dataset.forOutput !== mode;
+  });
+  form.querySelectorAll("[data-output-hint], [data-batch-hint]").forEach((hint) => {
+    hint.textContent = hint.dataset[mode];
+  });
+  $("[data-options-title]").textContent = mode === "highlights" ? "The highlights" : "The Shorts";
+  $("[data-sum-clips-label]").textContent = mode === "highlights" ? "Highlights" : "Shorts";
+  $("[data-sum-formats-row]").hidden = mode === "highlights";
+  syncCaptionLanguages(); // the chips sit with the Shorts options; their summary line follows them
+  optionsChanged();
+}
+
+form.querySelectorAll('input[name="output"], input[name="minutes"]').forEach((radio) => {
+  radio.addEventListener("change", syncOutput);
+});
+
+/** One highlights video from the checked links (or the one link or file): its exact price, as service.highlights_quote
+ *  works it (the minutes of video sent, rounded up), and the least video the chosen length needs. */
+function highlightsPrice(items) {
+  const ready = items.filter((b) => b && !b.error && !b.sent && b.duration_s);
+  const total = ready.reduce((n, b) => n + Number(b.duration_s || 0), 0);
+  const ratio = Math.max(1, Number(ready[0]?.quote?.multiplier || 0));
+  const wanted = Number(form.elements.minutes.value);
+  return { ready, total, credits: Math.max(1, Math.ceil(total / 60)), wanted, need: ratio * wanted * 60 };
+}
+
+/** The summary for a highlights job: one exact price, who pays it, and whether the videos are long enough. */
+function summariseHighlights(items, shortBox, note, submit) {
+  const account = state.account;
+  const price = highlightsPrice(items);
+  $("[data-sum-clips]").textContent = `One video, up to ${price.wanted} min`;
+  $("[data-submit-label]").textContent = "Make the highlights";
+  $("[data-sum-length]").textContent = price.ready.length ? clock(price.total) : "–";
+  if (!price.ready.length) {
+    setCost("–");
+    note.textContent = state.mode === "upload" ? "Upload a file to see the cost." : "Check the links to see the cost.";
+    submit.disabled = true;
+    return;
+  }
+  const free = account?.free || { minutes: 0, shorts: 0 };
+  const balance = Number(account?.balance || 0);
+  const funding = free.minutes >= price.credits && free.shorts >= 1 ? "free" : balance >= price.credits ? "credits" : null;
+  setCost(funding === "free" ? "Free" : minutes(price.credits));
+  note.textContent = funding === "free"
+    ? `Uses ${plural(price.credits, "free minute", "free minutes")} and one free Short. It carries a small watermark until you buy minutes or a plan.`
+    : "Exactly this: a highlights video costs the minutes of video you send. A job that fails costs nothing.";
+  const blocked = blockedReason(account);
+  if (blocked) {
+    shortBox.textContent = blocked;
+  } else if (price.total < price.need) {
+    shortBox.textContent = `Highlights of ${price.wanted} minutes need at least ${Math.round(price.need / 60)} minutes of video. Pick a shorter cut or add links.`;
+  } else if (account && !funding) {
+    shortBox.append(`You need ${minutes(price.credits - balance)} more. `,
+      el("a", { href: "/app/billing", "data-track": "new-highlights-buy-minutes", text: "Buy minutes" }));
+  }
+  shortBox.hidden = !shortBox.textContent;
+  submit.disabled = !shortBox.hidden;
+}
+
 /* ---- options ---------------------------------------------------------------------------------- */
 
 function options() {
   const f = form.elements;
+  if (isHighlights()) return { output: "highlights", minutes: Number(f.minutes.value) };
   const out = {
     clips: clipsValue(),
     max_clip_seconds: Number(f.max_clip_seconds.value),
@@ -129,8 +202,35 @@ function options() {
   const prompt = f.prompt.value.replace(/\s+/g, " ").trim();
   if (prompt) out.prompt = prompt;
   out.aspect = chosenFormats();
+  const langs = chosenCaptionLanguages();
+  if (langs.length) out.caption_languages = langs;
   return out;
 }
+
+/* ---- caption languages ------------------------------------------------------------------------- */
+
+const langBox = form.querySelector("[data-caption-langs]");
+
+/** The extra caption languages ticked (never the language picked for the speech: that is the Short itself). */
+function chosenCaptionLanguages() {
+  return [...langBox.querySelectorAll("input:checked:not(:disabled)")].map((input) => input.value);
+}
+
+/** At most data-max ticked; the speech's own language is not offered. */
+function syncCaptionLanguages() {
+  const spoken = form.elements.language.value;
+  const full = chosenCaptionLanguages().length >= Number(langBox.dataset.max);
+  langBox.querySelectorAll("input").forEach((input) => {
+    if (input.value === spoken) input.checked = false;
+    input.disabled = input.value === spoken || (full && !input.checked);
+  });
+  const names = [...langBox.querySelectorAll("input:checked")].map((input) => input.nextElementSibling.textContent);
+  const row = form.querySelector("[data-sum-langs-row]");
+  row.hidden = !names.length || isHighlights(); // a highlights video has no captions to translate
+  row.querySelector("[data-sum-langs]").textContent = names.join(" · ");
+}
+langBox.addEventListener("change", syncCaptionLanguages);
+form.elements.language.addEventListener("change", syncCaptionLanguages);
 
 /* ---- prompt and formats ------------------------------------------------------------------------ */
 
@@ -588,6 +688,7 @@ function drawBatch() {
     let cost = "…";
     if (item.sent) cost = "Sent";
     else if (item.error) cost = "Can’t use";
+    else if (item.credits !== undefined && isHighlights()) cost = clock(item.duration_s); // one price for them all
     else if (item.credits !== undefined) cost = item.funding === "free" ? "Free" : `from ${minutes(item.price?.low ?? item.credits)}`;
     const li = el("li", { "data-state": item.sent ? "sent" : item.error ? "error" : "ok" },
       el("span", { class: "batch__n", text: String(i + 1) }),
@@ -690,6 +791,14 @@ function summarise() {
   shortBox.textContent = "";
   // One balance statement everywhere (app-shell.js balanceParts): a free account reads "10 free Shorts", not "0 min".
   if (account) $("[data-sum-balance]").textContent = balanceParts(account).short;
+
+  if (isHighlights()) {
+    const wanted = state.mode === "upload" ? "upload" : "url";
+    const items = state.mode === "batch" ? state.batch
+      : [state.source && state.source.kind === wanted ? state.source : null];
+    summariseHighlights(items, shortBox, note, submit);
+    return;
+  }
 
   if (state.mode === "batch") {
     const ready = state.batch.filter((b) => !b.error && !b.sent && b.credits !== undefined);
@@ -814,15 +923,17 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const out = $("[data-submit-error]");
   out.textContent = "";
-  if (state.mode === "batch") {
+  const body = { options: options() };
+  if (state.mode === "batch" && isHighlights()) {
+    body.source_urls = highlightsPrice(state.batch).ready.map((b) => b.url); // several links, one video
+  } else if (state.mode === "batch") {
     await sendBatch($("[data-submit]"));
     return;
   }
-  const source = state.source;
+  const source = body.source_urls ? { kind: "links" } : state.source;
   if (!source) return;
-  const body = { options: options() };
   if (source.kind === "url") body.source_url = source.url;
-  else body.upload_id = source.upload_id;
+  else if (source.kind === "upload") body.upload_id = source.upload_id;
   await busy($("[data-submit]"), async () => {
     try {
       const job = await api("/api/jobs", { method: "POST", body });
@@ -852,4 +963,5 @@ if (location.hash === "#upload") {
 
 syncCount();
 syncPreview();
+syncOutput(); // a reload may bring back "Long highlights" ticked
 summarise();

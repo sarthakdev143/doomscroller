@@ -12,13 +12,13 @@ URL: https://doomscroller-studio.pages.dev/
 
 For podcasts, streams, interviews and lectures
 
-## Turn long videos into Shorts that are ready to post.
+## The last clipping tool you’ll need.
 
-doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English and Hindi, ₹0.30 a minute of video.
+doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English, Hindi and 37 more languages, ₹0.30 a minute of video.
 
 Continue with Google or join with email
 
-Your first 10 Shorts are free.
+Your first 10 Shorts are free. Every claim below comes with its proof.
 
 Eating 10,000 Calories for a $10,000 Reward 36 s · 9:16 · #challenge #food #cashprize #lamborghini #shorts
 
@@ -28,7 +28,7 @@ Eating 10,000 Calories for a $10,000 Reward 36 s · 9:16 · #challenge #food #ca
 
 - 4 formats 9:16, 1:1, 4:5, 16:9
 
-- 2 languages English and Hindi
+- 39 languages word-by-word in English
 
 - No cap on Shorts per video
 
@@ -50,13 +50,59 @@ doomscroller reads the transcript, picks the moments worth posting and cuts each
 
 Each Short comes with a score, a title, a description, hashtags and suggested times. Edit it in the browser if you like, then download it and post.
 
-Features
+Everything it does
+
+### Not another clipper. The whole job, in 8 chapters.
+
+Each chapter shows what it does and its proof: a real output, a number from the product, or a source you can check.
+
+- 01Finds the moments
+
+- 02Finishes every Short
+
+- 0339 languages
+
+- 04Long highlights
+
+- 05The editor
+
+- 06AutopilotComing
+
+- 07API and MCP
+
+- 08The price
+
+Chapter 01 · Finds the moments
+
+### It finds the minutes worth posting.
+
+The problem A long video hides the few minutes people would share, and finding them by hand takes longer than watching it.
+
+It reads the speech, scores each moment on its hook, pacing, ending and story, and cuts the best on whole sentences, framed on whoever is talking. When a video has little speech, it cuts on motion, sound and scene changes instead. Tell it what to look for, such as “the part about pricing”, and it cuts only what matches.
+
+The proof: 3 Shorts it cut from long videos
+
+Eating 10,000 Calories for a $10,000 Reward
+
+36 s, opening on “Can you eat 10,000 calories?”
+
+Shipping the Lamborghini to China
+
+25 s, opening on “Lamborghini heads to Asia”
+
+Getting Pulled Over in a Lamborghini
+
+24 s, opening on “Officer spots our supercar”
+
+Chapter 02 · Finishes every Short
 
 ### Every Short comes out finished.
 
+The problem A raw cut still needs captions, sound, the right frame and a title before it can go out.
+
 #### Six caption styles
 
-English is captioned word by word, burned into the video. Pick the look per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone.
+Captions burned into the video, word by word where the timing is measured. Pick the look per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone.
 
 - Bold
 
@@ -70,23 +116,33 @@ English is captioned word by word, burned into the video. Pick the look per job:
 
 - Two-tone
 
-#### Edit by transcript
+#### Sound, pictures and your brand
 
-Strike a word or a sentence from the transcript and the Short is cut without it. Change the captions, hook, logo, memes and sound in the same editor.
+Each one on or off per job.
 
-#### B-roll where it fits
+**B-roll**
 
-Stock footage cuts in only where the speaker names something it can show, so many Shorts have none.
+Stock footage, only where the speaker names something it can show
 
-#### Reaction memes
+**Reaction memes**
 
-A reaction lands on the moments that land: from the library, from memes you upload, or none at all.
+On the moments that land, from the library
 
-#### API and MCP
+**Sound effects**
 
-Start jobs and fetch Shorts over a REST API, or from Claude, Cursor and other assistants over MCP. On every paid plan.
+On the emphasis
 
-API docs MCP setup
+**Music**
+
+A bed under the voice, kept low
+
+**Your logo**
+
+From your brand kit
+
+**Your memes**
+
+From your brand kit, before the library's
 
 #### 4 formats from one cut
 
@@ -116,17 +172,129 @@ The team tries to eat 10,000 calories at a grocery store for a cash prize and ce
 
 #challenge #food #cashprize #lamborghini #shorts
 
-#### English and Hindi
+Chapter 03 · 39 languages
 
-For Hindi videos, doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+### 39 languages, and captions in 3 more at no extra cost.
+
+The problem Your viewers don’t all speak the language you recorded in.
+
+It clips the speech in each of them. Word-by-word captions in English, where each word’s timing is measured; the others get their hook and summary lines on screen, with titles and hashtags in the video’s own language. For Hindi videos, doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
+
+Each Short can also come captioned in up to 3 more of them: the captions translated line by line and shown while the speech they carry plays, with the hook, title and hashtags translated too. Translated versions are not billed or counted as Shorts.
+
+The proof: every language it clips, from the codeword by word
+
+- English, word by word
+
+- Hindi
+
+- Bengali
+
+- Tamil
+
+- Telugu
+
+- Marathi
+
+- Gujarati
+
+- Kannada
+
+- Malayalam
+
+- Punjabi
+
+- Odia
+
+- Assamese
+
+- Nepali
+
+- Spanish
+
+- Portuguese
+
+- French
+
+- German
+
+- Italian
+
+- Dutch
+
+- Indonesian
+
+- Turkish
+
+- Polish
+
+- Russian
+
+- Ukrainian
+
+- Vietnamese
+
+- Catalan
+
+- Malay
+
+- Swedish
+
+- Finnish
+
+- Norwegian
+
+- Romanian
+
+- Slovak
+
+- Czech
+
+- Croatian
+
+- Greek
+
+- Danish
+
+- Bulgarian
+
+- Hungarian
+
+- Galician
 
 हिंदी में पढ़ें
 
-The app
+Chapter 04 · Long highlights
+
+### One long video, or 10, into one highlights video.
+
+The problem Some stories don’t fit in a minute: a match, a podcast, a week of streams.
+
+Send one long video or up to 10 links. It keeps the strongest moments in order and joins them into one 16:9 video of at most 3, 5 or 10 minutes, with chapters you can keep or drop.
+
+The proof: the terms the app holds every highlights job to
+
+- 3 minfrom 9+ min of video
+
+- 5 minfrom 15+ min of video
+
+- 10 minfrom 30+ min of video
+
+**Links**
+
+One, or up to 10, each chapter credited to its video
+
+**Price**
+
+A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them.
+
+Chapter 05 · The editor
 
 ### See every Short before you post it.
 
-Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, then render it again.
+The problem An AI’s cut is never exactly the one you would make.
+
+Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, hook, logo, memes or sound, then render it again.
 
 #### Scored
 
@@ -140,43 +308,119 @@ Suggested times to post, in your own time zone, for each platform.
 
 The first 5 re-renders of each clip are free, in every format you made.
 
-Compare
+Chapter 06 · Autopilot Coming
 
-### doomscroller beside Opus Clip.
+### Autopilot: your new uploads become Shorts.
 
-Opus Clip’s side as of 30 November 2026, from its own pages.
+The problem Posting every day is a second job.
+
+Turn it on for your own YouTube channel. It looks for new uploads every 15 minutes and makes Shorts from each with your saved settings and brand kit, queued at your posting times. A channel brain judges each Short 48 hours after it posts and sets the pace; when views flatline it pauses until you resume.
+
+Coming as each platform approves us: it runs only on a YouTube channel you connect, so we know it’s yours.
+
+The proof: the rules it runs on
+
+**New uploads**
+
+Checked every 15 minutes; only uploads made after you turn it on
+
+**Each Short**
+
+Judged on its views 48 hours after it posts
+
+**Flat views**
+
+Pauses, and says why
+
+**Studio**
+
+3 channels, up to 3 Shorts a day each, ₹2,499 a month
+
+Chapter 07 · API and MCP
+
+### Run it from your code, or from your AI assistant.
+
+The problem Your own tools should be able to make Shorts too.
+
+A REST API to start jobs and fetch Shorts, and an MCP server so Claude, Cursor and other assistants can do the same. Both come with every paid plan: Creator, Pro and Studio.
+
+The proof: its 14 MCP tools
+
+- get_balance
+
+- estimate_video
+
+- create_clips
+
+- estimate_highlights
+
+- create_highlights
+
+- get_job
+
+- list_jobs
+
+- list_clips
+
+- get_clip_links
+
+- get_publish_package
+
+- cancel_job
+
+- get_autopilot
+
+- set_autopilot
+
+- list_autopilot_queue
+
+API docs MCP setup
+
+Chapter 08 · The price
+
+### ₹0.30 a minute of video, the lowest of the tools here.
+
+The problem Clipping tools price in credits, clips and plans that are hard to set side by side.
+
+So here they are side by side, per minute of video. Opus Clip’s side as of 2 December 2026, from its own pages; every figure of theirs links to its source.
 
 What | doomscroller | Opus Clip
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.097 to $0.100 (₹8.96 to ₹9.27) OP1 OP2
+Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.048 to $0.100 (₹4.48 to ₹9.27) OP1 OP2
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked OP1
 
-Hindi videos | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word | Not supported OP9
+Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported OP9
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 25+ languages, many in beta OP4
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 25+ languages, many in beta OP4
 
 Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Straight to YouTube, TikTok and Instagram; nine platforms and a scheduler on Pro OP1
 
-API and MCP | Both, on every paid plan | API on Pro (beta) and Business; MCP on Pro OP1 OP3
+API and MCP | Both, on every paid plan | Limited API access on Pro, the full API on Business, and an MCP server OP1
 
-Refunds | A failed or cancelled job puts its credits back by itself | Credits back when a job fails or runs over 90 minutes; no refund window OP5 OP8
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Credits back when a job fails or runs over 90 minutes; on Pro, a project's credits back within 14 days if no clip was downloaded OP5 OP20
 
 #### What a minute of video costs
 
 - doomscroller, 5,000-minute pack ₹0.30
 
-- 2short.ai Premium ₹1.54
+- Ssemble Business, yearly ₹0.74 SS1
 
-- Klap Pro+, yearly ₹2.34
+- WayinVideo Pro, yearly ₹0.89 WV1
 
-- Submagic Pro, yearly ₹3.70
+- 2short.ai Premium ₹1.54 TS1
 
-- Quso Growth ₹7.57
+- Reap Creator, yearly ₹1.54 RP1
 
-- Opus Clip Pro ₹8.96
+- Klap Pro+, yearly ₹2.34 KL1
 
-Each tool on the cheapest plan its comparison page shows, used in full, as of 30 November 2026. doomscroller’s monthly plans go lower than the pack shown. The full comparison, with sources
+- Submagic Pro, yearly ₹3.70 SM1
+
+- Quso Growth, yearly ₹3.78 QU1
+
+- Opus Clip Pro, yearly ₹4.48 OP1
+
+Each tool at its lowest price for a minute of video on its own pricing page, yearly billing included, with the plan used in full, as of 2 December 2026; dollars at $1 = ₹92.67. doomscroller’s monthly plans go as low as ₹0.25. The full comparison, with sources
 
 Pricing
 
@@ -214,6 +458,10 @@ API and MCP included. Unused minutes carry over a month.
 
 - Studio₹2,49910,000 min
 
+Autopilot on Studio: every new upload on your own YouTube channel becomes Shorts, paced by the channel brain. Coming as each platform approves us.
+
+A failed or cancelled job uses no credits. Purchases are final and never refunded. Prices exclude GST.
+
 Every price, and what your video would cost
 
 FAQ
@@ -238,7 +486,7 @@ About 20 to 30 minutes for a typical video and three Shorts, longer if others ar
 
 **Which languages are captioned?**
 
-English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Videos in other languages are clipped without word captions.
+39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short. Line captions are the hook and summary lines on screen, in the video’s own language; a video in any other language is clipped without captions.
 
 **Can I edit a Short before posting?**
 
@@ -246,11 +494,15 @@ Yes. Open it in the editor to cut words from its transcript, change its captions
 
 **What if a job fails?**
 
-You pay nothing for it: minutes are set aside while a job runs and taken only when it finishes. A job you cancel costs nothing either.
+A failed or cancelled job uses no credits. Its minutes are set aside while it runs and taken only if it makes Shorts.
 
 **Can my AI tools use it?**
 
 Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan.
+
+**What does it do with my Google account?**
+
+It keeps your email address to hold your place, and once you have an account your name and Google account ID, to sign you in.
 
 ### Your first 10 Shorts are free.
 
@@ -286,6 +538,8 @@ About 30 s each, up to 40 from this video
 
 Your first 10 Shorts or 10 minutes of video are free.
 
+Prices exclude GST.
+
 ### Buy minutes when you need them.
 
 They never expire.
@@ -314,6 +568,8 @@ Jobs at once | 1 | 1 | 2 | 4
 
 API and MCP | No | Yes | Yes | Yes
 
+Autopilot | No | No | No | 3 channels, 3 Shorts a day each
+
 Priority queue | No | No | No | Yes
 
 Watermark | On | No | No | No
@@ -332,7 +588,7 @@ As many Shorts as you want, up to what the video holds. When together they run l
 
 03
 
-Failed jobs are free. Minutes are set aside while a job runs and taken only when it finishes: a job that fails, or that you cancel, costs nothing.
+A failed or cancelled job uses no credits. Minutes are set aside while a job runs and taken only if it makes Shorts. Purchases are final and never refunded.
 
 04
 
@@ -341,6 +597,10 @@ Free once. Your first 10 Shorts or 10 minutes of video, whichever comes first, o
 05
 
 Kept 30 days. Download the Shorts you want to keep.
+
+06
+
+Long highlights, exactly as quoted. One 16:9 video with chapters, 3, 5 or 10 minutes long, from one video or up to 10 links. A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them.
 
 Rounded up
 
@@ -356,7 +616,9 @@ A lecture | 1:58:00 | 118
 
 - Cuts on the sentence, never mid-sentence
 
-- Word-by-word captions in English; a hook and summary lines on Hindi clips
+- Word-by-word captions in English; the hook and summary lines in the other 38 languages
+
+- Captions translated into up to 3 more languages, free
 
 - Framing that stays on whoever is speaking
 
@@ -392,7 +654,7 @@ URL: https://doomscroller-studio.pages.dev/privacy/
 
 What we collect, why, who processes it, how long we keep it, and your rights.
 
-Last updated: 1 December 2026 · Effective: 1 December 2026
+Last updated: 2 December 2026 · Effective: 2 December 2026
 
 **On this page**
 
@@ -416,29 +678,35 @@ We don’t sell your data or use it for ads.
 
 We use it to run doomscroller for you, to keep it fair and safe, and to keep the records the law asks for. Joining the waitlist or signing up is your consent to this; analytics wait for their own yes.
 
+### Posting to your accounts
+
+Only if you connect YouTube, Instagram or TikTok in Settings. We then keep the access that platform gives us (encrypted), your account’s ID, name and picture, and the posts you send from doomscroller: when, where, and the link once it’s live. We use them only to post the clips you choose, to the account you choose, when you choose, and to show you which account that is. We don’t read your other videos, messages, comments or stats, and none of it is used for ads or to train AI.
+
+doomscroller uses YouTube API Services to post to YouTube, so the YouTube Terms of Service and the Google Privacy Policy apply too. doomscroller’s use and transfer of information received from Google APIs follows the Google API Services User Data Policy, including its Limited Use requirements.
+
+To delete what we hold about an account, press Disconnect next to it in Settings: we withdraw our access where the platform lets us, cancel what was waiting to go out, and straight away delete its access, its name and picture and the links to what you posted there, keeping only a one-way hash of its ID. You can also remove our access from the platform’s side: in Google’s security settings, in Instagram under Settings, then Apps and websites, or in TikTok under Settings, then Security, then Manage app permissions. We delete what we hold as soon as the platform tells us, and we check every connected account at least once a week: one we can no longer reach is deleted within a month. Deleting your doomscroller account deletes all of it too.
+
 ### Who helps us run doomscroller
 
-Who | For | What they get
+Service | What it gets
 
-Cloudflare | Hosting, bot checks | IP address, browser signals, waitlist entries
+Hosting and security | IP address, browser signals, waitlist entries
 
-Google | Sign-in; Analytics after you accept | Sign-in details; usage events
+Sign-in | Sign-in details
 
-Microsoft Clarity | Heatmaps after you accept | Page recordings with form fields hidden
+Payments | What you enter at checkout
 
-Buy Me a Coffee | Payments | What you enter at checkout
+Speech-to-text and AI services | Your video’s audio, transcript and a few still frames
 
-Deepgram, Sarvam AI, Groq | Speech to text, choosing moments, writing titles | Your video’s audio, transcript and a few still frames
+Stock footage and media libraries | Search words only, never your video
 
-Google Gemini | Choosing moments, writing titles | Your video’s transcript and a few still frames, only when Groq’s models are at their limits or unavailable
+Email delivery | Your email address, and the invite link when we send one
 
-GitHub | Rendering clips, when a job runs on GitHub Actions | Your video, logos and memes, only while the job renders
+Analytics, only with your consent | Usage events, and page recordings with form fields hidden
 
-Pexels, Pixabay, Giphy | Stock footage and GIFs | Search words only, never your video
+Code hosting and rendering | Your video, logos and memes, only while the job renders
 
-Proton Mail | Our mailbox | Your email address when we write to you
-
-Brevo | Sending invite emails and account notices | Your email address (and the invite link)
+The platforms you connect, only if you post from here | The clip, its title, caption and settings
 
 Some of them are outside India, mostly in the US, so your data may be processed there.
 
@@ -447,6 +715,8 @@ Some of them are outside India, mostly in the US, so your data may be processed 
 - Waitlist entries: until you get your invite, or you ask us to remove them.
 
 - Clips and uploads: 30 days after they’re made.
+
+- Connected accounts: until you disconnect them or delete your account, then deleted straight away (see Posting to your accounts).
 
 - Your account: while it’s open. Deleting it removes your details, uploads and clips right away. We keep payment records as tax law requires, and a one-way hash of your email so the free tier stays one per person.
 
@@ -478,7 +748,7 @@ URL: https://doomscroller-studio.pages.dev/terms/
 
 The agreement between you and us when you use the service.
 
-Last updated: 1 December 2026 · Effective: 1 December 2026
+Last updated: 2 December 2026 · Effective: 2 December 2026
 
 **On this page**
 
@@ -486,7 +756,7 @@ These terms are between you and Sarthak Parulekar, who runs doomscroller from In
 
 Your account. One account per person. You need to be old enough to sign a contract where you live. Keep your API keys to yourself. While we’re on a waitlist, joining is by invite.
 
-Your videos. Only send videos you own or have the rights to edit and publish. Your videos and the clips made from them stay yours; we only use them to make your clips. You publish each clip yourself, under the rules of the platform you post to.
+Your videos. Only send videos you own or have the rights to edit and publish. Your videos and the clips made from them stay yours; we only use them to make your clips. Whether you download a clip or post it from here, it goes out under your name and the rules of the platform you post to.
 
 To make your clips, you let us store, copy, edit and process your videos, and send them to the services listed in our privacy policy, only to run doomscroller for you. That permission ends when the files are deleted.
 
@@ -494,13 +764,15 @@ Extras in your clips. Clips can include stock footage, sound effects and GIFs fr
 
 Fair use. Don’t use doomscroller for illegal content, content that sexualises minors, harassment or impersonation; to get around a platform’s copyright rules; to claim the free tier more than once; or to attack, overload or copy the service.
 
-Credits and payment. Each job shows its cost before it starts, and the price you pay is the one at checkout. Credits for a failed or cancelled job come back automatically. Monthly plans renew until you cancel. Payments go through Buy Me a Coffee.
+Credits and payment. Each job shows its cost before it starts, and the price you pay is the one at checkout. A failed or cancelled job uses no credits. Purchases are final and never refunded. See the refund policy. Monthly plans renew until you cancel. Payments go through Buy Me a Coffee.
 
-Prices include any taxes we have to charge. A new price applies only to what you buy after the change; on a monthly plan, we’ll email you at least a month before you renew at the new price.
+Prices don’t include GST or other taxes, which are added where they apply. A new price applies only to what you buy after the change; on a monthly plan, we’ll email you at least a month before you renew at the new price.
 
 Free tier. Your first 10 Shorts or 10 minutes of video are free, whichever comes first, once per person.
 
 AI picks. Moments, titles, descriptions, hashtags and posting times are chosen by software, including AI. Give each clip a look before you post it; what you publish is up to you.
+
+Posting for you. If you connect YouTube, Instagram or TikTok, doomscroller posts the clips you pick, to the account you pick, when you say, and nothing else. By posting to YouTube from doomscroller, you agree to be bound by the YouTube Terms of Service. Posts to Instagram and TikTok follow their own terms. You can disconnect an account any time in Settings.
 
 API and MCP. They follow these terms and your key’s rate limits. If we change an endpoint, we’ll give reasonable notice.
 
@@ -558,29 +830,27 @@ URL: https://doomscroller-studio.pages.dev/refunds/
 
 When payments can be refunded, and how.
 
-Last updated: 1 December 2026 · Effective: 1 December 2026
+Last updated: 2 December 2026 · Effective: 2 December 2026
 
 **On this page**
 
-Failed jobs cost nothing. If a job fails, or you cancel it before it finishes, its credits go straight back to your balance. You don’t have to ask.
+Purchases are final and never refunded. That holds for every reason: unused credits, a failed job, an account you delete, one we ban or close, or if we shut doomscroller down. Credits you buy stay until you use them: packs never expire, and on a monthly plan unused credits roll over up to your plan’s limit.
+
+A failed or cancelled job uses no credits. A job sets its credits aside when it starts and takes them only if it makes Shorts. If it fails, or you cancel it before it finishes, they all go back to your balance by themselves.
 
 A clip came out wrong? If a finished clip isn’t usable (say the captions drift from the voice), email us the job ID and we’ll take a look. When it’s on our side, we put the credits back.
 
-Purchases are final. Credit packs never expire, so we don’t refund unused credits. On a monthly plan, unused credits roll over up to your plan’s limit.
-
-The same goes when an account closes, whether you delete it, we ban it, or we shut doomscroller down: its unused credits go with it, with no refund (see closing an account).
-
-Billing mistakes are always fixed. Charged twice, or the wrong amount? Email us and we refund the difference in full.
+Billing mistakes are corrected. Charged twice, or the wrong amount? Email us and we’ll put it right.
 
 Monthly plans can be cancelled any time. You keep the month you paid for, and you won’t be charged again.
 
 If a payment is reversed through your bank, the credits it bought come off your balance.
 
-How to reach us: email doomscroller.ops@proton.me from your account’s address, with the payment reference from your billing page. Refunds go back to the way you paid.
+How to reach us: email doomscroller.ops@proton.me from your account’s address, with the payment reference from your billing page.
 
 This doesn’t affect any rights the law gives you where you live.
 
-Not happy with how we handled a refund? Write to our Grievance Officer. If we still can’t sort it out, you can call the National Consumer Helpline on 1915 or go to a consumer commission.
+Not happy with how we handled a payment? Write to our Grievance Officer. If we still can’t sort it out, you can call the National Consumer Helpline on 1915 or go to a consumer commission.
 
 ---
 
@@ -594,7 +864,7 @@ URL: https://doomscroller-studio.pages.dev/cookies/
 
 Every cookie and similar technology we use, and how to change your choice.
 
-Last updated: 1 December 2026 · Effective: 1 December 2026
+Last updated: 2 December 2026 · Effective: 2 December 2026
 
 We use a few small stores in your browser. Analytics cookies are only set after you press Accept.
 
@@ -605,6 +875,8 @@ sid | doomscroller | Keeps you signed in | 30 days
 csrf | doomscroller | Protects your forms | 1 year
 
 g_state | doomscroller | Finishes signing you in with Google | 10 minutes
+
+pub_state | doomscroller | Ties a platform’s reply to the browser that started connecting an account | 10 minutes
 
 ds_consent | doomscroller | Remembers your analytics choice | Until you clear it
 
@@ -636,7 +908,7 @@ Compare
 
 ## An Opus Clip alternative at ₹0.30 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts the way Opus Clip does, for ₹0.30 a minute of video against $0.100 a minute (about ₹9.27) on Opus Clip's Starter plan. It also clips Hindi videos, which Opus Clip does not support, and a job that fails costs nothing. Opus Clip is ahead on posting straight to platforms and on caption languages.
+doomscroller turns a long video into captioned vertical Shorts the way Opus Clip does, for ₹0.30 a minute of video against $0.048 a minute (about ₹4.48) on Opus Clip's lowest, Pro billed yearly. It also clips Hindi videos, which Opus Clip does not support. Opus Clip is ahead on posting straight to platforms, caption languages, a free allowance every month, and refunds.
 
 Join the waitlist See the table
 
@@ -646,29 +918,29 @@ Side by side
 
 What | doomscroller | Opus Clip | Source
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.097 to $0.100 (₹8.96 to ₹9.27) | OP1 OP2
+Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.048 to $0.100 (₹4.48 to ₹9.27) | OP1 OP2
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked | OP1
 
-Hindi videos | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word | Not supported | OP9
+Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported | OP9
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 25+ languages, many in beta | OP4
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 25+ languages, many in beta | OP4
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Caption templates | OP1
 
-B-roll | Stock footage, only where the speaker names something it can show | AI B-roll: 3+3 a month on Starter, unlimited on Pro | OP1
+B-roll | Stock footage, only where the speaker names something it can show | AI B-roll | OP1
 
 Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Straight to YouTube, TikTok and Instagram; nine platforms and a scheduler on Pro | OP1
 
 Biggest upload | 500 MB free, 2 GB on paid plans | 10 GB; 30 GB on Pro | OP1
 
-API and MCP | Both, on every paid plan | API on Pro (beta) and Business; MCP on Pro | OP1 OP3
+API and MCP | Both, on every paid plan | Limited API access on Pro, the full API on Business, and an MCP server | OP1
 
-Refunds | A failed or cancelled job puts its credits back by itself | Credits back when a job fails or runs over 90 minutes; no refund window | OP5 OP8
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Credits back when a job fails or runs over 90 minutes; on Pro, a project's credits back within 14 days if no clip was downloaded | OP5 OP20
 
 Billed in | Rupees | US dollars | OP1
 
-Their side as of 30 November 2026, from the sources listed below.
+Their side as of 2 December 2026, from the sources listed below.
 
 Price per minute
 
@@ -681,6 +953,8 @@ Each price is the plan's cost divided by the minutes of video it includes, used 
 - Opus Clip Starter ₹9.27
 
 - Opus Clip Pro ₹8.96
+
+- Opus Clip Pro, yearly ₹4.48
 
 Rupees for a minute of video, with each plan used in full.
 
@@ -701,6 +975,8 @@ doomscroller Studio | ₹2,499 a month | 10,000 minutes | ₹0.25 | Pricing
 Opus Clip Starter | $15 a month | 150 minutes | ₹9.27 | $0.100 | OP1 OP2
 
 Opus Clip Pro | $29 a month | 300 minutes | ₹8.96 | $0.097 | OP1 OP2
+
+Opus Clip Pro, billed yearly | $14.50 a month ($174 a year) | 3,600 minutes a year | ₹4.48 | $0.048 | OP1 OP2
 
 Output
 
@@ -732,6 +1008,8 @@ Which one
 
 - want a whole batch back in minutes rather than half an hour
 
+- want a free allowance every month, or the option of a refund on Pro
+
 #### Choose doomscroller if you
 
 - make videos in Hindi, or want to pay in rupees
@@ -740,7 +1018,7 @@ Which one
 
 - want every Short to start and end on a whole sentence, with the filler taken out
 
-- want an API and an MCP server on the cheapest paid plan
+- want the full API and an MCP server on the cheapest paid plan
 
 Switching
 
@@ -764,15 +1042,15 @@ Questions
 
 **Is there a cheaper alternative to Opus Clip?**
 
-Yes. doomscroller costs ₹0.30 a minute of video on its 5,000-minute pack and ₹0.25 on the Studio plan. Opus Clip's monthly plans work out at $0.097 to $0.100 a minute, about ₹8.96 to ₹9.27.
+Yes. doomscroller costs ₹0.30 a minute of video on its 5,000-minute pack and ₹0.25 on the Studio plan. Opus Clip's plans work out at $0.048 to $0.100 a minute, about ₹4.48 to ₹9.27, the lowest on Pro billed yearly.
 
 **Does Opus Clip support Hindi?**
 
-No. Its help centre says OpusClip does not support Hindi at this time. doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+No. Its help centre says OpusClip does not support Hindi at this time. doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **What happens to my credits if a job fails?**
 
-On doomscroller they go back to your balance by themselves, and a job you cancel costs nothing. Opus Clip gives credits back for jobs that fail or run over 90 minutes, with no refund window.
+On doomscroller they go back to your balance by themselves, and a job you cancel costs nothing; past that, doomscroller's purchases are final. Opus Clip gives credits back for jobs that fail or run over 90 minutes, and on Pro you can refund a project's credits within 14 days if you haven't downloaded a clip.
 
 **Can I post to YouTube from doomscroller?**
 
@@ -780,7 +1058,7 @@ You post each Short yourself, with everything ready: a title, description and ha
 
 **Do both have an API and an MCP server?**
 
-Yes. doomscroller includes both on every paid plan. Opus Clip has an API on Pro (beta) and Business, and MCP on Pro.
+Yes. doomscroller includes both on every paid plan. Opus Clip has limited API access on Pro, the full API on Business, and an MCP server.
 
 **Is there a free plan?**
 
@@ -790,19 +1068,17 @@ Sources
 
 ### Where their figures come from.
 
-- OP1 Opus Clip pricing their own page, checked 30 November 2026
+- OP1 Opus Clip pricing their own page, checked 2 December 2026
 
-- OP9 Opus Clip help: Hindi their own page, checked 30 November 2026
+- OP9 Opus Clip help: Hindi their own page, checked 2 December 2026
 
-- OP5 Opus Clip help: failed tasks their own page, checked 30 November 2026
+- OP5 Opus Clip help: failed tasks their own page, checked 2 December 2026
 
-- OP8 Opus Clip help: downgrading and cancelling their own page, checked 30 November 2026
+- OP20 Opus Clip help: refunding a project their own page, checked 2 December 2026
 
-- OP4 Opus Clip help: video languages their own page, checked 30 November 2026
+- OP4 Opus Clip help: video languages their own page, checked 2 December 2026
 
-- OP2 Opus Clip help: plans and credits their own page, checked 30 November 2026
-
-- OP3 Opus Clip API reference their own page, checked 30 November 2026
+- OP2 Opus Clip help: plans and credits their own page, checked 2 December 2026
 
 Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
@@ -824,7 +1100,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -850,11 +1126,9 @@ Side by side
 
 What | doomscroller | Vizard | Source
 
-Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 minutes a month, at 720p | VZ1
+Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 minutes a month, at 720p, no watermark | VZ1
 
-Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Auto subtitles; brand templates on paid plans | VZ1
-
-B-roll | Stock footage, only where the speaker names something it can show | AI B-roll | VZ1
+Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | A brand kit on every plan | VZ1
 
 Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Straight to six platforms, with a scheduler | VZ1
 
@@ -862,11 +1136,11 @@ Biggest upload | 500 MB free, 2 GB on paid plans | 1 GB free; 30 GB paid | VZ1
 
 Longest video | 10 minutes free; 2 hours to 4 hours on a plan | 60 minutes free; 10 hours paid | VZ1
 
-API and MCP | Both, on every paid plan | API on every paid plan; an MCP server is listed | VZ3
+API and MCP | Both, on every paid plan | An API on every paid plan | VZ3
 
-Refunds | A failed or cancelled job puts its credits back by itself | Case by case | VZ6
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Within 7 days of purchase, if unused | VZ6
 
-Their side as of 30 November 2026, from the sources listed below.
+Their side as of 2 December 2026, from the sources listed below.
 
 Output
 
@@ -891,6 +1165,8 @@ Which one
 #### Choose Vizard if you
 
 - post to six platforms from the app, on a schedule
+
+- want a free allowance every month, or a refund window
 
 - work in a team, with a seat each
 
@@ -934,7 +1210,7 @@ Questions
 
 **Does Vizard refund unused credits?**
 
-Vizard handles refunds case by case. On doomscroller, a failed or cancelled job puts its credits back by itself, and packs never expire, so unused minutes wait for your next video.
+Vizard refunds a request made within 7 days of purchase, if you haven't used it. doomscroller's purchases are final, but a failed or cancelled job puts its credits back by itself, and packs never expire, so unused minutes wait for your next video.
 
 **Can I post to YouTube from doomscroller?**
 
@@ -952,11 +1228,11 @@ Sources
 
 ### Where their figures come from.
 
-- VZ6 Vizard help: refunds their own page, checked 30 November 2026
+- VZ6 Vizard help: refunds their own page, checked 2 December 2026
 
-- VZ1 Vizard pricing their own page, checked 30 November 2026
+- VZ1 Vizard pricing their own page, checked 2 December 2026
 
-- VZ3 Vizard API pricing their own page, checked 30 November 2026
+- VZ3 Vizard API pricing their own page, checked 2 December 2026
 
 doomscroller's prices are on the pricing page.
 
@@ -978,7 +1254,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -994,7 +1270,7 @@ Compare
 
 ## A Klap alternative at ₹0.30 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like Klap, but charges by the minute of video instead of by the clip: ₹0.30 a minute, against $0.077 a minute (about ₹7.17) on Klap's Basic plan, counted as 8 clips from a 30-minute video. Klap is ahead on split-screen layouts, posting straight to platforms and caption languages.
+doomscroller turns a long video into captioned vertical Shorts like Klap, but charges by the minute of video instead of by the clip: ₹0.30 a minute, against $0.025 to $0.077 a minute (about ₹2.34 to ₹7.17) on Klap's plans, counted as 8 clips from a 30-minute video. Klap is ahead on posting straight to platforms, post analytics and caption languages.
 
 Join the waitlist See the table
 
@@ -1008,11 +1284,11 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.025 to 
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | One video, no download | KL1
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 99+ languages | KL1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 99+ languages | KL1
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Animated caption styles | KL1
 
-Framing | A wide shot kept whole over a dimmed copy of itself, zoomed on whoever is talking | Split screen and active speaker | KL1
+Framing | A wide shot kept whole over a dimmed copy of itself, zoomed on whoever is talking | Active-speaker reframing | KL1
 
 B-roll | Stock footage, only where the speaker names something it can show | B-roll | KL1
 
@@ -1024,7 +1300,7 @@ API and MCP | Both, on every paid plan | An API priced per use | KL3
 
 Billed in | Rupees | US dollars | KL1
 
-Their side as of 30 November 2026, from the sources listed below.
+Their side as of 2 December 2026, from the sources listed below.
 
 Price per minute
 
@@ -1088,7 +1364,7 @@ Which one
 
 #### Choose Klap if you
 
-- want split-screen or active-speaker layouts
+- want post analytics and unlimited social accounts
 
 - post to five platforms from the app, on a schedule
 
@@ -1132,7 +1408,7 @@ Klap prices by the clip. Counted as 8 clips from a 30-minute video, its plans wo
 
 **How much is Klap's API?**
 
-Klap's API costs $0.44 per video, $0.32 per Short and $0.48 per export, about $0.228 a minute for a 30-minute video cut into 8 Shorts. doomscroller's API spends the same credits as the app: ₹0.30 a minute on a pack.
+Klap's API costs $0.44 per video, $0.32 per Short and $0.48 per export, about $0.228 a minute for a 30-minute video cut into 8 Shorts. doomscroller's API comes with a monthly plan and spends the same credits as the app: ₹0.25 to ₹0.40 a minute.
 
 **Does Klap have a free plan?**
 
@@ -1140,7 +1416,7 @@ Klap's free plan is one video, without a download. On doomscroller, your first 1
 
 **Can doomscroller make split-screen clips?**
 
-No. A wide shot stays whole, centred over a dimmed copy of itself, and zooms on whoever is talking. Klap has split-screen and active-speaker layouts.
+No. A wide shot stays whole, centred over a dimmed copy of itself, and zooms on whoever is talking. Klap reframes on the active speaker too.
 
 **Can I post to YouTube from doomscroller?**
 
@@ -1150,9 +1426,9 @@ Sources
 
 ### Where their figures come from.
 
-- KL1 Klap pricing their own page, checked 30 November 2026
+- KL1 Klap pricing their own page, checked 2 December 2026
 
-- KL3 Klap API pricing their own page, checked 30 November 2026
+- KL3 Klap API pricing their own page, checked 2 December 2026
 
 Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
@@ -1174,7 +1450,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1190,7 +1466,7 @@ Compare
 
 ## A Submagic alternative at ₹0.30 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like Submagic, for ₹0.30 a minute of video. Submagic prices by the video: its Starter plan is ₹799 a month for 5 long videos, about ₹5.33 a minute when each runs 30 minutes. Submagic is ahead on caption styles, caption languages and Hindi captions in Devanagari; doomscroller costs less per minute and gives a failed job's credits back by itself.
+doomscroller turns a long video into captioned vertical Shorts like Submagic, for ₹0.30 a minute of video. Submagic prices by the video: its plans work out at ₹3.70 to ₹5.40 a minute when each video runs 30 minutes, from ₹799 a month for 5 long videos. Submagic is ahead on caption styles, caption languages and word-by-word Hindi captions; doomscroller costs less per minute and gives a failed job's credits back by itself.
 
 Join the waitlist See the table
 
@@ -1204,25 +1480,23 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | ₹3.70 to
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | A trial, no card | SM1
 
-Hindi videos | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word | Captions in Devanagari; no Hinglish option | SM8
+Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Hindi among its caption languages | SM8
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 118 languages | SM2
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 118 languages | SM2
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Dozens of caption styles | SM2
 
 B-roll | Stock footage, only where the speaker names something it can show | A free library, or Storyblocks | SM1
 
-Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Straight to platforms, with a scheduler, on Pro and up | SM1
+Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Publishes for you | SM2
 
-Longest video | 10 minutes free; 2 hours to 4 hours on a plan | 3 hours | SM1
+API and MCP | Both, on every paid plan | An API, 100 minutes a month on Business | SM1
 
-API and MCP | Both, on every paid plan | An API with 10 to 100 minutes a month | SM1
-
-Refunds | A failed or cancelled job puts its credits back by itself | No refunds | SM5
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | No refunds | SM5
 
 Billed in | Rupees | Rupees, on its Indian page | SM1
 
-Their side as of 30 November 2026, from the sources listed below.
+Their side as of 2 December 2026, from the sources listed below.
 
 Price per minute
 
@@ -1328,11 +1602,11 @@ Questions
 
 **How much does Submagic cost in India?**
 
-Submagic shows prices in rupees: ₹799 a month for 5 long videos on Starter, about ₹5.33 a minute when each video runs 30 minutes. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan.
+Submagic shows prices in rupees, from ₹799 a month for 5 long videos on Starter. Its plans work out at ₹3.70 to ₹5.40 a minute when each video runs 30 minutes. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan.
 
 **Does Submagic caption Hindi?**
 
-Yes, in Devanagari, with no Hinglish option. doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes, Hindi is among its caption languages. doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **Does Submagic give refunds?**
 
@@ -1340,23 +1614,23 @@ Its help centre says it does not offer refunds. On doomscroller, a job that fail
 
 **Can I post to YouTube from doomscroller?**
 
-You post each Short yourself, with its title, description, hashtags, thumbnail and three suggested times ready. Submagic posts and schedules on Pro and up.
+You post each Short yourself, with its title, description, hashtags, thumbnail and three suggested times ready. Submagic publishes for you.
 
 **Is there an API?**
 
-doomscroller has a REST API and an MCP server on every paid plan, spending the same credits as the app. Submagic has an API with 10 to 100 minutes a month.
+doomscroller has a REST API and an MCP server on every paid plan, spending the same credits as the app. Submagic has an API, with 100 minutes a month on Business.
 
 Sources
 
 ### Where their figures come from.
 
-- SM1 Submagic pricing their own page, checked 30 November 2026
+- SM1 Submagic pricing their own page, checked 2 December 2026
 
-- SM8 Submagic vs Captions (Hindi) a search result, checked 30 November 2026
+- SM8 Submagic vs Captions (Hindi) a search result, checked 2 December 2026
 
-- SM5 Submagic help: account their own page, checked 30 November 2026
+- SM5 Submagic help: account their own page, checked 2 December 2026
 
-- SM2 Submagic their own page, checked 30 November 2026
+- SM2 Submagic their own page, checked 2 December 2026
 
 Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
@@ -1378,7 +1652,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1394,7 +1668,7 @@ Compare
 
 ## A Quso alternative at ₹0.30 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like Quso, for ₹0.30 a minute of video against $0.082 a minute (about ₹7.57) on Quso's Growth plan. Quso is ahead on posting to seven platforms, Zoom imports and an MCP server on its free plan; doomscroller bills in rupees, keeps unused minutes for good and gives a failed job's credits back by itself.
+doomscroller turns a long video into captioned vertical Shorts like Quso, for ₹0.30 a minute of video against $0.041 a minute (about ₹3.78) on Quso's lowest, Growth billed yearly. Quso is ahead on posting to seven platforms, Zoom imports and an MCP server on its free plan; doomscroller bills in rupees, keeps unused minutes for good and gives a failed job's credits back by itself.
 
 Join the waitlist See the table
 
@@ -1404,11 +1678,11 @@ Side by side
 
 What | doomscroller | Quso | Source
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.082 to $0.29 at full use | QU1
+Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.041 to $0.29 at full use | QU1
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 75 credits at 720p, watermarked | QU1
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 99 languages | QU1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 99 languages | QU1
 
 The cut | Whole sentences; filler, stutters and pauses taken out (English) | Filler and silence removal on Essential and up | QU1
 
@@ -1416,13 +1690,13 @@ Posting | A ready package for YouTube Shorts, Reels and TikTok: title, descripti
 
 Sources | Links from 12 sites, or a file up to 500 MB free, 2 GB on paid plans | Links from 11 sites, Zoom included | QU2
 
-API and MCP | Both, on every paid plan | MCP on every plan, free included | QU1
+API and MCP | Both, on every paid plan | Works inside Claude and ChatGPT on every plan, free included | QU1
 
-Refunds | A failed or cancelled job puts its credits back by itself | At its discretion | QU4
+Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | No refunds | QU4
 
 Billed in | Rupees | US dollars | QU1
 
-Their side as of 30 November 2026, from the sources listed below.
+Their side as of 2 December 2026, from the sources listed below.
 
 Price per minute
 
@@ -1433,6 +1707,8 @@ Each price is the plan's cost divided by the minutes of video it includes, used 
 - doomscroller ₹0.30
 
 - Quso Growth ₹7.57
+
+- Quso Growth, yearly ₹3.78
 
 Rupees for a minute of video, with each plan used in full.
 
@@ -1455,6 +1731,8 @@ Quso Lite | $29 a month | 100 credits | $0.29 | QU1
 Quso Essential | $39 a month | 300 credits | $0.13 | QU1
 
 Quso Growth | $49 a month | 600 credits | ₹7.57 | $0.082 | QU1
+
+Quso Growth, billed yearly | $24.50 a month ($294 a year) | 600 credits | ₹3.78 | $0.041 | QU1
 
 Output
 
@@ -1518,11 +1796,11 @@ Questions
 
 **How much does Quso cost per minute?**
 
-Quso's credits are about a minute each, so its plans work out at $0.082 to $0.29 a minute at full use; Growth is about ₹7.57. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan.
+Quso's credits are about a minute each, so its plans work out at $0.041 to $0.29 a minute at full use; Growth billed yearly is about ₹3.78. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan.
 
 **Does Quso give refunds?**
 
-Its terms leave refunds to its discretion. On doomscroller, a failed or cancelled job puts its credits back by itself, and billing mistakes are refunded in full.
+No: its terms say payments are non-refundable. Neither does doomscroller, but a failed or cancelled job puts its credits back by itself.
 
 **Does Quso have an MCP server?**
 
@@ -1540,11 +1818,11 @@ Sources
 
 ### Where their figures come from.
 
-- QU1 Quso pricing their own page, checked 30 November 2026
+- QU1 Quso pricing their own page, checked 2 December 2026
 
-- QU4 Quso terms of service their own page, checked 30 November 2026
+- QU4 Quso terms of service their own page, checked 2 December 2026
 
-- QU2 Quso their own page, checked 30 November 2026
+- QU2 Quso their own page, checked 2 December 2026
 
 Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
@@ -1566,7 +1844,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1596,9 +1874,9 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.0166 to
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 15 to 30 minutes a month | TS1
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | 26 languages | TS1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | 26 languages | TS1
 
-Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Caption styles and brand presets | TS1
+Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Brand presets | TS1
 
 Sources | Links from 12 sites, or a file up to 500 MB free, 2 GB on paid plans | YouTube, Google Drive and video links | TS2
 
@@ -1608,7 +1886,7 @@ Billing | Packs that never expire, or monthly plans | Monthly plans only | TS1
 
 Billed in | Rupees | US dollars | TS1
 
-Their side as of 30 November 2026, from the sources listed below.
+Their side as of 2 December 2026, from the sources listed below.
 
 Price per minute
 
@@ -1714,7 +1992,7 @@ Its plans are billed monthly only. doomscroller sells packs of minutes that neve
 
 **Which languages does each caption?**
 
-2short.ai captions 26 languages. doomscroller captions English word by word, and gives Hindi clips their hook and summary lines, with word captions where the speech engine times each word.
+2short.ai captions 26 languages. doomscroller captions 39 languages: English word by word, the other 38 with line captions.
 
 **Is there a free plan?**
 
@@ -1728,9 +2006,9 @@ Sources
 
 ### Where their figures come from.
 
-- TS1 2short.ai pricing their own page, checked 30 November 2026
+- TS1 2short.ai pricing their own page, checked 2 December 2026
 
-- TS2 2short.ai their own page, checked 30 November 2026
+- TS2 2short.ai their own page, checked 2 December 2026
 
 Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
@@ -1752,7 +2030,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1780,13 +2058,13 @@ What | doomscroller | CapCut | Source
 
 In India | Works in India, in the browser; billed in rupees | Blocked in India since 2020 | CC6
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word | Up to 20 languages | CC1
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short | Automatic captions in various languages | CC1
 
 Output | 9:16 at 1080 × 1920 for Shorts, Reels and TikTok; 1:1, 4:5 and 16:9 when you ask | 9:16 and 16:9 | CC1
 
 Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Exports to platforms | CC1
 
-Their side as of 30 November 2026, from the sources listed below.
+Their side as of 2 December 2026, from the sources listed below.
 
 Output
 
@@ -1862,17 +2140,17 @@ Yes, in the phone's browser. There is no app to install.
 
 **Does it work with Hindi videos?**
 
-Yes. It picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes. It picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 Sources
 
 ### Where their figures come from.
 
-- CC6 FluxNote: CapCut in India a search result, checked 30 November 2026
+- CC6 FluxNote: CapCut in India a search result, checked 2 December 2026
 
-- TT2 Business Standard: TikTok in India a search result, checked 30 November 2026
+- TT2 Business Standard: TikTok in India a search result, checked 2 December 2026
 
-- CC1 CapCut: long video to Shorts their own page, checked 30 November 2026
+- CC1 CapCut: long video to Shorts their own page, checked 2 December 2026
 
 doomscroller's prices are on the pricing page.
 
@@ -1894,7 +2172,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -1948,7 +2226,7 @@ Score | 0 to 100 for how well each Short is made, with the reason
 
 Length | 15 to 90 seconds, as you choose
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone
 
@@ -1982,7 +2260,7 @@ Sources
 
 People talking | Podcasts, interviews, lectures, commentary: cut on whole sentences and captioned
 
-Hindi | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Hindi | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 No speech, or another language | Picked on motion, loudness and scene changes, without captions
 
@@ -2042,7 +2320,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 **Which languages does it caption?**
 
-English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word. Videos in other languages are still clipped, on motion, loudness and scene changes, without captions.
+39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short. Line captions are a captioned hook and summary. Speech in any other language is still clipped, on motion, loudness and scene changes, without captions.
 
 **Can I change a Short after it is made?**
 
@@ -2050,7 +2328,7 @@ Yes. Trim it, fix a caption, rewrite the hook, move your logo, or switch the mem
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2082,7 +2360,7 @@ How many | As many as the video holds, or the number you ask for
 
 Opening | A hook line on screen in the first seconds
 
-Captions | English, word by word; Hindi clips get their hook and summary lines, and word captions where the speech engine times each word
+Captions | 39 languages; word by word in English, line captions in the other 38; translated captions in up to 3 more per Short
 
 Title | Up to 100 characters
 
@@ -2200,7 +2478,7 @@ Use it on your own videos, or ones you have the rights to edit and publish.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2216,9 +2494,17 @@ URL: https://doomscroller-studio.pages.dev/hi/
 
 ## लंबे वीडियो से YouTube Shorts बनाइए।
 
-doomscroller आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी। कीमत ₹0.30 प्रति मिनट, और पहले 10 Shorts मुफ़्त।
+doomscroller आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में। कीमत ₹0.30 प्रति मिनट, और पहले 10 Shorts मुफ़्त।
 
 वेटलिस्ट में जुड़ें
+
+- ₹0.30 प्रति मिनट वीडियो
+
+- 10 Shorts मुफ़्त शुरुआत
+
+- हिंदी और अंग्रेज़ी दोनों भाषाओं के वीडियो
+
+- 9:16 YouTube Shorts, Reels और TikTok
 
 कैसे काम करता है
 
@@ -2244,65 +2530,51 @@ AI पूरी बातचीत पढ़कर वो हिस्से च
 
 ### हिंदी वीडियो पर क्या मिलता है।
 
-पल | हिंदी बोली से ही चुने जाते हैं
+**पल**
 
-स्क्रीन पर | हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी।
+हिंदी बोली से ही चुने जाते हैं
 
-कैप्शन | अंग्रेज़ी में शब्द-दर-शब्द; हिंदी क्लिप में हुक और सारांश की लाइनें, और जहाँ हर शब्द का समय मिले वहाँ शब्द-दर-शब्द कैप्शन
+**स्क्रीन पर**
 
-लंबाई | हिंदी Short 15 से 30 सेकंड का; जहाँ हर शब्द का समय मिले, वहाँ 90 सेकंड तक
+हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में।
 
-साउंड | असरदार पलों पर इफ़ेक्ट और रिएक्शन मीम
+**कैप्शन**
 
-कीमत | रुपये में; पैक कभी एक्सपायर नहीं होते
+39 भाषाएँ; अंग्रेज़ी में शब्द-दर-शब्द, बाकी 38 में लाइन कैप्शन; हर Short के अनुवादित कैप्शन 3 और भाषाओं तक
+
+**लंबाई**
+
+हिंदी Short 15 से 30 सेकंड का
+
+**साउंड**
+
+असरदार पलों पर इफ़ेक्ट और रिएक्शन मीम
+
+**कीमत**
+
+रुपये में; पैक कभी एक्सपायर नहीं होते
 
 कीमत
 
 ### ₹0.30 प्रति मिनट।
 
-जितने मिनट का वीडियो, उतने मिनट का क्रेडिट। पैक एक बार ख़रीदिए, कभी एक्सपायर नहीं होगा; या हर महीने का प्लान लीजिए।
+जितने मिनट का वीडियो, उतने मिनट का क्रेडिट। पैक एक बार ख़रीदिए, कभी एक्सपायर नहीं होगा; या हर महीने का प्लान लीजिए। कीमतों में GST शामिल नहीं है।
 
-क्या | कीमत | मिनट | प्रति मिनट
+#### पैक
 
-पैक | ₹99, एक बार | 250 | ₹0.40
+- 250 मिनट₹99, एक बार₹0.40
 
-पैक | ₹349, एक बार | 1,000 | ₹0.35
+- 1,000 मिनट₹349, एक बार₹0.35
 
-पैक | ₹1,499, एक बार | 5,000 | ₹0.30
+- 5,000 मिनट₹1,499, एक बार₹0.30
 
-Creator प्लान | ₹299 महीना | 1,000 हर महीने | ₹0.30
+#### हर महीने
 
-Pro प्लान | ₹799 महीना | 3,000 हर महीने | ₹0.27
+- Creator प्लान₹299 महीना1,000 हर महीने
 
-Studio प्लान | ₹2,499 महीना | 10,000 हर महीने | ₹0.25
+- Pro प्लान₹799 महीना3,000 हर महीने
 
-नमूने
-
-### असली Shorts, जैसे बनकर आते हैं।
-
-Eating 10,000 Calories for a $10,000 Reward
-
-1080 × 1920 · 36 s
-
-Shipping the Lamborghini to China
-
-1080 × 1920 · 25 s
-
-Getting Pulled Over in a Lamborghini
-
-1080 × 1920 · 24 s
-
-आगे
-
-### और पढ़िए।
-
-- Hindi creators (English) हिंदी वीडियो पर पूरी जानकारी
-
-- CapCut alternative भारत में CapCut बंद है
-
-- Opus Clip alternative कीमत और हिंदी की तुलना
-
-- English पूरी साइट अंग्रेज़ी में
+- Studio प्लान₹2,499 महीना10,000 हर महीने
 
 सवाल
 
@@ -2310,7 +2582,7 @@ Getting Pulled Over in a Lamborghini
 
 **क्या AI हिंदी वीडियो से Shorts बना सकता है?**
 
-हाँ। doomscroller हिंदी बोली सुनकर ही पोस्ट करने लायक पल चुनता है और हर Short पूरे वाक्य पर काटता है। हिंदी क्लिप पर हुक और सारांश की लाइनें हिंदी में आती हैं; जहाँ बोली के हर शब्द का समय मिलता है, वहाँ शब्द-दर-शब्द कैप्शन भी।
+हाँ। doomscroller हिंदी बोली सुनकर ही पोस्ट करने लायक पल चुनता है और हर Short पूरे वाक्य पर काटता है। हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में।
 
 **एक वीडियो का कितना ख़र्च आता है?**
 
@@ -2339,6 +2611,26 @@ YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google Drive, Drop
 **कितना लंबा वीडियो चल सकता है?**
 
 मुफ़्त में 10 मिनट तक। प्लान पर Creator, Pro, Studio में क्रमशः 120, 180, 240 मिनट तक।
+
+आगे
+
+### और पढ़िए।
+
+#### Hindi creators (English)
+
+हिंदी वीडियो पर पूरी जानकारी
+
+#### CapCut alternative
+
+भारत में CapCut बंद है
+
+#### Opus Clip alternative
+
+कीमत और हिंदी की तुलना
+
+#### English
+
+पूरी साइट अंग्रेज़ी में
 
 ### लंबा वीडियो दीजिए। Shorts लीजिए।
 
@@ -2408,7 +2700,7 @@ Solo show, one camera | Framed on the speaker; the framing changes on the lines 
 
 Episode with its own captions | Spotted, so the Short keeps its hook but never shows the words twice
 
-Hindi episode | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Hindi episode | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 Price
 
@@ -2478,7 +2770,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2504,7 +2796,7 @@ Streams
 
 Commentary in English | Cut on whole sentences, captioned word by word, with a reaction meme where the edit marks one
 
-Commentary in Hindi | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Commentary in Hindi | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 No commentary | Picked on motion, loudness and scene changes, without captions
 
@@ -2600,7 +2892,7 @@ Its length in minutes, or 3 times the length of the Shorts you take, whichever i
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2650,7 +2942,7 @@ Screen recording or slides | Kept whole at full width, over a dimmed copy of its
 
 Interview or panel | Zooms on whoever is talking
 
-Hindi lecture | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+Hindi lecture | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 Links | YouTube, Vimeo, Loom, Google Drive, Dropbox and more; or a file up to 500 MB free, 2 GB on paid plans
 
@@ -2722,7 +3014,7 @@ Clip your own videos, or ones you have the rights to edit and publish.
 
 **Does it work for Hindi lectures?**
 
-Yes. It picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes. It picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **How long a lecture can it take?**
 
@@ -2730,7 +3022,7 @@ Up to 10 minutes on the free tier, and on a plan up to 2 hours on Creator, 3 hou
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2746,7 +3038,7 @@ Use case
 
 ## Shorts from Hindi videos.
 
-doomscroller cuts Hindi videos into vertical Shorts: it picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word. It works in India, in the browser, for ₹0.30 a minute of video, billed in rupees, and your first 10 Shorts are free.
+doomscroller cuts Hindi videos into vertical Shorts: it picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. It works in India, in the browser, for ₹0.30 a minute of video, billed in rupees, and your first 10 Shorts are free.
 
 Join the waitlist हिंदी में पढ़ें
 
@@ -2756,9 +3048,9 @@ Hindi
 
 Moments | Picked from the Hindi speech itself
 
-On screen | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+On screen | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
-Length | 15 to 30 seconds, or up to 90 where the speech engine times each word, on whole sentences
+Length | 15 to 30 seconds, on whole sentences
 
 Sound | Effects on the moments that land, and a reaction meme where the edit marks one
 
@@ -2772,7 +3064,7 @@ Elsewhere
 
 Tool | Hindi | Source
 
-doomscroller | Clipped from the Hindi speech, with the hook and summary lines in Hindi, and word-by-word captions where the speech engine times each word
+doomscroller | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
 
 Opus Clip | Not supported: “OpusClip does not support Hindi at this time” | opus.pro
 
@@ -2782,7 +3074,7 @@ CapCut | Blocked in India since 2020 | fluxnote.io
 
 YouTube Studio | Suggests Shorts from videos already on your channel, Hindi among its languages; posts only to YouTube | support.google.com
 
-As each source showed it on 30 November 2026.
+As each source showed it on 2 December 2026.
 
 Output
 
@@ -2852,15 +3144,15 @@ Questions
 
 **Can AI make Shorts from Hindi videos?**
 
-Yes. doomscroller picks the moments from the Hindi speech itself and puts the hook and summary lines on screen in Hindi, with word-by-word captions where the speech engine times each word.
+Yes. doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **Does it caption Hindi word by word?**
 
-Where the speech engine times each word, yes, in Devanagari. Every Hindi Short gets its hook and summary lines on screen.
+Not yet. It picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 **How long is a Hindi Short?**
 
-15 to 30 seconds, or up to 90 where the speech engine times each word. Each one starts and ends on a whole sentence.
+15 to 30 seconds. Each one starts and ends on a whole sentence.
 
 **Can I pay in rupees?**
 
@@ -2876,7 +3168,7 @@ Yes, the same story in Hindi is at /hi/.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -2976,9 +3268,9 @@ Request | Does | Scope
 
 GET /balance | Credits left (1 credit is 1 minute of video) and your plan | billing:read
 
-POST /estimate | Title, length, the cost range and how many Shorts your balance covers; free | jobs:read
+POST /estimate | Title, length, the cost range and how many Shorts your balance covers; for highlights (output, minutes, url or urls) the exact price; free | jobs:read
 
-POST /jobs | Start a job from a link; it holds its first Short's cost and adds each further Short's before making it | jobs:write
+POST /jobs | Start a job from a link; it holds its first Short's cost and adds each further Short's before making it. Highlights: one link or source_urls, held and charged exactly as estimated | jobs:write
 
 GET /jobs | Your recent jobs, newest first (status, limit, before) | jobs:read
 
@@ -3008,7 +3300,7 @@ Option | Values | Default | Does
 
 clips | 1 or more, or auto | 3 | How many Shorts to cut; auto cuts as many as the video holds
 
-language | auto, en or hi | auto | The spoken language; auto detects it
+language | auto, en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, es, pt, fr, de, it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, cs, hr, el, da, bg, hu or gl | auto | The spoken language, as an ISO 639-1 code; auto detects it
 
 layout | framed or fill | framed | framed keeps the whole frame over a dimmed copy of itself; fill crops to fill 9:16
 
@@ -3034,6 +3326,12 @@ prompt | text, up to 200 characters | none | What the Shorts should be about, su
 
 aspect | 9:16, 1:1, 4:5 or 16:9, or a list of them | 9:16 | The frames each clip is rendered in, the first one first: 9:16 for Shorts, Reels and TikTok
 
+caption_languages | a list of up to 3 codes, as for language (not auto) | none | More languages to caption each Short in: each comes again, its captions translated line by line on the speech and its title, description and hashtags translated; free, like frames (Shorts only)
+
+output | shorts or highlights | shorts | shorts, or highlights for one long 16:9 video with chapters (send several links as source_urls)
+
+minutes | 3, 5 or 10 | none | How long the highlights video runs at most (highlights only; 5 when not set)
+
 Errors
 
 ### When a request is refused.
@@ -3042,7 +3340,7 @@ An error answers with its HTTP status and a JSON body naming it, for example {"e
 
 Status | Error | Means
 
-400 | invalid_options, source_not_allowed, source_too_long | The request or the link cannot be used
+400 | invalid_options, source_not_allowed, source_too_long, source_too_short, duplicate_source | The request or the link cannot be used
 
 401 | invalid_api_key | The key is missing, wrong or revoked
 
@@ -3276,7 +3574,7 @@ Yes, through the MCP server, which speaks to Claude, Cursor, VS Code and other a
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist
 
@@ -3322,7 +3620,11 @@ get_balance() | Credits left (1 credit is 1 minute of video) and your plan | bil
 
 estimate_video(url, clips, max_clip_seconds) | Title, length, the cost range and how many Shorts your balance covers, or why it cannot be clipped; free | jobs:read
 
-create_clips(url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, max_clip_seconds, prompt, aspect) | Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what matches; aspect adds 1:1, 4:5 or 16:9 frames | jobs:write
+create_clips(url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, max_clip_seconds, prompt, aspect, caption_languages) | Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what matches; aspect adds 1:1, 4:5 or 16:9 frames; caption_languages adds each Short captioned in more languages | jobs:write
+
+estimate_highlights(urls, minutes) | The exact price of one highlights video from one or several links, or why they cannot make one; free | jobs:read
+
+create_highlights(urls, minutes, language, sfx) | Starts a highlights job: one 16:9 video with chapters, charged exactly as estimated; no captions | jobs:write
 
 get_job(job_id) | Status, progress, credits charged, and the clips with download links when done | jobs:read
 
@@ -3335,6 +3637,12 @@ get_clip_links(clip_id) | Fresh signed links to the video, the download and the 
 get_publish_package(clip_id, timezone) | The words for YouTube Shorts, Reels and TikTok, suggested times and a zip link | clips:read
 
 cancel_job(job_id) | Cancels a queued or running job; its credits come back in full | jobs:write
+
+get_autopilot() | Autopilot's channels, their settings, the pace the channel brain chose and why | jobs:read
+
+set_autopilot(channel_id, channel, enabled, daily_posts, post_times, options, made_for_kids, resume) | Adds a YouTube channel to Autopilot or changes one: on or off, Shorts a day, posting times, job options | jobs:write
+
+list_autopilot_queue(channel_id, limit) | Autopilot's Shorts, upcoming first, with their times and status | jobs:read
 
 Every call counts toward the key's 60 requests a minute, shared with the REST API. Errors come back as tool errors with a JSON body naming them.
 
@@ -3460,6 +3768,6 @@ It hands you the download links and each Short's words for YouTube Shorts, Reels
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
 
 Join the waitlist

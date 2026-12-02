@@ -109,7 +109,11 @@ Clarity, and a script on the app's origin could act as the signed-in user.
   `SAAS_PUBLIC_URL` is this origin, and `SAAS_SITE_URL` the site's. Tests: `cd edge-app && npm test`.
 - **Product app** (`saas.main:app`, :8700, its own DB and `SAAS_*` settings from `.env.saas`; never the owner's
   `.env` or `doomscroller.db`): auth, credits ledger (Buy Me a Coffee webhooks), jobs + worker, publish packages,
-  brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`.
+  brand kit, `/api/v1`, MCP at `/mcp`. It renders through `app.clipper.standalone.clip_to_directory`, and a
+  job with `options.output = "highlights"` (one 16:9 video with chapters from one link or several) through
+  `app.longform.highlights.highlights_to_directory`: the clipper's pickers, the long-form renderer
+  (`format_kind="highlights"`: no cold open, no voice-over, chapter titles as lower-thirds). Design and billing in
+  `docs/saas/highlights.md`.
   Run: `.venv-saas/Scripts/python.exe scripts/saas_serve.py --workers 1`; tests:
   `.venv-saas/Scripts/python.exe -m pytest tests/saas -q -m "not slow"` (separate venv: `requirements-saas.txt`).
 - **Customer renders on GitHub Actions: the owner's decision (2026-11-30), temporary until a VPS.** GitHub's terms
@@ -282,10 +286,14 @@ text so its captions and overlays use it. So a Hindi creator's title/credit rend
 dropped.
 
 **The language registry (2026-12-01): `app/clipper/languages.py`** is the one list of languages the clipper
-clips from speech (25: English, Hindi, 11 more Indian languages, 12 world languages), read by every surface: STT
-routing (`Language.stt`, best first: Sarvam → Deepgram → Whisper for Indian languages, Whisper → Deepgram
-elsewhere, Hindi Sarvam-only; `transcribe.transcribe` tries a known language's routes told the language, else
-detects and re-routes to a better-ranked engine), the caption font per script (`fonts.SCRIPTS`, bundled OFL Noto
+clips from speech (39: English, Hindi, 11 more Indian languages, 26 world languages; the 14 added on 2026-12-02 are
+those with Whisper large-v3 FLEURS WER under 15%, sources and exclusions in its docstring), read by every surface: STT
+routing (`Language.stt`, best first: Sarvam → Deepgram → Whisper → local Whisper for Indian languages, Whisper →
+Deepgram → local Whisper elsewhere, Hindi Sarvam-only; `transcribe.transcribe` tries a known language's routes told
+the language, else detects and re-routes to a better-ranked engine; every route failing raises `TranscribeError` so
+the job says so; local Whisper is faster-whisper on the render runners' CPU, `whisper_stt.transcribe(local=True)`,
+on only with `CLIP_LOCAL_STT_MODEL` and `requirements-local-stt.txt`, capped at 40 min per source, proven for no
+language so always line captions), the caption font per script (`fonts.SCRIPTS`, bundled OFL Noto
 Sans Bold faces in `app/clipper/fonts/`; libass is handed the one font the clip's text needs), the AI's writing
 language (`moments._speech_prompt`), Indic B-roll glosses (`edit._native`), hashtags (`languages.hashtag`), the SaaS
 API/MCP `language` field and new-job picker, job/clip/editor language fields, the render capability keys
@@ -294,6 +302,15 @@ route's timings are proven for the language (`Language.proven`: English, Hindi);
 lines until the hand-run `stt-eval` workflow (`scripts/stt_eval.py --language <code>`, FLEURS; spends the shared
 quotas, never on push) proves a route, and the job gets one plain note (`languages.caption_note`). Gemini was
 considered as STT and rejected: no word timings. RTL and unspaced scripts are not listed (see the module docstring).
+
+**Translated captions (2026-12-02): `app/clipper/translate.py`.** A SaaS job's `caption_languages` (up to 3 registry
+codes) makes each Short again in each language, in every frame: one AI call per clip translates its caption lines
+(the edit's words grouped into short lines on the source clock), hook, graphics, title, description and hashtags; the
+renderer draws each translated line whole, in the clip's caption look and its script's font, for exactly as long as
+its speech plays (`render.phrase_cues`, `captions._phrase_events`), never word by word. A language not translated
+completely is left out of that clip with one note, never a failed job or a half-translated Short. Each version is a
+clip row (`primary_id`, `language`), billed like extra frames (not at all), re-rendered with every edit
+(`rerender_clip(caption_language=)` from the manifest's `translations`).
 
 **Hindi word captions (2026-11-30).** Sarvam `saaras:v4` now returns per-word timestamps; when every window of a source has usable word timings, Hindi clips get the same word captions, word cuts and sentence-based edit as English (a danda followed by a pause ends a sentence). If any window lacks them, the clip keeps the phrase-timed behaviour described below (hook and summary lines, no word captions). The job log says "with their own timings" or "timed by the phrase". Caption looks are data in `app/clipper/caption_styles.py` (Bold default, Minimal, Karaoke, Pop, Boxed, Two-tone), chosen per job (`caption_style`).
 
@@ -362,7 +379,10 @@ drive it through the `ClipJob` table, so queued work survives a restart.
 - **Model.** The owner wants `opencode-go/muse-spark-1.3-contributor` for every OpenCode call, text and images alike.
 - **AI capacity** (`ai.py`, docs/saas/CONTRACT.md "AI capacity"). With `CLIP_AI_BACKEND=api` each call walks a chain of
   models (`CLIP_AI_API_MODELS` / `CLIP_AI_API_VISION_MODELS`, entries may name their own OpenAI-compatible endpoint and
-  key variable; on Groq the default chain adds its other current models). A per-minute 429 is waited out; a daily or
+  key variable; on Groq the default chain adds its other current models, then the free providers in
+  docs/saas/ai-providers.md, each skipped until its key is set). A simple judgement passes `size=ai.SMALL` (hook
+  rewrite, reaction check, caption check, stock confirm) and tries each provider's small model first; never name a model
+  in a caller. The SaaS edit pass decides three clips per request (`edit.EditPass`). A per-minute 429 is waited out; a daily or
   long one rests that model until its retry-after and the call moves on. When every model rests, `ai.AIBusy` is raised,
   and a reply the pickers needed but did not get is `ai.AIUnavailable`: neither may ever read as "judged, nothing
   found", which failed real jobs as `no_moments`. Clip jobs (SaaS and the owner's queue) go back to the queue until the

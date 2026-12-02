@@ -9,8 +9,10 @@ from core_fixtures import login, make_user  # noqa: F401
 PRICES = {("pack", "pack-s", "once"): 9900, ("pack", "pack-m", "once"): 34900, ("pack", "pack-l", "once"): 149900,
           ("plan", "creator", "month"): 29900, ("plan", "creator", "year"): 299000,
           ("plan", "pro", "month"): 79900, ("plan", "pro", "year"): 799000,
+          ("plan", "autopilot", "month"): 99900, ("plan", "autopilot", "year"): 999000,
           ("plan", "studio", "month"): 249900, ("plan", "studio", "year"): 2499000}
-CREDITS = {"creator": 1000, "pro": 3000, "studio": 10000, "pack-s": 250, "pack-m": 1000, "pack-l": 5000}
+CREDITS = {"creator": 1000, "pro": 3000, "autopilot": 3000, "studio": 10000, "pack-s": 250, "pack-m": 1000,
+           "pack-l": 5000}
 
 
 @pytest.fixture()
@@ -34,11 +36,11 @@ def test_seed_is_the_owners_rupee_table(saas_db, real_catalog):
     assert prices == {k: (v, "INR", "default") for k, v in PRICES.items()}  # INR only: no USD, PPP or BYOK rows
     plans = {p.slug: p for p in saas_db.query(Plan)}
     packs = {p.slug: p for p in saas_db.query(Pack)}
-    assert set(plans) == {"free", "creator", "pro", "studio"} and set(packs) == {"pack-s", "pack-m", "pack-l"}
+    assert set(plans) == {"free", "creator", "pro", "autopilot", "studio"} and set(packs) == {"pack-s", "pack-m", "pack-l"}
     for slug, credits in CREDITS.items():
         row = plans.get(slug) or packs[slug]
         assert (row.monthly_credits if slug in plans else row.credits) == credits and row.published is True
-    for slug in ("creator", "pro", "studio"):
+    for slug in ("creator", "pro", "autopilot", "studio"):
         assert plans[slug].features["api"] and plans[slug].features["mcp"] and plans[slug].rollover_months == 1
     assert plans["studio"].features["priority"] > plans["pro"].features["priority"] > plans["free"].features["priority"]
     assert plans["free"].features["free_grant_minutes"] == 10 and plans["free"].features["free_grant_shorts"] == 10
@@ -51,12 +53,14 @@ def test_catalog_shows_rupees_whatever_the_default_currency(client, saas_db, rea
     from saas.config import settings
 
     monkeypatch.setattr(settings, "default_currency", default_currency)
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
     body = client.get("/api/billing/catalog?country=US").json()
     assert body["currency"] == "INR"
     shown = {k["slug"]: k["price"]["display"] for k in body["packs"]}
     assert shown == {"pack-s": "₹99", "pack-m": "₹349", "pack-l": "₹1,499"}
     plans = {p["slug"]: (p["prices"]["month"]["display"], p["prices"]["year"]["display"]) for p in body["plans"]}
-    assert plans == {"creator": ("₹299", "₹2,990"), "pro": ("₹799", "₹7,990"), "studio": ("₹2,499", "₹24,990")}
+    assert plans == {"creator": ("₹299", "₹2,990"), "pro": ("₹799", "₹7,990"), "autopilot": ("₹999", "₹9,990"),
+                     "studio": ("₹2,499", "₹24,990")}
     assert "3 x" in body["charge_rule"]
 
 
@@ -72,6 +76,42 @@ def test_rupee_checkout_and_unpublished_items(client, saas_db, real_catalog):
     saas_db.commit()
     assert "pack-l" not in [k["slug"] for k in client.get("/api/billing/catalog").json()["packs"]]
     assert client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-l"}, headers=h).status_code == 404
+
+
+def test_the_autopilot_plan_is_listed_and_sold_only_while_on_sale(client, saas_db, real_catalog, monkeypatch):
+    """SAAS_AUTOPILOT_ON_SALE (saas/billing/catalog.on_sale, default off): the app's catalog, the upsell and checkout follow
+    the same flag as the marketing pages, so a plan whose payment link is not mapped is never offered or sold."""
+    from saas.autopilot import service as autopilot
+    from saas.config import settings
+    from saas.models.billing import Payment
+    from saas.web import content, routes
+
+    assert settings.autopilot_on_sale is False
+    make_user(saas_db, "ap@example.com")
+    h = login(client, "ap@example.com")
+
+    def listed() -> dict:
+        return {
+            "app": [p["slug"] for p in client.get("/api/billing/catalog").json()["plans"]],
+            "pricing": [p["slug"] for p in routes.normalise_catalog(real_catalog.public_catalog(saas_db, None))["plans"]],
+            "home": [p["name"] for p in content.price_rows()["plans"]],
+            "upsell": [p["slug"] for p in autopilot.autopilot_plans(saas_db)],
+        }
+
+    assert listed() == {"app": ["creator", "pro", "studio"], "pricing": ["creator", "pro", "studio"],
+                        "home": ["Creator", "Pro", "Studio"], "upsell": ["studio"]}
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "autopilot"}, headers=h)
+    assert r.status_code == 404 and r.json()["error"] == "not_found"
+    assert saas_db.query(Payment).count() == 0
+    assert client.post("/api/billing/checkout", json={"kind": "plan", "slug": "pro"}, headers=h).status_code == 200
+
+    monkeypatch.setattr(settings, "autopilot_on_sale", True)
+    assert listed() == {"app": ["creator", "pro", "autopilot", "studio"],
+                        "pricing": ["creator", "pro", "autopilot", "studio"],
+                        "home": ["Creator", "Pro", "Autopilot", "Studio"], "upsell": ["autopilot", "studio"]}
+    make_user(saas_db, "ap2@example.com")
+    h2 = login(client, "ap2@example.com")
+    assert client.post("/api/billing/checkout", json={"kind": "plan", "slug": "autopilot"}, headers=h2).status_code == 200
 
 
 def test_no_plan_caps_shorts_and_a_live_database_loses_the_old_cap(saas_db, monkeypatch):

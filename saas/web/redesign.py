@@ -175,16 +175,25 @@ def d_context(static_dir: Path, asset) -> dict:
 def language_facts() -> dict:
     """The languages clipped from their speech, from the engine's registry (app/clipper/languages.py): their names
     (English and Hindi first), and those captioned line by line (hook and summary lines) until a route's word timings
-    are measured for them."""
+    are measured for them. Hindi is claimed word by word only once the owner has checked Sarvam's timings
+    (content.hindi_word_captions); until then it is in neither list and the pages use content.hindi_copy for it.
+    ``translated``: how many more of them a job may caption each Short in (the job options' ``caption_languages``;
+    0 if the job API has no such option)."""
     from app.clipper import languages
+
+    from . import content
+    from ..jobs.service import MAX_CAPTION_LANGUAGES, JobOptions
 
     def listed(names: list[str]) -> str:
         return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
+    hindi_word = content.hindi_word_captions()
     names = [lang.name for lang in languages.LANGUAGES]
-    return {"names": names, "count": len(names),
-            "word_text": listed([lang.name for lang in languages.LANGUAGES if lang.captions == "word"]),
-            "line_text": listed([lang.name for lang in languages.LANGUAGES if lang.captions == "line"])}
+    word = [lang.name for lang in languages.LANGUAGES if lang.captions == "word" and (lang.code != "hi" or hindi_word)]
+    line = [lang.name for lang in languages.LANGUAGES if lang.captions == "line" and lang.code != "hi"]
+    return {"names": names, "count": len(names), "word": word, "word_count": len(word),
+            "word_text": listed(word), "line_text": listed(line),
+            "translated": MAX_CAPTION_LANGUAGES if "caption_languages" in JobOptions.model_fields else 0}
 
 
 E_RIVAL = "opus-clip"  # the one tool direction E sets beside us row by row
@@ -202,19 +211,72 @@ def e_context(brand: str) -> dict:
     facts = content._facts(content.ours(static=True), brand)
     rival = content.rival_context(E_RIVAL, facts)
     rival["rows"] = [r for r in rival["rows"] if r["key"] in E_ROWS]
-    # each tool at the lowest price per minute its comparison page works out (its plan used in full), against our
-    # cheapest pack's: our own plans go lower, so the comparison never flatters us
-    lowest = [(slug, f"{r['name']} {label}", value, tag) for slug, r in content.RIVALS.items() if r["chart"]
-              for label, value, tag in [min(r["chart"], key=lambda c: c[1])]]
+    # each tool at its lowest price per minute (its plan used in full, yearly billing included), the cheapest tools
+    # without a comparison page among them, against our cheapest pack's: our own plans go lower, so the comparison
+    # never flatters us. Every bar links its source.
+    lowest = [(f"/alternatives/{slug}/", f"{r['name']} {label}", value, tag) for slug, r in content.RIVALS.items()
+              if r["chart"] for label, value, tag in [min(r["chart"], key=lambda c: c[1])]]
+    lowest += [("", f"{name} {label}", value, tag) for name, label, value, tag in content.PRICE_ONLY]
     ours_value = float(facts["per_minute"].lstrip("₹"))
-    top = max([v for _s, _l, v, _t in lowest] + [ours_value])
+    top = max([v for _p, _l, v, _t in lowest] + [ours_value])
     bars = [{"label": f"{brand}, {facts['best_pack']} pack", "value": facts["per_minute"], "tag": "", "path": "",
-             "w": round(max(ours_value / top, 0.006) * 100, 2)}]
-    bars += [{"label": label, "value": f"₹{v:.2f}", "tag": tag, "path": f"/alternatives/{slug}/",
-              "w": round(v / top * 100, 2)} for slug, label, v, tag in sorted(lowest, key=lambda x: x[2])]
-    return {"ours": facts, "rival": rival, "bars": bars,
+             "src": "", "w": round(max(ours_value / top, 0.006) * 100, 2)}]
+    bars += [{"label": label, "value": f"₹{v:.2f}", "tag": tag, "path": path, "src": content.SOURCES[tag][1],
+              "w": round(v / top * 100, 2)} for path, label, v, tag in sorted(lowest, key=lambda x: x[2])]
+    from ..publish.config import publish_settings
+
+    return {"ours": facts, "rival": rival, "bars": bars, "youtube_posting": publish_settings.youtube != "off",
             "formats": list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__),  # the job options'
-            "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()]}
+            "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()],
+            "story": e_story(facts, bars)}
+
+
+# The finishing touches a job can ask for (content.API_OPTIONS' names), each shown only while the job options have it.
+E_EXTRAS = (("broll", "B-roll", "Stock footage, only where the speaker names something it can show"),
+            ("memes", "Reaction memes", "On the moments that land, from the library"),
+            ("sfx", "Sound effects", "On the emphasis"),
+            ("music", "Music", "A bed under the voice, kept low"),
+            ("logo", "Your logo", "From your brand kit"),
+            ("custom_memes", "Your memes", "From your brand kit, before the library's"))
+
+
+def e_story(facts: dict, bars: list[dict]) -> dict:
+    """The home page's chapters (docs/saas/home-story.md), each from the code that does it: a chapter whose feature is
+    not in the job options is left out, and Autopilot reads "coming" while no plan on sale includes it. Posting is
+    claimed only for a platform whose SAAS_PUBLISH_* flag is on (beta is admins only)."""
+    from ..autopilot import runner
+    from ..jobs.service import JobOptions, highlights_terms
+    from ..publish.config import publish_settings
+    from ..publish.service import LABELS
+    from . import content
+
+    fields = JobOptions.model_fields
+    highlights = highlights_terms() if "highlights" in fields["output"].annotation.__args__ else None
+    autopilot = [p for p in facts["plans"] if p["autopilot"]]
+    posting = [label for key, label in LABELS.items() if getattr(publish_settings, key, "off") == "on"]
+    # Autopilot runs only on a YouTube channel the customer has connected (saas.autopilot.service.youtube_connectable)
+    autopilot_live = bool(autopilot) and publish_settings.youtube == "on"
+    chapters = [
+        ("moments", "Finds the moments", "live"),
+        ("finish", "Finishes every Short", "live"),
+        ("languages", f"{facts['languages']['count']} languages", "live"),
+        ("highlights", "Long highlights", "live" if highlights else None),
+        ("app", "The editor", "live"),
+        ("autopilot", "Autopilot", "live" if autopilot_live else "coming"),
+        ("api", "API and MCP", "live"),
+        ("compare", "The price", "live"),
+    ]
+    return {
+        "chapters": [{"id": i, "title": t, "state": s} for i, t, s in chapters if s],
+        "prompt": "prompt" in fields,
+        "extras": [(label, line) for name, label, line in E_EXTRAS if name in fields],
+        "highlights": highlights,
+        "autopilot": {"live": autopilot_live, "plans": autopilot, "posting": posting, "poll_minutes": int(runner.POLL.total_seconds() // 60),
+                      "judge_hours": int(runner.JUDGE_AFTER.total_seconds() // 3600)},
+        "api": {"tools": [t[0] for t in content.MCP_TOOLS], "plans": content.api_plans()},
+        # "the lowest here" only while our bar is below every other tool's
+        "cheapest": all(float(b["value"].lstrip("₹")) > float(bars[0]["value"].lstrip("₹")) for b in bars[1:]),
+    }
 
 
 def context(static_dir: Path, asset) -> dict:

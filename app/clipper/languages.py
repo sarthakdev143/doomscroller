@@ -7,12 +7,22 @@ and the renderer picks its font from the caption text's own script, so captions 
 speech's (translated captions) need no second list.
 
 A language is listed only when a free speech-to-text route returns its words with timings and its script is drawn
-correctly by libass with a font we ship or the system has (Indic scripts: the bundled OFL Noto faces; Latin and
-Cyrillic: the system font). Left out, with the reason: right-to-left scripts (Urdu, Arabic, Persian, Hebrew,
+correctly by libass with a font we ship or the system has (Indic scripts: the bundled OFL Noto faces; Latin,
+Cyrillic and Greek: the system font). Left out, with the reason: right-to-left scripts (Urdu, Arabic, Persian, Hebrew,
 Kashmiri, Sindhi: per-word caption tags are not checked against libass's bidi), languages written without spaces
 between words (Chinese, Japanese, Thai: captions group words by spaces), scripts with no bundled font (Santali's Ol
 Chiki, Manipuri's Meetei Mayek), and Indian languages whose YouTube language tag and AI writing are unchecked
 (Konkani, Maithili, Dogri, Bodo, Sanskrit).
+
+The European and South-East Asian languages after the first 25 are those whose Whisper large-v3 word error rate on
+FLEURS is under 15% (OpenAI's large-v3 release, https://github.com/openai/whisper/discussions/1762, the FLEURS chart):
+Catalan 4.8, Malay 7.3, Swedish 7.6, Finnish 7.7, Norwegian 7.8, Romanian 8.2, Slovak 9.2, Czech 10.1, Croatian 10.8,
+Greek 10.9, Danish 12.0, Bulgarian 12.5, Hungarian 12.9, Galician 13.1 (Vietnamese, already listed, is 8.6). Deepgram
+nova-3 transcribes each. Left out: Estonian 18.1, Slovenian 18.3, Latvian 19.4, Lithuanian 23.7, Welsh 28.6,
+Icelandic 30.4, Afrikaans 32.4 and Swahili 34.1 (too many wrong words for captions), Basque (not on the FLEURS chart;
+38.9 on Common Voice 15), Serbian (11.6 only after both sides were converted to Cyrillic: Whisper switches between
+Latin and Cyrillic mid-transcript, so captions would mix scripts) and Filipino (13.0, but Whisper and Deepgram call it
+Tagalog, ``tl``, and YouTube's tag for it is unchecked, as with the Indian languages above).
 
 ``stt``: the engines whose transcript of the language is used, best first (transcribe.py tries them in this order).
 Each times every word itself: Sarvam saaras:v4 with ``timestamp_granularity=word`` (22 Indic languages,
@@ -23,7 +33,11 @@ languages, then Deepgram, then Whisper; Whisper leads elsewhere (its free quota 
 not), Deepgram behind it. Hindi stays Sarvam-only, as it was (Whisper writes Hindi in Urdu script or romanised:
 scripts/stt_eval.py). Gemini was considered and is not a route: its audio understanding returns text, with timestamps
 only as MM:SS segments the model writes itself (https://ai.google.dev/gemini-api/docs/audio), never word timings,
-and every language here already has a word-timed route.
+and every language here already has a word-timed route. ``local_whisper`` (faster-whisper on the render machine's
+CPU, app/clipper/whisper_stt.py) is the last route wherever Whisper is one: it spends no quota, so captions survive
+every hosted service being out of quota or down. It is proven for no language: on FLEURS English its word starts came
+out ~270ms early (median, .github/workflows/local-stt.yml), so its transcripts get line captions everywhere until
+stt-eval proves its timings.
 
 ``proven``: the engines whose word timings have been measured right for the language (scripts/stt_eval.py, the
 stt-eval workflow). Only those draw word-by-word captions; any other transcript of it is captioned line by line
@@ -40,15 +54,16 @@ class Language:
     code: str  # ISO 639-1: what a job asks for, what a clip records, YouTube's defaultLanguage
     name: str  # in English
     native: str
-    script: str  # "latin", "cyrillic" (the system font draws both) or an app.transformers.fonts.SCRIPTS name
-    stt: tuple[str, ...]  # engines ("sarvam", "deepgram", "whisper") whose transcript of it is used, best first
+    script: str  # "latin", "cyrillic", "greek" (the system font draws them) or an app.transformers.fonts.SCRIPTS name
+    # engines ("sarvam", "deepgram", "whisper", "local_whisper") whose transcript of it is used, best first
+    stt: tuple[str, ...]
     proven: tuple[str, ...] = ()  # engines whose word timings are measured right for it: word-by-word captions
     sarvam: str = ""  # Sarvam's language_code, when Sarvam transcribes it
     fleurs: str = ""  # its FLEURS test set (scripts/stt_eval.py)
 
     @property
     def system_font(self) -> bool:
-        return self.script in ("latin", "cyrillic")
+        return self.script in ("latin", "cyrillic", "greek")
 
     @property
     def font(self) -> Optional[str]:
@@ -68,11 +83,11 @@ class Language:
         return "word" if self.proven else "line"
 
 
-_INDIC = ("sarvam", "deepgram", "whisper")
-_WORLD = ("whisper", "deepgram")
+_INDIC = ("sarvam", "deepgram", "whisper", "local_whisper")
+_WORLD = ("whisper", "deepgram", "local_whisper")
 
 LANGUAGES: tuple[Language, ...] = (
-    Language("en", "English", "English", "latin", _WORLD, _WORLD, fleurs="en_us"),
+    Language("en", "English", "English", "latin", _WORLD, ("whisper", "deepgram"), fleurs="en_us"),
     Language("hi", "Hindi", "हिन्दी", "devanagari", ("sarvam",), ("sarvam",), "hi-IN", "hi_in"),
     Language("bn", "Bengali", "বাংলা", "bengali", _INDIC, (), "bn-IN", "bn_in"),
     Language("ta", "Tamil", "தமிழ்", "tamil", _INDIC, (), "ta-IN", "ta_in"),
@@ -97,6 +112,21 @@ LANGUAGES: tuple[Language, ...] = (
     Language("ru", "Russian", "Русский", "cyrillic", _WORLD, fleurs="ru_ru"),
     Language("uk", "Ukrainian", "Українська", "cyrillic", _WORLD, fleurs="uk_ua"),
     Language("vi", "Vietnamese", "Tiếng Việt", "latin", _WORLD, fleurs="vi_vn"),
+    # Whisper large-v3's FLEURS WER under 15%, best first (the module docstring has the source and the ones left out).
+    Language("ca", "Catalan", "Català", "latin", _WORLD, fleurs="ca_es"),
+    Language("ms", "Malay", "Bahasa Melayu", "latin", _WORLD, fleurs="ms_my"),
+    Language("sv", "Swedish", "Svenska", "latin", _WORLD, fleurs="sv_se"),
+    Language("fi", "Finnish", "Suomi", "latin", _WORLD, fleurs="fi_fi"),
+    Language("no", "Norwegian", "Norsk", "latin", _WORLD, fleurs="nb_no"),
+    Language("ro", "Romanian", "Română", "latin", _WORLD, fleurs="ro_ro"),
+    Language("sk", "Slovak", "Slovenčina", "latin", _WORLD, fleurs="sk_sk"),
+    Language("cs", "Czech", "Čeština", "latin", _WORLD, fleurs="cs_cz"),
+    Language("hr", "Croatian", "Hrvatski", "latin", _WORLD, fleurs="hr_hr"),
+    Language("el", "Greek", "Ελληνικά", "greek", _WORLD, fleurs="el_gr"),
+    Language("da", "Danish", "Dansk", "latin", _WORLD, fleurs="da_dk"),
+    Language("bg", "Bulgarian", "Български", "cyrillic", _WORLD, fleurs="bg_bg"),
+    Language("hu", "Hungarian", "Magyar", "latin", _WORLD, fleurs="hu_hu"),
+    Language("gl", "Galician", "Galego", "latin", _WORLD, fleurs="gl_es"),
 )
 BY_CODE = {lang.code: lang for lang in LANGUAGES}
 CODES = tuple(BY_CODE)

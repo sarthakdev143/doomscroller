@@ -11,7 +11,7 @@ import { ScrollTrigger } from "../../vendor/gsap/ScrollTrigger.js?v=43be1685f1";
 import Lenis from "../../vendor/lenis/lenis.min.js?v=d7bbc3ac18";
 import { Stage } from "./scene.js?v=aec716a44a";
 import { Sound } from "./sound.js?v=4194239fb0";
-import { track } from "../site.js?v=226f1320bb";
+import { track } from "../site.js?v=31a94ca337";
 
 const html = document.documentElement;
 const CHAPTERS = ["listen", "cut", "frame", "caption", "shorts", "package"];

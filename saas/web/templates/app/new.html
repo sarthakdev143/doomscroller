@@ -14,6 +14,15 @@
 
   <form class="nj" data-new-form data-max-upload-mb="{{ max_upload_mb }}" novalidate>
     <div>
+      <section class="step" aria-labelledby="make-title" data-track-section="app-new-output">
+        <h2 class="step__title" id="make-title">What to make</h2>
+        <div class="seg" role="radiogroup" aria-labelledby="make-title">
+          <label data-track="new-output-shorts"><input type="radio" name="output" value="shorts" checked><span>Shorts</span></label>
+          <label data-track="new-output-highlights"><input type="radio" name="output" value="highlights"><span>Long highlights</span></label>
+        </div>
+        <p class="hint" data-output-hint data-shorts="Vertical clips of the best moments, each ready to post." data-highlights="One 16:9 video with chapters: a match or a podcast condensed in order, or the best of several links.">Vertical clips of the best moments, each ready to post.</p>
+      </section>
+
       <section class="step" aria-labelledby="src-title" data-track-section="app-new-source">
         <h2 class="step__title" id="src-title">The video</h2>
         <div class="tabs" data-tabs>
@@ -61,7 +70,7 @@
             <div class="field">
               <label class="label" for="new-urls">Links, one per line</label>
               <textarea class="textarea" id="new-urls" name="urls" rows="5" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…&#10;https://vimeo.com/…"></textarea>
-              <p class="hint">Up to 10. Each becomes its own job with the options below.</p>
+              <p class="hint" data-batch-hint data-shorts="Up to 10. Each becomes its own job with the options below." data-highlights="Up to 10. Together they make one highlights video, each chapter credited to its video.">Up to 10. Each becomes its own job with the options below.</p>
             </div>
             <div class="cluster batch-actions">
               <button class="btn" type="button" data-batch-check data-track="new-batch-check"><span class="spinner" aria-hidden="true"></span>Check them</button>
@@ -80,25 +89,21 @@
       </section>
 
       <section class="step" aria-labelledby="opt-title" data-track-section="app-new-options">
-        <h2 class="step__title" id="opt-title">The Shorts</h2>
-        <div class="look">
-        {# The preview: a Short laid out as the renderer will, from the video's own picture, redrawn as the options
-           move (app-preview.js). Until there is a source, a picture from the sample Shorts. #}
-        <figure class="look__preview">
-          <div class="preview" data-preview data-layout="framed" data-captions="on" data-memes="on" data-source="none" aria-hidden="true">
-            <span class="preview__stack" data-preview-stack></span>
-            <span class="preview__frame">
-              <span class="preview__back"><img alt="" data-preview-img></span>
-              <span class="preview__pic"><img alt="" data-preview-img></span>
-              <span class="preview__bar"></span>
-              <span class="preview__meme"><img alt="" data-preview-img></span>
-              <img class="preview__logo" alt="" data-preview-logo hidden>
-              <span class="preview__caps"><i></i><i></i><i></i></span>
-              <img class="preview__style" alt="" data-preview-style>
-            </span>
+        <h2 class="step__title" id="opt-title" data-options-title>The Shorts</h2>
+        {# Long highlights (docs/saas/highlights.md): how long the one video runs; the rest is the engine's. #}
+        <div class="options" data-for-output="highlights" hidden>
+          <div class="field">
+            <span class="label" id="opt-minutes-label">How long</span>
+            <div class="seg" role="radiogroup" aria-labelledby="opt-minutes-label">
+              {%- for m in highlight_minutes %}
+              <label data-track="new-opt-minutes-{{ m }}"><input type="radio" name="minutes" value="{{ m }}"{% if m == 5 %} checked{% endif %}><span>{{ m }} min</span></label>
+              {%- endfor %}
+            </div>
+            <p class="hint">At most this long. A highlights cut condenses, so the video needs at least {{ highlight_ratio }} times that.</p>
           </div>
-          <figcaption class="preview__label" data-preview-label>Framed · word captions · memes</figcaption>
-        </figure>
+          <p class="hint span-2">One link plays in the order it happened, like a match or a podcast. Several links make a best-of that ends on its strongest moment. Every chapter is named from what is said or shown, and you can drop or rename chapters once it is made.</p>
+        </div>
+        <div data-for-output="shorts">
         <div class="options">
           <div class="field span-2">
             <div class="label-row"><label class="label" for="opt-prompt">What should the clips be about?</label><span class="optional">Optional</span></div>
@@ -159,6 +164,16 @@
             </div>
             <p class="hint">Framed keeps the whole picture over a dimmed copy of itself. Fill crops to the speaker.</p>
           </div>
+          <div class="field span-2">
+            {# Translated captions (app/clipper/translate.py): the same registry; the API's caption_languages. #}
+            <div class="label-row"><span class="label" id="opt-caplangs-label">Also caption in</span><span class="optional">Optional, up to {{ max_caption_languages }}</span></div>
+            <div class="langs" role="group" aria-labelledby="opt-caplangs-label" data-caption-langs data-max="{{ max_caption_languages }}">
+              {%- for lang in languages %}
+              <label class="langs__opt" data-track="new-opt-caplang"><input type="checkbox" name="caption_languages" value="{{ lang.code }}"><span>{{ lang.name }}</span></label>
+              {%- endfor %}
+            </div>
+            <p class="hint">Each Short comes again in each language: its captions translated line by line, shown while the speech they carry plays, and its hook, title, description and hashtags translated. Free, like extra formats.</p>
+          </div>
           <div class="span-2 field capstyle" data-capstyle>
             {# Each look as libass draws it (scripts/caption_previews.py, rendered on Actions); the preview plays the chosen one. #}
             <span class="label" id="opt-capstyle-label">Caption style</span>
@@ -197,13 +212,34 @@
       </section>
     </div>
 
+    {# One side column: the preview and the cost, so the form keeps the width it needs (three columns squeezed it). #}
+    <div class="nj__side">
+    {# The preview: a Short laid out as the renderer will, from the video's own picture, redrawn as the options
+       move (app-preview.js). Until there is a source, a picture from the sample Shorts. #}
+    <figure class="look__preview" data-for-output="shorts">
+      <div class="preview" data-preview data-layout="framed" data-captions="on" data-memes="on" data-source="none" aria-hidden="true">
+        <span class="preview__stack" data-preview-stack></span>
+        <span class="preview__frame">
+          <span class="preview__back"><img alt="" data-preview-img></span>
+          <span class="preview__pic"><img alt="" data-preview-img></span>
+          <span class="preview__bar"></span>
+          <span class="preview__meme"><img alt="" data-preview-img></span>
+          <img class="preview__logo" alt="" data-preview-logo hidden>
+          <span class="preview__caps"><i></i><i></i><i></i></span>
+          <img class="preview__style" alt="" data-preview-style>
+        </span>
+      </div>
+      <figcaption class="preview__label" data-preview-label>Framed · word captions · memes</figcaption>
+    </figure>
+
     <aside class="summary" aria-labelledby="sum-title" data-summary>
       <h2 class="kicker" id="sum-title">This job costs</h2>
       <p class="summary__cost" data-sum-cost>&ndash;</p>
       <dl>
         <div><dt>Video length</dt><dd data-sum-length>&ndash;</dd></div>
-        <div><dt>Shorts</dt><dd data-sum-clips>3</dd></div>
-        <div><dt>Formats</dt><dd data-sum-formats>9:16</dd></div>
+        <div><dt data-sum-clips-label>Shorts</dt><dd data-sum-clips>3</dd></div>
+        <div data-sum-formats-row><dt>Formats</dt><dd data-sum-formats>9:16</dd></div>
+        <div data-sum-langs-row hidden><dt>Also captioned in</dt><dd data-sum-langs></dd></div>
         <div><dt>You have</dt><dd data-sum-balance>&ndash;</dd></div>
       </dl>
       <p class="hint" data-sum-note>Check a link or upload a file to see the cost.</p>
@@ -211,6 +247,7 @@
       <button class="btn btn--accent btn--lg btn--block" type="submit" data-submit disabled data-track="new-submit"><span class="spinner" aria-hidden="true"></span><span data-submit-label>Make 3 Shorts</span></button>
       <p class="error-text" data-submit-error role="alert"></p>
     </aside>
+    </div>
   </form>
 </section>
 {% endblock %}

@@ -10,6 +10,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 # Ignore the owner's .env: it turns real uploads and the growth loop on.
 os.environ["DOOMSCROLLER_ENV_FILE"] = ""
+# And free-provider keys in the shell: on Groq they join every AI chain (app.clipper.ai.FREE_TEXT_ROUTES), so a key
+# exported on this machine would change which model a test's call reaches.
+for _name in ("GEMINI_API_KEY", "CLOUDFLARE_AI_API_KEY", "OPENROUTER_API_KEY", "CLIP_AI_CLOUDFLARE_ACCOUNT_ID"):
+    os.environ.pop(_name, None)
 
 # Hide the owner's channels.json: multi-channel tests bring their own file, and the
 # rest assume legacy single-channel mode (no channels.json). Without this, adding a

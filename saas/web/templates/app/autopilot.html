@@ -1,0 +1,127 @@
+{% extends "app/_layout.html" %}
+{% block title %}Autopilot | {{ brand_name }}{% endblock %}
+{% block page_script %}<script type="module" src="{{ asset('/static/js/app-autopilot.js') }}"></script>{% endblock %}
+
+{% block app %}
+<section data-track-section="app-autopilot" aria-labelledby="ap-title" data-autopilot>
+  <header class="head">
+    <div class="head__main">
+      <h1 class="line" id="ap-title">Autopilot.</h1>
+      <p class="head__sub">Every new upload on your YouTube channel becomes Shorts, made with your defaults and brand kit and posted on the channel brain’s pace: a daily cap, time between posts, and a pause when views go flat.</p>
+    </div>
+  </header>
+
+  {# Plans without Autopilot: what it is and which plans have it (names and prices from the catalog). #}
+  <div class="notice notice--wide" data-ap-upsell hidden>
+    <span><strong>Autopilot isn’t on your plan.</strong> <span data-ap-upsell-text></span></span>
+    <a class="btn btn--accent btn--sm" href="/app/billing" data-track="autopilot-upsell">See plans</a>
+  </div>
+  <p class="notice notice--wide" data-ap-posting role="status" hidden></p>
+  <p class="notice notice--error" data-ap-error role="alert" hidden></p>
+
+  <section class="row" aria-labelledby="ap-add-title" data-ap-add hidden data-track-section="app-autopilot-add">
+    <div class="row__head">
+      <h2 class="title" id="ap-add-title">Add your channel</h2>
+      <p data-ap-add-note>Autopilot runs only on a YouTube channel you’ve connected, and starts from your next upload; videos already on the channel are left alone.</p>
+      <p data-ap-connect hidden><a class="btn btn--sm" href="/app/settings#connections" data-track="autopilot-connect">Connect YouTube</a></p>
+    </div>
+    <div class="row__body">
+      <form class="stack-form" data-ap-add-form novalidate>
+        <div class="field">
+          <label class="label" for="ap-channel">Your YouTube channel</label>
+          <input class="input" id="ap-channel" name="channel" type="text" inputmode="url" autocomplete="off" maxlength="300" placeholder="youtube.com/@yourname" required>
+          <p class="hint">Its link, @handle or channel id. Only clip videos you have the rights to.</p>
+        </div>
+        <div class="cluster"><button class="btn btn--accent" type="submit" data-track="autopilot-add"><span class="spinner" aria-hidden="true"></span>Add channel</button></div>
+        <p class="error-text" data-ap-add-error role="alert"></p>
+      </form>
+    </div>
+  </section>
+
+  <div data-ap-channels></div>
+
+  <section class="row" aria-labelledby="ap-queue-title" data-ap-queue-section hidden data-track-section="app-autopilot-queue">
+    <div class="row__head"><h2 class="title" id="ap-queue-title">Queue</h2><p>Upcoming Shorts by day, in your time zone (<span data-ap-tz></span>). Skip one, change its title or time, or post it now.</p></div>
+    <div class="row__body" data-ap-queue aria-live="polite"></div>
+  </section>
+</section>
+
+{# One watched channel: its switch, pace, posting times and job defaults (the same options as a new job). #}
+<template data-ap-channel-tpl>
+  <section class="row" data-track-section="app-autopilot-channel">
+    <div class="row__head">
+      <h2 class="title" data-ap-name></h2>
+      <p data-ap-status></p>
+      <p class="notice" data-ap-notice hidden></p>
+      <ul class="small muted" data-ap-memory hidden></ul>
+      <p class="cluster">
+        <button class="btn btn--sm" type="button" data-ap-resume hidden data-track="autopilot-resume">Resume posting</button>
+        <button class="link-btn small" type="button" data-ap-remove data-track="autopilot-remove">Remove channel</button>
+      </p>
+    </div>
+    <div class="row__body">
+      <form data-ap-form novalidate>
+        <div class="switches">
+          <label class="switch"><span class="switch__text"><strong>Autopilot</strong><span>On: it makes Shorts from each new upload and posts them as public Shorts. By turning it on you confirm your videos follow YouTube’s Community Guidelines.</span></span><input type="checkbox" name="enabled" data-track="autopilot-enabled"></label>
+        </div>
+        <div class="options">
+          <div class="field">
+            <label class="label" data-ap-for="daily_posts">Shorts a day, at most</label>
+            <select class="select" name="daily_posts" data-ap-id="daily_posts" data-track="autopilot-daily"></select>
+            <p class="hint" data-ap-daily-hint></p>
+          </div>
+          <div class="field">
+            <label class="label" data-ap-for="post_times">Posting times</label>
+            <input class="input" name="post_times" data-ap-id="post_times" type="text" autocomplete="off" maxlength="120" placeholder="12:00, 15:00, 19:00" data-track="autopilot-times">
+            <p class="hint">24-hour times, in your time zone.</p>
+          </div>
+          <div class="field">
+            <label class="label" data-ap-for="clips">Shorts per upload</label>
+            <input class="input" name="clips" data-ap-id="clips" type="number" min="1" step="1" inputmode="numeric" data-track="autopilot-clips">
+          </div>
+          <div class="field">
+            <label class="label" data-ap-for="max_clip_seconds">Longest a Short may run (seconds)</label>
+            <input class="input" name="max_clip_seconds" data-ap-id="max_clip_seconds" type="number" min="15" max="90" step="5" inputmode="numeric" data-track="autopilot-length">
+          </div>
+          <div class="field">
+            <label class="label" data-ap-for="language">Language</label>
+            <select class="select" name="language" data-ap-id="language" data-track="autopilot-lang">
+              <option value="auto">Auto-detect</option>
+              {%- for lang in languages %}
+              <option value="{{ lang.code }}">{{ lang.name }}{% if lang.native != lang.name %} · {{ lang.native }}{% endif %}</option>
+              {%- endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" data-ap-for="caption_style">Caption style</label>
+            <select class="select" name="caption_style" data-ap-id="caption_style" data-track="autopilot-capstyle">
+              {%- for style in caption_styles %}
+              <option value="{{ style }}">{{ style|capitalize if style != "twotone" else "Two-tone" }}</option>
+              {%- endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" data-ap-for="layout">Layout</label>
+            <select class="select" name="layout" data-ap-id="layout" data-track="autopilot-layout">
+              <option value="framed">Framed</option>
+              <option value="fill">Fill the screen</option>
+            </select>
+          </div>
+        </div>
+        <div class="switches">
+          <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>Burned in, in the speech’s own script</span></span><input type="checkbox" name="captions" data-track="autopilot-captions"></label>
+          <label class="switch"><span class="switch__text"><strong>B-roll</strong><span>Only when the speaker names something we can show</span></span><input type="checkbox" name="broll" data-track="autopilot-broll"></label>
+          <label class="switch"><span class="switch__text"><strong>Reaction memes</strong><span>On the moments that land</span></span><input type="checkbox" name="memes" data-track="autopilot-memes"></label>
+          <label class="switch"><span class="switch__text"><strong>Sound effects</strong><span>On the emphasis</span></span><input type="checkbox" name="sfx" data-track="autopilot-sfx"></label>
+          <label class="switch"><span class="switch__text"><strong>Music</strong><span>Ducked under the voice</span></span><input type="checkbox" name="music" data-track="autopilot-music"></label>
+          <label class="switch"><span class="switch__text"><strong>My logo</strong><span>From your brand kit</span></span><input type="checkbox" name="logo" data-track="autopilot-logo"></label>
+          <label class="switch"><span class="switch__text"><strong>My memes first</strong><span>From your brand kit</span></span><input type="checkbox" name="custom_memes" data-track="autopilot-custom-memes"></label>
+          <label class="switch"><span class="switch__text"><strong>Made for kids</strong><span>YouTube’s declaration for every post</span></span><input type="checkbox" name="made_for_kids" data-track="autopilot-kids"></label>
+        </div>
+        <div class="cluster"><button class="btn btn--accent" type="submit" data-track="autopilot-save"><span class="spinner" aria-hidden="true"></span>Save</button><span class="save-state" data-ap-saved role="status"></span></div>
+        <p class="error-text" data-ap-form-error role="alert"></p>
+      </form>
+    </div>
+  </section>
+</template>
+{% endblock %}

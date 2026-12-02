@@ -50,8 +50,9 @@ def test_initialize_and_list_tools(client, studio):
     info = r.json()["result"]
     assert "credits" in info["instructions"].lower()
     names = {t["name"] for t in rpc(client, key, "tools/list").json()["result"]["tools"]}
-    assert names == {"get_balance", "estimate_video", "create_clips", "get_job", "list_jobs", "list_clips",
-                     "get_clip_links", "get_publish_package", "cancel_job"}
+    assert names == {"get_balance", "estimate_video", "create_clips", "estimate_highlights", "create_highlights",
+                     "get_job", "list_jobs", "list_clips", "get_clip_links", "get_publish_package", "cancel_job",
+                     "get_autopilot", "set_autopilot", "list_autopilot_queue"}
 
 
 def test_auth_is_required_and_checked(client, core, saas_db, studio):

@@ -83,7 +83,28 @@ def valid_target(name: str) -> bool:
     return bool(_TARGET.match(name or ""))
 
 
+def running_commit() -> str:
+    """The commit this app runs from, or "" when it cannot be read. The runners then render with the very code that
+    queued the job; update-live only fast-forwards to commits already on GitHub, so the ref is always there."""
+    import subprocess
+    from pathlib import Path
+
+    from app.winproc import background_subprocess_kwargs
+
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2], timeout=5,
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             **background_subprocess_kwargs(low_priority=False))
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    sha = out.stdout.strip()
+    return sha if out.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", sha) else ""
+
+
 render_settings = RenderSettings()
+# SAAS_GHA_CODE_REF unset (it was a by-hand step that went stale on every update): pin the running commit instead.
+if not render_settings.gha_code_ref.strip():
+    render_settings.gha_code_ref = running_commit()
 
 
 def request_cap(path: str) -> int:

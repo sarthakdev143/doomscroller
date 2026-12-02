@@ -648,6 +648,28 @@ def _summary_cue_events(
     return _trim_overlaps(events)
 
 
+def _phrase_events(phrases: Sequence[tuple[float, float, str]], font_path: Optional[str] = None,
+                   y: int = Layout.caption_y, style: object = None, x: int = _WIDTH // 2) -> list[str]:
+    """Translated caption lines (output time): each whole line in the caption look's own colours and case, for as long
+    as its original is spoken. Nothing moves word by word: those words were never said."""
+    style = caption_styles.get(style)
+    blur = f"\\blur{style.blur}" if style.blur else ""
+    fade = f"\\fad({style.fade_in},0)" if style.fade_in else ""
+    events: list[str] = []
+    for start, end, raw_text in phrases:
+        if not (math.isfinite(start) and math.isfinite(end)) or end <= max(0.0, start):
+            continue
+        tokens = (_safe(raw_text).upper() if style.uppercase else _safe(raw_text)).split()
+        if not tokens or not _drawable(tokens):
+            continue
+        broken = _line_breaks(tokens, style.line_chars)
+        size = _fitted_size(broken, style.size, _CAPTION_PAD + style.box_pad, 1.0, font_path)
+        line = "\\N".join(broken)
+        events.append(f"Dialogue: 1,{_clock(max(0.0, start))},{_clock(end + _MAX_HOLD_SEC)},Caption,,0,0,0,,"
+                      f"{{\\an5\\pos({x},{y})\\fs{size}{blur}{fade}}}{line}")
+    return _trim_overlaps(events)
+
+
 def _caption_style_lines(font: str, style: CaptionStyle) -> list[str]:
     """The Caption style for this look, and for ``box`` the style its spoken word switches to: BorderStyle 3 draws an
     opaque box in the outline colour, ``box_pad`` past the letters, instead of an outline."""
@@ -662,11 +684,13 @@ def _caption_style_lines(font: str, style: CaptionStyle) -> list[str]:
 def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
               font_path: Optional[str] = None, beats: Sequence[tuple] = (), creator: str = "", brand: str = "",
               layout: Layout = Layout(), summary_cues: Sequence[tuple[float, float, str]] = (),
-              watermark: str = "", logo: bool = False, caption_style: object = None) -> str:
-    """Full ASS document. ``words`` and ``beats`` must already be in output time.
+              watermark: str = "", logo: bool = False, caption_style: object = None,
+              phrases: Sequence[tuple[float, float, str]] = ()) -> str:
+    """Full ASS document. ``words``, ``beats`` and ``phrases`` must already be in output time.
 
     ``watermark`` is a small, semi-transparent line kept on screen above the brand, inside the safe band.
     ``caption_style`` names a look from ``caption_styles`` (unknown or empty: the default, ``bold``).
+    ``phrases`` are translated caption lines, drawn where the word captions go when there are no words.
     """
     style = caption_styles.get(caption_style)
     font = _safe_style_token(font, "Arial")
@@ -676,11 +700,12 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
                         max(layout.top_y, layout.brand_y - (62 if logo else 52 if _safe(brand) else 0)), x=x)
     # With no credit to make room for, a feed canvas puts the captions in the band under the picture, not over it.
     caption_y = layout.caption_y if creator else (layout.caption_alone_y or layout.caption_y)
-    caption_lines = (
-        _caption_events(words, font_path, caption_y, style, x=x)
-        if words
-        else _summary_cue_events(summary_cues, font_path, caption_y, x=x)
-    )
+    if words:
+        caption_lines = _caption_events(words, font_path, caption_y, style, x=x)
+    elif phrases:
+        caption_lines = _phrase_events(phrases, font_path, caption_y, style, x=x)
+    else:
+        caption_lines = _summary_cue_events(summary_cues, font_path, caption_y, x=x)
     # The credit sits under the captions; with none drawn it keeps the layout's place for a credit alone.
     credit_y = layout.credit_y if caption_lines else (layout.credit_alone_y or layout.credit_y)
     events = (_steady_text("Credit", f"Credit: {creator}" if creator else "", duration, credit_y,

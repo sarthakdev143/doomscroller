@@ -232,6 +232,21 @@ def test_the_approved_wording_with_values_from_config(slug, monkeypatch):
         assert literal not in source, f"{slug}: {literal!r} belongs to config, not the template"
 
 
+def test_what_the_platforms_require_of_the_policies():
+    """YouTube's developer policies III.A (the Terms link and agreement; the privacy policy says we use YouTube API
+    Services, links Google's privacy policy and security settings), Google's User Data Policy (Limited Use) and Meta's
+    Platform Terms (how to ask for deletion): docs/saas/platform-approvals.md lists each."""
+    privacy, terms = _render("privacy"), _render("terms")
+    words = _text(_inner(privacy, "legal__body"))
+    assert "uses YouTube API Services" in words and "Limited Use requirements" in words
+    for url in ("http://www.google.com/policies/privacy", "https://security.google.com/settings/security/permissions",
+                "https://developers.google.com/terms/api-services-user-data-policy", "https://www.youtube.com/t/terms"):
+        assert f'href="{url}"' in privacy, url
+    assert 'id="connected"' in privacy and 'id="delete-connected"' in privacy and "press Disconnect" in words
+    assert "you agree to be bound by the YouTube Terms of Service" in _text(_inner(terms, "legal__body"))
+    assert 'href="https://www.youtube.com/t/terms"' in terms
+
+
 def test_the_cookie_table_names_what_the_code_sets():
     """The draft's table, held to the code: every cookie the app sets in the owner's set-up and every key the site's
     scripts keep in the browser is listed, with the lifetime the code gives it."""
@@ -267,6 +282,9 @@ def test_the_cookie_table_names_what_the_code_sets():
     assert rows[middleware.CSRF_COOKIE] == "1 year"
     assert "max_age=600" in (ROOT / "saas" / "auth" / "routes.py").read_text(encoding="utf-8")
     assert rows[google.STATE_COOKIE] == "10 minutes"
+    from saas.publish import service as publish
+
+    assert rows[publish.STATE_COOKIE] == f"{int(publish.STATE_TTL.total_seconds()) // 60} minutes"
 
 
 def test_links_into_the_pages_land_on_something():
@@ -368,8 +386,9 @@ def test_the_footer_is_the_sites(client):
     html = client.get("/terms").text
     foot = html[html.index('<footer class="sf">'):]
     tracks = re.findall(r'data-track="(footer-(?:pricing|privacy|terms|refunds|cookies|cookie-settings))"', foot)
-    assert tracks == ["footer-pricing", "footer-privacy", "footer-terms", "footer-refunds", "footer-cookies",
-                      "footer-cookie-settings"]
+    # the company's pages sit under the logo, before the link columns (owner, 2026-12-02)
+    assert tracks == ["footer-privacy", "footer-terms", "footer-refunds", "footer-cookies", "footer-cookie-settings",
+                      "footer-pricing"]
     assert re.search(r'<p class="sf__copy">&copy; \d{4} [^<]+</p>', foot)
 
 
@@ -397,7 +416,7 @@ def test_who_helps_us_names_no_vendor():
     rows = [_text(r) for r in re.findall(r"<tr><td>(.*?)</td>", table, re.S)]
     assert rows == ["Hosting and security", "Sign-in", "Payments", "Speech-to-text and AI services",
                     "Stock footage and media libraries", "Email delivery", "Analytics, only with your consent",
-                    "Code hosting and rendering"]
+                    "Code hosting and rendering", "The platforms you connect, only if you post from here"]
     for vendor in ("Cloudflare", "Google", "Microsoft", "Clarity", "Buy Me a Coffee", "Deepgram", "Sarvam", "Groq",
                    "Gemini", "GitHub", "Pexels", "Pixabay", "Giphy", "Proton", "Brevo"):
         assert vendor not in _text(table), vendor

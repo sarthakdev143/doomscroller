@@ -191,6 +191,7 @@
         <li><span class="pd-n">03</span><p><strong>{{ policy.FAILED_JOB }}</strong> Minutes are set aside while a job runs and taken only if it makes Shorts. {{ policy.NO_REFUNDS }}</p></li>
         <li><span class="pd-n">04</span><p><strong>Free once.</strong> Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first, once per person.</p></li>
         <li><span class="pd-n">05</span><p><strong>Kept {{ retention_days }} days.</strong> Download the Shorts you want to keep.</p></li>
+        {% if highlights is defined and highlights %}<li><span class="pd-n">06</span><p><strong>Long highlights, exactly as quoted.</strong> One 16:9 video with chapters, {{ highlights.minutes[:-1]|join(", ") }} or {{ highlights.minutes[-1] }} minutes long, from one video or up to {{ highlights.max_links }} links. {{ highlights.rule }}</p></li>{% endif %}
       </ol>
       <table class="pd-receipt">
         <caption>Rounded up</caption>
@@ -212,7 +213,8 @@
     </header>
     <ul class="pd-included" role="list">
       <li>Cuts on the sentence, never mid-sentence</li>
-      <li>Word-by-word captions in English; a hook and summary lines on Hindi clips</li>
+      <li>Word-by-word captions in {{ languages.word_text }}; the hook and summary lines in the other {{ languages.count - languages.word_count }} languages</li>
+      {% if languages.translated %}<li>Captions translated into up to {{ languages.translated }} more languages, free</li>{% endif %}
       <li>Framing that stays on whoever is speaking</li>
       <li>A hook title for the opening seconds</li>
       <li>Stock B-roll where the speaker names something we can show (often none)</li>

@@ -72,6 +72,36 @@ def platform_copy(clip: Clip) -> dict:
     }
 
 
+def _stamp(seconds: float) -> str:
+    sec = max(0, int(round(float(seconds or 0))))
+    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def highlights_copy(clip: Clip) -> dict:
+    """A highlights video's YouTube copy: the description, then its chapters as timestamps (the first at 0:00, which
+    YouTube needs to show them), then every source it draws on, then the hashtags."""
+    tags = [t for t in _hashtags(clip) if t.lower() != "#shorts"]
+    chapters = [c for c in clip.chapters or [] if isinstance(c, dict)]
+    lines = [f"{_stamp(0 if i == 0 else c.get('start_s'))} {c.get('title') or 'Chapter'}" for i, c in enumerate(chapters)]
+    sources, seen = [], set()
+    for c in chapters:
+        key = c.get("source_url") or c.get("source_title")
+        if key and key not in seen:
+            seen.add(key)
+            sources.append(" ".join(p for p in (c.get("source_title"), c.get("source_url")) if p))
+    parts = [(clip.description or "").strip(), "Chapters\n" + "\n".join(lines) if lines else "",
+             "Clips from\n" + "\n".join(sources) if sources else "", " ".join(tags[:3])]
+    keywords, used = [], 0
+    for t in tags:
+        if used + len(t) > YT_TAGS_MAX_CHARS or len(keywords) >= 15:
+            break
+        keywords.append(t[1:])
+        used += len(t)
+    return {"youtube": {"title": _cut((clip.title or "").strip() or "Highlights", YT_TITLE_MAX),
+                        "description": _cut("\n\n".join(p for p in parts if p), YT_DESC_MAX), "tags": keywords}}
+
+
 def _links(clip: Clip, signed: bool) -> dict:
     if signed:
         video, exp = storage.signed_file_url(clip.id, "video")
@@ -91,14 +121,18 @@ def _format(clip: Clip) -> str:
 
 
 def build(clip: Clip, tz: Optional[str], *, signed: bool = False) -> dict:
-    copy = platform_copy(clip)
+    copy = platform_copy(clip) if clip.chapters is None else highlights_copy(clip)
     times = schedule.suggest(tz, offset=max(0, int(clip.idx or 0)))
     platforms = {}
     for name, body in copy.items():
-        platforms[name] = {**body, "label": times["platforms"][name]["label"],
-                           "suggested_times": times["platforms"][name]["times"]}
+        # A highlights video is a regular YouTube upload; rules-v1 has one YouTube table, the Shorts one.
+        rules = times["platforms"]["youtube_shorts" if name == "youtube" else name]
+        platforms[name] = {**body, "label": "YouTube" if name == "youtube" else rules["label"],
+                           "suggested_times": rules["times"]}
     return {"clip_id": clip.id, "job_id": clip.job_id, "title": clip.title, "description": clip.description,
             "hashtags": _hashtags(clip), "duration_s": clip.duration_s, "format": _format(clip),
+            # The copy's language (a translated version's own): what YouTube's defaultLanguage is set to.
+            "language": clip.language or "", "language_name": languages.label(clip.language),
             "timezone": times["timezone"], "schedule_model": times["model"], "schedule_note": times["note"],
             "platforms": platforms, "files": _links(clip, signed),
             "posting": _posting_line()}
@@ -138,12 +172,10 @@ def build_zip(clip: Clip, tz: Optional[str]) -> Path:
         if thumb is not None and thumb.is_file():
             z.write(thumb, f"{stem}_thumbnail.jpg", compress_type=zipfile.ZIP_STORED)
         z.writestr("package.json", json.dumps(pkg, indent=2, ensure_ascii=False), compress_type=zipfile.ZIP_DEFLATED)
-        yt = pkg["platforms"]["youtube_shorts"]
-        z.writestr("youtube_shorts.txt", f"TITLE\n{yt['title']}\n\nDESCRIPTION\n{yt['description']}\n\nTAGS\n"
-                   f"{', '.join(yt['tags'])}\n", compress_type=zipfile.ZIP_DEFLATED)
-        z.writestr("instagram_reels.txt", pkg["platforms"]["instagram_reels"]["caption"] + "\n",
-                   compress_type=zipfile.ZIP_DEFLATED)
-        z.writestr("tiktok.txt", pkg["platforms"]["tiktok"]["caption"] + "\n", compress_type=zipfile.ZIP_DEFLATED)
+        for name, p in pkg["platforms"].items():
+            text = (f"TITLE\n{p['title']}\n\nDESCRIPTION\n{p['description']}\n\nTAGS\n{', '.join(p['tags'])}\n"
+                    if "title" in p else p["caption"] + "\n")
+            z.writestr(f"{name}.txt", text, compress_type=zipfile.ZIP_DEFLATED)
         z.writestr("README.txt", "\n".join(lines) + "\n", compress_type=zipfile.ZIP_DEFLATED)
     return path
 

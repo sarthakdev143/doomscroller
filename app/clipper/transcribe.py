@@ -325,8 +325,10 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
 
     The engines are tried in the order app/clipper/languages.py gives the language (``Language.stt``): when
     ``language_hint`` names one (or, with Sarvam configured, two Deepgram samples from the middle agree on one Sarvam
-    leads for), its routes run first, told the language. Otherwise Whisper (else Deepgram) detects it, and a
-    language another engine ranks above it (Hindi or Tamil: Sarvam) is transcribed again by that one.
+    leads for), its routes run first, told the language. Otherwise Whisper (else Deepgram, else local Whisper) detects
+    it, and a language another engine ranks above it (Hindi or Tamil: Sarvam) is transcribed again by that one.
+    Local Whisper (faster-whisper on this machine, ``whisper_stt.local_available``) is the last route wherever Whisper
+    is one. Raises TranscribeError when routes ran and every one of them failed, so the job says so.
     """
     from . import whisper_stt
 
@@ -343,10 +345,11 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
             return cached
     deepgram = bool((settings.deepgram_api_key or "").strip())
     whisper = whisper_stt.available()
+    local = whisper_stt.local_available()
     has_sarvam = bool((settings.sarvam_api_key or "").strip())
     known = languages.get(language_hint)
     hint = known.code if known else ""
-    if not (deepgram or whisper or (has_sarvam and languages.sarvam_code(hint))):
+    if not (deepgram or whisper or local or (has_sarvam and languages.sarvam_code(hint))):
         log.warning("DEEPGRAM_API_KEY not set; treating this video as no-speech")
         return None
     from . import sarvam
@@ -364,12 +367,25 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
             "whisper": (lambda code: whisper_stt.transcribe(audio_path, info.duration, language=code))
             if whisper else None,
             "deepgram": (lambda code: _deepgram(audio_path, info.duration, code)) if deepgram else None,
+            # faster-whisper on this machine: no quota, so the last route wherever Whisper is one.
+            "local_whisper": (lambda code: whisper_stt.transcribe(audio_path, info.duration, language=code, local=True))
+            if local else None,
         }
         tried: set[str] = set()
+        failed: list[str] = []  # routes that errored, for the job's note when none is left
 
         def run(name: str, code: str) -> Optional[Transcript]:
             tried.add(name)
-            return engines[name](code)
+            try:
+                got = engines[name](code)
+            except TranscribeError as exc:  # the next route, as Sarvam's and Whisper's failures do
+                log.warning("transcribe: %s could not transcribe the %s speech: %s", name,
+                            languages.label(code) or "", exc)
+                failed.append(f"{name}: {exc}")
+                return None
+            if got is None and name != "sarvam":  # Sarvam's None can be no speech; the others' is a failure
+                failed.append(f"{name}: no transcript")
+            return got
 
         transcript: Optional[Transcript] = None
         if has_sarvam and not hint and deepgram and info.duration > _SAMPLE_MIN_SEC:
@@ -377,16 +393,14 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
         # A known language: its routes, best first (languages.Language.stt).
         for name in (languages.BY_CODE[hint].stt if hint else ()):
             if transcript is None and engines[name] is not None:
-                try:
-                    transcript = run(name, hint)
-                except TranscribeError as exc:  # the next route, as Sarvam's and Whisper's failures do
-                    log.warning("transcribe: %s could not transcribe the %s speech: %s", name,
-                                languages.label(hint), exc)
-        # Otherwise the engine detects the language, as before: Whisper when configured, else Deepgram.
-        for name in ("whisper", "deepgram"):
+                transcript = run(name, hint)
+        # Otherwise the engine detects the language, as before: Whisper when configured, else Deepgram, else local.
+        for name in ("whisper", "deepgram", "local_whisper"):
             if transcript is None and engines[name] is not None and name not in tried:
                 transcript = run(name, "")
         if transcript is None:
+            if failed:  # never captionless in silence: the job says every route failed
+                raise TranscribeError("every speech-to-text route failed (" + "; ".join(failed)[:400] + ")")
             return None
         # It heard a language another engine transcribes better (Hindi or Tamil: Sarvam). Any failure there keeps
         # the first result.
@@ -395,10 +409,7 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
             better = next((n for n in heard.stt if engines[n] is not None and n not in tried), None)
             ranked = heard.stt.index(transcript.engine) if transcript.engine in heard.stt else len(heard.stt)
             if better is not None and heard.stt.index(better) < ranked:
-                try:
-                    transcript = run(better, heard.code) or transcript
-                except TranscribeError as exc:
-                    log.warning("transcribe: %s could not transcribe the %s speech: %s", better, heard.name, exc)
+                transcript = run(better, heard.code) or transcript
     _write_cache(caches, fingerprint, transcript)
     log.info("transcribe: %d words, language=%s, via=%s",
              len(transcript.words), transcript.language or "?", transcript.engine)

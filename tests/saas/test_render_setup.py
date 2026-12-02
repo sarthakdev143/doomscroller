@@ -137,6 +137,26 @@ def test_setup_is_idempotent_and_needs_a_visibility_to_create(setup_mod, tmp_pat
     assert "up to date" in capsys.readouterr().out
 
 
+def test_the_secrets_set_are_exactly_the_keys_the_render_step_reads(setup_mod):
+    """A key only one side names is a provider the runners never get (or a secret set for nothing)."""
+    import re
+
+    from app.clipper import ai
+
+    workflow = (ROOT / "render" / "gha" / "render.yml").read_text(encoding="utf-8")
+    passed = set(re.findall(r"^\s+([A-Z][A-Z0-9_]*): \$\{\{ secrets\.\1 \}\}$", workflow, re.MULTILINE))
+    assert passed - {"RENDER_TICKET_KEY"} == set(setup_mod.SECRET_NAMES)
+    # Every free provider the AI chain may use by default reaches the runners.
+    assert {r["key_env"] for r in (*ai.FREE_TEXT_ROUTES, *ai.FREE_VISION_ROUTES)} <= set(setup_mod.SECRET_NAMES)
+
+
+def test_the_cloudflare_account_id_reaches_the_runners_as_a_setting(setup_mod):
+    secrets, render_env, skipped = setup_mod.split_env({"CLIP_AI_CLOUDFLARE_ACCOUNT_ID": "a" * 32,
+                                                        "CLOUDFLARE_AI_API_KEY": SECRET})
+    assert f"CLIP_AI_CLOUDFLARE_ACCOUNT_ID={'a' * 32}" in render_env and SECRET not in render_env
+    assert secrets == {"CLOUDFLARE_AI_API_KEY": SECRET} and skipped == []
+
+
 def test_dry_run_writes_nothing(setup_mod, tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
     gh = FakeGh()

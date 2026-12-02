@@ -28,13 +28,23 @@ from .money import SYMBOLS, ZERO_DECIMAL, format_per_minute
 
 log = logging.getLogger("saas.billing.catalog")
 
+AUTOPILOT_PLAN = "autopilot"
+
+
+def on_sale(slug: object) -> bool:
+    """Whether a plan is on sale: listed on the marketing pages (home, /pricing, the content pages) and in the app's
+    billing catalog, and open to checkout. Every plan, except the Autopilot plan until SAAS_AUTOPILOT_ON_SALE says
+    its payment link is mapped."""
+    return slug != AUTOPILOT_PLAN or settings.autopilot_on_sale
+
+
 SEED_PATH = Path(__file__).with_name("seed_catalog.json")
 _SYMBOLS = SYMBOLS  # one table (saas/billing/money.py), so a price and a price per minute share their symbol
 _ZERO_DECIMAL = ZERO_DECIMAL
 _seed_lock = threading.Lock()
 DEFAULT_FEATURES: dict[str, Any] = {"api": False, "mcp": False, "priority": 0, "watermark": True,
                                     "max_source_minutes": 30, "concurrency": 1, "daily_jobs": 3,
-                                    "max_upload_mb": 500}
+                                    "max_upload_mb": 500, "autopilot_channels": 0, "autopilot_daily_posts": 0}
 RETIRED_FEATURES = ("max_clips",)  # Shorts per job: no longer capped by plan
 
 
@@ -43,12 +53,19 @@ def _live(features: Optional[dict]) -> dict:
 
 
 def seed_catalog(db: Session, path: Path = SEED_PATH) -> dict:
-    """Insert seed rows that are missing (by natural key). Never overwrites an existing row."""
+    """Insert seed rows that are missing (by natural key). Never overwrites an existing row or a value in it; a plan
+    that exists gains only the feature keys it lacks (a live Studio row gets Autopilot, keeping whatever an admin set)."""
     data = json.loads(path.read_text(encoding="utf-8"))
-    added = {"plans": 0, "packs": 0, "prices": 0, "region_tiers": 0}
-    have_plans = {p.slug for p in db.query(Plan.slug)}
+    added = {"plans": 0, "packs": 0, "prices": 0, "region_tiers": 0, "features": 0}
+    have_plans = {p.slug: p for p in db.query(Plan)}
     for p in data.get("plans", []):
-        if p["slug"] not in have_plans:
+        row = have_plans.get(p["slug"])
+        if row is not None:
+            missing = {k: v for k, v in _live(p.get("features")).items() if k not in (row.features or {})}
+            if missing:
+                row.features = {**(row.features or {}), **missing}  # a new dict: in-place JSON changes are not saved
+                added["features"] += len(missing)
+        else:
             db.add(Plan(slug=p["slug"], name=p["name"], description=p.get("description", ""),
                         monthly_credits=int(p.get("monthly_credits", 0)), rollover_months=int(p.get("rollover_months", 1)),
                         features=_live(p.get("features")), sort=int(p.get("sort", 0)), public=bool(p.get("public", True)),
@@ -191,7 +208,7 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
     currency, tier = pricing_region(db, country)
     plans = []
     for p in db.query(Plan).filter(Plan.active.is_(True), Plan.published.is_(True)).order_by(Plan.sort, Plan.slug):
-        if not p.public:
+        if not p.public or not on_sale(p.slug):
             continue
         month = price_for(db, "plan", p.slug, "month", country)
         year = price_for(db, "plan", p.slug, "year", country)
@@ -216,7 +233,10 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
     shown = [v["currency"] for p in plans for v in p["prices"].values() if v] + [k["price"]["currency"] for k in packs]
     if shown and currency not in shown:
         currency = max(set(shown), key=shown.count)  # the currency the prices are actually in
+    from ..jobs.service import MAX_CAPTION_LANGUAGES, highlights_terms  # late: jobs imports billing
+
     return {"currency": currency, "tier": tier, "country": (country or "").upper() or None,
+            "highlights": highlights_terms(), "translated_caption_languages": MAX_CAPTION_LANGUAGES,
             "provider": provider_name_for(currency), "promo_codes_at_checkout": not fixed_price_checkout(currency),
             "credit_unit": "1 credit = 1 minute of source video (rounded up per job)",
             "charge_rule": (f"a job costs max(ceil(source minutes), {settings.finished_minute_multiplier} x "

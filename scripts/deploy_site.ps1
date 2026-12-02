@@ -14,12 +14,15 @@ $env:SAAS_SUPPORT_EMAIL = "doomscroller.ops@proton.me"
 $env:SAAS_OPERATOR_NAME = "Sarthak Parulekar"
 $env:SAAS_OPERATOR_COUNTRY = "India"
 $env:SAAS_OPERATOR_URL = "https://www.linkedin.com/in/sarthak-parulekar"  # the name links here wherever the site shows it
-$env:SAAS_LEGAL_EFFECTIVE_DATE = "1 December 2026"  # the drafted protective clauses (docs/saas/legal-review.md), owner 2026-12-01
+$env:SAAS_LEGAL_EFFECTIVE_DATE = "2 December 2026"  # posting to your accounts section (docs/saas/platform-approvals.md)
 # The home page is direction E (a product page in D's dark look), approved by the owner on 2026-12-01. "d" brings back
 # the MrBeast film page; "classic" brings back landing.html.
 $env:SAAS_LANDING = "e"
 # Prices are published in rupees (India first); /pricing and the home page read the same catalog.
 $env:SAAS_DEFAULT_CURRENCY = "INR"
+# The Autopilot plan (Rs 999) is listed on the home page, /pricing and the app's billing, and sold, only once it can be
+# bought: set "true" after its payment link is mapped (saas/web/policy.on_sale).
+$env:SAAS_AUTOPILOT_ON_SALE = "false"
 # Files go up in parts (saas/jobs/chunked.py), so Cloudflare's 100 MB request limit caps no file: the page quotes each
 # plan's own cap under SAAS_MAX_UPLOAD_GB, the app's default 5 GB (docs/saas/go-live.md step 3).
 $env:SAAS_MAX_UPLOAD_GB = "5"

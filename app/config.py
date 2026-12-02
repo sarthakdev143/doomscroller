@@ -280,12 +280,16 @@ class Settings(BaseSettings):
     # Empty means https://api.anthropic.com for anthropic; openai_compatible needs one.
     clip_ai_api_base_url: str = ""
     # The order of models a call tries when one is at a rate limit (a free tier's limits are per model). Comma-separated
-    # names on the endpoint above, or a JSON list whose items are a name or {"model", "base_url", "key_env", "effort"}:
-    # an entry with its own https base_url is another OpenAI-compatible provider whose key is in key_env (a *_API_KEY
-    # variable), and an entry whose key is empty is skipped. Empty: clip_ai_api_model / clip_ai_api_vision_model, then
-    # on Groq its other current models of that kind (app.clipper.ai.GROQ_TEXT_MODELS / GROQ_VISION_MODELS).
+    # names on the endpoint above, or a JSON list whose items are a name or {"model", "base_url", "key_env", "effort",
+    # "size"}: an entry with its own https base_url is another OpenAI-compatible provider whose key is in key_env (a
+    # *_API_KEY variable), an entry whose key is empty is skipped, and "size": "small" marks a model a small task tries
+    # first on its provider. Empty: clip_ai_api_model / clip_ai_api_vision_model, then on Groq its other current models
+    # of that kind and the free providers after it (app.clipper.ai.GROQ_* and FREE_*; docs/saas/ai-providers.md).
     clip_ai_api_models: str = ""
     clip_ai_api_vision_models: str = ""
+    # Cloudflare's account ID (32 hex characters), which its Workers AI endpoint names: {cloudflare_account_id} in a
+    # route's base_url. Empty skips the Cloudflare routes.
+    clip_ai_cloudflare_account_id: str = ""
     # Where processes share which models are at a limit until when (SaaS workers are separate processes). Empty keeps
     # it in this process only; the SaaS engine points it at its shared cache.
     clip_ai_capacity_file: str = ""
@@ -297,6 +301,9 @@ class Settings(BaseSettings):
     clip_stt_base_url: str = ""
     clip_stt_api_key: str = ""
     clip_stt_model: str = "whisper-large-v3-turbo"
+    # The last speech-to-text route: this faster-whisper model run on this machine's CPU (requirements-local-stt.txt;
+    # the render runners set it). Empty, or the package missing, leaves the route off.
+    clip_local_stt_model: str = ""
     deepgram_api_key: str = ""
     deepgram_model: str = "nova-3"
     # Hindi speech-to-text (Sarvam), wired in app/clipper/sarvam.py. Empty = Hindi speech clips take the

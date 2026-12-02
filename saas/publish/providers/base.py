@@ -74,7 +74,8 @@ class PublishContext:
     options: dict = field(default_factory=dict)
     mode: str = "direct"  # direct | inbox
     publish_at: Optional[datetime] = None
-    language: str = ""
+    language: str = ""  # the title's and description's (a translated version's own)
+    audio_language: str = ""  # the speech's, when it differs from ``language`` (a translated version)
     account_handle: str = ""
     source_url: Optional[str] = None  # a signed public link to the file, when the platform pulls it (TikTok, url mode)
     # Persist the platform's handle for this post BEFORE the irreversible step. The runner commits it at once,

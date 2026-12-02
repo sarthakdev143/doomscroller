@@ -1,7 +1,7 @@
 // Waitlist forms: validate, post JSON to POST /api/waitlist, then show /waitlist/thanks.
 // A form marked data-waitlist-inline stays on its page instead: it hears "waitlist:state" ({state: busy | idle |
 // error}) and "waitlist:joined" (the result) events and shows the result itself (landing D's way in).
-import { RESULT_KEY, csrfHeaders, landing, track } from "./site.js?v=226f1320bb";
+import { RESULT_KEY, csrfHeaders, landing, track } from "./site.js?v=31a94ca337";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 

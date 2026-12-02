@@ -1,7 +1,8 @@
 # Competitive analysis: AI long-to-Shorts clippers, November 2026
 
 Research date: **2026-11-30** (Cyber Monday week). Every web source in this memo was read on 2026-11-30 unless a
-row says otherwise, and every claim carries a source tag that resolves in the **Sources** list at the end. Tag
+row says otherwise, and every claim carries a source tag that resolves in the **Sources** list at the end. Every
+source the website cites was fetched again on **2026-12-02**: what changed is in [Re-check](#re-check-2026-12-02). Tag
 kinds:
 - **own**: the vendor's own page, fetched;
 - **TP**: the vendor's Trustpilot page, fetched (Trustpilot does not verify reviews);
@@ -791,6 +792,43 @@ Payment goes through Buy Me a Coffee (card via Stripe; no UPI).
 
 ---
 
+## Re-check 2026-12-02
+
+Every source the website cites (`saas/web/content.py` SOURCES) was fetched again on 2026-12-02 for the truth audit.
+The site's comparisons now give each tool's whole price range, yearly billing included, and the home page's chart
+adds the three cheapest clippers that have no comparison page. What changed, and what the site says now:
+
+- **Opus Clip [OP1].** The pricing page shows yearly billing again: Pro "$ 14.5 USD /mo", "$ 174 billed annually
+  3600 credits over 12 months", so $174 / 3,600 = **$0.048** a minute, **₹4.48**. The site had shown only the monthly
+  $0.097 to $0.100; its lowest is now $0.048. Free: "60 credits per month", "Has watermark". Captions "in 20+
+  languages" on the pricing page, "over 25 languages" in help [OP4]. Hindi: "OpusClip does not support Hindi at this
+  time" [OP9], unchanged.
+- **Opus Clip refunds.** [OP8]'s first page answers 404. Help now says a Pro user who "haven't downloaded any clips
+  yet, you can refund your project", "up to 14 days after" [OP20]; failed jobs and jobs over 90 minutes still get
+  credits back [OP5]. The site no longer says "no refund window"; Opus is ahead on refunds.
+- **Quso [QU1][QU4].** Yearly prices are still on the page on 2026-12-02, under a "Black Friday: 50% off yearly plans"
+  banner that says it "Ends Dec 1, 11:59 PM IST": Lite "$174 /year", Essential "$234 /year", Growth "$294 /year" =
+  $24.50 a month for 600 credits = **$0.041**, **₹3.78**. The site's range is now $0.041 to $0.29. The terms now say
+  "Payments are non-refundable": the site says "No refunds" (was "at its discretion").
+- **Vizard [VZ1][VZ6].** Free: "60 credits/month", "No watermark", "Export in 720p"; uploads "1GB" free, "30GB" paid;
+  length "60 mins" free, "10 hours" paid; "Publish 6 social account". Refunds: within 7 days of purchase and only for
+  unused services (help page dated 2025-02-26), not "case by case".
+- **Klap [KL1][KL3].** Unchanged: yearly Basic $14.50, Pro $39.50, Pro+ $94.50 a month; "1 video" free; 3-hour
+  sources; 99+ languages; the API at $0.44 / $0.32 / $0.48.
+- **Submagic [SM1][SM2][SM5].** Unchanged: ₹799 / ₹1,999 / ₹5,999 a month, yearly ₹666 / ₹1,666 / ₹4,999; 5 / 15 / 37
+  long videos; 118 languages; "we do not offer refunds".
+- **2short.ai [TS1][TS2].** Unchanged: $9.90 / $19.90 / $49.90 a month for 5 / 15 / 50 hours, monthly only; 15 to 30
+  free minutes; 26 caption languages listed; links from YouTube, Google Drive and public URLs.
+- **CapCut [CC1][CC6][TT2].** The tool page no longer gives a language count ("captions in various languages"), so the
+  site drops "up to 20 languages". The block in India since 2020 is unchanged in both reports.
+- **The cheapest per minute [SS1][WV1][RP1]**, now on the home page's chart, all still on their own pages: Ssemble
+  Business "$24 per month ($288/year)", "1,800 video credits per year", "Each credit covers up to 20 minutes", so
+  **₹0.74** a minute at full use; WayinVideo Pro "$ 9.58 / month Billed yearly", "12,000 credits/year", "1 credit
+  processes 1 min", **₹0.89** (still under a "65% OFF" yearly label); Reap Creator "$ 9.99 /month", "$119.88 billed
+  annually", "Up to 10 hours/month", **₹1.54**. Doomscroller's cheapest pack is ₹0.30 and its Studio plan ₹0.25.
+
+Not re-checked, and not cited by the site: every other tag in this memo.
+
 ## Sources
 
 All read **2026-11-30** unless noted. Kind in brackets.
@@ -806,7 +844,7 @@ All read **2026-11-30** unless noted. Kind in brackets.
 - [OP5] https://help.opus.pro/docs/article/why-did-my-task-fail-or-processing (own)
 - [OP6] https://apps.apple.com/app/id6743615403 ; https://play.google.com/store/apps/details?id=pro.opus.clip ; https://help.opus.pro/docs/article/android-app-supported-unsupported-features (own)
 - [OP7] https://www.castmagic.io/blog/opus-clip-pricing (2nd, says it was verified 2026-08-20)
-- [OP8] https://help.opus.pro/docs/article/downgrading-and-cancelling ; https://help.opus.pro/docs/article/delete-project-refund (own, via search)
+- [OP8] https://help.opus.pro/docs/article/downgrading-and-cancelling ; https://help.opus.pro/docs/article/delete-project-refund (own, via search; the first page answered 404 on 2026-12-02, so the site no longer cites OP8)
 - [OP9] https://help.opus.pro/docs/article/does-opusclip-support-hindi (own, undated)
 - [OP10] https://www.opus.pro/business (snip)
 - [OP11] https://www.opus.pro/blog/opusclip-raises-a-new-round-of-funding-from-softbank-and-launches-opussearch (own)
@@ -818,6 +856,7 @@ All read **2026-11-30** unless noted. Kind in brackets.
 - [OP17] https://www.opus.pro/blog/multi-language-captions-api (snip)
 - [OP18] https://opusclip.canny.io (snip)
 - [OP19] https://help.opus.pro/docs/article/does-opusclip-support-languages-right-left (snip)
+- [OP20] https://help.opus.pro/docs/article/can-i-reprocess-a-project (own, read 2026-12-02)
 
 **Vizard**
 - [VZ1] https://vizard.ai/pricing (own; prices did not render)

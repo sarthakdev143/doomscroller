@@ -278,6 +278,44 @@ def test_sign_in_is_the_home_pages_plain_look(client):
     assert "auth__film" not in css and "text-shadow" not in css[css.index(".auth__main h1"):][:300]
 
 
+def _rule(css: str, selector: str) -> str:
+    """The body of the first rule whose selector list ends with `selector` (exactly)."""
+    m = re.search(r"(?:^|\n)\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert m, selector
+    return m.group(1)
+
+
+def test_new_job_layout_guards(signed_in):
+    """The owner, 2026-12-02 (/app/new at ~1068 px, Studio plan): three columns squeezed the form, format tiles and
+    words spilled, the language select cut "Auto-detect", the slider was a stub, the stepper looked live under
+    "As many as possible", the cost range wrapped, the bar cut the email, the preview's fan poked out of its box."""
+    from pathlib import Path
+
+    html = signed_in.get("/app/new").text
+    side = html[html.index('class="nj__side"'):]
+    assert side.index("data-preview ") < side.index("data-summary"), "preview and cost share one side column"
+    assert "class=\"look\"" not in html
+    js = (Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "js" / "app-new.js").read_text(encoding="utf-8")
+    assert 'querySelector("div[data-preview]")' in js  # the language <option>s carry data-preview too, earlier
+    css = (Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    assert "minmax(0, 1fr) minmax(16rem, 20rem)" in _rule(css, ".nj")
+    assert "minmax(min(100%, 18rem), 1fr)" in _rule(css, ".options")  # two columns only when each fits its control
+    assert "max-width: 26rem" in _rule(css, ".options .select")
+    assert "repeat(4, minmax(0, 1fr))" in _rule(css, ".formats") and "overflow-wrap: anywhere" in _rule(css, ".format")
+    assert "width: min(100%, calc(34px * var(--ar)))" in _rule(css, ".format__frame")
+    assert "minmax(8rem, 1fr) auto" in _rule(css, ".range-row")
+    assert "display: none" in _rule(css, '.count[data-off="true"]')
+    assert "10cqi" in _rule(css, ".summary__cost") and "container-type: inline-size" in _rule(css, ".summary")
+    assert "margin: calc(var(--fan) * 6) calc(var(--fan) * 6) 0 0" in _rule(css, ".look__preview .preview")
+    assert "var(--fan)" in _rule(css, ".preview__stack i.is-on")
+    assert re.search(r"@media \(min-width: 1000px\) and \(max-width: 1439px\) \{\s*\.bar__email \{\s*display: none", css)
+    assert "overflow-wrap: anywhere" in _rule(css, ".notice")  # .hint, .error-text, .notice: a pasted link wraps
+    assert "outline: 2px solid var(--ink)" in _rule(css, ":focus-visible")  # the marketing site's ring
+    # one toggle style: the option rows, the caption-language chips and the job page's format/language switch
+    assert "border-radius: var(--radius-2)" in _rule(css, ".seg label,\n.langs__opt,\n.formats-switch__opt")
+    assert not re.search(r"\}\s*\n\.(langs__opt|formats-switch__opt) \{", css), "no second chip style"
+
+
 def test_dashboard_first_run_field_posts_to_the_new_job_page(signed_in):
     html = signed_in.get("/app").text
     assert 'action="/app/new" method="get"' in html and 'name="url"' in html

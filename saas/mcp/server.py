@@ -54,7 +54,9 @@ INSTRUCTIONS = (
     "get_clip_links(clip_id) for download URLs. clips is a number of Shorts or \"auto\" (as many as the video "
     "holds); there is no cap beyond what the video holds. A typical video with three Shorts takes about 20-30 "
     "minutes, longer with more Shorts or when other jobs are queued ahead; it keeps running if the user goes away. "
-    "Always tell the user the cost range from estimate_video (credits to credits_max) before calling create_clips."
+    "Always tell the user the cost range from estimate_video (credits to credits_max) before calling create_clips. "
+    "For one long 16:9 video with chapters instead (a match's highlights, a creator's best of several links): "
+    "estimate_highlights(urls, minutes) -> create_highlights(urls, minutes); its price is exact."
 )
 
 
@@ -108,14 +110,16 @@ def _user_limit(user: User, bucket: str, limit: int, window_s: int) -> None:
 
 def _job_summary(db, job, *, clips: bool) -> dict:
     v = service.job_view(db, job, include_clips=clips, signed=clips)
-    out = {k: v[k] for k in ("id", "status", "stage", "progress", "credits_reserved", "credits_charged",
+    out = {k: v[k] for k in ("id", "output", "status", "stage", "progress", "credits_reserved", "credits_charged",
                               "created_at", "finished_at", "error", "resumes_at")}
-    out["source"] = {"title": v["source"]["title"], "duration_s": v["source"]["duration_s"], "url": v["source"]["url"]}
+    out["source"] = {"title": v["source"]["title"], "duration_s": v["source"]["duration_s"], "url": v["source"]["url"],
+                     **({"urls": [u["url"] for u in v["source"]["urls"]]} if v["source"].get("urls") else {})}
     if clips:
         out["clips"] = [{**{k: c[k] for k in ("id", "title", "duration_s", "score", "score_reason", "hashtags",
                                               "download_url", "aspect")},
-                         "formats": [{"aspect": f["aspect"], "clip_id": f["clip_id"], "download_url": f["download_url"]}
-                                     for f in c.get("formats", [])]}
+                         **({"chapters": c["chapters"]} if "chapters" in c else {}),
+                         "formats": [{"aspect": f["aspect"], "language": f["language"], "clip_id": f["clip_id"],
+                                      "download_url": f["download_url"]} for f in c.get("formats", [])]}
                         for c in v.get("clips", [])]
     return out
 
@@ -196,15 +200,68 @@ def build_server() -> MCPServer:
             description="Frames to render each clip in, first one first: 9:16 (Shorts, Reels, TikTok), 1:1 or 4:5 "
                         "(Instagram, Facebook, LinkedIn feeds), 16:9 (YouTube, X, LinkedIn). Each clip in get_job lists "
                         "its formats.", min_length=1, max_length=4)] = ["9:16"],
+        caption_languages: Annotated[list[service.CaptionLanguageCode], Field(
+            description="Up to 3 more languages (ISO 639-1 codes, as for language) to caption each Short in: each "
+                        "Short comes again with its captions translated line by line (timed to the speech), and its "
+                        "hook, title, description and hashtags translated, in every frame. Free, like extra frames. A "
+                        "language the AI cannot translate for a clip is left out with a job note.",
+            max_length=service.MAX_CAPTION_LANGUAGES)] = [],
     ) -> str:
         options = {"clips": clips, "language": language, "layout": layout, "captions": captions,
                    "caption_style": caption_style, "broll": broll,
                    "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds,
-                   "prompt": prompt, "aspect": list(aspect)}
+                   "prompt": prompt, "aspect": list(aspect), "caption_languages": list(caption_languages)}
 
         def fn(db, user, key):
             _user_limit(user, "job_create", 30, 3600)
             job = service.create_job(db, user, source_url=url, options=options, via="mcp", api_key_id=key.id)
+            return _job_summary(db, job, clips=False)
+        return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "Check one or several video links (up to 10) before making one long highlights video of them: returns the "
+        "total duration_s and the exact price in credits (credits == credits_max: a highlights video costs the "
+        "minutes of video sent, rounded up). The cut runs at most minutes long and the videos must run at least "
+        f"{service.highlights_ratio()} times that (ok=false, reason source_too_short, otherwise). Costs nothing."),
+        annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+    async def estimate_highlights(
+        ctx: Context,
+        urls: Annotated[list[str], Field(description="Full https links, one video each.", min_length=1,
+                                         max_length=service.MAX_HIGHLIGHT_LINKS)],
+        minutes: Annotated[Literal[3, 5, 10], Field(description="Length of the highlights video in minutes.")] = 5,
+    ) -> str:
+        def fn(db, user, _key):
+            _user_limit(user, "estimate", settings.api_estimate_per_hour, 3600)
+            try:
+                return service.estimate_url(db, user, None, output="highlights", minutes=minutes, urls=list(urls))
+            except ApiError as exc:
+                if exc.status == 400:
+                    return {"ok": False, "reason": exc.code, "message": exc.message}
+                raise
+        return await _call(ctx, ("jobs:read",), fn)
+
+    @server.tool(description=(
+        "Make one long 16:9 highlights video with chapters from one long video (a match, a podcast, a stream: "
+        "chronological) or several links (a 'best of': best moment last). Reserves exactly estimate_highlights' "
+        "credits and charges them when the video is made; nothing if it fails (error no_highlights when the videos "
+        "hold too few strong moments) or is canceled. Returns the job; poll get_job. Its one clip carries chapters "
+        "(start_s, title, source). It has no captions, so no caption_languages (that is a create_clips option). Ask "
+        "the user to confirm the price from estimate_highlights first."),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
+    async def create_highlights(
+        ctx: Context,
+        urls: Annotated[list[str], Field(description="Full https links, one video each, that the user has rights to.",
+                                         min_length=1, max_length=service.MAX_HIGHLIGHT_LINKS)],
+        minutes: Annotated[Literal[3, 5, 10], Field(description="Length of the highlights video in minutes.")] = 5,
+        language: Annotated[service.LanguageCode, Field(description="Spoken language as an ISO 639-1 code; "
+                                                                    "auto-detect by default.")] = "auto",
+        sfx: Annotated[bool, Field(description="A whoosh on each chapter's transition.")] = True,
+    ) -> str:
+        options = {"output": "highlights", "minutes": minutes, "language": language, "sfx": sfx}
+
+        def fn(db, user, key):
+            _user_limit(user, "job_create", 30, 3600)
+            job = service.create_job(db, user, source_urls=list(urls), options=options, via="mcp", api_key_id=key.id)
             return _job_summary(db, job, clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 
@@ -241,7 +298,8 @@ def build_server() -> MCPServer:
             rows = service.list_clips(db, user.id, job_id=job_id, limit=limit)
             return {"clips": [{k: v for k, v in service.clip_view(c, signed=True).items()
                                if k in ("id", "job_id", "title", "description", "hashtags", "duration_s", "score",
-                                        "score_reason", "aspect", "primary_id", "download_url", "thumbnail_url")}
+                                        "score_reason", "aspect", "language", "primary_id", "download_url",
+                                        "thumbnail_url")}
                               for c in rows]}
         return await _call(ctx, ("clips:read",), fn)
 
@@ -284,6 +342,75 @@ def build_server() -> MCPServer:
         def fn(db, user, _key):
             return _job_summary(db, service.cancel_job(db, user.id, job_id), clips=False)
         return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "Autopilot: the plan's allowance (channels, Shorts a day), whether posting is on, and each watched YouTube "
+        "channel with its settings, the channel brain's pace in plain words, what it learned and its queue counts."),
+        annotations=read_only)
+    async def get_autopilot(ctx: Context) -> str:
+        def fn(db, user, _key):
+            from ..autopilot import service as autopilot
+
+            return autopilot.overview(db, user)
+        return await _call(ctx, ("jobs:read",), fn)
+
+    @server.tool(description=(
+        "Add a YouTube channel to Autopilot (channel: its link, @handle or UC id; only the user's own channel, connected "
+        "in the app's Settings, else error channel_not_yours) or change one (channel_id: apc_...). "
+        "When on, every new upload becomes a normal Shorts job with these options (billed as any job) and its Shorts "
+        "are posted at post_times in the account's time zone, at most daily_posts a day (the plan's limit) and fewer "
+        "when the channel brain slows down. resume=true restarts posting after the brain paused it on flat views. "
+        "Confirm with the user before turning it on: it starts jobs and posts publicly by itself."),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True))
+    async def set_autopilot(
+        ctx: Context,
+        channel_id: Annotated[Optional[str], Field(description="An Autopilot channel's id (apc_...) to change.",
+                                                   max_length=40)] = None,
+        channel: Annotated[Optional[str], Field(description="A YouTube channel to add: link, @handle or UC id.",
+                                                max_length=300)] = None,
+        enabled: Annotated[Optional[bool], Field(description="Turn Autopilot on or off for the channel.")] = None,
+        daily_posts: Annotated[Optional[int], Field(ge=1, le=24, description="Shorts a day at most (up to the "
+                                                                             "plan's limit).")] = None,
+        post_times: Annotated[Optional[list[str]], Field(description="Posting times, 24-hour HH:MM.",
+                                                         max_length=12)] = None,
+        options: Annotated[Optional[dict], Field(description="Job options for its Shorts, as create_clips takes "
+                                                             "them (clips, language, caption_style, ...).")] = None,
+        made_for_kids: Annotated[Optional[bool], Field(description="YouTube's 'made for kids' declaration for its "
+                                                                   "posts.")] = None,
+        resume: Annotated[Optional[bool], Field(description="Resume posting after the brain paused it.")] = None,
+    ) -> str:
+        def fn(db, user, _key):
+            from ..autopilot import service as autopilot
+
+            if channel_id:
+                row = autopilot.update_channel(db, user, channel_id, autopilot.ChannelPatch(
+                    enabled=enabled, options=options, daily_posts=daily_posts, post_times=post_times,
+                    made_for_kids=made_for_kids, resume=resume))
+            elif channel:
+                _user_limit(user, "autopilot_channel", 20, 3600)
+                row = autopilot.create_channel(db, user, autopilot.ChannelIn(
+                    channel=channel, enabled=bool(enabled), options=options, daily_posts=daily_posts,
+                    post_times=post_times, made_for_kids=bool(made_for_kids)))
+            else:
+                raise ApiError(400, "invalid_request", "Send channel_id to change a channel, or channel to add one.")
+            return autopilot.channel_view(db, row)
+        return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "Autopilot's queue, upcoming first: each Short with its planned time (slot_at, UTC), status (queued, posting, "
+        "posted, held while posting is off, skipped, failed), views once posted, and a download link."),
+        annotations=read_only)
+    async def list_autopilot_queue(
+        ctx: Context,
+        channel_id: Annotated[Optional[str], Field(description="Only this Autopilot channel (apc_...).",
+                                                   max_length=40)] = None,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> str:
+        def fn(db, user, _key):
+            from ..autopilot import service as autopilot
+
+            return autopilot.queue(db, user, channel_row_id=channel_id, limit=limit)
+        return await _call(ctx, ("jobs:read",), fn)
 
     mcp_tools.register(server, _call)  # only when a publishing flag is on
     return server

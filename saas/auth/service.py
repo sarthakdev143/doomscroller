@@ -454,6 +454,7 @@ def public_user(db: Session, user: User) -> dict:
 # ---- deletion & export ------------------------------------------------------------------------------
 
 def export_account(db: Session, user: User) -> dict:
+    from ..models.autopilot import AutopilotChannel
     from ..models.billing import CreditEntry, Payment, Subscription
     from ..models.jobs import Clip, Job
 
@@ -480,6 +481,9 @@ def export_account(db: Session, user: User) -> dict:
                      ["id", "status", "source_url", "source_title", "credits_charged", "created_at"]),
         "clips": rows(db.query(Clip).filter(Clip.user_id == user.id, Clip.deleted_at.is_(None)),
                       ["id", "job_id", "title", "description", "hashtags", "duration_s", "created_at"]),
+        "autopilot_channels": rows(db.query(AutopilotChannel).filter(AutopilotChannel.user_id == user.id),
+                                   ["id", "channel_id", "title", "enabled", "daily_posts", "post_times", "options",
+                                    "brain", "memory", "created_at"]),
     }
 
 
@@ -504,6 +508,9 @@ def delete_account(db: Session, user: User) -> None:
     from ..webhooks import service as webhook_service
 
     webhook_service.forget_user(db, user.id)  # endpoints, their sealed secrets, events and deliveries
+    from ..autopilot import service as autopilot_service
+
+    autopilot_service.forget_user(db, user.id)  # watched channels, their uploads and queue
     job_service.purge_user_content(db, user)
     sess_mod.revoke_all(db, user.id, reason="account_deleted")
     db.execute(update(ApiKey).where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).values(revoked_at=now))

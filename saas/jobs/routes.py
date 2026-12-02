@@ -21,7 +21,7 @@ from ..db import get_db
 from ..models.core import User
 from ..models.jobs import Clip, Upload
 from . import package, service, storage, uploads
-from .api_v1 import router as v1_router
+from .api_v1 import EstimateIn, JobIn, router as v1_router
 from .brand import router as brand_router
 from .chunked import router as chunked_router, v1_router as chunked_v1_router
 from .editor import router as editor_router
@@ -32,18 +32,6 @@ router.include_router(brand_router)
 router.include_router(editor_router)
 router.include_router(chunked_router)  # files over SAAS_MAX_UPLOAD_MB, in parts (chunked.py)
 router.include_router(chunked_v1_router)
-
-
-class EstimateIn(BaseModel):
-    url: str = Field(max_length=2000)
-    clips: service.ClipCount = 3  # a number of Shorts, or "auto": as many as the video holds
-    max_clip_seconds: int = Field(default=60, ge=15, le=90)
-
-
-class JobIn(BaseModel):
-    source_url: Optional[str] = Field(default=None, max_length=2000)
-    upload_id: Optional[str] = Field(default=None, max_length=40)
-    options: Optional[dict] = None
 
 
 class ClipPatch(BaseModel):
@@ -91,7 +79,7 @@ def serve_clip_file(clip: Clip, kind: str) -> FileResponse:
 def estimate(body: EstimateIn, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     compat.rate_limit(request, "estimate", settings.api_estimate_per_hour, 3600, key=f"user:{user.id}")
     try:
-        return service.estimate_url(db, user, body.url, clips=body.clips, max_clip_seconds=body.max_clip_seconds)
+        return body.estimate(db, user)
     except ApiError as exc:
         if exc.status == 400:
             return {"ok": False, "reason": exc.code, "message": exc.message, "title": None, "duration_s": None,
@@ -125,7 +113,7 @@ def create_job(body: JobIn, request: Request, user: User = Depends(require_verif
                db: Session = Depends(get_db)):
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{user.id}")
     job = service.create_job(db, user, source_url=body.source_url, upload_id=body.upload_id, options=body.options,
-                             via="web")
+                             source_urls=body.source_urls, via="web")
     return service.job_view(db, job)
 
 

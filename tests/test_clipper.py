@@ -234,6 +234,25 @@ def test_no_speech_windows_do_not_overlap():
     assert len(moments._dedupe(picked, 5)) == 5
 
 
+def test_visual_clips_over_speech_never_cut_a_sentence(monkeypatch):
+    # Talky gameplay fell back to visual picks and every Short was a fixed 30s window cut mid-word (2026-12-02).
+    monkeypatch.setattr(ai, "available", lambda: False)
+    monkeypatch.setattr(ai, "can_see", lambda: False)
+    words = [Word(text, t + a, t + b) for t in range(2, 300, 5)
+             for text, a, b in (("one", 0.0, 1.0), ("two", 1.2, 2.2), ("three.", 2.4, 3.5))]
+    sentences = moments.build_sentences(words)
+    info = MediaInfo(duration=300.0, width=1920, height=1080, fps=30.0, has_audio=True)
+
+    def mid_sentence(m):
+        return any(s.start < edge < s.end for s in sentences for edge in (m.start, m.end))
+
+    signals = _signals(300, loud_at=(150, 180))
+    assert any(mid_sentence(m) for m in moments.pick_visual("v.mp4", info, signals, count=3, max_sec=30))
+    picked = moments.pick_visual("v.mp4", info, signals, count=3, max_sec=30, words=words)
+    assert picked and not any(mid_sentence(m) for m in picked)
+    assert all(settings.clip_min_sec <= m.duration <= 30 for m in picked)
+
+
 def test_short_video_becomes_one_clip():
     picked = moments.rank_windows(_signals(10), 3)
     assert len(picked) == 1 and picked[0].end == 10.0
@@ -708,7 +727,7 @@ def test_big_word_text_is_gone_for_good(monkeypatch):
     _edit_reply(monkeypatch, {"keep": list(range(12)), "beats": [
         {"sentence": 3, "phrase": "useful words", "text": "BIG", "style": "slam"}]})
     assert "BIG" not in [b.text for b in build_edit(Moment(10.0, words[-1].end), words).beats]
-    assert "slam" not in _edit_prompt([], "x")
+    assert "slam" not in _edit_prompt([[]], "x")
     assert "Dialogue" not in captions.build_ass([], "", 20.0, "Font", None, [(4.0, "BIG", "slam", "", 1.2)])
 
 
@@ -3034,6 +3053,60 @@ def test_a_failed_audio_extract_is_not_a_deepgram_outage(tmp_path, monkeypatch):
     result = job.clip_source(_source(tmp_path, "audio"), auto_queue=True)
     assert result["ok"] is True and result["clips"]
     assert _transcribe_events() == []
+
+
+def test_every_stt_route_out_of_quota_fails_the_job_for_a_later_retry_without_blocking_the_queue(tmp_path,
+                                                                                                monkeypatch):
+    """The real transcribe(): Whisper out of quota (None) and Deepgram 402 raise TranscribeError. The unattended job
+    fails, not permanently, the next queued job still runs, and growth.supply retries the source with growing waits
+    and then stops, so a quota outage neither loops forever nor closes the source for good."""
+    from datetime import timedelta
+
+    from app.clipper import whisper_stt
+    from app.growth import supply
+
+    _clear_events()
+    with session_scope() as db:  # jobs earlier tests left queued would run in this queue too
+        db.query(ClipJob).filter(ClipJob.status.in_(("queued", "running"))).delete(synchronize_session=False)
+    _stub_pipeline(monkeypatch)
+    monkeypatch.setattr(job, "transcribe", transcribe.transcribe)
+    monkeypatch.setattr(settings, "deepgram_api_key", "key")
+    monkeypatch.setattr(settings, "sarvam_api_key", "")
+    monkeypatch.setattr(transcribe, "run_ffmpeg", lambda args, **k: Path(args[-1]).write_bytes(b"mp3"))
+    monkeypatch.setattr(transcribe, "_write_cache", lambda *a, **k: None)
+    monkeypatch.setattr(whisper_stt, "available", lambda: True)
+    monkeypatch.setattr(whisper_stt, "local_available", lambda: False)
+    calls = []
+
+    def whisper(path, duration, language="", local=False):
+        calls.append("whisper")  # out of quota for the first source; the second has no speech
+        return None if len(calls) == 1 else Transcript(words=[], language="", duration=duration, engine="whisper")
+
+    def deepgram(path, language=""):
+        raise transcribe.TranscribeError("Deepgram returned 402: out of credit")
+
+    monkeypatch.setattr(whisper_stt, "transcribe", whisper)
+    monkeypatch.setattr(transcribe, "_request", deepgram)
+    stalled, fine = (tmp_path / "stalled.mp4"), (tmp_path / "fine.mp4")
+    stalled.write_bytes(b"s" * 2000)
+    fine.write_bytes(b"f" * 2000)
+    first = job.enqueue(str(stalled), auto_queue=True)
+    second = job.enqueue(str(fine), auto_queue=True)
+    assert job.clip_queue_job()["processed"] == 2, "the failed source does not block the one behind it"
+    with session_scope() as db:
+        failed, done = db.get(ClipJob, first), db.get(ClipJob, second)
+        assert failed.status == "failed" and "402" in failed.error and "whisper: no transcript" in failed.error
+        assert not (failed.result or {}).get("permanent"), "a quota error may clear up: not closed for good"
+        assert done.status == "done"
+        rows = db.execute(select(ClipJob).where(ClipJob.id == first)).scalars().all()
+        finished = failed.finished_at
+    assert len(_transcribe_events()) == 1
+    later = (finished if finished.tzinfo else finished.replace(tzinfo=timezone.utc))
+    assert not supply.can_take(rows, later + timedelta(hours=1)), "waits before retrying"
+    assert supply.can_take(rows, later + supply._RETRY_WAIT), "then retries the source"
+    retried = [type("Row", (), {"status": "failed", "result": {}, "finished_at": later, "created_at": later})()
+               for _ in range(supply._MAX_RETRIES + 1)]
+    assert not supply.can_take(retried, later + timedelta(days=30)), "and gives up: no endless loop"
 
 
 def test_no_key_stays_on_the_no_speech_path_when_unattended(tmp_path, monkeypatch):

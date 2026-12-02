@@ -19,7 +19,7 @@ log = logging.getLogger("saas.admin.core")
 # Estimated unit costs, from docs/saas/costs-and-pricing.md (Nov 2026). Override with
 # SAAS_COST_RATES_JSON, e.g. {"stt_per_min": {"deepgram": 0.0043}, "render_per_s": 0.000084}.
 DEFAULT_RATES = {
-    "stt_per_min": {"deepgram": 0.0043, "groq": 0.00067, "sarvam": 0.0052, "default": 0.0043},
+    "stt_per_min": {"deepgram": 0.0043, "groq": 0.00067, "sarvam": 0.0052, "local": 0.0, "default": 0.0043},
     "llm_per_mtok": {"haiku": [0.10, 0.50], "sonnet": [3.0, 15.0], "opus": [15.0, 75.0], "default": [0.10, 0.50]},
     "image_tokens": 1400,
     "render_per_s": 0.000084,
