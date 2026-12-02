@@ -24,8 +24,8 @@ Checked against each provider's own docs on 2026-12-02. Free limits change: the 
 - Sign up: https://aistudio.google.com (a Google account).
 - Key: https://aistudio.google.com/apikey, "Create API key".
 - Env name: `GEMINI_API_KEY` (one key; a second account's key can follow after a comma as a backup).
-- Models used: text `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small tasks); pictures
-  `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small tasks). All are "Free of charge" on the free tier
+- Models used: text `gemini-3.6-flash`, `gemini-3.5-flash-lite` (small tasks); pictures
+  `gemini-3.6-flash`, `gemini-3.5-flash-lite` (small tasks). All are "Free of charge" on the free tier
   (https://ai.google.dev/gemini-api/docs/pricing); Gemini 4 Neon, Argon and Carbon are not free and are not used.
 - Free limit: per model and per project, shown at https://aistudio.google.com/rate-limit (Google no longer prints
   the numbers in its docs); daily limits reset at midnight Pacific time

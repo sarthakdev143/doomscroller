@@ -502,16 +502,16 @@ OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 _GEMINI = {"base_url": GEMINI_BASE, "key_env": "GEMINI_API_KEY"}
 _CLOUDFLARE = {"base_url": CLOUDFLARE_BASE, "key_env": "CLOUDFLARE_AI_API_KEY"}
 _OPENROUTER = {"base_url": OPENROUTER_BASE, "key_env": "OPENROUTER_API_KEY"}
+# Gemini: the models the live key answered on 2026-12-01 (3.8-flash returned 503 and Gemini 4 is not on the free tier).
 FREE_TEXT_ROUTES = (
-    {"model": "gemini-4-hydrogen", **_GEMINI},
-    {"model": "gemini-3.8-flash", **_GEMINI},
+    {"model": "gemini-3.6-flash", **_GEMINI},
     {"model": "gemini-3.5-flash-lite", "size": SMALL, **_GEMINI},
     {"model": "@cf/openai/gpt-oss-120b", **_CLOUDFLARE},
     {"model": "@cf/google/gemma-4-26b-a4b-it", "size": SMALL, **_CLOUDFLARE},
     {"model": "nvidia/nemotron-3-ultra-550b-a55b:free", **_OPENROUTER},
 )
 FREE_VISION_ROUTES = (
-    {"model": "gemini-3.8-flash", **_GEMINI},
+    {"model": "gemini-3.6-flash", **_GEMINI},
     {"model": "gemini-3.5-flash-lite", "size": SMALL, **_GEMINI},
     {"model": "@cf/google/gemma-4-26b-a4b-it", **_CLOUDFLARE},
     {"model": "google/gemma-4-31b-it:free", **_OPENROUTER},

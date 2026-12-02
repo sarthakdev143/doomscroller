@@ -224,10 +224,10 @@ def free(groq, monkeypatch):
 
 def test_free_providers_follow_groq_each_once_its_key_is_set(free, monkeypatch):
     assert [r.model for r in ai._routes(False)] == [
-        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite",
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gemini-3.6-flash", "gemini-3.5-flash-lite",
         "@cf/openai/gpt-oss-120b", "@cf/google/gemma-4-26b-a4b-it", "nvidia/nemotron-3-ultra-550b-a55b:free"]
     assert [r.model for r in ai._routes(True)] == [
-        "qwen/qwen3.8-27b", "gemini-3.8-flash", "gemini-3.5-flash-lite", "@cf/google/gemma-4-26b-a4b-it",
+        "qwen/qwen3.8-27b", "gemini-3.6-flash", "gemini-3.5-flash-lite", "@cf/google/gemma-4-26b-a4b-it",
         "google/gemma-4-31b-it:free"]
     cloudflare = [r for r in ai._routes(False) if r.model.startswith("@cf/")]
     assert {r.base for r in cloudflare} == {CLOUDFLARE} and {r.key_env for r in cloudflare} == {"CLOUDFLARE_AI_API_KEY"}
@@ -236,7 +236,7 @@ def test_free_providers_follow_groq_each_once_its_key_is_set(free, monkeypatch):
     monkeypatch.setattr(settings, "clip_ai_cloudflare_account_id", "https://evil.example/")
     assert not [r for r in ai._routes(False) if r.model.startswith("@cf/") or r.model.endswith(":free")]
     monkeypatch.setattr(settings, "clip_ai_cloudflare_account_id", "")
-    assert [r.model for r in ai._routes(True)] == ["qwen/qwen3.8-27b", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert [r.model for r in ai._routes(True)] == ["qwen/qwen3.8-27b", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
 
 
 def test_a_configured_chain_replaces_the_defaults_and_may_use_the_cloudflare_account(free, monkeypatch):
@@ -254,7 +254,7 @@ def test_a_small_task_takes_each_providers_small_model_first_and_never_leaves_gr
     assert ai.ask_json("Pick the moments.") == {"ok": 1}
     assert [m for m, _ in sent] == ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
     assert [r.model for r in ai._sized(ai._routes(False), ai.SMALL)] == [
-        "openai/gpt-oss-20b", "openai/gpt-oss-120b", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash",
+        "openai/gpt-oss-20b", "openai/gpt-oss-120b", "gemini-3.5-flash-lite", "gemini-3.6-flash",
         "@cf/google/gemma-4-26b-a4b-it", "@cf/openai/gpt-oss-120b", "nvidia/nemotron-3-ultra-550b-a55b:free"]
 
 
@@ -275,7 +275,7 @@ def test_a_call_rotates_across_providers_each_on_its_own_endpoint_and_key(free, 
                or replies(model, body, headers, url))
     assert ai.ask_json("Pick.") == {"ok": 1}
     assert [m for m, _, _ in seen] == [
-        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite",
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gemini-3.6-flash", "gemini-3.5-flash-lite",
         "@cf/openai/gpt-oss-120b", "@cf/google/gemma-4-26b-a4b-it", "nvidia/nemotron-3-ultra-550b-a55b:free"]
     assert seen[2][1:] == (f"{ai.GEMINI_BASE}/chat/completions", "Bearer gemini_api_key_test_only")
     assert seen[5][1:] == (f"{CLOUDFLARE}/chat/completions", "Bearer cloudflare_ai_api_key_test_only")

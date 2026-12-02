@@ -1213,15 +1213,15 @@ the caller opened one, else its own; `meter` is its summary.
     first on its provider. `{cloudflare_account_id}` in a `base_url` is `CLIP_AI_CLOUDFLARE_ACCOUNT_ID` (32 hex
     characters; unset or malformed skips the entry). Example:
     ```
-    CLIP_AI_API_MODELS=["openai/gpt-oss-120b",{"model":"gemini-3.8-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
+    CLIP_AI_API_MODELS=["openai/gpt-oss-120b",{"model":"gemini-3.6-flash","base_url":"https://generativelanguage.googleapis.com/v1beta/openai","key_env":"GEMINI_API_KEY"}]
     ```
   - Unset, the chain is the configured model, then (only on `api.groq.com`) Groq's other current free models of that
     kind (text `openai/gpt-oss-120b`, `openai/gpt-oss-20b` (small); vision `qwen/qwen3.8-27b`; Groq's Llama models and
     `muse-spark-open` are Enterprise-only since 2026-12), then the free providers (`ai.FREE_TEXT_ROUTES` /
     `FREE_VISION_ROUTES`, each skipped until its key is set; sign-up, keys and limits in `docs/saas/ai-providers.md`):
-    text Gemini `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small), Cloudflare
+    text Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite` (small), Cloudflare
     `@cf/openai/gpt-oss-120b`, `@cf/google/gemma-4-26b-a4b-it` (small), OpenRouter
-    `nvidia/nemotron-3-ultra-550b-a55b:free`; vision Gemini `gemini-3.8-flash`, `gemini-3.5-flash-lite` (small),
+    `nvidia/nemotron-3-ultra-550b-a55b:free`; vision Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite` (small),
     Cloudflare `@cf/google/gemma-4-26b-a4b-it`, OpenRouter `google/gemma-4-31b-it:free`. `qwen/qwen3.8-27b` stays out
     of the text chain: it is the vision budget.
   - Task size: `ai.ask_json(..., size=ai.SMALL)` (the hook rewrite, the reaction check, the caption check, the stock
