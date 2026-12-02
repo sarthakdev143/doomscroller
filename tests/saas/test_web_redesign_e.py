@@ -41,7 +41,7 @@ SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
 MEMO = ROOT / "docs" / "saas" / "competitive-analysis-2026-11.md"
 APP = "https://app.zebracut.test"
 GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
-TRACKS = ["hero", "proof", "how", "story", "moments", "finish", "languages", "highlights", "app", "autopilot", "api",
+TRACKS = ["hero", "proof", "trailer", "how", "story", "moments", "finish", "languages", "highlights", "app", "autopilot", "api",
           "compare", "pricing", "faq", "join"]
 THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
 NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
@@ -198,7 +198,7 @@ def test_a_classic_page_in_order(html):
     assert html.count("<h1") == 1
     assert _text(re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S).group(1)) == \
         "The last clipping tool you’ll need."
-    for track in TRACKS[2:]:
+    for track in TRACKS[3:]:  # the trailer card is a control, not a section with a heading
         assert len(re.findall(r"<h2\b", _section(html, track))) == 1, track
     head = re.search(r'<header class="e-head">(.*?)</header>', html, re.S).group(1)
     nav = re.findall(r'<a href="([^"]+)" data-track="e-nav-\w+">([^<]+)</a>', head)
@@ -557,6 +557,52 @@ def test_the_trailer_is_landing_ds_film_in_an_accessible_modal(html):
     assert "v.src = tall ? v.dataset.srcPortrait : v.dataset.src;" in js, "the file is set only when it opens"
     assert 'd.hasAttribute("data-modal-backdrop")' in js
     assert "held = true;" in JS_E.read_text(encoding="utf-8"), "the Short waits while the trailer plays"
+
+
+def test_the_trailer_card_opens_the_same_modal_with_the_files_own_length(html):
+    """The owner, 2026-12-03: the trailer must be unmissable. A full-width card right after the facts at a glance:
+    its poster, a big play mark and "Watch the N-second trailer", N read from the MP4 itself; it opens the shared
+    modal (#e-film), and like every script-only opener it starts hidden. The hero's small link stays."""
+    from saas.web import redesign
+
+    seconds = redesign.mp4_seconds(MEDIA_E / "trailer-desk.mp4")
+    assert seconds and 20 <= seconds <= 40
+    if shutil.which("ffprobe"):
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(MEDIA_E / "trailer-desk.mp4")], capture_output=True, text=True, check=True)
+        assert seconds == round(float(probe.stdout))
+    assert redesign.mp4_seconds(MEDIA_E / "missing.mp4") is None
+    section = _section(html, "trailer")
+    card = re.search(r'<button class="e-tcard"[^>]*>(.*?)</button>', section, re.S)
+    for attr in ('data-modal-open="#e-film"', 'data-track="e-trailer-card"', 'aria-controls="e-film"',
+                 'aria-haspopup="dialog"', " hidden"):
+        assert attr in card.group(0), attr
+    assert re.search(r'<img class="e-tcard__img" src="/static/media/e/trailer-desk\.jpg\?v=[0-9a-f]{10}" alt=""',
+                     card.group(1))
+    assert _text(card.group(1)) == f"Watch the {seconds}-second trailer"
+    main = html[html.index("<main"):]
+    assert main.index('data-track-section="proof"') < main.index('data-track-section="trailer"') < \
+        main.index('data-track-section="how"')
+    assert 'data-track="e-hero-trailer"' in _section(html, "hero")
+    assert ".e-tcard[hidden]" in CSS_E.read_text(encoding="utf-8"), "hidden until the script can open the modal"
+
+
+def test_wide_screens_set_each_chapter_in_two_columns(html):
+    """The owner, 2026-12-03: no chapter is a narrow column with the right half empty. From 1024 px each chapter's
+    words and proof sit side by side, the sides alternating, or a wide proof goes full width under a two-column
+    heading row; phones stack."""
+    css = CSS_E.read_text(encoding="utf-8")
+    wide = css[css.index("@media (min-width: 1024px)"):]
+    assert re.search(r"\.e-split \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);", wide)
+    assert re.search(r"\.e-headrow \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);", wide)
+    assert ".e-split--flip > .e-split__text" in wide
+    layout = {}
+    for track in ("moments", "finish", "languages", "highlights", "app", "autopilot", "api", "compare"):
+        head = _section(html, track)[:400]
+        layout[track] = ("flip" if "e-split--flip" in head else "split" if "e-split" in head
+                         else "head" if 'class="e-headrow"' in _section(html, track)[:600] else None)
+    assert layout == {"moments": "split", "finish": "head", "languages": "flip", "highlights": "split",
+                      "app": "head", "autopilot": "flip", "api": "split", "compare": "head"}
 
 
 def test_the_trailer_files():

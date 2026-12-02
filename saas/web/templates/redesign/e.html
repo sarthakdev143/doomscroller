@@ -138,10 +138,23 @@
   (ours.sources_count ~ " sites", "to send links from"),
 ], "proof", "At a glance") }}
 
-<section class="e-sec" id="how" data-track-section="how" data-reveal aria-labelledby="e-how-title">
+{#- The trailer, unmissable: landing D's film in the shared modal (#e-film); the length is the file's own (e_context
+    reads it from the MP4). Like every opener that needs the script, it shows once site.js can open the modal. -#}
+<section class="e-trailer-sec" data-track-section="trailer" aria-label="Trailer">
   <div class="e-wrap">
-    <p class="e-label">How it works</p>
-    <h2 class="e-h2" id="e-how-title">Three steps from a long video to Shorts you can post.</h2>
+    <button class="e-tcard" type="button" data-modal-open="#e-film" data-track="e-trailer-card" aria-haspopup="dialog" aria-controls="e-film" hidden>
+      <img class="e-tcard__img" src="{{ asset(media ~ 'trailer-desk.jpg') }}" alt="" width="1280" height="720" loading="lazy" decoding="async">
+      <span class="e-tcard__in"><i class="e-tcard__play" aria-hidden="true"></i><span class="e-tcard__label">Watch the {{ trailer_seconds ~ "-second " if trailer_seconds }}trailer</span></span>
+    </button>
+  </div>
+</section>
+
+<section class="e-sec" id="how" data-track-section="how" data-reveal aria-labelledby="e-how-title">
+  <div class="e-wrap e-split e-split--how">
+    <div class="e-split__text">
+      <p class="e-label">How it works</p>
+      <h2 class="e-h2" id="e-how-title">Three steps from a long video to Shorts you can post.</h2>
+    </div>
     {{ steps([
       ("Send a video", "Paste a link from " ~ ours.sources[0] ~ ", " ~ ours.sources[1] ~ " and " ~ (ours.sources_count - 2) ~ " other sites, or upload a file. You see its length and its price before anything runs."),
       ("Get the Shorts", brand_name ~ " reads the transcript, picks the moments worth posting and cuts each one on whole sentences, framed on the speaker and captioned."),
@@ -155,9 +168,11 @@
 {%- for c in story.chapters %}{% set _ = n.update({c.id: loop.index}) %}{% endfor %}
 <section class="e-sec e-story" id="features" data-track-section="story" data-reveal aria-labelledby="e-story-title">
   <div class="e-wrap">
-    <p class="e-label">Everything it does</p>
-    <h2 class="e-h2" id="e-story-title">Not another clipper. The whole job, in {{ story.chapters|length }} chapters.</h2>
-    <p class="e-sub">Each chapter shows what it does and its proof: a real output, a number from the product, or a source you can check.</p>
+    <div class="e-headrow">
+      <p class="e-label">Everything it does</p>
+      <h2 class="e-h2" id="e-story-title">Not another clipper. The whole job, in {{ story.chapters|length }} chapters.</h2>
+      <p class="e-sub">Each chapter shows what it does and its proof: a real output, a number from the product, or a source you can check.</p>
+    </div>
     <ol class="e-index" role="list">
       {%- for c in story.chapters %}
       <li><a class="e-index__a" href="#{{ c.id }}" data-track="e-index-{{ c.id }}"><span class="e-index__n">{{ "%02d"|format(loop.index) }}</span><span class="e-index__t">{{ c.title }}</span>{% if c.state == "coming" %}<span class="e-tag">Coming</span>{% endif %}</a></li>
@@ -167,10 +182,12 @@
 </section>
 
 <section class="e-sec e-chap" id="moments" data-track-section="moments" data-reveal aria-labelledby="e-moments-title">
-  <div class="e-wrap">
+  <div class="e-wrap e-split">
+    <div class="e-split__text">
     {{ chapter(n.moments, "Finds the moments", "It finds the minutes worth posting.", "e-moments-title",
                "A long video hides the few minutes people would share, and finding them by hand takes longer than watching it.") }}
     <p class="e-sub">It reads the speech, scores each moment on its hook, pacing, ending and story, and cuts the best on whole sentences, framed on whoever is talking. When a video has little speech, it cuts on motion, sound and scene changes instead.{% if story.prompt %} Tell it what to look for, such as “the part about pricing”, and it cuts only what matches.{% endif %}</p>
+    </div>
     {%- if d.shorts %}
     <div class="e-proofbox">
       <p class="e-proofbox__k">The proof: {{ d.shorts|length }} Shorts it cut from long videos</p>
@@ -188,10 +205,13 @@
 
 <section class="e-sec e-chap" id="finish" data-track-section="finish" data-reveal aria-labelledby="e-finish-title">
   <div class="e-wrap">
+    <div class="e-headrow">
     {{ chapter(n.finish, "Finishes every Short", "Every Short comes out finished.", "e-finish-title",
                "A raw cut still needs captions, sound, the right frame and a title before it can go out.") }}
+      <p class="e-sub">Captions, sound, pictures, your brand, every frame and the words to post, chosen per job.</p>
+    </div>
     <ul class="e-grid" role="list">
-      <li class="e-card e-card--wide">
+      <li class="e-card">
         <h3 class="e-h3">{{ ours.caption_styles_count }} caption styles</h3>
         <p>Captions burned into the video, word by word where the timing is measured. Pick the look per job: {{ ours.caption_styles_text }}.</p>
         <ul class="e-styles" role="list">
@@ -200,16 +220,7 @@
           {%- endfor %}
         </ul>
       </li>
-      <li class="e-card e-card--wide">
-        <h3 class="e-h3">Sound, pictures and your brand</h3>
-        <p>Each one on or off per job.</p>
-        <dl class="e-pack">
-          {%- for label, line in story.extras %}
-          <div><dt>{{ label }}</dt><dd>{{ line }}</dd></div>
-          {%- endfor %}
-        </dl>
-      </li>
-      <li class="e-card e-card--wide">
+      <li class="e-card">
         <h3 class="e-h3">{{ formats|length }} formats from one cut</h3>
         <p>Each Short is cut once and rendered in every frame you choose: {{ formats[0] }} for Shorts, Reels and TikTok, and {{ formats[1:]|join(", ") }} when you want them.</p>
         <ul class="e-frames" role="list">
@@ -218,7 +229,16 @@
           {%- endfor %}
         </ul>
       </li>
-      <li class="e-card e-card--wide">
+      <li class="e-card">
+        <h3 class="e-h3">Sound, pictures and your brand</h3>
+        <p>Each one on or off per job.</p>
+        <dl class="e-pack">
+          {%- for label, line in story.extras %}
+          <div><dt>{{ label }}</dt><dd>{{ line }}</dd></div>
+          {%- endfor %}
+        </dl>
+      </li>
+      <li class="e-card">
         <h3 class="e-h3">Ready to post</h3>
         <p>A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok, a thumbnail, and three suggested times to post.</p>
         {%- if d.shorts %}
@@ -235,7 +255,8 @@
 </section>
 
 <section class="e-sec e-chap" id="languages" data-track-section="languages" data-reveal aria-labelledby="e-languages-title">
-  <div class="e-wrap">
+  <div class="e-wrap e-split e-split--flip">
+    <div class="e-split__text">
     {{ chapter(n.languages, ours.languages.count ~ " languages", ours.languages.count ~ " languages"
                ~ (", and captions in " ~ ours.languages.translated ~ " more at no extra cost." if ours.languages.translated else "."),
                "e-languages-title", "Your viewers don’t all speak the language you recorded in.") }}
@@ -243,6 +264,7 @@
     {%- if ours.languages.translated %}
     <p class="e-sub">Each Short can also come captioned in up to {{ ours.languages.translated }} more of them: the captions translated line by line and shown while the speech they carry plays, with the hook, title and hashtags translated too. Translated versions are not billed or counted as Shorts.</p>
     {%- endif %}
+    </div>
     <div class="e-proofbox">
       <p class="e-proofbox__k">The proof: every language it clips, from the code<span class="e-key"><i aria-hidden="true"></i>word by word</span></p>
       <ul class="e-langs" role="list">
@@ -258,10 +280,12 @@
 {%- if story.highlights %}
 {% set h = story.highlights %}
 <section class="e-sec e-chap" id="highlights" data-track-section="highlights" data-reveal aria-labelledby="e-highlights-title">
-  <div class="e-wrap">
+  <div class="e-wrap e-split">
+    <div class="e-split__text">
     {{ chapter(n.highlights, "Long highlights", "One long video, or " ~ h.max_links ~ ", into one highlights video.", "e-highlights-title",
                "Some stories don’t fit in a minute: a match, a podcast, a week of streams.") }}
     <p class="e-sub">Send one long video or up to {{ h.max_links }} links. It keeps the strongest moments in order and joins them into one 16:9 video of at most {{ h.minutes[:-1]|join(", ") }} or {{ h.minutes[-1] }} minutes, with chapters you can keep or drop.</p>
+    </div>
     <div class="e-proofbox">
       <p class="e-proofbox__k">The proof: the terms the app holds every highlights job to</p>
       <ul class="e-hl" role="list">
@@ -280,9 +304,11 @@
 
 <section class="e-sec e-app" id="app" data-track-section="app" data-reveal aria-labelledby="e-app-title">
   <div class="e-wrap">
+    <div class="e-headrow">
     {{ chapter(n.app, "The editor", "See every Short before you post it.", "e-app-title",
                "An AI’s cut is never exactly the one you would make.") }}
     <p class="e-sub">Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, hook, logo, memes or sound, then render it again.</p>
+    </div>
     <div class="e-shots">
       <picture class="e-shot e-shot--editor">
         <source media="(max-width: 640px)" srcset="{{ asset(media ~ 'app-editor-phone.webp') }}" width="780" height="1190">
@@ -305,11 +331,13 @@
 
 {% set ap = story.autopilot %}
 <section class="e-sec e-chap" id="autopilot" data-track-section="autopilot" data-reveal aria-labelledby="e-autopilot-title">
-  <div class="e-wrap">
+  <div class="e-wrap e-split e-split--flip">
+    <div class="e-split__text">
     {{ chapter(n.autopilot, "Autopilot", "Autopilot: your new uploads become Shorts.", "e-autopilot-title",
                "Posting every day is a second job.", "live" if ap.live else "coming") }}
     <p class="e-sub">Turn it on for your own YouTube channel. It looks for new uploads every {{ ap.poll_minutes }} minutes and makes Shorts from each with your saved settings and brand kit, queued at your posting times. A channel brain judges each Short {{ ap.judge_hours }} hours after it posts and sets the pace; when views flatline it pauses until you resume.</p>
     <p class="e-sub">{% if ap.live %}It posts to {{ ap.posting|join(" and ") }}, and only on a channel you have connected, so we know it’s yours.{% else %}Coming as each platform approves us: it runs only on a YouTube channel you connect, so we know it’s yours.{% endif %}</p>
+    </div>
     <div class="e-proofbox">
       <p class="e-proofbox__k">The proof: the rules it runs on</p>
       <dl class="e-pack">
@@ -325,10 +353,12 @@
 </section>
 
 <section class="e-sec e-chap" id="api" data-track-section="api" data-reveal aria-labelledby="e-api-title">
-  <div class="e-wrap">
+  <div class="e-wrap e-split">
+    <div class="e-split__text">
     {{ chapter(n.api, "API and MCP", "Run it from your code, or from your AI assistant.", "e-api-title",
                "Your own tools should be able to make Shorts too.") }}
     <p class="e-sub">A REST API to start jobs and fetch Shorts, and an MCP server so Claude, Cursor and other assistants can do the same. Both come with every paid plan: {{ story.api.plans[:-1]|join(", ") }} and {{ story.api.plans[-1] }}.</p>
+    </div>
     <div class="e-proofbox">
       <p class="e-proofbox__k">The proof: its {{ story.api.tools|length }} MCP tools</p>
       <ul class="e-tools" role="list">
@@ -343,10 +373,12 @@
 
 <section class="e-sec" id="compare" data-track-section="compare" data-reveal aria-labelledby="e-compare-title">
   <div class="e-wrap">
+    <div class="e-headrow">
     {{ chapter(n.compare, "The price",
                (ours.per_minute ~ " a minute of video, the lowest of the tools here.") if story.cheapest else (brand_name ~ " beside " ~ rival.name ~ "."),
                "e-compare-title", "Clipping tools price in credits, clips and plans that are hard to set side by side.") }}
     <p class="e-sub">So here they are side by side, per minute of video. {{ rival.name }}’s side as of {{ ours.memo_date }}, from its own pages; every figure of theirs links to its source.</p>
+    </div>
     <div class="e-table-wrap" data-hscroll>
       <table class="e-table">
         <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="e-us">{{ brand_name }}</th><th scope="col">{{ rival.name }}</th></tr></thead>
@@ -373,9 +405,11 @@
 
 <section class="e-sec" id="pricing" data-track-section="pricing" data-reveal aria-labelledby="e-pricing-title">
   <div class="e-wrap">
-    <p class="e-label">Pricing</p>
-    <h2 class="e-h2" id="e-pricing-title">Pay for the minutes you send.</h2>
-    <p class="e-sub">A job costs your video’s length in minutes, or {{ times }} times the length of the Shorts you take from it, whichever is more.</p>
+    <div class="e-headrow">
+      <p class="e-label">Pricing</p>
+      <h2 class="e-h2" id="e-pricing-title">Pay for the minutes you send.</h2>
+      <p class="e-sub">A job costs your video’s length in minutes, or {{ times }} times the length of the Shorts you take from it, whichever is more.</p>
+    </div>
     <ul class="e-plans" role="list">
       <li class="e-plan">
         <h3 class="e-plan__name">Free</h3>

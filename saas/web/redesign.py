@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import struct
 from pathlib import Path
 
 MEMO = "docs/saas/costs-and-pricing.md"
@@ -228,7 +229,25 @@ def e_context(brand: str) -> dict:
     return {"ours": facts, "rival": rival, "bars": bars, "youtube_posting": publish_settings.youtube != "off",
             "formats": list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__),  # the job options'
             "styles": [(n, content.CAPTION_STYLE_LABELS[n]) for n in content._caption_styles()],
-            "story": e_story(facts, bars)}
+            "story": e_story(facts, bars),
+            "trailer_seconds": mp4_seconds(Path(__file__).with_name("static") / "media" / "e" / "trailer-desk.mp4")}
+
+
+def mp4_seconds(path: Path) -> int | None:
+    """An MP4's length in whole seconds, from its movie header (mvhd), or None. The trailers are faststart (moov
+    first, tests/saas/test_web_redesign_e.py), so the header is in the first bytes."""
+    try:
+        data = Path(path).open("rb").read(1 << 16)
+    except OSError:
+        return None
+    i = data.find(b"mvhd")
+    if i < 0 or len(data) < i + 36:
+        return None
+    if data[i + 4] == 1:  # version 1: 64-bit times, then timescale and a 64-bit duration
+        scale, duration = struct.unpack(">IQ", data[i + 24:i + 36])
+    else:
+        scale, duration = struct.unpack(">II", data[i + 16:i + 24])
+    return round(duration / scale) if scale else None
 
 
 # The finishing touches a job can ask for (content.API_OPTIONS' names), each shown only while the job options have it.
