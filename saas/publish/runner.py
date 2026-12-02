@@ -414,9 +414,13 @@ class Runner:
                  or (post.platform == "instagram" and publish_settings.instagram_upload != "resumable"))
         if frm == "scheduled" and pulls:
             source_url, _exp = storage.signed_file_url(clip.id, "video", ttl=3 * 3600)
+        # A translated version (another frame of the clip, in its own language) speaks the first clip's language.
+        spoken = (db.query(Clip.language).filter(Clip.id == clip.primary_id, Clip.user_id == clip.user_id).scalar()
+                  if clip is not None and clip.primary_id else None)
         return PublishContext(access_token=t.access_token, account_id=conn.account_id, file=file, title=post.title,
                               caption=post.caption, tags=list(post.tags or []), options=opts, mode=post.mode,
                               publish_at=post.publish_at, language=(clip.language if clip else "") or "",
+                              audio_language=spoken or "",
                               account_handle=conn.account_handle or "", source_url=source_url,
                               save=self._saver(db, post))
 

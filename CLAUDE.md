@@ -282,7 +282,8 @@ text so its captions and overlays use it. So a Hindi creator's title/credit rend
 dropped.
 
 **The language registry (2026-12-01): `app/clipper/languages.py`** is the one list of languages the clipper
-clips from speech (25: English, Hindi, 11 more Indian languages, 12 world languages), read by every surface: STT
+clips from speech (39: English, Hindi, 11 more Indian languages, 26 world languages; the 14 added on 2026-12-02 are
+those with Whisper large-v3 FLEURS WER under 15%, sources and exclusions in its docstring), read by every surface: STT
 routing (`Language.stt`, best first: Sarvam → Deepgram → Whisper for Indian languages, Whisper → Deepgram
 elsewhere, Hindi Sarvam-only; `transcribe.transcribe` tries a known language's routes told the language, else
 detects and re-routes to a better-ranked engine), the caption font per script (`fonts.SCRIPTS`, bundled OFL Noto
@@ -294,6 +295,15 @@ route's timings are proven for the language (`Language.proven`: English, Hindi);
 lines until the hand-run `stt-eval` workflow (`scripts/stt_eval.py --language <code>`, FLEURS; spends the shared
 quotas, never on push) proves a route, and the job gets one plain note (`languages.caption_note`). Gemini was
 considered as STT and rejected: no word timings. RTL and unspaced scripts are not listed (see the module docstring).
+
+**Translated captions (2026-12-02): `app/clipper/translate.py`.** A SaaS job's `caption_languages` (up to 3 registry
+codes) makes each Short again in each language, in every frame: one AI call per clip translates its caption lines
+(the edit's words grouped into short lines on the source clock), hook, graphics, title, description and hashtags; the
+renderer draws each translated line whole, in the clip's caption look and its script's font, for exactly as long as
+its speech plays (`render.phrase_cues`, `captions._phrase_events`), never word by word. A language not translated
+completely is left out of that clip with one note, never a failed job or a half-translated Short. Each version is a
+clip row (`primary_id`, `language`), billed like extra frames (not at all), re-rendered with every edit
+(`rerender_clip(caption_language=)` from the manifest's `translations`).
 
 **Hindi word captions (2026-11-30).** Sarvam `saaras:v4` now returns per-word timestamps; when every window of a source has usable word timings, Hindi clips get the same word captions, word cuts and sentence-based edit as English (a danda followed by a pause ends a sentence). If any window lacks them, the clip keeps the phrase-timed behaviour described below (hook and summary lines, no word captions). The job log says "with their own timings" or "timed by the phrase". Caption looks are data in `app/clipper/caption_styles.py` (Bold default, Minimal, Karaoke, Pop, Boxed, Two-tone), chosen per job (`caption_style`).
 

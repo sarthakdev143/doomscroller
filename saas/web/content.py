@@ -900,6 +900,8 @@ API_OPTIONS = [  # (option, what it does); allowed values and defaults come from
     ("custom_memes", "Offer your brand-kit memes before the library's"),
     ("prompt", "What the Shorts should be about, such as \"the part about pricing\"; only matching moments are cut"),
     ("aspect", "The frames each clip is rendered in, the first one first: 9:16 for Shorts, Reels and TikTok"),
+    ("caption_languages", "More languages to caption each Short in: each comes again, its captions translated line by "
+                          "line on the speech and its title, description and hashtags translated; free, like frames"),
 ]
 API_ERRORS = [
     ("400", "invalid_options, source_not_allowed, source_too_long", "The request or the link cannot be used"),
@@ -917,8 +919,9 @@ MCP_TOOLS = [
      "Title, length, the cost range and how many Shorts your balance covers, or why it cannot be clipped; free",
      "jobs:read"),
     ("create_clips", "url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, "
-     "max_clip_seconds, prompt, aspect", "Starts a job; clips is a number or auto, for as many as the video holds; prompt cuts only what "
-     "matches; aspect adds 1:1, 4:5 or 16:9 frames", "jobs:write"),
+     "max_clip_seconds, prompt, aspect, caption_languages", "Starts a job; clips is a number or auto, for as many as the "
+     "video holds; prompt cuts only what matches; aspect adds 1:1, 4:5 or 16:9 frames; caption_languages adds each "
+     "Short captioned in more languages", "jobs:write"),
     ("get_job", "job_id", "Status, progress, credits charged, and the clips with download links when done",
      "jobs:read"),
     ("list_jobs", "status, limit", "Recent jobs", "jobs:read"),
@@ -948,6 +951,9 @@ def api_options() -> list[dict]:
         elif name == "aspect":
             frames = list(ann.__args__[0].__args__)  # list[Literal["9:16", "1:1", "4:5", "16:9"]]
             allowed = _and(frames).replace(" and ", " or ") + ", or a list of them"
+        elif name == "caption_languages":
+            limit = next(m.max_length for m in meta if hasattr(m, "max_length"))
+            allowed = f"a list of up to {limit} codes, as for language (not auto)"
         elif any(hasattr(m, "ge") for m in meta):
             lo = next(m.ge for m in meta if hasattr(m, "ge"))
             hi = next(m.le for m in meta if hasattr(m, "le"))
@@ -961,7 +967,7 @@ def api_options() -> list[dict]:
         default = field.get_default(call_default_factory=True)
         if isinstance(default, bool):
             shown = "true" if default else "false"
-        elif default is None:
+        elif default is None or default == []:
             shown = "none"
         elif isinstance(default, list):
             shown = ", ".join(default)

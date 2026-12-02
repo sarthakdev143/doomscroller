@@ -99,6 +99,8 @@ def build(clip: Clip, tz: Optional[str], *, signed: bool = False) -> dict:
                            "suggested_times": times["platforms"][name]["times"]}
     return {"clip_id": clip.id, "job_id": clip.job_id, "title": clip.title, "description": clip.description,
             "hashtags": _hashtags(clip), "duration_s": clip.duration_s, "format": _format(clip),
+            # The copy's language (a translated version's own): what YouTube's defaultLanguage is set to.
+            "language": clip.language or "", "language_name": languages.label(clip.language),
             "timezone": times["timezone"], "schedule_model": times["model"], "schedule_note": times["note"],
             "platforms": platforms, "files": _links(clip, signed),
             "posting": _posting_line()}

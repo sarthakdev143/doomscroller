@@ -33,6 +33,8 @@ from typing import Optional
 from sqlalchemy import or_, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.clipper import languages
+
 from ..billing import ledger
 from ..common import utcnow
 from ..config import settings
@@ -79,7 +81,7 @@ _FETCH_FAILURES = (
 )
 _WIN_PATH = re.compile(r"(?<![\w])[A-Za-z]:[\\/][^\s'\"<>|]*")
 _POSIX_PATH = re.compile(r"(?<![\w:/.])/(?:[^\s/'\"<>]+/)+[^\s'\"<>]*")
-_CLIP_NOTE = re.compile(r"^clip (\d+) (failed|cannot be edited later):", re.I)
+_CLIP_NOTE = re.compile(r"^clip (\d+) (failed|cannot be edited later|has no [^:]{1,40} version):", re.I)
 
 
 def scrub_internal(text: str) -> str:
@@ -112,7 +114,10 @@ def customer_note(warning: str) -> str:
         reason = text[m.end():].strip()
         if len(reason) > 120 or any(k in reason.lower() for k in ("ffmpeg", "ffprobe", "<file>", "traceback",
                                                                     "exit code", "error:")):
-            verb = "couldn't be rendered" if m.group(2).lower() == "failed" else "can't be edited later"
+            what = m.group(2).lower()
+            if what.startswith("has no"):  # a frame or translated version that would not render
+                return f"Clip {m.group(1)} {m.group(2)}: it couldn't be rendered."
+            verb = "couldn't be rendered" if what == "failed" else "can't be edited later"
             return f"Clip {m.group(1)} {verb}."
     return text
 
@@ -324,7 +329,10 @@ class Worker:
                 raise EngineError("clip_gone", "That clip was deleted.")
             version = int(clip.version or 1) + 1
             stem = manifest.name[: -len("_manifest.json")] if manifest.name.endswith("_manifest.json") else manifest.stem
+            # A translated version re-renders in its own language (the bundle keeps its translation).
+            translated = clip.primary_id is not None and bool(clip.language) and clip.language != primary.language
             frame = f"_{aspect.replace(':', 'x')}" if clip.primary_id else ""
+            frame += f"_{clip.language}" if translated else ""
             out_path = manifest.parent / f"{stem}{frame}_v{version}.mp4"
             # What the customer asked for (stored on the version) never carries a watermark; the render gets
             # the one the customer's plan says, always explicitly, so the engine never falls back to the
@@ -351,6 +359,8 @@ class Worker:
         try:
             # Another format of the clip: the same edit on that canvas. The first format renders on its own.
             extra = {"aspect": aspect} if clip.primary_id else {}
+            if translated:
+                extra["caption_language"] = clip.language
             result = self.engine.rerender(manifest_path=str(manifest), spec=render_spec, out_path=out_path,
                                           on_stage=self._stage_callback(job_id), logo_path=logo_path,
                                           custom_memes=custom_memes, **extra)
@@ -803,11 +813,16 @@ def _score_fields(c: dict) -> dict:
 
 
 def _format_rows(first: Clip, renditions, out_dir: Path, job_id: str) -> list:
-    """Clip rows for the other frames the engine rendered of ``first``: each file checked to be in the job's folder."""
+    """Clip rows for the other frames and the translated versions the engine rendered of ``first``: each file checked
+    to be in the job's folder. A translated version (a registry ``language`` of its own) carries its own words."""
     rows = []
     for r in renditions if isinstance(renditions, list) else []:
         if not isinstance(r, dict) or _aspect(r.get("aspect")) is None:
             continue
+        language = str(r.get("language") or "")
+        translated = bool(language) and languages.get(language) is not None and language != first.language
+        if language and not translated:
+            continue  # a version in a language we do not list (or the clip's own) is not a translation we made
         vid = Path(str(r.get("path") or ""))
         if not vid.is_file() or not storage.within(vid, out_dir):
             log.error("job %s: engine returned a format outside its folder: %s", job_id, vid)
@@ -818,8 +833,12 @@ def _format_rows(first: Clip, renditions, out_dir: Path, job_id: str) -> list:
         rows.append(Clip(job_id=first.job_id, user_id=first.user_id, idx=first.idx, path=storage.relative(vid),
                          manifest_path=None, source_path=None, version=1, spec={}, thumbnail_path=thumb_rel,
                          size_bytes=vid.stat().st_size, duration_s=float(r.get("duration_s") or first.duration_s),
-                         start_s=first.start_s, end_s=first.end_s, title=first.title, description=first.description,
-                         hashtags=list(first.hashtags or []), score=first.score, language=first.language,
+                         start_s=first.start_s, end_s=first.end_s,
+                         title=str(r.get("title") or "")[:200] if translated else first.title,
+                         description=str(r.get("description") or "")[:5000] if translated else first.description,
+                         hashtags=([str(h)[:60] for h in (r.get("hashtags") or [])][:30] if translated
+                                   else list(first.hashtags or [])),
+                         score=first.score, language=language if translated else first.language,
                          memes_used=[], score_reason=first.score_reason, score_parts=first.score_parts,
                          aspect=_aspect(r.get("aspect")), primary_id=first.id))
     return rows

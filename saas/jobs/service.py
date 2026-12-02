@@ -18,7 +18,7 @@ from datetime import timedelta
 from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator
-from sqlalchemy import func, update
+from sqlalchemy import func, or_, update
 from sqlalchemy.orm import Session
 
 from app.clipper import languages
@@ -44,6 +44,10 @@ CAPTION_STYLES = ("bold", "minimal", "karaoke", "pop", "boxed", "twotone")
 CaptionStyleName = Literal["bold", "minimal", "karaoke", "pop", "boxed", "twotone"]
 # The spoken language: "auto" (detected), or one the engine captions (app/clipper/languages.py, stdlib only).
 LanguageCode = Literal[("auto", *languages.CODES)]
+CaptionLanguageCode = Literal[languages.CODES]
+# More caption languages a job may add to the speech's own (app/clipper/translate.py MAX_EXTRA; that module loads the
+# engine, so the number is mirrored and tests/saas/test_translated_captions.py keeps the two in step).
+MAX_CAPTION_LANGUAGES = 3
 
 
 def clip_count(value):
@@ -88,6 +92,17 @@ class JobOptions(BaseModel):
     # One value or a list; stored as a list.
     aspect: list[Literal["9:16", "1:1", "4:5", "16:9"]] = Field(default_factory=lambda: ["9:16"],
                                                                 min_length=1, max_length=4)
+    # Each Short again with its captions, hook and metadata translated into these registry languages, in every frame
+    # (the speech's own language is the Short itself). Free, like extra frames: never billed or counted as Shorts.
+    caption_languages: list[CaptionLanguageCode] = Field(default_factory=list, max_length=MAX_CAPTION_LANGUAGES)
+
+    @field_validator("caption_languages", mode="before")
+    @classmethod
+    def _language_list(cls, value):
+        items = [value] if isinstance(value, str) else value
+        if not isinstance(items, (list, tuple)):
+            raise ValueError("must be a list of language codes")
+        return list(dict.fromkeys(str(v).strip().lower() for v in items))
 
     @field_validator("prompt", mode="before")
     @classmethod
@@ -404,6 +419,7 @@ def job_view(db: Session, job: Job, *, include_clips: bool = True, signed: bool 
               or str((job.options or {}).get("language") or ""))
     out["language"] = "" if spoken == "auto" else spoken
     out["language_name"] = languages.label(out["language"])
+    out["caption_language_names"] = [languages.label(c) for c in (job.options or {}).get("caption_languages") or []]
     if include_clips:
         clips = (db.query(Clip).filter(Clip.job_id == job.id, Clip.user_id == job.user_id, Clip.deleted_at.is_(None))
                  .order_by(Clip.idx).all())
@@ -412,17 +428,19 @@ def job_view(db: Session, job: Job, *, include_clips: bool = True, signed: bool 
 
 
 def with_formats(clips: list[Clip], *, signed: bool = False) -> list[dict]:
-    """A job's clips, one per moment, each with ``formats``: itself, then the same clip in every other frame made.
+    """A job's clips, one per moment, each with ``formats``: itself, then the same clip in every other frame made, then
+    each translated version (its ``language`` differs from the clip's), every file with its frame and language.
     A format whose first clip was discarded stands as a clip of its own."""
     views = {c.id: clip_view(c, signed=signed) for c in clips}
     firsts = [c for c in clips if not c.primary_id or c.primary_id not in views]
     out = []
     for first in firsts:
-        own = [first] + [c for c in clips if c.primary_id == first.id]
+        own = [first] + sorted((c for c in clips if c.primary_id == first.id), key=lambda c: c.language != first.language)
         view = dict(views[first.id])
-        view["formats"] = [{"aspect": views[c.id]["aspect"], "clip_id": c.id, "video_url": views[c.id]["video_url"],
-                            "download_url": views[c.id]["download_url"],
-                            "thumbnail_url": views[c.id]["thumbnail_url"]} for c in own]
+        view["formats"] = [{key: views[c.id][key] for key in ("aspect", "language", "language_name", "title",
+                                                              "description", "hashtags", "video_url", "download_url",
+                                                              "thumbnail_url")} | {"clip_id": c.id}
+                           for c in own]
         out.append(view)
     return out
 
@@ -482,9 +500,12 @@ def list_clips(db: Session, user_id: str, *, job_id: Optional[str] = None, limit
 def update_clip(db: Session, user_id: str, clip_id: str, *, title: Optional[str] = None,
                 description: Optional[str] = None, hashtags: Optional[list[str]] = None) -> Clip:
     clip = get_clip(db, user_id, clip_id)
-    # The words are the Short's, whatever its frame: they go to its other formats too.
-    rows = [clip, *(db.query(Clip).filter(Clip.primary_id == clip.id, Clip.user_id == user_id,
-                                          Clip.deleted_at.is_(None)).all())]
+    # The words are the Short's in its language, whatever its frame: they go to its other frames in that language,
+    # never to a translated version (its words are another language's).
+    first = clip.primary_id or clip.id
+    family = db.query(Clip).filter(or_(Clip.id == first, Clip.primary_id == first), Clip.user_id == user_id,
+                                   Clip.deleted_at.is_(None)).all()
+    rows = [clip, *(r for r in family if r.id != clip.id and (r.language or "") == (clip.language or ""))]
     tags = None
     if hashtags is not None:
         tags = []

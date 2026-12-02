@@ -18,6 +18,7 @@ from ..auth.deps import optional_user, require_user
 from ..auth.service import has_totp, safe_next
 from ..config import settings
 from ..db import get_db
+from ..jobs.service import MAX_CAPTION_LANGUAGES
 from ..models.core import User
 from .routes import FREE_MINUTES, FREE_SHORTS, _render, _source_names, router
 
@@ -273,6 +274,7 @@ def app_new(request: Request, user: User = Depends(require_user), db: Session = 
     gb = cap_mb / 1024
     return _app_page(request, db, user, "app/new.html", "new", sources=_source_names(),
                      languages=languages.LANGUAGES, max_upload_mb=cap_mb,
+                     max_caption_languages=MAX_CAPTION_LANGUAGES,
                      max_upload=f"{gb:g} GB" if gb >= 1 else f"{cap_mb} MB")
 
 

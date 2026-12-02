@@ -474,9 +474,10 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
 
 
 def search_and_format_kwargs(options: dict) -> dict:
-    """The clipper keywords for a job's prompt and frames, only when the job sets them (the same rule as
-    saas.jobs.engine.search_and_format_kwargs; this runner does not import the app). The spec's capabilities name
-    prompt_search / formats whenever a job needs them, so a runner from before them refuses such a job."""
+    """The clipper keywords for a job's prompt, frames and caption languages, only when the job sets them (the same
+    rule as saas.jobs.engine.search_and_format_kwargs; this runner does not import the app). The spec's capabilities
+    name prompt_search / formats / translated_captions whenever a job needs them, so a runner from before them refuses
+    such a job."""
     out: dict = {}
     prompt = str(options.get("prompt") or "").strip()
     if prompt:
@@ -485,6 +486,9 @@ def search_and_format_kwargs(options: dict) -> dict:
     aspects = [aspects] if isinstance(aspects, str) else list(aspects or [])
     if aspects and aspects != ["9:16"]:
         out["aspects"] = tuple(str(a) for a in aspects)
+    caption_languages = [str(c) for c in options.get("caption_languages") or []]
+    if caption_languages:
+        out["caption_languages"] = tuple(caption_languages)
     return out
 
 

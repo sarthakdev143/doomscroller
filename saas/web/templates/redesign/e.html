@@ -199,6 +199,10 @@
         <h3 class="e-h3">{{ ours.languages.count }} languages</h3>
         <p>Word-by-word captions in {{ ours.languages.word_text }}. {{ ours.languages.line_text }} get the hook and summary
           lines, with titles and hashtags in the video's own language.</p>
+        {%- if ours.languages.translated %}
+        <p>Each Short can also come captioned in up to {{ ours.languages.translated }} more of them: the captions translated
+          line by line and shown while the speech they carry plays, with the hook, title and hashtags translated too.</p>
+        {%- endif %}
         <p>For Hindi videos, {{ brand_name }} {{ ours.hindi_line }}.</p>
         <p class="e-card__links"><a href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="e-feature-hindi">हिंदी में पढ़ें</a></p>
       </li>
