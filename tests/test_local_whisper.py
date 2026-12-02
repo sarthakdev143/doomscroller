@@ -21,17 +21,18 @@ def _words(text, per=0.4, count=150):  # 150 words a minute: speech, by Transcri
     return [Word(t, i * per, i * per + 0.3, 0.95) for i, t in enumerate((text.split() * count)[:count])]
 
 
-def test_local_whisper_is_the_last_route_wherever_whisper_is_one_and_proven_where_whisper_is():
+def test_local_whisper_is_the_last_route_wherever_whisper_is_one_and_proven_nowhere():
     for lang in languages.LANGUAGES:
         assert ("local_whisper" in lang.stt) == ("whisper" in lang.stt), lang.code
         if "local_whisper" in lang.stt:
             assert lang.stt[-1] == "local_whisper", f"{lang.code}: hosted routes first"
-        assert ("local_whisper" in lang.proven) == ("whisper" in lang.proven), lang.code
-    english = Transcript(words=_words("fine words here"), language="en", duration=60.0, engine="local_whisper")
-    spanish = Transcript(words=_words("hola que tal"), language="es", duration=60.0, engine="local_whisper")
-    assert english.speech_language == "en" and languages.word_timed(english), "English: word by word"
-    assert spanish.speech_language == "es" and not languages.word_timed(spanish), "unproven: line by line"
-    assert "not yet proven" in languages.caption_note("es", spanish, False)
+        assert "local_whisper" not in lang.proven, f"{lang.code}: its word starts measured ~270ms early"
+    for code, text in (("en", "fine words here"), ("es", "hola que tal")):
+        got = Transcript(words=_words(text), language=code, duration=60.0, engine="local_whisper")
+        assert got.speech_language == code and not languages.word_timed(got), f"{code}: line captions"
+        assert "not yet proven" in languages.caption_note(code, got, False)
+    hosted = Transcript(words=_words("fine words here"), language="en", duration=60.0, engine="whisper")
+    assert languages.word_timed(hosted), "hosted Whisper's English stays word by word"
 
 
 def test_off_without_a_model_or_the_package(monkeypatch):
@@ -73,7 +74,7 @@ def test_every_hosted_route_down_falls_to_local_whisper_last(video, monkeypatch)
     monkeypatch.setattr(tr, "_request", lambda *a, **k: order.append(("deepgram", "")) or _out_of_quota())
     got = tr.transcribe(video, INFO, sidecar=False)
     assert order == [("whisper", ""), ("deepgram", ""), ("local", "")]
-    assert got.engine == "local_whisper" and got.speech_language == "en" and languages.word_timed(got)
+    assert got.engine == "local_whisper" and got.speech_language == "en" and not languages.word_timed(got)
 
     order.clear()
     got = tr.transcribe(video, INFO, sidecar=False, language_hint="es")

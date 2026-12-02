@@ -35,7 +35,9 @@ scripts/stt_eval.py). Gemini was considered and is not a route: its audio unders
 only as MM:SS segments the model writes itself (https://ai.google.dev/gemini-api/docs/audio), never word timings,
 and every language here already has a word-timed route. ``local_whisper`` (faster-whisper on the render machine's
 CPU, app/clipper/whisper_stt.py) is the last route wherever Whisper is one: it spends no quota, so captions survive
-every hosted service being out of quota or down. It counts as proven exactly where Whisper is (English).
+every hosted service being out of quota or down. It is proven for no language: on FLEURS English its word starts came
+out ~270ms early (median, .github/workflows/local-stt.yml), so its transcripts get line captions everywhere until
+stt-eval proves its timings.
 
 ``proven``: the engines whose word timings have been measured right for the language (scripts/stt_eval.py, the
 stt-eval workflow). Only those draw word-by-word captions; any other transcript of it is captioned line by line
@@ -85,7 +87,7 @@ _INDIC = ("sarvam", "deepgram", "whisper", "local_whisper")
 _WORLD = ("whisper", "deepgram", "local_whisper")
 
 LANGUAGES: tuple[Language, ...] = (
-    Language("en", "English", "English", "latin", _WORLD, _WORLD, fleurs="en_us"),
+    Language("en", "English", "English", "latin", _WORLD, ("whisper", "deepgram"), fleurs="en_us"),
     Language("hi", "Hindi", "हिन्दी", "devanagari", ("sarvam",), ("sarvam",), "hi-IN", "hi_in"),
     Language("bn", "Bengali", "বাংলা", "bengali", _INDIC, (), "bn-IN", "bn_in"),
     Language("ta", "Tamil", "தமிழ்", "tamil", _INDIC, (), "ta-IN", "ta_in"),

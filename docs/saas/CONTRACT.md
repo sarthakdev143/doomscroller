@@ -1236,8 +1236,9 @@ the caller opened one, else its own; `meter` is its summary.
   gets "transcription failed, so no captions: ..." instead of silently shipping uncaptioned clips. Its meter key is
   `local:<model>` (costed at 0).
   Captions are drawn word by word only where the engine timed each word itself and its timings are proven for that
-  language (`Language.proven`: English on Whisper/Deepgram/local Whisper, Hindi on Sarvam: local Whisper counts
-  exactly where hosted Whisper is proven); every other listed language gets
+  language (`Language.proven`: English on Whisper/Deepgram, Hindi on Sarvam; local Whisper for no language, since
+  its English word starts measured ~270ms early, so its transcripts always get line captions); every other listed
+  language, and any route not proven for it, gets
   the hook and summary lines (the clean-vlog path below) until the `stt-eval` workflow (by hand, one language at a
   time, FLEURS) proves a route. Indic scripts draw with the bundled OFL Noto Sans Bold faces
   (`app/clipper/fonts/`), Latin and Cyrillic with the system font; right-to-left and unspaced scripts are not

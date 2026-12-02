@@ -292,7 +292,8 @@ routing (`Language.stt`, best first: Sarvam → Deepgram → Whisper → local W
 Deepgram → local Whisper elsewhere, Hindi Sarvam-only; `transcribe.transcribe` tries a known language's routes told
 the language, else detects and re-routes to a better-ranked engine; every route failing raises `TranscribeError` so
 the job says so; local Whisper is faster-whisper on the render runners' CPU, `whisper_stt.transcribe(local=True)`,
-on only with `CLIP_LOCAL_STT_MODEL` and `requirements-local-stt.txt`, capped at 40 min per source), the caption font per script (`fonts.SCRIPTS`, bundled OFL Noto
+on only with `CLIP_LOCAL_STT_MODEL` and `requirements-local-stt.txt`, capped at 40 min per source, proven for no
+language so always line captions), the caption font per script (`fonts.SCRIPTS`, bundled OFL Noto
 Sans Bold faces in `app/clipper/fonts/`; libass is handed the one font the clip's text needs), the AI's writing
 language (`moments._speech_prompt`), Indic B-roll glosses (`edit._native`), hashtags (`languages.hashtag`), the SaaS
 API/MCP `language` field and new-job picker, job/clip/editor language fields, the render capability keys

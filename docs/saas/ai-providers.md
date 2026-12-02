@@ -84,7 +84,9 @@ Speech-to-text has its own chain per language (`Language.stt` in `app/clipper/la
 **local Whisper** last wherever Whisper is a route. Local Whisper is faster-whisper on the render runner's own CPU
 (int8, `requirements-local-stt.txt`, `CLIP_LOCAL_STT_MODEL` set in `render/gha/render.yml`): no key, no quota, so
 when every hosted service is out of quota or down, jobs still get transcripts. It is slower, capped at 40 minutes of
-transcribing per source, and the job says when it was used.
+transcribing per source, and the job says when it was used. Its word timings are proven for no language (on the run
+below its word starts came out ~270 ms early, median), so a job it transcribed gets the hook and summary lines, not
+word-by-word captions, until `stt-eval` proves them.
 
 Model, measured by `.github/workflows/local-stt.yml` (run 46876641046, ubuntu-24.04, 4 cores, 15 GB, the render
 runners' hardware) on 1,187 s of FLEURS English with `scripts/stt_eval.py`:

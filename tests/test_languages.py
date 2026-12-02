@@ -39,7 +39,7 @@ def test_every_row_is_complete_and_consistent():
 
 def test_english_and_hindi_keep_their_routes_and_word_captions():
     en, hi = languages.BY_CODE["en"], languages.BY_CODE["hi"]
-    assert en.stt == ("whisper", "deepgram", "local_whisper") and en.proven == en.stt
+    assert en.stt == ("whisper", "deepgram", "local_whisper") and en.proven == ("whisper", "deepgram")
     assert hi.stt == ("sarvam",) and hi.proven == ("sarvam",) and hi.sarvam == "hi-IN"
     assert [lang.code for lang in languages.LANGUAGES if lang.proven] == ["en", "hi"], \
         "no other route's word timings are measured yet: they caption line by line"
