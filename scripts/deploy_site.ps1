@@ -14,7 +14,7 @@ $env:SAAS_SUPPORT_EMAIL = "doomscroller.ops@proton.me"
 $env:SAAS_OPERATOR_NAME = "Sarthak Parulekar"
 $env:SAAS_OPERATOR_COUNTRY = "India"
 $env:SAAS_OPERATOR_URL = "https://www.linkedin.com/in/sarthak-parulekar"  # the name links here wherever the site shows it
-$env:SAAS_LEGAL_EFFECTIVE_DATE = "1 December 2026"  # the drafted protective clauses (docs/saas/legal-review.md), owner 2026-12-01
+$env:SAAS_LEGAL_EFFECTIVE_DATE = "2 December 2026"  # posting to your accounts section (docs/saas/platform-approvals.md)
 # The home page is direction E (a product page in D's dark look), approved by the owner on 2026-12-01. "d" brings back
 # the MrBeast film page; "classic" brings back landing.html.
 $env:SAAS_LANDING = "e"
