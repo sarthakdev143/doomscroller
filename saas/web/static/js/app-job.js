@@ -48,7 +48,10 @@ function facts(job) {
   if (job.output === "shorts" && (frames.length > 1 || (frames[0] && frames[0] !== "9:16"))) {
     add("Formats", frames.join(" · "));
   }
-  if (job.funding === "free") {
+  const unconfirmed = job.output === "motion" && !job.credits_reserved; // holds nothing: its price is on the review
+  if (unconfirmed) {
+    /* no cost line */
+  } else if (job.funding === "free") {
     add(job.status === "done" ? "Free Shorts used" : "Free Shorts set aside", job.status === "done" ? job.shorts_charged : job.shorts_reserved);
   } else {
     add(job.status === "done" ? "Charged" : "Set aside", minutes(job.status === "done" ? job.credits_charged : job.credits_reserved));
