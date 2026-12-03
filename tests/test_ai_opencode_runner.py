@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from app import apikeys
 from app.clipper import ai
 from app.config import settings
 
@@ -148,7 +147,6 @@ def api_chain(monkeypatch):
         monkeypatch.setattr(settings, name, value)
     monkeypatch.setattr(ai, "claude_path", lambda: None)
     monkeypatch.setattr(ai, "_ask_api", lambda *a, **k: (_ for _ in ()).throw(ai.AIBusy(600.0)))
-    apikeys.reset()
 
 
 def test_the_api_backend_overflows_into_opencode_only_with_the_key(api_chain, monkeypatch, tmp_path):

@@ -169,27 +169,18 @@ def _request(audio_path: str, language: str = "") -> dict:
         "punctuate": "true",
         **({"language": language} if language else {"detect_language": "true"}),
     }
-    raw_keys = settings.deepgram_api_key
-    keys = apikeys.candidates(raw_keys) or [""]
-    for index, key in enumerate(keys):
+
+    def post(key: str) -> httpx.Response:
         headers = {"Authorization": f"Token {key}", "Content-Type": "audio/mpeg"}
         try:
             with open(audio_path, "rb") as audio:
-                response = httpx.post(
-                    _LISTEN_URL, params=params, headers=headers, content=audio,
-                    timeout=httpx.Timeout(900, connect=30),
-                )
+                return httpx.post(_LISTEN_URL, params=params, headers=headers, content=audio,
+                                  timeout=httpx.Timeout(900, connect=30))
         except httpx.HTTPError as exc:
             raise TranscribeError(f"could not reach Deepgram: {scrub_secrets(str(exc))}") from exc
-        if response.status_code not in apikeys.REFUSED_STATUSES:
-            if response.status_code == 200:
-                apikeys.accept(key)
-            break
-        # DEEPGRAM_API_KEY may hold a backup key ("key1,key2"): a refused key passes the request to the next.
-        apikeys.refuse(key)
-        if index + 1 < len(keys):
-            log.warning("transcribe: Deepgram refused %s (HTTP %s); trying %s", apikeys.label(key, raw_keys),
-                        response.status_code, apikeys.label(keys[index + 1], raw_keys))
+
+    # DEEPGRAM_API_KEY may hold several keys ("key1,key2"): calls spread over them (app/balance.py, pool "deepgram").
+    response = apikeys.send("deepgram", settings.deepgram_api_key, post)
     if response.status_code != 200:
         raise TranscribeError(f"Deepgram returned {response.status_code}: {scrub_secrets(response.text[:300])}")
     try:

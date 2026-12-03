@@ -22,6 +22,7 @@ from typing import Callable, Iterable, Optional
 
 import httpx
 
+from app import apikeys
 from app.config import settings
 from app.logging_config import scrub_secrets as _scrub_secrets
 
@@ -118,15 +119,13 @@ def available() -> bool:
     return bool(settings.clip_trending_sfx and provider())
 
 
-def _headers() -> dict:
-    return {"Authorization": f"Token {settings.freesound_api_key}"}
-
-
 def _request(url: str, params: dict) -> dict:
-    """GET the SFX library's JSON. Nothing raised from here may contain the key."""
+    """GET the SFX library's JSON on one of its keys (app/balance.py, pool "freesound"). Nothing raised from here may
+    contain the key."""
     name = provider() or "the SFX library"
     try:
-        response = httpx.get(url, params=params, headers=_headers(), timeout=_TIMEOUT)
+        response = apikeys.send("freesound", settings.freesound_api_key, lambda key: httpx.get(
+            url, params=params, headers={"Authorization": f"Token {key}"}, timeout=_TIMEOUT))
     except (httpx.HTTPError, httpx.InvalidURL):
         raise SfxError(f"could not reach {name}") from None
     except SfxError:

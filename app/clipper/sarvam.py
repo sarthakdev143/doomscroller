@@ -42,6 +42,7 @@ import numpy as np
 
 import httpx
 
+from app import apikeys
 from app.config import settings
 from app.logging_config import scrub_secrets
 
@@ -91,15 +92,15 @@ def _call(path: str, language_code: str) -> dict:
         data = {"model": _MODEL, "language_code": language_code, "with_timestamps": "true"}
         if _word_mode["on"] and not without_words:
             data["timestamp_granularity"] = "word"
-        try:
+
+        def post(key: str, data: dict = data) -> httpx.Response:
             with open(path, "rb") as audio:
-                response = httpx.post(
-                    _STT_URL,
-                    headers={"api-subscription-key": (settings.sarvam_api_key or "").strip()},
-                    data=data,
-                    files={"file": (filename, audio, "audio/wav")},
-                    timeout=_TIMEOUT,
-                )
+                return httpx.post(_STT_URL, headers={"api-subscription-key": key}, data=data,
+                                  files={"file": (filename, audio, "audio/wav")}, timeout=_TIMEOUT)
+
+        try:
+            # SARVAM_API_KEY may hold several keys: calls spread over them (app/balance.py, pool "sarvam").
+            response = apikeys.send("sarvam", settings.sarvam_api_key, post)
         except httpx.HTTPError as exc:
             last_exc = exc
             if attempt + 1 < _MAX_RETRIES:

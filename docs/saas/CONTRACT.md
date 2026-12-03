@@ -1446,16 +1446,19 @@ the caller opened one, else its own; `meter` is its summary.
     Cloudflare `@cf/google/gemma-4-26b-a4b-it`, OpenRouter `google/gemma-4-31b-it:free`. `qwen/qwen3.8-27b` stays out
     of the text chain: it is the vision budget.
   - Task size: `ai.ask_json(..., size=ai.SMALL)` (the hook rewrite, the reaction check, the caption check, the stock
-    confirm) takes each provider's small routes before its large ones; providers keep their chain order, so a small
-    task never leaves Groq sooner. Callers never name a model; the CLI backend ignores the hint.
+    confirm) sorts each provider's small routes before its large ones. Callers never name a model; the CLI backend
+    ignores the hint.
+  - Routes are load-balanced (`app/balance.py`, pools `ai-text`/`ai-vision`, docs/balancing.md): an answer costs a
+    route its place in the size-sorted chain (1, 2, 3 ...), so the chain's quality order is a weight, not a sequence.
+    Each model's keys are a pool `ai:<model>`, spread the same way.
   - A 429 asking to wait up to ~65 s (a per-minute limit) is waited out on the same model, twice at most. A longer
-    wait, or a named daily limit, marks that route busy until its retry-after (header, OpenRouter's
-    `X-RateLimit-Reset`, else "try again in 9m38s"; a daily limit that names no wait rests it 1 h), and the call moves
-    to the next route. 5xx or no connection after retries rests a route 60 s; a missing model, one the account cannot
-    use, or a 402 (paid plan only) rests it 6 h; refused keys move the call on (apikeys rests them). Rate-limited
-    requests are metered as `rate_limited`,
-    not as failed calls. `CLIP_AI_CAPACITY_FILE` shares which routes are busy across processes (the SaaS engine sets
-    it to `<SAAS_DATA_DIR>/_shared_cache/ai_capacity.json`, holding route ids with a hashed key, never a key).
+    wait, or a named daily limit, rests that key until its retry-after (header, OpenRouter's `X-RateLimit-Reset`,
+    else "try again in 9m38s"; a daily limit that names no wait rests it 1 h); the call moves to another key of that
+    model, else the next route. 5xx or no connection after retries rests every key of the route 60 s; a missing model,
+    one the account cannot use, or a 402 (paid plan only) rests the route 6 h; a refused key is tried last from then
+    on, and never makes a route busy. Rate-limited requests are metered as `rate_limited`, not as failed calls.
+    `BALANCE_STATE_FILE` shares the rests across processes (the SaaS engine sets it to
+    `<SAAS_DATA_DIR>/_shared_cache/balance.json`, holding hashed keys, never a key).
   - When every route is busy, `ai.AIBusy(retry_after_s)` is raised; a reply the AI could not give where picking needs
     one is `ai.AIUnavailable`, never "no moments". `clip_to_directory` raises `ClipError("ai_busy", retry_after_s=)` /
     `ClipError("ai_unavailable")`, and checks capacity before fetching anything. Picking, the edit pass and the

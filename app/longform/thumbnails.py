@@ -14,6 +14,7 @@ from typing import Optional, Sequence
 import httpx
 from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 
+from app import apikeys
 from app.clipper import ai
 from app.clipper.media import run_ffmpeg
 from app.config import settings
@@ -350,13 +351,13 @@ def generate_ai_thumbnail(hero_path: str, prompt: str, dest: Path) -> Optional[t
 
     if openai_key:
         try:
-            resp = httpx.post(
+            resp = apikeys.send("openai-image", openai_key, lambda key: httpx.post(
                 "https://api.openai.com/v1/images/edits",
-                headers={"Authorization": f"Bearer {openai_key}"},
+                headers={"Authorization": f"Bearer {key}"},
                 data={"model": "gpt-image-1", "prompt": prompt[:2000], "size": "1536x1024", "quality": "medium"},
                 files={"image": ("hero.jpg", raw_hero, "image/jpeg")},
                 timeout=90.0,
-            )
+            ))
             if resp.status_code == 200:
                 body = resp.json()
                 item = ((body.get("data") or [{}])[0]) if isinstance(body, dict) else {}
@@ -384,12 +385,12 @@ def generate_ai_thumbnail(hero_path: str, prompt: str, dest: Path) -> Optional[t
                 }],
                 "generationConfig": {"responseModalities": ["IMAGE"]},
             }
-            resp = httpx.post(
+            resp = apikeys.send("gemini-image", gemini_key, lambda key: httpx.post(
                 url,
-                headers={"x-goog-api-key": gemini_key, "Content-Type": "application/json"},
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
                 json=payload,
                 timeout=90.0,
-            )
+            ))
             if resp.status_code == 200:
                 body = resp.json()
                 parts = (((body.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])

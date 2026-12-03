@@ -369,15 +369,13 @@ def _mock_bundle(video: Path, length: float, *, options: Optional[dict] = None, 
 
 
 def _share_ai_capacity() -> None:
-    """Workers are separate processes: which AI models are at their limit, and until when, is shared through one file
-    in the data dir, so a worker that learned it spares the others a refused request and a wasted fetch. How much each
-    shared key was used is shared the same way (app/balance.py), so the workers spread calls together."""
+    """Workers are separate processes: how much each shared key and route was used, and which are resting at a limit
+    until when, is shared through one file in the data dir (app/balance.py), so the workers spread calls together and
+    a worker that learned of a limit spares the others a refused request."""
     from app.config import settings as app_settings
 
     from ..config import settings as saas_settings
 
-    if not str(getattr(app_settings, "clip_ai_capacity_file", "") or "").strip():
-        app_settings.clip_ai_capacity_file = str(Path(saas_settings.data_dir) / "_shared_cache" / "ai_capacity.json")
     if not str(getattr(app_settings, "balance_state_file", "") or "").strip():
         app_settings.balance_state_file = str(Path(saas_settings.data_dir) / "_shared_cache" / "balance.json")
 

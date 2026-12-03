@@ -1,28 +1,27 @@
-"""Backup API keys: one setting may hold several keys, e.g. ``DEEPGRAM_API_KEY=key1,key2``.
+"""Several API keys in one setting, e.g. ``DEEPGRAM_API_KEY=key1,key2``, spread through :mod:`app.balance`.
 
-Owners paste a second key "for backup" into the same line. Sent as one string, that value is no key at all and
-every call fails with 401, so a key setting is read as a list (commas, semicolons, pipes or whitespace between).
-The first key the provider has not refused is used. A 401/403 marks that key refused for ``_REFUSED_SEC`` and the
-caller tries the next one. A 429 never switches keys: keys of one account share its rate limit, so switching
-would only hide the limit. When every key has been refused they are all tried again in order, so a single key
-behaves exactly as it did before this module existed.
+A key setting is read as a list (commas, semicolons, pipes or whitespace between): owners paste a second key into the
+same line, and sent as one string that value is no key at all. :func:`send` makes a call on the key the balancer picks
+(least used, a resting key last); a refusal or a limit rests that key and passes the call to the next, so one key
+behaves exactly as a plain setting would.
 
-Stdlib only, and nothing here logs or returns a key in text: ``label`` gives "key 2 of 3" for log lines.
+Nothing here logs or returns a key in text: ``label`` gives "key 2 of 3" for log lines.
 """
 from __future__ import annotations
 
-import hashlib
+import logging
 import re
-import threading
-import time
-from typing import Iterable
+from typing import Callable, Iterable, TypeVar
+
+from app import balance
+
+log = logging.getLogger(__name__)
 
 _SPLIT = re.compile(r"[\s,;|]+")
-_REFUSED_SEC = 30 * 60
 REFUSED_STATUSES = frozenset({401, 403})
+SWITCH_STATUSES = REFUSED_STATUSES | {429}
 
-_lock = threading.Lock()
-_refused: dict[str, float] = {}  # sha256 of a key -> monotonic time its refusal expires
+_R = TypeVar("_R")
 
 
 def parse(raw: object) -> list[str]:
@@ -36,40 +35,23 @@ def parse(raw: object) -> list[str]:
     return seen
 
 
-def _digest(key: str) -> str:
-    return hashlib.sha256(key.encode("utf-8")).hexdigest()
-
-
-def candidates(raw: object) -> list[str]:
-    """Keys to try, in order: those not refused recently first, then the refused ones."""
-    keys = parse(raw)
-    now = time.monotonic()
-    with _lock:
-        for digest in [d for d, until in _refused.items() if until <= now]:
-            del _refused[digest]
-        refused = {d for d in _refused}
-    fresh = [k for k in keys if _digest(k) not in refused]
-    return fresh + [k for k in keys if _digest(k) in refused]
-
-
-def first(raw: object) -> str:
-    """The key to use now, or "" when the setting is empty."""
-    keys = candidates(raw)
-    return keys[0] if keys else ""
-
-
-def refuse(key: str) -> None:
-    """The provider rejected this key (401/403): prefer the others for a while."""
-    if key:
-        with _lock:
-            _refused[_digest(key)] = time.monotonic() + _REFUSED_SEC
-
-
-def accept(key: str) -> None:
-    """The provider accepted this key: forget an earlier refusal (a key that was fixed works again at once)."""
-    if key:
-        with _lock:
-            _refused.pop(_digest(key), None)
+def send(pool: str, raw: object, request: Callable[[str], _R], switch: frozenset = SWITCH_STATUSES) -> _R:
+    """``request(key)`` on the keys of ``raw`` in the balancer's order, until one is not refused or limited (an HTTP
+    status in ``switch``): a success counts on its key, a refusal rests it. Returns the last response; with no key,
+    ``request("")``'s."""
+    keys = balance.order(pool, parse(raw)) or [""]
+    for index, key in enumerate(keys):
+        response = request(key)
+        status = getattr(response, "status_code", 0)
+        if 200 <= status < 300:
+            balance.record(pool, key)
+        if status not in switch:
+            return response
+        balance.penalize(pool, key, status)
+        if index + 1 < len(keys):
+            log.warning("%s refused %s (HTTP %s); trying %s", pool, label(key, raw), status,
+                        label(keys[index + 1], raw))
+    return response
 
 
 def label(key: str, raw: object) -> str:
@@ -89,9 +71,3 @@ def parts_of(values: Iterable[object]) -> list[str]:
             if key not in out:
                 out.append(key)
     return out
-
-
-def reset() -> None:
-    """Forget every refusal (tests)."""
-    with _lock:
-        _refused.clear()

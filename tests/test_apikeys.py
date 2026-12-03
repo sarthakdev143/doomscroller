@@ -1,4 +1,4 @@
-"""Backup API keys in one setting ("key1,key2"): parsing, failover on 401/403, and log scrubbing."""
+"""Several API keys in one setting ("key1,key2"): parsing, balancing with failover, and log scrubbing."""
 from __future__ import annotations
 
 import json
@@ -16,10 +16,7 @@ GOOD, BAD = "gsk_good_key_0123456789abcdef", "gsk_dead_key_0123456789abcdef"
 
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
-    apikeys.reset()
     monkeypatch.setattr(ai.time, "sleep", lambda s: None)
-    yield
-    apikeys.reset()
 
 
 class _Response:
@@ -65,17 +62,27 @@ def test_a_key_setting_reads_as_a_list(raw, keys):
     assert apikeys.parse(raw) == keys
 
 
-def test_a_refused_key_goes_last_until_it_expires_or_works(monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(apikeys.time, "monotonic", lambda: clock[0])
-    apikeys.refuse("k1")
-    assert apikeys.candidates("k1,k2") == ["k2", "k1"] and apikeys.first("k1,k2") == "k2"
-    assert apikeys.candidates("k1") == ["k1"]  # one key behaves exactly as before
-    clock[0] += apikeys._REFUSED_SEC + 1
-    assert apikeys.candidates("k1,k2") == ["k1", "k2"]
-    apikeys.refuse("k1")
-    apikeys.accept("k1")
-    assert apikeys.first("k1,k2") == "k1"
+def test_send_spreads_calls_and_rests_a_refused_or_limited_key():
+    used = []
+
+    def request(status_of):
+        return lambda key: used.append(key) or _Response(status_of.get(key, 200), {})
+
+    for _ in range(4):
+        apikeys.send("p", "k1,k2", request({}))
+    assert sorted(used) == ["k1", "k1", "k2", "k2"]  # spread evenly
+    used.clear()
+    assert apikeys.send("p", "k1,k2", request({"k1": 401})).status_code == 200 and used == ["k1", "k2"]
+    used.clear()
+    apikeys.send("p", "k1,k2", request({}))
+    assert used == ["k2"]  # the refused key rests, the other carries on
+    used.clear()
+    assert apikeys.send("q", "k1", request({"k1": 429})).status_code == 429
+    assert apikeys.send("q", "k1", request({})).status_code == 200  # a lone resting key is still tried
+    assert used == ["k1", "k1"]
+    used.clear()
+    assert apikeys.send("r", "k1,k2", request({"k1": 500})).status_code == 500 and used == ["k1"]  # no refusal
+    assert apikeys.send("s", "", request({})).status_code == 200 and used[-1] == ""
 
 
 def test_labels_never_contain_the_key():
@@ -111,7 +118,7 @@ def test_one_refused_key_still_fails_once_as_before(monkeypatch):
     assert len(calls) == 1
 
 
-def test_a_rate_limit_never_switches_keys(monkeypatch):
+def test_a_per_minute_limit_is_waited_out_on_the_same_key(monkeypatch):
     _groq(monkeypatch, f"{GOOD},{BAD}")
     used = []
 
@@ -177,6 +184,46 @@ def test_whisper_uses_the_backup_key_when_the_first_is_refused(monkeypatch, tmp_
     audio.write_bytes(b"mp3")
     assert whisper_stt._request(str(audio)) == {"text": "hi", "words": []}
     assert sent == [BAD, GOOD]
+
+
+def test_deepgram_spreads_its_keys_and_a_limited_key_passes_the_call_on(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "deepgram_api_key", "dg1,dg2")
+    sent = []
+    limited = set()
+
+    def post(url, params=None, headers=None, content=None, timeout=None):
+        key = headers["Authorization"].split()[-1]
+        sent.append(key)
+        return _Response(429 if key in limited else 200, {"results": {"channels": []}})
+
+    monkeypatch.setattr(tr.httpx, "post", post)
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"mp3")
+    for _ in range(4):
+        tr._request(str(audio))
+    assert sorted(sent) == ["dg1", "dg1", "dg2", "dg2"]
+    sent.clear()
+    limited.add("dg1")
+    tr._request(str(audio))
+    tr._request(str(audio))
+    assert sent == ["dg1", "dg2", "dg2"]  # dg1 rests after its 429, dg2 carries on
+
+
+def test_stt_routes_keep_their_order_while_their_keys_balance(monkeypatch, tmp_path):
+    from app import balance
+    from app.clipper import languages, sarvam
+
+    assert languages.get("hi").stt[0] == "sarvam"  # Hindi's best engine first, never swapped to spread load
+    monkeypatch.setattr(settings, "sarvam_api_key", "sv1,sv2")
+    for key in ("sv1", "sv2"):
+        balance.penalize("sarvam", key, 429)
+    sent = []
+    monkeypatch.setattr(sarvam.httpx, "post", lambda url, headers=None, **k: sent.append(
+        (url, headers["api-subscription-key"])) or _Response(200, {"transcript": "x"}))
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"wav")
+    assert sarvam._call(str(wav), "hi-IN") == {"transcript": "x"}
+    assert sent == [(sarvam._STT_URL, "sv1")]  # every key resting: Sarvam is still asked, on the soonest free
 
 
 # ---------- log scrubbing ----------

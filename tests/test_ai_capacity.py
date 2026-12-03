@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import apikeys
+from app import balance
 from app.clipper import ai, metering, moments
 from app.clipper.media import MediaInfo
 from app.clipper.moments import Moment
@@ -62,7 +62,6 @@ def groq(monkeypatch):
         monkeypatch.setattr(ai, name, set())
     monkeypatch.setattr(ai, "_reply_caps", {})
     monkeypatch.setattr(ai, "_image_caps", {})
-    apikeys.reset()
     sleeps: list[float] = []
     monkeypatch.setattr(ai.time, "sleep", sleeps.append)
     return sleeps
@@ -289,7 +288,52 @@ def test_a_call_rotates_across_providers_each_on_its_own_endpoint_and_key(free, 
         ai.ask_json("Pick again.")
     assert math.isclose(busy.value.retry_after_s, 578.4, abs_tol=2.0)  # the first to free is Groq's
     openrouter = next(r for r in ai._routes(False) if r.model.endswith(":free"))
-    assert 5 * 3600 - 60 < ai._route_busy[openrouter.ident][0] - time.time() <= 5 * 3600
+    assert 5 * 3600 - 60 < balance.wait(ai._key_pool(openrouter), [openrouter.keys]) <= 5 * 3600
+
+
+def test_calls_spread_over_the_routes_with_the_chain_order_as_the_weight(free, monkeypatch):
+    sent = _transport(monkeypatch, lambda model, *_: _ok(model))
+    for _ in range(28):
+        assert ai.ask("x") == '{"ok": 1}'
+    counts = {model: [m for m, _ in sent].count(model) for model in dict.fromkeys(m for m, _ in sent)}
+    chain = [r.model for r in ai._routes(False)]
+    assert set(counts) == set(chain)  # no route left idle while the first drains
+    assert [counts[m] for m in chain] == sorted(counts.values(), reverse=True)  # better routes carry more
+    assert counts[chain[0]] >= 3 * counts[chain[-1]]
+
+
+def test_a_models_keys_share_its_calls_and_a_limit_rests_only_that_key(groq, monkeypatch):
+    monkeypatch.setattr(settings, "clip_ai_api_key", "gsk_a,gsk_b")
+    monkeypatch.setattr(settings, "clip_ai_api_models", "openai/gpt-oss-120b")
+    keys: list[str] = []
+    limited = {"gsk_a": False}
+
+    def replies(model, body, headers, url):
+        key = headers["authorization"].split()[-1]
+        keys.append(key)
+        return _limited(model, wait="10m") if limited.get(key) else _ok(model)
+
+    _transport(monkeypatch, replies)
+    for _ in range(4):
+        ai.ask("x")
+    assert sorted(keys) == ["gsk_a", "gsk_a", "gsk_b", "gsk_b"]
+    keys.clear()
+    limited["gsk_a"] = True
+    for _ in range(3):
+        assert ai.ask("x") == '{"ok": 1}'  # the other key answers: the model is not busy
+    assert keys.count("gsk_a") == 1 and keys.count("gsk_b") == 3 and ai.busy_for() == 0.0
+    limited["gsk_b"] = True
+    with pytest.raises(ai.AIBusy) as busy:
+        ai.ask("x")
+    assert 590 < busy.value.retry_after_s <= 600 and 590 < ai.busy_for() <= 600
+
+
+def test_a_refused_key_goes_last_but_never_makes_the_ai_busy(groq, monkeypatch):
+    monkeypatch.setattr(settings, "clip_ai_api_models", "openai/gpt-oss-120b")
+    _transport(monkeypatch, lambda *_: _Response(401, {"error": {"message": "Invalid API Key"}}))
+    assert ai.ask("x") is None and ai.busy_for() == 0.0
+    sent = _transport(monkeypatch, lambda model, *_: _ok(model))
+    assert ai.ask("x") == '{"ok": 1}' and len(sent) == 1  # a fixed lone key works on the next call
 
 
 def test_a_named_daily_limit_without_a_wait_rests_the_route_an_hour(groq, monkeypatch):
@@ -317,7 +361,7 @@ def test_a_model_the_account_cannot_use_is_skipped_without_refusing_the_key(groq
     with pytest.raises(ai.AIBusy) as busy:
         ai.ask_json("Judge.", files=[str(frame)])
     assert math.isclose(busy.value.retry_after_s, 180.0, abs_tol=2.0)  # the dead model is not "busy"
-    assert apikeys.first("gsk_test_only") == "gsk_test_only"
+    assert balance.wait("ai-refused:CLIP_AI_API_KEY", ["gsk_test_only"]) == 0  # the key was never refused
     sent.clear()
     with pytest.raises(ai.AIBusy):
         ai.ask_json("Judge again.", files=[str(frame)])
@@ -325,19 +369,16 @@ def test_a_model_the_account_cannot_use_is_skipped_without_refusing_the_key(groq
 
 
 def test_capacity_is_shared_with_other_processes_through_the_file(groq, monkeypatch, tmp_path):
-    shared = tmp_path / "shared" / "ai_capacity.json"
-    monkeypatch.setattr(settings, "clip_ai_capacity_file", str(shared))
+    shared = tmp_path / "shared" / "balance.json"
+    monkeypatch.setattr(settings, "balance_state_file", str(shared))
     _transport(monkeypatch, lambda model, *_: _limited(model, wait="10m"))
     with pytest.raises(ai.AIBusy):
         ai.ask("x")
-    text = shared.read_text(encoding="utf-8")
-    assert "gsk_test_only" not in text and "openai/gpt-oss-20b" in text
+    assert "gsk_test_only" not in shared.read_text(encoding="utf-8")
     # Another worker process: nothing in memory, so it learns from the file, before spending a request.
-    with ai._busy_lock:
-        ai._route_busy.clear()
-        ai._shared_seen[0] = None
+    balance.reset()
     monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: pytest.fail("the file already says every model is spent"))
-    assert 590 < ai.busy_for() <= 600.1  # the file keeps the time to 0.1 s
+    assert 590 < ai.busy_for() <= 600
     with pytest.raises(ai.AIBusy):
         ai.ask("x")
 

@@ -290,11 +290,8 @@ class Settings(BaseSettings):
     # Cloudflare's account ID (32 hex characters), which its Workers AI endpoint names: {cloudflare_account_id} in a
     # route's base_url. Empty skips the Cloudflare routes.
     clip_ai_cloudflare_account_id: str = ""
-    # Where processes share which models are at a limit until when (SaaS workers are separate processes). Empty keeps
-    # it in this process only; the SaaS engine points it at its shared cache.
-    clip_ai_capacity_file: str = ""
-    # app/balance.py: where processes share each pool member's recent use (empty: this process only; the SaaS engine
-    # sets it), and soft per-member caps as JSON {"pool": {"hour": n, "day": n}} over app.balance.DEFAULT_CAPS.
+    # app/balance.py: where processes share each pool member's recent use and rests, AI limits included (empty: this
+    # process only; the SaaS engine sets it), and soft per-member caps as JSON {"pool": {"hour": n, "day": n}} over app.balance.DEFAULT_CAPS.
     balance_state_file: str = ""
     balance_caps: str = ""
     # The owner's clip queue: a job the AI cannot serve goes back to the queue; after this long waiting it fails.

@@ -5,12 +5,14 @@ instead of using one until it fails (owner rule: every shared resource is load-b
     ... use it ...
     balance.record("opencode", member, units=1)    # a success: calls, or tokens, whatever the pool counts
     balance.penalize("opencode", member, 429)      # a refusal: this member backs off, the others carry on
+    balance.order("deepgram", keys)                # every member, best first and resting ones last (failover)
 
 ``pick`` takes the member with the fewest units in the last hour, then the one used longest ago, then a per-job
 rotating order (a GitHub job is a fresh machine with no history, so jobs start at different members). A member at its
 soft hourly or daily cap (``BALANCE_CAPS``, else :data:`DEFAULT_CAPS`) is skipped until it cools down. ``penalize``
 backs a member off exponentially (60 s, 2 min, 4 min ... at most an hour) and retires it for the day after
-:data:`RETIRE_AFTER` failures in a row, or at once on a 401 (a wrong key does not fix itself); ``record`` clears that.
+:data:`RETIRE_AFTER` failures in a row, or at once on a 401 (a wrong key does not fix itself); a wait the provider named
+(``seconds``, a retry-after) replaces that. ``record`` clears it.
 
 State is per process, and shared through ``BALANCE_STATE_FILE`` (JSON) where it is set: the SaaS points it at its
 data dir so its workers balance together; a GitHub job keeps it in memory. Members are stored as a hash and never
@@ -148,11 +150,8 @@ def _offset(count: int) -> int:
     return int(hashlib.sha256(run.encode("utf-8")).hexdigest()[:8], 16) % count if run and count else 0
 
 
-def pick(pool: str, members: Sequence[str]) -> Optional[str]:
-    """The member to use now: least used this hour, then least recently, then this job's rotation. None when every
-    member is capped or backing off."""
-    if not members:
-        return None
+def _ranked(pool: str, members: Sequence[str]) -> list[tuple]:
+    """(seconds blocked, units this hour, last use, rotation, member), best first."""
     now = time.time()
     start = _offset(len(members))
     with _lock:
@@ -161,9 +160,22 @@ def pick(pool: str, members: Sequence[str]) -> Optional[str]:
         ranked = []
         for index, member in enumerate(members):
             entry = _entry(pool, member, now)
-            if _blocked_for(entry, pool_caps, now) <= 0:
-                ranked.append((_units(entry, now, _HOUR), entry["last"], (index - start) % len(members), member))
-    return min(ranked)[3] if ranked else None
+            ranked.append((max(0.0, _blocked_for(entry, pool_caps, now)), _units(entry, now, _HOUR), entry["last"],
+                           (index - start) % len(members), member))
+    return sorted(ranked)
+
+
+def pick(pool: str, members: Sequence[str]) -> Optional[str]:
+    """The member to use now: least used this hour, then least recently, then this job's rotation. None when every
+    member is capped or backing off."""
+    ranked = _ranked(pool, members)
+    return ranked[0][4] if ranked and ranked[0][0] <= 0 else None
+
+
+def order(pool: str, members: Sequence[str]) -> list[str]:
+    """Every member, in the order to try them: :func:`pick`'s order, then the capped or resting ones, soonest free
+    first. For failover over keys, where a lone resting key is still better than no call."""
+    return [row[4] for row in _ranked(pool, members)]
 
 
 def wait(pool: str, members: Sequence[str]) -> float:
@@ -187,14 +199,17 @@ def record(pool: str, member: str, units: float = 1.0) -> None:
         _save()
 
 
-def penalize(pool: str, member: str, status: int = 429) -> float:
-    """A refusal on this member (HTTP ``status``): back it off, or retire it for the day. Returns the seconds."""
+def penalize(pool: str, member: str, status: int = 429, seconds: float = 0.0) -> float:
+    """A refusal on this member (HTTP ``status``): back it off, or retire it for the day. ``seconds``, when the
+    provider named its wait (a retry-after), is the rest instead. Returns the seconds."""
     now = time.time()
     with _lock:
         _load(now)
         entry = _entry(pool, member, now)
         entry["fails"] += 1
-        if status == 401 or entry["fails"] >= RETIRE_AFTER:
+        if _num(seconds) > 0:
+            seconds = _num(seconds)
+        elif status == 401 or entry["fails"] >= RETIRE_AFTER:
             seconds = RETIRE_SEC
         else:
             seconds = min(BACKOFF_MAX_SEC, BACKOFF_BASE_SEC * 2 ** (entry["fails"] - 1))

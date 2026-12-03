@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Optional
 
 import httpx
 
-from app import logging_config
+from app import apikeys, logging_config
 from app.clipper import ai
 from app.clipper.media import probe, run_ffmpeg
 from app.config import settings
@@ -297,16 +297,16 @@ def _post_tts(
 
 def _synth_elevenlabs(clean: str, lang_code: str, api_key: str) -> Optional[tuple[bytes, str]]:
     model_id, voice_id = _provider_spec("elevenlabs", lang_code)
-    resp = _post_tts(
+    resp = apikeys.send("elevenlabs", api_key, lambda key: _post_tts(
         _ELEVENLABS_TTS_URL.format(voice_id=voice_id),
-        headers={"xi-api-key": api_key, "Content-Type": "application/json", "Accept": "audio/mpeg"},
+        headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"},
         payload={
             "text": clean,
             "model_id": model_id,
             "voice_settings": {"stability": 0.45, "similarity_boost": 0.78, "style": 0.15, "use_speaker_boost": True},
         },
         provider_name="ElevenLabs",
-    )
+    ))
     if resp.status_code != 200:
         excerpt = _scrub(resp.text[:240])
         if _is_quota_or_auth_failure(resp.status_code, resp.text):
@@ -319,10 +319,10 @@ def _synth_elevenlabs(clean: str, lang_code: str, api_key: str) -> Optional[tupl
 
 def _synth_cartesia(clean: str, lang_code: str, api_key: str) -> Optional[tuple[bytes, str]]:
     model_id, voice_id = _provider_spec("cartesia", lang_code)
-    resp = _post_tts(
+    resp = apikeys.send("cartesia", api_key, lambda key: _post_tts(
         _CARTESIA_TTS_URL,
         headers={
-            "X-API-Key": api_key,
+            "X-API-Key": key,
             "Cartesia-Version": (settings.cartesia_version or "2026-08-14").strip(),
             "Content-Type": "application/json",
         },
@@ -334,7 +334,7 @@ def _synth_cartesia(clean: str, lang_code: str, api_key: str) -> Optional[tuple[
             "language": "hi" if lang_code == "hi" else "en",
         },
         provider_name="Cartesia",
-    )
+    ))
     if resp.status_code != 200:
         excerpt = _scrub(resp.text[:240])
         if _is_quota_or_auth_failure(resp.status_code, resp.text):
@@ -357,12 +357,12 @@ def _synth_sarvam(clean: str, lang_code: str, api_key: str) -> Optional[tuple[by
         "speech_sample_rate": 24000,
         "output_audio_codec": "wav",
     }
-    resp = _post_tts(
+    resp = apikeys.send("sarvam", api_key, lambda key: _post_tts(
         _SARVAM_TTS_URL,
-        headers={"api-subscription-key": api_key, "Content-Type": "application/json"},
+        headers={"api-subscription-key": key, "Content-Type": "application/json"},
         payload=payload,
         provider_name="Sarvam TTS",
-    )
+    ))
     if resp.status_code != 200:
         excerpt = _scrub(resp.text[:240])
         if _is_quota_or_auth_failure(resp.status_code, resp.text):

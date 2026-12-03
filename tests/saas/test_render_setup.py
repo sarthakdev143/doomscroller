@@ -157,6 +157,12 @@ def test_the_cloudflare_account_id_reaches_the_runners_as_a_setting(setup_mod):
     assert secrets == {"CLOUDFLARE_AI_API_KEY": SECRET} and skipped == []
 
 
+def test_several_keys_in_one_secret_reach_the_runners_unchanged(setup_mod):
+    keys = {"GEMINI_API_KEY": "gm_a,gm_b", "DEEPGRAM_API_KEY": "dg_a, dg_b", "PIXABAY_API_KEY": "px_a;px_b"}
+    secrets, render_env, _ = setup_mod.split_env(keys)
+    assert secrets == keys and "gm_a" not in render_env  # balanced on the runner (app/balance.py), never split here
+
+
 def test_dry_run_writes_nothing(setup_mod, tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
     gh = FakeGh()
