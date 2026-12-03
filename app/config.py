@@ -293,6 +293,10 @@ class Settings(BaseSettings):
     # Where processes share which models are at a limit until when (SaaS workers are separate processes). Empty keeps
     # it in this process only; the SaaS engine points it at its shared cache.
     clip_ai_capacity_file: str = ""
+    # app/balance.py: where processes share each pool member's recent use (empty: this process only; the SaaS engine
+    # sets it), and soft per-member caps as JSON {"pool": {"hour": n, "day": n}} over app.balance.DEFAULT_CAPS.
+    balance_state_file: str = ""
+    balance_caps: str = ""
     # The owner's clip queue: a job the AI cannot serve goes back to the queue; after this long waiting it fails.
     clip_ai_wait_max_hours: float = 6.0
     # Speech-to-text: "deepgram" (default) or "openai_compatible" (an /audio/transcriptions endpoint with word

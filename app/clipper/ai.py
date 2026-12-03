@@ -59,7 +59,7 @@ from typing import Optional, Sequence
 
 import httpx
 
-from app import apikeys
+from app import apikeys, balance
 from app.config import settings
 from app.metadata import _extract_json
 from app.winproc import background_subprocess_kwargs
@@ -269,8 +269,9 @@ def available() -> bool:
 
 def _opencode_extra() -> bool:
     """Whether the api backend may overflow into the OpenCode CLI: the render runners install it and export
-    OPENCODE_API_KEY, which the CLI reads to reach the account's free models (docs/saas/ai-providers.md)."""
-    return bool(os.environ.get("OPENCODE_API_KEY", "").strip()) and opencode_path() is not None
+    OPENCODE_API_KEY (one key or several, balanced), which the CLI reads to reach the free models
+    (docs/saas/ai-providers.md)."""
+    return bool(_opencode_keys()) and opencode_path() is not None
 
 
 # ---- HTTP API backends: the Anthropic Messages API, or any OpenAI-compatible chat endpoint
@@ -1272,7 +1273,7 @@ def ask(prompt: str, *, files: Sequence[str] = (), model: str = "", size: str = 
             if reply is not None:
                 _last_provider.name = "opencode"
                 return reply
-            wait = _cli_busy_for()
+            wait = max(_cli_busy_for(), balance.wait(OPENCODE_POOL, _opencode_keys()))
             if wait > 0:
                 raise AIBusy(min(busy.retry_after_s, wait) if busy else wait)
         if busy is not None:
@@ -1427,6 +1428,7 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
     if not active:
         return None
 
+    keys = _opencode_keys()
     for cand in active:
         command = [*prefix, "run", "--standalone", "--format", "json"]
         if cand:
@@ -1443,39 +1445,88 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
                 else clean_prompt
             )
             command.append(arg_prompt)
-        with tempfile.TemporaryDirectory(prefix="clipper-ai-", ignore_cleanup_errors=True) as empty_dir:
-            try:
-                proc = subprocess.run(
-                    command, capture_output=True, encoding="utf-8", errors="replace", cwd=empty_dir,
-                    timeout=timeout,
-                    env={**os.environ, "PWD": empty_dir, "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
-                         "OPENCODE_CONFIG_CONTENT": LOCKDOWN_CONFIG},
-                    **background_subprocess_kwargs(low_priority=True),
-                    **kwargs,
-                )
-            except subprocess.TimeoutExpired:
-                log.warning("opencode timed out after %ss (%s)", timeout, cand or "default")
-                metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=False,
-                                input_tokens=0, output_tokens=0)
-                return None
-            except OSError as exc:
-                log.warning("opencode could not start: %s", exc)
-                return None
-        if proc.returncode != 0:
-            metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=False,
+        tried: list[str] = []
+        err_text = ""
+        while True:
+            # Several OPENCODE_API_KEY accounts: each call goes to the least-used one (app/balance.py).
+            key = balance.pick(OPENCODE_POOL, [k for k in keys if k not in tried]) if keys else ""
+            if key is None:
+                if not tried:
+                    return None  # every key is capped or backing off: no model can run now
+                break
+            with tempfile.TemporaryDirectory(prefix="clipper-ai-", ignore_cleanup_errors=True) as empty_dir:
+                env = {**os.environ, "PWD": empty_dir, "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+                       "OPENCODE_CONFIG_CONTENT": LOCKDOWN_CONFIG}
+                if key:
+                    env.update(OPENCODE_API_KEY=key, OPENCODE_DB=_keyless_db())
+                try:
+                    proc = subprocess.run(
+                        command, capture_output=True, encoding="utf-8", errors="replace", cwd=empty_dir,
+                        timeout=timeout, env=env,
+                        **background_subprocess_kwargs(low_priority=True),
+                        **kwargs,
+                    )
+                except subprocess.TimeoutExpired:
+                    log.warning("opencode timed out after %ss (%s)", timeout, cand or "default")
+                    metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=False,
+                                    input_tokens=0, output_tokens=0)
+                    return None
+                except OSError as exc:
+                    log.warning("opencode could not start: %s", exc)
+                    return None
+            if proc.returncode != 0:
+                reply = ""
+                # --format json writes structured errors to stdout while stderr is often empty.
+                err_text = (_safe_utf8(proc.stderr) or _safe_utf8(proc.stdout)).strip()
+            else:
+                reply, err_text = _events_text_and_error(proc.stdout)
+            metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=bool(reply),
                             input_tokens=0, output_tokens=0)
-            # --format json writes structured errors to stdout while stderr is often empty.
-            err_text = (_safe_utf8(proc.stderr) or _safe_utf8(proc.stdout)).strip()
-            log.warning("opencode failed (%s): %s", cand or "default", err_text[-400:])
-            _rest_model(cand, err_text)
-            continue
-        reply, event_err = _events_text_and_error(proc.stdout)
-        metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=bool(reply),
-                        input_tokens=0, output_tokens=0)
-        if reply:
-            return reply
-        _rest_model(cand, event_err)
+            if reply:
+                if key:
+                    balance.record(OPENCODE_POOL, key)
+                    hour, day = balance.usage(OPENCODE_POOL, key)
+                    log.info("opencode answered on %s (%d calls this hour, %d today)",
+                             apikeys.label(key, ",".join(keys)), hour, day)
+                return reply
+            for k in keys:
+                err_text = err_text.replace(k, "[key]")
+            if proc.returncode != 0:
+                log.warning("opencode failed (%s): %s", cand or "default", err_text[-400:])
+            if key and _KEY_ERROR_RE.search(err_text):
+                rest = balance.penalize(OPENCODE_POOL, key, _key_status(err_text))
+                log.warning("opencode %s refused %s; resting that key %s", apikeys.label(key, ",".join(keys)),
+                            cand or "default", _span(rest))
+                tried.append(key)
+                continue
+            break
+        _rest_model(cand, err_text)
     return None
+
+
+OPENCODE_POOL = "opencode"
+_KEY_ERROR_RE = re.compile(
+    r"\b40[13]\b|forbidden|unauthori[sz]ed|freeusagelimiterror|rate[_ -]?limit|too many requests|\b429\b|quota",
+    re.IGNORECASE,
+)
+
+
+def _opencode_keys() -> list[str]:
+    return apikeys.parse(os.environ.get("OPENCODE_API_KEY", ""))
+
+
+def _key_status(err_text: str) -> int:
+    if re.search(r"\b401\b|unauthori[sz]ed", err_text, re.IGNORECASE):
+        return 401
+    return 403 if re.search(r"\b403\b|forbidden", err_text, re.IGNORECASE) else 429
+
+
+def _keyless_db() -> str:
+    """An OpenCode database with no saved accounts: a saved login outranks OPENCODE_API_KEY
+    (opencode.ai/docs/cli/providers, "Environment"), so the balanced key would be ignored on a logged-in machine."""
+    path = Path(tempfile.gettempdir()) / "doomscroller-opencode" / "opencode.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return str(path)
 
 
 def _rest_model(cand: str, err_text: str) -> None:

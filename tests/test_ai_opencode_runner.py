@@ -72,6 +72,7 @@ def _said(command, text):
 
 
 def test_a_refused_or_ended_free_model_rests_for_the_day_and_warns_once(monkeypatch, caplog):
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)  # the owner's logged-in CLI: no keys to balance
     monkeypatch.setattr(settings, "opencode_model", "opencode/gone-free,opencode/limited-free,opencode/ok-free")
 
     def answer(model, command):
@@ -97,6 +98,42 @@ def test_a_refused_or_ended_free_model_rests_for_the_day_and_warns_once(monkeypa
     ended = "The free promotion for this model has ended."
     assert ai._RETIRE_ERROR_RE.search(ended) and ai._RETIRE_ERROR_RE.search("Model unavailable")
     assert not ai._RETIRE_ERROR_RE.search("429 Too Many Requests")
+
+
+def test_several_keys_take_turns_and_a_refused_key_rests_alone(monkeypatch, tmp_path, caplog):
+    keys = ["oc_key_one_SECRET", "oc_key_two_SECRET", "oc_key_three_SECRET"]
+    monkeypatch.setenv("OPENCODE_API_KEY", ",".join(keys))
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    monkeypatch.setattr(settings, "opencode_model", "opencode/a-free,opencode/b-free")
+    monkeypatch.setattr(ai.tempfile, "gettempdir", lambda: str(tmp_path))
+    seen: list[tuple[str, str, str]] = []
+
+    def run(command, **kwargs):
+        env = kwargs["env"]
+        model = command[command.index("--model") + 1]
+        seen.append((model, env["OPENCODE_API_KEY"], env["OPENCODE_DB"]))
+        if env["OPENCODE_API_KEY"] == keys[1]:
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr=f"429 Too Many Requests for {keys[1]}")
+        return _said(command, "ok")
+
+    _fake_cli(monkeypatch, lambda m, c: None)
+    monkeypatch.setattr(ai.subprocess, "run", run)
+    with caplog.at_level("INFO"):
+        for _ in range(4):
+            assert ai._ask_opencode("x") == "ok"
+    used = [k for _, k, _ in seen]
+    # one key per call, least used first: 1, then 2 (refused, so 3 takes that call), then 1 and 3 share the rest
+    assert used == [keys[0], keys[1], keys[2], keys[0], keys[2]]
+    assert {m for m, _, _ in seen} == {"opencode/a-free"}  # a key's limit is not the model's
+    assert all(db.startswith(str(tmp_path)) for _, _, db in seen)  # no saved login can outrank the key
+    assert "key 2 of 3" in caplog.text and not any(k in caplog.text for k in keys)
+
+    # Every key refused: no model can run, so the call stops instead of hammering, and the wait is the first key's.
+    monkeypatch.setattr(ai.subprocess, "run", lambda c, **k: subprocess.CompletedProcess(c, 1, stdout="", stderr="HTTP 403"))
+    assert ai._ask_opencode("x") is None
+    assert ai._model_down_until.get("opencode/a-free", 0) > ai.time.monotonic() + 3600  # 403 on every key: model out
+    assert ai._ask_opencode("x") is None
+    assert ai.balance.pick(ai.OPENCODE_POOL, keys) is None and ai.balance.wait(ai.OPENCODE_POOL, keys) > 0
 
 
 @pytest.fixture
