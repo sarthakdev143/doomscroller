@@ -440,7 +440,7 @@ def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount
 
 
 def _dodo_payment_succeeded(db: Session, data: dict) -> tuple[str, str]:
-    if data.get("status") not in (None, "succeeded"):
+    if data.get("status") not in (None, "succeeded") or not data.get("payment_id"):
         return "ignored", "not succeeded"
     total = data.get("total_amount")
     pre_tax = int(total) - int(data.get("tax") or 0) if total is not None else None  # our prices exclude tax
