@@ -85,6 +85,7 @@ def test_the_proof_is_the_real_shorts(off):
     shorts = ctx["d"]["shorts"]
     if not shorts:
         pytest.skip("the Shorts are not committed")
+    shorts = [s for s in shorts if s["language"] == "hi"] + [s for s in shorts if s["language"] != "hi"]
     section = _section(_render(ctx), "proof")
     cuts = re.findall(r'<li class="e-cut"><img src="([^"]+)"', section)
     assert cuts == [s["poster_src"] for s in shorts]

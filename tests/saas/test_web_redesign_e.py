@@ -110,10 +110,24 @@ def _render(**extra) -> str:
 
 
 def _shorts() -> list[dict]:
+    """The Shorts in the page's order: the Hindi ones first, then the rest as shorts.json lists them."""
     path = MEDIA_D / "shorts.json"
     if not path.is_file():
         pytest.skip("the Shorts are not committed")
-    return json.loads(path.read_text(encoding="utf-8"))["shorts"]
+    shorts = json.loads(path.read_text(encoding="utf-8"))["shorts"]
+    return [s for s in shorts if s.get("language") == "hi"] + [s for s in shorts if s.get("language") != "hi"]
+
+
+def test_hindi_shorts_lead_the_hero_and_the_proof(html):
+    shorts = _shorts()
+    assert shorts[0].get("language") == "hi", "the hero plays a Hindi Short"
+    assert any(s.get("language") != "hi" for s in shorts), "English Shorts stay on the page after them"
+    reel = re.search(r'<figure class="e-reel">.*?</figure>', html, re.S).group(0)
+    assert htmllib.escape(shorts[0]["title"], quote=False) in reel
+    sides = re.findall(r'<img class="e-reel__side[^>]*src="([^"?]+)', reel)
+    assert sides == [f"/static/media/d/{s['poster']}" for s in shorts[1:3]]
+    cuts = re.findall(r'<li class="e-cut"><img src="([^"?]+)', _section(html, "proof"))
+    assert cuts == [f"/static/media/d/{s['poster']}" for s in shorts]
 
 
 # ---- the preview, and the home page ----------------------------------------------------------------------------------
@@ -354,8 +368,7 @@ def test_our_prices_are_the_catalogs(html):
     from saas.web import content
 
     body = THEIRS.sub(" ", _body(html))
-    short = _shorts()[0]
-    for words in (short["title"], short["description"]):  # the Short's own words may name sums of money
+    for words in (w for s in _shorts() for w in (s["title"], s["description"])):  # Shorts' own words may name sums
         body = body.replace(htmllib.escape(words, quote=False), " ").replace(words, " ")
     ours = _our_figures()
     for symbol, amount in MONEY.findall(_text(body)):
@@ -447,9 +460,8 @@ BANNED = ("used with permission", "with permission", "footage:", "credit:", "we 
 
 
 def test_no_fake_proof_and_no_banned_copy(html):
-    short = _shorts()[0]
     text = _text(_body(html)).lower()
-    for words in (short["title"], short["description"]):
+    for words in (w for s in _shorts() for w in (s["title"], s["description"])):
         text = text.replace(words.lower(), " ")
     for phrase in BANNED:
         hit = re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", text) if phrase[0].isalpha() else phrase in text

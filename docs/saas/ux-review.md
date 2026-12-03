@@ -86,8 +86,9 @@ App screens (the page's main text at 1366, from the screenshot run):
 2. **Too long to reach a decision.** 1,936 words, 8 numbered chapters and an index before the price. *Changed:* 757
    words; the price is the third section after the hero.
 3. **Proof doesn't match the promise.** The only real Shorts are English (a MrBeast video); the page now promises Hindi
-   first. *Not fixable in code:* add 2-3 real Hindi/regional Shorts to `static/media/d/shorts.json` (cut by the
-   pipeline from a video the owner has rights to). The page shows whatever that file holds.
+   first. *Changed:* three Hindi Shorts cut by the pipeline from a Sourav Joshi Vlogs video (used with his
+   permission; docs/saas/landing-d-sources.md) are in `static/media/d/shorts.json` with `"language": "hi"`; the home
+   page's hero and proof show them first, then the English ones.
 4. **The waitlist is a surprise.** The hero said "Your first 10 Shorts are free" and "Continue with Google"; only the
    last section said "Join the waitlist". *Changed:* the hero says it under the button while `launch_mode=waitlist`.
 5. **Differentiators were buried as chapters 3, 4 and 6** behind "finds the moments" and "finishes every Short", which

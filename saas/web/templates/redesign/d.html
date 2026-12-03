@@ -45,7 +45,9 @@
   without the exporter), they are left out: never another film's words.
 #}
 {% set dm = d_media|default({}) %}
-{% set d_pack = (d.shorts or [])|selectattr("id", "in", dm.packages or {})|list %}
+{#- The film's own Shorts; the Hindi ones lead direction E's hero and proof (e.html). #}
+{% set d_shorts = (d.shorts or [])|rejectattr("language", "eq", "hi")|list %}
+{% set d_pack = d_shorts|selectattr("id", "in", dm.packages or {})|list %}
 {#
   Six questions, one line each. Every answer is what the code, the docs and config say:
   - rights: the terms;
@@ -150,8 +152,8 @@
 </div>
 
 <div class="d-after" data-d-after>
-  {% if d.shorts %}
-  {% set hero = d.shorts[0] %}
+  {% if d_shorts %}
+  {% set hero = d_shorts[0] %}
   <section class="d-scene d-scene--4 d-pinned" data-d-pin="4" data-track-section="captioned" aria-labelledby="d-line-4">
     <div class="d-pin">
       <h2 class="d-line d-line--dom" id="d-line-4" data-d-dline="4"><span class="d-line__in">Every word, captioned.</span></h2>
@@ -183,7 +185,7 @@
       <h2 class="d-line d-line--dom" id="d-line-5" data-d-dline="5"><span class="d-line__in">Ready to post.</span></h2>
       <div class="d-shelf" data-d-shelf data-schedule='{{ d.schedule|tojson }}'>
         <ol class="d-track" data-d-track role="list" aria-label="Three Shorts, each with its title and a suggested time">
-          {% for s in d.shorts %}
+          {% for s in d_shorts %}
           <li class="d-card" data-d-card="{{ loop.index0 }}">
             <div class="d-card__frame">
               <img class="d-poster" src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
@@ -217,7 +219,7 @@
           <figcaption class="d-pack__cap"><span class="d-pack__label">MP4</span> 1080 &times; 1920, <span data-d-pack-dur>{{ p0.duration|round|int }}</span> s</figcaption>
         </figure>
         {% for s in d_pack %}{% set k = dm.packages[s.id] %}
-        <div class="d-pack__set" data-d-set="{{ loop.index0 }}" data-card="{{ d.shorts.index(s) }}" data-idx="{{ k.idx }}" data-src="{{ s.src }}"
+        <div class="d-pack__set" data-d-set="{{ loop.index0 }}" data-card="{{ d_shorts.index(s) }}" data-idx="{{ k.idx }}" data-src="{{ s.src }}"
              data-poster="{{ s.poster_src }}" data-title="{{ s.title }}" data-dur="{{ s.duration|round|int }}"{% if not loop.first %} hidden{% endif %}>
           <figure class="d-pack__thumb" data-d-piece>
             <img src="{{ s.poster_src }}" alt="The thumbnail for {{ s.title }}" width="540" height="960" loading="lazy" decoding="async">
