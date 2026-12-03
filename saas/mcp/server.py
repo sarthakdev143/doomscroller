@@ -394,7 +394,7 @@ def build_server() -> MCPServer:
             else:
                 raise ApiError(400, "invalid_request", "Send channel_id to change a channel, or channel to add one.")
             return autopilot.channel_view(db, row)
-        return await _call(ctx, ("jobs:write",), fn)
+        return await _call(ctx, ("jobs:write", "publish:write"), fn)
 
     @server.tool(description=(
         "Autopilot's queue, upcoming first: each Short with its planned time (slot_at, UTC), status (queued, posting, "

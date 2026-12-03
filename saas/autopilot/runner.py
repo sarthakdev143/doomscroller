@@ -38,7 +38,7 @@ from ..jobs import service as jobs
 from ..models.autopilot import AutopilotChannel, AutopilotItem, AutopilotVideo
 from ..models.core import User
 from ..models.jobs import Clip, Job
-from ..models.publish import FINAL_POST_STATUSES, PublishPost
+from ..models.publish import FINAL_POST_STATUSES, PublishConnection, PublishPost
 from . import feed, service
 
 log = logging.getLogger("saas.autopilot")
@@ -294,13 +294,24 @@ def post_item(db: Session, user: User, item: AutopilotItem, ch: AutopilotChannel
     from ..publish import service as publish
 
     state = service.posting_state(db, user)
-    if not state["on"]:
-        item.status, item.message = "held", state["message"]
-        db.commit()
-        return
+    # On YouTube a channel's Shorts go to that channel only, never to another channel the customer connected.
+    elsewhere = {c.id for c in db.query(PublishConnection).filter(
+        PublishConnection.user_id == user.id, PublishConnection.platform == "youtube",
+        PublishConnection.account_id != ch.channel_id)}
+    accounts = [a for a in state.get("accounts", []) if a["id"] not in elsewhere]
+    held = state["message"] if not state["on"] else (
+        "Connect this channel's YouTube account in Settings to post, or download it and post it yourself.")
+    # Claimed by one guarded UPDATE: the round and a "Post now" racing on the same Short never both hand it off (the
+    # loser's already_posted would otherwise mark a published Short failed).
+    claimed = db.execute(update(AutopilotItem).where(AutopilotItem.id == item.id, AutopilotItem.status == "queued")
+                         .values(status="posting" if accounts else "held", message=None if accounts else held)
+                         .execution_options(synchronize_session=False))
     db.commit()  # create_post commits (and rolls back on a clash): nothing of ours may be pending across it
+    db.refresh(item)
+    if claimed.rowcount != 1 or not accounts:
+        return
     made, errors = [], []
-    for acct in state["accounts"]:
+    for acct in accounts:
         opts = ({"privacy": "public", "made_for_kids": bool(ch.made_for_kids), "guidelines": True}
                 if acct["platform"] == "youtube" else {})
         try:
@@ -319,11 +330,11 @@ def post_item(db: Session, user: User, item: AutopilotItem, ch: AutopilotChannel
 def post_due(db: Session, ch: AutopilotChannel, user: User, now: datetime) -> int:
     n = 0
     for item in _items(db, ch, "queued"):
-        if item.slot_at is None or item.slot_at > now:
-            continue
         clip = db.get(Clip, item.clip_id)
-        if clip is None or clip.deleted_at is not None:
-            item.status, item.message = "failed", "The Short was deleted before its time."
+        if clip is None or clip.deleted_at is not None:  # leaves at once: it must not hold a time or a queue place
+            item.status, item.slot_at, item.message = "failed", None, "The Short was deleted before its time."
+            continue
+        if item.slot_at is None or item.slot_at > now:
             continue
         post_item(db, user, item, ch)
         n += 1

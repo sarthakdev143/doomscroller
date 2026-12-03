@@ -1,6 +1,6 @@
 """Autopilot for the app (/api/autopilot, session + CSRF) and for code (/api/v1/autopilot, API keys: `jobs:read` to
-read, `jobs:write` to change). docs/saas/CONTRACT.md, "Autopilot". Both surfaces call saas.autopilot.service, so the
-app, the API and MCP validate the same way.
+read, `jobs:write` and `publish:write` to change). docs/saas/CONTRACT.md, "Autopilot". Both surfaces call
+saas.autopilot.service, so the app, the API and MCP validate the same way.
 """
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from . import service
 from .service import ChannelIn, ChannelPatch, ItemPatch
 
 router = APIRouter(route_class=ApiRoute)
+# Autopilot posts publicly by itself, so changing it needs the opt-in posting scope too (saas/auth/keys.py).
+WRITE = ("jobs:write", "publish:write")
 v1_router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
 
 
@@ -84,13 +86,13 @@ def v1_overview(p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Ses
 
 
 @v1_router.post("/autopilot/channels", status_code=201)
-def v1_create_channel(body: ChannelIn, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
+def v1_create_channel(body: ChannelIn, request: Request, p: ApiPrincipal = Depends(require_api_key(*WRITE)),
                       db: Session = Depends(get_db)):
     return _create(db, p.user, body, request)
 
 
 @v1_router.patch("/autopilot/channels/{channel_id}")
-def v1_update_channel(channel_id: str, body: ChannelPatch, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
+def v1_update_channel(channel_id: str, body: ChannelPatch, p: ApiPrincipal = Depends(require_api_key(*WRITE)),
                       db: Session = Depends(get_db)):
     return service.channel_view(db, service.update_channel(db, p.user, channel_id, body))
 
