@@ -26,7 +26,7 @@ $("[data-profile-form]").addEventListener("submit", async (e) => {
   const state = $("[data-profile-state]");
   await busy(form.querySelector("button[type=submit]"), async () => {
     try {
-      await api("/api/me", { method: "PATCH", body: { name: form.elements.name.value.trim(), timezone: form.elements.timezone.value } });
+      await api("/api/me", { method: "PATCH", body: { name: form.elements.name.value.trim(), timezone: form.elements.timezone.value, notify_ready: form.elements.notify_ready.checked } });
       state.textContent = "Saved";
     } catch (err) {
       state.textContent = err.message;
@@ -233,6 +233,7 @@ $("[data-delete-form]").addEventListener("submit", async (e) => {
 me.then((acct) => {
   account = acct;
   fillZones(acct?.timezone || browserTimeZone());
+  $("[data-profile-form]").elements.notify_ready.checked = acct?.notify_ready !== false;
   passwordMode();
   mfaView(acct?.mfa_enabled ? "on" : "off");
 });

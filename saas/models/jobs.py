@@ -90,6 +90,9 @@ class Job(Base):
     # A highlights job made from several links: [{url, title, duration_s, thumbnail}], in order (`source_url` is the
     # first). None for every other job.
     source_urls: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    # The "your Shorts are ready" email (saas.jobs.ready_mail): None until handled, then sending | sent | skipped | retry.
+    ready_mail: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    ready_mail_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
 
 
 Index("ix_jobs_queue", Job.status, Job.priority, Job.created_at)

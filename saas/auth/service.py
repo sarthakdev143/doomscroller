@@ -440,6 +440,7 @@ def public_user(db: Session, user: User) -> dict:
         "balance": ledger.balance(db, user.id),
         "free": {"minutes": free_minutes, "shorts": free_shorts},
         "timezone": user.timezone or "UTC",
+        "notify_ready": user.notify_ready is not False,
         "mfa_enabled": has_totp(db, user.id),
         "has_password": bool(user.password_hash),
         "google_linked": google,
@@ -526,6 +527,7 @@ def delete_account(db: Session, user: User) -> None:
     user.signup_ip = None
     user.signup_user_agent = None
     user.visitor_id = None
+    user.notify_ready = False
     user.status = "deleted"
     user.deleted_at = now
     db.flush()
