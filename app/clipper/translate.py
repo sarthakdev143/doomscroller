@@ -17,7 +17,7 @@ from dataclasses import replace
 from typing import Optional, Sequence
 
 from . import ai, languages
-from .captions import _GROUP_STOPS, _drawable, visual_len
+from .captions import _GROUP_STOPS, _drawable, join_words, visual_len
 from .transcribe import Word
 
 log = logging.getLogger(__name__)
@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 MAX_EXTRA = 3
 # A caption line: what a viewer reads in one look while it is spoken.
 _LINE_WORDS, _LINE_CHARS, _LINE_GAP_SEC = 7, 40, 0.5
+# How the prompt names a script whose registry name would mislead: Japanese is never kana alone.
+_SCRIPT_NAMES = {"han": "Simplified Chinese characters", "kana": "kanji and kana"}
 
 
 def phrases(words: Sequence[Word]) -> list[tuple[float, float, str]]:
@@ -36,7 +38,7 @@ def phrases(words: Sequence[Word]) -> list[tuple[float, float, str]]:
 
     def close() -> None:
         if current:
-            out.append((current[0].start, current[-1].end, " ".join(w.text.strip() for w in current)))
+            out.append((current[0].start, current[-1].end, join_words([w.text.strip() for w in current])))
             current.clear()
 
     for word in words:
@@ -75,7 +77,7 @@ Graphics (short words over the picture):
 Rules:
 - Translate every caption line into exactly one line, in order: the same number of lines, never merged, split or
   skipped. Each line must read on its own, short enough to read at a glance.
-- Write each language in its own script ({"; ".join(f"{lang.name} in {lang.script.capitalize()} script" for lang in targets)}).
+- Write each language in its own script ({"; ".join(f"{lang.name} in {_SCRIPT_NAMES.get(lang.script, lang.script.capitalize() + ' script')}" for lang in targets)}).
   Keep names, brands and numbers (as digits) as they are.
 - Keep the hook as short and punchy as the original. Title under 100 characters. A field given as (none) stays "".
 - Hashtags: 3 to 5 single lowercase words in that language, without "#".

@@ -30,6 +30,7 @@ from typing import Optional, Sequence
 from PIL import ImageFont
 
 from app.transformers.ffmpeg_transformer import is_renderable
+from app.transformers.fonts import script_of
 
 from . import caption_styles
 from .caption_styles import CaptionStyle
@@ -162,18 +163,47 @@ def _safe_style_token(raw: str, fallback: str = "Arial") -> str:
     return cleaned or fallback
 
 
-# Where a caption line ends with the sentence or clause: Latin marks, Devanagari's danda and double danda, and the
-# Arabic comma, question mark and Urdu full stop.
-_GROUP_STOPS = (".", "?", "!", ",", "।", "॥", "،", "؟", "۔")
+# Where a caption line ends with the sentence or clause: Latin marks, Devanagari's danda and double danda, the
+# Arabic comma, question mark and Urdu full stop, and the Chinese and Japanese full stop, commas and marks.
+_GROUP_STOPS = (".", "?", "!", ",", "।", "॥", "،", "؟", "۔", "。", "、", "，", "！", "？")
 # Punctuation an engine can write as a token of its own (Whisper sometimes spaces a danda off its word). It belongs
 # to the word before, so it never gets a caption, or a highlight, of its own.
-_TRAILING_PUNCTUATION = frozenset(".,?!:;।॥…\"'”’)]،؛؟۔")
+_TRAILING_PUNCTUATION = frozenset(".,?!:;।॥…\"'”’)]،؛؟۔。、，！？：；」』）")
+# Chinese and Japanese put no spaces between words: a line of theirs may break after one of these clause marks (never
+# before a closing bracket), or between two of the speech-to-text engine's words.
+_CLAUSE_BREAK = re.compile(r"(?<=[。、，！？：；])(?![」』）])")
 
 
 def visual_len(text: str) -> int:
     """Columns ``text`` takes on a line: combining marks (a Devanagari vowel sign above or below, a virama, a nukta,
-    an anusvara) and joiners take none. For Latin text this is just its length."""
-    return sum(1 for c in str(text or "") if unicodedata.category(c) not in ("Mn", "Me", "Cf"))
+    an anusvara) and joiners take none, and a Chinese, Japanese or Korean character (East Asian wide) takes two. For
+    Latin text this is just its length."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
+               for c in str(text or "") if unicodedata.category(c) not in ("Mn", "Me", "Cf"))
+
+
+def _unspaced(char: str) -> bool:
+    """A Chinese or Japanese letter or mark: these scripts put no space between words."""
+    return script_of(char) in ("han", "kana") or "\u3000" <= char <= "\u303f" or "\uff00" <= char <= "\uffef"
+
+
+def join_words(tokens: Sequence[str]) -> str:
+    """Words as one line: a space between them, except between two Chinese or Japanese ones. Override tags between
+    words are skipped over when judging that."""
+    line, last = "", ""
+    for token in tokens:
+        plain = re.sub(r"\{[^}]*\}", "", token)
+        if line and not (last and plain and _unspaced(last) and _unspaced(plain[0])):
+            line += " "
+        line += token
+        last = plain[-1] if plain else last
+    return line
+
+
+def caption_tokens(text: str) -> list[str]:
+    """Where a line of text may break: between its space-separated words, and in Chinese or Japanese after a clause
+    mark (``_CLAUSE_BREAK``). A run of Chinese or Japanese with no mark is never broken: that could split a word."""
+    return [piece for word in str(text or "").split() for piece in _CLAUSE_BREAK.split(word) if piece]
 
 
 def _normalised_words(words: Sequence[Word]) -> list[Word]:
@@ -219,15 +249,15 @@ def group_words(words: Sequence[Word], max_words: int = _MAX_WORDS_PER_GROUP,
 def _line_breaks(tokens: list[str], line_chars: int = _MAX_CHARS_PER_LINE) -> list[str]:
     """Lay tokens onto at most two lines by inserting a hard break. Only ever between tokens: a word is never split."""
     plain = [re.sub(r"\{[^}]*\}", "", t) for t in tokens]
-    if sum(visual_len(p) + 1 for p in plain) - 1 <= line_chars:
-        return [" ".join(tokens)]
+    if visual_len(join_words(plain)) <= line_chars:
+        return [join_words(tokens)]
     best, best_diff = 1, 10 ** 6
     for split in range(1, len(tokens)):
         left = sum(visual_len(p) + 1 for p in plain[:split])
         right = sum(visual_len(p) + 1 for p in plain[split:])
         if abs(left - right) < best_diff:
             best, best_diff = split, abs(left - right)
-    return [" ".join(tokens[:best]), " ".join(tokens[best:])]
+    return [join_words(tokens[:best]), join_words(tokens[best:])]
 
 
 @lru_cache(maxsize=4)
@@ -279,7 +309,7 @@ def _emphasised(texts: Sequence[str]) -> set[int]:
               if any(c.isdigit() for c in text) or any(c in _CURRENCY_OR_SHARE for c in text)}
     if marked or not texts:
         return marked
-    bare = [text.strip(".,?!:;\"'()।॥…“”‘’،؛؟۔") for text in texts]
+    bare = [text.strip(".,?!:;\"'()।॥…“”‘’،؛؟۔。、，！？：；「」『』（）") for text in texts]
     best = max(range(len(bare)), key=lambda i: visual_len(bare[i]))
     from app.transformers.fonts import dominant_script
 
@@ -296,8 +326,6 @@ def _drawable(texts: Sequence[str]) -> bool:
 
     Each script on the line is judged on its own: spoken Hindi is full of English words ("iPhone ऐप बनाया"), and
     judged as one line its Devanagari read as foreign to a Latin font, so the whole line was dropped."""
-    from app.transformers.fonts import script_of
-
     line = " ".join(texts)
     letters = [c for c in line if c.isalpha()]
     if not letters:
@@ -420,7 +448,7 @@ def _hook_in_band(tokens: list[str], broken: list[str], size: int, y: int, top: 
     if y + len(broken) * size + _HOOK_REACH_DOWN <= bottom:
         return broken, size, y
     room = bottom - max(0, top) - _HOOK_REACH_UP - _HOOK_REACH_DOWN
-    one = [" ".join(tokens)]
+    one = [join_words(tokens)]
     one_wide = _fitted_size(one, _HOOK_SIZE, _HOOK_PAD, 1.0, font_path)
     # The hook's own two lines when they fit as large as one line would (the look it has everywhere else); one line
     # only when that lets it be drawn larger.
@@ -444,7 +472,7 @@ def _hook_event(hook: str, duration: float, font_path: Optional[str] = None, y: 
     if not text or not is_renderable(text):
         return []
     end = min(_HOOK_SECONDS, duration)
-    tokens = text.upper().split()
+    tokens = caption_tokens(text.upper())
     broken = _line_breaks(tokens)
     size = _fitted_size(broken, _HOOK_SIZE, _HOOK_PAD, 1.0, font_path)
     if bottom > 0:
@@ -643,7 +671,7 @@ def _summary_cue_events(
         if not text or not is_renderable(text):
             continue
         start = max(0.0, start)
-        broken = _line_breaks(text.upper().split())
+        broken = _line_breaks(caption_tokens(text.upper()))
         size = _fitted_size(broken, 76, _CAPTION_PAD, 1.0, font_path)
         line = "\\N".join(broken)
         events.append(
@@ -665,7 +693,7 @@ def _phrase_events(phrases: Sequence[tuple[float, float, str]], font_path: Optio
     for start, end, raw_text in phrases:
         if not (math.isfinite(start) and math.isfinite(end)) or end <= max(0.0, start):
             continue
-        tokens = (_safe(raw_text).upper() if style.uppercase else _safe(raw_text)).split()
+        tokens = caption_tokens(_safe(raw_text).upper() if style.uppercase else _safe(raw_text))
         if not tokens or not _drawable(tokens):
             continue
         broken = _line_breaks(tokens, style.line_chars)
@@ -722,6 +750,9 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
               + _hook_event(hook, duration, font_path, layout.hook_y, x=x, top=layout.hook_top,
                             bottom=layout.hook_bottom)
               + caption_lines)
+    # The CJK face draws Han letters in their Chinese shapes; told the text is Japanese (it has kana), libass has
+    # HarfBuzz pick the face's Japanese ones (its locl feature).
+    japanese = any(script_of(c) == "kana" for event in events for c in event)
     return "\n".join([
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -729,6 +760,7 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
         f"PlayResY: {layout.height}",
         "WrapStyle: 2",
         "ScaledBorderAndShadow: yes",
+        *(["Language: ja"] if japanese else []),
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "

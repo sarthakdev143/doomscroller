@@ -182,7 +182,7 @@ def is_renderable(text: str) -> bool:
     (the renderer resolves it per-text); otherwise a Latin font is assumed and text from a script it cannot draw is
     skipped, so callers do not burn in a row of empty boxes.
     """
-    from .fonts import dominant_script, has_devanagari_font, script_font
+    from .fonts import CJK, cjk_covered, dominant_script, has_devanagari_font, script_font
 
     letters = [c for c in (text or "") if c.isalpha()]
     if not letters:
@@ -190,6 +190,8 @@ def is_renderable(text: str) -> bool:
     script = dominant_script(text)
     if script == "devanagari":
         return has_devanagari_font()
+    if script in CJK:
+        return script_font(script) is not None and cjk_covered(text)
     if script != "default":
         return script_font(script) is not None
     foreign = sum(

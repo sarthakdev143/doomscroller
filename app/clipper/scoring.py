@@ -52,8 +52,8 @@ _SPEECH_ENERGY_SHARE = 0.5
 _WEIGHTS = {"story": 0.35, "hook": 0.25, "completeness": 0.2, "pacing": 0.2}
 _RELEVANCE_SHARE = 0.3
 _UNJUDGED_CAP = 0.8
-_SENTENCE_END = (".", "?", "!", "\u0964", "\u0965")  # Hindi ends a sentence on a danda
-_CLOSERS = "\"')]}”’"
+_SENTENCE_END = (".", "?", "!", "\u0964", "\u0965", "。", "！", "？")  # Hindi: a danda; Chinese, Japanese: 。！？
+_CLOSERS = "\"')]}”’」』）"
 
 
 def _clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:

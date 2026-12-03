@@ -140,7 +140,7 @@ def test_latin_text_is_renderable():
 
 
 @pytest.mark.parametrize("text", [
-    "안녕하세요 여러분",          # Hangul
+    "สวัสดี ครับ",               # Thai
     "שלום עולם",               # Hebrew
 ])
 def test_non_latin_text_is_not_renderable(text):

@@ -69,18 +69,41 @@ _DEVANAGARI_NAME_HINTS = ("devanagari", "mangal", "nirmala", "lohit-devanagari",
 # The non-Latin scripts captions are drawn in, by Unicode block, each with the free (SIL OFL) Noto Sans Bold face
 # bundled for it in app/clipper/fonts/ (its README). Latin, Cyrillic and Greek are drawn by the system Latin font.
 # Arabic script (Arabic and Urdu) is written right to left: libass orders and joins it (captions.py, Encoding -1).
+# Chinese ("han"), Japanese ("kana": its kanji count with it, see dominant_script) and Korean ("hangul") share one
+# face, Noto Sans CJK cut down to the characters in CJK_COVERED.
 SCRIPTS: dict[str, tuple[int, int]] = {
     "devanagari": (0x0900, 0x097F), "bengali": (0x0980, 0x09FF), "gurmukhi": (0x0A00, 0x0A7F),
     "gujarati": (0x0A80, 0x0AFF), "oriya": (0x0B00, 0x0B7F), "tamil": (0x0B80, 0x0BFF),
     "telugu": (0x0C00, 0x0C7F), "kannada": (0x0C80, 0x0CFF), "malayalam": (0x0D00, 0x0D7F),
-    "arabic": (0x0600, 0x06FF),
+    "arabic": (0x0600, 0x06FF), "kana": (0x3040, 0x30FF), "han": (0x3400, 0x9FFF), "hangul": (0xAC00, 0xD7AF),
 }
+CJK = ("han", "kana", "hangul")
+# The Han and kana the CJK face keeps (app/clipper/fonts/README.md): GB 2312 for Chinese, JIS X 0208 for Japanese.
+CJK_COVERED = ("gb2312", "shift_jis")
 BUNDLED_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "clipper", "fonts")
 
 
 def bundled_font(script: str) -> str | None:
-    path = os.path.join(BUNDLED_DIR, f"NotoSans{script.capitalize()}-Bold.ttf")
+    name = "NotoSansCJK-Bold.otf" if script in CJK else f"NotoSans{script.capitalize()}-Bold.ttf"
+    path = os.path.join(BUNDLED_DIR, name)
     return path if script in SCRIPTS and os.path.isfile(path) else None
+
+
+def cjk_covered(text: str) -> bool:
+    """Whether the CJK face holds every Han and kana letter of ``text`` (and every Hangul syllable, which it keeps
+    whole). A rarer letter would be drawn as an empty box, so text holding one is not drawn at all."""
+    for char in text:
+        if script_of(char) in ("han", "kana") and not any(_encodes(char, codec) for codec in CJK_COVERED):
+            return False
+    return True
+
+
+def _encodes(char: str, codec: str) -> bool:
+    try:
+        char.encode(codec)
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def script_of(char: str) -> str:
@@ -117,6 +140,8 @@ def dominant_script(text: str) -> str:
     for c in letters:
         script = script_of(c)
         counts[script] = counts.get(script, 0) + 1
+    if "kana" in counts:  # Japanese writes its kanji among its kana: they are Japanese letters too
+        counts["kana"] += counts.pop("han", 0)
     best = max((s for s in counts if s != "default"), key=counts.get, default="default")
     return best if counts.get(best, 0) / len(letters) >= 0.5 else "default"
 

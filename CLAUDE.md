@@ -286,9 +286,9 @@ text so its captions and overlays use it. So a Hindi creator's title/credit rend
 dropped.
 
 **The language registry (2026-12-01): `app/clipper/languages.py`** is the one list of languages the clipper
-clips from speech (41: English, Hindi, 12 more Indian languages, 27 world languages; the 14 added on 2026-12-02 are
+clips from speech (44: English, Hindi, 12 more Indian languages, 30 world languages; the 14 added on 2026-12-02 are
 those with Whisper large-v3 FLEURS WER under 15%, sources and exclusions in its docstring; Urdu and Arabic, right to
-left, added 2026-12-03), read by every surface: STT
+left, added 2026-12-03; Chinese, Japanese and Korean added 2026-12-03), read by every surface: STT
 routing (`Language.stt`, best first: Sarvam → Deepgram → Whisper → local Whisper for Indian languages, Whisper →
 Deepgram → local Whisper elsewhere, Hindi Sarvam-only; `transcribe.transcribe` tries a known language's routes told
 the language, else detects and re-routes to a better-ranked engine; every route failing raises `TranscribeError` so
@@ -302,7 +302,18 @@ API/MCP `language` field and new-job picker, job/clip/editor language fields, th
 route's timings are proven for the language (`Language.proven`: English, Hindi); the rest get the hook and summary
 lines until the hand-run `stt-eval` workflow (`scripts/stt_eval.py --language <code>`, FLEURS; spends the shared
 quotas, never on push) proves a route, and the job gets one plain note (`languages.caption_note`). Gemini was
-considered as STT and rejected: no word timings. Unspaced scripts are not listed (see the module docstring).
+considered as STT and rejected: no word timings.
+CJK (2026-12-03): Chinese (`zh`, Simplified; YouTube `zh-Hans` via `Language.youtube`), Japanese and Korean, Whisper →
+Deepgram (Whisper's FLEURS CER 7.7/4.9/3.1 times characters per word is a WER of at most 13.0/8.8/9.3; Thai, 8.4 CER
+but up to 32.9 WER, is left out), Whisper prompted in Simplified Chinese (`whisper_stt.PROMPTS`). Scripts `han`,
+`kana` (Japanese kanji count with its kana in `dominant_script`) and `hangul` share one bundled face,
+`NotoSansCJK-Bold.otf` (Noto Sans CJK SC cut to GB 2312 + JIS X 0208 + all Hangul, 5.8 MB; `fonts.cjk_covered` refuses
+any other Han/kana so nothing draws as an empty box); `build_ass` writes `Language: ja` for text with kana so libass
+draws Japanese glyph forms. Lines are measured in columns (`visual_len`: wide characters count two) and Chinese and
+Japanese break only between the engine's words or after a clause mark (`captions.caption_tokens`, `join_words` adds
+no space between them); their hooks are 2-12 characters (`moments.hook_is_complete`). Whisper's CJK words take their
+punctuation from the segment text; 。！？ end sentences. Proof: `tests/test_cjk_captions.py` (slow, real libass: the
+libass log shows no glyph fell back to another font).
 Right to left (2026-12-03): Urdu (Sarvam `ur-IN` → Deepgram; Whisper's FLEURS WER 20.6 is no route) and Arabic
 (Whisper 9.6), both drawn with the bundled Noto Sans Arabic Bold; every ASS style has Encoding -1 so libass takes
 each line's direction from its first letter (fribidi orders, HarfBuzz joins); text stays in spoken order. Speech

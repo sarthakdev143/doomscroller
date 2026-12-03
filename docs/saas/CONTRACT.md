@@ -561,7 +561,7 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
   "auto" | a code from app/clipper/languages.py (en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, ur, es, pt, fr,
-  de, it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, ar, cs, hr, el, da, bg, hu, gl; anything else is 400
+  de, it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, ar, cs, hr, el, da, bg, hu, gl, zh, ja, ko; anything else is 400
   invalid_options), caption_languages: a list of 0-3 of those codes (not "auto"; repeats dropped, default []),
   layout: "framed"|"fill", captions: bool,
   caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
@@ -1318,8 +1318,12 @@ the caller opened one, else its own; `meter` is its summary.
   the hook and summary lines (the clean-vlog path below) until the `stt-eval` workflow (by hand, one language at a
   time, FLEURS) proves a route. Indic scripts draw with the bundled OFL Noto Sans Bold faces
   (`app/clipper/fonts/`), Urdu and Arabic with the bundled Noto Sans Arabic Bold, right to left (libass orders
-  and joins them; an English word or number inside stays in place), Latin and Cyrillic with the system font;
-  unspaced scripts are not listed. Whenever a language is not served word by word (timings unproven, no service could transcribe it, or
+  and joins them; an English word or number inside stays in place), Chinese, Japanese and Korean with the bundled
+  Noto Sans CJK Bold (cut to GB 2312, JIS X 0208 and every Hangul syllable; a line with any other Han or kana letter
+  is not drawn; Japanese in its own glyph forms; Chinese and Japanese lines break only between the engine's words or
+  after a clause mark, never inside a run of characters), Latin and Cyrillic with the system font; Thai is not
+  listed (its word error rate is not shown under 15). Chinese is Simplified and posts to YouTube as `zh-Hans`.
+  Whenever a language is not served word by word (timings unproven, no service could transcribe it, or
   speech in a language not listed) the job gets exactly one plain note (`languages.caption_note`) and the clips
   still come out. The title, hook and description are written in the speech's language (Hinglish in Latin script
   for Hindi, as before); tags stay lowercase English. Captions and metadata are keyed by these codes and the

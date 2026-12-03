@@ -165,8 +165,9 @@ def _script_shares(text: str, lang: languages.Language) -> dict:
     Arabic script, and ASCII."""
     letters = [c for c in text if c.isalpha()]
     n = max(1, len(letters))
+    scripts = ("kana", "han") if lang.script == "kana" else (lang.script,)  # Japanese writes kanji among its kana
     own = (sum(script_of(c) == "default" for c in letters) if lang.system_font
-           else sum(script_of(c) == lang.script for c in letters))
+           else sum(script_of(c) in scripts for c in letters))
     return {"own": round(own / n, 4),
             "arabic": round(sum("؀" <= c <= "ۿ" for c in letters) / n, 4),
             "latin": round(sum(c.isascii() for c in letters) / n, 4)}
@@ -209,7 +210,8 @@ def _groq(mp3: Path, model: str, duration: float, active: np.ndarray, code: str)
         response = httpx.post("https://api.groq.com/openai/v1/audio/transcriptions",
                               headers={"authorization": f"Bearer {key}"},
                               data={"model": model, "language": code, "response_format": "verbose_json",
-                                    "timestamp_granularities[]": ["word", "segment"]},
+                                    "timestamp_granularities[]": ["word", "segment"],
+                                    **({"prompt": whisper_stt.PROMPTS[code]} if code in whisper_stt.PROMPTS else {})},
                               files={"file": (mp3.name, audio, "audio/mpeg")}, timeout=300)
     if response.status_code != 200:
         raise RuntimeError(f"HTTP {response.status_code}: {scrub_secrets(response.text[:200])}")
@@ -280,10 +282,13 @@ def main() -> int:
             continue
         took = time.monotonic() - began
         text = _normalise(" ".join(w.text for w in words))
+        # Chinese and Japanese are scored by characters, as OpenAI scores them: spaces between words are not letters.
+        chars, gold_chars = ((text.replace(" ", ""), gold.replace(" ", "")) if lang.script in ("han", "kana")
+                             else (text, gold))
         results["engines"][name] = {
             "seconds": round(took, 1), "speed": round(duration / max(took, 0.001), 2),
             "words": len(words), "word_timed": word_timed,
-            "cer": round(_edits(list(text), list(gold)) / max(1, len(gold)), 4),
+            "cer": round(_edits(list(chars), list(gold_chars)) / max(1, len(gold_chars)), 4),
             "wer": round(_edits(text.split(), gold.split()) / max(1, len(gold.split())), 4),
             "script": _script_shares(" ".join(w.text for w in words), lang),
             **_timing(words, spans, active),

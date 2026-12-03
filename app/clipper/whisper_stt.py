@@ -42,6 +42,7 @@ import httpx
 from app import apikeys
 from app.config import settings
 from app.logging_config import scrub_secrets
+from app.transformers.fonts import script_of
 
 from . import metering
 from .languages import LANGUAGES
@@ -55,8 +56,11 @@ _WINDOW_SEC = 600.0
 _LOCAL_MAX_SEC = 40 * 60.0
 _TIMEOUT = httpx.Timeout(300, connect=15)
 # Whisper names the language it heard in English ("tamil"): every captioned one, and a few it is often mistaken for.
-_LANGUAGE_CODES = {"japanese": "ja", "korean": "ko", "chinese": "zh",
-                   **{lang.name.lower(): lang.code for lang in LANGUAGES}}
+_LANGUAGE_CODES = {lang.name.lower(): lang.code for lang in LANGUAGES}
+# Left to itself Whisper writes Mandarin in Traditional or Simplified characters; a Simplified prompt steers it to
+# Simplified (https://github.com/openai/whisper/discussions/277), the Chinese the registry lists.
+PROMPTS = {"zh": "以下是普通话的句子。"}
+_CJK_TRAILING = "。、，！？：；」』）…"
 
 
 def available() -> bool:
@@ -90,6 +94,9 @@ def punctuated_words(data: dict, offset: float) -> list[Word]:
             tokens += str(segment.get("text") or "").split()
     if not tokens:
         tokens = str(data.get("text") or "").split()
+    # Chinese and Japanese segment text has no spaces to split into tokens: their words are found in it as written.
+    stream = "".join(tokens)
+    at = 0
     out: list[Word] = []
     cursor = 0
     for item in raw_words:
@@ -102,11 +109,20 @@ def punctuated_words(data: dict, offset: float) -> list[Word]:
             continue
         if not text or not math.isfinite(start) or not math.isfinite(end) or end < start:
             continue
-        # Find this word in the punctuated text, looking a few tokens ahead in case one was split.
-        for ahead in range(cursor, min(len(tokens), cursor + 4)):
-            if _norm(tokens[ahead]) == _norm(text) and _norm(text):
-                text, cursor = tokens[ahead], ahead + 1
-                break
+        if any(script_of(c) in ("han", "kana") for c in text):
+            # Its punctuation is whatever follows it in the text (the word list leaves it out).
+            found = stream.find(text, at, at + 60)
+            if found >= 0:
+                stop = found + len(text)
+                while stop < len(stream) and stream[stop] in _CJK_TRAILING:
+                    stop += 1
+                text, at = stream[found:stop], stop
+        else:
+            # Find this word in the punctuated text, looking a few tokens ahead in case one was split.
+            for ahead in range(cursor, min(len(tokens), cursor + 4)):
+                if _norm(tokens[ahead]) == _norm(text) and _norm(text):
+                    text, cursor = tokens[ahead], ahead + 1
+                    break
         out.append(Word(text, round(start + offset, 3), round(end + offset, 3), 1.0))
     return out
 
@@ -378,6 +394,8 @@ def _request(path: str, language: str = "") -> dict:
             "timestamp_granularities[]": ["word", "segment"]}
     if language:
         data["language"] = language
+    if language in PROMPTS:
+        data["prompt"] = PROMPTS[language]
     for index, key in enumerate(keys):
         with open(path, "rb") as audio:
             response = httpx.post(
@@ -415,7 +433,8 @@ def _local_request(path: str, language: str, deadline: float) -> dict:
     name = str(settings.clip_local_stt_model).strip()
     if _local_model is None or _local_model[0] != name:
         _local_model = (name, WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4))
-    segments, info = _local_model[1].transcribe(path, language=language or None, word_timestamps=True, beam_size=1)
+    segments, info = _local_model[1].transcribe(path, language=language or None, word_timestamps=True, beam_size=1,
+                                                initial_prompt=PROMPTS.get(language))
     out: dict = {"language": info.language, "segments": [], "words": []}
     for segment in segments:  # decoded lazily: the cap is checked every ~30s of audio
         if time.monotonic() > deadline:

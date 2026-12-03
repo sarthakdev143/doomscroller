@@ -7,11 +7,23 @@ and the renderer picks its font from the caption text's own script, so captions 
 speech's (translated captions) need no second list.
 
 A language is listed only when a free speech-to-text route returns its words with timings and its script is drawn
-correctly by libass with a font we ship or the system has (Indic and Arabic scripts: the bundled OFL Noto faces;
-Latin, Cyrillic and Greek: the system font). Left out, with the reason: languages written without spaces between words
-(Chinese, Japanese, Thai: captions group words by spaces), scripts with no bundled font (Santali's Ol Chiki, Manipuri's
-Meetei Mayek), and Indian languages whose YouTube language tag and AI writing are unchecked (Konkani, Maithili, Dogri,
-Bodo, Sanskrit, Kashmiri, Sindhi).
+correctly by libass with a font we ship or the system has (Indic, Arabic and CJK scripts: the bundled OFL Noto faces;
+Latin, Cyrillic and Greek: the system font). Left out, with the reason: Thai (below), scripts with no bundled font
+(Santali's Ol Chiki, Manipuri's Meetei Mayek), and Indian languages whose YouTube language tag and AI writing are
+unchecked (Konkani, Maithili, Dogri, Bodo, Sanskrit, Kashmiri, Sindhi).
+
+Chinese (Mandarin, Simplified), Japanese and Korean. OpenAI measures Whisper large-v3 on these by character error rate
+(CER), not WER (the chart below; their words are not, or not reliably, spaced): Korean 3.1, Japanese 4.9, Mandarin
+7.7, Thai 8.4. A word is wrong when any of its characters is, so a word error rate is at most the CER times the
+characters per word: on the same FLEURS test sentences, split into words by ICU's dictionary segmenter, those average
+1.69 (Chinese), 1.79 (Japanese), 2.99 (Korean) and 3.92 (Thai), which puts the word error rate at most 13.0, 8.8, 9.3
+and 32.9. The first three are under the 15 below and are listed; Thai is left out until a word error rate under 15 is
+measured for it (Deepgram nova-3 lists all four and publishes an error rate for none). Deepgram nova-3 transcribes each
+(its ``zh`` is Mandarin in Simplified characters), and Whisper is prompted in Simplified Chinese
+(``whisper_stt.PROMPTS``). One face draws all three, Noto Sans CJK Bold cut down to GB 2312, JIS X 0208 and every
+Hangul syllable (fonts/README.md); Japanese text gets that face's Japanese glyph shapes (``captions.build_ass``).
+Chinese and Japanese lines break only between the engine's words and after a clause mark, never inside a run of
+characters (``captions.caption_tokens``). YouTube's tag for this Chinese is ``zh-Hans`` (``Language.youtube``).
 
 Right to left: Urdu and Arabic. Urdu's Whisper large-v3 FLEURS WER is 20.6 (the chart below), so Whisper is no route
 for it; Sarvam (``ur-IN``, one of its 22 languages) leads, Deepgram nova-3 (``ur``) behind it, as for Odia. Arabic's
@@ -20,7 +32,7 @@ publishes no error rate for either, and Sarvam has neither). libass orders a rig
 its letters (HarfBuzz); captions.py asks it to take each line's direction from its first letter. Speech detected as
 Urdu is transcribed as Hindi (``heard``): Urdu captions are for jobs that ask for Urdu.
 
-The languages after the first 26 are those whose Whisper large-v3 word error rate on FLEURS is under 15% (OpenAI's
+The 15 languages after Vietnamese are those whose Whisper large-v3 word error rate on FLEURS is under 15% (OpenAI's
 large-v3 release, https://github.com/openai/whisper/discussions/1762, the FLEURS chart): Catalan 4.8, Malay 7.3,
 Swedish 7.6, Finnish 7.7, Norwegian 7.8, Romanian 8.2, Slovak 9.2, Arabic 9.6, Czech 10.1, Croatian 10.8, Greek 10.9,
 Danish 12.0, Bulgarian 12.5, Hungarian 12.9, Galician 13.1 (Vietnamese, already listed, is 8.6). Deepgram nova-3
@@ -84,6 +96,11 @@ class Language:
         return "hi" if self.script == "devanagari" else "en"
 
     @property
+    def youtube(self) -> str:
+        """YouTube's tag for it (defaultLanguage): "zh-Hans" for Chinese, which is listed in Simplified characters."""
+        return "zh-Hans" if self.code == "zh" else self.code
+
+    @property
     def captions(self) -> str:
         """"word" when some route's word timings are proven for it, else "line"."""
         return "word" if self.proven else "line"
@@ -135,6 +152,10 @@ LANGUAGES: tuple[Language, ...] = (
     Language("bg", "Bulgarian", "Български", "cyrillic", _WORLD, fleurs="bg_bg"),
     Language("hu", "Hungarian", "Magyar", "latin", _WORLD, fleurs="hu_hu"),
     Language("gl", "Galician", "Galego", "latin", _WORLD, fleurs="gl_es"),
+    # Whisper large-v3's FLEURS character error rate, as a word error rate under 15 (the module docstring).
+    Language("zh", "Chinese", "简体中文", "han", _WORLD, fleurs="cmn_hans_cn"),
+    Language("ja", "Japanese", "日本語", "kana", _WORLD, fleurs="ja_jp"),
+    Language("ko", "Korean", "한국어", "hangul", _WORLD, fleurs="ko_kr"),
 )
 BY_CODE = {lang.code: lang for lang in LANGUAGES}
 CODES = tuple(BY_CODE)
@@ -165,6 +186,12 @@ def label(raw: object) -> str:
     """Its English name, or "" for a code not listed."""
     lang = get(raw)
     return lang.name if lang else ""
+
+
+def youtube_code(raw: object) -> str:
+    """YouTube's tag for a listed code (``Language.youtube``); any other code as given."""
+    lang = BY_CODE.get(str(raw or "").strip().lower())
+    return lang.youtube if lang else str(raw or "").strip()
 
 
 def caption_preview(raw: object) -> str:

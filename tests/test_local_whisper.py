@@ -107,7 +107,7 @@ class _Model:
         type(self).loads += 1
         assert kw["device"] == "cpu" and kw["compute_type"] == "int8"
 
-    def transcribe(self, path, language=None, word_timestamps=False, beam_size=5):
+    def transcribe(self, path, language=None, word_timestamps=False, beam_size=5, initial_prompt=None):
         assert word_timestamps
         word = types.SimpleNamespace
         segments = (types.SimpleNamespace(text=" Hello, world.", words=[word(word=" Hello", start=0.5, end=0.9),

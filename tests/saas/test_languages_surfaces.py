@@ -20,7 +20,7 @@ def test_the_api_takes_exactly_the_registry_codes():
     assert service.parse_options({"language": "ta"}).language == "ta"
     assert service.parse_options({}).language == "auto"
     with pytest.raises(ApiError) as err:
-        service.parse_options({"language": "ja"})
+        service.parse_options({"language": "th"})
     assert err.value.code == "invalid_options" and "language" in err.value.message
     from saas.web import content
 
