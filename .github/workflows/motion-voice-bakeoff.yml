@@ -1,0 +1,126 @@
+# Voice bake-off for the motion Shorts (docs/saas/motion-audio.md, scripts/motion_voice_bakeoff.py): every free TTS
+# speaks the same lines on a 4-core runner, then one job scores them all with a Whisper round trip. Gated models
+# (Indic Parler-TTS, IndicF5) run only when the HF_TOKEN secret exists; the others need no secret.
+name: motion-voice-bakeoff
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [team/motion-audio]
+    paths:
+      - scripts/motion_voice_bakeoff.py
+      - .github/workflows/motion-voice-bakeoff.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motion-voice-bakeoff-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synth:
+    name: Synth ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: kokoro
+            pip: kokoro-onnx==0.6.1 soundfile==0.14.0
+          - engine: syspin
+            pip: torch soundfile==0.14.0 numpy
+          - engine: mms
+            pip: torch transformers soundfile==0.14.0
+          - engine: piper
+            pip: piper-tts==1.9.0 soundfile==0.14.0
+          - engine: f5hindi
+            pip: torch torchaudio f5-tts==1.2.0 soundfile==0.14.0
+          - engine: veena
+            pip: torch transformers accelerate snac soundfile==0.14.0
+          - engine: parler
+            pip: torch git+https://github.com/huggingface/parler-tts.git soundfile==0.14.0
+            gated: true
+          - engine: indicf5
+            pip: torch torchaudio git+https://github.com/ai4bharat/IndicF5.git soundfile==0.14.0
+            gated: true
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - name: Skip gated models without a token
+        id: want
+        run: |
+          if [ "${{ matrix.gated }}" != "true" ] || [ -n "$HF_TOKEN" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "::notice::${{ matrix.engine }} skipped: no HF_TOKEN secret"; fi
+      - uses: actions/checkout@v4
+        if: steps.want.outputs.go
+      - uses: actions/setup-python@v5
+        if: steps.want.outputs.go
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        if: steps.want.outputs.go
+        with:
+          path: |
+            .voice-cache
+            ~/.cache/huggingface
+          key: voice-${{ matrix.engine }}-v1
+      - name: Install
+        if: steps.want.outputs.go
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg espeak-ng > /dev/null
+          python -m pip install --quiet --upgrade pip
+          case "${{ matrix.pip }}" in *torch*) python -m pip install --quiet torch torchaudio --index-url https://download.pytorch.org/whl/cpu;; esac
+          python -m pip install --quiet ${{ matrix.pip }}
+      - name: Synthesise
+        if: steps.want.outputs.go
+        run: |
+          mkdir -p bake && ln -sfn "$PWD/.voice-cache" bake/.voice-cache
+          /usr/bin/time -v python scripts/motion_voice_bakeoff.py synth ${{ matrix.engine }} bake/out 2> time.txt || (tail -40 time.txt; exit 1)
+          grep -E "Elapsed|Maximum resident" time.txt
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.want.outputs.go
+        with:
+          name: voice-${{ matrix.engine }}
+          path: bake/out
+          if-no-files-found: warn
+          retention-days: 14
+
+  score:
+    name: Score (Whisper round trip)
+    needs: synth
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-large-v3-v1
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          python -m pip install --quiet -r requirements-local-stt.txt librosa==0.11.0 soundfile==0.14.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: voice-*
+          path: out
+          merge-multiple: true
+      - name: Score
+        run: |
+          python scripts/motion_voice_bakeoff.py score out
+          cat out/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-bakeoff
+          path: out
+          retention-days: 14
