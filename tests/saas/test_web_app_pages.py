@@ -280,7 +280,7 @@ def test_phone_layout_guards():
     assert "position: relative" in media and "top: auto" in media  # the sticky offset would push it down
     assert not re.search(r"\n\.count(:focus-within)? \{", css[css.index("/* a count: the number"):]), "stepper only"
     assert "width: max(100%, 44px)" in css and "height: max(100%, 44px)" in css
-    assert "min-height: 44px" in _rule(css, "  .seg label")
+    assert "min-height: 44px" in _rule(css, "  .seg label,\n  .check")
 
 
 def test_app_and_sign_in_pages_load_only_the_app_sheet(signed_in, client):
