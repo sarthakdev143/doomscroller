@@ -30,7 +30,8 @@ export function Captions({ words, lang, accent }) {
   if (!g) return null;
   const hi = lang === 'hi', f = { family: hi ? FONTS.deva : FONTS.ui, weight: hi ? '800' : '900' };
   const text = g.words.map(w => w.text).join(' ');
-  const fit = fitLines(text, { maxW: L.column.x1 - L.column.x0 - 40, maxLines: 2, base: 88, min: 44, family: f.family, weight: f.weight, upper: !hi });
+  // The measured width leaves room for the extra word gap (wordSpacing below) and the pop of the spoken word.
+  const fit = fitLines(text, { maxW: L.column.x1 - L.column.x0 - 90, maxLines: 2, base: 88, min: 40, family: f.family, weight: f.weight, upper: !hi });
   // Lines as word indexes, so each word keeps its own colour and pop.
   let n = 0;
   const lines = fit.lines.map(line => line.split(' ').map(() => n++));
@@ -44,12 +45,12 @@ export function Captions({ words, lang, accent }) {
             fontSize: fit.size, lineHeight: `${lineH}px`, textTransform: hi ? 'none' : 'uppercase', color: '#fff',
             transform: `scale(${.9 + .1 * enter})`, opacity: Math.min(1, enter * 1.5) }}>
         {lines.map((ln, li) => (
-          <div key={li}>{ln.map(i => {
+          <div key={li} style={{ whiteSpace: 'nowrap', wordSpacing: '.12em' }}>{ln.map((i, q) => {
             const w = g.words[i], said = t >= w.start, pop = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 12, stiffness: 260 } });
-            return <span key={i} style={{ display: 'inline-block', margin: '0 .24em', opacity: said ? 1 : .0,
+            return <React.Fragment key={i}>{q ? ' ' : ''}<span style={{ display: 'inline-block', opacity: said ? 1 : .0,
               color: i === active ? accent : '#fff', transform: `scale(${i === active ? 1 + .14 * (1 - pop) + .04 : 1})`,
               WebkitTextStroke: `${Math.round(fit.size * .16)}px #000`, paintOrder: 'stroke fill',
-              textShadow: '0 6px 18px rgba(0,0,0,.55)' }}>{w.text}</span>;
+              textShadow: '0 6px 18px rgba(0,0,0,.55)' }}>{w.text}</span></React.Fragment>;
           })}</div>
         ))}
       </Txt>

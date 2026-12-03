@@ -72,7 +72,7 @@ function Timeline({ data, lk }) {
   const year = e ? (prevYear !== null ? String(Math.round(M.lerp(prevYear, +e.year, yearG))) : e.year) : '';
   return (
     <>
-      <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: e ? set.stones[i - 1].c : all.c, r: e ? 4 : all.s.x / 2 }} opt={{ fogNear: 20, fogFar: 110, bloom: .55 }}>
+      <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: e ? set.stones[i - 1].c : all.c, r: e ? 4 : all.s.x / 2 }} opt={{ fogNear: 40, fogFar: 160 + all.s.x * 5, bloom: .55 }}>
         <primitive object={set.root} />
       </Stage3D>
       <Zone name="title">
@@ -83,8 +83,8 @@ function Timeline({ data, lk }) {
         {i === 0 && <Fit id="hook-title" text={data.title} lang={data.lang} role="display" base={130} lines={3} maxH={380} upper />}
         {e && (
           <div style={{ ...card, opacity: card.opacity * (1 - M.span(k, .93, .07)), display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-            <Fit id="year" text={year} lang="en" role="display" base={220} lines={1} style={{ color: 'var(--accent)' }} />
-            <Fit id="event" text={e.title} lang={data.lang} base={68} lines={2} maxH={150} />
+            <Fit id="year" text={year} lang="en" role="display" base={190} lines={1} style={{ color: 'var(--accent)' }} />
+            <Fit id="event" text={e.title} lang={data.lang} base={62} lines={2} maxH={136} />
           </div>
         )}
         {i > n && <div style={card}><Pill id="pick">{words.pick}</Pill></div>}

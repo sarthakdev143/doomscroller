@@ -130,7 +130,7 @@ function Post({ P, opt }) {
       dof.render = (r, write, read, dt, mask) => { dof.uniforms.tDepth.value = read.depthTexture; render(r, write, read, dt, mask); };
       c.addPass(dof);
     }
-    if (opt.bloom !== 0) c.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? .82));
+    if (opt.bloom !== 0) c.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? 1));
     c.addPass(new OutputPass());
     c.addPass(new FXAAPass());
     const grade = new ShaderPass(GRADE);

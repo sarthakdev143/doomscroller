@@ -57,7 +57,7 @@ function Facts({ data, lk }) {
 
   set.heroes.forEach((h, j) => {
     const e = M.easeOut(M.clamp((t - S[j].start + .3) / .9));
-    h.obj.rotation.y = (t - S[j].start) * .5 * lk.dir + j;
+    h.obj.rotation.y = .45 * Math.sin((t - S[j].start) * .6) * lk.dir;   // a sway: a tile never turns edge-on
     h.obj.position.y = .9 + .12 * Math.sin(t * 1.6 + j);
     h.halo.rotation.z = t * .3;
     h.halo.scale.setScalar(.6 + .4 * e);

@@ -26,6 +26,15 @@ export function pickModel(item, data = {}) {
 }
 export const dimOf = key => (CATALOG.models[key] || {}).dim || 'h';
 
+// A line-up reads as one family: items with no model of their own borrow models of the family most items have.
+export function fillGaps(keys) {
+  const kinds = keys.filter(Boolean).map(k => CATALOG.models[k].kind);
+  if (!kinds.length || kinds.length === keys.length) return keys;
+  const kind = kinds.sort((a, b) => kinds.filter(x => x === b).length - kinds.filter(x => x === a).length)[0];
+  const mates = Object.keys(CATALOG.models).filter(k => CATALOG.models[k].kind === kind && CATALOG.models[k].uuid);
+  return keys.map((k, j) => k || mates[j % mates.length]);
+}
+
 // Load the glTF scenes for `keys` (and the world map when `geo`), holding the render until they are in.
 export function useAssets(keys, available = [], geo = false) {
   const [state, set] = useState(null);
@@ -46,13 +55,14 @@ export function useAssets(keys, available = [], geo = false) {
 // A fresh copy of model `key`, normalised: centred on x/z, standing on y=0, its measured dimension 1 unit (height for
 // dim h, length for l, the cube root of its volume for v), its long side along x. userData.size is its box.
 export function instance(assets, key, P, emoji = '') {
-  const src = key && assets[key];
-  const obj = src ? SkeletonUtils.clone(src) : procedural(key ? CATALOG.models[key]?.kind : 'icon', P, emoji);
+  const src = key && assets[key], spec = CATALOG.models[key];
+  const obj = src ? SkeletonUtils.clone(src) : spec?.kind === 'planet' ? planet(spec) : procedural(spec ? spec.kind : 'icon', P, emoji);
   return normalise(obj, key ? dimOf(key) : 'h');
 }
 
 function normalise(obj, dim) {
-  obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // Skinned models (Quaternius animals and people) keep a bounding sphere from before rescaling and get culled.
+  obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
   let box = new THREE.Box3().setFromObject(obj), sz = box.getSize(new THREE.Vector3());
   if (dim !== 'h' && sz.z > sz.x * 1.15) { obj.rotation.y = Math.PI / 2; obj.updateMatrixWorld(true); box = new THREE.Box3().setFromObject(obj); sz = box.getSize(new THREE.Vector3()); }
   const unit = dim === 'h' ? sz.y : dim === 'l' ? Math.max(sz.x, sz.z) : Math.cbrt(sz.x * sz.y * sz.z);
@@ -117,6 +127,29 @@ export function procedural(kind, P, emoji = '') {
     face.position.set(0, .5, .145); g.add(tile, face);
   }
   return g;
+}
+
+// Drawn worlds (catalog entries with kind "planet"): a sphere with a painted surface, a glow for stars, rings for Saturn.
+function planet(spec) {
+  const r = M.rng(M.hash(spec.tint)), cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+  const g = cv.getContext('2d'), base = new THREE.Color(spec.tint);
+  g.fillStyle = base.getStyle(); g.fillRect(0, 0, 1024, 512);
+  for (let q = 0; q < 260; q++) {   // blotches: craters, continents, storms
+    const c = base.clone().offsetHSL(0, (r() - .5) * .2, (r() - .5) * .25);
+    if (spec.land && r() < .5) c.set(spec.land).offsetHSL(0, 0, (r() - .5) * .1);
+    g.fillStyle = c.getStyle(); g.globalAlpha = .35 + .5 * r();
+    g.beginPath(); g.ellipse(r() * 1024, r() * 512, 6 + r() * (spec.land ? 70 : 28), 4 + r() * (spec.land ? 40 : 22), r() * 3, 0, 7); g.fill();
+  }
+  const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace;
+  const mat = spec.glow ? new THREE.MeshBasicMaterial({ map, color: new THREE.Color(1.6, 1.3, 1) })
+    : new THREE.MeshStandardMaterial({ map, roughness: .9, metalness: 0 });
+  const grp = new THREE.Group(), ball = new THREE.Mesh(new THREE.SphereGeometry(.5, 64, 32), mat);
+  ball.position.y = .5; grp.add(ball);
+  if (spec.ring) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.62, .95, 96), new THREE.MeshStandardMaterial({ color: spec.ring, side: THREE.DoubleSide, roughness: .8, transparent: true, opacity: .85 }));
+    ring.rotation.x = -Math.PI / 2 + .45; ring.position.y = .5; grp.add(ring);
+  }
+  return grp;
 }
 
 // Swap an object to a dark glossy silhouette and back (the ranking teaser).

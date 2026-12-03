@@ -30,14 +30,14 @@ async function fetchTo(url, file) {
 // rest of the catalog is only tried remotely and falls back to procedural stand-ins where that fails.
 const catalog = JSON.parse(fs.readFileSync(path.join(here, 'src', 'models.json'), 'utf8'));
 const got = [];
-await Promise.all(Object.entries(catalog.models).map(async ([key, m]) => {
+await Promise.all(Object.entries(catalog.models).filter(([, m]) => m.uuid).map(async ([key, m]) => {
   const file = path.join(pub, 'models', `${key}.glb`), committed = path.join(here, 'models', `${key}.glb`);
   if (fs.existsSync(committed)) { fs.copyFileSync(committed, file); got.push(key); return; }
   if (await fetchTo(`https://static.poly.pizza/${m.uuid}.glb`, file)) got.push(key);
 }));
 if (!await fetchTo('https://unpkg.com/world-atlas@2.0.2/countries-110m.json', path.join(pub, 'countries-110m.json')))
   console.warn('world map unavailable');
-const missing = Object.keys(catalog.models).filter(k => !got.includes(k));
+const missing = Object.keys(catalog.models).filter(k => catalog.models[k].uuid && !got.includes(k));
 if (missing.length) console.warn(`models unavailable, procedural stand-ins: ${missing.join(', ')}`);
 
 const props = { ...job.props, assets: { models: got.sort() } };

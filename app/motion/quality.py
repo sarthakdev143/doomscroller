@@ -39,7 +39,7 @@ def text_problems(boxes: list[dict], layout: dict = LAYOUT) -> list[str]:
     for b in boxes:
         r, name = _rect(b), f'{b.get("id") or "text"} "{b.get("text", "")}"'
         if b.get("id") == "caption":
-            if r[1] < band["y0"] - SLACK or r[3] > band["y1"] + SLACK:
+            if r[1] < band["y0"] - SLACK or r[3] > band["y1"] + SLACK or r[0] < s["x0"] - SLACK or r[2] > s["x1"] + SLACK:
                 out.append(f"{name} leaves the caption band")
             continue
         if r[0] < s["x0"] - SLACK or r[2] > s["x1"] + SLACK or r[1] < s["y0"] - SLACK or r[3] > s["y1"] + SLACK:

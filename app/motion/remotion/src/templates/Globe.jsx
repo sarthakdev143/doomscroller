@@ -27,7 +27,7 @@ function earthTexture(list, P) {
   const sea = g.createLinearGradient(0, 0, 0, h);
   sea.addColorStop(0, '#0a2340'); sea.addColorStop(.5, '#0d3a66'); sea.addColorStop(1, '#0a2340');
   g.fillStyle = sea; g.fillRect(0, 0, w, h);
-  const land = new THREE.Color('#3e9b62').lerp(new THREE.Color(P.accent2), .15).getStyle();
+  const land = new THREE.Color('#2c7a4b').lerp(new THREE.Color(P.accent2), .12).getStyle();
   g.fillStyle = land; g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.2;
   for (const c of list) for (const poly of c.polys) {
     // Unwrap rings that cross the antimeridian, then draw them three times (shifted a world left and right).
@@ -92,7 +92,7 @@ function framing(data, b, k, lk) {
     return { d: dirOf(lat, lon), dist: R * (b ? M.lerp(2.5, 2.9, M.smooth(k)) : M.lerp(2.75, 2.5, M.smooth(k))) };
   }
   const p = data.places[b - 1];
-  return { d: dirOf(p.lat + 8, p.lon + 6 * lk.dir * (k - .5)), dist: R * M.lerp(1.75, 1.45, M.smooth(k)) };
+  return { d: dirOf(p.lat + 10, p.lon + 6 * lk.dir * (k - .5)), dist: R * M.lerp(2.35, 2.0, M.smooth(k)) };
 }
 
 function poseAt(data, S, t, lk) {
@@ -104,7 +104,7 @@ function poseAt(data, S, t, lk) {
     lift = Math.sin(Math.PI * b) * R * .7;
     f = { d: a.d.clone().applyQuaternion(q), dist: M.lerp(a.dist, f.dist, b) };
   }
-  const p = f.d.clone().multiplyScalar(f.dist + lift), l = f.d.clone().multiplyScalar(R * .55);
+  const p = f.d.clone().multiplyScalar(f.dist + lift), l = f.d.clone().multiplyScalar(R * .8);
   return { p, l, fov: lk.lens, focus: f.dist + lift - R, dof: .6, d: f.d };
 }
 
@@ -136,7 +136,7 @@ function Globe({ data, lk }) {
   return (
     <>
       <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: new THREE.Vector3(), r: R * 1.2, dir: sun }}
-               opt={{ floor: false, sky: ['#000004', lk.P.sky[0], '#000004'], fogNear: 900, fogFar: 2000, hemi: .25, rimI: 1.2, keyI: 3, bloom: .6 }}>
+               opt={{ floor: false, sky: ['#000004', lk.P.sky[0], '#000004'], fogNear: 900, fogFar: 2000, hemi: .3, rimI: 1.2, keyI: 2, bloom: .6 }}>
         <primitive object={set.root} />
       </Stage3D>
       <Zone name="title">

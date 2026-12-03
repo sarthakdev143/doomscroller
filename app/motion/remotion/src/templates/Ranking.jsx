@@ -5,7 +5,7 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { Stage3D } from '../lib/stage.jsx';
-import { dimOf, dots, instance, pickModel, silhouette, useAssets } from '../lib/assets.jsx';
+import { dimOf, dots, fillGaps, instance, pickModel, silhouette, useAssets } from '../lib/assets.jsx';
 import { cameraAt, projector, shot, union } from '../lib/camera.js';
 import { M, sceneAt } from '../lib/look.js';
 import { placeLabels, useLayout, zoneRect } from '../lib/layout.jsx';
@@ -56,7 +56,7 @@ function build(data, lk, assets, keys) {
 function Ranking({ data, lk }) {
   const { t } = useT(), L = useLayout();
   const words = WORDS[data.lang] || WORDS.en, n = data.items.length, S = data.scenes_t;
-  const keys = useMemo(() => data.items.map(it => pickModel(it, data)), [data]);
+  const keys = useMemo(() => fillGaps(data.items.map(it => pickModel(it, data))), [data]);
   const assets = useAssets(keys, data.assets?.models || []);
   const set = useMemo(() => assets && build(data, lk, assets, keys), [assets]);
   const { i, s, sinceVoice, k } = sceneAt(S, t);
