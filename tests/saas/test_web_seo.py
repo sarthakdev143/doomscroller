@@ -8,7 +8,7 @@ What must hold, for the classic home page and for direction D or E as the home p
   page); noindex pages and the previews carry none; no value can close the <script> element;
 - FAQPage is the page's own questions, word for word; an Offer states only a price the page shows (D's price per
   source minute, from the catalog), so the classic site, which shows none, offers only the free tier;
-- /pricing offers the catalog's plans on sale and its packs, GST excluded;
+- /pricing offers the catalog's plans on sale and its packs, tax excluded, in the copy's currency;
 - every sitemap URL carries the day its words last changed; titles and descriptions are unique and sized; every
   indexable page names a share card the export wrote; the Search Console tag appears only with its token;
 - llms.txt follows llmstxt.org (H1, blockquote, then H2 link lists) and links every sitemap URL and llms-full.txt;
@@ -65,12 +65,9 @@ def home_e(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def priced(tmp_path_factory):
-    """The site as deploy_site.ps1 builds it: the catalog in rupees (SAAS_DEFAULT_CURRENCY=INR), so /pricing lists it."""
-    from saas.config import settings
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(settings, "default_currency", "INR")
-        return _export(tmp_path_factory.mktemp("seo-inr") / "public")
+    """The site as deploy_site.ps1 builds it: /pricing lists the catalog, in US dollars at the root (what search engines
+    read; India's rupee copy under /inr/ is served by the edge)."""
+    return _export(tmp_path_factory.mktemp("seo-priced") / "public")
 
 
 @pytest.fixture(params=["classic", "home_d", "home_e"])
@@ -317,18 +314,18 @@ def test_d_offers_the_price_it_shows_from_the_catalog(home_d):
 
     page = (home_d / "index.html").read_text(encoding="utf-8")
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
-    assert d["per_minute"].startswith("₹")
+    assert d["per_minute"].startswith("$")
     assert f"{d['per_minute']} a minute." in _text(page), "the price is on the page"
     offers = {o["name"]: o for o in _nodes(page)["SoftwareApplication"]["offers"]}
     per_minute = offers["Per minute of source video"]
-    assert per_minute["price"] == d["per_minute"][1:] and per_minute["priceCurrency"] == "INR"
+    assert per_minute["price"] == d["per_minute"][1:] and per_minute["priceCurrency"] == "USD"
     spec = per_minute["priceSpecification"]
     assert spec["price"] == per_minute["price"] and spec["referenceQuantity"]["unitCode"] == "MIN"
     cat = json.loads(redesign.SEED_CATALOG.read_text(encoding="utf-8"))
     packs = {k["slug"]: k["credits"] for k in cat["packs"] if k.get("published")}
     cheapest = min(p["amount_minor"] / packs[p["item_slug"]] for p in cat["prices"]
-                   if p["item_kind"] == "pack" and p["item_slug"] in packs)
-    assert per_minute["price"] == f"{cheapest / 100:.2f}", "the cheapest published pack's price per minute"
+                   if p["item_kind"] == "pack" and p["item_slug"] in packs and p["currency"] == "USD")
+    assert per_minute["price"] == f"{cheapest / 100:.4f}", "the cheapest published pack's price per minute"
     assert offers["Free"]["price"] == "0"
     assert f"{d['free']['shorts']} Shorts" in offers["Free"]["description"]
     assert f"{d['free']['shorts']} Shorts or {d['free']['minutes']} minutes of video are free" in _text(page)
@@ -342,40 +339,40 @@ def test_the_classic_home_offers_only_the_free_tier(classic, home_d):
             assert "SoftwareApplication" not in _nodes((out / name).read_text(encoding="utf-8")), name
 
 
-def test_pricing_offers_every_plan_on_sale_and_every_pack_from_the_catalog_without_gst(priced):
-    """/pricing's offers are the seed catalog's, in its one currency: the free tier, each public plan on sale (billing.catalog
+def test_pricing_offers_every_plan_on_sale_and_every_pack_from_the_catalog_without_tax(priced):
+    """/pricing's offers are the seed catalog's, in the root copy's currency (US dollars): the free tier, each public plan on sale (billing.catalog
     .on_sale) monthly and yearly, each published pack; a plan not on sale (Autopilot until its link is mapped) never;
-    every paid price marked as excluding GST, as the page says."""
+    every paid price marked as excluding tax, as the page says."""
     from saas.billing.catalog import on_sale
     from saas.web import policy
 
     cat = json.loads((ROOT / "saas" / "billing" / "seed_catalog.json").read_text(encoding="utf-8"))
     prices = {(p["item_kind"], p["item_slug"], p["interval"]): p["amount_minor"] for p in cat["prices"]
-              if p["tier"] == "default"}
+              if p["tier"] == "default" and p["currency"] == "USD"}
     want = {"Free": "0"}
     lines = []
     for p in cat["plans"]:
         if p.get("public") and p.get("published") and p["slug"] != "free" and on_sale(p["slug"]):
-            month = prices[("plan", p["slug"], "month")] // 100
-            want[f"{p['name']} plan, monthly"] = f"{month}"
-            want[f"{p['name']} plan, yearly"] = f"{prices[('plan', p['slug'], 'year')] // 100}"
-            lines.append(f"- {p['name']} plan, monthly: ₹{month:,}, {p['monthly_credits']:,} minutes a month")
+            month = f"{prices[('plan', p['slug'], 'month')] / 100:.2f}"
+            want[f"{p['name']} plan, monthly"] = month
+            want[f"{p['name']} plan, yearly"] = f"{prices[('plan', p['slug'], 'year')] / 100:.2f}"
+            lines.append(f"- {p['name']} plan, monthly: ${month}, {p['monthly_credits']:,} minutes a month")
     for k in cat["packs"]:
         if k.get("published"):
-            want[f"{k['name']} pack"] = f"{prices[('pack', k['slug'], 'once')] // 100}"
+            want[f"{k['name']} pack"] = f"{prices[('pack', k['slug'], 'once')] / 100:.2f}"
     page = (priced / "pricing" / "index.html").read_text(encoding="utf-8")
     offers = _nodes(page)["SoftwareApplication"]["offers"]
     assert {o["name"]: o["price"] for o in offers} == want
     assert not any("Autopilot" in o["name"] for o in offers) or on_sale("autopilot")
-    assert policy.GST in _text(page)
+    assert policy.TAX_GLOBAL in _text(page)
     for o in offers:
-        assert o["@type"] == "Offer" and o["priceCurrency"] == "INR" and re.fullmatch(r"\d+(\.\d+)?", o["price"])
+        assert o["@type"] == "Offer" and o["priceCurrency"] == "USD" and re.fullmatch(r"\d+(\.\d+)?", o["price"])
         if o["price"] != "0":
             spec = o["priceSpecification"]
             assert spec["valueAddedTaxIncluded"] is False and spec["price"] == o["price"], o
             assert spec.get("billingDuration") == {"monthly": "P1M", "yearly": "P1Y"}.get(o["name"].rsplit(" ", 1)[-1])
     llms = (priced / "llms.txt").read_text(encoding="utf-8")
-    assert "Prices (GST excluded):" in llms and lines
+    assert "Prices (tax excluded):" in llms and lines
     for line in lines:
         assert line in llms, line
 
@@ -411,10 +408,10 @@ def test_llms_txt_states_only_the_prices_the_site_shows(classic, home_d, priced)
     assert not re.search(r"[$€£₹]\s?\d", plain), "the classic site, with no catalog currency, shows no price"
     assert "- Free: your first 10 Shorts or 10 minutes of video" in plain
     listed = (priced / "llms.txt").read_text(encoding="utf-8")
-    prices = re.findall(r"^- .*$", listed.split("Prices (GST excluded):\n")[1].split("\n\n")[0], flags=re.M)
+    prices = re.findall(r"^- .*$", listed.split("Prices (tax excluded):\n")[1].split("\n\n")[0], flags=re.M)
     assert prices[0] == "- Free: your first 10 Shorts or 10 minutes of video" and len(prices) > 1
     assert "a minute of source video" not in listed.split("Questions:")[0]
-    assert all(re.search(r"₹[\d,]+", p) for p in prices[1:])
+    assert all(re.search(r"\$[\d,.]+", p) for p in prices[1:])
 
 
 def test_llms_full_txt_is_every_indexable_page_without_its_controls(site):

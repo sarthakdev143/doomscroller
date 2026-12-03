@@ -1,4 +1,4 @@
-// Three middlewares, in order (https://developers.cloudflare.com/pages/functions/middleware/):
+// Four middlewares, in order (the fourth, rupeePages, is described where it is defined) (https://developers.cloudflare.com/pages/functions/middleware/):
 //
 // 1. appRoute (functions/_lib/app.js): the product app's paths (/app, /auth/*, /api/* except the waitlist,
 //    /admin*, /mcp, /files/*, /webhooks/*, /_relay/* ...) do not live here. Pages a browser opens are redirected
@@ -153,4 +153,31 @@ export async function canonicalHost(context) {
   return context.next();
 }
 
-export const onRequest = [appRoute, canonicalHost, securityHeaders];
+// 4. rupeePages: the export writes every page twice, priced in US dollars at its own path and in rupees under /inr/
+//    (scripts/saas_export_static.py). A visitor Cloudflare places in India gets the rupee copy of the page at the same
+//    URL; everyone else, and anyone whose country is unknown, the dollar one. Chosen here, before a byte is sent, so
+//    a price never swaps in the browser. Only a 200 copy is used: anything else (a redirect to the trailing-slash
+//    URL, a missing page) is the dollar page's own answer.
+const RUPEE_PREFIX = "/inr";
+const NOT_PAGES = ["/static/", "/og/", "/api/", `${RUPEE_PREFIX}/`];
+
+export function rupeePath(pathname) {
+  if (pathname === RUPEE_PREFIX || NOT_PAGES.some((p) => pathname.startsWith(p)) || pathname.startsWith(ADMIN_PATH)) return null;
+  const last = pathname.slice(pathname.lastIndexOf("/") + 1);
+  if (last.includes(".") && !last.endsWith(".html")) return null; // a file (robots.txt, og.png ...), not a page
+  return `${RUPEE_PREFIX}${pathname}`;
+}
+
+export async function rupeePages(context) {
+  const { request, env } = context;
+  const country = String((request.cf && request.cf.country) || request.headers.get("cf-ipcountry") || "").toUpperCase();
+  const method = request.method.toUpperCase();
+  if (country !== "IN" || (method !== "GET" && method !== "HEAD") || !env.ASSETS) return context.next();
+  const url = new URL(request.url);
+  const path = rupeePath(url.pathname);
+  if (!path) return context.next();
+  const copy = await env.ASSETS.fetch(new Request(new URL(path + url.search, url), request));
+  return copy.status === 200 ? copy : context.next();
+}
+
+export const onRequest = [appRoute, canonicalHost, securityHeaders, rupeePages];

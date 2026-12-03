@@ -6,6 +6,19 @@ at **$1 = ₹92.67**: FRED series DEXINUS (Board of Governors H.10), observation
 https://fred.stlouisfed.org/series/DEXINUS when read on 2026-11-27. The memo used ₹94; mid-November market reports
 put the rupee at ₹93.5-94.1, so a ₹1-2 move changes every converted figure by about 1-2%.
 
+## Worldwide (owner, 2026-12-04)
+
+The product is sold worldwide; India is one market. **India pays rupees (unchanged), every other country US dollars,
+tax added at checkout**: Creator $5.99, Pro $12.99, Autopilot $19.99 (off sale until `SAAS_AUTOPILOT_ON_SALE`),
+Studio $39.99 a month (yearly = 10x); packs 250 min $1.79, 1,000 min $6.99, 5,000 min $29.99. Minutes are the same in
+both. `seed_catalog.json` holds both currencies and maps IN -> INR (`region_tiers`); `SAAS_DEFAULT_CURRENCY=USD`. USD
+checkout goes to `SAAS_PAYMENT_PROVIDER_DEFAULT` (Dodo, default) and answers "Payments for your country open soon."
+until it is configured. The app reads the country from Cloudflare (`CF-IPCountry`, or `X-DS-Client-Country` from the
+edge proxy); the site is exported twice (dollars at each path, rupees under `/inr/`) and the edge serves India the
+rupee copy. "The lowest of the tools here" is computed in both currencies (`saas.web.content.cheapest`, guarded by
+`tests/saas/test_web_cheapest.py`): every item on sale is below the cheapest charted tool's best price (Ssemble
+Business yearly, ₹0.74 / $0.0080); the dearest of ours is the 250-minute pack, ₹0.40 / $0.0072.
+
 ## Headline
 
 - **The cheapest competitor is WayinVideo Pro yearly at ₹0.89 per source minute** ($0.0096). That is a Black

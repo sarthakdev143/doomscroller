@@ -18,8 +18,9 @@ $env:SAAS_LEGAL_EFFECTIVE_DATE = "2 December 2026"  # posting to your accounts s
 # The home page is direction E (a product page in D's dark look), approved by the owner on 2026-12-01. "d" brings back
 # the MrBeast film page; "classic" brings back landing.html.
 $env:SAAS_LANDING = "e"
-# Prices are published in rupees (India first); /pricing and the home page read the same catalog.
-$env:SAAS_DEFAULT_CURRENCY = "INR"
+# Every page is exported twice from the same catalog: in US dollars at its own path (every country, and an unknown
+# one) and in rupees under /inr/, which edge/functions/_middleware.js serves to visitors in India (owner, 2026-12-04).
+$env:SAAS_DEFAULT_CURRENCY = "USD"
 # The Autopilot plan (Rs 999) is listed on the home page, /pricing and the app's billing, and sold, only once it can be
 # bought: set "true" after its payment link is mapped (saas/web/policy.on_sale).
 $env:SAAS_AUTOPILOT_ON_SALE = "false"

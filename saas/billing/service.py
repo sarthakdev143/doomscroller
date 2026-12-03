@@ -30,6 +30,8 @@ from . import catalog, ledger, providers
 log = logging.getLogger("saas.billing")
 
 OPEN_STATUSES = ("created", "pending")
+# A currency whose provider is not live yet (USD until Dodo is configured): the buyer's plain answer.
+COUNTRY_SOON = "Payments for your country open soon."
 
 
 class RetryLater(Exception):
@@ -112,7 +114,12 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
     price = catalog.price_for(db, kind, slug, interval, country)
     if price is None:
         raise ApiError(404, "not_found", "No price is available for that item.")
-    provider = providers.for_currency(price.currency)
+    try:
+        provider = providers.for_currency(price.currency)
+    except ApiError as exc:
+        if exc.code == "payments_unavailable" and price.currency.upper() != "INR":
+            raise ApiError(503, "payments_unavailable", COUNTRY_SOON) from None
+        raise
 
     amount = price.amount_minor
     promo: Optional[PromoCode] = None

@@ -4,6 +4,7 @@ The proxy adds three headers (and must strip any client-sent X-DS-* first):
     X-DS-Edge-Auth:  SAAS_EDGE_SECRET
     X-DS-Client-IP:  the visitor's IP (from Cloudflare's CF-Connecting-IP)
     X-DS-Client-Sig: hex(HMAC-SHA256(key=SAAS_EDGE_SECRET, msg=f"{ip}|{floor(unix_seconds / 60)}"))
+    X-DS-Client-Country: optional, the visitor's country (becomes CF-IPCountry: what billing prices in)
 
 `EdgeGate` (pure ASGI, installed outermost so bans, rate limits and logs all see the real client) refuses
 with 403 anything without the right secret (so the raw origin URL is useless), anything whose IP signature
@@ -27,7 +28,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from ..config import settings
 
 H_AUTH, H_IP, H_SIG = b"x-ds-edge-auth", b"x-ds-client-ip", b"x-ds-client-sig"
-OURS = (H_AUTH, H_IP, H_SIG)
+H_COUNTRY = b"x-ds-client-country"  # Cloudflare's country for the visitor; trusted only with the secret above
+OURS = (H_AUTH, H_IP, H_SIG, H_COUNTRY)
 WINDOW_MINUTES = 2
 
 
@@ -78,9 +80,14 @@ class EdgeGate:
         if not ip or not verify_client_ip(secret, ip, sig):
             await _deny(send, "bad_client_ip", "Request refused.")
             return
+        country = (found.get(H_COUNTRY) or [b""])[0].decode("latin-1").strip().upper()
         scope = dict(scope)
         scope["client"] = (ip, 0)
-        scope["headers"] = [(k, v) for k, v in scope.get("headers") or [] if k.lower() not in OURS]
+        # The proxy's country replaces any CF-IPCountry: saas.common.client_country reads it in this mode.
+        scope["headers"] = [(k, v) for k, v in scope.get("headers") or []
+                            if k.lower() not in OURS and k.lower() != b"cf-ipcountry"]
+        if len(country) == 2 and country.isalpha():
+            scope["headers"].append((b"cf-ipcountry", country.encode("ascii")))
         await self.app(scope, receive, send)
 
 

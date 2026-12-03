@@ -10,7 +10,7 @@
 {% set hi_len = (o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds") if o.hindi.word else
    "15 to 30 seconds" %}
 {% set content_title = "Hindi video to Shorts: AI Shorts for Hindi creators" %}
-{% set content_description = "Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari, billed in rupees." %}
+{% set content_description = "Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari" ~ o.billed ~ "." %}
 {% set content_kicker = "Use case" %}
 {% set content_track = "use-hindi" %}
 {% set content_still = 3 %}
@@ -22,7 +22,7 @@
   ("How long is a Hindi Short?",
    hi_len[0]|upper ~ hi_len[1:] ~ ". Each one starts and ends on a whole sentence."),
   ("Can I pay in rupees?",
-   "Yes. Every price is in rupees: " ~ o.per_minute ~ " a minute on a pack, from " ~ o.pack_from ~ " for " ~ o.pack_from_minutes ~ " minutes that never expire, or " ~ o.lo ~ " a minute on a plan."),
+   ("Yes. Every price is in rupees: " if o.inr else "Yes, in India: every price there is in rupees. Elsewhere it is in US dollars: ") ~ o.per_minute ~ " a minute on a pack, from " ~ o.pack_from ~ " for " ~ o.pack_from_minutes ~ " minutes that never expire, or " ~ o.lo ~ " a minute on a plan."),
   ("Where should Shorts from India go?",
    "YouTube Shorts and Instagram Reels. Every Short comes with its title, description and hashtags for both, and three suggested times to post on each."),
   ("Is there a page in Hindi?",
@@ -30,7 +30,7 @@
 ] %}
 
 {% block h1 %}Shorts from Hindi videos.{% endblock %}
-{% block answer %}{{ brand_name }} cuts Hindi videos into vertical Shorts: it {{ o.hindi_line }}. It works in India, in the browser, for {{ o.per_minute }} a minute of video, billed in rupees, and your first {{ o.free_shorts }} Shorts are free.{% endblock %}
+{% block answer %}{{ brand_name }} cuts Hindi videos into vertical Shorts: it {{ o.hindi_line }}. It works in India, in the browser, for {{ o.per_minute }} a minute of video{{ o.billed }}, and your first {{ o.free_shorts }} Shorts are free.{% endblock %}
 {% block hero_more %}<a class="ct-pill" href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="hindi-to-hi">हिंदी में पढ़ें</a>{% endblock %}
 
 {% block body %}
@@ -40,7 +40,7 @@
   ("Length", hi_len ~ ", on whole sentences"),
   ("Sound", "Effects on the moments that land, and a reaction meme where the edit marks one"),
   ("Words to post", "A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok"),
-  ("Billing", "Rupees; packs never expire"),
+  ("Billing", ("Rupees" if o.inr else "US dollars; rupees in India") ~ "; packs never expire"),
 ], "What a Hindi Short gets.", "Hindi", "ct-hindi-what-title", "hindi-what") }}
 
 <section class="ct-sec" data-track-section="hindi-elsewhere" aria-labelledby="ct-hindi-else-title">

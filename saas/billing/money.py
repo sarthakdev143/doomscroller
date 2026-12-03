@@ -12,6 +12,7 @@ from __future__ import annotations
 
 SYMBOLS = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£"}
 ZERO_DECIMAL = {"JPY", "KRW", "VND"}
+SUB_CENT = {"USD", "EUR", "GBP"}  # a minute is priced to a hundredth of a cent
 
 
 def per_minute_minor(amount_minor: int, credits: int) -> int:
@@ -21,9 +22,15 @@ def per_minute_minor(amount_minor: int, credits: int) -> int:
 
 
 def format_per_minute(amount_minor: int, credits: int, currency: str) -> str:
-    """'₹0.40', '$0.15', 'SEK 1.20': a price per minute to two decimals (whole units for a zero-decimal currency)."""
+    """'₹0.40', '$0.0072', 'SEK 1.20': a price per minute to two decimals (whole units for a zero-decimal currency),
+    four for a dollar, euro or pound minute under one whole unit, which costs less than a cent ($1.79 / 250 is not
+    '$0.01')."""
     cur = (currency or "").upper()
     symbol = SYMBOLS.get(cur, f"{cur} ")
+    if cur in SUB_CENT and int(amount_minor) < 100 * max(1, int(credits)):  # under one dollar a minute
+        hundredths = per_minute_minor(int(amount_minor) * 100, credits)
+        major, frac = divmod(hundredths, 10000)
+        return f"{symbol}{major:,}.{frac:04d}"
     minor = per_minute_minor(amount_minor, credits)
     if cur in ZERO_DECIMAL:
         return f"{symbol}{minor:,}"

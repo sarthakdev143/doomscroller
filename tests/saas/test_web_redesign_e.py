@@ -5,8 +5,8 @@ What must hold:
 - it is a noindex preview that never reaches the sitemap or a default export; as the home page it is indexable, ships
   D's Shorts and stills and its own app screenshots, never D's film;
 - the brand comes from config: no literal in the page, its styles or its script;
-- a short page in a fixed order (docs/saas/home-story.md: hero, trailer, proof, outcomes, the price, pricing, the
-  questions, the way in), one <h1>, a header with its four links and the way in;
+- a short page in a fixed order (docs/saas/home-story.md, worldwide since 2026-12-04: hero, trailer, proof, the price,
+  outcomes, pricing, the questions, the way in), one <h1>, a header with its four links and the way in;
 - the way in: every "Continue with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
   the app-origin setting by the export; "or join with email" goes to the waitlist form at #join;
 - every fact is the product's: the price, the free tier, formats, languages, sources, caption styles, re-renders, the
@@ -41,7 +41,7 @@ SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
 MEMO = ROOT / "docs" / "saas" / "competitive-analysis-2026-11.md"
 APP = "https://app.zebracut.test"
 GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
-TRACKS = ["hero", "trailer", "proof", "outcomes", "compare", "pricing", "faq", "join"]
+TRACKS = ["hero", "trailer", "proof", "compare", "outcomes", "pricing", "faq", "join"]
 THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
 NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 MONEY = re.compile(rf"([$₹])\s?({NUMBER})")
@@ -192,22 +192,19 @@ def test_the_brand_comes_from_config(html):
 
 
 def test_a_short_page_in_order(html):
-    """docs/saas/ux-review.md: hero, trailer, proof, outcomes, the price, pricing, questions, the way in; nothing else."""
-    from saas.web import redesign
-
+    """docs/saas/ux-review.md: hero, trailer, proof, the price, outcomes, pricing, questions, the way in; nothing else.
+    The headline is the owner's position (2026-12-04), never "cheapest": the proof of the price is the section below."""
     main = html[html.index("<main"):html.index("</main>")]
     assert re.findall(r'<section\b[^>]*data-track-section="([\w-]+)"', main) == TRACKS
     assert html.count("<h1") == 1
-    indian = redesign.language_facts()["indian"]
-    assert indian[0] == "Hindi" and len(indian) >= 2
-    assert _text(re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S).group(1)) == \
-        f"Shorts in Hindi and {len(indian) - 1} more Indian languages."
+    h1 = _text(re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S).group(1))
+    assert h1 == "The best and most affordable YouTube tool, end to end." and "cheapest" not in h1.lower()
     for track in TRACKS[2:]:  # the trailer card is a control, not a section with a heading
         assert len(re.findall(r"<h2\b", _section(html, track))) == 1, track
     head = re.search(r'<header class="e-head">(.*?)</header>', html, re.S).group(1)
     nav = re.findall(r'<a href="([^"]+)" data-track="e-nav-\w+">([^<]+)</a>', head)
     assert nav == [("#proof", "Proof"), ("#features", "Features"), ("/pricing/", "Pricing"), ("#faq", "FAQ")]
-    for anchor in ("proof", "features", "languages", "autopilot", "compare", "pricing", "faq", "join"):
+    for anchor in ("proof", "features", "shorts", "languages", "autopilot", "compare", "pricing", "faq", "join"):
         assert f'id="{anchor}"' in main, anchor
     words = len(_text(main).split())
     assert words < 1000, f"the home page is short: {words} words, the questions' answers included"
@@ -262,16 +259,16 @@ def test_every_section_and_control_is_tracked(html):
 # ---- every fact is the product's -------------------------------------------------------------------------------------
 
 def test_the_hero_says_the_position(html):
-    """The one line (docs/saas/ux-review.md): Indian languages from the registry, the price per minute, the free tier,
-    and the waitlist said beside the button while signup needs an invite."""
+    """The one line (docs/saas/ux-review.md): what it does from the registry and the job options (Autopilot "coming"
+    while it is not live), the price per minute, the free tier, and the waitlist said beside the button while signup
+    needs an invite."""
     from saas.web import redesign, routes
-    from app.clipper import languages
 
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
-    indian = [lang.name for lang in languages.LANGUAGES if lang.sarvam.endswith("-IN")]
-    assert redesign.language_facts()["indian"] == indian
+    facts = redesign.language_facts()
     hero = _text(_section(html, "hero"))
-    assert f"English too. {d['per_minute']} a minute of video." in hero
+    assert f"Long videos to Shorts in {facts['count']} languages, captions translated, long highlights and Autopilot, " \
+           f"coming. {d['per_minute']} a minute of video." in hero
     assert f"Your first {d['free']['shorts']} Shorts are free. We let people in from the waitlist in batches." in hero
     assert "We let people in" not in _text(_section(_render(launch_mode="open"), "hero"))
 
@@ -317,7 +314,9 @@ def test_the_comparison_is_the_content_pages_own(html):
     expected.sort(key=lambda x: x[0][1])
     assert len(bars) == len(expected) + 1 and len(content.PRICE_ONLY) >= 3
     for bar, ((label, value, tag), path, name) in zip(bars[1:], expected):
-        assert f'<span class="ct-their" data-src="{tag}">₹{value:.2f}</span>' in bar
+        # dollars on this (the root) copy, converted at the memo's rate, so not marked as the memo's own figure
+        assert f'<span class="e-bar__value">{content.money(value / content.INR_PER_USD, "USD")} <a' in bar
+        assert "ct-their" not in bar
         assert f"{name} {label}" in bar and f'href="{content.SOURCES[tag][1]}"' in bar
         assert (f'href="{path}"' in bar) if path else "/alternatives/" not in bar
     # no tool's lowest is left out for a dearer plan: each chart's lowest is the lowest price its table shows
@@ -338,14 +337,20 @@ def test_the_comparison_is_the_content_pages_own(html):
             assert content.SOURCES[tag][2] == "own", (tag, words)
     assert f"as of {content.MEMO_DATE}" in _text(section)
     assert 'href="/alternatives/opus-clip/"' in section, "the full comparison and its sources"
+    # India's copy: the memo's own rupee figures, marked as theirs
+    inr = _section(_render(**redesign.e_context("Zebracut", "INR")), "compare")
+    for (label, value, tag), _path, _name in expected:
+        assert f'<span class="ct-their" data-src="{tag}">₹{value:.2f}</span>' in inr
 
 
 def _our_figures() -> set[str]:
+    """Our prices in the root copy's dollars, and the tools' best prices converted to them (the bars)."""
     from saas.web import content, redesign, routes
 
     rows = content.price_rows()
     out = {r["price"] for r in rows["packs"] + rows["plans"]} | {r["per_minute"] for r in rows["packs"] + rows["plans"]}
-    out |= {redesign.d_context(routes.STATIC_DIR, lambda u: u)["per_minute"], "₹0"}
+    out |= {redesign.d_context(routes.STATIC_DIR, lambda u: u)["per_minute"], "$0"}
+    out |= {b["value"] for b in redesign.e_context("Zebracut")["bars"]}
     return out
 
 
@@ -359,8 +364,8 @@ def test_our_prices_are_the_catalogs(html):
         body = body.replace(htmllib.escape(words, quote=False), " ").replace(words, " ")
     ours = _our_figures()
     for symbol, amount in MONEY.findall(_text(body)):
-        assert symbol == "₹", f"{symbol}{amount}: a dollar figure outside a sourced competitor fact"
-        assert f"₹{amount}" in ours, f"₹{amount} is not a price in the catalog"
+        assert symbol == "$", f"{symbol}{amount}: a rupee figure outside a sourced competitor fact on the dollar copy"
+        assert f"${amount}" in ours, f"${amount} is not a price in the catalog"
     rows = content.price_rows()
     pricing = _text(_section(html, "pricing"))
     for p in rows["packs"]:
@@ -674,11 +679,13 @@ def test_prices_exclude_gst_and_nothing_promises_a_refund(home):
     and money is never refunded (no page promises a refund for a failed job or a billing mistake)."""
     from saas.web import content
 
-    notes = {"index.html": "Prices exclude GST.", "pricing/index.html": "Prices exclude GST.",
-             "hi/index.html": "कीमतों में GST शामिल नहीं है।"}
-    notes.update({f"{p.strip('/')}/index.html": "Prices exclude GST." for p in content.PAGES if p != "/hi/"})
-    for rel, note in notes.items():
-        assert _text(_body((home / rel).read_text(encoding="utf-8"))).count(note) == 1, rel
+    for prefix, en, hi in (("", "Prices exclude tax.", "कीमतों में टैक्स शामिल नहीं है।"),
+                           ("inr/", "Prices exclude GST.", "कीमतों में GST शामिल नहीं है।")):
+        notes = {"index.html": en, "pricing/index.html": en, "hi/index.html": hi}
+        notes.update({f"{p.strip('/')}/index.html": en for p in content.PAGES if p != "/hi/"})
+        for rel, note in notes.items():
+            text = _text(_body((home / prefix / rel).read_text(encoding="utf-8")))
+            assert text.count(note) == 1, prefix + rel
     billing = (WEB / "templates" / "app" / "billing.html").read_text(encoding="utf-8")
     assert billing.count("{{ policy.GST }}") == 1
     for page in home.rglob("*.html"):

@@ -279,29 +279,39 @@ def test_caption_looks_are_the_products():
 
 # ---- prices -------------------------------------------------------------------------------------------------------
 
-def _our_figures() -> set[str]:
-    """Every rupee figure of ours a page may show, worked out here from the catalog: each published pack's and
-    public plan's price and price per minute, and the home page's own quotes (redesign.d_quote) at a few lengths."""
-    from saas.web import redesign, routes
+def _our_figures(currency: str) -> set[str]:
+    """Every figure of ours a page priced in `currency` may show, worked out here from the catalog: each published
+    pack's and public plan's price and price per minute (rupees to the paisa, dollars to a hundredth of a cent), the
+    home page's own quotes (redesign.d_quote) at a few lengths, and on the dollar copy the tools' rupee prices per minute
+    converted at the memo's rate (not the memo's own figures, so not marked as theirs)."""
+    from saas.web import content, redesign, routes
 
     cat = json.loads(SEED.read_text(encoding="utf-8"))
     prices = {(p["item_kind"], p["item_slug"], p["interval"]): p["amount_minor"] for p in cat["prices"]
-              if p["currency"] == "INR" and p["tier"] == "default"}
+              if p["currency"] == currency and p["tier"] == "default"}
+    sym, places = ("₹", 2) if currency == "INR" else ("$", 4)
+
+    def money(minor: int) -> str:
+        return f"{sym}{minor // 100:,}" if minor % 100 == 0 else f"{sym}{minor / 100:,.2f}"
+
     out: set[str] = set()
     for k in cat["packs"]:
         if k.get("published"):
             minor = prices[("pack", k["slug"], "once")]
-            out |= {f"₹{minor // 100:,}", f"₹{minor / k['credits'] / 100:.2f}"}
+            out |= {money(minor), f"{sym}{minor / k['credits'] / 100:.{places}f}"}
     for p in cat["plans"]:
         if p.get("public") and p.get("published"):
             minor = prices[("plan", p["slug"], "month")]
-            out |= {f"₹{minor // 100:,}", f"₹{minor / p['monthly_credits'] / 100:.2f}"}
-    d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
+            out |= {money(minor), f"{sym}{minor / p['monthly_credits'] / 100:.{places}f}"}
+    d = redesign.d_context(routes.STATIC_DIR, lambda u: u, currency)
     out |= {redesign.d_quote(m, d["price"])["amount"] for m in (10, 30, 60, 120)}
-    out |= set(re.findall(r"₹[\d,.]*\d", redesign.d_more(d["price"])))  # what each extra minute of Shorts adds
+    out |= set(re.findall(r"[₹$][\d,.]*\d", redesign.d_more(d["price"])))  # what each extra minute of Shorts adds
     # a highlights video costs exactly its source minutes (saas/jobs/service.py highlights_quote)
     out |= {redesign.d_amount(m, d["price"]) for m in (60, 120, 180)}
     out.add(d["per_minute"])
+    if currency != "INR":
+        out |= {content.money(content.rival_value(v, currency), currency)
+                for r in content.RIVALS.values() for _l, v, _t in r["chart"]}
     return out
 
 
@@ -327,15 +337,20 @@ def _ours_only(page: str) -> str:
     return _text(body)
 
 
-def test_every_price_of_ours_is_the_catalogs(site):
-    ours = _our_figures()
+@pytest.mark.parametrize("prefix, currency, sym", [("", "USD", "$"), ("inr", "INR", "₹")])
+def test_every_price_of_ours_is_the_catalogs(site, prefix, currency, sym):
+    """Every page twice (owner, 2026-12-04): dollars at its path, rupees under /inr/ (served to India by the edge)."""
+    from saas.web import redesign, routes
+
+    ours = _our_figures(currency)
     for path in _paths():
-        text = _ours_only(_page(site, path))
+        text = _ours_only(_page(site / prefix, path))
         for symbol, amount in MONEY.findall(text):
-            assert symbol == "₹", (path, f"{symbol}{amount}: a dollar figure outside a sourced competitor fact")
-            assert f"₹{amount}" in ours, (path, f"₹{amount} is not a price in the catalog")
-    page = _page(site, "/alternatives/opus-clip/")
-    assert "₹0.30 a minute" in _ours_only(page)
+            assert symbol == sym, (path, f"{symbol}{amount}: another currency outside a sourced competitor fact")
+            assert f"{sym}{amount}" in ours, (path, f"{sym}{amount} is not a price in the catalog")
+    page = _page(site / prefix, "/alternatives/opus-clip/")
+    per_minute = redesign.d_context(routes.STATIC_DIR, lambda u: u, currency)["per_minute"]
+    assert per_minute.startswith(sym) and f"{per_minute} a minute" in _ours_only(page)
 
 
 def test_every_competitor_figure_is_in_the_memo_with_its_tag(site):

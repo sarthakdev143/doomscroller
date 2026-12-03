@@ -129,7 +129,7 @@ def d_more(price: dict) -> str:
     return f"Or as many as the video holds: each extra minute of Shorts adds {price['symbol']}{extra:,.2f}."
 
 
-def d_context(static_dir: Path, asset) -> dict:
+def d_context(static_dir: Path, asset, currency: str | None = None) -> dict:
     """Direction D's data (templates/redesign/d.html). Nothing here is typed in by hand:
     - the price per source minute is the cheapest published pack's price per credit in the seed catalog (1 credit =
       1 minute), and scene 6 applies billing's own charge rule, max(ceil(source minutes), N x ceil(finished minutes)),
@@ -137,15 +137,18 @@ def d_context(static_dir: Path, asset) -> dict:
     - the free tier comes from the catalog's free plan;
     - suggested post times use the product's own rules (saas.jobs.schedule), computed in the visitor's time zone;
     - the Shorts are the web encodes in static/media/d/shorts.json (scripts/landing_film/shorts.py), or none yet."""
-    from ..billing.money import format_per_minute
+    from ..billing.money import SYMBOLS, format_per_minute
     from ..config import settings
     from ..jobs import schedule
+    from .content import site_currency
+
+    currency = site_currency(currency)
 
     cat = json.loads(SEED_CATALOG.read_text(encoding="utf-8"))
     packs = {k["slug"]: k for k in cat["packs"] if k.get("published")}
     rates = [(pr["amount_minor"] / packs[pr["item_slug"]]["credits"], pr["amount_minor"], packs[pr["item_slug"]]["credits"])
              for pr in cat["prices"] if pr["item_kind"] == "pack" and pr["item_slug"] in packs
-             and pr["currency"] == "INR" and pr["tier"] == "default"]
+             and pr["currency"] == currency and pr["tier"] == "default"]
     per_credit, cheapest_minor, cheapest_credits = min(rates)
     free = next(pl for pl in cat["plans"] if pl["slug"] == "free")["features"]
     rules = schedule.RULES["youtube_shorts"]
@@ -157,9 +160,10 @@ def d_context(static_dir: Path, asset) -> dict:
             shorts.append({**s, "src": asset(f"/static/media/d/{s['file']}"),
                            "poster_src": asset(f"/static/media/d/{s['poster']}")})
     price = {"per_credit_minor": round(per_credit, 4), "multiplier": int(settings.finished_minute_multiplier),
-             "short_seconds": D_SHORT_SECONDS, "max_minutes": D_MAX_MINUTES, "symbol": "₹"}
+             "short_seconds": D_SHORT_SECONDS, "max_minutes": D_MAX_MINUTES,
+             "symbol": SYMBOLS.get(currency, f"{currency} ")}
     return {
-        "per_minute": format_per_minute(cheapest_minor, cheapest_credits, "INR"),  # the rule /pricing and the app use
+        "per_minute": format_per_minute(cheapest_minor, cheapest_credits, currency),  # the rule /pricing and the app use
         "price": price,
         "example": d_quote(30, price),
         "start": d_quote(D_START_MINUTES, price),
@@ -203,15 +207,15 @@ E_RIVAL = "opus-clip"  # the one tool direction E sets beside us row by row
 E_ROWS = ("price", "free", "hindi", "captions")  # its rows, in content.OUR_ROWS' words; the rest on /alternatives/
 
 
-def e_context(brand: str) -> dict:
+def e_context(brand: str, currency: str | None = None) -> dict:
     """Direction E's data (templates/redesign/e.html), beside d_context's price, free tier and Shorts. Nothing is typed
     in here: every product fact is content.ours (the catalog, config and code: the same facts the content pages state),
     the Opus Clip rows and each tool's lowest price per minute are content.RIVALS' (every figure held to the research
     memo by tests/saas/test_web_content.py)."""
     from ..jobs.service import JobOptions
-    from . import content
+    from . import content, policy
 
-    facts = content._facts(content.ours(static=True), brand)
+    facts = content._facts(content.ours(static=True, currency=currency), brand)
     rival = content.rival_context(E_RIVAL, facts)
     rival["rows"] = [r for r in rival["rows"] if r["key"] in E_ROWS]
     # each tool at its lowest price per minute (its plan used in full, yearly billing included), the cheapest tools
@@ -220,17 +224,22 @@ def e_context(brand: str) -> dict:
     lowest = [(f"/alternatives/{slug}/", f"{r['name']} {label}", value, tag) for slug, r in content.RIVALS.items()
               if r["chart"] for label, value, tag in [min(r["chart"], key=lambda c: c[1])]]
     lowest += [("", f"{name} {label}", value, tag) for name, label, value, tag in content.PRICE_ONLY]
-    ours_value = float(facts["per_minute"].lstrip("₹"))
+    currency = facts["currency"]
+    lowest = [(path, label, content.rival_value(v, currency), tag) for path, label, v, tag in lowest]
+    ours_value = min(p["value"] for p in facts["packs"]) / 100  # the per_minute shown: the cheapest pack's
     top = max([v for _p, _l, v, _t in lowest] + [ours_value])
     bars = [{"label": f"{brand}, {facts['best_pack']} pack", "value": facts["per_minute"], "tag": "", "path": "",
              "src": "", "w": round(max(ours_value / top, 0.006) * 100, 2)}]
-    bars += [{"label": label, "value": f"₹{v:.2f}", "tag": tag, "path": path, "src": content.SOURCES[tag][1],
-              "w": round(v / top * 100, 2)} for path, label, v, tag in sorted(lowest, key=lambda x: x[2])]
+    # fx: a dollar figure converted from the memo's rupees at content.INR_PER_USD, so not the memo's own
+    bars += [{"label": label, "value": content.money(v, currency), "tag": tag, "path": path,
+              "src": content.SOURCES[tag][1], "fx": currency != "INR", "w": round(v / top * 100, 2)}
+             for path, label, v, tag in sorted(lowest, key=lambda x: x[2])]
     from ..publish.config import publish_settings
 
     return {"ours": facts, "rival": rival, "bars": bars, "youtube_posting": publish_settings.youtube != "off",
+            "currency": currency, "policy": policy.for_currency(currency),
             "formats": list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__),  # the job options'
-            "story": e_story(facts, bars),
+            "story": e_story(facts),
             "trailer_seconds": mp4_seconds(Path(__file__).with_name("static") / "media" / "e" / "trailer-desk.mp4")}
 
 
@@ -251,7 +260,7 @@ def mp4_seconds(path: Path) -> int | None:
     return round(duration / scale) if scale else None
 
 
-def e_story(facts: dict, bars: list[dict]) -> dict:
+def e_story(facts: dict) -> dict:
     """The home page's outcomes (docs/saas/ux-review.md), each from the code that does it: long highlights only while
     the job options have them, and Autopilot "coming" until a plan on sale includes it and YouTube posting is on
     (SAAS_PUBLISH_YOUTUBE; beta is admins only)."""
@@ -265,12 +274,12 @@ def e_story(facts: dict, bars: list[dict]) -> dict:
     return {
         "highlights": highlights,
         "autopilot": {"live": bool(autopilot) and publish_settings.youtube == "on"},
-        # "the lowest here" only while our bar is below every other tool's
-        "cheapest": all(float(b["value"].lstrip("₹")) > float(bars[0]["value"].lstrip("₹")) for b in bars[1:]),
+        # "the lowest here" only while every item on sale is below every tool's best (content.cheapest)
+        "cheapest": facts["cheapest"]["holds"],
     }
 
 
-def context(static_dir: Path, asset) -> dict:
+def context(static_dir: Path, asset, currency: str | None = None) -> dict:
     refs = []
     for row in COMPARISON:
         if row["ref"] not in refs:
@@ -283,5 +292,5 @@ def context(static_dir: Path, asset) -> dict:
         "demo_tiles": DEMO_TILES,
         "demo_videos": demo_videos(static_dir, asset),
         "founder": {"name": "Sarthak Parulekar", "initials": "SP"},
-        "d": d_context(static_dir, asset),
+        "d": d_context(static_dir, asset, currency),
     }

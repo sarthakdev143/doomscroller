@@ -305,8 +305,13 @@ def app_autopilot(request: Request, user: User = Depends(require_user), db: Sess
 
 @router.get("/app/billing")
 def app_billing(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    from ..billing import catalog
+    from ..billing.service import server_country
+    from . import policy as site_policy
+
     status = request.query_params.get("status") or ""
-    return _app_page(request, db, user, "app/billing.html", "billing",
+    currency, _tier = catalog.pricing_region(db, server_country(request))  # what this visitor is charged in
+    return _app_page(request, db, user, "app/billing.html", "billing", policy=site_policy.for_currency(currency),
                      pay_status=status if status in ("paid", "pending", "failed") else "",
                      finished_multiplier=int(settings.finished_minute_multiplier))
 

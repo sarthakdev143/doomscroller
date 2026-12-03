@@ -24,7 +24,8 @@ from pathlib import Path
 from markupsafe import Markup, escape
 
 from . import policy
-from ..billing.catalog import on_sale
+from ..billing.catalog import format_amount, on_sale
+from ..billing.money import SYMBOLS, format_per_minute
 
 ROOT = Path(__file__).resolve().parents[2]
 MEMO = "docs/saas/competitive-analysis-2026-11.md"
@@ -133,38 +134,55 @@ CAPTION_STYLE_LABELS = {"bold": "Bold", "minimal": "Minimal", "karaoke": "Karaok
 _COUNTS = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}
 
 
-def _rupees(minor: float) -> str:
-    """9900 -> '₹99', 149900 -> '₹1,499' (whole rupees, as /pricing shows packs and plans)."""
-    major, paise = divmod(int(round(minor)), 100)
-    return f"₹{major:,}" + (f".{paise:02d}" if paise else "")
+def site_currency(currency: str | None = None) -> str:
+    """The currency a page is priced in: the one asked for, else SAAS_DEFAULT_CURRENCY (USD). The export renders every
+    page in each of SITE_CURRENCIES; the edge serves India the rupee copy (edge/functions/_middleware.js)."""
+    from ..config import settings  # late: the export imports this module before its environment is set
+
+    return (currency or settings.default_currency).upper()
 
 
-def per_minute(minor: float, minutes: int) -> str:
-    """A price per source minute, to the paisa, as the home page writes it (redesign.d_context)."""
-    return f"₹{minor / minutes / 100:.2f}"
+SITE_CURRENCIES = ("USD", "INR")  # the site's root pages, then /inr/ (India)
+# FRED DEXINUS, 20 November 2026 [FX1]: every rival figure is converted at it, both ways, and nothing else is.
+INR_PER_USD = 92.67
+
+
+def money(major: float, currency: str) -> str:
+    """A rival's price per minute in a page's currency, written as ours is (billing/money.format_per_minute): rupees
+    to the paisa, dollars to a hundredth of a cent."""
+    if currency == "INR":
+        return f"₹{major:.2f}"
+    return f"{SYMBOLS.get(currency, currency + ' ')}{major:.4f}"
+
+
+def rival_value(inr: float, currency: str) -> float:
+    """A rival chart's figure (kept in rupees, as the memo's table gives them) in `currency`."""
+    return inr if currency == "INR" else inr / INR_PER_USD
 
 
 def _catalog(path: Path = SEED_CATALOG) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def price_rows(catalog: dict | None = None) -> dict:
-    """Packs and monthly plans as /pricing shows them (published, default tier, rupees), each with its price per
+def price_rows(catalog: dict | None = None, currency: str | None = None) -> dict:
+    """Packs and monthly plans as /pricing shows them (published, default tier, in `currency`), each with its price per
     minute; the cheapest and dearest minute among them."""
     cat = catalog or _catalog()
+    currency = site_currency(currency)
     prices = {(p["item_kind"], p["item_slug"], p["interval"]): p["amount_minor"] for p in cat["prices"]
-              if p["currency"] == "INR" and p.get("tier", "default") == "default"}
+              if p["currency"] == currency and p.get("tier", "default") == "default"}
     packs = []
     for k in sorted((k for k in cat["packs"] if k.get("published")), key=lambda k: k.get("sort", 0)):
         minor = prices[("pack", k["slug"], "once")]
-        packs.append({"name": k["name"], "price": _rupees(minor), "minutes": f"{k['credits']:,}",
-                      "per_minute": per_minute(minor, k["credits"]), "value": minor / k["credits"]})
+        packs.append({"name": k["name"], "price": format_amount(minor, currency), "minutes": f"{k['credits']:,}",
+                      "per_minute": format_per_minute(minor, k["credits"], currency), "value": minor / k["credits"]})
     plans = []
     for p in sorted((p for p in cat["plans"] if p.get("public") and p.get("published") and on_sale(p["slug"])),
                     key=lambda p: p["sort"]):
         minor = prices[("plan", p["slug"], "month")]
-        plans.append({"name": p["name"], "price": _rupees(minor), "minutes": f"{p['monthly_credits']:,}",
-                      "per_minute": per_minute(minor, p["monthly_credits"]), "value": minor / p["monthly_credits"],
+        plans.append({"name": p["name"], "price": format_amount(minor, currency), "minutes": f"{p['monthly_credits']:,}",
+                      "per_minute": format_per_minute(minor, p["monthly_credits"], currency),
+                      "value": minor / p["monthly_credits"],
                       "max_source_minutes": int(p["features"]["max_source_minutes"]),
                       "autopilot": int(p["features"].get("autopilot_channels") or 0),
                       "autopilot_daily": int(p["features"].get("autopilot_daily_posts") or 0)})
@@ -207,15 +225,33 @@ def job_limits() -> dict:
             "layout": list(fields["layout"].annotation.__args__)}
 
 
-def ours(*, static: bool) -> dict:
-    """Every fact about the product the content pages state, from the catalog, config and code."""
+def cheapest(currency: str | None = None) -> dict:
+    """The one ground for "the lowest of the tools here", in `currency`: every item on sale (each pack, each plan at
+    its monthly price) against the lowest price per minute of any tool we chart (RIVALS' charts and PRICE_ONLY, each
+    at its best). `holds` only when every item is below it; tests/saas/test_web_cheapest.py fails when one is not."""
+    currency = site_currency(currency)
+    rows = price_rows(currency=currency)
+    theirs = [(f"{r['name']} {label}", v) for r in RIVALS.values() for label, v, _t in r["chart"]]
+    theirs += [(f"{name} {label}", v) for name, label, v, _t in PRICE_ONLY]
+    rival, inr = min(theirs, key=lambda x: x[1])
+    best = rival_value(inr, currency)
+    items = [{"name": r["name"], "per_minute": r["per_minute"], "value": r["value"] / 100}
+             for r in rows["packs"] + rows["plans"]]
+    return {"currency": currency, "rival": rival, "rival_value": best, "rival_per_minute": money(best, currency),
+            "items": items, "holds": all(i["value"] < best for i in items)}
+
+
+def ours(*, static: bool, currency: str | None = None) -> dict:
+    """Every fact about the product the content pages state, from the catalog, config and code, priced in
+    `currency` (site_currency)."""
     from ..config import settings
     from ..jobs import package, schedule
     from ..jobs.service import highlights_terms
     from . import redesign, routes
 
-    rows = price_rows()
-    d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
+    currency = site_currency(currency)
+    rows = price_rows(currency=currency)
+    d = redesign.d_context(routes.STATIC_DIR, lambda u: u, currency)
     uploads = routes.upload_limits()
     upload = uploads["free"] if uploads["same"] else f"{uploads['free']} free, {uploads['paid']} on paid plans"
     sources = routes._source_names()
@@ -250,6 +286,14 @@ def ours(*, static: bool) -> dict:
         "rate_per_minute": int(settings.api_rate_per_minute),
         "link_ttl_minutes": int(settings.signed_url_ttl_s) // 60,
         "examples": examples,
+        "currency": currency, "inr": currency == "INR",
+        # the copy's money words: rupees on India's pages, nothing to say about dollars on everyone else's
+        "billed": ", billed in rupees" if currency == "INR" else "",
+        "billed_in": "Rupees" if currency == "INR" else "US dollars",
+        "in_rupees": " in rupees" if currency == "INR" else "",
+        "or_rupees": ", or want to pay in rupees" if currency == "INR" else "",
+        "bills": " bills in rupees," if currency == "INR" else "",
+        "cheapest": cheapest(currency),
         # no cap on Shorts per video (team/no-clip-cap): the line under the price, from the same rule as the home page
         "more": d["more"],
         "guard_seconds": int(settings.seconds_per_short_guard),
@@ -280,8 +324,19 @@ _THEIRS = re.compile(r"\[\[([A-Z]+\d+):(.+?)\]\]")
 _FIELD = re.compile(r"\{([a-z_]+)\}")
 
 
+# A dollar figure's rupee conversion: "(about ₹4.48)", "(₹4.48 to ₹9.27)" inside a figure, ", about [[TAG:₹...]]" after
+# one. Pages priced in dollars leave it out (localised); a rupee-only figure (Submagic's ₹799) stays as its page gives it.
+_RUPEE_ASIDE = re.compile(r",? about \[\[[A-Z]+\d+:₹[^\]]*\]\]|\s*\((?:about )?₹[\d.,]+(?: to ₹[\d.,]+)?\)")
+
+
+def _localised(text: str, facts: dict) -> str:
+    return text if facts.get("inr", True) else _RUPEE_ASIDE.sub("", text)
+
+
 def rich(text: str, facts: dict) -> Markup:
     """Copy with {field} filled from our facts and [[TAG:words]] marked as the memo's, everything else escaped."""
+    text = _localised(text, facts)
+
     def field(m: re.Match) -> str:
         value = facts[m.group(1)]
         return str(value)
@@ -301,7 +356,7 @@ def rich(text: str, facts: dict) -> Markup:
 
 def plain(text: str, facts: dict) -> str:
     """The same copy as text (titles and descriptions, which carry no markup)."""
-    return _FIELD.sub(lambda m: str(facts[m.group(1)]), _THEIRS.sub(lambda m: m.group(2), text))
+    return _FIELD.sub(lambda m: str(facts[m.group(1)]), _THEIRS.sub(lambda m: m.group(2), _localised(text, facts)))
 
 
 def tags_in(*texts: str) -> list[str]:
@@ -316,6 +371,8 @@ def tags_in(*texts: str) -> list[str]:
 # ---- the alternatives ----------------------------------------------------------------------------------------------
 # A line that holds only while Hindi clips have no word captions (hindi_word_captions) starts with this.
 UNCAPTIONED = "?uncaptioned:"
+# A line only India's pages (priced in rupees) carry starts with this.
+INR_ONLY = "?inr:"
 
 # Rows of the at-a-glance table: our side, from our facts. A rival lists only the rows the memo verifies for it.
 OUR_ROWS = {
@@ -337,14 +394,14 @@ OUR_ROWS = {
     "api": ("API and MCP", "Both, on every paid plan"),
     "refunds": ("Refunds", f"{policy.NO_REFUNDS} {policy.FAILED_JOB}"),
     "billing": ("Billing", "Packs that never expire, or monthly plans"),
-    "currency": ("Billed in", "Rupees"),
+    "currency": ("Billed in", "{billed_in}"),
     "india": ("In India", "Works in India, in the browser; billed in rupees"),
 }
 
 RIVALS: dict[str, dict] = {
     "opus-clip": {
         "name": "Opus Clip",
-        "title": "Opus Clip alternative with Hindi and rupee pricing",
+        "title": "Opus Clip alternative with Hindi, priced by the minute",
         "description": "{brand} and Opus Clip side by side: price per minute of video, Hindi videos, refunds, "
                        "posting and captions, every figure linked to its source.",
         "h1": "An Opus Clip alternative at {per_minute} a minute.",
@@ -382,7 +439,7 @@ RIVALS: dict[str, dict] = {
             "want a free allowance every month, or the option of a refund on Pro",
         ],
         "us": [
-            "make videos in Hindi, or want to pay in rupees",
+            "make videos in Hindi{or_rupees}",
             "post a few Shorts a week and would rather buy minutes than a plan: packs never expire",
             "want every Short to start and end on a whole sentence, with the filler taken out",
             "want the full API and an MCP server on the cheapest paid plan",
@@ -420,7 +477,7 @@ RIVALS: dict[str, dict] = {
                        "figure linked to its source.",
         "h1": "A Vizard alternative at {per_minute} a minute.",
         "answer": "{brand} turns a long video into captioned vertical Shorts like Vizard, for {per_minute} a minute "
-                  "of video, billed in rupees, with packs that never expire. Vizard is ahead on posting to six "
+                  "of video{billed}, with packs that never expire. Vizard is ahead on posting to six "
                   "platforms, team seats and very large uploads; {brand} cuts every Short on whole sentences and "
                   "gives a failed job's credits back by itself.",
         "rows": {
@@ -442,7 +499,7 @@ RIVALS: dict[str, dict] = {
             "want captions translated into other languages",
         ],
         "us": [
-            "want to pay in rupees, by the minute, with packs that never expire",
+            "want to pay by the minute{in_rupees}, with packs that never expire",
             "make videos in Hindi",
             "want a failed job's credits back without asking",
             "want every Short to start and end on a whole sentence",
@@ -509,7 +566,7 @@ RIVALS: dict[str, dict] = {
         "us": [
             "would rather pay for the video's minutes than for each clip",
             "use an API and want the app's price per minute there too",
-            "make videos in Hindi, or want to pay in rupees",
+            "make videos in Hindi{or_rupees}",
             "want every Short to start and end on a whole sentence",
         ],
         "faq": [
@@ -536,7 +593,7 @@ RIVALS: dict[str, dict] = {
     "submagic": {
         "name": "Submagic",
         "title": "Submagic alternative: price per minute, refunds and Hindi",
-        "description": "{brand} and Submagic side by side: price per minute of video in rupees, Hindi, refunds, "
+        "description": "{brand} and Submagic side by side: price per minute of video{in_rupees}, Hindi, refunds, "
                        "posting and caption styles, every figure linked to its source.",
         "h1": "A Submagic alternative at {per_minute} a minute.",
         "answer": "{brand} turns a long video into captioned vertical Shorts like Submagic, for {per_minute} a minute "
@@ -605,7 +662,7 @@ RIVALS: dict[str, dict] = {
         "answer": "{brand} turns a long video into captioned vertical Shorts like Quso, for {per_minute} a minute "
                   "of video against [[QU1:$0.041 a minute (about ₹3.78)]] on Quso's lowest, Growth billed yearly. "
                   "Quso is ahead on posting to seven platforms, Zoom imports and an MCP server on its free plan; "
-                  "{brand} bills in rupees, keeps unused minutes for good and gives a failed job's credits back by "
+                  "{brand}{bills} keeps unused minutes for good and gives a failed job's credits back by "
                   "itself.",
         "rows": {
             "price": ("[[QU1:$0.041 to $0.29]] at full use", ["QU1"]),
@@ -633,7 +690,7 @@ RIVALS: dict[str, dict] = {
             "see how your posts do, on Growth",
         ],
         "us": [
-            "want to pay in rupees, by the minute",
+            "want to pay by the minute{in_rupees}",
             "post a few Shorts a week: packs never expire",
             "make videos in Hindi",
             "want a failed job's credits back without asking",
@@ -641,7 +698,7 @@ RIVALS: dict[str, dict] = {
         "faq": [
             ("How much does Quso cost per minute?",
              "Quso's credits are about a minute each, so its plans work out at [[QU1:$0.041 to $0.29 a minute]] "
-             "at full use; Growth billed yearly is about [[QU1:₹3.78]]. {brand} is {per_minute} a minute of video "
+             "at full use, the lowest on Growth billed yearly, about [[QU1:₹3.78]]. {brand} is {per_minute} a minute of video "
              "on a pack and {lo} on a plan."),
             ("Does Quso give refunds?",
              "No: its terms say [[QU4:payments are non-refundable]]. Neither does {brand}, but a failed or cancelled "
@@ -659,7 +716,7 @@ RIVALS: dict[str, dict] = {
     },
     "2short": {
         "name": "2short.ai",
-        "title": "2short.ai alternative with rupee pricing and an API",
+        "title": "2short.ai alternative with minutes that never expire and an API",
         "description": "{brand} and 2short.ai side by side: price per minute of video, billing, captions, sources "
                        "and the API, every figure linked to its source.",
         "h1": "A 2short.ai alternative at {per_minute} a minute.",
@@ -690,7 +747,7 @@ RIVALS: dict[str, dict] = {
         ],
         "us": [
             "post now and then and want minutes that never expire",
-            "want to pay in rupees",
+            INR_ONLY + "want to pay in rupees",
             "make videos in Hindi",
             "build on an API or connect an AI assistant over MCP",
             "want suggested posting times with every Short",
@@ -715,12 +772,12 @@ RIVALS: dict[str, dict] = {
         "name": "CapCut",
         "title": "CapCut alternative in India for long video to Shorts",
         "description": "CapCut is blocked in India. {brand} cuts long videos into captioned YouTube Shorts and Reels "
-                       "in the browser, billed in rupees.",
+                       "in the browser{billed}.",
         "h1": "A CapCut alternative that works in India.",
         "answer": "CapCut has been [[CC6:blocked in India since 2020]], so its long-video-to-Shorts tool is out of "
                   "reach for creators here. {brand} does that job in the browser: send a link or a file, and it "
                   "cuts captioned vertical Shorts with their titles, descriptions and hashtags, for {per_minute} a "
-                  "minute of video, billed in rupees.",
+                  "minute of video{billed}.",
         "rows": {
             "india": ("[[CC6:Blocked in India since 2020]]", ["CC6"]),
             "captions": ("[[CC1:Automatic captions in various languages]]", ["CC1"]),
@@ -737,7 +794,7 @@ RIVALS: dict[str, dict] = {
             "create in India and want it to just open in the browser",
             "make videos in Hindi",
             "want Shorts and Reels with their titles, descriptions and hashtags written",
-            "want to pay in rupees, by the minute",
+            "want to pay by the minute{in_rupees}",
         ],
         "faq": [
             ("Is CapCut banned in India?",
@@ -830,12 +887,13 @@ def media(static_dir: Path, asset) -> dict | None:
 
 
 def page_context(path: str, *, brand: str, public_url: str, static: bool, with_media: bool, static_dir: Path,
-                 asset) -> dict:
-    """Everything one content page's template reads."""
+                 asset, currency: str | None = None) -> dict:
+    """Everything one content page's template reads, priced in `currency` (site_currency)."""
     if path not in PAGES:
         raise KeyError(path)
-    facts = _facts(ours(static=static), brand)
+    facts = _facts(ours(static=static, currency=currency), brand)
     ctx: dict = {"ours": facts, "content_path": path, "content_index": index(),
+                 "currency": facts["currency"], "policy": policy.for_currency(facts["currency"]),
                  "content_media": media(static_dir, asset) if with_media else None,
                  # what saas/web/seo.py reads to state this page's offers (only what the page shows)
                  "d": {"per_minute": facts["per_minute"],
@@ -870,12 +928,15 @@ def rival_context(slug: str, facts: dict) -> dict:
         used += [t for t in row[5] if t not in used]
     chart = []
     if r["chart"]:
-        ours_value = float(facts["per_minute"].lstrip("₹"))
-        top = max([v for _l, v, _t in r["chart"]] + [ours_value])
+        currency = facts.get("currency", "INR")
+        ours_value = min(p["value"] for p in facts["packs"]) / 100  # the per_minute shown: the cheapest pack's
+        theirs = [(label, rival_value(v, currency), tag) for label, v, tag in r["chart"]]
+        top = max([v for _l, v, _t in theirs] + [ours_value])
         chart = [{"label": facts["brand"], "value": facts["per_minute"], "ours": True, "tag": "",
                   "w": round(max(ours_value / top, 0.006) * 100, 2)}]
-        chart += [{"label": f"{r['name']} {label}", "value": f"₹{v:.2f}", "ours": False, "tag": tag,
-                   "w": round(v / top * 100, 2)} for label, v, tag in r["chart"]]
+        # fx: converted from the memo's rupees at INR_PER_USD, so not the memo's own figure
+        chart += [{"label": f"{r['name']} {label}", "value": money(v, currency), "ours": False, "tag": tag,
+                   "fx": currency != "INR", "w": round(v / top * 100, 2)} for label, v, tag in theirs]
     others = [{"slug": s, "name": RIVALS[s]["name"], "path": p} for s, p in rival_pages() if s != slug]
     return {
         "slug": slug, "name": r["name"],
@@ -884,7 +945,8 @@ def rival_context(slug: str, facts: dict) -> dict:
         "rows": rows, "prices": prices, "chart": chart,
         "them": [rich(t.removeprefix(UNCAPTIONED), facts) for t in r["them"]
                  if not (t.startswith(UNCAPTIONED) and facts["hindi"]["word"])],
-        "us": [rich(t, facts) for t in r["us"]],
+        "us": [rich(t.removeprefix(INR_ONLY), facts) for t in r["us"]
+               if not (t.startswith(INR_ONLY) and not facts.get("inr", True))],
         "faq": [(plain(q, facts), rich(a, facts)) for q, a in r["faq"]],
         "sources": [{"tag": t, "who": SOURCES[t][0], "url": SOURCES[t][1], "kind": KINDS[SOURCES[t][2]]}
                     for t in used],

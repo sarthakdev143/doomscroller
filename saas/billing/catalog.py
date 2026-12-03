@@ -1,8 +1,8 @@
 """Plans, packs and prices: DB rows seeded once from seed_catalog.json, editable afterwards (admin).
 
 Prices resolve per (currency, tier). A country maps to a (currency, tier) through
-`billing_region_tiers` (IN -> INR/in, PPP countries -> USD/ppp_low); every other country pays the
-default currency at the default tier. A missing regional price falls back to the default tier.
+`billing_region_tiers` (seeded: IN -> INR); every other country, and an unknown one, pays the
+default currency (SAAS_DEFAULT_CURRENCY, USD) at the default tier. A missing regional price falls back to the default tier.
 
 The tier a customer is *charged* comes from the server-side country (Cloudflare header / GeoIP),
 never from a query parameter: `?country=` on the public catalog only changes what is displayed.
@@ -145,7 +145,10 @@ def pricing_region(db: Session, country: Optional[str]) -> tuple[str, str]:
     """The (currency, tier) a buyer from `country` is actually charged in."""
     currency, tier = region_for(db, country)
     if fixed_price_checkout(currency):
-        return settings.default_currency.upper(), "default"
+        # A fixed-price page has one price, so no regional tier; and one currency, so a currency keeps its own only
+        # while it has a provider of its own (rupees on Buy Me a Coffee, dollars on Dodo), else the default's.
+        default = settings.default_currency.upper()
+        return (currency if provider_name_for(currency) != provider_name_for(default) else default), "default"
     return currency, tier
 
 

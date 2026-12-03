@@ -64,6 +64,14 @@ def _render(**extra) -> str:
     return templates.env.get_template("redesign/d.html").render(_ctx(**extra))
 
 
+@pytest.fixture(autouse=True)
+def _rupees(monkeypatch):
+    """India's copy (/inr/): the rupee figures these checks were worked out in; the dollar copy runs the same rule."""
+    from saas.config import settings
+
+    monkeypatch.setattr(settings, "default_currency", "INR")
+
+
 def _d():
     from saas.web import redesign
 

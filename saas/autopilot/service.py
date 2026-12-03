@@ -71,10 +71,11 @@ def limits(db: Session, user: User) -> dict:
             "daily_posts": max(0, int(feats.get("autopilot_daily_posts") or 0))}
 
 
-def autopilot_plans(db: Session) -> list[dict]:
-    """The published plans that include Autopilot, cheapest first, with their monthly price (the upsell names them)."""
+def autopilot_plans(db: Session, country: Optional[str] = None) -> list[dict]:
+    """The published plans that include Autopilot, cheapest first, with their monthly price in the currency `country`
+    pays (the upsell names them)."""
     out = []
-    for p in catalog.public_catalog(db, None)["plans"]:
+    for p in catalog.public_catalog(db, country)["plans"]:
         if int(p["features"].get("autopilot_channels") or 0) > 0 and p["prices"]["month"]:
             out.append({"slug": p["slug"], "name": p["name"], "channels": int(p["features"]["autopilot_channels"]),
                         "daily_posts": int(p["features"].get("autopilot_daily_posts") or 0),
@@ -305,11 +306,11 @@ def channel_view(db: Session, row: AutopilotChannel) -> dict:
             "checked_at": _iso(row.checked_at), "created_at": _iso(row.created_at)}
 
 
-def overview(db: Session, user: User) -> dict:
+def overview(db: Session, user: User, country: Optional[str] = None) -> dict:
     rows = (db.query(AutopilotChannel).filter(AutopilotChannel.user_id == user.id)
             .order_by(AutopilotChannel.created_at).all())
     lim = limits(db, user)
-    return {"plan": {**lim, "included": lim["channels"] > 0}, "upsell": autopilot_plans(db) if not lim["channels"] else [],
+    return {"plan": {**lim, "included": lim["channels"] > 0}, "upsell": autopilot_plans(db, country) if not lim["channels"] else [],
             "timezone": schedule.valid_timezone(user.timezone) or "UTC", "posting": posting_state(db, user),
             "youtube": {"connectable": youtube_connectable(user),
                         "channels": [{"channel_id": c.account_id, "name": c.account_name}

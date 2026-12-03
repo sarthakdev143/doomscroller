@@ -40,6 +40,9 @@ below, bound to those exact files by content hash. With D as the home page, miss
 leaves them out and warns.
 The owner's .env and .env.saas are not read: the build depends on these variables only.
 
+Prices: every page is written once per currency in saas.web.content.SITE_CURRENCIES, from the same catalog: US dollars
+at its own path, rupees under /inr/ (the edge serves India that copy at the same URL: edge/functions/_middleware.js).
+
 Search and AI answers (saas/web/seo.py): every indexable page gets its JSON-LD, and robots.txt, sitemap.xml, llms.txt
 and llms-full.txt are built from the pages just rendered, so a page added to PAGES is listed everywhere with no edit.
 Each page's sitemap <lastmod> is the day its words last changed (LASTMOD, kept in the output folder between exports),
@@ -474,49 +477,57 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     saved = {key: env.globals.get(key) for key in overrides}
     env.globals.update(overrides)
     try:
-        from saas.web import redesign
+        from saas.web import policy, redesign
 
         pages = [(LANDINGS[landing] if path == "/" else template, file, path) for template, file, path in PAGES]
         rendered: list[tuple[str, Path, dict, str]] = []  # the site's own pages (never the previews), as written
-        for template, file, path in pages + (PREVIEWS if previews else []):
-            ctx = routes.common_context(path, public_url)
-            if template.startswith("redesign/"):
-                ctx.update(routes.landing_context(pricing=None, static=True))
-                ctx.update(redesign.context(routes.STATIC_DIR, exported_asset(out)))
-                if template == "redesign/d.html":
-                    ctx.update(d_extras(strict=path == "/", home=path == "/"))
-                elif template == "redesign/e.html":
-                    ctx.update(redesign.e_context(brand), e_home=path == "/")
-            ctx.update(static_export=True, analytics={"ga4": ga4, "clarity": clarity})
-            if template == "landing.html":
-                ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
-            elif template == "pricing.html":
-                # The published catalog, in rupees (deploy_site.ps1 sets SAAS_DEFAULT_CURRENCY=INR). The home page
-                # quotes the same catalog, so the two pages can never disagree on price.
-                ctx.update(routes.pricing_context(pricing=routes.normalise_catalog(
-                    json.loads(routes.SEED_CATALOG.read_text(encoding="utf-8")))))
-            elif template == "waitlist_thanks.html":
-                ctx["code"] = ""  # thanks.js reads ?code= in the browser
-            elif template.startswith("legal/"):
-                ctx.update(routes.legal_context(template[len("legal/"):-len(".html")]))
-            elif template.startswith("pages/"):
-                # D's Shorts and stills only where this export publishes static/media/d/
-                ctx.update(site_content.page_context(path, brand=brand, public_url=public_url, static=True,
-                                                     with_media=previews or landing != "classic",
-                                                     static_dir=routes.STATIC_DIR, asset=exported_asset(out)))
-            if path in site_content.HREFLANG_PAGES:  # the Hindi page and its English counterpart, the home page
-                ctx["hreflang"] = site_content.hreflang(public_url)
-            target = out / file
-            card = og_card_path(path, ctx) if (template, file, path) in pages else None
-            if card:
-                ctx["og_image"] = f"{public_url}{card}"
-                cards[card] = target
-            target.parent.mkdir(parents=True, exist_ok=True)
-            html = app_links(env.get_template(template).render(ctx), app_url)
-            target.write_text(html, encoding="utf-8", newline="\n")
-            written.append(target)
-            if (template, file, path) in pages:
-                rendered.append((path, target, ctx, html))
+        # Every page once per currency: dollars at the root (every country, and an unknown one), rupees under /inr/,
+        # which the edge serves India in place of the root page (edge/functions/_middleware.js). Search engines read
+        # the root copy: the sitemap, share cards and structured data are built from it alone.
+        for currency in site_content.SITE_CURRENCIES:
+            prefix = "" if currency == site_content.SITE_CURRENCIES[0] else f"{currency.lower()}/"
+            for template, file, path in pages + (PREVIEWS if previews and not prefix else []):
+                ctx = routes.common_context(path, public_url)
+                ctx.update(currency=currency, policy=policy.for_currency(currency))
+                if template.startswith("redesign/"):
+                    ctx.update(routes.landing_context(pricing=None, static=True))
+                    ctx.update(redesign.context(routes.STATIC_DIR, exported_asset(out), currency))
+                    if template == "redesign/d.html":
+                        ctx.update(d_extras(strict=path == "/", home=path == "/"))
+                    elif template == "redesign/e.html":
+                        ctx.update(redesign.e_context(brand, currency), e_home=path == "/")
+                ctx.update(static_export=True, analytics={"ga4": ga4, "clarity": clarity})
+                if template == "landing.html":
+                    ctx.update(routes.landing_context(pricing=None, static=True))  # no prices before launch
+                elif template == "pricing.html":
+                    # The published catalog in this copy's currency. The home page quotes the same catalog, so the
+                    # two pages can never disagree on price.
+                    ctx.update(routes.pricing_context(pricing=routes.normalise_catalog(
+                        json.loads(routes.SEED_CATALOG.read_text(encoding="utf-8")), currency)))
+                elif template == "waitlist_thanks.html":
+                    ctx["code"] = ""  # thanks.js reads ?code= in the browser
+                elif template.startswith("legal/"):
+                    ctx.update(routes.legal_context(template[len("legal/"):-len(".html")]))
+                elif template.startswith("pages/"):
+                    # D's Shorts and stills only where this export publishes static/media/d/
+                    ctx.update(site_content.page_context(path, brand=brand, public_url=public_url, static=True,
+                                                         with_media=previews or landing != "classic",
+                                                         static_dir=routes.STATIC_DIR, asset=exported_asset(out),
+                                                         currency=currency))
+                if path in site_content.HREFLANG_PAGES:  # the Hindi page and its English counterpart, the home page
+                    ctx["hreflang"] = site_content.hreflang(public_url)
+                target = out / prefix / file
+                card = og_card_path(path, ctx) if (template, file, path) in pages else None
+                if card:
+                    ctx["og_image"] = f"{public_url}{card}"
+                    if not prefix:
+                        cards[card] = target
+                target.parent.mkdir(parents=True, exist_ok=True)
+                html = app_links(env.get_template(template).render(ctx), app_url)
+                target.write_text(html, encoding="utf-8", newline="\n")
+                written.append(target)
+                if (template, file, path) in pages and not prefix:
+                    rendered.append((path, target, ctx, html))
         email = overrides["support_email"]
         indexable, llms, read = search_layer(rendered, env, brand=brand, public_url=public_url,
                                              email="" if is_placeholder_email(email) else email)

@@ -50,7 +50,7 @@ export const ADMIN_ON = { WAITLIST_ADMIN_ENABLED: "true" };
 
 // `port` (0 = any free one) also serves it over HTTP on 127.0.0.1, for a client outside this process (backup.test.mjs
 // drives it from the app's Python); `await mf.ready` is then its address.
-export async function makeSite({ asSent = false, bindings = {}, port } = {}) {
+export async function makeSite({ asSent = false, bindings = {}, port, publicDir = PUBLIC_DIR } = {}) {
   build();
   const mf = new Miniflare(convertV4MiniflareOptions({
     ...(asSent ? {} : { upstream: SITE }),
@@ -62,7 +62,7 @@ export async function makeSite({ asSent = false, bindings = {}, port } = {}) {
       // Pages' asset server: Functions first (public/_routes.json includes /*), /foo/ -> foo/index.html, unknown
       // paths -> 404.html.
       assets: {
-        directory: PUBLIC_DIR, binding: "ASSETS",
+        directory: publicDir, binding: "ASSETS",
         routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
         assetConfig: { html_handling: "auto-trailing-slash", not_found_handling: "404-page" },
       },

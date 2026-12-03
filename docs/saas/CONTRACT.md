@@ -471,11 +471,12 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     ₹799 / ₹7,990, Autopilot 3,000/mo ₹999 / ₹9,990 (Pro plus Autopilot; see Autopilot), Studio 10,000/mo
     ₹2,499 / ₹24,990.
   - API + MCP on every paid plan; priority queue on Studio (paid plans also queue ahead of the free tier).
-  - No USD, PPP or BYOK rows; the code paths for regional tiers and other currencies remain.
+  - USD rows for every country but India (2026-12-04); no PPP or BYOK rows.
 
   `billing_plans.published` / `billing_packs.published` still gate listing and checkout (404), so an item
-  can be hidden by flipping it. If `SAAS_DEFAULT_CURRENCY` isn't INR, the catalog still shows and sells the
-  rupee prices (single-currency fallback); the owner's `.env.saas` sets INR. **Web agent:** the landing page's
+  can be hidden by flipping it. Since 2026-12-04 the seed also carries USD prices and maps IN -> INR
+  (`region_tiers`): India sees and pays rupees, every other country `SAAS_DEFAULT_CURRENCY` (USD); see
+  docs/saas/pricing.md "Worldwide". **Web agent:** the landing page's
   seed-file fallback (`saas/web/routes.py`) should also skip `"published": false` items.
 - `catalog.public_catalog(db, country: str | None) -> {"currency", "plans": [...], "packs": [...],
   "free": {minutes, shorts, rule, features}}` —

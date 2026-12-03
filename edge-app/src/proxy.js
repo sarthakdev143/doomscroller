@@ -7,6 +7,7 @@
 //   X-DS-Edge-Auth:  EDGE_SECRET (= the laptop's SAAS_EDGE_SECRET)
 //   X-DS-Client-IP:  the visitor's IP, from Cloudflare's CF-Connecting-IP, canonical as Python prints it
 //   X-DS-Client-Sig: hex(HMAC-SHA256(EDGE_SECRET, `${ip}|${floor(unix_seconds/60)}`))
+//   X-DS-Client-Country: the visitor's two-letter country from Cloudflare, when known (prices and their currency)
 // and refuses duplicated X-DS-* headers, so every client-sent X-DS-* header is dropped first.
 //
 // Workers VPC (beta) facts this relies on, from https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/
@@ -53,13 +54,21 @@ export function forwardHeaders(incoming) {
   return out;
 }
 
-export async function edgeHeaders(secret, ip, nowMs = Date.now()) {
+export async function edgeHeaders(secret, ip, nowMs = Date.now(), country = "") {
   const minute = Math.floor(nowMs / 60000);
   return {
     "X-DS-Edge-Auth": secret,
     "X-DS-Client-IP": ip,
     "X-DS-Client-Sig": await hmacHex(secret, `${ip}|${minute}`),
+    // Cloudflare's country for the visitor: the app prices in it (rupees in India, dollars elsewhere)
+    ...(/^[A-Z]{2}$/.test(country) && country !== "XX" && country !== "T1" ? { "X-DS-Client-Country": country } : {}),
   };
+}
+
+// The visitor's country as Cloudflare's edge saw it: its CF-IPCountry header (kept across the Pages service binding),
+// else request.cf.country.
+export function visitorCountry(request) {
+  return String(request.headers.get("cf-ipcountry") || (request.cf && request.cf.country) || "").trim().toUpperCase();
 }
 
 // The app runs plain HTTP behind the tunnel, so an absolute redirect it builds from the request names
@@ -96,7 +105,7 @@ export async function proxy(request, env, url, path) {
   }
 
   const headers = forwardHeaders(request.headers);
-  for (const [k, v] of Object.entries(await edgeHeaders(secret, ip))) headers.set(k, v);
+  for (const [k, v] of Object.entries(await edgeHeaders(secret, ip, Date.now(), visitorCountry(request)))) headers.set(k, v);
 
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && request.body !== null;

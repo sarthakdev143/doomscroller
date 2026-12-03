@@ -90,9 +90,10 @@ class SaasSettings(BaseSettings):
     stripe_api_base: str = "https://api.stripe.com"
     razorpay_api_base: str = "https://api.razorpay.com"
     webhook_tolerance_s: int = 300  # Stripe signature timestamp tolerance
-    # Which provider takes which currency. "dev" is only ever honoured when env=dev. Buy Me a Coffee is
-    # primary (no company needed); stripe / razorpay / dodo stay dormant until configured and selected.
-    payment_provider_default: str = "bmc"
+    # Which provider takes which currency. "dev" is only ever honoured when env=dev. Rupees go to Buy Me a Coffee
+    # (no company needed); every other currency (USD) to Dodo, which answers "Payments for your country open soon"
+    # until it is configured. stripe / razorpay stay dormant until configured and selected.
+    payment_provider_default: str = "dodo"
     payment_provider_inr: str = "bmc"
     bmc_page_url: str = ""  # e.g. https://buymeacoffee.com/<handle>; checkout redirects here
     bmc_webhook_secret: str = ""  # the webhook's "Signing Secret" from the BMC dashboard
