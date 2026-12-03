@@ -88,6 +88,21 @@ class Engine(Protocol):
         too little)."""
         ...
 
+    # "Prompt to video" (docs/saas/motion-product.md): the script steps, one AI call each, run here; the render runs only
+    # on a GitHub runner (render/gha/run_job.py), never through this seam. Each raises EngineError (AI_BUSY to wait).
+    def motion_write(self, *, options: dict) -> dict:
+        """The script (app.motion.script.write, sized to options["seconds"]); "script_failed" without one."""
+        ...
+
+    def motion_check(self, *, options: dict, script: dict) -> dict:
+        """app.motion.review.check: {"script" (sure fixes applied), "checks", "post"}."""
+        ...
+
+    def motion_rewrite(self, *, options: dict, script: dict, beat_id: str) -> Optional[tuple]:
+        """app.motion.review.rewrite: (script, {old beat id: new id}, the beat's check entry), or None without an
+        answer."""
+        ...
+
     # Optional, for saas.render (rendering on another machine): `prepare(source=, work_dir=)` fetches the source
     # here and describes it -> app.clipper.standalone.prepare_source's dict ({"path", "title", ...,
     # "duration_s", "size_bytes"}) plus "meter" and "capabilities". `run(..., prepared=that dict)` then renders
@@ -139,9 +154,48 @@ class MockEngine:
         self.calls: list[dict] = []
         self.rerenders: list[dict] = []
         self.prepares: list[dict] = []
+        # "Prompt to video": the committed sample scripts stand in for the AI. The check flags these beats (by their
+        # place in narration order) as unsure, and corrects none; `motion_fail_with` fails the next script step.
+        self.motion_flags: set[int] = {1}
+        self.motion_fail_with: Optional[EngineError] = None
+        self.motion_calls: list[str] = []
 
     def ai_wait(self) -> float:
         return float(self.ai_wait_s)
+
+    def _motion_step(self, name: str) -> None:
+        self.motion_calls.append(name)
+        if self.motion_fail_with is not None:
+            fail, self.motion_fail_with = self.motion_fail_with, None
+            raise fail
+
+    def motion_write(self, *, options: dict) -> dict:
+        from app.motion import script
+
+        self._motion_step("write")
+        sample = Path(script.__file__).parent / "samples" / f"{options.get('template') or 'facts'}_en.json"
+        return script.clean(options.get("template") or "facts", json.loads(sample.read_text(encoding="utf-8")))
+
+    def motion_check(self, *, options: dict, script: dict) -> dict:
+        from app.motion import review
+
+        self._motion_step("check")
+        checks = {}
+        for i, beat in enumerate(review.beats(script)):
+            unsure = i in self.motion_flags
+            checks[beat["id"]] = {"verdict": "unsure" if unsure else "ok", "confidence": 55 if unsure else 95,
+                                  "note": "Mock check.", "source": "Mock encyclopedia", "flagged": unsure}
+        return {"script": script, "checks": checks,
+                "post": {"title": f"{script['title']}?", "description": "A mock video.", "hashtags": ["#shorts"]}}
+
+    def motion_rewrite(self, *, options: dict, script: dict, beat_id: str) -> Optional[tuple]:
+        from app.motion import review
+
+        self._motion_step("rewrite")
+        beats = [{**b, "say": "A fresher mock line."} if b["id"] == beat_id else b for b in review.beats(script)]
+        out, moved = review.rebuild(script, beats)
+        return out, moved, {"verdict": "ok", "confidence": 90, "note": "Mock.", "source": "", "rewritten": True,
+                                     "flagged": False}
 
     def prepare(self, *, source: str, work_dir: Path) -> dict:
         """A placeholder source file in the job's scratch dir, described as prepare_source would."""
@@ -519,6 +573,49 @@ class ClipperEngine:
         result = dict(result)
         result["meter"] = result.get("meter") or summary
         return result
+
+    def _motion(self, call):
+        """A motion script step, with an AI at its limits as AI_BUSY (the job waits) and a crash as engine_crashed."""
+        os.environ.setdefault("DOOMSCROLLER_ENV_FILE", "")
+        if os.environ.get("DOOMSCROLLER_ENV_FILE"):
+            raise EngineError("engine_misconfigured", "The clip engine is misconfigured.")
+        try:
+            from app.clipper import ai
+        except ImportError as exc:
+            log.error("motion script engine unavailable: %s", exc)
+            raise EngineError("engine_unavailable", "The script writer is not available right now.", retryable=True)
+        _share_ai_capacity()
+        try:
+            return call()
+        except ai.AIBusy as exc:
+            raise EngineError(AI_BUSY, "Our AI is at capacity.", retry_after=exc.retry_after_s)
+        except EngineError:
+            raise
+        except Exception:
+            log.exception("motion script step crashed")
+            raise EngineError("engine_crashed", "Something went wrong while writing your script.", retryable=True)
+
+    def motion_write(self, *, options: dict) -> dict:
+        def call():
+            from app.motion import script
+
+            got = script.write(options["template"], options["prompt"], options["language"], options["tone"],
+                               int(options.get("seconds") or 45))
+            if not got:
+                raise EngineError("script_failed", "Our AI couldn't write a usable script for that prompt.")
+            return got
+        return self._motion(call)
+
+    def motion_check(self, *, options: dict, script: dict) -> dict:
+        from app.motion import review
+
+        return self._motion(lambda: review.check(script, topic=options["prompt"], lang=options["language"]))
+
+    def motion_rewrite(self, *, options: dict, script: dict, beat_id: str) -> Optional[tuple]:
+        from app.motion import review
+
+        return self._motion(lambda: review.rewrite(script, beat_id, topic=options["prompt"], lang=options["language"],
+                                                   tone=options["tone"]))
 
     def rerender(self, *, manifest_path: str, spec: dict, out_path: Path, on_stage: StageCallback,
                  logo_path: Optional[str] = None, custom_memes: Sequence[str] = (), aspect: Optional[str] = None,

@@ -454,6 +454,13 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   tier counts the video as one Short), settles it on the video (its finished length capped at the target), and
   releases it on failure or cancel; no per-Short gate. The catalog (`public_catalog()["highlights"]`) and /pricing
   print the same terms (`service.highlights_terms()`).
+- **Prompt to video, one rule with the rest** (docs/saas/motion-product.md). A video from a prompt has no source
+  minutes, so it pays only the finished term, at `SAAS_MOTION_MINUTE_MULTIPLIER`=10: **10 x ceil(finished minutes)**
+  (`service.motion_credits`; a Short of up to 60 s costs 10). Nothing is held while the script is written, checked,
+  rewritten or reviewed; confirming it holds exactly `service.motion_quote(seconds)` (`ledger.reserve`, `shorts=1`), the
+  video is charged `min(held, motion_credits(its length))`, and a failed or canceled render releases it all. A remake
+  after an edit is a new job and pays only its render. The catalog (`public_catalog()["motion"]`) and /pricing print
+  `service.motion_terms()`.
 - **Free tier**: once per verified identity (one inbox after Gmail dot/+tag folding, one device
   fingerprint, and the risk verdict must allow it), **10 shorts OR 10 source minutes, whichever runs out
   first**, watermarked. Two meters on the account (`free_minutes`, `free_shorts`), separate from paid
@@ -670,6 +677,25 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   source_title, source_url, source_start_s, source_end_s}]` (tables `jobs.source_urls`, `clips.chapters`). It has
   no captions, so `caption_languages` with `output: "highlights"` is 400 `invalid_options` ("caption_languages is for
   Shorts only: a highlights video has no captions"); the new-job page hides the language chips in Highlights mode.
+- **Prompt to video** (`options.output = "motion"`, docs/saas/motion-product.md): a job with no source.
+  `POST /api/jobs {options: {output: "motion", prompt: str 3-300, template: "facts"|"ranking", language: "en"|"hi",
+  tone: "curious"|"dramatic"|"funny"|"inspiring", voice?: one of the language's (app/motion/worker.py VOICES; its first
+  by default), seconds: 30|45|60}}` (the choices are the engine's own lists; anything else, a source, or a Shorts option
+  is 400; 503 `motion_unavailable` unless `SAAS_RENDER_BACKEND=gha`; 402 when the balance can't cover the render).
+  Statuses: `queued -> writing` (two AI calls: the script, then a check of every beat's claim with the publish package)
+  `-> review` (holds nothing, not active, closed as `review_expired` after `SAAS_MOTION_REVIEW_DAYS`=7) `-> queued ->
+  rendering -> done`, with `waiting_ai` / `waiting_runner` waits. `GET /api/jobs/{id}/script` → `{job_id, status,
+  editable, template, language, heading, beats: [{id, say, ...template fields, check: {verdict ok|wrong|unsure|none|
+  unchecked, confidence, note, source, corrected?, edited?, rewritten?, flagged}}], flags, checked, confirmed, post,
+  rewriting, rewrites_left, limits, quote: {credits, credits_max, seconds, multiplier, balance, free, funding}}`;
+  `PUT .../script {beats: every beat once by id, heading?}` (validated by `app.motion.script.clean`; 400
+  `invalid_script`); `POST .../script/rewrite {beat}` (one small AI call, `SAAS_MOTION_REWRITES`=3, 429
+  `rewrite_limit`); `POST .../confirm {accept_flags}` (409 `unchecked_claims` while flagged facts are not accepted;
+  holds the quote); `POST .../remake` (a finished job's script as a new job in review). Outside review the script is
+  409 `not_in_review`. The render goes only to a GitHub runner (see Remote rendering); failures `script_failed`,
+  `motion_failed`, `no_runner`. Its one clip is 9:16 with the check's title, description and hashtags and the job's
+  `language`. Same routes under `/api/v1` (`jobs:read` / `jobs:write`), and `POST /api/jobs/estimate {output: "motion",
+  seconds}`.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -895,7 +921,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     `GET /api/v1/clips/{id}/package?tz=` (same JSON as above, signed links), `PATCH/DELETE /api/v1/clips/{id}`.
   - Signed file URLs: `GET /files/clips/{id}/{kind}?exp=&sig=` (`kind` = video|download|thumbnail|package).
   - MCP tools (docs/saas/MCP.md): get_balance, estimate_video, create_clips, estimate_highlights, create_highlights,
-    get_job, list_jobs, list_clips, get_clip_links, get_publish_package, cancel_job, get_autopilot, set_autopilot,
+    create_motion_video, get_motion_script, update_motion_script, render_motion_video (Prompt to video), get_job,
+    list_jobs, list_clips, get_clip_links, get_publish_package, cancel_job, get_autopilot, set_autopilot,
     list_autopilot_queue (see Autopilot). `POST /api/v1/jobs` takes
     `source_urls` and `/api/v1/estimate` `urls`/`output`/`minutes` as above.
   - Per-key rate limit `SAAS_API_RATE_PER_MINUTE`; 401 `invalid_api_key`, 403 `insufficient_scope` /
@@ -913,7 +940,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   sentence per code (`worker.customer_failure`) and notes go through `worker.customer_note`; the raw text is logged.
 - Job objects from `/api/v1/jobs*` and MCP `get_job` include `clips` (with signed links) only for a key with
   `clips:read`. MCP `estimate_video` / `create_clips` share the per-user `estimate` and `job_create` limits.
-- Status machine: `queued → fetching → transcribing → selecting → rendering → done | failed | canceled`. A running
+- Status machine: `queued → fetching → transcribing → selecting → rendering → done | failed | canceled` (Prompt to
+  video: `queued → writing → review → queued → rendering → done`). A running
   job whose AI is at capacity goes back to `queued` with stage `waiting_ai` and `resumes_at` (see "AI capacity").
 - Engine: `saas.jobs.engine.Engine` protocol; `MockEngine` for tests, `ClipperEngine` wraps
   `app.clipper` in a per-job working directory and wraps the run in `app.clipper.metering.metered()`,
@@ -939,7 +967,12 @@ way back are in docs/saas/gha-render.md. Safeguards that must hold:
 - A one-link highlights job may render on a runner: the dispatch requires the `highlights` capability
   (`standalone.capabilities()`), so a runner on older code refuses it. A highlights job from several links always
   renders locally (each link is fetched here).
-- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source` / `no_highlights`; `ai_busy` puts it
+- A "Prompt to video" job renders only on a runner (`dispatcher.offer_motion`): workflow input `mode: motion` (render.yml
+  then installs the engine's stack with `app/motion/runner_setup.sh`, cached), required capability `motion`
+  (`app.motion.pipeline.ready()`), the confirmed script in the spec (`script`), no source and no secret. With no
+  runner, or a hand-off that comes back, it waits in the queue (`waiting_runner`) and never renders here; a failed
+  render is `motion_failed`.
+- Every failed hand-off renders locally. A job fails only for `no_moments` / `unreadable_source` / `no_highlights` / `motion_failed`; `ai_busy` puts it
   back in the queue for the runner's reported `retry_after_s` (the runner shares the AI key).
 - Dispatch inputs carry only a ticket sealed (AES-256-GCM) with the repo's `RENDER_TICKET_KEY`, which is derived per
   repo from `SAAS_SECRET_KEY`.

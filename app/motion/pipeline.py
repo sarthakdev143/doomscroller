@@ -40,6 +40,19 @@ ASSETS = {
 }
 
 
+def ready() -> bool:
+    """Whether this machine has the stack render_script needs (runner_setup.sh installs it): a GitHub runner reports
+    it as its `motion` capability, and one without it refuses motion jobs."""
+    import importlib.util
+    import shutil
+
+    if not importlib.util.find_spec("kokoro_onnx"):
+        return False
+    if (ROOT / "remotion" / "package.json").is_file():
+        return bool(shutil.which("node")) and (ROOT / "remotion" / "node_modules").is_dir()
+    return bool(importlib.util.find_spec("playwright"))
+
+
 def _cache() -> Path:
     cache = Path(os.environ.get("MOTION_CACHE") or settings.content_path / "motion_cache")
     cache.mkdir(parents=True, exist_ok=True)
@@ -88,10 +101,8 @@ def words_for(line: str, start: float, dur: float) -> list[Word]:
 
 
 def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, caption_style: str = "pop") -> Path:
-    out_dir = out_dir.resolve()  # ffmpeg runs with out_dir as its cwd
+    out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    clock = {"start": time.time()}
-    cache = _cache()
     script_path = out_dir / "script.json"
     if script_path.is_file():  # re-renders spend no AI call
         script = json.loads(script_path.read_text(encoding="utf-8"))
@@ -100,13 +111,30 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
         if not script:
             raise SystemExit("the AI chain gave no usable script")
         script_path.write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    return Path(render_script(script, lang, tone, out_dir, caption_style=caption_style, seed=topic)["video"])
+
+
+def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: str = "", caption_style: str = "pop",
+                  watermark_text: str = "", seed: str = "", on_stage=None) -> dict:
+    """The engine's entry point: a checked script (script.clean's shape) in, ``<out_dir>/<out_dir.name>.mp4`` out.
+    -> the run's report ({"video", "duration", ...}). ``on_stage(stage, progress)`` hears each step and may raise to
+    stop the render (a customer's cancel)."""
+    out_dir = out_dir.resolve()  # ffmpeg runs with out_dir as its cwd
+    out_dir.mkdir(parents=True, exist_ok=True)
+    step = on_stage or (lambda stage, progress: None)
+    clock = {"start": time.time()}
+    cache = _cache()
+    seed = seed or script.get("title") or ""
+    template = script["template"]
     clock["script"] = time.time()
 
     lines = scripts.lines(script)
     voice_dir = out_dir / "voice"
-    durations = _worker("tts", {"cache": str(cache), "lang": lang, "lines": lines, "out_dir": str(voice_dir)},
-                        out_dir / "tts_job.json")["durations"]
+    step("rendering", 0.2)
+    durations = _worker("tts", {"cache": str(cache), "lang": lang, "voice": voice, "lines": lines,
+                                "out_dir": str(voice_dir)}, out_dir / "tts_job.json")["durations"]
     clock["tts"] = time.time()
+    step("rendering", 0.35)
     spans = timeline(durations)
     duration = spans[-1][2]
 
@@ -119,17 +147,19 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
                                 "workers": int(os.environ.get("MOTION_WORKERS") or os.cpu_count() or 2)},
                      out_dir / "frames_job.json")
     clock["frames"] = time.time()
+    step("rendering", 0.85)
 
     words = [w for line, (_, v, _), d in zip(lines, spans, durations) for w in words_for(line, v, d)]
     font = resolve_font(settings.clip_font, " ".join(lines)) or ""
     ass = out_dir / "captions.ass"
     ass.write_text(captions.build_ass(words, "", duration, captions.font_family(font) if font else "Arial", font,
-                                      layout=captions.Layout(caption_y=1400), caption_style=caption_style),
+                                      layout=captions.Layout(caption_y=1400), caption_style=caption_style,
+                                      watermark=watermark_text or ""),
                    encoding="utf-8")
     cue_path = out_dir / "sfx.wav"
     sfx.build_track(str(cue_path), duration, [sfx.Cue(s + 0.02, sfx.WHOOSH) for s, _, _ in spans[1:]]
-                    + [sfx.Cue(v - 0.05, sfx.POP) for _, v, _ in spans[1:-1]], seed=topic)
-    bed = music.pick(f"{template}:{topic}")
+                    + [sfx.Cue(v - 0.05, sfx.POP) for _, v, _ in spans[1:-1]], seed=seed)
+    bed = music.pick(f"{template}:{seed}")
 
     from app.clipper.render import _filter_path_arg
     fonts_dir = str(Path(font).parent) if font else str(out_dir)
@@ -157,14 +187,18 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
                 "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{duration:.3f}", str(final)],
                cwd=str(out_dir))
+    thumb = final.with_suffix(".jpg")  # the payoff: the last beat a moment after it is said
+    run_ffmpeg(["-ss", f"{min(duration - 0.1, spans[-1][1] + 0.6):.3f}", "-i", str(final), "-frames:v", "1",
+                "-q:v", "3", str(thumb)], cwd=str(out_dir))
     clock["done"] = time.time()
-    report = {"video": str(final), "duration": round(duration, 1), "music": str(bed or ""), "frames": frames,
+    report = {"video": str(final), "thumbnail": str(thumb), "duration": round(duration, 1), "music": str(bed or ""),
+              "frames": frames,
               "seconds": {k: round(clock[k] - prev, 1) for k, prev in
                           zip(("script", "tts", "frames", "done"),
                               (clock["start"], clock["script"], clock["tts"], clock["frames"]))},
               "total_seconds": round(clock["done"] - clock["start"], 1)}
     (out_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return final
+    return report
 
 
 def _ask(value: str, question: str, choices: tuple[str, ...] = ()) -> str:

@@ -37,7 +37,7 @@ PROTOCOL = 1
 OWNER_PROTOCOL = 1  # owner sessions: app/clipper/remote.py on the owner's machine, render_owner() here
 OWNER_SPEC_PROTOCOL = 2  # an owner session's spec; runners from before owner sessions refuse it
 SPEC_PROTOCOL = 3  # a customer job's spec; 3: options.clips may be "auto", so runners from before refuse it
-DEFINITIVE = frozenset({"no_moments", "unreadable_source", "no_highlights"})
+DEFINITIVE = frozenset({"no_moments", "unreadable_source", "no_highlights", "motion_failed"})
 # Every AI model at its limit: not the video's fault and not this machine's. The app puts the job back in its queue
 # until the retry-after this runner reports (a render on the app's machine would meet the same limit).
 AI_BUSY = "ai_busy"
@@ -59,6 +59,15 @@ class Stop(Exception):
 
 class Canceled(Exception):
     pass
+
+
+class JobFailed(Exception):
+    """The job itself can't be made (a second runner would fail the same way): reported as a job failure."""
+
+    def __init__(self, code: str, message: str = ""):
+        super().__init__(message or code)
+        self.code = code
+        self.message = message
 
 
 class Infra(Exception):
@@ -379,7 +388,14 @@ def _default_highlighter():
 def _local_capabilities() -> dict:
     from app.clipper import standalone
 
-    return standalone.capabilities()
+    caps = standalone.capabilities()
+    try:  # the motion engine's stack, installed by render.yml only for a motion job (app/motion/runner_setup.sh)
+        from app.motion import pipeline
+
+        caps["motion"] = pipeline.ready()
+    except ImportError:  # code from before the motion engine
+        caps["motion"] = False
+    return caps
 
 
 def _clip_error(exc: BaseException) -> Optional[tuple[str, str]]:
@@ -389,9 +405,67 @@ def _clip_error(exc: BaseException) -> Optional[tuple[str, str]]:
     return None
 
 
+def render_motion(api: Api, say: Say, workspace: Path, spec: dict, *, renderer=None, quiet_logs: bool = False) -> int:
+    """A "Prompt to video" job: the confirmed script in, one 1080x1920 MP4 out, through the motion engine's single
+    entry point (app.motion.pipeline.render_script, whatever draws the frames). No source and no brand assets: the
+    script came in the spec. A render that fails is the job's failure (a second runner would draw the same script)."""
+    options = spec.get("options") or {}
+    out_dir = workspace / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    progress = Progress(api, say, float(spec.get("heartbeat_s") or 60))
+    progress.stage, progress.progress = "rendering", 0.05
+    progress.start()
+    if renderer is None:
+        from app.motion.pipeline import render_script as renderer
+    args = (spec.get("script") or {}, str(options.get("language") or "en"), str(options.get("tone") or "curious"),
+            workspace / "motion")
+    kwargs = dict(voice=str(options.get("voice") or ""), watermark_text=str(spec.get("watermark_text") or ""),
+                  on_stage=progress.on_stage)
+    say("rendering motion")
+    try:
+        try:
+            if quiet_logs:
+                with quiet(workspace / "motion.log") as real:
+                    say.stream = real
+                    try:
+                        report = renderer(*args, **kwargs)
+                    finally:
+                        say.stream = sys.stdout
+            else:
+                report = renderer(*args, **kwargs)
+        except (Canceled, Stop):
+            raise
+        except Exception as exc:
+            say(f"motion render failed: {type(exc).__name__}")
+            raise JobFailed("motion_failed", type(exc).__name__)
+        if progress.cancel:
+            raise Canceled()
+        names = {"video": "motion.mp4", "thumbnail": "motion.jpg"}
+        for key, name in names.items():
+            if report.get(key) and Path(report[key]).is_file():
+                shutil.move(str(report[key]), str(out_dir / name))
+        if not (out_dir / "motion.mp4").is_file():
+            raise JobFailed("motion_failed", "no video")
+        part = max(1024 * 1024, int((spec.get("limits") or {}).get("part_bytes") or 90 * 1024 * 1024))
+        with progress.lock:
+            progress.stage, progress.progress = "rendering", 0.97
+        files = [api.upload(out_dir / n, n, part) for n in names.values() if (out_dir / n).is_file()]
+    finally:
+        progress.close()
+    duration = float(report.get("duration") or 0)
+    clip = {"path": "motion.mp4", "thumbnail_path": "motion.jpg" if (out_dir / "motion.jpg").is_file() else None,
+            "duration_s": duration, "start_s": 0.0, "end_s": duration, "aspect": "9:16", "renditions": []}
+    body = {"result": {"source": {}, "clips": [clip], "warnings": [], "moments_found": 1,
+                       "meter": {"wall_seconds": float(report.get("total_seconds") or 0), "render": {"calls": 1}}},
+            "files": files}
+    out = api.json("POST", "/result", json=body, tries=15)
+    say(f"result accepted: {out.get('status')}")
+    return 0
+
+
 def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=None, quiet_logs: bool = False,
            owner_renderer=None, owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None,
-           highlighter=None) -> int:
+           highlighter=None, motion_renderer=None) -> int:
     spec = api.json("GET", "/spec")
     expected = OWNER_SPEC_PROTOCOL if spec.get("kind") == "owner" else SPEC_PROTOCOL
     if int(spec.get("protocol") or 0) != expected:
@@ -403,6 +477,8 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
     missing = sorted(k for k, v in (spec.get("capabilities") or {}).items() if v and not have.get(k))
     if missing:
         raise Infra("missing_capability", "runner lacks: " + ", ".join(missing))
+    if (spec.get("options") or {}).get("output") == "motion":
+        return render_motion(api, say, workspace, spec, renderer=motion_renderer, quiet_logs=quiet_logs)
     src_dir, assets_dir = workspace / "source", workspace / "assets"
     out_dir, cache_dir = workspace / "out", workspace / "cache"
     shared = Path(os.environ.get("RENDER_SHARED_CACHE") or workspace / "shared")
@@ -668,7 +744,8 @@ def _http_factory(base_url: str):
 
 def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, clipper=None, capabilities=None,
         workspace_root: Optional[Path] = None, say: Optional[Say] = None, sleep=time.sleep, owner_renderer=None,
-        owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None, highlighter=None) -> int:
+        owner_poll: Optional[int] = None, owner_max_requests: Optional[int] = None, highlighter=None,
+        motion_renderer=None) -> int:
     environ = os.environ if environ is None else environ
     say = say or Say()
     actions = environ.get("GITHUB_ACTIONS") == "true"
@@ -697,13 +774,16 @@ def run(*, ticket: str, key: str, repo: str, environ=None, http_factory=None, cl
             try:
                 return render(api, say, workspace, clipper=clipper, capabilities=capabilities, quiet_logs=actions,
                               owner_renderer=owner_renderer, owner_poll=owner_poll,
-                              owner_max_requests=owner_max_requests, highlighter=highlighter)
+                              owner_max_requests=owner_max_requests, highlighter=highlighter,
+                              motion_renderer=motion_renderer)
             except Stop as exc:
                 say(f"stopped: {exc}")
                 return 0
             except Canceled:
                 say("canceled by the customer")
                 return 0
+            except JobFailed as exc:
+                return _report(api, say, "job", exc.code, exc.message)
             except Infra as exc:
                 say(f"infrastructure failure: {exc.code}")
                 return _report(api, say, "infra", exc.code, exc.message)

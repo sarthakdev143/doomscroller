@@ -22,18 +22,22 @@ from sqlalchemy import func, or_, update
 from sqlalchemy.orm import Session
 
 from app.clipper import languages
+from app.motion import script as motion_script  # stdlib only at import, like the two below
+from app.motion import worker as motion_voices
 
 from ..auth.errors import ApiError
 from ..billing import catalog, ledger
 from ..common import utcnow
 from ..config import settings
 from ..models.core import User
-from ..models.jobs import ACTIVE_STATUSES, AI_WAIT_STAGE, FINAL_STATUSES, Clip, Job, Upload
+from ..models.jobs import (ACTIVE_STATUSES, AI_WAIT_STAGE, FINAL_STATUSES, REVIEW_STATUS, RUNNER_WAIT_STAGE, Clip,
+                           Job, Upload)
 from . import probe, ssrf, storage
 
 log = logging.getLogger("saas.jobs")
 
 PROMPT_MAX_CHARS = 200
+MOTION_PROMPT_MAX_CHARS = 300
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 ASPECTS = ("9:16", "1:1", "4:5", "16:9")
 
@@ -139,9 +143,40 @@ class JobOptions(BaseModel):
         return sorted(listed, key=lambda a: a != "9:16")
 
 
-def parse_options(raw: Optional[dict]) -> JobOptions:
+class MotionOptions(BaseModel):
+    """A "Prompt to video" job (docs/saas/motion-product.md): what to make from a prompt, with no source video. The
+    choices are the engine's own (app/motion: its templates, tones and lengths, and the languages it has a voice
+    for, each with its voices)."""
+    model_config = {"extra": "forbid"}
+
+    output: Literal["motion"]
+    prompt: str = Field(min_length=3, max_length=MOTION_PROMPT_MAX_CHARS)
+    language: Literal[tuple(motion_voices.VOICES)] = "en"
+    tone: Literal[motion_script.TONES] = "curious"
+    template: Literal[motion_script.TEMPLATES] = "facts"
+    voice: Optional[str] = None  # one of the language's voices; its first when not given
+    seconds: Literal[tuple(motion_script.SIZES)] = 45
+
+    @field_validator("prompt", mode="before")
+    @classmethod
+    def _plain(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("must be text")
+        return re.sub(r"\s+", " ", _CONTROL_CHARS.sub(" ", value)).strip()
+
+    @model_validator(mode="after")
+    def _voice(self):
+        voices = motion_voices.VOICES[self.language][1]
+        self.voice = self.voice or next(iter(voices))
+        if self.voice not in voices:
+            raise ValueError(f"voice for {languages.label(self.language)} must be one of {', '.join(voices)}")
+        return self
+
+
+def parse_options(raw: Optional[dict]) -> Union[JobOptions, MotionOptions]:
+    model = MotionOptions if isinstance(raw, dict) and raw.get("output") == "motion" else JobOptions
     try:
-        return JobOptions(**(raw or {}))
+        return model(**(raw or {}))
     except ValidationError as exc:
         first = exc.errors()[0] if exc.errors() else {}
         field = ".".join(str(p) for p in first.get("loc", ())) or "options"
@@ -246,6 +281,44 @@ def highlights_terms() -> dict:
             "rule": ("A highlights video costs the minutes of video you send, exactly as quoted"
                      + (f": it runs at most 1/{n} of them, so {n} times its length never passes them." if n > 1
                         else "."))}
+
+
+# ---- Prompt to video: the price ------------------------------------------------------------------------------------
+
+def motion_multiplier() -> int:
+    return max(1, int(settings.motion_minute_multiplier))
+
+
+def motion_credits(finished_s: float) -> int:
+    """The finished term of charge_for at the motion multiplier: a video made from a prompt has no source minutes, and
+    its render (voice, a browser drawing every frame) is the work. N x ceil(finished minutes), at least one minute."""
+    return motion_multiplier() * max(1, math.ceil(max(0.0, float(finished_s or 0)) / 60.0))
+
+
+def motion_quote(seconds: int) -> dict:
+    """The exact price of a video of about `seconds`: what confirming its script holds, and the most it is charged
+    (a video that comes out shorter is charged its own length, never more)."""
+    credits = motion_credits(seconds)
+    return {"credits": credits, "credits_max": credits, "basis": "finished", "clips_max": 1, "output": "motion",
+            "seconds": int(seconds), "multiplier": motion_multiplier()}
+
+
+def motion_terms() -> dict:
+    """What /pricing, the catalog and CONTRACT.md say about "Prompt to video", from the numbers the code uses."""
+    n = motion_multiplier()
+    return {"multiplier": n, "seconds": list(motion_script.SIZES),
+            "credits": {str(s): motion_credits(s) for s in motion_script.SIZES},
+            "rule": (f"A video from a prompt costs {n} minutes per finished minute, rounded up, so a Short of up to "
+                     f"60 seconds costs {motion_credits(60)}. Writing and fact-checking its script is free, you see "
+                     "the exact price before it renders, and a render that fails costs nothing.")}
+
+
+def motion_funding(db: Session, user_id: str, credits: int) -> Optional[str]:
+    """ledger.reserve's choice for a motion render of `credits` (one Short): "free", "credits" or None."""
+    free_m, free_s = ledger.free_balance(db, user_id)
+    if free_m >= credits and free_s >= 1:
+        return "free"
+    return "credits" if ledger.balance(db, user_id) >= credits else None
 
 
 def shorts_covered(source_s: float, max_clip_seconds: int, minutes: int, *, limit: int) -> int:
@@ -358,6 +431,21 @@ def estimate_url(db: Session, user: Optional[User], url: Optional[str], *, clips
     return out
 
 
+def estimate_motion(db: Session, user: Optional[User], seconds: int) -> dict:
+    """A video from a prompt: its exact price (motion_quote) and, with an account, whether the balance covers it."""
+    out = {"ok": True, **motion_quote(seconds), "clips": 1, "available": motion_available()}
+    if user is not None:
+        free_m, free_s = ledger.free_balance(db, user.id)
+        out.update(balance=ledger.balance(db, user.id), free={"minutes": free_m, "shorts": free_s},
+                   funding=motion_funding(db, user.id, out["credits"]) or "credits")
+        if motion_funding(db, user.id, out["credits"]) is None:
+            out.update(ok=False, reason="insufficient_credits",
+                       message=f"This video needs {out['credits']} credits; you have {out['balance']}.")
+    if not out["available"]:
+        out.update(ok=False, reason="motion_unavailable", message="Prompt to video is not available right now.")
+    return out
+
+
 # ---- create ---------------------------------------------------------------------------------------
 
 def _check_caps(db: Session, user: User, feats: dict, options: JobOptions) -> None:
@@ -382,9 +470,13 @@ def _check_caps(db: Session, user: User, feats: dict, options: JobOptions) -> No
 def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upload_id: Optional[str] = None,
                options: Optional[dict] = None, via: str = "web", api_key_id: Optional[str] = None,
                source_urls: Optional[list[str]] = None) -> Job:
+    opts = parse_options(options)
+    if opts.output == "motion":
+        if source_url or upload_id or source_urls:
+            raise ApiError(400, "invalid_source", "A video from a prompt has no source: send its options only.")
+        return _create_motion(db, user, opts, via=via, api_key_id=api_key_id)
     if sum(1 for s in (source_url, upload_id, source_urls) if s) != 1:
         raise ApiError(400, "invalid_source", "Send exactly one of source_url, source_urls or upload_id.")
-    opts = parse_options(options)
     highlights = opts.output == "highlights"
     if source_urls is not None and not highlights:
         raise ApiError(400, "invalid_source", 'Several links make one video only with options.output "highlights".')
@@ -462,6 +554,187 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
     return job
 
 
+# ---- Prompt to video: the job and its script (docs/saas/motion-product.md) ----------------------------------------
+#
+# queued -> writing (the worker: one AI call writes the script, one checks it) -> review (the customer edits it; a beat
+# rewrite goes back through queued -> writing) -> confirmed: credits held, queued -> rendering on a GitHub runner, never
+# here -> done. Nothing is held before the customer confirms the price, so a script nobody confirms costs nothing.
+
+def motion_available() -> bool:
+    """Motion videos render only on the GitHub runners, so they are offered only while that backend is on."""
+    from ..render.config import render_settings
+
+    return bool(render_settings.gha_enabled)
+
+
+def _need_motion_credits(db: Session, user_id: str, credits: int) -> None:
+    if motion_funding(db, user_id, credits) is None:
+        bal = ledger.balance(db, user_id)
+        free_m, free_s = ledger.free_balance(db, user_id)
+        raise ApiError(402, "insufficient_credits", f"This video needs {credits} credits; you have {bal}.",
+                       needed=credits, balance=bal, free_minutes=free_m, free_shorts=free_s)
+
+
+def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, api_key_id: Optional[str],
+                   script: Optional[dict] = None) -> Job:
+    """A new motion job: queued to write its script, or, given one (a remake), straight to review."""
+    if not motion_available():
+        raise ApiError(503, "motion_unavailable", "Prompt to video is not available right now. Try again later.")
+    feats = catalog.features_for(db, user)
+    _check_caps(db, user, feats, opts)
+    # The balance must cover the render before any AI is spent on the script; nothing is held until it is confirmed.
+    _need_motion_credits(db, user.id, motion_quote(opts.seconds)["credits"])
+    status = REVIEW_STATUS if script else "queued"
+    job = Job(user_id=user.id, status=status, stage=status, progress=0.0, options=opts.model_dump(),
+              priority=int(feats.get("priority", 0)), watermark=bool(feats.get("watermark", True)), via=via,
+              api_key_id=api_key_id, source_kind="prompt", source_title=opts.prompt[:300], source_duration_s=0.0,
+              credits_reserved=0, charge_basis="finished", script=script)
+    db.add(job)
+    db.commit()
+    return job
+
+
+def _motion_job(db: Session, user_id: str, job_id: str) -> Job:
+    job = get_job(db, user_id, job_id)
+    if (job.options or {}).get("output") != "motion":
+        raise ApiError(409, "not_motion", "This job was not made from a prompt.")
+    return job
+
+
+def _in_review(job: Job) -> dict:
+    if job.status != REVIEW_STATUS:
+        raise ApiError(409, "not_in_review", "This script can't change now: it is being written, rendered or is "
+                                             "finished. A finished video can be made again with an edited script.")
+    return dict(job.script or {})
+
+
+def _save_review(db: Session, job: Job, **values) -> None:
+    """One guarded write while the job is still in review (a second tab or a cancel may have moved it)."""
+    res = db.execute(update(Job).where(Job.id == job.id, Job.user_id == job.user_id, Job.status == REVIEW_STATUS)
+                     .values(**values))
+    if res.rowcount != 1:
+        db.rollback()
+        raise ApiError(409, "not_in_review", "This script just changed state. Reload the page.")
+
+
+def script_view(db: Session, job: Job) -> dict:
+    """The review screen: each beat (narration order) with its fact-check, the publish package, and the exact quote."""
+    from app.motion import review
+
+    data = job.script or {}
+    opts = job.options or {}
+    script = data.get("script")
+    checks = data.get("checks") or {}
+    beats = [{**b, "check": checks.get(b["id"])} for b in review.beats(script)] if script else []
+    quote = motion_quote(int(opts.get("seconds") or 45))
+    free_m, free_s = ledger.free_balance(db, job.user_id)
+    return {"job_id": job.id, "status": job.status, "editable": job.status == REVIEW_STATUS,
+            "template": opts.get("template"), "language": opts.get("language"),
+            "heading": {k: script[k] for k in ("title", "unit") if k in script} if script else {},
+            "beats": beats, "flags": sum(1 for b in beats if (b["check"] or {}).get("flagged")),
+            "checked": bool(data.get("checked")), "confirmed": bool(data.get("confirmed")), "post": data.get("post"),
+            "rewriting": data.get("rewrite"),
+            "rewrites_left": max(0, int(settings.motion_rewrites) - int(data.get("rewrites") or 0)),
+            "limits": review.LIMITS.get(str(opts.get("template")), {}),
+            "quote": {**quote, "balance": ledger.balance(db, job.user_id), "free": {"minutes": free_m, "shorts": free_s},
+                      "funding": motion_funding(db, job.user_id, quote["credits"])}}
+
+
+def get_script(db: Session, user_id: str, job_id: str) -> dict:
+    return script_view(db, _motion_job(db, user_id, job_id))
+
+
+def update_script(db: Session, user_id: str, job_id: str, *, beats: list, heading: Optional[dict] = None) -> dict:
+    """The customer's edits: every beat, validated as the AI's own script is. An edited beat keeps its check (marked
+    edited), so a flagged fact stays flagged until the customer confirms with the flags accepted."""
+    from app.motion import review
+
+    job = _motion_job(db, user_id, job_id)
+    data = _in_review(job)
+    try:
+        new, moved = review.rebuild(data["script"], beats, heading if isinstance(heading, dict) else None)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ApiError(400, "invalid_script", str(exc) if isinstance(exc, ValueError) else "That script is not valid.")
+    old = {b["id"]: b for b in review.beats(data["script"])}
+    now = {b["id"]: b for b in review.beats(new)}
+    checks = {}
+    for old_id, new_id in moved.items():
+        entry = (data.get("checks") or {}).get(old_id)
+        same = {k: v for k, v in old[old_id].items() if k != "id"} == {k: v for k, v in now[new_id].items() if k != "id"}
+        checks[new_id] = entry if same or entry is None else {**entry, "edited": True}
+    _save_review(db, job, script={**data, "script": new, "checks": checks})
+    db.commit()
+    db.refresh(job)
+    return script_view(db, job)
+
+
+def rewrite_beat(db: Session, user_id: str, job_id: str, beat_id: str) -> Job:
+    """Queue one small AI call that writes this beat afresh (the worker; the job is back in review after it)."""
+    from app.motion import review
+
+    job = _motion_job(db, user_id, job_id)
+    data = _in_review(job)
+    if int(data.get("rewrites") or 0) >= int(settings.motion_rewrites):
+        raise ApiError(429, "rewrite_limit", f"This script has had its {settings.motion_rewrites} rewrites. Edit "
+                                             "the words yourself, or make a new video.")
+    if beat_id not in {b["id"] for b in review.beats(data["script"])}:
+        raise ApiError(400, "invalid_beat", "No such beat in this script.")
+    _save_review(db, job, status="queued", stage="queued", progress=0.0, not_before=None,
+                 script={**data, "rewrite": beat_id})
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def confirm_script(db: Session, user_id: str, job_id: str, *, accept_flags: bool = False) -> Job:
+    """The customer confirms the script and its price: the quote is held now, and the video renders on a runner."""
+    job = _motion_job(db, user_id, job_id)
+    data = _in_review(job)
+    user = db.get(User, user_id)
+    if user is None or user.status != "active":
+        raise ApiError(403, "account_unavailable", "This account can't start jobs.")
+    if user.billing_hold:
+        raise ApiError(403, "billing_hold", f"Your account has a billing hold. Contact {settings.support_email}.")
+    concurrency = int(catalog.features_for(db, user).get("concurrency", 1))
+    if db.query(func.count(Job.id)).filter(Job.user_id == user_id, Job.kind == "clip",
+                                           Job.status.in_(ACTIVE_STATUSES)).scalar() >= concurrency:
+        raise ApiError(429, "too_many_active_jobs",
+                       f"You can run {concurrency} job(s) at once. Wait for one to finish.")
+    flags = sum(1 for c in (data.get("checks") or {}).values() if (c or {}).get("flagged"))
+    if flags and not accept_flags:
+        raise ApiError(409, "unchecked_claims", f"{flags} fact{'s are' if flags != 1 else ' is'} flagged by our check. "
+                                                "Fix or confirm them, then render with the flags accepted.", flags=flags)
+    credits = motion_quote(int((job.options or {}).get("seconds") or 45))["credits"]
+    free_m, free_s = ledger.free_balance(db, user_id)
+    # attempts and the wait clock start again: the render's own tries and its wait for a runner count from here
+    _save_review(db, job, status="queued", stage="queued", progress=0.0, not_before=None, attempts=0, ai_waits=0,
+                 ai_wait_since=None, credits_reserved=credits, charge_basis="finished",
+                 script={**data, "confirmed": True, "rewrite": None})
+    try:
+        entry = ledger.reserve(db, user_id, job.id, credits, shorts=1, cover=(credits, 1))
+    except ledger.InsufficientCredits as exc:
+        db.rollback()
+        raise ApiError(402, "insufficient_credits", f"This video needs {exc.needed} credits; you have {exc.available}.",
+                       needed=exc.needed, balance=exc.available, free_minutes=free_m, free_shorts=free_s)
+    if (entry.meta or {}).get("source") == "free":
+        db.execute(update(Job).where(Job.id == job.id).values(funding="free", shorts_reserved=1))
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def remake_motion(db: Session, user: User, job_id: str, *, via: str = "web", api_key_id: Optional[str] = None) -> Job:
+    """A finished motion job's script again, as a new job in review: edit it and render it, paying only that render
+    (no AI call: its checks come with it)."""
+    src = _motion_job(db, user.id, job_id)
+    data = src.script or {}
+    if src.status not in FINAL_STATUSES or not data.get("checked"):
+        raise ApiError(409, "not_finished", "Only a finished job's script can be made again.")
+    opts = parse_options(src.options)
+    return _create_motion(db, user, opts, via=via, api_key_id=api_key_id,
+                          script={k: v for k, v in data.items() if k not in ("confirmed", "rewrite")})
+
+
 # ---- read -----------------------------------------------------------------------------------------
 
 def get_job(db: Session, user_id: str, job_id: str) -> Job:
@@ -531,9 +804,9 @@ def job_view(db: Session, job: Job, *, include_clips: bool = True, signed: bool 
            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
            "cancel_requested": bool(job.cancel_requested), "notes": list(job.notes or []),
            "error": {"code": job.error_code, "message": job.error_message} if job.error_code else None,
-           # Waiting for AI capacity (stage "waiting_ai"): when it runs again.
-           "resumes_at": (job.not_before.isoformat() if job.status == "queued" and job.stage == AI_WAIT_STAGE
-                          and job.not_before else None)}
+           # Waiting for AI capacity (stage "waiting_ai") or for a GitHub runner ("waiting_runner"): when it tries again.
+           "resumes_at": (job.not_before.isoformat() if job.status == "queued"
+                          and job.stage in (AI_WAIT_STAGE, RUNNER_WAIT_STAGE) and job.not_before else None)}
     # The language: the one its clips were made in (detected or asked for), else the one asked for.
     spoken = (db.query(Clip.language).filter(Clip.job_id == job.id, Clip.user_id == job.user_id,
                                              Clip.language != "").order_by(Clip.idx).limit(1).scalar()
@@ -573,7 +846,8 @@ def cancel_job(db: Session, user_id: str, job_id: str) -> Job:
     if job.status in FINAL_STATUSES:
         return job
     now = utcnow()
-    res = db.execute(update(Job).where(Job.id == job.id, Job.user_id == user_id, Job.status == "queued")
+    res = db.execute(update(Job).where(Job.id == job.id, Job.user_id == user_id,
+                                       Job.status.in_(("queued", REVIEW_STATUS)))
                      .values(status="canceled", stage="canceled", finished_at=now, cancel_requested=True,
                              error_code="canceled", error_message="Canceled before it started."))
     if res.rowcount == 1:
@@ -684,7 +958,7 @@ def recent_memes(db: Session, user_id: str, limit: int = 40) -> list[str]:
 def purge_user_content(db: Session, user: User) -> None:
     """Account deletion: cancel live jobs (credits released), delete every file, soft-delete rows."""
     now = utcnow()
-    for job in db.query(Job).filter(Job.user_id == user.id, Job.status.in_(ACTIVE_STATUSES)).all():
+    for job in db.query(Job).filter(Job.user_id == user.id, Job.status.in_(ACTIVE_STATUSES + (REVIEW_STATUS,))).all():
         db.execute(update(Job).where(Job.id == job.id).values(status="canceled", stage="canceled", finished_at=now,
                                                               cancel_requested=True, error_code="account_deleted",
                                                               error_message="Account deleted."))
@@ -709,6 +983,13 @@ def cleanup_retention(db: Session) -> dict:
 
     now = utcnow()
     out = {"clips": 0, "uploads": 0, "consumed_uploads": 0, "work_dirs": 0}
+    # A script nobody confirmed holds no credits; it is closed so the job list does not wait on it for good.
+    res = db.execute(update(Job).where(Job.status == REVIEW_STATUS,
+                                       Job.updated_at < now - timedelta(days=settings.motion_review_days))
+                     .values(status="canceled", stage="canceled", finished_at=now, error_code="review_expired",
+                             error_message=f"This script waited {settings.motion_review_days} days without a "
+                                           "confirmation, so it was closed. Nothing was charged."))
+    out["reviews"] = int(res.rowcount or 0)
     consumed = (db.query(Upload).join(Job, Job.id == Upload.job_id)
                 .filter(Upload.deleted_at.is_(None), Job.status.in_(FINAL_STATUSES)).limit(1000).all())
     for up in consumed:

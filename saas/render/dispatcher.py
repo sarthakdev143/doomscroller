@@ -343,6 +343,28 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
         return Outcome(False, prepared, reason="handoff_error")
 
 
+def offer_motion(worker, job_id: str, *, options: dict, script: dict, watermark_text: Optional[str]) -> Outcome:
+    """Hand a confirmed "Prompt to video" job to a runner. There is no source to fetch: the script travels in the
+    spec, so the runner needs no secret. It requires the `motion` capability (a runner whose workflow did not install
+    the motion stack, or whose code is older, refuses it), and the workflow installs that stack only for `mode`
+    motion. Not dispatched means the worker keeps the job waiting for a runner: it never renders on this machine."""
+    db = worker.sessions()
+    try:
+        supersede_active(db, job_id)
+        job = db.get(Job, job_id)
+        if job is None or not enabled():
+            return Outcome(False, reason="backend_local")
+        spec = {"options": dict(options or {}), "watermark_text": watermark_text, "script": dict(script or {})}
+        row, reason = start_run(db, origin="saas", job_id=job_id, user_id=job.user_id, source_rel="", source_size=0,
+                                meta={}, spec=spec, assets=[], capabilities={"motion": True}, mode="motion")
+        if row is None:
+            event(db, "waiting", job_id=job_id, detail=f"motion: {reason}")
+            db.commit()
+        return Outcome(row is not None, reason=reason)
+    finally:
+        db.close()
+
+
 def needed_capabilities(have, options) -> dict:
     """What a runner must have for this job: this machine's capabilities (so a runner without its keys does not make
     worse clips), with prompt search, extra formats, translated captions and highlights required only by a job that
@@ -409,10 +431,11 @@ def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, wat
 
 def start_run(db: Session, *, origin: str, job_id: str, user_id: str, source_rel: str, source_size: int, meta: dict,
               spec: dict, assets: list, capabilities: dict, prepare_meter: Optional[dict] = None,
-              code_ref: Optional[str] = None) -> tuple[Optional[RenderDispatch], str]:
+              code_ref: Optional[str] = None, mode: str = "render") -> tuple[Optional[RenderDispatch], str]:
     """Dispatch one run to the best target, trying the next one when GitHub refuses. Shared by customer jobs
     (`origin="saas"`) and the owner's channel pipeline (`origin="owner"`, app/clipper/remote.py), so both draw on the
-    same targets, caps and health. -> (the dispatched row, "") or (None, why nothing was dispatched)."""
+    same targets, caps and health. `mode` is the workflow's input: "motion" also installs the motion stack.
+    -> (the dispatched row, "") or (None, why nothing was dispatched)."""
     tried: list[str] = []
     last_reason = "no_target"
     gh = github()
@@ -434,7 +457,7 @@ def start_run(db: Session, *, origin: str, job_id: str, user_id: str, source_rel
         token = tokens.mint_job_token(row.id, job_id, exp)
         ticket = tokens.seal_ticket(target, {"v": PROTOCOL, "m": "render", "t": token, "u": app_url(),
                                              "j": job_id, "d": row.id})
-        inputs = {"corr": row.id, "job": job_id, "ticket": ticket, "code_ref": row.code_ref, "mode": "render"}
+        inputs = {"corr": row.id, "job": job_id, "ticket": ticket, "code_ref": row.code_ref, "mode": mode}
         try:
             gh.dispatch(target, render_settings.gha_workflow, render_settings.gha_ref, inputs)
         except GitHubError as exc:

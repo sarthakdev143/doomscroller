@@ -1,16 +1,112 @@
 {% extends "app/_layout.html" %}
 {% block title %}New job | {{ brand_name }}{% endblock %}
-{% block page_script %}<script type="module" src="{{ asset('/static/js/app-new.js') }}"></script>{% endblock %}
+{% block page_script %}<script type="module" src="{{ asset('/static/js/app-new.js') }}"></script>
+<script type="module" src="{{ asset('/static/js/app-new-motion.js') }}"></script>{% endblock %}
 {% block styles %}{{ super() }}<link rel="stylesheet" href="{{ asset('/static/css/caption-styles.css') }}">{% endblock %}
 
 {% block app %}
 <section data-track-section="app-new-job" aria-labelledby="new-title">
   <header class="head">
     <div class="head__main">
-      <h1 class="line" id="new-title">Long video in.</h1>
-      <p class="head__sub">You see its length and what it costs before anything runs.</p>
+      <h1 class="line" id="new-title" data-make-title data-video="Long video in." data-motion="An idea in.">Long video in.</h1>
+      <p class="head__sub" data-make-sub data-video="You see its length and what it costs before anything runs." data-motion="You check every fact and see the price before anything renders.">You see its length and what it costs before anything runs.</p>
     </div>
   </header>
+
+  {# What to make: the two kinds from a video (app-new.js, through the form's own output choice below) or a video from
+     a prompt (app-new-motion.js, its own form). #}
+  <div class="make" data-track-section="app-new-make">
+    <div class="seg seg--make" role="radiogroup" aria-label="What to make" data-make>
+      <label data-track="new-make-shorts"><input type="radio" name="make" value="shorts" checked><span>Shorts from a video</span></label>
+      <label data-track="new-make-highlights"><input type="radio" name="make" value="highlights"><span>Long highlights</span></label>
+      {%- if motion.available %}
+      <label data-track="new-make-motion"><input type="radio" name="make" value="motion"><span>Prompt to video</span></label>
+      {%- endif %}
+    </div>
+    <p class="hint" data-make-hint data-shorts="Vertical clips of the best moments of a long video, each ready to post." data-highlights="One 16:9 video with chapters: a match or a podcast condensed in order, or the best of several links." data-motion="A faceless Short with motion graphics, a voice, captions and music, from an idea. No video needed.">Vertical clips of the best moments of a long video, each ready to post.</p>
+  </div>
+
+  {%- if motion.available %}
+  <form class="nj" data-motion-form hidden novalidate>
+    <div>
+      <section class="step" aria-labelledby="idea-title" data-track-section="app-new-motion-idea">
+        <h2 class="step__title" id="idea-title">The idea</h2>
+        <div class="field">
+          <label class="visually-hidden" for="motion-prompt">What the video is about</label>
+          <textarea class="textarea textarea--prompt" id="motion-prompt" name="prompt" rows="4" minlength="3" maxlength="{{ motion.prompt_max }}" spellcheck="true" placeholder="What would happen if the Moon disappeared" data-track="new-motion-prompt"></textarea>
+          <div class="prompt-ideas" data-motion-ideas>
+            {%- for idea in motion.examples %}
+            <button class="prompt-ideas__chip" type="button" data-track="new-motion-idea">{{ idea }}</button>
+            {%- endfor %}
+          </div>
+          <p class="hint">A topic or a question. The AI writes the script and checks every fact; you review it before it renders.</p>
+        </div>
+      </section>
+
+      <section class="step" aria-labelledby="look-title" data-track-section="app-new-motion-options">
+        <h2 class="step__title" id="look-title">The video</h2>
+        <div class="options">
+          <div class="field span-2">
+            <span class="label" id="motion-template-label">Style</span>
+            <div class="seg" role="radiogroup" aria-labelledby="motion-template-label">
+              {%- for slug, name, blurb in motion.templates|sort(attribute='0') %}
+              <label data-track="new-motion-template-{{ slug }}"><input type="radio" name="template" value="{{ slug }}" data-blurb="{{ blurb }}"{% if slug == 'facts' %} checked{% endif %}><span>{{ name }}</span></label>
+              {%- endfor %}
+            </div>
+            <p class="hint" data-motion-template-blurb></p>
+          </div>
+          <div class="field">
+            <label class="label" for="motion-lang">Language</label>
+            <select class="select" id="motion-lang" name="language" data-track="new-motion-lang">
+              {%- for lang in motion.languages %}
+              <option value="{{ lang.code }}"{% if loop.first %} selected{% endif %}>{{ lang.name }}</option>
+              {%- endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="motion-voice">Voice</label>
+            <select class="select" id="motion-voice" name="voice" data-track="new-motion-voice">
+              {%- for lang in motion.languages %}{% for id, label in lang.voices %}
+              <option value="{{ id }}" data-lang="{{ lang.code }}">{{ label }}</option>
+              {%- endfor %}{% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <span class="label" id="motion-tone-label">Tone</span>
+            <div class="seg" role="radiogroup" aria-labelledby="motion-tone-label">
+              {%- for tone in motion.tones %}
+              <label data-track="new-motion-tone-{{ tone }}"><input type="radio" name="tone" value="{{ tone }}"{% if loop.first %} checked{% endif %}><span>{{ tone|capitalize }}</span></label>
+              {%- endfor %}
+            </div>
+          </div>
+          <div class="field">
+            <span class="label" id="motion-length-label">Length</span>
+            <div class="seg" role="radiogroup" aria-labelledby="motion-length-label">
+              {%- for s in motion.seconds %}
+              <label data-track="new-motion-length-{{ s }}"><input type="radio" name="seconds" value="{{ s }}" data-credits="{{ motion.credits[s|string] }}"{% if s == 45 %} checked{% endif %}><span>About {{ s }} s</span></label>
+              {%- endfor %}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="nj__side">
+      <aside class="summary" aria-labelledby="motion-sum-title" data-motion-summary>
+        <h2 class="kicker" id="motion-sum-title">This video costs</h2>
+        <p class="summary__cost" data-motion-cost>&ndash;</p>
+        <dl>
+          <div><dt>Length</dt><dd data-motion-length>About 45 s</dd></div>
+          <div><dt>You have</dt><dd data-motion-balance>&ndash;</dd></div>
+        </dl>
+        <p class="hint">Writing and checking the script is free. You pay only when you confirm it and the video is made.</p>
+        <p class="notice notice--error" data-motion-short hidden></p>
+        <button class="btn btn--accent btn--lg btn--block" type="submit" data-motion-submit data-track="new-motion-submit"><span class="spinner" aria-hidden="true"></span>Write the script</button>
+        <p class="error-text" data-motion-error role="alert"></p>
+      </aside>
+    </div>
+  </form>
+  {%- endif %}
 
   <form class="nj" data-new-form data-max-upload-mb="{{ max_upload_mb }}" novalidate>
     <div>
@@ -79,7 +175,8 @@
         </div>
       </section>
 
-      <section class="step" aria-labelledby="make-title" data-track-section="app-new-output">
+      {# Chosen at the top of the page (data-make); kept for app-new.js, which reads this choice. #}
+      <section class="step" aria-labelledby="make-title" data-track-section="app-new-output" hidden>
         <h2 class="step__title" id="make-title">What to make</h2>
         <div class="seg" role="radiogroup" aria-labelledby="make-title">
           <label data-track="new-output-shorts"><input type="radio" name="output" value="shorts" checked><span>Shorts</span></label>

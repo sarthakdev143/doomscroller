@@ -1,0 +1,100 @@
+# Prompt to video
+
+Status: built on `team/motion-product` (December 2026), on top of the motion engine (`app/motion/`, spike:
+docs/saas/motion-spike.md). A customer types an idea, checks a fact-checked script, and gets a finished faceless
+1080x1920 Short with motion graphics, voiceover, captions and music, inside the same jobs, billing, job page, API, MCP,
+render runners, notes and errors as Shorts and long highlights. It is the base for "prompt to quality YouTube video"
+in 16:9 later: the job model, the review step and the price rule do not assume 9:16 or 60 seconds.
+
+## The customer's flow
+
+1. **/app/new**: the top choice is *Shorts from a video*, *Long highlights* or *Prompt to video* (shown only while the
+   GitHub render backend is on). Prompt to video is a big prompt box with example prompts, then style (template),
+   language, voice, tone and length (about 30, 45 or 60 s), and the exact price from the API's own quote.
+   *Write the script* creates the job; nothing is held, but the balance must cover the render.
+2. **Writing** (job page, stage "Writing and fact-checking"): the worker makes two AI calls. One writes the script and
+   its scene data (`app.motion.script.write`, sized to the length); one checks every beat's claim and number against
+   documented knowledge and writes the publish package (`app.motion.review.check`). A fix the check is sure of
+   (confidence 70+) is applied and shown as a correction; anything it is not sure of, thinks wrong without a sure
+   fix, or did not cover is **flagged**. With no usable answer every beat is flagged. A busy AI waits in the queue
+   (`waiting_ai`) and keeps the draft, so the first call is not spent twice.
+3. **Review** (status `review`, the job page is the review screen): every beat with its narration, on-screen words,
+   number and visual, each editable, and what the check found (verdict, confidence, note, source, correction).
+   *Rewrite this beat* is one small AI call (`size=SMALL`), at most `SAAS_MOTION_REWRITES`=3 per script. An edited beat
+   keeps its check, marked *edited*: a flag stays until the customer renders with the flags accepted. The screen shows
+   the exact price, the balance and which pool pays.
+4. **Render** confirms: 409 `unchecked_claims` while facts are flagged and `accept_flags` is not true ("I checked the
+   flagged facts"); then the quote is held and the job is queued for a GitHub runner. It never renders on the app's
+   machine.
+5. **Done**: the job page plays the video, downloads it, and gives the publish package (title, description, hashtags
+   from the check's call, in the language's own title style: Hinglish for Hindi). Its note says how many flagged facts
+   the customer confirmed. The ready mail says "Your video is ready". *Edit the script and make it again* copies the
+   script into a new job in review (no AI call) that pays only its own render.
+
+## Billing: one rule with the rest of the product
+
+Every job costs `max(ceil(source minutes), N x ceil(finished minutes))`. A video from a prompt has no source minutes,
+so it pays only the finished term, at its own multiplier: **`SAAS_MOTION_MINUTE_MULTIPLIER` = 10 credits per finished
+minute, rounded up** (`service.motion_credits`). Shorts and highlights keep N = 3 because their source minutes already
+pay for the fetch and the transcription; a motion video's cost is its render (a voice and a browser drawing every
+frame, about 3-5 runner minutes including setup) and two or three AI calls.
+
+| Length | Credits | At the ₹99 pack (₹0.40/min) | At Studio (₹0.25/min) |
+| --- | --- | --- | --- |
+| about 30 s | 10 | ₹4 | ₹2.50 |
+| about 45 s | 10 | ₹4 | ₹2.50 |
+| about 60 s | 10 | ₹4 | ₹2.50 |
+
+- The quote is exact: confirming holds `motion_quote(seconds)`; the video is charged `min(held, motion_credits(its
+  length))`, never more than the quote (a 60 s target that runs 61 s is still 10).
+- Writing, checking and rewriting the script hold and charge nothing; a script nobody confirms is closed after
+  `SAAS_MOTION_REVIEW_DAYS` = 7 days. A failed or canceled render releases the hold.
+- A remake after editing a beat is a new job: it pays its own render, nothing for the script.
+- The free tier counts a motion video as one Short and its minutes (10 of the 10 free minutes): one free video.
+- Why 10: at a credit's lowest price (Studio) a video is ₹2.50, above what a private runner's ~5 minutes would cost,
+  and still far under the per-video price of the faceless-video tools. The number is one setting; /pricing, the
+  catalog (`motion`) and the MCP tool text are written from `service.motion_terms()`.
+
+## Rendering: GitHub runners only
+
+- `dispatcher.offer_motion` hands the confirmed script to a render repo with the workflow input `mode: motion` and
+  requires the runner capability `motion`. The script travels in the dispatch's spec (`GET /_render/v1/jobs/{id}/spec`
+  returns `script`), so there is no source download and no new secret.
+- `render.yml` installs the motion stack only for `mode == 'motion'`, through the engine's own
+  `app/motion/runner_setup.sh` (today Kokoro plus Playwright's Chromium; Node, `npm ci` and Remotion's browser when
+  `app/motion/remotion/` exists), with the models, fonts, npm cache and browsers cached. Other jobs skip it, and motion
+  jobs skip the local Whisper install.
+- `run_job.render_motion` calls the engine's single entry point, `app.motion.pipeline.render_script(script, lang, tone,
+  out_dir, voice=, watermark_text=, on_stage=)` -> `{"video", "thumbnail", "duration", ...}`, and uploads only the MP4
+  and its thumbnail. A runner reports `motion` from `pipeline.ready()`.
+- A render that fails is the job's failure (`motion_failed`, refunded): another runner would draw the same script.
+  A runner without the stack (older code or an older render.yml) refuses it (`missing_capability`); every hand-off
+  that comes back, and a backend with no free runner, puts the job back in the queue as `waiting_runner` (backing off
+  like an AI wait) instead of rendering here; past `SAAS_JOB_AI_WAIT_MAX_HOURS` it fails as `no_runner`, refunded.
+- After merging, re-run `scripts/gha_render_setup.py` so every render repo has this render.yml, and move
+  `SAAS_GHA_CODE_REF` to a commit with this code.
+
+## What the engine provides (for the visuals and audio agents)
+
+- `script.TEMPLATES`, `script.TONES`, `script.SIZES` ({seconds: beats per template}) and `script.clean(template,
+  reply)`: the product offers exactly these and validates every edit with `clean`.
+- `script.write(template, topic, lang, tone, seconds)` (raises `ai.AIBusy`), `review.beats/rebuild/check/rewrite` and
+  `review.LIMITS` (the review screen's input limits; a test keeps them in step with `clean`). A new template adds its
+  branch to `script.lines`, `review.beats` and `review.rebuild`.
+- `worker.VOICES = {lang: (phonemizer code, {voice id: label})}`: the languages and voices the product offers.
+- `pipeline.render_script(...)`, `pipeline.ready()` and `runner_setup.sh`: whatever renders the frames.
+
+## API and MCP
+
+Web and `/api/v1` (keys: `jobs:read` to read, `jobs:write` to change): `POST /jobs {options: {output: "motion", prompt,
+template, language, tone, voice?, seconds}}` (no source), `GET /jobs/{id}/script`, `PUT /jobs/{id}/script {beats,
+heading?}`, `POST /jobs/{id}/script/rewrite {beat}`, `POST /jobs/{id}/confirm {accept_flags}`, `POST /jobs/{id}/remake`,
+`POST /jobs/estimate {output: "motion", seconds}`. MCP: `create_motion_video`, `get_motion_script`,
+`update_motion_script`, `render_motion_video`; the result through `get_job` and `get_clip_links` as for any job.
+
+## Not done here
+
+- Metering of the script calls on the job (the admin cost view shows the render only).
+- A "your script is ready" mail (writing takes about a minute; the page waits).
+- Voices and languages beyond Kokoro's English and Hindi, and templates beyond the two: the engine agents' work; the
+  product picks them up from the lists above.

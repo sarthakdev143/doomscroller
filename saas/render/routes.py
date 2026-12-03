@@ -61,7 +61,7 @@ OWNER_PROTOCOL = 1  # the owner-session format (app/clipper/remote.py <-> render
 OWNER_SPEC_PROTOCOL = 2
 OWNER = "_owner"  # the owner sessions' folder under SAAS_DATA_DIR (it is never a customer id)
 # Failures that a second render would only repeat: the job fails. Anything else renders here instead.
-DEFINITIVE = frozenset({"no_moments", "unreadable_source", "no_highlights"})
+DEFINITIVE = frozenset({"no_moments", "unreadable_source", "no_highlights", "motion_failed"})
 _SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$")
 _SUFFIXES = frozenset({".mp4", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".webm", ".mov", ".json", ".wav", ".mp3",
                        ".ogg", ".m4a", ".aac", ".flac", ".opus", ""})
@@ -302,6 +302,8 @@ def get_spec(request: Request, job_id: str, db: Session = Depends(get_db)):
                    "max_files": render_settings.render_max_files},
         "heartbeat_s": 60,
         "expires_at": int(d.token_exp),
+        # "Prompt to video" (options.output "motion"): the confirmed script is the whole input; there is no source.
+        **({"script": spec["script"]} if spec.get("script") else {}),
     }
 
 

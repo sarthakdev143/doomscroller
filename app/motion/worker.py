@@ -15,8 +15,14 @@ from pathlib import Path
 
 from app.winproc import background_subprocess_kwargs  # stdlib-only, safe in the motion venv
 
-# Kokoro voices: af_heart is the only grade-A English voice; Hindi has four grade-C voices (VOICES.md).
-VOICES = {"en": ("af_heart", "en-us"), "hi": ("hm_omega", "hi")}
+# Kokoro voices per language (its phonemizer code, then the voices a customer may pick, the default first, each with
+# its label). af_heart is the only grade-A English voice; Hindi has four grade-C voices (VOICES.md). The SaaS offers
+# exactly these languages and voices for "Prompt to video" (saas.jobs.service).
+VOICES = {
+    "en": ("en-us", {"af_heart": "Heart · warm female", "am_michael": "Michael · calm male",
+                     "af_bella": "Bella · bright female"}),
+    "hi": ("hi", {"hm_omega": "Omega · male", "hf_alpha": "Alpha · female"}),
+}
 
 
 def tts(job: dict) -> dict:
@@ -25,7 +31,8 @@ def tts(job: dict) -> dict:
 
     cache = Path(job["cache"])
     kokoro = Kokoro(str(cache / "kokoro-v1.0.onnx"), str(cache / "voices-v1.0.bin"))
-    voice, lang = VOICES[job["lang"]]
+    lang, voices = VOICES[job["lang"]]
+    voice = job.get("voice") if job.get("voice") in voices else next(iter(voices))
     out = Path(job["out_dir"])
     out.mkdir(parents=True, exist_ok=True)
     durations = []

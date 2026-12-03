@@ -1,0 +1,484 @@
+""""Prompt to video" (docs/saas/motion-product.md) end to end with fakes: no AI (MockEngine's sample scripts, a faked
+ai.ask_json for the check itself) and no rendering (a stub renderer behind render/gha/run_job.py, the real app).
+
+The options and their validation, the lifecycle (write -> check -> review -> confirm -> runner -> done), the fact-check
+flags and the confirm gate, edits and one-beat rewrites, billing (nothing held before confirmation, exactly the quote
+after, nothing for a failure, a remake pays only its render), the runner's motion capability and mode, no local
+fallback ever, API v1, MCP and the ready mail."""
+from __future__ import annotations
+
+import io
+from contextlib import nullcontext
+from pathlib import Path
+
+import pytest
+
+from core_fixtures import core, login, make_key, make_user  # noqa: F401
+from render_fixtures import dispatch_of, gha  # noqa: F401
+from test_mcp_server import tool
+from test_render_e2e import CAPS, _ticket, rj  # noqa: F401
+
+OPTS = {"output": "motion", "prompt": "What would happen if the Moon disappeared", "template": "facts",
+        "language": "en", "tone": "curious", "seconds": 45}
+
+
+def _worker(engine=None):
+    from saas.jobs.engine import MockEngine
+    from saas.jobs.worker import Worker
+
+    eng = engine or MockEngine()
+    return Worker(engine=eng), eng
+
+
+def _user(saas_db, client, email, credits=50, plan="studio"):
+    u = make_user(saas_db, email, plan=plan, credits=credits)
+    return u, login(client, email)
+
+
+def _reviewed(client, saas_db, email, engine=None, **opts):
+    """A motion job written and checked by the worker, waiting in review."""
+    u, h = _user(saas_db, client, email)
+    r = client.post("/api/jobs", json={"options": {**OPTS, **opts}}, headers=h)
+    assert r.status_code == 201, r.text
+    w, eng = _worker(engine)
+    w.run_one()
+    job = client.get(f"/api/jobs/{r.json()['id']}", headers=h).json()
+    assert job["status"] == "review", job
+    return u, h, job, w, eng
+
+
+def _balance(saas_db, u):
+    from saas.billing import ledger
+
+    saas_db.expire_all()
+    return ledger.balance(saas_db, u.id)
+
+
+def _renderer(calls: list, *, fail: Exception | None = None, duration: float = 41.5):
+    from saas.jobs import engine
+
+    def render_script(script, lang, tone, out_dir, **kw):
+        calls.append({"script": script, "lang": lang, "tone": tone, **kw})
+        kw["on_stage"]("rendering", 0.5)
+        if fail is not None:
+            raise fail
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "motion.mp4").write_bytes(engine._MOCK_MP4 + b"motion")
+        (out / "motion.jpg").write_bytes(engine._MOCK_JPG)
+        (out / "voice.wav").write_bytes(b"RIFF")  # scratch the runner must not upload
+        return {"video": str(out / "motion.mp4"), "thumbnail": str(out / "motion.jpg"), "duration": duration,
+                "total_seconds": 90.0}
+
+    return render_script
+
+
+def _run_runner(rj, client, gha, job_id, tmp_path, calls, *, caps=None, fail=None):
+    ticket, target, key = _ticket(gha, job_id)
+    out = io.StringIO()
+    rc = rj.run(ticket=ticket, key=key, repo=target, environ={}, http_factory=lambda url: nullcontext(client),
+                capabilities=lambda: dict(caps if caps is not None else {**CAPS, "motion": True}),
+                motion_renderer=_renderer(calls, fail=fail), workspace_root=tmp_path, say=rj.Say(out),
+                sleep=lambda s: None)
+    return rc, out.getvalue()
+
+
+# ---------------------------------------------------------------- options and price
+
+def test_options_are_the_engines_own_choices():
+    from app.motion import script, worker
+    from saas.auth.errors import ApiError
+    from saas.jobs.service import MotionOptions, parse_options
+
+    opts = parse_options(dict(OPTS))
+    assert isinstance(opts, MotionOptions) and opts.voice == next(iter(worker.VOICES["en"][1]))
+    assert parse_options({**OPTS, "language": "hi"}).voice == "hm_omega"
+    assert parse_options({**OPTS, "prompt": "  two\n\x00 words "}).prompt == "two words"
+    for bad in ({**OPTS, "voice": "hm_omega"}, {**OPTS, "language": "es"}, {**OPTS, "template": "vlog"},
+                {**OPTS, "seconds": 90}, {**OPTS, "tone": "angry"}, {**OPTS, "prompt": "x"}, {**OPTS, "clips": 3},
+                {**OPTS, "prompt": "y" * 301}):
+        with pytest.raises(ApiError) as err:
+            parse_options(bad)
+        assert err.value.code == "invalid_options", bad
+    assert set(MotionOptions.model_fields["template"].annotation.__args__) == set(script.TEMPLATES)
+
+
+def test_the_price_is_the_finished_term_at_the_motion_multiplier(core):
+    from saas.jobs import service
+
+    assert core.motion_minute_multiplier == 10
+    assert [service.motion_quote(s)["credits"] for s in (30, 45, 60)] == [10, 10, 10]
+    assert service.motion_credits(61) == 20 and service.motion_credits(0) == 10
+    q = service.motion_quote(45)
+    assert q["credits"] == q["credits_max"] and q["basis"] == "finished"
+    terms = service.motion_terms()
+    assert terms["credits"] == {"30": 10, "45": 10, "60": 10} and "costs 10" in terms["rule"]
+
+
+def test_estimate_catalog_and_pricing_say_the_same(client, core, saas_db, gha):
+    from saas.jobs import service
+
+    _u, h = _user(saas_db, client, "est-motion@example.com", credits=4)
+    r = client.post("/api/jobs/estimate", json={"output": "motion", "seconds": 30}, headers=h).json()
+    assert r["credits"] == 10 and r["ok"] is False and r["reason"] == "insufficient_credits"
+    bad = client.post("/api/jobs/estimate", json={"output": "motion", "url": "https://youtu.be/x"}, headers=h)
+    assert bad.status_code == 422
+    assert client.get("/api/billing/catalog").json()["motion"] == service.motion_terms()
+    assert service.motion_terms()["rule"] in client.get("/pricing").text
+
+
+def test_nothing_starts_without_the_runners_or_the_credits(client, core, saas_db, gha, monkeypatch):
+    from saas.render.config import render_settings
+
+    _u, h = _user(saas_db, client, "poor-motion@example.com", credits=3)
+    r = client.post("/api/jobs", json={"options": OPTS}, headers=h)
+    assert r.status_code == 402 and r.json()["error"] == "insufficient_credits"
+    _u, h = _user(saas_db, client, "src-motion@example.com")
+    r = client.post("/api/jobs", json={"source_url": "https://youtu.be/x", "options": OPTS}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_source"
+    monkeypatch.setattr(render_settings, "render_backend", "local")
+    r = client.post("/api/jobs", json={"options": OPTS}, headers=h)
+    assert r.status_code == 503 and r.json()["error"] == "motion_unavailable"
+
+
+# ---------------------------------------------------------------- write, check, review
+
+def test_the_script_is_written_checked_and_waits_for_review_holding_nothing(client, core, saas_db, gha):
+    u, h, job, _w, eng = _reviewed(client, saas_db, "review@example.com")
+    assert eng.motion_calls == ["write", "check"]  # two AI calls, nothing rendered
+    assert job["credits_reserved"] == 0 and _balance(saas_db, u) == 50 and not gha.dispatches
+    view = client.get(f"/api/jobs/{job['id']}/script", headers=h).json()
+    assert view["editable"] and view["checked"] and view["flags"] == 1 and view["rewrites_left"] == 3
+    assert view["beats"][1]["check"]["flagged"] and view["beats"][1]["check"]["confidence"] == 55
+    assert view["beats"][0]["id"] == "scenes.0" and view["heading"]["title"]
+    assert view["quote"]["credits"] == 10 and view["quote"]["funding"] == "credits"
+    assert view["post"]["title"] and view["limits"]["headline"] == 26
+
+
+def test_confirm_needs_the_flags_accepted_then_holds_exactly_the_quote(client, core, saas_db, gha):
+    u, h, job, w, eng = _reviewed(client, saas_db, "confirm@example.com")
+    r = client.post(f"/api/jobs/{job['id']}/confirm", json={}, headers=h)
+    assert r.status_code == 409 and r.json()["error"] == "unchecked_claims" and _balance(saas_db, u) == 50
+    r = client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
+    assert r.status_code == 200 and r.json()["status"] == "queued" and r.json()["credits_reserved"] == 10
+    assert _balance(saas_db, u) == 40
+    w.run_one()
+    sent = gha.dispatches[-1]
+    assert sent["inputs"]["mode"] == "motion" and sent["inputs"]["job"] == job["id"]
+    d = dispatch_of(saas_db, job["id"])
+    assert d.capabilities == {"motion": True} and d.spec["script"]["template"] == "facts" and d.source_path == ""
+    assert not eng.calls  # never the local engine
+    again = client.put(f"/api/jobs/{job['id']}/script", json={"beats": [{"id": "scenes.0"}]}, headers=h)
+    assert again.status_code == 409 and again.json()["error"] == "not_in_review"
+
+
+def test_a_script_without_flags_confirms_without_accepting(client, core, saas_db, gha):
+    from saas.jobs.engine import MockEngine
+
+    eng = MockEngine()
+    eng.motion_flags = set()
+    _u, h, job, _w, _e = _reviewed(client, saas_db, "noflags@example.com", engine=eng)
+    assert client.post(f"/api/jobs/{job['id']}/confirm", json={}, headers=h).status_code == 200
+
+
+def test_edits_are_validated_kept_and_marked(client, core, saas_db, gha):
+    _u, h, job, _w, _e = _reviewed(client, saas_db, "edit@example.com")
+    url = f"/api/jobs/{job['id']}/script"
+    view = client.get(url, headers=h).json()
+    beats = [{k: v for k, v in b.items() if k != "check"} for b in view["beats"]]
+    beats[1]["number"] = 30
+    beats[1]["headline"] = "Tides shrink a lot, far more than this field may hold"
+    r = client.put(url, json={"beats": beats, "heading": {"title": "No Moon"}}, headers=h)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["heading"]["title"] == "No Moon" and got["beats"][1]["number"] == 30.0
+    assert len(got["beats"][1]["headline"]) <= got["limits"]["headline"]
+    assert got["beats"][1]["check"]["edited"] and got["beats"][1]["check"]["flagged"]  # still the customer's call
+    assert not got["beats"][2]["check"].get("edited")
+    for bad in ([*beats[:-1]], [{**beats[0], "say": ""}, *beats[1:]], [{**beats[0], "id": "scenes.99"}, *beats[1:]]):
+        r = client.put(url, json={"beats": bad}, headers=h)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_script", bad
+
+
+def test_a_ranking_edit_that_reorders_keeps_each_check_with_its_beat(client, core, saas_db, gha):
+    _u, h, job, _w, _e = _reviewed(client, saas_db, "rank@example.com", template="ranking")
+    url = f"/api/jobs/{job['id']}/script"
+    view = client.get(url, headers=h).json()
+    beats = [{k: v for k, v in b.items() if k != "check"} for b in view["beats"]]
+    flagged_name = view["beats"][1]["name"]  # the mock flags the first item (beat 1)
+    beats[1]["value"] = 99999  # now the biggest: it moves to the end of the ranking
+    got = client.put(url, json={"beats": beats}, headers=h).json()
+    moved = next(b for b in got["beats"] if b.get("name") == flagged_name)
+    assert moved["id"] == got["beats"][-2]["id"] and moved["check"]["flagged"] and moved["check"]["edited"]
+    assert got["flags"] == 1
+
+
+def test_one_beat_is_rewritten_by_one_small_call_up_to_the_limit(client, core, saas_db, gha, monkeypatch):
+    monkeypatch.setattr(core, "motion_rewrites", 1)
+    _u, h, job, w, eng = _reviewed(client, saas_db, "rewrite@example.com")
+    r = client.post(f"/api/jobs/{job['id']}/script/rewrite", json={"beat": "scenes.1"}, headers=h)
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    w.run_one()
+    view = client.get(f"/api/jobs/{job['id']}/script", headers=h).json()
+    assert eng.motion_calls == ["write", "check", "rewrite"] and view["status"] == "review"
+    assert view["beats"][1]["say"] == "A fresher mock line." and view["beats"][1]["check"]["rewritten"]
+    assert view["flags"] == 0 and view["rewrites_left"] == 0
+    r = client.post(f"/api/jobs/{job['id']}/script/rewrite", json={"beat": "scenes.2"}, headers=h)
+    assert r.status_code == 429 and r.json()["error"] == "rewrite_limit"
+    r = client.post(f"/api/jobs/{job['id']}/script/rewrite", json={"beat": "nope"}, headers=h)
+    assert r.status_code == 429  # the limit comes first; an unknown beat is a 400 below it
+
+
+def test_a_busy_ai_waits_and_keeps_the_draft(client, core, saas_db, gha):
+    from saas.jobs.engine import AI_BUSY, EngineError, MockEngine
+    from saas.models.jobs import Job
+
+    _u, h = _user(saas_db, client, "busy-motion@example.com")
+    job_id = client.post("/api/jobs", json={"options": OPTS}, headers=h).json()["id"]
+    eng = MockEngine()
+    w, _ = _worker(eng)
+    real = eng.motion_check
+
+    def busy_check(**kw):
+        eng.motion_check = real
+        raise EngineError(AI_BUSY, "busy", retry_after=30)
+
+    eng.motion_check = busy_check
+    w.run_one()
+    saas_db.expire_all()
+    row = saas_db.get(Job, job_id)
+    assert row.status == "queued" and row.stage == "waiting_ai" and row.script["script"] and not row.script["checked"]
+    row.not_before = None
+    saas_db.commit()
+    w.run_one()
+    assert eng.motion_calls == ["write", "check"]  # the draft was not written again
+    assert client.get(f"/api/jobs/{job_id}", headers=h).json()["status"] == "review"
+
+
+def test_no_usable_script_fails_without_charging(client, core, saas_db, gha):
+    from saas.jobs.engine import EngineError, MockEngine
+
+    u, h = _user(saas_db, client, "noscript@example.com")
+    job_id = client.post("/api/jobs", json={"options": OPTS}, headers=h).json()["id"]
+    eng = MockEngine()
+    eng.motion_fail_with = EngineError("script_failed", "Our AI couldn't write a usable script for that prompt.")
+    _worker(eng)[0].run_one()
+    job = client.get(f"/api/jobs/{job_id}", headers=h).json()
+    assert job["status"] == "failed" and job["error"]["code"] == "script_failed" and _balance(saas_db, u) == 50
+
+
+def test_a_review_can_be_canceled_and_expires(client, core, saas_db, gha):
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.jobs import service
+    from saas.models.jobs import Job
+
+    _u, h, job, _w, _e = _reviewed(client, saas_db, "cancel-review@example.com")
+    assert client.post(f"/api/jobs/{job['id']}/cancel", headers=h).json()["status"] == "canceled"
+    _u, h, job, _w, _e = _reviewed(client, saas_db, "expire-review@example.com")
+    saas_db.expire_all()
+    saas_db.get(Job, job["id"]).updated_at = utcnow() - timedelta(days=8)
+    saas_db.commit()
+    assert service.cleanup_retention(saas_db)["reviews"] == 1
+    assert client.get(f"/api/jobs/{job['id']}", headers=h).json()["error"]["code"] == "review_expired"
+
+
+# ---------------------------------------------------------------- the runner
+
+def test_the_runner_renders_the_script_and_the_job_is_charged_as_quoted(rj, client, core, saas_db, gha, tmp_path):
+    from saas.jobs import ready_mail
+    from saas.models.core import User
+    from saas.models.jobs import Job
+
+    u, h, job, w, _e = _reviewed(client, saas_db, "runner-motion@example.com", language="hi", voice="hf_alpha")
+    client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
+    w.run_one()
+    calls: list = []
+    rc, log = _run_runner(rj, client, gha, job["id"], tmp_path, calls)
+    assert rc == 0, log
+    assert calls[0]["lang"] == "hi" and calls[0]["voice"] == "hf_alpha" and calls[0]["script"]["scenes"]
+    assert calls[0]["watermark_text"] == ""  # a paid plan
+    done = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert done["status"] == "done" and done["credits_charged"] == 10 and _balance(saas_db, u) == 40
+    clip = done["clips"][0]
+    assert clip["title"].endswith("?") and clip["hashtags"] == ["#shorts"] and clip["language"] == "hi"
+    assert clip["aspect"] == "9:16" and clip["duration_s"] == 41.5
+    assert done["notes"] == ["You confirmed 1 fact our check could not confirm."]
+    assert client.get(f"/api/clips/{clip['id']}/download", headers=h).status_code == 200
+    pkg = client.get(f"/api/clips/{clip['id']}/package", headers=h).json()
+    assert "youtube_shorts" in pkg["platforms"]
+    assert dispatch_of(saas_db, job["id"]).state == "done"
+    saas_db.expire_all()
+    mail = ready_mail.message(saas_db, saas_db.get(Job, job["id"]), saas_db.get(User, u.id))
+    assert mail.subject.startswith("Your video is ready:")
+
+
+def test_a_failed_render_fails_the_job_and_returns_the_credits(rj, client, core, saas_db, gha, tmp_path):
+    u, h, job, w, _e = _reviewed(client, saas_db, "fail-motion@example.com")
+    client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
+    w.run_one()
+    rc, log = _run_runner(rj, client, gha, job["id"], tmp_path, [], fail=RuntimeError("template error"))
+    assert rc == 0, log
+    failed = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert failed["status"] == "failed" and failed["error"]["code"] == "motion_failed"
+    assert "credits were returned" in failed["error"]["message"] and _balance(saas_db, u) == 50
+
+
+def test_a_runner_without_the_motion_stack_refuses_and_the_job_never_renders_here(rj, client, core, saas_db, gha,
+                                                                                 tmp_path):
+    from saas.render import dispatcher
+
+    u, h, job, w, eng = _reviewed(client, saas_db, "oldrunner@example.com")
+    client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
+    w.run_one()
+    calls: list = []
+    rc, log = _run_runner(rj, client, gha, job["id"], tmp_path, calls, caps=CAPS)
+    assert rc == 0 and not calls and "missing_capability" in log
+    assert dispatcher.run_fallback(w)  # the hand-off came back: it waits for a runner instead of rendering here
+    back = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert back["status"] == "queued" and back["stage"] == "waiting_runner" and back["resumes_at"]
+    assert not eng.calls and not back["clips"] and _balance(saas_db, u) == 40  # still held, not charged
+
+
+def test_with_no_runner_the_job_waits_then_fails_refunded(client, core, saas_db, gha, monkeypatch):
+    from saas.models.jobs import Job
+    from saas.render.config import render_settings
+
+    u, h, job, w, eng = _reviewed(client, saas_db, "norunner@example.com")
+    client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
+    monkeypatch.setattr(render_settings, "render_backend", "local")
+    w.run_one()
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    assert row.status == "queued" and row.stage == "waiting_runner" and not eng.calls and not gha.dispatches
+    monkeypatch.setattr(core, "job_ai_wait_max_hours", 0.0)
+    row.not_before = None
+    saas_db.commit()
+    w.run_one()
+    failed = client.get(f"/api/jobs/{job['id']}", headers=h).json()
+    assert failed["status"] == "failed" and failed["error"]["code"] == "no_runner" and _balance(saas_db, u) == 50
+    assert not eng.calls
+
+
+def test_a_remake_starts_in_review_with_the_same_script_and_pays_only_its_render(rj, client, core, saas_db, gha,
+                                                                                 tmp_path):
+    u, h, job, w, eng = _reviewed(client, saas_db, "remake@example.com")
+    client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
+    w.run_one()
+    _run_runner(rj, client, gha, job["id"], tmp_path, [])
+    r = client.post(f"/api/jobs/{job['id']}/remake", headers=h)
+    assert r.status_code == 201 and r.json()["status"] == "review"
+    copy = client.get(f"/api/jobs/{r.json()['id']}/script", headers=h).json()
+    first = client.get(f"/api/jobs/{job['id']}/script", headers=h).json()
+    assert copy["beats"] == first["beats"] and eng.motion_calls == ["write", "check"]  # no AI call for the copy
+    assert _balance(saas_db, u) == 40
+    client.post(f"/api/jobs/{r.json()['id']}/confirm", json={"accept_flags": True}, headers=h)
+    assert _balance(saas_db, u) == 30
+    review_copy = client.post(f"/api/jobs/{r.json()['id']}/remake", headers=h)
+    assert review_copy.status_code == 409  # only a finished job
+
+
+# ---------------------------------------------------------------- API v1 and MCP
+
+def test_api_v1_runs_the_same_flow(client, core, saas_db, gha):
+    u = make_user(saas_db, "v1-motion@example.com", plan="studio", credits=50)
+    key = {"Authorization": f"Bearer {make_key(saas_db, u)}"}
+    r = client.post("/api/v1/jobs", json={"options": OPTS}, headers=key)
+    assert r.status_code == 201, r.text
+    _worker()[0].run_one()
+    jid = r.json()["id"]
+    view = client.get(f"/api/v1/jobs/{jid}/script", headers=key).json()
+    beats = [{k: v for k, v in b.items() if k != "check"} for b in view["beats"]]
+    assert client.put(f"/api/v1/jobs/{jid}/script", json={"beats": beats}, headers=key).status_code == 200
+    assert client.post(f"/api/v1/jobs/{jid}/confirm", json={"accept_flags": "maybe"},
+                       headers=key).status_code == 422
+    assert client.post(f"/api/v1/jobs/{jid}/confirm", json={"accept_flags": True}, headers=key).json()["status"] == \
+        "queued"
+    other = make_user(saas_db, "v1-other@example.com", plan="studio", credits=50)
+    assert client.get(f"/api/v1/jobs/{jid}/script",
+                      headers={"Authorization": f"Bearer {make_key(saas_db, other)}"}).status_code == 404
+
+
+def test_mcp_creates_reviews_and_confirms(client, core, saas_db, gha):
+    u = make_user(saas_db, "mcp-motion@example.com", plan="studio", credits=50)
+    key = make_key(saas_db, u)
+    job = tool(client, key, "create_motion_video", prompt="The 5 tallest buildings in the world", template="ranking")
+    assert job["status"] == "queued"
+    bad = tool(client, key, "create_motion_video", prompt="Moon", language="hi", voice="af_heart")
+    assert bad["_error"]["error"] == "invalid_options"
+    _worker()[0].run_one()
+    script = tool(client, key, "get_motion_script", job_id=job["id"])
+    assert script["template"] == "ranking" and script["flags"] == 1
+    beats = [{k: v for k, v in b.items() if k != "check"} for b in script["beats"]]
+    beats[0]["say"] = "Which building wins?"
+    assert tool(client, key, "update_motion_script", job_id=job["id"], beats=beats)["beats"][0]["say"] == \
+        "Which building wins?"
+    refused = tool(client, key, "render_motion_video", job_id=job["id"])
+    assert refused["_error"]["error"] == "unchecked_claims"
+    assert tool(client, key, "render_motion_video", job_id=job["id"], accept_flags=True)["credits_reserved"] == 10
+
+
+# ---------------------------------------------------------------- the check itself (faked AI)
+
+def _facts():
+    from app.motion import script
+
+    return script.clean("facts", {"title": "Moon", "scenes": [
+        {"kind": "hook", "say": "What if the Moon vanished?", "headline": "Moon gone", "emoji": "x"},
+        {"kind": "stat", "say": "Tides would drop by two thirds.", "headline": "Tides", "emoji": "x", "number": 50,
+         "suffix": "%", "label": "tides left"},
+        {"kind": "fact", "say": "Nights would be darker.", "headline": "Dark", "emoji": "x"},
+        {"kind": "outro", "say": "What would you miss?", "headline": "You?", "emoji": "x"}]})
+
+
+def test_the_check_applies_only_sure_fixes_and_flags_the_rest(monkeypatch):
+    from app.clipper import ai
+    from app.motion import review
+
+    reply = {"claims": [
+        {"id": "scenes.0", "verdict": "none", "confidence": 99},
+        {"id": "scenes.1", "verdict": "wrong", "confidence": 88, "fix": {"number": 33, "kind": "fact"},
+         "note": "About a third remain.", "source": "NASA"},
+        {"id": "scenes.2", "verdict": "ok", "confidence": 40}],  # scenes.3 left out
+        "post": {"title": "If the Moon vanished", "description": "Tides.", "hashtags": ["#moon", "space!", "#moon"]}}
+    prompts = []
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: prompts.append(prompt) or reply)
+    out = review.check(_facts(), topic="moon", lang="hi")
+    assert len(prompts) == 1 and "Hinglish" in prompts[0]  # the publish words in the language's own style
+    checks = out["checks"]
+    assert out["script"]["scenes"][1]["number"] == 33.0 and out["script"]["scenes"][1]["kind"] == "stat"
+    assert checks["scenes.1"]["corrected"] == {"number": [50.0, 33]} and not checks["scenes.1"]["flagged"]
+    assert not checks["scenes.0"]["flagged"] and checks["scenes.2"]["flagged"]
+    assert checks["scenes.3"]["verdict"] == "unchecked" and checks["scenes.3"]["flagged"]
+    assert out["post"]["hashtags"] == ["#moon", "#space"]
+
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: None)  # no model answered: every beat flagged
+    out = review.check(_facts(), topic="moon", lang="en")
+    assert all(c["flagged"] for c in out["checks"].values()) and out["post"]["title"] == "Moon"
+
+
+def test_a_fix_the_template_cannot_take_is_not_applied(monkeypatch):
+    from app.clipper import ai
+    from app.motion import review
+
+    reply = {"claims": [{"id": "scenes.1", "verdict": "wrong", "confidence": 95, "fix": {"say": ""}}]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    out = review.check(_facts(), topic="moon", lang="en")
+    assert out["script"] == _facts() and out["checks"]["scenes.1"]["flagged"]
+
+
+def test_limits_match_what_clean_keeps():
+    from app.motion import review, script
+
+    long = "w" * 300
+    ranking = script.clean("ranking", {"title": long, "unit": long, "hook": long, "outro": long, "items": [
+        {"name": long, "emoji": long, "value": i + 1, "shown": long, "say": long} for i in range(3)]})
+    assert len(ranking["title"]) <= review.LIMITS["ranking"]["title"] and len(ranking["unit"]) <= 24
+    for k in ("name", "emoji", "shown", "say"):
+        assert len(ranking["items"][0][k]) <= review.LIMITS["ranking"][k], k
+    facts = script.clean("facts", {"title": "t", "scenes": [
+        {"kind": "stat", "say": long, "headline": long, "emoji": long, "number": 1, "prefix": long, "suffix": long,
+         "label": long}] * 4})
+    for k in ("say", "headline", "emoji", "prefix", "suffix", "label"):
+        assert len(facts["scenes"][0][k]) <= review.LIMITS["facts"][k], k

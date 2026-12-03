@@ -8,8 +8,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from app.clipper import ai
-
+# Stdlib only at import (the AI client loads in `write`): the SaaS web process validates scripts with this module.
 TEMPLATES = ("ranking", "facts")
 TONES = ("curious", "dramatic", "funny", "inspiring")
 
@@ -22,7 +21,7 @@ _LANG = {
            "words (e.g. 'आठ सौ अट्ठाईस मीटर'), never digits, because the voice reads them aloud"),
 }
 
-_RANKING = """You write a viral 30-40 second YouTube Short in the "3D ranking" format: {n} things compared on one
+_RANKING = """You write a viral {lo}-{hi} second YouTube Short in the "3D ranking" format: {n} things compared on one
 measurable number, revealed from smallest to biggest as 3D pillars rise. Topic: {topic!r}. Tone: {tone}.
 Language for everything spoken and every label: {lang}.
 Rules:
@@ -37,11 +36,11 @@ Rules:
 Reply with JSON only:
 {{"title": "...", "unit": "...", "hook": "...", "items": [{{"name": "...", "emoji": "...", "value": 0, "shown": "...", "say": "..."}}], "outro": "..."}}"""
 
-_FACTS = """You write a viral 30-40 second faceless YouTube Short in the "kinetic facts" format (like the best global
+_FACTS = """You write a viral {lo}-{hi} second faceless YouTube Short in the "kinetic facts" format (like the best global
 fact/what-if channels): big animated words and emoji on screen, a narrator, one idea per beat. Topic: {topic!r}.
 Tone: {tone}. Language for everything spoken and every on-screen word: {lang}.
 Rules:
-- 7 scenes. Scene 1 kind "hook", last scene kind "outro", the rest "fact" or "stat" (at least two "stat").
+- {n} scenes. Scene 1 kind "hook", last scene kind "outro", the rest "fact" or "stat" (at least two "stat").
 - say: 8-15 spoken words per scene. Build a story with a twist, not a list of trivia. Only well-established,
   textbook-correct science or history; no speculation stated as fact. A stat's number must be the number said.
 - headline: the 1-4 words that hit hardest in that scene (max 22 characters), shown huge on screen.
@@ -118,8 +117,16 @@ def lines(script: dict) -> list[str]:
     return [s["say"] for s in script["scenes"]]
 
 
-def write(template: str, topic: str, lang: str, tone: str) -> Optional[dict]:
-    """Ask the AI chain once for this video's script; None when no provider answers usably."""
-    prompt = (_RANKING.format(n=5, topic=topic, tone=tone, lang=_LANG[lang]) if template == "ranking"
-              else _FACTS.format(topic=topic, tone=tone, lang=_LANG[lang]))
-    return clean(template, ai.ask_json_or_none(prompt))
+# How many beats a Short of about this many seconds holds (a beat is one spoken line of 4-5 s).
+SIZES = {30: {"ranking": 4, "facts": 6}, 45: {"ranking": 5, "facts": 8}, 60: {"ranking": 7, "facts": 10}}
+
+
+def write(template: str, topic: str, lang: str, tone: str, seconds: int = 45) -> Optional[dict]:
+    """Ask the AI chain once for this video's script; None when no provider answers usably. Raises ai.AIBusy when
+    every model is at its limit, so a queued job can wait for one."""
+    from app.clipper import ai
+
+    n = SIZES.get(seconds, SIZES[45])[template]
+    prompt = (_RANKING if template == "ranking" else _FACTS).format(n=n, lo=max(20, seconds - 8), hi=seconds,
+                                                                    topic=topic, tone=tone, lang=_LANG[lang])
+    return clean(template, ai.ask_json(prompt))

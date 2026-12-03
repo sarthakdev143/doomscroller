@@ -10,7 +10,8 @@ import { followView } from "./app-media.js";
 const $ = (sel) => document.querySelector(sel);
 const FINAL = ["done", "failed", "canceled"];
 const STAGE = { queued: "Waiting its turn", fetching: "Fetching the video", transcribing: "Listening",
-  selecting: "Choosing moments", rendering: "Rendering" };
+  selecting: "Choosing moments", writing: "Writing the script", review: "Your script is ready to check",
+  rendering: "Rendering" };
 const state = { jobs: null, clips: null, free: 0 };
 let lastRunning = null;
 let deckFor = "";
@@ -146,7 +147,7 @@ function thumb(job) {
     img.addEventListener("error", () => img.remove());
     box.append(img);
   } else {
-    box.append(el("span", { class: "job__file", text: job.source?.kind === "upload" ? "File" : "Link" }));
+    box.append(el("span", { class: "job__file", text: { upload: "File", prompt: "Idea" }[job.source?.kind] || "Link" }));
   }
   return box;
 }
@@ -197,7 +198,8 @@ async function loadJobs() {
     $("[data-recent-section]").hidden = !rest.length;
     $("[data-jobs-empty]").hidden = Boolean(jobs.length);
     writeLine();
-    if (running.length) setTimeout(loadJobs, document.hidden ? 10000 : 4000);
+    // A script waiting for its review moves only when the customer acts: it keeps no poll going.
+    if (running.some((j) => j.status !== "review")) setTimeout(loadJobs, document.hidden ? 10000 : 4000);
   } catch (err) {
     box.hidden = true;
     box.removeAttribute("aria-busy");

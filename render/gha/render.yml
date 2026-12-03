@@ -6,7 +6,8 @@
 # app. Inputs carry no readable secret: `ticket` is sealed with this repo's RENDER_TICKET_KEY secret, so a public
 # repo's visible inputs and logs give nobody the job's token or the app's address. No input is ever expanded inside
 # a script (they travel as environment variables), nothing is uploaded as an artifact or kept in a cache (only the
-# pip cache of public packages and the public local Whisper model), and the workspace is removed.
+# pip cache of public packages, the public local Whisper model and, for motion jobs, the motion engine's public models,
+# fonts, npm packages and browsers), and the workspace is removed.
 name: render
 run-name: render ${{ inputs.corr }}
 
@@ -26,7 +27,7 @@ on:
         description: "doomscroller commit or tag to run"
         required: true
       mode:
-        description: "render | selftest"
+        description: "render | motion (also installs the motion stack) | selftest"
         required: false
         default: render
 
@@ -88,13 +89,38 @@ jobs:
             code/requirements-saas.txt
 
       - name: Python packages
-        # A pinned code_ref from before local Whisper has no requirements-local-stt.txt: it renders without it.
+        # A pinned code_ref from before local Whisper has no requirements-local-stt.txt: it renders without it. A motion
+        # job has no speech to transcribe.
+        env:
+          MODE: ${{ inputs.mode }}
         run: |
           python -m pip install --quiet -r code/requirements-saas.txt
-          if [ -f code/requirements-local-stt.txt ]; then python -m pip install --quiet -r code/requirements-local-stt.txt; fi
+          if [ "$MODE" != motion ] && [ -f code/requirements-local-stt.txt ]; then python -m pip install --quiet -r code/requirements-local-stt.txt; fi
+
+      # "Prompt to video" only (mode motion): the motion engine's own stack, from the engine's own script
+      # (app/motion/runner_setup.sh: its voice and its renderer), with its public models, fonts, npm packages and
+      # browsers cached. Other jobs never install it; a runner without it refuses motion jobs (the motion capability).
+      - uses: actions/setup-node@v4
+        if: inputs.mode == 'motion'
+        with:
+          node-version: "20"
+      - uses: actions/cache@v4
+        if: inputs.mode == 'motion'
+        with:
+          path: |
+            /home/runner/.cache/motion
+            /home/runner/.npm
+            /home/runner/.cache/ms-playwright
+            code/app/motion/remotion/node_modules/.remotion
+          key: motion-${{ hashFiles('code/app/motion/runner_setup.sh', 'code/app/motion/pipeline.py', 'code/app/motion/remotion/package-lock.json') }}
+      - name: Motion stack
+        if: inputs.mode == 'motion'
+        working-directory: code
+        run: bash app/motion/runner_setup.sh
 
       # The local Whisper model (public weights, ~1.6 GB), so the last speech-to-text route does not download it per job.
       - uses: actions/cache@v4
+        if: inputs.mode != 'motion'
         with:
           path: ~/.cache/huggingface/hub
           key: faster-whisper-large-v3-turbo-${{ hashFiles('code/requirements-local-stt.txt') }}
@@ -103,6 +129,7 @@ jobs:
         working-directory: code
         env:
           RENDER_SHARED_CACHE: ${{ runner.temp }}/shared
+          MOTION_CACHE: /home/runner/.cache/motion
           RENDER_TICKET_KEY: ${{ secrets.RENDER_TICKET_KEY }}
           RENDER_ENV: ${{ vars.RENDER_ENV }}
           # faster-whisper's model for the last speech-to-text route (docs/saas/ai-providers.md, measured in local-stt.yml).
