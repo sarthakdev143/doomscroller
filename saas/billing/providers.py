@@ -1,5 +1,6 @@
-"""Payment provider adapters: Buy Me a Coffee (primary), Stripe and Razorpay over raw HTTP (httpx, no
-SDKs; dormant until selected and configured), a Dodo placeholder, and a dev provider.
+"""Payment provider adapters: Buy Me a Coffee, Stripe and Razorpay over raw HTTP (httpx, no SDKs; each dormant until
+selected per currency, SAAS_PAYMENT_PROVIDER_INR / _DEFAULT, and configured), a Dodo placeholder, and a dev provider.
+Razorpay setup and go-live: docs/saas/razorpay.md.
 
 A provider only creates hosted checkouts, cancels subscriptions and verifies webhook signatures.
 What a payment is worth is never taken from the provider's redirect or the client: fulfilment
@@ -185,7 +186,7 @@ class RazorpayProvider:
 
     def create_checkout(self, req: CheckoutRequest) -> CheckoutSession:
         notes = {"payment_id": req.payment_id, "user_id": req.user_id}
-        if req.kind == "plan":
+        if req.kind == "plan" and req.interval != "once":  # "once": a 30-day pass, sold as a payment link
             plan_id = (req.provider_refs or {}).get("razorpay_plan_id")
             if not plan_id:
                 raise ApiError(503, "plan_not_configured",
@@ -210,7 +211,7 @@ class RazorpayProvider:
         data = r.json()
         if not data.get("short_url") or not data.get("id"):
             raise _upstream_error("razorpay", r)
-        if req.kind == "plan":
+        if url.endswith("/subscriptions"):
             return CheckoutSession(redirect_url=data["short_url"], provider_order_id=data["id"],
                                    provider_subscription_id=data["id"])
         return CheckoutSession(redirect_url=data["short_url"], provider_order_id=data["id"])
@@ -221,6 +222,30 @@ class RazorpayProvider:
                        json={"cancel_at_cycle_end": 1}, auth=self._auth())
         if r.status_code not in (200, 201):
             raise _upstream_error("razorpay", r)
+
+    def fetch_payment_link(self, link_id: str) -> Optional[dict]:
+        """`GET /v1/payment_links/{id}`: its status and `payments` [{payment_id, amount, status}]. None on any error."""
+        if not self.configured() or not link_id.startswith("plink_"):
+            return None
+        try:
+            with _client() as c:
+                r = c.get(f"{settings.razorpay_api_base}/v1/payment_links/{link_id}", auth=self._auth())
+        except httpx.HTTPError:
+            return None
+        return r.json() if r.status_code == 200 else None
+
+    def create_plan(self, *, period: str, amount_minor: int, currency: str, name: str, notes: dict) -> str:
+        """`POST /v1/plans` (period monthly | yearly, interval 1). Returns the plan id."""
+        body = {"period": period, "interval": 1, "notes": notes,
+                "item": {"name": name[:200], "amount": amount_minor, "currency": currency.upper()}}
+        with _client() as c:
+            try:
+                r = c.post(f"{settings.razorpay_api_base}/v1/plans", json=body, auth=self._auth())
+            except httpx.HTTPError:
+                raise ApiError(502, "payment_provider_unreachable", "Couldn't reach the payment provider. Try again.")
+        if r.status_code not in (200, 201) or not str(r.json().get("id", "")).startswith("plan_"):
+            raise _upstream_error("razorpay", r)
+        return r.json()["id"]
 
 
 # ---- Buy Me a Coffee (primary) -------------------------------------------------------------------

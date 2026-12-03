@@ -81,7 +81,7 @@ describe("the app origin proxies the app's paths", () => {
     const cases = [["GET", "/app?tab=1"], ["GET", "/login"], ["GET", "/admin/users"], ["GET", "/static/js/app-shell.js?v=abc"],
       ["GET", "/static/css/app.css?v=def"], ["GET", "/admin-static/admin.css"], ["GET", "/ts/t.js"], ["GET", "/favicon.ico"],
       ["GET", "/robots.txt"], ["GET", "/api/v1/jobs?limit=5"], ["POST", "/api/t"], ["POST", "/mcp"], ["GET", "/files/clips/c1/video"],
-      ["POST", "/webhooks/stripe"], ["GET", "/billing/return?payment=p1"], ["GET", "/%61pp"], ["GET", "/sitemap.xml"],
+      ["POST", "/webhooks/stripe"], ["POST", "/webhooks/razorpay"], ["GET", "/billing/return?payment=p1"], ["GET", "/%61pp"], ["GET", "/sitemap.xml"],
       ["POST", "/"]];
     for (const [method, path] of cases) {
       const res = await get(path, { method, body: method === "POST" ? "{}" : undefined });
@@ -91,6 +91,19 @@ describe("the app origin proxies the app's paths", () => {
     }
     assert.deepEqual(laptop.requests.map((r) => `${r.method} ${r.url}`), cases.map(([m, p]) => `${m} ${p}`));
     for (const r of laptop.requests) assert.equal(r.headers.host, "doomscroller-app.pages.dev");
+  });
+
+  test("Razorpay webhooks reach the app with the raw body and their signature headers", async () => {
+    laptop.requests.length = 0;
+    const body = '{"event":"payment_link.paid","payload":{}}';
+    const res = await get("/webhooks/razorpay", { method: "POST", body,
+      headers: { "Content-Type": "application/json", "X-Razorpay-Signature": "ab".repeat(32), "X-Razorpay-Event-Id": "evt_1" } });
+    assert.equal(res.headers.get("x-from"), "laptop");
+    await res.arrayBuffer();
+    const [r] = laptop.requests;
+    assert.equal(r.body.toString(), body);
+    assert.equal(r.headers["x-razorpay-signature"], "ab".repeat(32));
+    assert.equal(r.headers["x-razorpay-event-id"], "evt_1");
   });
 
   test("the marketing site's own pages are sent there (302, path and query kept); its waitlist API is closed here", async () => {

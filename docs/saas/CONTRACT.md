@@ -531,6 +531,18 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   claims` / `claim`). Cancelling happens on BMC (`POST /api/billing/subscription/cancel` answers 409
   `cancel_on_provider` for BMC subscriptions). Stripe, Razorpay and Dodo stay dormant: selected only via
   `SAAS_PAYMENT_PROVIDER_DEFAULT` / `SAAS_PAYMENT_PROVIDER_INR` and configured keys (Dodo is a placeholder).
+  The provider is per currency (`catalog.provider_name_for`): INR buyers get `SAAS_PAYMENT_PROVIDER_INR`, everyone
+  else `SAAS_PAYMENT_PROVIDER_DEFAULT`. **Razorpay** (for INR; setup and go-live in docs/saas/razorpay.md): packs are
+  payment links (`reference_id` = our payment id); plans are Razorpay subscriptions from
+  `Price.provider_refs["razorpay_plan_id"]` (`saas_manage.py rzp-map` / `rzp-plans --create --yes`), or, with
+  `SAAS_PLAN_BILLING=pass`, a one-off payment link for a 30-day pass (`Subscription.manual_renewal`: credits on
+  payment with the rollover cap, `cancel_at_period_end` so `expire_ended_subscriptions` closes it, buying the same
+  plan again adds 30 days, no yearly prices; one reminder email 3 days before each period ends). Payment links are
+  also reconciled with `GET /v1/payment_links/{id}` on `/billing/return` and every 5 minutes
+  (`saas.billing.razorpay_sync`, started by saas_serve when Razorpay is configured), through the webhook's own
+  handler, so the amount check and the single grant are the same whichever arrives first. Pages name the providers
+  and the renewal rule from `catalog.payment_words()` (template `payments`); the catalog reports `plan_billing`
+  (`subscription`|`pass`) and `plan_label`, and subscriptions `manual_renewal` and `label`.
   BMC pages charge one fixed price, so while BMC is the provider the catalog and checkout use the
   default tier only (no INR/PPP prices), BMC payments are only matched against default-tier prices, and
   percent-off codes are refused at checkout (catalog field `promo_codes_at_checkout: false`; credit
@@ -546,7 +558,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `POST /api/billing/subscription/cancel` → `{ok}` (cancels at period end),
   `POST /api/billing/promo {code}` → `{ok, credits_granted?, percent_off?}`,
   `GET /api/billing/payments` → `{payments: [...]}`, `GET /api/billing/referrals` → `{code, url, rewarded, pending}`.
-  `GET /billing/return?payment_id=` → 303 `/app/billing?status=paid|pending|failed`.
+  `GET /billing/return?payment_id=` → 303 `/app/billing?status=paid|pending|failed` (an open Razorpay payment
+  link of the signed-in buyer is checked with Razorpay first).
   Dev only (`SAAS_ENV=dev`, 404 in prod): `GET /billing/dev/complete/{payment_id}?sig=` credits instantly.
   Webhooks: `POST /webhooks/bmc` (primary), `POST /webhooks/stripe`, `POST /webhooks/razorpay`
   (signature-verified, idempotent, amounts re-checked against our own records).

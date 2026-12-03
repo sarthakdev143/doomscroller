@@ -30,9 +30,11 @@ async function checkout(button, kind, slug, interval) {
 }
 
 /** A row of the price list: what you get, what it costs, what that comes to, the button. */
-function offer({ name, price, note, button, current, best, onBuy, track }) {
-  const btn = el("button", { class: `btn ${current ? "btn--ghost" : "btn--accent"}`, type: "button", "data-track": track, disabled: current },
-    el("span", { class: "spinner", "aria-hidden": "true" }), current ? "Your plan" : button);
+function offer({ name, price, note, button, current, renew, best, onBuy, track }) {
+  // a 30-day pass is renewed by buying the next one, so its offer stays open
+  const locked = current && !renew;
+  const btn = el("button", { class: `btn ${current ? "btn--ghost" : "btn--accent"}`, type: "button", "data-track": track, disabled: locked },
+    el("span", { class: "spinner", "aria-hidden": "true" }), locked ? "Your plan" : current ? "Renew" : button);
   btn.addEventListener("click", () => onBuy(btn));
   return el("div", { class: "price", "data-current": String(Boolean(current)), "data-best": best ? "true" : null },
     el("p", { class: "price__name" }, name, best ? el("span", { class: "price__tag", text: "Best value" }) : null),
@@ -92,6 +94,9 @@ function renderCatalog() {
   if (saved.length && saved.every((n) => n === saved[0]) && saved[0] >= 1) {
     $("[data-year-label]").textContent = `Yearly, ${plural(saved[0], "month", "months")} free`;
   }
+  // "pass": plans are 30-day passes renewed by hand (SAAS_PLAN_BILLING=pass); the words come from the catalog
+  const pass = catalog.plan_billing === "pass";
+  const label = catalog.plan_label || "monthly";
   const draw = () => {
     plans.textContent = "";
     const per = interval();
@@ -99,17 +104,20 @@ function renderCatalog() {
       const price = p.prices?.[per] || p.prices?.month;
       if (!price) return;
       const current = account?.plan?.slug === p.slug && subscription && subscription.status !== "canceled";
+      const every = pass ? `with each ${label}` : "every month";
       plans.append(offer({
         name: p.name,
-        price: el("p", { class: "price__amount" }, price.display, el("small", { text: per === "year" ? "a year" : "a month" })),
-        note: `${plural(p.monthly_credits, "minute", "minutes")} every month. ${extraNote(p.description)}`.trim(),
-        button: "Subscribe",
+        price: el("p", { class: "price__amount" }, price.display,
+          el("small", { text: pass ? label : per === "year" ? "a year" : "a month" })),
+        note: `${plural(p.monthly_credits, "minute", "minutes")} ${every}. ${extraNote(p.description)}`.trim(),
+        button: pass ? `Buy ${label}` : "Subscribe",
         current,
+        renew: pass && subscription?.manual_renewal,
         track: `billing-subscribe-${p.slug}`,
         onBuy: (btn) => checkout(btn, "plan", p.slug, per),
       }));
     });
-    if (!plans.children.length) plans.append(el("p", { class: "muted price__note", text: "No monthly plans right now." }));
+    if (!plans.children.length) plans.append(el("p", { class: "muted price__note", text: "No plans right now." }));
   };
   document.querySelectorAll('[name="interval"]').forEach((r) => r.addEventListener("change", draw));
   draw();
@@ -146,9 +154,11 @@ function renderPlan() {
     return;
   }
   const end = subscription.current_period_end ? dateTime(subscription.current_period_end) : "";
-  subLine.textContent = subscription.cancel_at_period_end
-    ? `Ends ${end}. You keep the minutes already added.`
-    : `${subscription.amount} a ${subscription.interval === "year" ? "year" : "month"} · renews ${end}`;
+  subLine.textContent = subscription.manual_renewal
+    ? `${subscription.label}, ends ${end}. Renews manually: we'll email you 3 days before it ends.`
+    : subscription.cancel_at_period_end
+      ? `Ends ${end}. You keep the minutes already added.`
+      : `${subscription.amount} a ${subscription.interval === "year" ? "year" : "month"} · renews ${end}`;
   cancel.hidden = subscription.cancel_at_period_end || subscription.status === "canceled";
 }
 

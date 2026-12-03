@@ -222,6 +222,16 @@ def main() -> int:
         threading.Thread(target=bmc_relay.run_forever, args=(pool.stop,), daemon=True, name="saas-bmc-relay").start()
         print(f"[saas] pulling Buy Me a Coffee events from the edge relay every "
               f"{max(5, bmc_relay.relay_settings.poll_seconds)}s", flush=True)
+    from saas.billing import providers as billing_providers
+
+    if not args.no_web and billing_providers.RazorpayProvider().configured():
+        # Razorpay payment links checked with Razorpay itself, so a missed or disabled webhook (the laptop off for
+        # a day) never loses a payment; also the 30-day pass reminders (saas/billing/razorpay_sync.py).
+        from saas.billing import razorpay_sync
+
+        threading.Thread(target=razorpay_sync.run_forever, args=(pool.stop,), daemon=True,
+                         name="saas-razorpay-sync").start()
+        print("[saas] checking open Razorpay payments every 5 minutes", flush=True)
     from saas.publish import runner as publish_runner
 
     if not args.no_web and publish_runner.should_run():
