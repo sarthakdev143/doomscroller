@@ -412,6 +412,7 @@ def _thinking_post(bodies, *, answer='{"clips": []}'):
 
 def test_a_reply_the_model_spent_thinking_is_asked_again_at_low_effort(groq, monkeypatch):
     monkeypatch.setattr(settings, "clip_ai_api_effort", "")  # the owner's .env.saas left it out
+    monkeypatch.setattr(settings, "clip_ai_api_models", "openai/gpt-oss-120b")  # one model: calls are not spread
     monkeypatch.setattr(ai, "_low_effort_models", set())
     bodies = []
     monkeypatch.setattr(ai.httpx, "post", _thinking_post(bodies))
@@ -541,6 +542,7 @@ def test_none_that_a_provider_accepts_but_ignores_is_never_remembered(groq, effo
     """Review: an endpoint that takes reasoning_effort=none and reasons at its own default anyway would have pinned
     "none", which is that default: the failure "low" was the cure for."""
     monkeypatch.setattr(settings, "clip_ai_api_effort", "")
+    monkeypatch.setattr(settings, "clip_ai_api_models", "openai/gpt-oss-120b")  # one model: calls are not spread
     bodies = []
 
     def post(url, json=None, headers=None, timeout=None):
@@ -565,6 +567,7 @@ def test_none_that_a_provider_accepts_but_ignores_is_never_remembered(groq, effo
 
 def test_gpt_oss_with_no_effort_set_still_steps_to_low_and_never_to_none(groq, efforts, monkeypatch):
     monkeypatch.setattr(settings, "clip_ai_api_effort", "")
+    monkeypatch.setattr(settings, "clip_ai_api_models", "openai/gpt-oss-120b")  # one model: calls are not spread
     bodies = []
     replies = iter([("length", 2048, 2046)] * 3 + [("stop", 40, 10)])
 

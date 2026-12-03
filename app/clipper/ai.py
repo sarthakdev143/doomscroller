@@ -985,10 +985,10 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                         **{"input_tokens": 0, "output_tokens": 0, **(counts or {}), **extra})
 
     def rest_all() -> float:
-        """The endpoint is down for every key: each rests _OUTAGE_SEC. Returns the route's wait."""
+        """The endpoint is down for every key: each rests _OUTAGE_SEC, which is the route's wait."""
         for k in keys:
             balance.penalize(pool, k, 503, seconds=_OUTAGE_SEC)
-        return balance.wait(pool, keys)
+        return _OUTAGE_SEC
 
     shrunk = lowered = False
     attempt = 0
@@ -1071,8 +1071,8 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                 continue
             spent(False, rate_limited=True)
             # Only this key rests: another key (another account) of the same model may still take the call.
-            balance.penalize(pool, key, 429, seconds=wait if wait > 0 else _DAILY_DEFAULT_SEC if daily
-                             else _BUSY_DEFAULT_SEC)
+            rest = balance.penalize(pool, key, 429, seconds=wait if wait > 0 else _DAILY_DEFAULT_SEC if daily
+                                    else _BUSY_DEFAULT_SEC)
             spare = next((k for k in keys if k not in tried and balance.wait(pool, [k]) <= 0), "")
             if spare:
                 log.warning("%s api: %s %s is at its limit; trying %s", provider, model, apikeys.label(key, raw_keys),
@@ -1081,8 +1081,10 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                 tried.add(key)
                 _, headers, _ = build(sent_prompt, sent, model, key, base, effort)
                 continue
-            resting = [k for k in keys if balance.wait(pool, [k]) > 0]  # not a refused key: that one is no limit
-            raise _RouteDown(balance.wait(pool, resting), "is at its daily limit" if daily else "is at its rate limit")
+            # The soonest of this key's rest and the other keys' (a refused key is no limit, so it does not count).
+            others = [k for k in keys if k != key and balance.wait(pool, [k]) > 0]
+            raise _RouteDown(min(rest, balance.wait(pool, others)) if others else rest,
+                             "is at its daily limit" if daily else "is at its rate limit")
         if (status in (408, 409) or status >= 500) and attempt < _API_RETRIES:
             time.sleep(_retry_wait(response, attempt))
             attempt += 1
