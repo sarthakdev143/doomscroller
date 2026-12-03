@@ -116,7 +116,7 @@
       </div>
       <figcaption class="e-reel__cap">
         <span class="e-reel__title">{{ hero.title }}</span>
-        <span class="e-reel__meta">{{ hero.duration|round|int }} s &middot; 9:16 &middot; {{ hero.hashtags|join(" ") }}</span>
+        <span class="e-reel__meta">{{ hero.duration|round|int }} s &middot; 9:16 &middot; {{ hero.hashtags|join(" ") }}{% if hero.edited %} &middot; {{ hero.edited }}{% endif %}</span>
       </figcaption>
     </figure>
     {%- endif %}
@@ -146,7 +146,7 @@
       {%- for s in shorts %}
       <li class="e-cut"><img src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
         <p class="e-cut__t">{{ s.title }}</p>
-        <p class="e-cut__m">{{ s.duration|round|int }} s, opening on “{{ s.hook }}”</p></li>
+        <p class="e-cut__m">{{ s.duration|round|int }} s, opening on “{{ s.hook }}”{% if s.edited %}; {{ s.edited }}{% endif %}</p></li>
       {%- endfor %}
     </ul>
     {%- endif %}
