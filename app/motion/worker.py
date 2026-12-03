@@ -151,37 +151,15 @@ def _heard(out: Path, count: int, lines: list[str], lang: str) -> list | None:
         from faster_whisper import WhisperModel
     except ImportError:
         return None
-    import numpy as np
-    import soundfile as sf
-    # Lines are joined (0.6 s of silence between) into groups of up to ~25 s: Whisper pads every call to a 30 s
-    # window, so one call per line costs about three times as much. Each group is prompted with its own lines (the
-    # prompt keeps Whisper on our words; one prompt for the whole video lost ~25% of the Hindi anchors).
-    gap, window = 0.6, 25.0
-    rate = sf.info(str(out / "line00.wav")).samplerate
-    sounds = [sf.read(str(out / f"line{i:02d}.wav"), dtype="float32")[0] for i in range(count)]
-    groups: list[list[int]] = []
-    for i, sound in enumerate(sounds):
-        size = sum(len(sounds[k]) / rate + gap for k in groups[-1]) if groups else window
-        if size + len(sound) / rate > window:
-            groups.append([i])
-        else:
-            groups[-1].append(i)
+    # One call per line, prompted with that line. Joining lines into one or a few calls was 2-3x faster but lost
+    # whole lines (an English line anchored 0%, Hindi lines ~25% fewer words), so it is not worth the ~40 s.
     model = WhisperModel(ALIGN_MODEL, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
-    heard: list[list] = [[] for _ in range(count)]
-    path = out / "group.wav"
-    for group in groups:
-        starts, joined = {}, []
-        for i in group:
-            starts[i] = sum(len(a) for a in joined) / rate
-            joined += [sounds[i], np.zeros(int(rate * gap), "float32")]
-        sf.write(path, np.concatenate(joined), rate)
-        segments, _ = model.transcribe(str(path), language=lang, word_timestamps=True, beam_size=1,
-                                       initial_prompt=" ".join(lines[i] for i in group),
-                                       condition_on_previous_text=False, vad_filter=False)
-        for w in (w for s in segments for w in s.words):
-            i = max((k for k in group if starts[k] <= (w.start + w.end) / 2 + 1e-6), default=group[0])
-            heard[i].append([w.word.strip(), round(w.start - starts[i], 3), round(w.end - starts[i], 3)])
-    path.unlink(missing_ok=True)
+    heard = []
+    for i in range(count):
+        segments, _ = model.transcribe(str(out / f"line{i:02d}.wav"), language=lang, word_timestamps=True,
+                                       beam_size=1, initial_prompt=lines[i], condition_on_previous_text=False,
+                                       vad_filter=False)
+        heard.append([[w.word.strip(), round(w.start, 3), round(w.end, 3)] for s in segments for w in s.words])
     return heard
 
 

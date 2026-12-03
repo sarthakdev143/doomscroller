@@ -20,7 +20,8 @@ transcribes every file with faster-whisper `large-v3` and scores it against the 
 - **Pitch range**: the standard deviation of the voice's pitch in semitones (librosa pYIN). The "flat voice" number:
   higher is livelier.
 
-Run 47211315545 (4 Dec 2026); Veena from run 47207376436 (one line; the 3-line rerun is in the latest run).
+Run 47211315545 (4 Dec 2026); Veena from run 47217992284 (all three lines). RTF varies ±40% between runners
+(SYSPIN measured 0.23 and 0.43 in two runs); the ranking does not.
 
 | Engine | Voice | Lang | RTF | WER | CER | Pitch (st) | Licence | Verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -30,7 +31,7 @@ Run 47211315545 (4 Dec 2026); Veena from run 47207376436 (one line; the 3-line r
 | Kokoro-82M | hf_alpha | hi | 0.41 | 11.7% | 8.2% | 3.07 | Apache-2.0 | Offered as the Hindi female voice. Same accuracy, flatter. |
 | Kokoro-82M | hm_psi / hf_beta | hi | 0.40 | 13.9% / 12.8% | 8.2% / 9.0% | 5.09 / 3.63 | Apache-2.0 | Close; not offered (no gain over omega/alpha). |
 | F5-TTS Hindi (SPRING Lab, IIT-M), 16 steps | spring ref voice | hi | **9.6** | 14.6% | 7.4% | 4.99 | CC-BY-4.0, "research intent" | Slightly clearer, 24x slower: ~6.5 min of TTS for a 40 s Short. Not viable on CPU. |
-| Veena (Maya Research, 3B) | kavya | hi | **16.6-20** | 4.0% | 2.9% | 2.39 | Apache-2.0 | Clearly the most accurate Hindi, but 11-13 min of TTS per 40 s Short on CPU, 8.5 GB RAM; int8 quantisation ran the runner out of memory. Needs a GPU or a llama.cpp port. |
+| Veena (Maya Research, 3B) | kavya | hi | **16.6-20** | 11.6% | 9.7% | 3.53 | Apache-2.0 | Best on the hook line (CER 2.9%), worse on the other two; 11-13 min of TTS per 40 s Short on CPU, 8.5 GB RAM; int8 quantisation ran the runner out of memory. Not viable without a GPU. |
 | Piper | rohan | hi | 0.05 | 18.6% | 8.4% | 3.46 | engine GPL-3.0, data licence unconfirmed | Fast, not more accurate, licence unclear. |
 | Piper | priyamvada / pratham | hi | 0.05 | 14.1% / 21.8% | 10.0% / 11.1% | 3.7 / 2.5 | CC BY-NC-SA data | Non-commercial. |
 | MMS-TTS | hin | hi | 0.18 | 18.4% | 12.4% | 6.45 | CC-BY-NC-4.0 | Non-commercial, and slurs words. |
@@ -45,13 +46,14 @@ Marathi CER is high for every voice because Whisper's Marathi is weak; compare t
 
 **Listening verdict.** The agent cannot hear; the verdicts above are the measured numbers plus the Whisper
 transcripts (`results.json`, field `heard`). The listening samples are the artifact `voice-bakeoff` of each run
-(`<engine>/<voice>-<lang>/{0,1,2}.wav`), copied to `%TEMP%\opencode\motion-audio\bakeoff2\`. The owner should listen
+(`<engine>/<voice>-<lang>/{0,1,2}.wav`), copied to `%TEMP%\opencode\motion-audio\bakeoff3\` (all voices incl. Veena) and `bakeoff2\`. The owner should listen
 to `kokoro/hm_omega-hi`, `veena/kavya-hi` and `f5hindi/*` side by side before deciding whether a GPU voice is worth it.
 
 **Decision.** Within ₹0 and a 4-core CPU, Kokoro `hm_omega` stays the Hindi default: nothing free, commercial and
 fast is more accurate, and it has the widest pitch range of the usable voices. Its flatness is now worked on in the
-delivery (section 2). The clear quality upgrade is Veena (Apache-2.0), which needs either a GPU worker or a
-llama.cpp/GGUF port (Llama-3B backbone + SNAC decoder; ~5-8x faster than PyTorch on CPU, still slower than real time).
+delivery (section 2). Veena looked like the upgrade on one line, but over all three lines it is no more accurate
+than Kokoro (CER 9.7% vs 8.2%: it samples, so some takes slip) at 19x real time. A GPU voice is only worth it if the
+owner's ears prefer Veena's or F5's sound in the samples; the numbers alone do not justify one.
 
 ### Unlocking the gated models
 
@@ -198,10 +200,11 @@ and impact as before.
 
 ## 7. Cost and time
 
-Per Short on a 4-core runner (run 47211315593, before the Whisper model was cached): voice + alignment 71-111 s for
-31-45 s of audio (Kokoro alone ~0.4x real time; the rest is loading and running Whisper turbo), mix + mux 18-32 s.
-`report.json` → `align_seconds` separates the alignment from the next run on. ₹0: every model and track is free for
-commercial use.
+Per Short on a 4-core runner, Whisper model cached (run 47217992306): voice ~14 s, alignment ~60 s (Whisper turbo,
+one call per line; `report.json` → `align_seconds`), mix + mux ~18-32 s, for 31-45 s of audio. Joining the lines
+into one or a few Whisper calls cut alignment to 16-34 s but lost whole lines (runs 47220905230, 47224284260), so it
+was reverted. Loudness measured with ebur128 on every sample: -14.0 to -14.2 LUFS, true peak -1.2 to -1.5 dBFS.
+₹0: every model and track is free for commercial use.
 
 ## 8. Files
 
@@ -215,8 +218,8 @@ commercial use.
 
 ## 9. Next
 
-- Listen to the bake-off samples; if Hindi quality must beat Kokoro, the path is Veena on a GPU worker or a
-  llama.cpp port, not another CPU model.
+- Listen to the bake-off samples. Only if Veena or F5 clearly sounds better to an Indian ear is a GPU voice worth
+  building; on accuracy they do not beat Kokoro.
 - Add `HF_TOKEN` and rerun the bake-off for Indic Parler-TTS (its description prompt controls pace and emotion,
   which is exactly the "flat" complaint).
 - Bengali: SYSPIN is usable once the templates carry a Bengali font.
