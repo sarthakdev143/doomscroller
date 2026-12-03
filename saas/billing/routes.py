@@ -18,7 +18,7 @@ from ..config import settings
 from ..db import get_db
 from ..models.billing import Payment, Subscription
 from ..models.core import User
-from . import catalog, ledger, service
+from . import catalog, ledger, razorpay_sync, service
 from .bmc import router as bmc_router
 from .webhooks import router as webhooks_router
 
@@ -106,6 +106,8 @@ def billing_return(payment_id: Optional[str] = None, user: Optional[User] = Depe
     status = "pending"
     if user is not None and payment_id:
         p = db.query(Payment).filter(Payment.id == payment_id, Payment.user_id == user.id).one_or_none()
+        if p is not None and p.provider == "razorpay" and p.status in service.OPEN_STATUSES:
+            razorpay_sync.reconcile(db, p)  # don't wait for the webhook (or a disabled one)
         if p is not None:
             status = "paid" if p.status == "paid" else ("failed" if p.status in ("failed", "canceled") else "pending")
     return RedirectResponse(f"/app/billing?status={status}", status_code=303)
@@ -121,11 +123,11 @@ def dev_complete(payment_id: str, sig: str = "", db: Session = Depends(get_db)):
     p = db.get(Payment, payment_id)
     if p is None or p.provider != "dev":
         raise ApiError(404, "not_found", "Not found.")
-    if p.kind == "pack":
+    sub = db.get(Subscription, p.subscription_id) if p.subscription_id else None
+    if p.kind == "pack" or (sub is not None and sub.manual_renewal):
         service.fulfil_one_time(db, p, amount_minor=p.amount_minor, currency=p.currency,
                                 provider_payment_id=f"dev_pay_{p.id}")
     else:
-        sub = db.get(Subscription, p.subscription_id) if p.subscription_id else None
         if sub is not None:
             start = utcnow()
             end = service.add_months(start, 12 if sub.interval == "year" else 1)

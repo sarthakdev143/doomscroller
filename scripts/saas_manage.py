@@ -9,6 +9,8 @@
     python scripts/saas_manage.py promo WELCOME20 --credits 20 --max 500
     python scripts/saas_manage.py bmc-map plan creator --level-id 123456 --bmc-amount 3.25 --bmc-currency USD --url https://buymeacoffee.com/you/membership
     python scripts/saas_manage.py bmc-map pack pack-m --extra-id 98765 --url https://buymeacoffee.com/you/e/98765
+    python scripts/saas_manage.py rzp-map plan creator --interval month --plan-id plan_XXXX   # docs/saas/razorpay.md
+    python scripts/saas_manage.py rzp-plans [--create --yes]   # Razorpay plans for every on-sale plan price (dry run)
     python scripts/saas_manage.py claims                  # Buy Me a Coffee payments not yet matched to an account
     python scripts/saas_manage.py claim CLAIM_ID someone@example.com   # credit one to a verified account
     python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --dry-run   # the edge /waitlist-admin/export.csv
@@ -167,6 +169,54 @@ def _restore_offsite(args) -> int:
     return 0
 
 
+def _rzp_mode() -> str:
+    from saas.config import settings
+
+    return "live" if settings.razorpay_key_id.startswith("rzp_live_") else "test"
+
+
+def _rzp_plans(db, *, create: bool) -> int:
+    """Every on-sale plan price in a currency Razorpay charges (SAAS_PAYMENT_PROVIDER_INR / _DEFAULT), with its
+    Razorpay plan: mapped, or (create) made through POST /v1/plans at exactly our price and mapped."""
+    from saas.billing import catalog, providers
+    from saas.models.billing import Plan, Price
+
+    currencies = {c for (c,) in db.query(Price.currency).distinct() if catalog.provider_name_for(c) == "razorpay"}
+    if not currencies:
+        raise SystemExit("Razorpay takes no currency: set SAAS_PAYMENT_PROVIDER_INR=razorpay (docs/saas/razorpay.md)")
+    rzp = providers.RazorpayProvider()
+    if create and not rzp.configured():
+        raise SystemExit("set SAAS_RAZORPAY_KEY_ID and SAAS_RAZORPAY_KEY_SECRET first")
+    mode = _rzp_mode()  # test-mode plans don't exist in live mode: a plan mapped in the other mode counts as missing
+    plans = {p.slug: p for p in db.query(Plan).filter(Plan.active.is_(True), Plan.published.is_(True),
+                                                      Plan.public.is_(True)) if catalog.on_sale(p.slug)}
+    rows = (db.query(Price).filter(Price.item_kind == "plan", Price.active.is_(True), Price.interval.in_(("month", "year")),
+                                   Price.currency.in_(sorted(currencies)), Price.item_slug.in_(sorted(plans)))
+            .order_by(Price.item_slug, Price.interval, Price.currency, Price.tier).all())
+    missing = 0
+    for row in rows:
+        what = (f"{row.item_slug} {row.interval} {row.currency}/{row.tier} "
+                f"{catalog.format_amount(row.amount_minor, row.currency)}")
+        refs = row.provider_refs or {}
+        have = refs.get("razorpay_plan_id") if refs.get("razorpay_plan_mode", mode) == mode else None
+        if have:
+            print(f"{what}: {have}")
+            continue
+        missing += 1
+        if not create:
+            print(f"{what}: not mapped (would create)")
+            continue
+        plan_id = rzp.create_plan(period="monthly" if row.interval == "month" else "yearly", amount_minor=row.amount_minor,
+                                  currency=row.currency, name=f"{plans[row.item_slug].name} ({row.interval}ly)",
+                                  notes={"price_id": row.id, "tier": row.tier})
+        row.provider_refs = {**refs, "razorpay_plan_id": plan_id, "razorpay_plan_mode": mode}
+        db.commit()  # each plan is mapped as soon as it exists, so a later failure never orphans it
+        print(f"{what}: created {plan_id}")
+    if missing and not create:
+        print(f"dry run: {missing} to create; run again with --create --yes")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="SaaS operator commands")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -190,6 +240,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--url"); p.add_argument("--currency", default=None)  # noqa: E702  (default: SAAS_DEFAULT_CURRENCY)
     p.add_argument("--bmc-amount", help="what the BMC page charges, in major units, e.g. 3.25")
     p.add_argument("--bmc-currency", help="the BMC page's currency, e.g. USD (BMC accounts default to USD)")
+    p = sub.add_parser("rzp-map", help="store a Razorpay plan id on a plan price (Razorpay subscriptions)")
+    p.add_argument("kind", choices=["plan"]); p.add_argument("slug")  # noqa: E702
+    p.add_argument("--interval", choices=["month", "year"], default="month")
+    p.add_argument("--plan-id", required=True, help="plan_... from Razorpay Dashboard > Subscriptions > Plans")
+    p.add_argument("--currency", default="INR"); p.add_argument("--tier", default="default")  # noqa: E702
+    p = sub.add_parser("rzp-plans", help="list (or with --create --yes, create and map) the Razorpay plans for every "
+                                         "on-sale plan price Razorpay charges")
+    p.add_argument("--create", action="store_true"); p.add_argument("--yes", action="store_true")  # noqa: E702
     sub.add_parser("claims")
     p = sub.add_parser("claim"); p.add_argument("claim_id"); p.add_argument("email")  # noqa: E702
     p = sub.add_parser("import-waitlist", help="upsert the edge waitlist export; optionally issue invites")
@@ -332,6 +390,21 @@ def main(argv: list[str] | None = None) -> int:
                     refs[k] = v
             row.provider_refs = refs
             print(f"{args.kind} {args.slug}: {refs}")
+        elif args.cmd == "rzp-map":
+            from saas.models.billing import Price
+
+            if not args.plan_id.startswith("plan_"):
+                raise SystemExit("a Razorpay plan id starts with plan_")
+            row = (db.query(Price).filter_by(item_kind="plan", item_slug=args.slug, interval=args.interval,
+                                             currency=args.currency.upper(), tier=args.tier).one_or_none())
+            if row is None:
+                raise SystemExit("no matching price; seed the catalog or add the price first")
+            row.provider_refs = {**(row.provider_refs or {}), "razorpay_plan_id": args.plan_id,
+                                 "razorpay_plan_mode": _rzp_mode()}
+            print(f"plan {args.slug} {args.interval} {row.currency}/{row.tier}: {row.provider_refs} (the Razorpay plan "
+                  f"must charge exactly {catalog.format_amount(row.amount_minor, row.currency)} a {args.interval})")
+        elif args.cmd == "rzp-plans":
+            return _rzp_plans(db, create=args.create and args.yes)
         elif args.cmd == "claims":
             from saas.models.billing import PendingClaim
 

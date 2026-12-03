@@ -92,12 +92,6 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
         plan = catalog.get_plan(db, slug)
         if plan is None or not plan.active or not plan.public or not plan.published or not on_sale(plan.slug):
             raise ApiError(404, "not_found", "That plan doesn't exist.")
-        active = (db.query(Subscription)
-                  .filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due"))).first())
-        if active is not None:
-            raise ApiError(409, "already_subscribed",
-                           "You already have a subscription. Cancel it first to switch plans.")
-        item_name = f"{plan.name} plan ({'monthly' if interval == 'month' else 'yearly'})"
         credits = 0
     elif kind == "pack":
         interval = "once"
@@ -113,6 +107,19 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
     if price is None:
         raise ApiError(404, "not_found", "No price is available for that item.")
     provider = providers.for_currency(price.currency)
+    billing = catalog.plan_billing(price.currency) if kind == "plan" else ""
+    renewing = None
+    if kind == "plan":
+        if billing == "pass" and interval != "month":
+            raise ApiError(400, "invalid_interval", f"Plans are sold as {catalog.PASS_DAYS}-day passes here.")
+        active = (db.query(Subscription)
+                  .filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due"))).first())
+        if active is not None and billing == "pass" and active.manual_renewal and active.plan_slug == slug:
+            renewing = active  # a pass is renewed by buying the next one: it adds PASS_DAYS to the period
+        elif active is not None:
+            raise ApiError(409, "already_subscribed", "You already have a plan. It has to end before you switch plans."
+                           if active.manual_renewal else "You already have a subscription. Cancel it first to switch plans.")
+        item_name = f"{plan.name} plan ({catalog.plan_label(billing, interval)})"
 
     amount = price.amount_minor
     promo: Optional[PromoCode] = None
@@ -137,20 +144,22 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
                       promo_code_id=promo.id if promo else None)
     db.add(payment)
     db.flush()
-    sub = None
-    if kind == "plan":
+    sub = renewing
+    if kind == "plan" and sub is None:
         plan = catalog.get_plan(db, slug)
         sub = Subscription(user_id=user.id, plan_slug=slug, interval=interval, status="incomplete",
                            provider=provider.name, currency=charge_currency, amount_minor=sub_amount,
-                           monthly_credits=plan.monthly_credits if plan else 0)
+                           monthly_credits=plan.monthly_credits if plan else 0, manual_renewal=billing == "pass")
         db.add(sub)
         db.flush()
+    if sub is not None:
         payment.subscription_id = sub.id
     if promo is not None:
         _hold_promo(db, promo, user, payment)
 
     session = provider.create_checkout(providers.CheckoutRequest(
-        payment_id=payment.id, kind=kind, item_name=item_name, interval=interval, currency=price.currency,
+        payment_id=payment.id, kind=kind, item_name=item_name,
+        interval="once" if billing == "pass" else interval, currency=price.currency,  # a pass is a one-off payment
         amount_minor=amount, customer_email=user.email, user_id=user.id,
         subscription_id=sub.id if sub else None, provider_refs=price.provider_refs or {}))
     payment.provider_order_id = session.provider_order_id
@@ -291,8 +300,10 @@ def _after_first_payment(db: Session, user: User, payment: Payment) -> None:
 
 
 def fulfil_one_time(db: Session, payment: Payment, *, amount_minor, currency, provider_payment_id: Optional[str]) -> str:
-    """Pack purchase confirmed by the provider. Returns processed | duplicate | rejected."""
-    if payment.kind != "pack":
+    """A one-off payment confirmed by the provider: a pack, or a 30-day pass (SAAS_PLAN_BILLING=pass).
+    Returns processed | duplicate | rejected."""
+    sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
+    if payment.kind != "pack" and (sub is None or not sub.manual_renewal):
         return "rejected"
     if payment.status not in OPEN_STATUSES:
         return "duplicate"
@@ -301,12 +312,34 @@ def fulfil_one_time(db: Session, payment: Payment, *, amount_minor, currency, pr
     if not _mark_paid(db, payment, provider_payment_id):
         return "duplicate"
     user = db.get(User, payment.user_id)
-    ledger.grant(db, payment.user_id, payment.credits, kind="purchase", idempotency_key=f"purchase:{payment.id}",
-                 payment_id=payment.id, note=f"Bought {payment.credits} credits")
+    if sub is not None:
+        _open_pass_period(db, sub, payment, user)
+    else:
+        ledger.grant(db, payment.user_id, payment.credits, kind="purchase", idempotency_key=f"purchase:{payment.id}",
+                     payment_id=payment.id, note=f"Bought {payment.credits} credits")
     if user is not None:
         _after_first_payment(db, user, payment)
     db.flush()
     return "processed"
+
+
+def _open_pass_period(db: Session, sub: Subscription, payment: Payment, user: Optional[User]) -> None:
+    """A paid pass: PASS_DAYS more, from now or from the end of the pass still running. It never renews by itself
+    (cancel_at_period_end), so expire_ended_subscriptions closes it; the credits come now, with the rollover cap."""
+    now = utcnow()
+    running = sub.status == "active" and sub.current_period_end is not None and sub.current_period_end > now
+    start = sub.current_period_end if running else now  # the bought period's start keys its grant: one per period
+    if not running:
+        sub.current_period_start = now
+    sub.current_period_end = start + timedelta(days=catalog.PASS_DAYS)
+    sub.status = "active"
+    sub.cancel_at_period_end = True
+    sub.canceled_at = None
+    _grant_subscription_month(db, sub, start, payment_id=payment.id)
+    plan = catalog.get_plan(db, sub.plan_slug)
+    payment.credits = sub.monthly_credits or (plan.monthly_credits if plan else 0)
+    if user is not None:
+        user.plan_slug = sub.plan_slug
 
 
 def _grant_subscription_month(db: Session, sub: Subscription, at: datetime, *, payment_id: Optional[str]) -> bool:
@@ -520,7 +553,9 @@ def public_subscription(sub: Optional[Subscription]) -> Optional[dict]:
             "provider": sub.provider, "currency": sub.currency,
             "amount": catalog.format_amount(sub.amount_minor, sub.currency),
             "current_period_end": sub.current_period_end.isoformat() if sub.current_period_end else None,
-            "cancel_at_period_end": sub.cancel_at_period_end, "monthly_credits": sub.monthly_credits}
+            "cancel_at_period_end": sub.cancel_at_period_end, "monthly_credits": sub.monthly_credits,
+            "manual_renewal": bool(sub.manual_renewal),
+            "label": catalog.plan_label("pass" if sub.manual_renewal else "subscription", sub.interval)}
 
 
 def public_payment(p: Payment) -> dict:

@@ -113,6 +113,9 @@ class Subscription(Base):
     grants: Mapped[int] = mapped_column(Integer, default=0)
     cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False)
     canceled_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # A 30-day pass (SAAS_PLAN_BILLING=pass): paid one period at a time, never renews by itself.
+    manual_renewal: Mapped[bool] = mapped_column(Boolean, default=False)
+    renew_reminded_for: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)  # period end mailed about
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 

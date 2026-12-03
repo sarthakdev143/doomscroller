@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
-from ..billing.catalog import on_sale
+from ..billing.catalog import on_sale, payment_words
 from ..billing.money import SYMBOLS, format_per_minute
 from ..common import client_country, utcnow
 from ..config import settings
@@ -317,6 +317,7 @@ def common_context(path: str, public_url: str) -> dict:
         "operator": {"name": settings.operator_name.strip(), "country": settings.operator_country.strip(),
                      "url": settings.operator_url.strip()},
         "policy": policy,  # the GST and refund lines, worded once (saas/web/policy.py)
+        "payments": payment_words(),  # who takes payments and how plans renew, per currency (billing/catalog.py)
     }
 
 

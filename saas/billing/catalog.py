@@ -141,6 +141,39 @@ def fixed_price_checkout(currency: str) -> bool:
     return provider_name_for(currency) in FIXED_PRICE_PROVIDERS
 
 
+PROVIDER_LABELS = {"bmc": "Buy Me a Coffee", "razorpay": "Razorpay", "stripe": "Stripe", "dodo": "Dodo Payments"}
+PASS_DAYS = 30
+
+
+def payment_words() -> dict:
+    """What pages say about who takes payments and how plans renew, from the per-currency selection (INR buyers get
+    SAAS_PAYMENT_PROVIDER_INR, everyone else SAAS_PAYMENT_PROVIDER_DEFAULT), never hard-coded: templates read it as
+    `payments` (saas.web.routes.common_context)."""
+    inr_name, other_name = settings.payment_provider_inr, settings.payment_provider_default
+    inr, other = PROVIDER_LABELS.get(inr_name, inr_name), PROVIDER_LABELS.get(other_name, other_name)
+    inr_pass, other_pass = plan_billing("INR") == "pass", plan_billing(settings.default_currency) == "pass"
+    renewal = "Monthly plans renew until you cancel."
+    if inr_pass and other_pass:
+        renewal = f"Plans are {plan_label('pass')}es you renew yourself."
+    elif inr_pass:
+        renewal = f"Monthly plans renew until you cancel; in India, plans are {plan_label('pass')}es you renew yourself."
+    return {"providers": other if inr == other else f"{inr} in India and {other} everywhere else",
+            "renewal": renewal}
+
+
+def plan_billing(currency: str) -> str:
+    """How plans are sold in this currency: "subscription" (renews by itself) or "pass" (SAAS_PLAN_BILLING=pass, only
+    with Razorpay: a one-off payment for a PASS_DAYS period, renewed by hand)."""
+    return "pass" if settings.plan_billing == "pass" and provider_name_for(currency) == "razorpay" else "subscription"
+
+
+def plan_label(billing: str, interval: str = "month") -> str:
+    """The words for a plan period, everywhere it is shown: "30-day pass", "monthly" or "yearly"."""
+    if billing == "pass":
+        return f"{PASS_DAYS}-day pass"
+    return "yearly" if interval == "year" else "monthly"
+
+
 def pricing_region(db: Session, country: Optional[str]) -> tuple[str, str]:
     """The (currency, tier) a buyer from `country` is actually charged in."""
     currency, tier = region_for(db, country)
@@ -206,12 +239,13 @@ def features_for(db: Session, user) -> dict:
 def public_catalog(db: Session, country: Optional[str]) -> dict:
     ensure_seeded(db)
     currency, tier = pricing_region(db, country)
+    billing = plan_billing(currency)
     plans = []
     for p in db.query(Plan).filter(Plan.active.is_(True), Plan.published.is_(True)).order_by(Plan.sort, Plan.slug):
         if not p.public or not on_sale(p.slug):
             continue
         month = price_for(db, "plan", p.slug, "month", country)
-        year = price_for(db, "plan", p.slug, "year", country)
+        year = None if billing == "pass" else price_for(db, "plan", p.slug, "year", country)  # a pass is 30 days
         if month is None and year is None:
             continue
         plans.append({"slug": p.slug, "name": p.name, "description": p.description,
@@ -238,6 +272,7 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
     return {"currency": currency, "tier": tier, "country": (country or "").upper() or None,
             "highlights": highlights_terms(), "translated_caption_languages": MAX_CAPTION_LANGUAGES,
             "provider": provider_name_for(currency), "promo_codes_at_checkout": not fixed_price_checkout(currency),
+            "plan_billing": billing, "plan_label": plan_label(billing),
             "credit_unit": "1 credit = 1 minute of source video (rounded up per job)",
             "charge_rule": (f"a job costs max(ceil(source minutes), {settings.finished_minute_multiplier} x "
                             "ceil(finished minutes))" if settings.finished_minute_multiplier > 0

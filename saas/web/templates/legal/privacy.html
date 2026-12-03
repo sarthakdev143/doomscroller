@@ -29,8 +29,8 @@
   <li><strong>Your account:</strong> your name, email and Google account ID.</li>
   <li><strong>Your videos:</strong> the links and files you send, the logos and memes you upload, and everything we make
     from them (audio, transcript, clips, thumbnails, titles, descriptions, hashtags).</li>
-  <li><strong>Payments:</strong> the status, amount and reference of each payment. Your card details stay with Buy Me a
-    Coffee.</li>
+  <li><strong>Payments:</strong> the status, amount and reference of each payment. Your card details stay with
+    {{ payments.providers }}.</li>
   <li><strong>Keeping it fair:</strong> to keep the free tier one per person and stop bots, we look at signals like your
     IP address and browser, stored as one-way hashes, plus sign-in records.{# LAWYER REVIEW: whether device signals need consent in each market #}</li>
   <li id="analytics"><strong>Analytics, only if you press Accept:</strong> pages viewed, clicks and scrolling (Google
@@ -86,7 +86,7 @@
   </table>
 </div>
 {# OWNER DECISION 2026-12-01: categories, no vendor names. Who is in each, for the lawyer: hosting and security =
-   Cloudflare; sign-in = Google; payments = Buy Me a Coffee; speech-to-text and AI = Deepgram, Sarvam AI, Groq, and,
+   Cloudflare; sign-in = Google; payments = whoever SAAS_PAYMENT_PROVIDER_INR / _DEFAULT select (Buy Me a Coffee, Razorpay for INR buyers); speech-to-text and AI = Deepgram, Sarvam AI, Groq, and,
    only when Groq's models are at their limits or unavailable and only once their keys are set, Google Gemini (free
    tier: Google may use prompts to improve its products), Cloudflare Workers AI and OpenRouter's free models
    (docs/saas/ai-providers.md); stock footage and
