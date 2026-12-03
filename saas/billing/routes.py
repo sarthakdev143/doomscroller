@@ -18,7 +18,7 @@ from ..config import settings
 from ..db import get_db
 from ..models.billing import Payment, Subscription
 from ..models.core import User
-from . import catalog, ledger, razorpay_sync, service
+from . import catalog, dodo_sync, ledger, razorpay_sync, service
 from .bmc import router as bmc_router
 from .webhooks import router as webhooks_router
 
@@ -101,13 +101,17 @@ def referrals(user: User = Depends(require_user), db: Session = Depends(get_db))
 
 
 @router.get("/billing/return")
-def billing_return(payment_id: Optional[str] = None, user: Optional[User] = Depends(optional_user),
-                   db: Session = Depends(get_db)):
+def billing_return(payment_id: Optional[str] = None, ref: Optional[str] = None,
+                   user: Optional[User] = Depends(optional_user), db: Session = Depends(get_db)):
     status = "pending"
+    payment_id = ref or payment_id  # Dodo appends its own payment_id, so ours comes back as ref
     if user is not None and payment_id:
         p = db.query(Payment).filter(Payment.id == payment_id, Payment.user_id == user.id).one_or_none()
-        if p is not None and p.provider == "razorpay" and p.status in service.OPEN_STATUSES:
-            razorpay_sync.reconcile(db, p)  # don't wait for the webhook (or a disabled one)
+        if p is not None and p.status in service.OPEN_STATUSES:  # don't wait for the webhook (or a disabled one)
+            if p.provider == "razorpay":
+                razorpay_sync.reconcile(db, p)
+            elif p.provider == "dodo":
+                dodo_sync.reconcile(db, p)
         if p is not None:
             status = "paid" if p.status == "paid" else ("failed" if p.status in ("failed", "canceled") else "pending")
     return RedirectResponse(f"/app/billing?status={status}", status_code=303)

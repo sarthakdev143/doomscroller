@@ -530,7 +530,19 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   email is verified (`saas.billing.bmc.claim_pending`), or by an operator (`scripts/saas_manage.py
   claims` / `claim`). Cancelling happens on BMC (`POST /api/billing/subscription/cancel` answers 409
   `cancel_on_provider` for BMC subscriptions). Stripe, Razorpay and Dodo stay dormant: selected only via
-  `SAAS_PAYMENT_PROVIDER_DEFAULT` / `SAAS_PAYMENT_PROVIDER_INR` and configured keys (Dodo is a placeholder).
+  `SAAS_PAYMENT_PROVIDER_DEFAULT` / `SAAS_PAYMENT_PROVIDER_INR` and configured keys. A non-INR checkout whose
+  provider isn't configured answers 503 "Payments for your country open soon." **Dodo** (merchant of record for
+  non-INR buyers; docs/saas/dodo.md): every price maps to a Dodo product (`provider_refs["dodo_product_id"]`, a
+  30-day pass `dodo_pass_product_id`, plus `dodo_mode` test|live; `saas_manage.py dodo-map` / `dodo-products
+  --create --yes`, tax category SaaS, tax-exclusive). Checkout is `POST /checkouts` with our payment id in
+  `metadata` and the return URL `/billing/return?ref=`; no discount codes or currency switch on Dodo's page, and
+  percent-off codes are refused. `POST /webhooks/dodo` verifies Standard Webhooks (`webhook-id`,
+  `webhook-timestamp`, `webhook-signature`, 5-minute window), is idempotent on `webhook-id`, and compares the
+  pre-tax amount (`total_amount - tax`, or `recurring_pre_tax_amount`) with ours: `payment.succeeded` (packs,
+  passes, subscription charges), `subscription.renewed`, `subscription.on_hold` (plan stops, `past_due`),
+  `subscription.cancelled`/`expired`/`failed`, `refund.succeeded`, `dispute.opened`/`dispute.lost`. Open checkouts
+  are reconciled with `GET /checkouts/{id}` + `GET /payments/{id}` on `/billing/return` and every 5 minutes
+  (`saas.billing.dodo_sync`).
   The provider is per currency (`catalog.provider_name_for`): INR buyers get `SAAS_PAYMENT_PROVIDER_INR`, everyone
   else `SAAS_PAYMENT_PROVIDER_DEFAULT`. **Razorpay** (for INR; setup and go-live in docs/saas/razorpay.md): packs are
   payment links (`reference_id` = our payment id); plans are Razorpay subscriptions from
@@ -558,10 +570,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `POST /api/billing/subscription/cancel` → `{ok}` (cancels at period end),
   `POST /api/billing/promo {code}` → `{ok, credits_granted?, percent_off?}`,
   `GET /api/billing/payments` → `{payments: [...]}`, `GET /api/billing/referrals` → `{code, url, rewarded, pending}`.
-  `GET /billing/return?payment_id=` → 303 `/app/billing?status=paid|pending|failed` (an open Razorpay payment
-  link of the signed-in buyer is checked with Razorpay first).
+  `GET /billing/return?payment_id=` (or `?ref=`) → 303 `/app/billing?status=paid|pending|failed` (an open Razorpay
+  payment link or Dodo checkout of the signed-in buyer is checked with the provider first).
   Dev only (`SAAS_ENV=dev`, 404 in prod): `GET /billing/dev/complete/{payment_id}?sig=` credits instantly.
-  Webhooks: `POST /webhooks/bmc` (primary), `POST /webhooks/stripe`, `POST /webhooks/razorpay`
+  Webhooks: `POST /webhooks/bmc` (primary), `POST /webhooks/stripe`, `POST /webhooks/razorpay`, `POST /webhooks/dodo`
   (signature-verified, idempotent, amounts re-checked against our own records).
 - Refund/chargeback rule: the credits that payment granted are taken back up to the current balance
   (never below zero); any shortfall is recorded on the ledger entry, the user gets `billing_hold=true`

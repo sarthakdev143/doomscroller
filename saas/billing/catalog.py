@@ -141,6 +141,11 @@ def fixed_price_checkout(currency: str) -> bool:
     return provider_name_for(currency) in FIXED_PRICE_PROVIDERS
 
 
+def promo_codes_at_checkout(currency: str) -> bool:
+    """Percent-off codes need a provider that charges the amount we send; Dodo charges its product's price."""
+    return provider_name_for(currency) not in FIXED_PRICE_PROVIDERS | {"dodo"}
+
+
 PROVIDER_LABELS = {"bmc": "Buy Me a Coffee", "razorpay": "Razorpay", "stripe": "Stripe", "dodo": "Dodo Payments"}
 PASS_DAYS = 30
 
@@ -157,14 +162,17 @@ def payment_words() -> dict:
         renewal = f"Plans are {plan_label('pass')}es you renew yourself."
     elif inr_pass:
         renewal = f"Monthly plans renew until you cancel; in India, plans are {plan_label('pass')}es you renew yourself."
+    elif other_pass:
+        renewal = f"Plans are {plan_label('pass')}es you renew yourself; in India, monthly plans renew until you cancel."
     return {"providers": other if inr == other else f"{inr} in India and {other} everywhere else",
             "renewal": renewal}
 
 
 def plan_billing(currency: str) -> str:
     """How plans are sold in this currency: "subscription" (renews by itself) or "pass" (SAAS_PLAN_BILLING=pass, only
-    with Razorpay: a one-off payment for a PASS_DAYS period, renewed by hand)."""
-    return "pass" if settings.plan_billing == "pass" and provider_name_for(currency) == "razorpay" else "subscription"
+    with Razorpay or Dodo: a one-off payment for a PASS_DAYS period, renewed by hand)."""
+    return ("pass" if settings.plan_billing == "pass" and provider_name_for(currency) in ("razorpay", "dodo")
+            else "subscription")
 
 
 def plan_label(billing: str, interval: str = "month") -> str:
@@ -271,7 +279,7 @@ def public_catalog(db: Session, country: Optional[str]) -> dict:
 
     return {"currency": currency, "tier": tier, "country": (country or "").upper() or None,
             "highlights": highlights_terms(), "translated_caption_languages": MAX_CAPTION_LANGUAGES,
-            "provider": provider_name_for(currency), "promo_codes_at_checkout": not fixed_price_checkout(currency),
+            "provider": provider_name_for(currency), "promo_codes_at_checkout": promo_codes_at_checkout(currency),
             "plan_billing": billing, "plan_label": plan_label(billing),
             "credit_unit": "1 credit = 1 minute of source video (rounded up per job)",
             "charge_rule": (f"a job costs max(ceil(source minutes), {settings.finished_minute_multiplier} x "

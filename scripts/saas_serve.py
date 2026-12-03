@@ -232,6 +232,12 @@ def main() -> int:
         threading.Thread(target=razorpay_sync.run_forever, args=(pool.stop,), daemon=True,
                          name="saas-razorpay-sync").start()
         print("[saas] checking open Razorpay payments every 5 minutes", flush=True)
+    if not args.no_web and billing_providers.DodoProvider().configured():
+        # Dodo checkouts checked with Dodo itself, for the same reason (saas/billing/dodo_sync.py).
+        from saas.billing import dodo_sync
+
+        threading.Thread(target=dodo_sync.run_forever, args=(pool.stop,), daemon=True, name="saas-dodo-sync").start()
+        print("[saas] checking open Dodo payments every 5 minutes", flush=True)
     from saas.publish import runner as publish_runner
 
     if not args.no_web and publish_runner.should_run():

@@ -14,8 +14,8 @@ The provider is chosen **per currency** (`saas/billing/catalog.py`, `provider_na
 | INR | `SAAS_PAYMENT_PROVIDER_INR` (set to `razorpay`) |
 | any other currency (USD for the US, UK, EU and the rest of the world) | `SAAS_PAYMENT_PROVIDER_DEFAULT` |
 
-Non-INR buyers go to the default provider. An international provider priced in USD is a separate task. Until it
-exists, `SAAS_PAYMENT_PROVIDER_DEFAULT` decides what non-INR buyers get:
+Non-INR buyers go to the default provider, `SAAS_PAYMENT_PROVIDER_DEFAULT`:
+- `dodo`: Dodo Payments, the merchant of record for buyers outside India (docs/saas/dodo.md).
 - `bmc`: Buy Me a Coffee, as before.
 - `razorpay`: only if Razorpay has **International Payments** enabled on your account.
 
@@ -83,7 +83,7 @@ defaults). A plan whose Razorpay amount differs from our price is refused at the
 credited.
 
 **`SAAS_PLAN_BILLING=pass`** is the fallback if Razorpay won't enable Subscriptions for an unregistered account. It
-applies only to buyers Razorpay charges. Everyone else keeps their provider's plans.
+applies only to buyers Razorpay (or Dodo) charges. Everyone else keeps their provider's plans.
 - Buying a plan is a one-off payment link for a **30-day pass**: the plan's monthly minutes right away, with the usual
   rollover cap. It never renews by itself, and the usual billing maintenance ends it when the 30 days are up.
 - Yearly plans aren't offered in this mode.

@@ -1,6 +1,6 @@
-"""Stripe and Razorpay webhooks: signature-verified over the raw body, idempotent on the event id.
+"""Stripe, Razorpay and Dodo webhooks: signature-verified over the raw body, idempotent on the event id.
 
-Flow per delivery: verify the signature (Stripe also checks its timestamp, a 5-minute replay window)
+Flow per delivery: verify the signature (Stripe and Dodo also check its timestamp, a 5-minute replay window)
 -> refuse if this (provider, event id) was already processed -> run the handler, record the event
 and commit in ONE transaction. A handler that needs a row which has not arrived yet raises RetryLater
 and we answer 503 so the provider redelivers. Payloads are parsed defensively: Stripe moved invoice
@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from datetime import datetime
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Request
@@ -390,3 +391,173 @@ async def razorpay_webhook(request: Request):
         return JSONResponse({"error": "invalid_payload", "message": "Unreadable event."}, status_code=400)
     event_id = request.headers.get("x-razorpay-event-id") or ("sha256:" + hashlib.sha256(raw).hexdigest())
     return await run_in_threadpool(process_event, "razorpay", event_id, etype, _RAZORPAY.get(etype), event)
+
+
+# ---- Dodo -----------------------------------------------------------------------------------------
+# `data` is the Payment, Subscription, Refund or Dispute object (docs.dodopayments.com/developer-resources/webhooks).
+
+def _iso(value) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _dodo_payment_for_checkout(db: Session, data: dict) -> Optional[Payment]:
+    pid = _get(data, "metadata", "payment_id")
+    payment = db.get(Payment, str(pid)) if pid else None
+    if payment is None or payment.provider != "dodo" or payment.provider_order_id != data.get("checkout_session_id"):
+        return None
+    return payment
+
+
+def _dodo_paid(db: Session, dodo_payment_id) -> Optional[Payment]:
+    if not dodo_payment_id:
+        return None
+    return db.query(Payment).filter(Payment.provider == "dodo",
+                                    Payment.provider_payment_id == str(dodo_payment_id)).first()
+
+
+def _dodo_subscription(db: Session, ext_id) -> Optional[Subscription]:
+    if not ext_id:
+        return None
+    return db.query(Subscription).filter(Subscription.provider == "dodo",
+                                         Subscription.provider_subscription_id == str(ext_id)).one_or_none()
+
+
+def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount_minor, currency, start, end,
+                 total=None) -> str:
+    """One paid subscription period, whichever event reports it (payment.succeeded or subscription.renewed)."""
+    if _dodo_paid(db, dodo_payment_id) is not None:
+        return "duplicate"
+    result = service.record_subscription_payment(
+        db, sub, provider_ref=dodo_payment_id, provider_payment_id=dodo_payment_id, amount_minor=amount_minor,
+        currency=currency, period_start=start, period_end=end, first=sub.status == "incomplete")
+    paid = _dodo_paid(db, dodo_payment_id) if result == "processed" and total is not None else None
+    if paid is not None:
+        paid.meta = {**(paid.meta or {}), "dodo_total": int(total)}  # with tax: scales a partial refund
+    return result
+
+
+def _dodo_payment_succeeded(db: Session, data: dict) -> tuple[str, str]:
+    if data.get("status") not in (None, "succeeded"):
+        return "ignored", "not succeeded"
+    total = data.get("total_amount")
+    pre_tax = int(total) - int(data.get("tax") or 0) if total is not None else None  # our prices exclude tax
+    ext = data.get("subscription_id")
+    if ext:
+        if data.get("charge_type") in ("plan_change", "on_demand"):
+            return "ignored", f"charge_type {data.get('charge_type')}"
+        sub = _dodo_subscription(db, ext)
+        if sub is None:
+            first = _dodo_payment_for_checkout(db, data)
+            cand = db.get(Subscription, first.subscription_id) if first and first.subscription_id else None
+            if cand is not None and cand.provider_subscription_id in (None, ext):
+                sub = cand
+                sub.provider_subscription_id = str(ext)
+        if sub is None:
+            raise RetryLater("subscription not known yet")
+        period = next((p for p in data.get("service_periods") or [] if isinstance(p, dict)
+                       and p.get("subscription_id") == ext), None)
+        if period is None and data.get("charge_type") == "renewal":
+            return "ignored", "usage-only renewal"
+        result = _dodo_charge(db, sub, str(data.get("payment_id")), amount_minor=pre_tax, currency=data.get("currency"),
+                              start=_iso((period or {}).get("starts_at")), end=_iso((period or {}).get("ends_at")),
+                              total=total)
+        return result, sub.id
+    payment = _dodo_payment_for_checkout(db, data)
+    if payment is None:
+        return "ignored", "no matching payment"
+    result = service.fulfil_one_time(db, payment, amount_minor=pre_tax, currency=data.get("currency"),
+                                     provider_payment_id=data.get("payment_id"))
+    if result == "processed":
+        payment.meta = {**(payment.meta or {}), "dodo_total": int(total)}
+    return result, payment.id
+
+
+def _dodo_subscription_renewed(db: Session, data: dict) -> tuple[str, str]:
+    sub = _dodo_subscription(db, data.get("subscription_id"))
+    if sub is None:
+        raise RetryLater("subscription not known yet")
+    if not data.get("payment_id"):
+        return "ignored", "no payment in event"
+    result = _dodo_charge(db, sub, str(data["payment_id"]), amount_minor=data.get("recurring_pre_tax_amount"),
+                          currency=data.get("currency"), start=_iso(data.get("previous_billing_date")),
+                          end=_iso(data.get("next_billing_date")))
+    return result, sub.id
+
+
+def _dodo_subscription_ended(db: Session, data: dict) -> tuple[str, str]:
+    sub = _dodo_subscription(db, data.get("subscription_id"))
+    if sub is None:
+        return "ignored", "unknown subscription"
+    status = data.get("status")
+    if status == "on_hold":  # a renewal failed: the plan stops; a later subscription.renewed restores it
+        service.end_subscription(db, sub, status="past_due")
+    elif status in ("cancelled", "expired", "failed"):
+        service.end_subscription(db, sub)
+    elif data.get("cancel_at_next_billing_date"):  # cancelled for the end of the period: it runs until then
+        sub.cancel_at_period_end = True
+    else:
+        return "ignored", f"status {status}"
+    return "processed", sub.id
+
+
+def _dodo_refund(db: Session, data: dict) -> tuple[str, str]:
+    payment = _dodo_paid(db, data.get("payment_id"))
+    if payment is None:
+        compat.log_event(db, "refund_unmatched", "high", detail={"provider": "dodo", "refund": data.get("refund_id")})
+        return "ignored", "no matching payment"
+    seen = list((payment.meta or {}).get("refund_ids", []))
+    if data.get("refund_id") in seen:
+        return "duplicate", "refund already counted"
+    seen.append(data.get("refund_id"))
+    refunded = int((payment.meta or {}).get("dodo_refunded", 0)) + int(data.get("amount") or 0)
+    payment.meta = {**(payment.meta or {}), "refund_ids": seen, "dodo_refunded": refunded}
+    charged = int((payment.meta or {}).get("dodo_total") or payment.amount_minor or 1)
+    ours = payment.amount_minor if data.get("is_partial") is False else payment.amount_minor * refunded // max(1, charged)
+    out = service.reverse_payment(db, payment, reason="refund", refunded_minor=ours, ref=str(data.get("refund_id")))
+    return "processed", f"{payment.id} reversed {out['reversed']}"
+
+
+def _dodo_dispute(db: Session, data: dict) -> tuple[str, str]:
+    payment = _dodo_paid(db, data.get("payment_id"))
+    if payment is None:
+        compat.log_event(db, "chargeback_unmatched", "critical", detail={"provider": "dodo",
+                                                                          "dispute": data.get("dispute_id")})
+        return "ignored", "no matching payment"
+    out = service.reverse_payment(db, payment, reason="chargeback", ref=str(data.get("dispute_id")))
+    return "processed", f"{payment.id} reversed {out['reversed']}"
+
+
+_DODO: dict[str, Handler] = {
+    "payment.succeeded": _dodo_payment_succeeded,
+    "subscription.renewed": _dodo_subscription_renewed,
+    "subscription.on_hold": _dodo_subscription_ended,
+    "subscription.cancelled": _dodo_subscription_ended,
+    "subscription.expired": _dodo_subscription_ended,
+    "subscription.failed": _dodo_subscription_ended,
+    "refund.succeeded": _dodo_refund,
+    "dispute.opened": _dodo_dispute,
+    "dispute.lost": _dodo_dispute,  # a Visa RDR dispute arrives already lost, with no dispute.opened
+}
+
+
+@router.post("/webhooks/dodo")
+async def dodo_webhook(request: Request):
+    raw = await request.body()
+    if not settings.dodo_webhook_secret:
+        return JSONResponse({"error": "not_configured", "message": "Dodo webhooks are not configured."}, status_code=503)
+    h = request.headers
+    if not providers.verify_standard_webhook(raw, h.get("webhook-id"), h.get("webhook-timestamp"),
+                                             h.get("webhook-signature"), settings.dodo_webhook_secret,
+                                             tolerance=settings.webhook_tolerance_s):
+        return await run_in_threadpool(_reject, "dodo", request, "signature")
+    try:
+        event = json.loads(raw)
+        etype = str(event.get("type", ""))
+    except (ValueError, TypeError, AttributeError):
+        return JSONResponse({"error": "invalid_payload", "message": "Unreadable event."}, status_code=400)
+    fn = _DODO.get(etype)
+    handler = (lambda db, payload: fn(db, payload.get("data") or {})) if fn else None
+    return await run_in_threadpool(process_event, "dodo", h["webhook-id"], etype, handler, event)
