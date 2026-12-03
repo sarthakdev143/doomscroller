@@ -20,7 +20,7 @@ body.page-legal {
   --d-bg: #07070a;
   --d-ink: #ede6d9;
   --d-ink-2: rgba(237, 230, 217, 0.66);
-  --d-ink-3: rgba(237, 230, 217, 0.42);
+  --d-ink-3: rgba(237, 230, 217, 0.52);
   --d-hair: rgba(237, 230, 217, 0.1);
   --d-hair-2: rgba(237, 230, 217, 0.16);
   --d-red: #e8352c;
@@ -343,6 +343,11 @@ body.page-legal {
 /* contents entries land below the header: on a heading, or on a paragraph that opens with its bold lead-in */
 .page-legal .legal__body [id] {
   scroll-margin-top: calc(var(--ld-head) + 32px);
+}
+
+/* the skip link lands on the page's first row, not under the header */
+.page-legal #main {
+  scroll-margin-top: var(--ld-head);
 }
 
 .page-legal .legal__body ul,
@@ -713,7 +718,7 @@ body.page-legal {
   }
 
   .page-legal .ld-cta {
-    height: 36px;
+    height: 44px;
     padding: 0 12px;
     font-size: 12px;
   }

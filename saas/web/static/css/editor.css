@@ -1244,9 +1244,9 @@
     align-items: stretch;
   }
 
-  /* All five tabs fit a 390px phone without scrolling. */
+  /* All five tabs fit a 390px phone without scrolling; each keeps its 44px height. */
   .ed-inspector .tabs__tab {
-    padding: 0 var(--space-2);
+    padding-inline: var(--space-2);
   }
 
   .ed-inspector .tabs__tab[aria-selected="true"]::after {

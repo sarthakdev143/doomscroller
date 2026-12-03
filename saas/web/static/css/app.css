@@ -452,6 +452,11 @@ main:focus {
   border-bottom: 1px solid var(--hair);
 }
 
+/* the skip link lands on the page, not under the bar */
+#main {
+  scroll-margin-top: var(--bar-h);
+}
+
 .bar__in {
   display: flex;
   align-items: center;
@@ -1309,6 +1314,7 @@ legend.label {
 }
 
 .check input,
+.chapters__keep input,
 input[type="checkbox"].check__box {
   appearance: none;
   display: inline-grid;
@@ -1321,12 +1327,14 @@ input[type="checkbox"].check__box {
   cursor: pointer;
 }
 
-.check input:checked {
+.check input:checked,
+.chapters__keep input:checked {
   border-color: var(--ink);
   background: var(--ink);
 }
 
-.check input:checked::after {
+.check input:checked::after,
+.chapters__keep input:checked::after {
   content: "";
   width: 8px;
   height: 4px;
@@ -1411,8 +1419,9 @@ input[type="checkbox"].check__box {
   color: var(--ink);
 }
 
-/* a count: the number in display digits between two hairline steps; dimmed while "as many as possible" is on */
-.count {
+/* a count: the number in display digits between two hairline steps; dimmed while "as many as possible" is on.
+   Only the stepper: a field's character count (.count above) shares the class and must not get its box. */
+.count:has(.count__input) {
   display: flex;
   align-items: stretch;
   width: max-content;
@@ -1421,7 +1430,7 @@ input[type="checkbox"].check__box {
   transition: opacity 220ms var(--ease), border-color 220ms var(--ease);
 }
 
-.count:focus-within {
+.count:has(.count__input):focus-within {
   border-color: var(--ink);
 }
 
@@ -4615,8 +4624,10 @@ button.reel {
     grid-template-columns: 1fr;
   }
 
+  /* not sticky, but still the glow's box: static, the glow spread over the whole page and dimmed its header */
   .cut__media {
-    position: static;
+    position: relative;
+    top: auto;
   }
 
   .cut .player {
@@ -5821,4 +5832,41 @@ body.auth-body {
   color: var(--cap);
   font: 500 12px / 1 var(--mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---- a finger's 44px, on a phone or any touch screen -----------------------------------------------------------
+   Toggles, ticks and small buttons grow; the compact controls keep their look and reach past their own edges, as
+   components.css's .btn--sm does, so nothing on the page moves. The chips grow to 36px so the 8px gap holds their
+   reach. */
+@media (max-width: 699px), (pointer: coarse) {
+  .seg label,
+  .check {
+    min-height: 44px;
+  }
+
+  .btn--sm {
+    height: 44px;
+  }
+
+  .langs__opt,
+  .formats-switch__opt,
+  .prompt-ideas__chip {
+    min-height: 36px;
+  }
+
+  :is(.bar__brand, .bar__balance, .bar__who .link-btn, .back, .sec__head > a, .balance__links a, .table__note a,
+    .langs__opt, .formats-switch__opt, .prompt-ideas__chip, .chapters__at, .chapters__keep) {
+    position: relative;
+  }
+
+  :is(.bar__brand, .bar__balance, .bar__who .link-btn, .back, .sec__head > a, .balance__links a, .table__note a,
+    .langs__opt, .formats-switch__opt, .prompt-ideas__chip, .chapters__at, .chapters__keep)::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
 }
