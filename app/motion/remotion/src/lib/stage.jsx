@@ -96,7 +96,7 @@ function Post({ P, opt }) {
     c.addPass(new RenderPass(scene, camera));
     const bokeh = opt.dof === false ? null : new BokehPass(scene, camera, { focus: 10, aperture: 0, maxblur: .006 });
     if (bokeh) c.addPass(bokeh);
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? .82));
+    if (opt.bloom !== 0) c.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? .82));
     c.addPass(new OutputPass());
     const grade = new ShaderPass(GRADE);
     grade.uniforms.sat.value = P.grade[0]; grade.uniforms.warm.value = P.grade[1];
@@ -116,7 +116,9 @@ function Post({ P, opt }) {
 }
 
 // pose: {p, l, fov, focus?, dof?} from camera.js; light: {c, r}, the subject the key light follows.
-export function Stage3D({ lk, scale = .7, pose, light, opt = {}, children }) {
+export function Stage3D({ lk, scale = .7, pose, light, opt: opt0 = {}, children }) {
+  const ov = window.__post || {}, opt = { ...opt0, ...ov };
+  if (ov.scale) scale = ov.scale;
   return (
     <ThreeCanvas width={W} height={H} dpr={scale} style={{ position: 'absolute', left: 0, top: 0 }}
       gl={{ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }}

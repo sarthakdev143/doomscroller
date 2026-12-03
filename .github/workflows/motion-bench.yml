@@ -1,0 +1,43 @@
+name: motion-bench
+on:
+  push:
+    branches: [team/motion-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: Bench ${{ matrix.v.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        v:
+          - {name: A-current, c: 4, post: '{}'}
+          - {name: B-nomsaa, c: 4, post: '{"samples":0}'}
+          - {name: C-nodof, c: 4, post: '{"dof":false}'}
+          - {name: D-nobloom, c: 4, post: '{"bloom":0}'}
+          - {name: E-scale55-nomsaa, c: 4, post: '{"scale":0.55,"samples":0}'}
+          - {name: F-conc2, c: 2, post: '{}'}
+          - {name: G-noshadow, c: 4, post: '{"shadows":false}'}
+          - {name: H-conc8, c: 8, post: '{}'}
+          - {name: I-scale55-nomsaa-conc2, c: 2, post: '{"scale":0.55,"samples":0}'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Install
+        run: |
+          cd app/motion/remotion && npm ci --no-audit --no-fund && npx remotion browser ensure
+      - name: Bench 60 frames
+        run: |
+          cd app/motion/remotion
+          python3 - <<'EOF'
+          import json
+          s = json.load(open('../samples/ranking_en.json'))
+          s['post'] = json.loads('${{ matrix.v.post }}')
+          job = {"props": s, "out": "/tmp/b.mp4", "boxes": "/tmp/b.json", "cache": "/tmp/cache", "concurrency": ${{ matrix.v.c }}, "frameRange": [90, 149]}
+          json.dump(job, open('/tmp/job.json', 'w'))
+          EOF
+          nproc
+          node render.mjs /tmp/job.json 2>&1 | grep -v DeprecationWarning | tail -20

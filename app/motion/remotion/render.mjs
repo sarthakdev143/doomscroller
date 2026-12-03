@@ -46,7 +46,7 @@ let shown = -1;
 await renderMedia({
   composition, serveUrl, codec: 'h264', outputLocation: job.out, inputProps: props, muted: true,
   concurrency: job.concurrency || null, chromiumOptions, imageFormat: 'jpeg', jpegQuality: 92, crf: 16,
-  timeoutInMilliseconds: 240000,
+  timeoutInMilliseconds: 240000, frameRange: job.frameRange || null,
   onBrowserLog: ({ text, type }) => {
     if (text.startsWith('__boxes ')) { const d = JSON.parse(text.slice(8)); boxes[d.f] = d.b; }
     else if (type === 'error') errors.push(text);

@@ -15,6 +15,7 @@ export function withFonts(Template, name) {
     const [h] = useState(() => delayRender('fonts'));
     useEffect(() => { ready.then(() => { set(true); continueRender(h); }); }, []);
     if (!ok) return null;
+    window.__post = props.post;
     const lk = look(props, name);
     return (
       <LayoutCtx.Provider value={props.layout || DEFAULT_LAYOUT}>
