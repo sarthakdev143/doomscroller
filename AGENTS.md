@@ -39,6 +39,7 @@ Product: autonomous YouTube Shorts factory. Treat it as a shipped product.
 - Remove dead code. If code has no caller, no test, and no docs reference, delete it in the same change.
 - Follow the hard invariants in CONTRIBUTING.md: no `numpy` on idle server import, no `cv2` in `app/clipper/shots.py`, `_guard(request)` on every non-root Control Panel route, thin HTTP shell in `app/review.py`, `stdin=subprocess.DEVNULL` + `background_subprocess_kwargs(low_priority=True)` on background subprocesses, zero secret/token leaks.
 - Verify before landing: targeted tests first (RED/GREEN), then the regression gate above. A claim without command output does not count.
+- Every shared resource is load-balanced, not used until it fails (owner, 2026-12-04): AI and speech-to-text providers and their keys, render machines, stock/GIF/mail services, and anything new. Use the one shared balancer (spread evenly, soft caps per member, isolated backoff); never write a second one.
 - The owner's laptop is for talking, not computing (owner, 2026-12-04). Run only the few targeted tests you touched locally. Full test tiers, `doctor.py`/`final_audit.py`, renders, site exports, screenshot batches and any heavy compute run on GitHub Actions: push and read CI, `gh workflow run` + `gh run download` for artifacts.
 
 (Yes, this file also applies to agents working on the ponytail repo itself. Especially to them.)
