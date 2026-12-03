@@ -583,8 +583,8 @@ def test_rzp_pass_mode_sells_30_day_passes_to_inr_buyers_only(client, core, saas
     india = client.get("/api/billing/catalog?country=IN").json()
     assert (india["plan_billing"], india["plan_label"]) == ("pass", "30-day pass")
     assert all(p["prices"]["year"] is None for p in india["plans"])
-    us = client.get("/api/billing/catalog?country=US").json()  # USD goes to the default provider: plans as before
-    assert (us["plan_billing"], us["plan_label"]) == ("subscription", "monthly") and us["plans"][0]["prices"]["year"]
+    us = client.get("/api/billing/catalog?country=US").json()  # USD goes to Dodo, which sells passes the same way
+    assert (us["plan_billing"], us["plan_label"]) == ("pass", "30-day pass")
 
     u = make_user(saas_db, "pass@example.com")
     h = login(client, "pass@example.com")
