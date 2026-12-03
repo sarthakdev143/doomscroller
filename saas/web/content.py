@@ -970,7 +970,7 @@ MCP_TOOLS = [
     ("get_autopilot", "", "Autopilot's channels, their settings, the pace the channel brain chose and why", "jobs:read"),
     ("set_autopilot", "channel_id, channel, enabled, daily_posts, post_times, options, made_for_kids, resume",
      "Adds a YouTube channel to Autopilot or changes one: on or off, Shorts a day, posting times, job options",
-     "jobs:write"),
+     "jobs:write, publish:write"),
     ("list_autopilot_queue", "channel_id, limit", "Autopilot's Shorts, upcoming first, with their times and status",
      "jobs:read"),
 ]

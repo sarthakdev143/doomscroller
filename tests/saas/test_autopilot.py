@@ -15,6 +15,7 @@ from test_jobs_lifecycle import sources, worker  # noqa: F401
 from test_mcp_server import tool
 
 CHANNEL = "UCabcdefghijklmnopqrstuv"
+WRITER = ["jobs:read", "jobs:write", "clips:read", "publish:write"]  # changing Autopilot needs publish:write too
 
 
 def _atom(title: str, entries: list[dict]) -> str:
@@ -234,7 +235,7 @@ def test_another_channel_is_refused_everywhere(client, core, saas_db, yt, pub):
     r = client.post("/api/autopilot/channels", json={"channel": CHANNEL}, headers=h)
     assert r.status_code == 400 and r.json() == {
         "error": "channel_not_yours", "message": "Connect this channel's YouTube account first, so we know it's yours."}
-    key = make_key(saas_db, saas_db.merge(u))
+    key = make_key(saas_db, saas_db.merge(u), scopes=WRITER)
     client.cookies.clear()
     r = client.post("/api/v1/autopilot/channels", json={"channel": CHANNEL}, headers={"Authorization": f"Bearer {key}"})
     assert r.status_code == 400 and r.json()["error"] == "channel_not_yours"
@@ -438,6 +439,46 @@ def test_posting_on_hands_the_short_to_the_publish_runner(client, core, saas_db,
     assert r.status_code == 200 and r.json()["status"] == "posting"
 
 
+def test_a_channels_shorts_go_only_to_that_channel_on_youtube(client, core, saas_db, ready, yt):
+    """A customer with a second YouTube channel connected: Autopilot on the first never posts its Shorts to the
+    second (each channel's own uploads become its own Shorts)."""
+    from saas.models.publish import PublishPost
+
+    other = connect_youtube(client, "UCzzzzzzzzzzzzzzzzzzzzzz")
+    made = _made_shorts(saas_db, yt)
+    tick(saas_db, made[0].slot_at + timedelta(minutes=1))
+    first = items(saas_db)[0]
+    posts = [saas_db.get(PublishPost, p) for p in first.post_ids]
+    assert first.status == "posting" and [p.connection_id for p in posts] == [ready["conn"]["id"]]
+    assert saas_db.query(PublishPost).filter_by(connection_id=other["id"]).count() == 0
+    # A second hand-off of the same Short (a round racing "Post now") is a no-op, never a "failed" over a live post.
+    from saas.autopilot import runner
+
+    runner.post_item(saas_db, saas_db.merge(ready["user"]), first, channel_row(saas_db))
+    again = items(saas_db)[0]
+    assert again.status == "posting" and again.post_ids == first.post_ids and again.message is None
+
+    # Only the other channel connected (this one's token expired): held for the customer, never sent elsewhere.
+    _expire_connection(saas_db, ready["conn"]["id"])
+    tick(saas_db, made[1].slot_at + timedelta(minutes=1))
+    second = items(saas_db)[1]
+    assert second.status == "held" and "Connect" in second.message
+    assert saas_db.query(PublishPost).filter_by(connection_id=other["id"]).count() == 0
+
+
+def test_a_short_deleted_from_its_clip_page_leaves_the_queue_at_once(client, core, saas_db, ready, yt):
+    """Deleting a queued Short where its clip lives frees its place: it neither holds a posting time nor keeps the
+    next upload from being made until its time would have come."""
+    made = _made_shorts(saas_db, yt)
+    assert len(made) == 2 and all(i.status == "queued" for i in made)  # a new channel's cap: 2 a day
+    assert client.delete(f"/api/clips/{made[1].clip_id}", headers=ready["h"]).status_code == 200
+    yt.upload("new00000002")
+    tick(saas_db, _later(40))
+    gone = {i.id: i for i in items(saas_db)}[made[1].id]
+    assert gone.status == "failed" and gone.slot_at is None and "deleted" in gone.message
+    assert len(autopilot_jobs(saas_db)) == 2
+
+
 def test_skip_and_edit_a_queued_short(client, core, saas_db, ready, yt):
     _made_shorts(saas_db, yt)
     a, b = client.get("/api/autopilot/queue").json()["items"]
@@ -552,7 +593,7 @@ def test_remove_channel_route(client, core, saas_db, ready, yt):
 # ---- API v1, MCP and the page -----------------------------------------------------------------------------------
 
 def test_api_v1_reads_and_sets_with_the_same_rules(client, core, saas_db, ready, yt):
-    key = make_key(saas_db, saas_db.merge(ready["user"]))
+    key = make_key(saas_db, saas_db.merge(ready["user"]), scopes=WRITER)
     auth = {"Authorization": f"Bearer {key}"}
     client.cookies.clear()
     body = client.get("/api/v1/autopilot", headers=auth).json()
@@ -574,8 +615,25 @@ def test_api_v1_reads_and_sets_with_the_same_rules(client, core, saas_db, ready,
     assert r.status_code == 403 and r.json()["error"] == "insufficient_scope"
 
 
+def test_a_key_without_publish_write_cannot_set_autopilot(client, core, saas_db, ready, yt):
+    """Autopilot posts publicly by itself, and posting is opt-in for keys (publish:write is never a default scope): a
+    default key may read Autopilot but never turn it on or change it, by the API or by MCP."""
+    default = make_key(saas_db, saas_db.merge(ready["user"]))
+    auth = {"Authorization": f"Bearer {default}"}
+    client.cookies.clear()
+    cid = client.get("/api/v1/autopilot", headers=auth).json()["channels"][0]["id"]
+    for r in (client.patch(f"/api/v1/autopilot/channels/{cid}", json={"enabled": True}, headers=auth),
+              client.post("/api/v1/autopilot/channels", json={"channel": CHANNEL, "enabled": True}, headers=auth)):
+        assert r.status_code == 403 and r.json()["error"] == "insufficient_scope", r.text
+    assert tool(client, default, "set_autopilot", channel_id=cid, enabled=True)["_error"]["error"] == "insufficient_scope"
+    poster = make_key(saas_db, saas_db.merge(ready["user"]), scopes=WRITER)
+    r = client.patch(f"/api/v1/autopilot/channels/{cid}", json={"enabled": True},
+                     headers={"Authorization": f"Bearer {poster}"})
+    assert r.status_code == 200 and r.json()["enabled"] is True
+
+
 def test_mcp_tools_get_set_and_list(client, core, saas_db, ready, yt):
-    key = make_key(saas_db, saas_db.merge(ready["user"]))
+    key = make_key(saas_db, saas_db.merge(ready["user"]), scopes=WRITER)
     client.cookies.clear()
     got = tool(client, key, "get_autopilot")
     cid = got["channels"][0]["id"]

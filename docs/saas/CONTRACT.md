@@ -1199,7 +1199,8 @@ only): `autopilot_channels`, `autopilot_videos` (unique per channel + video id),
   count}, next_post_at, checked_at, created_at}`. Errors: 403 `plan_required` / `plan_limit`, 400 `invalid_channel` /
   `channel_not_found` / `channel_unreachable` / `channel_not_yours` / `invalid_settings` / `invalid_options` (the job options' own validation;
   `output` must be shorts), 409 `channel_exists` / `already_started`, 503 `youtube_unreachable`.
-- **API v1** (`jobs:read` / `jobs:write`): `GET /api/v1/autopilot`, `POST /api/v1/autopilot/channels`, `PATCH
+- **API v1** (`jobs:read` to read; `jobs:write` and `publish:write` to change, as MCP `set_autopilot`: Autopilot posts
+  by itself, and posting is opt-in for keys): `GET /api/v1/autopilot`, `POST /api/v1/autopilot/channels`, `PATCH
   /api/v1/autopilot/channels/{id}`, `GET /api/v1/autopilot/queue`. **MCP**: `get_autopilot`, `set_autopilot`,
   `list_autopilot_queue`.
 - **Page**: `/app/autopilot` (nav "Autopilot"; `app-autopilot.js`, app.css's shared rows, switches and tables).
