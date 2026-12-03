@@ -200,10 +200,19 @@ and impact as before.
 
 ## 7. Cost and time
 
-Per Short on a 4-core runner, Whisper model cached (run 47217992306): voice ~14 s, alignment ~60 s (Whisper turbo,
-one call per line; `report.json` → `align_seconds`), mix + mux ~18-32 s, for 31-45 s of audio. Joining the lines
-into one or a few Whisper calls cut alignment to 16-34 s but lost whole lines (runs 47220905230, 47224284260), so it
-was reverted. Loudness measured with ebur128 on every sample: -14.0 to -14.2 LUFS, true peak -1.2 to -1.5 dBFS.
+Run 47225988880 (head 0b70a71), 4-core runner, Whisper model cached, five samples:
+
+| Sample | Voice | Alignment | Words anchored per line | Whole render | Loudness | True peak |
+| --- | --- | --- | --- | --- | --- | --- |
+| ranking_en | af_heart | 45.9 s | 1.0 on all 7 | 154 s | -14.1 LUFS | -1.4 dBFS |
+| facts_en | af_heart | 26.4 s | 1.0 on all 7 | 99 s | -14.1 LUFS | -1.4 dBFS |
+| facts_en2 | af_heart | 45.6 s | 1.0 on all 7 | 151 s | -14.0 LUFS | -1.4 dBFS |
+| ranking_hi | hm_omega | 81.4 s | 1.0 on all 7 | 291 s | -14.1 LUFS | -1.4 dBFS |
+| ranking_mr | mr_male | 81.7 s | 0.92, then 1.0 on 6 | 295 s | -14.2 LUFS | -1.2 dBFS |
+
+Alignment (Whisper turbo, one call per line) is the biggest audio cost; the voice itself is ~10-15 s. Joining the
+lines into one or a few Whisper calls cut alignment to 16-34 s but lost whole lines (runs 47220905230, 47224284260:
+an English line anchored 0%), so it was reverted. Whole-render times swing ±50% between runners.
 ₹0: every model and track is free for commercial use.
 
 ## 8. Files
