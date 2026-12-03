@@ -10,6 +10,13 @@ on:
       samples:
         description: Space-separated sample names (empty = all)
         default: ""
+  # workflow_dispatch only works once the file is on the default branch; until then a push to the spike branch runs it.
+  push:
+    branches: [team/motion-spike]
+    paths:
+      - "app/motion/**"
+      - "scripts/motion_samples.py"
+      - ".github/workflows/motion-spike.yml"
 
 permissions:
   contents: read
