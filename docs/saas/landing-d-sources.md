@@ -447,6 +447,16 @@ encoder are gone.
 `saas/web/static/media/e/trailer-{desk,phone}.{mp4,jpg}`, made by `scripts/landing_film/trailer.py` from the packs and
 the first Short as they ship. Re-run it whenever the film or the Shorts change.
 
+**The Hindi Shorts (2026-12-03).** Direction E's hero and proof lead with three Hindi Shorts (`"language": "hi"`,
+ids `sj_*` in `shorts.json`, 3.56 MB with posters); D shows only its film's Shorts. Source: Sourav Joshi Vlogs, "New
+ROBOT for HOME" (https://www.youtube.com/watch?v=Yw1fqbsNjJg, 769.5 s, sha256 94529dfc…3c6f), used with Sourav
+Joshi's permission (the owner's friend). Cut locally, not on Actions: `language_check.py` (3 of 3 samples Hindi),
+`vet.py`, then `run_clip.py --language hi --no-broll` (Sarvam transcript, default bold captions, framed; count 3,
+then `--prompt` for one more moment), and the product's editor (`editor.rerender_clip`: a `cut.keep` for whole
+sentences at both ends and a hook text) on the kept three. One AI pick was dropped (it ran from the robot into a
+farm-house walk). Titles, descriptions and hashtags were rewritten in Hinglish where the AI's were English or off.
+Web-encoded with `scripts/landing_film/shorts.py`'s `encode` at the manifest's crf 33.
+
 ## Open items
 
 - **Credit times on the built copies.** Re-read both sources' credits from the job's `checks/credit_band_*.jpg`

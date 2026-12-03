@@ -91,7 +91,7 @@ def _shorts() -> list[dict]:
     path = MEDIA / "shorts.json"
     if not path.is_file():
         pytest.skip("the Shorts are not committed")
-    return json.loads(path.read_text(encoding="utf-8"))["shorts"]
+    return [s for s in json.loads(path.read_text(encoding="utf-8"))["shorts"] if s["language"] != "hi"]  # the film's
 
 
 def _packages() -> dict:
@@ -112,7 +112,9 @@ def test_the_approved_page_renders_exactly_as_approved():
     for mode, google in (("waitlist", False), ("live", True), ("live", False)):
         ctx = _ctx(launch_mode=mode, google_only=google, d_media=words, d_plus=False)
         now = env.get_template("redesign/d.html").render(ctx)
-        assert now == approved.render(ctx), (mode, google)
+        # the approved page showed the film's Shorts; the Hindi ones are direction E's
+        film = {**ctx["d"], "shorts": [s for s in ctx["d"]["shorts"] if s["language"] != "hi"]}
+        assert now == approved.render({**ctx, "d": film}), (mode, google)
         assert "data-d-plus" not in now and "d-pack" not in now and "d-faq" not in now
         assert "data-d-plus" in env.get_template("redesign/d.html").render({**ctx, "d_plus": True})
     default = env.get_template("redesign/d.html").render(_ctx(launch_mode="waitlist", google_only=False))
@@ -239,7 +241,7 @@ def test_the_package_is_the_products_own(plus):
     sets = re.findall(r'<div class="d-pack__set"[^>]*>.*?(?=<div class="d-pack__set"|<button class="d-pill d-pack__next")',
                       pack, re.S)
     assert '<p class="d-pack__credit"></p>' not in pack, "no empty credit line where the footage carries none"
-    assert len(sets) == len(shorts) == len(data), "every shipped Short has its package"
+    assert len(sets) == len(shorts) and {s["id"] for s in shorts} <= set(data), "every film Short has its package"
     for i, (short, block) in enumerate(zip(shorts, sets)):
         entry = data[short["id"]]
         if short["id"] in nasa and nasa[short["id"]]["v"] == short["v"]:

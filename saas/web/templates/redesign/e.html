@@ -25,6 +25,8 @@
 {% set media = "/static/media/e/" %}
 {% set e_home = e_home|default(false) %}
 {% set indian = ours.languages.indian %}
+{#- Hindi Shorts first (the hero and the proof), then the rest; D keeps shorts.json's order (its film hands off to the first). #}
+{% set shorts = (d.shorts or [])|selectattr("language", "eq", "hi")|list + (d.shorts or [])|rejectattr("language", "eq", "hi")|list %}
 {% set h = story.highlights %}
 {% set ap = story.autopilot %}
 {#
@@ -98,11 +100,11 @@
       <p class="e-hero__note">Your first {{ d.free.shorts }} Shorts are free.{% if launch_mode == "waitlist" %} We let people in from the waitlist in batches.{% endif %}</p>
       <button class="e-trailer" type="button" data-modal-open="#e-film" data-track="e-hero-trailer" aria-haspopup="dialog" aria-controls="e-film" hidden><i aria-hidden="true"></i>Watch the trailer</button>
     </div>
-    {%- if d.shorts %}
-    {% set hero = d.shorts[0] %}
+    {%- if shorts %}
+    {% set hero = shorts[0] %}
     <figure class="e-reel">
       <div class="e-reel__stage">
-        {%- for s in d.shorts[1:3] %}
+        {%- for s in shorts[1:3] %}
         <img class="e-reel__side e-reel__side--{{ loop.index }}" src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
         {%- endfor %}
         <div class="e-reel__main">
@@ -139,9 +141,9 @@
       <h2 class="e-h2" id="e-proof-title">Real Shorts it cut. The app you’d use.</h2>
       <p class="e-sub">Each Short comes scored on its hook, pacing, ending and story, with a title, hashtags and a time to post. Fix any word in the editor first.</p>
     </div>
-    {%- if d.shorts %}
+    {%- if shorts %}
     <ul class="e-cuts" role="list">
-      {%- for s in d.shorts %}
+      {%- for s in shorts %}
       <li class="e-cut"><img src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
         <p class="e-cut__t">{{ s.title }}</p>
         <p class="e-cut__m">{{ s.duration|round|int }} s, opening on “{{ s.hook }}”</p></li>

@@ -37,7 +37,8 @@ Nothing is typed into the page (saas/web/redesign.py `e_context`, beside `d_cont
   vendor's own page; second-hand and promotional prices stay out, as they do there): `content.RIVALS`, each figure
   held to docs/saas/competitive-analysis-2026-11.md by tests/saas/test_web_content.py; ours is the cheapest pack's
   minute, so the bar never flatters us (the monthly plans go lower);
-- the Shorts: static/media/d/shorts.json (the same files as D);
+- the Shorts: static/media/d/shorts.json, the Hindi ones (`"language": "hi"`) first in the hero and the proof, then
+  D's English ones;
 - the app's screenshots (static/media/e/): the app-ui-preview workflow's run 46610036190 (team/ui-inter at 2f44fe3),
   the app on scratch seeded demo data (scripts/app_preview/seed.py, the user asha@example.com), cropped and encoded
   as WebP; never a customer's work. Re-shoot them when the app's look changes.
