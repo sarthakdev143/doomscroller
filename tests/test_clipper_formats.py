@@ -395,7 +395,7 @@ def test_visual_search_tells_the_judge_and_drops_off_request_candidates(monkeypa
     monkeypatch.setattr(ai, "available", lambda: True)
     seen = {}
 
-    def rank(path, candidates, title, used=(), prompt=""):
+    def rank(path, candidates, title, used=(), prompt="", language=""):
         seen["prompt"], seen["count"] = prompt, len(candidates)
         return {"clips": [{"candidate": 1, "title": "Liftoff", "score": 90, "relevance": 92},
                           {"candidate": 2, "title": "Crowd", "score": 95, "relevance": 10}]}
