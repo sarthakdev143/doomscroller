@@ -141,7 +141,7 @@ def test_latin_text_is_renderable():
 
 @pytest.mark.parametrize("text", [
     "안녕하세요 여러분",          # Hangul
-    "مرحبا بالعالم",           # Arabic
+    "שלום עולם",               # Hebrew
 ])
 def test_non_latin_text_is_not_renderable(text):
     # A Latin font would draw empty boxes, so callers skip the overlay. (Devanagari is NOT here: with a

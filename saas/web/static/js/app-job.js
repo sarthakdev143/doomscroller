@@ -368,7 +368,7 @@ async function chapterEditor(clip, node, video) {
         video.currentTime = Number(at);
         video.play().catch(() => {});
       });
-      const title = el("input", { class: "input", maxlength: String(view?.limits?.max_title_chars || 80),
+      const title = el("input", { class: "input", dir: "auto", maxlength: String(view?.limits?.max_title_chars || 80),
         "aria-label": `Chapter ${i + 1} title`, value: part.title || ch.title || "" });
       const keepBox = el("input", { type: "checkbox", checked: keep, "data-track": "clip-chapter-keep" });
       const li = el("li", { "data-kept": String(keep) }, seek, title,

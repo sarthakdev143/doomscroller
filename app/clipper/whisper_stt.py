@@ -55,7 +55,7 @@ _WINDOW_SEC = 600.0
 _LOCAL_MAX_SEC = 40 * 60.0
 _TIMEOUT = httpx.Timeout(300, connect=15)
 # Whisper names the language it heard in English ("tamil"): every captioned one, and a few it is often mistaken for.
-_LANGUAGE_CODES = {"urdu": "ur", "japanese": "ja", "korean": "ko", "chinese": "zh", "arabic": "ar",
+_LANGUAGE_CODES = {"japanese": "ja", "korean": "ko", "chinese": "zh",
                    **{lang.name.lower(): lang.code for lang in LANGUAGES}}
 
 

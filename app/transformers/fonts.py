@@ -68,10 +68,12 @@ _DEVANAGARI_NAME_HINTS = ("devanagari", "mangal", "nirmala", "lohit-devanagari",
 
 # The non-Latin scripts captions are drawn in, by Unicode block, each with the free (SIL OFL) Noto Sans Bold face
 # bundled for it in app/clipper/fonts/ (its README). Latin, Cyrillic and Greek are drawn by the system Latin font.
+# Arabic script (Arabic and Urdu) is written right to left: libass orders and joins it (captions.py, Encoding -1).
 SCRIPTS: dict[str, tuple[int, int]] = {
     "devanagari": (0x0900, 0x097F), "bengali": (0x0980, 0x09FF), "gurmukhi": (0x0A00, 0x0A7F),
     "gujarati": (0x0A80, 0x0AFF), "oriya": (0x0B00, 0x0B7F), "tamil": (0x0B80, 0x0BFF),
     "telugu": (0x0C00, 0x0C7F), "kannada": (0x0C80, 0x0CFF), "malayalam": (0x0D00, 0x0D7F),
+    "arabic": (0x0600, 0x06FF),
 }
 BUNDLED_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "clipper", "fonts")
 

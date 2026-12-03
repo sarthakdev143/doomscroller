@@ -36,9 +36,11 @@ _BED_RELEASE_SEC = 0.35
 _COLD_OPEN_VO_DELAY_MS = 180
 _BRIDGE_VO_DELAY_MS = 120
 _KINETIC_POP = r"\fscx114\fscy114\t(0,140,\fscx100\fscy100)"
+# Every style's Encoding is -1: libass takes each line's direction from its first letter, so Urdu and Arabic read
+# right to left (app/clipper/captions.py).
 _BRAND_ASS_STYLE = (
     "Style: Brand,{font_name},30,&H38FFFFFF,&H000000FF,&H20000000,&H00000000,"
-    "1,0,0,0,100,100,0.5,0,1,3,1.5,9,44,64,44,1"
+    "1,0,0,0,100,100,0.5,0,1,3,1.5,9,44,64,44,-1"
 )
 _DANGLING_WORDS = frozenset({
     "for", "to", "and", "&", "or", "the", "a", "an", "of", "in", "on", "at", "with", "from", "by", "vs",
@@ -115,7 +117,7 @@ def _write_ass_overlay(
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Pill,{font_name},30,&H00FFFFFF,&H000000FF,&H40000000,&HC4101016,1,0,0,0,100,100,0,0,3,14,0,7,48,48,38,1",
+        f"Style: Pill,{font_name},30,&H00FFFFFF,&H000000FF,&H40000000,&HC4101016,1,0,0,0,100,100,0,0,3,14,0,7,48,48,38,-1",
         _BRAND_ASS_STYLE.format(font_name=font_name),
         "",
         "[Events]",
@@ -159,8 +161,8 @@ def _write_bridge_ass(
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: BridgeBadge,{font_name},30,&H00121216,&H000000FF,&H0024D2FF,&HFF24D2FF,1,0,0,0,100,100,1,0,3,14,0,7,64,64,64,1",
-        f"Style: BridgeTitle,{font_name},52,&H00FFFFFF,&H000000FF,&HB0000000,&H00000000,1,0,0,0,100,100,0,0,1,4,3,7,64,220,126,1",
+        f"Style: BridgeBadge,{font_name},30,&H00121216,&H000000FF,&H0024D2FF,&HFF24D2FF,1,0,0,0,100,100,1,0,3,14,0,7,64,64,64,-1",
+        f"Style: BridgeTitle,{font_name},52,&H00FFFFFF,&H000000FF,&HB0000000,&H00000000,1,0,0,0,100,100,0,0,1,4,3,7,64,220,126,-1",
         _BRAND_ASS_STYLE.format(font_name=font_name),
         "",
         "[Events]",
@@ -207,8 +209,8 @@ def _write_outro_ass(
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: OutroBadge,{font_name},30,&H00121216,&H000000FF,&H0024D2FF,&HFF24D2FF,1,0,0,0,100,100,0,0,3,14,0,8,64,64,92,1",
-        f"Style: OutroTitle,{font_name},52,&H00FFFFFF,&H000000FF,&HB0000000,&H00000000,1,0,0,0,100,100,0,0,1,4,3,8,100,100,164,1",
+        f"Style: OutroBadge,{font_name},30,&H00121216,&H000000FF,&H0024D2FF,&HFF24D2FF,1,0,0,0,100,100,0,0,3,14,0,8,64,64,92,-1",
+        f"Style: OutroTitle,{font_name},52,&H00FFFFFF,&H000000FF,&HB0000000,&H00000000,1,0,0,0,100,100,0,0,1,4,3,8,100,100,164,-1",
         _BRAND_ASS_STYLE.format(font_name=font_name),
         "",
         "[Events]",

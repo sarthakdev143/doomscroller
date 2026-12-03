@@ -286,8 +286,9 @@ text so its captions and overlays use it. So a Hindi creator's title/credit rend
 dropped.
 
 **The language registry (2026-12-01): `app/clipper/languages.py`** is the one list of languages the clipper
-clips from speech (39: English, Hindi, 11 more Indian languages, 26 world languages; the 14 added on 2026-12-02 are
-those with Whisper large-v3 FLEURS WER under 15%, sources and exclusions in its docstring), read by every surface: STT
+clips from speech (41: English, Hindi, 12 more Indian languages, 27 world languages; the 14 added on 2026-12-02 are
+those with Whisper large-v3 FLEURS WER under 15%, sources and exclusions in its docstring; Urdu and Arabic, right to
+left, added 2026-12-03), read by every surface: STT
 routing (`Language.stt`, best first: Sarvam → Deepgram → Whisper → local Whisper for Indian languages, Whisper →
 Deepgram → local Whisper elsewhere, Hindi Sarvam-only; `transcribe.transcribe` tries a known language's routes told
 the language, else detects and re-routes to a better-ranked engine; every route failing raises `TranscribeError` so
@@ -301,7 +302,12 @@ API/MCP `language` field and new-job picker, job/clip/editor language fields, th
 route's timings are proven for the language (`Language.proven`: English, Hindi); the rest get the hook and summary
 lines until the hand-run `stt-eval` workflow (`scripts/stt_eval.py --language <code>`, FLEURS; spends the shared
 quotas, never on push) proves a route, and the job gets one plain note (`languages.caption_note`). Gemini was
-considered as STT and rejected: no word timings. RTL and unspaced scripts are not listed (see the module docstring).
+considered as STT and rejected: no word timings. Unspaced scripts are not listed (see the module docstring).
+Right to left (2026-12-03): Urdu (Sarvam `ur-IN` → Deepgram; Whisper's FLEURS WER 20.6 is no route) and Arabic
+(Whisper 9.6), both drawn with the bundled Noto Sans Arabic Bold; every ASS style has Encoding -1 so libass takes
+each line's direction from its first letter (fribidi orders, HarfBuzz joins); text stays in spoken order. Speech
+detected as Urdu is transcribed as Hindi (`languages.heard`): Urdu captions only when the job asks for Urdu. Persian
+(29.4) and Hebrew (26.1) are left out. Proof: `tests/test_rtl_captions.py` (slow, real libass).
 
 **Translated captions (2026-12-02): `app/clipper/translate.py`.** A SaaS job's `caption_languages` (up to 3 registry
 codes) makes each Short again in each language, in every frame: one AI call per clip translates its caption lines

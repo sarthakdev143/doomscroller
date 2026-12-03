@@ -560,8 +560,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   in the same Upload.
 - `POST /api/jobs {source_url | upload_id, options}` with options
   `{clips: int >= 1 | "auto" (default 3; no upper limit, see "No cap on Shorts per job"), language:
-  "auto" | a code from app/clipper/languages.py (en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, es, pt, fr, de,
-  it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, cs, hr, el, da, bg, hu, gl; anything else is 400
+  "auto" | a code from app/clipper/languages.py (en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, ur, es, pt, fr,
+  de, it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, ar, cs, hr, el, da, bg, hu, gl; anything else is 400
   invalid_options), caption_languages: a list of 0-3 of those codes (not "auto"; repeats dropped, default []),
   layout: "framed"|"fill", captions: bool,
   caption_style: "bold"|"minimal"|"karaoke"|"pop"|"boxed"|"twotone" (default "bold"), broll: bool, memes: bool,
@@ -1295,9 +1295,10 @@ the caller opened one, else its own; `meter` is its summary.
   on jobs, clips and in the editor, hashtags and the site's language count all read it). A code is a hint: its
   speech-to-text routes run first, told the language (`Language.stt`: Sarvam, then Deepgram, then Whisper, then
   local Whisper for Indian languages; Whisper, then Deepgram, then local Whisper elsewhere; Odia has no Whisper
-  route; Hindi Sarvam-only as before); clips follow the detected speech, and
+  route; Urdu is Sarvam then Deepgram; Hindi Sarvam-only as before); clips follow the detected speech, and
   a detected language another engine ranks higher is transcribed again by it (Tamil heard by Whisper goes to
-  Sarvam). Gemini is not a route: it returns text with model-written MM:SS segment times, never word timings.
+  Sarvam). Speech detected as Urdu is transcribed as Hindi (engines hear Hindi as Urdu; only the script differs):
+  Urdu captions are drawn when the job asks for `ur`. Gemini is not a route: it returns text with model-written MM:SS segment times, never word timings.
   **Local Whisper** (`local_whisper`) is faster-whisper on the render machine's CPU (int8,
   `app/clipper/whisper_stt.py` with `local=True`: the same 10-minute windows, punctuation and fit-to-speech as the
   hosted Whisper). It spends no quota, so it runs only after every hosted route failed (out of quota, down, no key);
@@ -1315,8 +1316,9 @@ the caller opened one, else its own; `meter` is its summary.
   language, and any route not proven for it, gets
   the hook and summary lines (the clean-vlog path below) until the `stt-eval` workflow (by hand, one language at a
   time, FLEURS) proves a route. Indic scripts draw with the bundled OFL Noto Sans Bold faces
-  (`app/clipper/fonts/`), Latin and Cyrillic with the system font; right-to-left and unspaced scripts are not
-  listed. Whenever a language is not served word by word (timings unproven, no service could transcribe it, or
+  (`app/clipper/fonts/`), Urdu and Arabic with the bundled Noto Sans Arabic Bold, right to left (libass orders
+  and joins them; an English word or number inside stays in place), Latin and Cyrillic with the system font;
+  unspaced scripts are not listed. Whenever a language is not served word by word (timings unproven, no service could transcribe it, or
   speech in a language not listed) the job gets exactly one plain note (`languages.caption_note`) and the clips
   still come out. The title, hook and description are written in the speech's language (Hinglish in Latin script
   for Hindi, as before); tags stay lowercase English. Captions and metadata are keyed by these codes and the

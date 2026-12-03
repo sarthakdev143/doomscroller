@@ -310,7 +310,7 @@ def _sample_language(audio_path: str, duration: float) -> str:
         except Exception as exc:  # the full pass still runs, so a failed sample only costs the saving
             log.info("transcribe: no language from the sample (%s)", type(exc).__name__)
             return ""
-        found = languages.get(piece.language)
+        found = languages.heard(piece.language)
         if found is None or not languages.sarvam_code(found.code) or not piece._is_speech:
             return ""
         heard.append(found.code)
@@ -404,7 +404,7 @@ def transcribe(video_path: str, info: MediaInfo, *, sidecar: bool = True, langua
             return None
         # It heard a language another engine transcribes better (Hindi or Tamil: Sarvam). Any failure there keeps
         # the first result.
-        heard = languages.get(transcript.language)
+        heard = languages.heard(transcript.language)
         if heard is not None and not transcript.is_english_speech:
             better = next((n for n in heard.stt if engines[n] is not None and n not in tried), None)
             ranked = heard.stt.index(transcript.engine) if transcript.engine in heard.stt else len(heard.stt)

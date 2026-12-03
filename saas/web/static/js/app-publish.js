@@ -228,10 +228,10 @@ function postForm(clip, platform, p, accounts, suggested, duration, redraw) {
   }
   const d = p.defaults || {};
   if (platform === "youtube") {
-    form.append(field("Title", el("input", { class: "input", name: "title", maxlength: "100", value: d.title || "" })),
-      field("Description", el("textarea", { class: "textarea", name: "caption", rows: "4", maxlength: "5000" }, d.caption || "")));
+    form.append(field("Title", el("input", { class: "input", name: "title", maxlength: "100", dir: "auto", value: d.title || "" })),
+      field("Description", el("textarea", { class: "textarea", name: "caption", rows: "4", maxlength: "5000", dir: "auto" }, d.caption || "")));
   } else {
-    form.append(field("Caption", el("textarea", { class: "textarea", name: "caption", rows: "4", maxlength: "2200" }, d.caption || "")));
+    form.append(field("Caption", el("textarea", { class: "textarea", name: "caption", rows: "4", maxlength: "2200", dir: "auto" }, d.caption || "")));
   }
 
   let tiktok = null;

@@ -86,7 +86,7 @@ export class Script {
       } else {
         p.append(el("span", { class: "ed-sent__time ed-sent__time--gone", "aria-hidden": "true", text: "" }));
       }
-      const words = el("span", { class: "ed-sent__words" });
+      const words = el("span", { class: "ed-sent__words", dir: "auto" });
       for (let n = a; n <= b; n += 1) {
         const w = t.words[n];
         const fixed = editedText(state, w);
@@ -416,7 +416,7 @@ export class Script {
     const current = editedText(this.state, word) ?? word.text;
     const input = el("input", {
       class: "ed-word-input", type: "text", value: current, maxlength: ctx.limits.captionChars,
-      size: Math.max(3, current.length + 1), spellcheck: "true", autocomplete: "off",
+      size: Math.max(3, current.length + 1), spellcheck: "true", autocomplete: "off", dir: "auto",
       "aria-label": `Fix the word “${word.text}”. Enter saves, Escape cancels.`,
     });
     let done = false;

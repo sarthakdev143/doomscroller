@@ -32,7 +32,7 @@ def test_resolve_font_falls_back_to_latin_when_no_devanagari_font(monkeypatch):
 
 def test_is_renderable_follows_the_devanagari_font(monkeypatch):
     assert is_renderable(ENGLISH) is True
-    assert is_renderable("مرحبا بالعالم") is False  # Arabic, no font -> still skipped
+    assert is_renderable("שלום עולם") is False  # Hebrew, no font -> still skipped
     monkeypatch.setattr(fonts, "devanagari_font", lambda: "/fonts/NotoSansDevanagari-Bold.ttf")
     assert is_renderable(HINDI) is True              # with a Devanagari font, Hindi renders
     monkeypatch.setattr(fonts, "devanagari_font", lambda: None)
