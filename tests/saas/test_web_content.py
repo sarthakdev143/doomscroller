@@ -299,8 +299,25 @@ def _our_figures() -> set[str]:
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
     out |= {redesign.d_quote(m, d["price"])["amount"] for m in (10, 30, 60, 120)}
     out |= set(re.findall(r"₹[\d,.]*\d", redesign.d_more(d["price"])))  # what each extra minute of Shorts adds
+    # a highlights video costs exactly its source minutes (saas/jobs/service.py highlights_quote)
+    out |= {redesign.d_amount(m, d["price"]) for m in (60, 120, 180)}
     out.add(d["per_minute"])
     return out
+
+
+def test_the_feature_pages_describe_what_the_job_options_have():
+    """The cricket page sells Long highlights and the translation page translated captions: each stands only while
+    the job options make that, with the numbers the pages read."""
+    from saas.jobs import service
+    from saas.web import content, redesign
+
+    fields = service.JobOptions.model_fields
+    assert "highlights" in fields["output"].annotation.__args__, "remove /use-cases/cricket-highlights/"
+    assert "/use-cases/cricket-highlights/" in content.PAGES
+    assert service.highlights_terms()["minutes"] == list(service.HIGHLIGHT_MINUTES)
+    assert "caption_languages" in fields and redesign.language_facts()["translated"] > 0, \
+        "remove /translate-shorts-captions/"
+    assert "/translate-shorts-captions/" in content.PAGES
 
 
 def _ours_only(page: str) -> str:

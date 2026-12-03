@@ -211,6 +211,7 @@ def ours(*, static: bool) -> dict:
     """Every fact about the product the content pages state, from the catalog, config and code."""
     from ..config import settings
     from ..jobs import package, schedule
+    from ..jobs.service import highlights_terms
     from . import redesign, routes
 
     rows = price_rows()
@@ -268,6 +269,8 @@ def ours(*, static: bool) -> dict:
                 "tt_caption": f"{package.TT_CAPTION_MAX:,}", "tt_hashtags": package.TT_HASHTAGS_MAX},
         "lead_minutes": int(schedule.MIN_LEAD.total_seconds() // 60),
         "clip_lo": limits["clip_seconds"][0], "clip_hi": limits["clip_seconds"][1],
+        # Long highlights (saas/jobs/service.py): a highlights video costs exactly the minutes sent
+        "highlights": {**highlights_terms(), "examples": [(m, redesign.d_amount(m, d["price"])) for m in (60, 120, 180)]},
     }
 
 
@@ -775,9 +778,12 @@ PAGES: dict[str, tuple[str, str, str]] = {
        for slug, path in rival_pages()},
     "/long-video-to-shorts/": ("pages/long_video_to_shorts.html", "Guides", "Long video to Shorts"),
     "/youtube-shorts-maker/": ("pages/youtube_shorts_maker.html", "Guides", "YouTube Shorts maker"),
+    "/translate-shorts-captions/": ("pages/translate_captions.html", "Guides", "Translate Shorts captions"),
     "/hi/": ("pages/hi.html", "Guides", "हिंदी में"),
     "/use-cases/podcasts/": ("pages/use_podcasts.html", "Use cases", "Podcasts"),
+    "/use-cases/hindi-podcasts/": ("pages/use_hindi_podcasts.html", "Use cases", "Hindi podcasts"),
     "/use-cases/gaming/": ("pages/use_gaming.html", "Use cases", "Gaming"),
+    "/use-cases/cricket-highlights/": ("pages/use_cricket_highlights.html", "Use cases", "Cricket highlights"),
     "/use-cases/education/": ("pages/use_education.html", "Use cases", "Education"),
     "/use-cases/hindi-creators/": ("pages/use_hindi_creators.html", "Use cases", "Hindi creators"),
     "/docs/api/": ("pages/docs_api.html", "Developers", "API"),

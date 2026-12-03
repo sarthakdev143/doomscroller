@@ -1,0 +1,61 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, steps, facts, costs, links with context %}
+{#
+  Hindi podcasts, in English. What Hindi clips get is content.hindi_copy (the clipper's, and
+  HINDI_WORD_CAPTIONS_VERIFIED); filler words come out of English speech only (app/clipper/edit.py _FILLERS).
+  No Shorts are shown: the published ones are in English.
+#}
+{% set o = ours %}
+{% set hi_len = (o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds") if o.hindi.word else "15 to 30 seconds" %}
+{% set content_title = "Hindi podcast clips: Shorts from Hindi podcasts with AI" %}
+{% set content_description = "Cut a Hindi podcast episode into YouTube Shorts and Reels: moments picked from the Hindi speech, cut on whole sentences, framed on whoever is talking." %}
+{% set content_kicker = "Use case" %}
+{% set content_track = "use-hindi-podcasts" %}
+{% set content_still = 2 %}
+{% set faq_items = [
+  ("Can AI make clips from a Hindi podcast?",
+   "Yes. " ~ brand_name ~ " " ~ o.hindi_line ~ ". Each clip starts and ends on a whole sentence."),
+  ("Are the captions word by word in Hindi?",
+   ("Yes, in Devanagari, as it does English." if o.hindi.word else "Not yet. It " ~ o.hindi_line ~ ".")),
+  ("How long is each clip?",
+   hi_len[0]|upper ~ hi_len[1:] ~ ", each on whole sentences."),
+  ("What if two people are on camera?",
+   "The picture zooms on the face that is moving and changes on the edit's beats or a cut in the footage. It never splits the frame between two people."),
+  ("Does it take out the ums?",
+   "Not in Hindi: filler words come out of English speech only, so a Hindi episode keeps its hesitations."),
+  ("Can I ask for the part about one topic?",
+   "Yes. Say what the clips should be about, and only the moments that match are cut."),
+  ("Which links work?",
+   "Links from " ~ o.sources_text ~ ", or a video file up to " ~ o.upload ~ "."),
+] %}
+
+{% block h1 %}Clips from your Hindi podcast.{% endblock %}
+{% block answer %}{{ brand_name }} cuts a Hindi podcast episode into vertical Shorts and Reels: it {{ o.hindi_line }}. Each clip starts and ends on a whole sentence and keeps whoever is talking in frame. An hour-long episode costs {{ o.examples[2].amount }}, billed in rupees.{% endblock %}
+{% block hero_more %}<a class="ct-pill" href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="hipod-to-hi">हिंदी में पढ़ें</a>{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("Send the episode", "A link from " ~ o.sources_text ~ ", or a video file. Set the language to Hindi, or leave it on auto."),
+  ("The conversation is read", "The Hindi speech is transcribed and read as numbered sentences, looking for the stretches that stand on their own: a claim, a story, a punchline."),
+  ("Each moment is cut on the sentence", "Every clip starts and ends on a whole sentence, so nobody is cut off mid-thought."),
+  ("The frame follows the talker", "A wide studio shot stays whole over a dimmed copy of itself and zooms to the face that moves."),
+], "What happens to an episode.", "How it works") }}
+
+{{ facts([
+  ("Moments", "Picked from the Hindi speech itself"),
+  ("On screen", o.hindi.row),
+  ("Length", hi_len ~ ", on whole sentences"),
+  ("Framing", "Zooms on whoever is talking; never splits the screen"),
+  ("Filler words", "Kept: they come out of English speech only"),
+  ("Words to post", "A title, description and hashtags in Hindi, for YouTube Shorts, Instagram Reels and TikTok"),
+], "What a Hindi podcast clip gets.", "Hindi", "ct-hipod-what-title", "hipod-what") }}
+
+{{ costs(title="What an episode costs.", noun="episode") }}
+
+{{ links([
+  ("/use-cases/podcasts/", "Podcast to Shorts", "Any language", "hipod-to-podcasts"),
+  ("/use-cases/hindi-creators/", "Hindi creators", "Every Hindi video", "hipod-to-hindi"),
+  ("/hi/", "हिंदी में", "The same, in Hindi", "hipod-to-hi-page"),
+  ("/alternatives/opus-clip/", "Opus Clip alternative", "Opus Clip has no Hindi", "hipod-to-opus"),
+], "Keep reading.", "More", "ct-hipod-more-title", "hipod-more") }}
+{% endblock %}

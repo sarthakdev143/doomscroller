@@ -19,6 +19,7 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   GA4_MEASUREMENT_ID       G-XXXXXXXXXX; Google Analytics 4, loaded only after the visitor accepts
   CLARITY_PROJECT_ID       Microsoft Clarity project id, loaded only after the visitor accepts
   SAAS_TURNSTILE_SITE_KEY  Cloudflare Turnstile widget on the waitlist forms
+  SAAS_GOOGLE_SITE_VERIFICATION  Search Console's HTML-tag token (the content="..." value); empty = no tag
   SAAS_APP_URL             the app's own origin, which links into the app (sign in, start, Google) name; default
                            https://<pages_project>.pages.dev from edge-app/app-origin.json
   SAAS_MAX_UPLOAD_GB       the deployed app's upload cap (default 5; files go up in parts, so Cloudflare's 100 MB
@@ -41,6 +42,8 @@ The owner's .env and .env.saas are not read: the build depends on these variable
 
 Search and AI answers (saas/web/seo.py): every indexable page gets its JSON-LD, and robots.txt, sitemap.xml, llms.txt
 and llms-full.txt are built from the pages just rendered, so a page added to PAGES is listed everywhere with no edit.
+Each page's sitemap <lastmod> is the day its words last changed (LASTMOD, kept in the output folder between exports),
+and every indexable English page below the home page gets its own share card, /og/<path>.png, drawn with its title.
 """
 from __future__ import annotations
 
@@ -51,6 +54,7 @@ import os
 import re
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from markupsafe import Markup
@@ -228,6 +232,7 @@ def d_extras(media: Path = MEDIA_D, *, strict: bool = False, home: bool = False)
 GA4_ID = re.compile(r"^G-[A-Z0-9]{4,20}$")
 CLARITY_ID = re.compile(r"^[a-z0-9]{6,20}$", re.IGNORECASE)
 TURNSTILE_KEY = re.compile(r"^[0-9A-Za-z_-]{10,100}$")
+GOOGLE_VERIFICATION = re.compile(r"^[0-9A-Za-z_-]{20,100}$")  # Search Console's HTML-tag token (its content="...")
 # A relative module specifier in any import form: `from "./x.js"`, a bare `import "./x.js"` statement and
 # `import("./x.js")`. The bare form must start its line: site.js mentions `import "./site.js"` in a comment, and
 # rewriting that would make the module's hash depend on itself, so the rewrite never settles.
@@ -311,7 +316,7 @@ def routes_file(out: Path) -> str:
     """_routes.json: every non-HTML file is served without invoking a Function, so it costs nothing against the
     free plan's 100k Function requests a day. HTML pages still go through functions/_middleware.js (CSP nonce)."""
     root_files = {f.name for f in out.iterdir() if f.is_file()} | {MANIFEST}
-    exclude = ["/static/*"] + sorted(f"/{name}" for name in root_files
+    exclude = ["/static/*", "/og/*"] + sorted(f"/{name}" for name in root_files
                                      if not name.endswith(".html") and name not in ("_headers", "_routes.json"))
     return json.dumps({"version": 1, "include": ["/*"], "exclude": exclude}, indent=2) + "\n"
 
@@ -382,9 +387,10 @@ def _copy_static(src: Path, dst: Path, previews: bool = False, landing: str = "c
 
 
 def search_layer(rendered: list[tuple[str, Path, dict, str]], env, *, brand: str, public_url: str,
-                 email: str = "") -> tuple[list[str], dict[str, str]]:
+                 email: str = "") -> tuple[list[str], dict[str, str], dict[str, dict]]:
     """What search engines and AI assistants read, from the pages as rendered (saas/web/seo.py): each indexable page
-    gets its JSON-LD (its file is rewritten), and back come the sitemap's paths and llms.txt / llms-full.txt."""
+    gets its JSON-LD (its file is rewritten), and back come the sitemap's paths, llms.txt / llms-full.txt and every
+    indexable page as read_page() reads it."""
     from saas.web import seo
 
     pages = [(path, target, ctx, html, seo.read_page(html)) for path, target, ctx, html in rendered]
@@ -392,24 +398,38 @@ def search_layer(rendered: list[tuple[str, Path, dict, str]], env, *, brand: str
     home = next(p for p in pages if p[0] == "/")
     site = seo.site_info(brand=brand, public_url=public_url, description=home[4]["description"], email=email)
     home_offers: list[dict] = []
+    catalog_offers: list[dict] = []
     for path, target, ctx, html, page in pages:
         if not page["canonical"]:
             raise ValueError(f"{path} has no canonical URL")
         found = seo.offers(ctx, page["text"])
         if path == "/":
             home_offers = found
+        catalog_offers += [o for o in found if o["kind"] == "catalog" and o not in catalog_offers]
         data = seo.graph(page, site, home=path == "/", page_offers=found)
         target.write_text(seo.with_structured_data(html, data), encoding="utf-8", newline="\n")
     summary = seo.summary_text(env.get_template("partials/seo/summary.html").render(home[2]))
     read = [p[4] for p in pages]
-    llms = {"llms.txt": seo.llms_txt(site, read, summary=summary, home=home[4], home_offers=home_offers),
+    llms = {"llms.txt": seo.llms_txt(site, read, summary=summary, home=home[4],
+                                     home_offers=home_offers + catalog_offers),
             "llms-full.txt": seo.llms_full_txt(site, read)}
-    return [p[0] for p in pages], llms
+    return [p[0] for p in pages], llms, {p[0]: p[4] for p in pages}
+
+
+LASTMOD = ".sitemap-lastmod.json"  # each page's text hash and the day it last changed, kept between exports
+
+
+def og_card_path(path: str, ctx: dict) -> str | None:
+    """Where a page's own share card goes, or None for the site's card (/og.png): the home page, pages that are not
+    indexed, and the Hindi page (the card's faces have no Devanagari)."""
+    if path in ("/", "/404", "/waitlist/thanks/") or ctx.get("page_lang", "en") != "en":
+        return None
+    return f"/og/{path.strip('/').replace('/', '-')}.png"
 
 
 def export(out: Path, *, brand: str, public_url: str, support_email: str = "", ga4: str = "", clarity: str = "",
            turnstile: str = "", previews: bool = False, app_url: str | None = None,
-           landing: str = "classic") -> list[Path]:
+           landing: str = "classic", google_verification: str = "") -> list[Path]:
     """Write the site to `out` and return every file written. previews=True adds the landing directions;
     landing="d" or "e" makes that direction the home page (and publishes the media it uses)."""
     landing = landing_choice(landing)
@@ -417,6 +437,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
         raise ValueError(f"previews are never written to {DEFAULT_OUT}; pass --out with a scratch folder")
     brand, public_url = brand.strip(), public_url.strip().rstrip("/")
     ga4, clarity, turnstile = ga4.strip(), clarity.strip(), turnstile.strip()
+    google_verification = google_verification.strip()
     if not brand:
         raise ValueError("SAAS_BRAND_NAME is empty")
     if not re.match(r"^https?://[^\s/]+", public_url):
@@ -425,7 +446,8 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     if not re.match(r"^https?://[^\s/\"]+$", app_url):
         raise ValueError(f"SAAS_APP_URL must be an origin like https://doomscroller-app.pages.dev, got {app_url!r}")
     for value, pattern, name in ((ga4, GA4_ID, "GA4_MEASUREMENT_ID"), (clarity, CLARITY_ID, "CLARITY_PROJECT_ID"),
-                                 (turnstile, TURNSTILE_KEY, "SAAS_TURNSTILE_SITE_KEY")):
+                                 (turnstile, TURNSTILE_KEY, "SAAS_TURNSTILE_SITE_KEY"),
+                                 (google_verification, GOOGLE_VERIFICATION, "SAAS_GOOGLE_SITE_VERIFICATION")):
         if value and not pattern.match(value):
             raise ValueError(f"{name} does not look right: {value!r}")
 
@@ -433,6 +455,12 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     env = templates.env
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    try:
+        previous_lastmod = json.loads((out / LASTMOD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous_lastmod = {}
+    if not isinstance(previous_lastmod, dict):
+        previous_lastmod = {}
     _clear_previous(out)
 
     if landing == "d":
@@ -440,7 +468,8 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews, landing=landing)
     overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": turnstile,
                  "launch_mode": "waitlist", "support_email": support_email or env.globals.get("support_email", ""),
-                 "asset": exported_asset(out)}
+                 "asset": exported_asset(out), "google_site_verification": google_verification}
+    cards: dict[str, Path] = {}  # a page's share card -> the page it is drawn from
     saved = {key: env.globals.get(key) for key in overrides}
     env.globals.update(overrides)
     try:
@@ -477,6 +506,10 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
             if path in site_content.HREFLANG_PAGES:  # the Hindi page and its English counterpart, the home page
                 ctx["hreflang"] = site_content.hreflang(public_url)
             target = out / file
+            card = og_card_path(path, ctx) if (template, file, path) in pages else None
+            if card:
+                ctx["og_image"] = f"{public_url}{card}"
+                cards[card] = target
             target.parent.mkdir(parents=True, exist_ok=True)
             html = app_links(env.get_template(template).render(ctx), app_url)
             target.write_text(html, encoding="utf-8", newline="\n")
@@ -484,21 +517,29 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
             if (template, file, path) in pages:
                 rendered.append((path, target, ctx, html))
         email = overrides["support_email"]
-        indexable, llms = search_layer(rendered, env, brand=brand, public_url=public_url,
-                                       email="" if is_placeholder_email(email) else email)
+        indexable, llms, read = search_layer(rendered, env, brand=brand, public_url=public_url,
+                                             email="" if is_placeholder_email(email) else email)
     finally:
         env.globals.update(saved)
 
+    from saas.web import seo
+
+    dates = seo.lastmod(read, previous_lastmod, datetime.now(timezone.utc).date().isoformat())
+    titles = {target: seo.read_page(target.read_text(encoding="utf-8"))["title"] for target in cards.values()}
     extras = {
         "favicon.ico": (routes.STATIC_DIR / "icons" / "favicon.ico").read_bytes(),
         "og.png": routes.og_png(brand),
+        **{card.lstrip("/"): routes.og_png(brand, re.sub(rf"\s*\|\s*{re.escape(brand)}$", "", titles[target]))
+           for card, target in cards.items()},
         "site.webmanifest": json.dumps(routes.manifest_body(brand), indent=2).encode(),
         "robots.txt": routes.robots_txt(public_url).encode(),
-        "sitemap.xml": routes.sitemap_xml(public_url, indexable).encode(),
+        "sitemap.xml": routes.sitemap_xml(public_url, indexable, {p: d for p, (_h, d) in dates.items()}).encode(),
+        LASTMOD: json.dumps(dates, indent=0, sort_keys=True).encode(),
         **{name: text.encode() for name, text in llms.items()},
         "_headers": headers_file().encode(),
     }
     for name, data in extras.items():
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
         (out / name).write_bytes(data)
         written.append(out / name)
     (out / "_routes.json").write_text(routes_file(out), encoding="utf-8")
@@ -533,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
             clarity=os.environ.get("CLARITY_PROJECT_ID", ""),
             turnstile=os.environ.get("SAAS_TURNSTILE_SITE_KEY", ""),
             app_url=os.environ.get("SAAS_APP_URL", "").strip() or None,
+            google_verification=os.environ.get("SAAS_GOOGLE_SITE_VERIFICATION", ""),
             previews=args.previews,
             landing=args.landing if args.landing is not None else os.environ.get("SAAS_LANDING", ""),
         )

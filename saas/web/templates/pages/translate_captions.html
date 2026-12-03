@@ -1,0 +1,68 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, links with context %}
+{#
+  Translated captions (app/clipper/translate.py; the job option caption_languages, saas/jobs/service.py). The count of
+  languages and how many a Short may add are the language registry's and the job options' (redesign.language_facts);
+  what is and is not translated is translate.py's.
+#}
+{% set o = ours %}
+{% set lang = o.languages %}
+{% set content_title = "Translate Shorts captions with AI, at no extra cost" %}
+{% set content_description = "Get each Short again with its captions, hook, title and hashtags translated into up to " ~ lang.translated ~ " of " ~ lang.count ~ " languages, timed to the speech it carries." %}
+{% set content_kicker = "Guide" %}
+{% set content_track = "translate-captions" %}
+{% set content_still = 2 %}
+{% set faq_items = [
+  ("Can I translate the captions of my Shorts?",
+   "Yes. When you start a job, pick up to " ~ lang.translated ~ " more languages, and " ~ brand_name ~ " makes each Short again in each of them, with its captions, hook and words to post translated."),
+  ("Which languages can captions be translated into?",
+   "Any of these " ~ lang.count ~ ": " ~ lang.names|join(", ") ~ "."),
+  ("Does it dub the voice?",
+   "No. The voice stays as it was spoken. Only the words on screen and the title, description and hashtags are translated."),
+  ("Are translated captions word by word?",
+   "No, line by line. A translation's words were never spoken, so each translated line is shown for exactly as long as the line it carries is spoken."),
+  ("Does a translated version cost more?",
+   "No. Translated versions are not billed and do not count as Shorts."),
+  ("What if a translation comes back incomplete?",
+   "That language is left out of that Short, and the job says so in a note. A half-translated Short is never made."),
+  ("Can I ask for translations over the API?",
+   "Yes. The job option caption_languages takes up to " ~ lang.translated ~ " language codes."),
+] %}
+
+{% block h1 %}Translate your Shorts' captions.{% endblock %}
+{% block answer %}{{ brand_name }} cuts a long video into Shorts and can make each one again in up to {{ lang.translated }} more of its {{ lang.count }} languages: the captions translated line by line and shown while the words they carry are spoken, with the hook, the words on screen, the title, description and hashtags translated too. Translated versions are not billed or counted as Shorts.{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("Pick the languages", "When you start the job, choose up to " ~ lang.translated ~ " languages besides the one spoken in the video."),
+  ("The captions become lines", "The Short's caption words are grouped into short lines, each ending at a sentence, a pause or a glance's length, and each kept on the clock of the speech it carries."),
+  ("Each line is translated", "Line for line, never merged or split, in the language's own script. Names, brands and numbers stay as they are."),
+  ("Each version is rendered", "In every format you asked for, in the same caption look, with a font made for the translation's script."),
+], "From one Short to several.", "How it works") }}
+
+{{ facts([
+  ("Captions", "Translated line by line, each shown while its line is spoken"),
+  ("Hook and on-screen words", "Translated, in the same places and timing"),
+  ("Title, description and hashtags", "Translated, with hashtags in that language"),
+  ("Voice", "Not dubbed: the speech stays as it was"),
+  ("Price", "Not billed, and not counted as Shorts"),
+  ("Long highlights", "No captions, so no translations"),
+], "What is translated.", "Translated", "ct-translate-what-title", "translate-what") }}
+
+<section class="ct-sec" data-track-section="translate-languages" data-reveal aria-labelledby="ct-translate-langs-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Languages", lang.count ~ " languages, from the code.", "ct-translate-langs-title") }}
+    <p class="ct-p">{{ lang.names|join(", ") }}.</p>
+    <p class="ct-note">The video itself can be in any of them: word-by-word captions in {{ lang.word_text }}, line captions in the others.</p>
+  </div>
+</section>
+
+{{ shorts(content_media, "Real Shorts, cut from a long video.") }}
+
+{{ links([
+  ("/long-video-to-shorts/", "Long video to Shorts", "The whole process", "translate-to-guide"),
+  ("/use-cases/hindi-creators/", "Hindi creators", "Shorts from Hindi videos", "translate-to-hindi"),
+  ("/youtube-shorts-maker/", "YouTube Shorts maker", "Made to YouTube's format", "translate-to-yt"),
+  ("/docs/api/", "The API", "The caption_languages option", "translate-to-api"),
+], "Keep reading.", "More", "ct-translate-more-title", "translate-more") }}
+{% endblock %}

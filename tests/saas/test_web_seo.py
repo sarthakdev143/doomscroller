@@ -8,6 +8,9 @@ What must hold, for the classic home page and for direction D or E as the home p
   page); noindex pages and the previews carry none; no value can close the <script> element;
 - FAQPage is the page's own questions, word for word; an Offer states only a price the page shows (D's price per
   source minute, from the catalog), so the classic site, which shows none, offers only the free tier;
+- /pricing offers the catalog's plans on sale and its packs, GST excluded;
+- every sitemap URL carries the day its words last changed; titles and descriptions are unique and sized; every
+  indexable page names a share card the export wrote; the Search Console tag appears only with its token;
 - llms.txt follows llmstxt.org (H1, blockquote, then H2 link lists) and links every sitemap URL and llms-full.txt;
   llms-full.txt is every indexable page as text, without the page's controls;
 - the default public URL is the site's own origin (edge/wrangler.toml), never someone else's.
@@ -58,6 +61,16 @@ def home_e(tmp_path_factory):
     if not (MEDIA / "shorts.json").is_file():
         pytest.skip("D's Shorts are not committed")
     return _export(tmp_path_factory.mktemp("seo-e") / "public", landing="e")
+
+
+@pytest.fixture(scope="module")
+def priced(tmp_path_factory):
+    """The site as deploy_site.ps1 builds it: the catalog in rupees (SAAS_DEFAULT_CURRENCY=INR), so /pricing lists it."""
+    from saas.config import settings
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(settings, "default_currency", "INR")
+        return _export(tmp_path_factory.mktemp("seo-inr") / "public")
 
 
 @pytest.fixture(params=["classic", "home_d", "home_e"])
@@ -132,6 +145,77 @@ def test_the_sitemap_is_every_indexable_page_and_nothing_else(site):
     assert set(locs) == indexable
     assert f"{PUBLIC}/" in locs and f"{PUBLIC}/pricing/" in locs
     assert f"{PUBLIC}/waitlist/thanks/" not in locs and not any("404" in loc for loc in locs)
+
+
+def test_every_sitemap_url_has_the_day_its_words_last_changed(site):
+    sitemap = (site / "sitemap.xml").read_text(encoding="utf-8")
+    urls = re.findall(r"<url>(.*?)</url>", sitemap)
+    assert urls and all(re.fullmatch(r"<loc>[^<]+</loc><lastmod>\d{4}-\d{2}-\d{2}</lastmod>", u) for u in urls)
+    kept = json.loads((site / ".sitemap-lastmod.json").read_text(encoding="utf-8"))
+    assert {f"{PUBLIC}{p}" for p in kept} == set(re.findall(r"<loc>([^<]+)</loc>", sitemap))
+
+
+def test_lastmod_moves_only_when_a_page_s_words_change():
+    from saas.web import seo
+
+    page = {"title": "T", "description": "D", "blocks": ["one"]}
+    first = seo.lastmod({"/": page}, {}, "2026-01-01")
+    assert first["/"][1] == "2026-01-01"
+    assert seo.lastmod({"/": page}, first, "2026-02-02") == first, "same words, same date"
+    changed = seo.lastmod({"/": {**page, "blocks": ["two"]}}, first, "2026-02-02")
+    assert changed["/"][1] == "2026-02-02" and changed["/"][0] != first["/"][0]
+    assert seo.lastmod({"/": page}, {"/": "junk"}, "2026-03-03")["/"][1] == "2026-03-03", "a bad record is redone"
+
+
+def test_titles_and_descriptions_are_unique_and_sized(site):
+    titles, descriptions = {}, {}
+    for name, page in _pages(site).items():
+        if _noindex(page):
+            continue
+        title = htmllib.unescape(re.search(r"<title>(.*?)</title>", page).group(1))
+        desc = htmllib.unescape(re.search(r'<meta name="description" content="([^"]*)">', page).group(1))
+        assert 10 <= len(title) <= 80, (name, title)
+        assert 70 <= len(desc) <= 175, (name, len(desc), desc)
+        assert titles.setdefault(title, name) == name, f"{name} repeats the title of {titles[title]}"
+        assert descriptions.setdefault(desc, name) == name, f"{name} repeats the description of {descriptions[desc]}"
+
+
+def test_every_indexable_page_shares_a_real_card(site):
+    """og:image and twitter:image name a 1200x630 PNG the export wrote: the page's own card, drawn with its title,
+    for every English page below the home page; the site's card for the home page and the Hindi page."""
+    from PIL import Image
+
+    cards = set()
+    for name, page in _pages(site).items():
+        if _noindex(page):
+            continue
+        head = page.split("</head>")[0]
+        (image,) = re.findall(r'<meta property="og:image" content="([^"]+)">', head)
+        assert f'<meta name="twitter:image" content="{image}">' in head, name
+        assert image.startswith(f"{PUBLIC}/"), name
+        with Image.open(site / image[len(PUBLIC) + 1:]) as img:
+            assert img.size == (1200, 630) and img.format == "PNG", name
+        url = _canonical(page)
+        if url in (f"{PUBLIC}/", f"{PUBLIC}/hi/"):
+            assert image == f"{PUBLIC}/og.png", name
+            continue
+        assert image not in cards, f"{name} shares another page's card"
+        cards.add(image)
+        title = htmllib.unescape(re.search(r"<title>(.*?)</title>", head).group(1))
+        assert htmllib.unescape(re.search(r'og:image:alt" content="([^"]*)"', head).group(1)) == title, name
+    assert len(cards) >= 20
+    assert "/og/*" in json.loads((site / "_routes.json").read_text(encoding="utf-8"))["exclude"]
+
+
+def test_the_search_console_tag_is_there_only_when_its_token_is_set(classic, tmp_path):
+    token = "AbC-123_xyzXYZ0123456789abcdefghij"
+    out = _export(tmp_path / "public", google_verification=f" {token} ")
+    for name, page in _pages(out).items():
+        head = page.split("</head>")[0]
+        assert head.count(f'<meta name="google-site-verification" content="{token}">') == 1, name
+    assert "google-site-verification" not in (classic / "index.html").read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="SAAS_GOOGLE_SITE_VERIFICATION"):
+        _export(tmp_path / "bad", google_verification='x" onload="alert(1)')
 
 
 def test_the_text_files_never_run_a_function(site):
@@ -243,14 +327,50 @@ def test_d_offers_the_price_it_shows_from_the_catalog(home_d):
     assert f"{d['free']['shorts']} Shorts or {d['free']['minutes']} minutes of video are free" in _text(page)
 
 
-def test_the_classic_site_offers_only_the_free_tier(classic, home_d):
-    for out in (classic, home_d):
-        for name in ("pricing/index.html",) + (("index.html",) if out == classic else ()):
-            nodes = _nodes((out / name).read_text(encoding="utf-8"))
-            assert [o["price"] for o in nodes["SoftwareApplication"]["offers"]] == ["0"], (out, name)
+def test_the_classic_home_offers_only_the_free_tier(classic, home_d):
+    nodes = _nodes((classic / "index.html").read_text(encoding="utf-8"))
+    assert [o["price"] for o in nodes["SoftwareApplication"]["offers"]] == ["0"]
     for out in (classic, home_d):
         for name in ("privacy/index.html", "terms/index.html", "refunds/index.html", "cookies/index.html"):
             assert "SoftwareApplication" not in _nodes((out / name).read_text(encoding="utf-8")), name
+
+
+def test_pricing_offers_every_plan_on_sale_and_every_pack_from_the_catalog_without_gst(priced):
+    """/pricing's offers are the seed catalog's, in its one currency: the free tier, each public plan on sale (billing.catalog
+    .on_sale) monthly and yearly, each published pack; a plan not on sale (Autopilot until its link is mapped) never;
+    every paid price marked as excluding GST, as the page says."""
+    from saas.billing.catalog import on_sale
+    from saas.web import policy
+
+    cat = json.loads((ROOT / "saas" / "billing" / "seed_catalog.json").read_text(encoding="utf-8"))
+    prices = {(p["item_kind"], p["item_slug"], p["interval"]): p["amount_minor"] for p in cat["prices"]
+              if p["tier"] == "default"}
+    want = {"Free": "0"}
+    lines = []
+    for p in cat["plans"]:
+        if p.get("public") and p.get("published") and p["slug"] != "free" and on_sale(p["slug"]):
+            month = prices[("plan", p["slug"], "month")] // 100
+            want[f"{p['name']} plan, monthly"] = f"{month}"
+            want[f"{p['name']} plan, yearly"] = f"{prices[('plan', p['slug'], 'year')] // 100}"
+            lines.append(f"- {p['name']} plan, monthly: ₹{month:,}, {p['monthly_credits']:,} minutes a month")
+    for k in cat["packs"]:
+        if k.get("published"):
+            want[f"{k['name']} pack"] = f"{prices[('pack', k['slug'], 'once')] // 100}"
+    page = (priced / "pricing" / "index.html").read_text(encoding="utf-8")
+    offers = _nodes(page)["SoftwareApplication"]["offers"]
+    assert {o["name"]: o["price"] for o in offers} == want
+    assert not any("Autopilot" in o["name"] for o in offers) or on_sale("autopilot")
+    assert policy.GST in _text(page)
+    for o in offers:
+        assert o["@type"] == "Offer" and o["priceCurrency"] == "INR" and re.fullmatch(r"\d+(\.\d+)?", o["price"])
+        if o["price"] != "0":
+            spec = o["priceSpecification"]
+            assert spec["valueAddedTaxIncluded"] is False and spec["price"] == o["price"], o
+            assert spec.get("billingDuration") == {"monthly": "P1M", "yearly": "P1Y"}.get(o["name"].rsplit(" ", 1)[-1])
+    llms = (priced / "llms.txt").read_text(encoding="utf-8")
+    assert "Prices (GST excluded):" in llms and lines
+    for line in lines:
+        assert line in llms, line
 
 
 # ---- llms.txt and llms-full.txt -----------------------------------------------------------------------------------
@@ -272,15 +392,22 @@ def test_llms_txt_follows_the_format_and_links_every_page(site):
     assert "doomscroller" not in text.lower()
 
 
-def test_llms_txt_states_only_the_prices_the_home_page_shows(classic, home_d):
+def test_llms_txt_states_only_the_prices_the_site_shows(classic, home_d, priced):
+    """The home page's prices, then /pricing's catalog when it lists one: the classic home page shows no price per
+    minute, so its llms.txt has none."""
     from saas.web import redesign, routes
 
     per_minute = redesign.d_context(routes.STATIC_DIR, lambda u: u)["per_minute"]
     d = (home_d / "llms.txt").read_text(encoding="utf-8")
     assert f"- {per_minute} a minute of source video" in d
     plain = (classic / "llms.txt").read_text(encoding="utf-8")
-    assert not re.search(r"[$€£₹]\s?\d", plain), "the classic site shows no price"
+    assert not re.search(r"[$€£₹]\s?\d", plain), "the classic site, with no catalog currency, shows no price"
     assert "- Free: your first 10 Shorts or 10 minutes of video" in plain
+    listed = (priced / "llms.txt").read_text(encoding="utf-8")
+    prices = re.findall(r"^- .*$", listed.split("Prices (GST excluded):\n")[1].split("\n\n")[0], flags=re.M)
+    assert prices[0] == "- Free: your first 10 Shorts or 10 minutes of video" and len(prices) > 1
+    assert "a minute of source video" not in listed.split("Questions:")[0]
+    assert all(re.search(r"₹[\d,]+", p) for p in prices[1:])
 
 
 def test_llms_full_txt_is_every_indexable_page_without_its_controls(site):
@@ -315,10 +442,13 @@ def test_the_summary_names_the_product_and_states_a_price_only_with_its_data():
     text = seo.summary_text(plain)
     for term in ("Zebracut", "YouTube Shorts", "Instagram Reels", "TikToks", "Hindi"):
         assert term in text, term
-    assert not re.search(r"[$€£₹]\s?\d", text)
+    assert not re.search(r"[$€£₹]\s?\d", text) and "languages" not in text, "no figure without its data"
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
     priced = seo.summary_text(tpl.render(brand_name="Zebracut", d=d))
     assert f"{d['per_minute']} a minute of source video, and your first {d['free']['shorts']} Shorts are free." in priced
+    lang = d["languages"]
+    assert f"captions every word in {lang['word_text']}." in priced
+    assert f"from videos in {lang['count']} languages including Hindi, at {d['per_minute']}" in priced
 
 
 # ---- configuration and facts --------------------------------------------------------------------------------------
