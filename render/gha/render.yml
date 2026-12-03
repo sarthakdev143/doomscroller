@@ -6,7 +6,7 @@
 # app. Inputs carry no readable secret: `ticket` is sealed with this repo's RENDER_TICKET_KEY secret, so a public
 # repo's visible inputs and logs give nobody the job's token or the app's address. No input is ever expanded inside
 # a script (they travel as environment variables), nothing is uploaded as an artifact or kept in a cache (only the
-# pip cache of public packages and the public local Whisper model), and the workspace is removed.
+# pip cache of public packages, the public local Whisper model and the public OpenCode CLI), and the workspace is removed.
 name: render
 run-name: render ${{ inputs.corr }}
 
@@ -48,6 +48,11 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONUNBUFFERED: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      OPENCODE_CLI_VERSION: "2.4.4"
+      # The OpenCode free models, strongest first; used only with OPENCODE_API_KEY, after the API routes
+      # (docs/saas/ai-providers.md). jev-1.13-free is a decision model, not a chat model, so it is not here.
+      OPENCODE_MODEL: "opencode/deepseek-v4.1-flash-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-super-vl-free,opencode/hy4-flash-free,opencode/nemotron-3.5-lightning-free,opencode/flint-40b-free,opencode/iceman-free,opencode/seaglass-alpha-free,opencode/tidepool-alpha-free"
+      OPENCODE_VISION_MODEL: "opencode/nemotron-3.5-super-vl-free"
     steps:
       - name: Check the inputs
         env:
@@ -99,6 +104,43 @@ jobs:
           path: ~/.cache/huggingface/hub
           key: faster-whisper-large-v3-turbo-${{ hashFiles('code/requirements-local-stt.txt') }}
 
+      # The OpenCode CLI, so the free models on the account behind OPENCODE_API_KEY are used "within OpenCode", the only
+      # way OpenCode serves them (opencode.ai/docs/console/api/inference, "Authentication"). The CLI reads that variable
+      # itself (opencode.ai/docs/cli/providers, "Environment"). No key: nothing is installed and nothing changes.
+      - name: OpenCode key?
+        id: opencode
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: if [ -n "$OPENCODE_API_KEY" ]; then echo "on=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: OpenCode CLI cache
+        if: steps.opencode.outputs.on == 'true'
+        id: opencode-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.opencode-cli
+          key: opencode-cli-${{ env.OPENCODE_CLI_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      # The official npm package (opencode.ai/docs, "Install"), pinned.
+      - name: OpenCode CLI install
+        if: steps.opencode.outputs.on == 'true' && steps.opencode-cache.outputs.cache-hit != 'true'
+        run: npm install --global --prefix "$HOME/.opencode-cli" --no-fund --no-audit "@opencode/cli@$OPENCODE_CLI_VERSION" > /dev/null
+
+      - name: OpenCode CLI on PATH
+        if: steps.opencode.outputs.on == 'true'
+        run: echo "$HOME/.opencode-cli/bin" >> "$GITHUB_PATH"
+
+      # Proves the key and the free models work: one tiny prompt through the clipper's own locked-down OpenCode call.
+      # A failure warns and the selftest goes on, since the API routes still serve every job.
+      - name: OpenCode smoke (selftest only)
+        if: inputs.mode == 'selftest' && steps.opencode.outputs.on == 'true'
+        continue-on-error: true
+        working-directory: code
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          python -c "from app.clipper import ai; r = ai._ask_opencode('Reply with the single word: ok'); print('opencode smoke:', 'answered' if r else 'NO REPLY'); raise SystemExit(0 if r else 1)"
+
       - name: Render
         working-directory: code
         env:
@@ -123,6 +165,7 @@ jobs:
           CLOUDFLARE_AI_API_KEY: ${{ secrets.CLOUDFLARE_AI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: python render/gha/run_job.py
 
       - name: Remove the workspace

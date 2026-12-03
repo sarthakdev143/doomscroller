@@ -63,10 +63,14 @@ def _no_live_feed_reads(monkeypatch):
 def _fresh_ai_capacity(monkeypatch):
     """Which AI models are at a rate limit is process-wide state: no test may inherit another's, or share it through
     a capacity file (the SaaS engine points one at its data dir)."""
+    from app import balance
     from app.clipper import ai
     from app.config import settings
 
     monkeypatch.setattr(settings, "clip_ai_capacity_file", "")
+    monkeypatch.setattr(settings, "balance_state_file", "")
     ai.reset_capacity()
+    balance.reset()
     yield
     ai.reset_capacity()
+    balance.reset()
