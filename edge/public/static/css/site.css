@@ -94,7 +94,7 @@ dialog[open] {
 .sf {
   --sf-ink: #ede6d9;
   --sf-ink-2: rgba(237, 230, 217, 0.68);
-  --sf-ink-3: rgba(237, 230, 217, 0.5);
+  --sf-ink-3: rgba(237, 230, 217, 0.52);
   --sf-gutter: clamp(20px, 5vw, 40px);
   padding: clamp(64px, 8vw, 104px) 0 48px;
   background: #07070a;
@@ -224,6 +224,14 @@ dialog[open] {
 
   .sf__cols {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* a finger's 44px per link, on a phone or any touch screen */
+@media (max-width: 760px), (pointer: coarse) {
+  .sf li a,
+  .sf li button {
+    padding-block: 11px;
   }
 }
 

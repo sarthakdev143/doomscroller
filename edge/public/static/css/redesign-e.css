@@ -46,6 +46,11 @@ body.page-e:lang(hi) {
   line-height: 1.75;
 }
 
+/* tracking pulls a Devanagari word's letters apart */
+.page-e:lang(hi) :is(.e-label, .e-plan__name, .e-tag, .waitlist .label) {
+  letter-spacing: 0;
+}
+
 :root:has(body.page-e) {
   background: #07070a;
   color-scheme: dark;
@@ -921,7 +926,7 @@ body.page-e:lang(hi) {
 /* ---- the trailer card: the film in the shared modal --------------------------------------------------------------- */
 
 .e-trailer-sec {
-  padding-top: clamp(8px, 2vw, 24px);
+  padding-top: 24px;
 }
 
 .e-tcard {
@@ -947,6 +952,8 @@ body.page-e:lang(hi) {
   width: 100%;
   height: clamp(220px, 34vw, 460px);
   object-fit: cover;
+  /* the top of the frame: the poster's "Long video in." sits low and would show cut in half */
+  object-position: 50% 0;
   filter: brightness(0.42);
 }
 
@@ -1641,7 +1648,13 @@ body.page-e:lang(hi) {
   }
 
   .e-proof__list li {
-    padding: 20px 16px;
+    padding: 12px 0;
+  }
+
+  /* a phone's card is taller than the frame, so it is zoomed from the top until the poster's words fall away */
+  .e-tcard__img {
+    transform: scale(1.3);
+    transform-origin: 50% 0;
   }
 
   .e-proof__v {
@@ -1781,14 +1794,32 @@ body.page-e:lang(hi) {
   }
 }
 
+/* a finger's 44px, on a phone or any touch screen */
+@media (max-width: 640px), (pointer: coarse) {
+  .e-head .e-btn--sm,
+  .e-reel__play,
+  .e-reel__sound,
+  .e-film__close {
+    height: 44px;
+  }
+
+  .e-link {
+    min-height: 44px;
+  }
+
+  .e-film__close {
+    top: -52px;
+  }
+}
+
 @media (max-width: 400px) {
   .e-head__in {
     gap: 16px;
   }
 }
 
-/* the smallest phones: the header's way in reads "Join" beside Google's mark, and is still named in full */
-@media (max-width: 380px) {
+/* phones: the header's way in reads "Continue" beside Google's mark, and is still named in full */
+@media (max-width: 420px) {
   .e-head .e-btn__more {
     position: absolute;
     width: 1px;
