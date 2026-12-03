@@ -11,7 +11,7 @@ const $ = (sel) => document.querySelector(sel);
 const FINAL = ["done", "failed", "canceled"];
 const STAGE = { queued: "Waiting its turn", fetching: "Fetching the video", transcribing: "Listening",
   selecting: "Choosing moments", rendering: "Rendering" };
-const state = { jobs: null, clips: null };
+const state = { jobs: null, clips: null, free: 0 };
 let lastRunning = null;
 let deckFor = "";
 let deckNow = null;
@@ -21,6 +21,8 @@ let unfollow = () => {};
  *  only when there is one to name. */
 function showBalance(account) {
   if (!account) return;
+  state.free = account.free?.shorts || 0;
+  writeLine();
   const b = balanceParts(account);
   const figure = $("[data-stat-balance]");
   figure.textContent = b.figure.toLocaleString();
@@ -41,7 +43,8 @@ function writeLine() {
   if (!state.jobs || !state.clips) return;
   const running = state.jobs.filter((j) => !FINAL.includes(j.status)).length;
   const n = state.clips.length;
-  let line = "Long video in.";
+  // first run: the free Shorts are the reason to paste a link now
+  let line = state.free ? "Make your first Short free." : "Long video in.";
   let kicker = "";
   let tone = "";
   if (n) {

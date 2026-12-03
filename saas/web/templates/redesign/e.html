@@ -2,65 +2,57 @@
 {% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/marks.html" import mark, google_g as g %}
 {% from "partials/media_modal.html" import media_modal %}
-{% from "partials/e_parts.html" import glance, steps, faq, chapter %}
+{% from "partials/e_parts.html" import faq %}
 
 {#
-  Direction E (docs/saas/landing-e.md): a product page in D's look (the near-black stage, warm ink, Inter, 8 px ways
-  in), told as a story (docs/saas/home-story.md): the claim, then one chapter per thing the product does, each with
-  its proof. The chapters, their order and whether each is live or coming are e_context's `story` (redesign.e_story).
-  A preview at /preview/e/ (noindex, never linked), and the home page when the export's switch says so
-  (scripts/saas_export_static.py --landing e / SAAS_LANDING=e, which sets e_home).
+  Direction E (docs/saas/landing-e.md), cut short (docs/saas/home-story.md, docs/saas/ux-review.md): one position
+  (Shorts in Hindi and the other Indian languages, for the price of a minute), its proof (real Shorts, the app), four
+  outcomes a generic clipper does not own, the price beside the others', the top questions and one way in, repeated.
+  The detail lives on /pricing and the content pages.
 
   Every fact is data (saas/web/redesign.py e_context and d_context): prices, the free tier and the charge rule from
-  saas/billing/seed_catalog.json and config; formats, languages, caption styles, sources and re-renders from the job
-  options and config (content.ours, the facts the content pages state); Opus Clip's figures from content.RIVALS, each
-  held to the research memo; the Shorts from static/media/d/shorts.json; the app's screenshots (static/media/e/) are the
-  app rendered on seeded demo data (scripts/app_preview/, the app-ui-preview workflow).
+  saas/billing/seed_catalog.json and config; languages from the engine's registry (redesign.language_facts; Indian =
+  an India locale for Sarvam); highlights and Autopilot from the job options and flags (redesign.e_story); Opus Clip's
+  figures from content.RIVALS, each held to the research memo; the Shorts from static/media/d/shorts.json; the app's
+  screenshots (static/media/e/) are the app rendered on seeded demo data (scripts/app_preview/).
 
   The way in: Google's sign-in for the waitlist (the export points /auth/... at the app's origin, SAAS_APP_URL), or the
   email form at #join; the header's button shows once the hero's has scrolled away (site.js). static/js/e.js plays the
   hero's Short (muted, on screen only, never under reduced motion until asked; its sound on request), opens the trailer
-  (static/media/e/trailer-*, landing D's film as a video: scripts/landing_film/trailer.py) and puts the cursor in the
-  form.
+  and puts the cursor in the form.
 #}
 {% set google_href = "/auth/google/start?intent=waitlist" %}
 {% set media = "/static/media/e/" %}
 {% set e_home = e_home|default(false) %}
+{% set indian = ours.languages.indian %}
+{% set h = story.highlights %}
+{% set ap = story.autopilot %}
 {#
-  Nine questions, one or two sentences each, every answer what the code, the measurements or config say
-  (tests/saas/test_web_redesign_e.py holds each to its source): the terms; the link sources from config and each plan's
-  upload cap (routes.upload_limits); no cap on Shorts per job and billing's charge rule; the whole-job medians in
-  docs/saas/costs-and-pricing.md; what each language gets (content.hindi_copy, the one place that is decided); the
-  editor's panels and free re-renders (config); credits held and given back (billing); API and MCP on every paid plan;
-  what is kept from a Google account (the privacy policy), with YouTube posting once its flag is not off (Google's
-  OAuth review wants the home page to say why the app asks for user data: docs/saas/platform-approvals.md).
+  The top questions, one or two sentences each, every answer what the code, the measurements or config say
+  (tests/saas/test_web_redesign_e.py holds each to its source). Languages, editing and the API are answered on the
+  content pages and /pricing. The Google answer stays: Google's OAuth review wants the home page to say why the app asks
+  for user data (docs/saas/platform-approvals.md).
 #}
 {% set times = "three" if ours.multiplier == 3 else ours.multiplier %}
 {% set e_links = (sources[0] ~ " and " ~ (sources|length - 1) ~ " other sites such as " ~ sources[1:3]|join(" and "))
                  if sources|length > 2 else sources|join(" and ") %}
 {% set e_faq = [
-  {"id": "rights", "q": "Whose videos can I clip?",
-   "a": "Your own, or ones you have the rights to edit and publish."},
   {"id": "sources", "q": "Which links work?",
    "a": "Links from " ~ e_links ~ ": send anything long as a link. Or upload a file: up to " ~ ours.upload ~ "."},
   {"id": "shorts", "q": "How many Shorts do I get?",
    "a": "As many as you want, up to what the video holds. You pay the video’s minutes, or " ~ times ~ " times the Shorts’ minutes if that is more."},
   {"id": "time", "q": "How long does a job take?",
    "a": "About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab."},
-  {"id": "languages", "q": "Which languages are captioned?",
-   "a": ours.hindi.captions ~ ". Line captions are the hook and summary lines on screen, in the video’s own language; a video in any other language is clipped without captions."},
-  {"id": "editing", "q": "Can I edit a Short before posting?",
-   "a": "Yes. Open it in the editor to cut words from its transcript, change its captions, hook, logo, memes or sound, and render it again; the first " ~ ours.rerenders ~ " re-renders of each clip are free."},
   {"id": "failed", "q": "What if a job fails?",
    "a": policy.FAILED_JOB ~ " Its minutes are set aside while it runs and taken only if it makes Shorts."},
-  {"id": "api", "q": "Can my AI tools use it?",
-   "a": "Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan."},
+  {"id": "rights", "q": "Whose videos can I clip?",
+   "a": "Your own, or ones you have the rights to edit and publish."},
   {"id": "google", "q": "What does it do with my Google account?",
    "a": "It keeps your email address to hold your place, and once you have an account your name and Google account ID, to sign you in."
         ~ (" If you connect a YouTube channel, it uploads only the Shorts you choose and reads only the channel’s name and picture." if youtube_posting else "")},
 ] %}
 
-{% block title %}{{ brand_name }}: long videos into Shorts, Reels and TikToks{% endblock %}
+{% block title %}{{ brand_name }}: Shorts in {{ indian[0] }} and {{ indian|length - 1 }} more Indian languages{% endblock %}
 {% block robots %}{% if not e_home %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
@@ -82,7 +74,7 @@
   <div class="e-wrap e-head__in">
     <a class="e-brand" href="{{ site_url }}/" data-track="e-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
     <nav class="e-nav" aria-label="Sections">
-      <a href="#how" data-track="e-nav-how">How it works</a>
+      <a href="#proof" data-track="e-nav-proof">Proof</a>
       <a href="#features" data-track="e-nav-features">Features</a>
       <a href="{{ site_url }}/pricing/" data-track="e-nav-pricing">Pricing</a>
       <a href="#faq" data-track="e-nav-faq">FAQ</a>
@@ -96,14 +88,14 @@
 <section class="e-hero" data-track-section="hero" aria-labelledby="e-title">
   <div class="e-wrap e-hero__in">
     <div class="e-hero__copy">
-      <p class="e-label">For podcasts, streams, interviews and lectures</p>
-      <h1 class="e-title" id="e-title">The last clipping tool you’ll need.</h1>
-      <p class="e-lede">{{ brand_name }} finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English, Hindi and {{ ours.languages.count - 2 }} more languages, {{ d.per_minute }} a minute of video.</p>
+      <p class="e-label">For Indian creators</p>
+      <h1 class="e-title" id="e-title">Shorts in {{ indian[0] }} and {{ indian|length - 1 }} more Indian languages.</h1>
+      <p class="e-lede">From your podcasts, streams and matches: cut on the sentence, captioned, ready to post. English too. {{ d.per_minute }} a minute of video.</p>
       <div class="e-hero__go">
         <a class="e-btn e-btn--google" href="{{ google_href }}" data-track="e-hero-google" data-hero-cta>{{ g() }}<span>Continue with Google</span></a>
         <a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<i aria-hidden="true"></i></a>
       </div>
-      <p class="e-hero__note">Your first {{ d.free.shorts }} Shorts are free. Every claim below comes with its proof.</p>
+      <p class="e-hero__note">Your first {{ d.free.shorts }} Shorts are free.{% if launch_mode == "waitlist" %} We let people in from the waitlist in batches.{% endif %}</p>
       <button class="e-trailer" type="button" data-modal-open="#e-film" data-track="e-hero-trailer" aria-haspopup="dialog" aria-controls="e-film" hidden><i aria-hidden="true"></i>Watch the trailer</button>
     </div>
     {%- if d.shorts %}
@@ -129,15 +121,6 @@
   </div>
 </section>
 
-{{ glance([
-  (d.per_minute, "a minute of video"),
-  (d.free.shorts ~ " Shorts", "free to start"),
-  (formats|length ~ " formats", formats|join(", ")),
-  (ours.languages.count ~ " languages", "word-by-word in " ~ ours.languages.word_text),
-  ("No cap", "on Shorts per video"),
-  (ours.sources_count ~ " sites", "to send links from"),
-], "proof", "At a glance") }}
-
 {#- The trailer, unmissable: landing D's film in the shared modal (#e-film); the length is the file's own (e_context
     reads it from the MP4). Like every opener that needs the script, it shows once site.js can open the modal. -#}
 <section class="e-trailer-sec" data-track-section="trailer" aria-label="Trailer">
@@ -149,166 +132,22 @@
   </div>
 </section>
 
-<section class="e-sec" id="how" data-track-section="how" data-reveal aria-labelledby="e-how-title">
-  <div class="e-wrap e-split e-split--how">
-    <div class="e-split__text">
-      <p class="e-label">How it works</p>
-      <h2 class="e-h2" id="e-how-title">Three steps from a long video to Shorts you can post.</h2>
-    </div>
-    {{ steps([
-      ("Send a video", "Paste a link from " ~ ours.sources[0] ~ ", " ~ ours.sources[1] ~ " and " ~ (ours.sources_count - 2) ~ " other sites, or upload a file. You see its length and its price before anything runs."),
-      ("Get the Shorts", brand_name ~ " reads the transcript, picks the moments worth posting and cuts each one on whole sentences, framed on the speaker and captioned."),
-      ("Check and post", "Each Short comes with a score, a title, a description, hashtags and suggested times. Edit it in the browser if you like, then download it and post."),
-    ]) }}
-  </div>
-</section>
-
-{#- Each chapter's number is its place in story.chapters, so a chapter left out never leaves a gap. -#}
-{% set n = {} %}
-{%- for c in story.chapters %}{% set _ = n.update({c.id: loop.index}) %}{% endfor %}
-<section class="e-sec e-story" id="features" data-track-section="story" data-reveal aria-labelledby="e-story-title">
+<section class="e-sec" id="proof" data-track-section="proof" data-reveal aria-labelledby="e-proof-title">
   <div class="e-wrap">
     <div class="e-headrow">
-      <p class="e-label">Everything it does</p>
-      <h2 class="e-h2" id="e-story-title">Not another clipper. The whole job, in {{ story.chapters|length }} chapters.</h2>
-      <p class="e-sub">Each chapter shows what it does and its proof: a real output, a number from the product, or a source you can check.</p>
-    </div>
-    <ol class="e-index" role="list">
-      {%- for c in story.chapters %}
-      <li><a class="e-index__a" href="#{{ c.id }}" data-track="e-index-{{ c.id }}"><span class="e-index__n">{{ "%02d"|format(loop.index) }}</span><span class="e-index__t">{{ c.title }}</span>{% if c.state == "coming" %}<span class="e-tag">Coming</span>{% endif %}</a></li>
-      {%- endfor %}
-    </ol>
-  </div>
-</section>
-
-<section class="e-sec e-chap" id="moments" data-track-section="moments" data-reveal aria-labelledby="e-moments-title">
-  <div class="e-wrap e-split">
-    <div class="e-split__text">
-    {{ chapter(n.moments, "Finds the moments", "It finds the minutes worth posting.", "e-moments-title",
-               "A long video hides the few minutes people would share, and finding them by hand takes longer than watching it.") }}
-    <p class="e-sub">It reads the speech, scores each moment on its hook, pacing, ending and story, and cuts the best on whole sentences, framed on whoever is talking. When a video has little speech, it cuts on motion, sound and scene changes instead.{% if story.prompt %} Tell it what to look for, such as “the part about pricing”, and it cuts only what matches.{% endif %}</p>
+      <p class="e-label">Proof, not claims</p>
+      <h2 class="e-h2" id="e-proof-title">Real Shorts it cut. The app you’d use.</h2>
+      <p class="e-sub">Each Short comes scored on its hook, pacing, ending and story, with a title, hashtags and a time to post. Fix any word in the editor first.</p>
     </div>
     {%- if d.shorts %}
-    <div class="e-proofbox">
-      <p class="e-proofbox__k">The proof: {{ d.shorts|length }} Shorts it cut from long videos</p>
-      <ul class="e-cuts" role="list">
-        {%- for s in d.shorts %}
-        <li class="e-cut"><img src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
-          <p class="e-cut__t">{{ s.title }}</p>
-          <p class="e-cut__m">{{ s.duration|round|int }} s, opening on “{{ s.hook }}”</p></li>
-        {%- endfor %}
-      </ul>
-    </div>
-    {%- endif %}
-  </div>
-</section>
-
-<section class="e-sec e-chap" id="finish" data-track-section="finish" data-reveal aria-labelledby="e-finish-title">
-  <div class="e-wrap">
-    <div class="e-headrow">
-    {{ chapter(n.finish, "Finishes every Short", "Every Short comes out finished.", "e-finish-title",
-               "A raw cut still needs captions, sound, the right frame and a title before it can go out.") }}
-      <p class="e-sub">Captions, sound, pictures, your brand, every frame and the words to post, chosen per job.</p>
-    </div>
-    <ul class="e-grid" role="list">
-      <li class="e-card">
-        <h3 class="e-h3">{{ ours.caption_styles_count }} caption styles</h3>
-        <p>Captions burned into the video, word by word where the timing is measured. Pick the look per job: {{ ours.caption_styles_text }}.</p>
-        <ul class="e-styles" role="list">
-          {%- for slug, label in styles %}
-          <li><img src="{{ asset('/static/media/caption-styles/' ~ slug ~ '-en-still.webp') }}" alt="" width="540" height="130" loading="lazy" decoding="async"><span>{{ label }}</span></li>
-          {%- endfor %}
-        </ul>
-      </li>
-      <li class="e-card">
-        <h3 class="e-h3">{{ formats|length }} formats from one cut</h3>
-        <p>Each Short is cut once and rendered in every frame you choose: {{ formats[0] }} for Shorts, Reels and TikTok, and {{ formats[1:]|join(", ") }} when you want them.</p>
-        <ul class="e-frames" role="list">
-          {%- for f in formats %}
-          <li class="e-frame e-frame--{{ f|replace(':', 'x') }}"><span>{{ f }}</span></li>
-          {%- endfor %}
-        </ul>
-      </li>
-      <li class="e-card">
-        <h3 class="e-h3">Sound, pictures and your brand</h3>
-        <p>Each one on or off per job.</p>
-        <dl class="e-pack">
-          {%- for label, line in story.extras %}
-          <div><dt>{{ label }}</dt><dd>{{ line }}</dd></div>
-          {%- endfor %}
-        </dl>
-      </li>
-      <li class="e-card">
-        <h3 class="e-h3">Ready to post</h3>
-        <p>A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok, a thumbnail, and three suggested times to post.</p>
-        {%- if d.shorts %}
-        {% set p = d.shorts[0] %}
-        <dl class="e-pack">
-          <div><dt>Title</dt><dd>{{ p.title }}</dd></div>
-          {%- if p.description %}<div><dt>Description</dt><dd>{{ p.description }}</dd></div>{% endif %}
-          {%- if p.hashtags %}<div><dt>Hashtags</dt><dd>{{ p.hashtags|join(" ") }}</dd></div>{% endif %}
-        </dl>
-        {%- endif %}
-      </li>
+    <ul class="e-cuts" role="list">
+      {%- for s in d.shorts %}
+      <li class="e-cut"><img src="{{ s.poster_src }}" alt="" width="540" height="960" loading="lazy" decoding="async">
+        <p class="e-cut__t">{{ s.title }}</p>
+        <p class="e-cut__m">{{ s.duration|round|int }} s, opening on “{{ s.hook }}”</p></li>
+      {%- endfor %}
     </ul>
-  </div>
-</section>
-
-<section class="e-sec e-chap" id="languages" data-track-section="languages" data-reveal aria-labelledby="e-languages-title">
-  <div class="e-wrap e-split e-split--flip">
-    <div class="e-split__text">
-    {{ chapter(n.languages, ours.languages.count ~ " languages", ours.languages.count ~ " languages"
-               ~ (", and captions in " ~ ours.languages.translated ~ " more at no extra cost." if ours.languages.translated else "."),
-               "e-languages-title", "Your viewers don’t all speak the language you recorded in.") }}
-    <p class="e-sub">It clips the speech in each of them. Word-by-word captions in {{ ours.languages.word_text }}, where each word’s timing is measured; the others get their hook and summary lines on screen, with titles and hashtags in the video’s own language. For Hindi videos, {{ brand_name }} {{ ours.hindi_line }}.</p>
-    {%- if ours.languages.translated %}
-    <p class="e-sub">Each Short can also come captioned in up to {{ ours.languages.translated }} more of them: the captions translated line by line and shown while the speech they carry plays, with the hook, title and hashtags translated too. Translated versions are not billed or counted as Shorts.</p>
     {%- endif %}
-    </div>
-    <div class="e-proofbox">
-      <p class="e-proofbox__k">The proof: every language it clips, from the code<span class="e-key"><i aria-hidden="true"></i>word by word</span></p>
-      <ul class="e-langs" role="list">
-        {%- for name in ours.languages.names %}
-        <li{% if name in ours.languages.word %} class="e-lang--word"{% endif %}>{{ name }}{% if name in ours.languages.word %}<span class="visually-hidden">, word by word</span>{% endif %}</li>
-        {%- endfor %}
-      </ul>
-      <p class="e-card__links"><a href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="e-feature-hindi">हिंदी में पढ़ें</a></p>
-    </div>
-  </div>
-</section>
-
-{%- if story.highlights %}
-{% set h = story.highlights %}
-<section class="e-sec e-chap" id="highlights" data-track-section="highlights" data-reveal aria-labelledby="e-highlights-title">
-  <div class="e-wrap e-split">
-    <div class="e-split__text">
-    {{ chapter(n.highlights, "Long highlights", "One long video, or " ~ h.max_links ~ ", into one highlights video.", "e-highlights-title",
-               "Some stories don’t fit in a minute: a match, a podcast, a week of streams.") }}
-    <p class="e-sub">Send one long video or up to {{ h.max_links }} links. It keeps the strongest moments in order and joins them into one 16:9 video of at most {{ h.minutes[:-1]|join(", ") }} or {{ h.minutes[-1] }} minutes, with chapters you can keep or drop.</p>
-    </div>
-    <div class="e-proofbox">
-      <p class="e-proofbox__k">The proof: the terms the app holds every highlights job to</p>
-      <ul class="e-hl" role="list">
-        {%- for m in h.minutes %}
-        <li class="e-hl__row"><span class="e-hl__m">{{ m }} min</span><svg class="e-hl__bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="{{ (m / h.minutes[-1] * 100)|round(2) }}" height="4"></rect></svg><span class="e-hl__src">from {{ m * h.min_source_ratio }}+ min of video</span></li>
-        {%- endfor %}
-      </ul>
-      <dl class="e-pack">
-        <div><dt>Links</dt><dd>One, or up to {{ h.max_links }}, each chapter credited to its video</dd></div>
-        <div><dt>Price</dt><dd>{{ h.rule }}</dd></div>
-      </dl>
-    </div>
-  </div>
-</section>
-{%- endif %}
-
-<section class="e-sec e-app" id="app" data-track-section="app" data-reveal aria-labelledby="e-app-title">
-  <div class="e-wrap">
-    <div class="e-headrow">
-    {{ chapter(n.app, "The editor", "See every Short before you post it.", "e-app-title",
-               "An AI’s cut is never exactly the one you would make.") }}
-    <p class="e-sub">Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, hook, logo, memes or sound, then render it again.</p>
-    </div>
     <div class="e-shots">
       <picture class="e-shot e-shot--editor">
         <source media="(max-width: 640px)" srcset="{{ asset(media ~ 'app-editor-phone.webp') }}" width="780" height="1190">
@@ -321,63 +160,59 @@
              alt="A finished Short in the app: its score, broken into hook, pacing, ending and story, and the time suggested to post it.">
       </picture>
     </div>
-    <ul class="e-points" role="list">
-      <li><h3 class="e-h3">Scored</h3><p>Every Short is scored on its hook, pacing, ending and story, with the reason in a line.</p></li>
-      <li><h3 class="e-h3">Timed</h3><p>Suggested times to post, in your own time zone, for each platform.</p></li>
-      <li><h3 class="e-h3">Editable</h3><p>The first {{ ours.rerenders }} re-renders of each clip are free, in every format you made.</p></li>
+  </div>
+</section>
+
+<section class="e-sec" id="features" data-track-section="outcomes" data-reveal aria-labelledby="e-out-title">
+  <div class="e-wrap">
+    <div class="e-headrow">
+      <p class="e-label">Not another clipper</p>
+      <h2 class="e-h2" id="e-out-title">What a generic clipper won’t do for you.</h2>
+    </div>
+    <ul class="e-grid e-grid--2" role="list">
+      <li class="e-card" id="languages">
+        <h3 class="e-h3">{{ indian[0] }} and {{ indian|length - 1 }} more Indian languages</h3>
+        <p>For {{ indian[0] }} videos, {{ brand_name }} {{ ours.hindi_line }}.</p>
+        <ul class="e-langs" role="list">
+          {%- for name in indian %}
+          <li>{{ name }}</li>
+          {%- endfor %}
+          <li>+{{ ours.languages.count - indian|length }} more</li>
+        </ul>
+        <p class="e-card__links"><a href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="e-feature-hindi">हिंदी में पढ़ें</a> <a href="{{ site_url }}/use-cases/hindi-creators/" data-track="e-feature-hindi-creators">For Hindi creators</a></p>
+      </li>
+      {%- if ours.languages.translated %}
+      <li class="e-card" id="translate">
+        <h3 class="e-h3">One Short, {{ ours.languages.translated + 1 }} languages</h3>
+        <p>Each Short can come again with its captions, hook and title translated into up to {{ ours.languages.translated }} more languages. Free: not billed or counted as Shorts.</p>
+        <p class="e-card__links"><a href="{{ site_url }}/translate-shorts-captions/" data-track="e-feature-translate">How translation works</a></p>
+      </li>
+      {%- endif %}
+      {%- if h %}
+      <li class="e-card" id="highlights">
+        <h3 class="e-h3">Long highlights: cricket, podcasts, streams</h3>
+        <p>One long video or up to {{ h.max_links }} links, kept in order and joined into one 16:9 video of {{ h.minutes[:-1]|join(", ") }} or {{ h.minutes[-1] }} minutes, with chapters.</p>
+        <p class="e-card__links"><a href="{{ site_url }}/use-cases/cricket-highlights/" data-track="e-feature-cricket">Cricket highlights</a> <a href="{{ site_url }}/use-cases/podcasts/" data-track="e-feature-podcasts">Podcasts</a></p>
+      </li>
+      {%- endif %}
+      <li class="e-card" id="autopilot">
+        <h3 class="e-h3">A channel that runs itself{% if not ap.live %} <span class="e-tag">Coming</span>{% endif %}</h3>
+        <p>Autopilot: connect your YouTube channel and each new upload becomes Shorts, queued at your posting times. When views go flat, it pauses.</p>
+        {%- if not ap.live %}
+        <p class="e-note">Coming as each platform approves us.</p>
+        {%- endif %}
+      </li>
     </ul>
-  </div>
-</section>
-
-{% set ap = story.autopilot %}
-<section class="e-sec e-chap" id="autopilot" data-track-section="autopilot" data-reveal aria-labelledby="e-autopilot-title">
-  <div class="e-wrap e-split e-split--flip">
-    <div class="e-split__text">
-    {{ chapter(n.autopilot, "Autopilot", "Autopilot: your new uploads become Shorts.", "e-autopilot-title",
-               "Posting every day is a second job.", "live" if ap.live else "coming") }}
-    <p class="e-sub">Turn it on for your own YouTube channel. It looks for new uploads every {{ ap.poll_minutes }} minutes and makes Shorts from each with your saved settings and brand kit, queued at your posting times. A channel brain judges each Short {{ ap.judge_hours }} hours after it posts and sets the pace; when views flatline it pauses until you resume.</p>
-    <p class="e-sub">{% if ap.live %}It posts to {{ ap.posting|join(" and ") }}, and only on a channel you have connected, so we know it’s yours.{% else %}Coming as each platform approves us: it runs only on a YouTube channel you connect, so we know it’s yours.{% endif %}</p>
-    </div>
-    <div class="e-proofbox">
-      <p class="e-proofbox__k">The proof: the rules it runs on</p>
-      <dl class="e-pack">
-        <div><dt>New uploads</dt><dd>Checked every {{ ap.poll_minutes }} minutes; only uploads made after you turn it on</dd></div>
-        <div><dt>Each Short</dt><dd>Judged on its views {{ ap.judge_hours }} hours after it posts</dd></div>
-        <div><dt>Flat views</dt><dd>Pauses, and says why</dd></div>
-        {%- for p in ap.plans %}
-        <div><dt>{{ p.name }}</dt><dd>{{ p.autopilot }} channel{{ "s" if p.autopilot != 1 }}, up to {{ p.autopilot_daily }} Shorts a day{{ " each" if p.autopilot != 1 }}, {{ p.price }} a month</dd></div>
-        {%- endfor %}
-      </dl>
-    </div>
-  </div>
-</section>
-
-<section class="e-sec e-chap" id="api" data-track-section="api" data-reveal aria-labelledby="e-api-title">
-  <div class="e-wrap e-split">
-    <div class="e-split__text">
-    {{ chapter(n.api, "API and MCP", "Run it from your code, or from your AI assistant.", "e-api-title",
-               "Your own tools should be able to make Shorts too.") }}
-    <p class="e-sub">A REST API to start jobs and fetch Shorts, and an MCP server so Claude, Cursor and other assistants can do the same. Both come with every paid plan: {{ story.api.plans[:-1]|join(", ") }} and {{ story.api.plans[-1] }}.</p>
-    </div>
-    <div class="e-proofbox">
-      <p class="e-proofbox__k">The proof: its {{ story.api.tools|length }} MCP tools</p>
-      <ul class="e-tools" role="list">
-        {%- for t in story.api.tools %}
-        <li><code>{{ t }}</code></li>
-        {%- endfor %}
-      </ul>
-      <p class="e-card__links"><a href="{{ site_url }}/docs/api/" data-track="e-feature-api">API docs</a> <a href="{{ site_url }}/docs/mcp/" data-track="e-feature-mcp">MCP setup</a></p>
-    </div>
+    <p class="e-note e-also">Also: {{ ours.caption_styles_count|lower }} caption styles, {{ formats|length }} formats from one cut, B-roll, memes, your logo, and an API and MCP server on paid plans. <a href="{{ site_url }}/youtube-shorts-maker/" data-track="e-feature-all">Everything it does</a></p>
   </div>
 </section>
 
 <section class="e-sec" id="compare" data-track-section="compare" data-reveal aria-labelledby="e-compare-title">
   <div class="e-wrap">
     <div class="e-headrow">
-    {{ chapter(n.compare, "The price",
-               (ours.per_minute ~ " a minute of video, the lowest of the tools here.") if story.cheapest else (brand_name ~ " beside " ~ rival.name ~ "."),
-               "e-compare-title", "Clipping tools price in credits, clips and plans that are hard to set side by side.") }}
-    <p class="e-sub">So here they are side by side, per minute of video. {{ rival.name }}’s side as of {{ ours.memo_date }}, from its own pages; every figure of theirs links to its source.</p>
+      <p class="e-label">The price</p>
+      <h2 class="e-h2" id="e-compare-title">{% if story.cheapest %}{{ ours.per_minute }} a minute of video, the lowest of the tools here.{% else %}{{ brand_name }} beside {{ rival.name }}.{% endif %}</h2>
+      <p class="e-sub">{{ rival.name }}’s side as of {{ ours.memo_date }}, from its own pages; every figure of theirs links to its source.</p>
     </div>
     <div class="e-table-wrap" data-hscroll>
       <table class="e-table">
@@ -399,7 +234,7 @@
       </li>
       {%- endfor %}
     </ol>
-    <p class="e-note">Each tool at its lowest price for a minute of video on its own pricing page, yearly billing included, with the plan used in full, as of {{ ours.memo_date }}; dollars at <span class="ct-their" data-src="FX1">$1 = ₹92.67</span>. {{ brand_name }}’s monthly plans go as low as {{ ours.lo }}. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
+    <p class="e-note">Each tool’s lowest price for a minute of video on its own pricing page, yearly billing included, as of {{ ours.memo_date }}; <span class="ct-their" data-src="FX1">$1 = ₹92.67</span>. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
   </div>
 </section>
 
@@ -437,7 +272,7 @@
         </ul>
         {%- set autopilot = ours.plans|selectattr("autopilot")|map(attribute="name")|list %}
         {%- if autopilot %}
-        <p class="e-plan__what">Autopilot on {{ autopilot|join(" and ") }}: every new upload on your own YouTube channel becomes Shorts, paced by the channel brain.{% if not story.autopilot.live %} Coming as each platform approves us.{% endif %}</p>
+        <p class="e-plan__what">Autopilot on {{ autopilot|join(" and ") }}.{% if not ap.live %} Coming as each platform approves us.{% endif %}</p>
         {%- endif %}
       </li>
     </ul>
@@ -446,7 +281,7 @@
   </div>
 </section>
 
-{{ faq(e_faq, "FAQ", "Questions, answered.", "e-faq-title", "e-faq", "e-faq-") }}
+{{ faq(e_faq, "FAQ", "Before you try it.", "e-faq-title", "e-faq", "e-faq-") }}
 
 <section class="e-sec e-join" id="join" data-track-section="join" data-reveal aria-labelledby="e-join-title">
   <div class="e-wrap e-join__in">

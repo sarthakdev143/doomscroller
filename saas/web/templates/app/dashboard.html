@@ -5,7 +5,7 @@
 {% block app %}
 <section class="dash" data-track-section="app-dashboard" aria-labelledby="dash-title">
   {% if verified_now %}
-  <p class="notice notice--ok notice--wide">Email confirmed. Your free Shorts are ready: paste a link to start.</p>
+  <p class="notice notice--ok notice--wide">Email confirmed. Paste a link to make your first Short free.</p>
   {% elif welcome_now %}
   <p class="notice notice--ok notice--wide" data-welcome>{% if welcome_credits %}Welcome to {{ brand_name }}. Your {{ free_grant.shorts }} free Shorts are ready.{% else %}Welcome to {{ brand_name }}.{% endif %}</p>
   {% endif %}
@@ -55,13 +55,13 @@
   </header>
 
   <ol class="steps" role="list" data-steps hidden>
-    <li><b>1</b><span>Paste a link, or drop in a file.</span></li>
-    <li><b>2</b><span>Pick how many Shorts, and how long.</span></li>
-    <li><b>3</b><span>Download each one with its title, hashtags and a time to post.</span></li>
+    <li><b>1</b><span>Paste a link.</span></li>
+    <li><b>2</b><span>See the price, then start.</span></li>
+    <li><b>3</b><span>Post your Shorts.</span></li>
   </ol>
 
   <section class="sec" aria-labelledby="running-title" data-running-section data-track-section="app-dash-running" hidden>
-    <div class="sec__head"><h2 class="title" id="running-title">Cutting now</h2><span>Leave the page if you like; jobs keep going.</span></div>
+    <div class="sec__head"><h2 class="title" id="running-title">Cutting now</h2><span>They keep going if you leave.</span></div>
     <div class="jobs" data-running></div>
   </section>
 

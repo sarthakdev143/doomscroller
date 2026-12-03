@@ -7,22 +7,20 @@ the red for what is live (the logo's blade, a Short that is playing) and yellow 
 
 ## What is on it, in order
 
-1. A slim translucent header: the logo, How it works, Features, Pricing, FAQ, and "Continue with Google" (Google's own button wording, owner 2026-12-01).
-2. The hero: what it does and for whom, one line with the differentiators (whole sentences, captions, the publish
-   package, English and Hindi, the price per minute), "Continue with Google" and "or join with email", and the product's
-   own Short playing muted beside two more.
-3. The facts at a glance: the price per minute, the free tier, the formats, the languages, no cap on Shorts per video,
-   the number of link sources.
-4. How it works, in three steps.
-5. Features: caption styles (their real stills), edit by transcript, B-roll, reaction memes, API and MCP, the four
-   formats, the publish package (the hero Short's real one), English and Hindi.
-6. The app: screenshots of the editor and a finished job.
-7. The comparison: Opus Clip row by row, and a minute of video on each tool's cheapest plan its comparison page
+Cut short on 2026-12-03 (docs/saas/ux-review.md, docs/saas/home-story.md):
+
+1. A slim translucent header: the logo, Proof, Features, Pricing, FAQ, and "Continue with Google" (Google's own button wording, owner 2026-12-01).
+2. The hero: the position (Shorts in Hindi and the other Indian languages, the price per minute), "Continue with
+   Google" and "or join with email", the free tier and the waitlist, and the product's own Short playing muted.
+3. The trailer card.
+4. Proof: the three real Shorts, then screenshots of the editor and a finished job.
+5. Four outcomes: Indian languages, translated captions, long highlights, Autopilot (coming), and one "Also" line.
+6. The comparison: Opus Clip on four rows, and a minute of video on each tool's cheapest plan its comparison page
    shows.
-8. Pricing: free, packs and monthly plans, linking to /pricing.
-9. Eight questions.
-10. The way in (#join): Google, or the waitlist form; then the footer with the content pages, the legal links, the
-    contact address and who runs the service.
+7. Pricing: free, packs and monthly plans, linking to /pricing.
+8. Six questions.
+9. The way in (#join): Google, or the waitlist form; then the footer with the content pages, the legal links, the
+   contact address and who runs the service.
 
 No logos of others, testimonials, ratings, user counts or invented numbers; no reassurance lines.
 
@@ -44,7 +42,7 @@ Nothing is typed into the page (saas/web/redesign.py `e_context`, beside `d_cont
   the app on scratch seeded demo data (scripts/app_preview/seed.py, the user asha@example.com), cropped and encoded
   as WebP; never a customer's work. Re-shoot them when the app's look changes.
 
-tests/saas/test_web_redesign_e.py checks each of these against its source, and each of the eight answers against what
+tests/saas/test_web_redesign_e.py checks each of these against its source, and each of the six answers against what
 it rests on.
 
 ## The way in

@@ -4,83 +4,29 @@
 
 ---
 
-# doomscroller: long videos into Shorts, Reels and TikToks
+# doomscroller: Shorts in Hindi and 12 more Indian languages
 
 URL: https://doomscroller-studio.pages.dev/
 
 > Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
 
-For podcasts, streams, interviews and lectures
+For Indian creators
 
-## The last clipping tool you’ll need.
+## Shorts in Hindi and 12 more Indian languages.
 
-doomscroller finds the moments worth posting, cuts each one on a whole sentence, captions it and writes its title, description and hashtags. English, Hindi and 39 more languages, ₹0.30 a minute of video.
+From your podcasts, streams and matches: cut on the sentence, captioned, ready to post. English too. ₹0.30 a minute of video.
 
 Continue with Google or join with email
 
-Your first 10 Shorts are free. Every claim below comes with its proof.
+Your first 10 Shorts are free. We let people in from the waitlist in batches.
 
 Eating 10,000 Calories for a $10,000 Reward 36 s · 9:16 · #challenge #food #cashprize #lamborghini #shorts
 
-- ₹0.30 a minute of video
+Proof, not claims
 
-- 10 Shorts free to start
+### Real Shorts it cut. The app you’d use.
 
-- 4 formats 9:16, 1:1, 4:5, 16:9
-
-- 41 languages word-by-word in English
-
-- No cap on Shorts per video
-
-- 12 sites to send links from
-
-How it works
-
-### Three steps from a long video to Shorts you can post.
-
-#### Send a video
-
-Paste a link from YouTube, Vimeo and 10 other sites, or upload a file. You see its length and its price before anything runs.
-
-#### Get the Shorts
-
-doomscroller reads the transcript, picks the moments worth posting and cuts each one on whole sentences, framed on the speaker and captioned.
-
-#### Check and post
-
-Each Short comes with a score, a title, a description, hashtags and suggested times. Edit it in the browser if you like, then download it and post.
-
-Everything it does
-
-### Not another clipper. The whole job, in 8 chapters.
-
-Each chapter shows what it does and its proof: a real output, a number from the product, or a source you can check.
-
-- 01Finds the moments
-
-- 02Finishes every Short
-
-- 0341 languages
-
-- 04Long highlights
-
-- 05The editor
-
-- 06AutopilotComing
-
-- 07API and MCP
-
-- 08The price
-
-Chapter 01 · Finds the moments
-
-### It finds the minutes worth posting.
-
-The problem A long video hides the few minutes people would share, and finding them by hand takes longer than watching it.
-
-It reads the speech, scores each moment on its hook, pacing, ending and story, and cuts the best on whole sentences, framed on whoever is talking. When a video has little speech, it cuts on motion, sound and scene changes instead. Tell it what to look for, such as “the part about pricing”, and it cuts only what matches.
-
-The proof: 3 Shorts it cut from long videos
+Each Short comes scored on its hook, pacing, ending and story, with a title, hashtags and a time to post. Fix any word in the editor first.
 
 Eating 10,000 Calories for a $10,000 Reward
 
@@ -94,99 +40,13 @@ Getting Pulled Over in a Lamborghini
 
 24 s, opening on “Officer spots our supercar”
 
-Chapter 02 · Finishes every Short
+Not another clipper
 
-### Every Short comes out finished.
+### What a generic clipper won’t do for you.
 
-The problem A raw cut still needs captions, sound, the right frame and a title before it can go out.
+#### Hindi and 12 more Indian languages
 
-Captions, sound, pictures, your brand, every frame and the words to post, chosen per job.
-
-#### Six caption styles
-
-Captions burned into the video, word by word where the timing is measured. Pick the look per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone.
-
-- Bold
-
-- Minimal
-
-- Karaoke
-
-- Pop
-
-- Boxed
-
-- Two-tone
-
-#### 4 formats from one cut
-
-Each Short is cut once and rendered in every frame you choose: 9:16 for Shorts, Reels and TikTok, and 1:1, 4:5, 16:9 when you want them.
-
-- 9:16
-
-- 1:1
-
-- 4:5
-
-- 16:9
-
-#### Sound, pictures and your brand
-
-Each one on or off per job.
-
-**B-roll**
-
-Stock footage, only where the speaker names something it can show
-
-**Reaction memes**
-
-On the moments that land, from the library
-
-**Sound effects**
-
-On the emphasis
-
-**Music**
-
-A bed under the voice, kept low
-
-**Your logo**
-
-From your brand kit
-
-**Your memes**
-
-From your brand kit, before the library's
-
-#### Ready to post
-
-A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok, a thumbnail, and three suggested times to post.
-
-**Title**
-
-Eating 10,000 Calories for a $10,000 Reward
-
-**Description**
-
-The team tries to eat 10,000 calories at a grocery store for a cash prize and celebrates when they finally hit the $10,000 reward.
-
-**Hashtags**
-
-#challenge #food #cashprize #lamborghini #shorts
-
-Chapter 03 · 41 languages
-
-### 41 languages, and captions in 3 more at no extra cost.
-
-The problem Your viewers don’t all speak the language you recorded in.
-
-It clips the speech in each of them. Word-by-word captions in English, where each word’s timing is measured; the others get their hook and summary lines on screen, with titles and hashtags in the video’s own language. For Hindi videos, doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
-
-Each Short can also come captioned in up to 3 more of them: the captions translated line by line and shown while the speech they carry plays, with the hook, title and hashtags translated too. Translated versions are not billed or counted as Shorts.
-
-The proof: every language it clips, from the codeword by word
-
-- English, word by word
+For Hindi videos, doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
 
 - Hindi
 
@@ -214,181 +74,35 @@ The proof: every language it clips, from the codeword by word
 
 - Urdu
 
-- Spanish
+- +28 more
 
-- Portuguese
+हिंदी में पढ़ें For Hindi creators
 
-- French
+#### One Short, 4 languages
 
-- German
+Each Short can come again with its captions, hook and title translated into up to 3 more languages. Free: not billed or counted as Shorts.
 
-- Italian
+How translation works
 
-- Dutch
+#### Long highlights: cricket, podcasts, streams
 
-- Indonesian
+One long video or up to 10 links, kept in order and joined into one 16:9 video of 3, 5 or 10 minutes, with chapters.
 
-- Turkish
+Cricket highlights Podcasts
 
-- Polish
+#### A channel that runs itself Coming
 
-- Russian
+Autopilot: connect your YouTube channel and each new upload becomes Shorts, queued at your posting times. When views go flat, it pauses.
 
-- Ukrainian
+Coming as each platform approves us.
 
-- Vietnamese
+Also: six caption styles, 4 formats from one cut, B-roll, memes, your logo, and an API and MCP server on paid plans. Everything it does
 
-- Catalan
-
-- Malay
-
-- Swedish
-
-- Finnish
-
-- Norwegian
-
-- Romanian
-
-- Slovak
-
-- Arabic
-
-- Czech
-
-- Croatian
-
-- Greek
-
-- Danish
-
-- Bulgarian
-
-- Hungarian
-
-- Galician
-
-हिंदी में पढ़ें
-
-Chapter 04 · Long highlights
-
-### One long video, or 10, into one highlights video.
-
-The problem Some stories don’t fit in a minute: a match, a podcast, a week of streams.
-
-Send one long video or up to 10 links. It keeps the strongest moments in order and joins them into one 16:9 video of at most 3, 5 or 10 minutes, with chapters you can keep or drop.
-
-The proof: the terms the app holds every highlights job to
-
-- 3 minfrom 9+ min of video
-
-- 5 minfrom 15+ min of video
-
-- 10 minfrom 30+ min of video
-
-**Links**
-
-One, or up to 10, each chapter credited to its video
-
-**Price**
-
-A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them.
-
-Chapter 05 · The editor
-
-### See every Short before you post it.
-
-The problem An AI’s cut is never exactly the one you would make.
-
-Each job lands in your dashboard with its Shorts scored, titled and given a time to post. Open one in the editor to cut words from its transcript or change its captions, hook, logo, memes or sound, then render it again.
-
-#### Scored
-
-Every Short is scored on its hook, pacing, ending and story, with the reason in a line.
-
-#### Timed
-
-Suggested times to post, in your own time zone, for each platform.
-
-#### Editable
-
-The first 5 re-renders of each clip are free, in every format you made.
-
-Chapter 06 · Autopilot Coming
-
-### Autopilot: your new uploads become Shorts.
-
-The problem Posting every day is a second job.
-
-Turn it on for your own YouTube channel. It looks for new uploads every 15 minutes and makes Shorts from each with your saved settings and brand kit, queued at your posting times. A channel brain judges each Short 48 hours after it posts and sets the pace; when views flatline it pauses until you resume.
-
-Coming as each platform approves us: it runs only on a YouTube channel you connect, so we know it’s yours.
-
-The proof: the rules it runs on
-
-**New uploads**
-
-Checked every 15 minutes; only uploads made after you turn it on
-
-**Each Short**
-
-Judged on its views 48 hours after it posts
-
-**Flat views**
-
-Pauses, and says why
-
-**Studio**
-
-3 channels, up to 3 Shorts a day each, ₹2,499 a month
-
-Chapter 07 · API and MCP
-
-### Run it from your code, or from your AI assistant.
-
-The problem Your own tools should be able to make Shorts too.
-
-A REST API to start jobs and fetch Shorts, and an MCP server so Claude, Cursor and other assistants can do the same. Both come with every paid plan: Creator, Pro and Studio.
-
-The proof: its 14 MCP tools
-
-- get_balance
-
-- estimate_video
-
-- create_clips
-
-- estimate_highlights
-
-- create_highlights
-
-- get_job
-
-- list_jobs
-
-- list_clips
-
-- get_clip_links
-
-- get_publish_package
-
-- cancel_job
-
-- get_autopilot
-
-- set_autopilot
-
-- list_autopilot_queue
-
-API docs MCP setup
-
-Chapter 08 · The price
+The price
 
 ### ₹0.30 a minute of video, the lowest of the tools here.
 
-The problem Clipping tools price in credits, clips and plans that are hard to set side by side.
-
-So here they are side by side, per minute of video. Opus Clip’s side as of 2 December 2026, from its own pages; every figure of theirs links to its source.
+Opus Clip’s side as of 2 December 2026, from its own pages; every figure of theirs links to its source.
 
 What | doomscroller | Opus Clip
 
@@ -399,12 +113,6 @@ Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 6
 Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported OP9
 
 Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | 25+ languages, many in beta OP4
-
-Posting | A ready package for YouTube Shorts, Reels and TikTok: title, description, hashtags, thumbnail and three suggested times | Straight to YouTube, TikTok and Instagram; nine platforms and a scheduler on Pro OP1
-
-API and MCP | Both, on every paid plan | Limited API access on Pro, the full API on Business, and an MCP server OP1
-
-Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Credits back when a job fails or runs over 90 minutes; on Pro, a project's credits back within 14 days if no clip was downloaded OP5 OP20
 
 #### What a minute of video costs
 
@@ -426,7 +134,7 @@ Refunds | Purchases are final and never refunded. A failed or cancelled job uses
 
 - Opus Clip Pro, yearly ₹4.48 OP1
 
-Each tool at its lowest price for a minute of video on its own pricing page, yearly billing included, with the plan used in full, as of 2 December 2026; dollars at $1 = ₹92.67. doomscroller’s monthly plans go as low as ₹0.25. The full comparison, with sources
+Each tool’s lowest price for a minute of video on its own pricing page, yearly billing included, as of 2 December 2026; $1 = ₹92.67. The full comparison, with sources
 
 Pricing
 
@@ -464,7 +172,7 @@ API and MCP included. Unused minutes carry over a month.
 
 - Studio₹2,49910,000 min
 
-Autopilot on Studio: every new upload on your own YouTube channel becomes Shorts, paced by the channel brain. Coming as each platform approves us.
+Autopilot on Studio. Coming as each platform approves us.
 
 A failed or cancelled job uses no credits. Purchases are final and never refunded. Prices exclude GST.
 
@@ -472,11 +180,7 @@ Every price, and what your video would cost
 
 FAQ
 
-### Questions, answered.
-
-**Whose videos can I clip?**
-
-Your own, or ones you have the rights to edit and publish.
+### Before you try it.
 
 **Which links work?**
 
@@ -490,21 +194,13 @@ As many as you want, up to what the video holds. You pay the video’s minutes, 
 
 About 20 to 30 minutes for a typical video and three Shorts, longer if others are ahead of you. It keeps working if you close the tab.
 
-**Which languages are captioned?**
-
-41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short. Line captions are the hook and summary lines on screen, in the video’s own language; a video in any other language is clipped without captions.
-
-**Can I edit a Short before posting?**
-
-Yes. Open it in the editor to cut words from its transcript, change its captions, hook, logo, memes or sound, and render it again; the first 5 re-renders of each clip are free.
-
 **What if a job fails?**
 
 A failed or cancelled job uses no credits. Its minutes are set aside while it runs and taken only if it makes Shorts.
 
-**Can my AI tools use it?**
+**Whose videos can I clip?**
 
-Yes: a REST API, and an MCP server for Claude, Cursor and other assistants. Both come with any paid plan.
+Your own, or ones you have the rights to edit and publish.
 
 **What does it do with my Google account?**
 

@@ -5,8 +5,8 @@ What must hold:
 - it is a noindex preview that never reaches the sitemap or a default export; as the home page it is indexable, ships
   D's Shorts and stills and its own app screenshots, never D's film;
 - the brand comes from config: no literal in the page, its styles or its script;
-- a story in a fixed order (docs/saas/home-story.md: hero, the facts at a glance, how it works, the chapter index, one
-  section per chapter, the prices, the questions, the way in), one <h1>, a header with its four links and the way in;
+- a short page in a fixed order (docs/saas/home-story.md: hero, trailer, proof, outcomes, the price, pricing, the
+  questions, the way in), one <h1>, a header with its four links and the way in;
 - the way in: every "Continue with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
   the app-origin setting by the export; "or join with email" goes to the waitlist form at #join;
 - every fact is the product's: the price, the free tier, formats, languages, sources, caption styles, re-renders, the
@@ -41,8 +41,7 @@ SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
 MEMO = ROOT / "docs" / "saas" / "competitive-analysis-2026-11.md"
 APP = "https://app.zebracut.test"
 GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
-TRACKS = ["hero", "proof", "trailer", "how", "story", "moments", "finish", "languages", "highlights", "app", "autopilot", "api",
-          "compare", "pricing", "faq", "join"]
+TRACKS = ["hero", "trailer", "proof", "outcomes", "compare", "pricing", "faq", "join"]
 THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
 NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 MONEY = re.compile(rf"([$₹])\s?({NUMBER})")
@@ -160,7 +159,7 @@ def test_e_as_the_home_page(home):
     nodes = {n["@type"]: n for n in json.loads(graph)["@graph"]}
     per_minute = redesign.d_context(routes.STATIC_DIR, lambda u: u)["per_minute"]
     assert [o["price"] for o in nodes["SoftwareApplication"]["offers"]] == ["0", per_minute[1:]]
-    assert len(nodes["FAQPage"]["mainEntity"]) == 9
+    assert len(nodes["FAQPage"]["mainEntity"]) == 6
     assert '<meta name="ds:ga4" content="G-TEST12345">' in index and 'data-consent role="region"' in index
 
 
@@ -192,19 +191,26 @@ def test_the_brand_comes_from_config(html):
     assert brand and 'aria-hidden="true"' in brand.group(1) and "#e8352c" in brand.group(1), "the mark, then the name"
 
 
-def test_a_classic_page_in_order(html):
+def test_a_short_page_in_order(html):
+    """docs/saas/ux-review.md: hero, trailer, proof, outcomes, the price, pricing, questions, the way in; nothing else."""
+    from saas.web import redesign
+
     main = html[html.index("<main"):html.index("</main>")]
     assert re.findall(r'<section\b[^>]*data-track-section="([\w-]+)"', main) == TRACKS
     assert html.count("<h1") == 1
+    indian = redesign.language_facts()["indian"]
+    assert indian[0] == "Hindi" and len(indian) >= 2
     assert _text(re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S).group(1)) == \
-        "The last clipping tool you’ll need."
-    for track in TRACKS[3:]:  # the trailer card is a control, not a section with a heading
+        f"Shorts in Hindi and {len(indian) - 1} more Indian languages."
+    for track in TRACKS[2:]:  # the trailer card is a control, not a section with a heading
         assert len(re.findall(r"<h2\b", _section(html, track))) == 1, track
     head = re.search(r'<header class="e-head">(.*?)</header>', html, re.S).group(1)
     nav = re.findall(r'<a href="([^"]+)" data-track="e-nav-\w+">([^<]+)</a>', head)
-    assert nav == [("#how", "How it works"), ("#features", "Features"), ("/pricing/", "Pricing"), ("#faq", "FAQ")]
-    for anchor in ("how", "features", "finish", "faq", "join"):
+    assert nav == [("#proof", "Proof"), ("#features", "Features"), ("/pricing/", "Pricing"), ("#faq", "FAQ")]
+    for anchor in ("proof", "features", "languages", "autopilot", "compare", "pricing", "faq", "join"):
         assert f'id="{anchor}"' in main, anchor
+    words = len(_text(main).split())
+    assert words < 1000, f"the home page is short: {words} words, the questions' answers included"
 
 
 def test_every_way_in():
@@ -255,72 +261,39 @@ def test_every_section_and_control_is_tracked(html):
 
 # ---- every fact is the product's -------------------------------------------------------------------------------------
 
-def test_the_facts_at_a_glance(html):
-    from saas.jobs.service import JobOptions
-    from saas.web import content, redesign, routes
-
-    d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
-    cat = json.loads(SEED.read_text(encoding="utf-8"))
-    free = next(p for p in cat["plans"] if p["slug"] == "free")["features"]
-    formats = list(JobOptions.model_fields["aspect"].annotation.__args__[0].__args__)
-    assert formats == ["9:16", "1:1", "4:5", "16:9"]
+def test_the_hero_says_the_position(html):
+    """The one line (docs/saas/ux-review.md): Indian languages from the registry, the price per minute, the free tier,
+    and the waitlist said beside the button while signup needs an invite."""
+    from saas.web import redesign, routes
     from app.clipper import languages
 
-    count = len(languages.LANGUAGES)
-    assert list(JobOptions.model_fields["language"].annotation.__args__) == ["auto", *languages.CODES], "the registry"
-    assert languages.CODES[:2] == ("en", "hi") and count > 2
-    assert not any("max_clips" in p["features"] for p in cat["plans"]), "no cap on Shorts per video"
-    items = [_text(li) for li in re.findall(r"<li>(.*?)</li>", _section(html, "proof"), re.S)]
-    assert items == [f"{d['per_minute']} a minute of video", f"{free['free_grant_shorts']} Shorts free to start",
-                     f"{len(formats)} formats {', '.join(formats)}",
-                     # only the languages with proven word timings are claimed word by word (the registry's proven),
-                     # Hindi only once the owner has checked it (content.hindi_word_captions), as every page says
-                     f"{count} languages word-by-word in English"
-                     + (" and Hindi" if content.hindi_word_captions() else ""),
-                     "No cap on Shorts per video", f"{len(routes._source_names())} sites to send links from"]
-    assert f"English, Hindi and {count - 2} more languages, {d['per_minute']} a minute of video." in \
-        _text(_section(html, "hero"))
+    d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
+    indian = [lang.name for lang in languages.LANGUAGES if lang.sarvam.endswith("-IN")]
+    assert redesign.language_facts()["indian"] == indian
+    hero = _text(_section(html, "hero"))
+    assert f"English too. {d['per_minute']} a minute of video." in hero
+    assert f"Your first {d['free']['shorts']} Shorts are free. We let people in from the waitlist in batches." in hero
+    assert "We let people in" not in _text(_section(_render(launch_mode="open"), "hero"))
 
 
-def test_the_features_are_what_the_product_does(html):
+def test_the_outcomes_are_what_the_product_does(html):
     from saas.config import settings
-    from saas.jobs import package
-    from saas.jobs.service import CAPTION_STYLES
-    from saas.web import content
+    from saas.web import content, redesign
 
-    text = _text(_section(html, "finish"))
-    labels = [content.CAPTION_STYLE_LABELS[n] for n in CAPTION_STYLES]
-    assert f"Pick the look per job: {', '.join(labels[:-1])} and {labels[-1]}." in text
-    stills = re.findall(r'/static/media/caption-styles/(\w+)-en-still\.webp', _section(html, "finish"))
-    assert stills == list(CAPTION_STYLES)
-    assert f"For Hindi videos, Zebracut {content.hindi_copy()['line']}." in _text(_section(html, "languages")), \
-        "content.hindi_copy decides"
-    frames = re.findall(r'<li class="e-frame e-frame--\w+"><span>([^<]+)</span></li>', _section(html, "finish"))
-    assert frames == ["9:16", "1:1", "4:5", "16:9"]
-    options = dict(content.API_OPTIONS)
-    assert "where the speaker names something it can show" in options["broll"] and \
-        "only where the speaker names something it can show" in text
-    assert "memes" in options and "custom_memes" in options, "the library's and your own"
-    editor = (WEB / "templates" / "app" / "editor.html").read_text(encoding="utf-8")
-    for tab in ("Transcript", "Text", "Logo", "Memes", "Sound"):
-        assert re.search(rf'role="tab"[^>]*>{tab}</button>', editor), tab
-    # the package is the hero Short's own, as the pipeline wrote it and package.py hands it over
-    short = _shorts()[0]
-    pack = re.search(r'Ready to post</h3>.*?<dl class="e-pack">(.*?)</dl>', html, re.S).group(1)
-    assert _text(pack) == f"Title {short['title']} Description {short['description']} Hashtags {' '.join(short['hashtags'])}"
-    from types import SimpleNamespace
-
-    clip = SimpleNamespace(title=short["title"], description=short["description"],
-                           hashtags=[h.lstrip("#") for h in short["hashtags"]])
-    assert package._hashtags(clip) == short["hashtags"]
-    cat = json.loads(SEED.read_text(encoding="utf-8"))
-    paid = [p for p in cat["plans"] if p.get("public") and p["slug"] != "free"]
-    assert paid and all(p["features"]["api"] and p["features"]["mcp"] for p in paid), "on every paid plan"
-    app = _text(_section(html, "app"))
-    assert f"The first {settings.rerender_free_per_clip} re-renders of each clip are free" in app
+    facts = redesign.language_facts()
+    text = _text(_section(html, "outcomes"))
+    assert f"For Hindi videos, Zebracut {content.hindi_copy()['line']}." in text, "content.hindi_copy decides"
+    chips = re.findall(r"<li>([^<]+)</li>", _section(html, "outcomes").split('class="e-langs"', 1)[1].split("</ul>")[0])
+    assert chips == [*facts["indian"], f"+{facts['count'] - len(facts['indian'])} more"]
+    assert f"translated into up to {facts['translated']} more languages" in text
+    assert "Also: six caption styles, 4 formats from one cut" in text
+    proof = _text(_section(html, "proof"))
     parts = (WEB / "static" / "js" / "app-job.js").read_text(encoding="utf-8")
     assert '["hook", "Hook"], ["pacing", "Pacing"], ["completeness", "Ending"], ["story", "Story"]' in parts
-    assert "scored on its hook, pacing, ending and story" in app
+    assert "scored on its hook, pacing, ending and story" in proof
+    editor = (WEB / "templates" / "app" / "editor.html").read_text(encoding="utf-8")
+    assert re.search(r'role="tab"[^>]*>Transcript</button>', editor), "fix any word"
+    assert settings.rerender_free_per_clip >= 1
 
 
 def test_the_comparison_is_the_content_pages_own(html):
@@ -409,13 +382,13 @@ def _answers(page: str) -> dict:
     return {key: (_text(q), _text(a)) for key, q, a in items}
 
 
-def test_nine_questions_say_only_what_is_true(html):
+def test_six_questions_say_only_what_is_true(html):
     from saas.config import settings
     from saas.jobs.service import charge_for
     from saas.web import content, policy, routes
 
     qa = _answers(html)
-    assert list(qa) == ["rights", "sources", "shorts", "time", "languages", "editing", "failed", "api", "google"]
+    assert list(qa) == ["sources", "shorts", "time", "failed", "rights", "google"]
     a = {k: v for k, (_q, v) in qa.items()}
     for q, ans in qa.values():
         assert len(q.split()) <= 8 and q.endswith("?")
@@ -440,12 +413,6 @@ def test_nine_questions_say_only_what_is_true(html):
     low, high = (int(x) for x in re.search(r"About (\d+) to (\d+) minutes", a["time"]).groups())
     assert low - 2 <= min(english, hindi) and max(english, hindi) <= high
     assert "close the tab" in a["time"] and "Claim:" in (ROOT / "saas" / "jobs" / "worker.py").read_text(encoding="utf-8")
-    assert a["languages"].startswith(content.hindi_copy()["captions"] + "."), "content.hindi_copy decides"
-    standalone = (ROOT / "app" / "clipper" / "standalone.py").read_text(encoding="utf-8")
-    assert "language = transcript.speech_language if transcript is not None else" in standalone, "other speech: no words"
-    assert a["languages"].endswith("Line captions are the hook and summary lines on screen, in the video’s own "
-                                   "language; a video in any other language is clipped without captions.")
-    assert f"the first {settings.rerender_free_per_clip} re-renders of each clip are free" in a["editing"]
     pricing = (WEB / "templates" / "pricing.html").read_text(encoding="utf-8")
     assert "{{ policy.FAILED_JOB }}</strong> Minutes are set aside while a job runs and taken only if it makes Shorts." \
         in pricing
@@ -455,8 +422,6 @@ def test_nine_questions_say_only_what_is_true(html):
     assert 'ledger.release(db, job_id, note="Job canceled" if status == "canceled" else "Job failed")' in worker
     assert "ledger.settle(db, job_id, charge, shorts=len(rows))" in worker
     assert content.OUR_ROWS["refunds"][1] == f"{policy.NO_REFUNDS} {policy.FAILED_JOB}"
-    mcp = (docs / "MCP.md").read_text(encoding="utf-8")
-    assert "any paid plan" in mcp and "any paid plan" in a["api"]
     # what is kept from a Google account is what the privacy policy says; YouTube only while its flag is not off
     privacy = (WEB / "templates" / "legal" / "privacy.html").read_text(encoding="utf-8")
     assert "we keep only the email address Google confirms" in privacy and "name, email and Google account ID" in privacy
@@ -560,7 +525,7 @@ def test_the_trailer_is_landing_ds_film_in_an_accessible_modal(html):
 
 
 def test_the_trailer_card_opens_the_same_modal_with_the_files_own_length(html):
-    """The owner, 2026-12-03: the trailer must be unmissable. A full-width card right after the facts at a glance:
+    """The owner, 2026-12-03: the trailer must be unmissable. A full-width card right after the hero:
     its poster, a big play mark and "Watch the N-second trailer", N read from the MP4 itself; it opens the shared
     modal (#e-film), and like every script-only opener it starts hidden. The hero's small link stays."""
     from saas.web import redesign
@@ -581,28 +546,21 @@ def test_the_trailer_card_opens_the_same_modal_with_the_files_own_length(html):
                      card.group(1))
     assert _text(card.group(1)) == f"Watch the {seconds}-second trailer"
     main = html[html.index("<main"):]
-    assert main.index('data-track-section="proof"') < main.index('data-track-section="trailer"') < \
-        main.index('data-track-section="how"')
+    assert main.index('data-track-section="hero"') < main.index('data-track-section="trailer"') < \
+        main.index('data-track-section="proof"')
     assert 'data-track="e-hero-trailer"' in _section(html, "hero")
     assert ".e-tcard[hidden]" in CSS_E.read_text(encoding="utf-8"), "hidden until the script can open the modal"
 
 
-def test_wide_screens_set_each_chapter_in_two_columns(html):
-    """The owner, 2026-12-03: no chapter is a narrow column with the right half empty. From 1024 px each chapter's
-    words and proof sit side by side, the sides alternating, or a wide proof goes full width under a two-column
-    heading row; phones stack."""
+def test_wide_screens_set_each_section_head_in_two_columns(html):
+    """From 1024 px a section's heading and its line sit side by side over a full-width proof; the outcomes are two
+    by two; phones stack."""
     css = CSS_E.read_text(encoding="utf-8")
     wide = css[css.index("@media (min-width: 1024px)"):]
-    assert re.search(r"\.e-split \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);", wide)
     assert re.search(r"\.e-headrow \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);", wide)
-    assert ".e-split--flip > .e-split__text" in wide
-    layout = {}
-    for track in ("moments", "finish", "languages", "highlights", "app", "autopilot", "api", "compare"):
-        head = _section(html, track)[:400]
-        layout[track] = ("flip" if "e-split--flip" in head else "split" if "e-split" in head
-                         else "head" if 'class="e-headrow"' in _section(html, track)[:600] else None)
-    assert layout == {"moments": "split", "finish": "head", "languages": "flip", "highlights": "split",
-                      "app": "head", "autopilot": "flip", "api": "split", "compare": "head"}
+    assert re.search(r"\.e-grid--2 \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);", css)
+    for track in ("proof", "outcomes", "compare", "pricing"):
+        assert 'class="e-headrow"' in _section(html, track)[:600], track
 
 
 def test_the_trailer_files():
@@ -643,7 +601,8 @@ def test_the_app_screenshots(site, html):
     names = {p.name for p in MEDIA_E.iterdir()} - {*TRAILER, *(n.replace(".mp4", ".jpg") for n in TRAILER)}
     assert names == {"app-editor.webp", "app-editor-phone.webp", "app-results.webp", "app-results-phone.webp"}
     assert sum((MEDIA_E / n).stat().st_size for n in names) < 400_000
-    shots = _section(html, "app")
+    shots = _section(html, "proof")
+    shots = shots[shots.index('<div class="e-shots">'):]
     for name in names:
         assert re.search(rf"/static/media/e/{re.escape(name)}\?v=[0-9a-f]{{10}}", shots), name
     for img in re.findall(r"<img\b[^>]*>", shots):
