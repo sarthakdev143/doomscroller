@@ -1,7 +1,8 @@
-# Motion-graphics spike (docs/saas/motion-spike.md): renders the sample Shorts from the committed AI scripts in
-# app/motion/samples/, so it needs no secrets and spends no AI call. Kokoro voice (Apache-2.0), three.js in headless
-# Chromium on SwiftShader (no GPU), the clipper's libass captions, music and SFX. One job per sample, so each job's
-# report.json is the render time of one Short on one 4-core runner.
+# Motion Shorts (docs/saas/motion-engine.md): renders the sample Shorts from the committed scripts in
+# app/motion/samples/, so it needs no secrets and spends no AI call. Kokoro voice (Apache-2.0); the Remotion project in
+# app/motion/remotion (React + three.js in headless Chrome over SwiftShader, no GPU) for frames and captions; the
+# clipper's music and SFX. One job per sample; each job uploads the mp4, the quality report and a contact sheet, and
+# fails when the quality gate does (text overlap, flashes, a black first frame).
 name: motion-spike
 
 on:
@@ -10,9 +11,9 @@ on:
       samples:
         description: Space-separated sample names (empty = all)
         default: ""
-  # workflow_dispatch only works once the file is on the default branch; until then a push to the spike branch runs it.
+  # workflow_dispatch only works once the file is on the default branch; until then a push to a motion branch runs it.
   push:
-    branches: [team/motion-spike]
+    branches: [team/motion-spike, team/motion-visuals]
     paths:
       - "app/motion/**"
       - "scripts/motion_samples.py"
@@ -33,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [ranking_en, ranking_hi, facts_en, facts_en2]
+        sample: [ranking_en, ranking_hi, facts_en, facts_en2, sizes_en, barrace_en, map_en, timeline_en, globe_en]
     env:
       DOOMSCROLLER_ENV_FILE: ""
       PYTHONUTF8: "1"
@@ -52,31 +53,52 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.want.outputs.go
 
-      - uses: actions/setup-python@v5
+      - name: Sample exists
+        id: has
         if: steps.want.outputs.go
+        run: test -f app/motion/samples/${{ matrix.sample }}.json && echo "go=1" >> "$GITHUB_OUTPUT" || echo "no script for ${{ matrix.sample }} yet"
+
+      - uses: actions/setup-python@v5
+        if: steps.has.outputs.go
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.txt
 
-      - name: Cache models, three.js and fonts
-        if: steps.want.outputs.go
+      - uses: actions/setup-node@v4
+        if: steps.has.outputs.go
+        with:
+          node-version: "22"
+
+      - name: Cache voice model, glTF models and the world map
+        if: steps.has.outputs.go
         uses: actions/cache@v4
         with:
           path: .motion-cache
-          key: motion-assets-v1-${{ hashFiles('app/motion/pipeline.py') }}
+          key: motion-assets-v2-${{ hashFiles('app/motion/pipeline.py', 'app/motion/remotion/src/models.json') }}
+          restore-keys: motion-assets-v2-
 
-      - name: Install ffmpeg, fonts and the motion stack
-        if: steps.want.outputs.go
+      - name: Cache node_modules and Chrome headless shell
+        if: steps.has.outputs.go
+        id: nm
+        uses: actions/cache@v4
+        with:
+          path: app/motion/remotion/node_modules
+          key: motion-node-${{ runner.os }}-${{ hashFiles('app/motion/remotion/package-lock.json') }}
+
+      - name: Install ffmpeg, the voice and Remotion
+        if: steps.has.outputs.go
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt kokoro-onnx==0.6.1 soundfile==0.14.0 playwright==1.65.3
-          python -m playwright install --with-deps chromium
+          python -m pip install -r requirements.txt kokoro-onnx==0.6.1 soundfile==0.14.0
+          cd app/motion/remotion
+          if [ "${{ steps.nm.outputs.cache-hit }}" != "true" ]; then npm ci --no-audit --no-fund; fi
+          npx remotion browser ensure
 
       - name: Render
-        if: steps.want.outputs.go
+        if: steps.has.outputs.go
         run: |
           nproc
           /usr/bin/time -v python scripts/motion_samples.py out ${{ matrix.sample }} 2> out-time.txt || (cat out-time.txt; exit 1)
@@ -84,7 +106,7 @@ jobs:
           cat out/${{ matrix.sample }}/report.json
 
       - name: Upload
-        if: always() && steps.want.outputs.go
+        if: always() && steps.has.outputs.go
         uses: actions/upload-artifact@v4
         with:
           name: motion-${{ matrix.sample }}
@@ -93,8 +115,14 @@ jobs:
             !out/*/frames*.mp4
             out/*/report.json
             out/*/script.json
-            out/*/captions.ass
-            out/*/frames*.log
+            out/*/contact.png
+            out/*/thumbnail.jpg
+            out/*/boxes.json
+            out/*/frames.mp4.json
             out-time.txt
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Quality gate (overlap, flashes, first frame)
+        if: steps.has.outputs.go
+        run: python -m app.motion.quality out/${{ matrix.sample }}/report.json

@@ -33,6 +33,30 @@ def test_committed_sample_scripts_survive_cleaning():
         assert len(script.lines(out)) == len(script.lines(raw)), path.name
 
 
+def test_overlap_gate_catches_band_safe_area_and_collisions():
+    from app.motion import quality
+    band = quality.LAYOUT["band"]
+    cap = {"id": "caption", "text": "AWAY.", "x": 300, "y": band["y0"] + 10, "w": 400, "h": 180}
+    value = {"id": "value", "text": "$310B", "x": 300, "y": 400, "w": 400, "h": 150}
+    assert quality.text_problems([cap, value]) == []
+    assert any("caption band" in p for p in quality.text_problems([cap, {**value, "y": band["y0"] - 40}]))
+    assert any("platform-safe" in p for p in quality.text_problems([{**value, "x": 700}]))      # into the button rail
+    assert any("platform-safe" in p for p in quality.text_problems([{**value, "y": 1500}]))     # into the bottom 20%
+    assert any("overlaps" in p for p in quality.text_problems([value, {**value, "id": "name", "x": 350}]))
+    assert any("leaves the caption band" in p for p in quality.text_problems([{**cap, "y": band["y1"] - 20}]))
+    report = quality.overlap_report({"0": [value], "1": [value, {**value, "id": "name"}], "2": [value, {**value, "id": "name"}]}, 30)
+    assert len(report) == 1 and report[0]["t"] == round(1 / 30, 2)
+
+
+def test_flash_gate_flags_strobes_not_cuts():
+    from app.motion import quality
+    assert quality.flashes([50] * 10 + [200] * 3 + [50] * 10, 30) == [round(10 / 30, 2)]   # out and back: a flash
+    assert quality.flashes([50] * 10 + [200] * 20, 30) == []                               # a cut to a bright shot
+    assert quality.flashes([50, 70, 90, 110, 130, 150], 30) == []                          # a fade
+    assert quality.first_frame_ok({"YAVG": 60, "YMIN": 5, "YMAX": 230})
+    assert not quality.first_frame_ok({"YAVG": 3, "YMIN": 0, "YMAX": 20})
+
+
 def test_timeline_and_words_cover_each_line():
     spans = pipeline.timeline([2.0, 3.0])
     assert spans[0][0] == 0 and spans[1][0] == spans[0][2]

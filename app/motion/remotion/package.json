@@ -1,0 +1,24 @@
+{
+  "name": "doomscroller-motion",
+  "private": true,
+  "type": "module",
+  "description": "Motion-graphics Shorts: script/scene JSON in, 1080x1920 mp4 out (docs/saas/motion-engine.md).",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "@react-three/fiber": "9.8.2",
+    "@remotion/bundler": "4.0.548",
+    "@remotion/cli": "4.0.548",
+    "@remotion/google-fonts": "4.0.548",
+    "@remotion/layout-utils": "4.0.548",
+    "@remotion/renderer": "4.0.548",
+    "@remotion/three": "4.0.548",
+    "@remotion/transitions": "4.0.548",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.548",
+    "three": "0.187.0"
+  }
+}

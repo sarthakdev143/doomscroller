@@ -1,10 +1,11 @@
-"""Questions in, a finished 1080x1920 Short out: script (AI), voice (Kokoro), animation (HTML/three.js in headless
-Chromium), captions (the clipper's libass captions), music and SFX (the clipper's own), one ffmpeg mux.
+"""Questions in, a finished 1080x1920 Short out: script (AI), voice (Kokoro), animation and captions (the Remotion
+project in app/motion/remotion: React + three.js, rendered by headless Chrome), music and SFX (the clipper's own),
+one ffmpeg mux, then the quality gate (app/motion/quality.py).
 
     python -m app.motion.pipeline --template ranking --topic "tallest buildings" --lang en --tone curious --out DIR
 
-Spike quality: see docs/saas/motion-spike.md. Kokoro and Playwright run in a separate venv named by MOTION_PYTHON;
-the models, three.js and fonts are fetched once into MOTION_CACHE (nothing large is committed).
+The contract (docs/saas/motion-engine.md): script JSON in, mp4 out. Kokoro runs in the venv named by MOTION_PYTHON;
+Remotion needs `npm ci` in app/motion/remotion. Models, fonts and the voice model are fetched once into MOTION_CACHE.
 """
 from __future__ import annotations
 
@@ -21,22 +22,19 @@ from app.clipper import captions, music, sfx
 from app.clipper.media import run_ffmpeg
 from app.clipper.transcribe import Word
 from app.config import settings
-from app.transformers.fonts import bundled_font, resolve_font
 from app.winproc import background_subprocess_kwargs
 
+from . import quality
 from . import script as scripts
 
 ROOT = Path(__file__).resolve().parent
+REMOTION = ROOT / "remotion"
 FPS = 30
 _LEAD, _GAP, _TAIL = 0.25, 0.35, 1.2
 # Downloaded once into MOTION_CACHE; every licence permits commercial use (see docs/saas/motion-spike.md).
 ASSETS = {
     "kokoro-v1.0.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
     "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
-    "three.min.js": "https://unpkg.com/three@0.158.0/build/three.min.js",
-    "Anton-Regular.ttf": "https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf",
-    "Montserrat.ttf": "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",
-    "NotoColorEmoji.ttf": "https://github.com/google/fonts/raw/main/ofl/notocoloremoji/NotoColorEmoji-Regular.ttf",
 }
 
 
@@ -87,7 +85,7 @@ def words_for(line: str, start: float, dur: float) -> list[Word]:
     return out
 
 
-def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, caption_style: str = "pop") -> Path:
+def render(template: str, topic: str, lang: str, tone: str, out_dir: Path) -> Path:
     out_dir = out_dir.resolve()  # ffmpeg runs with out_dir as its cwd
     out_dir.mkdir(parents=True, exist_ok=True)
     clock = {"start": time.time()}
@@ -110,29 +108,26 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
     spans = timeline(durations)
     duration = spans[-1][2]
 
-    data = {**script, "lang": lang, "tone": tone, "duration": duration,
-            "scenes_t": [{"start": s, "voice": v, "end": e} for s, v, e in spans],
-            "assets": {"dir": cache.as_uri(), "deva": Path(bundled_font("devanagari")).as_uri()}}
-    silent = out_dir / "frames.mp4"
-    frames = _worker("frames", {"html": str(ROOT / "templates" / f"{template}.html"), "data": data, "fps": FPS,
-                                "duration": duration, "out_mp4": str(silent),
-                                "workers": int(os.environ.get("MOTION_WORKERS") or os.cpu_count() or 2)},
-                     out_dir / "frames_job.json")
+    words = [w for line, (_, v, _), d in zip(lines, spans, durations) for w in words_for(line, v, d)]
+    props = {**script, "template": template, "lang": lang, "tone": tone, "fps": FPS, "duration": duration,
+             "scenes_t": [{"start": s, "voice": v, "end": e} for s, v, e in spans],
+             "words": [{"text": w.text, "start": round(w.start, 3), "end": round(w.end, 3)} for w in words],
+             "layout": quality.LAYOUT}
+    silent, boxes = out_dir / "frames.mp4", out_dir / "boxes.json"
+    job = out_dir / "remotion_job.json"
+    job.write_text(json.dumps({"props": props, "out": str(silent), "boxes": str(boxes), "cache": str(cache),
+                               "concurrency": int(os.environ.get("MOTION_WORKERS") or os.cpu_count() or 2)},
+                              ensure_ascii=False), encoding="utf-8")
+    subprocess.run(["node", str(REMOTION / "render.mjs"), str(job)], check=True, cwd=str(REMOTION),
+                   stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
+    frames = json.loads(silent.with_name(silent.name + ".json").read_text(encoding="utf-8"))
     clock["frames"] = time.time()
 
-    words = [w for line, (_, v, _), d in zip(lines, spans, durations) for w in words_for(line, v, d)]
-    font = resolve_font(settings.clip_font, " ".join(lines)) or ""
-    ass = out_dir / "captions.ass"
-    ass.write_text(captions.build_ass(words, "", duration, captions.font_family(font) if font else "Arial", font,
-                                      layout=captions.Layout(caption_y=1400), caption_style=caption_style),
-                   encoding="utf-8")
     cue_path = out_dir / "sfx.wav"
     sfx.build_track(str(cue_path), duration, [sfx.Cue(s + 0.02, sfx.WHOOSH) for s, _, _ in spans[1:]]
                     + [sfx.Cue(v - 0.05, sfx.POP) for _, v, _ in spans[1:-1]], seed=topic)
     bed = music.pick(f"{template}:{topic}")
 
-    from app.clipper.render import _filter_path_arg
-    fonts_dir = str(Path(font).parent) if font else str(out_dir)
     inputs = ["-i", str(silent)]
     mix = []
     for i, (_, v, _) in enumerate(spans):
@@ -151,10 +146,9 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
                      f"afade=t=out:st={max(0.0, duration - 1.2):.3f}:d=1.2[bed]")
         parts += "[bed]"
     graph.append(f"{parts}amix=inputs={parts.count('[')}:normalize=0:duration=first,alimiter=limit=0.9[a]")
-    graph.append(f"[0:v]ass={_filter_path_arg(str(ass))}:fontsdir={_filter_path_arg(fonts_dir)}[v]")
     final = out_dir / f"{out_dir.name}.mp4"
-    run_ffmpeg([*inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
+    # The picture is already final (captions included): copy it, encode only the audio.
+    run_ffmpeg([*inputs, "-filter_complex", ";".join(graph), "-map", "0:v", "-map", "[a]", "-c:v", "copy",
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{duration:.3f}", str(final)],
                cwd=str(out_dir))
     clock["done"] = time.time()
@@ -162,7 +156,8 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
               "seconds": {k: round(clock[k] - prev, 1) for k, prev in
                           zip(("script", "tts", "frames", "done"),
                               (clock["start"], clock["script"], clock["tts"], clock["frames"]))},
-              "total_seconds": round(clock["done"] - clock["start"], 1)}
+              "total_seconds": round(clock["done"] - clock["start"], 1),
+              "quality": quality.check(final, boxes, out_dir, FPS)}
     (out_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return final
 
@@ -180,14 +175,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--topic", default="")
     p.add_argument("--lang", default="")
     p.add_argument("--tone", default="")
-    p.add_argument("--captions", default="pop")
     p.add_argument("--out", required=True)
     a = p.parse_args(argv)
     template = _ask(a.template, "Template", scripts.TEMPLATES)
     topic = _ask(a.topic, "What is the video about?")
     lang = _ask(a.lang, "Language", ("en", "hi"))
     tone = _ask(a.tone, "Tone", scripts.TONES)
-    print(render(template, topic, lang, tone, Path(a.out), a.captions))
+    print(render(template, topic, lang, tone, Path(a.out)))
 
 
 if __name__ == "__main__":
