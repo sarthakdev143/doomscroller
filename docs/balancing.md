@@ -24,5 +24,6 @@ balance.usage("opencode", member)            # (units this hour, units today), f
   it to `<data dir>/_shared_cache/balance.json`, and a GitHub job keeps it in memory. Members are stored as a SHA-256
   prefix. Log a member by its index (`app.apikeys.label`), never by value.
 
-Pools in use: `opencode` (the `OPENCODE_API_KEY` accounts, `app/clipper/ai.py`). Other pools (`groq`, `gemini`,
+Pools in use: `opencode` (the `OPENCODE_API_KEY` accounts, `app/clipper/ai.py`, which spreads use and rests a key
+on a 401), and `opencode:<model>` (that key's limit on one model, rested on a 429 or 403). Other pools (`groq`, `gemini`,
 `deepgram`, `render-runners`) are not wired yet.

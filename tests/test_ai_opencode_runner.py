@@ -128,12 +128,48 @@ def test_several_keys_take_turns_and_a_refused_key_rests_alone(monkeypatch, tmp_
     assert all(db.startswith(str(tmp_path)) for _, _, db in seen)  # no saved login can outrank the key
     assert "key 2 of 3" in caplog.text and not any(k in caplog.text for k in keys)
 
-    # Every key refused: no model can run, so the call stops instead of hammering, and the wait is the first key's.
+    # Refused (403) on every key: each model is out for the day, and no key is blamed for a model's refusal.
     monkeypatch.setattr(ai.subprocess, "run", lambda c, **k: subprocess.CompletedProcess(c, 1, stdout="", stderr="HTTP 403"))
     assert ai._ask_opencode("x") is None
-    assert ai._model_down_until.get("opencode/a-free", 0) > ai.time.monotonic() + 3600  # 403 on every key: model out
+    for model in ("opencode/a-free", "opencode/b-free"):
+        assert ai._model_down_until.get(model, 0) > ai.time.monotonic() + 3600
     assert ai._ask_opencode("x") is None
-    assert ai.balance.pick(ai.OPENCODE_POOL, keys) is None and ai.balance.wait(ai.OPENCODE_POOL, keys) > 0
+    assert ai.balance.pick(ai.OPENCODE_POOL, keys) is not None
+
+
+def test_a_model_limit_rests_the_pair_and_moves_on_while_a_bad_key_rests_the_key(monkeypatch, tmp_path):
+    keys = ["oc_key_one_SECRET", "oc_key_two_SECRET"]
+    monkeypatch.setenv("OPENCODE_API_KEY", ",".join(keys))
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    monkeypatch.setattr(settings, "opencode_model", "opencode/a-free,opencode/b-free")
+    monkeypatch.setattr(ai.tempfile, "gettempdir", lambda: str(tmp_path))
+    limit = ('{"type":"error","error":{"message":"Free usage limit reached. Connect a provider or subscribe to OpenCode '
+             'Go to keep going, or switch models.","status":429}}')
+    seen: list[tuple[str, str]] = []
+
+    def run(command, **kwargs):
+        model, key = command[command.index("--model") + 1], kwargs["env"]["OPENCODE_API_KEY"]
+        seen.append((model, key))
+        if model == "opencode/a-free":
+            return subprocess.CompletedProcess(command, 1, stdout=limit, stderr="")
+        if key == keys[1]:
+            return subprocess.CompletedProcess(command, 1, stdout="", stderr="401 Unauthorized")
+        return _said(command, "ok")
+
+    _fake_cli(monkeypatch, lambda m, c: None)
+    monkeypatch.setattr(ai.subprocess, "run", run)
+    assert ai._ask_opencode("x") == "ok"
+    # a's limit on both keys moves the call on to b, where key 1 answers
+    assert seen == [("opencode/a-free", keys[0]), ("opencode/a-free", keys[1]), ("opencode/b-free", keys[0])]
+    assert "opencode/a-free" not in ai._model_down_until  # only the (key, a) pairs rest
+    assert ai.balance.pick(ai._pair_pool("opencode/a-free"), keys) is None
+    assert ai.balance.pick(ai.OPENCODE_POOL, keys) == keys[1]  # neither key is blamed: key 2 is least used
+
+    seen.clear()
+    assert ai._ask_opencode("x") == "ok"
+    # a's pairs still rest; on b key 2 is least used, gets a 401 and is out for every model; key 1 answers
+    assert seen == [("opencode/b-free", keys[1]), ("opencode/b-free", keys[0])]
+    assert ai.balance.wait(ai.OPENCODE_POOL, [keys[1]]) > 3600 and ai.balance.wait(ai.OPENCODE_POOL, [keys[0]]) == 0
 
 
 @pytest.fixture

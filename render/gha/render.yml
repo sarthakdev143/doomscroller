@@ -130,16 +130,15 @@ jobs:
         if: steps.opencode.outputs.on == 'true'
         run: echo "$HOME/.opencode-cli/bin" >> "$GITHUB_PATH"
 
-      # Proves the key and the free models work: one tiny prompt through the clipper's own locked-down OpenCode call.
-      # A failure warns and the selftest goes on, since the API routes still serve every job.
-      - name: OpenCode smoke (selftest only)
+      # Which free models answer on which key from a runner: one tiny prompt per (model, key) pair, printed by key
+      # index. A failure warns and the selftest goes on, since the API routes still serve every job.
+      - name: OpenCode smoke matrix (selftest only)
         if: inputs.mode == 'selftest' && steps.opencode.outputs.on == 'true'
         continue-on-error: true
         working-directory: code
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-        run: |
-          python -c "from app.clipper import ai; r = ai._ask_opencode('Reply with the single word: ok'); print('opencode smoke:', 'answered' if r else 'NO REPLY'); raise SystemExit(0 if r else 1)"
+        run: python scripts/opencode_matrix.py
 
       - name: Render
         working-directory: code
