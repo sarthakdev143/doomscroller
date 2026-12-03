@@ -182,7 +182,7 @@ APPROVED = {
         "Your account. One account per person.",
         "Your videos. Only send videos you own or have the rights to edit and publish.",
         "Fair use. Don’t use Zebracut for illegal content,",
-        "Payments go through Buy Me a Coffee.",
+        "Payments go through Buy Me a Coffee in India and Dodo Payments everywhere else.",  # 2026-12-04
         "A failed or cancelled job uses no credits. Purchases are final and never refunded. See the refund policy.",
         "Prices don’t include GST or other taxes, which are added where they apply.",
         "Free tier. Your first {free_shorts} Shorts or {free_minutes} minutes of video are free, whichever comes "
@@ -194,7 +194,7 @@ APPROVED = {
     ],
     "privacy": [
         "Zebracut is run by Asha Rao in Freedonia. Questions about your data: help@zebracut.test.",
-        "Your card details stay with Buy Me a Coffee.",
+        "Your card details stay with Buy Me a Coffee in India and Dodo Payments everywhere else.",
         "We don’t sell your data or use it for ads.",
         "Who helps us run Zebracut",
         "Some of them are outside Freedonia, mostly in the US, so your data may be processed there.",

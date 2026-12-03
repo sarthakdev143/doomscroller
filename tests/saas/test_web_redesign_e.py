@@ -44,7 +44,7 @@ GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
 TRACKS = ["hero", "trailer", "proof", "compare", "outcomes", "pricing", "faq", "join"]
 THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
 NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-MONEY = re.compile(rf"([$â‚¹])\s?({NUMBER})")
+MONEY = re.compile(rf"([$₹])\s?({NUMBER})")
 
 
 def _exporter():
@@ -292,7 +292,7 @@ def test_the_hero_says_the_position(html):
     facts = redesign.language_facts()
     hero = _text(_section(html, "hero"))
     assert f"Long videos into Shorts in {facts['count']} languages, with translated captions and long highlights. " \
-           "Autopilot is coming. Under 1Â¢ a minute of video." in hero
+           "Autopilot is coming. Under 1¢ a minute of video." in hero
     assert d["per_minute"].startswith("$0.00"), "under a cent, so the words say so"
     assert f"Your first {d['free']['shorts']} Shorts are free. We let people in from the waitlist in batches." in hero
     assert "We let people in" not in _text(_section(_render(launch_mode="open"), "hero"))
@@ -356,7 +356,7 @@ def test_the_comparison_is_the_content_pages_own(html):
     assert found
     for tag, words in found:
         assert tag in content.SOURCES and f"[{tag}]" in memo, tag
-        for n in re.findall(NUMBER, htmllib.unescape(re.sub(r"[$â‚¹]", "", words))):
+        for n in re.findall(NUMBER, htmllib.unescape(re.sub(r"[$₹]", "", words))):
             assert n in numbers, (tag, n)
         if MONEY.search(htmllib.unescape(words)):
             assert content.SOURCES[tag][2] == "own", (tag, words)
@@ -365,7 +365,7 @@ def test_the_comparison_is_the_content_pages_own(html):
     # India's copy: the memo's own rupee figures, marked as theirs
     inr = _section(_render(**redesign.e_context("Zebracut", "INR")), "compare")
     for (label, value, tag), _path, _name in expected:
-        assert f'<span class="ct-their" data-src="{tag}">â‚¹{value:.2f}</span>' in inr
+        assert f'<span class="ct-their" data-src="{tag}">₹{value:.2f}</span>' in inr
 
 
 def _our_figures() -> set[str]:
@@ -434,7 +434,7 @@ def test_six_questions_say_only_what_is_true(html):
     cat = json.loads(SEED.read_text(encoding="utf-8"))
     assert not any("max_clips" in p["features"] for p in cat["plans"])
     assert a["shorts"].startswith("As many as you want, up to what the video holds.")
-    assert settings.finished_minute_multiplier == 3 and "three times the Shortsâ€™ minutes if that is more" in a["shorts"]
+    assert settings.finished_minute_multiplier == 3 and "three times the Shorts’ minutes if that is more" in a["shorts"]
     assert charge_for(20 * 60, 6 * 60) == (20, "source") and charge_for(5 * 60, 10 * 60) == (30, "finished")
     costs = (docs / "costs-and-pricing.md").read_text(encoding="utf-8")
     row = re.search(r"\*\*whole job, ~3 clips\*\* \| \*\*([\d,]+) s \(n=\d+\)\*\* \| \*\*([\d,]+) s", costs)
@@ -465,13 +465,13 @@ def test_the_google_answer_names_youtube_posting_once_its_flag_is_on(monkeypatch
     monkeypatch.setattr(publish_settings, "youtube", "beta")
     a = {k: v for k, (_q, v) in _answers(_render()).items()}
     assert a["google"].endswith("If you connect a YouTube channel, it uploads only the Shorts you choose and reads "
-                                "only the channelâ€™s name and picture.")
+                                "only the channel’s name and picture.")
 
 
 BANNED = ("used with permission", "with permission", "footage:", "credit:", "we never see your password",
           "your data is safe", "safe with us", "we never", "rest assured", "don't worry", "no hidden", "100%",
           "guarantee", "trusted by", "testimonial", "loved by", "customers", "creators use", "users", "rating",
-          "reviews", "â˜…", "4.9", "10,000+", "unleash", "supercharge", "revolutioni", "effortless", "seamless",
+          "reviews", "★", "4.9", "10,000+", "unleash", "supercharge", "revolutioni", "effortless", "seamless",
           "elevate", "in seconds", "game-chang", "cutting-edge", "next-level", "best-in-class", "world-class")
 
 
@@ -702,8 +702,8 @@ def test_prices_exclude_gst_and_nothing_promises_a_refund(home):
     and money is never refunded (no page promises a refund for a failed job or a billing mistake)."""
     from saas.web import content
 
-    for prefix, en, hi in (("", "Prices exclude tax.", "à¤•à¥€à¤®à¤¤à¥‹à¤‚ à¤®à¥‡à¤‚ à¤Ÿà¥ˆà¤•à¥à¤¸ à¤¶à¤¾à¤®à¤¿à¤² à¤¨à¤¹à¥€à¤‚ à¤¹à¥ˆà¥¤"),
-                           ("inr/", "Prices exclude GST.", "à¤•à¥€à¤®à¤¤à¥‹à¤‚ à¤®à¥‡à¤‚ GST à¤¶à¤¾à¤®à¤¿à¤² à¤¨à¤¹à¥€à¤‚ à¤¹à¥ˆà¥¤")):
+    for prefix, en, hi in (("", "Prices exclude tax.", "कीमतों में टैक्स शामिल नहीं है।"),
+                           ("inr/", "Prices exclude GST.", "कीमतों में GST शामिल नहीं है।")):
         notes = {"index.html": en, "pricing/index.html": en, "hi/index.html": hi}
         notes.update({f"{p.strip('/')}/index.html": en for p in content.PAGES if p != "/hi/"})
         for rel, note in notes.items():
@@ -717,7 +717,7 @@ def test_prices_exclude_gst_and_nothing_promises_a_refund(home):
                         "failed jobs are free"):
             assert promise not in text, (page.relative_to(home).as_posix(), promise)
     terms = _text((home / "terms" / "index.html").read_text(encoding="utf-8"))
-    assert "Prices donâ€™t include GST or other taxes, which are added where they apply." in terms
+    assert "Prices don’t include GST or other taxes, which are added where they apply." in terms
     refunds = _text((home / "refunds" / "index.html").read_text(encoding="utf-8"))
     from saas.web import policy
 
@@ -771,7 +771,7 @@ def test_the_footer_names_who_runs_it(monkeypatch):
            'data-track="footer-operator">Asha Rao</a>' in foot
     lines = re.findall(r'<p class="sf__(who|mail|copy)">(.*?)</p>', foot, re.S)
     assert [k for k, _v in lines] == ["who", "mail", "copy"], "each on its own line"
-    assert 'href="mailto:hi@zebracut.test"' in lines[1][1] and re.fullmatch(r"Â© \d{4} Zebracut", _text(lines[2][1]))
+    assert 'href="mailto:hi@zebracut.test"' in lines[1][1] and re.fullmatch(r"© \d{4} Zebracut", _text(lines[2][1]))
     for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
         assert f'href="https://site.example/{path}/" data-track="footer-{path}"' in foot, path
     assert "data-consent-open" in foot and 'class="site-links"' in foot

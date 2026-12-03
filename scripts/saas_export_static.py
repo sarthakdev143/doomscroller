@@ -390,10 +390,12 @@ def _copy_static(src: Path, dst: Path, previews: bool = False, landing: str = "c
 
 
 def search_layer(rendered: list[tuple[str, Path, dict, str]], env, *, brand: str, public_url: str,
-                 email: str = "") -> tuple[list[str], dict[str, str], dict[str, dict]]:
+                 email: str = "", copies: list[tuple[str, Path, dict, str]] = ()) -> tuple[list[str], dict[str, str],
+                                                                                        dict[str, dict]]:
     """What search engines and AI assistants read, from the pages as rendered (saas/web/seo.py): each indexable page
     gets its JSON-LD (its file is rewritten), and back come the sitemap's paths, llms.txt / llms-full.txt and every
-    indexable page as read_page() reads it."""
+    indexable page as read_page() reads it. `copies` (India's rupee copies, served at the same URLs) get their own
+    JSON-LD, with their own prices, and nothing else: the sitemap and llms files are the root copy's."""
     from saas.web import seo
 
     pages = [(path, target, ctx, html, seo.read_page(html)) for path, target, ctx, html in rendered]
@@ -411,6 +413,11 @@ def search_layer(rendered: list[tuple[str, Path, dict, str]], env, *, brand: str
         catalog_offers += [o for o in found if o["kind"] == "catalog" and o not in catalog_offers]
         data = seo.graph(page, site, home=path == "/", page_offers=found)
         target.write_text(seo.with_structured_data(html, data), encoding="utf-8", newline="\n")
+    for path, target, ctx, html in copies:
+        page = seo.read_page(html)
+        if not page["noindex"]:
+            data = seo.graph(page, site, home=path == "/", page_offers=seo.offers(ctx, page["text"]))
+            target.write_text(seo.with_structured_data(html, data), encoding="utf-8", newline="\n")
     summary = seo.summary_text(env.get_template("partials/seo/summary.html").render(home[2]))
     read = [p[4] for p in pages]
     llms = {"llms.txt": seo.llms_txt(site, read, summary=summary, home=home[4],
@@ -481,6 +488,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
 
         pages = [(LANDINGS[landing] if path == "/" else template, file, path) for template, file, path in PAGES]
         rendered: list[tuple[str, Path, dict, str]] = []  # the site's own pages (never the previews), as written
+        copies: list[tuple[str, Path, dict, str]] = []  # the same pages in the other currencies
         # Every page once per currency: dollars at the root (every country, and an unknown one), rupees under /inr/,
         # which the edge serves India in place of the root page (edge/functions/_middleware.js). Search engines read
         # the root copy: the sitemap, share cards and structured data are built from it alone.
@@ -526,11 +534,11 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
                 html = app_links(env.get_template(template).render(ctx), app_url)
                 target.write_text(html, encoding="utf-8", newline="\n")
                 written.append(target)
-                if (template, file, path) in pages and not prefix:
-                    rendered.append((path, target, ctx, html))
+                if (template, file, path) in pages:
+                    (copies if prefix else rendered).append((path, target, ctx, html))
         email = overrides["support_email"]
         indexable, llms, read = search_layer(rendered, env, brand=brand, public_url=public_url,
-                                             email="" if is_placeholder_email(email) else email)
+                                             email="" if is_placeholder_email(email) else email, copies=copies)
     finally:
         env.globals.update(saved)
 

@@ -76,8 +76,24 @@ def site(request):
 
 
 def _pages(out: Path) -> dict[str, str]:
+    """The site's pages, the root (dollar) copy: the rupee copies under inr/ are served at the same URLs to India."""
     return {p.relative_to(out).as_posix(): p.read_text(encoding="utf-8") for p in out.rglob("*.html")
-            if "static" not in p.relative_to(out).parts}
+            if not {"static", "inr"} & set(p.relative_to(out).parts)}
+
+
+def test_the_rupee_copies_are_the_same_pages_with_their_own_prices(priced):
+    """India's copy of each page (inr/, served at the page's own URL by the edge) names the same canonical URL and
+    title, carries its own structured data with rupee offers, and is never listed in the sitemap."""
+    root = _pages(priced)
+    sitemap = (priced / "sitemap.xml").read_text(encoding="utf-8")
+    assert "/inr/" not in sitemap
+    for rel, page in root.items():
+        copy = (priced / "inr" / rel).read_text(encoding="utf-8")
+        assert _canonical(copy) == _canonical(page), rel
+        assert _noindex(copy) == _noindex(page), rel
+        assert copy.count('type="application/ld+json"') == page.count('type="application/ld+json"'), rel
+    offers = _nodes((priced / "inr" / "pricing" / "index.html").read_text(encoding="utf-8"))["SoftwareApplication"]
+    assert {o["priceCurrency"] for o in offers["offers"]} == {"INR"}
 
 
 def _noindex(page: str) -> bool:
@@ -405,7 +421,8 @@ def test_llms_txt_states_only_the_prices_the_site_shows(classic, home_d, priced)
     d = (home_d / "llms.txt").read_text(encoding="utf-8")
     assert f"- {per_minute} a minute of source video" in d
     plain = (classic / "llms.txt").read_text(encoding="utf-8")
-    assert not re.search(r"[$€£₹]\s?\d", plain), "the classic site, with no catalog currency, shows no price"
+    assert "a minute of source video" not in plain, "the classic home page shows no price per minute"
+    assert not re.search(r"₹\s?\d", plain), "llms.txt is the root (dollar) copy's"
     assert "- Free: your first 10 Shorts or 10 minutes of video" in plain
     listed = (priced / "llms.txt").read_text(encoding="utf-8")
     prices = re.findall(r"^- .*$", listed.split("Prices (tax excluded):\n")[1].split("\n\n")[0], flags=re.M)
