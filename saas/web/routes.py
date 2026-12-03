@@ -499,10 +499,14 @@ def pricing_context(pricing: dict | None, db: Session | None = None) -> dict:
 
 
 LEGAL = {
-    "privacy": ("Privacy policy", "What we collect, why, who processes it, how long we keep it, and your rights."),
-    "terms": ("Terms of service", "The agreement between you and us when you use the service."),
-    "refunds": ("Refund policy", "When payments can be refunded, and how."),
-    "cookies": ("Cookie policy", "Every cookie and similar technology we use, and how to change your choice."),
+    "privacy": ("Privacy policy", "What we collect, why, who processes it, how long we keep it, your choices and "
+                                  "how to reach our Grievance Officer."),
+    "terms": ("Terms of service", "The agreement between you and us when you use the service: your account, your "
+                                  "videos, credits and payment, fair use, copyright and liability."),
+    "refunds": ("Refund policy", "Purchases are final, a failed or cancelled job uses no credits, and billing mistakes "
+                                 "are corrected. What happens to monthly plans and reversed payments."),
+    "cookies": ("Cookie policy", "Every cookie and similar technology we use, what each one is for, how long it "
+                                 "lasts, and how to change your choice."),
 }
 
 
@@ -656,10 +660,10 @@ def robots():
     return PlainTextResponse(robots_txt(settings.public_url))
 
 
-def sitemap_xml(public_url: str, paths: list[str]) -> str:
+def sitemap_xml(public_url: str, paths: list[str], lastmod: dict[str, str] | None = None) -> str:
     from . import seo
 
-    return seo.sitemap_xml(public_url, paths)
+    return seo.sitemap_xml(public_url, paths, lastmod)
 
 
 @router.get("/sitemap.xml")
@@ -672,8 +676,9 @@ def sitemap():
 
 
 @lru_cache(maxsize=4)
-def og_png(brand: str) -> bytes:
-    """The 1200x630 share card, drawn from the configured brand name so a rename needs no new asset."""
+def og_png(brand: str, title: str = "") -> bytes:
+    """The 1200x630 share card, drawn from the configured brand name so a rename needs no new asset. With a title (a
+    page's own card, Latin script only), the title takes the headline's place, its last line marked as the headline's."""
     from PIL import Image, ImageDraw, ImageFont  # lazy: only social crawlers ask for this
 
     font_path = str(STATIC_DIR / "fonts" / "archivo-latin-wdth-normal.woff2")
@@ -687,12 +692,25 @@ def og_png(brand: str) -> bytes:
     img = Image.new("RGB", (1200, 630), "#f4f4f0")
     draw = ImageDraw.Draw(img)
     draw.text((72, 64), brand, font=face(44, 850, 68), fill="#111111")
-    headline = face(112, 800, 72)
-    draw.text((72, 170), "Shorts that end", font=headline, fill="#111111")
-    second = "where the sentence ends."
-    box = draw.textbbox((72, 290), second, font=headline)
-    draw.rectangle((box[0] - 10, box[1] - 8, box[2] + 10, box[3] + 12), fill="#ffe500")
-    draw.text((72, 290), second, font=headline, fill="#111111")
+    if title:
+        for size in (96, 84, 72, 64, 56):  # the largest that fits between the logo and the footer line
+            headline, step, lines = face(size, 800, 72), round(size * 1.15), [""]
+            for word in title.split():
+                trial = f"{lines[-1]} {word}".strip()
+                if lines[-1] and draw.textlength(trial, font=headline) > 1056:
+                    lines.append(word)
+                else:
+                    lines[-1] = trial
+            if len(lines) * step <= 280 and all(draw.textlength(line, font=headline) <= 1056 for line in lines):
+                break
+        top = 230
+    else:
+        headline, lines, step, top = face(112, 800, 72), ["Shorts that end", "where the sentence ends."], 120, 170
+    for i, line in enumerate(lines):
+        if i == len(lines) - 1:
+            box = draw.textbbox((72, top + i * step), line, font=headline)
+            draw.rectangle((box[0] - 10, box[1] - 8, box[2] + 10, box[3] + 12), fill="#ffe500")
+        draw.text((72, top + i * step), line, font=headline, fill="#111111")
     mono = ImageFont.truetype(mono_path, 26)
     draw.text((72, 520), "Long video in. Finished vertical clips out. Priced per source minute.", font=mono,
               fill="#45453f")

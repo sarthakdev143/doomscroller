@@ -8,6 +8,7 @@
 #}
 <div class="seo-summary">
   <h2 class="seo-summary__title">What {{ brand_name }} does</h2>
-  <p class="seo-summary__text"><span class="seo-summary__s">{{ brand_name }} turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English.</span>
-    <span class="seo-summary__s">Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from English or Hindi videos{% if d is defined and d and d.per_minute %}, at {{ d.per_minute }} a minute of source video, and your first {{ d.free.shorts }} Shorts are free{% endif %}.</span></p>
+  {%- set lang = d.languages if d is defined and d and d.languages else none %}
+  <p class="seo-summary__text"><span class="seo-summary__s">{{ brand_name }} turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in {{ lang.word_text if lang else "English" }}.</span>
+    <span class="seo-summary__s">Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from {% if lang %}videos in {{ lang.count }} languages including Hindi{% else %}English or Hindi videos{% endif %}{% if d is defined and d and d.per_minute %}, at {{ d.per_minute }} a minute of source video, and your first {{ d.free.shorts }} Shorts are free{% endif %}.</span></p>
 </div>

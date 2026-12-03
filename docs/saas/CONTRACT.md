@@ -1493,8 +1493,9 @@ caller's active meter). Whether a plan may clear `watermark_text` is the core's 
 `X-CSRF-Token` read from the `csrf` cookie. Design tokens live in `saas/web/static/css/tokens.css`;
 the admin panel imports them.
 - **Content pages** (`saas/web/content.py`, templates in `saas/web/templates/pages/`, `content-d.css`): `/alternatives/
-  {opus-clip,vizard,klap,submagic,quso,2short,capcut}/`, `/long-video-to-shorts/`, `/youtube-shorts-maker/`, `/hi/`,
-  `/use-cases/{podcasts,gaming,education,hindi-creators}/`, `/docs/api/`, `/docs/mcp/`. Our prices come from the
+  {opus-clip,vizard,klap,submagic,quso,2short,capcut}/`, `/long-video-to-shorts/`, `/youtube-shorts-maker/`,
+  `/translate-shorts-captions/`, `/hi/`, `/use-cases/{podcasts,hindi-podcasts,gaming,cricket-highlights,education,
+  hindi-creators}/`, `/docs/api/`, `/docs/mcp/`. Our prices come from the
   seed catalog; competitor figures only from `docs/saas/competitive-analysis-2026-11.md` with its source tags, and
   competitor prices only where the analysis read them on the vendor's own page; Hindi word captions are claimed only
   once the owner sets `content.HINDI_WORD_CAPTIONS_VERIFIED` (after the stt-eval workflow (language hi) confirms Sarvam's

@@ -17,14 +17,18 @@
   <meta property="og:title" content="{{ self.title() }}">
   <meta property="og:description" content="{{ self.description() }}">
   <meta property="og:url" content="{{ canonical }}">
-  <meta property="og:image" content="{{ public_url }}/og.png">
+  {#- og_image: the page's own card, drawn with its title (scripts/saas_export_static.py og_card_path) #}
+  <meta property="og:image" content="{{ og_image|default(public_url ~ '/og.png') }}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="{{ brand_name }}: Shorts that end where the sentence ends.">
+  <meta property="og:image:alt" content="{% if og_image is defined %}{{ self.title() }}{% else %}{{ brand_name }}: Shorts that end where the sentence ends.{% endif %}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ self.title() }}">
   <meta name="twitter:description" content="{{ self.description() }}">
-  <meta name="twitter:image" content="{{ public_url }}/og.png">
+  <meta name="twitter:image" content="{{ og_image|default(public_url ~ '/og.png') }}">
+  {%- if google_site_verification is defined and google_site_verification %}
+  <meta name="google-site-verification" content="{{ google_site_verification }}">
+  {%- endif %}
 
   {# The logo, "Fall" (saas/web/icons.py). The SVG follows the browser theme; the bitmaps are a near-black tile,
      which reads on light and dark tabs alike. #}

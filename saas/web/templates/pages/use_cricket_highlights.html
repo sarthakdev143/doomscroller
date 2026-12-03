@@ -1,0 +1,78 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, steps, facts, links with context %}
+{#
+  Long highlights for cricket (docs/saas/highlights.md). Every number is the job options' and the catalog's
+  (content.ours: highlights_terms, the longest video per plan, the cheapest minute); what the cut does and does not
+  do is the highlights doc's, including what it leaves out (no scoreboard reading, no captions, 16:9 only).
+#}
+{% set o = ours %}
+{% set h = o.highlights %}
+{% set lengths = h.minutes[:-1]|join(", ") ~ " or " ~ h.minutes[-1] %}
+{% set content_title = "Cricket highlights maker: a match into highlights with AI" %}
+{% set content_description = "Turn a recorded cricket match into a " ~ lengths ~ " minute highlights video with chapters, its moments found in the commentary, the crowd and the replays." %}
+{% set content_kicker = "Use case" %}
+{% set content_track = "use-cricket" %}
+{% set content_still = 1 %}
+{% set faq_items = [
+  ("How do I make cricket highlights from a full match?",
+   "Send " ~ brand_name ~ " the match as a link or a video file and pick " ~ lengths ~ " minutes. It finds the strongest moments, keeps them in the order they happened and joins them into one 16:9 video with a chapter for each."),
+  ("How does it find the wickets and boundaries?",
+   "From what the commentators say, read as whole sentences, and from the sound and picture: the crowd getting louder, sharp sounds, motion and the cuts to a replay. It does not read the scoreboard."),
+  ("Which matches can I use?",
+   "Only video you own or have the rights to edit and publish: your club's, school's or academy's matches, or your own streams. Broadcast coverage of professional cricket belongs to its broadcaster."),
+  ("How long a match can it take?",
+   "Up to " ~ o.free_source ~ " minutes of video on the free tier, and on a plan up to " ~ o.longest_text ~ ", in all. A match recorded in parts can go in as up to " ~ h.max_links ~ " links, made into one highlights video."),
+  ("Does the highlights video have captions?",
+   "No. A highlights video has chapter titles on screen but no captions. For captioned vertical clips, make Shorts from the same match."),
+  ("What does it cost?",
+   h.rule ~ " The video must run at least " ~ h.min_source_ratio ~ " times the highlights' length."),
+  ("What if the match has too few big moments?",
+   "With fewer than three strong moments the job stops, says so, and uses no credits."),
+] %}
+
+{% block h1 %}Cricket highlights, from the whole match.{% endblock %}
+{% block answer %}{{ brand_name }} turns a recorded cricket match into one highlights video of {{ lengths }} minutes, with chapters. It finds the moments in what the commentators say and in the sound and picture, keeps them in the order they happened and joins them in 16:9. Two hours of a match cost {{ h.examples[1][1] }}: the minutes you send, exactly as quoted.{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("Send the match", "A link from " ~ o.sources_text ~ ", or a file up to " ~ o.upload ~ ". Or up to " ~ h.max_links ~ " links, such as each innings or each day, for one video."),
+  ("The commentary is read", "The speech is transcribed and read as whole sentences; only the passages that score as strong moments are kept, each titled from what was said."),
+  ("The rest is measured", "Where the talk is thin, the loudest, busiest stretches fill in: the crowd rising, a sharp sound, motion and the cut to a replay."),
+  ("One video, in order", "A single match plays in the order it happened, each moment its own chapter, never past the length you picked."),
+], "What happens to a match.", "How it works") }}
+
+{{ facts([
+  ("Length", lengths ~ " minutes, never longer than you picked"),
+  ("Frame", "16:9 at 1920 × 1080, for a YouTube video"),
+  ("Chapters", "Timestamps measured from the finished video; keep or drop each one in the editor"),
+  ("Chapter titles", "What the commentators said, or the time in the match; no score or name is made up"),
+  ("Thumbnail", "1280 × 720, the sharpest frame with the title on it"),
+  ("Captions", "None in a highlights video"),
+  ("Scoreboard", "Not read"),
+], "What the highlights video is.", "Output", "ct-cricket-what-title", "cricket-what") }}
+
+<section class="ct-sec" data-track-section="cricket-cost" data-reveal aria-labelledby="ct-cricket-cost-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Price", "What a match costs.", "ct-cricket-cost-title") }}
+    <p class="ct-p">{{ h.rule }} One minute of credit is {{ o.per_minute }} on the {{ o.best_pack }} pack.</p>
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--num">
+        <thead><tr><th scope="col">A match of</th><th scope="col">Costs, at {{ o.per_minute }} a minute</th></tr></thead>
+        <tbody>
+          {%- for m, amount in h.examples %}
+          <tr><th scope="row">{{ m // 60 }} hour{{ "s" if m > 60 }}</th><td>{{ amount }}</td></tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ct-note">{% for m in h.minutes %}{{ m }} minutes of highlights need {{ m * h.min_source_ratio }} minutes of video or more{{ "; " if not loop.last else "." }}{% endfor %} <a href="{{ site_url }}/pricing/" data-track="cricket-cost-pricing">Every price</a></p>
+  </div>
+</section>
+
+{{ links([
+  ("/use-cases/gaming/", "Gaming streams", "Shorts from a long stream", "cricket-to-gaming"),
+  ("/long-video-to-shorts/", "Long video to Shorts", "Vertical clips from the same match", "cricket-to-guide"),
+  ("/use-cases/hindi-creators/", "Hindi creators", "Shorts from Hindi videos", "cricket-to-hindi"),
+  ("/docs/api/", "The API", "Highlights from your own code", "cricket-to-api"),
+], "Keep reading.", "More", "ct-cricket-more-title", "cricket-more") }}
+{% endblock %}

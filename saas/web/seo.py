@@ -11,11 +11,12 @@ Contracts with the templates (tests/saas/test_web_seo.py):
 - a page is indexable unless its head carries <meta name="robots" content="noindex...">;
 - questions are the <details> inside an element with data-track-section="faq": the <summary> is the question, the
   rest of the <details> the answer;
-- a price becomes an Offer only when the page's own text shows it: D's "<per_minute> a minute" (redesign.d_context)
-  and the free tier's "<n> Shorts".
+- a price becomes an Offer only when the page's own text shows it: D's "<per_minute> a minute" (redesign.d_context),
+  the free tier's "<n> Shorts", and /pricing's plans (on sale only) and packs from its catalog; all without GST.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from html.parser import HTMLParser
@@ -52,10 +53,24 @@ def robots_txt(public_url: str) -> str:
     return "\n".join(lines)
 
 
-def sitemap_xml(public_url: str, paths: list[str]) -> str:
+def sitemap_xml(public_url: str, paths: list[str], lastmod: dict[str, str] | None = None) -> str:
     base = public_url.rstrip("/")
-    urls = "".join(f"<url><loc>{base}{path}</loc></url>" for path in paths)
+    lastmod = lastmod or {}
+    urls = "".join(f"<url><loc>{base}{path}</loc>" + (f"<lastmod>{lastmod[path]}</lastmod>" if path in lastmod else "")
+                   + "</url>" for path in paths)
     return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+
+
+def lastmod(pages: dict[str, dict], previous: dict, today: str) -> dict[str, list[str]]:
+    """Each page's [text hash, date it last changed]: the previous export's date while the page's words are the same,
+    else today. pages: path -> read_page(); previous: the last export's result."""
+    out = {}
+    for path, page in pages.items():
+        words = json.dumps([page["title"], page["description"], page["blocks"]], ensure_ascii=False)
+        digest = hashlib.sha256(words.encode()).hexdigest()[:16]
+        old = previous.get(path)
+        out[path] = old if isinstance(old, list) and len(old) == 2 and old[0] == digest else [digest, today]
+    return out
 
 
 # ---- reading a rendered page --------------------------------------------------------------------------------------
@@ -257,6 +272,18 @@ def offers(ctx: dict, text: str) -> list[dict]:
     if per_minute and currency and f"{per_minute} a minute" in text:
         found.append({"kind": "per_minute", "price": per_minute[1:], "currency": currency,
                       "name": "Per minute of source video", "summary": f"{per_minute} a minute of source video"})
+    # The catalog's plans (only those on sale: routes.normalise_catalog) and packs, as /pricing lists them.
+    pricing = ctx.get("pricing") or {}
+    plans = pricing.get("plans") or []
+    sold = [(f"{p['name']} plan, monthly", p["price_label"], "P1M", f"{p['credits']:,} minutes a month") for p in plans]
+    sold += [(f"{p['name']} plan, yearly", p["year_label"], "P1Y", f"{p['credits']:,} minutes a month")
+             for p in plans if p.get("year_label")]
+    sold += [(f"{k['name']} pack", k["price_label"], None, "the minutes never expire" if k.get("never_expires") else "")
+             for k in pricing.get("packs") or []]
+    for name, label, every, what in sold:
+        if label and re.search(re.escape(label) + r"(?![\d.,])", text):
+            found.append({"kind": "catalog", "price": re.sub(r"[^\d.]", "", label), "currency": pricing["currency"],
+                          "name": name, "every": every, "summary": f"{name}: {label}" + (f", {what}" if what else "")})
     return found
 
 
@@ -264,11 +291,16 @@ def _offer(o: dict) -> dict:
     node = {"@type": "Offer", "name": o["name"], "price": o["price"], "priceCurrency": o["currency"]}
     if o["kind"] == "free":
         node["description"] = o["description"]
-    else:
-        node["priceSpecification"] = {
-            "@type": "UnitPriceSpecification", "price": o["price"], "priceCurrency": o["currency"],
-            "referenceQuantity": {"@type": "QuantitativeValue", "value": 1, "unitCode": "MIN",
-                                  "unitText": "minute of source video"}}
+        return node
+    # Prices are set without GST (saas/web/policy.py), and every page that shows one says so.
+    spec = {"@type": "UnitPriceSpecification", "price": o["price"], "priceCurrency": o["currency"],
+            "valueAddedTaxIncluded": False}
+    if o["kind"] == "per_minute":
+        spec["referenceQuantity"] = {"@type": "QuantitativeValue", "value": 1, "unitCode": "MIN",
+                                     "unitText": "minute of source video"}
+    elif o.get("every"):
+        spec["billingDuration"] = o["every"]
+    node["priceSpecification"] = spec
     return node
 
 
@@ -340,7 +372,7 @@ def llms_txt(site: dict, pages: list[dict], *, summary: str, home: dict, home_of
     if summary:
         out += [summary, ""]
     if home_offers:
-        out += ["Prices:", *(f"- {o['summary']}" for o in home_offers), ""]
+        out += ["Prices (GST excluded):", *(f"- {o['summary']}" for o in home_offers), ""]
     if home["faq"]:
         out += ["Questions:", *(f"- {q} {a}" for q, a in home["faq"]), ""]
     out += ["## Pages", ""]
