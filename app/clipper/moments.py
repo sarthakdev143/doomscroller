@@ -29,9 +29,11 @@ from typing import Optional, Sequence
 import numpy as np
 
 from app.config import settings
+from app.transformers.fonts import dominant_script
 
 from . import ai, languages
 from . import search
+from .captions import caption_tokens, join_words, visual_len
 from .media import MediaInfo, MediaError, run_ffmpeg
 from .signals import Signals
 from .timeline import LEAD_IN_SEC, TAIL_SEC, keep_segments, total_duration
@@ -41,7 +43,9 @@ log = logging.getLogger(__name__)
 
 _SENTENCE_END = (".", "?", "!")
 _DANDAS = ("\u0964", "\u0965")  # Devanagari full stops; see is_punctuated
-_CLOSERS = "\"')]}\u201d\u2019"
+# Chinese and Japanese end a sentence on these (no abbreviation is written with them).
+_CJK_SENTENCE_END = ("\u3002", "\uff01", "\uff1f")  # 。！？
+_CLOSERS = "\"')]}\u201d\u2019\u300d\u300f\uff09"  # with Japanese 」』 and fullwidth ）
 # Periods that do not end a sentence. "no." stays out: it usually ends one.
 _ABBREVIATIONS = {"mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.", "mt.", "vs.", "etc."}
 _DOTTED_ACRONYM = re.compile(r"^(?:[A-Za-z]\.){2,}$")
@@ -112,12 +116,12 @@ class Sentence:
 
 
 def is_finished(text: str) -> bool:
-    return text.rstrip().rstrip(_CLOSERS).endswith(_SENTENCE_END + _DANDAS)
+    return text.rstrip().rstrip(_CLOSERS).endswith(_SENTENCE_END + _DANDAS + _CJK_SENTENCE_END)
 
 
 def _ends_sentence(word: str, next_word: str | None, gap: float = 0.0) -> bool:
     bare = word.rstrip(_CLOSERS)
-    if bare.endswith(("?", "!")):
+    if bare.endswith(("?", "!") + _CJK_SENTENCE_END):
         return True
     if bare.endswith(_DANDAS):
         return next_word is None or gap >= _DANDA_PAUSE_SEC
@@ -167,7 +171,7 @@ def build_sentences(words: Sequence[Word], *, punctuated: Optional[bool] = None)
         if last >= first:
             sentences.append(Sentence(
                 index=len(sentences), start=words[first].start, end=words[last].end,
-                text=" ".join(w.text for w in words[first:last + 1]),
+                text=join_words([w.text for w in words[first:last + 1]]),
                 first_word=first, last_word=last, forced=forced,
             ))
         first = last + 1
@@ -222,23 +226,38 @@ _CLAUSE_ENDS = (":", ";", ",", "?", "!", ".", "—", "–")
 
 
 def _hook_words(raw: object) -> list[str]:
-    """The hook's words as they would be drawn: risky words softened, emojis and symbols left out."""
+    """The hook's words as they would be drawn: risky words softened, emojis and symbols left out. Chinese and
+    Japanese, written without spaces, come as clauses (captions.caption_tokens)."""
     from app.metadata import sanitize_shorts_title
 
     cleaned = sanitize_shorts_title(str(raw or ""))
     words: list[str] = []
-    for tok in cleaned.split():
+    for tok in caption_tokens(cleaned):
         # Strip emojis/symbols that render as empty boxes in libass while keeping Latin, Devanagari marks, and digits.
-        kept = "".join(ch for ch in tok if unicodedata.category(ch)[0] in ("L", "N", "M") or ch in "?!'\".,-%$")
+        kept = "".join(ch for ch in tok if unicodedata.category(ch)[0] in ("L", "N", "M")
+                       or ch in "?!'\".,-%$" or ch in _CJK_CLAUSE_MARKS)
         if kept and any(ch.isalnum() for ch in kept):
             words.append(kept)
     return words
 
 
+# A Chinese or Japanese hook has no spaces to count its words by: it may take this many columns, twelve characters
+# (about seven words: their FLEURS test sentences average 1.7 characters a word).
+_MAX_HOOK_COLUMNS = 24
+_CJK_CLAUSE_MARKS = "，、：；！？。"
+
+
+def _unspaced(words: Sequence[str]) -> bool:
+    return dominant_script(" ".join(words)) in ("han", "kana")
+
+
 def hook_is_complete(raw: object) -> bool:
     """Whether a hook can be shown exactly as written: two to ``_MAX_HOOK_WORDS`` words, and not ending on a word a
-    phrase cannot end on. One that fails would have to be cut, and a hook cut mid-phrase reads as a mistake."""
+    phrase cannot end on. One that fails would have to be cut, and a hook cut mid-phrase reads as a mistake. A
+    Chinese or Japanese one: two to twelve characters."""
     words = _hook_words(raw)
+    if _unspaced(words):
+        return 4 <= visual_len(join_words(words)) <= _MAX_HOOK_COLUMNS
     if not 2 <= len(words) <= _MAX_HOOK_WORDS:
         return False
     return len(clean_hook(raw).split()) == len(words)
@@ -250,6 +269,11 @@ def complete_hook(raw: object) -> str:
     if hook_is_complete(raw):
         return clean_hook(raw)
     words = _hook_words(raw)
+    if _unspaced(words):  # its clauses from the start, the longest that fits
+        for end in range(len(words) - 1, 0, -1):
+            if hook_is_complete(join_words(words[:end])):
+                return clean_hook(join_words(words[:end]))
+        return ""
     for end in range(min(len(words), _MAX_HOOK_WORDS), 2, -1):  # three words at least: "So here," is no hook
         if words[end - 1].endswith(_CLAUSE_ENDS):
             clause = " ".join(words[:end])
@@ -260,6 +284,8 @@ def complete_hook(raw: object) -> str:
 
 def clean_hook(raw: object) -> str:
     words = _hook_words(raw)
+    if _unspaced(words):
+        return join_words(words).rstrip("，、：；,;:")
     kept_words = words[:_MAX_HOOK_WORDS]
     while len(kept_words) > 2:
         last_plain = kept_words[-1].strip("?!'\".,-%$")

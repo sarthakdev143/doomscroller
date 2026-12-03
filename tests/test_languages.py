@@ -59,7 +59,8 @@ def test_each_script_has_a_bundled_font_that_draws_its_letters():
         blank = bytes(face.getmask("\ue000"))  # the face's missing-glyph box
         letters = [c for c in lang.native if c.isalpha()]
         assert letters and all(bytes(face.getmask(c)) != blank for c in letters), f"{lang.code}: tofu"
-        assert fonts.dominant_script(lang.native) == lang.script
+        # "日本語" is all kanji: Japanese is told by its kana, which its name happens not to have.
+        assert fonts.dominant_script(lang.native) == ("han" if lang.code == "ja" else lang.script)
         assert fonts.resolve_font("", lang.native) == lang.font
     assert (ROOT / "app" / "clipper" / "fonts" / "OFL.txt").is_file(), "the fonts' licence ships with them"
 
@@ -67,7 +68,7 @@ def test_each_script_has_a_bundled_font_that_draws_its_letters():
 def test_lookup_accepts_engine_spellings():
     assert languages.get("ta-IN").code == "ta" and languages.get("TA").code == "ta"
     assert languages.get("od-IN").code == "or", "Sarvam's own code for Odia"
-    assert languages.get("ja") is None and languages.get("") is None
+    assert languages.get("th") is None and languages.get("") is None
     assert languages.sarvam_code("ta") == "ta-IN" and languages.sarvam_code("es") == ""
     assert languages.label("bn") == "Bengali" and languages.label("xx") == ""
     for lang in languages.LANGUAGES:
@@ -222,8 +223,8 @@ def test_one_plain_note_for_each_way_a_language_is_not_served():
     phrase = Transcript(words=_words("यह सच है"), language="hi", duration=60.0, engine="sarvam", word_timed=False)
     assert "did not time each word" in languages.caption_note("hi", phrase, False)
     assert languages.caption_note("ta", None, True).startswith("No speech-to-text service could transcribe Tamil")
-    japanese = Transcript(words=_words("これは ペン です"), language="ja", duration=60.0, engine="whisper")
-    assert "(ja)" in languages.caption_note("auto", japanese, True)
+    thai = Transcript(words=_words("นี่ คือ ปากกา"), language="th", duration=60.0, engine="whisper")
+    assert "(th)" in languages.caption_note("auto", thai, True)
     hindi_deepgram = Transcript(words=_words("यह सच है"), language="hi", duration=60.0, engine="deepgram")
     hindi_deepgram.words = [Word(w.text, w.start, w.end, 0.95) for w in hindi_deepgram.words]
     assert "could transcribe Hindi" in languages.caption_note("auto", hindi_deepgram, True)

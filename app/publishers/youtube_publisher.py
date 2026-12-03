@@ -345,8 +345,10 @@ class YouTubePublisher(Publisher):
             "tags": _sanitize_youtube_tags(tags),
             "categoryId": str(category),
         }
-        clean_lang = (default_language or "").strip().lower()
-        clean_audio_lang = (default_audio_language or "").strip().lower()
+        from app.clipper.languages import youtube_code
+
+        clean_lang = youtube_code((default_language or "").strip().lower())
+        clean_audio_lang = youtube_code((default_audio_language or "").strip().lower())
         if clean_lang and len(clean_lang) <= 8 and clean_lang.replace("-", "").isalpha():
             snippet["defaultLanguage"] = clean_lang
         if clean_audio_lang and len(clean_audio_lang) <= 8 and clean_audio_lang.replace("-", "").isalpha():

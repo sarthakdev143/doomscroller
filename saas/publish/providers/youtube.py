@@ -32,6 +32,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.clipper import languages
+
 from ..config import publish_settings
 from ._http import Http, body, file_slice, network_error, pinned
 from .base import Account, PublishContext, PublishError, Reconciled, StepResult, TokenSet
@@ -296,8 +298,8 @@ class YouTubeProvider:
             status["publishAt"] = ctx.publish_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         snippet = {"title": clean_title(ctx.title), "description": clean_description(ctx.caption),
                    "tags": clean_tags(ctx.tags), "categoryId": publish_settings.youtube_category_id}
-        lang = (ctx.language or "").strip().lower()
-        audio = (ctx.audio_language or "").strip().lower() or lang
+        lang = languages.youtube_code((ctx.language or "").strip().lower())
+        audio = languages.youtube_code((ctx.audio_language or "").strip().lower()) or lang
         if lang and len(lang) <= 8 and lang.replace("-", "").isalpha():
             snippet["defaultLanguage"] = lang
         if audio and len(audio) <= 8 and audio.replace("-", "").isalpha():

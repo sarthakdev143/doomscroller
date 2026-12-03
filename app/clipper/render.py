@@ -20,9 +20,9 @@ from typing import Optional, Sequence
 import numpy as np
 
 from app.config import settings
-from app.transformers.fonts import resolve_font
+from app.transformers.fonts import dominant_script, resolve_font
 
-from .captions import Layout, build_ass, font_family, framed_layout
+from .captions import Layout, build_ass, caption_tokens, font_family, framed_layout, join_words, visual_len
 from . import canvas as canvases
 from . import metering
 from .edit import BEAT_SECONDS, CARD, EditPlan
@@ -1065,11 +1065,16 @@ def _bright_sharp_opening_offset(
 
 
 def _short_cue_line(raw: object, limit: int = 44) -> str:
-    text = " ".join(str(raw or "").replace("#", "").split()).strip()
-    if len(text) <= limit:
-        return text
-    clipped = text[:limit].rsplit(" ", 1)[0].strip()
-    return clipped or text[:limit].strip()
+    """``raw`` cut back to ``limit`` columns at a word (in Chinese or Japanese, a clause: captions.caption_tokens)."""
+    tokens = caption_tokens(str(raw or "").replace("#", ""))
+    kept = 0
+    while kept < len(tokens) and visual_len(join_words(tokens[:kept + 1])) <= limit:
+        kept += 1
+    if kept:
+        return join_words(tokens[:kept]).rstrip("，、：；")
+    text = join_words(tokens)
+    # One Chinese or Japanese clause past the limit is drawn smaller, never cut inside a word.
+    return text if dominant_script(text) in ("han", "kana") else text[:limit].strip()
 
 
 def _clean_vlog_summary_cues(
