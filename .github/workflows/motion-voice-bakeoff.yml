@@ -77,7 +77,7 @@ jobs:
       - name: Synthesise
         if: steps.want.outputs.go
         run: |
-          mkdir -p bake && ln -sfn "$PWD/.voice-cache" bake/.voice-cache
+          mkdir -p bake .voice-cache && ln -sfn "$PWD/.voice-cache" bake/.voice-cache
           /usr/bin/time -v python scripts/motion_voice_bakeoff.py synth ${{ matrix.engine }} bake/out 2> time.txt || (tail -40 time.txt; exit 1)
           grep -E "Elapsed|Maximum resident" time.txt
       - uses: actions/upload-artifact@v4
