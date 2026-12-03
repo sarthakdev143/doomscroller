@@ -25,6 +25,7 @@ from app.motion.pipeline import render  # noqa: E402
 SAMPLES = {
     "ranking_en": ("ranking", "the richest people in history, adjusted for inflation", "en", "dramatic"),
     "ranking_hi": ("ranking", "दुनिया की सबसे ऊँची इमारतें", "hi", "curious"),
+    "ranking_mr": ("ranking", "जगातील सर्वात उंच इमारती", "mr", "curious"),
     "facts_en": ("facts", "what would happen if the Moon disappeared", "en", "curious"),
     "facts_en2": ("facts", "why your phone battery dies faster in the cold", "en", "funny"),
 }

@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [ranking_en, ranking_hi, facts_en, facts_en2]
+        sample: [ranking_en, ranking_hi, ranking_mr, facts_en, facts_en2]
     env:
       DOOMSCROLLER_ENV_FILE: ""
       PYTHONUTF8: "1"
@@ -63,10 +63,15 @@ jobs:
         if: steps.want.outputs.go
         uses: actions/cache@v4
         with:
-          path: |
-            .motion-cache
-            ~/.cache/huggingface
+          path: .motion-cache
           key: motion-assets-v2-${{ hashFiles('app/motion/pipeline.py', 'app/motion/music.json') }}
+
+      - name: Cache the Whisper model (word timings)
+        if: steps.want.outputs.go
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: motion-whisper-large-v3-turbo
 
       - name: Install ffmpeg, fonts and the motion stack
         if: steps.want.outputs.go
@@ -76,6 +81,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-local-stt.txt kokoro-onnx==0.6.1 soundfile==0.14.0 playwright==1.65.3
           python -m playwright install --with-deps chromium
+          # The Marathi voices (SYSPIN VITS) are TorchScript models: CPU torch only where a sample needs them.
+          case "${{ matrix.sample }}" in *_mr) python -m pip install torch --index-url https://download.pytorch.org/whl/cpu;; esac
 
       - name: Render
         if: steps.want.outputs.go
@@ -84,6 +91,7 @@ jobs:
           /usr/bin/time -v python scripts/motion_samples.py out ${{ matrix.sample }} 2> out-time.txt || (cat out-time.txt; exit 1)
           grep -E "Elapsed|Maximum resident" out-time.txt
           cat out/${{ matrix.sample }}/report.json
+          ffmpeg -hide_banner -nostats -i out/${{ matrix.sample }}/${{ matrix.sample }}.mp4 -af ebur128=peak=true -f null - 2>&1 | tail -n 14
 
       - name: Upload
         if: always() && steps.want.outputs.go

@@ -204,6 +204,7 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
     premix.unlink()
     cue_path.unlink()
     sheet = {"duration": duration, "lufs": audio.TARGET_LUFS, "stem_gain_db": gain, "voice": voice,
+             "credits": [VOICES[voice]["credit"]],
              "files": {"mix": "audio/mix.wav", **{k: f"audio/{k}.wav" for k in parts}},
              "scenes": data["scenes_t"], "reveal": reveal, "drop": drop,
              "cues": [{"t": round(c.at, 3), "kind": c.sound} for c in cue_list],
@@ -222,6 +223,7 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
                cwd=str(out_dir))
     clock["done"] = time.time()
     report = {"video": str(final), "duration": round(duration, 1), "voice": voice, "aligned": anchored,
+              "align_seconds": said.get("align_seconds"),
               "music": {"mood": music_mood, "track": track and track["title"], "offset": offset, "drop": drop,
                         "fetched": bool(track_path)},
               "reveal": reveal, "frames": frames,

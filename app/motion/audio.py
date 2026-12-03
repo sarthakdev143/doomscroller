@@ -38,7 +38,7 @@ _NUMBER_WORDS = frozenset(
     "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion "
     "percent half dozen "
     "एक दो तीन चार पाँच पांच छह सात आठ नौ दस बीस तीस चालीस पचास साठ सत्तर अस्सी नब्बे सौ हजार लाख करोड अरब प्रतिशत "
-    "शे शंभर".split())
+    "शंभर एकशे दोनशे तीनशे चारशे पाचशे सहाशे सातशे आठशे नऊशे कोटी टक्के".split())
 _JOINERS = frozenset({"and", "point", "और", "दशमलव"})
 _DARK = re.compile(r"\b(death|dead|dies?|kill|killer|war|disaster|horror|scary|creepy|murder|apocalypse|extinct|"
                    r"poison|deadly)\b|मौत|मृत्यु|युद्ध|खतरनाक|ख़तरनाक|डरावन|तबाही|ज़हर|जहर", re.I)

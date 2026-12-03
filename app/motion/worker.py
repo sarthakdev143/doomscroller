@@ -16,11 +16,31 @@ from pathlib import Path
 
 from app.winproc import background_subprocess_kwargs  # stdlib-only, safe in the motion venv
 
+# Chosen by the bake-off (docs/saas/motion-audio.md): every voice here is free for commercial use and runs at least
+# twice real time on a 4-core runner. ``speed`` > 1 is the Shorts pace. ``credit`` goes in the video description.
+_KOKORO = "Voice: Kokoro-82M (hexgrad), Apache-2.0"
+_SYSPIN_CREDIT = "Voice: SYSPIN, SPIRE Lab, IISc Bengaluru (CC BY 4.0)"
 VOICES = {
-    "af_heart": {"engine": "kokoro", "model": "af_heart", "code": "en-us", "lang": "en", "speed": 1.1},
-    "hm_omega": {"engine": "kokoro", "model": "hm_omega", "code": "hi", "lang": "hi", "speed": 1.08},
+    "af_heart": {"engine": "kokoro", "model": "af_heart", "code": "en-us", "lang": "en", "speed": 1.1,
+                 "label": "Heart: US female, warm", "credit": _KOKORO},
+    "af_bella": {"engine": "kokoro", "model": "af_bella", "code": "en-us", "lang": "en", "speed": 1.12,
+                 "label": "Bella: US female, energetic", "credit": _KOKORO},
+    "am_fenrir": {"engine": "kokoro", "model": "am_fenrir", "code": "en-us", "lang": "en", "speed": 1.12,
+                  "label": "Fenrir: US male, energetic", "credit": _KOKORO},
+    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 1.06,
+                   "label": "Michael: US male, calm", "credit": _KOKORO},
+    "bm_george": {"engine": "kokoro", "model": "bm_george", "code": "en-gb", "lang": "en", "speed": 1.06,
+                  "label": "George: British male, calm", "credit": _KOKORO},
+    "hm_omega": {"engine": "kokoro", "model": "hm_omega", "code": "hi", "lang": "hi", "speed": 1.1,
+                 "label": "Omega: Hindi male", "credit": _KOKORO},
+    "hf_alpha": {"engine": "kokoro", "model": "hf_alpha", "code": "hi", "lang": "hi", "speed": 1.1,
+                 "label": "Alpha: Hindi female", "credit": _KOKORO},
+    "mr_male": {"engine": "syspin", "model": "MarathiMale", "file": "mr_male_vits_30hrs.pt", "lang": "mr",
+                "speed": 1.08, "label": "Marathi male", "credit": _SYSPIN_CREDIT},
+    "mr_female": {"engine": "syspin", "model": "MarathiFemale", "file": "mr_female_vits_30hrs.pt", "lang": "mr",
+                  "speed": 1.08, "label": "Marathi female", "credit": _SYSPIN_CREDIT},
 }
-DEFAULT_VOICE = {"en": "af_heart", "hi": "hm_omega"}
+DEFAULT_VOICE = {"en": "af_heart", "hi": "hm_omega", "mr": "mr_male"}
 ALIGN_MODEL = "large-v3-turbo"  # the model the render runners already cache for local speech-to-text
 # A pause after each sentence, by how it ends: questions and exclamations breathe a little longer.
 _PAUSE = {"?": 0.24, "!": 0.2, ".": 0.18, "।": 0.18}
@@ -118,7 +138,9 @@ def tts(job: dict) -> dict:
                            **background_subprocess_kwargs(low_priority=True))
             sped.replace(path)
         durations.append(sf.info(str(path)).duration)
-    return {"durations": durations, "heard": _heard(out, len(job["lines"]), job["lines"], voice["lang"])}
+    spoken = time.time()
+    heard = _heard(out, len(job["lines"]), job["lines"], voice["lang"])
+    return {"durations": durations, "heard": heard, "align_seconds": round(time.time() - spoken, 1)}
 
 
 def _heard(out: Path, count: int, lines: list[str], lang: str) -> list | None:

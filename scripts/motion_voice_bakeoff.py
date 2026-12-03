@@ -252,10 +252,8 @@ def veena(out: Path, cache: Path) -> None:
         with torch.no_grad():
             audio = snac.decode([torch.tensor([x]).clamp(0, 4095) for x in lv])
         return audio.squeeze().float().numpy(), 24000
+    # int8 dynamic quantisation was tried too: converting the 3B model ran the 16 GB runner out of memory.
     _run(out, "veena", "kavya", "hi", "Apache-2.0", say, load)
-    # int8 weights for the linear layers: the cheapest CPU speed-up that needs no new runtime.
-    model = torch.ao.quantization.quantize_dynamic(model.float(), {torch.nn.Linear}, dtype=torch.qint8)
-    _run(out, "veena", "kavya-int8", "hi", "Apache-2.0", say, load)
 
 
 # ------------------------------------------------------------------ scoring

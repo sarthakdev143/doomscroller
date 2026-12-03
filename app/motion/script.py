@@ -20,6 +20,9 @@ _LANG = {
     "hi": ("natural spoken Hindi in Devanagari script, the way popular Indian YouTubers talk (English loanwords "
            "written in Devanagari, never stiff Sanskritised Hindi). In every 'say' field write numbers as Hindi "
            "words (e.g. 'आठ सौ अट्ठाईस मीटर'), never digits, because the voice reads them aloud"),
+    "mr": ("natural spoken Marathi in Devanagari script, the way popular Marathi YouTubers talk (everyday words, "
+           "never bookish). In every 'say' field write numbers as Marathi words (e.g. 'आठशे अठ्ठावीस मीटर'), never "
+           "digits, because the voice reads them aloud"),
 }
 
 _RANKING = """You write a viral 30-40 second YouTube Short in the "3D ranking" format: {n} things compared on one
