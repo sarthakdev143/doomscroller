@@ -1,6 +1,6 @@
-"""Payment provider adapters: Buy Me a Coffee, Stripe and Razorpay over raw HTTP (httpx, no SDKs; each dormant until
-selected per currency, SAAS_PAYMENT_PROVIDER_INR / _DEFAULT, and configured), a Dodo placeholder, and a dev provider.
-Razorpay setup and go-live: docs/saas/razorpay.md.
+"""Payment provider adapters: Buy Me a Coffee, Stripe, Razorpay and Dodo over raw HTTP (httpx, no SDKs; each dormant
+until selected per currency, SAAS_PAYMENT_PROVIDER_INR / _DEFAULT, and configured), and a dev provider.
+Setup and go-live: docs/saas/razorpay.md, docs/saas/dodo.md.
 
 A provider only creates hosted checkouts, cancels subscriptions and verifies webhook signatures.
 What a payment is worth is never taken from the provider's redirect or the client: fulfilment
@@ -11,6 +11,8 @@ missing key in prod: there, an unconfigured provider is a 503.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import hmac
 import logging
@@ -282,19 +284,100 @@ class BmcProvider:
                        "automatically.")
 
 
+def verify_standard_webhook(payload: bytes, msg_id: Optional[str], timestamp: Optional[str], header: Optional[str],
+                            secret: str, *, tolerance: int, now: Optional[float] = None) -> bool:
+    """Standard Webhooks (Dodo): `webhook-signature: v1,<base64> [v1,<base64> ...]`, base64 HMAC-SHA256 of
+    `<webhook-id>.<webhook-timestamp>.<raw body>` keyed with the base64 part of `whsec_<base64>`; the timestamp must
+    be within `tolerance` seconds (replay window)."""
+    if not (msg_id and timestamp and header and secret):
+        return False
+    try:
+        ts = int(timestamp)
+        key = base64.b64decode(secret.removeprefix("whsec_"), validate=True)
+    except (ValueError, binascii.Error):
+        return False
+    now = time.time() if now is None else now
+    if tolerance > 0 and abs(now - ts) > tolerance:
+        return False
+    expected = base64.b64encode(hmac.new(key, f"{msg_id}.{ts}.".encode() + payload, hashlib.sha256).digest()).decode()
+    return any(ver == "v1" and hmac.compare_digest(expected, sig)
+               for ver, _, sig in (part.partition(",") for part in header.split()))
+
+
 class DodoProvider:
-    """Dodo Payments (merchant of record) - dormant placeholder until the account exists."""
+    """Dodo Payments, merchant of record for every non-INR buyer (docs/saas/dodo.md): hosted checkout sessions
+    (`POST /checkouts`) for a product per price (`Price.provider_refs["dodo_product_id"]`, or `dodo_pass_product_id`
+    for a 30-day pass), our payment id in `metadata`. Dodo adds sales tax / VAT on top of our tax-exclusive price."""
 
     name = "dodo"
 
     def configured(self) -> bool:
-        return False
+        return bool(settings.dodo_api_key)
+
+    def _base(self) -> str:
+        return f"https://{settings.dodo_env}.dodopayments.com"
+
+    def _call(self, method: str, path: str, body: Optional[dict] = None) -> httpx.Response:
+        with _client() as c:
+            try:
+                return c.request(method, self._base() + path, json=body,
+                                 headers={"Authorization": f"Bearer {settings.dodo_api_key}"})
+            except httpx.HTTPError:
+                raise ApiError(502, "payment_provider_unreachable", "Couldn't reach the payment provider. Try again.")
 
     def create_checkout(self, req: CheckoutRequest) -> CheckoutSession:
-        raise ApiError(503, "payments_unavailable", "Payments are not available right now.")
+        refs = req.provider_refs or {}
+        key = "dodo_pass_product_id" if req.kind == "plan" and req.interval == "once" else "dodo_product_id"
+        product_id = refs.get(key) if refs.get("dodo_mode") == settings.dodo_env else None
+        if not product_id:
+            raise ApiError(503, "plan_not_configured", "This can't be bought in this currency yet. Contact support.")
+        base = settings.public_url.rstrip("/")
+        r = self._call("POST", "/checkouts", {
+            "product_cart": [{"product_id": product_id, "quantity": 1}],
+            "customer": {"email": req.customer_email},
+            # Dodo appends its own payment_id to the return URL, so ours travels as `ref`
+            "return_url": f"{base}/billing/return?ref={req.payment_id}",
+            "cancel_url": f"{base}/app/billing?status=canceled",
+            "metadata": {"payment_id": req.payment_id, "user_id": req.user_id, "sub_id": req.subscription_id or ""},
+            # our price is the one we check on the webhook: no codes or currency switch on Dodo's page
+            "feature_flags": {"allow_discount_code": False, "allow_currency_selection": False}})
+        if r.status_code not in (200, 201):
+            raise _upstream_error("dodo", r)
+        data = r.json()
+        if not data.get("checkout_url") or not data.get("session_id"):
+            raise _upstream_error("dodo", r)
+        return CheckoutSession(redirect_url=data["checkout_url"], provider_order_id=data["session_id"])
 
     def cancel_subscription(self, provider_subscription_id: str) -> None:
-        raise ApiError(503, "payments_unavailable", "Payments are not available right now.")
+        r = self._call("PATCH", f"/subscriptions/{provider_subscription_id}", {"cancel_at_next_billing_date": True})
+        if r.status_code not in (200, 201, 204):
+            raise _upstream_error("dodo", r)
+
+    def fetch(self, path: str) -> Optional[dict]:
+        """`GET /checkouts/{id}` or `/payments/{id}`. None on any error."""
+        if not self.configured():
+            return None
+        try:
+            r = self._call("GET", path)
+        except ApiError:
+            return None
+        return r.json() if r.status_code == 200 else None
+
+    def create_product(self, *, name: str, amount_minor: int, currency: str, interval: Optional[str],
+                       metadata: dict) -> str:
+        """`POST /products`: one-time, or recurring monthly / yearly until cancelled (Dodo's maximum, 20 years).
+        Tax category SaaS, price tax-exclusive. Returns the product id."""
+        price: dict[str, Any] = {"type": "one_time_price", "price": amount_minor, "currency": currency.upper(),
+                                 "discount": 0, "purchasing_power_parity": False, "tax_inclusive": False}
+        if interval:
+            price.update(type="recurring_price", payment_frequency_count=1,
+                         payment_frequency_interval="Year" if interval == "year" else "Month",
+                         subscription_period_count=20, subscription_period_interval="Year")
+        r = self._call("POST", "/products", {"name": name[:200], "tax_category": "saas", "price": price,
+                                             "metadata": metadata})
+        if r.status_code not in (200, 201) or not r.json().get("product_id"):
+            raise _upstream_error("dodo", r)
+        return r.json()["product_id"]
 
 
 # ---- dev ------------------------------------------------------------------------------------------

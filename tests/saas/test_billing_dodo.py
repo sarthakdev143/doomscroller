@@ -1,0 +1,413 @@
+"""Dodo Payments (non-INR buyers): checkout, Standard Webhooks signatures, grants, renewals, refunds, disputes,
+reconciliation and the dodo-* commands, against an in-memory fake of Dodo's API. Nothing reaches the network."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from core_fixtures import core, login, make_user  # noqa: F401
+
+KEY = b"dodo-signing-key-0123456789abcdef"
+SECRET = "whsec_" + base64.b64encode(KEY).decode()
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class FakeDodo(list):
+    """Dodo's API as far as we use it: the requests it got (the list itself), its checkouts, payments and products."""
+
+    def __init__(self):
+        super().__init__()
+        self.sessions: dict[str, dict] = {}
+        self.payments: dict[str, dict] = {}
+        self.products: dict[str, dict] = {}
+        self.n = 0
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.append(request)
+        assert request.url.host == "test.dodopayments.com"
+        assert request.headers["authorization"] == "Bearer dodo_test_key"
+        path, body = request.url.path, json.loads(request.content or b"{}")
+        if request.method == "GET" and path.startswith("/checkouts/"):
+            s = self.sessions.get(path.rsplit("/", 1)[1])
+            return httpx.Response(200, json=s) if s else httpx.Response(404, json={})
+        if request.method == "GET" and path.startswith("/payments/"):
+            p = self.payments.get(path.rsplit("/", 1)[1])
+            return httpx.Response(200, json=p) if p else httpx.Response(404, json={})
+        if request.method == "PATCH" and path.startswith("/subscriptions/"):
+            return httpx.Response(200, json={"subscription_id": path.rsplit("/", 1)[1], **body})
+        self.n += 1
+        if path == "/checkouts":
+            sid = f"cks_{self.n}"
+            self.sessions[sid] = {"id": sid, "payment_id": None, "payment_status": None, "_body": body}
+            return httpx.Response(200, json={"session_id": sid, "checkout_url": f"https://test.checkout.dodo.test/{sid}"})
+        if path == "/products":
+            pid = f"pdt_{self.n}"
+            self.products[pid] = body
+            return httpx.Response(200, json={"product_id": pid, **body})
+        return httpx.Response(404, json={})
+
+    def pay(self, session_id: str, *, amount: int | None = None, tax: int = 81, sub_ext: str | None = None,
+            charge_type: str | None = None, start: float | None = None) -> dict:
+        """The buyer pays the checkout on Dodo (tax added on top). Returns the payment.succeeded event."""
+        s = self.sessions[session_id]
+        pid = f"pay_{session_id}"
+        pre = s["_price"] if amount is None else amount
+        t0 = time.time() if start is None else start
+        payment = {"payload_type": "Payment", "payment_id": pid, "status": "succeeded", "checkout_session_id": session_id,
+                   "total_amount": pre + tax, "tax": tax, "currency": "USD", "metadata": s["_body"]["metadata"],
+                   "subscription_id": sub_ext, "charge_type": charge_type,
+                   "service_periods": [{"subscription_id": sub_ext, "starts_at": _iso(t0), "ends_at": _iso(t0 + 30 * 86400),
+                                        "proration_factor": "1"}] if sub_ext else []}
+        self.payments[pid] = payment
+        s.update(payment_id=pid, payment_status="succeeded")
+        return {"business_id": "bus_1", "type": "payment.succeeded", "timestamp": _iso(time.time()), "data": payment}
+
+
+@pytest.fixture()
+def dodo(core, monkeypatch):
+    from saas.billing import providers
+
+    monkeypatch.setattr(core, "payment_provider_default", "dodo")
+    monkeypatch.setattr(core, "dodo_api_key", "dodo_test_key")
+    monkeypatch.setattr(core, "dodo_webhook_secret", SECRET)
+    monkeypatch.setattr(core, "dodo_env", "test")
+    fake = FakeDodo()
+    monkeypatch.setattr(providers, "_client", lambda: httpx.Client(transport=httpx.MockTransport(fake.handle)))
+    return fake
+
+
+def _map_all(db):
+    from saas.models.billing import Price
+
+    for row in db.query(Price).filter(Price.currency == "USD"):
+        row.provider_refs = {"dodo_product_id": f"pdt_{row.id}", "dodo_pass_product_id": f"pdt_pass_{row.id}",
+                             "dodo_mode": "test"}
+    db.commit()
+
+
+def post(client, event, *, secret_key=KEY, msg_id="msg_1", ts=None, tamper=False):
+    body = json.dumps(event).encode()
+    t = int(time.time()) if ts is None else ts
+    sig = base64.b64encode(hmac.new(secret_key, f"{msg_id}.{t}.".encode() + body, hashlib.sha256).digest()).decode()
+    if tamper:
+        body = body.replace(b'"total_amount": 9', b'"total_amount": 1')
+    return client.post("/webhooks/dodo", content=body, headers={
+        "webhook-id": msg_id, "webhook-timestamp": str(t), "webhook-signature": f"v1,bogus= v1,{sig}",
+        "Content-Type": "application/json"})
+
+
+def _buy(client, saas_db, fake, email, **body):
+    from saas.models.billing import Payment
+
+    h = login(client, email)
+    r = client.post("/api/billing/checkout", json=body, headers=h)
+    assert r.status_code == 200, r.text
+    pay = saas_db.get(Payment, r.json()["payment_id"])
+    fake.sessions[pay.provider_order_id]["_price"] = pay.amount_minor
+    return pay
+
+
+def _manage():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("saas_manage_dodo", Path(__file__).resolve().parents[2] / "scripts"
+                                                  / "saas_manage.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_pack_checkout_signature_and_single_grant(client, core, saas_db, dodo):
+    from saas.billing import ledger
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "us@example.com")
+    pay = _buy(client, saas_db, dodo, "us@example.com", kind="pack", slug="pack-60")
+    assert (pay.provider, pay.currency, pay.amount_minor) == ("dodo", "USD", 900)
+    sent = json.loads(dodo[-1].content)
+    assert dodo[-1].url.path == "/checkouts"
+    assert sent["product_cart"] == [{"product_id": f"pdt_{_price_id(saas_db, 'pack-60')}", "quantity": 1}]
+    assert sent["metadata"]["payment_id"] == pay.id and sent["customer"] == {"email": "us@example.com"}
+    assert sent["return_url"].endswith(f"/billing/return?ref={pay.id}")
+    assert sent["feature_flags"]["allow_discount_code"] is False
+    event = dodo.pay(pay.provider_order_id)  # $9.00 + $0.81 tax
+    assert post(client, event, secret_key=b"wrong").status_code == 400
+    assert post(client, event, ts=int(time.time()) - 3600).status_code == 400  # outside the replay window
+    assert post(client, event, tamper=True).status_code == 400  # body changed after signing
+    assert client.post("/webhooks/dodo", content=json.dumps(event)).status_code == 400  # unsigned
+    assert ledger.balance(saas_db, u.id) == 0
+    assert post(client, event).json()["status"] == "processed"
+    assert post(client, event).json()["duplicate"] is True  # same webhook-id redelivered
+    assert post(client, event, msg_id="msg_2").json()["status"] == "duplicate"  # new id, same payment
+    assert ledger.balance(saas_db, u.id) == 60
+    saas_db.refresh(pay)
+    assert pay.status == "paid" and pay.provider_payment_id == event["data"]["payment_id"]
+
+
+def _price_id(db, slug, interval="once"):
+    from saas.models.billing import Price
+
+    return db.query(Price).filter_by(item_slug=slug, interval=interval, currency="USD", tier="default").one().id
+
+
+def test_amount_mismatch_is_refused_and_flagged(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.core import User
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "short@example.com")
+    pay = _buy(client, saas_db, dodo, "short@example.com", kind="pack", slug="pack-60")
+    assert post(client, dodo.pay(pay.provider_order_id, amount=500)).json()["status"] == "rejected"
+    assert ledger.balance(saas_db, u.id) == 0
+    saas_db.expire_all()
+    assert "payment_mismatch" in saas_db.get(User, u.id).flags
+
+
+def test_refunds_and_disputes_reverse_credits(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Payment
+    from saas.models.core import User
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "refund@example.com")
+    pay = _buy(client, saas_db, dodo, "refund@example.com", kind="pack", slug="pack-60")
+    ev = dodo.pay(pay.provider_order_id)
+    post(client, ev)
+    dodo_pid = ev["data"]["payment_id"]
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_1", "payment_id": dodo_pid,
+                                                   "amount": 490, "currency": "USD", "is_partial": True}}
+    assert post(client, refund, msg_id="msg_r1").json()["status"] == "processed"
+    assert post(client, refund, msg_id="msg_r1b").json()["status"] == "duplicate"  # same refund, new delivery id
+    assert ledger.balance(saas_db, u.id) == 30  # half of $9.81 back: half the minutes
+    saas_db.expire_all()
+    assert saas_db.get(User, u.id).billing_hold is False
+    dispute = {"type": "dispute.opened", "data": {"payload_type": "Dispute", "dispute_id": "dsp_1", "payment_id": dodo_pid,
+                                                  "amount": "981", "currency": "USD", "dispute_status": "dispute_opened"}}
+    assert post(client, dispute, msg_id="msg_d1").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(User, u.id).billing_hold is True
+    assert saas_db.get(Payment, pay.id).status == "disputed"
+
+
+def test_full_refund_after_spending_clamps_and_holds(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.core import User
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "spent@example.com")
+    pay = _buy(client, saas_db, dodo, "spent@example.com", kind="pack", slug="pack-60")
+    ev = dodo.pay(pay.provider_order_id)
+    post(client, ev)
+    ledger.reserve(saas_db, u.id, "job_spent", 50)
+    ledger.settle(saas_db, "job_spent", 50)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"refund_id": "ref_2", "payment_id": ev["data"]["payment_id"],
+                                                   "amount": 981, "is_partial": False}}
+    assert post(client, refund, msg_id="msg_r2").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(User, u.id).billing_hold is True and saas_db.get(User, u.id).flags["refund"]["shortfall"] == 50
+
+
+def _renewed(sub_ext, pay_id, *, amount=1500, start, end):
+    return {"type": "subscription.renewed", "data": {
+        "payload_type": "Subscription", "subscription_id": sub_ext, "payment_id": pay_id, "status": "active",
+        "recurring_pre_tax_amount": amount, "currency": "USD", "previous_billing_date": _iso(start),
+        "next_billing_date": _iso(end)}}
+
+
+def _sub_event(kind, sub_ext, status, **extra):
+    return {"type": kind, "data": {"payload_type": "Subscription", "subscription_id": sub_ext, "status": status, **extra}}
+
+
+def test_subscription_first_charge_renewals_rollover_cap_and_endings(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "sub@example.com")
+    pay = _buy(client, saas_db, dodo, "sub@example.com", kind="plan", slug="starter", interval="month")
+    assert json.loads(dodo[-1].content)["product_cart"][0]["product_id"] == f"pdt_{_price_id(saas_db, 'starter', 'month')}"
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.status == "incomplete" and not sub.manual_renewal
+    t0, month = time.time(), 30 * 86400
+    renewal_first = _renewed("sub_d1", "pay_r2", start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewal_first, msg_id="early").status_code == 503  # not linked yet: Dodo retries later
+    first = dodo.pay(pay.provider_order_id, sub_ext="sub_d1", charge_type="new", start=t0)
+    assert post(client, first, msg_id="m1").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150 and saas_db.get(User, u.id).plan_slug == "starter"
+    assert saas_db.get(Subscription, sub.id).provider_subscription_id == "sub_d1"
+
+    assert post(client, renewal_first, msg_id="m2").json()["status"] == "processed"
+    assert ledger.balance(saas_db, u.id) == 300
+    # the same renewal also arrives as payment.succeeded: one grant
+    dodo.sessions["cks_r2"] = {"_body": {"metadata": {}}, "_price": 1500}
+    again = dodo.pay("cks_r2", sub_ext="sub_d1", charge_type="renewal", start=t0 + month)
+    again["data"]["payment_id"] = "pay_r2"
+    assert post(client, again, msg_id="m2b").json()["status"] == "duplicate"
+    assert post(client, _renewed("sub_d1", "pay_r3", start=t0 + 2 * month, end=t0 + 3 * month),
+                msg_id="m3").json()["status"] == "processed"
+    assert ledger.balance(saas_db, u.id) == 300  # 150 above the one-month cap expired, then 150 granted
+    bad = _renewed("sub_d1", "pay_r4", amount=100, start=t0 + 3 * month, end=t0 + 4 * month)
+    assert post(client, bad, msg_id="m4").json()["status"] == "rejected"
+    assert ledger.balance(saas_db, u.id) == 300
+
+    assert post(client, _sub_event("subscription.on_hold", "sub_d1", "on_hold"), msg_id="m5").json()["status"] \
+        == "processed"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "past_due" and saas_db.get(User, u.id).plan_slug == "free"
+    assert post(client, _sub_event("subscription.cancelled", "sub_d1", "cancelled"), msg_id="m6").json()["status"] \
+        == "processed"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert ledger.balance(saas_db, u.id) == 300  # credits already granted stay
+
+
+def test_cancel_at_period_end_keeps_the_plan_until_then(client, core, saas_db, dodo):
+    from saas.models.billing import Subscription
+
+    _map_all(saas_db)
+    make_user(saas_db, "cancel@example.com")
+    pay = _buy(client, saas_db, dodo, "cancel@example.com", kind="plan", slug="starter", interval="month")
+    post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_c", charge_type="new"))
+    r = client.post("/api/billing/subscription/cancel", headers=login(client, "cancel@example.com"))
+    assert r.status_code == 200, r.text
+    assert dodo[-1].method == "PATCH" and dodo[-1].url.path == "/subscriptions/sub_c"
+    assert json.loads(dodo[-1].content) == {"cancel_at_next_billing_date": True}
+    ev = _sub_event("subscription.cancelled", "sub_c", "active", cancel_at_next_billing_date=True)
+    assert post(client, ev, msg_id="mc").json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.status == "active" and sub.cancel_at_period_end
+
+
+@pytest.mark.parametrize("order", ["return_page_first", "webhook_first"])
+def test_reconcile_and_webhook_in_either_order_grant_once(client, core, saas_db, dodo, order):
+    from saas.billing import dodo_sync, ledger
+    from saas.models.billing import Payment
+
+    _map_all(saas_db)
+    u = make_user(saas_db, f"{order}@example.com")
+    pay = _buy(client, saas_db, dodo, f"{order}@example.com", kind="pack", slug="pack-60")
+    assert client.get(f"/billing/return?ref={pay.id}", follow_redirects=False).headers["location"] \
+        == "/app/billing?status=pending"  # not paid yet
+    event = dodo.pay(pay.provider_order_id)
+    if order == "webhook_first":
+        assert post(client, event).json()["status"] == "processed"
+    # Dodo appends its own payment_id to our return URL
+    r = client.get(f"/billing/return?ref={pay.id}&payment_id={event['data']['payment_id']}&status=succeeded",
+                   follow_redirects=False)
+    assert r.headers["location"] == "/app/billing?status=paid"
+    if order == "return_page_first":
+        assert any(c.method == "GET" and c.url.path.startswith("/payments/") for c in dodo)
+        assert post(client, event).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert dodo_sync.reconcile(saas_db, saas_db.get(Payment, pay.id)) == "duplicate"
+    assert dodo_sync.tick(saas_db) == {"reminded": 0}  # nothing open any more
+    assert ledger.balance(saas_db, u.id) == 60
+
+
+def test_tick_rechecks_the_amount_and_leaves_unpaid_checkouts_open(client, core, saas_db, dodo):
+    from saas.billing import dodo_sync, ledger
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "tick@example.com")
+    short = _buy(client, saas_db, dodo, "tick@example.com", kind="pack", slug="pack-60")
+    _buy(client, saas_db, dodo, "tick@example.com", kind="pack", slug="pack-60")
+    dodo.pay(short.provider_order_id, amount=100)
+    assert dodo_sync.tick(saas_db) == {"rejected": 1, "pending": 1, "reminded": 0}
+    assert dodo_sync.tick(saas_db) == {"pending": 1, "reminded": 0}  # a flagged mismatch is not asked again
+    assert ledger.balance(saas_db, u.id) == 0
+
+
+def test_pass_mode_sells_a_30_day_pass_through_dodo(client, core, saas_db, dodo, monkeypatch):
+    from saas.billing import catalog, ledger
+    from saas.models.billing import Subscription
+
+    monkeypatch.setattr(core, "plan_billing", "pass")
+    _map_all(saas_db)
+    assert catalog.payment_words()["renewal"].startswith("Plans are 30-day passes you renew yourself")
+    u = make_user(saas_db, "pass@example.com")
+    pay = _buy(client, saas_db, dodo, "pass@example.com", kind="plan", slug="starter", interval="month")
+    assert json.loads(dodo[-1].content)["product_cart"][0]["product_id"] \
+        == f"pdt_pass_{_price_id(saas_db, 'starter', 'month')}"
+    assert post(client, dodo.pay(pay.provider_order_id)).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.manual_renewal and sub.status == "active" and sub.cancel_at_period_end
+    assert ledger.balance(saas_db, u.id) == 150
+
+
+def test_percent_codes_are_refused_for_dodo_checkouts(client, core, saas_db, dodo):
+    from saas.models.billing import PromoCode
+
+    _map_all(saas_db)
+    saas_db.add(PromoCode(code="HALF", kind="percent_off", percent_off=50, applies_to="pack", max_redemptions=10))
+    saas_db.commit()
+    make_user(saas_db, "promo@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-60", "promo": "HALF"},
+                    headers=login(client, "promo@example.com"))
+    assert r.json()["error"] == "promo_not_applicable"
+    assert client.get("/api/billing/catalog?country=US").json()["promo_codes_at_checkout"] is False
+
+
+def test_usd_checkout_before_dodo_keys_says_payments_open_soon(client, core, saas_db, monkeypatch):
+    from saas.billing.service import COUNTRY_SOON
+    from saas.models.billing import Payment
+
+    monkeypatch.setattr(core, "payment_provider_default", "dodo")
+    make_user(saas_db, "soon@example.com")
+    h = login(client, "soon@example.com")
+    monkeypatch.setattr(core, "env", "prod")  # in dev an unconfigured provider falls back to the dev one
+    r = client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-60"}, headers=h)
+    assert r.status_code == 503 and r.json()["message"] == COUNTRY_SOON
+    assert saas_db.query(Payment).count() == 0
+    monkeypatch.setattr(core, "dodo_api_key", "dodo_test_key")  # keys set, products not mapped: a clean 503 too
+    r = client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-60"}, headers=h)
+    assert r.status_code == 503 and r.json()["error"] == "plan_not_configured"
+
+
+def test_dodo_map_and_products_dry_run_then_create(client, core, saas_db, dodo, capsys, monkeypatch):
+    from saas.models.billing import Price
+
+    manage = _manage()
+    with pytest.raises(SystemExit):
+        manage.main(["dodo-map", "pack", "pack-60", "--product-id", "nope"])
+    assert manage.main(["dodo-map", "pack", "pack-60", "--product-id", "pdt_MINE"]) == 0
+    assert "must charge exactly $9" in capsys.readouterr().out
+    assert manage.main(["dodo-products", "--create"]) == 0  # no --yes: a dry run
+    out = capsys.readouterr().out
+    assert "pack pack-60 once USD/default $9: pdt_MINE" in out
+    assert "plan starter month USD/default $15: not mapped (would create)" in out and "INR" not in out
+    assert dodo.products == {}
+    assert manage.main(["dodo-products", "--create", "--yes"]) == 0
+    assert len(dodo.products) == 17  # 6 plan + 3 pack prices x 2 tiers, minus pack-60 mapped by hand
+    saas_db.expire_all()
+    for row in saas_db.query(Price).filter_by(currency="USD"):
+        if row.provider_refs["dodo_product_id"] == "pdt_MINE":
+            continue
+        body = dodo.products[row.provider_refs["dodo_product_id"]]
+        assert body["tax_category"] == "saas" and body["price"]["tax_inclusive"] is False
+        assert body["price"]["price"] == row.amount_minor and body["price"]["currency"] == "USD"
+        assert body["price"]["type"] == ("one_time_price" if row.item_kind == "pack" else "recurring_price")
+        if row.item_kind == "plan":
+            assert body["price"]["payment_frequency_interval"] == ("Month" if row.interval == "month" else "Year")
+    assert manage.main(["dodo-products"]) == 0
+    assert "not mapped" not in capsys.readouterr().out
+    monkeypatch.setattr(core, "dodo_env", "live")  # test-mode products don't exist in live mode
+    assert manage.main(["dodo-products"]) == 0
+    assert capsys.readouterr().out.count("not mapped") == 18

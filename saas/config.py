@@ -89,14 +89,18 @@ class SaasSettings(BaseSettings):
     razorpay_webhook_secret: str = ""
     stripe_api_base: str = "https://api.stripe.com"
     razorpay_api_base: str = "https://api.razorpay.com"
-    webhook_tolerance_s: int = 300  # Stripe signature timestamp tolerance
+    # Dodo Payments (merchant of record for every non-INR buyer; docs/saas/dodo.md). The key's mode picks the host.
+    dodo_api_key: str = ""
+    dodo_webhook_secret: str = ""  # whsec_... from Developer > Webhooks > the endpoint
+    dodo_env: Literal["test", "live"] = "test"
+    webhook_tolerance_s: int = 300  # Stripe and Dodo signature timestamp tolerance (replay window)
     # Which provider takes which currency. "dev" is only ever honoured when env=dev. Rupees go to Buy Me a Coffee
-    # (no company needed); every other currency (USD) to Dodo, which answers "Payments for your country open soon"
-    # until it is configured. stripe / razorpay stay dormant until configured and selected.
+    # until Razorpay is configured (SAAS_PAYMENT_PROVIDER_INR=razorpay); every other currency (USD) to Dodo, which
+    # answers "Payments for your country open soon" until it is configured. stripe stays dormant.
     payment_provider_default: str = "dodo"
     payment_provider_inr: str = "bmc"
-    # How Razorpay sells plans: "subscription" (renews by itself) or "pass" (a one-off payment link for a 30-day period,
-    # renewed by hand), for an account Razorpay won't enable Subscriptions on. Read in one place, catalog.plan_billing.
+    # How Razorpay and Dodo sell plans: "subscription" (renews by itself) or "pass" (a one-off payment for a 30-day
+    # period, renewed by hand), for an account that can't sell subscriptions. Read in one place, catalog.plan_billing.
     plan_billing: Literal["subscription", "pass"] = "subscription"
     bmc_page_url: str = ""  # e.g. https://buymeacoffee.com/<handle>; checkout redirects here
     bmc_webhook_secret: str = ""  # the webhook's "Signing Secret" from the BMC dashboard

@@ -11,6 +11,8 @@
     python scripts/saas_manage.py bmc-map pack pack-m --extra-id 98765 --url https://buymeacoffee.com/you/e/98765
     python scripts/saas_manage.py rzp-map plan creator --interval month --plan-id plan_XXXX   # docs/saas/razorpay.md
     python scripts/saas_manage.py rzp-plans [--create --yes]   # Razorpay plans for every on-sale plan price (dry run)
+    python scripts/saas_manage.py dodo-map pack pack-m --product-id pdt_XXXX   # docs/saas/dodo.md
+    python scripts/saas_manage.py dodo-products [--create --yes]   # Dodo products for every price Dodo charges (dry run)
     python scripts/saas_manage.py claims                  # Buy Me a Coffee payments not yet matched to an account
     python scripts/saas_manage.py claim CLAIM_ID someone@example.com   # credit one to a verified account
     python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --dry-run   # the edge /waitlist-admin/export.csv
@@ -217,6 +219,74 @@ def _rzp_plans(db, *, create: bool) -> int:
     return 0
 
 
+def _dodo_key(row) -> str | None:
+    """Which provider_refs key holds this price's Dodo product: a 30-day pass is a one-time product of its own."""
+    from saas.billing import catalog
+
+    if row.item_kind == "plan" and catalog.plan_billing(row.currency) == "pass":
+        return "dodo_pass_product_id" if row.interval == "month" else None  # a pass has no yearly price
+    return "dodo_product_id"
+
+
+def _dodo_store(row, key: str, product_id: str) -> None:
+    from saas.config import settings
+
+    refs = row.provider_refs or {}
+    if refs.get("dodo_mode") != settings.dodo_env:  # test-mode products don't exist in live mode, and the reverse
+        refs = {k: v for k, v in refs.items() if not k.startswith("dodo_")}
+    row.provider_refs = {**refs, key: product_id, "dodo_mode": settings.dodo_env}
+
+
+def _dodo_products(db, *, create: bool) -> int:
+    """Every on-sale plan price and published pack price in a currency Dodo charges (SAAS_PAYMENT_PROVIDER_DEFAULT /
+    _INR), with its Dodo product: mapped, or (create) made through POST /products at exactly our price and mapped."""
+    from saas.billing import catalog, providers
+    from saas.config import settings
+    from saas.models.billing import Pack, Plan, Price
+
+    currencies = {c for (c,) in db.query(Price.currency).distinct() if catalog.provider_name_for(c) == "dodo"}
+    if not currencies:
+        raise SystemExit("Dodo takes no currency: set SAAS_PAYMENT_PROVIDER_DEFAULT=dodo (docs/saas/dodo.md)")
+    dodo = providers.DodoProvider()
+    if create and not dodo.configured():
+        raise SystemExit("set SAAS_DODO_API_KEY first")
+    names = {("plan", p.slug): f"{p.name} plan" for p in db.query(Plan).filter(
+        Plan.active.is_(True), Plan.published.is_(True), Plan.public.is_(True)) if catalog.on_sale(p.slug)}
+    names.update({("pack", k.slug): f"{k.name} of clip credits"
+                  for k in db.query(Pack).filter(Pack.active.is_(True), Pack.published.is_(True))})
+    rows = (db.query(Price).filter(Price.active.is_(True), Price.currency.in_(sorted(currencies)))
+            .order_by(Price.item_kind, Price.item_slug, Price.interval, Price.currency, Price.tier).all())
+    missing = 0
+    for row in rows:
+        key = _dodo_key(row)
+        if (row.item_kind, row.item_slug) not in names or key is None:
+            continue
+        billing = catalog.plan_billing(row.currency) if row.item_kind == "plan" else ""
+        what = (f"{row.item_kind} {row.item_slug} {row.interval} {row.currency}/{row.tier} "
+                f"{catalog.format_amount(row.amount_minor, row.currency)}")
+        refs = row.provider_refs or {}
+        have = refs.get(key) if refs.get("dodo_mode") == settings.dodo_env else None
+        if have:
+            print(f"{what}: {have}")
+            continue
+        missing += 1
+        if not create:
+            print(f"{what}: not mapped (would create)")
+            continue
+        name = names[(row.item_kind, row.item_slug)]
+        if row.item_kind == "plan":
+            name += f" ({catalog.plan_label(billing, row.interval)})"
+        product_id = dodo.create_product(name=name, amount_minor=row.amount_minor, currency=row.currency,
+                                         interval=row.interval if billing == "subscription" else None,
+                                         metadata={"price_id": row.id, "tier": row.tier})
+        _dodo_store(row, key, product_id)
+        db.commit()  # each product is mapped as soon as it exists, so a later failure never orphans it
+        print(f"{what}: created {product_id}")
+    if missing and not create:
+        print(f"dry run: {missing} to create; run again with --create --yes")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="SaaS operator commands")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -247,6 +317,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--currency", default="INR"); p.add_argument("--tier", default="default")  # noqa: E702
     p = sub.add_parser("rzp-plans", help="list (or with --create --yes, create and map) the Razorpay plans for every "
                                          "on-sale plan price Razorpay charges")
+    p.add_argument("--create", action="store_true"); p.add_argument("--yes", action="store_true")  # noqa: E702
+    p = sub.add_parser("dodo-map", help="store a Dodo product id on a price (docs/saas/dodo.md)")
+    p.add_argument("kind", choices=["plan", "pack"]); p.add_argument("slug")  # noqa: E702
+    p.add_argument("--interval", choices=["month", "year"], default="month", help="plans only")
+    p.add_argument("--product-id", required=True, help="pdt_... from Dodo Dashboard > Products")
+    p.add_argument("--currency", default="USD"); p.add_argument("--tier", default="default")  # noqa: E702
+    p = sub.add_parser("dodo-products", help="list (or with --create --yes, create and map) the Dodo products for "
+                                             "every price Dodo charges")
     p.add_argument("--create", action="store_true"); p.add_argument("--yes", action="store_true")  # noqa: E702
     sub.add_parser("claims")
     p = sub.add_parser("claim"); p.add_argument("claim_id"); p.add_argument("email")  # noqa: E702
@@ -405,6 +483,23 @@ def main(argv: list[str] | None = None) -> int:
                   f"must charge exactly {catalog.format_amount(row.amount_minor, row.currency)} a {args.interval})")
         elif args.cmd == "rzp-plans":
             return _rzp_plans(db, create=args.create and args.yes)
+        elif args.cmd == "dodo-map":
+            from saas.models.billing import Price
+
+            if not args.product_id.startswith("pdt_"):
+                raise SystemExit("a Dodo product id starts with pdt_")
+            row = (db.query(Price).filter_by(item_kind=args.kind, item_slug=args.slug,
+                                             interval=args.interval if args.kind == "plan" else "once",
+                                             currency=args.currency.upper(), tier=args.tier).one_or_none())
+            key = _dodo_key(row) if row is not None else None
+            if key is None:
+                raise SystemExit("no matching price (a 30-day pass has monthly prices only); seed the catalog first")
+            _dodo_store(row, key, args.product_id)
+            print(f"{args.kind} {args.slug} {row.interval} {row.currency}/{row.tier}: {row.provider_refs} (the Dodo "
+                  f"product must charge exactly {catalog.format_amount(row.amount_minor, row.currency)}, tax "
+                  "exclusive)")
+        elif args.cmd == "dodo-products":
+            return _dodo_products(db, create=args.create and args.yes)
         elif args.cmd == "claims":
             from saas.models.billing import PendingClaim
 

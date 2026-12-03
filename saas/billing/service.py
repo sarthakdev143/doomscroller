@@ -130,7 +130,7 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
 
     amount = price.amount_minor
     promo: Optional[PromoCode] = None
-    if promo_code and catalog.fixed_price_checkout(price.currency):
+    if promo_code and not catalog.promo_codes_at_checkout(price.currency):
         raise ApiError(400, "promo_not_applicable",
                        "Discount codes can't be used with this payment method. Credit codes still work on the billing page.")
     if promo_code:

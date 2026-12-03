@@ -106,6 +106,20 @@ describe("the app origin proxies the app's paths", () => {
     assert.equal(r.headers["x-razorpay-event-id"], "evt_1");
   });
 
+  test("Dodo webhooks reach the app with the raw body and their Standard Webhooks headers", async () => {
+    laptop.requests.length = 0;
+    const body = '{"type":"payment.succeeded","data":{"payment_id":"pay_1"}}';
+    const headers = { "Content-Type": "application/json", "webhook-id": "msg_1", "webhook-timestamp": "1764800000",
+      "webhook-signature": "v1,abc+/= v1,def=" };
+    const res = await get("/webhooks/dodo", { method: "POST", body, headers });
+    assert.equal(res.headers.get("x-from"), "laptop");
+    await res.arrayBuffer();
+    const [r] = laptop.requests;
+    assert.equal(`${r.method} ${r.url}`, "POST /webhooks/dodo");
+    assert.equal(r.body.toString(), body);
+    for (const h of ["webhook-id", "webhook-timestamp", "webhook-signature"]) assert.equal(r.headers[h], headers[h]);
+  });
+
   test("the marketing site's own pages are sent there (302, path and query kept); its waitlist API is closed here", async () => {
     laptop.requests.length = 0;
     // Every page in the one list (saas/web/site_pages.json), plus a trailing slash and a query.
