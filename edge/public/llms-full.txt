@@ -74,7 +74,7 @@ For Hindi videos, doomscroller picks the moments from the Hindi speech itself an
 
 - Urdu
 
-- +28 more
+- +31 more
 
 हिंदी में पढ़ें For Hindi creators
 
@@ -112,7 +112,7 @@ Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 6
 
 Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported OP9
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | 25+ languages, many in beta OP4
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 25+ languages, many in beta OP4
 
 #### What a minute of video costs
 
@@ -318,7 +318,7 @@ A lecture | 1:58:00 | 118
 
 - Cuts on the sentence, never mid-sentence
 
-- Word-by-word captions in English; the hook and summary lines in the other 40 languages
+- Word-by-word captions in English; the hook and summary lines in the other 43 languages
 
 - Captions translated into up to 3 more languages, free
 
@@ -626,7 +626,7 @@ Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 6
 
 Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported | OP9
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | 25+ languages, many in beta | OP4
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 25+ languages, many in beta | OP4
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Caption templates | OP1
 
@@ -986,7 +986,7 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.025 to 
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | One video, no download | KL1
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | 99+ languages | KL1
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 99+ languages | KL1
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Animated caption styles | KL1
 
@@ -1184,7 +1184,7 @@ Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | A
 
 Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Hindi among its caption languages | SM8
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | 118 languages | SM2
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 118 languages | SM2
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Dozens of caption styles | SM2
 
@@ -1384,7 +1384,7 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.041 to 
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 75 credits at 720p, watermarked | QU1
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | 99 languages | QU1
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 99 languages | QU1
 
 The cut | Whole sentences; filler, stutters and pauses taken out (English) | Filler and silence removal on Essential and up | QU1
 
@@ -1576,7 +1576,7 @@ Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.0166 to
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 15 to 30 minutes a month | TS1
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | 26 languages | TS1
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 26 languages | TS1
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone | Brand presets | TS1
 
@@ -1694,7 +1694,7 @@ Its plans are billed monthly only. doomscroller sells packs of minutes that neve
 
 **Which languages does each caption?**
 
-2short.ai captions 26 languages. doomscroller captions 41 languages: English word by word, the other 40 with line captions.
+2short.ai captions 26 languages. doomscroller captions 44 languages: English word by word, the other 43 with line captions.
 
 **Is there a free plan?**
 
@@ -1760,7 +1760,7 @@ What | doomscroller | CapCut | Source
 
 In India | Works in India, in the browser; billed in rupees | Blocked in India since 2020 | CC6
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short | Automatic captions in various languages | CC1
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | Automatic captions in various languages | CC1
 
 Output | 9:16 at 1080 × 1920 for Shorts, Reels and TikTok; 1:1, 4:5 and 16:9 when you ask | 9:16 and 16:9 | CC1
 
@@ -1928,7 +1928,7 @@ Score | 0 to 100 for how well each Short is made, with the reason
 
 Length | 15 to 90 seconds, as you choose
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short
 
 Caption look | Six styles, chosen per job: Bold, Minimal, Karaoke, Pop, Boxed and Two-tone
 
@@ -2022,7 +2022,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 **Which languages does it caption?**
 
-41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short. Line captions are a captioned hook and summary. Speech in any other language is still clipped, on motion, loudness and scene changes, without captions.
+44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short. Line captions are a captioned hook and summary. Speech in any other language is still clipped, on motion, loudness and scene changes, without captions.
 
 **Can I change a Short after it is made?**
 
@@ -2062,7 +2062,7 @@ How many | As many as the video holds, or the number you ask for
 
 Opening | A hook line on screen in the first seconds
 
-Captions | 41 languages; word by word in English, line captions in the other 40; translated captions in up to 3 more per Short
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short
 
 Title | Up to 100 characters
 
@@ -2190,13 +2190,13 @@ Join the waitlist
 
 URL: https://doomscroller-studio.pages.dev/translate-shorts-captions/
 
-> Get each Short again with its captions, hook, title and hashtags translated into up to 3 of 41 languages, timed to the speech it carries.
+> Get each Short again with its captions, hook, title and hashtags translated into up to 3 of 44 languages, timed to the speech it carries.
 
 Guide
 
 ## Translate your Shorts' captions.
 
-doomscroller cuts a long video into Shorts and can make each one again in up to 3 more of its 41 languages: the captions translated line by line and shown while the words they carry are spoken, with the hook, the words on screen, the title, description and hashtags translated too. Translated versions are not billed or counted as Shorts.
+doomscroller cuts a long video into Shorts and can make each one again in up to 3 more of its 44 languages: the captions translated line by line and shown while the words they carry are spoken, with the hook, the words on screen, the title, description and hashtags translated too. Translated versions are not billed or counted as Shorts.
 
 Join the waitlist
 
@@ -2238,9 +2238,9 @@ Long highlights | No captions, so no translations
 
 Languages
 
-### 41 languages, from the code.
+### 44 languages, from the code.
 
-English, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Urdu, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Arabic, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian, Galician.
+English, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Urdu, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Arabic, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian, Galician, Chinese, Japanese, Korean.
 
 The video itself can be in any of them: word-by-word captions in English, line captions in the others.
 
@@ -2282,7 +2282,7 @@ Yes. When you start a job, pick up to 3 more languages, and doomscroller makes e
 
 **Which languages can captions be translated into?**
 
-Any of these 41: English, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Urdu, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Arabic, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian, Galician.
+Any of these 44: English, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Urdu, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Arabic, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian, Galician, Chinese, Japanese, Korean.
 
 **Does it dub the voice?**
 
@@ -2368,7 +2368,7 @@ AI पूरी बातचीत पढ़कर वो हिस्से च
 
 **कैप्शन**
 
-41 भाषाएँ; अंग्रेज़ी में शब्द-दर-शब्द, बाकी 40 में लाइन कैप्शन; हर Short के अनुवादित कैप्शन 3 और भाषाओं तक
+44 भाषाएँ; अंग्रेज़ी में शब्द-दर-शब्द, बाकी 43 में लाइन कैप्शन; हर Short के अनुवादित कैप्शन 3 और भाषाओं तक
 
 **लंबाई**
 
@@ -3368,7 +3368,7 @@ Option | Values | Default | Does
 
 clips | 1 or more, or auto | 3 | How many Shorts to cut; auto cuts as many as the video holds
 
-language | auto, en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, ur, es, pt, fr, de, it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, ar, cs, hr, el, da, bg, hu or gl | auto | The spoken language, as an ISO 639-1 code; auto detects it
+language | auto, en, hi, bn, ta, te, mr, gu, kn, ml, pa, or, as, ne, ur, es, pt, fr, de, it, nl, id, tr, pl, ru, uk, vi, ca, ms, sv, fi, no, ro, sk, ar, cs, hr, el, da, bg, hu, gl, zh, ja or ko | auto | The spoken language, as an ISO 639-1 code; auto detects it
 
 layout | framed or fill | framed | framed keeps the whole frame over a dimmed copy of itself; fill crops to fill 9:16
 

@@ -2,7 +2,7 @@
 
 > Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
 
-doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English. Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from videos in 41 languages including Hindi, at ₹0.30 a minute of source video, and your first 10 Shorts are free.
+doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English. Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from videos in 44 languages including Hindi, at ₹0.30 a minute of source video, and your first 10 Shorts are free.
 
 Prices (GST excluded):
 - Free: your first 10 Shorts or 10 minutes of video
@@ -42,7 +42,7 @@ Questions:
 - [CapCut alternative in India for long video to Shorts | doomscroller](https://doomscroller-studio.pages.dev/alternatives/capcut/): CapCut is blocked in India. doomscroller cuts long videos into captioned YouTube Shorts and Reels in the browser, billed in rupees.
 - [Long video to Shorts: turn one video into many with AI | doomscroller](https://doomscroller-studio.pages.dev/long-video-to-shorts/): Turn a long video into YouTube Shorts, Reels and TikToks: paste a link or upload a file and get captioned 9:16 clips, each cut on whole sentences, ready to post.
 - [YouTube Shorts maker: Shorts from your long videos, with AI | doomscroller](https://doomscroller-studio.pages.dev/youtube-shorts-maker/): Make YouTube Shorts from a video you already have: 9:16 clips cut on whole sentences and captioned, with a title, description, tags and times to post.
-- [Translate Shorts captions with AI, at no extra cost | doomscroller](https://doomscroller-studio.pages.dev/translate-shorts-captions/): Get each Short again with its captions, hook, title and hashtags translated into up to 3 of 41 languages, timed to the speech it carries.
+- [Translate Shorts captions with AI, at no extra cost | doomscroller](https://doomscroller-studio.pages.dev/translate-shorts-captions/): Get each Short again with its captions, hook, title and hashtags translated into up to 3 of 44 languages, timed to the speech it carries.
 - [लंबे वीडियो से YouTube Shorts बनाइए, AI से | doomscroller](https://doomscroller-studio.pages.dev/hi/): लंबे वीडियो का लिंक या फ़ाइल भेजिए: doomscroller सबसे अच्छे पल चुनकर, पूरे वाक्य पर काटकर 9:16 Shorts बनाता है, टाइटल, डिस्क्रिप्शन और हैशटैग के साथ।
 - [Podcast to Shorts: clip podcast episodes with AI | doomscroller](https://doomscroller-studio.pages.dev/use-cases/podcasts/): Turn a podcast episode into YouTube Shorts and Reels: the best moments, cut on whole sentences, captioned and framed on whoever is talking.
 - [Hindi podcast clips: Shorts from Hindi podcasts with AI | doomscroller](https://doomscroller-studio.pages.dev/use-cases/hindi-podcasts/): Cut a Hindi podcast episode into YouTube Shorts and Reels: moments picked from the Hindi speech, cut on whole sentences, framed on whoever is talking.
