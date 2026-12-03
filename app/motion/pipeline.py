@@ -87,6 +87,7 @@ def words_for(line: str, start: float, dur: float) -> list[Word]:
 
 
 def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, caption_style: str = "pop") -> Path:
+    out_dir = out_dir.resolve()  # ffmpeg runs with out_dir as its cwd
     out_dir.mkdir(parents=True, exist_ok=True)
     clock = {"start": time.time()}
     cache = _cache()
