@@ -236,6 +236,10 @@ def main() -> int:
 
         threading.Thread(target=autopilot_runner.run_forever, args=(pool.stop,), daemon=True,
                          name="saas-autopilot").start()
+        # "Your Shorts are ready" email (saas/jobs/ready_mail.py): once per finished job, off the job's own path.
+        from saas.jobs import ready_mail
+
+        threading.Thread(target=ready_mail.run_forever, args=(pool.stop,), daemon=True, name="saas-ready-mail").start()
     from saas.webhooks import dispatcher as webhook_dispatcher
 
     if not args.no_web and webhook_dispatcher.configured():

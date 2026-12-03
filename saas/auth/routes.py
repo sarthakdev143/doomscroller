@@ -91,6 +91,7 @@ class CodeIn(BaseModel):
 class ProfileIn(BaseModel):
     name: Optional[str] = Field(default=None, max_length=120)
     timezone: Optional[str] = Field(default=None, max_length=64)  # IANA, e.g. "Asia/Kolkata"
+    notify_ready: Optional[bool] = None  # "Email me when my Shorts are ready"
 
 
 class PasswordChangeIn(BaseModel):
@@ -703,6 +704,8 @@ def update_me(body: ProfileIn, user: User = Depends(require_user), db: Session =
         if tz is None:
             raise ApiError(400, "invalid_timezone", "Use an IANA time zone such as 'Asia/Kolkata' or 'America/New_York'.")
         user.timezone = tz
+    if body.notify_ready is not None:
+        user.notify_ready = body.notify_ready
     db.commit()
     return service.public_user(db, user)
 

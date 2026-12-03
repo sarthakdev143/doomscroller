@@ -102,8 +102,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 
 | Method & path | Body | Response |
 |---|---|---|
-| `GET /api/me` | – | `{id, email, email_verified, name, role, status, plan: {slug, name, features}, balance, free: {minutes, shorts}, timezone, mfa_enabled, has_password, google_linked, referral_code, referral_url, created_at, free_credits_granted, billing_hold}` |
-| `PATCH /api/me` | `{name?, timezone?}` (IANA, e.g. `Asia/Kolkata`; 400 `invalid_timezone`) | user |
+| `GET /api/me` | – | `{id, email, email_verified, name, role, status, plan: {slug, name, features}, balance, free: {minutes, shorts}, timezone, notify_ready, mfa_enabled, has_password, google_linked, referral_code, referral_url, created_at, free_credits_granted, billing_hold}` |
+| `PATCH /api/me` | `{name?, timezone?, notify_ready?}` (IANA, e.g. `Asia/Kolkata`; 400 `invalid_timezone`; `notify_ready` bool, see "Ready email") | user |
 | `POST /api/me/password` | `{current_password?, new_password}` | `{ok}`; other sessions revoked, this one rotated |
 | `GET /api/me/sessions` | – | `{sessions: [{id, current, ip, user_agent, created_at, last_seen_at}]}` |
 | `DELETE /api/me/sessions/{id}` | – | `{ok}` |
@@ -156,6 +156,21 @@ code and the kit is enough.
 `SAAS_SMTP_SSL` (465). Gmail: `smtp.gmail.com`, 587, STARTTLS, user and from = the Gmail address,
 password = a Google **App Password**. `saas_manage.py mail-test <to>` sends one message synchronously and
 prints OK or the reason (never the password).
+
+**Ready email** (`saas/jobs/ready_mail.py`, a thread `saas_serve.py` starts in the web process every 30 s). Jobs take
+20-30 minutes and the waiting screen says the tab can close, so a clip job that ends `done` with clips gets one mail
+to its owner: subject "Your N Shorts are ready: <source title>" ("Your highlights video is ready: ..." for
+highlights), up to 3 clip titles ("and N more"), one button to `SAAS_PUBLIC_URL/app/jobs/<id>`, text and HTML parts
+in the app's dark style, no tracking pixel. A `failed` job gets "Your Shorts didn't work out: <title>" with the job's
+customer-safe `error_message` and "No credits were used". No mail for `canceled`, `via="autopilot"` or re-render jobs.
+- **Exactly once.** Nothing is hooked into the job paths, so a mail can never fail or delay a job. Each tick reads
+  final jobs finished in the last 3 h and claims each with a guarded UPDATE of `jobs.ready_mail` (null or a due
+  `retry` -> `sending`, the rowcount decides), then records `sent`, `skipped` or `retry` (`ready_mail_at` = when).
+  A refused send is retried every 10 min inside those 3 h. A process that dies mid-send leaves `sending`, which is
+  never sent again (at most once rather than twice). The first start after deploy mails jobs finished in the 3 h before.
+- **Skipped** (logged, never retried): `users.notify_ready` off ("Email me when my Shorts are ready" on /app/settings,
+  on by default, in `/api/me` and the export; `delete_account` turns it off), an inactive account, no clips left, or
+  SMTP off (`SAAS_SMTP_HOST` empty).
 
 **Google-only sign-in** (`SAAS_AUTH_GOOGLE_ONLY`; `saas/auth/policy.py`; setup in docs/saas/google-sign-in.md).
 The owner's choice: Google is the only way in, and no sign-in email exists. With SMTP configured, invites and 2FA
