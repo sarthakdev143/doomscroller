@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import envload  # noqa: E402,F401  (sets DOOMSCROLLER_ENV_FILE before app.* is imported)
+import envload  # noqa: E402  (sets DOOMSCROLLER_ENV_FILE before app.* is imported)
 from _common import duration, write_json  # noqa: E402
 
 EDL = Path(__file__).resolve().parent / "edit_decision_list.json"
@@ -45,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
+    envload.load()
     doc = json.loads(Path(args.edl).read_text(encoding="utf-8"))["sources"][args.source_id]
     want = str(doc.get("language") or "en").lower()[:2]
     src = Path(args.src)

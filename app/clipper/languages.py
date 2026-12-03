@@ -101,6 +101,25 @@ class Language:
         return "zh-Hans" if self.code == "zh" else self.code
 
     @property
+    def roman_titles(self) -> bool:
+        """Whether its titles are Roman script mixed with English: how Indian creators (Sarvam's languages) title
+        Shorts. Captions keep the speech's own script either way."""
+        return bool(self.sarvam)
+
+    @property
+    def title_style(self) -> str:
+        """How the AI writes a clip's title, hook, description and hashtags in it (moments.py, translate.py)."""
+        if self.code == "en":
+            return "plain English, like the speech"
+        if self.code == "hi":
+            return ("Hinglish (Hindi in Latin script mixed with everyday English words, the way Indian YouTubers title "
+                    "their Shorts)")
+        if self.roman_titles:
+            return (f"{self.name} ({self.native}) written in Latin script, mixed with everyday English words, the way "
+                    f"{self.name} YouTubers title their Shorts: not in {self.name} script, not pure English")
+        return f"{self.name} ({self.native}), in the script the transcript uses, like the speech: never in English"
+
+    @property
     def captions(self) -> str:
         """"word" when some route's word timings are proven for it, else "line"."""
         return "word" if self.proven else "line"

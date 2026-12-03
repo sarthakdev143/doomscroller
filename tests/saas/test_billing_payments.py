@@ -315,6 +315,51 @@ def test_partial_refund_and_chargeback(client, core, saas_db, stripe):
 
 # ---- Razorpay -------------------------------------------------------------------------------------
 
+class FakeRazorpay(list):
+    """The Razorpay API as far as we use it, in memory: the requests it got (the list itself), its payment links,
+    subscriptions and plans. Nothing reaches the network."""
+
+    def __init__(self):
+        super().__init__()
+        self.links: dict[str, dict] = {}
+        self.plans: dict[str, dict] = {}
+        self.n = 0
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.append(request)
+        path, body = request.url.path, json.loads(request.content or b"{}")
+        if request.method == "GET" and path.startswith("/v1/payment_links/"):
+            link = self.links.get(path.rsplit("/", 1)[1])
+            return httpx.Response(200, json=link) if link else httpx.Response(404, json={"error": {}})
+        if request.method == "POST" and path.endswith("/cancel"):
+            return httpx.Response(200, json={"status": "active"})
+        self.n += 1
+        if path == "/v1/payment_links":
+            link = {"id": f"plink_{self.n}", "amount": body["amount"], "currency": body["currency"], "amount_paid": 0,
+                    "reference_id": body["reference_id"], "status": "created", "payments": None,
+                    "short_url": f"https://rzp.test/{self.n}"}
+            self.links[link["id"]] = link
+            return httpx.Response(200, json=link)
+        if path == "/v1/subscriptions":
+            return httpx.Response(200, json={"id": f"sub_rzp_{self.n}", "short_url": f"https://rzp.test/s{self.n}",
+                                             "status": "created"})
+        if path == "/v1/plans":
+            self.plans[f"plan_{self.n}"] = body
+            return httpx.Response(200, json={"id": f"plan_{self.n}", **body})
+        return httpx.Response(404, json={})
+
+    def pay(self, link_id: str, amount: int | None = None) -> dict:
+        """The buyer pays the link on Razorpay. Returns the matching payment_link.paid webhook event."""
+        link = self.links[link_id]
+        paid = link["amount"] if amount is None else amount
+        link.update(status="paid", amount_paid=paid, payments=[
+            {"payment_id": f"pay_{link_id}", "amount": paid, "status": "captured", "method": "upi"}])
+        return {"event": "payment_link.paid", "payload": {
+            "payment_link": {"entity": {k: v for k, v in link.items() if k != "payments"}},
+            "payment": {"entity": {"id": f"pay_{link_id}", "amount": paid, "currency": link["currency"],
+                                   "status": "captured"}}}}
+
+
 @pytest.fixture()
 def razorpay(core, monkeypatch):
     from saas.billing import providers
@@ -324,14 +369,9 @@ def razorpay(core, monkeypatch):
     monkeypatch.setattr(core, "razorpay_key_secret", "rzp_test_secret")
     monkeypatch.setattr(core, "razorpay_webhook_secret", RZP_SECRET)
     monkeypatch.setattr(core, "trust_proxy", "cloudflare")
-    calls: list[httpx.Request] = []
-
-    def handler(request):
-        calls.append(request)
-        return httpx.Response(200, json={"id": "plink_1", "short_url": "https://rzp.test/x", "status": "created"})
-
-    monkeypatch.setattr(providers, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
-    return calls
+    fake = FakeRazorpay()
+    monkeypatch.setattr(providers, "_client", lambda: httpx.Client(transport=httpx.MockTransport(fake.handle)))
+    return fake
 
 
 def rzp_post(client, event, *, secret=RZP_SECRET, event_id="rzp_evt_1"):
@@ -383,6 +423,257 @@ def test_razorpay_amount_mismatch(client, core, saas_db, razorpay):
         "payment": {"entity": {"id": "pay_rzp_2", "amount": 100, "currency": "INR", "status": "captured"}}}}
     assert rzp_post(client, event).json()["status"] == "rejected"
     assert ledger.balance(saas_db, u.id) == 0
+
+
+def _manage():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("saas_manage_rzp", Path(__file__).resolve().parents[2] / "scripts"
+                                                  / "saas_manage.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _buy_in(client, email, saas_db, **body):
+    from saas.models.billing import Payment
+
+    h = login(client, email)
+    r = client.post("/api/billing/checkout", json=body, headers={**h, "CF-IPCountry": "IN"})
+    assert r.status_code == 200, r.text
+    return saas_db.get(Payment, r.json()["payment_id"])
+
+
+def _sub_event(name, sub_ext, *, pay_id=None, amount=79900, start=0, end=0):
+    payload = {"subscription": {"entity": {"id": sub_ext, "status": "active", "current_start": int(start),
+                                           "current_end": int(end)}}}
+    if pay_id:
+        payload["payment"] = {"entity": {"id": pay_id, "amount": amount, "currency": "INR", "status": "captured"}}
+    return {"event": name, "payload": payload}
+
+
+def test_rzp_map_and_subscription_charged_grants_monthly_with_rollover_cap(client, core, saas_db, razorpay, capsys):
+    from saas.billing import ledger
+    from saas.models.billing import Price, Subscription
+    from saas.models.core import User
+
+    assert _manage().main(["rzp-map", "plan", "starter", "--interval", "month", "--plan-id", "plan_ABC",
+                           "--tier", "in"]) == 0
+    assert "must charge exactly ₹799" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        _manage().main(["rzp-map", "plan", "starter", "--plan-id", "nope"])
+    saas_db.expire_all()
+    row = saas_db.query(Price).filter_by(item_slug="starter", interval="month", currency="INR").one()
+    assert row.provider_refs["razorpay_plan_id"] == "plan_ABC"
+
+    u = make_user(saas_db, "rzpsub@example.com")
+    pay = _buy_in(client, "rzpsub@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    sent = json.loads(razorpay[-1].content)
+    assert razorpay[-1].url.path == "/v1/subscriptions" and sent["plan_id"] == "plan_ABC"
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    ext = sub.provider_subscription_id
+    assert ext.startswith("sub_rzp_") and sub.status == "incomplete" and not sub.manual_renewal
+
+    t0, month = time.time(), 30 * 86400
+    for i, expect in ((1, 150), (2, 300), (3, 300)):  # 150 carried at most (cap = 1 month), then 150 more
+        ev = _sub_event("subscription.charged", ext, pay_id=f"pay_c{i}", start=t0 + (i - 1) * month, end=t0 + i * month)
+        assert rzp_post(client, ev, event_id=f"evt_c{i}").json()["status"] == "processed"
+        assert ledger.balance(saas_db, u.id) == expect
+    bad = _sub_event("subscription.charged", ext, pay_id="pay_c4", amount=100, start=t0 + 3 * month, end=t0 + 4 * month)
+    assert rzp_post(client, bad, event_id="evt_c4").json()["status"] == "rejected"
+    assert ledger.balance(saas_db, u.id) == 300
+    saas_db.expire_all()
+    assert saas_db.get(User, u.id).plan_slug == "starter"
+
+
+@pytest.mark.parametrize("ending", ["subscription.cancelled", "subscription.completed"])
+def test_rzp_subscription_cancelled_or_completed_ends_the_period(client, core, saas_db, razorpay, ending):
+    from saas.billing import ledger
+    from saas.models.billing import Price, Subscription
+    from saas.models.core import User
+
+    row = saas_db.query(Price).filter_by(item_slug="starter", interval="month", currency="INR").one()
+    row.provider_refs = {"razorpay_plan_id": "plan_X"}
+    saas_db.commit()
+    u = make_user(saas_db, "rzpend@example.com")
+    pay = _buy_in(client, "rzpend@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    ext = saas_db.get(Subscription, pay.subscription_id).provider_subscription_id
+    t0 = time.time()
+    rzp_post(client, _sub_event("subscription.charged", ext, pay_id="pay_e1", start=t0, end=t0 + 86400 * 30),
+             event_id="evt_e1")
+    assert rzp_post(client, _sub_event(ending, ext), event_id="evt_e2").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, pay.subscription_id).status == "canceled"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+    assert ledger.balance(saas_db, u.id) == 150  # credits stay until used
+
+
+@pytest.mark.parametrize("order", ["return_page_first", "webhook_first"])
+def test_rzp_reconcile_and_webhook_in_either_order_grant_once(client, core, saas_db, razorpay, order):
+    from saas.billing import ledger, razorpay_sync
+    from saas.models.billing import Payment
+
+    u = make_user(saas_db, f"{order}@example.com")
+    pay = _buy_in(client, f"{order}@example.com", saas_db, kind="pack", slug="pack-60")
+    event = razorpay.pay(pay.provider_order_id)
+    if order == "webhook_first":
+        assert rzp_post(client, event).json()["status"] == "processed"
+    r = client.get(f"/billing/return?payment_id={pay.id}", follow_redirects=False)
+    assert r.headers["location"] == "/app/billing?status=paid"
+    if order == "return_page_first":
+        assert any(c.method == "GET" for c in razorpay)  # it asked Razorpay instead of waiting
+        assert rzp_post(client, event).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert razorpay_sync.reconcile(saas_db, saas_db.get(Payment, pay.id)) == "duplicate"
+    assert razorpay_sync.tick(saas_db) == {"reminded": 0}  # nothing open any more
+    assert ledger.balance(saas_db, u.id) == 60
+    p = saas_db.get(Payment, pay.id)
+    assert p.status == "paid" and p.provider_payment_id == f"pay_{pay.provider_order_id}"
+
+
+def test_rzp_tick_rechecks_the_amount_and_closes_expired_links(client, core, saas_db, razorpay):
+    from saas.billing import ledger, razorpay_sync
+    from saas.models.billing import Payment
+    from saas.models.core import User
+
+    u = make_user(saas_db, "rzptick@example.com")
+    short = _buy_in(client, "rzptick@example.com", saas_db, kind="pack", slug="pack-60")
+    gone = _buy_in(client, "rzptick@example.com", saas_db, kind="pack", slug="pack-60")
+    open_ = _buy_in(client, "rzptick@example.com", saas_db, kind="pack", slug="pack-60")
+    razorpay.pay(short.provider_order_id, amount=100)
+    razorpay.links[gone.provider_order_id]["status"] = "expired"
+    assert razorpay_sync.tick(saas_db) == {"rejected": 1, "canceled": 1, "pending": 1, "reminded": 0}
+    assert razorpay_sync.tick(saas_db) == {"pending": 1, "reminded": 0}  # a flagged mismatch is not re-flagged
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert "payment_mismatch" in saas_db.get(User, u.id).flags
+    assert saas_db.get(Payment, gone.id).status == "canceled"
+    assert client.get(f"/billing/return?payment_id={gone.id}", follow_redirects=False).headers["location"] \
+        == "/app/billing?status=failed"
+    assert saas_db.get(Payment, open_.id).status == "pending"
+
+
+def test_rzp_dispute_reverses_and_holds(client, core, saas_db, razorpay):
+    from saas.billing import ledger
+    from saas.models.billing import Payment
+    from saas.models.core import User
+
+    u = make_user(saas_db, "rzpdispute@example.com")
+    pay = _buy_in(client, "rzpdispute@example.com", saas_db, kind="pack", slug="pack-60")
+    rzp_post(client, razorpay.pay(pay.provider_order_id))
+    assert ledger.balance(saas_db, u.id) == 60
+    dispute = {"event": "payment.dispute.created", "payload": {
+        "dispute": {"entity": {"id": "disp_1", "payment_id": f"pay_{pay.provider_order_id}", "amount": 49900}},
+        "payment": {"entity": {"id": f"pay_{pay.provider_order_id}"}}}}
+    assert rzp_post(client, dispute, event_id="evt_disp").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(User, u.id).billing_hold is True
+    assert saas_db.get(Payment, pay.id).status == "disputed"
+
+
+def test_rzp_pass_mode_sells_30_day_passes_to_inr_buyers_only(client, core, saas_db, razorpay, monkeypatch):
+    from saas.auth import mailer
+    from saas.billing import ledger, razorpay_sync, service
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    monkeypatch.setattr(core, "plan_billing", "pass")
+    india = client.get("/api/billing/catalog?country=IN").json()
+    assert (india["plan_billing"], india["plan_label"]) == ("pass", "30-day pass")
+    assert all(p["prices"]["year"] is None for p in india["plans"])
+    us = client.get("/api/billing/catalog?country=US").json()  # USD goes to the default provider: plans as before
+    assert (us["plan_billing"], us["plan_label"]) == ("subscription", "monthly") and us["plans"][0]["prices"]["year"]
+
+    u = make_user(saas_db, "pass@example.com")
+    h = login(client, "pass@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "year"},
+                    headers={**h, "CF-IPCountry": "IN"})
+    assert r.status_code == 400
+    pay = _buy_in(client, "pass@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    sent = json.loads(razorpay[-1].content)
+    assert razorpay[-1].url.path == "/v1/payment_links" and sent["amount"] == 79900 and sent["currency"] == "INR"
+    assert "30-day pass" in sent["description"]
+    client.get(f"/billing/return?payment_id={pay.id}", follow_redirects=False)  # not paid yet: nothing happens
+    assert ledger.balance(saas_db, u.id) == 0
+    razorpay.pay(pay.provider_order_id)
+    assert client.get(f"/billing/return?payment_id={pay.id}", follow_redirects=False).headers["location"] \
+        == "/app/billing?status=paid"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    end1 = sub.current_period_end
+    assert sub.manual_renewal and sub.status == "active" and sub.cancel_at_period_end
+    assert timedelta(days=29, hours=23) < end1 - sub.current_period_start <= timedelta(days=30)
+    assert ledger.balance(saas_db, u.id) == 150 and saas_db.get(User, u.id).plan_slug == "starter"
+    view = client.get("/api/billing/subscription").json()["subscription"]
+    assert view["manual_renewal"] is True and view["label"] == "30-day pass"
+
+    # the reminder: once per period, three days before it ends
+    assert razorpay_sync.remind_passes(saas_db, end1 - timedelta(days=4)) == 0
+    mailer.outbox.clear()
+    assert razorpay_sync.remind_passes(saas_db, end1 - timedelta(days=2)) == 1
+    assert razorpay_sync.remind_passes(saas_db, end1 - timedelta(days=1)) == 0
+    assert [m.to for m in mailer.outbox] == ["pass@example.com"] and "30-day pass" in mailer.outbox[0].text
+
+    # another plan while a pass runs: refused; the same plan again: renewal, 30 more days, credits with the cap
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "pro", "interval": "month"},
+                    headers={**h, "CF-IPCountry": "IN"})
+    assert r.status_code == 409
+    again = _buy_in(client, "pass@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    assert again.subscription_id == sub.id
+    assert rzp_post(client, razorpay.pay(again.provider_order_id)).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.current_period_end - end1 == timedelta(days=30)
+    assert ledger.balance(saas_db, u.id) == 300
+    assert razorpay_sync.remind_passes(saas_db, sub.current_period_end - timedelta(days=2)) == 1  # the new period
+
+    assert service.expire_ended_subscriptions(saas_db, sub.current_period_end + timedelta(seconds=1)) == 1
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert saas_db.get(User, u.id).plan_slug == "free" and ledger.balance(saas_db, u.id) == 300
+
+
+def test_payment_words_follow_the_per_currency_providers(client, core, monkeypatch):
+    from saas.billing import catalog
+
+    # the shipped defaults (2026-12-04): rupees on Buy Me a Coffee, every other currency on Dodo
+    assert catalog.payment_words() == {"providers": "Buy Me a Coffee in India and Dodo Payments everywhere else",
+                                       "renewal": "Monthly plans renew until you cancel."}
+    monkeypatch.setattr(core, "payment_provider_default", "bmc")
+    assert catalog.payment_words()["providers"] == "Buy Me a Coffee"
+    monkeypatch.setattr(core, "payment_provider_inr", "razorpay")
+    assert catalog.payment_words()["providers"] == "Razorpay in India and Buy Me a Coffee everywhere else"
+    monkeypatch.setattr(core, "plan_billing", "pass")
+    assert "in India, plans are 30-day passes you renew yourself" in catalog.payment_words()["renewal"]
+    terms = client.get("/terms").text
+    assert "Payments go through Razorpay in India and Buy Me a Coffee everywhere else." in terms
+    assert "Buy Me a Coffee" not in client.get("/terms").text.replace(
+        "Razorpay in India and Buy Me a Coffee everywhere else", "")
+
+
+def test_rzp_plans_dry_run_then_create(client, core, saas_db, razorpay, capsys, monkeypatch):
+    from saas.models.billing import Price
+
+    manage = _manage()
+    assert manage.main(["rzp-plans", "--create"]) == 0  # no --yes: a dry run
+    out = capsys.readouterr().out
+    assert "starter month INR/in ₹799: not mapped (would create)" in out and "USD" not in out
+    assert razorpay.plans == {}
+    assert manage.main(["rzp-plans", "--create", "--yes"]) == 0
+    assert len(razorpay.plans) == 6  # starter, pro, studio x month, year in INR
+    saas_db.expire_all()
+    for row in saas_db.query(Price).filter_by(item_kind="plan", currency="INR"):
+        plan = razorpay.plans[row.provider_refs["razorpay_plan_id"]]
+        assert plan["item"]["amount"] == row.amount_minor and plan["item"]["currency"] == "INR"
+        assert plan["period"] == ("monthly" if row.interval == "month" else "yearly")
+    assert manage.main(["rzp-plans"]) == 0
+    assert "not mapped" not in capsys.readouterr().out
+    monkeypatch.setattr(core, "razorpay_key_id", "rzp_live_key")  # test-mode plans don't exist in live mode
+    assert manage.main(["rzp-plans"]) == 0
+    assert capsys.readouterr().out.count("not mapped") == 6
 
 
 # ---- dev provider ---------------------------------------------------------------------------------

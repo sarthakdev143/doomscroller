@@ -248,7 +248,7 @@ def read_page(html: str) -> dict:
 
 def offers(ctx: dict, text: str) -> list[dict]:
     """The prices this page shows, as offers: the free tier (when its "<n> Shorts" is on the page) and D's price per
-    source minute (when "<per_minute> a minute" is). A price the page does not show is never stated."""
+    source minute (when that figure is). A price the page does not show is never stated."""
     from .content import site_currency
 
     if ctx.get("legal_slug"):
@@ -262,7 +262,8 @@ def offers(ctx: dict, text: str) -> list[dict]:
         what = f"Your first {free['shorts']} Shorts or {free['minutes']} minutes of video"
         found.append({"kind": "free", "price": "0", "currency": currency or site_currency(ctx.get("currency")), "name": "Free",
                       "description": f"{what}.", "summary": f"Free: {what[0].lower()}{what[1:]}"})
-    if per_minute and currency and f"{per_minute} a minute" in text:
+    # the exact figure anywhere on the page (the home page says "under 1¢" in words and shows it in its bars)
+    if per_minute and currency and re.search(re.escape(per_minute) + r"(?![\d.,])", text):
         found.append({"kind": "per_minute", "price": per_minute[1:], "currency": currency,
                       "name": "Per minute of source video", "summary": f"{per_minute} a minute of source video"})
     # The catalog's plans (only those on sale: routes.normalise_catalog) and packs, as /pricing lists them.

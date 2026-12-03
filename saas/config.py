@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -95,6 +95,9 @@ class SaasSettings(BaseSettings):
     # until it is configured. stripe / razorpay stay dormant until configured and selected.
     payment_provider_default: str = "dodo"
     payment_provider_inr: str = "bmc"
+    # How Razorpay sells plans: "subscription" (renews by itself) or "pass" (a one-off payment link for a 30-day period,
+    # renewed by hand), for an account Razorpay won't enable Subscriptions on. Read in one place, catalog.plan_billing.
+    plan_billing: Literal["subscription", "pass"] = "subscription"
     bmc_page_url: str = ""  # e.g. https://buymeacoffee.com/<handle>; checkout redirects here
     bmc_webhook_secret: str = ""  # the webhook's "Signing Secret" from the BMC dashboard
     bmc_max_event_age_hours: int = 72  # events whose signed `created` is older are ignored (replays)

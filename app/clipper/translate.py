@@ -61,6 +61,9 @@ def _prompt(spoken: str, targets: Sequence[languages.Language], lines: Sequence[
     cards = "\n".join(f"[{i}] {card}" for i, card in enumerate(text["cards"])) or "(none)"
     shape = ('{"<code>": {"lines": ["<line 0>", ...], "hook": "...", "title": "...", "reveal": "...", '
              '"description": "...", "hashtags": ["...", ...], "cards": ["<card 0>", ...]}, ...}')
+    # Titles follow the language's title style (languages.Language.title_style); on-screen text keeps its own script.
+    styles = "".join(f"\n- Except the {lang.name} title, description and hashtags: write those in {lang.title_style}."
+                     for lang in targets if lang.roman_titles)
     return f"""Translate the on-screen text of one short vertical video{f" from {source.name}" if source else ""} into {named}.
 
 Caption lines, each shown while that part is spoken:
@@ -78,7 +81,7 @@ Rules:
 - Translate every caption line into exactly one line, in order: the same number of lines, never merged, split or
   skipped. Each line must read on its own, short enough to read at a glance.
 - Write each language in its own script ({"; ".join(f"{lang.name} in {_SCRIPT_NAMES.get(lang.script, lang.script.capitalize() + ' script')}" for lang in targets)}).
-  Keep names, brands and numbers (as digits) as they are.
+  Keep names, brands and numbers (as digits) as they are.{styles}
 - Keep the hook as short and punchy as the original. Title under 100 characters. A field given as (none) stays "".
 - Hashtags: 3 to 5 single lowercase words in that language, without "#".
 - Graphics: the same number as given, each as short as the original.

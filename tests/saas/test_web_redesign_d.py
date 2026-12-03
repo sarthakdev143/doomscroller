@@ -408,7 +408,7 @@ def _manifest():
 def test_shipped_media_matches_its_manifest_and_budget():
     m = _manifest()
     files = [p for p in MEDIA.iterdir() if p.is_file()]
-    assert len(files) <= 26, "a few packs and the Shorts, not hundreds of files"
+    assert len(files) <= 30, "a few packs and the Shorts, not hundreds of files"
     for name, cam in m["cams"].items():
         assert len(cam["frames"]) == m["frames"]
         for pack in cam["packs"] + [cam["light"]] + cam["stills"]:
@@ -429,8 +429,14 @@ def test_shipped_media_matches_its_manifest_and_budget():
         for s in shorts["shorts"]:
             for f, v in ((s["file"], s["v"]), (s["poster"], s["poster_v"])):
                 assert hashlib.sha256((MEDIA / f).read_bytes()).hexdigest()[:10] == v, f
+        # the film's Shorts come from the landing-film config; the Hindi ones (E's hero and proof) were cut locally
+        # through the showcase scripts (docs/saas/landing-d-sources.md)
+        film_shorts = [s for s in shorts["shorts"] if s["language"] != "hi"]
+        for s in film_shorts:
             assert s["title"] == approved[s["id"]]["title"] and s.get("credit") == approved[s["id"]].get("credit")
-        shorts_bytes = sum(s["bytes"] for s in shorts["shorts"])
+        hindi = [s for s in shorts["shorts"] if s["language"] == "hi"]
+        assert hindi and sum(s["bytes"] for s in hindi) <= 4.5e6
+        shorts_bytes = sum(s["bytes"] for s in film_shorts)
         assert shorts_bytes <= 5.2e6
         for name, cam in m["cams"].items():  # what one visitor downloads: one camera's film and the Shorts
             total = sum(p["bytes"] for p in cam["packs"]) + cam["light"]["bytes"] + shorts_bytes

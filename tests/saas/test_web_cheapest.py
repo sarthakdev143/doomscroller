@@ -46,3 +46,18 @@ def test_the_home_page_bars_and_claim_are_in_the_visitors_currency(currency, sym
     assert ctx["story"]["cheapest"] is True and all(b["value"].startswith(symbol) for b in ctx["bars"])
     assert all(b.get("fx") is (currency != "INR") for b in ctx["bars"][1:])  # converted figures carry no memo mark
     assert ctx["policy"].GST == ("Prices exclude GST." if currency == "INR" else "Prices exclude tax.")
+
+
+@pytest.mark.parametrize("currency, said", [("USD", "under 1¢"), ("INR", "₹0.30")])
+def test_the_price_in_words_is_true(currency, said, monkeypatch):
+    """A dollar minute is a fraction of a cent, which reads like a typo: the words say "under 1¢", and only while every
+    item on sale costs under a cent a minute; rupees keep the figure."""
+    from saas.web import content
+
+    facts = content.ours(static=True, currency=currency)
+    assert facts["per_minute_said"] == said
+    if currency == "USD":
+        assert all(i["value"] < 0.01 for i in facts["cheapest"]["items"])
+        dear = [{**i, "value": 0.012} for i in facts["cheapest"]["items"]]
+        monkeypatch.setattr(content, "cheapest", lambda cur=None: {**facts["cheapest"], "items": dear})
+        assert content.ours(static=True, currency="USD")["per_minute_said"] == facts["per_minute"]

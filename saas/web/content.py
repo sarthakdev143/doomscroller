@@ -251,6 +251,7 @@ def ours(*, static: bool, currency: str | None = None) -> dict:
 
     currency = site_currency(currency)
     rows = price_rows(currency=currency)
+    cheap = cheapest(currency)
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u, currency)
     uploads = routes.upload_limits()
     upload = uploads["free"] if uploads["same"] else f"{uploads['free']} free, {uploads['paid']} on paid plans"
@@ -293,7 +294,11 @@ def ours(*, static: bool, currency: str | None = None) -> dict:
         "in_rupees": " in rupees" if currency == "INR" else "",
         "or_rupees": ", or want to pay in rupees" if currency == "INR" else "",
         "bills": " bills in rupees," if currency == "INR" else "",
-        "cheapest": cheapest(currency),
+        "cheapest": cheap,
+        # the price in a sentence: a dollar minute is a fraction of a cent, which reads like a typo, so it is "under
+        # 1¢" while every item on sale is; the exact figure stays in the bars and tables
+        "per_minute_said": ("under 1¢" if currency == "USD" and all(i["value"] < 0.01 for i in cheap["items"])
+                            else d["per_minute"]),
         # no cap on Shorts per video (team/no-clip-cap): the line under the price, from the same rule as the home page
         "more": d["more"],
         "guard_seconds": int(settings.seconds_per_short_guard),

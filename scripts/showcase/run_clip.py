@@ -4,7 +4,7 @@
         [--count 8] [--max-clip-seconds 45] [--caption-detector-override] [--no-broll]
 
 Fixed options for the website's showcase: memes off (Giphy content is third-party), music off, no watermark,
-no brand, framed layout, captions, B-roll and the CC0 sound pack on, English. ``--no-broll`` (the edit list's
+no brand, framed layout, captions, B-roll and the CC0 sound pack on, English unless ``--language`` says. ``--no-broll`` (the edit list's
 ``"broll": false``) is for a source whose own picture is the subject: a stock cutaway would replace the people the
 clip is about. Writes into ``--run-dir``:
 ``clips/`` (the pipeline's output), ``result.json`` or ``error.json``, ``transcript.json`` (the pipeline's own
@@ -36,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--caption-detector-override", action="store_true",
                     help="log subtitles.already_captioned's verdict but keep our word captions (see the edit list)")
     ap.add_argument("--no-broll", action="store_true", help="no stock cutaways (the edit list's \"broll\": false)")
+    ap.add_argument("--language", default="en", help="the speech's language code (the edit list's \"language\")")
+    ap.add_argument("--prompt", default="", help="what the clips should be about, as a customer would ask")
     args = ap.parse_args(argv)
 
     names = envload.load()
@@ -94,10 +96,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         result = standalone.clip_to_directory(
-            str(Path(args.src).resolve()), run / "clips", count=args.count, language="en", layout="framed",
+            str(Path(args.src).resolve()), run / "clips", count=args.count, language=args.language, layout="framed",
             captions=True, broll=not args.no_broll, memes=False, sfx=True, music=False,
             max_clip_seconds=args.max_clip_seconds, brand_name=None, watermark_text=None, on_stage=stage, cache_dir=run / "cache",
-            shared_cache_dir=run / "shared_cache")
+            shared_cache_dir=run / "shared_cache", prompt=args.prompt)
     except Exception as exc:
         info = {"type": type(exc).__name__, "code": getattr(exc, "code", None),
                 "message": scrub_secrets(str(getattr(exc, "message", exc))),

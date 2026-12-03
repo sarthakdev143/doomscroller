@@ -85,6 +85,7 @@ def test_the_proof_is_the_real_shorts(off):
     shorts = ctx["d"]["shorts"]
     if not shorts:
         pytest.skip("the Shorts are not committed")
+    shorts = [s for s in shorts if s["language"] == "en"] + [s for s in shorts if s["language"] != "en"]  # dollars
     section = _section(_render(ctx), "proof")
     cuts = re.findall(r'<li class="e-cut"><img src="([^"]+)"', section)
     assert cuts == [s["poster_src"] for s in shorts]
@@ -136,7 +137,8 @@ def test_the_lowest_price_is_said_only_while_it_is_true(off):
     assert ctx["story"]["cheapest"] == content.cheapest()["holds"]
     head = _text(_section(_render(ctx), "compare"))
     if ctx["story"]["cheapest"]:
-        assert f"{bars[0]['value']} a minute of video, the lowest of the tools here." in head
+        said = ctx["ours"]["per_minute_said"]
+        assert f"{said[0].upper()}{said[1:]} a minute of video, the lowest of the tools here." in head
     ctx["story"] = {**ctx["story"], "cheapest": False}
     head = _text(_section(_render(ctx), "compare"))
     assert "the lowest" not in head and "Zebracut beside Opus Clip." in head
