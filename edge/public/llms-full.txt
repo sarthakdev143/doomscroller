@@ -650,11 +650,11 @@ By joining you agree to our privacy policy.
 
 URL: https://doomscroller-studio.pages.dev/privacy/
 
-> What we collect, why, who processes it, how long we keep it, and your rights.
+> What we collect, why, who processes it, how long we keep it, your choices and how to reach our Grievance Officer.
 
 ## Privacy policy
 
-What we collect, why, who processes it, how long we keep it, and your rights.
+What we collect, why, who processes it, how long we keep it, your choices and how to reach our Grievance Officer.
 
 Last updated: 2 December 2026 · Effective: 2 December 2026
 
@@ -744,11 +744,11 @@ If you’re not happy with our answer, you can take a complaint about your data 
 
 URL: https://doomscroller-studio.pages.dev/terms/
 
-> The agreement between you and us when you use the service.
+> The agreement between you and us when you use the service: your account, your videos, credits and payment, fair use, copyright and liability.
 
 ## Terms of service
 
-The agreement between you and us when you use the service.
+The agreement between you and us when you use the service: your account, your videos, credits and payment, fair use, copyright and liability.
 
 Last updated: 2 December 2026 · Effective: 2 December 2026
 
@@ -826,11 +826,11 @@ Changes to these terms. If we change these terms in a way that matters, we’ll 
 
 URL: https://doomscroller-studio.pages.dev/refunds/
 
-> When payments can be refunded, and how.
+> Purchases are final, a failed or cancelled job uses no credits, and billing mistakes are corrected. What happens to monthly plans and reversed payments.
 
 ## Refund policy
 
-When payments can be refunded, and how.
+Purchases are final, a failed or cancelled job uses no credits, and billing mistakes are corrected. What happens to monthly plans and reversed payments.
 
 Last updated: 2 December 2026 · Effective: 2 December 2026
 
@@ -860,11 +860,11 @@ Not happy with how we handled a payment? Write to our Grievance Officer. If we s
 
 URL: https://doomscroller-studio.pages.dev/cookies/
 
-> Every cookie and similar technology we use, and how to change your choice.
+> Every cookie and similar technology we use, what each one is for, how long it lasts, and how to change your choice.
 
 ## Cookie policy
 
-Every cookie and similar technology we use, and how to change your choice.
+Every cookie and similar technology we use, what each one is for, how long it lasts, and how to change your choice.
 
 Last updated: 2 December 2026 · Effective: 2 December 2026
 
@@ -2486,6 +2486,132 @@ Join the waitlist
 
 ---
 
+# Translate Shorts captions with AI, at no extra cost | doomscroller
+
+URL: https://doomscroller-studio.pages.dev/translate-shorts-captions/
+
+> Get each Short again with its captions, hook, title and hashtags translated into up to 3 of 39 languages, timed to the speech it carries.
+
+Guide
+
+## Translate your Shorts' captions.
+
+doomscroller cuts a long video into Shorts and can make each one again in up to 3 more of its 39 languages: the captions translated line by line and shown while the words they carry are spoken, with the hook, the words on screen, the title, description and hashtags translated too. Translated versions are not billed or counted as Shorts.
+
+Join the waitlist
+
+How it works
+
+### From one Short to several.
+
+#### Pick the languages
+
+When you start the job, choose up to 3 languages besides the one spoken in the video.
+
+#### The captions become lines
+
+The Short's caption words are grouped into short lines, each ending at a sentence, a pause or a glance's length, and each kept on the clock of the speech it carries.
+
+#### Each line is translated
+
+Line for line, never merged or split, in the language's own script. Names, brands and numbers stay as they are.
+
+#### Each version is rendered
+
+In every format you asked for, in the same caption look, with a font made for the translation's script.
+
+Translated
+
+### What is translated.
+
+Captions | Translated line by line, each shown while its line is spoken
+
+Hook and on-screen words | Translated, in the same places and timing
+
+Title, description and hashtags | Translated, with hashtags in that language
+
+Voice | Not dubbed: the speech stays as it was
+
+Price | Not billed, and not counted as Shorts
+
+Long highlights | No captions, so no translations
+
+Languages
+
+### 39 languages, from the code.
+
+English, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian, Galician.
+
+The video itself can be in any of them: word-by-word captions in English, line captions in the others.
+
+Output
+
+### Real Shorts, cut from a long video.
+
+Eating 10,000 Calories for a $10,000 Reward
+
+1080 × 1920 · 36 s
+
+Shipping the Lamborghini to China
+
+1080 × 1920 · 25 s
+
+Getting Pulled Over in a Lamborghini
+
+1080 × 1920 · 24 s
+
+More
+
+### Keep reading.
+
+- Long video to Shorts The whole process
+
+- Hindi creators Shorts from Hindi videos
+
+- YouTube Shorts maker Made to YouTube's format
+
+- The API The caption_languages option
+
+Questions
+
+### Questions, answered.
+
+**Can I translate the captions of my Shorts?**
+
+Yes. When you start a job, pick up to 3 more languages, and doomscroller makes each Short again in each of them, with its captions, hook and words to post translated.
+
+**Which languages can captions be translated into?**
+
+Any of these 39: English, Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Nepali, Spanish, Portuguese, French, German, Italian, Dutch, Indonesian, Turkish, Polish, Russian, Ukrainian, Vietnamese, Catalan, Malay, Swedish, Finnish, Norwegian, Romanian, Slovak, Czech, Croatian, Greek, Danish, Bulgarian, Hungarian, Galician.
+
+**Does it dub the voice?**
+
+No. The voice stays as it was spoken. Only the words on screen and the title, description and hashtags are translated.
+
+**Are translated captions word by word?**
+
+No, line by line. A translation's words were never spoken, so each translated line is shown for exactly as long as the line it carries is spoken.
+
+**Does a translated version cost more?**
+
+No. Translated versions are not billed and do not count as Shorts.
+
+**What if a translation comes back incomplete?**
+
+That language is left out of that Short, and the job says so in a note. A half-translated Short is never made.
+
+**Can I ask for translations over the API?**
+
+Yes. The job option caption_languages takes up to 3 language codes.
+
+### Long video in. Shorts out.
+
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+
+Join the waitlist
+
+---
+
 # लंबे वीडियो से YouTube Shorts बनाइए, AI से | doomscroller
 
 URL: https://doomscroller-studio.pages.dev/hi/
@@ -2778,6 +2904,126 @@ Join the waitlist
 
 ---
 
+# Hindi podcast clips: Shorts from Hindi podcasts with AI | doomscroller
+
+URL: https://doomscroller-studio.pages.dev/use-cases/hindi-podcasts/
+
+> Cut a Hindi podcast episode into YouTube Shorts and Reels: moments picked from the Hindi speech, cut on whole sentences, framed on whoever is talking.
+
+Use case
+
+## Clips from your Hindi podcast.
+
+doomscroller cuts a Hindi podcast episode into vertical Shorts and Reels: it picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. Each clip starts and ends on a whole sentence and keeps whoever is talking in frame. An hour-long episode costs ₹17.99, billed in rupees.
+
+Join the waitlist हिंदी में पढ़ें
+
+How it works
+
+### What happens to an episode.
+
+#### Send the episode
+
+A link from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google Drive, Dropbox, Rumble and Kick, or a video file. Set the language to Hindi, or leave it on auto.
+
+#### The conversation is read
+
+The Hindi speech is transcribed and read as numbered sentences, looking for the stretches that stand on their own: a claim, a story, a punchline.
+
+#### Each moment is cut on the sentence
+
+Every clip starts and ends on a whole sentence, so nobody is cut off mid-thought.
+
+#### The frame follows the talker
+
+A wide studio shot stays whole over a dimmed copy of itself and zooms to the face that moves.
+
+Hindi
+
+### What a Hindi podcast clip gets.
+
+Moments | Picked from the Hindi speech itself
+
+On screen | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi
+
+Length | 15 to 30 seconds, on whole sentences
+
+Framing | Zooms on whoever is talking; never splits the screen
+
+Filler words | Kept: they come out of English speech only
+
+Words to post | A title, description and hashtags in Hindi, for YouTube Shorts, Instagram Reels and TikTok
+
+Price
+
+### What an episode costs.
+
+A job costs the episode's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+
+A episode of | Costs, at ₹0.30 a minute
+
+10 minutes | ₹3.00
+
+30 minutes | ₹8.99
+
+60 minutes | ₹17.99
+
+120 minutes | ₹35.98
+
+Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+
+More
+
+### Keep reading.
+
+- Podcast to Shorts Any language
+
+- Hindi creators Every Hindi video
+
+- हिंदी में The same, in Hindi
+
+- Opus Clip alternative Opus Clip has no Hindi
+
+Questions
+
+### Questions, answered.
+
+**Can AI make clips from a Hindi podcast?**
+
+Yes. doomscroller picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. Each clip starts and ends on a whole sentence.
+
+**Are the captions word by word in Hindi?**
+
+Not yet. It picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi.
+
+**How long is each clip?**
+
+15 to 30 seconds, each on whole sentences.
+
+**What if two people are on camera?**
+
+The picture zooms on the face that is moving and changes on the edit's beats or a cut in the footage. It never splits the frame between two people.
+
+**Does it take out the ums?**
+
+Not in Hindi: filler words come out of English speech only, so a Hindi episode keeps its hesitations.
+
+**Can I ask for the part about one topic?**
+
+Yes. Say what the clips should be about, and only the moments that match are cut.
+
+**Which links work?**
+
+Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google Drive, Dropbox, Rumble and Kick, or a video file up to 500 MB free, 2 GB on paid plans.
+
+### Long video in. Shorts out.
+
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+
+Join the waitlist
+
+---
+
 # Gaming stream to Shorts: clip Twitch and Kick replays with AI | doomscroller
 
 URL: https://doomscroller-studio.pages.dev/use-cases/gaming/
@@ -2891,6 +3137,126 @@ Up to 10 minutes on the free tier, and on a plan up to 2 hours on Creator, 3 hou
 **What does a stream cost?**
 
 Its length in minutes, or 3 times the length of the Shorts you take, whichever is more: a two-hour stream is ₹35.98 at ₹0.30 a minute.
+
+### Long video in. Shorts out.
+
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+
+Join the waitlist
+
+---
+
+# Cricket highlights maker: a match into highlights with AI | doomscroller
+
+URL: https://doomscroller-studio.pages.dev/use-cases/cricket-highlights/
+
+> Turn a recorded cricket match into a 3, 5 or 10 minute highlights video with chapters, its moments found in the commentary, the crowd and the replays.
+
+Use case
+
+## Cricket highlights, from the whole match.
+
+doomscroller turns a recorded cricket match into one highlights video of 3, 5 or 10 minutes, with chapters. It finds the moments in what the commentators say and in the sound and picture, keeps them in the order they happened and joins them in 16:9. Two hours of a match cost ₹35.98: the minutes you send, exactly as quoted.
+
+Join the waitlist
+
+How it works
+
+### What happens to a match.
+
+#### Send the match
+
+A link from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google Drive, Dropbox, Rumble and Kick, or a file up to 500 MB free, 2 GB on paid plans. Or up to 10 links, such as each innings or each day, for one video.
+
+#### The commentary is read
+
+The speech is transcribed and read as whole sentences; only the passages that score as strong moments are kept, each titled from what was said.
+
+#### The rest is measured
+
+Where the talk is thin, the loudest, busiest stretches fill in: the crowd rising, a sharp sound, motion and the cut to a replay.
+
+#### One video, in order
+
+A single match plays in the order it happened, each moment its own chapter, never past the length you picked.
+
+Output
+
+### What the highlights video is.
+
+Length | 3, 5 or 10 minutes, never longer than you picked
+
+Frame | 16:9 at 1920 × 1080, for a YouTube video
+
+Chapters | Timestamps measured from the finished video; keep or drop each one in the editor
+
+Chapter titles | What the commentators said, or the time in the match; no score or name is made up
+
+Thumbnail | 1280 × 720, the sharpest frame with the title on it
+
+Captions | None in a highlights video
+
+Scoreboard | Not read
+
+Price
+
+### What a match costs.
+
+A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them. One minute of credit is ₹0.30 on the 5,000-minute pack.
+
+A match of | Costs, at ₹0.30 a minute
+
+1 hour | ₹17.99
+
+2 hours | ₹35.98
+
+3 hours | ₹53.96
+
+3 minutes of highlights need 9 minutes of video or more; 5 minutes of highlights need 15 minutes of video or more; 10 minutes of highlights need 30 minutes of video or more. Every price
+
+More
+
+### Keep reading.
+
+- Gaming streams Shorts from a long stream
+
+- Long video to Shorts Vertical clips from the same match
+
+- Hindi creators Shorts from Hindi videos
+
+- The API Highlights from your own code
+
+Questions
+
+### Questions, answered.
+
+**How do I make cricket highlights from a full match?**
+
+Send doomscroller the match as a link or a video file and pick 3, 5 or 10 minutes. It finds the strongest moments, keeps them in the order they happened and joins them into one 16:9 video with a chapter for each.
+
+**How does it find the wickets and boundaries?**
+
+From what the commentators say, read as whole sentences, and from the sound and picture: the crowd getting louder, sharp sounds, motion and the cuts to a replay. It does not read the scoreboard.
+
+**Which matches can I use?**
+
+Only video you own or have the rights to edit and publish: your club's, school's or academy's matches, or your own streams. Broadcast coverage of professional cricket belongs to its broadcaster.
+
+**How long a match can it take?**
+
+Up to 10 minutes of video on the free tier, and on a plan up to 2 hours on Creator, 3 hours on Pro and 4 hours on Studio, in all. A match recorded in parts can go in as up to 10 links, made into one highlights video.
+
+**Does the highlights video have captions?**
+
+No. A highlights video has chapter titles on screen but no captions. For captioned vertical clips, make Shorts from the same match.
+
+**What does it cost?**
+
+A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them. The video must run at least 3 times the highlights' length.
+
+**What if the match has too few big moments?**
+
+With fewer than three strong moments the job stops, says so, and uses no credits.
 
 ### Long video in. Shorts out.
 

@@ -36,7 +36,7 @@ $env:GA4_MEASUREMENT_ID = "G-DGES64SC1M"       # Google Analytics 4 (direct; GTM
 $env:CLARITY_PROJECT_ID = "zk56f31gue"         # Microsoft Clarity
 $env:SAAS_TURNSTILE_SITE_KEY = "0x4AAAAAAGVf0nGY2QShsUK_"  # Cloudflare Turnstile (public site key; the secret lives in Cloudflare)
 # Google Search Console, "URL prefix" property, "HTML tag" method: paste only the content="..." value.
-$env:SAAS_GOOGLE_SITE_VERIFICATION = ""
+$env:SAAS_GOOGLE_SITE_VERIFICATION = "pCas-aoLdpoks7V1Z8nkGpDl1DVfrvjf5oYqBFAwfsE"
 
 & "$root\.venv-saas\Scripts\python.exe" scripts\saas_export_static.py
 if ($LASTEXITCODE -ne 0) { throw "export failed" }
