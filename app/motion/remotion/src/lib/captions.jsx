@@ -46,7 +46,7 @@ export function Captions({ words, lang, accent }) {
         {lines.map((ln, li) => (
           <div key={li}>{ln.map(i => {
             const w = g.words[i], said = t >= w.start, pop = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 12, stiffness: 260 } });
-            return <span key={i} style={{ display: 'inline-block', margin: '0 .14em', opacity: said ? 1 : .0,
+            return <span key={i} style={{ display: 'inline-block', margin: '0 .24em', opacity: said ? 1 : .0,
               color: i === active ? accent : '#fff', transform: `scale(${i === active ? 1 + .14 * (1 - pop) + .04 : 1})`,
               WebkitTextStroke: `${Math.round(fit.size * .16)}px #000`, paintOrder: 'stroke fill',
               textShadow: '0 6px 18px rgba(0,0,0,.55)' }}>{w.text}</span>;

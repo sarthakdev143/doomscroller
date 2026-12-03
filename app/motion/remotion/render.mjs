@@ -26,10 +26,14 @@ async function fetchTo(url, file) {
   } catch (e) { console.warn(`${url}: ${e.cause?.code || e.message}`); return false; }
 }
 
+// The curated set is committed (models/); poly.pizza answers 403 to datacenter IPs such as GitHub's runners, so the
+// rest of the catalog is only tried remotely and falls back to procedural stand-ins where that fails.
 const catalog = JSON.parse(fs.readFileSync(path.join(here, 'src', 'models.json'), 'utf8'));
 const got = [];
 await Promise.all(Object.entries(catalog.models).map(async ([key, m]) => {
-  if (await fetchTo(`https://static.poly.pizza/${m.uuid}.glb`, path.join(pub, 'models', `${key}.glb`))) got.push(key);
+  const file = path.join(pub, 'models', `${key}.glb`), committed = path.join(here, 'models', `${key}.glb`);
+  if (fs.existsSync(committed)) { fs.copyFileSync(committed, file); got.push(key); return; }
+  if (await fetchTo(`https://static.poly.pizza/${m.uuid}.glb`, file)) got.push(key);
 }));
 if (!await fetchTo('https://unpkg.com/world-atlas@2.0.2/countries-110m.json', path.join(pub, 'countries-110m.json')))
   console.warn('world map unavailable');

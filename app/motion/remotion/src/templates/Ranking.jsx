@@ -86,11 +86,13 @@ function Ranking({ data, lk }) {
 
   const shotFor = (b, kk) => {
     const base = { fov: lk.lens };
-    if (b === 0) return shot({ ...base, c: set.all.c, s: set.all.s, move: 'push', yaw: .38 * lk.dir, pitch: .1, fill: .6, amount: .6, dof: .6 }, kk);
-    if (b > n) return shot({ ...base, c: set.all.c, s: set.all.s, move: 'pull', yaw: -.32 * lk.dir, pitch: .2, fill: .72, dof: .5 }, kk);
+    // Wide shots look down the line-up at a three-quarter angle, so it recedes in depth instead of shrinking to a strip.
+    if (b === 0) return shot({ ...base, c: set.all.c, s: set.all.s, move: 'push', yaw: .85 * lk.dir, pitch: .12, fill: .75, amount: .6, dof: .9 }, kk);
+    if (b > n) return shot({ ...base, c: set.all.c, s: set.all.s, move: 'pull', yaw: -.7 * lk.dir, pitch: .22, fill: .8, amount: .5, dof: .6 }, kk);
     const o = set.items[b - 1], last = b === n;
     const move = last ? (o.tall ? 'rise' : 'push') : MOVES[(b + lk.offset) % MOVES.length];
-    return shot({ ...base, c: o.c, s: new THREE.Vector3(o.r * 2, o.size.y, o.r * 2), move, yaw: .36 * lk.dir * (b % 2 ? 1 : -1), pitch: .13, fill: .46 }, kk);
+    return shot({ ...base, c: o.c, s: new THREE.Vector3(Math.max(o.size.x, o.size.z) * 1.1, o.size.y * 1.05, Math.max(o.size.x, o.size.z) * 1.1),
+                  move, yaw: .36 * lk.dir * (b % 2 ? 1 : -1), pitch: .15, fill: .58 }, kk);
   };
   const pose = cameraAt(S, t, shotFor, lk.T);
   const focusItem = i >= 1 && i <= n ? set.items[i - 1] : null;
@@ -128,8 +130,7 @@ function Ranking({ data, lk }) {
           : <Fit id="title" text={data.title} lang={data.lang} role="display" base={64} lines={2} maxH={200} upper />}
       </Zone>
       <Zone name="info">
-        {i === 0 && <Fit id="hook-title" text={data.title} lang={data.lang} role="display" base={128} lines={3} maxH={380} upper
-                         style={{ transform: `scale(${1 + .03 * k})` }} />}
+        {i === 0 && <Fit id="hook-title" text={data.title} lang={data.lang} role="display" base={128} lines={3} maxH={380} upper />}
         {it && (
           <div style={{ ...card, opacity: card.opacity * out, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
             <Pill id="rank">{`#${n - i + 1}`}</Pill>

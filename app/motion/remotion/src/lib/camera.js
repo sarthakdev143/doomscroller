@@ -11,7 +11,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 // 1.45 x fill of its width), looking from yaw/pitch.
 export function frame(c, s, { yaw = 0, pitch = .16, fill = .5, fov = 34 } = {}) {
   const t = Math.tan(THREE.MathUtils.degToRad(fov) / 2), a = W / H;
-  const d = Math.max(s.y / fill / (2 * t), Math.max(s.x, s.z) / (fill * 1.45) / (2 * t * a)) + Math.max(s.x, s.z) / 2;
+  // The box as seen from this yaw: its width across the frame and its depth along the view.
+  const wide = Math.abs(s.x * Math.cos(yaw)) + Math.abs(s.z * Math.sin(yaw)), deep = Math.abs(s.x * Math.sin(yaw)) + Math.abs(s.z * Math.cos(yaw));
+  const d = Math.max(s.y / fill / (2 * t), wide / (fill * 1.45) / (2 * t * a)) + deep / 2;
   const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
   return { p: c.clone().addScaledVector(dir, d), l: c.clone(), fov };
 }
