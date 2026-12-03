@@ -151,7 +151,7 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
         parts += "[bed]"
     graph.append(f"{parts}amix=inputs={parts.count('[')}:normalize=0:duration=first,alimiter=limit=0.9[a]")
     graph.append(f"[0:v]ass={_filter_path_arg(str(ass))}:fontsdir={_filter_path_arg(fonts_dir)}[v]")
-    final = out_dir / f"{template}_{lang}.mp4"
+    final = out_dir / f"{out_dir.name}.mp4"
     run_ffmpeg([*inputs, "-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]",
                 "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{duration:.3f}", str(final)],

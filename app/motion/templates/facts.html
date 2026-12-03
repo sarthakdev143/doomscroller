@@ -7,7 +7,7 @@
   #shade { background: radial-gradient(ellipse at 50% 42%, rgba(0,0,0,.05) 0%, rgba(0,0,0,.55) 75%); }
   #stage { transform-origin: 50% 45%; }
   .c { position: absolute; left: 0; right: 0; text-align: center; }
-  #pill { top: 230px; }
+  #pill { top: 300px; }
   #pill span { display: inline-block; font: 900 40px Mont, Deva, Emoji, sans-serif; letter-spacing: 3px; text-transform: uppercase;
                color: #111; background: var(--accent); padding: 14px 34px; border-radius: 60px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
   #emoji { top: 360px; font: 280px/1 Emoji; perspective: 900px; }
@@ -17,9 +17,9 @@
   html[lang=hi] #head { font: 112px/1.25 Deva, Emoji, sans-serif; text-transform: none; }
   #head .w { display: inline-block; margin: 0 .12em; }
   #head .w.k { color: var(--accent); }
-  #num { top: 640px; font: 300px/1 Anton, sans-serif; color: var(--accent); text-shadow: 0 14px 0 rgba(0,0,0,.3); white-space: nowrap; }
+  #num { top: 710px; font: 300px/1 Anton, sans-serif; color: var(--accent); text-shadow: 0 14px 0 rgba(0,0,0,.3); white-space: nowrap; }
   #label { top: 960px; padding: 0 80px; font: 900 60px/1.15 Mont, Deva, Emoji, sans-serif; }
-  #rays { position: absolute; left: 540px; top: 800px; width: 1800px; height: 1800px; margin: -900px 0 0 -900px; opacity: .16;
+  #rays { position: absolute; left: 540px; top: 870px; width: 1800px; height: 1800px; margin: -900px 0 0 -900px; opacity: .16;
           background: repeating-conic-gradient(var(--accent) 0deg 7deg, transparent 7deg 20deg); border-radius: 50%;
           -webkit-mask: radial-gradient(circle, #000 0%, transparent 65%); }
   #bar { position: absolute; top: 64px; left: 70px; right: 70px; height: 8px; display: flex; gap: 10px; }
@@ -62,7 +62,7 @@ window.init = async (data) => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   document.body.insertBefore(renderer.domElement, $('shade'));
   scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(new THREE.Color(P.bg2), 10, 42);
+  scene.fog = new THREE.Fog(new THREE.Color(P.bg2), 16, 60);
   camera = new THREE.PerspectiveCamera(60, 1080 / 1920, .1, 120);
   scene.add(new THREE.AmbientLight(0xffffff, .9));
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 6, 8); scene.add(key);
@@ -76,7 +76,7 @@ window.init = async (data) => {
       color: new THREE.Color(P.pop[i % P.pop.length]), flatShading: true, roughness: .45, metalness: .15 }));
     // Kept out of the middle column so text never sits on a shape.
     const side = i % 2 ? 1 : -1;
-    m.userData = { x: side * (2.4 + rnd() * 4), y: (rnd() - .5) * 14, z: -rnd() * TUNNEL, s: .35 + rnd() * .8,
+    m.userData = { x: side * (2.4 + rnd() * 4), y: (rnd() - .5) * 14, z: -rnd() * TUNNEL, s: .5 + rnd() * 1.0,
                    rx: rnd() * 2, ry: rnd() * 2, sp: .3 + rnd() * .8 };
     scene.add(m); shapes.push(m);
   }
@@ -90,14 +90,14 @@ function build(i) {
   $('pill').firstChild.textContent = s.kind === 'hook' ? tx.hook : s.kind === 'outro' ? tx.outro
     : stat ? (s.label || tx.stat) : `${tx.fact} ${idx}/${nFacts}`;
   $('emoji').firstChild.textContent = s.emoji || '';
-  $('emoji').style.top = stat ? '330px' : '370px';
+  $('emoji').style.top = stat ? '400px' : '450px';
   $('emoji').style.fontSize = stat ? '170px' : '280px';
   $('num').style.display = stat ? '' : 'none';
   $('label').style.display = 'none';
   $('rays').style.display = stat || s.kind === 'hook' ? '' : 'none';
   const words = (s.headline || '').split(/\s+/).filter(Boolean);
   $('head').innerHTML = words.map((w, j) => `<span class="w${j === words.length - 1 && words.length > 1 ? ' k' : ''}">${w}</span>`).join(' ');
-  $('head').style.top = stat ? '1000px' : '780px';
+  $('head').style.top = stat ? '1070px' : '860px';
   $('head').style.fontSize = stat ? (hi ? '84px' : '104px') : '';
   built = i;
 }

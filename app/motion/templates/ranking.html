@@ -36,7 +36,7 @@
 <div class="ui" id="card"><div id="rank"></div><div id="name"></div><div id="value"></div></div>
 <div id="flash"></div>
 <script>
-let D, P, renderer, scene, camera, pillars = [], confetti, dust, glow;
+let D, P, renderer, scene, camera, pillars = [], confetti, dust, glow, titleWidth = 1;
 const SP = 2.3, MAXH = 7.0;
 const $ = id => document.getElementById(id);
 
@@ -48,6 +48,8 @@ window.init = async (data) => {
   const n = D.items.length;
   $('kicker').textContent = D.lang === 'hi' ? `टॉप ${n} • ${D.unit}` : `Top ${n} • ${D.unit}`;
   $('title').textContent = D.title;
+  const range = document.createRange(); range.selectNodeContents($('title'));
+  titleWidth = Math.max(1, ...[...range.getClientRects()].map(r => r.width));
   $('bar').innerHTML = D.scenes_t.map(() => '<i><b></b></i>').join('');
 
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -134,7 +136,8 @@ function pose(k, t) {
                             l: new THREE.Vector3(mid, MAXH * .5 + 1.2, 0) });
   if (k === 0) return wide(.5 - t * .06, 34 - t * .6);
   if (k > n) return wide(.28 - t * .05, 33);
-  const pl = pillars[k - 1], h = pl.h, x = (k - 1) * SP, a = .42 - t * .04;
+  // A tiny pillar is framed as if it were 3 units tall, so it reads as small instead of filling the screen.
+  const pl = pillars[k - 1], h = Math.max(3, pl.h), x = (k - 1) * SP, a = .42 - t * .04;
   const d = 3.4 * h + 3.5;
   return { p: new THREE.Vector3(x + Math.sin(a) * d, h * .5 + d * .2, Math.cos(a) * d),
            l: new THREE.Vector3(x, h * .5 + d * .15, 0) };
@@ -197,7 +200,9 @@ window.seek = (t) => {
   // Title: big and centred in the hook, then a header.
   const tk = M.easeInOut(M.span(t, sc[0].end - .5, .6));
   const intro = M.easeBack(M.span(t, .05, .6));
-  $('title').style.transform = `translateY(${M.lerp(300, 0, tk)}px) scale(${M.lerp(1.45, .66, tk) * intro})`;
+  // Long (e.g. Devanagari) titles get a smaller hook size so they never run off the sides.
+  const big = Math.min(1.45, 1020 / titleWidth);
+  $('title').style.transform = `translateY(${M.lerp(300, 0, tk)}px) scale(${M.lerp(big, .66, tk) * intro})`;
   $('title').style.opacity = M.span(t, 0, .25);
   $('kicker').style.opacity = tk;
 
