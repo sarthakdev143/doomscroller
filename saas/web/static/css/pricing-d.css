@@ -21,7 +21,7 @@ body.page-pricing {
   --d-bg: #07070a;
   --d-ink: #ede6d9;
   --d-ink-2: rgba(237, 230, 217, 0.66);
-  --d-ink-3: rgba(237, 230, 217, 0.42);
+  --d-ink-3: rgba(237, 230, 217, 0.52);
   --d-hair: rgba(237, 230, 217, 0.1);
   --d-hair-2: rgba(237, 230, 217, 0.18);
   --d-red: #e8352c;
@@ -1069,7 +1069,7 @@ body.page-pricing {
   }
 
   .page-pricing .pd-cta:not(.pd-cta--solid) {
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 12px;
     font-size: 12px;
   }

@@ -253,6 +253,36 @@ def test_app_theme_meets_wcag_aa():
     assert _contrast(tok["red"], tok["bg"]) >= 3.0
 
 
+def test_site_sheets_quiet_ink_meets_wcag_aa():
+    """Every marketing sheet draws its quietest small text (prices' fine print, the footer's copyright) in the warm ink
+    at an alpha over the stage; at 0.42 or 0.5 it fell under 4.5:1 (mobile pass, 2026-12-03)."""
+    from pathlib import Path
+
+    css_dir = Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "css"
+    seen = 0
+    for sheet in sorted(css_dir.glob("*.css")):
+        for alpha in re.findall(r"ink-3:\s*rgba\(237, 230, 217, ([0-9.]+)\)", sheet.read_text(encoding="utf-8")):
+            a = float(alpha)
+            mixed = "#" + "".join(f"{round(c * a + s * (1 - a)):02x}" for c, s in zip((237, 230, 217), (7, 7, 10)))
+            assert _contrast(mixed, "#07070a") >= 4.5, (sheet.name, alpha, round(_contrast(mixed, "#07070a"), 2))
+            seen += 1
+    assert seen >= 5
+
+
+def test_phone_layout_guards():
+    """The mobile pass (2026-12-03, 360-768 px): the clip glow dimmed the job page's header below 800 px, the stepper's
+    box drew round every character count, and compact controls were under a finger's 44px."""
+    from pathlib import Path
+
+    css = (Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    below_800 = css[css.index("@media (max-width: 799px) {\n  .cut {"):]
+    media = _rule(below_800[:below_800.index("\n}")], ".cut__media")
+    assert "position: relative" in media and "top: auto" in media  # the sticky offset would push it down
+    assert not re.search(r"\n\.count(:focus-within)? \{", css[css.index("/* a count: the number"):]), "stepper only"
+    assert "width: max(100%, 44px)" in css and "height: max(100%, 44px)" in css
+    assert "min-height: 44px" in _rule(css, "  .seg label")
+
+
 def test_app_and_sign_in_pages_load_only_the_app_sheet(signed_in, client):
     for path in ["/app", "/app/new", "/app/billing"]:
         html = signed_in.get(path).text
