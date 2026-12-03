@@ -635,8 +635,7 @@ body.page-e:lang(hi) {
 }
 
 .e-step p,
-.e-card p,
-.e-points p {
+.e-card p {
   margin-top: 10px;
   color: var(--e-ink-2);
   font-size: 15.5px;
@@ -668,10 +667,6 @@ body.page-e:lang(hi) {
   background: #121217;
 }
 
-.e-card--wide {
-  grid-column: span 2;
-}
-
 .e-card__links {
   display: flex;
   flex-wrap: wrap;
@@ -684,57 +679,20 @@ body.page-e:lang(hi) {
   text-underline-offset: 4px;
 }
 
-.e-styles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 24px;
+/* the home page's outcomes, two by two */
+.e-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 40px;
 }
 
-.e-styles li {
-  overflow: hidden;
-  border: 1px solid var(--e-line);
-  border-radius: var(--e-radius);
-  background: #000;
+.e-card .e-langs,
+.e-card .e-card__links {
+  margin-top: 20px;
 }
 
-.e-styles img {
-  width: 100%;
-  height: auto;
-}
-
-.e-styles span {
-  display: block;
-  padding: 0 10px 8px;
-  color: var(--e-ink-3);
-  font-size: 12px;
-}
-
-.e-frames {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 16px;
+.e-also {
   margin-top: 28px;
 }
-
-.e-frame {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  height: 92px;
-  padding-bottom: 8px;
-  border: 1.5px solid var(--e-line-2);
-  border-radius: 6px;
-  color: var(--e-ink-2);
-  font: 500 12px / 1 var(--e-font);
-  font-variant-numeric: tabular-nums;
-}
-
-.e-frame--9x16 { aspect-ratio: 9 / 16; border-color: var(--e-ink); color: var(--e-ink); }
-.e-frame--1x1 { aspect-ratio: 1 / 1; }
-.e-frame--4x5 { aspect-ratio: 4 / 5; }
-.e-frame--16x9 { aspect-ratio: 16 / 9; }
 
 .e-pack {
   margin-top: 22px;
@@ -761,43 +719,7 @@ body.page-e:lang(hi) {
   line-height: 1.5;
 }
 
-/* ---- the story: the chapter index and each chapter's problem and proof (docs/saas/home-story.md) ------------------- */
-
-.e-index {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 48px;
-}
-
-.page-e .e-index__a {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 12px;
-  height: 100%;
-  padding: 20px 22px;
-  border-radius: var(--e-card);
-  background: var(--e-bg-2);
-  color: var(--e-ink);
-  text-decoration: none;
-}
-
-.page-e .e-index__a:hover {
-  background: #121217;
-}
-
-.e-index__n {
-  color: var(--e-ink-3);
-  font: 500 13px / 1 var(--e-font);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
-}
-
-.e-index__t {
-  font: 600 17px / 1.3 var(--e-font);
-  letter-spacing: -0.01em;
-}
+/* ---- the outcomes' tag and the two-column heading rows ---------------------------------------------------------------- */
 
 .e-tag {
   display: inline-block;
@@ -808,86 +730,11 @@ body.page-e:lang(hi) {
   font: 600 11px / 1.2 var(--e-font);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  vertical-align: 3px;
 }
 
-.e-problem {
-  max-width: 38rem;
-  margin-top: 20px;
-  color: var(--e-ink-3);
-  font-size: 16px;
-}
-
-.e-problem span {
-  margin-right: 6px;
-  color: var(--e-ink-2);
-  font-weight: 600;
-}
-
-.e-chap .e-sub + .e-sub {
-  margin-top: 14px;
-}
-
-.e-chap .e-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.e-proofbox {
-  margin-top: 40px;
-  padding-top: 24px;
-  border-top: 1px solid var(--e-line-2);
-}
-
-/* a chapter on a wide screen: its words on one side, its proof on the other, the sides alternating (e-split--flip);
-   a wide proof (the caption styles, the screenshots, the table) goes full width under a two-column heading row */
+/* a section's heading row on a wide screen: the heading on one side, its line on the other, the proof full width under */
 @media (min-width: 1024px) {
-  .e-split {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(40px, 5vw, 80px);
-  }
-
-  .e-split--flip > .e-split__text {
-    order: 2;
-  }
-
-  .e-split > .e-proofbox {
-    margin-top: 0;
-    padding: 28px;
-    border-top: 0;
-    border-radius: var(--e-card);
-    background: var(--e-bg-2);
-  }
-
-  .e-split .e-cuts,
-  .e-split .e-hl,
-  .e-split .e-proofbox .e-pack {
-    max-width: none;
-  }
-
-  .e-chap .e-frames {
-    flex-wrap: nowrap;
-  }
-
-  .e-chap .e-frame {
-    height: 110px;
-  }
-
-  .e-split--how .e-steps {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    margin-top: 0;
-  }
-
-  .e-split--how .e-step {
-    padding-block: 24px;
-  }
-
-  .e-split--how .e-step:first-child {
-    padding-top: 0;
-    border-top: 0;
-  }
-
   .e-headrow {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -915,9 +762,8 @@ body.page-e:lang(hi) {
   }
 
   .e-headrow + .e-grid,
-  .e-headrow + .e-index,
+  .e-headrow + .e-cuts,
   .e-headrow + .e-plans,
-  .e-headrow + .e-shots,
   .e-headrow + .e-table-wrap {
     margin-top: 40px;
   }
@@ -997,34 +843,12 @@ body.page-e:lang(hi) {
   letter-spacing: -0.02em;
 }
 
-/* the recording red dot: what follows is a real output or the product's own numbers */
-.e-proofbox__k {
-  margin-bottom: 24px;
-  color: var(--e-ink-2);
-  font: 600 13px / 1.3 var(--e-font);
-}
-
-.e-proofbox__k::before {
-  content: "";
-  display: inline-block;
-  margin-right: 10px;
-  vertical-align: 1px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--e-red);
-}
-
-.e-proofbox .e-pack {
-  max-width: 52rem;
-  margin-top: 0;
-}
-
 .e-cuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   max-width: 52rem;
+  margin-top: 40px;
 }
 
 .e-cut img {
@@ -1050,15 +874,13 @@ body.page-e:lang(hi) {
   line-height: 1.45;
 }
 
-.e-langs,
-.e-tools {
+.e-langs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.e-langs li,
-.e-tools li {
+.e-langs li {
   padding: 6px 12px;
   border: 1px solid var(--e-line);
   border-radius: 999px;
@@ -1067,70 +889,7 @@ body.page-e:lang(hi) {
   line-height: 1.3;
 }
 
-.e-langs .e-lang--word {
-  border-color: var(--e-ink);
-  color: var(--e-ink);
-  font-weight: 600;
-}
-
-.e-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  float: right;
-  margin-left: 12px;
-  color: var(--e-ink-3);
-  font-weight: 500;
-}
-
-.e-key i {
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--e-ink);
-  border-radius: 999px;
-}
-
-.e-proofbox .e-card__links {
-  margin-top: 20px;
-}
-
-.e-tools code {
-  font: 500 13px / 1.3 ui-monospace, "SFMono-Regular", Consolas, monospace;
-  color: var(--e-ink);
-}
-
-.e-hl {
-  display: grid;
-  gap: 14px;
-  max-width: 52rem;
-  margin-bottom: 28px;
-}
-
-.e-hl__row {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr) 11rem;
-  align-items: center;
-  gap: 18px;
-  color: var(--e-ink-2);
-  font-size: 14.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.e-hl__m {
-  color: var(--e-ink);
-  font-weight: 650;
-}
-
-.e-hl__bar {
-  width: 100%;
-  height: 6px;
-}
-
 /* ---- the app ------------------------------------------------------------------------------------------------------ */
-
-.e-app {
-  overflow: hidden;
-}
 
 .e-shots {
   position: relative;
@@ -1152,13 +911,6 @@ body.page-e:lang(hi) {
   left: -2%;
   bottom: 0;
   width: 46%;
-}
-
-.e-points {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  margin-top: 56px;
 }
 
 /* ---- compare ------------------------------------------------------------------------------------------------------- */
@@ -1597,8 +1349,7 @@ body.page-e:lang(hi) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .e-grid,
-  .e-index {
+  .e-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1622,7 +1373,6 @@ body.page-e:lang(hi) {
 
   .e-steps,
   .e-steps.e-steps--4,
-  .e-points,
   .e-plans,
   .e-plans.e-plans--2 {
     grid-template-columns: minmax(0, 1fr);
@@ -1661,20 +1411,8 @@ body.page-e:lang(hi) {
     font-size: 19px;
   }
 
-  .e-grid,
-  .e-chap .e-grid {
+  .e-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .page-e .e-index__a {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 16px;
-  }
-
-  .e-index__t {
-    font-size: 15px;
   }
 
   .e-cuts {
@@ -1689,32 +1427,8 @@ body.page-e:lang(hi) {
     font-size: 12.5px;
   }
 
-  .e-key {
-    display: flex;
-    float: none;
-    margin: 8px 0 0;
-  }
-
-  .e-hl__row {
-    grid-template-columns: 4rem minmax(0, 1fr);
-    gap: 6px 12px;
-  }
-
-  .e-hl__src {
-    grid-column: 2;
-    font-size: 13px;
-  }
-
-  .e-card--wide {
-    grid-column: auto;
-  }
-
   .e-card {
     padding: 22px;
-  }
-
-  .e-styles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .e-pack div {

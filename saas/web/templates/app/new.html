@@ -14,15 +14,6 @@
 
   <form class="nj" data-new-form data-max-upload-mb="{{ max_upload_mb }}" novalidate>
     <div>
-      <section class="step" aria-labelledby="make-title" data-track-section="app-new-output">
-        <h2 class="step__title" id="make-title">What to make</h2>
-        <div class="seg" role="radiogroup" aria-labelledby="make-title">
-          <label data-track="new-output-shorts"><input type="radio" name="output" value="shorts" checked><span>Shorts</span></label>
-          <label data-track="new-output-highlights"><input type="radio" name="output" value="highlights"><span>Long highlights</span></label>
-        </div>
-        <p class="hint" data-output-hint data-shorts="Vertical clips of the best moments, each ready to post." data-highlights="One 16:9 video with chapters: a match or a podcast condensed in order, or the best of several links.">Vertical clips of the best moments, each ready to post.</p>
-      </section>
-
       <section class="step" aria-labelledby="src-title" data-track-section="app-new-source">
         <h2 class="step__title" id="src-title">The video</h2>
         <div class="tabs" data-tabs>
@@ -38,7 +29,7 @@
               <input class="input input--line" id="new-url" name="url" type="url" inputmode="url" autocomplete="off" placeholder="Paste a link to a long video" maxlength="2000">
               <button class="btn btn--lg" type="button" data-estimate data-track="new-estimate"><span class="spinner" aria-hidden="true"></span>Check it</button>
             </div>
-            <p class="hint">{{ sources|join(", ") }}. Private videos: upload the file instead.</p>
+            <p class="hint">{% if sources|length > 2 %}{{ sources[:2]|join(", ") }} and {{ sources|length - 2 }} more sites{% else %}{{ sources|join(", ") }}{% endif %}. Private video? Upload the file.</p>
           </div>
 
           <div class="tabs__panel" role="tabpanel" id="panel-upload" aria-labelledby="tab-upload" hidden>
@@ -88,6 +79,15 @@
         </div>
       </section>
 
+      <section class="step" aria-labelledby="make-title" data-track-section="app-new-output">
+        <h2 class="step__title" id="make-title">What to make</h2>
+        <div class="seg" role="radiogroup" aria-labelledby="make-title">
+          <label data-track="new-output-shorts"><input type="radio" name="output" value="shorts" checked><span>Shorts</span></label>
+          <label data-track="new-output-highlights"><input type="radio" name="output" value="highlights"><span>Long highlights</span></label>
+        </div>
+        <p class="hint" data-output-hint data-shorts="Vertical clips of the best moments, each ready to post." data-highlights="One 16:9 video with chapters: a match or a podcast condensed in order, or the best of several links.">Vertical clips of the best moments, each ready to post.</p>
+      </section>
+
       <section class="step" aria-labelledby="opt-title" data-track-section="app-new-options">
         <h2 class="step__title" id="opt-title" data-options-title>The Shorts</h2>
         {# Long highlights (docs/saas/highlights.md): how long the one video runs; the rest is the engine's. #}
@@ -101,7 +101,7 @@
             </div>
             <p class="hint">At most this long. A highlights cut condenses, so the video needs at least {{ highlight_ratio }} times that.</p>
           </div>
-          <p class="hint span-2">One link plays in the order it happened, like a match or a podcast. Several links make a best-of that ends on its strongest moment. Every chapter is named from what is said or shown, and you can drop or rename chapters once it is made.</p>
+          <p class="hint span-2">One link stays in order, like a match. Several links make a best-of. Rename or drop chapters after.</p>
         </div>
         <div data-for-output="shorts">
         <div class="options">
@@ -144,7 +144,7 @@
               <label class="format" data-track="new-opt-aspect-4x5"><input type="checkbox" name="aspect" value="4:5"><span class="format__frame format__frame--4x5" aria-hidden="true"></span><span class="format__name">4:5</span><span class="format__for">Instagram feed</span></label>
               <label class="format" data-track="new-opt-aspect-16x9"><input type="checkbox" name="aspect" value="16:9"><span class="format__frame format__frame--16x9" aria-hidden="true"></span><span class="format__name">16:9</span><span class="format__for">YouTube, X, LinkedIn</span></label>
             </div>
-            <p class="hint">Each clip is cut once and rendered in every format you pick. The 9:16 cut opens in the editor.</p>
+            <p class="hint">Extra formats cost nothing more.</p>
           </div>
           <div class="field">
             <label class="label" for="opt-lang">Language</label>
@@ -162,7 +162,7 @@
               <label data-track="new-opt-layout-framed"><input type="radio" name="layout" value="framed" checked><span>Framed</span></label>
               <label data-track="new-opt-layout-fill"><input type="radio" name="layout" value="fill"><span>Fill the screen</span></label>
             </div>
-            <p class="hint">Framed keeps the whole picture over a dimmed copy of itself. Fill crops to the speaker.</p>
+            <p class="hint">Framed shows the whole picture. Fill crops to the speaker.</p>
           </div>
           <div class="field span-2">
             {# Translated captions (app/clipper/translate.py): the same registry; the API's caption_languages. #}
@@ -172,7 +172,7 @@
               <label class="langs__opt" data-track="new-opt-caplang"><input type="checkbox" name="caption_languages" value="{{ lang.code }}"><span>{{ lang.name }}</span></label>
               {%- endfor %}
             </div>
-            <p class="hint">Each Short comes again in each language: its captions translated line by line, shown while the speech they carry plays, and its hook, title, description and hashtags translated. Free, like extra formats.</p>
+            <p class="hint">Each Short again with its captions, hook and title translated. Free, like extra formats.</p>
           </div>
           <div class="span-2 field capstyle" data-capstyle>
             {# Each look as libass draws it (scripts/caption_previews.py, rendered on Actions); the preview plays the chosen one. #}
@@ -189,7 +189,7 @@
           </div>
           <div class="span-2">
             <div class="switches">
-              <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>English word by word; {{ languages|length - 1 }} more languages with at least their hook and summary lines</span></span><input type="checkbox" name="captions" checked data-track="new-opt-captions"></label>
+              <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>Word by word in English; hook and summary lines in {{ languages|length - 1 }} more</span></span><input type="checkbox" name="captions" checked data-track="new-opt-captions"></label>
               <label class="switch"><span class="switch__text"><strong>B-roll</strong><span>Only when the speaker names something we can show</span></span><input type="checkbox" name="broll" checked data-track="new-opt-broll"></label>
               <label class="switch"><span class="switch__text"><strong>Reaction memes</strong><span>Up to three per clip</span></span><input type="checkbox" name="memes" checked data-track="new-opt-memes"></label>
               <label class="switch"><span class="switch__text"><strong>Sound effects</strong><span>On the emphasis</span></span><input type="checkbox" name="sfx" checked data-track="new-opt-sfx"></label>

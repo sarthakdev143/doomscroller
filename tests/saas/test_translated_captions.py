@@ -157,4 +157,4 @@ def test_the_site_states_translated_captions_from_the_job_options(html):
     rows = {r["name"]: r for r in content.api_options()}
     assert rows["caption_languages"]["allowed"] == f"a list of up to {MAX_CAPTION_LANGUAGES} codes, as for language (not auto)"
     assert rows["caption_languages"]["default"] == "none"
-    assert f"captioned in up to {MAX_CAPTION_LANGUAGES} more of them" in " ".join(html.split())
+    assert f"translated into up to {MAX_CAPTION_LANGUAGES} more languages" in " ".join(html.split())
