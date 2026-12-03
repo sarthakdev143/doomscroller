@@ -115,13 +115,13 @@ def test_captions_clock_and_zero_duration_guards():
     beat_lines = captions._beat_events(
         [
             (1.0, "77%", "stat", "PER YEAR", 0.0),
-            (2.0, "50%", "stat", "مرحبا", 1.5),
+            (2.0, "50%", "stat", "שלום", 1.5),
         ],
         None,
     )
     assert beat_lines
     assert not any("77%" in ln or "PER YEAR" in ln for ln in beat_lines)
-    assert not any("مرحبا" in ln for ln in beat_lines)
+    assert not any("שלום" in ln for ln in beat_lines)
 
 
 def test_captions_font_family_strips_control_chars_and_commas(tmp_path):
@@ -763,7 +763,7 @@ def test_captions_summary_cues_sanitize_tags_control_chars_and_unrenderable_text
         "Arial",
         summary_cues=[
             (2.6, 8.0, "Setup\\N{\\fs200}Line\x00"),
-            (8.0, 14.5, "مرحبا"),  # unrenderable in Arial -> skipped
+            (8.0, 14.5, "שלום"),  # unrenderable in Arial -> skipped
             (9.0, 7.0, "Inverted"),  # end <= start -> skipped
         ],
     )
@@ -772,7 +772,7 @@ def test_captions_summary_cues_sanitize_tags_control_chars_and_unrenderable_text
     assert "\\fs200" not in caption_lines[0]
     assert "\x00" not in caption_lines[0]
     assert "SETUPN(FS200)LINE" in caption_lines[0]
-    assert "مرحبا" not in ass
+    assert "שלום" not in ass
     assert "INVERTED" not in ass
 
 

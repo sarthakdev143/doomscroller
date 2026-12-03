@@ -9,6 +9,11 @@ short lines, and every override tag sits *between* words, never inside one. A ta
 one inside a Devanagari word would break its conjuncts and draw an i-matra on the wrong side. Line length is counted
 in visible characters (``visual_len``), because a Hindi word spends code points on vowel signs and viramas that take
 no column of their own.
+
+Every style's Encoding is -1: libass then takes each line's direction from its first letter, so an Urdu or Arabic line
+reads right to left with its first word on the right, and an English word or a number inside it stays in place. With
+Encoding 1 (left to right) libass laid such a line's words out backwards around any Latin word or highlight tag. Text
+stays in spoken order everywhere here; libass alone orders it on screen.
 """
 from __future__ import annotations
 
@@ -157,11 +162,12 @@ def _safe_style_token(raw: str, fallback: str = "Arial") -> str:
     return cleaned or fallback
 
 
-# Where a caption line ends with the sentence or clause: Latin marks and Devanagari's danda and double danda.
-_GROUP_STOPS = (".", "?", "!", ",", "।", "॥")
+# Where a caption line ends with the sentence or clause: Latin marks, Devanagari's danda and double danda, and the
+# Arabic comma, question mark and Urdu full stop.
+_GROUP_STOPS = (".", "?", "!", ",", "।", "॥", "،", "؟", "۔")
 # Punctuation an engine can write as a token of its own (Whisper sometimes spaces a danda off its word). It belongs
 # to the word before, so it never gets a caption, or a highlight, of its own.
-_TRAILING_PUNCTUATION = frozenset(".,?!:;।॥…\"'”’)]")
+_TRAILING_PUNCTUATION = frozenset(".,?!:;।॥…\"'”’)]،؛؟۔")
 
 
 def visual_len(text: str) -> int:
@@ -273,7 +279,7 @@ def _emphasised(texts: Sequence[str]) -> set[int]:
               if any(c.isdigit() for c in text) or any(c in _CURRENCY_OR_SHARE for c in text)}
     if marked or not texts:
         return marked
-    bare = [text.strip(".,?!:;\"'()।॥…“”‘’") for text in texts]
+    bare = [text.strip(".,?!:;\"'()।॥…“”‘’،؛؟۔") for text in texts]
     best = max(range(len(bare)), key=lambda i: visual_len(bare[i]))
     from app.transformers.fonts import dominant_script
 
@@ -674,10 +680,10 @@ def _caption_style_lines(font: str, style: CaptionStyle) -> list[str]:
     """The Caption style for this look, and for ``box`` the style its spoken word switches to: BorderStyle 3 draws an
     opaque box in the outline colour, ``box_pad`` past the letters, instead of an outline."""
     lines = [f"Style: Caption,{font},{style.size},{style.primary},{style.secondary},{style.outline_colour},"
-             f"{style.back_colour},-1,0,0,0,100,100,0,0,1,{style.outline},{style.shadow},5,40,40,0,1"]
+             f"{style.back_colour},-1,0,0,0,100,100,0,0,1,{style.outline},{style.shadow},5,40,40,0,-1"]
     if style.highlight == "box":
         lines.append(f"Style: CaptionBox,{font},{style.size},{style.box_text},{style.secondary},{style.accent},"
-                     f"{style.accent},-1,0,0,0,100,100,0,0,3,{style.box_pad},0,5,40,40,0,1")
+                     f"{style.accent},-1,0,0,0,100,100,0,0,3,{style.box_pad},0,5,40,40,0,-1")
     return lines
 
 
@@ -729,13 +735,13 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding",
         *_caption_style_lines(font, style),
-        f"Style: Hook,{font},72,&H00111111,&H000000FF,&H0000E5FF,&H0000E5FF,-1,0,0,0,100,100,0,0,3,20,0,8,60,60,0,1",
-        f"Style: Brand,{font},48,&H00FFFFFF,&H000000FF,&H66000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,5,40,40,0,1",
-        f"Style: Credit,{font},{_CREDIT_SIZE},&H30FFFFFF,&H000000FF,&H99000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,40,40,0,1",
+        f"Style: Hook,{font},72,&H00111111,&H000000FF,&H0000E5FF,&H0000E5FF,-1,0,0,0,100,100,0,0,3,20,0,8,60,60,0,-1",
+        f"Style: Brand,{font},48,&H00FFFFFF,&H000000FF,&H66000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,5,40,40,0,-1",
+        f"Style: Credit,{font},{_CREDIT_SIZE},&H30FFFFFF,&H000000FF,&H99000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,40,40,0,-1",
         # Only declared when a watermark is drawn, so every other clip's ASS stays exactly as it was.
-        *([f"Style: Watermark,{font},36,&H50FFFFFF,&H000000FF,&HA0000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,5,40,40,0,1"]
+        *([f"Style: Watermark,{font},36,&H50FFFFFF,&H000000FF,&HA0000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,5,40,40,0,-1"]
           if mark else []),
-        f"Style: Beat,{font},190,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,12,4,5,40,40,0,1",
+        f"Style: Beat,{font},190,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,12,4,5,40,40,0,-1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

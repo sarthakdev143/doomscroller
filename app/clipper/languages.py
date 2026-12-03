@@ -7,18 +7,24 @@ and the renderer picks its font from the caption text's own script, so captions 
 speech's (translated captions) need no second list.
 
 A language is listed only when a free speech-to-text route returns its words with timings and its script is drawn
-correctly by libass with a font we ship or the system has (Indic scripts: the bundled OFL Noto faces; Latin,
-Cyrillic and Greek: the system font). Left out, with the reason: right-to-left scripts (Urdu, Arabic, Persian, Hebrew,
-Kashmiri, Sindhi: per-word caption tags are not checked against libass's bidi), languages written without spaces
-between words (Chinese, Japanese, Thai: captions group words by spaces), scripts with no bundled font (Santali's Ol
-Chiki, Manipuri's Meetei Mayek), and Indian languages whose YouTube language tag and AI writing are unchecked
-(Konkani, Maithili, Dogri, Bodo, Sanskrit).
+correctly by libass with a font we ship or the system has (Indic and Arabic scripts: the bundled OFL Noto faces;
+Latin, Cyrillic and Greek: the system font). Left out, with the reason: languages written without spaces between words
+(Chinese, Japanese, Thai: captions group words by spaces), scripts with no bundled font (Santali's Ol Chiki, Manipuri's
+Meetei Mayek), and Indian languages whose YouTube language tag and AI writing are unchecked (Konkani, Maithili, Dogri,
+Bodo, Sanskrit, Kashmiri, Sindhi).
 
-The European and South-East Asian languages after the first 25 are those whose Whisper large-v3 word error rate on
-FLEURS is under 15% (OpenAI's large-v3 release, https://github.com/openai/whisper/discussions/1762, the FLEURS chart):
-Catalan 4.8, Malay 7.3, Swedish 7.6, Finnish 7.7, Norwegian 7.8, Romanian 8.2, Slovak 9.2, Czech 10.1, Croatian 10.8,
-Greek 10.9, Danish 12.0, Bulgarian 12.5, Hungarian 12.9, Galician 13.1 (Vietnamese, already listed, is 8.6). Deepgram
-nova-3 transcribes each. Left out: Estonian 18.1, Slovenian 18.3, Latvian 19.4, Lithuanian 23.7, Welsh 28.6,
+Right to left: Urdu and Arabic. Urdu's Whisper large-v3 FLEURS WER is 20.6 (the chart below), so Whisper is no route
+for it; Sarvam (``ur-IN``, one of its 22 languages) leads, Deepgram nova-3 (``ur``) behind it, as for Odia. Arabic's
+is 9.6. Left out: Persian 29.4 and Hebrew 26.1 (Whisper writes too many wrong words; Deepgram nova-3 lists both but
+publishes no error rate for either, and Sarvam has neither). libass orders a right-to-left line (fribidi) and joins
+its letters (HarfBuzz); captions.py asks it to take each line's direction from its first letter. Speech detected as
+Urdu is transcribed as Hindi (``heard``): Urdu captions are for jobs that ask for Urdu.
+
+The languages after the first 26 are those whose Whisper large-v3 word error rate on FLEURS is under 15% (OpenAI's
+large-v3 release, https://github.com/openai/whisper/discussions/1762, the FLEURS chart): Catalan 4.8, Malay 7.3,
+Swedish 7.6, Finnish 7.7, Norwegian 7.8, Romanian 8.2, Slovak 9.2, Arabic 9.6, Czech 10.1, Croatian 10.8, Greek 10.9,
+Danish 12.0, Bulgarian 12.5, Hungarian 12.9, Galician 13.1 (Vietnamese, already listed, is 8.6). Deepgram nova-3
+transcribes each. Left out: Estonian 18.1, Slovenian 18.3, Latvian 19.4, Lithuanian 23.7, Welsh 28.6,
 Icelandic 30.4, Afrikaans 32.4 and Swahili 34.1 (too many wrong words for captions), Basque (not on the FLEURS chart;
 38.9 on Common Voice 15), Serbian (11.6 only after both sides were converted to Cyrillic: Whisper switches between
 Latin and Cyrillic mid-transcript, so captions would mix scripts) and Filipino (13.0, but Whisper and Deepgram call it
@@ -100,6 +106,7 @@ LANGUAGES: tuple[Language, ...] = (
     Language("or", "Odia", "ଓଡ଼ିଆ", "oriya", ("sarvam", "deepgram"), (), "od-IN", "or_in"),
     Language("as", "Assamese", "অসমীয়া", "bengali", _INDIC, (), "as-IN", "as_in"),
     Language("ne", "Nepali", "नेपाली", "devanagari", _INDIC, (), "ne-IN", "ne_np"),
+    Language("ur", "Urdu", "اردو", "arabic", ("sarvam", "deepgram"), (), "ur-IN", "ur_pk"),
     Language("es", "Spanish", "Español", "latin", _WORLD, fleurs="es_419"),
     Language("pt", "Portuguese", "Português", "latin", _WORLD, fleurs="pt_br"),
     Language("fr", "French", "Français", "latin", _WORLD, fleurs="fr_fr"),
@@ -120,6 +127,7 @@ LANGUAGES: tuple[Language, ...] = (
     Language("no", "Norwegian", "Norsk", "latin", _WORLD, fleurs="nb_no"),
     Language("ro", "Romanian", "Română", "latin", _WORLD, fleurs="ro_ro"),
     Language("sk", "Slovak", "Slovenčina", "latin", _WORLD, fleurs="sk_sk"),
+    Language("ar", "Arabic", "العربية", "arabic", _WORLD, fleurs="ar_eg"),
     Language("cs", "Czech", "Čeština", "latin", _WORLD, fleurs="cs_cz"),
     Language("hr", "Croatian", "Hrvatski", "latin", _WORLD, fleurs="hr_hr"),
     Language("el", "Greek", "Ελληνικά", "greek", _WORLD, fleurs="el_gr"),
@@ -137,6 +145,14 @@ def get(raw: object) -> Optional[Language]:
     text = str(raw or "").strip()
     found = next((lang for lang in LANGUAGES if lang.sarvam and lang.sarvam.lower() == text.lower()), None)
     return found or BY_CODE.get(text.lower().replace("_", "-").split("-")[0])
+
+
+def heard(raw: object) -> Optional[Language]:
+    """The row for a language an engine detected in the audio. Spoken Hindi and Urdu are one language that only the
+    script tells apart, and engines hear Hindi as Urdu (Whisper above all), so a detected Urdu is taken as Hindi:
+    Urdu captions are drawn when the job asks for Urdu."""
+    lang = get(raw)
+    return BY_CODE["hi"] if lang is not None and lang.code == "ur" else lang
 
 
 def sarvam_code(raw: object) -> str:

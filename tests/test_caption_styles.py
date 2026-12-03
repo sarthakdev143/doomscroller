@@ -43,7 +43,7 @@ def test_every_style_is_a_named_data_entry_and_unknown_names_get_the_default():
 
 def test_the_default_style_writes_exactly_the_original_caption_style_line():
     ass = captions.build_ass(_words("one two"), "", 5.0, "Font")
-    assert "Style: Caption,Font,92,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,8,3,5,40,40,0,1" in ass
+    assert "Style: Caption,Font,92,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,8,3,5,40,40,0,-1" in ass
     assert ass == captions.build_ass(_words("one two"), "", 5.0, "Font", caption_style="bold")
     assert ass == captions.build_ass(_words("one two"), "", 5.0, "Font", caption_style="no-such-style")
     assert "CaptionBox" not in ass
@@ -206,4 +206,4 @@ def test_a_hinglish_line_is_drawn_when_both_scripts_have_a_font(monkeypatch):
     monkeypatch.setattr(fonts, "has_devanagari_font", lambda: False)
     assert not _caption_lines(captions.build_ass(words, "", 30.0, "Font")), "no Devanagari font: no boxes"
     assert _caption_lines(captions.build_ass(_words("only latin words here"), "", 30.0, "Font"))
-    assert not _caption_lines(captions.build_ass(_words("مرحبا بالعالم"), "", 30.0, "Font"))
+    assert not _caption_lines(captions.build_ass(_words("שלום עולם"), "", 30.0, "Font")), "Hebrew: no font, no boxes"
