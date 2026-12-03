@@ -107,7 +107,7 @@
    "uuid": "244c027c-40f0-45ca-a707-0f8e855c9831",
    "by": "hat_my_guy",
    "dim": "h",
-   "kind": "tower"
+   "kind": "box"
   },
   "spaceship": {
    "uuid": "fb4a47c7-5453-433d-959d-0d3903b578e3",
@@ -331,7 +331,7 @@
   "🏘️": "house",
   "🏰": "castle",
   "🏯": "castle",
-  "🗼": "tower",
+  "🗼": "glass_tower",
   "🕌": "tower",
   "⛪": "tower",
   "🚗": "car",

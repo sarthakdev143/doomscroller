@@ -10,6 +10,7 @@ import { dots, instance, pickModel, useAssets } from '../lib/assets.jsx';
 import { cameraAt, shot } from '../lib/camera.js';
 import { M, sceneAt } from '../lib/look.js';
 import { Fit, Pill, Zone, useEnter, useT } from '../lib/ui.jsx';
+import { useLayout } from '../lib/layout.jsx';
 
 const WORDS = { en: { hook: 'Did you know?', fact: (a, b) => `Fact ${a}/${b}`, outro: 'Comment below 👇' },
                 hi: { hook: 'क्या आप जानते हैं?', fact: (a, b) => `फैक्ट ${a}/${b}`, outro: 'कमेंट में बताओ 👇' } };
@@ -47,7 +48,7 @@ function build(data, lk, assets, keys) {
 }
 
 function Facts({ data, lk }) {
-  const { t, fps } = useT();
+  const { t, fps } = useT(), L = useLayout();   // the hero stands in the stage zone, under the captions
   const words = WORDS[data.lang] || WORDS.en, S = data.scenes_t, scenes = data.scenes;
   const keys = useMemo(() => scenes.map(sc => pickModel(sc)), [data]);
   const assets = useAssets(keys, data.assets?.models || []);
@@ -66,7 +67,7 @@ function Facts({ data, lk }) {
   const shotFor = (b, kk) => {
     const h = set.heroes[b];
     return shot({ c: h.c, s: new THREE.Vector3(3.4, h.size.y + 1, 3.4), move: MOVES[(b + lk.offset) % MOVES.length],
-                  yaw: .3 * lk.dir * (b % 2 ? 1 : -1), pitch: .12, fill: .44, fov: lk.lens, dof: 1.2 }, kk);
+                  yaw: .3 * lk.dir * (b % 2 ? 1 : -1), pitch: .12, fill: .32, fov: lk.lens, dof: 1.2 }, kk);
   };
   const pose = cameraAt(S, t, shotFor, lk.T);
   const hero = set.heroes[i];
@@ -77,7 +78,7 @@ function Facts({ data, lk }) {
   let idx = 0;
   return (
     <>
-      <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: hero.c, r: 3 }} opt={{ fogNear: 12, fogFar: 70, bloom: .55 }}>
+      <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: hero.c, r: 3 }} opt={{ fogNear: 12, fogFar: 70, bloom: .55, shift: (L.stage.y0 + L.stage.y1) / 2 - 960 }}>
         <primitive object={set.root} />
       </Stage3D>
       {scenes.map((sc, j) => {

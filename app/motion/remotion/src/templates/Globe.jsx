@@ -21,13 +21,13 @@ export function dirOf(lat, lon) {
   return new THREE.Vector3(-Math.cos(phi) * Math.cos(th), Math.sin(th), Math.sin(phi) * Math.cos(th));
 }
 
-function earthTexture(list, P) {
+function earthTexture(list) {
   const w = 2048, h = 1024, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
   const sea = g.createLinearGradient(0, 0, 0, h);
   sea.addColorStop(0, '#0a2340'); sea.addColorStop(.5, '#0d3a66'); sea.addColorStop(1, '#0a2340');
   g.fillStyle = sea; g.fillRect(0, 0, w, h);
-  const land = new THREE.Color('#2c7a4b').lerp(new THREE.Color(P.accent2), .12).getStyle();
+  const land = '#2d6e46';   // natural land, whatever the palette: an olive Earth reads as wrong
   g.fillStyle = land; g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.2;
   for (const c of list) for (const poly of c.polys) {
     // Unwrap rings that cross the antimeridian, then draw them three times (shifted a world left and right).
@@ -52,7 +52,7 @@ function earthTexture(list, P) {
 
 function build(data, lk, list) {
   const P = lk.P, root = new THREE.Group();
-  const earth = new THREE.Mesh(new THREE.SphereGeometry(R, 128, 64), new THREE.MeshStandardMaterial({ map: earthTexture(list, P), roughness: .75, metalness: 0 }));
+  const earth = new THREE.Mesh(new THREE.SphereGeometry(R, 128, 64), new THREE.MeshStandardMaterial({ map: earthTexture(list), roughness: .75, metalness: 0 }));
   const air = new THREE.Mesh(new THREE.SphereGeometry(R * 1.08, 64, 32), new THREE.ShaderMaterial({
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { c: { value: new THREE.Color(P.accent2).multiplyScalar(1.6) } },
@@ -136,7 +136,7 @@ function Globe({ data, lk }) {
   return (
     <>
       <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: new THREE.Vector3(), r: R * 1.2, dir: sun }}
-               opt={{ floor: false, sky: ['#000004', lk.P.sky[0], '#000004'], fogNear: 900, fogFar: 2000, hemi: .3, rimI: 1.2, keyI: 2, bloom: .6 }}>
+               opt={{ floor: false, sky: ['#000004', lk.P.sky[0], '#000004'], fogNear: 900, fogFar: 2000, hemi: .25, rimI: 1.2, keyI: 1.8, env: .25, bloom: .6 }}>
         <primitive object={set.root} />
       </Stage3D>
       <Zone name="title">

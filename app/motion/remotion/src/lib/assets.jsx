@@ -31,8 +31,11 @@ export function fillGaps(keys) {
   const kinds = keys.filter(Boolean).map(k => CATALOG.models[k].kind);
   if (!kinds.length || kinds.length === keys.length) return keys;
   const kind = kinds.sort((a, b) => kinds.filter(x => x === b).length - kinds.filter(x => x === a).length)[0];
-  const mates = Object.keys(CATALOG.models).filter(k => CATALOG.models[k].kind === kind && CATALOG.models[k].uuid);
-  return keys.map((k, j) => k || mates[j % mates.length]);
+  // The line-up's own models of that family first, then the rest of the family.
+  const mates = [...new Set([...keys.filter(k => k && CATALOG.models[k].kind === kind),
+    ...Object.keys(CATALOG.models).filter(k => CATALOG.models[k].kind === kind && CATALOG.models[k].uuid)])];
+  let gap = 0;
+  return keys.map(k => k || mates[gap++ % mates.length]);
 }
 
 // Load the glTF scenes for `keys` (and the world map when `geo`), holding the render until they are in.
@@ -63,8 +66,11 @@ export function instance(assets, key, P, emoji = '') {
 function normalise(obj, dim) {
   // Skinned models (Quaternius animals and people) keep a bounding sphere from before rescaling and get culled.
   obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
-  let box = new THREE.Box3().setFromObject(obj), sz = box.getSize(new THREE.Vector3());
-  if (dim !== 'h' && sz.z > sz.x * 1.15) { obj.rotation.y = Math.PI / 2; obj.updateMatrixWorld(true); box = new THREE.Box3().setFromObject(obj); sz = box.getSize(new THREE.Vector3()); }
+  // Skinned models (Quaternius) are tiny raw vertices under a x100 armature: measure the posed mesh, after the world
+  // matrices exist, or the normalising scale is off by orders of magnitude.
+  const measure = () => { obj.updateMatrixWorld(true); obj.traverse(o => o.isSkinnedMesh && o.skeleton.update()); return new THREE.Box3().setFromObject(obj, true); };
+  let box = measure(), sz = box.getSize(new THREE.Vector3());
+  if (dim !== 'h' && sz.z > sz.x * 1.15) { obj.rotation.y = Math.PI / 2; box = measure(); sz = box.getSize(new THREE.Vector3()); }
   const unit = dim === 'h' ? sz.y : dim === 'l' ? Math.max(sz.x, sz.z) : Math.cbrt(sz.x * sz.y * sz.z);
   const s = 1 / Math.max(1e-6, unit), c = box.getCenter(new THREE.Vector3());
   obj.position.set(-c.x, -box.min.y, -c.z);
