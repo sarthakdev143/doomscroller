@@ -128,6 +128,11 @@ def is_hinglish_text(text: Optional[str]) -> bool:
     return hits >= 2 or (hits >= 1 and "₹" in text)
 
 
+def has_hinglish_word(text: Optional[str]) -> bool:
+    """Any common Romanized Hindi word: the least a Hinglish title has, and what an English-only title lacks."""
+    return bool({t.lower() for t in _WORD_RE.findall(text or "")} & _HINGLISH_WORDS)
+
+
 def has_risky_title_words(text: Optional[str]) -> bool:
     if not text:
         return False
