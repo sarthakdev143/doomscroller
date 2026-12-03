@@ -1,7 +1,7 @@
 """The two heavy steps, run in the motion venv (``MOTION_PYTHON``): Kokoro voice and headless-Chromium frames.
 
 Kept apart from ``app.*`` on purpose: kokoro-onnx and Playwright live in their own venv, so this file imports
-neither ``app.config`` nor anything else from the app. ``python -m app.motion.worker tts|frames job.json``.
+only the stdlib-only ``app.winproc``, never ``app.config``. ``python -m app.motion.worker tts|frames job.json``.
 """
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from app.winproc import background_subprocess_kwargs  # stdlib-only, safe in the motion venv
 
 # Kokoro voices: af_heart is the only grade-A English voice; Hindi has four grade-C voices (VOICES.md).
 VOICES = {"en": ("af_heart", "en-us"), "hi": ("hm_omega", "hi")}
@@ -52,7 +54,7 @@ async def _chunk(browser, job: dict, frames: range, out: Path) -> None:
     enc = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg",
          "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p", str(out)],
-        stdin=subprocess.PIPE, stderr=open(out.with_suffix(".log"), "wb"))
+        stdin=subprocess.PIPE, stderr=open(out.with_suffix(".log"), "wb"), **background_subprocess_kwargs(low_priority=True))
     for f in frames:
         await page.evaluate(f"window.seek({f / fps:.5f})")
         enc.stdin.write(await page.screenshot(type="jpeg", quality=93))
@@ -79,7 +81,8 @@ async def _frames(job: dict) -> dict:
     listing = out.with_suffix(".txt")
     listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts if p.exists()), encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
-                    "-c", "copy", str(out)], check=True)
+                    "-c", "copy", str(out)], check=True, stdin=subprocess.DEVNULL,
+                   **background_subprocess_kwargs(low_priority=True))
     for p in parts:
         p.unlink(missing_ok=True)
     listing.unlink(missing_ok=True)

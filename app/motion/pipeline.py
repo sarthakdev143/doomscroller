@@ -22,6 +22,7 @@ from app.clipper.media import run_ffmpeg
 from app.clipper.transcribe import Word
 from app.config import settings
 from app.transformers.fonts import bundled_font, resolve_font
+from app.winproc import background_subprocess_kwargs
 
 from . import script as scripts
 
@@ -55,7 +56,7 @@ def _worker(kind: str, job: dict, path: Path) -> dict:
     python = os.environ.get("MOTION_PYTHON") or sys.executable
     env = {**os.environ, "PYTHONPATH": str(ROOT.parents[1]), "PYTHONIOENCODING": "utf-8"}
     subprocess.run([python, "-m", "app.motion.worker", kind, str(path)], check=True, env=env,
-                   stdin=subprocess.DEVNULL)
+                   stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
     return json.loads(path.with_suffix(".out.json").read_text(encoding="utf-8"))
 
 
