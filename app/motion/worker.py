@@ -68,7 +68,7 @@ async def _frames(job: dict) -> dict:
     total = int(round(job["duration"] * job["fps"]))
     workers = max(1, int(job.get("workers") or os.cpu_count() or 2))
     step = -(-total // workers)
-    out = Path(job["out_mp4"])
+    out = Path(job["out_mp4"]).resolve()  # the concat list resolves relative paths against its own folder
     parts = [out.with_name(f"{out.stem}.part{i}.mp4") for i in range(workers)]
     started = time.time()
     async with async_playwright() as pw:
