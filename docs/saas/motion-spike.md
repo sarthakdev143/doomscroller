@@ -66,11 +66,22 @@ English was word-perfect for both voices; Hindi `hm_omega` was intelligible with
 
 Measured on GitHub Actions (`.github/workflows/motion-spike.yml`, ubuntu-latest, 4 cores, no GPU), one job per sample:
 
-RESULTS_TABLE
+Run 47195404589 (4 Dec 2026), 30 fps, 4 Chromium pages per job:
 
-Laptop: one partial run before the owner's "no rendering on the laptop" rule (i5-3320M, 2 cores): a single page
-took 0.4-0.9 s per 1080x1920 frame after `--disable-gpu-compositing` (1.3-2 s before it), i.e. 10-20 minutes for a
-40 s Short. The laptop should never render these.
+| Sample | Length | Voice (Kokoro) | Frames | Captions + mix + encode | Render total | Peak RAM |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ranking_en` (EN, dramatic) | 32.1 s | 9.8 s | 67.3 s (963 frames) | ~18 s | **95 s** | 0.88 GB |
+| `ranking_hi` (HI, curious) | 45.3 s | 10.5 s | 90.6 s (1,360 frames) | ~21 s | **122 s** | 0.94 GB |
+| `facts_en` (EN, curious) | 35.5 s | 16.7 s | 83.9 s (1,064 frames) | ~28 s | **132 s** | 0.88 GB |
+| `facts_en2` (EN, funny) | 34.8 s | 9.9 s | 62.4 s (1,045 frames) | ~21 s | **96 s** | 0.89 GB |
+
+About 2-3 minutes of render per 30-45 s Short, far inside the 15-minute budget, plus 1.5-2 minutes of runner setup
+(apt, pip, Playwright's Chromium; once one job sat ~13 minutes in setup, so budget for that variance). Outputs are
+1080x1920, H.264 30 fps, AAC 48 kHz, -14 LUFS integrated (checked with ebur128).
+
+Laptop (i5-3320M, 2 cores, 8 GB), measured on stills before the owner's "no rendering on the laptop" rule: one page
+took 0.4-0.9 s per 1080x1920 frame with `--disable-gpu-compositing` (1.3-2 s without), roughly 10-20 minutes for a
+40 s Short, and Kokoro ran at ~1.6x real time. The laptop should never render these; GitHub Actions is ~8x faster.
 
 Cost: ₹0. AI: one free-tier text call per video. Voice, rendering, captions, music: open source on a free runner.
 GitHub Actions minutes are free on a public repository; on a private one each Short spends the minutes above out of
@@ -78,7 +89,46 @@ the free 2,000/month.
 
 ## 4. Quality verdict
 
-VERDICT
+Judged against the best global faceless channels (Zack D. Films, the 3D size-comparison channels, the big fact
+channels), from single-frame extracts of the GHA renders (`ffmpeg -ss T -frames:v 1`), not from the laptop:
+
+- **3D ranking: postable, mid-tier.** Clean glossy pillars, a stage with shadows and a floor glow, the camera flying
+  to each item, a counter, a #1 flash with confetti, a wide end shot, and a tidy top card (rank, name, value). It
+  looks like a competent small data channel, not like the top 3D comparison channels: no real objects (a pillar
+  stands for a building or a person), no textures, and when one value dwarfs the rest (Augustus at $4.6T vs $130B)
+  the early items are honest but dull slabs. A creator in a data/finance/"top 5" niche would post it; a creator
+  competing with the big comparison channels would not yet.
+- **Kinetic facts: postable, entry-level.** Big emoji, slamming headlines, counting stats, rays and a 3D field of
+  floating shapes; the funny-tone purple palette looks lively, the dark palettes a little empty. It reads as a
+  well-made fact channel template, clearly below hand-animated or Zack D.-style 3D. Its weakness is repetition:
+  every beat is emoji + words, so a channel posting daily would look samey without more scene types.
+- **Voice: the English voice is good; the Hindi voice is the weak link.** Kokoro `af_heart` is natural and clear
+  (Whisper transcribed it word-perfectly). Kokoro's Hindi (`hm_omega`, trained on minutes of data) is intelligible
+  but flat and slightly foreign-sounding; an Indian viewer will notice. Fine for a spike, not for a paid Hindi tier.
+- **Captions** (the clipper's `pop` style) look right in both scripts. Word timing is estimated within each
+  sentence, so a word can land ~0.2 s early or late; not noticed on single frames, needs a watch on a phone.
+- **Music**: the synth bed is thin. Real tracks in the music folder are needed for anything a creator posts.
+- **Facts** are the real risk (see section 5): the free AI chain made up or misplaced numbers in 3 of 4 drafts.
+
+Overall: the pipeline is real (topic in, finished Short out, ₹0, ~2 minutes on a free runner) and the output is
+good enough to post in a small niche channel today, after a human checks the facts. It does not yet compete with
+the top global faceless channels; that gap is template craft (real 3D objects, more scene types, music), not
+infrastructure.
+
+## Run it
+
+- Code: `app/motion/` (`script.py` prompts and validation, `pipeline.py` orchestration and CLI, `worker.py` Kokoro and
+  Chromium, `templates/{base.js,ranking.html,facts.html}`), `scripts/motion_samples.py`, `tests/test_motion_spike.py`.
+- Render: push to `team/motion-spike` (or `workflow_dispatch` once the workflow is on the default branch); the
+  artifact `motion-<sample>` holds the mp4, `report.json` (timings), `script.json` and `captions.ass`.
+- New scripts: `SHOWCASE_ENV_FILE=<repo>/.env.saas python scripts/motion_samples.py --scripts` (one AI call per
+  missing `app/motion/samples/*.json`). The spike spent 7 of its 10 allowed calls (4 drafts, 2 redrafts after a prompt
+  fix, 1 that returned nothing); the committed scripts are those drafts with the facts corrected by hand.
+- Large files are fetched on first run into `MOTION_CACHE` (default `<CONTENT_DIR>/motion_cache`), never committed:
+  `kokoro-v1.0.onnx` (325 MB) and `voices-v1.0.bin` (28 MB) from the kokoro-onnx `model-files-v1.0` release,
+  three.js r158, Anton, Montserrat and Noto Color Emoji (25 MB) from Google Fonts. URLs: `pipeline.ASSETS`.
+- Locally (not on the owner's laptop): a venv with `kokoro-onnx soundfile playwright`, `playwright install
+  chromium`, `MOTION_PYTHON` pointing at it, then `python -m app.motion.pipeline` (asks the questions if not passed).
 
 ## 5. What the full feature needs
 
