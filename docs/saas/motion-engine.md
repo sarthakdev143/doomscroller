@@ -115,8 +115,11 @@ floor shockwave and a sparkle burst).
 
 Render cost, measured on the 4-core runners (software GL, no GPU), 60-frame benches: three.js's BokehPass (it
 re-renders the scene for depth and takes ~40 taps) and 4x MSAA each cost about 1 s per frame; bloom ~0.6 s; shadows
-~0.4 s. The shipped chain (depth-buffer DOF, FXAA, 1024 shadow map, WebGL at 0.7 of 1080x1920) runs at 0.5-0.7 s per
-frame with 4 Chrome tabs: 6-13 minutes of frames for a 30-40 s Short. Concurrency 2 is slower; 8 ran out of memory.
+~0.4 s. The shipped chain (depth-buffer DOF, FXAA, 1024 shadow map, WebGL at 0.7 of 1080x1920) runs at 0.5-0.9 s per
+frame with 4 Chrome tabs. Concurrency 2 is slower; 8 ran out of memory. Run 47228286742 (all nine samples), whole
+pipeline per Short: barrace 22 s → 9 min, globe 36 s → 9 min, sizes 35 s → 9.5 min, ranking 32 s → 10 min, map 32 s →
+12.5 min, ranking_hi 45 s → 14 min, timeline 38 s → 14 min, facts 35 s → 15.5-17 min; plus ~2 min of runner setup.
+Facts and timeline sit at the edge of a 15-minute budget: lowering `gl_scale` to 0.6 is the first lever.
 
 Remotion packages: `remotion`, `@remotion/three`, `@remotion/google-fonts`, `@remotion/layout-utils` (text
 measuring for the fit and label layout), `@remotion/bundler` + `@remotion/renderer` (render.mjs), `@remotion/cli`
