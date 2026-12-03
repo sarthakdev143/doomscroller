@@ -1,0 +1,13 @@
+{
+  "template": "facts",
+  "title": "Cold Phone Battery",
+  "scenes": [
+    {"kind": "hook", "say": "Ever had your phone die at thirty percent the moment you stepped into the cold?", "headline": "Dead at 30%?", "emoji": "🥶"},
+    {"kind": "fact", "say": "Your battery isn't empty. Cold slows the chemical reactions that release its power.", "headline": "Not Empty", "emoji": "🔋"},
+    {"kind": "stat", "say": "Near zero degrees Celsius, a lithium-ion battery can deliver around twenty percent less.", "headline": "Power Drop", "emoji": "❄️", "number": 20, "prefix": "-", "suffix": "%", "label": "capacity at 0°C"},
+    {"kind": "fact", "say": "The ions get sluggish, the voltage sags, and your phone panics and shuts down.", "headline": "Voltage Sags", "emoji": "🐌"},
+    {"kind": "stat", "say": "At minus twenty degrees, it can lose around half of its usable capacity.", "headline": "Half Gone", "emoji": "🧊", "number": 50, "prefix": "-", "suffix": "%", "label": "capacity at -20°C"},
+    {"kind": "fact", "say": "The good news? Warm it up in your pocket and most of that charge comes right back.", "headline": "Pocket Fix", "emoji": "🧥"},
+    {"kind": "outro", "say": "What's the coldest place your phone ever gave up on you? Tell me below.", "headline": "Your Story?", "emoji": "💬"}
+  ]
+}

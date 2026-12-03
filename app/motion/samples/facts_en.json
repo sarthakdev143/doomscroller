@@ -1,0 +1,13 @@
+{
+  "template": "facts",
+  "title": "If the Moon Vanished",
+  "scenes": [
+    {"kind": "hook", "say": "If the Moon vanished tonight, the sky would go dark and the oceans would change.", "headline": "Moon Gone?", "emoji": "🌑"},
+    {"kind": "stat", "say": "Tides would shrink to about a third of their size, because the Moon drives most of them.", "headline": "Tides Shrink", "emoji": "🌊", "number": 33, "prefix": "", "suffix": "%", "label": "of today's tides left"},
+    {"kind": "fact", "say": "Nights would be truly dark, and animals that hunt or migrate by moonlight would get lost.", "headline": "Pitch-Black Nights", "emoji": "🦉"},
+    {"kind": "fact", "say": "Over millions of years, Earth's tilt could drift by tens of degrees, scrambling the seasons.", "headline": "Wild Seasons", "emoji": "🌍"},
+    {"kind": "stat", "say": "Solar eclipses would end forever. Today a total one happens about every eighteen months.", "headline": "No More Eclipses", "emoji": "🌘", "number": 18, "prefix": "", "suffix": " mo", "label": "between total eclipses"},
+    {"kind": "fact", "say": "And our days would almost stop getting longer, because the Moon's tides act as a brake.", "headline": "The Brake Is Gone", "emoji": "⏳"},
+    {"kind": "outro", "say": "What would you miss most: the tides, the eclipses, or moonlit nights?", "headline": "Your Pick?", "emoji": "🤔"}
+  ]
+}
