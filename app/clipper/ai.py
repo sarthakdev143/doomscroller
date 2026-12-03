@@ -26,7 +26,8 @@ CLI such as the SaaS: the Anthropic Messages API (``CLIP_AI_API_PROVIDER=anthrop
 ``CLIP_AI_API_BASE_URL``, ``CLIP_AI_API_KEY`` and ``CLIP_AI_API_MODEL``: Gemini's and Groq's
 free tiers both work). The request carries the same system prompt and no tools, images
 travel inline as base64, and every call's token usage is recorded through
-:mod:`app.clipper.metering`.
+:mod:`app.clipper.metering`. Where ``OPENCODE_API_KEY`` is set and the OpenCode CLI installed (the render runners), a
+call no API route could serve goes on to the CLI's free models, as extra capacity.
 
 A free tier's limits are per model (Groq names the model in its 429: "Rate limit reached for model X ... on tokens
 per day"), so one model's daily budget covers a handful of jobs. Each call therefore walks a chain of routes
@@ -108,9 +109,16 @@ _CLAUDE_LIMIT_RE = re.compile(r"usage limit|rate[_ -]?limit|limit reached|too ma
                               re.IGNORECASE)
 _last_provider = threading.local()
 _COOLDOWN_ERROR_RE = re.compile(
-    r"freeusagelimiterror|rate[_ -]?limit|too many requests|\b429\b|quota|provider\.no-route|model[_ -]?not[_ -]?found|model unavailable",
+    r"freeusagelimiterror|rate[_ -]?limit|too many requests|\b429\b|quota|provider\.no-route",
     re.IGNORECASE,
 )
+# A model refused outright (403) or gone (a free promotion ended): it will not come back within a job, so it rests a day.
+_RETIRE_ERROR_RE = re.compile(
+    r"\b403\b|forbidden|model[_ -]?not[_ -]?found|model unavailable|no longer (?:free|available|offered)"
+    r"|free (?:model|period|promotion|trial)\b[^\n]{0,40}\b(?:ended|expired|over)",
+    re.IGNORECASE,
+)
+_MODEL_RETIRE_SEC = 24 * 3600
 
 
 def _safe_utf8(raw: object) -> str:
@@ -255,8 +263,14 @@ def _api_base() -> str:
 
 def available() -> bool:
     if backend() == "api":
-        return bool(_routes(vision=False))
+        return bool(_routes(vision=False)) or _opencode_extra()
     return opencode_path() is not None or claude_path() is not None
+
+
+def _opencode_extra() -> bool:
+    """Whether the api backend may overflow into the OpenCode CLI: the render runners install it and export
+    OPENCODE_API_KEY, which the CLI reads to reach the account's free models (docs/saas/ai-providers.md)."""
+    return bool(os.environ.get("OPENCODE_API_KEY", "").strip()) and opencode_path() is not None
 
 
 # ---- HTTP API backends: the Anthropic Messages API, or any OpenAI-compatible chat endpoint
@@ -290,7 +304,7 @@ def _api_model(files: Sequence[str]) -> str:
 def can_see() -> bool:
     """Whether the AI in use can look at pictures (stock shots, frame strips, burned-in captions)."""
     if backend() == "api":
-        return bool(_routes(vision=True))
+        return bool(_routes(vision=True)) or _opencode_extra()
     return available()
 
 
@@ -1244,10 +1258,26 @@ def ask(prompt: str, *, files: Sequence[str] = (), model: str = "", size: str = 
     (see :data:`SMALL`); the CLI backend has one model per call and ignores it."""
     _last_provider.name = None
     if backend() == "api":
-        reply = _ask_api(prompt, files=files, size=size)
+        busy: Optional[AIBusy] = None
+        try:
+            reply = _ask_api(prompt, files=files, size=size)
+        except AIBusy as exc:
+            reply, busy = None, exc
         if reply is not None:
             _last_provider.name = api_provider()
-        return reply
+            return reply
+        if _opencode_extra():  # extra capacity once every API route is busy or gave nothing
+            reply = _ask_opencode(prompt, files=files,
+                                  model=model or (settings.opencode_vision_model if files else ""))
+            if reply is not None:
+                _last_provider.name = "opencode"
+                return reply
+            wait = _cli_busy_for()
+            if wait > 0:
+                raise AIBusy(min(busy.retry_after_s, wait) if busy else wait)
+        if busy is not None:
+            raise busy
+        return None
     reply = _ask_cli(prompt, files=files, model=model)
     if reply is None:
         wait = _cli_busy_for()
@@ -1437,19 +1467,30 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
             # --format json writes structured errors to stdout while stderr is often empty.
             err_text = (_safe_utf8(proc.stderr) or _safe_utf8(proc.stdout)).strip()
             log.warning("opencode failed (%s): %s", cand or "default", err_text[-400:])
-            if cand and _COOLDOWN_ERROR_RE.search(err_text):
-                with _state_lock:
-                    _model_down_until[cand] = time.monotonic() + _OPENCODE_REST_SEC
+            _rest_model(cand, err_text)
             continue
         reply, event_err = _events_text_and_error(proc.stdout)
         metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=bool(reply),
                         input_tokens=0, output_tokens=0)
         if reply:
             return reply
-        if cand and event_err and _COOLDOWN_ERROR_RE.search(event_err):
-            with _state_lock:
-                _model_down_until[cand] = time.monotonic() + _OPENCODE_REST_SEC
+        _rest_model(cand, event_err)
     return None
+
+
+def _rest_model(cand: str, err_text: str) -> None:
+    """Skip a model that failed: for a day when it is refused or gone, for a while when it is at a limit."""
+    if not cand or not err_text:
+        return
+    if _RETIRE_ERROR_RE.search(err_text):
+        _warn_once(f"retire:{cand}", "opencode model %s is refused or no longer offered; skipping it for the day", cand)
+        rest = _MODEL_RETIRE_SEC
+    elif _COOLDOWN_ERROR_RE.search(err_text):
+        rest = _OPENCODE_REST_SEC
+    else:
+        return
+    with _state_lock:
+        _model_down_until[cand] = time.monotonic() + rest
 
 
 _IMAGE_JSON_PREFIX = "Answer with one JSON object only, in the format asked for at the end. Do not describe the images.\n\n"

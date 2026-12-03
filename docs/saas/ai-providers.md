@@ -66,6 +66,32 @@ Checked against each provider's own docs on 2026-12-02. Free limits change: the 
   https://openrouter.ai/settings/privacy). Keep the strictest setting you can; a free model that needs a looser one
   is then skipped.
 
+## 4. OpenCode free models (render runners only)
+
+OpenCode serves its free models only to the OpenCode app itself; a direct API call gets HTTP 403 even with a key
+(https://opencode.ai/docs/console/api/inference, "Authentication"). So the render runners install the real OpenCode CLI
+(`@opencode/cli`, pinned in `render/gha/render.yml`, cached) and the clipper calls it the same locked-down way it does
+on the owner's machine: no tools, an empty directory, no project config. The CLI reads `OPENCODE_API_KEY` from its
+environment (https://opencode.ai/docs/cli/providers, "Environment").
+
+- Key: https://opencode.ai/console, account menu, **Account**, "Personal API keys", **Add API key** (shown once).
+- Env name: `OPENCODE_API_KEY`. Paste it into `.env.saas`, then rerun `python scripts/gha_render_setup.py`: it sets
+  the secret on the render repos, and its selftest run makes one tiny OpenCode call ("OpenCode smoke" in the run's
+  log says whether it answered). No key: the CLI is not installed and nothing changes.
+- Models (`OPENCODE_MODEL` in `render.yml`, tried in this order): `deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`,
+  `nemotron-3.5-super-vl-free`, `hy4-flash-free`, `nemotron-3.5-lightning-free`, `flint-40b-free`, `iceman-free`,
+  `seaglass-alpha-free`, `tidepool-alpha-free`. Pictures: `nemotron-3.5-super-vl-free` (`OPENCODE_VISION_MODEL`).
+  `jev-1.13-free` is a decision model, not a chat model, so it is not used.
+- Where it sits: after every API route above. A call goes to OpenCode only when the API routes are all at their
+  limits or gave nothing, so it adds capacity and never replaces a provider. A model at a limit is skipped for 30
+  minutes; one refused (403) or no longer offered (a free promotion ended) is skipped for the rest of the job's run,
+  logged once. No published rate limits for the free models.
+- Free for a limited time only (https://opencode.ai/docs/console/models, "Free models"): any of them can end.
+- Privacy: Tidepool, Seaglass, Iceman and Flint keep prompts to improve the model; the two Nemotron models log them
+  under NVIDIA's trial terms, "do not submit personal or confidential data" (same page, "Privacy"). A job's AI calls
+  carry only what the other free providers already get, the transcript and frames of the video being clipped;
+  the runner holds no account data or emails, so none can reach a prompt.
+
 ## Checked and left out
 
 - **Cerebras**: no lasting free tier. New accounts get $5 of credits that expire after 30 days and need a payment
@@ -107,6 +133,7 @@ GEMINI_API_KEY=
 CLOUDFLARE_AI_API_KEY=
 CLIP_AI_CLOUDFLARE_ACCOUNT_ID=
 OPENROUTER_API_KEY=
+OPENCODE_API_KEY=
 ```
 
 Leave `CLIP_AI_API_MODELS` and `CLIP_AI_API_VISION_MODELS` unset: the defaults above are the chain. Setting them

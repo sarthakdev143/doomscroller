@@ -55,6 +55,7 @@ def groq(monkeypatch):
                         "clip_ai_api_effort": "low", "clip_ai_api_vision_effort": "none",
                         "clip_ai_api_max_tokens": 2048, "clip_ai_api_models": "", "clip_ai_api_vision_models": ""}.items():
         monkeypatch.setattr(settings, name, value)
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)  # with it, the runners' OpenCode CLI is extra capacity
     monkeypatch.setattr(ai, "opencode_path", lambda: pytest.fail("the api backend never runs a CLI"))
     monkeypatch.setattr(ai, "claude_path", lambda: pytest.fail("the api backend never runs a CLI"))
     for name in ("_low_effort_models", "_reasoning_off_models", "_reasoning_required"):
