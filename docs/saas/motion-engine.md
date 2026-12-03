@@ -107,10 +107,23 @@ and where each template starts its cycle of camera moves. Two videos in the same
 palette, lens, transition and move order.
 
 Polish on every frame: three.js r187 through `@remotion/three` (React Three Fiber 9), image-based reflections (a
-PMREM room), a key light with soft shadows that follows the subject, a rim light, fog, then a post chain (depth of
-field focused on the subject, bloom on emissive accents, NeutralToneMapping, a grade with saturation, warmth,
-vignette and fine grain). Card entrances and caption pops are Remotion `spring()`s. No white flashes (house rule; the
-#1 reveal is a floor shockwave and a sparkle burst).
+PMREM room), a key light with soft shadows that follows the subject, a rim light, fog in the horizon colour, then a
+post chain: depth of field focused on the subject (a 12-tap disc blur reading the main pass's depth buffer), bloom on
+emissive accents only (threshold 1.0), NeutralToneMapping, FXAA, and a grade (saturation, warmth, vignette, fine
+grain). Card entrances and caption pops are Remotion `spring()`s. No white flashes (house rule; the #1 reveal is a
+floor shockwave and a sparkle burst).
+
+Render cost, measured on the 4-core runners (software GL, no GPU), 60-frame benches: three.js's BokehPass (it
+re-renders the scene for depth and takes ~40 taps) and 4x MSAA each cost about 1 s per frame; bloom ~0.6 s; shadows
+~0.4 s. The shipped chain (depth-buffer DOF, FXAA, 1024 shadow map, WebGL at 0.7 of 1080x1920) runs at 0.5-0.7 s per
+frame with 4 Chrome tabs: 6-13 minutes of frames for a 30-40 s Short. Concurrency 2 is slower; 8 ran out of memory.
+
+Remotion packages: `remotion`, `@remotion/three`, `@remotion/google-fonts`, `@remotion/layout-utils` (text
+measuring for the fit and label layout), `@remotion/bundler` + `@remotion/renderer` (render.mjs), `@remotion/cli`
+(Studio, browser download). Not used, on purpose: `@remotion/transitions` (its presentations crossfade or slide two
+scenes at once, which puts two cards' words on screen together or drags them through the caption band; beats change
+with camera transitions and cards exit before the next enters) and `@remotion/media-utils` (the audio is mixed by
+the pipeline after the picture, so nothing in the composition reads audio).
 
 ## 5. Layout: nothing overlaps the captions or other text
 
@@ -149,12 +162,16 @@ same springs as everything else.
 
 ## 7. Models
 
-`src/models.json`: 48 CC0 glTF models from poly.pizza (Kenney, Quaternius and a few others, each listed as CC0 1.0
+`src/models.json`: 47 CC0 glTF models from poly.pizza (Kenney, Quaternius and a few others, each listed as CC0 1.0
 on poly.pizza, checked 3 Dec 2026): buildings, vehicles, animals, people, money (gold bars, coins, bags), phones,
-food, trophies, trees, mountains. `render.mjs` fetches them once into the runner cache (never committed; about 17 MB).
-Picking order: the entry's `model`, the script's `model`, a money-type `unit` (worth, revenue, GDP ...), the emoji, a
-word in the name; otherwise a glossy emoji tile. A model that fails to download gets a procedural stand-in of the
-same kind (windowed tower, gold-bar stack, figure, phone, tile). Planets and the Earth are drawn, not loaded.
+food, trophies, trees, mountains; plus 6 drawn planets (moon, earth, sun, mars, jupiter, saturn). poly.pizza answers
+HTTP 403 to datacenter IPs (GitHub's runners included), so a curated 35 of them (5.5 MB, the small ones) are committed
+in `app/motion/remotion/models/`; `render.mjs` tries the other 12 remotely (they load wherever poly.pizza is
+reachable). Picking order: the entry's `model`, the script's `model`, a money-type `unit` (worth, revenue, GDP ...),
+the emoji, a word in the name; otherwise a glossy emoji tile. In a ranking, items with no model borrow models of the
+family most items have (a line-up of towers stays towers). A model that is missing gets a procedural stand-in of the
+same kind (windowed tower, gold-bar stack, figure, phone, tile). Adding a model: an entry in `models.json` (and its
+emoji and words), and its `.glb` in `models/` if it should work on the runners.
 
 ## 8. Licences
 

@@ -33,6 +33,28 @@ def test_committed_sample_scripts_survive_cleaning():
         assert len(script.lines(out)) == len(script.lines(raw)), path.name
 
 
+def test_new_templates_validate_their_scene_data():
+    race = {"title": "T", "unit": "u", "hook": "h", "outro": "o",
+            "series": [{"name": "A"}, {"name": "B"}, {"name": "C"}, {"emoji": "x"}],
+            "frames": [{"label": "1950", "values": [1, 2, 3]}, {"label": "2000", "values": [3, "n/a"]},
+                       {"label": "2020", "values": ["4", 5, 6, 9]}],
+            "beats": [{"say": "b1"}, {"say": ""}]}
+    out = script.clean("barrace", race)
+    assert [s["name"] for s in out["series"]] == ["A", "B", "C"]
+    assert [f["label"] for f in out["frames"]] == ["1950", "2020"] and out["frames"][1]["values"] == [4.0, 5.0, 6.0]
+    assert script.lines(out) == ["h", "b1", "o"] and out["schema"] == script.SCHEMA
+    places = [{"name": "A", "lat": 10, "lon": 20, "say": "a"}, {"name": "B", "lat": 95, "lon": 0, "say": "b"},
+              {"name": "C", "lat": "-5", "lon": "170", "say": "c"}]
+    globe = script.clean("globe", {"title": "T", "hook": "h", "outro": "o", "places": places})
+    assert [p["name"] for p in globe["places"]] == ["A", "C"]                    # latitude 95 is dropped
+    assert script.clean("globe", {"title": "T", "hook": "h", "outro": "o", "places": places[:1]}) is None
+    sizes = script.clean("sizes", {"title": "T", "hook": "h", "outro": "o", "items": [
+        {"name": "Whale", "value": 30, "say": "w"}, {"name": "Cat", "value": 0.5, "say": "c"}, {"name": "Car", "value": 4.5, "say": "r"}]})
+    assert [i["name"] for i in sizes["items"]] == ["Cat", "Car", "Whale"]
+    assert script.clean("timeline", {"title": "T", "hook": "h", "outro": "o", "events": [{"year": "1", "say": "a"}]}) is None
+    assert script.clean("nope", {"title": "T"}) is None
+
+
 def test_overlap_gate_catches_band_safe_area_and_collisions():
     from app.motion import quality
     band = quality.LAYOUT["band"]

@@ -1,5 +1,8 @@
 # Motion spike: faceless motion-graphics Shorts from a few answers
 
+> Superseded for the engine by `motion-engine.md` (Remotion, seven templates, the scene schema and the quality gate).
+> The research, voice and cost notes below still hold.
+
 Status: SPIKE (December 2026). Branch `team/motion-spike`. Not wired into the panel, the SaaS or billing.
 
 Goal: judge whether doomscroller can make a whole Short with no camera and no source video (a topic, a language and
