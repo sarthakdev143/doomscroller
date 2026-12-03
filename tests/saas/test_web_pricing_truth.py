@@ -10,19 +10,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_the_site_deploy_publishes_prices_in_rupees():
+def test_the_site_deploy_publishes_dollars_by_default():
+    """Owner, 2026-12-04: the world pays US dollars; India gets the rupee copy (/inr/) from the edge."""
     script = (ROOT / "scripts" / "deploy_site.ps1").read_text(encoding="utf-8")
-    assert re.search(r'\$env:SAAS_DEFAULT_CURRENCY\s*=\s*"INR"', script)
+    assert re.search(r'\$env:SAAS_DEFAULT_CURRENCY\s*=\s*"USD"', script)
 
 
-def test_the_seed_catalog_renders_real_rupee_prices(monkeypatch):
-    from saas.config import settings
+def test_the_seed_catalog_renders_real_prices_in_both_currencies():
     from saas.web import routes
 
-    monkeypatch.setattr(settings, "default_currency", "INR")
-    pricing = routes.normalise_catalog(json.loads(routes.SEED_CATALOG.read_text(encoding="utf-8")))
-    assert pricing and pricing["packs"], "the exported /pricing must show prices, not 'announced at launch'"
-    assert all("₹" in pack["price_label"] for pack in pricing["packs"])
+    seed = json.loads(routes.SEED_CATALOG.read_text(encoding="utf-8"))
+    for currency, symbol in (("USD", "$"), ("INR", "₹")):
+        pricing = routes.normalise_catalog(seed, currency)
+        assert pricing and pricing["packs"], "the exported /pricing must show prices, not 'announced at launch'"
+        assert pricing["currency"] == currency and all(symbol in p["price_label"] for p in pricing["packs"])
 
 
 def test_the_pricing_page_states_the_charge_rule_billing_applies(client):

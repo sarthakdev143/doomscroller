@@ -1,5 +1,5 @@
 """The short home page (docs/saas/home-story.md, docs/saas/ux-review.md; templates/redesign/e.html, redesign.e_story):
-four outcomes a generic clipper does not own, each driven by the code that does it, and left out or marked "Coming"
+the outcomes for a creator anywhere (owner, 2026-12-04: Shorts in every language first, the Indian languages one card), each driven by the code that does it, and left out or marked "Coming"
 while that code or its flag says it is not open to customers. The Autopilot plan is listed only while
 SAAS_AUTOPILOT_ON_SALE is on."""
 from __future__ import annotations
@@ -57,7 +57,7 @@ def off(monkeypatch):
 def test_the_outcomes_in_order(off):
     page = _render()
     cards = re.findall(r'<li class="e-card" id="([\w-]+)">', _section(page, "outcomes"))
-    assert cards == ["languages", "translate", "highlights", "autopilot"]
+    assert cards == ["shorts", "translate", "highlights", "autopilot", "languages"]
 
 
 def test_an_outcome_whose_feature_is_gone_is_left_out(off):
@@ -85,7 +85,7 @@ def test_the_proof_is_the_real_shorts(off):
     shorts = ctx["d"]["shorts"]
     if not shorts:
         pytest.skip("the Shorts are not committed")
-    shorts = [s for s in shorts if s["language"] == "hi"] + [s for s in shorts if s["language"] != "hi"]
+    shorts = [s for s in shorts if s["language"] == "en"] + [s for s in shorts if s["language"] != "en"]  # dollars
     section = _section(_render(ctx), "proof")
     cuts = re.findall(r'<li class="e-cut"><img src="([^"]+)"', section)
     assert cuts == [s["poster_src"] for s in shorts]
@@ -115,12 +115,12 @@ def test_autopilot_is_coming_until_youtube_is_on_and_names_only_plans_on_sale(of
     assert "Coming" in text and "Coming as each platform approves us." in text
     plans = [p for p in content.price_rows()["plans"] if p["autopilot"]]
     assert [p["name"] for p in plans] == ["Studio"], "the Autopilot plan is not on sale"
-    assert "₹999" not in _text(page)
+    assert "$19.99" not in _text(page)  # the Autopilot plan's price
     assert "Autopilot on Studio. Coming as each platform approves us." in _text(_section(page, "pricing"))
 
     monkeypatch.setattr(settings, "autopilot_on_sale", True)
     page = _render()
-    assert "Autopilot ₹999 3,000 min" in _text(_section(page, "pricing"))
+    assert "Autopilot $19.99 3,000 min" in _text(_section(page, "pricing"))
 
     monkeypatch.setattr(publish_settings, "youtube", "on")
     page = _render()
@@ -129,13 +129,16 @@ def test_autopilot_is_coming_until_youtube_is_on_and_names_only_plans_on_sale(of
 
 
 def test_the_lowest_price_is_said_only_while_it_is_true(off):
+    from saas.web import content
+
     ctx = _ctx()
     bars = ctx["bars"]
-    ours = float(bars[0]["value"].lstrip("₹"))
-    assert ctx["story"]["cheapest"] == all(float(b["value"].lstrip("₹")) > ours for b in bars[1:])
+    # every item on sale against every tool's best (content.cheapest, held in both currencies by test_web_cheapest)
+    assert ctx["story"]["cheapest"] == content.cheapest()["holds"]
     head = _text(_section(_render(ctx), "compare"))
     if ctx["story"]["cheapest"]:
-        assert f"{bars[0]['value']} a minute of video, the lowest of the tools here." in head
+        said = ctx["ours"]["per_minute_said"]
+        assert f"{said[0].upper()}{said[1:]} a minute of video, the lowest of the tools here." in head
     ctx["story"] = {**ctx["story"], "cheapest": False}
     head = _text(_section(_render(ctx), "compare"))
     assert "the lowest" not in head and "Zebracut beside Opus Clip." in head

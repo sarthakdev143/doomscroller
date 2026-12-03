@@ -104,8 +104,8 @@ def _per_minute() -> str:
     cat = json.loads(SEED.read_text(encoding="utf-8"))
     credits = {k["slug"]: k["credits"] for k in cat["packs"] if k["published"]}
     per = min(pr["amount_minor"] / credits[pr["item_slug"]] for pr in cat["prices"]
-              if pr["item_kind"] == "pack" and pr["item_slug"] in credits and pr["currency"] == "INR")
-    return f"\u20b9{per / 100:.2f}"
+              if pr["item_kind"] == "pack" and pr["item_slug"] in credits and pr["currency"] == "USD")
+    return f"${per / 100:.4f}"  # the root copy is in dollars, to a hundredth of a cent
 
 
 def test_one_line_of_real_text_per_scene(html):

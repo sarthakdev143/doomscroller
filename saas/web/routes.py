@@ -90,9 +90,9 @@ def _per_minute(minor: int, credits: int, currency: str) -> str:
     return format_per_minute(minor, credits, currency)
 
 
-def _seed_as_live(raw: dict) -> dict:
-    """Give the seed file the live catalog's shape: default-tier prices in the default currency."""
-    currency = settings.default_currency.upper()
+def _seed_as_live(raw: dict, currency: str | None = None) -> dict:
+    """Give the seed file the live catalog's shape: default-tier prices in `currency` (default: the default currency)."""
+    currency = (currency or settings.default_currency).upper()
     rows = [r for r in raw.get("prices") or [] if isinstance(r, dict)
             and str(r.get("currency", "")).upper() == currency and r.get("tier", "default") == "default"]
 
@@ -142,12 +142,13 @@ def autopilot_label(limits: dict) -> str | bool:
     return f"{n} channel{'s' if n != 1 else ''}, {per} Short{'s' if per != 1 else ''} a day" + (" each" if n > 1 else "")
 
 
-def normalise_catalog(raw: Any) -> dict | None:
-    """The catalog as the templates use it, or None when nothing in it carries a usable price."""
+def normalise_catalog(raw: Any, currency: str | None = None) -> dict | None:
+    """The catalog as the templates use it, or None when nothing in it carries a usable price. A seed file is read in
+    `currency` (the static export renders one copy per currency)."""
     if not isinstance(raw, dict):
         return None
     if isinstance(raw.get("prices"), list):
-        raw = _seed_as_live(raw)
+        raw = _seed_as_live(raw, currency)
     currency = str(raw.get("currency") or settings.default_currency).upper()
     out: dict[str, Any] = {"currency": currency, "plans": [], "packs": []}
     for kind in ("plans", "packs"):
@@ -494,7 +495,7 @@ def pricing_context(pricing: dict | None, db: Session | None = None) -> dict:
     from .redesign import language_facts
 
     upload = upload_limits(db)
-    return {"pricing": pricing, "credit_examples": _credit_examples(PRICING_EXAMPLES), "ref": "", "upload": upload,
+    return {"pricing": pricing, "policy": policy.for_currency((pricing or {}).get("currency", "")), "credit_examples": _credit_examples(PRICING_EXAMPLES), "ref": "", "upload": upload,
             "estimate": estimate(pricing), "plan_table": plan_table(pricing, upload), "languages": language_facts(),
             "highlights": highlights_terms()}
 

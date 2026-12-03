@@ -5,10 +5,11 @@
 {% from "partials/e_parts.html" import faq %}
 
 {#
-  Direction E (docs/saas/landing-e.md), cut short (docs/saas/home-story.md, docs/saas/ux-review.md): one position
-  (Shorts in Hindi and the other Indian languages, for the price of a minute), its proof (real Shorts, the app), four
-  outcomes a generic clipper does not own, the price beside the others', the top questions and one way in, repeated.
-  The detail lives on /pricing and the content pages.
+  Direction E (docs/saas/landing-e.md), cut short (docs/saas/home-story.md, docs/saas/ux-review.md), worldwide (owner,
+  2026-12-04): one position (the best and most affordable YouTube tool, end to end), its proof (real Shorts, the app),
+  the price beside the others' (computed, both currencies: content.cheapest), the outcomes (Shorts in every language,
+  translated captions, long highlights, Autopilot coming, and the Indian languages as one of them), the top questions
+  and one way in, repeated. The detail lives on /pricing and the content pages. India gets the rupee copy (/inr/).
 
   Every fact is data (saas/web/redesign.py e_context and d_context): prices, the free tier and the charge rule from
   saas/billing/seed_catalog.json and config; languages from the engine's registry (redesign.language_facts; Indian =
@@ -25,8 +26,12 @@
 {% set media = "/static/media/e/" %}
 {% set e_home = e_home|default(false) %}
 {% set indian = ours.languages.indian %}
-{#- Hindi Shorts first (the hero and the proof), then the rest; D keeps shorts.json's order (its film hands off to the first). #}
-{% set shorts = (d.shorts or [])|selectattr("language", "eq", "hi")|list + (d.shorts or [])|rejectattr("language", "eq", "hi")|list %}
+{#- The hero and the proof lead with the visitor's language: Hindi on India's rupee copy (/inr/, served by the edge),
+    English everywhere else; the rest follow in shorts.json's order. D keeps that order (its film hands off to the first). #}
+{% set lead = "hi" if currency == "INR" else "en" %}
+{#- the price in words: "Under 1¢" for dollars (content.ours per_minute_said), "₹0.30" for rupees #}
+{% set said = ours.per_minute_said[:1]|upper ~ ours.per_minute_said[1:] %}
+{% set shorts = (d.shorts or [])|selectattr("language", "eq", lead)|list + (d.shorts or [])|rejectattr("language", "eq", lead)|list %}
 {% set h = story.highlights %}
 {% set ap = story.autopilot %}
 {#
@@ -54,7 +59,7 @@
         ~ (" If you connect a YouTube channel, it uploads only the Shorts you choose and reads only the channel’s name and picture." if youtube_posting else "")},
 ] %}
 
-{% block title %}{{ brand_name }}: Shorts in {{ indian[0] }} and {{ indian|length - 1 }} more Indian languages{% endblock %}
+{% block title %}{{ brand_name }}: the best and most affordable YouTube tool, end to end{% endblock %}
 {% block robots %}{% if not e_home %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
@@ -90,9 +95,12 @@
 <section class="e-hero" data-track-section="hero" aria-labelledby="e-title">
   <div class="e-wrap e-hero__in">
     <div class="e-hero__copy">
-      <p class="e-label">For Indian creators</p>
-      <h1 class="e-title" id="e-title">Shorts in {{ indian[0] }} and {{ indian|length - 1 }} more Indian languages.</h1>
-      <p class="e-lede">From your podcasts, streams and matches: cut on the sentence, captioned, ready to post. English too. {{ d.per_minute }} a minute of video.</p>
+      {%- set extras = [] %}
+      {%- if ours.languages.translated %}{% set extras = extras + ["translated captions"] %}{% endif %}
+      {%- if h %}{% set extras = extras + ["long highlights"] %}{% endif %}
+      <p class="e-label">For YouTube creators, worldwide</p>
+      <h1 class="e-title" id="e-title">The best and most affordable YouTube tool, end to end.</h1>
+      <p class="e-lede">Long videos into Shorts in {{ ours.languages.count }} languages{% if extras %}, with {{ extras|join(" and ") }}{% endif %}. Autopilot {{ "runs your channel" if ap.live else "is coming" }}. {{ said }} a minute of video.</p>
       <div class="e-hero__go">
         <a class="e-btn e-btn--google" href="{{ google_href }}" data-track="e-hero-google" data-hero-cta>{{ g() }}<span>Continue with Google</span></a>
         <a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<i aria-hidden="true"></i></a>
@@ -165,55 +173,11 @@
   </div>
 </section>
 
-<section class="e-sec" id="features" data-track-section="outcomes" data-reveal aria-labelledby="e-out-title">
-  <div class="e-wrap">
-    <div class="e-headrow">
-      <p class="e-label">Not another clipper</p>
-      <h2 class="e-h2" id="e-out-title">What a generic clipper won’t do for you.</h2>
-    </div>
-    <ul class="e-grid e-grid--2" role="list">
-      <li class="e-card" id="languages">
-        <h3 class="e-h3">{{ indian[0] }} and {{ indian|length - 1 }} more Indian languages</h3>
-        <p>For {{ indian[0] }} videos, {{ brand_name }} {{ ours.hindi_line }}.</p>
-        <ul class="e-langs" role="list">
-          {%- for name in indian %}
-          <li>{{ name }}</li>
-          {%- endfor %}
-          <li>+{{ ours.languages.count - indian|length }} more</li>
-        </ul>
-        <p class="e-card__links"><a href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="e-feature-hindi">हिंदी में पढ़ें</a> <a href="{{ site_url }}/use-cases/hindi-creators/" data-track="e-feature-hindi-creators">For Hindi creators</a></p>
-      </li>
-      {%- if ours.languages.translated %}
-      <li class="e-card" id="translate">
-        <h3 class="e-h3">One Short, {{ ours.languages.translated + 1 }} languages</h3>
-        <p>Each Short can come again with its captions, hook and title translated into up to {{ ours.languages.translated }} more languages. Free: not billed or counted as Shorts.</p>
-        <p class="e-card__links"><a href="{{ site_url }}/translate-shorts-captions/" data-track="e-feature-translate">How translation works</a></p>
-      </li>
-      {%- endif %}
-      {%- if h %}
-      <li class="e-card" id="highlights">
-        <h3 class="e-h3">Long highlights: cricket, podcasts, streams</h3>
-        <p>One long video or up to {{ h.max_links }} links, kept in order and joined into one 16:9 video of {{ h.minutes[:-1]|join(", ") }} or {{ h.minutes[-1] }} minutes, with chapters.</p>
-        <p class="e-card__links"><a href="{{ site_url }}/use-cases/cricket-highlights/" data-track="e-feature-cricket">Cricket highlights</a> <a href="{{ site_url }}/use-cases/podcasts/" data-track="e-feature-podcasts">Podcasts</a></p>
-      </li>
-      {%- endif %}
-      <li class="e-card" id="autopilot">
-        <h3 class="e-h3">A channel that runs itself{% if not ap.live %} <span class="e-tag">Coming</span>{% endif %}</h3>
-        <p>Autopilot: connect your YouTube channel and each new upload becomes Shorts, queued at your posting times. When views go flat, it pauses.</p>
-        {%- if not ap.live %}
-        <p class="e-note">Coming as each platform approves us.</p>
-        {%- endif %}
-      </li>
-    </ul>
-    <p class="e-note e-also">Also: {{ ours.caption_styles_count|lower }} caption styles, {{ formats|length }} formats from one cut, B-roll, memes, your logo, and an API and MCP server on paid plans. <a href="{{ site_url }}/youtube-shorts-maker/" data-track="e-feature-all">Everything it does</a></p>
-  </div>
-</section>
-
 <section class="e-sec" id="compare" data-track-section="compare" data-reveal aria-labelledby="e-compare-title">
   <div class="e-wrap">
     <div class="e-headrow">
       <p class="e-label">The price</p>
-      <h2 class="e-h2" id="e-compare-title">{% if story.cheapest %}{{ ours.per_minute }} a minute of video, the lowest of the tools here.{% else %}{{ brand_name }} beside {{ rival.name }}.{% endif %}</h2>
+      <h2 class="e-h2" id="e-compare-title">{% if story.cheapest %}{{ said }} a minute of video, the lowest of the tools here.{% else %}{{ brand_name }} beside {{ rival.name }}.{% endif %}</h2>
       <p class="e-sub">{{ rival.name }}’s side as of {{ ours.memo_date }}, from its own pages; every figure of theirs links to its source.</p>
     </div>
     <div class="e-table-wrap" data-hscroll>
@@ -232,11 +196,60 @@
       <li class="e-bar{% if not b.tag %} e-bar--ours{% endif %}">
         <span class="e-bar__label">{% if b.path %}<a href="{{ site_url }}{{ b.path }}" data-track="e-compare-bar-{{ loop.index }}">{{ b.label }}</a>{% else %}{{ b.label }}{% endif %}</span>
         <svg class="e-bar__svg" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="e-bar__track" width="100" height="4"></rect><rect class="e-bar__fill" width="{{ b.w }}" height="4"></rect></svg>
-        <span class="e-bar__value">{% if b.tag %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span> <a class="e-src" href="{{ b.src }}" rel="nofollow" aria-label="Source {{ b.tag }}: {{ b.label }} pricing" data-track="e-compare-bar-src-{{ loop.index }}">{{ b.tag }}</a>{% else %}{{ b.value }}{% endif %}</span>
+        <span class="e-bar__value">{% if b.tag %}{% if b.fx %}{{ b.value }}{% else %}<span class="ct-their" data-src="{{ b.tag }}">{{ b.value }}</span>{% endif %} <a class="e-src" href="{{ b.src }}" rel="nofollow" aria-label="Source {{ b.tag }}: {{ b.label }} pricing" data-track="e-compare-bar-src-{{ loop.index }}">{{ b.tag }}</a>{% else %}{{ b.value }}{% endif %}</span>
       </li>
       {%- endfor %}
     </ol>
     <p class="e-note">Each tool’s lowest price for a minute of video on its own pricing page, yearly billing included, as of {{ ours.memo_date }}; <span class="ct-their" data-src="FX1">$1 = ₹92.67</span>. <a href="{{ site_url }}/alternatives/{{ rival.slug }}/" data-track="e-compare-more">The full comparison, with sources</a></p>
+  </div>
+</section>
+
+<section class="e-sec" id="features" data-track-section="outcomes" data-reveal aria-labelledby="e-out-title">
+  <div class="e-wrap">
+    <div class="e-headrow">
+      <p class="e-label">End to end</p>
+      <h2 class="e-h2" id="e-out-title">From the long video to the channel.</h2>
+    </div>
+    <ul class="e-grid e-grid--2" role="list">
+      <li class="e-card" id="shorts">
+        <h3 class="e-h3">Shorts in {{ ours.languages.count }} languages</h3>
+        <p>Cut on the sentence, captioned and framed for 9:16, with a title, hashtags and a time to post.</p>
+        <p class="e-card__links"><a href="{{ site_url }}/long-video-to-shorts/" data-track="e-feature-shorts">Long video to Shorts</a></p>
+      </li>
+      {%- if ours.languages.translated %}
+      <li class="e-card" id="translate">
+        <h3 class="e-h3">One Short, {{ ours.languages.translated + 1 }} languages</h3>
+        <p>Each Short can come again with its captions, hook and title translated into up to {{ ours.languages.translated }} more languages. Free: not billed or counted as Shorts.</p>
+        <p class="e-card__links"><a href="{{ site_url }}/translate-shorts-captions/" data-track="e-feature-translate">How translation works</a></p>
+      </li>
+      {%- endif %}
+      {%- if h %}
+      <li class="e-card" id="highlights">
+        <h3 class="e-h3">Long highlights: podcasts, streams, matches</h3>
+        <p>One long video or up to {{ h.max_links }} links, kept in order and joined into one 16:9 video of {{ h.minutes[:-1]|join(", ") }} or {{ h.minutes[-1] }} minutes, with chapters.</p>
+        <p class="e-card__links"><a href="{{ site_url }}/use-cases/podcasts/" data-track="e-feature-podcasts">Podcasts</a> <a href="{{ site_url }}/use-cases/cricket-highlights/" data-track="e-feature-cricket">Cricket highlights</a></p>
+      </li>
+      {%- endif %}
+      <li class="e-card" id="autopilot">
+        <h3 class="e-h3">A channel that runs itself{% if not ap.live %} <span class="e-tag">Coming</span>{% endif %}</h3>
+        <p>Autopilot: connect your YouTube channel and each new upload becomes Shorts, queued at your posting times. When views go flat, it pauses.</p>
+        {%- if not ap.live %}
+        <p class="e-note">Coming as each platform approves us.</p>
+        {%- endif %}
+      </li>
+      <li class="e-card" id="languages">
+        <h3 class="e-h3">{{ indian[0] }} and {{ indian|length - 1 }} more Indian languages</h3>
+        <p>For {{ indian[0] }} videos, {{ brand_name }} {{ ours.hindi_line }}.</p>
+        <ul class="e-langs" role="list">
+          {%- for name in indian %}
+          <li>{{ name }}</li>
+          {%- endfor %}
+          <li>+{{ ours.languages.count - indian|length }} more</li>
+        </ul>
+        <p class="e-card__links"><a href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="e-feature-hindi">हिंदी में पढ़ें</a> <a href="{{ site_url }}/use-cases/hindi-creators/" data-track="e-feature-hindi-creators">For Hindi creators</a></p>
+      </li>
+    </ul>
+    <p class="e-note e-also">Also: {{ ours.caption_styles_count|lower }} caption styles, {{ formats|length }} formats from one cut, B-roll, memes, your logo, and an API and MCP server on paid plans. <a href="{{ site_url }}/youtube-shorts-maker/" data-track="e-feature-all">Everything it does</a></p>
   </div>
 </section>
 

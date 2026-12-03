@@ -134,6 +134,24 @@ describe("app proxy", () => {
     assert.ok(valid.includes(r.headers["x-ds-client-sig"]));
   });
 
+  test("the visitor's country goes to the app as X-DS-Client-Country (billing prices in it); a client's copy never does", async () => {
+    laptop.requests.length = 0;
+    await (await mf.dispatchFetch(`${PUBLIC}/app/billing`, {
+      headers: { ...BROWSER, "CF-IPCountry": "IN", "X-DS-Client-Country": "US" },
+    })).text();
+    let r = laptop.requests.at(-1);
+    assert.equal(rawCount(r, "x-ds-client-country"), 1);
+    assert.equal(r.headers["x-ds-client-country"], "IN");
+    assert.equal(r.headers["cf-ipcountry"], undefined);
+    for (const unknown of ["XX", "T1", "india"]) {
+      await (await mf.dispatchFetch(`${PUBLIC}/app/billing`, {
+        headers: { ...BROWSER, "CF-IPCountry": unknown }, cf: { country: unknown },
+      })).text();
+      r = laptop.requests.at(-1);
+      assert.equal(r.headers["x-ds-client-country"], undefined, unknown);
+    }
+  });
+
   test("only Bearer credentials reach the app: a browser's Basic password for the waitlist dashboard is dropped", async () => {
     for (const [value, kept] of [["Basic YWRtaW46c2VjcmV0", false], ["basic YWRtaW46c2VjcmV0", false], ["Digest x", false],
       ["Bearer dsk_live_example", true], ["bearer dsk_live_example", true]]) {

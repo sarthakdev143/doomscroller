@@ -74,10 +74,13 @@ def _render_pricing(monkeypatch, pricing="seed", **extra) -> str:
     (34900, 1000, "INR", f"{RUPEE}0.35"),    # 34.9
     (149900, 5000, "INR", f"{RUPEE}0.30"),   # 29.98
     (249900, 10000, "INR", f"{RUPEE}0.25"),  # 24.99
-    (125, 1000, "USD", "$0.00"),             # 0.125 cents: half up is still under a cent
-    (1250, 1000, "USD", "$0.01"),            # 1.25 cents
-    (150, 100, "USD", "$0.02"),              # exactly 1.5 cents: half up, not to even
-    (9900, 1500, "USD", "$0.07"),
+    # under a dollar, a dollar minute is written to a hundredth of a cent: the global packs cost under a cent
+    (179, 250, "USD", "$0.0072"),            # 0.716 cents, the 250-minute pack
+    (2999, 5000, "USD", "$0.0060"),          # 0.5998 cents
+    (125, 1000, "USD", "$0.0013"),           # 0.125 cents: half up
+    (1250, 1000, "USD", "$0.0125"),          # 1.25 cents
+    (150, 100, "USD", "$0.0150"),            # exactly 1.5 cents
+    (9900, 1500, "USD", "$0.0660"),
     (12000, 100, "USD", "$1.20"),
     (100000, 1, "USD", "$1,000.00"),
     (500, 1, "JPY", "JPY 500"),               # a zero-decimal currency keeps whole units
@@ -276,9 +279,14 @@ def test_without_a_catalog_it_shows_minutes_and_no_price(monkeypatch):
 
 
 def test_the_live_catalog_page_renders(client, monkeypatch):
-    """/pricing on the app, from the live catalog (the seeded database)."""
+    """/pricing on the app, from the live catalog (the seeded database), in the visitor's currency."""
+    from saas.config import settings
+
     html = client.get("/pricing").text
-    assert "pd-est" in html and "pd-table" in html and f"{RUPEE}299" in html
+    assert "pd-est" in html and "pd-table" in html and "$5.99" in html and "Prices exclude tax." in html
+    monkeypatch.setattr(settings, "trust_proxy", "cloudflare")
+    html = client.get("/pricing", headers={"CF-IPCountry": "IN"}).text
+    assert f"{RUPEE}299" in html and "Prices exclude GST." in html
 
 
 def test_csp_clean_and_tracked(monkeypatch):

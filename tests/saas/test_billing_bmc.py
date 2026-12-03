@@ -22,6 +22,7 @@ def bmc(core, monkeypatch, saas_db):
 
     monkeypatch.setattr(core, "bmc_webhook_secret", SECRET)
     monkeypatch.setattr(core, "bmc_page_url", "https://buymeacoffee.com/clipper")
+    monkeypatch.setattr(core, "payment_provider_default", "bmc")  # one BMC page takes every currency here
     starter = saas_db.query(Price).filter_by(item_kind="plan", item_slug="starter", interval="month",
                                              currency="USD", tier="default").one()
     starter.provider_refs = {"bmc_level_id": 501, "bmc_url": "https://buymeacoffee.com/clipper/membership"}

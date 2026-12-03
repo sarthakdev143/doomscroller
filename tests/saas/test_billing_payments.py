@@ -639,8 +639,11 @@ def test_rzp_pass_mode_sells_30_day_passes_to_inr_buyers_only(client, core, saas
 def test_payment_words_follow_the_per_currency_providers(client, core, monkeypatch):
     from saas.billing import catalog
 
-    assert catalog.payment_words() == {"providers": "Buy Me a Coffee",
+    # the shipped defaults (2026-12-04): rupees on Buy Me a Coffee, every other currency on Dodo
+    assert catalog.payment_words() == {"providers": "Buy Me a Coffee in India and Dodo Payments everywhere else",
                                        "renewal": "Monthly plans renew until you cancel."}
+    monkeypatch.setattr(core, "payment_provider_default", "bmc")
+    assert catalog.payment_words()["providers"] == "Buy Me a Coffee"
     monkeypatch.setattr(core, "payment_provider_inr", "razorpay")
     assert catalog.payment_words()["providers"] == "Razorpay in India and Buy Me a Coffee everywhere else"
     monkeypatch.setattr(core, "plan_billing", "pass")

@@ -76,6 +76,20 @@ def test_origin_without_edge_auth_is_refused(edge, core, monkeypatch):
     assert edge.get("/__test_ip", headers=signed("203.0.113.7")).status_code == 403
 
 
+def test_the_proxys_country_is_the_one_billing_prices_in(edge):
+    """X-DS-Client-Country (edge-app/src/proxy.js, from Cloudflare) becomes the CF-IPCountry billing reads; a
+    CF-IPCountry the request carried itself is dropped, so only the signed proxy names the country."""
+    from saas.common import client_country
+
+    if not any(getattr(r, "path", "") == "/__test_cc" for r in edge.app.router.routes):
+        @edge.app.get("/__test_cc")
+        def cc(request: Request):
+            return {"cc": client_country(request)}
+    assert edge.get("/__test_cc", headers={**signed("203.0.113.7"), "X-DS-Client-Country": "IN"}).json() == {"cc": "IN"}
+    assert edge.get("/__test_cc", headers={**signed("203.0.113.7"), "CF-IPCountry": "IN"}).json() == {"cc": None}
+    assert edge.get("/__test_cc", headers={**signed("203.0.113.7"), "X-DS-Client-Country": "I1"}).json() == {"cc": None}
+
+
 def test_edge_headers_are_ignored_when_edge_mode_is_off(client, core):
     from saas.common import client_ip
 

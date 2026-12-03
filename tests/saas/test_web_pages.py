@@ -247,9 +247,10 @@ def test_pricing_reads_the_live_catalog(client, monkeypatch):
     monkeypatch.setitem(sys.modules, "saas.billing.catalog", fake)
     section = _pricing_html(client)
     assert "$9" in section and "$15" in section and "$99" in section
-    # per source minute, by the one rule every page and the app use (saas/billing/money.py): two decimals, half up
-    assert "$0.15" in section and "$0.07" in section  # $9 / 60 minutes, $99 / 1,500 minutes (6.6 cents)
-    assert "$0.150" not in section and "$0.066" not in section
+    # per source minute, by the one rule every page and the app use (saas/billing/money.py): a dollar minute under a
+    # dollar to a hundredth of a cent, half up
+    assert "$0.1500" in section and "$0.0660" in section  # $9 / 60 minutes, $99 / 1,500 minutes (6.6 cents)
+    assert "$0.07 " not in section
     assert "Hidden" not in section and "Broken" not in section
     assert "carry over for 1 month" in section
     assert "announced at launch" not in section

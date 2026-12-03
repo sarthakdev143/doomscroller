@@ -55,8 +55,9 @@ def client_ip(request: Request) -> str:
 
 
 def client_country(request: Request) -> str | None:
-    """Cloudflare's country header, when behind Cloudflare. GeoIP enrichment lives in saas.tracking."""
-    if settings.trust_proxy.lower() == "cloudflare":
+    """Cloudflare's country header, when behind Cloudflare (or the edge proxy, whose gate sets it from its signed
+    request: saas/auth/edge.py). GeoIP enrichment lives in saas.tracking."""
+    if settings.trust_proxy.lower() in ("cloudflare", "edge"):
         cc = (request.headers.get("cf-ipcountry") or "").strip().upper()
         if len(cc) == 2 and cc not in ("XX", "T1"):
             return cc

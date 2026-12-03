@@ -12,7 +12,7 @@ Contracts with the templates (tests/saas/test_web_seo.py):
 - questions are the <details> inside an element with data-track-section="faq": the <summary> is the question, the
   rest of the <details> the answer;
 - a price becomes an Offer only when the page's own text shows it: D's "<per_minute> a minute" (redesign.d_context),
-  the free tier's "<n> Shorts", and /pricing's plans (on sale only) and packs from its catalog; all without GST.
+  the free tier's "<n> Shorts", and /pricing's plans (on sale only) and packs from its catalog; all without tax.
 """
 from __future__ import annotations
 
@@ -37,7 +37,6 @@ AI_CRAWLERS = (
 # The app's paths. They live on the app's own origin, and the site redirects them there (functions/_lib/app.js).
 APP_PATHS = ("/app", "/api/", "/admin", "/auth/")
 
-SEED_CATALOG = Path(__file__).resolve().parents[1] / "billing" / "seed_catalog.json"
 _SYMBOLS = {"₹": "INR", "$": "USD", "€": "EUR", "£": "GBP"}
 
 
@@ -247,17 +246,11 @@ def read_page(html: str) -> dict:
 
 # ---- offers -------------------------------------------------------------------------------------------------------
 
-def catalog_currency(catalog: Path = SEED_CATALOG) -> str:
-    """The one currency the price catalog sells in (its prices are all in it)."""
-    currencies = {p["currency"] for p in json.loads(Path(catalog).read_text(encoding="utf-8"))["prices"]}
-    if len(currencies) != 1:
-        raise ValueError(f"the catalog sells in {sorted(currencies)}; name the currency for the site's offers")
-    return currencies.pop()
-
-
 def offers(ctx: dict, text: str) -> list[dict]:
     """The prices this page shows, as offers: the free tier (when its "<n> Shorts" is on the page) and D's price per
-    source minute (when "<per_minute> a minute" is). A price the page does not show is never stated."""
+    source minute (when that figure is). A price the page does not show is never stated."""
+    from .content import site_currency
+
     if ctx.get("legal_slug"):
         return []  # the legal pages describe the free tier; they are not where it is offered
     d = ctx.get("d") or {}
@@ -267,9 +260,10 @@ def offers(ctx: dict, text: str) -> list[dict]:
     currency = _SYMBOLS.get(per_minute[:1]) if per_minute else None
     if free.get("shorts") and re.search(rf"\b{free['shorts']} Shorts\b", text) and "free" in text.lower():
         what = f"Your first {free['shorts']} Shorts or {free['minutes']} minutes of video"
-        found.append({"kind": "free", "price": "0", "currency": currency or catalog_currency(), "name": "Free",
+        found.append({"kind": "free", "price": "0", "currency": currency or site_currency(ctx.get("currency")), "name": "Free",
                       "description": f"{what}.", "summary": f"Free: {what[0].lower()}{what[1:]}"})
-    if per_minute and currency and f"{per_minute} a minute" in text:
+    # the exact figure anywhere on the page (the home page says "under 1¢" in words and shows it in its bars)
+    if per_minute and currency and re.search(re.escape(per_minute) + r"(?![\d.,])", text):
         found.append({"kind": "per_minute", "price": per_minute[1:], "currency": currency,
                       "name": "Per minute of source video", "summary": f"{per_minute} a minute of source video"})
     # The catalog's plans (only those on sale: routes.normalise_catalog) and packs, as /pricing lists them.
@@ -372,7 +366,7 @@ def llms_txt(site: dict, pages: list[dict], *, summary: str, home: dict, home_of
     if summary:
         out += [summary, ""]
     if home_offers:
-        out += ["Prices (GST excluded):", *(f"- {o['summary']}" for o in home_offers), ""]
+        out += ["Prices (tax excluded):", *(f"- {o['summary']}" for o in home_offers), ""]
     if home["faq"]:
         out += ["Questions:", *(f"- {q} {a}" for q, a in home["faq"]), ""]
     out += ["## Pages", ""]

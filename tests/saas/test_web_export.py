@@ -172,8 +172,11 @@ def test_parent_path_imports_are_versioned(tmp_path, monkeypatch):
 def test_pages_have_no_request_time_dependencies(site):
     exporter, out = site
     # The content pages compare prices: theirs from the competitive analysis and ours from the seed catalog, each
-    # figure checked against its source in tests/saas/test_web_content.py. Every other page shows none here.
-    content = {out / f"{path.strip('/')}/index.html" for path in exporter.site_content.PAGES}
+    # figure checked against its source in tests/saas/test_web_content.py; /pricing lists the catalog. Every other
+    # page shows none here. Each is written in dollars at its path and in rupees under /inr/.
+    priced = [path.strip("/") for path in exporter.site_content.PAGES] + ["pricing"]
+    content = {out / prefix / f"{path}/index.html" for path in priced for prefix in ("", "inr")}
+    assert (out / "inr" / "pricing" / "index.html").is_file() and (out / "inr" / "index.html").is_file()
     for page in out.rglob("*.html"):
         html = page.read_text(encoding="utf-8")
         assert "/ts/t.js" not in html, page

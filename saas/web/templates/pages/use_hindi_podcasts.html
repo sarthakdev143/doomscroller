@@ -30,7 +30,7 @@
 ] %}
 
 {% block h1 %}Clips from your Hindi podcast.{% endblock %}
-{% block answer %}{{ brand_name }} cuts a Hindi podcast episode into vertical Shorts and Reels: it {{ o.hindi_line }}. Each clip starts and ends on a whole sentence and keeps whoever is talking in frame. An hour-long episode costs {{ o.examples[2].amount }}, billed in rupees.{% endblock %}
+{% block answer %}{{ brand_name }} cuts a Hindi podcast episode into vertical Shorts and Reels: it {{ o.hindi_line }}. Each clip starts and ends on a whole sentence and keeps whoever is talking in frame. An hour-long episode costs {{ o.examples[2].amount }}{{ o.billed }}.{% endblock %}
 {% block hero_more %}<a class="ct-pill" href="{{ site_url }}/hi/" lang="hi" hreflang="hi" data-track="hipod-to-hi">हिंदी में पढ़ें</a>{% endblock %}
 
 {% block body %}

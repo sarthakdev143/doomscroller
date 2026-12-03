@@ -678,7 +678,7 @@ def test_seed_catalog_sells_autopilot_and_pages_read_it(client, saas_db, monkeyp
     cat = catalog.public_catalog(saas_db, None)
     plans = {p["slug"]: p for p in cat["plans"]}
     ap, pro = plans["autopilot"], plans["pro"]
-    assert (ap["prices"]["month"]["display"], ap["prices"]["year"]["display"]) == ("₹999", "₹9,990")
+    assert (ap["prices"]["month"]["display"], ap["prices"]["year"]["display"]) == ("$19.99", "$199.90")
     assert ap["prices"]["year"]["amount_minor"] / ap["prices"]["month"]["amount_minor"] == \
         pro["prices"]["year"]["amount_minor"] / pro["prices"]["month"]["amount_minor"]
     assert ap["monthly_credits"] == pro["monthly_credits"]
@@ -693,8 +693,10 @@ def test_seed_catalog_sells_autopilot_and_pages_read_it(client, saas_db, monkeyp
     assert row[names.index("Studio")] == "3 channels, 3 Shorts a day each"
     assert row[names.index("Pro")] is False and row[names.index("Free")] is False
     html = client.get("/pricing").text
-    assert "1 channel, 3 Shorts a day" in html and "₹999" in html
+    assert "1 channel, 3 Shorts a day" in html and "$19.99" in html
     from saas.autopilot import service
 
     upsell = service.autopilot_plans(saas_db)  # what Creator and Pro customers are pointed to
-    assert [(p["name"], p["price"], p["channels"]) for p in upsell] == [("Autopilot", "₹999", 1), ("Studio", "₹2,499", 3)]
+    assert [(p["name"], p["price"], p["channels"]) for p in upsell] == [("Autopilot", "$19.99", 1), ("Studio", "$39.99", 3)]
+    india = service.autopilot_plans(saas_db, "IN")  # the upsell is priced in the visitor's currency
+    assert [(p["name"], p["price"]) for p in india] == [("Autopilot", "₹999"), ("Studio", "₹2,499")]

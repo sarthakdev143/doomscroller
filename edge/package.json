@@ -14,7 +14,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "gen:disposable": "node test/gen-disposable.mjs",
     "test": "node test/run.mjs && npm run test:site",
-    "test:site": "node --test --test-concurrency=1 test/site-routing.test.mjs test/waitlist-sync.test.mjs test/backup.test.mjs"
+    "test:site": "node --test --test-concurrency=1 test/site-routing.test.mjs test/rupee-pages.test.mjs test/waitlist-sync.test.mjs test/backup.test.mjs"
   },
   "devDependencies": {
     "miniflare": "5.20261110.2-beta",

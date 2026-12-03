@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..auth import compat
 from ..auth.deps import ApiPrincipal, require_api_key, require_user, require_verified_user
 from ..auth.errors import ApiRoute
+from ..billing.service import server_country
 from ..db import get_db
 from ..models.core import User
 from . import service
@@ -35,8 +36,8 @@ def _item(db: Session, user: User, item) -> dict:
 
 
 @router.get("/api/autopilot")
-def overview(user: User = Depends(require_user), db: Session = Depends(get_db)):
-    return service.overview(db, user)
+def overview(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    return service.overview(db, user, server_country(request))
 
 
 @router.post("/api/autopilot/channels", status_code=201)
@@ -81,8 +82,9 @@ def post_now(item_id: str, user: User = Depends(require_user), db: Session = Dep
 # ---- /api/v1 ----------------------------------------------------------------------------------------------------
 
 @v1_router.get("/autopilot")
-def v1_overview(p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
-    return service.overview(db, p.user)
+def v1_overview(request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:read")),
+                db: Session = Depends(get_db)):
+    return service.overview(db, p.user, server_country(request))
 
 
 @v1_router.post("/autopilot/channels", status_code=201)
