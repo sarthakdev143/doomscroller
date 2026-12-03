@@ -74,6 +74,27 @@ def test_mix_ducks_music_under_the_voice_and_lift_is_smooth():
     assert parts["music"][int(0.75 * audio.RATE), 0] < parts["music"][int(0.3 * audio.RATE), 0]  # ducked under words
 
 
+def test_timing_props_and_beats_follow_the_engine_contract():
+    from app.motion import pipeline
+    script = {"template": "ranking", "title": "T", "hook": "h", "outro": "o",
+              "items": [{"name": "A", "say": "A, six hundred one metres."},
+                        {"name": "Burj Khalifa", "say": "And number one, Burj Khalifa, eight hundred metres."}]}
+    spans = pipeline.timeline([1.0, 2.0, 3.0, 1.0])
+    words = [[Word("h", spans[0][1], spans[0][1] + 0.5)],
+             audio.shifted(audio.estimate(script["items"][0]["say"].split(), 0, 2.0), spans[1][1]),
+             audio.shifted(audio.estimate(script["items"][1]["say"].split(), 0, 3.0), spans[2][1]),
+             [Word("o", spans[3][1], spans[3][1] + 0.5)]]
+    counts, reveal = pipeline.beats(script, spans, words)
+    assert counts[0] is None and counts[3] is None
+    assert counts[2][1] == round(words[2][6].end, 3)  # the counter ends as "eight hundred" is said
+    assert reveal == round(words[2][3].start, 3)  # the #1 name
+    props = pipeline.timing_props({"duration": spans[-1][2], "spans": spans, "counts": counts, "line_words": words,
+                                   "reveal": reveal, "drop": None})
+    assert set(props["scenes_t"][1]) == {"start", "voice", "end", "count"}
+    assert props["words"][0] == {"text": "h", "start": spans[0][1], "end": spans[0][1] + 0.5}
+    assert len(props["words"]) == sum(map(len, words))
+
+
 def test_worker_splits_sentences_and_trims_padding():
     assert worker.sentences("Is it? Yes! It is.") == [("Is it?", 0.24), ("Yes!", 0.2), ("It is.", 0.0)]
     sound = np.concatenate([np.zeros(2400), np.ones(100), np.zeros(4800)]).astype(np.float32)

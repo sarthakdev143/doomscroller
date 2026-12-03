@@ -138,32 +138,10 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
         script_path.write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
     clock["script"] = time.time()
 
-    lines = scripts.lines(script)
-    voice_dir = out_dir / "voice"
-    voice = voice or DEFAULT_VOICE[lang]
-    if VOICES[voice]["lang"] != lang:
-        raise SystemExit(f"voice {voice} does not speak {lang}")
-    said = _worker("tts", {"cache": str(cache), "voice": voice, "lines": lines, "out_dir": str(voice_dir)},
-                   out_dir / "tts_job.json")
+    plan = voice_plan(script, template, topic, lang, tone, voice, cache, out_dir)
     clock["tts"] = time.time()
-    audios, line_words, anchored = voice_track(script, lines, voice_dir, said.get("heard"), said["durations"])
-    spans = timeline([len(a) / audio.RATE for a in audios])
-    duration = spans[-1][2]
-    line_words = [audio.shifted(ws, v) for ws, (_, v, _) in zip(line_words, spans)]
-    counts, reveal = beats(script, spans, line_words)
-
-    talk = [(w.start, w.end) for ws in line_words for w in ws]
-    music_mood = audio.mood(" ".join(lines), tone)
-    track = audio.pick(music_mood, f"{template}:{topic}") if settings.clip_music else None
-    track_path = audio.fetch(track, cache) if track else None
-    offset, drop = (audio.offset_for(audio.drops(track_path), reveal, duration, track["seconds"])
-                    if track_path and reveal is not None else (0.0, None))
-
-    data = {**script, "lang": lang, "tone": tone, "duration": duration,
-            "scenes_t": [{"start": s, "voice": v, "end": e, "count": c,
-                          "words": [[w.text, w.start, w.end] for w in ws]}
-                         for (s, v, e), c, ws in zip(spans, counts, line_words)],
-            "reveal": reveal, "drop": drop,
+    duration = plan["duration"]
+    data = {**script, "lang": lang, "tone": tone, **timing_props(plan),
             "assets": {"dir": cache.as_uri(), "deva": Path(bundled_font("devanagari")).as_uri()}}
     silent = out_dir / "frames.mp4"
     frames = _worker("frames", {"html": str(ROOT / "templates" / f"{template}.html"), "data": data, "fps": FPS,
@@ -172,25 +150,90 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
                      out_dir / "frames_job.json")
     clock["frames"] = time.time()
 
-    words = [w for ws in line_words for w in ws]
+    words = [w for ws in plan["line_words"] for w in ws]
+    lines = scripts.lines(script)
     font = resolve_font(settings.clip_font, " ".join(lines)) or ""
     ass = out_dir / "captions.ass"
     ass.write_text(captions.build_ass(words, "", duration, captions.font_family(font) if font else "Arial", font,
                                       layout=captions.Layout(caption_y=1400), caption_style=caption_style),
                    encoding="utf-8")
-    cue_path = out_dir / "sfx.wav"
-    cue_list = audio.cues(spans, counts, reveal)
-    sfx.build_track(str(cue_path), duration, cue_list, seed=topic)
+    mixed = soundtrack(plan, out_dir)
+
+    from app.clipper.render import _filter_path_arg
+    fonts_dir = str(Path(font).parent) if font else str(out_dir)
+    final = out_dir / f"{out_dir.name}.mp4"
+    run_ffmpeg(["-i", str(silent), "-i", str(mixed), "-filter_complex",
+                f"[0:v]ass={_filter_path_arg(str(ass))}:fontsdir={_filter_path_arg(fonts_dir)}[v]",
+                "-map", "[v]", "-map", "1:a",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{duration:.3f}", str(final)],
+               cwd=str(out_dir))
+    clock["done"] = time.time()
+    report = {"video": str(final), "duration": round(duration, 1), "voice": plan["voice"],
+              "aligned": plan["anchored"], "align_seconds": plan["align_seconds"], "music": plan["music"],
+              "reveal": plan["reveal"], "frames": frames,
+              "seconds": {k: round(clock[k] - prev, 1) for k, prev in
+                          zip(("script", "tts", "frames", "done"),
+                              (clock["start"], clock["script"], clock["tts"], clock["frames"]))},
+              "total_seconds": round(clock["done"] - clock["start"], 1)}
+    (out_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return final
+
+
+def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, voice: str, cache: Path,
+               out_dir: Path) -> dict:
+    """Everything the picture needs from the sound, before any frame is drawn: the voiced lines, the scene timeline,
+    aligned words, counter windows, the reveal, and the music track placed with its drop on the reveal."""
+    lines = scripts.lines(script)
+    voice_dir = out_dir / "voice"
+    voice = voice or DEFAULT_VOICE[lang]
+    if VOICES[voice]["lang"] != lang:
+        raise SystemExit(f"voice {voice} does not speak {lang}")
+    said = _worker("tts", {"cache": str(cache), "voice": voice, "lines": lines, "out_dir": str(voice_dir)},
+                   out_dir / "tts_job.json")
+    audios, line_words, anchored = voice_track(script, lines, voice_dir, said.get("heard"), said["durations"])
+    spans = timeline([len(a) / audio.RATE for a in audios])
+    duration = spans[-1][2]
+    line_words = [audio.shifted(ws, v) for ws, (_, v, _) in zip(line_words, spans)]
+    counts, reveal = beats(script, spans, line_words)
+    mood = audio.mood(" ".join(lines), tone)
+    track = audio.pick(mood, f"{template}:{topic}") if settings.clip_music else None
+    track_path = audio.fetch(track, cache) if track else None
+    offset, drop = (audio.offset_for(audio.drops(track_path), reveal, duration, track["seconds"])
+                    if track_path and reveal is not None else (0.0, None))
+    return {"voice": voice, "audios": audios, "line_words": line_words, "anchored": anchored,
+            "align_seconds": said.get("align_seconds"), "spans": spans, "duration": duration, "counts": counts,
+            "reveal": reveal, "drop": drop, "track": track, "track_path": track_path, "seed": f"{template}:{topic}",
+            "music": {"mood": mood, "track": track and track["title"], "offset": offset, "drop": drop,
+                      "fetched": bool(track_path)}}
+
+
+def timing_props(plan: dict) -> dict:
+    """The timing fields a template reads (docs/saas/motion-audio.md section 4; names as in motion-engine.md)."""
+    return {"duration": plan["duration"],
+            "scenes_t": [{"start": s, "voice": v, "end": e, "count": c}
+                         for (s, v, e), c in zip(plan["spans"], plan["counts"])],
+            "words": [{"text": w.text, "start": w.start, "end": w.end} for ws in plan["line_words"] for w in ws],
+            "reveal": plan["reveal"], "drop": plan["drop"]}
+
+
+def soundtrack(plan: dict, out_dir: Path) -> Path:
+    """The finished sound: ``audio/mix.wav`` at -14 LUFS, the three stems beside it, and ``audio.json``."""
     import numpy as np
+    duration, spans = plan["duration"], plan["spans"]
+    cue_path = out_dir / "sfx.wav"
+    cue_list = audio.cues(spans, plan["counts"], plan["reveal"])
+    sfx.build_track(str(cue_path), duration, cue_list, seed=plan["seed"])
     voice_line = np.zeros(int(audio.RATE * duration) + 1, dtype=np.float32)
-    for sound, (_, v, _) in zip(audios, spans):
+    for sound, (_, v, _) in zip(plan["audios"], spans):
         at = int(v * audio.RATE)
         voice_line[at:at + len(sound)] += sound[:len(voice_line) - at]
-    bed = audio.bed(track_path, offset, duration) if track_path else None
+    track, track_path = plan["track"], plan["track_path"]
+    bed = audio.bed(track_path, plan["music"]["offset"], duration) if track_path else None
     if bed is None and settings.clip_music:  # offline: the clipper's own beds rather than silence
-        fallback = music.pick(f"{template}:{topic}")
+        fallback = music.pick(plan["seed"])
         bed = audio.bed(fallback, 0.0, duration) if fallback else None
-    # One mixed track at -14 LUFS for the final mux, plus the three stems (they sum to the mix before its gain).
+    talk = [(w.start, w.end) for ws in plan["line_words"] for w in ws]
     sound_dir = out_dir / "audio"
     sound_dir.mkdir(exist_ok=True)
     parts = audio.stems(voice_line, audio.load(cue_path), bed, talk, duration)
@@ -203,36 +246,16 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, capti
     run_ffmpeg(["-i", str(premix), "-af", f"{level},aresample=48000", "-c:a", "pcm_s16le", str(mixed)])
     premix.unlink()
     cue_path.unlink()
-    sheet = {"duration": duration, "lufs": audio.TARGET_LUFS, "stem_gain_db": gain, "voice": voice,
-             "credits": [VOICES[voice]["credit"]],
+    sheet = {**timing_props(plan), "lufs": audio.TARGET_LUFS, "stem_gain_db": gain, "voice": plan["voice"],
+             "credits": [VOICES[plan["voice"]]["credit"]],
              "files": {"mix": "audio/mix.wav", **{k: f"audio/{k}.wav" for k in parts}},
-             "scenes": data["scenes_t"], "reveal": reveal, "drop": drop,
              "cues": [{"t": round(c.at, 3), "kind": c.sound} for c in cue_list],
-             "music": {"mood": music_mood, **({k: track[k] for k in ("title", "artist", "file")} if track else {}),
-                       "offset": offset, "licence": audio.LIBRARY["license"] if track_path else "synthesised"}}
+             "music": {"mood": plan["music"]["mood"],
+                       **({k: track[k] for k in ("title", "artist", "file")} if track else {}),
+                       "offset": plan["music"]["offset"],
+                       "licence": audio.LIBRARY["license"] if track_path else "synthesised"}}
     (out_dir / "audio.json").write_text(json.dumps(sheet, ensure_ascii=False, indent=1), encoding="utf-8")
-
-    from app.clipper.render import _filter_path_arg
-    fonts_dir = str(Path(font).parent) if font else str(out_dir)
-    final = out_dir / f"{out_dir.name}.mp4"
-    run_ffmpeg(["-i", str(silent), "-i", str(mixed), "-filter_complex",
-                f"[0:v]ass={_filter_path_arg(str(ass))}:fontsdir={_filter_path_arg(fonts_dir)}[v]",
-                "-map", "[v]", "-map", "1:a",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{duration:.3f}", str(final)],
-               cwd=str(out_dir))
-    clock["done"] = time.time()
-    report = {"video": str(final), "duration": round(duration, 1), "voice": voice, "aligned": anchored,
-              "align_seconds": said.get("align_seconds"),
-              "music": {"mood": music_mood, "track": track and track["title"], "offset": offset, "drop": drop,
-                        "fetched": bool(track_path)},
-              "reveal": reveal, "frames": frames,
-              "seconds": {k: round(clock[k] - prev, 1) for k, prev in
-                          zip(("script", "tts", "frames", "done"),
-                              (clock["start"], clock["script"], clock["tts"], clock["frames"]))},
-              "total_seconds": round(clock["done"] - clock["start"], 1)}
-    (out_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return final
+    return mixed
 
 
 def _ask(value: str, question: str, choices: tuple[str, ...] = ()) -> str:

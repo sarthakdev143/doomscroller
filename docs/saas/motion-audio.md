@@ -115,35 +115,44 @@ Each render writes `audio.json` next to the mp4, plus `audio/mix.wav` (the final
 `audio/voice.wav`, `audio/music.wav`, `audio/sfx.wav` (48 kHz stereo). The stems sum to the mix before its loudness
 gain (`stem_gain_db`). A Remotion composition can play `mix.wav` as one `<Audio>`, or the stems separately.
 
-All times are seconds from the start of the video.
+All times are seconds from the start of the video. Field names follow `docs/saas/motion-engine.md` on
+`team/motion-visuals` (Remotion props `scenes_t` and `words`); this branch only adds fields, never renames them.
 
 ```jsonc
 {
-  "duration": 31.47,                    // the video length
-  "lufs": -14.0, "stem_gain_db": 5.81,  // mix loudness; gain the stems need to match it
-  "voice": "af_heart", "credits": ["Voice: Kokoro-82M (hexgrad), Apache-2.0"],
-  "files": {"mix": "audio/mix.wav", "voice": "audio/voice.wav", "sfx": "audio/sfx.wav", "music": "audio/music.wav"},
-  "scenes": [                           // one per narrated line = one per scene, in order (also data.scenes_t)
+  "duration": 31.47,                    // the video length (props.duration)
+  "scenes_t": [                         // one per narrated line = one per scene, in order (props.scenes_t)
     {"start": 3.99, "voice": 4.07, "end": 7.54,   // scene opens, voice starts, scene ends (= next start)
-     "count": [3.97, 5.17],             // counter window: runs until the number is SAID; null = no counter
-     "words": [["Bill", 4.075, 4.235], ["Gates,", 4.235, 4.695]]}   // [text as in the script, start, end]
+     "count": [3.97, 5.17]}             // NEW: counter window, ends when the number is SAID; null = no counter
   ],
-  "reveal": 22.097,                     // ranking: the #1 name is spoken; facts: the cut after the hook
-  "drop": 22.097,                       // where the music's drop lands (= reveal when a drop fits), else null
+  "words": [{"text": "Bill", "start": 4.075, "end": 4.235}],   // props.words: the script's text, aligned times
+  "reveal": 22.097,                     // NEW: ranking: the #1 name is spoken; facts: the cut after the hook
+  "drop": 22.097,                       // NEW: where the music's drop lands (= reveal when a drop fits), else null
+  "lufs": -14.0, "stem_gain_db": 5.81,  // mix loudness; gain the stems need to match it
+  "voice": "af_heart", "credits": ["Voice: Kokoro-82M (hexgrad), Apache-2.0"],   // credits go in the description
+  "files": {"mix": "audio/mix.wav", "voice": "audio/voice.wav", "sfx": "audio/sfx.wav", "music": "audio/music.wav"},
   "cues": [{"t": 3.895, "kind": "whoosh"}, {"t": 4.1, "kind": "tick"}, {"t": 20.697, "kind": "riser"},
-           {"t": 22.097, "kind": "impact"}],      // already mixed into sfx.wav; for syncing visuals to them
+           {"t": 22.097, "kind": "impact"}],      // already in sfx.wav; for syncing visuals to them
   "music": {"mood": "epic", "title": "Heroic Adventure", "artist": "", "file": "epic/Heroic Adventure.mp3",
             "offset": 78.5, "licence": "CC0-1.0"}
 }
 ```
 
-What we ask the visuals to do with them: flash/confetti on `reveal` (the HTML template uses `last.voice + 0.85`,
-~0.3 s late against the voice), run counters over `count` (they now finish as the number is spoken; the `pop` lands
-on `count[1]`), and highlight caption words from `words`. `mr` is a new language code: Devanagari like `hi` (the
-HTML templates only special-case `hi` for the kicker and "Your pick?" texts).
+What we ask the visuals to do with them: the #1 shockwave/sparkle on `reveal` (when the name is actually said),
+counters over `count` (the `pop` lands on `count[1]`), captions from `words` (no template change: the engine already
+reads them). `mr` is a new language code: Devanagari, so treat it like `hi` for fonts.
 
-To be cross-checked against `docs/saas/motion-engine.md` on `team/motion-visuals` once that branch exists (it did not
-when this was written); if the names differ there, this file changes, not theirs.
+**Wiring into the Remotion pipeline** (for whoever merges `team/motion-visuals` and this branch): the audio side is
+three calls in `app/motion/pipeline.py`:
+
+1. `plan = voice_plan(script, template, topic, lang, tone, voice, cache, out_dir)` before any frame (voice,
+   alignment, beats, music placement);
+2. `props = {**script, ..., **timing_props(plan)}` for Remotion (replaces `words_for` and the old `scenes_t`);
+3. `mixed = soundtrack(plan, out_dir)` after the frames, then mux with `-map 0:v -map 1:a -c:v copy` (the engine's
+   picture is final; `mix.wav` is already at -14 LUFS, so no audio filter in the mux).
+
+The worker's `tts` step (`app/motion/worker.py`) replaces the engine branch's `tts` whole; the engine branch removed
+the Playwright `frames` step, which this branch still uses for its HTML-template renders.
 
 ## 5. Music
 
