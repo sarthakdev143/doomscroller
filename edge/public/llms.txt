@@ -2,20 +2,20 @@
 
 > Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
 
-doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English. Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from videos in 44 languages including Hindi, at ₹0.30 a minute of source video, and your first 10 Shorts are free.
+doomscroller turns long videos into YouTube Shorts, Instagram Reels and TikToks with AI: send a podcast, interview, lecture or stream as a link or a file, and it cuts the moments worth posting on the sentence, keeps the speaker in frame and captions every word in English. Each Short comes with its title, description, hashtags, thumbnail and suggested times to post, from videos in 44 languages including Hindi, at $0.0060 a minute of source video, and your first 10 Shorts are free.
 
-Prices (GST excluded):
+Prices (tax excluded):
 - Free: your first 10 Shorts or 10 minutes of video
-- ₹0.30 a minute of source video
-- Creator plan, monthly: ₹299, 1,000 minutes a month
-- Pro plan, monthly: ₹799, 3,000 minutes a month
-- Studio plan, monthly: ₹2,499, 10,000 minutes a month
-- Creator plan, yearly: ₹2,990, 1,000 minutes a month
-- Pro plan, yearly: ₹7,990, 3,000 minutes a month
-- Studio plan, yearly: ₹24,990, 10,000 minutes a month
-- 250 minutes pack: ₹99, the minutes never expire
-- 1,000 minutes pack: ₹349, the minutes never expire
-- 5,000 minutes pack: ₹1,499, the minutes never expire
+- $0.0060 a minute of source video
+- Creator plan, monthly: $5.99, 1,000 minutes a month
+- Pro plan, monthly: $12.99, 3,000 minutes a month
+- Studio plan, monthly: $39.99, 10,000 minutes a month
+- Creator plan, yearly: $59.90, 1,000 minutes a month
+- Pro plan, yearly: $129.90, 3,000 minutes a month
+- Studio plan, yearly: $399.90, 10,000 minutes a month
+- 250 minutes pack: $1.79, the minutes never expire
+- 1,000 minutes pack: $6.99, the minutes never expire
+- 5,000 minutes pack: $29.99, the minutes never expire
 
 Questions:
 - Which links work? Links from YouTube and 11 other sites such as Vimeo and Twitch: send anything long as a link. Or upload a file: up to 500 MB free, 2 GB on paid plans.
@@ -27,19 +27,19 @@ Questions:
 
 ## Pages
 
-- [doomscroller: Shorts in Hindi and 12 more Indian languages](https://doomscroller-studio.pages.dev/): Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
+- [doomscroller: the best and most affordable YouTube tool, end to end](https://doomscroller-studio.pages.dev/): Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
 - [Pricing | doomscroller](https://doomscroller-studio.pages.dev/pricing/): Pay per minute of video you send, as you go or monthly. Your first 10 Shorts or 10 minutes of video are free.
 - [Privacy policy | doomscroller](https://doomscroller-studio.pages.dev/privacy/): What we collect, why, who processes it, how long we keep it, your choices and how to reach our Grievance Officer.
 - [Terms of service | doomscroller](https://doomscroller-studio.pages.dev/terms/): The agreement between you and us when you use the service: your account, your videos, credits and payment, fair use, copyright and liability.
 - [Refund policy | doomscroller](https://doomscroller-studio.pages.dev/refunds/): Purchases are final, a failed or cancelled job uses no credits, and billing mistakes are corrected. What happens to monthly plans and reversed payments.
 - [Cookie policy | doomscroller](https://doomscroller-studio.pages.dev/cookies/): Every cookie and similar technology we use, what each one is for, how long it lasts, and how to change your choice.
-- [Opus Clip alternative with Hindi and rupee pricing | doomscroller](https://doomscroller-studio.pages.dev/alternatives/opus-clip/): doomscroller and Opus Clip side by side: price per minute of video, Hindi videos, refunds, posting and captions, every figure linked to its source.
+- [Opus Clip alternative with Hindi, priced by the minute | doomscroller](https://doomscroller-studio.pages.dev/alternatives/opus-clip/): doomscroller and Opus Clip side by side: price per minute of video, Hindi videos, refunds, posting and captions, every figure linked to its source.
 - [Vizard alternative: free plan, posting, uploads and refunds | doomscroller](https://doomscroller-studio.pages.dev/alternatives/vizard/): doomscroller and Vizard side by side: the free plan, posting, uploads, the API and refunds, every figure linked to its source.
 - [Klap alternative priced by the minute, not the clip | doomscroller](https://doomscroller-studio.pages.dev/alternatives/klap/): doomscroller and Klap side by side: price per minute of video, the API's price, layouts, posting and captions, every figure linked to its source.
-- [Submagic alternative: price per minute, refunds and Hindi | doomscroller](https://doomscroller-studio.pages.dev/alternatives/submagic/): doomscroller and Submagic side by side: price per minute of video in rupees, Hindi, refunds, posting and caption styles, every figure linked to its source.
+- [Submagic alternative: price per minute, refunds and Hindi | doomscroller](https://doomscroller-studio.pages.dev/alternatives/submagic/): doomscroller and Submagic side by side: price per minute of video, Hindi, refunds, posting and caption styles, every figure linked to its source.
 - [Quso alternative: price per minute, refunds and posting | doomscroller](https://doomscroller-studio.pages.dev/alternatives/quso/): doomscroller and Quso side by side: price per minute of video, the free plan, posting, MCP and refunds, every figure linked to its source.
-- [2short.ai alternative with rupee pricing and an API | doomscroller](https://doomscroller-studio.pages.dev/alternatives/2short/): doomscroller and 2short.ai side by side: price per minute of video, billing, captions, sources and the API, every figure linked to its source.
-- [CapCut alternative in India for long video to Shorts | doomscroller](https://doomscroller-studio.pages.dev/alternatives/capcut/): CapCut is blocked in India. doomscroller cuts long videos into captioned YouTube Shorts and Reels in the browser, billed in rupees.
+- [2short.ai alternative with minutes that never expire and an API | doomscroller](https://doomscroller-studio.pages.dev/alternatives/2short/): doomscroller and 2short.ai side by side: price per minute of video, billing, captions, sources and the API, every figure linked to its source.
+- [CapCut alternative in India for long video to Shorts | doomscroller](https://doomscroller-studio.pages.dev/alternatives/capcut/): CapCut is blocked in India. doomscroller cuts long videos into captioned YouTube Shorts and Reels in the browser.
 - [Long video to Shorts: turn one video into many with AI | doomscroller](https://doomscroller-studio.pages.dev/long-video-to-shorts/): Turn a long video into YouTube Shorts, Reels and TikToks: paste a link or upload a file and get captioned 9:16 clips, each cut on whole sentences, ready to post.
 - [YouTube Shorts maker: Shorts from your long videos, with AI | doomscroller](https://doomscroller-studio.pages.dev/youtube-shorts-maker/): Make YouTube Shorts from a video you already have: 9:16 clips cut on whole sentences and captioned, with a title, description, tags and times to post.
 - [Translate Shorts captions with AI, at no extra cost | doomscroller](https://doomscroller-studio.pages.dev/translate-shorts-captions/): Get each Short again with its captions, hook, title and hashtags translated into up to 3 of 44 languages, timed to the speech it carries.
@@ -49,7 +49,7 @@ Questions:
 - [Gaming stream to Shorts: clip Twitch and Kick replays with AI | doomscroller](https://doomscroller-studio.pages.dev/use-cases/gaming/): Turn a Twitch, Kick or YouTube gaming video into Shorts: commentary cut on whole sentences and captioned, the whole game frame kept in view.
 - [Cricket highlights maker: a match into highlights with AI | doomscroller](https://doomscroller-studio.pages.dev/use-cases/cricket-highlights/): Turn a recorded cricket match into a 3, 5 or 10 minute highlights video with chapters, its moments found in the commentary, the crowd and the replays.
 - [Lecture to Shorts: educational Shorts from long videos, with AI | doomscroller](https://doomscroller-studio.pages.dev/use-cases/education/): Turn a lecture, class or course video into Shorts that each hold one whole idea: cut on full sentences, captioned, with real numbers on screen.
-- [Hindi video to Shorts: AI Shorts for Hindi creators | doomscroller](https://doomscroller-studio.pages.dev/use-cases/hindi-creators/): Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari, billed in rupees.
+- [Hindi video to Shorts: AI Shorts for Hindi creators | doomscroller](https://doomscroller-studio.pages.dev/use-cases/hindi-creators/): Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari.
 - [API: turn video links into Shorts over REST | doomscroller](https://doomscroller-studio.pages.dev/docs/api/): The REST API for long video to Shorts: estimate a link's cost, start a job, then download each Short with its title, description and hashtags. On every paid plan.
 - [MCP server: make Shorts from Claude, Cursor and VS Code | doomscroller](https://doomscroller-studio.pages.dev/docs/mcp/): Connect Claude, Cursor, VS Code or another AI assistant to a remote MCP server that estimates, cuts and returns Shorts from a video link. On every paid plan.
 

@@ -4,17 +4,17 @@
 
 ---
 
-# doomscroller: Shorts in Hindi and 12 more Indian languages
+# doomscroller: the best and most affordable YouTube tool, end to end
 
 URL: https://doomscroller-studio.pages.dev/
 
 > Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.
 
-For Indian creators
+For YouTube creators, worldwide
 
-## Shorts in Hindi and 12 more Indian languages.
+## The best and most affordable YouTube tool, end to end.
 
-From your podcasts, streams and matches: cut on the sentence, captioned, ready to post. English too. ₹0.30 a minute of video.
+Long videos into Shorts in 44 languages, with translated captions and long highlights. Autopilot is coming. Under 1¢ a minute of video.
 
 Continue with Google or join with email
 
@@ -40,9 +40,83 @@ Getting Pulled Over in a Lamborghini
 
 24 s, opening on “Officer spots our supercar”
 
-Not another clipper
+Kunali vs robot: pochha kaun laayega?
 
-### What a generic clipper won’t do for you.
+27 s, opening on “Robot aaya, phir bhi pochha main laaun?”; trimmed and retitled in the editor
+
+Kunali ko chahiye homework wala robot
+
+18 s, opening on “Robot kya karega ghar mein?”; trimmed and retitled in the editor
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+12 s, opening on “Bed ke neeche bhi ghusega?”; trimmed and retitled in the editor
+
+The price
+
+### Under 1¢ a minute of video, the lowest of the tools here.
+
+Opus Clip’s side as of 2 December 2026, from its own pages; every figure of theirs links to its source.
+
+What | doomscroller | Opus Clip
+
+Price per minute of video | $0.0040 to $0.0072, on a pack or a plan | $0.048 to $0.100 OP1 OP2
+
+Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked OP1
+
+Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported OP9
+
+Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 25+ languages, many in beta OP4
+
+#### What a minute of video costs
+
+- doomscroller, 5,000-minute pack $0.0060
+
+- Ssemble Business, yearly $0.0080 SS1
+
+- WayinVideo Pro, yearly $0.0096 WV1
+
+- 2short.ai Premium $0.0166 TS1
+
+- Reap Creator, yearly $0.0166 RP1
+
+- Klap Pro+, yearly $0.0253 KL1
+
+- Submagic Pro, yearly $0.0399 SM1
+
+- Quso Growth, yearly $0.0408 QU1
+
+- Opus Clip Pro, yearly $0.0483 OP1
+
+Each tool’s lowest price for a minute of video on its own pricing page, yearly billing included, as of 2 December 2026; $1 = ₹92.67. The full comparison, with sources
+
+End to end
+
+### From the long video to the channel.
+
+#### Shorts in 44 languages
+
+Cut on the sentence, captioned and framed for 9:16, with a title, hashtags and a time to post.
+
+Long video to Shorts
+
+#### One Short, 4 languages
+
+Each Short can come again with its captions, hook and title translated into up to 3 more languages. Free: not billed or counted as Shorts.
+
+How translation works
+
+#### Long highlights: podcasts, streams, matches
+
+One long video or up to 10 links, kept in order and joined into one 16:9 video of 3, 5 or 10 minutes, with chapters.
+
+Podcasts Cricket highlights
+
+#### A channel that runs itself Coming
+
+Autopilot: connect your YouTube channel and each new upload becomes Shorts, queued at your posting times. When views go flat, it pauses.
+
+Coming as each platform approves us.
 
 #### Hindi and 12 more Indian languages
 
@@ -78,63 +152,7 @@ For Hindi videos, doomscroller picks the moments from the Hindi speech itself an
 
 हिंदी में पढ़ें For Hindi creators
 
-#### One Short, 4 languages
-
-Each Short can come again with its captions, hook and title translated into up to 3 more languages. Free: not billed or counted as Shorts.
-
-How translation works
-
-#### Long highlights: cricket, podcasts, streams
-
-One long video or up to 10 links, kept in order and joined into one 16:9 video of 3, 5 or 10 minutes, with chapters.
-
-Cricket highlights Podcasts
-
-#### A channel that runs itself Coming
-
-Autopilot: connect your YouTube channel and each new upload becomes Shorts, queued at your posting times. When views go flat, it pauses.
-
-Coming as each platform approves us.
-
 Also: six caption styles, 4 formats from one cut, B-roll, memes, your logo, and an API and MCP server on paid plans. Everything it does
-
-The price
-
-### ₹0.30 a minute of video, the lowest of the tools here.
-
-Opus Clip’s side as of 2 December 2026, from its own pages; every figure of theirs links to its source.
-
-What | doomscroller | Opus Clip
-
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.048 to $0.100 (₹4.48 to ₹9.27) OP1 OP2
-
-Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked OP1
-
-Hindi videos | Clipped from the Hindi speech, with line captions: the hook and summary lines on screen in Hindi | Not supported OP9
-
-Captions | 44 languages; word by word in English, line captions in the other 43; translated captions in up to 3 more per Short | 25+ languages, many in beta OP4
-
-#### What a minute of video costs
-
-- doomscroller, 5,000-minute pack ₹0.30
-
-- Ssemble Business, yearly ₹0.74 SS1
-
-- WayinVideo Pro, yearly ₹0.89 WV1
-
-- 2short.ai Premium ₹1.54 TS1
-
-- Reap Creator, yearly ₹1.54 RP1
-
-- Klap Pro+, yearly ₹2.34 KL1
-
-- Submagic Pro, yearly ₹3.70 SM1
-
-- Quso Growth, yearly ₹3.78 QU1
-
-- Opus Clip Pro, yearly ₹4.48 OP1
-
-Each tool’s lowest price for a minute of video on its own pricing page, yearly billing included, as of 2 December 2026; $1 = ₹92.67. The full comparison, with sources
 
 Pricing
 
@@ -144,37 +162,37 @@ A job costs your video’s length in minutes, or three times the length of the S
 
 #### Free
 
-₹0
+$0
 
 Your first 10 Shorts or 10 minutes of video, once. Watermarked.
 
 #### Packs
 
-from ₹99
+from $1.79
 
 Minutes that never expire.
 
-- 250 min₹99₹0.40/min
+- 250 min$1.79$0.0072/min
 
-- 1,000 min₹349₹0.35/min
+- 1,000 min$6.99$0.0070/min
 
-- 5,000 min₹1,499₹0.30/min
+- 5,000 min$29.99$0.0060/min
 
 #### Monthly
 
-from ₹299 a month
+from $5.99 a month
 
 API and MCP included. Unused minutes carry over a month.
 
-- Creator₹2991,000 min
+- Creator$5.991,000 min
 
-- Pro₹7993,000 min
+- Pro$12.993,000 min
 
-- Studio₹2,49910,000 min
+- Studio$39.9910,000 min
 
 Autopilot on Studio. Coming as each platform approves us.
 
-A failed or cancelled job uses no credits. Purchases are final and never refunded. Prices exclude GST.
+A failed or cancelled job uses no credits. Purchases are final and never refunded. Prices exclude tax.
 
 Every price, and what your video would cost
 
@@ -236,31 +254,31 @@ Shorts you take
 
 About 30 s each, up to 40 from this video
 
-₹6.00 for 20 minutes, from 5,000 minutes at ₹1,499
+$0.12 for 20 minutes, from 5,000 minutes at $29.99
 
 Your first 10 Shorts or 10 minutes of video are free.
 
-Prices exclude GST.
+Prices exclude tax.
 
 ### Buy minutes when you need them.
 
 They never expire.
 
-- 250 minutes ₹99 ₹0.40 a minute
+- 250 minutes $1.79 $0.0072 a minute
 
-- 1,000 minutes ₹349 ₹0.35 a minute
+- 1,000 minutes $6.99 $0.0070 a minute
 
-- 5,000 minutes ₹1,499 ₹0.30 a minute
+- 5,000 minutes $29.99 $0.0060 a minute
 
 ### Or get them every month.
 
 Plans side by side
 
-Free ₹0 your first 10 Shorts or 10 min | Creator ₹299 a month or ₹2,990 a year | Pro ₹799 a month or ₹7,990 a year | Studio ₹2,499 a month or ₹24,990 a year
+Free $0 your first 10 Shorts or 10 min | Creator $5.99 a month or $59.90 a year | Pro $12.99 a month or $129.90 a year | Studio $39.99 a month or $399.90 a year
 
 Minutes | 10, once | 1,000 a month | 3,000 a month | 10,000 a month
 
-Per minute | No | ₹0.30 | ₹0.27 | ₹0.25
+Per minute | No | $0.0060 | $0.0043 | $0.0040
 
 Longest video | 10 min | 2 hours | 3 hours | 4 hours
 
@@ -370,7 +388,7 @@ doomscroller is run by Sarthak Parulekar in India. Questions about your data: do
 
 - Your videos: the links and files you send, the logos and memes you upload, and everything we make from them (audio, transcript, clips, thumbnails, titles, descriptions, hashtags).
 
-- Payments: the status, amount and reference of each payment. Your card details stay with Buy Me a Coffee.
+- Payments: the status, amount and reference of each payment. Your card details stay with Buy Me a Coffee in India and Dodo Payments everywhere else.
 
 - Keeping it fair: to keep the free tier one per person and stop bots, we look at signals like your IP address and browser, stored as one-way hashes, plus sign-in records.
 
@@ -466,7 +484,7 @@ Extras in your clips. Clips can include stock footage, sound effects and GIFs fr
 
 Fair use. Don’t use doomscroller for illegal content, content that sexualises minors, harassment or impersonation; to get around a platform’s copyright rules; to claim the free tier more than once; or to attack, overload or copy the service.
 
-Credits and payment. Each job shows its cost before it starts, and the price you pay is the one at checkout. A failed or cancelled job uses no credits. Purchases are final and never refunded. See the refund policy. Monthly plans renew until you cancel. Payments go through Buy Me a Coffee.
+Credits and payment. Each job shows its cost before it starts, and the price you pay is the one at checkout. A failed or cancelled job uses no credits. Purchases are final and never refunded. See the refund policy. Monthly plans renew until you cancel. Payments go through Buy Me a Coffee in India and Dodo Payments everywhere else.
 
 Prices don’t include GST or other taxes, which are added where they apply. A new price applies only to what you buy after the change; on a monthly plan, we’ll email you at least a month before you renew at the new price.
 
@@ -600,7 +618,7 @@ Saying no to analytics changes nothing else on the site. The stores marked dooms
 
 ---
 
-# Opus Clip alternative with Hindi and rupee pricing | doomscroller
+# Opus Clip alternative with Hindi, priced by the minute | doomscroller
 
 URL: https://doomscroller-studio.pages.dev/alternatives/opus-clip/
 
@@ -608,9 +626,9 @@ URL: https://doomscroller-studio.pages.dev/alternatives/opus-clip/
 
 Compare
 
-## An Opus Clip alternative at ₹0.30 a minute.
+## An Opus Clip alternative at $0.0060 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts the way Opus Clip does, for ₹0.30 a minute of video against $0.048 a minute (about ₹4.48) on Opus Clip's lowest, Pro billed yearly. It also clips Hindi videos, which Opus Clip does not support. Opus Clip is ahead on posting straight to platforms, caption languages, a free allowance every month, and refunds.
+doomscroller turns a long video into captioned vertical Shorts the way Opus Clip does, for $0.0060 a minute of video against $0.048 a minute on Opus Clip's lowest, Pro billed yearly. It also clips Hindi videos, which Opus Clip does not support. Opus Clip is ahead on posting straight to platforms, caption languages, a free allowance every month, and refunds.
 
 Join the waitlist See the table
 
@@ -620,7 +638,7 @@ Side by side
 
 What | doomscroller | Opus Clip | Source
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.048 to $0.100 (₹4.48 to ₹9.27) | OP1 OP2
+Price per minute of video | $0.0040 to $0.0072, on a pack or a plan | $0.048 to $0.100 | OP1 OP2
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 60 credits a month, watermarked | OP1
 
@@ -640,7 +658,7 @@ API and MCP | Both, on every paid plan | Limited API access on Pro, the full API
 
 Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | Credits back when a job fails or runs over 90 minutes; on Pro, a project's credits back within 14 days if no clip was downloaded | OP5 OP20
 
-Billed in | Rupees | US dollars | OP1
+Billed in | US dollars | US dollars | OP1
 
 Their side as of 2 December 2026, from the sources listed below.
 
@@ -650,35 +668,35 @@ Price per minute
 
 Each price is the plan's cost divided by the minutes of video it includes, used in full. doomscroller counts a job as the video's length in minutes, or 3 times the length of the Shorts taken, whichever is more.
 
-- doomscroller ₹0.30
+- doomscroller $0.0060
 
-- Opus Clip Starter ₹9.27
+- Opus Clip Starter $0.1000
 
-- Opus Clip Pro ₹8.96
+- Opus Clip Pro $0.0967
 
-- Opus Clip Pro, yearly ₹4.48
+- Opus Clip Pro, yearly $0.0483
 
-Rupees for a minute of video, with each plan used in full.
+US dollars for a minute of video, with each plan used in full.
 
-Plan | Price | Includes | A minute, in rupees | In dollars | Source
+Plan | Price | Includes | A minute, in dollars | Source
 
-doomscroller 250 minutes | ₹99, once | 250 minutes, never expire | ₹0.40 | Pricing
+doomscroller 250 minutes | $1.79, once | 250 minutes, never expire | $0.0072 | Pricing
 
-doomscroller 1,000 minutes | ₹349, once | 1,000 minutes, never expire | ₹0.35 | Pricing
+doomscroller 1,000 minutes | $6.99, once | 1,000 minutes, never expire | $0.0070 | Pricing
 
-doomscroller 5,000 minutes | ₹1,499, once | 5,000 minutes, never expire | ₹0.30 | Pricing
+doomscroller 5,000 minutes | $29.99, once | 5,000 minutes, never expire | $0.0060 | Pricing
 
-doomscroller Creator | ₹299 a month | 1,000 minutes | ₹0.30 | Pricing
+doomscroller Creator | $5.99 a month | 1,000 minutes | $0.0060 | Pricing
 
-doomscroller Pro | ₹799 a month | 3,000 minutes | ₹0.27 | Pricing
+doomscroller Pro | $12.99 a month | 3,000 minutes | $0.0043 | Pricing
 
-doomscroller Studio | ₹2,499 a month | 10,000 minutes | ₹0.25 | Pricing
+doomscroller Studio | $39.99 a month | 10,000 minutes | $0.0040 | Pricing
 
-Opus Clip Starter | $15 a month | 150 minutes | ₹9.27 | $0.100 | OP1 OP2
+Opus Clip Starter | $15 a month | 150 minutes | $0.100 | OP1 OP2
 
-Opus Clip Pro | $29 a month | 300 minutes | ₹8.96 | $0.097 | OP1 OP2
+Opus Clip Pro | $29 a month | 300 minutes | $0.097 | OP1 OP2
 
-Opus Clip Pro, billed yearly | $14.50 a month ($174 a year) | 3,600 minutes a year | ₹4.48 | $0.048 | OP1 OP2
+Opus Clip Pro, billed yearly | $14.50 a month ($174 a year) | 3,600 minutes a year | $0.048 | OP1 OP2
 
 Output
 
@@ -695,6 +713,18 @@ Shipping the Lamborghini to China
 Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
+
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
 
 Which one
 
@@ -714,7 +744,7 @@ Which one
 
 #### Choose doomscroller if you
 
-- make videos in Hindi, or want to pay in rupees
+- make videos in Hindi
 
 - post a few Shorts a week and would rather buy minutes than a plan: packs never expire
 
@@ -744,7 +774,7 @@ Questions
 
 **Is there a cheaper alternative to Opus Clip?**
 
-Yes. doomscroller costs ₹0.30 a minute of video on its 5,000-minute pack and ₹0.25 on the Studio plan. Opus Clip's plans work out at $0.048 to $0.100 a minute, about ₹4.48 to ₹9.27, the lowest on Pro billed yearly.
+Yes. doomscroller costs $0.0060 a minute of video on its 5,000-minute pack and $0.0040 on the Studio plan. Opus Clip's plans work out at $0.048 to $0.100 a minute, the lowest on Pro billed yearly.
 
 **Does Opus Clip support Hindi?**
 
@@ -782,7 +812,7 @@ Sources
 
 - OP2 Opus Clip help: plans and credits their own page, checked 2 December 2026
 
-Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
+Rupee prices are shown in dollars at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
 More comparisons
 
@@ -802,7 +832,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -816,9 +846,9 @@ URL: https://doomscroller-studio.pages.dev/alternatives/vizard/
 
 Compare
 
-## A Vizard alternative at ₹0.30 a minute.
+## A Vizard alternative at $0.0060 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like Vizard, for ₹0.30 a minute of video, billed in rupees, with packs that never expire. Vizard is ahead on posting to six platforms, team seats and very large uploads; doomscroller cuts every Short on whole sentences and gives a failed job's credits back by itself.
+doomscroller turns a long video into captioned vertical Shorts like Vizard, for $0.0060 a minute of video, with packs that never expire. Vizard is ahead on posting to six platforms, team seats and very large uploads; doomscroller cuts every Short on whole sentences and gives a failed job's credits back by itself.
 
 Join the waitlist See the table
 
@@ -860,6 +890,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 Which one
 
 ### Pick the one that fits.
@@ -878,7 +920,7 @@ Which one
 
 #### Choose doomscroller if you
 
-- want to pay in rupees, by the minute, with packs that never expire
+- want to pay by the minute, with packs that never expire
 
 - make videos in Hindi
 
@@ -908,7 +950,7 @@ Questions
 
 **How much does doomscroller cost?**
 
-₹0.30 a minute of video on a pack, from ₹99 for 250 minutes that never expire, or ₹0.25 a minute on a plan. Your first 10 Shorts or 10 minutes of video are free.
+$0.0060 a minute of video on a pack, from $1.79 for 250 minutes that never expire, or $0.0040 a minute on a plan. Your first 10 Shorts or 10 minutes of video are free.
 
 **Does Vizard refund unused credits?**
 
@@ -956,7 +998,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -970,9 +1012,9 @@ URL: https://doomscroller-studio.pages.dev/alternatives/klap/
 
 Compare
 
-## A Klap alternative at ₹0.30 a minute.
+## A Klap alternative at $0.0060 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like Klap, but charges by the minute of video instead of by the clip: ₹0.30 a minute, against $0.025 to $0.077 a minute (about ₹2.34 to ₹7.17) on Klap's plans, counted as 8 clips from a 30-minute video. Klap is ahead on posting straight to platforms, post analytics and caption languages.
+doomscroller turns a long video into captioned vertical Shorts like Klap, but charges by the minute of video instead of by the clip: $0.0060 a minute, against $0.025 to $0.077 a minute on Klap's plans, counted as 8 clips from a 30-minute video. Klap is ahead on posting straight to platforms, post analytics and caption languages.
 
 Join the waitlist See the table
 
@@ -982,7 +1024,7 @@ Side by side
 
 What | doomscroller | Klap | Source
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.025 to $0.077 (₹2.34 to ₹7.17), counted as 8 clips per 30-minute video | KL1
+Price per minute of video | $0.0040 to $0.0072, on a pack or a plan | $0.025 to $0.077, counted as 8 clips per 30-minute video | KL1
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | One video, no download | KL1
 
@@ -1000,7 +1042,7 @@ Longest video | 10 minutes free; 2 hours to 4 hours on a plan | 3 hours | KL1
 
 API and MCP | Both, on every paid plan | An API priced per use | KL3
 
-Billed in | Rupees | US dollars | KL1
+Billed in | US dollars | US dollars | KL1
 
 Their side as of 2 December 2026, from the sources listed below.
 
@@ -1010,39 +1052,39 @@ Price per minute
 
 Each price is the plan's cost divided by the minutes of video it includes, used in full. doomscroller counts a job as the video's length in minutes, or 3 times the length of the Shorts taken, whichever is more.
 
-- doomscroller ₹0.30
+- doomscroller $0.0060
 
-- Klap Basic ₹7.17
+- Klap Basic $0.0774
 
-- Klap Basic, yearly ₹3.58
+- Klap Basic, yearly $0.0386
 
-- Klap Pro+, yearly ₹2.34
+- Klap Pro+, yearly $0.0253
 
-- Klap API ₹21.13
+- Klap API $0.2280
 
-Rupees for a minute of video, with each plan used in full.
+US dollars for a minute of video, with each plan used in full.
 
-Plan | Price | Includes | A minute, in rupees | In dollars | Source
+Plan | Price | Includes | A minute, in dollars | Source
 
-doomscroller 250 minutes | ₹99, once | 250 minutes, never expire | ₹0.40 | Pricing
+doomscroller 250 minutes | $1.79, once | 250 minutes, never expire | $0.0072 | Pricing
 
-doomscroller 1,000 minutes | ₹349, once | 1,000 minutes, never expire | ₹0.35 | Pricing
+doomscroller 1,000 minutes | $6.99, once | 1,000 minutes, never expire | $0.0070 | Pricing
 
-doomscroller 5,000 minutes | ₹1,499, once | 5,000 minutes, never expire | ₹0.30 | Pricing
+doomscroller 5,000 minutes | $29.99, once | 5,000 minutes, never expire | $0.0060 | Pricing
 
-doomscroller Creator | ₹299 a month | 1,000 minutes | ₹0.30 | Pricing
+doomscroller Creator | $5.99 a month | 1,000 minutes | $0.0060 | Pricing
 
-doomscroller Pro | ₹799 a month | 3,000 minutes | ₹0.27 | Pricing
+doomscroller Pro | $12.99 a month | 3,000 minutes | $0.0043 | Pricing
 
-doomscroller Studio | ₹2,499 a month | 10,000 minutes | ₹0.25 | Pricing
+doomscroller Studio | $39.99 a month | 10,000 minutes | $0.0040 | Pricing
 
-Klap Basic | $29 a month | 100 clips | ₹7.17 | $0.077 | KL1
+Klap Basic | $29 a month | 100 clips | $0.077 | KL1
 
-Klap Basic, billed yearly | $14.50 a month | 100 clips | ₹3.58 | $0.039 | KL1
+Klap Basic, billed yearly | $14.50 a month | 100 clips | $0.039 | KL1
 
-Klap Pro+, billed yearly | $94.50 a month | 1,000 clips | ₹2.34 | $0.025 | KL1
+Klap Pro+, billed yearly | $94.50 a month | 1,000 clips | $0.025 | KL1
 
-Klap API | $0.44 per video, $0.32 per Short, $0.48 per export | per use | ₹21.13 | $0.228 | KL3
+Klap API | $0.44 per video, $0.32 per Short, $0.48 per export | per use | $0.228 | KL3
 
 Output
 
@@ -1059,6 +1101,18 @@ Shipping the Lamborghini to China
 Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
+
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
 
 Which one
 
@@ -1080,7 +1134,7 @@ Which one
 
 - use an API and want the app's price per minute there too
 
-- make videos in Hindi, or want to pay in rupees
+- make videos in Hindi
 
 - want every Short to start and end on a whole sentence
 
@@ -1106,11 +1160,11 @@ Questions
 
 **How much does Klap cost per minute?**
 
-Klap prices by the clip. Counted as 8 clips from a 30-minute video, its plans work out at $0.025 to $0.077 a minute, about ₹2.34 to ₹7.17. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan, and the price stays the same for more Shorts until together they run longer than a third of the video.
+Klap prices by the clip. Counted as 8 clips from a 30-minute video, its plans work out at $0.025 to $0.077 a minute. doomscroller is $0.0060 a minute of video on a pack and $0.0040 on a plan, and the price stays the same for more Shorts until together they run longer than a third of the video.
 
 **How much is Klap's API?**
 
-Klap's API costs $0.44 per video, $0.32 per Short and $0.48 per export, about $0.228 a minute for a 30-minute video cut into 8 Shorts. doomscroller's API comes with a monthly plan and spends the same credits as the app: ₹0.25 to ₹0.40 a minute.
+Klap's API costs $0.44 per video, $0.32 per Short and $0.48 per export, about $0.228 a minute for a 30-minute video cut into 8 Shorts. doomscroller's API comes with a monthly plan and spends the same credits as the app: $0.0040 to $0.0072 a minute.
 
 **Does Klap have a free plan?**
 
@@ -1132,7 +1186,7 @@ Sources
 
 - KL3 Klap API pricing their own page, checked 2 December 2026
 
-Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
+Rupee prices are shown in dollars at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
 More comparisons
 
@@ -1152,7 +1206,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -1162,13 +1216,13 @@ Join the waitlist
 
 URL: https://doomscroller-studio.pages.dev/alternatives/submagic/
 
-> doomscroller and Submagic side by side: price per minute of video in rupees, Hindi, refunds, posting and caption styles, every figure linked to its source.
+> doomscroller and Submagic side by side: price per minute of video, Hindi, refunds, posting and caption styles, every figure linked to its source.
 
 Compare
 
-## A Submagic alternative at ₹0.30 a minute.
+## A Submagic alternative at $0.0060 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like Submagic, for ₹0.30 a minute of video. Submagic prices by the video: its plans work out at ₹3.70 to ₹5.40 a minute when each video runs 30 minutes, from ₹799 a month for 5 long videos. Submagic is ahead on caption styles, caption languages and word-by-word Hindi captions; doomscroller costs less per minute and gives a failed job's credits back by itself.
+doomscroller turns a long video into captioned vertical Shorts like Submagic, for $0.0060 a minute of video. Submagic prices by the video: its plans work out at ₹3.70 to ₹5.40 a minute when each video runs 30 minutes, from ₹799 a month for 5 long videos. Submagic is ahead on caption styles, caption languages and word-by-word Hindi captions; doomscroller costs less per minute and gives a failed job's credits back by itself.
 
 Join the waitlist See the table
 
@@ -1178,7 +1232,7 @@ Side by side
 
 What | doomscroller | Submagic | Source
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | ₹3.70 to ₹5.40, counted as 30-minute videos | SM1
+Price per minute of video | $0.0040 to $0.0072, on a pack or a plan | ₹3.70 to ₹5.40, counted as 30-minute videos | SM1
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | A trial, no card | SM1
 
@@ -1196,7 +1250,7 @@ API and MCP | Both, on every paid plan | An API, 100 minutes a month on Business
 
 Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | No refunds | SM5
 
-Billed in | Rupees | Rupees, on its Indian page | SM1
+Billed in | US dollars | Rupees, on its Indian page | SM1
 
 Their side as of 2 December 2026, from the sources listed below.
 
@@ -1206,39 +1260,39 @@ Price per minute
 
 Each price is the plan's cost divided by the minutes of video it includes, used in full. doomscroller counts a job as the video's length in minutes, or 3 times the length of the Shorts taken, whichever is more.
 
-- doomscroller ₹0.30
+- doomscroller $0.0060
 
-- Submagic Starter ₹5.33
+- Submagic Starter $0.0575
 
-- Submagic Pro ₹4.44
+- Submagic Pro $0.0479
 
-- Submagic Business ₹5.40
+- Submagic Business $0.0583
 
-- Submagic Pro, yearly ₹3.70
+- Submagic Pro, yearly $0.0399
 
-Rupees for a minute of video, with each plan used in full.
+US dollars for a minute of video, with each plan used in full.
 
-Plan | Price | Includes | A minute, in rupees | In dollars | Source
+Plan | Price | Includes | A minute, in dollars | Source
 
-doomscroller 250 minutes | ₹99, once | 250 minutes, never expire | ₹0.40 | Pricing
+doomscroller 250 minutes | $1.79, once | 250 minutes, never expire | $0.0072 | Pricing
 
-doomscroller 1,000 minutes | ₹349, once | 1,000 minutes, never expire | ₹0.35 | Pricing
+doomscroller 1,000 minutes | $6.99, once | 1,000 minutes, never expire | $0.0070 | Pricing
 
-doomscroller 5,000 minutes | ₹1,499, once | 5,000 minutes, never expire | ₹0.30 | Pricing
+doomscroller 5,000 minutes | $29.99, once | 5,000 minutes, never expire | $0.0060 | Pricing
 
-doomscroller Creator | ₹299 a month | 1,000 minutes | ₹0.30 | Pricing
+doomscroller Creator | $5.99 a month | 1,000 minutes | $0.0060 | Pricing
 
-doomscroller Pro | ₹799 a month | 3,000 minutes | ₹0.27 | Pricing
+doomscroller Pro | $12.99 a month | 3,000 minutes | $0.0043 | Pricing
 
-doomscroller Studio | ₹2,499 a month | 10,000 minutes | ₹0.25 | Pricing
+doomscroller Studio | $39.99 a month | 10,000 minutes | $0.0040 | Pricing
 
-Submagic Starter | ₹799 a month | 5 videos | ₹5.33 | $0.058 | SM1
+Submagic Starter | ₹799 a month | 5 videos | $0.058 | SM1
 
-Submagic Pro | ₹1,999 a month | 15 videos | ₹4.44 | $0.048 | SM1
+Submagic Pro | ₹1,999 a month | 15 videos | $0.048 | SM1
 
-Submagic Business | ₹5,999 a month | 37 videos | ₹5.40 | $0.058 | SM1
+Submagic Business | ₹5,999 a month | 37 videos | $0.058 | SM1
 
-Submagic Pro, billed yearly | ₹1,666 a month | 15 videos | ₹3.70 | $0.040 | SM1
+Submagic Pro, billed yearly | ₹1,666 a month | 15 videos | $0.040 | SM1
 
 Output
 
@@ -1255,6 +1309,18 @@ Shipping the Lamborghini to China
 Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
+
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
 
 Which one
 
@@ -1304,7 +1370,7 @@ Questions
 
 **How much does Submagic cost in India?**
 
-Submagic shows prices in rupees, from ₹799 a month for 5 long videos on Starter. Its plans work out at ₹3.70 to ₹5.40 a minute when each video runs 30 minutes. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan.
+Submagic shows prices in rupees, from ₹799 a month for 5 long videos on Starter. Its plans work out at ₹3.70 to ₹5.40 a minute when each video runs 30 minutes. doomscroller is $0.0060 a minute of video on a pack and $0.0040 on a plan.
 
 **Does Submagic caption Hindi?**
 
@@ -1334,7 +1400,7 @@ Sources
 
 - SM2 Submagic their own page, checked 2 December 2026
 
-Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
+Rupee prices are shown in dollars at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
 More comparisons
 
@@ -1354,7 +1420,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -1368,9 +1434,9 @@ URL: https://doomscroller-studio.pages.dev/alternatives/quso/
 
 Compare
 
-## A Quso alternative at ₹0.30 a minute.
+## A Quso alternative at $0.0060 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like Quso, for ₹0.30 a minute of video against $0.041 a minute (about ₹3.78) on Quso's lowest, Growth billed yearly. Quso is ahead on posting to seven platforms, Zoom imports and an MCP server on its free plan; doomscroller bills in rupees, keeps unused minutes for good and gives a failed job's credits back by itself.
+doomscroller turns a long video into captioned vertical Shorts like Quso, for $0.0060 a minute of video against $0.041 a minute on Quso's lowest, Growth billed yearly. Quso is ahead on posting to seven platforms, Zoom imports and an MCP server on its free plan; doomscroller keeps unused minutes for good and gives a failed job's credits back by itself.
 
 Join the waitlist See the table
 
@@ -1380,7 +1446,7 @@ Side by side
 
 What | doomscroller | Quso | Source
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.041 to $0.29 at full use | QU1
+Price per minute of video | $0.0040 to $0.0072, on a pack or a plan | $0.041 to $0.29 at full use | QU1
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 75 credits at 720p, watermarked | QU1
 
@@ -1396,7 +1462,7 @@ API and MCP | Both, on every paid plan | Works inside Claude and ChatGPT on ever
 
 Refunds | Purchases are final and never refunded. A failed or cancelled job uses no credits. | No refunds | QU4
 
-Billed in | Rupees | US dollars | QU1
+Billed in | US dollars | US dollars | QU1
 
 Their side as of 2 December 2026, from the sources listed below.
 
@@ -1406,35 +1472,35 @@ Price per minute
 
 Each price is the plan's cost divided by the minutes of video it includes, used in full. doomscroller counts a job as the video's length in minutes, or 3 times the length of the Shorts taken, whichever is more.
 
-- doomscroller ₹0.30
+- doomscroller $0.0060
 
-- Quso Growth ₹7.57
+- Quso Growth $0.0817
 
-- Quso Growth, yearly ₹3.78
+- Quso Growth, yearly $0.0408
 
-Rupees for a minute of video, with each plan used in full.
+US dollars for a minute of video, with each plan used in full.
 
-Plan | Price | Includes | A minute, in rupees | In dollars | Source
+Plan | Price | Includes | A minute, in dollars | Source
 
-doomscroller 250 minutes | ₹99, once | 250 minutes, never expire | ₹0.40 | Pricing
+doomscroller 250 minutes | $1.79, once | 250 minutes, never expire | $0.0072 | Pricing
 
-doomscroller 1,000 minutes | ₹349, once | 1,000 minutes, never expire | ₹0.35 | Pricing
+doomscroller 1,000 minutes | $6.99, once | 1,000 minutes, never expire | $0.0070 | Pricing
 
-doomscroller 5,000 minutes | ₹1,499, once | 5,000 minutes, never expire | ₹0.30 | Pricing
+doomscroller 5,000 minutes | $29.99, once | 5,000 minutes, never expire | $0.0060 | Pricing
 
-doomscroller Creator | ₹299 a month | 1,000 minutes | ₹0.30 | Pricing
+doomscroller Creator | $5.99 a month | 1,000 minutes | $0.0060 | Pricing
 
-doomscroller Pro | ₹799 a month | 3,000 minutes | ₹0.27 | Pricing
+doomscroller Pro | $12.99 a month | 3,000 minutes | $0.0043 | Pricing
 
-doomscroller Studio | ₹2,499 a month | 10,000 minutes | ₹0.25 | Pricing
+doomscroller Studio | $39.99 a month | 10,000 minutes | $0.0040 | Pricing
 
 Quso Lite | $29 a month | 100 credits | $0.29 | QU1
 
 Quso Essential | $39 a month | 300 credits | $0.13 | QU1
 
-Quso Growth | $49 a month | 600 credits | ₹7.57 | $0.082 | QU1
+Quso Growth | $49 a month | 600 credits | $0.082 | QU1
 
-Quso Growth, billed yearly | $24.50 a month ($294 a year) | 600 credits | ₹3.78 | $0.041 | QU1
+Quso Growth, billed yearly | $24.50 a month ($294 a year) | 600 credits | $0.041 | QU1
 
 Output
 
@@ -1452,6 +1518,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 Which one
 
 ### Pick the one that fits.
@@ -1468,7 +1546,7 @@ Which one
 
 #### Choose doomscroller if you
 
-- want to pay in rupees, by the minute
+- want to pay by the minute
 
 - post a few Shorts a week: packs never expire
 
@@ -1498,7 +1576,7 @@ Questions
 
 **How much does Quso cost per minute?**
 
-Quso's credits are about a minute each, so its plans work out at $0.041 to $0.29 a minute at full use; Growth billed yearly is about ₹3.78. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan.
+Quso's credits are about a minute each, so its plans work out at $0.041 to $0.29 a minute at full use, the lowest on Growth billed yearly. doomscroller is $0.0060 a minute of video on a pack and $0.0040 on a plan.
 
 **Does Quso give refunds?**
 
@@ -1526,7 +1604,7 @@ Sources
 
 - QU2 Quso their own page, checked 2 December 2026
 
-Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
+Rupee prices are shown in dollars at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
 More comparisons
 
@@ -1546,13 +1624,13 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
 ---
 
-# 2short.ai alternative with rupee pricing and an API | doomscroller
+# 2short.ai alternative with minutes that never expire and an API | doomscroller
 
 URL: https://doomscroller-studio.pages.dev/alternatives/2short/
 
@@ -1560,9 +1638,9 @@ URL: https://doomscroller-studio.pages.dev/alternatives/2short/
 
 Compare
 
-## A 2short.ai alternative at ₹0.30 a minute.
+## A 2short.ai alternative at $0.0060 a minute.
 
-doomscroller turns a long video into captioned vertical Shorts like 2short.ai, for ₹0.30 a minute of video. 2short.ai's lowest rate is $0.0166 a minute (about ₹1.54) on its Premium plan, billed monthly only. doomscroller sells minutes that never expire as well as monthly plans, takes links from 12 sites and uploads, and has an API and an MCP server on every paid plan.
+doomscroller turns a long video into captioned vertical Shorts like 2short.ai, for $0.0060 a minute of video. 2short.ai's lowest rate is $0.0166 a minute on its Premium plan, billed monthly only. doomscroller sells minutes that never expire as well as monthly plans, takes links from 12 sites and uploads, and has an API and an MCP server on every paid plan.
 
 Join the waitlist See the table
 
@@ -1572,7 +1650,7 @@ Side by side
 
 What | doomscroller | 2short.ai | Source
 
-Price per minute of video | ₹0.25 to ₹0.40, on a pack or a plan | $0.0166 to $0.033 (₹1.54 to ₹3.06) | TS1
+Price per minute of video | $0.0040 to $0.0072, on a pack or a plan | $0.0166 to $0.033 | TS1
 
 Free to try | Your first 10 Shorts or 10 minutes of video, once, watermarked | 15 to 30 minutes a month | TS1
 
@@ -1586,7 +1664,7 @@ Output | 9:16 at 1080 × 1920 for Shorts, Reels and TikTok; 1:1, 4:5 and 16:9 wh
 
 Billing | Packs that never expire, or monthly plans | Monthly plans only | TS1
 
-Billed in | Rupees | US dollars | TS1
+Billed in | US dollars | US dollars | TS1
 
 Their side as of 2 December 2026, from the sources listed below.
 
@@ -1596,35 +1674,35 @@ Price per minute
 
 Each price is the plan's cost divided by the minutes of video it includes, used in full. doomscroller counts a job as the video's length in minutes, or 3 times the length of the Shorts taken, whichever is more.
 
-- doomscroller ₹0.30
+- doomscroller $0.0060
 
-- 2short.ai Lite ₹3.06
+- 2short.ai Lite $0.0330
 
-- 2short.ai Pro ₹2.05
+- 2short.ai Pro $0.0221
 
-- 2short.ai Premium ₹1.54
+- 2short.ai Premium $0.0166
 
-Rupees for a minute of video, with each plan used in full.
+US dollars for a minute of video, with each plan used in full.
 
-Plan | Price | Includes | A minute, in rupees | In dollars | Source
+Plan | Price | Includes | A minute, in dollars | Source
 
-doomscroller 250 minutes | ₹99, once | 250 minutes, never expire | ₹0.40 | Pricing
+doomscroller 250 minutes | $1.79, once | 250 minutes, never expire | $0.0072 | Pricing
 
-doomscroller 1,000 minutes | ₹349, once | 1,000 minutes, never expire | ₹0.35 | Pricing
+doomscroller 1,000 minutes | $6.99, once | 1,000 minutes, never expire | $0.0070 | Pricing
 
-doomscroller 5,000 minutes | ₹1,499, once | 5,000 minutes, never expire | ₹0.30 | Pricing
+doomscroller 5,000 minutes | $29.99, once | 5,000 minutes, never expire | $0.0060 | Pricing
 
-doomscroller Creator | ₹299 a month | 1,000 minutes | ₹0.30 | Pricing
+doomscroller Creator | $5.99 a month | 1,000 minutes | $0.0060 | Pricing
 
-doomscroller Pro | ₹799 a month | 3,000 minutes | ₹0.27 | Pricing
+doomscroller Pro | $12.99 a month | 3,000 minutes | $0.0043 | Pricing
 
-doomscroller Studio | ₹2,499 a month | 10,000 minutes | ₹0.25 | Pricing
+doomscroller Studio | $39.99 a month | 10,000 minutes | $0.0040 | Pricing
 
-2short.ai Lite | $9.90 a month | 5 hours | ₹3.06 | $0.033 | TS1
+2short.ai Lite | $9.90 a month | 5 hours | $0.033 | TS1
 
-2short.ai Pro | $19.90 a month | 15 hours | ₹2.05 | $0.022 | TS1
+2short.ai Pro | $19.90 a month | 15 hours | $0.022 | TS1
 
-2short.ai Premium | $49.90 a month | 50 hours | ₹1.54 | $0.0166 | TS1
+2short.ai Premium | $49.90 a month | 50 hours | $0.0166 | TS1
 
 Output
 
@@ -1642,6 +1720,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 Which one
 
 ### Pick the one that fits.
@@ -1655,8 +1745,6 @@ Which one
 #### Choose doomscroller if you
 
 - post now and then and want minutes that never expire
-
-- want to pay in rupees
 
 - make videos in Hindi
 
@@ -1686,7 +1774,7 @@ Questions
 
 **How much does 2short.ai cost per minute?**
 
-Its plans work out at $0.0166 to $0.033 a minute at full use, about ₹1.54 to ₹3.06. doomscroller is ₹0.30 a minute of video on a pack and ₹0.25 on a plan.
+Its plans work out at $0.0166 to $0.033 a minute at full use. doomscroller is $0.0060 a minute of video on a pack and $0.0040 on a plan.
 
 **Does 2short.ai have a yearly plan?**
 
@@ -1712,7 +1800,7 @@ Sources
 
 - TS2 2short.ai their own page, checked 2 December 2026
 
-Dollar prices are shown in rupees at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
+Rupee prices are shown in dollars at $1 = ₹92.67, the US Federal Reserve's rate for 20 November 2026 (FRED). doomscroller's prices are on the pricing page.
 
 More comparisons
 
@@ -1732,7 +1820,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -1742,13 +1830,13 @@ Join the waitlist
 
 URL: https://doomscroller-studio.pages.dev/alternatives/capcut/
 
-> CapCut is blocked in India. doomscroller cuts long videos into captioned YouTube Shorts and Reels in the browser, billed in rupees.
+> CapCut is blocked in India. doomscroller cuts long videos into captioned YouTube Shorts and Reels in the browser.
 
 Compare
 
 ## A CapCut alternative that works in India.
 
-CapCut has been blocked in India since 2020, so its long-video-to-Shorts tool is out of reach for creators here. doomscroller does that job in the browser: send a link or a file, and it cuts captioned vertical Shorts with their titles, descriptions and hashtags, for ₹0.30 a minute of video, billed in rupees.
+CapCut has been blocked in India since 2020, so its long-video-to-Shorts tool is out of reach for creators here. doomscroller does that job in the browser: send a link or a file, and it cuts captioned vertical Shorts with their titles, descriptions and hashtags, for $0.0060 a minute of video.
 
 Join the waitlist See the table
 
@@ -1784,6 +1872,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 Which one
 
 ### Pick the one that fits.
@@ -1802,7 +1902,7 @@ Which one
 
 - want Shorts and Reels with their titles, descriptions and hashtags written
 
-- want to pay in rupees, by the minute
+- want to pay by the minute
 
 Switching
 
@@ -1838,7 +1938,7 @@ Yes, in the phone's browser. There is no app to install.
 
 **How much does it cost?**
 
-₹0.30 a minute of video on a pack, from ₹99 for 250 minutes that never expire, or ₹0.25 a minute on a plan. Your first 10 Shorts or 10 minutes of video are free.
+$0.0060 a minute of video on a pack, from $1.79 for 250 minutes that never expire, or $0.0040 a minute on a plan. Your first 10 Shorts or 10 minutes of video are free.
 
 **Does it work with Hindi videos?**
 
@@ -1874,7 +1974,7 @@ More comparisons
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -1890,7 +1990,7 @@ Guide
 
 ## Turn a long video into Shorts.
 
-Paste a link or upload a file, and doomscroller finds the moments worth posting, cuts each one on whole sentences, captions it, keeps the speaker in frame and hands back vertical 1080 × 1920 Shorts with their titles, descriptions and hashtags. It costs ₹0.30 a minute of video, and your first 10 Shorts are free.
+Paste a link or upload a file, and doomscroller finds the moments worth posting, cuts each one on whole sentences, captions it, keeps the speaker in frame and hands back vertical 1080 × 1920 Shorts with their titles, descriptions and hashtags. It costs $0.0060 a minute of video, and your first 10 Shorts are free.
 
 Join the waitlist
 
@@ -1956,6 +2056,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 Sources
 
 ### What it works best on.
@@ -1970,19 +2082,19 @@ Price
 
 ### What a video costs.
 
-A job costs the video's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+A job costs the video's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is $0.0060 on the 5,000-minute pack and $0.0040 on the Studio plan.
 
-A video of | Costs, at ₹0.30 a minute
+A video of | Costs, at $0.0060 a minute
 
-10 minutes | ₹3.00
+10 minutes | $0.06
 
-30 minutes | ₹8.99
+30 minutes | $0.18
 
-60 minutes | ₹17.99
+60 minutes | $0.36
 
-120 minutes | ₹35.98
+120 minutes | $0.72
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+Or as many as the video holds: each extra minute of Shorts adds $0.02. Packs start at $1.79 for 250 minutes and never expire. Every price
 
 Use cases
 
@@ -2030,7 +2142,7 @@ Yes. Trim it, fix a caption, rewrite the hook, move your logo, or switch the mem
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -2046,7 +2158,7 @@ Guide
 
 ## A YouTube Shorts maker for your long videos.
 
-doomscroller makes YouTube Shorts from a video you already have. Send the link or the file, and it picks the moments, cuts each one on whole sentences, frames it for 9:16 at 1080 × 1920, captions it and writes the title, the description with #Shorts and the tags, with three suggested times to post. ₹0.30 a minute of video; your first 10 Shorts are free.
+doomscroller makes YouTube Shorts from a video you already have. Send the link or the file, and it picks the moments, cuts each one on whole sentences, frames it for 9:16 at 1080 × 1920, captions it and writes the title, the description with #Shorts and the tags, with three suggested times to post. $0.0060 a minute of video; your first 10 Shorts are free.
 
 Join the waitlist
 
@@ -2104,6 +2216,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 How it works
 
 ### Three steps to a Short.
@@ -2124,19 +2248,19 @@ Price
 
 ### What a video costs.
 
-A job costs the video's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+A job costs the video's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is $0.0060 on the 5,000-minute pack and $0.0040 on the Studio plan.
 
-A video of | Costs, at ₹0.30 a minute
+A video of | Costs, at $0.0060 a minute
 
-10 minutes | ₹3.00
+10 minutes | $0.06
 
-30 minutes | ₹8.99
+30 minutes | $0.18
 
-60 minutes | ₹17.99
+60 minutes | $0.36
 
-120 minutes | ₹35.98
+120 minutes | $0.72
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+Or as many as the video holds: each extra minute of Shorts adds $0.02. Packs start at $1.79 for 250 minutes and never expire. Every price
 
 More
 
@@ -2176,11 +2300,11 @@ Use it on your own videos, or ones you have the rights to edit and publish.
 
 **What does it cost?**
 
-₹0.30 a minute of the video you send, on a pack that never expires, or ₹0.25 a minute on a plan. Your first 10 Shorts or 10 minutes of video are free.
+$0.0060 a minute of the video you send, on a pack that never expires, or $0.0040 a minute on a plan. Your first 10 Shorts or 10 minutes of video are free.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -2260,6 +2384,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 More
 
 ### Keep reading.
@@ -2306,7 +2442,7 @@ Yes. The job option caption_languages takes up to 3 language codes.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -2322,11 +2458,11 @@ URL: https://doomscroller-studio.pages.dev/hi/
 
 ## लंबे वीडियो से YouTube Shorts बनाइए।
 
-doomscroller आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में। कीमत ₹0.30 प्रति मिनट, और पहले 10 Shorts मुफ़्त।
+doomscroller आपके लंबे वीडियो से वर्टिकल Shorts बनाता है। YouTube का लिंक या वीडियो फ़ाइल भेजिए: यह पूरा वीडियो सुनकर पोस्ट करने लायक पल चुनता है, हर पल को पूरे वाक्य पर काटता है, बोलने वाले को फ़्रेम में रखता है, और हर Short के साथ टाइटल, डिस्क्रिप्शन और हैशटैग देता है। हिंदी वीडियो भी चलते हैं: हिंदी क्लिप पर लाइन कैप्शन आते हैं: हुक और सारांश की लाइनें स्क्रीन पर हिंदी में। कीमत $0.0060 प्रति मिनट, और पहले 10 Shorts मुफ़्त।
 
 वेटलिस्ट में जुड़ें
 
-- ₹0.30 प्रति मिनट वीडियो
+- $0.0060 प्रति मिनट वीडियो
 
 - 10 Shorts मुफ़्त शुरुआत
 
@@ -2384,25 +2520,25 @@ AI पूरी बातचीत पढ़कर वो हिस्से च
 
 कीमत
 
-### ₹0.30 प्रति मिनट।
+### $0.0060 प्रति मिनट।
 
-जितने मिनट का वीडियो, उतने मिनट का क्रेडिट। पैक एक बार ख़रीदिए, कभी एक्सपायर नहीं होगा; या हर महीने का प्लान लीजिए। कीमतों में GST शामिल नहीं है।
+जितने मिनट का वीडियो, उतने मिनट का क्रेडिट। पैक एक बार ख़रीदिए, कभी एक्सपायर नहीं होगा; या हर महीने का प्लान लीजिए। कीमतों में टैक्स शामिल नहीं है।
 
 #### पैक
 
-- 250 मिनट₹99, एक बार₹0.40
+- 250 मिनट$1.79, एक बार$0.0072
 
-- 1,000 मिनट₹349, एक बार₹0.35
+- 1,000 मिनट$6.99, एक बार$0.0070
 
-- 5,000 मिनट₹1,499, एक बार₹0.30
+- 5,000 मिनट$29.99, एक बार$0.0060
 
 #### हर महीने
 
-- Creator प्लान₹299 महीना1,000 हर महीने
+- Creator प्लान$5.99 महीना1,000 हर महीने
 
-- Pro प्लान₹799 महीना3,000 हर महीने
+- Pro प्लान$12.99 महीना3,000 हर महीने
 
-- Studio प्लान₹2,499 महीना10,000 हर महीने
+- Studio प्लान$39.99 महीना10,000 हर महीने
 
 सवाल
 
@@ -2414,7 +2550,7 @@ AI पूरी बातचीत पढ़कर वो हिस्से च
 
 **एक वीडियो का कितना ख़र्च आता है?**
 
-एक जॉब का ख़र्च वीडियो की लंबाई जितने मिनट होता है, या लिए गए Shorts की कुल लंबाई का 3 गुना, जो भी ज़्यादा हो। एक मिनट ₹0.30 का पड़ता है, यानी 30 मिनट का वीडियो ₹8.99 का।
+एक जॉब का ख़र्च वीडियो की लंबाई जितने मिनट होता है, या लिए गए Shorts की कुल लंबाई का 3 गुना, जो भी ज़्यादा हो। एक मिनट $0.0060 का पड़ता है, यानी 30 मिनट का वीडियो $0.18 का।
 
 **एक वीडियो से कितने Shorts मिलते हैं?**
 
@@ -2478,7 +2614,7 @@ Use case
 
 ## Turn a podcast into Shorts.
 
-doomscroller turns a podcast episode into vertical Shorts. Send the YouTube link or the video file: it reads the whole conversation, picks the moments worth posting, cuts each one on whole sentences, takes out the filler and long pauses, captions it and keeps whoever is talking in frame. An hour-long episode costs ₹17.99, at ₹0.30 a minute.
+doomscroller turns a podcast episode into vertical Shorts. Send the YouTube link or the video file: it reads the whole conversation, picks the moments worth posting, cuts each one on whole sentences, takes out the filler and long pauses, captions it and keeps whoever is talking in frame. An hour-long episode costs $0.36, at $0.0060 a minute.
 
 Join the waitlist
 
@@ -2518,6 +2654,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 Formats
 
 ### Every kind of episode.
@@ -2534,19 +2682,19 @@ Price
 
 ### What an episode costs.
 
-A job costs the episode's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+A job costs the episode's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is $0.0060 on the 5,000-minute pack and $0.0040 on the Studio plan.
 
-A episode of | Costs, at ₹0.30 a minute
+A episode of | Costs, at $0.0060 a minute
 
-10 minutes | ₹3.00
+10 minutes | $0.06
 
-30 minutes | ₹8.99
+30 minutes | $0.18
 
-60 minutes | ₹17.99
+60 minutes | $0.36
 
-120 minutes | ₹35.98
+120 minutes | $0.72
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+Or as many as the video holds: each extra minute of Shorts adds $0.02. Packs start at $1.79 for 250 minutes and never expire. Every price
 
 More
 
@@ -2598,7 +2746,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -2614,7 +2762,7 @@ Use case
 
 ## Clips from your Hindi podcast.
 
-doomscroller cuts a Hindi podcast episode into vertical Shorts and Reels: it picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. Each clip starts and ends on a whole sentence and keeps whoever is talking in frame. An hour-long episode costs ₹17.99, billed in rupees.
+doomscroller cuts a Hindi podcast episode into vertical Shorts and Reels: it picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. Each clip starts and ends on a whole sentence and keeps whoever is talking in frame. An hour-long episode costs $0.36.
 
 Join the waitlist हिंदी में पढ़ें
 
@@ -2658,19 +2806,19 @@ Price
 
 ### What an episode costs.
 
-A job costs the episode's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+A job costs the episode's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is $0.0060 on the 5,000-minute pack and $0.0040 on the Studio plan.
 
-A episode of | Costs, at ₹0.30 a minute
+A episode of | Costs, at $0.0060 a minute
 
-10 minutes | ₹3.00
+10 minutes | $0.06
 
-30 minutes | ₹8.99
+30 minutes | $0.18
 
-60 minutes | ₹17.99
+60 minutes | $0.36
 
-120 minutes | ₹35.98
+120 minutes | $0.72
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+Or as many as the video holds: each extra minute of Shorts adds $0.02. Packs start at $1.79 for 250 minutes and never expire. Every price
 
 More
 
@@ -2718,7 +2866,7 @@ Links from YouTube, Vimeo, Twitch, Loom, X, TikTok, Instagram, Facebook, Google 
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -2770,6 +2918,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 How it works
 
 ### A replay in, Shorts out.
@@ -2790,19 +2950,19 @@ Price
 
 ### What a stream costs.
 
-A job costs the stream's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+A job costs the stream's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is $0.0060 on the 5,000-minute pack and $0.0040 on the Studio plan.
 
-A stream of | Costs, at ₹0.30 a minute
+A stream of | Costs, at $0.0060 a minute
 
-10 minutes | ₹3.00
+10 minutes | $0.06
 
-30 minutes | ₹8.99
+30 minutes | $0.18
 
-60 minutes | ₹17.99
+60 minutes | $0.36
 
-120 minutes | ₹35.98
+120 minutes | $0.72
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+Or as many as the video holds: each extra minute of Shorts adds $0.02. Packs start at $1.79 for 250 minutes and never expire. Every price
 
 More
 
@@ -2836,11 +2996,11 @@ Up to 10 minutes on the free tier, and on a plan up to 2 hours on Creator, 3 hou
 
 **What does a stream cost?**
 
-Its length in minutes, or 3 times the length of the Shorts you take, whichever is more: a two-hour stream is ₹35.98 at ₹0.30 a minute.
+Its length in minutes, or 3 times the length of the Shorts you take, whichever is more: a two-hour stream is $0.72 at $0.0060 a minute.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -2856,7 +3016,7 @@ Use case
 
 ## Cricket highlights, from the whole match.
 
-doomscroller turns a recorded cricket match into one highlights video of 3, 5 or 10 minutes, with chapters. It finds the moments in what the commentators say and in the sound and picture, keeps them in the order they happened and joins them in 16:9. Two hours of a match cost ₹35.98: the minutes you send, exactly as quoted.
+doomscroller turns a recorded cricket match into one highlights video of 3, 5 or 10 minutes, with chapters. It finds the moments in what the commentators say and in the sound and picture, keeps them in the order they happened and joins them in 16:9. Two hours of a match cost $0.72: the minutes you send, exactly as quoted.
 
 Join the waitlist
 
@@ -2902,15 +3062,15 @@ Price
 
 ### What a match costs.
 
-A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them. One minute of credit is ₹0.30 on the 5,000-minute pack.
+A highlights video costs the minutes of video you send, exactly as quoted: it runs at most 1/3 of them, so 3 times its length never passes them. One minute of credit is $0.0060 on the 5,000-minute pack.
 
-A match of | Costs, at ₹0.30 a minute
+A match of | Costs, at $0.0060 a minute
 
-1 hour | ₹17.99
+1 hour | $0.36
 
-2 hours | ₹35.98
+2 hours | $0.72
 
-3 hours | ₹53.96
+3 hours | $1.08
 
 3 minutes of highlights need 9 minutes of video or more; 5 minutes of highlights need 15 minutes of video or more; 10 minutes of highlights need 30 minutes of video or more. Every price
 
@@ -2960,7 +3120,7 @@ With fewer than three strong moments the job stops, says so, and uses no credits
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -2976,7 +3136,7 @@ Use case
 
 ## Turn a lecture into Shorts.
 
-doomscroller turns lectures, classes and course videos into Shorts that each hold one whole idea. Send the link or the file: it finds the stretches that explain one thing well, cuts each on full sentences, captions every word, and puts the real numbers the speaker says on screen. An hour of teaching costs ₹17.99, at ₹0.30 a minute.
+doomscroller turns lectures, classes and course videos into Shorts that each hold one whole idea. Send the link or the file: it finds the stretches that explain one thing well, cuts each on full sentences, captions every word, and puts the real numbers the speaker says on screen. An hour of teaching costs $0.36, at $0.0060 a minute.
 
 Join the waitlist
 
@@ -3030,23 +3190,35 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 Price
 
 ### What a lecture costs.
 
-A job costs the lecture's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+A job costs the lecture's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is $0.0060 on the 5,000-minute pack and $0.0040 on the Studio plan.
 
-A lecture of | Costs, at ₹0.30 a minute
+A lecture of | Costs, at $0.0060 a minute
 
-10 minutes | ₹3.00
+10 minutes | $0.06
 
-30 minutes | ₹8.99
+30 minutes | $0.18
 
-60 minutes | ₹17.99
+60 minutes | $0.36
 
-120 minutes | ₹35.98
+120 minutes | $0.72
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+Or as many as the video holds: each extra minute of Shorts adds $0.02. Packs start at $1.79 for 250 minutes and never expire. Every price
 
 More
 
@@ -3090,7 +3262,7 @@ Up to 10 minutes on the free tier, and on a plan up to 2 hours on Creator, 3 hou
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -3100,13 +3272,13 @@ Join the waitlist
 
 URL: https://doomscroller-studio.pages.dev/use-cases/hindi-creators/
 
-> Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari, billed in rupees.
+> Cut Hindi videos into YouTube Shorts and Reels: moments picked from the Hindi speech, a hook and lines in Devanagari.
 
 Use case
 
 ## Shorts from Hindi videos.
 
-doomscroller cuts Hindi videos into vertical Shorts: it picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. It works in India, in the browser, for ₹0.30 a minute of video, billed in rupees, and your first 10 Shorts are free.
+doomscroller cuts Hindi videos into vertical Shorts: it picks the moments from the Hindi speech itself and gives them line captions: the hook and summary lines on screen in Hindi. It works in India, in the browser, for $0.0060 a minute of video, and your first 10 Shorts are free.
 
 Join the waitlist हिंदी में पढ़ें
 
@@ -3124,7 +3296,7 @@ Sound | Effects on the moments that land, and a reaction meme where the edit mar
 
 Words to post | A title, description and hashtags for YouTube Shorts, Instagram Reels and TikTok
 
-Billing | Rupees; packs never expire
+Billing | US dollars; rupees in India; packs never expire
 
 Elsewhere
 
@@ -3160,6 +3332,18 @@ Getting Pulled Over in a Lamborghini
 
 1080 × 1920 · 24 s
 
+Kunali vs robot: pochha kaun laayega?
+
+1080 × 1920 · 27 s
+
+Kunali ko chahiye homework wala robot
+
+1080 × 1920 · 18 s
+
+Mummy ka sawaal: Robot bed ke neeche bhi jaayega?
+
+1080 × 1920 · 12 s
+
 How it works
 
 ### A Hindi video in, Shorts out.
@@ -3180,19 +3364,19 @@ Price
 
 ### What a video costs.
 
-A job costs the video's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is ₹0.30 on the 5,000-minute pack and ₹0.25 on the Studio plan.
+A job costs the video's length in minutes, or 3 times the length of the Shorts you take from it, whichever is more. One minute of credit is $0.0060 on the 5,000-minute pack and $0.0040 on the Studio plan.
 
-A video of | Costs, at ₹0.30 a minute
+A video of | Costs, at $0.0060 a minute
 
-10 minutes | ₹3.00
+10 minutes | $0.06
 
-30 minutes | ₹8.99
+30 minutes | $0.18
 
-60 minutes | ₹17.99
+60 minutes | $0.36
 
-120 minutes | ₹35.98
+120 minutes | $0.72
 
-Or as many as the video holds: each extra minute of Shorts adds ₹0.90. Packs start at ₹99 for 250 minutes and never expire. Every price
+Or as many as the video holds: each extra minute of Shorts adds $0.02. Packs start at $1.79 for 250 minutes and never expire. Every price
 
 More
 
@@ -3224,7 +3408,7 @@ Not yet. It picks the moments from the Hindi speech itself and gives them line c
 
 **Can I pay in rupees?**
 
-Yes. Every price is in rupees: ₹0.30 a minute on a pack, from ₹99 for 250 minutes that never expire, or ₹0.25 a minute on a plan.
+Yes, in India: every price there is in rupees. Elsewhere it is in US dollars: $0.0060 a minute on a pack, from $1.79 for 250 minutes that never expire, or $0.0040 a minute on a plan.
 
 **Where should Shorts from India go?**
 
@@ -3236,7 +3420,7 @@ Yes, the same story in Hindi is at /hi/.
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -3618,7 +3802,7 @@ Every paid plan: Creator, Pro, Studio. The same key works for the MCP server.
 
 **How is the API billed?**
 
-With the same credits as the app. A job costs the video's length in minutes, or 3 times the length of the Shorts it makes, whichever is more. Starting it holds what its first Short needs, and each further Short's cost is added before it is made; the estimate is free and gives the range. A minute is ₹0.30 on a pack and ₹0.25 on a plan.
+With the same credits as the app. A job costs the video's length in minutes, or 3 times the length of the Shorts it makes, whichever is more. Starting it holds what its first Short needs, and each further Short's cost is added before it is made; the estimate is free and gives the range. A minute is $0.0060 on a pack and $0.0040 on a plan.
 
 **How often should I check a job?**
 
@@ -3642,7 +3826,7 @@ Yes, through the MCP server, which speaks to Claude, Cursor, VS Code and other a
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
 
@@ -3836,6 +4020,6 @@ It hands you the download links and each Short's words for YouTube Shorts, Reels
 
 ### Long video in. Shorts out.
 
-Your first 10 Shorts or 10 minutes of video are free. Prices exclude GST.
+Your first 10 Shorts or 10 minutes of video are free. Prices exclude tax.
 
 Join the waitlist
