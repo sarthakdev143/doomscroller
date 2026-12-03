@@ -27,7 +27,9 @@
   <meta name="twitter:description" content="{{ self.description() }}">
   <meta name="twitter:image" content="{{ og_image|default(public_url ~ '/og.png') }}">
   {%- if google_site_verification is defined and google_site_verification %}
-  <meta name="google-site-verification" content="{{ google_site_verification }}">
+  {%- for token in google_site_verification %}
+  <meta name="google-site-verification" content="{{ token }}">
+  {%- endfor %}
   {%- endif %}
 
   {# The logo, "Fall" (saas/web/icons.py). The SVG follows the browser theme; the bitmaps are a near-black tile,

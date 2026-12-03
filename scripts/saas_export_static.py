@@ -19,7 +19,7 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   GA4_MEASUREMENT_ID       G-XXXXXXXXXX; Google Analytics 4, loaded only after the visitor accepts
   CLARITY_PROJECT_ID       Microsoft Clarity project id, loaded only after the visitor accepts
   SAAS_TURNSTILE_SITE_KEY  Cloudflare Turnstile widget on the waitlist forms
-  SAAS_GOOGLE_SITE_VERIFICATION  Search Console's HTML-tag token (the content="..." value); empty = no tag
+  SAAS_GOOGLE_SITE_VERIFICATION  Search Console's HTML-tag tokens (the content="..." values), comma-separated; empty = no tag
   SAAS_APP_URL             the app's own origin, which links into the app (sign in, start, Google) name; default
                            https://<pages_project>.pages.dev from edge-app/app-origin.json
   SAAS_MAX_UPLOAD_GB       the deployed app's upload cap (default 5; files go up in parts, so Cloudflare's 100 MB
@@ -437,7 +437,8 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
         raise ValueError(f"previews are never written to {DEFAULT_OUT}; pass --out with a scratch folder")
     brand, public_url = brand.strip(), public_url.strip().rstrip("/")
     ga4, clarity, turnstile = ga4.strip(), clarity.strip(), turnstile.strip()
-    google_verification = google_verification.strip()
+    # One token per Search Console property owner, comma-separated; each gets its own tag.
+    google_tokens = google_verification.replace(",", " ").split()
     if not brand:
         raise ValueError("SAAS_BRAND_NAME is empty")
     if not re.match(r"^https?://[^\s/]+", public_url):
@@ -447,7 +448,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
         raise ValueError(f"SAAS_APP_URL must be an origin like https://doomscroller-app.pages.dev, got {app_url!r}")
     for value, pattern, name in ((ga4, GA4_ID, "GA4_MEASUREMENT_ID"), (clarity, CLARITY_ID, "CLARITY_PROJECT_ID"),
                                  (turnstile, TURNSTILE_KEY, "SAAS_TURNSTILE_SITE_KEY"),
-                                 (google_verification, GOOGLE_VERIFICATION, "SAAS_GOOGLE_SITE_VERIFICATION")):
+                                 *((t, GOOGLE_VERIFICATION, "SAAS_GOOGLE_SITE_VERIFICATION") for t in google_tokens)):
         if value and not pattern.match(value):
             raise ValueError(f"{name} does not look right: {value!r}")
 
@@ -468,7 +469,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews, landing=landing)
     overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": turnstile,
                  "launch_mode": "waitlist", "support_email": support_email or env.globals.get("support_email", ""),
-                 "asset": exported_asset(out), "google_site_verification": google_verification}
+                 "asset": exported_asset(out), "google_site_verification": google_tokens}
     cards: dict[str, Path] = {}  # a page's share card -> the page it is drawn from
     saved = {key: env.globals.get(key) for key in overrides}
     env.globals.update(overrides)

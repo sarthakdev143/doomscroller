@@ -214,8 +214,15 @@ def test_the_search_console_tag_is_there_only_when_its_token_is_set(classic, tmp
         head = page.split("</head>")[0]
         assert head.count(f'<meta name="google-site-verification" content="{token}">') == 1, name
     assert "google-site-verification" not in (classic / "index.html").read_text(encoding="utf-8")
+    other = "ZyX-987_abcABC9876543210zyxwvutsrq"
+    two = _export(tmp_path / "two", google_verification=f"{token}, {other}")
+    for name, page in _pages(two).items():
+        head = page.split("</head>")[0]
+        assert all(head.count(f'<meta name="google-site-verification" content="{t}">') == 1 for t in (token, other)), name
     with pytest.raises(ValueError, match="SAAS_GOOGLE_SITE_VERIFICATION"):
         _export(tmp_path / "bad", google_verification='x" onload="alert(1)')
+    with pytest.raises(ValueError, match="SAAS_GOOGLE_SITE_VERIFICATION"):
+        _export(tmp_path / "bad2", google_verification=f'{token}, x" onload="alert(1)')
 
 
 def test_the_text_files_never_run_a_function(site):
