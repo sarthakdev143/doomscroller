@@ -12,7 +12,7 @@ on:
         default: ""
   # workflow_dispatch only works once the file is on the default branch; until then a push to the spike branch runs it.
   push:
-    branches: [team/motion-spike]
+    branches: [team/motion-spike, team/motion-audio]
     paths:
       - "app/motion/**"
       - "scripts/motion_samples.py"
@@ -63,8 +63,10 @@ jobs:
         if: steps.want.outputs.go
         uses: actions/cache@v4
         with:
-          path: .motion-cache
-          key: motion-assets-v1-${{ hashFiles('app/motion/pipeline.py') }}
+          path: |
+            .motion-cache
+            ~/.cache/huggingface
+          key: motion-assets-v2-${{ hashFiles('app/motion/pipeline.py', 'app/motion/music.json') }}
 
       - name: Install ffmpeg, fonts and the motion stack
         if: steps.want.outputs.go
@@ -72,7 +74,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt kokoro-onnx==0.6.1 soundfile==0.14.0 playwright==1.65.3
+          python -m pip install -r requirements.txt -r requirements-local-stt.txt kokoro-onnx==0.6.1 soundfile==0.14.0 playwright==1.65.3
           python -m playwright install --with-deps chromium
 
       - name: Render
@@ -94,6 +96,8 @@ jobs:
             out/*/report.json
             out/*/script.json
             out/*/captions.ass
+            out/*/audio.json
+            out/*/audio/*.wav
             out/*/frames*.log
             out-time.txt
           if-no-files-found: warn

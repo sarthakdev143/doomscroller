@@ -1,0 +1,389 @@
+"""Everything a motion Short sounds like, after the voice is spoken (docs/saas/motion-audio.md).
+
+- Word timings: Whisper's word timestamps on our OWN voice, mapped letter by letter onto the script's words (the text
+  is known exactly, so only the timing is taken from Whisper).
+- Delivery: numbers and the words on screen get a small lift; a beat of silence before the #1 name.
+- Music: a CC0 track from ``music.json`` picked by mood, fetched once into the cache, its strongest drop placed on the
+  reveal, ducked under every spoken word.
+- SFX: a whoosh into every scene, a riser into the reveal and a hit on it, ticks while a counter runs.
+- The mix lands at -14 LUFS (two-pass loudnorm, in the final mux).
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import math
+import re
+import subprocess
+import unicodedata
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Optional
+
+from app.clipper import captions, sfx
+from app.clipper.transcribe import Word
+from app.winproc import background_subprocess_kwargs
+
+RATE = sfx.RATE
+ROOT = Path(__file__).resolve().parent
+LIBRARY = json.loads((ROOT / "music.json").read_text(encoding="utf-8"))
+_ARCHIVE = "https://archive.org/download/freepd/"
+
+# shortcut: number words are matched from this list, so a Hindi number with no word below in it ("अट्ठाईस" alone) is
+# not lifted; add the 1-99 words if numbers ever sound flat.
+_NUMBER_WORDS = frozenset(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion "
+    "percent half dozen "
+    "एक दो तीन चार पाँच पांच छह सात आठ नौ दस बीस तीस चालीस पचास साठ सत्तर अस्सी नब्बे सौ हजार लाख करोड अरब प्रतिशत "
+    "शे शंभर".split())
+_JOINERS = frozenset({"and", "point", "और", "दशमलव"})
+_DARK = re.compile(r"\b(death|dead|dies?|kill|killer|war|disaster|horror|scary|creepy|murder|apocalypse|extinct|"
+                   r"poison|deadly)\b|मौत|मृत्यु|युद्ध|खतरनाक|ख़तरनाक|डरावन|तबाही|ज़हर|जहर", re.I)
+MOODS = {"curious": "curious", "dramatic": "epic", "funny": "funny", "inspiring": "upbeat"}
+
+
+def _norm(text: str) -> str:
+    """Letters only, lower case, nukta dropped: Whisper and the script spell the same sound differently."""
+    text = unicodedata.normalize("NFC", unicodedata.normalize("NFD", str(text)).replace("\u093c", "")).lower()
+    return "".join(c for c in text if c.isalnum() or unicodedata.category(c).startswith("M"))
+
+
+def estimate(tokens: list[str], start: float, dur: float) -> list[Word]:
+    """Words spread over [start, start + dur] by visible length: the fallback when a line could not be aligned."""
+    weights = [captions.visual_len(t) + 2 for t in tokens]
+    total, at, out = sum(weights) or 1, start, []
+    for token, weight in zip(tokens, weights):
+        span = dur * weight / total
+        out.append(Word(token, at, at + span))
+        at += span
+    return out
+
+
+def align(line: str, heard: Optional[list], dur: float) -> tuple[list[Word], float]:
+    """The line's caption words timed from Whisper's words on our own audio, and the share of words anchored.
+
+    Both texts are reduced to letters and matched letter by letter, so a word Whisper misspells still anchors on the
+    letters it got right. Words with under half their letters matched are spread between their anchored neighbours.
+    Under 30% anchored means Whisper heard something else: the whole line falls back to :func:`estimate`."""
+    tokens = captions.caption_tokens(line)
+    if not tokens:
+        return [], 0.0
+    known, owner = "", []
+    for i, token in enumerate(tokens):
+        n = _norm(token)
+        known += n
+        owner += [(i, k) for k in range(len(n))]
+    said, times = "", []
+    for text, s, e in heard or []:
+        n = _norm(text)
+        if not n or not (math.isfinite(s) and math.isfinite(e)) or e < s:
+            continue
+        said += n
+        times += [(s + (e - s) * k / len(n), s + (e - s) * (k + 1) / len(n)) for k in range(len(n))]
+    hits: list[list[tuple[int, float, float]]] = [[] for _ in tokens]
+    if known and said:
+        for a, b, size in difflib.SequenceMatcher(None, known, said, autojunk=False).get_matching_blocks():
+            for k in range(size if size >= 2 else 0):  # a lone shared letter is chance, not the same word
+                i, pos = owner[a + k]
+                hits[i].append((pos, *times[b + k]))
+    spans: list[Optional[tuple[float, float]]] = [None] * len(tokens)
+    last_end = 0.0
+    for i, token in enumerate(tokens):
+        size = len(_norm(token))
+        if not hits[i] or len(hits[i]) * 2 < size:
+            continue
+        (p0, s0, _), (p1, _, e1) = hits[i][0], hits[i][-1]
+        letter = (e1 - s0) / (p1 - p0 + 1)
+        s, e = s0 - p0 * letter, e1 + (size - 1 - p1) * letter
+        if s < last_end - 0.05 or e <= s:  # out of order: a repeated word matched the wrong place
+            continue
+        spans[i] = (max(s, last_end), e)
+        last_end = e
+    anchored = sum(1 for sp in spans if sp) / len(tokens)
+    if anchored < 0.3:
+        return estimate(tokens, 0.0, dur), anchored
+    words: list[Word] = []
+    i = 0
+    while i < len(tokens):
+        if spans[i]:
+            words.append(Word(tokens[i], *spans[i]))
+            i += 1
+            continue
+        j = i
+        while j < len(tokens) and not spans[j]:
+            j += 1
+        lo = words[-1].end if words else 0.0
+        hi = spans[j][0] if j < len(tokens) else dur
+        words += estimate(tokens[i:j], lo, max(0.0, hi - lo))
+        i = j
+    out = []
+    for k, w in enumerate(words):  # captions hold a word until the next one starts, unless there is a real pause
+        s = min(max(0.0, w.start), dur)
+        e = min(max(s + 0.05, w.end), dur)
+        nxt = words[k + 1].start if k + 1 < len(words) else None
+        if nxt is not None and 0 <= nxt - e < 0.3:
+            e = max(s + 0.05, nxt)
+        out.append(Word(w.text, round(s, 3), round(e, 3)))
+    return out, anchored
+
+
+def shifted(words: list[Word], by: float) -> list[Word]:
+    return [Word(w.text, round(w.start + by, 3), round(w.end + by, 3)) for w in words]
+
+
+def is_number(token: str) -> bool:
+    n = _norm(token)
+    return bool(n) and (any(c.isdigit() for c in n) or n in _NUMBER_WORDS
+                        or any(p in _NUMBER_WORDS for p in re.split(r"[-–]", token.lower().strip(".,!?।"))))
+
+
+def number_runs(words: list[Word]) -> list[tuple[int, int]]:
+    """(first, last) word index of each spoken number: "eight hundred and twenty eight" is one run."""
+    runs, k = [], 0
+    while k < len(words):
+        if not is_number(words[k].text):
+            k += 1
+            continue
+        j = k
+        while j + 1 < len(words) and (is_number(words[j + 1].text) or (
+                _norm(words[j + 1].text) in _JOINERS and j + 2 < len(words) and is_number(words[j + 2].text))):
+            j += 1
+        runs.append((k, j))
+        k = j + 1
+    return runs
+
+
+def said_number(words: list[Word]) -> Optional[tuple[float, float]]:
+    """When the line's main number is spoken: its longest number run (the later one on a tie), so "number one, eight
+    hundred and twenty eight metres" gives the 828, not the "one"."""
+    runs = number_runs(words)
+    if not runs:
+        return None
+    i, j = max(runs, key=lambda r: (r[1] - r[0], r[0]))
+    return words[i].start, words[j].end
+
+
+def lifted(words: list[Word], keys: set[str]) -> list[tuple[float, float]]:
+    """Spans to lift: every spoken number, and the words also shown on screen (``keys``)."""
+    spans = [(words[i].start, words[j].end) for i, j in number_runs(words)]
+    return spans + [(w.start, w.end) for w in words if _norm(w.text) in keys]
+
+
+def screen_words(*texts: str) -> set[str]:
+    """The script words a viewer also reads on screen (title, headline, item name), normalised, 3+ letters."""
+    return {n for t in texts for n in map(_norm, captions.caption_tokens(t or "")) if len(n) >= 3}
+
+
+def find(words: list[Word], name: str) -> Optional[int]:
+    """Index of the word that starts ``name`` in the line, or None."""
+    first = next((n for n in map(_norm, captions.caption_tokens(name)) if n), "")
+    return next((k for k, w in enumerate(words) if first and _norm(w.text) == first), None) if first else None
+
+
+# ------------------------------------------------------------------ voice audio (numpy from here down)
+
+def load(path: Path):
+    """A wav as mono float32 at RATE."""
+    import numpy as np
+    from app.clipper.media import read_ffmpeg
+    raw = read_ffmpeg(["-i", str(path), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"])
+    return np.frombuffer(raw, dtype=np.float32).copy()
+
+
+def lift(audio, spans: list[tuple[float, float]], db: float = 3.0, ramp: float = 0.02):
+    """``audio`` with each span ``db`` louder, eased in and out so the lift never clicks."""
+    import numpy as np
+    gain = np.ones(len(audio), dtype=np.float32)
+    up, edge = 10 ** (db / 20) - 1, max(1, int(RATE * ramp))
+    for s, e in spans:
+        a, b = max(0, int(s * RATE) - edge), min(len(audio), int(e * RATE) + edge)
+        if b <= a:
+            continue
+        shape = np.ones(b - a, dtype=np.float32)
+        r = min(edge, (b - a) // 2)
+        if r:
+            shape[:r] = np.linspace(0, 1, r)
+            shape[-r:] = np.linspace(1, 0, r)
+        gain[a:b] = np.maximum(gain[a:b], 1 + up * shape)
+    return audio * gain
+
+
+def pause_before(audio, words: list[Word], index: int, seconds: float):
+    """A beat of silence before ``words[index]`` (cut midway in the gap before it); later words move with it."""
+    import numpy as np
+    prev_end = words[index - 1].end if index > 0 else 0.0
+    cut = int(RATE * (prev_end + words[index].start) / 2)
+    audio = np.concatenate([audio[:cut], np.zeros(int(RATE * seconds), dtype=audio.dtype), audio[cut:]])
+    return audio, words[:index] + shifted(words[index:], seconds)
+
+
+# ------------------------------------------------------------------ SFX
+
+COUNT_TICKS = 9
+
+
+def cues(spans: list[tuple[float, float, float]], counts: list[Optional[tuple[float, float]]],
+         reveal: Optional[float]) -> list[sfx.Cue]:
+    """Whoosh into every cut, ticks across each counter (spaced like its ease-out), riser and hit on the reveal."""
+    out = [sfx.Cue(max(0.0, s - 0.1), sfx.WHOOSH) for s, _, _ in spans[1:]]
+    for window in counts:
+        if window:
+            t0, t1 = window
+            # The on-screen counter eases out (fast, then settling): tick k lands where it passes k/N of the value.
+            out += [sfx.Cue(t0 + (t1 - t0) * (1 - (1 - k / COUNT_TICKS) ** (1 / 3)), sfx.TICK)
+                    for k in range(1, COUNT_TICKS)]
+            out.append(sfx.Cue(t1, sfx.POP))
+    if reveal is not None:
+        out += [sfx.Cue(max(0.0, reveal - sfx.RISER_SEC), sfx.RISER), sfx.Cue(reveal, sfx.IMPACT)]
+    return out
+
+
+# ------------------------------------------------------------------ music
+
+def mood(text: str, tone: str) -> str:
+    """The library mood for a script: its tone, unless the story itself is dark (and not played for laughs)."""
+    if tone != "funny" and _DARK.search(text):
+        return "dark"
+    return MOODS.get(tone, "curious")
+
+
+def pick(mood_name: str, seed: str) -> dict:
+    tracks = [t for t in LIBRARY["tracks"] if t["mood"] == mood_name] or LIBRARY["tracks"]
+    return tracks[int(hashlib.sha1(seed.encode()).hexdigest(), 16) % len(tracks)]
+
+
+def fetch(track: dict, cache: Path) -> Optional[Path]:
+    """The track's mp3 from the cache, downloaded once from archive.org and checked against its SHA-1; None offline."""
+    path = cache / "music" / f"{track['sha1']}.mp3"
+    if path.is_file():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    try:
+        urllib.request.urlretrieve(_ARCHIVE + urllib.parse.quote(track["file"]), tmp)
+        if hashlib.sha1(tmp.read_bytes()).hexdigest() != track["sha1"]:
+            raise ValueError(f"checksum mismatch for {track['file']}")
+        tmp.replace(path)
+        return path
+    except (OSError, ValueError):
+        tmp.unlink(missing_ok=True)
+        return None
+
+
+def drops(path: Path) -> list[tuple[float, float]]:
+    """(time, strength) of the track's drops: where the next 2 s are clearly louder than the last 2 s. Cached."""
+    import numpy as np
+    from app.clipper.media import read_ffmpeg
+    memo = path.with_suffix(".drops.json")
+    if memo.is_file():
+        return [tuple(d) for d in json.loads(memo.read_text(encoding="utf-8"))]
+    raw = read_ffmpeg(["-i", str(path), "-ac", "1", "-ar", "8000", "-f", "f32le", "-"])
+    y = np.frombuffer(raw, dtype=np.float32)
+    hop = 800  # 0.1 s
+    energy = np.array([float(np.mean(y[i:i + hop] ** 2)) for i in range(0, len(y) - hop, hop)]) + 1e-9
+    found = []
+    for i in range(20, len(energy) - 20):
+        ratio = energy[i:i + 20].mean() / energy[i - 20:i].mean()
+        if ratio > 2.0:  # +3 dB
+            found.append((round(i * 0.1, 1), round(float(10 * np.log10(ratio)), 1)))
+    peaks = [d for d in found if all(d[1] >= o[1] for o in found if abs(o[0] - d[0]) <= 1.5)]
+    memo.write_text(json.dumps(peaks), encoding="utf-8")
+    return peaks
+
+
+def offset_for(track_drops: list[tuple[float, float]], reveal: float, duration: float, length: float) -> tuple[float, Optional[float]]:
+    """Where to start the track so its strongest usable drop lands on ``reveal``: (offset, drop time in the video)."""
+    usable = [(t, db) for t, db in track_drops if t >= reveal and t - reveal + duration <= length - 0.5]
+    if not usable:
+        return 0.0, None
+    t, _ = max(usable, key=lambda d: (d[1], -d[0]))
+    return round(t - reveal, 2), reveal
+
+
+def bed(path: Path, offset: float, duration: float):
+    """``duration`` seconds of the track from ``offset``, stereo at RATE, levelled to a fixed RMS."""
+    import numpy as np
+    from app.clipper.media import read_ffmpeg
+    raw = read_ffmpeg(["-stream_loop", "-1", "-ss", f"{offset:.2f}", "-i", str(path), "-t", f"{duration:.3f}", "-ac", "2", "-ar", str(RATE),
+                       "-f", "f32le", "-"])
+    music = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).copy()
+    rms = float(np.sqrt(np.mean(music ** 2))) if len(music) else 0.0
+    return music * (0.1 / rms) if rms > 0 else music
+
+
+# ------------------------------------------------------------------ the mix
+
+DUCK_DB, OPEN_DB = -17.0, -9.0  # music under the voice, and between lines; relative to a voice at the same RMS
+
+
+def duck(talk: list[tuple[float, float]], n: int, attack: float = 0.08, release: float = 0.35):
+    """Music gain per sample: down while anyone talks (it starts dipping ``attack`` s before a word), up in pauses."""
+    import numpy as np
+    frames = n // 480 + 1  # 10 ms
+    want = np.full(frames, 10 ** (OPEN_DB / 20))
+    for s, e in talk:
+        want[max(0, int((s - attack) * 100)):int(e * 100) + 1] = 10 ** (DUCK_DB / 20)
+    out, level = np.empty(frames), want[0]
+    fall, rise = 1 - math.exp(-1 / (attack * 100)), 1 - math.exp(-1 / (release * 100))
+    for i, target in enumerate(want):
+        level += (target - level) * (fall if target < level else rise)
+        out[i] = level
+    return np.interp(np.arange(n) / 480, np.arange(frames), out).astype(np.float32)
+
+
+def stems(voice, effects, music, talk: list[tuple[float, float]], duration: float) -> dict:
+    """The voice, SFX and ducked music as stereo float32 stems of ``duration`` seconds, levelled together: their sum
+    is the mix (under 0.9 peak), so an editor (Remotion) can play the three files and hear the same thing."""
+    import numpy as np
+    n = int(RATE * duration)
+    vo = np.zeros(n, dtype=np.float32)
+    vo[:min(n, len(voice))] = voice[:n]
+    rms = float(np.sqrt(np.mean(vo[vo != 0] ** 2))) if np.any(vo) else 0.0
+    vo = vo * (0.1 / rms) if rms > 0 else vo
+    fx = np.zeros(n, dtype=np.float32)
+    fx[:min(n, len(effects))] = effects[:n] * 1.6  # the synth cues are built quiet for clips with loud speech
+    m = np.zeros((n, 2), dtype=np.float32)
+    if music is not None and len(music):
+        m[:min(n, len(music))] = music[:n]
+        fade_in, fade_out = int(RATE * 0.4), int(RATE * 1.5)
+        env = duck(talk, n)
+        env[:fade_in] *= np.linspace(0, 1, fade_in)
+        env[-fade_out:] *= np.linspace(1, 0, fade_out)
+        m *= env[:, None]
+    out = {"voice": np.stack([vo, vo], axis=1), "sfx": np.stack([fx, fx], axis=1), "music": m}
+    peak = float(np.max(np.abs(sum(out.values())))) if n else 0.0
+    return {k: v * (0.9 / peak) for k, v in out.items()} if peak > 0.9 else out
+
+
+def write_wav(path: Path, stereo) -> None:
+    import wave
+    import numpy as np
+    pcm = (np.clip(stereo, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(pcm.tobytes())
+
+
+TARGET_LUFS = -14.0
+
+
+def loudnorm(path: Path) -> tuple[str, float]:
+    """The second-pass loudnorm filter for ``path`` and the gain in dB it applies: measured once, then applied
+    linearly, so the mix lands on -14 LUFS without the pumping of single-pass loudnorm."""
+    spec = f"I={TARGET_LUFS}:TP=-1.5:LRA=11"
+    run = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af",
+                          f"loudnorm={spec}:print_format=json", "-f", "null", "-"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
+    found = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", run.stderr or "")
+    if run.returncode != 0 or not found:
+        return f"loudnorm={spec}", 0.0
+    m = json.loads(found.group(0))
+    gain = TARGET_LUFS - float(m["input_i"]) if math.isfinite(float(m["input_i"])) else 0.0
+    return (f"loudnorm={spec}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
+            f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true", round(gain, 2))

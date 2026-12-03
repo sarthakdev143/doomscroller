@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -15,25 +16,127 @@ from pathlib import Path
 
 from app.winproc import background_subprocess_kwargs  # stdlib-only, safe in the motion venv
 
-# Kokoro voices: af_heart is the only grade-A English voice; Hindi has four grade-C voices (VOICES.md).
-VOICES = {"en": ("af_heart", "en-us"), "hi": ("hm_omega", "hi")}
+VOICES = {
+    "af_heart": {"engine": "kokoro", "model": "af_heart", "code": "en-us", "lang": "en", "speed": 1.1},
+    "hm_omega": {"engine": "kokoro", "model": "hm_omega", "code": "hi", "lang": "hi", "speed": 1.08},
+}
+DEFAULT_VOICE = {"en": "af_heart", "hi": "hm_omega"}
+ALIGN_MODEL = "large-v3-turbo"  # the model the render runners already cache for local speech-to-text
+# A pause after each sentence, by how it ends: questions and exclamations breathe a little longer.
+_PAUSE = {"?": 0.24, "!": 0.2, ".": 0.18, "।": 0.18}
+_SENTENCE = re.compile(r"(?<=[.!?।])\s+")
+
+
+def sentences(line: str) -> list[tuple[str, float]]:
+    """A line as (sentence, pause after it): each sentence is voiced on its own, so a long line never runs on."""
+    parts = [p.strip() for p in _SENTENCE.split(line.strip()) if p.strip()]
+    return [(p, _PAUSE.get(p[-1], 0.15) if k < len(parts) - 1 else 0.0) for k, p in enumerate(parts)]
+
+
+def trim(audio, rate: int, floor_db: float = -42.0, pad: float = 0.03):
+    """Silence cut from both ends (TTS models pad every call), keeping a few milliseconds so no consonant is clipped."""
+    import numpy as np
+    peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
+    if peak <= 0:
+        return audio[:0]
+    loud = np.flatnonzero(np.abs(audio) > peak * 10 ** (floor_db / 20))
+    keep = int(rate * pad)
+    return audio[max(0, loud[0] - keep):loud[-1] + keep + 1]
+
+
+def _kokoro(cache: Path, voice: dict):
+    from kokoro_onnx import Kokoro
+    kokoro = Kokoro(str(cache / "kokoro-v1.0.onnx"), str(cache / "voices-v1.0.bin"))
+    return lambda text: kokoro.create(text, voice=voice["model"], lang=voice["code"], speed=voice["speed"])
+
+
+_SYSPIN = "https://huggingface.co/SYSPIN/tts_vits_coquiai_{}/resolve/main/"
+_NUKTA = "क़ख़ग़ज़ड़ढ़फ़य़"
+
+
+def _syspin(cache: Path, voice: dict):
+    """A SYSPIN (IISc) VITS voice: TorchScript model plus its character tokenizer (``extra.py``), CC-BY-4.0.
+
+    The model has no speed input, so ``speed`` is applied afterwards with ffmpeg's atempo (see :func:`tts`)."""
+    import unicodedata
+    import urllib.request
+
+    import numpy as np
+    import torch
+    folder = cache / "syspin" / voice["model"]
+    folder.mkdir(parents=True, exist_ok=True)
+    # extra.py is the same tokenizer in every SYSPIN repo, and some repos leave it out.
+    for name, url in (("chars.txt", _SYSPIN.format(voice["model"]) + "chars.txt"),
+                      ("model.pt", _SYSPIN.format(voice["model"]) + voice["file"]),
+                      ("extra.py", _SYSPIN.format("HindiMale") + "extra.py")):
+        if not (folder / name).is_file():
+            urllib.request.urlretrieve(url, folder / f"{name}.part")
+            (folder / f"{name}.part").replace(folder / name)
+    sys.path.insert(0, str(folder))
+    try:
+        from extra import CharactersConfig, TTSTokenizer, VitsCharacters, VitsConfig
+    finally:
+        sys.path.pop(0)
+    letters = (folder / "chars.txt").read_text(encoding="utf-8").strip("\n")
+    tokenizer, _ = TTSTokenizer.init_from_config(VitsConfig(text_cleaner="multilingual_cleaners", characters=CharactersConfig(
+        characters_class=VitsCharacters, pad="<PAD>", eos="<EOS>", bos="<BOS>", blank="<BLNK>", characters=letters,
+        punctuations="!¡'(),-.:;¿? ", phonemes=None)))
+    net = torch.jit.load(str(folder / "model.pt"))
+    torch.set_num_threads(os.cpu_count() or 4)
+
+    def say(text: str):
+        text = unicodedata.normalize("NFC", text)
+        for pre in _NUKTA:  # the vocabulary holds either the precomposed nukta letter or base + nukta
+            dec = unicodedata.normalize("NFD", pre)
+            text = text.replace(dec, pre) if pre in letters else text.replace(pre, dec)
+        ids = torch.from_numpy(np.array(tokenizer.text_to_ids(text))).unsqueeze(0)
+        with torch.no_grad():
+            return net(ids).squeeze().cpu().numpy(), 22050
+    return say
 
 
 def tts(job: dict) -> dict:
+    import numpy as np
     import soundfile as sf
-    from kokoro_onnx import Kokoro
 
-    cache = Path(job["cache"])
-    kokoro = Kokoro(str(cache / "kokoro-v1.0.onnx"), str(cache / "voices-v1.0.bin"))
-    voice, lang = VOICES[job["lang"]]
+    voice = VOICES[job["voice"]]
+    say = (_kokoro if voice["engine"] == "kokoro" else _syspin)(Path(job["cache"]), voice)
     out = Path(job["out_dir"])
     out.mkdir(parents=True, exist_ok=True)
     durations = []
     for i, line in enumerate(job["lines"]):
-        audio, rate = kokoro.create(line, voice=voice, lang=lang, speed=float(job.get("speed", 1.08)))
-        sf.write(out / f"line{i:02d}.wav", audio, rate)
-        durations.append(len(audio) / rate)
-    return {"durations": durations}
+        pieces, rate = [], 24000
+        for text, pause in sentences(line):
+            audio, rate = say(text)
+            pieces += [trim(np.asarray(audio, dtype="float32"), rate), np.zeros(int(rate * pause), dtype="float32")]
+        path = out / f"line{i:02d}.wav"
+        sf.write(path, np.concatenate(pieces), rate)
+        if voice["engine"] != "kokoro" and voice["speed"] != 1:
+            sped = path.with_suffix(".tempo.wav")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-af", f"atempo={voice['speed']}",
+                            str(sped)], check=True, stdin=subprocess.DEVNULL,
+                           **background_subprocess_kwargs(low_priority=True))
+            sped.replace(path)
+        durations.append(sf.info(str(path)).duration)
+    return {"durations": durations, "heard": _heard(out, len(job["lines"]), job["lines"], voice["lang"])}
+
+
+def _heard(out: Path, count: int, lines: list[str], lang: str) -> list | None:
+    """Whisper's word timestamps on our own voice, per line, as [text, start, end]; None when Whisper is missing.
+
+    The text is known exactly, so these are used only for timing (app.motion.audio.align maps them onto the script)."""
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        return None
+    model = WhisperModel(ALIGN_MODEL, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
+    heard = []
+    for i in range(count):
+        segments, _ = model.transcribe(str(out / f"line{i:02d}.wav"), language=lang, word_timestamps=True,
+                                       beam_size=1, initial_prompt=lines[i], condition_on_previous_text=False,
+                                       vad_filter=False)
+        heard.append([[w.word.strip(), round(w.start, 3), round(w.end, 3)] for s in segments for w in s.words])
+    return heard
 
 
 # WebGL on SwiftShader (no GPU on runners); the page compositor on the CPU, which roughly halves screenshot time.

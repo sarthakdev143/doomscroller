@@ -36,7 +36,9 @@ jobs:
           - engine: piper
             pip: piper-tts==1.9.0 soundfile==0.14.0
           - engine: f5hindi
-            pip: torch torchaudio f5-tts==1.2.0 soundfile==0.14.0
+            # torchaudio 2.9+ loads audio through torchcodec, whose binary fails on the runner; 2.8 uses soundfile.
+            torch: torch==2.8.0 torchaudio==2.8.0
+            pip: f5-tts==1.2.0 soundfile==0.14.0
           - engine: veena
             pip: torch transformers accelerate snac soundfile==0.14.0
           - engine: parler
@@ -72,8 +74,11 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg espeak-ng > /dev/null
           python -m pip install --quiet --upgrade pip
-          case "${{ matrix.pip }}" in *torch*) python -m pip install --quiet torch torchaudio --index-url https://download.pytorch.org/whl/cpu;; esac
-          python -m pip install --quiet ${{ matrix.pip }}
+          torch="${{ matrix.torch }}"
+          case "${{ matrix.pip }}" in *torch*) torch="${torch:-torch torchaudio}";; esac
+          if [ -n "$torch" ]; then python -m pip install --quiet $torch --index-url https://download.pytorch.org/whl/cpu; fi
+          python -m pip install --quiet ${{ matrix.pip }} $torch
+          python -m pip uninstall -y -q torchcodec || true
       - name: Synthesise
         if: steps.want.outputs.go
         run: |

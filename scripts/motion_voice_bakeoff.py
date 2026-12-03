@@ -21,7 +21,7 @@ LINES = {
            "और नंबर वन, बुर्ज खलीफा, आठ सौ अट्ठाईस मीटर, यहाँ एक दिन में दो बार सूर्यास्त दिखता है।",
            "सोचो, अगर पृथ्वी एक सेकंड के लिए घूमना बंद कर दे, तो हवा की रफ़्तार हज़ार मील प्रति घंटा होगी।"],
     "en": ["Which building is the tallest on Earth? The last one will shock you!",
-           "And number one, the Burj Khalifa, eight hundred and twenty eight meters tall.",
+           "And number one, the Burj Khalifa, eight hundred twenty eight meters tall.",
            "If the Moon vanished tonight, the tides would shrink to a third of their size."],
     "bn": ["আপনি কি জানেন পৃথিবীর সবচেয়ে উঁচু বাড়ি কোনটি? শেষেরটা দেখে চমকে যাবেন!",
            "আর এক নম্বরে, বুর্জ খলিফা, আটশো আটাশ মিটার উঁচু।",
@@ -72,6 +72,10 @@ def kokoro(out: Path, cache: Path) -> None:
     load = time.time() - t
     for voice in ("hm_omega", "hm_psi", "hf_alpha", "hf_beta"):
         _run(out, "kokoro", voice, "hi", "Apache-2.0", lambda s, v=voice: k.create(s, voice=v, lang="hi", speed=1.0), load)
+    # Kokoro has no Marathi voice, but Marathi is written in Devanagari and espeak-ng phonemises it: the Hindi voices
+    # reading Marathi is the cheapest second Indian language, if Whisper understands it.
+    for voice in ("hm_omega", "hf_alpha"):
+        _run(out, "kokoro", voice, "mr", "Apache-2.0", lambda s, v=voice: k.create(s, voice=v, lang="mr", speed=1.0), load)
     for voice, code in (("af_heart", "en-us"), ("af_bella", "en-us"), ("af_nicole", "en-us"), ("am_fenrir", "en-us"),
                         ("am_michael", "en-us"), ("am_puck", "en-us"), ("bf_emma", "en-gb"), ("bm_george", "en-gb")):
         _run(out, "kokoro", voice, "en", "Apache-2.0", lambda s, v=voice, c=code: k.create(s, voice=v, lang=c, speed=1.0), load)
@@ -93,13 +97,16 @@ def syspin(out: Path, cache: Path) -> None:
     import numpy as np
     import torch
     torch.set_num_threads(4)
-    for name, lang in (("HindiMale", "hi"), ("HindiFemale", "hi"), ("BengaliFemale", "bn"), ("MarathiFemale", "mr")):
+    for name, lang in (("HindiMale", "hi"), ("HindiFemale", "hi"), ("BengaliFemale", "bn"), ("MarathiFemale", "mr"),
+                       ("MarathiMale", "mr")):
         repo = f"https://huggingface.co/SYSPIN/tts_vits_coquiai_{name}/resolve/main/"
         folder = cache / "syspin" / name
         tree = json.loads(urllib.request.urlopen(f"https://huggingface.co/api/models/SYSPIN/tts_vits_coquiai_{name}/tree/main").read())
         model = next(f["path"] for f in tree if f["path"].endswith(".pt"))
-        for f in ("extra.py", "chars.txt", model):
+        for f in ("chars.txt", model):
             _get(repo + f, folder / f)
+        # The tokenizer code is the same in every SYSPIN repo, and some repos (BengaliFemale) leave it out.
+        _get("https://huggingface.co/SYSPIN/tts_vits_coquiai_HindiMale/resolve/main/extra.py", folder / "extra.py")
         sys.path.insert(0, str(folder))
         sys.modules.pop("extra", None)
         from extra import CharactersConfig, TTSTokenizer, VitsCharacters, VitsConfig
@@ -245,15 +252,23 @@ def veena(out: Path, cache: Path) -> None:
         with torch.no_grad():
             audio = snac.decode([torch.tensor([x]).clamp(0, 4095) for x in lv])
         return audio.squeeze().float().numpy(), 24000
-    LINES["hi"] = LINES["hi"][:1]  # shortcut: one line only, a 3B model on 4 CPU cores is the speed question itself
     _run(out, "veena", "kavya", "hi", "Apache-2.0", say, load)
+    # int8 weights for the linear layers: the cheapest CPU speed-up that needs no new runtime.
+    model = torch.ao.quantization.quantize_dynamic(model.float(), {torch.nn.Linear}, dtype=torch.qint8)
+    _run(out, "veena", "kavya-int8", "hi", "Apache-2.0", say, load)
 
 
 # ------------------------------------------------------------------ scoring
 
-def _norm(text: str) -> list[str]:
+# Whisper writes "828" for "eight hundred and twenty eight": the spoken number words in LINES are left out of the
+# reference and digits out of the transcript, so a number is not scored as five wrong words.
+_NUMBER_WORDS = set("eight hundred twenty आठ सौ अट्ठाईस आटशे अठ्ठावीस आठशे আটশো আটাশ".split())
+
+
+def _norm(text: str, ref: bool = False) -> list[str]:
     text = unicodedata.normalize("NFC", text.lower()).replace("\u093c", "")  # nukta spellings vary; not a voice error
-    return re.sub(r"[^\w\s]|_", " ", text).split()
+    words = re.sub(r"[^\w\s]|_", " ", text).split()
+    return [w for w in words if not (w in _NUMBER_WORDS if ref else any(c.isdigit() for c in w))]
 
 
 def _edits(a: list, b: list) -> int:
@@ -267,7 +282,7 @@ def _edits(a: list, b: list) -> int:
 
 def error_rates(ref: str, hyp: str) -> tuple[float, float]:
     """(WER, CER) of a transcript against the line the voice was given."""
-    r, h = _norm(ref), _norm(hyp)
+    r, h = _norm(ref, ref=True), _norm(hyp)
     rc, hc = list("".join(r)), list("".join(h))
     return _edits(r, h) / max(1, len(r)), _edits(rc, hc) / max(1, len(rc))
 
