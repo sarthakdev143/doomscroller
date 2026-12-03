@@ -1,4 +1,5 @@
-"""One AI call per video: the narration plus the scene data a template draws, as JSON.
+"""One AI call per video: the narration plus the scene data a template draws, as JSON (the scene schema,
+docs/saas/motion-engine.md, version SCHEMA).
 
 Every field the AI returns is checked here before a template sees it: a template is code and must never be handed
 a missing number or a 60-character label it cannot fit.
@@ -10,8 +11,12 @@ from typing import Optional
 
 from app.clipper import ai
 
-TEMPLATES = ("ranking", "facts")
+SCHEMA = 2
+TEMPLATES = ("ranking", "facts", "sizes", "barrace", "map", "timeline", "globe")
 TONES = ("curious", "dramatic", "funny", "inspiring")
+# The list each template narrates one line per entry of, between its hook and outro.
+_BEATS = {"ranking": "items", "sizes": "items", "barrace": "beats", "map": "countries", "timeline": "events",
+          "globe": "places"}
 
 _LANG = {
     "en": ("English for a global audience (US/UK/EU viewers): plain, punchy, spoken, contractions welcome. In every "
@@ -22,36 +27,57 @@ _LANG = {
            "words (e.g. 'आठ सौ अट्ठाईस मीटर'), never digits, because the voice reads them aloud"),
 }
 
+_COMMON = """Topic: {topic!r}. Tone: {tone}. Language for everything spoken and every label: {lang}.
+Use real, well-known, verifiable figures (round them); if unsure of one, pick a different item.
+hook: 8-12 spoken words, a curiosity gap that makes people stay to the end. title: 2-5 words for the screen.
+outro: 8-12 spoken words, a question that makes people comment. Every 'say': 9-14 spoken words that add a surprising
+detail, not just the number. Reply with JSON only:
+"""
+
 _RANKING = """You write a viral 30-40 second YouTube Short in the "3D ranking" format: {n} things compared on one
-measurable number, revealed from smallest to biggest as 3D pillars rise. Topic: {topic!r}. Tone: {tone}.
-Language for everything spoken and every label: {lang}.
-Rules:
-- Use real, well-known, verifiable figures (round them). If unsure of a figure, pick a different item.
-- "items" ascending by value, exactly {n}. The last is the biggest and the payoff.
-- name: 1-3 words, max 18 characters. emoji: one emoji that pictures it. value: a plain number (no units).
-  shown: the value as printed on screen with its unit, max 10 characters (e.g. "828 m", "$2.1T", "1.4B").
-- say (per item): 9-14 spoken words that name the item and add a surprising detail, not just the number.
-- hook: 8-12 spoken words, a curiosity gap that makes people stay to the end. title: 2-5 words for the screen.
-- outro: 8-12 spoken words, a question that makes people comment.
-- unit: what the number measures, 1-3 words (e.g. "height", "net worth").
-Reply with JSON only:
-{{"title": "...", "unit": "...", "hook": "...", "items": [{{"name": "...", "emoji": "...", "value": 0, "shown": "...", "say": "..."}}], "outro": "..."}}"""
+measurable number, revealed from smallest to biggest as real 3D objects. """ + _COMMON + """{{"title": "...", "unit": "...", "hook": "...", "items": [{{"name": "...", "emoji": "...", "value": 0, "shown": "...", "say": "..."}}], "outro": "..."}}
+items: ascending by value, exactly {n}; name 1-3 words (max 18 characters); emoji pictures it; value a plain number;
+shown: the value as printed with its unit, max 10 characters ("828 m", "$2.1T"). unit: what is measured, 1-3 words."""
+
+_SIZES = """You write a viral 30-40 second YouTube Short in the "3D size comparison" format: {n} real things placed
+side by side at true scale, smallest to biggest, the camera pulling back as each bigger one appears. """ + _COMMON + """{{"title": "...", "unit": "length", "hook": "...", "items": [{{"name": "...", "emoji": "...", "value": 0, "shown": "...", "say": "..."}}], "outro": "..."}}
+items: ascending, exactly {n}, physical objects or animals; value: the size in METRES as a plain number; shown: max
+10 characters ("30 m"); emoji pictures it; name max 18 characters. unit: "height" or "length"."""
 
 _FACTS = """You write a viral 30-40 second faceless YouTube Short in the "kinetic facts" format (like the best global
-fact/what-if channels): big animated words and emoji on screen, a narrator, one idea per beat. Topic: {topic!r}.
+fact/what-if channels): a 3D object, big numbers and a narrator, one idea per beat. Topic: {topic!r}.
 Tone: {tone}. Language for everything spoken and every on-screen word: {lang}.
 Rules:
 - 7 scenes. Scene 1 kind "hook", last scene kind "outro", the rest "fact" or "stat" (at least two "stat").
 - say: 8-15 spoken words per scene. Build a story with a twist, not a list of trivia. Only well-established,
   textbook-correct science or history; no speculation stated as fact. A stat's number must be the number said.
-- headline: the 1-4 words that hit hardest in that scene (max 22 characters), shown huge on screen.
+- headline: 1-3 words for the screen that are NOT in the say line (a label, not a repeat of the narration).
 - emoji: one emoji that pictures the scene.
 - stat scenes only: number (a plain number, no units, max 1 decimal), prefix (e.g. "$" or ""), suffix (e.g. "%",
   " km", "x", " years", max 8 characters), label (what the number is, max 26 characters).
-- outro: a question that makes people comment.
 - title: 2-5 words for the screen.
 Reply with JSON only:
 {{"title": "...", "scenes": [{{"kind": "hook", "say": "...", "headline": "...", "emoji": "..."}}, {{"kind": "stat", "say": "...", "headline": "...", "emoji": "...", "number": 0, "prefix": "", "suffix": "", "label": "..."}}]}}"""
+
+_BARRACE = """You write a viral 30-40 second YouTube Short in the "bar chart race" format: 5-7 rivals' values over
+time as racing bars. """ + _COMMON + """{{"title": "...", "unit": "...", "hook": "...", "series": [{{"name": "...", "emoji": "..."}}], "frames": [{{"label": "1950", "values": [0]}}], "beats": [{{"say": "..."}}], "outro": "..."}}
+series: 5-7 rivals (name max 14 characters, emoji or flag). frames: 4-6 points in time, oldest first, each with one
+plain number per series in the same order (no units). beats: 3-4 narration lines that follow the race in order.
+unit: what the numbers measure, with its scale (e.g. "millions of people")."""
+
+_MAP = """You write a viral 30-40 second YouTube Short in the "true size of countries" format: 4-5 countries shown
+as 3D shapes at their true relative size, smallest to biggest. """ + _COMMON + """{{"title": "...", "hook": "...", "countries": [{{"name": "...", "flag": "...", "shown": "...", "say": "..."}}], "outro": "..."}}
+countries: ascending by area; name: the country's common English name; flag: its flag emoji; shown: its area,
+max 12 characters ("243,610 km²")."""
+
+_TIMELINE = """You write a viral 30-40 second YouTube Short in the "3D timeline" format: 5-6 milestones in order,
+the camera travelling along a path from one to the next. """ + _COMMON + """{{"title": "...", "hook": "...", "events": [{{"year": "1969", "title": "...", "emoji": "...", "say": "..."}}], "outro": "..."}}
+events: oldest first; year as printed (max 10 characters); title max 22 characters; emoji pictures it."""
+
+_GLOBE = """You write a viral 30-40 second YouTube Short in the "3D globe" format: 4-5 real places on Earth, the
+camera flying around a globe to each. """ + _COMMON + """{{"title": "...", "hook": "...", "places": [{{"name": "...", "emoji": "...", "lat": 0, "lon": 0, "shown": "...", "say": "..."}}], "outro": "..."}}
+places: name max 20 characters; lat/lon in degrees (north and east positive); shown: the headline number with its
+unit, max 12 characters ("-89.2°C")."""
 
 
 def _text(raw: object, limit: int) -> str:
@@ -67,59 +93,107 @@ def _number(raw: object) -> Optional[float]:
     return value if value == value and abs(value) < 1e15 else None
 
 
+def _items(rows: object, keep) -> list[dict]:
+    """Each dict row passed through keep(row) -> cleaned dict or None; bad rows dropped."""
+    return [got for row in (rows if isinstance(rows, list) else []) if isinstance(row, dict) and (got := keep(row))]
+
+
+def _ranked(raw: dict) -> Optional[dict]:
+    value, say, name = _number(raw.get("value")), _text(raw.get("say"), 160), _text(raw.get("name"), 22)
+    if value is None or value <= 0 or not say or not name:
+        return None
+    item = {"name": name, "emoji": _text(raw.get("emoji"), 8), "value": value,
+            "shown": _text(raw.get("shown"), 12) or f"{value:g}", "say": say}
+    if raw.get("model"):
+        item["model"] = _text(raw.get("model"), 24)
+    return item
+
+
+def _scene(raw: dict) -> Optional[dict]:
+    if not _text(raw.get("say"), 200):
+        return None
+    kind = str(raw.get("kind") or "fact").strip().lower()
+    scene = {"kind": kind if kind in ("hook", "fact", "stat", "outro") else "fact",
+             "say": _text(raw.get("say"), 200), "headline": _text(raw.get("headline"), 26),
+             "emoji": _text(raw.get("emoji"), 8)}
+    if raw.get("model"):
+        scene["model"] = _text(raw.get("model"), 24)
+    if scene["kind"] == "stat":
+        number = _number(raw.get("number"))
+        if number is None:
+            scene["kind"] = "fact"
+        else:
+            scene.update(number=number, prefix=_text(raw.get("prefix"), 3), suffix=_text(raw.get("suffix"), 9),
+                         label=_text(raw.get("label"), 30))
+    return scene
+
+
+def _race(reply: dict) -> Optional[dict]:
+    series = _items(reply.get("series"), lambda r: {"name": _text(r.get("name"), 16), "emoji": _text(r.get("emoji"), 8)}
+                    if _text(r.get("name"), 16) else None)
+    n = len(series)
+    frames = _items(reply.get("frames"), lambda r: {"label": _text(r.get("label"), 10),
+                                                    "values": [_number(v) or 0.0 for v in (r.get("values") or [])][:n]}
+                    if isinstance(r.get("values"), list) and len(r["values"]) >= n else None)
+    beats = _items(reply.get("beats"), lambda r: {"say": _text(r.get("say"), 160)} if _text(r.get("say"), 160) else None)
+    if not 3 <= n <= 8 or len(frames) < 2 or not beats:
+        return None
+    return {"unit": _text(reply.get("unit"), 28), "series": series, "frames": frames, "beats": beats}
+
+
 def clean(template: str, reply: object) -> Optional[dict]:
     """The AI reply made safe for the template, or None when it is unusable (missing scenes or numbers)."""
-    if not isinstance(reply, dict):
+    if not isinstance(reply, dict) or template not in TEMPLATES:
         return None
-    title = _text(reply.get("title"), 40)
-    if template == "ranking":
-        items = []
-        for raw in reply.get("items") or []:
-            if not isinstance(raw, dict):
-                continue
-            value = _number(raw.get("value"))
-            say = _text(raw.get("say"), 160)
-            name = _text(raw.get("name"), 22)
-            if value is None or value <= 0 or not say or not name:
-                continue
-            items.append({"name": name, "emoji": _text(raw.get("emoji"), 8), "value": value,
-                          "shown": _text(raw.get("shown"), 12) or f"{value:g}", "say": say})
-        hook, outro = _text(reply.get("hook"), 160), _text(reply.get("outro"), 160)
-        if len(items) < 3 or not hook or not outro:
+    head = {"schema": SCHEMA, "template": template, "title": _text(reply.get("title"), 40)}
+    if template == "facts":
+        scenes = _items(reply.get("scenes"), _scene)
+        return {**head, "scenes": scenes} if len(scenes) >= 4 else None
+    hook, outro = _text(reply.get("hook"), 160), _text(reply.get("outro"), 160)
+    if not hook or not outro:
+        return None
+    ends = {"hook": hook, "outro": outro}
+    if template in ("ranking", "sizes"):
+        items = sorted(_items(reply.get("items"), _ranked), key=lambda it: it["value"])
+        if len(items) < 3:
             return None
-        items.sort(key=lambda it: it["value"])
-        return {"template": template, "title": title, "unit": _text(reply.get("unit"), 24),
-                "hook": hook, "items": items, "outro": outro}
-    scenes = []
-    for raw in reply.get("scenes") or []:
-        if not isinstance(raw, dict) or not _text(raw.get("say"), 200):
-            continue
-        kind = str(raw.get("kind") or "fact").strip().lower()
-        scene = {"kind": kind if kind in ("hook", "fact", "stat", "outro") else "fact",
-                 "say": _text(raw.get("say"), 200), "headline": _text(raw.get("headline"), 26),
-                 "emoji": _text(raw.get("emoji"), 8)}
-        if scene["kind"] == "stat":
-            number = _number(raw.get("number"))
-            if number is None:
-                scene["kind"] = "fact"
-            else:
-                scene.update(number=number, prefix=_text(raw.get("prefix"), 3), suffix=_text(raw.get("suffix"), 9),
-                             label=_text(raw.get("label"), 30))
-        scenes.append(scene)
-    if len(scenes) < 4:
-        return None
-    return {"template": template, "title": title, "scenes": scenes}
+        extra = {k: reply[k] for k in ("model", "measure") if isinstance(reply.get(k), str) and reply[k]}
+        return {**head, "unit": _text(reply.get("unit"), 24), **ends, "items": items, **extra}
+    if template == "barrace":
+        race = _race(reply)
+        return {**head, **ends, **race} if race else None
+    if template == "map":
+        rows = _items(reply.get("countries"), lambda r: {
+            "name": _text(r.get("name"), 32), "flag": _text(r.get("flag"), 8), "shown": _text(r.get("shown"), 14),
+            "say": _text(r.get("say"), 160)} if _text(r.get("name"), 32) and _text(r.get("say"), 160) else None)
+        return {**head, **ends, "countries": rows} if len(rows) >= 2 else None
+    if template == "timeline":
+        rows = _items(reply.get("events"), lambda r: {
+            "year": _text(r.get("year"), 10), "title": _text(r.get("title"), 24), "emoji": _text(r.get("emoji"), 8),
+            "say": _text(r.get("say"), 160), **({"model": _text(r["model"], 24)} if r.get("model") else {})}
+            if _text(r.get("year"), 10) and _text(r.get("say"), 160) else None)
+        return {**head, **ends, "events": rows} if len(rows) >= 3 else None
+
+    def place(r: dict) -> Optional[dict]:
+        lat, lon = _number(r.get("lat")), _number(r.get("lon"))
+        if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180 or not _text(r.get("say"), 160):
+            return None
+        return {"name": _text(r.get("name"), 22), "emoji": _text(r.get("emoji"), 8), "lat": lat, "lon": lon,
+                "shown": _text(r.get("shown"), 14), "say": _text(r.get("say"), 160)}
+    rows = _items(reply.get("places"), place)
+    return {**head, **ends, "places": rows} if len(rows) >= 2 else None
 
 
 def lines(script: dict) -> list[str]:
     """What the narrator says, one line per scene, in scene order."""
-    if script["template"] == "ranking":
-        return [script["hook"], *(it["say"] for it in script["items"]), script["outro"]]
-    return [s["say"] for s in script["scenes"]]
+    if script["template"] == "facts":
+        return [s["say"] for s in script["scenes"]]
+    return [script["hook"], *(row["say"] for row in script[_BEATS[script["template"]]]), script["outro"]]
 
 
 def write(template: str, topic: str, lang: str, tone: str) -> Optional[dict]:
     """Ask the AI chain once for this video's script; None when no provider answers usably."""
-    prompt = (_RANKING.format(n=5, topic=topic, tone=tone, lang=_LANG[lang]) if template == "ranking"
-              else _FACTS.format(topic=topic, tone=tone, lang=_LANG[lang]))
+    fill = {"n": 5, "topic": topic, "tone": tone, "lang": _LANG[lang]}
+    prompt = {"ranking": _RANKING, "sizes": _SIZES, "facts": _FACTS, "barrace": _BARRACE, "map": _MAP,
+              "timeline": _TIMELINE, "globe": _GLOBE}[template].format(**fill)
     return clean(template, ai.ask_json_or_none(prompt))

@@ -31,6 +31,8 @@ const GRADE = {
     }`,
 };
 
+const KEY_DIR = new THREE.Vector3(.5, 1, .7).normalize();
+
 function World({ P, opt, light }) {
   const { scene, gl } = useThree();
   const rig = useMemo(() => {
@@ -46,7 +48,7 @@ function World({ P, opt, light }) {
     g.add(key, key.target, rim);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { a: { value: new THREE.Color(P.sky[0]) }, b: { value: new THREE.Color(P.sky[1]) }, c: { value: new THREE.Color(P.sky[2]) } },
+      uniforms: Object.fromEntries(['a', 'b', 'c'].map((u, q) => [u, { value: new THREE.Color((Array.isArray(opt.sky) ? opt.sky : P.sky)[q]) }])),
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `uniform vec3 a, b, c; varying vec3 vP; void main(){ float y = vP.y;
         vec3 col = y > 0.0 ? mix(b, a, pow(smoothstep(0.0, .6, y), .7)) : mix(b, c, smoothstep(0.0, .2, -y));
@@ -60,12 +62,12 @@ function World({ P, opt, light }) {
     }
     return { g, key, rim, sky };
   }, [scene, gl]);
-  // Lights travel with the subject so its shadow and rim always land in frame.
-  const c = light?.c || new THREE.Vector3(), r = light?.r || 5;
+  // Lights travel with the subject so its shadow and rim always land in frame; light.dir aims the key (the globe's sun).
+  const c = light?.c || new THREE.Vector3(), r = light?.r || 5, dir = light?.dir || KEY_DIR;
   rig.sky.position.copy(c);
   rig.key.target.position.copy(c);
-  rig.key.position.copy(c).add(new THREE.Vector3(.5, 1, .7).normalize().multiplyScalar(r * 3 + 10));
-  rig.rim.position.copy(c).add(new THREE.Vector3(-.6, .5, -.8).multiplyScalar(r * 3 + 10));
+  rig.key.position.copy(c).addScaledVector(dir, r * 3 + 10);
+  rig.rim.position.copy(c).addScaledVector(dir.clone().set(-dir.x, dir.y * .5, -dir.z), r * 3 + 10);
   const sc = rig.key.shadow.camera, sr = r * 1.6 + 2;
   if (sc.right !== sr) { Object.assign(sc, { left: -sr, right: sr, top: sr, bottom: -sr, near: .5, far: r * 8 + 60 }); sc.updateProjectionMatrix(); }
   return <primitive object={rig.g} />;

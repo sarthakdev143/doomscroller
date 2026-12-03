@@ -8,7 +8,7 @@ import { Stage3D } from '../lib/stage.jsx';
 import { dimOf, dots, instance, pickModel, silhouette, useAssets } from '../lib/assets.jsx';
 import { cameraAt, projector, shot, union } from '../lib/camera.js';
 import { M, sceneAt } from '../lib/look.js';
-import { placeLabels, useLayout } from '../lib/layout.jsx';
+import { placeLabels, useLayout, zoneRect } from '../lib/layout.jsx';
 import { FONTS } from '../lib/fonts.js';
 import { Fit, Label, Pill, Zone, labelBox, useEnter, useT } from '../lib/ui.jsx';
 
@@ -148,5 +148,4 @@ function Ranking({ data, lk }) {
   );
 }
 
-export const zoneRect = (L, z) => ({ x0: L.column.x0, x1: L.column.x1, y0: L[z].y0, y1: L[z].y1 });
 export default Ranking;

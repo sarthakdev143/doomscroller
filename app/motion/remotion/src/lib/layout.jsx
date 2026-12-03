@@ -27,6 +27,9 @@ export function fitLines(text, { maxW, maxLines = 2, base, min = 22, family, wei
   return { size: min, lines: [words.join(' ')] };
 }
 
+// A zone of the layout as a rect in the text column (for placeLabels' taken list).
+export const zoneRect = (L, z) => ({ x0: L.column.x0, x1: L.column.x1, y0: L[z].y0, y1: L[z].y1 });
+
 export const hit = (a, b, m = 0) => a.x0 < b.x1 + m && a.x1 > b.x0 - m && a.y0 < b.y1 + m && a.y1 > b.y0 - m;
 
 // Floating labels: each wants its bottom centre at (x, y) and is w x h. Highest priority first, a label is nudged up

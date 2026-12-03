@@ -17,12 +17,13 @@ fs.mkdirSync(path.join(pub, 'models'), { recursive: true });
 async function fetchTo(url, file) {
   if (fs.existsSync(file)) return true;
   try {
-    const r = await fetch(url, { headers: { 'user-agent': 'doomscroller-motion' } });
-    if (!r.ok) return false;
+    // poly.pizza's CDN refuses requests without a browser user agent (403).
+    const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) doomscroller-motion' } });
+    if (!r.ok) { console.warn(`${url}: HTTP ${r.status}`); return false; }
     fs.writeFileSync(`${file}.part`, Buffer.from(await r.arrayBuffer()));
     fs.renameSync(`${file}.part`, file);
     return true;
-  } catch { return false; }
+  } catch (e) { console.warn(`${url}: ${e.cause?.code || e.message}`); return false; }
 }
 
 const catalog = JSON.parse(fs.readFileSync(path.join(here, 'src', 'models.json'), 'utf8'));
