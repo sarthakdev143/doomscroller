@@ -1,0 +1,213 @@
+# Motion Shorts: audio (voice, word timings, music, SFX, mix)
+
+Status: December 2026, branch `team/motion-audio` (from `team/motion-spike`). Owner of this doc: the audio agent.
+Visuals (templates, captions placement and style) and the SaaS integration live on `team/motion-visuals` and
+`team/motion-product`; the fields they read from us are in section 4.
+
+Everything heavy ran on GitHub Actions (4-core `ubuntu-24.04`, no GPU), never on the owner's laptop.
+
+## 1. Voice bake-off
+
+`scripts/motion_voice_bakeoff.py` + `.github/workflows/motion-voice-bakeoff.yml`: every engine speaks the same three
+lines per language (a hook question, a number line, a "what if" line with an English loanword), then one job
+transcribes every file with faster-whisper `large-v3` and scores it against the text it was given.
+
+- **RTF**: synthesis seconds / audio seconds on the runner (model load and a warm-up line excluded). Under 1 is faster
+  than real time.
+- **WER / CER**: Whisper round trip. Whisper writes "828" where the voice said the words, so spoken number words are
+  left out of the reference and digits out of the transcript. Whisper's own Hindi spelling habits (नमबर, पृत्वी,
+  उंची) cost every voice about the same, so compare voices against each other, not against zero.
+- **Pitch range**: the standard deviation of the voice's pitch in semitones (librosa pYIN). The "flat voice" number:
+  higher is livelier.
+
+Run 47211315545 (4 Dec 2026); Veena from run 47207376436 (one line; the 3-line rerun is in the latest run).
+
+| Engine | Voice | Lang | RTF | WER | CER | Pitch (st) | Licence | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Kokoro-82M | af_heart, af_bella, af_nicole, am_fenrir, am_michael, am_puck, bm_george | en | 0.41-0.44 | 0.0% | 0.0% | 2.2-4.3 | Apache-2.0 | All word-perfect. |
+| Kokoro-82M | bf_emma | en | 0.45 | 12.5% | 6.5% | 2.1 | Apache-2.0 | "And number one" heard as "A number 1". Dropped. |
+| **Kokoro-82M** | **hm_omega** | hi | **0.40** | 11.7% | **8.2%** | **4.94** | Apache-2.0 | **Default Hindi.** Best usable accuracy, liveliest pitch of the usable voices. |
+| Kokoro-82M | hf_alpha | hi | 0.41 | 11.7% | 8.2% | 3.07 | Apache-2.0 | Offered as the Hindi female voice. Same accuracy, flatter. |
+| Kokoro-82M | hm_psi / hf_beta | hi | 0.40 | 13.9% / 12.8% | 8.2% / 9.0% | 5.09 / 3.63 | Apache-2.0 | Close; not offered (no gain over omega/alpha). |
+| F5-TTS Hindi (SPRING Lab, IIT-M), 16 steps | spring ref voice | hi | **9.6** | 14.6% | 7.4% | 4.99 | CC-BY-4.0, "research intent" | Slightly clearer, 24x slower: ~6.5 min of TTS for a 40 s Short. Not viable on CPU. |
+| Veena (Maya Research, 3B) | kavya | hi | **16.6-20** | 4.0% | 2.9% | 2.39 | Apache-2.0 | Clearly the most accurate Hindi, but 11-13 min of TTS per 40 s Short on CPU, 8.5 GB RAM; int8 quantisation ran the runner out of memory. Needs a GPU or a llama.cpp port. |
+| Piper | rohan | hi | 0.05 | 18.6% | 8.4% | 3.46 | engine GPL-3.0, data licence unconfirmed | Fast, not more accurate, licence unclear. |
+| Piper | priyamvada / pratham | hi | 0.05 | 14.1% / 21.8% | 10.0% / 11.1% | 3.7 / 2.5 | CC BY-NC-SA data | Non-commercial. |
+| MMS-TTS | hin | hi | 0.18 | 18.4% | 12.4% | 6.45 | CC-BY-NC-4.0 | Non-commercial, and slurs words. |
+| SYSPIN VITS (IISc) | HindiMale / HindiFemale | hi | 0.26 | 40% / 38% | 27% | 3.8 / 3.4 | CC-BY-4.0 | Drops and garbles line endings ("सूर्यास्त दिखता है" heard as "सूख"). Rejected for Hindi. |
+| **SYSPIN VITS** | **MarathiMale** / MarathiFemale | mr | 0.23 | 28% / 29% | **18.8%** / 20.0% | 4.4 / 3.8 | CC-BY-4.0 (credit) | **Offered for Marathi.** Native pronunciation (आणि, कोणती). |
+| Kokoro-82M | hm_omega reading Marathi | mr | 0.42 | 26.7% | 20.9% | 5.19 | Apache-2.0 | Intelligible but Hindi-accented ("आनी" for आणि). Not offered. |
+| SYSPIN VITS | BengaliFemale | bn | 0.24 | 27.8% | 20.0% | 4.05 | CC-BY-4.0 | Intelligible; Bengali needs a template font first, so not wired. |
+| Indic Parler-TTS (AI4Bharat) | – | hi | – | – | – | – | Apache-2.0, **gated** | Not run: needs `HF_TOKEN` (below). |
+| IndicF5 (AI4Bharat) | – | hi | – | – | – | – | MIT, **gated** | Not run: needs `HF_TOKEN`. Same F5 architecture as SPRING's, so expect a similar ~10x RTF. |
+
+Marathi CER is high for every voice because Whisper's Marathi is weak; compare the Marathi rows with each other only.
+
+**Listening verdict.** The agent cannot hear; the verdicts above are the measured numbers plus the Whisper
+transcripts (`results.json`, field `heard`). The listening samples are the artifact `voice-bakeoff` of each run
+(`<engine>/<voice>-<lang>/{0,1,2}.wav`), copied to `%TEMP%\opencode\motion-audio\bakeoff2\`. The owner should listen
+to `kokoro/hm_omega-hi`, `veena/kavya-hi` and `f5hindi/*` side by side before deciding whether a GPU voice is worth it.
+
+**Decision.** Within ₹0 and a 4-core CPU, Kokoro `hm_omega` stays the Hindi default: nothing free, commercial and
+fast is more accurate, and it has the widest pitch range of the usable voices. Its flatness is now worked on in the
+delivery (section 2). The clear quality upgrade is Veena (Apache-2.0), which needs either a GPU worker or a
+llama.cpp/GGUF port (Llama-3B backbone + SNAC decoder; ~5-8x faster than PyTorch on CPU, still slower than real time).
+
+### Unlocking the gated models
+
+Indic Parler-TTS and IndicF5 are free but gated on Hugging Face ("accept the terms"). To test them:
+
+1. Sign in at huggingface.co, open https://huggingface.co/ai4bharat/indic-parler-tts and
+   https://huggingface.co/ai4bharat/IndicF5, click **Agree and access repository** on each (approval is automatic).
+2. Create a **read** token at https://huggingface.co/settings/tokens.
+3. Add it as a repository secret named **`HF_TOKEN`**: GitHub → `sarthakdev143-lite/doomscroller` → Settings →
+   Secrets and variables → Actions → New repository secret (or `gh secret set HF_TOKEN`).
+4. Re-run the `motion-voice-bakeoff` workflow; the `parler` and `indicf5` jobs stop skipping themselves.
+
+## 2. Voices and delivery
+
+Voices live in `app/motion/worker.py` (`VOICES`, `DEFAULT_VOICE`); `python -m app.motion.pipeline --voice <id>`.
+
+| Id | Language | Label | Speed |
+| --- | --- | --- | --- |
+| `af_heart` (default en) | en | US female, warm | 1.10 |
+| `af_bella` | en | US female, energetic | 1.12 |
+| `am_fenrir` | en | US male, energetic | 1.12 |
+| `am_michael` | en | US male, calm | 1.06 |
+| `bm_george` | en | British male, calm | 1.06 |
+| `hm_omega` (default hi) | hi | Hindi male | 1.10 |
+| `hf_alpha` | hi | Hindi female | 1.10 |
+| `mr_male` (default mr) | mr | Marathi male (SYSPIN) | 1.08 (ffmpeg atempo) |
+| `mr_female` | mr | Marathi female (SYSPIN) | 1.08 |
+
+Every voice carries a `credit` line; SYSPIN's CC-BY-4.0 needs it in the video description (`audio.json` → `credits`).
+Marathi voices need CPU `torch` in the motion venv (the render workflow installs it only for `*_mr` samples).
+
+Delivery, in order:
+
+- **Sentence by sentence.** Each line is split at `. ! ? ।`, each sentence voiced on its own, the model's padding
+  trimmed off both ends (-42 dB, 30 ms kept), then joined with a pause by punctuation: `?` 0.24 s, `!` 0.20 s,
+  `.`/`।` 0.18 s. Commas are left to the model. No more 0.3-0.5 s robotic gaps.
+- **Shorts pace**: speed 1.06-1.12 per voice; scenes now open 0.08 s before the voice and close 0.25 s after it
+  (was 0.12 / 0.35).
+- **Emphasis**: every spoken number ("eight hundred twenty eight", "आठ सौ अट्ठाईस", "सहाशे एक") and every word
+  that is also on screen (title in the hook, item name, facts headline) is lifted +3 dB with 20 ms ramps, using the
+  aligned word times.
+- **The #1 beat**: in a ranking, 0.3 s of silence is cut in before the #1 name ("And number one, … Augustus").
+- **Loudness**: the final mix is two-pass `loudnorm` (measure, then linear) to **-14 LUFS**, true peak -1.5 dBTP.
+  The render workflow prints `ebur128` for every sample to prove it.
+
+## 3. Word timings (forced alignment on our own audio)
+
+`app/motion/worker.py::_heard` runs faster-whisper `large-v3-turbo` (the model the render runners already cache)
+with `word_timestamps=True` and the known line as `initial_prompt` over each voiced line.
+`app/motion/audio.py::align` then maps Whisper's words onto the script's caption tokens **letter by letter**
+(`difflib` on the letters of both, nukta dropped, lone-letter matches ignored), so a word Whisper misspells
+(बूर्च कलीपा for बुर्ज खलीफा) still takes its time from the letters it got right. Words with under half their letters
+matched are spread between their anchored neighbours; if under 30% of a line anchors, the line falls back to the old
+estimate. The caption text is always the script's text, never Whisper's. `report.json` → `aligned` gives the
+anchored share per line (1.0 on every line of all four samples in run 47211315593). A word is held on screen until
+the next one starts unless there is a real pause (≥ 0.3 s).
+
+## 4. What the visuals read (`audio.json`, and the same fields in the template data)
+
+Each render writes `audio.json` next to the mp4, plus `audio/mix.wav` (the final -14 LUFS track) and three stems
+`audio/voice.wav`, `audio/music.wav`, `audio/sfx.wav` (48 kHz stereo). The stems sum to the mix before its loudness
+gain (`stem_gain_db`). A Remotion composition can play `mix.wav` as one `<Audio>`, or the stems separately.
+
+All times are seconds from the start of the video.
+
+```jsonc
+{
+  "duration": 31.47,                    // the video length
+  "lufs": -14.0, "stem_gain_db": 5.81,  // mix loudness; gain the stems need to match it
+  "voice": "af_heart", "credits": ["Voice: Kokoro-82M (hexgrad), Apache-2.0"],
+  "files": {"mix": "audio/mix.wav", "voice": "audio/voice.wav", "sfx": "audio/sfx.wav", "music": "audio/music.wav"},
+  "scenes": [                           // one per narrated line = one per scene, in order (also data.scenes_t)
+    {"start": 3.99, "voice": 4.07, "end": 7.54,   // scene opens, voice starts, scene ends (= next start)
+     "count": [3.97, 5.17],             // counter window: runs until the number is SAID; null = no counter
+     "words": [["Bill", 4.075, 4.235], ["Gates,", 4.235, 4.695]]}   // [text as in the script, start, end]
+  ],
+  "reveal": 22.097,                     // ranking: the #1 name is spoken; facts: the cut after the hook
+  "drop": 22.097,                       // where the music's drop lands (= reveal when a drop fits), else null
+  "cues": [{"t": 3.895, "kind": "whoosh"}, {"t": 4.1, "kind": "tick"}, {"t": 20.697, "kind": "riser"},
+           {"t": 22.097, "kind": "impact"}],      // already mixed into sfx.wav; for syncing visuals to them
+  "music": {"mood": "epic", "title": "Heroic Adventure", "artist": "", "file": "epic/Heroic Adventure.mp3",
+            "offset": 78.5, "licence": "CC0-1.0"}
+}
+```
+
+What we ask the visuals to do with them: flash/confetti on `reveal` (the HTML template uses `last.voice + 0.85`,
+~0.3 s late against the voice), run counters over `count` (they now finish as the number is spoken; the `pop` lands
+on `count[1]`), and highlight caption words from `words`. `mr` is a new language code: Devanagari like `hi` (the
+HTML templates only special-case `hi` for the kicker and "Your pick?" texts).
+
+To be cross-checked against `docs/saas/motion-engine.md` on `team/motion-visuals` once that branch exists (it did not
+when this was written); if the names differ there, this file changes, not theirs.
+
+## 5. Music
+
+`app/motion/music.json`: 24 tracks from **FreePD** (Kevin MacLeod, Rafael Krux, Bryan Teoh, Alexander Nakarada,
+Orchestralis), **CC0 1.0**. FreePD closed in 2025; the files are fetched from the archive.org mirror
+(`archive.org/details/freepd`) on first use into `MOTION_CACHE/music/<sha1>.mp3` and checked against the SHA-1
+archive.org publishes. Nothing large is committed. FreePD's FAQ (Wayback, Dec 2024) says the music may be used on
+YouTube, in ads, and "in an app that generates movies for users", with no attribution.
+
+| Mood | Tracks |
+| --- | --- |
+| epic | Epic Blockbuster 2, Heroic Adventure, Strength of the Titans, Video Game Blockbuster, Kings Trailer |
+| curious | Mysterious Lights, Infinite Wonder, Magic in the Garden, Travelers Notebook, Hear What They Say |
+| funny | Llama in Pajama, Silly Boy, Going Bananas, Comic Game Loop - Mischief |
+| dark | Horror Suspense, Hidden Truth, Evil Incoming, The Abyss |
+| upbeat | Funshine, City Sunshine, Inspiration, Motions, Bollywood Groove, Beat One |
+
+Tracks with famous-sounding titles in the mirror (e.g. "Cornfield Chase", Joplin rags, a BBC Earth file) were left
+out on purpose: a Content ID claim is the risk, not the licence text.
+
+- **Mood**: from the tone (`dramatic`→epic, `curious`→curious, `funny`→funny, `inspiring`→upbeat), switched to
+  `dark` when the script talks about death, war, disaster, poison… (English and Hindi words) unless the tone is funny.
+  The track within a mood is fixed per topic (hash), so a re-render sounds the same.
+- **Drop on the reveal**: the track is scanned once (cached `<sha1>.drops.json`) for drops: points where the next
+  2 s are ≥ 3 dB louder than the last 2 s. The strongest drop that still leaves room for the whole video is placed on
+  `reveal` by starting the track at `drop - reveal` (`music.offset`).
+- **Ducking**: the music sits 17 dB under the voice while any word is spoken (dipping 80 ms before the word) and
+  comes back to -9 dB in pauses (350 ms release), from the aligned word times rather than a sidechain guess. 0.4 s
+  fade in, 1.5 s fade out.
+- Offline (archive.org unreachable) the clipper's synth beds play instead (`app.clipper.music.pick`).
+
+## 6. SFX
+
+Synthesised (`app/clipper/sfx.py`, nothing to license), placed from the beats in section 4 (`audio.cues`):
+
+- **whoosh** 0.1 s before every cut, so it peaks on the cut;
+- **ticks** while a counter runs, spaced like the counter's ease-out (fast, then slowing), and a **pop** when it
+  lands;
+- **riser** (1.4 s, new) ending exactly on `reveal`, then an **impact** on it.
+
+`tick` and `riser` are always synthesised (their timing is the sound); the owner's pack still overrides whoosh, pop
+and impact as before.
+
+## 7. Cost and time
+
+Per Short on a 4-core runner (run 47211315593, before the Whisper model was cached): voice + alignment 71-111 s for
+31-45 s of audio (Kokoro alone ~0.4x real time; the rest is loading and running Whisper turbo), mix + mux 18-32 s.
+`report.json` → `align_seconds` separates the alignment from the next run on. ₹0: every model and track is free for
+commercial use.
+
+## 8. Files
+
+- `app/motion/audio.py`: alignment, emphasis, beats → SFX cues, music pick/fetch/drop/duck, stems, loudnorm.
+- `app/motion/worker.py`: voice registry, sentence pacing and trimming, Kokoro and SYSPIN engines, Whisper timings.
+- `app/motion/pipeline.py`: wires it together, writes `audio.json`, stems and `mix.wav`.
+- `app/motion/music.json`: the music library. `app/motion/samples/ranking_mr.json`: Marathi sample.
+- `app/clipper/sfx.py`: `TICK` and `RISER` cues.
+- `scripts/motion_voice_bakeoff.py`, `.github/workflows/motion-voice-bakeoff.yml`: the bake-off.
+- `tests/test_motion_audio.py`.
+
+## 9. Next
+
+- Listen to the bake-off samples; if Hindi quality must beat Kokoro, the path is Veena on a GPU worker or a
+  llama.cpp port, not another CPU model.
+- Add `HF_TOKEN` and rerun the bake-off for Indic Parler-TTS (its description prompt controls pace and emotion,
+  which is exactly the "flat" complaint).
+- Bengali: SYSPIN is usable once the templates carry a Bengali font.

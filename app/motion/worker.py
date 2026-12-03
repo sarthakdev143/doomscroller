@@ -151,13 +151,25 @@ def _heard(out: Path, count: int, lines: list[str], lang: str) -> list | None:
         from faster_whisper import WhisperModel
     except ImportError:
         return None
-    model = WhisperModel(ALIGN_MODEL, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
-    heard = []
+    import numpy as np
+    import soundfile as sf
+    # One pass over all lines joined by 0.6 s of silence: Whisper pads every call to a 30 s window, so seven short
+    # calls cost about three times one long one. Each word is then given back to the line it falls in.
+    gap, joined, starts = 0.6, [], []
+    rate = sf.info(str(out / "line00.wav")).samplerate
     for i in range(count):
-        segments, _ = model.transcribe(str(out / f"line{i:02d}.wav"), language=lang, word_timestamps=True,
-                                       beam_size=1, initial_prompt=lines[i], condition_on_previous_text=False,
-                                       vad_filter=False)
-        heard.append([[w.word.strip(), round(w.start, 3), round(w.end, 3)] for s in segments for w in s.words])
+        starts.append(sum(len(a) for a in joined) / rate)
+        joined += [sf.read(str(out / f"line{i:02d}.wav"), dtype="float32")[0], np.zeros(int(rate * gap), "float32")]
+    path = out / "all_lines.wav"
+    sf.write(path, np.concatenate(joined), rate)
+    model = WhisperModel(ALIGN_MODEL, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
+    segments, _ = model.transcribe(str(path), language=lang, word_timestamps=True, beam_size=1,
+                                   initial_prompt=" ".join(lines)[:600], vad_filter=False)
+    heard: list[list] = [[] for _ in range(count)]
+    for w in (w for s in segments for w in s.words):
+        i = max(k for k in range(count) if starts[k] <= (w.start + w.end) / 2 + 1e-6)
+        heard[i].append([w.word.strip(), round(w.start - starts[i], 3), round(w.end - starts[i], 3)])
+    path.unlink()
     return heard
 
 
