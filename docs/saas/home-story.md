@@ -31,6 +31,16 @@ stage, the shared footer and motion (`static/css/site.css`), reduced motion resp
 | 7 | API and MCP (`api`) | Your own tools and assistants should be able to make Shorts too. | A REST API and an MCP server on every paid plan. | The number of endpoints and the MCP tools' names. | `content.API_ENDPOINTS`, `content.MCP_TOOLS`, catalog `features.api` |
 | 8 | The price (`compare`) | Clipping tools price in credits that are hard to compare. | Per minute of video, in rupees; a failed job uses no credits; no refunds; GST excluded. | Opus Clip row by row and every tool's lowest price per minute, each linked to its source; "the lowest here" only when the data says so. | `content.RIVALS`, `content.PRICE_ONLY`, the seed catalog, `policy` |
 
+## Layout (owner, 2026-12-03)
+
+- The trailer: a full-width card (its poster, a big play mark, "Watch the N-second trailer", N read from the MP4's
+  header by `redesign.mp4_seconds`) right after the facts at a glance; it opens the shared modal `#e-film`. The small
+  hero link stays.
+- From 1024 px every chapter is two columns: words on one side, proof on the other, alternating (`e-split`,
+  `e-split--flip`: moments, languages, highlights, Autopilot, API), or a wide proof full width under a two-column
+  heading row (`e-headrow`: finishing, the editor, the price; also the index and pricing). Phones stack.
+- Section spacing is about a third tighter than the first story page (`--e-sec`).
+
 ## Flags
 
 - A chapter exists only when its feature does (`highlights` in the job options' `output`, `caption_languages` in the
