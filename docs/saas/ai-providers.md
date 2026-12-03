@@ -76,13 +76,14 @@ environment (https://opencode.ai/docs/cli/providers, "Environment").
 
 - Key: https://opencode.ai/console, account menu, **Account**, "Personal API keys", **Add API key** (shown once).
 - Env name: `OPENCODE_API_KEY`. Paste it into `.env.saas`, then rerun `python scripts/gha_render_setup.py`: it sets
-  the secret on the render repos, and its selftest run makes one tiny OpenCode call ("OpenCode smoke" in the run's
-  log says whether it answered). No key: the CLI is not installed and nothing changes.
+  the secret on the render repos, and its selftest run sends one tiny prompt to every (model, key) pair
+  (`scripts/opencode_matrix.py`; the "OpenCode smoke matrix" step prints ok or the refusal for each pair, by key index). No key: the CLI is not installed and nothing changes.
 - Several accounts: `OPENCODE_API_KEY=key1,key2,key3` (only accounts whose owners agreed). The whole value is one
   secret. Calls are spread evenly over the keys, not used one until it fails (`app/balance.py`, `docs/balancing.md`).
   Each call goes to the least-used key, at most 40 calls an hour and 400 a day per key (`BALANCE_CAPS` changes that).
-  A key that gets a 429 or 403 backs off on its own while the others carry on, and is out for the day after 4
-  failures in a row. Each call passes its one key in the CLI's environment, with an OpenCode database that holds no
+  A 429 or 403 on one model rests that (key, model) pair alone (pool `opencode:<model>`): the call tries the next
+  key on that model, then the next model. A 401 rests the key for every model. Either way the pair or key is out
+  for the day after 4 failures in a row. Each call passes its one key in the CLI's environment, with an OpenCode database that holds no
   saved login, because a saved account would outrank the key. Logs name a key only as "key 2 of 3".
 - Models (`OPENCODE_MODEL` in `render.yml`, tried in this order): `deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`,
   `nemotron-3.5-super-vl-free`, `hy4-flash-free`, `nemotron-3.5-lightning-free`, `flint-40b-free`, `iceman-free`,

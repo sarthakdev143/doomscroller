@@ -1447,39 +1447,23 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
             command.append(arg_prompt)
         tried: list[str] = []
         err_text = ""
+        exhausted = False
         while True:
-            # Several OPENCODE_API_KEY accounts: each call goes to the least-used one (app/balance.py).
-            key = balance.pick(OPENCODE_POOL, [k for k in keys if k not in tried]) if keys else ""
+            # Several OPENCODE_API_KEY accounts: each call goes to the least-used key (app/balance.py) that is not
+            # resting for this model. A model's limit rests that (key, model) pair; a bad key rests the key.
+            usable = [k for k in keys if k not in tried and not balance.wait(_pair_pool(cand), [k])]
+            key = balance.pick(OPENCODE_POOL, usable) if keys else ""
             if key is None:
-                if not tried:
+                if keys and balance.pick(OPENCODE_POOL, keys) is None:
                     return None  # every key is capped or backing off: no model can run now
+                exhausted = True
                 break
-            with tempfile.TemporaryDirectory(prefix="clipper-ai-", ignore_cleanup_errors=True) as empty_dir:
-                env = {**os.environ, "PWD": empty_dir, "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
-                       "OPENCODE_CONFIG_CONTENT": LOCKDOWN_CONFIG}
-                if key:
-                    env.update(OPENCODE_API_KEY=key, OPENCODE_DB=_keyless_db())
-                try:
-                    proc = subprocess.run(
-                        command, capture_output=True, encoding="utf-8", errors="replace", cwd=empty_dir,
-                        timeout=timeout, env=env,
-                        **background_subprocess_kwargs(low_priority=True),
-                        **kwargs,
-                    )
-                except subprocess.TimeoutExpired:
-                    log.warning("opencode timed out after %ss (%s)", timeout, cand or "default")
-                    metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=False,
-                                    input_tokens=0, output_tokens=0)
-                    return None
-                except OSError as exc:
-                    log.warning("opencode could not start: %s", exc)
-                    return None
-            if proc.returncode != 0:
-                reply = ""
-                # --format json writes structured errors to stdout while stderr is often empty.
-                err_text = (_safe_utf8(proc.stderr) or _safe_utf8(proc.stdout)).strip()
-            else:
-                reply, err_text = _events_text_and_error(proc.stdout)
+            outcome = _opencode_once(command, kwargs, key, timeout)
+            if outcome is None:
+                metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=False,
+                                input_tokens=0, output_tokens=0)
+                return None
+            reply, err_text, failed = outcome
             metering.record("llm", provider="opencode", model=cand or "default", images=len(files), ok=bool(reply),
                             input_tokens=0, output_tokens=0)
             if reply:
@@ -1489,19 +1473,63 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
                     log.info("opencode answered on %s (%d calls this hour, %d today)",
                              apikeys.label(key, ",".join(keys)), hour, day)
                 return reply
-            for k in keys:
-                err_text = err_text.replace(k, "[key]")
-            if proc.returncode != 0:
+            err_text = _scrub_keys(err_text, keys)
+            if failed:
                 log.warning("opencode failed (%s): %s", cand or "default", err_text[-400:])
             if key and _KEY_ERROR_RE.search(err_text):
-                rest = balance.penalize(OPENCODE_POOL, key, _key_status(err_text))
-                log.warning("opencode %s refused %s; resting that key %s", apikeys.label(key, ",".join(keys)),
-                            cand or "default", _span(rest))
+                status = _key_status(err_text)
+                pool = OPENCODE_POOL if status == 401 else _pair_pool(cand)
+                rest = balance.penalize(pool, key, status)
+                log.warning("opencode %s refused %s; resting %s %s", apikeys.label(key, ",".join(keys)),
+                            cand or "default", "that key" if status == 401 else "the pair", _span(rest))
                 tried.append(key)
                 continue
             break
-        _rest_model(cand, err_text)
+        # Every key at this model's limit: the pairs back off and the next model is tried. Refused (403) on every
+        # key, or any other failure, rests the model itself.
+        if not exhausted or _key_status(err_text) == 403:
+            _rest_model(cand, err_text)
     return None
+
+
+def _opencode_once(command: list[str], kwargs: dict, key: str,
+                   timeout: float) -> Optional[tuple[str, str, bool]]:
+    """One locked-down CLI run, on ``key`` when given: (reply, error text, exited nonzero), or None when it timed out
+    or could not start."""
+    with tempfile.TemporaryDirectory(prefix="clipper-ai-", ignore_cleanup_errors=True) as empty_dir:
+        env = {**os.environ, "PWD": empty_dir, "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+               "OPENCODE_CONFIG_CONTENT": LOCKDOWN_CONFIG}
+        if key:
+            env.update(OPENCODE_API_KEY=key, OPENCODE_DB=_keyless_db())
+        model = command[command.index("--model") + 1] if "--model" in command else "default"
+        try:
+            proc = subprocess.run(
+                command, capture_output=True, encoding="utf-8", errors="replace", cwd=empty_dir,
+                timeout=timeout, env=env,
+                **background_subprocess_kwargs(low_priority=True),
+                **kwargs,
+            )
+        except subprocess.TimeoutExpired:
+            log.warning("opencode timed out after %ss (%s)", timeout, model)
+            return None
+        except OSError as exc:
+            log.warning("opencode could not start: %s", exc)
+            return None
+    if proc.returncode != 0:
+        # --format json writes structured errors to stdout while stderr is often empty.
+        return "", (_safe_utf8(proc.stderr) or _safe_utf8(proc.stdout)).strip(), True
+    reply, err_text = _events_text_and_error(proc.stdout)
+    return reply, err_text, False
+
+
+def _pair_pool(model: str) -> str:
+    return f"{OPENCODE_POOL}:{model or 'default'}"
+
+
+def _scrub_keys(text: str, keys: Sequence[str]) -> str:
+    for key in keys:
+        text = text.replace(key, "[key]")
+    return text
 
 
 OPENCODE_POOL = "opencode"
