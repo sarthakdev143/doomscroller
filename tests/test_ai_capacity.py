@@ -274,11 +274,11 @@ def test_a_call_rotates_across_providers_each_on_its_own_endpoint_and_key(free, 
     _transport(monkeypatch, lambda model, body, headers, url: seen.append((model, url, headers["authorization"]))
                or replies(model, body, headers, url))
     assert ai.ask_json("Pick.") == {"ok": 1}
+    # A full-size call walks the large models of every provider; the small ones are not needed while one answers.
     assert [m for m, _, _ in seen] == [
-        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "gemini-3.6-flash", "gemini-3.5-flash-lite",
-        "@cf/openai/gpt-oss-120b", "@cf/google/gemma-4-26b-a4b-it", "nvidia/nemotron-3-ultra-550b-a55b:free"]
-    assert seen[2][1:] == (f"{ai.GEMINI_BASE}/chat/completions", "Bearer gemini_api_key_test_only")
-    assert seen[5][1:] == (f"{CLOUDFLARE}/chat/completions", "Bearer cloudflare_ai_api_key_test_only")
+        "openai/gpt-oss-120b", "gemini-3.6-flash", "@cf/openai/gpt-oss-120b", "nvidia/nemotron-3-ultra-550b-a55b:free"]
+    assert seen[1][1:] == (f"{ai.GEMINI_BASE}/chat/completions", "Bearer gemini_api_key_test_only")
+    assert seen[2][1:] == (f"{CLOUDFLARE}/chat/completions", "Bearer cloudflare_ai_api_key_test_only")
     assert seen[-1][1:] == (f"{ai.OPENROUTER_BASE}/chat/completions", "Bearer openrouter_api_key_test_only")
     # OpenRouter's free daily cap names no wait in its words, only in X-RateLimit-Reset: the route rests until then.
     _transport(monkeypatch, lambda model, *_: _Response(
@@ -291,15 +291,32 @@ def test_a_call_rotates_across_providers_each_on_its_own_endpoint_and_key(free, 
     assert 5 * 3600 - 60 < balance.wait(ai._key_pool(openrouter), [openrouter.keys]) <= 5 * 3600
 
 
-def test_calls_spread_over_the_routes_with_the_chain_order_as_the_weight(free, monkeypatch):
+def test_full_size_calls_spread_over_the_large_models_only_with_the_chain_order_as_the_weight(free, monkeypatch):
     sent = _transport(monkeypatch, lambda model, *_: _ok(model))
-    for _ in range(28):
+    for _ in range(100):
         assert ai.ask("x") == '{"ok": 1}'
     counts = {model: [m for m, _ in sent].count(model) for model in dict.fromkeys(m for m, _ in sent)}
-    chain = [r.model for r in ai._routes(False)]
-    assert set(counts) == set(chain)  # no route left idle while the first drains
-    assert [counts[m] for m in chain] == sorted(counts.values(), reverse=True)  # better routes carry more
-    assert counts[chain[0]] >= 3 * counts[chain[-1]]
+    small = {r.model for r in ai._routes(False) if r.small}
+    large = [r.model for r in ai._routes(False) if not r.small]
+    assert small == {"openai/gpt-oss-20b", "gemini-3.5-flash-lite", "@cf/google/gemma-4-26b-a4b-it"}
+    assert not set(counts) & small  # balancing never lowers quality
+    assert set(counts) == set(large)  # every large route carries some, none drains first
+    assert [counts[m] for m in large] == sorted(counts.values(), reverse=True)  # better routes carry more
+
+
+def test_a_full_call_falls_back_to_a_small_model_only_when_every_large_one_rests(free, monkeypatch):
+    large = {r.model for r in ai._routes(False) if not r.small}
+    sent = _transport(monkeypatch, lambda model, *_: _limited(model) if model in large else _ok(model))
+    assert ai.ask("x") == '{"ok": 1}'
+    assert [m for m, _ in sent][:4] == ["openai/gpt-oss-120b", "gemini-3.6-flash", "@cf/openai/gpt-oss-120b",
+                                        "nvidia/nemotron-3-ultra-550b-a55b:free"]  # every large route first
+    assert sent[-1][0] in {r.model for r in ai._routes(False) if r.small} and len(sent) == 5
+    # A SMALL task keeps balancing over the small models.
+    sent.clear()
+    for _ in range(6):
+        ai.ask("x", size=ai.SMALL)
+    assert sorted({m for m, _ in sent}) == ["@cf/google/gemma-4-26b-a4b-it", "gemini-3.5-flash-lite",
+                                            "openai/gpt-oss-20b"]
 
 
 def test_a_models_keys_share_its_calls_and_a_limit_rests_only_that_key(groq, monkeypatch):

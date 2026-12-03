@@ -1450,6 +1450,8 @@ the caller opened one, else its own; `meter` is its summary.
     ignores the hint.
   - Routes are load-balanced (`app/balance.py`, pools `ai-text`/`ai-vision`, docs/balancing.md): an answer costs a
     route its place in the size-sorted chain (1, 2, 3 ...), so the chain's quality order is a weight, not a sequence.
+    Full-size calls are balanced over the large models only; a small model serves one only when every large route
+    rests. `SMALL` calls are balanced over the small models first.
     Each model's keys are a pool `ai:<model>`, spread the same way.
   - A 429 asking to wait up to ~65 s (a per-minute limit) is waited out on the same model, twice at most. A longer
     wait, or a named daily limit, rests that key until its retry-after (header, OpenRouter's `X-RateLimit-Reset`,

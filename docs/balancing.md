@@ -50,8 +50,9 @@ Every key setting below takes several keys, comma-separated, in the env name it 
 
 - **AI routes.** Across providers a call takes the free route that has carried the fewest weighted units this hour:
   the chain's quality order is a weight (the first route costs 1 per answer, the second 2 ...), so the first carries
-  most calls without draining first. A `size=SMALL` call is balanced over the small models and reaches a large one
-  only when none answers. Limits stay per model and key: one key at its daily limit leaves the model's other keys,
+  most calls without draining first. Balancing never lowers quality: a full-size call is balanced over the large
+  models only (routes without `"size": "small"`) and reaches a small one only when every large route rests; a
+  `size=SMALL` call is balanced over the small models, then the large ones. Limits stay per model and key: one key at its daily limit leaves the model's other keys,
   and the other routes, in use.
 - **STT order.** Balancing is only within one engine's keys. Each language keeps its route order in
   `app/clipper/languages.py` (`stt`, best first): Hindi goes to Sarvam even when every Sarvam key rests.

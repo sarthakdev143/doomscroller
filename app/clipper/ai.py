@@ -525,7 +525,7 @@ FREE_TEXT_ROUTES = (
 FREE_VISION_ROUTES = (
     {"model": "gemini-3.6-flash", **_GEMINI},
     {"model": "gemini-3.5-flash-lite", "size": SMALL, **_GEMINI},
-    {"model": "@cf/google/gemma-4-26b-a4b-it", **_CLOUDFLARE},
+    {"model": "@cf/google/gemma-4-26b-a4b-it", "size": SMALL, **_CLOUDFLARE},
     {"model": "google/gemma-4-31b-it:free", **_OPENROUTER},
 )
 _CLOUDFLARE_ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -911,17 +911,19 @@ def _fit_images(prompt: str, files: Sequence[str], cap: int, out_dir: str) -> tu
 def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "", *, size: str = "") -> Optional[str]:
     """Try the routes for this kind of call until one answers. They are balanced (app/balance.py, pools "ai-text" and
     "ai-vision"): an answer costs a route its place in the size-sorted chain (1 for the first, 2 for the second ...),
-    so the best routes carry most calls without draining first; a SMALL task stays on the small models while one
-    answers. A route at a limit or down is skipped; when every
+    so the best routes carry most calls without draining first. A full-size task stays on the large models while one
+    answers, a SMALL task on the small ones. A route at a limit or down is skipped; when every
     route is, the call raises :class:`AIBusy` with the shortest wait among them."""
     waits: list[float] = []
     refused: set[tuple[str, str]] = set()  # (endpoint, keys) that refused every key, for every model behind them
     chain = _sized(_routes(bool(files)), size)
     pool = "ai-vision" if files else "ai-text"
     by_ident = {route.ident: (place, route) for place, route in enumerate(chain, 1)}
-    # A SMALL task is balanced over the small models, and reaches a large one only when none of them answers.
-    tiers = ([[r.ident for r in chain if r.small], [r.ident for r in chain if not r.small]] if size == SMALL
-             else [list(by_ident)])
+    # Balancing never lowers quality: a full-size task is balanced over the large models only, and reaches a small one
+    # only when every large route is resting; a SMALL task is balanced over the small models, then the large ones.
+    small = [r.ident for r in chain if r.small]
+    large = [r.ident for r in chain if not r.small]
+    tiers = [small, large] if size == SMALL else [large, small]
     for ident in [ident for tier in tiers for ident in balance.order(pool, tier)]:
         place, route = by_ident[ident]
         if (route.base, route.keys) in refused:

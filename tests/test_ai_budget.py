@@ -262,9 +262,7 @@ def test_one_typical_job_spends_its_calls_where_they_are_worth_it(job, tmp_path)
     # Simple judgements go to Groq's small model, so the large one's daily budget is spent on picking and editing.
     assert {c["model"] for c in job if c["kind"] == "reaction check"} == {"openai/gpt-oss-20b"}
     large = [c for c in job if c["model"] == "openai/gpt-oss-120b"]
-    # Full-size calls are balanced over both models with the large one weighted first (app/balance.py): picking, the
-    # first full-size call, takes it; the payoff check then spreads to the small one.
-    assert [c["kind"] for c in large] == ["pick moments", "edit pass"]
+    assert [c["kind"] for c in large] == ["pick moments", "payoff check", "edit pass"]
     # Before: 15 calls, 18,709 tokens in; 8 of the calls and 10,974 of the tokens on gpt-oss-120b.
     assert len(job) == 13 and sum(c["in"] for c in job) < 16000 and sum(c["in"] for c in large) < 6500
 
