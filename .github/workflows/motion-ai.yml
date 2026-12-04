@@ -1,0 +1,81 @@
+# Cinematic AI-storyboard Shorts (docs/saas/motion-ai.md): which free image providers answer from a runner, and the
+# sample Shorts. Secrets are mapped only into the steps that call the providers and are never printed. Optional:
+# CLOUDFLARE_AI_API_KEY + CLIP_AI_CLOUDFLARE_ACCOUNT_ID, GEMINI_API_KEY, HF_TOKEN, POLLINATIONS_API_KEY.
+name: motion-ai
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [team/motion-ai]
+    paths:
+      - "app/motion/**"
+      - ".github/workflows/motion-ai.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motion-ai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      DOOMSCROLLER_ENV_FILE: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-saas.txt
+      - run: python -m pip install --quiet -r requirements-saas.txt
+      - name: Probe the image providers
+        env:
+          CLOUDFLARE_AI_API_KEY: ${{ secrets.CLOUDFLARE_AI_API_KEY }}
+          CLIP_AI_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLIP_AI_CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+        run: python -m app.motion.images --probe probe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motion-ai-probe
+          path: probe/
+          retention-days: 7
+
+  probe-cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu && python -m pip install --quiet diffusers transformers accelerate safetensors pillow
+      - name: One SDXL-Lightning still on the runner's CPU
+        run: |
+          python - <<'EOF'
+          import time, torch
+          from diffusers import AutoPipelineForText2Image, DPMSolverMultistepScheduler
+          t = time.time()
+          pipe = AutoPipelineForText2Image.from_pretrained("Lykon/dreamshaper-xl-lightning", torch_dtype=torch.float32)
+          pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, algorithm_type="sde-dpmsolver++", use_karras_sigmas=True)
+          print("load", round(time.time() - t), "s", flush=True)
+          for w, h in ((576, 1024), (768, 1344)):
+              t = time.time()
+              img = pipe("3D animated film still, Pixar style, a giant blue whale swimming beside a tiny scuba diver, god rays, cinematic lighting, shallow depth of field",
+                         negative_prompt="text, watermark, blurry, deformed", num_inference_steps=6, guidance_scale=2.0,
+                         width=w, height=h, generator=torch.Generator().manual_seed(1)).images[0]
+              img.save(f"cpu_{w}x{h}.jpg", quality=92)
+              print(w, h, round(time.time() - t), "s", flush=True)
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motion-ai-probe-cpu
+          path: "*.jpg"
+          retention-days: 7
