@@ -60,7 +60,7 @@ def downloads(names: list[str]) -> list[str]:
 def run_colab(gpu: str, args: list[str], names: list[str], out: Path, work: Path) -> int:
     cmd = [sys.executable, str(ROOT / "scripts" / "colab_job.py"), str(ROOT / "scripts" / "colab" / "story3d_job.py"),
            *args, "--gpu", gpu, "--upload", str(src_tar(work / "src.tar.gz")), "--out", str(out),
-           "--max-minutes", "75", "--colab", COLAB]
+           "--max-minutes", "160", "--colab", COLAB]
     for rel in downloads(names):
         cmd += ["--download", rel]
     return subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
