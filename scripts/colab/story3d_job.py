@@ -4,11 +4,13 @@
         --download out/probe.json --download out/sheet_eevee_720.jpg ...
     ... story3d_job.py render whale,steps eevee 32 --gpu T4 --upload src.tar.gz --download out/whale/whale.mp4 ...
 
-src.tar.gz is `git archive HEAD app requirements.txt requirements-local-stt.txt`. Blender 4.2 LTS comes from
-download.blender.org into /tmp (~30 s on Colab), HDRIs from Poly Haven into the motion cache. ``probe`` times Eevee and Cycles
-on three frames of every shot of both samples (Cycles at 1080x1920 on the first two beats only) and writes
-out/probe.json plus a contact sheet per setting. ``render`` runs the whole pipeline (voice, Blender, Remotion
-captions, soundtrack, quality gate) for each named sample into out/<name>/.
+src.tar.gz is `git archive HEAD app requirements.txt requirements-local-stt.txt` (on Kaggle: src.bin from a dataset,
+JOB_ROOT=/kaggle/working). Blender 4.2 LTS comes from download.blender.org into /tmp (~30 s on Colab), HDRIs from
+Poly Haven into the motion cache. ``probe [720]`` times Cycles at 720x1280/16 samples and 1080x1920/32 samples on the
+first beat of each place (two shots, two frames each) and writes out/probe.json plus a contact sheet per setting.
+``bench`` times one street and one room beat with motion blur, depth of field and HDRI toggled. ``smoke`` renders
+every shot once at 180x320 (a free Kaggle CPU kernel catches scene-building bugs). ``render`` runs the whole pipeline
+(voice, Blender, Remotion captions, soundtrack, quality gate) for each named sample into out/<name>/.
 """
 import json
 import os

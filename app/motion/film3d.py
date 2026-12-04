@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -126,7 +127,8 @@ def render(film: dict, out: Path, cache: Path, *, engine: str = "eevee", samples
            internal: tuple[int, int] = (720, 1280), budget: float = 4.0) -> dict:
     """Blender draws the film's frames at ``internal`` size, ffmpeg upscales them to 1080x1920 (Lanczos, a light
     sharpen) into ``out``. -> Blender's render report plus the wall seconds."""
-    frames = out.parent / "frames3d"
+    frames = cache / "frames3d" / out.stem  # not under Remotion's public dir, which its bundler copies whole
+    shutil.rmtree(frames, ignore_errors=True)  # a failed earlier render's frames would fill gaps in this one
     job = {**film, "engine": engine, "samples": samples, "size": list(internal), "budget_sec_per_frame": budget,
            "frames": str(frames), "model_dirs": [str(d) for d in MODEL_DIRS],
            "hdri": _hdris(cache, {b["place"] for b in film["beats"]})}
@@ -144,6 +146,7 @@ def render(film: dict, out: Path, cache: Path, *, engine: str = "eevee", samples
                     "-preset", "veryfast", str(out)], check=True, stdin=subprocess.DEVNULL,
                    **background_subprocess_kwargs(low_priority=True))
     report = json.loads((frames / "render.json").read_text(encoding="utf-8"))
+    shutil.rmtree(frames, ignore_errors=True)
     return {**report, "blender_seconds": round(blend, 1), "frames": total}
 
 

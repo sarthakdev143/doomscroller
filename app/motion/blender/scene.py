@@ -203,7 +203,7 @@ def rng(seed):
 def place_ocean():
     """Under water: a sunlit surface above, haze that turns distance blue, god rays through the volume, a sandy
     floor with rocks. Scale: a 30 m whale fits with room."""
-    world(color=(0.02, 0.14, 0.32), strength=1.0)
+    world(color=(0.006, 0.05, 0.13), strength=1.0)
     floor = plane(400, -14, noise_mat("sand", (0.55, 0.5, 0.38), (0.35, 0.33, 0.25), 0.15), cuts=60, name="seabed")
     displace(floor, 1.2, 6.0)
     # The surface: a flat plane whose waves are only a bump (the Ocean modifier cost ~35 s a frame on a T4).
@@ -229,14 +229,14 @@ def place_ocean():
     nt = vm.node_tree
     nt.nodes.remove(nt.nodes["Principled BSDF"])
     pv = nt.nodes.new("ShaderNodeVolumePrincipled")
-    pv.inputs["Color"].default_value = (0.12, 0.5, 0.85, 1)
-    pv.inputs["Density"].default_value = 0.016
-    pv.inputs["Absorption Color"].default_value = (0.3, 0.7, 0.9, 1)
+    pv.inputs["Color"].default_value = (0.05, 0.3, 0.6, 1)
+    pv.inputs["Density"].default_value = 0.02
+    pv.inputs["Absorption Color"].default_value = (0.2, 0.55, 0.8, 1)
     pv.inputs["Anisotropy"].default_value = 0.65
     nt.links.new(pv.outputs["Volume"], nt.nodes["Material Output"].inputs["Volume"])
     vol.data.materials.append(vm)
     sun((-18, 8, 20), 12.0, (0.9, 0.97, 1.0), 2.0)
-    area((0, 0, 14), (0, 0, 0), 15000, 120, (0.5, 0.8, 1.0))  # the bright surface as a soft fill from above
+    area((0, 0, 14), (0, 0, 0), 4000, 120, (0.4, 0.75, 1.0))  # the bright surface as a soft fill from above
 
 
 def place_street():
