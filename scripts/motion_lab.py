@@ -3,6 +3,7 @@ hard limits, because those repos also render customers' jobs.
 
     python scripts/motion_lab.py install                    # write .github/workflows/motion-lab.yml to each repo
     python scripts/motion_lab.py dispatch NAME [--mode probe|story --topic T --lang en --voice V] [--wait]
+                                         [--on REPO --reuse RUN_ID]  # re-render from that run's pictures
     python scripts/motion_lab.py status                     # motion-lab runs per repo
     python scripts/motion_lab.py fetch NAME DIR             # the newest finished run's artifact for NAME
     python scripts/motion_lab.py run ...                    # on the runner (motion-lab.yml calls it)
@@ -32,9 +33,10 @@ REPOS = ("doomscroller-ops/render-1", "doomscroller-ops/render-2", "doomscroller
 WORKFLOW = "motion-lab.yml"
 TEMPLATE = ROOT / "render" / "gha" / "motion-lab.yml"
 RUNNING_MAX, PER_HOUR, SPACING_S, POLL_S = 2, 6, 120, 300
-# Story runs a UTC day: each spends up to 18 Cloudflare pictures (~1,800 of the account's 10,000 free Neurons, which the
-# customers' text routes share), so two a day keep the images under ~40% of the free tier.
-STORY_PER_DAY = 2
+# Story runs a UTC day that draw pictures: each spends at most 14 Cloudflare pictures (~1,400 of the account's 10,000
+# free Neurons, which the customers' text routes share), so three a day stay under ~42% of the free tier. A re-render
+# that reuses a run's pictures (--reuse) spends none and is not counted.
+STORY_PER_DAY = 3
 STATE = Path.home() / ".doomscroller" / "motion-lab.json"  # dispatch times (the balancer's file sits beside it)
 _ACTIVE = ("queued", "in_progress", "waiting", "requested", "pending")
 
@@ -105,7 +107,7 @@ def dispatch(a) -> int:
 
     while True:
         running = {r: sum(1 for x in _runs(gh, r) if x.get("status") in _ACTIVE) for r in REPOS}
-        why = blocked(_log(), running, time.time(), a.mode)
+        why = blocked(_log(), running, time.time(), "rerender" if a.reuse else a.mode)
         if not why:
             break
         if not a.wait:
@@ -113,13 +115,16 @@ def dispatch(a) -> int:
             return 2
         print(f"waiting: {why}", flush=True)
         time.sleep(POLL_S)
-    repo = balance.pick("motion-lab", [r for r in REPOS if not running[r]])
+    if a.on and running.get(a.on):
+        print(f"not dispatched: {a.on} has a motion-lab run")
+        return 2
+    repo = a.on or balance.pick("motion-lab", [r for r in REPOS if not running[r]])
     branch = json.loads(gh.run(["api", f"repos/{repo}"]).stdout).get("default_branch") or "main"
     gh.run(["workflow", "run", WORKFLOW, "--repo", repo, "--ref", branch, "-f", f"code_ref={a.code_ref}",
             "-f", f"mode={a.mode}", "-f", f"name={a.name}", "-f", f"topic={a.topic}", "-f", f"lang={a.lang}",
-            "-f", f"voice={a.voice}"])
+            "-f", f"voice={a.voice}", "-f", f"reuse_run={a.reuse}"])
     balance.record("motion-lab", repo)
-    STATE.write_text(json.dumps([e for e in _log() if time.time() - e[0] < 86400] + [[time.time(), a.mode]]),
+    STATE.write_text(json.dumps([e for e in _log() if time.time() - e[0] < 86400] + [[time.time(), "rerender" if a.reuse else a.mode]]),
                      encoding="utf-8")
     print(f"dispatched {a.name} ({a.mode}) to {repo}")
     return 0
@@ -181,7 +186,7 @@ def run(a) -> int:
     sample = ROOT / "app" / "motion" / "samples" / f"story_{a.name}.json"
     target = out / a.name
     target.mkdir(parents=True, exist_ok=True)
-    if sample.is_file():
+    if sample.is_file() and not (target / "script.json").is_file():
         shutil.copy(sample, target / "script.json")
     video = pipeline.render("story", a.topic, a.lang, "dramatic", target, a.voice)
     subprocess.run([sys.executable, str(ROOT / "scripts" / "motion_compare.py"), str(target / "row.jpg"),
@@ -203,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("name")
             s.add_argument("--code-ref", default="team/motion-ai")
             s.add_argument("--wait", action="store_true")
+            s.add_argument("--reuse", default="", help="a run id whose script and pictures to reuse (needs --on)")
+            s.add_argument("--on", default="", choices=("", *REPOS), help="the repo (the reused run's)")
         else:
             s.add_argument("--name", required=True)
             s.add_argument("--out", required=True)

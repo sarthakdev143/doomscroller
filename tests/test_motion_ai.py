@@ -161,8 +161,8 @@ def test_motion_lab_limits():
     assert "active" in lab.blocked([], {**idle, lab.REPOS[0]: 1, lab.REPOS[1]: 1}, now)
     assert "apart" in lab.blocked([[now - 60, "probe"]], idle, now)
     assert "last hour" in lab.blocked([[now - 300 * k - 200, "probe"] for k in range(6)], idle, now)
-    day = [[now - 200, "story"], [now - 400, "story"]]
-    assert "today" in lab.blocked(day, idle, now, "story") and lab.blocked(day, idle, now, "probe") == ""
+    day = [[now - 200, "story"], [now - 400, "story"], [now - 600, "story"], [now - 800, "rerender"]]
+    assert "today" in lab.blocked(day, idle, now, "story") and lab.blocked(day, idle, now, "rerender") == ""
     flow = Path("render/gha/motion-lab.yml").read_text(encoding="utf-8")
     assert "concurrency: {group: motion-lab, cancel-in-progress: false}" in flow and "push:" not in flow
     assert "yt-dlp" not in flow and "tor" not in flow.lower().split()

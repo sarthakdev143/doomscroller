@@ -31,9 +31,14 @@ on:
         description: "voice id"
         required: false
         default: am_fenrir
+      reuse_run:
+        description: "a run of this repo whose script and pictures to reuse (no new pictures drawn)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 concurrency: {group: motion-lab, cancel-in-progress: false}
 
@@ -57,7 +62,9 @@ jobs:
           NAME: ${{ inputs.name }}
           LANG_IN: ${{ inputs.lang }}
           VOICE: ${{ inputs.voice }}
+          REUSE: ${{ inputs.reuse_run }}
         run: |
+          [[ -z "$REUSE" || "$REUSE" =~ ^[0-9]{1,20}$ ]] || { echo "::error::bad reuse_run"; exit 1; }
           [[ "$CODE_REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::RENDER_CODE_REPO is not set"; exit 1; }
           [[ "$CODE_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || { echo "::error::bad code_ref"; exit 1; }
           [[ "$MODE" =~ ^(probe|story)$ ]] || { echo "::error::bad mode"; exit 1; }
@@ -72,6 +79,15 @@ jobs:
           path: code
           persist-credentials: false
           token: ${{ secrets.CODE_REPO_TOKEN || github.token }}
+
+      # A re-render spends no pictures: the earlier run's script and pictures come back from its artifact.
+      - uses: actions/download-artifact@v4
+        if: inputs.reuse_run != ''
+        with:
+          name: motion-lab-${{ inputs.name }}
+          run-id: ${{ inputs.reuse_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lab/${{ inputs.name }}
 
       - name: ffmpeg and fonts
         run: |
