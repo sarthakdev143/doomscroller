@@ -20,8 +20,8 @@ from app.winproc import background_subprocess_kwargs
 ROOT = Path(__file__).resolve().parent
 MODEL_DIRS = [ROOT / "blender" / "models", ROOT / "remotion" / "models"]
 # Poly Haven HDRIs (CC0), 2k, per place; fetched once into the cache.
-HDRI = {"street": "kloofendal_48d_partly_cloudy_puresky", "room": "studio_small_09", "park": "sunflowers_puresky",
-        "prehistoric": "venice_sunset"}
+HDRI = {"street": "kloofendal_48d_partly_cloudy_puresky", "room": "kloofendal_48d_partly_cloudy_puresky",
+        "park": "sunflowers_puresky", "prehistoric": "sunflowers_puresky"}
 PLACES = ("ocean", "street", "room", "park", "prehistoric")
 ACTIONS = ("idle", "walk", "run", "swim", "wave", "gesture", "shock", "fall", "pickup", "jump")
 MOVES = ("dolly_in", "dolly_out", "push_close", "orbit", "crane_up", "crane_down", "whip", "truck", "handheld")

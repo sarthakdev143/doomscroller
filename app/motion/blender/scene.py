@@ -41,7 +41,7 @@ def engine_setup(engine, samples, size):
     sc.render.use_motion_blur = FILM.get("motion_blur", True)
     sc.render.motion_blur_shutter = 0.35
     sc.view_settings.view_transform = "AgX"
-    sc.view_settings.look = "AgX - Medium High Contrast"
+    sc.view_settings.look = "AgX - Punchy"
     sc.view_settings.exposure = 0.25
     if engine == "cycles":
         sc.render.engine = "CYCLES"
@@ -203,7 +203,7 @@ def rng(seed):
 def place_ocean():
     """Under water: a sunlit surface above, haze that turns distance blue, god rays through the volume, a sandy
     floor with rocks. Scale: a 30 m whale fits with room."""
-    world(color=(0.004, 0.03, 0.08), strength=1.0)
+    world(color=(0.03, 0.22, 0.42), strength=1.6)
     floor = plane(400, -14, noise_mat("sand", (0.55, 0.5, 0.38), (0.35, 0.33, 0.25), 0.15), cuts=60, name="seabed")
     displace(floor, 1.2, 6.0)
     # The surface: a flat plane whose waves are only a bump (the Ocean modifier cost ~35 s a frame on a T4).
@@ -211,7 +211,8 @@ def place_ocean():
     p = water.node_tree.nodes["Principled BSDF"]
     p.inputs["Transmission Weight"].default_value = 1.0
     p.inputs["IOR"].default_value = 1.33
-    plane(400, 16, water, name="surface")
+    surf = plane(400, 16, water, name="surface")
+    surf.visible_shadow = False  # glass would block the sun (caustics): the light shafts need it to pass
     r = rng(7)
     for i in range(40):
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1, location=((r() - .5) * 160, (r() - .2) * 160,
@@ -228,13 +229,14 @@ def place_ocean():
     nt = vm.node_tree
     nt.nodes.remove(nt.nodes["Principled BSDF"])
     pv = nt.nodes.new("ShaderNodeVolumePrincipled")
-    pv.inputs["Color"].default_value = (0.25, 0.65, 0.8, 1)
+    pv.inputs["Color"].default_value = (0.35, 0.75, 0.95, 1)
     pv.inputs["Density"].default_value = 0.012
-    pv.inputs["Absorption Color"].default_value = (0.05, 0.35, 0.55, 1)
+    pv.inputs["Absorption Color"].default_value = (0.3, 0.7, 0.9, 1)
     pv.inputs["Anisotropy"].default_value = 0.65
     nt.links.new(pv.outputs["Volume"], nt.nodes["Material Output"].inputs["Volume"])
     vol.data.materials.append(vm)
-    sun((-18, 8, 20), 9.0, (0.9, 0.97, 1.0), 2.0)
+    sun((-18, 8, 20), 12.0, (0.9, 0.97, 1.0), 2.0)
+    area((0, 0, 14), (0, 0, 0), 60000, 120, (0.6, 0.85, 1.0))  # the bright surface as a soft fill from above
 
 
 def place_street():
@@ -254,15 +256,16 @@ def place_street():
     p = nt.nodes["Principled BSDF"]
     brick = nt.nodes.new("ShaderNodeTexBrick")
     brick.inputs["Scale"].default_value = 1.0
-    brick.inputs["Mortar Size"].default_value = 0.12
+    brick.inputs["Mortar Size"].default_value = 0.025
     brick.offset = 0.0
     brick.inputs["Color1"].default_value = (0.12, 0.17, 0.22, 1)
     brick.inputs["Color2"].default_value = (0.2, 0.26, 0.3, 1)
-    brick.inputs["Mortar"].default_value = (0.62, 0.6, 0.56, 1)
+    brick.inputs["Mortar"].default_value = (0.55, 0.47, 0.38, 1)
     tc = nt.nodes.new("ShaderNodeTexCoord")
     mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (0.35, 0.35, 0.3)
-    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    mp.inputs["Scale"].default_value = (0.22, 0.22, 0.28)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")  # world position: windows keep their size on every tower
+    nt.links.new(geo.outputs["Position"], mp.inputs["Vector"])
     nt.links.new(mp.outputs["Vector"], brick.inputs["Vector"])
     nt.links.new(brick.outputs["Color"], p.inputs["Base Color"])
     nt.links.new(brick.outputs["Fac"], p.inputs["Roughness"])
@@ -285,7 +288,7 @@ def place_street():
 
 def place_room():
     """A warm apartment: wooden floor, walls, a window with daylight pouring in, a desk with a laptop and a phone."""
-    world("room", strength=0.35)
+    world("room", strength=0.6)  # daylight through the window
     plane(40, 0, noise_mat("wood", (0.36, 0.22, 0.12), (0.5, 0.33, 0.18), 1.5, 0.5, 0.05))
     wall = mat("wall", (0.75, 0.7, 0.62), 0.9)
     box((0, 8, 2), (24, 0.2, 4), wall, "wall")
@@ -315,8 +318,8 @@ def place_park():
     """A park: rolling grass, a path, low-poly trees, open sky."""
     world("park", strength=1.0)
     g = plane(600, 0, noise_mat("grass", (0.12, 0.32, 0.06), (0.25, 0.45, 0.1), 0.8, 0.9, 0.3), cuts=60)
-    displace(g, 1.2, 25.0)
-    box((0, 0, 0.35), (600, 3, 0.1), noise_mat("path", (0.55, 0.48, 0.36), (0.45, 0.4, 0.3), 2.0), "path")
+    displace(g, 0.4, 25.0)
+    box((0, 0, 0.3), (600, 3, 0.1), noise_mat("path", (0.42, 0.34, 0.24), (0.33, 0.27, 0.2), 2.0), "path")
     r = rng(5)
     leaf, bark = mat("leaf", (0.12, 0.35, 0.08), 0.8), mat("bark", (0.25, 0.16, 0.1), 0.9)
     for i in range(60):
@@ -334,13 +337,15 @@ def place_park():
 
 def place_prehistoric():
     """Late-Cretaceous plain at golden hour: dry ground, ferns, haze."""
-    world("prehistoric", strength=0.9, rotate=200)
+    world("prehistoric", strength=0.8, rotate=120)
     g = plane(800, 0, noise_mat("dirt", (0.35, 0.28, 0.15), (0.22, 0.3, 0.1), 0.5, 0.9, 0.3), cuts=60)
     displace(g, 2.0, 30.0)
     r = rng(3)
     fern = mat("fern", (0.15, 0.3, 0.06), 0.8)
     for i in range(120):
         x, y = (r() - .5) * 300, (r() - .5) * 200
+        if abs(y) < 30:  # keep the animal's lane and the camera's clear
+            continue
         bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=1 + 2 * r(), depth=2 + 3 * r(), location=(x, y, 1))
         add(bpy.context.object, fern)
     sun((-70, 0, 30), 5.0, (1, 0.75, 0.5))
@@ -392,6 +397,12 @@ def instance(key, size, dim):
         if o.parent is root:
             o.location = (o.location - Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))) * 1.0
     root.scale = (s, s, s)
+    for o in new:  # the packs' glossy plastic reads as toys; matte it towards skin and cloth
+        for slot in o.material_slots if o.type == "MESH" else ():
+            p = slot.material and slot.material.node_tree and slot.material.node_tree.nodes.get("Principled BSDF")
+            if p:
+                p.inputs["Roughness"].default_value = max(p.inputs["Roughness"].default_value, 0.6)
+                p.inputs["Metallic"].default_value = 0.0
     arm = next((o for o in new if o.type == "ARMATURE"), None)
     root["arm"] = arm.name if arm else ""
     root["actions"] = "\n".join(a.name for a in bpy.data.actions if a not in acts)
