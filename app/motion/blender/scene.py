@@ -38,7 +38,7 @@ def engine_setup(engine, samples, size):
     sc.render.fps = FPS
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGB"
-    sc.render.use_motion_blur = True
+    sc.render.use_motion_blur = FILM.get("motion_blur", True)
     sc.render.motion_blur_shutter = 0.35
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.look = "AgX - Medium High Contrast"
@@ -486,7 +486,7 @@ def key_camera(cam, shot, beat, roots):
         frame_h = max(root["length"], root["height"]) * 1.15 * 16 / 9
         aim_k = 0.0
     cam.data.lens = lens
-    cam.data.dof.use_dof = True
+    cam.data.dof.use_dof = FILM.get("dof", True)
     cam.data.dof.aperture_fstop = fstop
     vtan = 18.0 / lens
     dist0 = max(frame_h * height / 2 / vtan if shot["size"] != "scale" else frame_h / 2 / vtan, 0.6)

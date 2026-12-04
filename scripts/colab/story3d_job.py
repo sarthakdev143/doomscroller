@@ -165,6 +165,32 @@ if sys.argv[1] == "probe":
         print("@@GL timed out")
     # Eevee is left out: headless on Colab it gets no GPU EGL surface and falls back to ~290 s a frame.
     probe(bin_, (("cycles", (720, 1280), 16, False), ("cycles", (1080, 1920), 16, False)))
+elif sys.argv[1] == "bench":  # what a Cycles frame's time goes on: one street and one room beat, toggled
+    from app.motion import film3d
+
+    script = json.loads((SRC / "app/motion/blender/samples/story3d_steps_en.json").read_text())
+    film = film3d.plan(script, [(i * 4.5, i * 4.5 + 0.1, (i + 1) * 4.5) for i in range(8)], [], 30, duration=36)
+    film["beats"] = [film["beats"][0], film["beats"][1]]
+    for beat in film["beats"]:
+        beat["shots"] = beat["shots"][:2]
+        for shot in beat["shots"]:
+            shot["end"] = shot["start"] + 2
+    hdri = film3d._hdris(CACHE, {"street", "room"})
+    res = {}
+    for key, extra in (("base", {}), ("no_mb", {"motion_blur": False}), ("no_dof", {"dof": False}),
+                       ("no_hdri", {"hdri": {}}), ("bare", {"motion_blur": False, "dof": False, "hdri": {}}),
+                       ("bare_s4", {"motion_blur": False, "dof": False, "hdri": {}, "samples": 4})):
+        frames = OUT / f"bench_{key}"
+        job = {**film, "engine": "cycles", "samples": 8, "size": [540, 960], "budget_sec_per_frame": 99,
+               "frames": str(frames), "hdri": hdri, "model_dirs": [str(d) for d in film3d.MODEL_DIRS], **extra}
+        path = OUT / f"bench_{key}.json"
+        path.write_text(json.dumps(job))
+        rc = blend(bin_, path, OUT / f"bench_{key}.log", 300)
+        rep = json.loads((frames / "render.json").read_text()) if (frames / "render.json").is_file() else {}
+        res[key] = {"rc": rc, "sec_per_frame": [s["sec_per_frame"] for s in rep.get("shots", [])]}
+        print("@@bench", key, res[key], flush=True)
+        (OUT / "bench.json").write_text(json.dumps(res, indent=1))
+    sheet(sorted((OUT / "bench_base").glob("*.png")), OUT / "sheet_bench.jpg", cols=8)
 elif sys.argv[1] == "smoke":  # every place and shot once, tiny, on whatever device there is (a free CPU kernel)
     probe(bin_, (("cycles", (180, 320), 8, True),))
 else:
