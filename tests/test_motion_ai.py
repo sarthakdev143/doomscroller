@@ -47,7 +47,7 @@ def test_pictures_are_few_and_inserts_take_the_character_as_reference():
     jobs = cinema.pictures(out)
     assert [j["key"] for j in jobs] == ["char_mia.png", "place_reef.jpg", "ins_00.jpg", "ins_01.jpg", "ins_02.jpg"]
     assert jobs[0]["size"] == images.SHEET and jobs[1]["size"] == images.FRAME  # the whale is in no scene: not drawn
-    assert jobs[2]["ref"] == "char_mia.png" and "a small diver in a yellow suit's hand 0" in jobs[2]["prompt"]
+    assert jobs[2]["ref"] == ["char_mia.png", "place_reef.jpg"] and "Setting: a sunlit coral reef" in jobs[2]["prompt"] and "a small diver in a yellow suit's hand 0" in jobs[2]["prompt"]
     assert "Empty scene" in jobs[1]["prompt"] and "fully clothed" in jobs[1]["prompt"]
     text, who = cinema.with_looks("Mia waves at mia", out["characters"])
     assert who == "mia" and text == "a small diver in a yellow suit waves at a small diver in a"
@@ -102,6 +102,12 @@ def test_puppet_walks_and_composites_near_the_camera(tmp_path):
     plate = np.full((puppet.H, puppet.W, 3), 120, np.uint8)
     frame, depth, (bx, by, hy) = puppet.composite(plate, np.zeros((puppet.H, puppet.W), np.float32), cell, a)
     assert depth.max() >= 0.89 and hy < by < a.y and (frame != plate).any()
+    job = {"ref": ["sheet.png", "plate.jpg"]}
+    import cv2
+    cv2.imwrite(str(tmp_path / "plate.jpg"), plate)
+    ref = cinema.reference(job, tmp_path)
+    assert ref and cv2.imdecode(np.frombuffer(ref, np.uint8), cv2.IMREAD_COLOR).shape == (puppet.H, puppet.W, 3)
+    assert cinema.reference({"ref": ["missing.png", "plate.jpg"]}, tmp_path) is None
 
 
 def _picture(w, h):

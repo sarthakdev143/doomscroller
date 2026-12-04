@@ -12,5 +12,7 @@ python -m pip install --quiet torch --index-url https://download.pytorch.org/whl
 python -m pip install --quiet "transformers>=4.45,<6"
 # Its cuts land on the music's beats (librosa's beat tracker).
 python -m pip install --quiet "librosa>=0.10,<1"
+# Its puppets are cut out of the action sheets by rembg (IS-Net, MIT; the model is fetched into ~/.u2net once).
+python -m pip install --quiet "rembg[cpu]>=2.0.60,<3"
 # Frames and captions: the Remotion project's Node dependencies, then Remotion's own headless Chrome.
 (cd app/motion/remotion && npm ci --no-audit --no-fund --loglevel=error && npx --yes remotion browser ensure)

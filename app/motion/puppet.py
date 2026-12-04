@@ -30,7 +30,8 @@ def sheet_prompt(look: str) -> str:
 
 def cut_cells(sheet_path: Path) -> list[Optional[np.ndarray]]:
     """The sheet's four cells as tight RGBA puppets (BGR + alpha, uint8); None for a cell with no clear single figure.
-    The background is keyed out by its colour (the cell's border median): the sheet asks for a flat grey one."""
+    The background comes off with rembg's IS-Net where it is installed (the runners: it also drops the floor and the
+    soft shadows the image model draws despite the prompt), else by keying out the cell's border colour."""
     import cv2
 
     img = cv2.imread(str(sheet_path), cv2.IMREAD_COLOR)
@@ -39,13 +40,32 @@ def cut_cells(sheet_path: Path) -> list[Optional[np.ndarray]]:
     for cy in range(2):
         for cx in range(2):
             cell = img[cy * h // 2:(cy + 1) * h // 2, cx * w // 2:(cx + 1) * w // 2]
-            out.append(_cutout(cell))
+            out.append(_cutout(cell, _matte(cell)))
     return out
 
 
-def _cutout(cell: np.ndarray) -> Optional[np.ndarray]:
+_session = []
+
+
+def _matte(cell: np.ndarray) -> Optional[np.ndarray]:
+    """rembg's alpha for a cell (0..1), or None without rembg."""
+    try:
+        from rembg import new_session, remove
+    except ImportError:
+        return None
+    from PIL import Image
+
+    if not _session:
+        _session.append(new_session("isnet-general-use"))
+    rgba = np.asarray(remove(Image.fromarray(cell[..., ::-1].copy()), session=_session[0]))
+    return rgba[..., 3].astype(np.float32) / 255
+
+
+def _cutout(cell: np.ndarray, matte: Optional[np.ndarray] = None) -> Optional[np.ndarray]:
     import cv2
 
+    if matte is not None:
+        return _figure(cell, (matte > 0.5).astype(np.uint8), matte)
     lab = cv2.cvtColor(cell, cv2.COLOR_BGR2LAB).astype(np.float32)
     border = np.concatenate([lab[:6].reshape(-1, 3), lab[-6:].reshape(-1, 3), lab[:, :6].reshape(-1, 3),
                              lab[:, -6:].reshape(-1, 3)])
@@ -54,6 +74,14 @@ def _cutout(cell: np.ndarray) -> Optional[np.ndarray]:
     mask = (dist > max(14.0, float(np.percentile(np.linalg.norm(border - bg, axis=1), 98)) * 1.6)).astype(np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    return _figure(cell, mask, None)
+
+
+def _figure(cell: np.ndarray, mask: np.ndarray, matte: Optional[np.ndarray]) -> Optional[np.ndarray]:
+    """The largest blob of ``mask`` as a tight RGBA puppet, or None when it is nothing, the whole cell, or cut by the
+    cell's edge. ``matte`` (a soft alpha) is kept inside the blob when given."""
+    import cv2
+
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     if count < 2:
         return None
@@ -64,8 +92,11 @@ def _cutout(cell: np.ndarray) -> Optional[np.ndarray]:
     if not 0.03 <= area <= 0.7 or touches:  # nothing there, the whole cell, or a figure cut by the cell edge
         return None
     keep = (labels == big).astype(np.uint8)
-    keep = cv2.morphologyEx(keep, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))  # holes inside the figure
-    alpha = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), 1.2)
+    if matte is not None:
+        alpha = matte * cv2.dilate(keep, np.ones((5, 5), np.uint8))
+    else:
+        keep = cv2.morphologyEx(keep, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))  # holes inside the figure
+        alpha = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), 1.2)
     rgba = np.dstack([cell, (np.clip(alpha, 0, 1) * 255).astype(np.uint8)])
     return rgba[y:y + bh, x:x + bw].copy()
 
@@ -135,7 +166,9 @@ def composite(plate: np.ndarray, depth: np.ndarray, puppet: np.ndarray, p: Pose)
     import cv2
 
     sprite = puppet
-    # A wide figure (a whale, a car) is sized by its width instead, so it stays inside the frame.
+    if sprite.shape[1] > 1.3 * sprite.shape[0]:  # a wide figure (a whale, a shark) swims in the water: no ground
+        p = Pose(p.cell, p.x, H * 0.6 if p.shadow else p.y, p.height, p.angle, p.flip, p.squash, shadow=False)
+    # A wide figure is sized by its width instead, so it stays inside the frame.
     scale = min(p.height / sprite.shape[0], 0.9 * W / sprite.shape[1])
     sw, sh = max(2, int(sprite.shape[1] * scale)), max(2, int(sprite.shape[0] * scale * p.squash))
     sprite = cv2.resize(sprite, (sw, sh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)

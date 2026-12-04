@@ -89,7 +89,7 @@ jobs:
           name: motion-lab-${{ inputs.name }}
           run-id: ${{ inputs.reuse_run }}
           github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/lab/${{ inputs.name }}
+          path: ${{ runner.temp }}/lab
 
       - name: ffmpeg and fonts
         run: |
@@ -118,8 +118,10 @@ jobs:
       - uses: actions/cache@v4
         if: inputs.mode == 'story'
         with:
-          path: ~/.cache/huggingface/hub
-          key: motion-lab-hf-v1
+          path: |
+            ~/.cache/huggingface/hub
+            ~/.u2net
+          key: motion-lab-models-v1
       - name: Motion stack
         if: inputs.mode == 'story'
         working-directory: code

@@ -110,7 +110,8 @@ Rules:
   characters, with the light and mood, framed as a wide vertical shot with open ground or water in the lower half
   where a character can stand or swim. Consistent with the premise (no helmet "without a spacesuit").
 - scenes: place (a place id), who (a character id, or "" for an empty shot), action (one of {actions}: what the
-  character does in this line), camera (one of {cameras}), and optionally insert: a close-up picture in English
+  character does in this line; it must fit the place: swim or float under water and in space, walk or run only on
+  ground), camera (one of {cameras}), and optionally insert: a close-up picture in English
   (20-40 words: a face, a hand, an object, a detail that explains the mechanism) shown inside the scene.
 - No picture may contain written words, letters, numbers, signs or UI.
 - title: 2-5 words.

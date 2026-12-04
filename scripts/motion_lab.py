@@ -35,7 +35,7 @@ TEMPLATE = ROOT / "render" / "gha" / "motion-lab.yml"
 RUNNING_MAX, PER_HOUR, SPACING_S, POLL_S = 2, 6, 120, 300
 # Story runs a UTC day that draw pictures: each spends at most 14 Cloudflare pictures (~1,400 of the account's 10,000
 # free Neurons, which the customers' text routes share), so three a day stay under ~42% of the free tier. A re-render
-# that reuses a run's pictures (--reuse) spends none and is not counted.
+# that reuses a run's pictures (--reuse) is not counted: it draws only what the review rejects again (at most 3).
 STORY_PER_DAY = 3
 STATE = Path.home() / ".doomscroller" / "motion-lab.json"  # dispatch times (the balancer's file sits beside it)
 _ACTIVE = ("queued", "in_progress", "waiting", "requested", "pending")

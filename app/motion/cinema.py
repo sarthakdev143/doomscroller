@@ -63,8 +63,9 @@ def with_looks(text: str, characters: list[dict]) -> tuple[str, Optional[str]]:
 
 
 def pictures(script: dict) -> list[dict]:
-    """Every picture the film needs, sheets first (inserts use them as references): {"key", "kind", "prompt", "size",
-    "seed", "ref" (a sheet's key or None), "wanted" (for the review)}."""
+    """Every picture the film needs, sheets and plates first (inserts use them as references): {"key", "kind",
+    "prompt", "size", "seed", "ref" ([sheet key, plate key] for an insert that shows a character, else None),
+    "wanted" (for the review)}."""
     cast = script.get("characters") or []
     jobs = [{"key": f"char_{c['id']}.png", "kind": "sheet", "prompt": puppet.sheet_prompt(c["look"]),
              "size": images.SHEET, "seed": _seed(c["id"]), "ref": None, "wanted": f"4 poses of {c['look']}"}
@@ -73,13 +74,32 @@ def pictures(script: dict) -> list[dict]:
         jobs.append({"key": f"place_{p['id']}.jpg", "kind": "place", "seed": _seed(p["id"]), "ref": None,
                      "prompt": f"{p['prompt']}. Empty scene, no people, no animals. {STYLE}, {NO_TEXT}",
                      "size": images.FRAME, "wanted": f"an empty place: {p['prompt']}"})
+    place = {p["id"]: p["prompt"] for p in script["places"]}
     for i, s in enumerate(script["scenes"]):
         if s["insert"]:
             text, who = with_looks(s["insert"], cast)
             jobs.append({"key": f"ins_{i:02d}.jpg", "kind": "insert", "seed": _seed(f"{script.get('title')}{i}"),
-                         "prompt": f"Close-up. {text}. {STYLE}, {NO_TEXT}", "size": images.FRAME,
-                         "ref": f"char_{who}.png" if who else None, "wanted": text})
+                         "prompt": f"Close-up. {text}. Setting: {place[s['place']]}. {STYLE}, {NO_TEXT}",
+                         "size": images.FRAME, "wanted": text,
+                         "ref": [f"char_{who}.png", f"place_{s['place']}.jpg"] if who else None})
     return jobs
+
+
+def reference(job: dict, out_dir: Path) -> Optional[bytes]:
+    """An insert's reference picture: the character's resting puppet standing in the scene's plate (the sheet alone
+    made the model copy its grey studio background). None when there is none."""
+    if not job["ref"] or not all((out_dir / k).is_file() for k in job["ref"]):
+        return None
+    import cv2
+
+    sheet_key, plate_key = job["ref"]
+    cells = [c for c in puppet.cut_cells(out_dir / sheet_key) if c is not None]
+    plate = cv2.imread(str(out_dir / plate_key), cv2.IMREAD_COLOR)
+    if not cells:
+        return None
+    frame, _, _ = puppet.composite(plate, np.zeros(plate.shape[:2], np.float32), cells[0],
+                                   puppet.Pose(puppet.REST, W / 2, H * 0.84, H * 0.5))
+    return cv2.imencode(".png", frame)[1].tobytes()
 
 
 def draw(jobs: list[dict], out_dir: Path, on_picture=None) -> list[str]:
@@ -97,7 +117,7 @@ def draw(jobs: list[dict], out_dir: Path, on_picture=None) -> list[str]:
         for attempt in range(2 if job["kind"] == "sheet" else 1):
             if path.is_file():
                 break
-            ref = (out_dir / job["ref"]).read_bytes() if job["ref"] and (out_dir / job["ref"]).is_file() else None
+            ref = reference(job, out_dir)
             got = images.generate(job["prompt"], job["seed"] + attempt * 104729, path, order, size=job["size"], ref=ref)
             if not got:
                 raise RuntimeError(f"no usable picture for {job['key']}")
@@ -414,7 +434,7 @@ def review(jobs: list[dict], out_dir: Path, title: str) -> list[dict]:
     for b in bad:
         job = jobs[b["picture"]]
         fresh = paths[b["picture"]].with_name(f"redraw_{job['key']}")
-        ref = (out_dir / job["ref"]).read_bytes() if job["ref"] and (out_dir / job["ref"]).is_file() else None
+        ref = reference(job, out_dir)
         if images.generate(job["prompt"], job["seed"] + 7, fresh, order, size=job["size"], ref=ref) and (
                 job["kind"] != "sheet" or any(c is not None for c in puppet.cut_cells(fresh))):
             fresh.replace(paths[b["picture"]])
