@@ -460,7 +460,7 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   rewritten or reviewed; confirming it holds exactly `service.motion_quote(seconds)` (`ledger.reserve`, `shorts=1`), the
   video is charged `min(held, motion_credits(its length))`, and a failed or canceled render releases it all. A remake
   after an edit is a new job and pays only its render. The catalog (`public_catalog()["motion"]`) and /pricing print
-  `service.motion_terms()`.
+  `service.motion_terms()`, which is `None` (nothing printed) while `SAAS_MOTION_ENABLED` is off, the default.
 - **Free tier**: once per verified identity (one inbox after Gmail dot/+tag folding, one device
   fingerprint, and the risk verdict must allow it), **10 shorts OR 10 source minutes, whichever runs out
   first**, watermarked. Two meters on the account (`free_minutes`, `free_shorts`), separate from paid
@@ -695,7 +695,11 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   409 `not_in_review`. The render goes only to a GitHub runner (see Remote rendering); failures `script_failed`,
   `motion_failed`, `no_runner`. Its one clip is 9:16 with the check's title, description and hashtags and the job's
   `language`. Same routes under `/api/v1` (`jobs:read` / `jobs:write`), and `POST /api/jobs/estimate {output: "motion",
-  seconds}`.
+  seconds}`. **Switched off by default** (`SAAS_MOTION_ENABLED=false`, `service.motion_enabled`): creating or
+  estimating one (web and v1), a remake, and every `/api/v1/jobs/{id}/script|script/rewrite|confirm|remake` answer
+  404 `{"error": "not_found", "message": "Not found."}` before auth; the new-job page has no such choice, the MCP
+  server lists no motion tool, the catalog's `motion` is `null`, and /pricing and the API/MCP docs omit it. A motion
+  job made before still reads (`GET /api/jobs/{id}`, its page) and, in review, can be edited and confirmed on the web.
 - `GET /api/jobs?status=&limit=&before=`, `GET /api/jobs/{id}` → `{id, status, stage, progress (0-1),
   source: {kind, url, upload_id, title, duration_s, thumbnail}, options, credits_reserved, credits_charged,
   funding: "free"|"credits", shorts_reserved, shorts_charged, watermark, via,
@@ -921,7 +925,7 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     `GET /api/v1/clips/{id}/package?tz=` (same JSON as above, signed links), `PATCH/DELETE /api/v1/clips/{id}`.
   - Signed file URLs: `GET /files/clips/{id}/{kind}?exp=&sig=` (`kind` = video|download|thumbnail|package).
   - MCP tools (docs/saas/MCP.md): get_balance, estimate_video, create_clips, estimate_highlights, create_highlights,
-    create_motion_video, get_motion_script, update_motion_script, render_motion_video (Prompt to video), get_job,
+    create_motion_video, get_motion_script, update_motion_script, render_motion_video (Prompt to video; listed only with `SAAS_MOTION_ENABLED`), get_job,
     list_jobs, list_clips, get_clip_links, get_publish_package, cancel_job, get_autopilot, set_autopilot,
     list_autopilot_queue (see Autopilot). `POST /api/v1/jobs` takes
     `source_urls` and `/api/v1/estimate` `urls`/`output`/`minutes` as above.

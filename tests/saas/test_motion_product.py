@@ -22,6 +22,14 @@ OPTS = {"output": "motion", "prompt": "What would happen if the Moon disappeared
         "language": "en", "tone": "curious", "seconds": 45}
 
 
+@pytest.fixture(autouse=True)
+def motion_on(monkeypatch):
+    """Switched on (SAAS_MOTION_ENABLED) before any app is built; off is test_motion_switch.py."""
+    from saas.config import settings
+
+    monkeypatch.setattr(settings, "motion_enabled", True)
+
+
 def _worker(engine=None):
     from saas.jobs.engine import MockEngine
     from saas.jobs.worker import Worker

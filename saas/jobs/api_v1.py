@@ -120,33 +120,36 @@ def cancel_job(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:writ
 
 
 # ---- Prompt to video: the script review (docs/saas/motion-product.md) ----------------------------------------------
+# Switched off (SAAS_MOTION_ENABLED), these answer 404 not_found like an unknown route.
+_MOTION = [Depends(service.require_motion)]
 
-@router.get("/jobs/{job_id}/script")
+
+@router.get("/jobs/{job_id}/script", dependencies=_MOTION)
 def get_script(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
     return service.get_script(db, p.user_id, job_id)
 
 
-@router.put("/jobs/{job_id}/script")
+@router.put("/jobs/{job_id}/script", dependencies=_MOTION)
 def put_script(job_id: str, body: ScriptIn, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
                db: Session = Depends(get_db)):
     return service.update_script(db, p.user_id, job_id, beats=body.beats, heading=body.heading)
 
 
-@router.post("/jobs/{job_id}/script/rewrite")
+@router.post("/jobs/{job_id}/script/rewrite", dependencies=_MOTION)
 def rewrite_beat(job_id: str, body: RewriteIn, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
                  db: Session = Depends(get_db)):
     return service.job_view(db, service.rewrite_beat(db, p.user_id, job_id, body.beat), signed=True,
                             include_clips=False)
 
 
-@router.post("/jobs/{job_id}/confirm")
+@router.post("/jobs/{job_id}/confirm", dependencies=_MOTION)
 def confirm(job_id: str, body: ConfirmIn, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
             db: Session = Depends(get_db)):
     return service.job_view(db, service.confirm_script(db, p.user_id, job_id, accept_flags=body.accept_flags),
                             signed=True, include_clips=False)
 
 
-@router.post("/jobs/{job_id}/remake", status_code=201)
+@router.post("/jobs/{job_id}/remake", status_code=201, dependencies=_MOTION)
 def remake(job_id: str, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
            db: Session = Depends(get_db)):
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{p.user_id}")

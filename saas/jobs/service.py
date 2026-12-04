@@ -283,7 +283,18 @@ def highlights_terms() -> dict:
                         else "."))}
 
 
-# ---- Prompt to video: the price ------------------------------------------------------------------------------------
+# ---- Prompt to video: the switch and the price ---------------------------------------------------------------------
+
+def motion_enabled() -> bool:
+    """The one read of SAAS_MOTION_ENABLED: off, "Prompt to video" is neither offered nor sold anywhere."""
+    return bool(settings.motion_enabled)
+
+
+def require_motion() -> None:
+    """Off, every way to start or steer a motion job answers like a route that does not exist."""
+    if not motion_enabled():
+        raise ApiError(404, "not_found", "Not found.")
+
 
 def motion_multiplier() -> int:
     return max(1, int(settings.motion_minute_multiplier))
@@ -303,8 +314,11 @@ def motion_quote(seconds: int) -> dict:
             "seconds": int(seconds), "multiplier": motion_multiplier()}
 
 
-def motion_terms() -> dict:
-    """What /pricing, the catalog and CONTRACT.md say about "Prompt to video", from the numbers the code uses."""
+def motion_terms() -> Optional[dict]:
+    """What /pricing, the catalog and CONTRACT.md say about "Prompt to video", from the numbers the code uses; None
+    while it is switched off."""
+    if not motion_enabled():
+        return None
     n = motion_multiplier()
     return {"multiplier": n, "seconds": list(motion_script.SIZES),
             "credits": {str(s): motion_credits(s) for s in motion_script.SIZES},
@@ -433,6 +447,7 @@ def estimate_url(db: Session, user: Optional[User], url: Optional[str], *, clips
 
 def estimate_motion(db: Session, user: Optional[User], seconds: int) -> dict:
     """A video from a prompt: its exact price (motion_quote) and, with an account, whether the balance covers it."""
+    require_motion()
     out = {"ok": True, **motion_quote(seconds), "clips": 1, "available": motion_available()}
     if user is not None:
         free_m, free_s = ledger.free_balance(db, user.id)
@@ -564,7 +579,7 @@ def motion_available() -> bool:
     """Motion videos render only on the GitHub runners, so they are offered only while that backend is on."""
     from ..render.config import render_settings
 
-    return bool(render_settings.gha_enabled)
+    return motion_enabled() and bool(render_settings.gha_enabled)
 
 
 def _need_motion_credits(db: Session, user_id: str, credits: int) -> None:
@@ -578,6 +593,7 @@ def _need_motion_credits(db: Session, user_id: str, credits: int) -> None:
 def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, api_key_id: Optional[str],
                    script: Optional[dict] = None) -> Job:
     """A new motion job: queued to write its script, or, given one (a remake), straight to review."""
+    require_motion()
     if not motion_available():
         raise ApiError(503, "motion_unavailable", "Prompt to video is not available right now. Try again later.")
     feats = catalog.features_for(db, user)
@@ -726,6 +742,7 @@ def confirm_script(db: Session, user_id: str, job_id: str, *, accept_flags: bool
 def remake_motion(db: Session, user: User, job_id: str, *, via: str = "web", api_key_id: Optional[str] = None) -> Job:
     """A finished motion job's script again, as a new job in review: edit it and render it, paying only that render
     (no AI call: its checks come with it)."""
+    require_motion()
     src = _motion_job(db, user.id, job_id)
     data = src.script or {}
     if src.status not in FINAL_STATUSES or not data.get("checked"):

@@ -303,7 +303,9 @@ def motion_choices() -> dict:
     """The "Prompt to video" form's choices: exactly what the job options accept (saas.jobs.service.MotionOptions)."""
     from ..jobs import service
 
-    return {"available": service.motion_available(),
+    if not service.motion_available():
+        return {"available": False}
+    return {"available": True,
             "templates": [(t, *_MOTION_TEMPLATES.get(t, (t.title(), ""))) for t in service.motion_script.TEMPLATES],
             "languages": [{"code": code, "name": languages.label(code), "voices": list(voices.items())}
                           for code, voices in service.motion_voices.LANGUAGES.items()],
@@ -314,7 +316,10 @@ def motion_choices() -> dict:
 
 @router.get("/app/jobs/{job_id}")
 def app_job(request: Request, job_id: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    return _app_page(request, db, user, "app/job.html", "dashboard", job_id=job_id[:80])
+    from ..jobs.service import motion_enabled
+
+    # Switched off, a finished motion job still shows; only "make it again" (a new motion job) is gone.
+    return _app_page(request, db, user, "app/job.html", "dashboard", job_id=job_id[:80], motion_enabled=motion_enabled())
 
 
 @router.get("/app/clips")

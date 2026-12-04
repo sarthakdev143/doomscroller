@@ -6,6 +6,16 @@ docs/saas/motion-spike.md). A customer types an idea, checks a fact-checked scri
 render runners, notes and errors as Shorts and long highlights. It is the base for "prompt to quality YouTube video"
 in 16:9 later: the job model, the review step and the price rule do not assume 9:16 or 60 seconds.
 
+**Switched off by default** (`SAAS_MOTION_ENABLED=false`, read only by `saas.jobs.service.motion_enabled`): the engine
+is not good enough yet. Off, /app/new offers only the two choices from a video; API v1's motion create, estimate,
+script, rewrite, confirm and remake answer 404 `not_found` (`service.require_motion`), and so do the web API's create,
+estimate and remake; the MCP server lists none of the motion tools and its instructions don't mention them; /pricing,
+the catalog (`"motion": null`), the API and MCP docs and the site export say nothing about it. A motion job made
+before still shows on its job page and in the API, and one in review can still be edited and confirmed from its page;
+only *make it again* is gone. Everything below describes it switched on (`SAAS_MOTION_ENABLED=true`; the app UI
+preview workflow sets it to capture the form). Tests: `tests/saas/test_motion_switch.py` (off and on);
+`test_motion_product.py` runs with it on.
+
 ## The customer's flow
 
 1. **/app/new**: the top choice is *Shorts from a video*, *Long highlights* or *Prompt to video* (shown only while the

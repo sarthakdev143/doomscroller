@@ -156,7 +156,9 @@ class SaasSettings(BaseSettings):
     rerender_credit_cost: int = 1  # credits per re-render after the free ones
     # "Prompt to video" (docs/saas/motion-product.md). It has no source video, so it pays only the finished term of the
     # charge, at this many credits per finished minute, rounded up (a Short of up to 60 s costs this many). Its script
-    # may have this many beats rewritten by the AI, one small call each, before it renders.
+    # may have this many beats rewritten by the AI, one small call each, before it renders. Off (the default), it is
+    # neither offered nor sold anywhere: its routes and MCP tools answer as unknown; existing motion jobs still show.
+    motion_enabled: bool = False
     motion_minute_multiplier: int = 10
     motion_rewrites: int = 3
     # A script nobody confirmed (it holds no credits) is closed after this many days.

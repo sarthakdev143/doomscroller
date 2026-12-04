@@ -1013,9 +1013,7 @@ API_OPTIONS = [  # (option, what it does); allowed values and defaults come from
     ("caption_languages", "More languages to caption each Short in: each comes again, its captions translated line by "
                           "line on the speech and its title, description and hashtags translated; free, like frames "
                           "(Shorts only)"),
-    ("output", "shorts, or highlights for one long 16:9 video with chapters (send several links as source_urls); "
-               "motion makes a video from a prompt instead, with its own options (prompt, template, language, tone, "
-               "voice, seconds) and no source"),
+    ("output", "shorts, or highlights for one long 16:9 video with chapters (send several links as source_urls)"),
     ("minutes", "How long the highlights video runs at most (highlights only; 5 when not set)"),
 ]
 API_ERRORS = [
@@ -1113,6 +1111,10 @@ def api_options() -> list[dict]:
     return rows
 
 
+_MOTION_OUTPUT = ("; motion makes a video from a prompt instead, with its own options (prompt, template, language, "
+                  "tone, voice, seconds) and no source")
+
+
 def api_plans() -> list[str]:
     """The public plans whose features include the API (and MCP)."""
     cat = _catalog()
@@ -1124,6 +1126,14 @@ def api_plans() -> list[str]:
 def docs_context() -> dict:
     from ..webhooks import docs as webhook_docs  # routes, events, signature and snippets, from saas/webhooks
 
-    return {"endpoints": API_ENDPOINTS, "scopes": API_SCOPES, "options": api_options(), "errors": API_ERRORS,
-            "flow": JOB_FLOW, "ends": JOB_ENDS, "tools": MCP_TOOLS, "plans": api_plans(),
-            "webhooks": webhook_docs.context()}
+    from ..jobs.service import motion_enabled
+
+    # Switched off, "Prompt to video" (its routes, tools, option and "writing" stage) is not in the docs at all.
+    motion = motion_enabled()
+    options = [{**o, "what": o["what"] + _MOTION_OUTPUT} if motion and o["name"] == "output" else o
+               for o in api_options()]
+    return {"endpoints": [e for e in API_ENDPOINTS if motion or not e[2].startswith("Prompt to video")],
+            "scopes": API_SCOPES, "options": options, "errors": API_ERRORS,
+            "flow": JOB_FLOW if motion else tuple(s for s in JOB_FLOW if s != "writing"), "ends": JOB_ENDS,
+            "tools": [t for t in MCP_TOOLS if motion or "motion" not in t[0]], "plans": api_plans(),
+            "motion": motion, "webhooks": webhook_docs.context()}

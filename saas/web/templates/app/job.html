@@ -49,7 +49,7 @@
 
   <div data-job-error-box hidden>
     <p class="notice notice--error" data-job-error></p>
-    <p class="cluster"><a class="btn btn--accent" href="/app/new" data-job-retry data-track="job-retry">Try again</a><a class="btn btn--ghost" href="/app/new" data-track="job-failed-new">Another video</a><button class="btn" type="button" data-motion-remake hidden data-track="job-motion-remake-failed"><span class="spinner" aria-hidden="true"></span>Make it again from its script</button></p>
+    <p class="cluster"><a class="btn btn--accent" href="/app/new" data-job-retry data-track="job-retry">Try again</a><a class="btn btn--ghost" href="/app/new" data-track="job-failed-new">Another video</a>{% if motion_enabled %}<button class="btn" type="button" data-motion-remake hidden data-track="job-motion-remake-failed"><span class="spinner" aria-hidden="true"></span>Make it again from its script</button>{% endif %}</p>
   </div>
   <p class="notice" data-job-watermark hidden><span>Free Shorts carry a small watermark. <a href="/app/billing" data-track="job-watermark-billing">Buy minutes</a> and your next jobs come without it.</span></p>
   <ul class="notice notes" role="list" data-job-notes hidden></ul>
@@ -81,7 +81,9 @@
     <div class="sec__head">
       <h2 class="line line--sm" id="clips-title" data-clips-heading>Clips</h2>
       <span>Download each, or fix the words first.</span>
+      {%- if motion_enabled %}
       <button class="btn btn--ghost btn--sm" type="button" data-motion-remake hidden data-track="job-motion-remake"><span class="spinner" aria-hidden="true"></span>Edit the script and make it again</button>
+      {%- endif %}
     </div>
     <div class="cuts" data-clip-grid></div>
   </section>
