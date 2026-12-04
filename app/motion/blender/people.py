@@ -166,13 +166,15 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
     sc = bpy.context.scene
     f0, f1 = 1 + round(t0 * fps), 1 + round(t1 * fps)
     names = [b.name for b in _hierarchy(dst)]
-    srest = {b.name: b.matrix_local for b in src.data.bones}
+    # The source in world space (the importer turns its Y-up armature object); the destination rig sits at the origin.
+    sw, sm = src.matrix_world.to_quaternion().to_matrix(), src.matrix_world.copy()
+    srest = {b.name: sw @ b.matrix_local.to_3x3() for b in src.data.bones}
     drest = {b.name: b.matrix_local for b in dst.data.bones}
     common = [n for n in names if n in srest]
     pose_heads = []
     for f in range(f0, f1 + 1, max(1, (f1 - f0) // 8)):
         sc.frame_set(f)
-        pose_heads.append(_facing({n: src.pose.bones[n].head.copy() for n in ("LeftUpLeg", "RightUpLeg")}))
+        pose_heads.append(_facing({n: sm @ src.pose.bones[n].head for n in ("LeftUpLeg", "RightUpLeg")}))
     f_src = sum(pose_heads, Vector()).normalized()
     f_dst = _facing({n: drest[n].translation for n in ("LeftUpLeg", "RightUpLeg")})
     yaw = math.atan2(f_dst.y, f_dst.x) - math.atan2(f_src.y, f_src.x)
@@ -181,12 +183,14 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
     dref = {}
     for n in common:
         d_dir = drest[n].to_3x3().col[1].normalized()
-        s_dir = (w @ srest[n].to_3x3().col[1]).normalized()
+        s_dir = (w @ srest[n].col[1]).normalized()
         dref[n] = d_dir.rotation_difference(s_dir).to_matrix() @ drest[n].to_3x3()
     hips = "Hips"
-    k = drest[hips].translation.z / max(srest[hips].translation.z, 1e-6)
+    sc.frame_set(1)  # the T-pose the converter put on frame one: the source's standing hip height
+    hz = (sm @ src.pose.bones[hips].head).z
+    k = drest[hips].translation.z / max(hz, 1e-6)
     sc.frame_set(f0)
-    h0 = src.pose.bones[hips].head.copy()
+    h0 = sm @ src.pose.bones[hips].head
     for pb in dst.pose.bones:
         pb.rotation_mode = "QUATERNION"
     keys = {n: [] for n in names}
@@ -198,8 +202,8 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
             n, p = b.name, b.parent.name if b.parent else None
             r = drest[n].to_3x3()
             if n in dref:
-                s = src.pose.bones[n].matrix.to_3x3()
-                m[n] = w @ s @ srest[n].to_3x3().inverted() @ w.inverted() @ dref[n]
+                s = sw @ src.pose.bones[n].matrix.to_3x3()
+                m[n] = w @ s @ srest[n].inverted() @ w.inverted() @ dref[n]
             else:
                 m[n] = (m[p] @ drest[p].to_3x3().inverted() @ r) if p else r
             local = (r.inverted() @ drest[p].to_3x3() @ m[p].inverted() @ m[n]) if p else r.inverted() @ m[n]
@@ -207,8 +211,8 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
             if keys[n] and keys[n][-1].dot(q) < 0:
                 q.negate()
             keys[n].append(q)
-        head = src.pose.bones[hips].head
-        delta = Vector((0, 0, (head.z - srest[hips].translation.z) * k))
+        head = sm @ src.pose.bones[hips].head
+        delta = Vector((0, 0, (head.z - hz) * k))
         if once:
             delta += w @ Vector(((head.x - h0.x) * k, (head.y - h0.y) * k, 0))
         locs.append(drest[hips].to_3x3().inverted() @ delta)
