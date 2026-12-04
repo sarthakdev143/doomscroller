@@ -35,7 +35,11 @@ from app.config import settings
 log = logging.getLogger(__name__)
 
 # Per member, in the pool's units. OpenCode publishes no limits for its free models: kept well under any plausible one.
-DEFAULT_CAPS: dict[str, dict[str, float]] = {"opencode": {"hour": 40, "day": 400}}
+# Image pools (app/motion/images.py), per key and per process (one GitHub run): a story Short needs ~10-14 pictures.
+# Cloudflare's 10,000 free Neurons a day are shared with the text routes, so one run may spend at most ~1,800 (18).
+DEFAULT_CAPS: dict[str, dict[str, float]] = {"opencode": {"hour": 40, "day": 400},
+                                             "img:cloudflare": {"hour": 18, "day": 18},
+                                             "img:gemini": {"hour": 18, "day": 18}}
 BACKOFF_BASE_SEC = 60.0
 BACKOFF_MAX_SEC = 3600.0
 RETIRE_AFTER = 4

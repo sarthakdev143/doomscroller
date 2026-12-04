@@ -1,3 +1,0 @@
-# Reference Shorts for scripts/motion_reference.py (one URL per line, '#' starts a comment). When fewer than --count
-# are listed, the newest Shorts of @zackdfilms fill the rest. Add the owner's links here and re-run the
-# motion-reference workflow; docs/saas/motion-reference.md is rewritten from its report.json.

@@ -1,13 +1,15 @@
-"""The "story" template's picture (docs/saas/motion-ai.md): a shot list of generated stills turned into a cut-every-1-2-s
-film with 2.5D camera moves.
+"""The "story" template's picture (docs/saas/motion-ai.md): few generated pictures, a lot of motion in code.
 
-    plan_cuts   the script's shots laid over the voice timeline: a cut every 1-2 s, snapped to word starts, extra cuts
-                inside a long line become punch-ins on the shot before
-    stills      one generated still per shot (app/motion/images.py), all from the provider that answered first
-    depth_maps  Depth Anything V2 Small on the CPU, one relative depth map per still
-    render      per frame: a depth-weighted push, pull, pan, tilt, orbit or handheld move (near pixels travel further
-                than far ones, which reads as a real camera), a punch-in's snap, whip pans with motion blur between
-                scenes, a slow light leak into the reveal, grade, vignette and grain; piped to x264
+    pictures    what to draw: one action sheet per character (app/motion/puppet.py cuts it into four puppets), one
+                empty plate per place, and the scenes' inserts (close-ups, drawn with the character's sheet as their
+                reference). All from one provider while it answers (app/motion/images.py)
+    plan_cuts   a cut every ~1.1 s laid over the voice (the reference's 0.8-1.5 s), each on the music's nearest beat,
+                else a word start; each scene cycles medium / close / wide framings on its character, with its insert
+                second, and opens with a whip
+    render      per frame: the scene's plate with its puppet animated on it (walk cycle, swim, gesture, shock, fall,
+                float, breathing idle), then a depth-weighted camera move and the cut's framing, which follows the
+                puppet; whip pans with motion blur and a short dissolve, a light leak into the reveal, grade,
+                vignette, grain; piped to x264
 
 The captions go on top in Remotion (the "story" composition), like every other template.
 """
@@ -26,40 +28,88 @@ import numpy as np
 from app.clipper import sfx
 from app.winproc import background_subprocess_kwargs
 
-from . import images
+from . import images, puppet
 
 W, H = images.W, images.H
-SHOT, MIN_SHOT = 1.35, 0.8  # seconds: the cut rhythm aimed for, and the shortest shot
-# After the shot in the prompt: SDXL reads 77 tokens, so the shot comes first. No "volumetric light": it drew a glowing
-# orb in the middle of most stills.
-STYLE = ("3D animated film still, semi-realistic Pixar-like characters, Unreal Engine 5 render, soft global "
-         "illumination, natural bright colours, sharp focus on the subject, shallow depth of field, vertical frame")
+SHOT, MIN_SHOT = 1.1, 0.7  # seconds: the cut rhythm aimed for (reference: 0.8-1.5 s), and the shortest cut
+STYLE = ("semi-realistic 3D animated film still, Unreal Engine 5 cinematic render, soft global illumination, natural "
+         "bright colours, sharp detail, shallow depth of field")
 NO_TEXT = "fully clothed, family-friendly, no text, no letters, no words, no captions, no watermark"
 WHIP = 4  # frames each side of a scene change
 DEPTH_MODEL = "depth-anything/Depth-Anything-V2-Small-hf"  # Apache-2.0 (the Base and Large models are not)
+FRAMING = {"wide": 1.12, "medium": 1.55, "close": 2.3}
 
 
-def prompt_for(shot: dict, characters: list[dict]) -> str:
-    """The image prompt: the house style, the shot, every [id] replaced by its fixed look (so it is drawn the same)."""
-    text = shot["prompt"]
-    for c in characters:
-        # The writer names a character as [id] or by name ("Aryan's eye"). Every mention becomes its look, never the id
-        # word: an astronaut called "diver" was drawn underwater.
-        # The first mention carries the whole look, later ones its first words (prompts stay inside SDXL's 77 tokens).
-        look, short = c["look"].rstrip(". "), " ".join(c["look"].split()[:5]).rstrip(",. ")
-        seen = []
-        text = _mention(c["id"]).sub(lambda m: short if seen.append(1) or len(seen) > 1 else look, text)
-    return f"3D animated film still. {text}. {STYLE}, {NO_TEXT}"
+def _seed(text: str) -> int:
+    return int(hashlib.sha1(text.encode("utf-8")).hexdigest()[:8], 16) % 2_000_000_000
 
 
 def _mention(cid: str) -> "re.Pattern":
     return re.compile(r"\[?\b" + re.escape(cid.replace("_", " ")) + r"\b\]?", re.IGNORECASE)
 
 
-def seed_for(shot: dict, characters: list[dict], title: str) -> int:
-    """One seed per character (the first one the shot names), so its shots share a starting point; else the title's."""
-    who = next((c["id"] for c in characters if _mention(c["id"]).search(shot["prompt"])), title)
-    return int(hashlib.sha1(who.encode("utf-8")).hexdigest()[:8], 16) % 2_000_000_000
+def with_looks(text: str, characters: list[dict]) -> tuple[str, Optional[str]]:
+    """``text`` with each character's first mention replaced by its look (never the id word: an astronaut called
+    "diver" was drawn underwater). -> (text, the first character named)."""
+    first = None
+    for c in characters:
+        if _mention(c["id"]).search(text):
+            first = first or c["id"]
+            seen = []
+            short = " ".join(c["look"].split()[:5]).rstrip(",. ")
+            text = _mention(c["id"]).sub(lambda m: short if seen.append(1) or len(seen) > 1 else c["look"].rstrip(". "),
+                                         text)
+    return text, first
+
+
+def pictures(script: dict) -> list[dict]:
+    """Every picture the film needs, sheets first (inserts use them as references): {"key", "kind", "prompt", "size",
+    "seed", "ref" (a sheet's key or None), "wanted" (for the review)}."""
+    cast = script.get("characters") or []
+    jobs = [{"key": f"char_{c['id']}.png", "kind": "sheet", "prompt": puppet.sheet_prompt(c["look"]),
+             "size": images.SHEET, "seed": _seed(c["id"]), "ref": None, "wanted": f"4 poses of {c['look']}"}
+            for c in cast if any(s["who"] == c["id"] for s in script["scenes"])]
+    for p in script["places"]:
+        jobs.append({"key": f"place_{p['id']}.jpg", "kind": "place", "seed": _seed(p["id"]), "ref": None,
+                     "prompt": f"{p['prompt']}. Empty scene, no people, no animals. {STYLE}, {NO_TEXT}",
+                     "size": images.FRAME, "wanted": f"an empty place: {p['prompt']}"})
+    for i, s in enumerate(script["scenes"]):
+        if s["insert"]:
+            text, who = with_looks(s["insert"], cast)
+            jobs.append({"key": f"ins_{i:02d}.jpg", "kind": "insert", "seed": _seed(f"{script.get('title')}{i}"),
+                         "prompt": f"Close-up. {text}. {STYLE}, {NO_TEXT}", "size": images.FRAME,
+                         "ref": f"char_{who}.png" if who else None, "wanted": text})
+    return jobs
+
+
+def draw(jobs: list[dict], out_dir: Path, on_picture=None) -> list[str]:
+    """Each job's picture into ``out_dir`` (kept if already there), from the provider that answered first while it
+    answers. An action sheet with no figure that cuts cleanly is drawn again once. -> provider per job. Raises
+    RuntimeError when a picture gets nothing usable from any provider."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    order = images.available()
+    if not order:
+        raise RuntimeError("no image provider is configured")
+    used = []
+    for k, job in enumerate(jobs):
+        path = out_dir / job["key"]
+        got = "cached"
+        for attempt in range(2 if job["kind"] == "sheet" else 1):
+            if path.is_file():
+                break
+            ref = (out_dir / job["ref"]).read_bytes() if job["ref"] and (out_dir / job["ref"]).is_file() else None
+            got = images.generate(job["prompt"], job["seed"] + attempt * 104729, path, order, size=job["size"], ref=ref)
+            if not got:
+                raise RuntimeError(f"no usable picture for {job['key']}")
+            order = [got, *[p for p in order if p != got]]
+            if job["kind"] == "sheet" and not any(c is not None for c in puppet.cut_cells(path)):
+                path.unlink()  # nothing cuts out cleanly: one more drawing
+        if not path.is_file():
+            raise RuntimeError(f"no action sheet that cuts cleanly for {job['key']}")
+        used.append(got)
+        if on_picture:
+            on_picture(k + 1, len(jobs))
+    return used
 
 
 def _snap(t: float, starts: list[float], reach: float = 0.3) -> float:
@@ -82,71 +132,63 @@ def beats(track: Optional[Path], offset: float, duration: float) -> list[float]:
 
 
 def plan_cuts(script: dict, spans: list[tuple[float, float, float]], word_starts: list[float],
-              beat_times: list[float] = ()) -> tuple[list, list]:
-    """-> (cuts, shots to draw). A cut: {"start", "end", "still": index into the shots, "camera", "punch", "scene",
-    "whip"}. Each scene gets round(length / SHOT) cuts (at least one, none shorter than MIN_SHOT), each moved onto the
-    music's nearest beat (within 0.2 s), else the nearest word start (0.3 s); its first shots are drawn, and cuts
-    beyond its shots punch in on the cut before."""
-    cuts, drawn = [], []
+              beat_times: list[float] = ()) -> list[dict]:
+    """The cuts: {"start", "end", "scene", "frame" (wide | medium | close | insert), "camera", "punch" (tighter than
+    the cut before: it snaps in), "whip"}. Each scene gets round(length / SHOT) cuts (none shorter than MIN_SHOT),
+    each moved onto the music's nearest beat (0.2 s), else the nearest word start (0.3 s)."""
+    cuts = []
     for i, ((start, _, end), scene) in enumerate(zip(spans, script["scenes"])):
         length = end - start
         n = max(1, min(round(length / SHOT), int(length / MIN_SHOT)))
         inner = [start + length * j / n for j in range(1, n)]
         bounds = [start] + [b if (b := _snap(t, beat_times, 0.2)) != t else _snap(t, word_starts) for t in inner] + [end]
-        first = len(drawn)
-        drawn += [{**s, "key": f"s{i:02d}_{j}"} for j, s in enumerate(scene["shots"][:n])]
+        cycle = ["medium", "close", "wide"] if scene["who"] else ["wide", "medium"]
+        cycle = cycle[i % len(cycle):] + cycle[:i % len(cycle)]
+        if scene["insert"]:
+            cycle.insert(1, "insert")
         for j in range(n):
             if bounds[j + 1] - bounds[j] < 0.4:  # a snap that squeezed a cut to nothing
                 continue
-            own = j < len(scene["shots"])
-            still = first + j if own else cuts[-1]["still"]
-            cuts.append({"start": round(bounds[j], 3), "end": round(bounds[j + 1], 3), "still": still,
-                         "camera": scene["shots"][j]["camera"] if own else "shake", "punch": not own,
-                         "scene": i, "whip": j == 0 and i > 0})
+            frame = cycle[j % len(cycle)]
+            before = cuts[-1]["frame"] if cuts and cuts[-1]["scene"] == i else None
+            cuts.append({"start": round(bounds[j], 3), "end": round(bounds[j + 1], 3), "scene": i, "frame": frame,
+                         "camera": scene["camera"] if j == 0 else ("shake" if frame == "close" else "push_in"),
+                         "punch": bool(before) and FRAMING.get(frame, 0) > FRAMING.get(before, 9), "whip": j == 0 and i > 0})
     for a, b in zip(cuts, cuts[1:]):  # no gaps from skipped cuts
         a["end"] = b["start"]
-    return cuts, drawn
+    return cuts
 
 
-def cues(cuts: list[dict], reveal: Optional[float]) -> list[sfx.Cue]:
-    """Sound on the picture: a whoosh into every whip, a soft pop on each cut, an impact on each punch-in, a riser into
-    the reveal."""
+_STEP = {"walk": 0.26, "run": 0.16}
+
+
+def cues(cuts: list[dict], script: dict, spans: list, reveal: Optional[float]) -> list[sfx.Cue]:
+    """Sound on the picture (the reference runs ~1 picture-driven event a second over its voice): a whoosh into every
+    whip, a pop on each cut, an impact on each punch-in, footsteps on every stride, a whoosh per swim stroke, the
+    fall's whoosh and landing, a gesture's pop, a shock's hit, a riser into the reveal."""
     out = []
     for c in cuts[1:]:
         out.append(sfx.Cue(max(0.0, c["start"] - 0.12), sfx.WHOOSH) if c["whip"] else
-                   sfx.Cue(c["start"], sfx.IMPACT, gain=0.5) if c["punch"] else sfx.Cue(c["start"], sfx.POP, gain=0.6))
+                   sfx.Cue(c["start"], sfx.IMPACT) if c["punch"] else sfx.Cue(c["start"], sfx.POP))
+    for (start, _, end), scene in zip(spans, script["scenes"]):
+        act = scene["action"] if scene["who"] else ""
+        if act in _STEP:
+            out += [sfx.Cue(t, sfx.TICK) for t in np.arange(start + _STEP[act], end, _STEP[act])]
+        elif act == "swim":
+            out += [sfx.Cue(t, sfx.WHOOSH) for t in np.arange(start + 0.2, end, 0.9)]
+        elif act == "fall":
+            out += [sfx.Cue(start, sfx.WHOOSH), sfx.Cue(max(start, end - 0.15), sfx.IMPACT)]
+        elif act == "gesture":
+            out.append(sfx.Cue(start + 0.05, sfx.POP))
+        elif act == "shock":
+            out.append(sfx.Cue(start + 0.02, sfx.IMPACT))
     if reveal is not None and reveal > sfx.RISER_SEC:
         out += [sfx.Cue(reveal - sfx.RISER_SEC, sfx.RISER), sfx.Cue(reveal, sfx.IMPACT)]
-    return out
-
-
-def stills(shots: list[dict], script: dict, out_dir: Path, on_shot=None) -> tuple[list[Path], list[str]]:
-    """One still per shot, in order, from one provider while it answers (the style stays put). -> (paths, provider
-    per still). Raises RuntimeError when a shot gets no usable still from any provider."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    order = images.available()
-    if not order:
-        raise RuntimeError("no image provider is configured")
-    paths, used = [], []
-    for k, shot in enumerate(shots):
-        path = out_dir / f"{shot['key']}.jpg"
-        if not path.is_file():
-            got = images.generate(prompt_for(shot, script.get("characters") or []),
-                                  seed_for(shot, script.get("characters") or [], script.get("title", "")), path, order)
-            if not got:
-                raise RuntimeError(f"no usable still for shot {k}")
-            order = [got, *[p for p in order if p != got]]
-            used.append(got)
-        else:
-            used.append("cached")
-        paths.append(path)
-        if on_shot:
-            on_shot(k + 1, len(shots))
-    return paths, used
+    return sorted(out, key=lambda c: c.at)
 
 
 def depth_maps(paths: list[Path]) -> list[np.ndarray]:
-    """Relative depth per still at the video's size, 0 far .. 1 near, smoothed so moves don't tear edges."""
+    """Relative depth per picture at the video's size, 0 far .. 1 near, smoothed so moves don't tear edges."""
     import cv2
     from PIL import Image
     from transformers import pipeline
@@ -176,7 +218,7 @@ def _shake(t: float, seed: int, amp: float) -> tuple[float, float]:
 
 
 def focus(depth: np.ndarray) -> tuple[float, float]:
-    """Where a punch-in aims: the centroid of the nearest fifth of the picture (the subject, nearly always)."""
+    """Where a framing aims without a character: the centroid of the nearest fifth of the picture."""
     near = depth >= np.percentile(depth, 80)
     ys, xs = np.nonzero(near[::8, ::8])
     if not len(xs):
@@ -187,15 +229,12 @@ def focus(depth: np.ndarray) -> tuple[float, float]:
 _GX, _GY = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
 
 
-def warp_maps(depth: np.ndarray, camera: str, u: float, t: float, seed: int, punch: Optional[tuple] = None,
-              snap: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
-    """Source coordinates for each output pixel at progress ``u`` (0..1) of a shot. Every move keeps >= 6% headroom so
-    no edge is ever shown."""
+def warp_maps(depth: np.ndarray, camera: str, u: float, t: float, seed: int, center: Optional[tuple] = None,
+              zoom: float = 1.12) -> tuple[np.ndarray, np.ndarray]:
+    """Source coordinates for each output pixel at progress ``u`` (0..1) of a cut, framed at ``zoom`` on ``center``.
+    The window always stays inside the picture, so no edge is ever shown."""
     e = _ease(u)
-    zoom = (1.42 if punch else 1.12) * snap
-    cx, cy = punch or (W / 2, H / 2)
-    mx_, my_ = W / (2 * zoom) + 24, H / (2 * zoom) + 24  # keep the punched-in window inside the still
-    cx, cy = min(max(cx, mx_), W - mx_), min(max(cy, my_), H - my_)
+    cx, cy = center or (W / 2, H / 2)
     near = depth - 0.5
     tx = ty = 0.0
     k = 0.0  # depth-dependent extra scale
@@ -214,14 +253,14 @@ def warp_maps(depth: np.ndarray, camera: str, u: float, t: float, seed: int, pun
         zoom *= 1 + 0.04 * e
     else:  # shake: handheld with a slow creep in
         zoom *= 1 + 0.05 * e
-    sx, sy = _shake(t, seed, 7.0 if camera == "shake" or punch else 2.5)
+    mx_, my_ = W / (2 * zoom) + 40, H / (2 * zoom) + 60  # room for the parallax and the shake
+    cx, cy = min(max(cx, mx_), W - mx_), min(max(cy, my_), H - my_)
+    sx, sy = _shake(t, seed, 7.0 if camera == "shake" or zoom > 2 else 2.5)
     scale = zoom * (1 + k * near)
     # Near pixels travel further than far ones on a pan or tilt (parallax); an orbit moves them in opposite directions.
     par_x = tx * (0.35 + 1.3 * depth) if camera != "orbit" else tx * near * 2.6
     par_y = ty * (0.35 + 1.3 * depth)
-    mx = cx + (_GX - W / 2) / scale - par_x / zoom + sx
-    my = cy + (_GY - H / 2) / scale - par_y / zoom + sy
-    return mx, my
+    return cx + (_GX - W / 2) / scale - par_x / zoom + sx, cy + (_GY - H / 2) / scale - par_y / zoom + sy
 
 
 class Look:
@@ -249,33 +288,53 @@ class Look:
         return np.clip(f, 0, 255).astype(np.uint8)
 
 
-def render(cuts: list[dict], paths: list[Path], depths: list[np.ndarray], duration: float, out: Path, fps: int,
+def render(script: dict, cuts: list[dict], spans: list, out_dir: Path, duration: float, out: Path, fps: int,
            reveal: Optional[float] = None) -> dict:
-    """The picture, silent, at ``out`` (H.264, 1080x1920, ``fps``). -> {"frames", "cuts"}."""
+    """The picture, silent, at ``out`` (H.264, 1080x1920, ``fps``), from the pictures in ``out_dir``.
+    -> {"frames", "cuts"}."""
     import cv2
 
-    frames_total = max(1, round(duration * fps))
-    pics = [cv2.imread(str(p), cv2.IMREAD_COLOR) for p in paths]
-    aims = [focus(d) for d in depths]
+    places = {p["id"]: out_dir / f"place_{p['id']}.jpg" for p in script["places"]}
+    inserts = {i: out_dir / f"ins_{i:02d}.jpg" for i, s in enumerate(script["scenes"])
+               if s["insert"] and (out_dir / f"ins_{i:02d}.jpg").is_file()}
+    flat = [*places.values(), *inserts.values()]
+    depth_of = dict(zip(flat, depth_maps(flat)))
+    pic_of = {p: cv2.imread(str(p), cv2.IMREAD_COLOR) for p in flat}
+    puppets = {c["id"]: puppet.usable_cells(puppet.cut_cells(out_dir / f"char_{c['id']}.png"))
+               for c in script.get("characters") or [] if (out_dir / f"char_{c['id']}.png").is_file()}
     look = Look()
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
                             "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
                             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
                            stdin=subprocess.PIPE, **background_subprocess_kwargs(low_priority=True))
+    frames_total = max(1, round(duration * fps))
     starts = [round(c["start"] * fps) for c in cuts]
     prev = None
     try:
         for f in range(frames_total):
             t = f / fps
-            ci = max(0, np.searchsorted(starts, f, side="right") - 1)
+            ci = max(0, int(np.searchsorted(starts, f, side="right")) - 1)
             c = cuts[ci]
+            si = c["scene"]
+            scene = script["scenes"][si]
             c0, c1 = starts[ci], (starts[ci + 1] if ci + 1 < len(cuts) else frames_total)
-            u = (f - c0) / max(1, c1 - c0 - 1)
-            s = c["still"]
+            u = min(1.0, (f - c0) / max(1, c1 - c0 - 1))
+            if c["frame"] == "insert" and si in inserts:
+                src, depth = pic_of[inserts[si]], depth_of[inserts[si]]
+                center, zoom = None, FRAMING["wide"]
+            else:
+                plate = places[scene["place"]]
+                src, depth = pic_of[plate], depth_of[plate]
+                aim = focus(depth)
+                if scene["who"] in puppets:
+                    p = puppet.pose(scene["action"], t - spans[si][0], spans[si][2] - spans[si][0], seed=si)
+                    src, depth, (bx, by, hy) = puppet.composite(src, depth, puppets[scene["who"]][p.cell], p)
+                    aim = (bx, hy + H * 0.06) if c["frame"] == "close" else (bx, by)
+                frame_name = c["frame"] if c["frame"] in FRAMING else "medium"
+                center, zoom = (None if frame_name == "wide" else aim), FRAMING[frame_name]
             # A punch-in lands with a short overshoot: the frame snaps in, then settles.
-            snap = 1.0 + (0.07 * math.exp(-(f - c0) / 2.2) if c["punch"] else 0.0)
-            mx, my = warp_maps(depths[s], c["camera"], min(1.0, u), t, seed=s + 11,
-                               punch=aims[s] if c["punch"] else None, snap=snap)
+            zoom *= 1.0 + (0.07 * math.exp(-(f - c0) / 2.2) if c["punch"] else 0.0)
+            mx, my = warp_maps(depth, c["camera"], u, t, seed=si + 11, center=center, zoom=zoom)
             # Whip: the last WHIP frames of a scene race out sideways, the next scene's first WHIP race in.
             blur = 0
             nxt = cuts[ci + 1] if ci + 1 < len(cuts) else None
@@ -287,15 +346,11 @@ def render(cuts: list[dict], paths: list[Path], depths: list[np.ndarray], durati
                 k = 1 - (f - c0) / WHIP
                 mx = mx - 260 * k * k
                 blur = int(20 + 90 * k)
-            frame = cv2.remap(pics[s], mx, my, cv2.INTER_LINEAR,
+            frame = cv2.remap(src, mx, my, cv2.INTER_LINEAR,
                               borderMode=cv2.BORDER_REPLICATE if blur else cv2.BORDER_REFLECT)
             if blur:
-                kernel = np.zeros((1, blur), np.float32)
-                kernel[0, :] = 1.0 / blur
-                frame = cv2.filter2D(frame, -1, kernel)
-            leak = 0.0
-            if reveal is not None and abs(t - reveal) < 0.5:
-                leak = 0.55 * (1 - abs(t - reveal) / 0.5)
+                frame = cv2.filter2D(frame, -1, np.full((1, blur), 1.0 / blur, np.float32))
+            leak = 0.55 * (1 - abs(t - reveal) / 0.5) if reveal is not None and abs(t - reveal) < 0.5 else 0.0
             out_frame = look.apply(frame, f, leak, leak_x=0.25 + 0.5 * ((t - reveal + .5) if reveal else 0))
             if c["whip"] and f - c0 < 3 and prev is not None:
                 # A three-frame dissolve under the whip: a dark scene whipping into a bright one jumped 54 luma levels
@@ -312,14 +367,17 @@ def render(cuts: list[dict], paths: list[Path], depths: list[np.ndarray], durati
 
 
 def sheet(paths: list[Path], out: Path, cols: int = 6) -> None:
-    """The stills as one numbered contact sheet (the shot review and the docs)."""
+    """The pictures as one numbered contact sheet (the review and the docs)."""
     from PIL import Image, ImageDraw
 
     tiles = []
     for k, p in enumerate(paths):
-        img = Image.open(p).convert("RGB").resize((216, 384))
-        ImageDraw.Draw(img).text((8, 6), str(k), fill=(255, 255, 0))
-        tiles.append(img)
+        img = Image.open(p).convert("RGB")
+        img.thumbnail((216, 384))
+        tile = Image.new("RGB", (216, 384), (40, 40, 40))
+        tile.paste(img, ((216 - img.width) // 2, (384 - img.height) // 2))
+        ImageDraw.Draw(tile).text((8, 6), str(k), fill=(255, 255, 0))
+        tiles.append(tile)
     rows = max(1, math.ceil(len(tiles) / cols))
     canvas = Image.new("RGB", (cols * 216, rows * 384))
     for k, img in enumerate(tiles):
@@ -328,72 +386,43 @@ def sheet(paths: list[Path], out: Path, cols: int = 6) -> None:
 
 
 _REVIEW = """You are the strict image reviewer of a 3D-animated short film titled {title!r}. The contact sheet shows
-its {n} stills, numbered 0-{last} in yellow (left to right, top to bottom). What each should show:
+its {n} pictures, numbered 0-{last} in yellow (left to right, top to bottom). What each should show:
 {wanted}
-List every still that is unusable: any nudity or gore; the wrong setting (e.g. underwater when it should be in space);
-the wrong character (a woman where a man is wanted, a different species); garbled or melted anatomy (extra limbs,
-broken faces, fused hands); visible text or letters; an unreadable mess or an empty picture. Ignore small flaws.
-Reply with JSON only: {{"bad": [{{"shot": 0, "why": "..."}}]}}"""
+List every picture that is unusable: any nudity, underwear or gore; the wrong setting (e.g. underwater when it should
+be in space); the wrong character (a woman where a man is wanted, a different species); a place that should be empty
+but has people or animals in it; garbled or melted anatomy (extra limbs, broken faces, fused hands); visible text or
+letters; an unreadable mess or an empty picture. Ignore small flaws.
+Reply with JSON only: {{"bad": [{{"picture": 0, "why": "..."}}]}}"""
 
 
-def review_stills(paths: list[Path], shots: list[dict], script: dict, out_dir: Path) -> list[dict]:
-    """One vision call over the contact sheet; each still it rejects is drawn once more with a new seed (kept only if
-    the new one passes images.usable). -> the rejected shots and why. No reviewer answering means no redraws."""
+def review(jobs: list[dict], out_dir: Path, title: str) -> list[dict]:
+    """One vision call over the contact sheet; up to 3 pictures it rejects are drawn once more with a new seed (kept
+    only if the new one passes images.usable). -> the rejected pictures and why. No reviewer answering: no redraws."""
     from app.clipper import ai
 
+    paths = [out_dir / j["key"] for j in jobs]
     sheet(paths, out_dir / "review.jpg")
-    cast = script.get("characters") or []
-    wanted = "\n".join(f"{k}: {prompt_for(s, cast).split(STYLE)[0][:220]}" for k, s in enumerate(shots))
+    wanted = "\n".join(f"{k}: {j['wanted'][:200]}" for k, j in enumerate(jobs))
     try:
-        reply = ai.ask_json(_REVIEW.format(title=script.get("title", ""), n=len(paths), last=len(paths) - 1, wanted=wanted),
+        reply = ai.ask_json(_REVIEW.format(title=title, n=len(paths), last=len(paths) - 1, wanted=wanted),
                             files=[str(out_dir / "review.jpg")]) or {}
     except ai.AIBusy:
         reply = {}
-    bad = [b for b in reply.get("bad") or [] if isinstance(b, dict) and isinstance(b.get("shot"), int)
-           and 0 <= b["shot"] < len(paths)][:3]
+    bad = [b for b in reply.get("bad") or [] if isinstance(b, dict) and isinstance(b.get("picture"), int)
+           and 0 <= b["picture"] < len(paths)][:3]
     order = images.available()
     for b in bad:
-        k, shot = b["shot"], shots[b["shot"]]
-        fresh = paths[k].with_name(f"{paths[k].stem}b.jpg")
-        seed = seed_for(shot, script.get("characters") or [], script.get("title", "")) + 104729
-        if images.generate(prompt_for(shot, script.get("characters") or []), seed, fresh, order):
-            fresh.replace(paths[k])
+        job = jobs[b["picture"]]
+        fresh = paths[b["picture"]].with_name(f"redraw_{job['key']}")
+        ref = (out_dir / job["ref"]).read_bytes() if job["ref"] and (out_dir / job["ref"]).is_file() else None
+        if images.generate(job["prompt"], job["seed"] + 7, fresh, order, size=job["size"], ref=ref) and (
+                job["kind"] != "sheet" or any(c is not None for c in puppet.cut_cells(fresh))):
+            fresh.replace(paths[b["picture"]])
             b["redrawn"] = True
     return bad
 
 
-def write_plan(out_dir: Path, cuts: list, shots: list, used: list, redrawn: list, beat_times: list) -> None:
-    (out_dir / "shots.json").write_text(json.dumps({"cuts": cuts, "shots": shots, "providers": used,
-                                                    "redrawn": redrawn, "beats": beat_times}, indent=1, ensure_ascii=False),
-                                        encoding="utf-8")
-
-
-def draw(script_path: Path, out_dir: Path, part: int, parts: int) -> list[str]:
-    """Part ``part`` of ``parts`` of a story's stills, named as stills() names them, so parallel jobs can draw a video's
-    stills ahead of its render (each shot of every scene: the render uses the ones its cuts need). -> files drawn."""
-    script = json.loads(script_path.read_text(encoding="utf-8"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cast, done = script.get("characters") or [], []
-    shots = [{**s, "key": f"s{i:02d}_{j}"} for i, sc in enumerate(script["scenes"]) for j, s in enumerate(sc["shots"])]
-    for k, shot in enumerate(shots):
-        path = out_dir / f"{shot['key']}.jpg"
-        if k % parts != part or path.is_file():
-            continue
-        if not images.generate(prompt_for(shot, cast), seed_for(shot, cast, script.get("title", "")), path,
-                               images.available()):
-            raise SystemExit(f"no usable still for {shot['key']}")
-        done.append(path.name)
-        print(path.name, flush=True)
-    return done
-
-
-if __name__ == "__main__":
-    import argparse
-
-    p = argparse.ArgumentParser(description="Draw part of a story's stills: python -m app.motion.cinema SCRIPT OUT K/N")
-    p.add_argument("script")
-    p.add_argument("out")
-    p.add_argument("part", help="K/N: this job's share, K counted from 0")
-    a = p.parse_args()
-    k, n = (int(x) for x in a.part.split("/"))
-    draw(Path(a.script), Path(a.out), k, n)
+def write_plan(out_dir: Path, cuts: list, jobs: list, used: list, redrawn: list, beat_times: list) -> None:
+    (out_dir / "shots.json").write_text(json.dumps({"cuts": cuts, "pictures": jobs, "providers": used,
+                                                    "redrawn": redrawn, "beats": beat_times}, indent=1,
+                                                   ensure_ascii=False), encoding="utf-8")

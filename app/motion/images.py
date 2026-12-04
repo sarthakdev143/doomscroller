@@ -1,13 +1,16 @@
-"""Stills for the cinematic Shorts (docs/saas/motion-ai.md): one generated picture per shot, from free image APIs,
-spread through app/balance.py.
+"""Pictures for the cinematic Shorts (docs/saas/motion-ai.md): background plates, character action sheets and insert
+shots, from free image APIs, spread through app/balance.py.
 
-Pools: ``img`` holds the providers (a video draws all its shots from one provider while it answers, so the style stays
-the same from shot to shot; videos spread over providers), and ``img:<provider>`` holds that provider's keys.
+Pools: ``img`` holds the providers (a video draws all its pictures from one provider while it answers, so the style
+stays the same; videos spread over providers), and ``img:<provider>`` holds that provider's keys, with soft caps
+(:data:`app.balance.DEFAULT_CAPS`) well under each free tier.
 
-    cloudflare    Workers AI FLUX.1 [schnell]  CLOUDFLARE_AI_API_KEY + CLIP_AI_CLOUDFLARE_ACCOUNT_ID (10,000 Neurons/day)
-    gemini        Gemini image model           GEMINI_API_KEY (only where the account's free tier includes it)
-    huggingface   HF Inference FLUX.1 [schnell] HF_TOKEN (the free monthly credit)
-    pollinations  FLUX on Pollinations         POLLINATIONS_API_KEY, or anonymous where that is still served
+    cloudflare    Workers AI FLUX.2 [klein] 4B (reference images; FLUX.1 [schnell] if klein is refused)
+                  CLOUDFLARE_AI_API_KEY + CLIP_AI_CLOUDFLARE_ACCOUNT_ID; 10,000 Neurons a day per account, shared
+                  with the text routes; a 720x1280 picture is ~97 Neurons (26.05 an output tile, 5.37 an input tile)
+    gemini        Gemini image model, GEMINI_API_KEY (only where the account's free tier includes it)
+    huggingface   HF Inference FLUX.1 [schnell], HF_TOKEN
+    pollinations  Pollinations FLUX, POLLINATIONS_API_KEY only (the keyless tier stamps a logo: never used)
 
 Every picture passes :func:`usable` (not blank, not a provider's black "blocked" frame, not a flat smear) or is asked
 for again with the next seed, then from the next provider.
@@ -32,10 +35,9 @@ from app.config import settings
 
 log = logging.getLogger(__name__)
 
-W, H = 1080, 1920  # every still leaves here at the video's size, 9:16
-_TIMEOUT = 120
-# Pollinations' anonymous tier: one picture per IP every 45 s, refused (402/429) with the wait named.
-_SHORT_WAIT, _BUSY_TRIES = 60.0, 12
+W, H = 1080, 1920  # a full-frame picture leaves here at the video's size, 9:16
+FRAME, SHEET = (720, 1280), (1024, 1024)  # what is asked for: a 9:16 plate or insert, a square 2x2 action sheet
+_TIMEOUT = 150
 
 
 class Refused(Exception):
@@ -57,18 +59,41 @@ def _check(r) -> None:
         raise Refused(r.status_code, r.text, wait)
 
 
-def _cloudflare(prompt: str, seed: int, key: str) -> bytes:
+def _small_png(data: bytes) -> bytes:
+    """A reference image as Cloudflare takes it: a PNG inside 512x512."""
+    from PIL import Image
+
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    img.thumbnail((512, 512))
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _cloudflare(prompt: str, seed: int, key: str, size: tuple[int, int], ref: Optional[bytes]) -> bytes:
     account = str(getattr(settings, "clip_ai_cloudflare_account_id", "") or "").strip().lower()
+    base = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs"
+    fields = {"prompt": (None, prompt[:2000]), "width": (None, str(size[0])), "height": (None, str(size[1])),
+              "seed": (None, str(seed))}
+    if ref:
+        fields["input_image_0"] = ("ref.png", _small_png(ref), "image/png")
     with _http() as c:
-        r = c.post(f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-1-schnell",
-                   headers={"Authorization": f"Bearer {key}"}, json={"prompt": prompt[:2000], "steps": 6, "seed": seed})
+        r = c.post(f"{base}/flux-2-klein-4b", headers={"Authorization": f"Bearer {key}"}, files=fields)
+        if r.status_code in (400, 404, 422):  # klein not offered on this account: FLUX.1, square, no reference
+            log.warning("cloudflare klein refused (HTTP %s), using FLUX.1 schnell", r.status_code)
+            r = c.post(f"{base}/flux-1-schnell", headers={"Authorization": f"Bearer {key}"},
+                       json={"prompt": prompt[:2000], "steps": 6, "seed": seed})
     _check(r)
     return base64.b64decode(r.json()["result"]["image"])
 
 
-def _gemini(prompt: str, seed: int, key: str) -> bytes:
-    body = {"contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseModalities": ["IMAGE"], "seed": seed, "imageConfig": {"aspectRatio": "9:16"}}}
+def _gemini(prompt: str, seed: int, key: str, size: tuple[int, int], ref: Optional[bytes]) -> bytes:
+    parts = [{"text": prompt}]
+    if ref:
+        parts.insert(0, {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(_small_png(ref)).decode()}})
+    body = {"contents": [{"parts": parts}], "generationConfig": {
+        "responseModalities": ["IMAGE"], "seed": seed,
+        "imageConfig": {"aspectRatio": "9:16" if size[1] > size[0] else "1:1"}}}
     with _http() as c:
         r = c.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
                    headers={"x-goog-api-key": key}, json=body)
@@ -79,87 +104,51 @@ def _gemini(prompt: str, seed: int, key: str) -> bytes:
     raise Refused(422, "no image in the reply")
 
 
-def _huggingface(prompt: str, seed: int, key: str) -> bytes:
+def _huggingface(prompt: str, seed: int, key: str, size: tuple[int, int], ref: Optional[bytes]) -> bytes:
     with _http() as c:
         r = c.post("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
                    headers={"Authorization": f"Bearer {key}"},
-                   json={"inputs": prompt, "parameters": {"width": 768, "height": 1344, "seed": seed,
+                   json={"inputs": prompt, "parameters": {"width": size[0], "height": size[1], "seed": seed,
                                                           "num_inference_steps": 4}})
     _check(r)
     return r.content
 
 
-_anon_last = [0.0]
-
-
-def _pollinations(prompt: str, seed: int, key: str) -> bytes:
-    if not key:  # the anonymous tier serves one picture per IP every 45 s: pace to it rather than be refused
-        time.sleep(max(0.0, _anon_last[0] + 46 - time.time()))
-        _anon_last[0] = time.time()
-    query = {"width": 1080, "height": 1920, "seed": seed, "model": "flux", "nologo": "true", "private": "true"}
-    base = "https://gen.pollinations.ai/image/" if key else "https://image.pollinations.ai/prompt/"
+def _pollinations(prompt: str, seed: int, key: str, size: tuple[int, int], ref: Optional[bytes]) -> bytes:
     with _http() as c:
-        r = c.get(base + urllib.parse.quote(prompt[:1500], safe=""), params=query,
-                  headers={"Authorization": f"Bearer {key}"} if key else {})
+        r = c.get("https://gen.pollinations.ai/image/" + urllib.parse.quote(prompt[:1500], safe=""),
+                  params={"width": size[0], "height": size[1], "seed": seed, "model": "flux", "nologo": "true",
+                          "private": "true"}, headers={"Authorization": f"Bearer {key}"})
     _check(r)
     if not r.headers.get("content-type", "").startswith("image/"):
         raise Refused(422, f"not an image: {r.headers.get('content-type')}")
     return r.content
 
 
-LOCAL_MODEL = "Lykon/dreamshaper-xl-lightning"  # SDXL fine-tune, CreativeML Open RAIL++-M (commercial use allowed)
-LOCAL_NEGATIVE = "text, letters, watermark, logo, nude, naked, gore, deformed, extra limbs, extra fingers, blurry, lowres"
-_local_pipe = None
-
-
-def _local(prompt: str, seed: int, key: str) -> bytes:
-    """SDXL on this machine's CPU (a GitHub runner: ~5 min a still at 576x1024, 6 steps). Quota-free and no third
-    party, so the workflow fans the stills of one video out over parallel jobs (``--draw``)."""
-    global _local_pipe
-    import torch
-    from diffusers import AutoPipelineForText2Image, DPMSolverMultistepScheduler
-
-    if _local_pipe is None:
-        _local_pipe = AutoPipelineForText2Image.from_pretrained(LOCAL_MODEL, torch_dtype=torch.float32)
-        _local_pipe.scheduler = DPMSolverMultistepScheduler.from_config(
-            _local_pipe.scheduler.config, algorithm_type="sde-dpmsolver++", use_karras_sigmas=True)
-    img = _local_pipe(prompt, negative_prompt=LOCAL_NEGATIVE, num_inference_steps=6, guidance_scale=2.0, width=576,
-                      height=1024, generator=torch.Generator().manual_seed(seed)).images[0]
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    return buf.getvalue()
-
-
-# name -> (key setting, call, keyless allowed). "local" is switched on by MOTION_LOCAL_IMAGES=1 (not a secret).
-PROVIDERS: dict[str, tuple[str, Callable[[str, int, str], bytes], bool]] = {
-    "cloudflare": ("CLOUDFLARE_AI_API_KEY", _cloudflare, False),
-    "gemini": ("GEMINI_API_KEY", _gemini, False),
-    "huggingface": ("HF_TOKEN", _huggingface, False),
-    "pollinations": ("POLLINATIONS_API_KEY", _pollinations, True),
-    "local": ("MOTION_LOCAL_IMAGES", _local, False),
+# name -> (key setting, call). Every provider needs its key: no keyless tier is used.
+PROVIDERS: dict[str, tuple[str, Callable[..., bytes]]] = {
+    "cloudflare": ("CLOUDFLARE_AI_API_KEY", _cloudflare),
+    "gemini": ("GEMINI_API_KEY", _gemini),
+    "huggingface": ("HF_TOKEN", _huggingface),
+    "pollinations": ("POLLINATIONS_API_KEY", _pollinations),
 }
 
 
 def _keys(name: str) -> list[str]:
-    env, _, keyless = PROVIDERS[name]
-    if name == "local":
-        return ["1"] if os.environ.get(env) == "1" else []
-    keys = apikeys.parse(os.environ.get(env) or getattr(settings, env.lower(), ""))
+    env = PROVIDERS[name][0]
     if name == "cloudflare" and not str(getattr(settings, "clip_ai_cloudflare_account_id", "") or "").strip():
         return []
-    return keys or ([""] if keyless else [])
+    return apikeys.parse(os.environ.get(env) or getattr(settings, env.lower(), ""))
 
 
 def available() -> list[str]:
-    """Configured providers, in the order this video should try them: this machine's own model when it has one (no
-    quota to share), then the APIs least used first, resting ones last."""
+    """Configured providers, in the order this video should try them: least used first, resting or capped ones last."""
     names = [n for n in PROVIDERS if _keys(n)]
-    ranked = sorted(balance.order("img", names), key=lambda n: balance.wait(f"img:{n}", _keys(n)) > 0) if names else []
-    return sorted(ranked, key=lambda n: n != "local")
+    return sorted(balance.order("img", names), key=lambda n: balance.wait(f"img:{n}", _keys(n)) > 0) if names else []
 
 
 def to_frame(data: bytes) -> "Image.Image":
-    """Any generated picture as a 1080x1920 RGB still: scaled to cover, centre-cropped (a square loses its sides)."""
+    """A generated picture as a 1080x1920 RGB still: scaled to cover, centre-cropped (a square loses its sides)."""
     from PIL import Image
 
     img = Image.open(io.BytesIO(data)).convert("RGB")
@@ -170,7 +159,7 @@ def to_frame(data: bytes) -> "Image.Image":
 
 
 def usable(img) -> Optional[str]:
-    """Why this still must be generated again, or None. Blank or one colour, a provider's black "blocked" frame, or
+    """Why this picture must be generated again, or None. Blank or one colour, a provider's black "blocked" frame, or
     so smooth there is nothing in it (a failed generation)."""
     import numpy as np
 
@@ -185,42 +174,39 @@ def usable(img) -> Optional[str]:
     return None
 
 
-def generate(prompt: str, seed: int, out: Path, providers: list[str], tries: int = 3) -> Optional[str]:
-    """The still for one shot at ``out`` (JPEG, 1080x1920). Tries ``providers`` in order (the caller keeps the one that
-    answered first for the rest of the video), each with up to ``tries`` seeds. -> the provider used, or None."""
+def generate(prompt: str, seed: int, out: Path, providers: list[str], tries: int = 3, size: tuple[int, int] = FRAME,
+             ref: Optional[bytes] = None) -> Optional[str]:
+    """One picture at ``out``: a full frame (1080x1920 JPEG) for a 9:16 ``size``, else as drawn (PNG, an action
+    sheet). Tries ``providers`` in order, each with up to ``tries`` seeds; ``ref`` is a reference picture (the
+    character) for the providers that take one. -> the provider used, or None."""
+    from PIL import Image
+
     for name in providers:
-        _, call, _ = PROVIDERS[name]
+        call = PROVIDERS[name][1]
         pool = f"img:{name}"
-        attempt, busy = 0, 0
-        while attempt < tries:
+        for attempt in range(tries):
             keys = balance.order(pool, _keys(name))
             if not keys or balance.wait(pool, keys) > 0:
                 break
             key = keys[0]
             try:
-                img = to_frame(call(prompt, seed + attempt * 7919, key))
+                data = call(prompt, seed + attempt * 7919, key, size, ref)
+                img = to_frame(data) if size[1] > size[0] else Image.open(io.BytesIO(data)).convert("RGB")
             except Refused as exc:
                 log.warning("%s (%s): %s", name, apikeys.label(key, ",".join(_keys(name))), exc)
-                if exc.status in (402, 429, 503) and 0 < exc.wait <= _SHORT_WAIT and busy < _BUSY_TRIES:
-                    busy += 1  # a shared free endpoint that names a short wait: wait it out, it is not a refusal
-                    time.sleep(exc.wait + 1)
-                    continue
                 balance.penalize(pool, key, exc.status, exc.wait)
                 if exc.status in (401, 402, 403, 404, 429, 503):
                     break
-                attempt += 1
                 continue
             except Exception as exc:  # a timeout or an undecodable body: the next seed, then the next provider
                 log.warning("%s: %s", name, type(exc).__name__)
-                attempt += 1
                 time.sleep(2)
                 continue
             why = usable(img)
             if why:
-                log.warning("%s gave an unusable still (%s), asking again", name, why)
-                attempt += 1
+                log.warning("%s gave an unusable picture (%s), asking again", name, why)
                 continue
-            img.save(out, quality=93)
+            img.save(out, **({"quality": 93} if out.suffix == ".jpg" else {}))
             balance.record(pool, key)
             balance.record("img", name)
             return name
@@ -236,8 +222,9 @@ def probe(out_dir: Path) -> dict:
             report[name] = {"ok": False, "why": f"{PROVIDERS[name][0]} not set"}
             continue
         started = time.time()
-        got = generate("3D animated film still, Pixar style, a blue whale swimming beside a tiny diver, cinematic "
-                       "lighting, shallow depth of field, vertical 9:16", 42, out_dir / f"{name}.jpg", [name], tries=1)
+        got = generate("3D animated film still, semi-realistic Pixar-like style, a blue whale gliding past a small "
+                       "scuba diver in a yellow wetsuit, sunlit blue ocean, cinematic lighting, fully clothed, no text",
+                       42, out_dir / f"{name}.jpg", [name], tries=1)
         report[name] = {"ok": got == name, "why": "" if got else "refused or unusable (see the log)",
                         "seconds": round(time.time() - started, 1)}
     (out_dir / "probe.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

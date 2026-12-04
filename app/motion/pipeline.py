@@ -237,29 +237,28 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
 
 
 def story_picture(script: dict, plan: dict, out_dir: Path, cache: Path, step) -> str:
-    """The story template's film (app/motion/cinema.py): cuts on the voice, one generated still per shot (reviewed,
-    bad ones drawn again), depth, camera moves. Written under Remotion's public dir; -> its path there. Adds the
-    picture's sound cues to ``plan``."""
+    """The story template's film (app/motion/cinema.py): the pictures (character sheets, empty plates, inserts;
+    reviewed, bad ones drawn again), cuts on the beat and the voice, puppets animated over the plates, camera moves.
+    Written under Remotion's public dir; -> its path there. Adds the picture's sound cues to ``plan``."""
     from . import cinema
 
+    pics = out_dir / "pictures"
+    jobs = cinema.pictures(script)
+    used = cinema.draw(jobs, pics, on_picture=lambda k, n: step("rendering", 0.25 + 0.25 * k / n))
+    redrawn = cinema.review(jobs, pics, script.get("title", ""))
+    cinema.sheet([pics / j["key"] for j in jobs], out_dir / "pictures.jpg")
+    step("rendering", 0.5)
     word_starts = [w.start for ws in plan["line_words"] for w in ws]
     beat_times = cinema.beats(plan["track_path"], plan["music"]["offset"], plan["duration"])
-    cuts, shots = cinema.plan_cuts(script, plan["spans"], word_starts, beat_times)
-    paths, used = cinema.stills(shots, script, out_dir / "stills",
-                                on_shot=lambda k, n: step("rendering", 0.25 + 0.25 * k / n))
-    redrawn = cinema.review_stills(paths, shots, script, out_dir / "stills")
-    cinema.sheet(paths, out_dir / "stills.jpg")
-    step("rendering", 0.5)
-    depths = cinema.depth_maps(paths)
+    cuts = cinema.plan_cuts(script, plan["spans"], word_starts, beat_times)
     rel = f"story/{out_dir.name}.mp4"
     picture = cache / "remotion-public" / rel
     picture.parent.mkdir(parents=True, exist_ok=True)
-    cinema.render(cuts, paths, depths, plan["duration"], picture, FPS, plan["reveal"])
-    cinema.write_plan(out_dir, cuts, shots, used, redrawn, beat_times)
-    plan["cues"] = cinema.cues(cuts, plan["reveal"])
+    cinema.render(script, cuts, plan["spans"], pics, plan["duration"], picture, FPS, plan["reveal"])
+    cinema.write_plan(out_dir, cuts, jobs, used, redrawn, beat_times)
+    plan["cues"] = cinema.cues(cuts, script, plan["spans"], plan["reveal"])
     step("rendering", 0.6)
     return rel
-
 
 def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, voice: str, cache: Path,
                out_dir: Path) -> dict:

@@ -1,7 +1,7 @@
-"""Shot-by-shot breakdown of reference Shorts (docs/saas/motion-reference.md). Runs on a GitHub runner only
-(.github/workflows/motion-reference.yml): downloads with yt-dlp, then per video measures
+"""Shot-by-shot breakdown of Shorts already on disk (docs/saas/motion-reference.md: the reference numbers came from it,
+on a GitHub runner). It downloads nothing. Per video it measures
 
-- cuts (ffmpeg scene score per frame, thresholded here) -> shot lengths;
+- cuts (structural similarity 0.2 s apart, see cut_scores) -> shot lengths;
 - camera motion inside shots (mean frame difference, and zoom from the centre crop's scale change);
 - colour (brightness, contrast, saturation, warmth) per shot;
 - sound (EBU R128 loudness, onsets per second = sound-design density, speech words per second via faster-whisper);
@@ -9,17 +9,15 @@
 
 and writes ``<out>/report.json`` plus a contact sheet per video (one frame per shot) and a hook strip.
 
-    python scripts/motion_reference.py --out ref [--channel URL --prefix NAME] [--urls FILE] [--count 6]
+    python scripts/motion_reference.py --out DIR VIDEO.mp4 [VIDEO.mp4 ...]
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import statistics
 import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -32,74 +30,6 @@ W, H = 90, 160  # analysis resolution
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True, **kw)
-
-
-def urls(path: Path, channel: str, count: int) -> list[str]:
-    listed = [ln.split("#")[0].strip() for ln in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
-    listed = [u for u in listed if u]
-    if len(listed) >= count:
-        return listed
-    got = run(["yt-dlp", "--flat-playlist", "--playlist-end", str(count * 2), "--print", "url", channel]).stdout.split()
-    return (listed + [u for u in got if u not in listed])[:max(count, len(listed))]
-
-
-# YouTube asks datacenter IPs (GitHub's runners) to sign in on its web client; some other clients still answer.
-_CLIENTS = ("", "youtube:player_client=tv_simply", "youtube:player_client=android_vr", "youtube:player_client=web_embedded",
-            "youtube:player_client=mweb")
-
-
-def download(url: str, out: Path) -> Path | None:
-    """yt-dlp directly, then through the proxies in REFERENCE_PROXIES (space-separated, e.g. a Tor socks port the
-    workflow starts), then an Invidious instance's proxied stream. A file already there (the workflow's cache) is kept."""
-    if out.is_file():
-        return out
-    proxies = ["", *os.environ.get("REFERENCE_PROXIES", "").split()]
-    for proxy in proxies:
-        for client in _CLIENTS if "youtu" in url else ("",):
-            try:
-                run(["yt-dlp", "-f", "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format",
-                     "mp4", *(["--extractor-args", client] if client else []), *(["--proxy", proxy] if proxy else []),
-                     "-o", str(out), "--print-to-file", "%(title)s", str(out.with_suffix(".title")), url], timeout=300)
-                if out.is_file():
-                    print(f"downloaded {url} via {proxy or 'direct'} {client or 'web'}", flush=True)
-                    return out
-            except subprocess.CalledProcessError as exc:
-                print(f"download failed {url} {proxy or 'direct'} {client or 'web'}: {exc.stderr.strip()[-120:]}",
-                      file=sys.stderr)
-            except subprocess.TimeoutExpired:
-                print(f"download timed out {url} {proxy}", file=sys.stderr)
-    return invidious(url, out) if "youtu" in url else None
-
-
-def invidious(url: str, out: Path) -> Path | None:
-    import urllib.request
-
-    vid = re.search(r"(?:shorts/|v=|youtu\.be/)([\w-]{11})", url)
-    if not vid:
-        return None
-    try:
-        with urllib.request.urlopen("https://api.invidious.io/instances.json?sort_by=health", timeout=30) as r:
-            hosts = [h for h, meta in json.load(r) if meta.get("api") and meta.get("type") == "https"]
-    except Exception as exc:
-        print(f"invidious list failed: {exc}", file=sys.stderr)
-        return None
-    for host in hosts[:12]:
-        try:
-            with urllib.request.urlopen(f"https://{host}/api/v1/videos/{vid.group(1)}?local=true", timeout=30) as r:
-                meta = json.load(r)
-            streams = sorted(meta.get("formatStreams") or [], key=lambda s: int(str(s.get("size", "0x0")).split("x")[-1] or 0))
-            if not streams:
-                continue
-            src = streams[-1]["url"]
-            src = src if src.startswith("http") else f"https://{host}{src}"
-            urllib.request.urlretrieve(src, out)
-            if out.stat().st_size > 100_000:
-                out.with_suffix(".title").write_text(meta.get("title", ""), encoding="utf-8")
-                print(f"downloaded {url} via invidious {host}", flush=True)
-                return out
-        except Exception as exc:
-            print(f"invidious {host}: {type(exc).__name__} {str(exc)[:80]}", file=sys.stderr)
-    return None
 
 
 def gray_frames(video: Path, fps: float) -> np.ndarray:
@@ -290,24 +220,12 @@ def analyse(video: Path, work: Path, name: str) -> dict:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--out", required=True)
-    p.add_argument("--urls", default="docs/saas/motion-reference-urls.txt")
-    p.add_argument("--channel", default="https://www.youtube.com/@zackdfilms/shorts")
-    p.add_argument("--count", type=int, default=6)
-    p.add_argument("--prefix", default="ref", help="file and report name prefix (one per channel)")
-    p.add_argument("--local", nargs="*", default=[], help="analyse these mp4s instead of downloading (our samples)")
+    p.add_argument("videos", nargs="+", help="mp4 files already on this machine")
     a = p.parse_args(argv)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     report = {}
-    if a.local:
-        jobs = [(Path(f).stem, Path(f), str(f)) for f in a.local]
-    else:
-        jobs = []
-        for i, url in enumerate(urls(Path(a.urls), a.channel, a.count)):
-            got = download(url, out / f"{a.prefix}{i}.mp4")
-            if got:
-                jobs.append((f"{a.prefix}{i}", got, url))
-    for name, video, src in jobs:
+    for name, video, src in [(Path(f).stem, Path(f), str(f)) for f in a.videos]:
         print(f"analysing {name} {src}", flush=True)
         title = video.with_suffix(".title")
         report[name] = {"url": src, "title": title.read_text(encoding="utf-8").strip() if title.is_file() else "",

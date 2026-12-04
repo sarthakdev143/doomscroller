@@ -2,6 +2,9 @@
 row (docs/saas/motion-ai.md). Runs on a runner (.github/workflows/motion-ai.yml, job "compare").
 
     python scripts/motion_compare.py OUT.jpg LABEL=VIDEO.mp4 [LABEL=VIDEO.mp4 ...]
+
+A LABEL=ROW.jpg argument (a row this script wrote before, e.g. on a runner) is pasted as it is, so a sheet can be
+put together from rows without decoding any video.
 """
 from __future__ import annotations
 
@@ -31,6 +34,10 @@ def sheet(rows: list[tuple[str, Path]], out: Path) -> None:
         y = 24 + r * TH
         for line, text in enumerate(label.split("|")):
             draw.text((8, y + 8 + line * 16), text, fill=(255, 255, 255))
+        if video.suffix.lower() in (".jpg", ".png"):
+            row = Image.open(video).convert("RGB")
+            canvas.paste(row.crop((row.width - TW * len(TIMES), row.height - TH, row.width, row.height)), (LABEL_W, y))
+            continue
         for c, t in enumerate(TIMES):
             canvas.paste(frame(video, t), (LABEL_W + c * TW, y))
     canvas.save(out, quality=88)

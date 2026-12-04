@@ -1,115 +1,175 @@
-"""The cinematic "story" template: shot-list validation, cut planning, the image providers' balancing and checks, and
-the reference breakdown's cut detection (docs/saas/motion-ai.md)."""
+"""The cinematic "story" template: script validation, pictures and cut planning, puppets, the image providers'
+balancing and checks, the motion-lab dispatch limits, and the reference cut detector (docs/saas/motion-ai.md)."""
 import importlib.util
+import io
+import time
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from app import balance
-from app.motion import cinema, images, review, script
+from app.motion import cinema, images, puppet, review, script
 
-STORY = {"title": "Blue whale", "characters": [{"id": "Diver!", "look": "a small diver in a yellow suit"}],
-         "scenes": [{"kind": "hook", "say": f"line {i}", "shots": [{"prompt": f"[diver] shot {i}.{j}", "camera": cam}
-                                                                     for j, cam in enumerate(("push_in", "zoomies"))]}
-                    for i in range(5)]}
+STORY = {"title": "Blue whale",
+         "characters": [{"id": "Mia!", "look": "a small diver in a yellow suit"}, {"id": "whale", "look": "a blue whale"}],
+         "places": [{"id": "reef", "prompt": "a sunlit coral reef, open sand below"}],
+         "scenes": [{"kind": "hook" if i == 0 else "beat", "say": f"line {i}", "place": "reef" if i else "nowhere",
+                     "who": "mia" if i % 2 else "ghost", "action": "walk" if i == 1 else "dance", "camera": "zoomies",
+                     "insert": f"Mia's hand {i}" if i < 4 else ""} for i in range(5)]}
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, Path(f"scripts/{name}.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def test_story_is_cleaned_and_reviewable():
     out = script.clean("story", STORY)
-    assert out["characters"] == [{"id": "diver", "look": "a small diver in a yellow suit"}]
-    assert [s["camera"] for s in out["scenes"][0]["shots"]] == ["push_in", "push_in"]  # unknown move -> push_in
+    assert [c["id"] for c in out["characters"]] == ["mia", "whale"]
+    s0, s1 = out["scenes"][0], out["scenes"][1]
+    assert (s0["place"], s0["who"], s0["action"], s0["camera"]) == ("reef", "", "idle", "push_in")  # unknowns fixed
+    assert (s1["who"], s1["action"]) == ("mia", "walk")
+    assert sum(bool(s["insert"]) for s in out["scenes"]) == 3  # at most three inserts
     assert script.lines(out) == [f"line {i}" for i in range(5)]
     assert script.clean("story", {**STORY, "scenes": STORY["scenes"][:3]}) is None
-    assert script.clean("story", {**STORY, "scenes": [{**s, "shots": []} for s in STORY["scenes"]]}) is None
-    beats = review.beats(out)
-    edited = [{**b, "say": "new words"} if b["id"] == "scenes.1" else b for b in beats]
+    assert script.clean("story", {**STORY, "places": []}) is None
+    edited = [{**b, "say": "new words"} if b["id"] == "scenes.1" else b for b in review.beats(out)]
     again, moved = review.rebuild(out, edited)
-    assert again["scenes"][1]["say"] == "new words" and again["scenes"][1]["shots"] == out["scenes"][1]["shots"]
-    assert again["characters"] == out["characters"] and moved["scenes.1"] == "scenes.1"
+    assert again["scenes"][1]["say"] == "new words" and again["places"] == out["places"] and moved["scenes.1"] == "scenes.1"
     assert set(review.LIMITS) == set(script.TEMPLATES)
 
 
-def test_prompt_and_seed_follow_the_character():
+def test_pictures_are_few_and_inserts_take_the_character_as_reference():
     out = script.clean("story", STORY)
-    shot = out["scenes"][0]["shots"][0]
-    text = cinema.prompt_for(shot, out["characters"])
-    assert "a small diver in a yellow suit shot 0.0" in text and cinema.STYLE in text
-    bare = cinema.prompt_for({"prompt": "close-up of Diver's eye, then the diver waves"}, out["characters"])
-    assert "close-up of a small diver in a yellow suit's eye, then the a small diver in a waves" in bare
-    assert cinema.seed_for(shot, out["characters"], "t") == cinema.seed_for(out["scenes"][3]["shots"][1],
-                                                                            out["characters"], "other")
+    jobs = cinema.pictures(out)
+    assert [j["key"] for j in jobs] == ["char_mia.png", "place_reef.jpg", "ins_00.jpg", "ins_01.jpg", "ins_02.jpg"]
+    assert jobs[0]["size"] == images.SHEET and jobs[1]["size"] == images.FRAME  # the whale is in no scene: not drawn
+    assert jobs[2]["ref"] == "char_mia.png" and "a small diver in a yellow suit's hand 0" in jobs[2]["prompt"]
+    assert "Empty scene" in jobs[1]["prompt"] and "fully clothed" in jobs[1]["prompt"]
+    text, who = cinema.with_looks("Mia waves at mia", out["characters"])
+    assert who == "mia" and text == "a small diver in a yellow suit waves at a small diver in a"
 
 
-def test_cuts_cover_the_voice_every_one_to_two_seconds():
+def test_cuts_cover_the_voice_about_every_second():
     out = script.clean("story", STORY)
     spans = [(0.0, 0.25, 4.1), (4.1, 4.2, 5.0), (5.0, 5.1, 7.6), (7.6, 7.7, 9.0), (9.0, 9.1, 14.0)]
-    cuts, drawn = cinema.plan_cuts(out, spans, word_starts=[1.5, 2.9, 6.2, 10.4])
+    cuts = cinema.plan_cuts(out, spans, word_starts=[1.5, 2.9, 6.2, 10.4])
     assert cuts[0]["start"] == 0 and cuts[-1]["end"] == 14.0
     assert all(a["end"] == b["start"] for a, b in zip(cuts, cuts[1:]))
-    assert all(0.4 <= c["end"] - c["start"] <= 2.2 for c in cuts), [c["end"] - c["start"] for c in cuts]
-    assert 1.5 in [c["start"] for c in cuts] or 2.9 in [c["start"] for c in cuts]  # snapped to a word
-    long = [c for c in cuts if c["scene"] == 4]
-    assert len(long) == 4 and [c["punch"] for c in long] == [False, False, True, True]
-    assert long[2]["still"] == long[1]["still"] and all(c["still"] < len(drawn) for c in cuts)
-    assert [c["whip"] for c in cuts if c["start"] in (4.1, 5.0)] == [True, True]
-    on_beat, _ = cinema.plan_cuts(out, spans, word_starts=[1.5], beat_times=[1.4, 3.3])
-    assert [c["start"] for c in on_beat][:3] == [0.0, 1.4, 2.733]  # the beat wins; 3.3 is too far from 2.73
-    cues = cinema.cues(cuts, reveal=4.1)
-    assert sum(c.sound == "whoosh" for c in cues) == 4 and sum(c.sound == "impact" for c in cues) == 4  # 3 punch-ins + the reveal
+    assert all(0.4 <= c["end"] - c["start"] <= 1.6 for c in cuts), [c["end"] - c["start"] for c in cuts]
+    assert 5.2 > len(cuts) / 14.0 * 5 > 3.5  # ~1.1 s a cut
+    assert [c["whip"] for c in cuts if c["start"] in (4.1, 5.0, 7.6, 9.0)] == [True] * 4
+    assert cuts[1]["frame"] == "insert" and any(c["punch"] for c in cuts)
+    on_beat = cinema.plan_cuts(out, spans, word_starts=[1.05], beat_times=[1.2])
+    assert 1.2 in [c["start"] for c in on_beat]  # the beat wins over a nearer word
+    cues = cinema.cues(cuts, out, spans, reveal=4.1)
+    walk = [c for c in cues if c.sound == "tick"]
+    assert len(walk) == 3 and all(4.1 < c.at < 5.0 for c in walk)  # footsteps on scene 1's strides
+    assert sum(c.sound == "riser" for c in cues) == 1
+
+
+def _sheet(tmp_path, cells_with_figure=(0, 1, 2, 3)):
+    img = np.full((512, 512, 3), 200, np.uint8)
+    for k in cells_with_figure:
+        y, x = (k // 2) * 256, (k % 2) * 256
+        img[y + 60:y + 200, x + 100:x + 150] = (30, 60 + 40 * k, 160)  # a figure inside its cell
+    path = tmp_path / "sheet.png"
+    Image.fromarray(img[..., ::-1]).save(path)
+    return path
+
+
+def test_action_sheet_cuts_into_puppets_and_missing_cells_borrow(tmp_path):
+    cells = puppet.cut_cells(_sheet(tmp_path, (0, 2)))
+    assert cells[1] is None and cells[3] is None
+    assert cells[0].shape[2] == 4 and 130 <= cells[0].shape[0] <= 150 and cells[0][..., 3].max() == 255
+    full = puppet.usable_cells(cells)
+    assert full[puppet.MOVE] is cells[puppet.REST] and full[puppet.REACT] is cells[puppet.GESTURE]
+    try:
+        puppet.usable_cells([None] * 4)
+        raise AssertionError("an empty sheet must be refused")
+    except ValueError:
+        pass
+
+
+def test_puppet_walks_and_composites_near_the_camera(tmp_path):
+    a, b = puppet.pose("walk", 0.1, 2.0), puppet.pose("walk", 0.4, 2.0)
+    assert a.cell != b.cell and a.x != b.x  # the stride alternates and the figure travels
+    assert puppet.pose("fall", 1.9, 2.0).angle != 0 and not puppet.pose("swim", 0.5, 2.0).shadow
+    cell = puppet.usable_cells(puppet.cut_cells(_sheet(tmp_path)))[0]
+    plate = np.full((puppet.H, puppet.W, 3), 120, np.uint8)
+    frame, depth, (bx, by, hy) = puppet.composite(plate, np.zeros((puppet.H, puppet.W), np.float32), cell, a)
+    assert depth.max() >= 0.89 and hy < by < a.y and (frame != plate).any()
 
 
 def _picture(w, h):
-    """A checkerboard over a gradient: detail a real still has."""
+    """A checkerboard over a gradient: detail a real picture has."""
     y, x = np.mgrid[0:h, 0:w]
     g = ((x // 90 + y // 90) % 2) * 150 + y * 100 // h
     return Image.fromarray(np.stack([g, g // 2, 255 - g], -1).astype(np.uint8))
 
 
-def test_usable_rejects_blank_blocked_and_flat_stills():
+def test_usable_rejects_blank_blocked_and_flat_pictures():
     assert images.usable(Image.new("RGB", (1080, 1920), (120, 130, 140))) == "blank"
     dark = np.zeros((1920, 1080, 3), np.uint8)
     dark[:200] = 255
     assert images.usable(Image.fromarray(dark)) == "blocked"
     assert images.usable(_picture(1080, 1920)) is None
-    square = _picture(1024, 1024)
-    import io
     buf = io.BytesIO()
-    square.save(buf, "PNG")
+    _picture(1024, 1024).save(buf, "PNG")
     assert images.to_frame(buf.getvalue()).size == (1080, 1920)
 
 
-def test_generate_waits_out_a_named_wait_then_fails_over(tmp_path, monkeypatch):
+def test_generate_fails_over_and_rests_the_refusing_provider(tmp_path, monkeypatch):
     balance.reset()
-    import io
     buf = io.BytesIO()
-    _picture(768, 1344).save(buf, "JPEG")
+    _picture(720, 1280).save(buf, "JPEG")
     calls = []
 
-    def busy_then_ok(prompt, seed, key):
-        calls.append("a")
-        if calls.count("a") < 3:
-            raise images.Refused(503, "Retry after 10s", 10.0)
+    def ok(prompt, seed, key, size, ref):
+        calls.append(("a", size, ref))
         return buf.getvalue()
 
-    def refused(prompt, seed, key):
-        calls.append("b")
+    def refused(prompt, seed, key, size, ref):
+        calls.append(("b", size, ref))
         raise images.Refused(401, "bad key")
 
-    monkeypatch.setattr(images, "PROVIDERS", {"a": ("A_API_KEY", busy_then_ok, True), "b": ("B_API_KEY", refused, True)})
-    slept = []
-    monkeypatch.setattr(images.time, "sleep", slept.append)
-    assert images.generate("p", 1, tmp_path / "x.jpg", ["b", "a"]) == "a"
-    assert calls == ["b", "a", "a", "a"] and slept == [11.0, 11.0]
+    monkeypatch.setattr(images, "PROVIDERS", {"a": ("A_API_KEY", ok), "b": ("B_API_KEY", refused)})
+    monkeypatch.setenv("A_API_KEY", "ka")
+    monkeypatch.setenv("B_API_KEY", "kb")
+    assert images.generate("p", 1, tmp_path / "x.jpg", ["b", "a"], ref=b"R") == "a"
+    assert calls == [("b", images.FRAME, b"R"), ("a", images.FRAME, b"R")]
     assert Image.open(tmp_path / "x.jpg").size == (1080, 1920)
-    assert images.available()[-1] == "b"  # the refusing provider rests; "a" is tried first next time
+    assert images.available() == ["a", "b"]  # the refusing provider rests and goes last
+    images.generate("p", 1, tmp_path / "s.png", ["a"], size=images.SHEET)
+    assert Image.open(tmp_path / "s.png").size == (720, 1280)  # a sheet is kept as drawn
     balance.reset()
+
+
+def test_no_keyless_provider():
+    assert all(len(v) == 2 for v in images.PROVIDERS.values())
+    assert "pollinations" not in images.available() or images._keys("pollinations")
+
+
+def test_motion_lab_limits():
+    lab = _load("motion_lab")
+    now = time.time()
+    idle = {r: 0 for r in lab.REPOS}
+    assert lab.blocked([], idle, now) == ""
+    assert "active" in lab.blocked([], {**idle, lab.REPOS[0]: 1, lab.REPOS[1]: 1}, now)
+    assert "apart" in lab.blocked([[now - 60, "probe"]], idle, now)
+    assert "last hour" in lab.blocked([[now - 300 * k - 200, "probe"] for k in range(6)], idle, now)
+    day = [[now - 200, "story"], [now - 400, "story"]]
+    assert "today" in lab.blocked(day, idle, now, "story") and lab.blocked(day, idle, now, "probe") == ""
+    flow = Path("render/gha/motion-lab.yml").read_text(encoding="utf-8")
+    assert "concurrency: {group: motion-lab, cancel-in-progress: false}" in flow and "push:" not in flow
+    assert "yt-dlp" not in flow and "tor" not in flow.lower().split()
 
 
 def test_reference_cuts_merge_flashes():
-    spec = importlib.util.spec_from_file_location("motion_reference", Path("scripts/motion_reference.py"))
-    ref = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ref)
+    ref = _load("motion_reference")
     scores = [(0.0, 0.0), (1.0, 0.9), (1.1, 0.8), (2.5, 0.1), (3.0, 0.5)]
     assert ref.cuts_from(scores) == [1.0, 3.0]
     y, x = np.mgrid[0:ref.H, 0:ref.W]

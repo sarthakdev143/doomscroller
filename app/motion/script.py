@@ -14,6 +14,8 @@ SCHEMA = 2
 TEMPLATES = ("ranking", "facts", "sizes", "barrace", "map", "timeline", "globe", "story")
 # A story shot's camera move (app/motion/cinema.py draws each one).
 CAMERAS = ("push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "orbit", "shake")
+# What a story's character does in a scene (app/motion/puppet.py animates each one).
+ACTIONS = ("idle", "walk", "run", "gesture", "shock", "fall", "float", "swim")
 TONES = ("curious", "dramatic", "funny", "inspiring")
 # The list each template narrates one line per entry of, between its hook and outro.
 _BEATS = {"ranking": "items", "sizes": "items", "barrace": "beats", "map": "countries", "timeline": "events",
@@ -86,34 +88,34 @@ unit, max 12 characters ("-89.2°C")."""
 
 
 _STORY = """You are the writer and director of a viral {lo}-{hi} second YouTube Short in the style of Zack D. Films: a
-3D-animated, Pixar-like mini film that makes one fact or "what if" FELT through what happens to one character, told in
-close-ups with a new shot every 1-2 seconds. Topic: {topic!r}. Tone: {tone}. Language for everything spoken: {lang}.
+3D-animated, semi-realistic mini film that makes one fact or "what if" FELT through what happens to one character,
+cut fast (a new framing every second). Topic: {topic!r}. Tone: {tone}. Language for everything spoken: {lang}.
 How Zack D. Films narrates: a story in the third person, past tense, about one specific character ("The diver
 dropped into the water, and seconds later..."), the first words already ARE the event (no intro, no "did you know",
 no "in this video"); every line moves the story on and explains the real mechanism as it happens to the character;
 the end lands a twist or a surprising consequence.
+How the film is made: each character is drawn once as a cut-out puppet and animated over background plates (empty
+places), so plan with few pictures: 1-2 characters, 2-5 places reused across scenes, at most 3 inserts.
 Rules:
 - {n} scenes. Scene 1 kind "hook": the most striking moment, told as the story's first event. Last scene kind
   "outro": the twist, then a short question that makes people comment. The rest kind "beat". ONE continuous story
   (cause, escalation, payoff), never a list of trivia.
 - say: 8-15 spoken words per scene. Only well-established, textbook-correct facts; a "what if" follows real science.
   Scale and numbers are shown by comparison with things people know (a bus, a person, a house), said aloud.
-- Every shot must agree with the story's premise and with the shots before it (same place, same character, same
-  clothes, same time of day; a character "without a spacesuit" never wears a helmet).
-- characters: 1-3 recurring characters or hero objects, each with a fixed look in English (15-30 words: species or
-  age, gender, body, clothing and colours, one distinctive detail). id: a first name or a plain word for the thing,
-  never a job or role word that could change the picture (not "diver" for an astronaut). Shots name them as [id];
-  the same look is used every time. Everyone stays fully clothed.
-- shots: 2-4 per scene, one per 1-1.5 seconds of its line, each a different framing of the same moment or the next
-  moment. Mix extreme close-ups (eyes, hands, texture), close-ups, medium shots and one wide or aerial for scale.
-  prompt: in ENGLISH whatever the spoken language, 25-45 words: who ([id]) does what, where, the framing and angle
-  (e.g. "extreme close-up", "low-angle wide shot"), the lighting and mood. A picture only: never any written words,
-  letters, numbers, signs, captions or UI in it.
-  camera: one of {cameras}.
+- characters: 1-2, each with id (a first name or a plain word for the thing, never a role word like "diver" for an
+  astronaut) and look in English (15-30 words: species or age and gender, body, clothing and colours, one
+  distinctive detail; people always fully clothed). A creature or object that is the hero (a whale, a meteor) is a
+  character too.
+- places: 2-5, each with id and prompt in English (15-30 words): the environment only, EMPTY of people, animals and
+  characters, with the light and mood, framed as a wide vertical shot with open ground or water in the lower half
+  where a character can stand or swim. Consistent with the premise (no helmet "without a spacesuit").
+- scenes: place (a place id), who (a character id, or "" for an empty shot), action (one of {actions}: what the
+  character does in this line), camera (one of {cameras}), and optionally insert: a close-up picture in English
+  (20-40 words: a face, a hand, an object, a detail that explains the mechanism) shown inside the scene.
+- No picture may contain written words, letters, numbers, signs or UI.
 - title: 2-5 words.
 Reply with JSON only:
-{{"title": "...", "characters": [{{"id": "diver", "look": "..."}}], "scenes": [{{"kind": "hook", "say": "...", "shots": [{{"prompt": "...", "camera": "push_in"}}]}}]}}"""
-
+{{"title": "...", "characters": [{{"id": "mia", "look": "..."}}], "places": [{{"id": "reef", "prompt": "..."}}], "scenes": [{{"kind": "hook", "say": "...", "place": "reef", "who": "mia", "action": "swim", "camera": "push_in", "insert": ""}}]}}"""
 
 def _text(raw: object, limit: int) -> str:
     clean = " ".join(str(raw or "").replace("#", " ").split())
@@ -179,26 +181,37 @@ def _race(reply: dict) -> Optional[dict]:
     return {"unit": _text(reply.get("unit"), 28), "series": series, "frames": frames, "beats": beats}
 
 
-def _story(reply: dict) -> Optional[dict]:
-    """A story's characters and scenes, each scene with 1-4 shots; None when fewer than 4 scenes survive."""
-    cast = _items(reply.get("characters"), lambda r: {
-        "id": re.sub(r"[^a-z0-9_]", "", str(r.get("id") or "").lower())[:16], "look": _text(r.get("look"), 240)}
-        if re.sub(r"[^a-z0-9_]", "", str(r.get("id") or "").lower()) and _text(r.get("look"), 240) else None)[:3]
+def _ident(raw: object) -> str:
+    return re.sub(r"[^a-z0-9_]", "", str(raw or "").lower())[:16]
 
-    def shot(r: dict) -> Optional[dict]:
-        prompt = _text(r.get("prompt"), 420)
-        camera = str(r.get("camera") or "").strip().lower()
-        return {"prompt": prompt, "camera": camera if camera in CAMERAS else "push_in"} if prompt else None
+
+def _story(reply: dict) -> Optional[dict]:
+    """A story's characters, places and scenes; None when fewer than 4 scenes survive. A scene's place must be one of
+    the places (else the first), its character one of the characters (else none), its action and camera known."""
+    cast = _items(reply.get("characters"), lambda r: {"id": _ident(r.get("id")), "look": _text(r.get("look"), 240)}
+                  if _ident(r.get("id")) and _text(r.get("look"), 240) else None)[:2]
+    places = _items(reply.get("places"), lambda r: {"id": _ident(r.get("id")), "prompt": _text(r.get("prompt"), 300)}
+                    if _ident(r.get("id")) and _text(r.get("prompt"), 300) else None)[:5]
+    if not places:
+        return None
+    who_ok, place_ok = {c["id"] for c in cast}, {p["id"] for p in places}
 
     def scene(r: dict) -> Optional[dict]:
-        say, shots = _text(r.get("say"), 200), _items(r.get("shots"), shot)[:4]
-        kind = str(r.get("kind") or "beat").strip().lower()
-        return {"kind": kind if kind in ("hook", "beat", "outro") else "beat", "say": say, "shots": shots} \
-            if say and shots else None
+        say = _text(r.get("say"), 200)
+        kind, action, camera = (str(r.get(k) or "").strip().lower() for k in ("kind", "action", "camera"))
+        who, place = _ident(r.get("who")), _ident(r.get("place"))
+        return {"kind": kind if kind in ("hook", "beat", "outro") else "beat", "say": say,
+                "place": place if place in place_ok else places[0]["id"], "who": who if who in who_ok else "",
+                "action": action if action in ACTIONS else "idle", "camera": camera if camera in CAMERAS else "push_in",
+                "insert": _text(r.get("insert"), 320)} if say else None
 
     scenes = _items(reply.get("scenes"), scene)
-    return {"characters": cast, "scenes": scenes} if len(scenes) >= 4 else None
-
+    inserts = 0
+    for s in scenes:  # at most 3 inserts: each is one more picture
+        inserts += bool(s["insert"])
+        if inserts > 3:
+            s["insert"] = ""
+    return {"characters": cast, "places": places, "scenes": scenes} if len(scenes) >= 4 else None
 
 def clean(template: str, reply: object) -> Optional[dict]:
     """The AI reply made safe for the template, or None when it is unusable (missing scenes or numbers)."""
@@ -265,7 +278,7 @@ def write(template: str, topic: str, lang: str, tone: str, seconds: int = 45) ->
     from app.clipper import ai
 
     fill = {"n": SIZES.get(seconds, SIZES[45])[template], "lo": max(20, seconds - 8), "hi": seconds,
-            "topic": topic, "tone": tone, "lang": _LANG[lang], "cameras": ", ".join(CAMERAS)}
+            "topic": topic, "tone": tone, "lang": _LANG[lang], "cameras": ", ".join(CAMERAS), "actions": ", ".join(ACTIONS)}
     prompt = {"ranking": _RANKING, "sizes": _SIZES, "facts": _FACTS, "barrace": _BARRACE, "map": _MAP,
               "timeline": _TIMELINE, "globe": _GLOBE, "story": _STORY}[template].format(**fill)
     return clean(template, ai.ask_json(prompt))
