@@ -192,6 +192,7 @@
         <li><span class="pd-n">04</span><p><strong>Free once.</strong> Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first, once per person.</p></li>
         <li><span class="pd-n">05</span><p><strong>Kept {{ retention_days }} days.</strong> Download the Shorts you want to keep.</p></li>
         {% if highlights is defined and highlights %}<li><span class="pd-n">06</span><p><strong>Long highlights, exactly as quoted.</strong> One 16:9 video with chapters, {{ highlights.minutes[:-1]|join(", ") }} or {{ highlights.minutes[-1] }} minutes long, from one video or up to {{ highlights.max_links }} links. {{ highlights.rule }}</p></li>{% endif %}
+        {% if motion is defined and motion %}<li><span class="pd-n">07</span><p><strong>Prompt to video, priced before it renders.</strong> A faceless Short of about {{ motion.seconds[:-1]|join(", ") }} or {{ motion.seconds[-1] }} seconds, from a prompt and a script you check first. {{ motion.rule }}</p></li>{% endif %}
       </ol>
       <table class="pd-receipt">
         <caption>Rounded up</caption>

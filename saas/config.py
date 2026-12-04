@@ -154,6 +154,13 @@ class SaasSettings(BaseSettings):
     job_ai_wait_max_hours: float = 6.0
     rerender_free_per_clip: int = 5  # editor re-renders included per clip
     rerender_credit_cost: int = 1  # credits per re-render after the free ones
+    # "Prompt to video" (docs/saas/motion-product.md). It has no source video, so it pays only the finished term of the
+    # charge, at this many credits per finished minute, rounded up (a Short of up to 60 s costs this many). Its script
+    # may have this many beats rewritten by the AI, one small call each, before it renders.
+    motion_minute_multiplier: int = 10
+    motion_rewrites: int = 3
+    # A script nobody confirmed (it holds no credits) is closed after this many days.
+    motion_review_days: int = 7
 
     # ---- chunked uploads (uploads team) ---------------------------------------------------------
     # max_upload_mb above caps a single-request upload (POST /api/uploads): behind Cloudflare's free plan that is 95,

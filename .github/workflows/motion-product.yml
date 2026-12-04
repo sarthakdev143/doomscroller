@@ -1,0 +1,117 @@
+# "Prompt to video" on a runner, for real (docs/saas/motion-product.md): installs the motion stack exactly as a render
+# repo's render.yml does for a motion job (app/motion/runner_setup.sh), checks the runner reports the `motion`
+# capability, then renders a committed sample script through render/gha/run_job.py's own motion path (render_motion,
+# with a stand-in for the app's API) and keeps the MP4 and its thumbnail as an artifact to look at. No secrets, no AI.
+name: motion-product
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [team/motion-int]
+    paths:
+      - "app/motion/**"
+      - "render/gha/run_job.py"
+      - "render/gha/render.yml"
+      - ".github/workflows/motion-product.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motion-product-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runner:
+    name: Render a motion job the runner's way
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      MOTION_CACHE: /home/runner/.cache/motion
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ffmpeg and fonts (as render.yml)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core fonts-dejavu-core > /dev/null
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-saas.txt
+
+      - name: Python packages (as render.yml)
+        run: python -m pip install --quiet -r requirements-saas.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /home/runner/.cache/motion
+            /home/runner/.npm
+            app/motion/remotion/node_modules/.remotion
+          key: motion-${{ hashFiles('app/motion/runner_setup.sh', 'app/motion/pipeline.py', 'app/motion/remotion/package-lock.json') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: motion-whisper-large-v3-turbo
+
+      - name: Motion stack (as render.yml, mode motion)
+        run: bash app/motion/runner_setup.sh
+
+      - name: Render through run_job.render_motion
+        run: |
+          python - <<'EOF'
+          import importlib.util, json, sys, time
+          from pathlib import Path
+
+          sys.path.insert(0, ".")
+          spec = importlib.util.spec_from_file_location("run_job", "render/gha/run_job.py")
+          rj = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(rj)
+          caps = rj._local_capabilities()
+          print("motion capability:", caps.get("motion"))
+          assert caps.get("motion") is True, "the runner must report the motion stack after runner_setup.sh"
+
+          class App:  # the app's /_render/v1 for one job, recorded instead of sent
+              def __init__(self): self.posted, self.files = [], {}
+              def json(self, method, path, **kw):
+                  self.posted.append((path, kw.get("json")))
+                  return {"ok": True, "status": "done"}
+              def upload(self, path, rel, part, endpoint="/files"):
+                  self.files[rel] = Path(path).stat().st_size
+                  return {"path": rel, "size": self.files[rel], "sha256": rj.sha256_of(Path(path))}
+
+          from app.motion import script
+          raw = json.loads(Path("app/motion/samples/facts_en.json").read_text(encoding="utf-8"))
+          job = {"protocol": 3, "options": {"output": "motion", "language": "en", "tone": "curious", "voice": "am_michael"},
+                 "script": script.clean("facts", raw), "watermark_text": "doomscroller", "heartbeat_s": 60}
+          app, work = App(), Path("work")
+          work.mkdir(exist_ok=True)
+          started = time.time()
+          assert rj.render_motion(app, rj.Say(), work, job) == 0
+          result = dict(app.posted)["/result"]["result"]
+          print(json.dumps({"seconds": round(time.time() - started, 1), "files": app.files, "clip": result["clips"][0]}))
+          assert set(app.files) == {"motion.mp4", "motion.jpg"} and result["clips"][0]["duration_s"] > 20
+          EOF
+          mkdir -p out && cp work/out/* work/motion/report.json work/motion/audio.json work/motion/contact.png out/
+          ffprobe -v error -show_entries stream=codec_name,width,height,duration out/motion.mp4
+          python -m app.motion.quality work/motion/report.json
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: motion-product-render
+          path: out/
+          if-no-files-found: warn
+          retention-days: 14

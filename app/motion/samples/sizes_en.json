@@ -1,0 +1,16 @@
+{
+  "schema": 2,
+  "template": "sizes",
+  "title": "How Big Is a Blue Whale?",
+  "unit": "length",
+  "hook": "Everyone says the blue whale is huge. Here is how huge, honestly.",
+  "items": [
+    {"name": "Human", "emoji": "🧍", "value": 1.7, "shown": "1.7 m", "say": "Start with you. An average adult stands about one point seven metres tall."},
+    {"name": "Horse", "emoji": "🐎", "value": 2.4, "shown": "2.4 m", "say": "A horse runs about two point four metres from its nose to its tail."},
+    {"name": "Car", "emoji": "🚗", "value": 4.5, "shown": "4.5 m", "say": "A family car is around four and a half metres long."},
+    {"name": "Great white", "emoji": "🦈", "value": 6, "shown": "6 m", "say": "The biggest great white sharks reach about six metres. Terrifying, but small here."},
+    {"name": "T. rex", "emoji": "🦖", "value": 12, "shown": "12 m", "say": "Tyrannosaurus rex stretched about twelve metres from its snout to its tail."},
+    {"name": "Blue whale", "emoji": "🐋", "value": 30, "shown": "30 m", "say": "And the blue whale reaches thirty metres. The largest animal that has ever lived."}
+  ],
+  "outro": "Did you expect the T. rex to look that small next to it?"
+}

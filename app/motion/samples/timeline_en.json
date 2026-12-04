@@ -1,0 +1,15 @@
+{
+  "schema": 2,
+  "template": "timeline",
+  "title": "The Space Race",
+  "hook": "Sixty-four years separate a beeping metal ball from a golden telescope.",
+  "events": [
+    {"year": "1957", "title": "Sputnik 1", "emoji": "🛰️", "say": "In nineteen fifty-seven, the Soviet Sputnik became the first satellite to orbit Earth."},
+    {"year": "1961", "title": "First human in space", "emoji": "🧑‍🚀", "say": "Four years later, Yuri Gagarin became the first human to fly into space."},
+    {"year": "1969", "title": "Moon landing", "emoji": "🚀", "say": "In nineteen sixty-nine, Apollo eleven landed the first humans on the Moon."},
+    {"year": "1990", "title": "Hubble launches", "emoji": "🔭", "say": "In nineteen ninety, the Hubble telescope gave us a sharp eye above the atmosphere."},
+    {"year": "1998", "title": "Space Station begins", "emoji": "🛸", "say": "In nineteen ninety-eight, the first piece of the International Space Station launched."},
+    {"year": "2021", "title": "James Webb launches", "emoji": "✨", "say": "And on Christmas Day twenty twenty-one, the James Webb telescope finally launched."}
+  ],
+  "outro": "What should be the next giant leap on this timeline?"
+}

@@ -192,6 +192,13 @@ def main(out_dir: str) -> int:
     done_b = run_job(main_user, SOURCES[1], clips=3)  # one strong moment: "This video had 1 strong moment."
     failed = run_job(main_user, SOURCES[1], clips=1,
                      fail=EngineError("no_speech", "We couldn't find any speech to cut on in that video."))
+    # A video from a prompt whose script waits for review (the mock engine's sample script and check; no AI). Before
+    # the running job: the free plan runs one job at a time, and a script in review is not one.
+    review_id = service.create_job(db, main_user, options={
+        "output": "motion", "seconds": 45, "template": "facts",
+        "prompt": "What would happen if the Moon disappeared"}).id
+    Worker(engine=MockEngine()).run_one()
+    db.expire_all()
     # A job frozen mid-render: created for real (credits reserved), then left at a stage with no worker.
     running = service.create_job(db, main_user, source_url=SOURCES[0]["url"], options={"clips": 3, "max_clip_seconds": 45})
     running.status = running.stage = "rendering"
@@ -270,7 +277,7 @@ def main(out_dir: str) -> int:
         print(f"[seed] no waitlist invite: {exc}")
 
     data = {"cookies": {"main": main_sid, "fresh": fresh_sid, "admin": admin_sid},
-            "jobs": {"done": done_a, "done_b": done_b, "failed": failed, "running": running_id},
+            "jobs": {"done": done_a, "done_b": done_b, "failed": failed, "running": running_id, "review": review_id},
             "clips": clips, "editor_clip": editor_clip, "admin_user": main_user.id, "invite": invite}
     (out / "seed.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in data.items() if k != "cookies"}, indent=1))

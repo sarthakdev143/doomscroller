@@ -27,19 +27,39 @@ class EstimateIn(BaseModel):
     url: Optional[str] = Field(default=None, max_length=2000)
     clips: service.ClipCount = 3  # a number of Shorts, or "auto": as many as the video holds
     max_clip_seconds: int = Field(default=60, ge=15, le=90)
-    output: Literal["shorts", "highlights"] = "shorts"
+    output: Literal["shorts", "highlights", "motion"] = "shorts"
     minutes: Optional[Literal[3, 5, 10]] = None  # highlights only
+    seconds: Optional[Literal[tuple(service.motion_script.SIZES)]] = None  # a video from a prompt: about how long
     urls: Optional[list[str]] = Field(default=None, min_length=1, max_length=service.MAX_HIGHLIGHT_LINKS)
 
     @model_validator(mode="after")
     def _one_source(self):
-        if bool(self.url) == bool(self.urls) or (self.urls and self.output != "highlights"):
+        if self.output == "motion":
+            if self.url or self.urls:
+                raise ValueError('a video from a prompt (output "motion") has no url')
+        elif bool(self.url) == bool(self.urls) or (self.urls and self.output != "highlights"):
             raise ValueError('send url, or urls with output "highlights"')
         return self
 
     def estimate(self, db: Session, user) -> dict:
+        if self.output == "motion":
+            return service.estimate_motion(db, user, self.seconds or 45)
         return service.estimate_url(db, user, self.url, clips=self.clips, max_clip_seconds=self.max_clip_seconds,
                                     output=self.output, minutes=self.minutes, urls=self.urls)
+
+
+class ScriptIn(BaseModel):
+    """A motion job's script as the customer edited it: every beat once (by id), and the on-screen heading."""
+    beats: list[dict] = Field(min_length=1, max_length=40)
+    heading: Optional[dict[str, str]] = None
+
+
+class RewriteIn(BaseModel):
+    beat: str = Field(min_length=1, max_length=20)
+
+
+class ConfirmIn(BaseModel):
+    accept_flags: bool = False  # the customer saw the facts the check flagged and renders them as they stand
 
 
 class JobIn(BaseModel):
@@ -97,6 +117,41 @@ def get_job(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:read"))
 def cancel_job(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:write")), db: Session = Depends(get_db)):
     return service.job_view(db, service.cancel_job(db, p.user_id, job_id), signed=True,
                             include_clips=p.has("clips:read"))
+
+
+# ---- Prompt to video: the script review (docs/saas/motion-product.md) ----------------------------------------------
+
+@router.get("/jobs/{job_id}/script")
+def get_script(job_id: str, p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
+    return service.get_script(db, p.user_id, job_id)
+
+
+@router.put("/jobs/{job_id}/script")
+def put_script(job_id: str, body: ScriptIn, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
+               db: Session = Depends(get_db)):
+    return service.update_script(db, p.user_id, job_id, beats=body.beats, heading=body.heading)
+
+
+@router.post("/jobs/{job_id}/script/rewrite")
+def rewrite_beat(job_id: str, body: RewriteIn, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
+                 db: Session = Depends(get_db)):
+    return service.job_view(db, service.rewrite_beat(db, p.user_id, job_id, body.beat), signed=True,
+                            include_clips=False)
+
+
+@router.post("/jobs/{job_id}/confirm")
+def confirm(job_id: str, body: ConfirmIn, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
+            db: Session = Depends(get_db)):
+    return service.job_view(db, service.confirm_script(db, p.user_id, job_id, accept_flags=body.accept_flags),
+                            signed=True, include_clips=False)
+
+
+@router.post("/jobs/{job_id}/remake", status_code=201)
+def remake(job_id: str, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
+           db: Session = Depends(get_db)):
+    compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{p.user_id}")
+    return service.job_view(db, service.remake_motion(db, p.user, job_id, via="api", api_key_id=p.key.id),
+                            signed=True, include_clips=False)
 
 
 @router.get("/clips")

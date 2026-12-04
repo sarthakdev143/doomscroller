@@ -1,0 +1,14 @@
+{
+  "template": "ranking",
+  "title": "Richest People Ever",
+  "unit": "net worth today",
+  "hook": "Bill Gates doesn't even come close to number one. Not even close.",
+  "items": [
+    {"name": "Bill Gates", "emoji": "💻", "value": 130, "shown": "$130B", "say": "Bill Gates, the software king, barely makes this list at all."},
+    {"name": "Carnegie", "emoji": "🏭", "value": 310, "shown": "$310B", "say": "Andrew Carnegie built an empire of steel, then gave almost all of it away."},
+    {"name": "Rockefeller", "emoji": "🛢️", "value": 340, "shown": "$340B", "say": "John D. Rockefeller controlled about ninety percent of America's oil."},
+    {"name": "Mansa Musa", "emoji": "💰", "value": 400, "shown": "$400B", "say": "Mansa Musa gave away so much gold in Cairo that its price crashed for years."},
+    {"name": "Augustus", "emoji": "🏛️", "value": 4600, "shown": "$4.6T", "say": "Emperor Augustus personally owned Egypt. By some estimates, that's trillions today."}
+  ],
+  "outro": "Who do you think deserves the number one spot? Tell me in the comments."
+}

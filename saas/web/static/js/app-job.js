@@ -3,12 +3,14 @@
 // words to fix, when to post it, the downloads), and its publish package.
 import { aiWait, api, browserTimeZone, busy, clock, dateTime, el, fail, minutes, plural, statusBadge } from "./api.js";
 import { me } from "./app-shell.js";
+import { motionReview } from "./app-motion.js";
 import { theatre } from "./app-theatre.js";
 import { copyText, toast } from "./site.js";
 
 const root = document.querySelector("[data-job]");
 const jobId = root.dataset.job;
 const STAGES = ["queued", "fetching", "transcribing", "selecting", "rendering", "done"];
+const MOTION_STAGES = ["queued", "writing", "review", "rendering", "done"]; // a video from a prompt
 const FINAL = ["done", "failed", "canceled"];
 const rendered = new Map();
 const stageShow = theatre(root.querySelector("[data-theatre]"));
@@ -29,7 +31,11 @@ function facts(job) {
     box.append(el("div", {}, el("dt", { text: label }), el("dd", { text: value })));
   };
   add("Length", job.source.duration_s ? clock(job.source.duration_s) : "");
-  if (job.output === "highlights") {
+  if (job.output === "motion") {
+    add("Length", `About ${job.options?.seconds || 45} s`);
+    add("Style", job.options?.template === "ranking" ? "3D ranking" : job.options?.template === "facts" ? "Kinetic facts" : job.options?.template);
+    add("Tone", job.options?.tone);
+  } else if (job.output === "highlights") {
     add("Highlights", `Up to ${plural(job.options?.minutes || 5, "minute", "minutes")}`);
     if (job.source.urls) add("Videos", String(job.source.urls.length));
   } else {
@@ -37,12 +43,15 @@ function facts(job) {
   }
   add("Language", job.language_name);
   add("Also captioned in", (job.caption_language_names || []).join(" · "));
-  if (job.options?.prompt) add("About", `“${job.options.prompt}”`);
+  if (job.options?.prompt && job.output !== "motion") add("About", `“${job.options.prompt}”`);
   const frames = job.options?.aspect || [];
-  if (job.output !== "highlights" && (frames.length > 1 || (frames[0] && frames[0] !== "9:16"))) {
+  if (job.output === "shorts" && (frames.length > 1 || (frames[0] && frames[0] !== "9:16"))) {
     add("Formats", frames.join(" · "));
   }
-  if (job.funding === "free") {
+  const unconfirmed = job.output === "motion" && !job.credits_reserved; // holds nothing: its price is on the review
+  if (unconfirmed) {
+    /* no cost line */
+  } else if (job.funding === "free") {
     add(job.status === "done" ? "Free Shorts used" : "Free Shorts set aside", job.status === "done" ? job.shorts_charged : job.shorts_reserved);
   } else {
     add(job.status === "done" ? "Charged" : "Set aside", minutes(job.status === "done" ? job.credits_charged : job.credits_reserved));
@@ -53,13 +62,20 @@ function facts(job) {
 
 function stages(job) {
   const live = root.querySelector("[data-job-live]");
-  const running = !FINAL.includes(job.status);
+  const running = !FINAL.includes(job.status) && job.status !== "review"; // in review, the script is the page
   live.hidden = !running;
   if (!running) return;
   stageShow.update(job);
-  const now = Math.max(0, STAGES.indexOf(job.stage || job.status));
-  root.querySelectorAll("[data-stage]").forEach((li) => {
-    const i = STAGES.indexOf(li.dataset.stage);
+  const motion = job.output === "motion";
+  const order = motion ? MOTION_STAGES : STAGES;
+  root.querySelectorAll("[data-stages]").forEach((list) => {
+    list.hidden = list.dataset.for !== (motion ? "motion" : "video");
+  });
+  // A confirmed script waiting for a runner is back in the queue, but past the review.
+  const stage = motion && job.status === "queued" && job.stage === "waiting_runner" ? "rendering" : job.stage || job.status;
+  const now = Math.max(0, order.indexOf(stage));
+  root.querySelectorAll(`[data-stages][data-for="${motion ? "motion" : "video"}"] [data-stage]`).forEach((li) => {
+    const i = order.indexOf(li.dataset.stage);
     li.dataset.state = i < now ? "done" : i === now ? "now" : "todo";
   });
   const pct = Math.round((job.progress || 0) * 100);
@@ -73,14 +89,17 @@ function stages(job) {
   const hint = root.querySelector("[data-job-hint]");
   if (hint.dataset.usual === undefined) hint.dataset.usual = hint.textContent;
   const waiting = aiWait(job);
+  const usual = motion ? (job.status === "writing" || stage === "queued" ? "About a minute to write and check the script. Nothing is charged until you confirm it."
+    : "A few minutes to render on our machines. Close the tab if you like: your video will be here.") : hint.dataset.usual;
+  const runner = job.stage === "waiting_runner" ? "Waiting for a free render machine" : "";
   if (job.cancel_requested) hint.textContent = "Stopping at the next step. Your minutes come back in full.";
-  else hint.textContent = waiting ? `${waiting}.` : hint.dataset.usual;
+  else hint.textContent = waiting || runner ? `${waiting || runner}.` : usual;
 }
 
 function heading() {
   const highlights = root.dataset.output === "highlights";
   root.querySelector("[data-clips-heading]").textContent = clipCount
-    ? (highlights ? "Your highlights, ready to post." : `${plural(clipCount, "clip", "clips")}, ready to post.`)
+    ? (root.dataset.output === "motion" ? "Your video, ready to post." : highlights ? "Your highlights, ready to post." : `${plural(clipCount, "clip", "clips")}, ready to post.`)
     : "No clips left from this job.";
 }
 
@@ -93,7 +112,9 @@ function render(job) {
   status.append(statusBadge(job.status));
   facts(job);
   stages(job);
+  if (job.output === "motion") motionReview(root, job, poll);
   if (FINAL.includes(job.status)) root.querySelector("[data-job-cancel]").hidden = true;
+  else if (job.status === "review") root.querySelector("[data-job-cancel]").hidden = false;
   if (job.error && job.status !== "done") {
     root.querySelector("[data-job-error]").textContent =
       `${job.error.message || "The job stopped."} ${job.status === "canceled" ? "" : "Any minutes set aside went back to your balance."}`.trim();
@@ -130,7 +151,8 @@ async function poll() {
   try {
     const job = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
     render(job);
-    if (!FINAL.includes(job.status)) setTimeout(poll, document.hidden ? 8000 : 2000);
+    // A script in review waits for the customer: the review screen calls poll again when they act.
+    if (!FINAL.includes(job.status) && job.status !== "review") setTimeout(poll, document.hidden ? 8000 : 2000);
   } catch (err) {
     if (err.status === 404) {
       root.querySelector("[data-job-missing]").hidden = false;
@@ -215,8 +237,9 @@ function clipCard(clip) {
   node.querySelector("[data-clip-head]").append(
     el("span", { class: "cut__n", text: String(n).padStart(2, "0") }),
     el("span", { text: clock(clip.duration_s) }),
-    el("span", { text: clip.chapters ? plural(clip.chapters.length, "chapter", "chapters")
-      : `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` }),
+    ...(root.dataset.output === "motion" ? [] : [el("span", { text: clip.chapters
+      ? plural(clip.chapters.length, "chapter", "chapters")
+      : `from ${clock(clip.start_s)} to ${clock(clip.end_s)} in the source` })]),
     ...(clip.language_name ? [el("span", { text: clip.language_name })] : []));
 
   const form = node.querySelector("[data-clip-form]");
@@ -285,6 +308,7 @@ function clipCard(clip) {
     if (nineSixteen) edit.href = `/app/clips/${encodeURIComponent(nineSixteen.clip_id)}/edit`;
     else edit.hidden = true;
   }
+  if (root.dataset.output === "motion") edit.hidden = true; // its script is what changes: "make it again"
   if (clip.chapters) chapterEditor(clip, node, video); // a highlights video edits its chapters right here
 
   const toggle = node.querySelector("[data-package-toggle]");

@@ -56,7 +56,10 @@ INSTRUCTIONS = (
     "minutes, longer with more Shorts or when other jobs are queued ahead; it keeps running if the user goes away. "
     "Always tell the user the cost range from estimate_video (credits to credits_max) before calling create_clips. "
     "For one long 16:9 video with chapters instead (a match's highlights, a creator's best of several links): "
-    "estimate_highlights(urls, minutes) -> create_highlights(urls, minutes); its price is exact."
+    "estimate_highlights(urls, minutes) -> create_highlights(urls, minutes); its price is exact. "
+    "For a faceless Short from a prompt (no video needed): create_motion_video(prompt) -> poll get_job until status "
+    "is review -> get_motion_script (show the user the flagged facts) -> update_motion_script if they edit -> "
+    "render_motion_video(job_id) -> poll get_job until done."
 )
 
 
@@ -266,7 +269,84 @@ def build_server() -> MCPServer:
         return await _call(ctx, ("jobs:write",), fn)
 
     @server.tool(description=(
-        "Get one job's status (queued, fetching, transcribing, selecting, rendering, done, failed, canceled), "
+        "Prompt to video: make a faceless vertical Short (motion graphics, voiceover, captions, music) from a prompt, "
+        "with no source video. The AI writes the script and fact-checks every claim; nothing renders and nothing is "
+        "charged until the script is confirmed. Returns the job (status queued, then writing, then review); poll "
+        "get_job until status is review, then get_motion_script. "
+        f"{service.motion_terms()['rule']}"),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
+    async def create_motion_video(
+        ctx: Context,
+        prompt: Annotated[str, Field(description="What the video is about, e.g. 'the 5 tallest buildings in the "
+                                                 "world' or 'what if the Moon disappeared'.", min_length=3,
+                                     max_length=service.MOTION_PROMPT_MAX_CHARS)],
+        template: Annotated[Literal[service.motion_script.TEMPLATES], Field(
+            description="facts: a 'did you know' story, one 3D hero and fact per beat; ranking: items compared on one "
+                        "number, revealed smallest to biggest as 3D objects; sizes: real things side by side at true "
+                        "scale; barrace: a bar-chart race over time; map: the true size of countries; timeline: "
+                        "milestones along a 3D path; globe: places on a 3D Earth.")] = "facts",
+        language: Annotated[Literal[tuple(service.motion_voices.LANGUAGES)], Field(
+            description="Language of the voice, captions and titles (ISO 639-1).")] = "en",
+        tone: Annotated[Literal[service.motion_script.TONES], Field(description="The script's tone.")] = "curious",
+        seconds: Annotated[Literal[tuple(service.motion_script.SIZES)], Field(description="About how long.")] = 45,
+        voice: Annotated[Optional[str], Field(description="A voice of the language: " + "; ".join(
+            f"{lang}: {', '.join(v)}" for lang, v in service.motion_voices.LANGUAGES.items())
+            + ". Its first when omitted.", max_length=40)] = None,
+    ) -> str:
+        options = {"output": "motion", "prompt": prompt, "template": template, "language": language, "tone": tone,
+                   "seconds": seconds, "voice": voice}
+
+        def fn(db, user, key):
+            _user_limit(user, "job_create", 30, 3600)
+            job = service.create_job(db, user, options=options, via="mcp", api_key_id=key.id)
+            return _job_summary(db, job, clips=False)
+        return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "A prompt-to-video job's script for review: each beat (narration line, what is shown, numbers) with its "
+        "fact-check (verdict, confidence, note, source; flagged=true when the check could not confirm it), the "
+        "publish package, and the exact quote. Show the user the flagged beats before confirming."),
+        annotations=read_only)
+    async def get_motion_script(ctx: Context,
+                                job_id: Annotated[str, Field(description="Job id (job_...).", max_length=40)]) -> str:
+        def fn(db, user, _key):
+            return service.get_script(db, user.id, job_id)
+        return await _call(ctx, ("jobs:read",), fn)
+
+    @server.tool(description=(
+        "Edit a prompt-to-video script while its job is in review: send every beat from get_motion_script once "
+        "(same ids), with the fields changed, and optionally heading {title, unit}. Validated as the AI's own script "
+        "is; an edited beat keeps its fact-check, marked edited."),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+    async def update_motion_script(
+        ctx: Context,
+        job_id: Annotated[str, Field(description="Job id (job_...).", max_length=40)],
+        beats: Annotated[list[dict], Field(description="Every beat, as get_motion_script lists them.", min_length=1,
+                                           max_length=40)],
+        heading: Annotated[Optional[dict[str, str]], Field(description="title (and unit for a ranking).")] = None,
+    ) -> str:
+        def fn(db, user, _key):
+            return service.update_script(db, user.id, job_id, beats=beats, heading=heading)
+        return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "Confirm a reviewed prompt-to-video script and render it: holds exactly the quote from get_motion_script and "
+        "charges it when the video is made (nothing if it fails). With flagged facts, accept_flags must be true, "
+        "after the user has seen them. Returns the job; poll get_job until done, then get_clip_links."),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
+    async def render_motion_video(
+        ctx: Context,
+        job_id: Annotated[str, Field(description="Job id (job_...).", max_length=40)],
+        accept_flags: Annotated[bool, Field(description="The user saw the flagged facts and renders them as they "
+                                                        "stand.")] = False,
+    ) -> str:
+        def fn(db, user, _key):
+            return _job_summary(db, service.confirm_script(db, user.id, job_id, accept_flags=accept_flags), clips=False)
+        return await _call(ctx, ("jobs:write",), fn)
+
+    @server.tool(description=(
+        "Get one job's status (queued, fetching, transcribing, selecting, writing, review, rendering, done, failed, "
+        "canceled), "
         "progress 0-1, credits charged and, when done, its clips with signed download URLs (valid ~1 hour)."),
         annotations=read_only)
     async def get_job(ctx: Context, job_id: Annotated[str, Field(description="Job id (job_...).", max_length=40)]) -> str:
@@ -278,8 +358,9 @@ def build_server() -> MCPServer:
     @server.tool(description="List recent jobs, newest first. Optional status filter.", annotations=read_only)
     async def list_jobs(
         ctx: Context,
-        status: Annotated[Optional[Literal["queued", "fetching", "transcribing", "selecting", "rendering", "done",
-                                           "failed", "canceled"]], Field(description="Only jobs in this status.")] = None,
+        status: Annotated[Optional[Literal["queued", "fetching", "transcribing", "selecting", "writing", "review",
+                                           "rendering", "done", "failed", "canceled"]],
+                          Field(description="Only jobs in this status.")] = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 10,
     ) -> str:
         def fn(db, user, _key):

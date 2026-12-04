@@ -5870,3 +5870,48 @@ body.auth-body {
     transform: translate(-50%, -50%);
   }
 }
+
+/* ---- Prompt to video (app-new-motion.js, app-motion.js) ------------------------------------------------- */
+
+.make {
+  margin-bottom: var(--space-6);
+}
+.textarea--prompt {
+  min-height: 7rem;
+  font-size: 1.15rem;
+}
+.beats {
+  list-style: none;
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+.beat {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-3);
+  background: var(--bg-2);
+}
+.beat[data-tone="flag"] {
+  border-color: var(--cap);
+}
+.beat__n {
+  margin: 0;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.beat__check {
+  margin: var(--space-3) 0;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.beat__check--flag {
+  color: var(--cap);
+}
+.review__render {
+  max-width: 34rem;
+}

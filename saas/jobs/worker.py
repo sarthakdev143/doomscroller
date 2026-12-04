@@ -40,7 +40,8 @@ from ..common import utcnow
 from ..config import settings
 from ..db import SessionLocal
 from ..models.core import User
-from ..models.jobs import AI_WAIT_STAGE, FINAL_STATUSES, RUNNING_STATUSES, Clip, ClipVersion, Job, Upload
+from ..models.jobs import (AI_WAIT_STAGE, FINAL_STATUSES, REVIEW_STATUS, RUNNER_WAIT_STAGE, RUNNING_STATUSES, Clip,
+                           ClipVersion, Job, Upload)
 from ..auth.errors import ApiError
 from . import brand, budget, editor, probe, service, ssrf, storage
 from .engine import AI_BUSY, Engine, EngineError, JobCanceled, get_engine
@@ -51,7 +52,8 @@ _SAFE_ERRORS = {"canceled", "source_unavailable", "source_private", "source_too_
                 "engine_crashed", "timeout", "worker_lost", "source_not_allowed", "clip_failed", "no_speech",
                 "download_failed", "invalid_media", "fetch_failed", "unreadable_source",
                 "no_moments", "render_failed", "media_error", "no_match", "search_unavailable",
-                "ai_unavailable", "ai_busy", "ai_busy_timeout", "no_highlights"}
+                "ai_unavailable", "ai_busy", "ai_busy_timeout", "no_highlights", "script_failed", "motion_failed",
+                "no_runner"}
 
 # The engine's failure text and warnings can carry internals: absolute paths (the owner's user name and folder
 # layout), ffmpeg's stderr, yt-dlp's own output and operator instructions ("set COOKIES_FROM_BROWSER in .env").
@@ -66,6 +68,9 @@ _CUSTOMER_FAILURES = {
     "ai_busy_timeout": "Our AI stayed at capacity for hours, so this job stopped.",
     "no_highlights": "There weren't enough strong moments for a highlights video. Try a shorter cut, more links, "
                      "or Shorts.",
+    "motion_failed": "This video couldn't be rendered. Make it again from its script, with the last beat you changed "
+                     "written another way.",
+    "no_runner": "No render machine was free for hours, so this video stopped. Make it again from its script.",
 }
 # A search that found nothing: the engine's sentence names what was asked for, and it is built to be shown as it is.
 _SEARCH_FAILURES = {
@@ -198,6 +203,10 @@ class Worker:
                 db.close()
                 self._process_rerender(job_id)
                 return
+            if (job.options or {}).get("output") == "motion":
+                db.close()
+                self._process_motion(job_id, local_only=local_only)
+                return
             source = self._source(db, job)
             # A highlights job from several links: every one re-checked, as the first is (DNS may have changed).
             sources = [ssrf.validate_url(str(s.get("url") or "")) for s in job.source_urls] if job.source_urls \
@@ -305,6 +314,83 @@ class Worker:
             if self._cancel_requested(job_id):
                 raise JobCanceled()
         return on_stage
+
+    # ---- Prompt to video (docs/saas/motion-product.md) ---------------------------------------------
+
+    def _process_motion(self, job_id: str, *, local_only: bool = False) -> None:
+        """A motion job: its script steps run here (AI calls only, then it waits in review for the customer); once
+        they confirm it, its render goes to a GitHub runner and never runs on this machine."""
+        db = self.sessions()
+        try:
+            job = db.get(Job, job_id)
+            options, state = dict(job.options or {}), dict(job.script or {})
+            watermark = settings.brand_name if job.watermark else None
+        finally:
+            db.close()
+        if state.get("confirmed"):
+            self._render_motion(job_id, options, state, watermark, local_only=local_only)
+            return
+        ai_wait = self._ai_wait()
+        if ai_wait > 0:
+            self._defer(job_id, ai_wait)
+            return
+        self._update(job_id, status="writing", stage="writing", progress=0.1)
+        hb_stop, hb = self._start_heartbeat(job_id, time.monotonic())
+        notes: list[str] = []
+        try:
+            if not state.get("script"):  # call 1, kept at once: a busy AI before the check costs it nothing again
+                state = {"script": self.engine.motion_write(options=options), "checked": False, "rewrites": 0}
+                self._update(job_id, script=state, progress=0.5)
+            if not state.get("checked"):  # call 2: every claim checked, the publish package written
+                state = {**state, **self.engine.motion_check(options=options, script=state["script"]), "checked": True}
+            elif state.get("rewrite"):  # one small call, asked for by the customer
+                beat = state["rewrite"]
+                try:
+                    got = self.engine.motion_rewrite(options=options, script=state["script"], beat_id=beat)
+                except EngineError as exc:
+                    if exc.code == AI_BUSY:
+                        raise
+                    got = None
+                state["rewrites"] = int(state.get("rewrites") or 0) + 1
+                if got is None:
+                    notes = ["Our AI couldn't rewrite that beat. Edit it yourself, or try again."]
+                else:
+                    script, moved, entry = got
+                    checks = {moved.get(k, k): v for k, v in (state.get("checks") or {}).items()}
+                    state.update(script=script, checks={**checks, moved[beat]: entry})
+            state["rewrite"] = None
+            if self._cancel_requested(job_id):
+                self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
+            else:
+                self._update(job_id, status=REVIEW_STATUS, stage=REVIEW_STATUS, progress=0.0, worker_id=None,
+                             script=state, notes=notes)
+        except EngineError as exc:
+            if exc.code == AI_BUSY:
+                self._defer(job_id, exc.retry_after, meter=exc.meter)
+            else:
+                self._fail(job_id, exc.code, exc.message, meter=exc.meter)
+        except Exception:
+            log.exception("motion job %s crashed while writing", job_id)
+            self._fail(job_id, "engine_crashed", "Something went wrong while writing your script.")
+        finally:
+            hb_stop.set()
+            hb.join(timeout=5)
+
+    def _render_motion(self, job_id: str, options: dict, state: dict, watermark: Optional[str], *,
+                       local_only: bool) -> None:
+        """Hand the confirmed script to a GitHub runner. With none to take it, or a hand-off that came back
+        (`local_only`), the job waits in the queue for one: a motion video never renders here."""
+        if not local_only:
+            from ..render import dispatcher as render_dispatcher
+
+            self._update(job_id, status="rendering", stage="rendering", progress=0.05)
+            try:
+                if render_dispatcher.offer_motion(self, job_id, options=options, script=state["script"],
+                                                  watermark_text=watermark).dispatched:
+                    return
+            except Exception:
+                log.exception("motion job %s: the hand-off failed; it waits for a runner", job_id)
+        self._defer(job_id, None, stage=RUNNER_WAIT_STAGE, timeout_code="no_runner")
 
     # ---- editor re-renders ------------------------------------------------------------------------
 
@@ -541,7 +627,12 @@ class Worker:
             free = job.funding == "free"
             made = len(rows)
             target_s = _highlights_target(job)
-            if target_s:  # a highlights video: charged as quoted, a finished output of at most its target length
+            motion = (job.options or {}).get("output") == "motion"
+            if motion:  # one video, charged as quoted at confirmation, or less when it came out shorter
+                motion_words(rows[0], job)
+                kept, charge, basis = 1, min(service.motion_credits(rows[0].duration_s),
+                                             ledger.held(db, job_id)["minutes"]), "finished"
+            elif target_s:  # a highlights video: charged as quoted, a finished output of at most its target length
                 kept, charge, basis = budget.fit(db, job_id, [min(float(r.duration_s or 0), target_s) for r in rows],
                                                  job.source_duration_s, free=free)
             else:
@@ -567,8 +658,10 @@ class Worker:
             notes = list(dict.fromkeys(customer_note(w)[:300] for w in (result.get("warnings") or []) if w))[:10]
             lead = budget.shortfall_note(asked=asked, found=found, made=len(rows), stopped=stopped)
             prompt = (job.options or {}).get("prompt")
-            if prompt and stopped is None:  # a search found only so many: say so in the prompt's own words
+            if prompt and stopped is None and not motion:  # a search found only so many: say so in its own words
                 lead = prompt_note(asked=asked, found=found, prompt=prompt) or lead
+            if motion:
+                lead = motion_note(job)
             if target_s:
                 lead = highlights_note(rows[0].duration_s if rows else 0.0, target_s, found,
                                        several=bool(job.source_urls))
@@ -664,12 +757,14 @@ class Worker:
             return 0.0
         return wait if wait > 0 and wait == wait else 0.0
 
-    def _defer(self, job_id: str, retry_after: Optional[float], meter: Optional[dict] = None) -> None:
+    def _defer(self, job_id: str, retry_after: Optional[float], meter: Optional[dict] = None, *,
+               stage: str = AI_WAIT_STAGE, timeout_code: str = "ai_busy_timeout") -> None:
         """Every AI model is at its limit: the job goes back to the queue until the provider's retry-after (at least 2
         minutes, doubling with each wait up to SAAS_JOB_AI_RETRY_MAX_MINUTES), keeping everything it holds. The hold
         stays as it is (a finalised hold can never be taken again, so releasing and reserving anew could not work),
         and the job is still settled once, when it finishes. A wait is not an attempt (recover_stuck counts those).
-        Past SAAS_JOB_AI_WAIT_MAX_HOURS since its first wait it fails as ai_busy_timeout and is refunded."""
+        Past SAAS_JOB_AI_WAIT_MAX_HOURS since its first wait it fails as ai_busy_timeout and is refunded.
+        A motion job waiting for a GitHub runner waits the same way (stage waiting_runner, failing as no_runner)."""
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
@@ -688,7 +783,7 @@ class Worker:
             self._release_inputs(job_id)
             return
         if now >= deadline:
-            self._fail(job_id, "ai_busy_timeout", "The AI stayed at capacity too long.", meter=meter)
+            self._fail(job_id, timeout_code, "The wait ran too long.", meter=meter)
             self._release_inputs(job_id)
             return
         try:
@@ -699,12 +794,13 @@ class Worker:
         cap = max(60.0, float(settings.job_ai_retry_max_minutes) * 60)
         wait = min(max(wait if wait == wait else 0.0, backoff), cap)
         resume = min(now + timedelta(seconds=wait), deadline)
-        moved = self._update(job_id, status="queued", stage=AI_WAIT_STAGE, progress=0.0, worker_id=None,
+        moved = self._update(job_id, status="queued", stage=stage, progress=0.0, worker_id=None,
                              not_before=resume, ai_wait_since=since, ai_waits=waits + 1,
                              attempts=Job.attempts - 1, meter=spent)
         if not moved:
             return
-        log.info("job %s: the AI is at capacity; back in the queue until %s (wait %d)", job_id,
+        log.info("job %s: %s; back in the queue until %s (wait %d)", job_id,
+                 "no runner is free" if stage == RUNNER_WAIT_STAGE else "the AI is at capacity",
                  resume.isoformat(timespec="seconds"), waits + 1)
         db = self.sessions()
         try:
@@ -815,6 +911,26 @@ def prompt_note(*, asked, found: int, prompt: str) -> Optional[str]:
     except (TypeError, ValueError):
         pass
     return None
+
+
+def motion_words(row: Clip, job: Job) -> None:
+    """A motion video's words: the publish package its script's check wrote, in the language's own title style, with
+    the credit its voice's licence asks for (CC BY) appended to the description."""
+    from app.motion.worker import credits
+
+    post = (job.script or {}).get("post") or {}
+    row.title = str(post.get("title") or job.source_title or "")[:200]
+    owed = "\n".join(credits(str((job.options or {}).get("voice") or "")))
+    row.description = "\n\n".join(p for p in (str(post.get("description") or "")[:4800], owed) if p)
+    row.hashtags = [str(h)[:60] for h in post.get("hashtags") or []][:30]
+    row.language = str((job.options or {}).get("language") or "")[:8]
+    row.start_s, row.end_s = 0.0, float(row.duration_s or 0)
+
+
+def motion_note(job: Job) -> Optional[str]:
+    """A motion video's lead note: the facts it carries that the check could not confirm and the customer did."""
+    n = sum(1 for c in ((job.script or {}).get("checks") or {}).values() if (c or {}).get("flagged"))
+    return f"You confirmed {n} fact{'s' if n != 1 else ''} our check could not confirm." if n else None
 
 
 def _highlights_target(job: Job) -> float:

@@ -15,12 +15,18 @@ from ..common import new_id, utcnow
 from ..db import Base
 from .core import UTCDateTime
 
-JOB_STATUSES = ("queued", "fetching", "transcribing", "selecting", "rendering", "done", "failed", "canceled")
-ACTIVE_STATUSES = ("queued", "fetching", "transcribing", "selecting", "rendering")
-RUNNING_STATUSES = ("fetching", "transcribing", "selecting", "rendering")
+JOB_STATUSES = ("queued", "fetching", "transcribing", "selecting", "writing", "review", "rendering", "done", "failed",
+                "canceled")
+ACTIVE_STATUSES = ("queued", "fetching", "transcribing", "selecting", "writing", "rendering")
+RUNNING_STATUSES = ("fetching", "transcribing", "selecting", "writing", "rendering")
 FINAL_STATUSES = ("done", "failed", "canceled")
+# A "Prompt to video" job whose script waits for the customer: it holds no credits and runs nothing until they
+# confirm it (then it is queued again), so it is neither active nor final.
+REVIEW_STATUS = "review"
 # The stage of a queued job waiting for AI capacity (its status stays "queued"; `not_before` says when it runs again).
 AI_WAIT_STAGE = "waiting_ai"
+# The stage of a queued "Prompt to video" job waiting for a GitHub runner: it never renders on this machine.
+RUNNER_WAIT_STAGE = "waiting_runner"
 
 
 class Upload(Base):
@@ -93,6 +99,11 @@ class Job(Base):
     # The "your Shorts are ready" email (saas.jobs.ready_mail): None until handled, then sending | sent | skipped | retry.
     ready_mail: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     ready_mail_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    # A "Prompt to video" job's script (options.output "motion", docs/saas/motion-product.md): {"script": the engine's
+    # script JSON, "checks": {beat id: the fact-check's verdict}, "post": {title, description, hashtags}, "checked",
+    # "rewrite": the beat id waiting for a rewrite, "rewrites": how many were made, "confirmed"}. None for every other
+    # job, and for a motion job until its script is written.
+    script: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
 
 Index("ix_jobs_queue", Job.status, Job.priority, Job.created_at)

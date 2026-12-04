@@ -71,6 +71,8 @@ jobs:
       PYTHONUTF8: "1"
       SAAS_ENV: dev
       SAAS_ENGINE: mock
+      # "Prompt to video" is offered only with the GitHub render backend; nothing is ever dispatched here (no worker).
+      SAAS_RENDER_BACKEND: gha
       SAAS_SECRET_KEY: app-ui-preview-not-a-secret-0123456789
       SAAS_PUBLIC_URL: http://127.0.0.1:8765
       SAAS_LAUNCH_MODE: waitlist

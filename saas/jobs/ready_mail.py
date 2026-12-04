@@ -63,11 +63,13 @@ def message(db: Session, job: Job, user: User) -> Optional[mailer.Mail]:
     url = f"{base}/app/jobs/{job.id}"
     title = _one_line(job.source_title) or "your video"
     footer = f'You get this because "Email me when my Shorts are ready" is on. Turn it off in Settings: {base}/app/settings'
+    motion = (job.options or {}).get("output") == "motion"
     if job.status == "failed":
         reason = _one_line((job.error_message or "").replace(_CREDITS_LINE, ""), 300) or "Something went wrong on our side."
-        subject = f"Your Shorts didn't work out: {title}"
+        subject = f"Your {'video' if motion else 'Shorts'} didn't work out: {title}"
         heading = "It didn't work this time"
-        paragraphs = [f"We couldn't make Shorts from “{title}”.", reason, "No credits were used for this job."]
+        paragraphs = [f"We couldn't make {'your video about' if motion else 'Shorts from'} “{title}”.", reason,
+                      "No credits were used for this job."]
         items: list[str] = []
         button = ("Open the job", url)
     else:
@@ -77,7 +79,12 @@ def message(db: Session, job: Job, user: User) -> Optional[mailer.Mail]:
         if not titles:
             return None
         n = len(titles)
-        if (job.options or {}).get("output") == "highlights":
+        if motion:  # a video made from a prompt: its title is the one its script's check wrote
+            subject = heading = f"Your video is ready: {_one_line(titles[0]) or title}"
+            paragraphs = [f"Your video about “{title}” is ready to watch, download and post, with its title, "
+                          "description and hashtags."]
+            button = ("See your video", url)
+        elif (job.options or {}).get("output") == "highlights":
             subject = heading = f"Your highlights video is ready: {title}"
             paragraphs = [f"Your highlights video from “{title}” is ready to watch and download."]
             button = ("See your video", url)

@@ -21,7 +21,7 @@ from ..db import get_db
 from ..models.core import User
 from ..models.jobs import Clip, Upload
 from . import package, service, storage, uploads
-from .api_v1 import EstimateIn, JobIn, router as v1_router
+from .api_v1 import ConfirmIn, EstimateIn, JobIn, RewriteIn, ScriptIn, router as v1_router
 from .brand import router as brand_router
 from .chunked import router as chunked_router, v1_router as chunked_v1_router
 from .editor import router as editor_router
@@ -133,6 +133,35 @@ def get_job(job_id: str, user: User = Depends(require_user), db: Session = Depen
 @router.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
     return service.job_view(db, service.cancel_job(db, user.id, job_id))
+
+
+# ---- Prompt to video: the script review (docs/saas/motion-product.md) ----------------------------------------------
+
+@router.get("/api/jobs/{job_id}/script")
+def get_script(job_id: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    return service.get_script(db, user.id, job_id)
+
+
+@router.put("/api/jobs/{job_id}/script")
+def put_script(job_id: str, body: ScriptIn, user: User = Depends(require_verified_user), db: Session = Depends(get_db)):
+    return service.update_script(db, user.id, job_id, beats=body.beats, heading=body.heading)
+
+
+@router.post("/api/jobs/{job_id}/script/rewrite")
+def rewrite_beat(job_id: str, body: RewriteIn, user: User = Depends(require_verified_user),
+                 db: Session = Depends(get_db)):
+    return service.job_view(db, service.rewrite_beat(db, user.id, job_id, body.beat))
+
+
+@router.post("/api/jobs/{job_id}/confirm")
+def confirm(job_id: str, body: ConfirmIn, user: User = Depends(require_verified_user), db: Session = Depends(get_db)):
+    return service.job_view(db, service.confirm_script(db, user.id, job_id, accept_flags=body.accept_flags))
+
+
+@router.post("/api/jobs/{job_id}/remake", status_code=201)
+def remake(job_id: str, request: Request, user: User = Depends(require_verified_user), db: Session = Depends(get_db)):
+    compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{user.id}")
+    return service.job_view(db, service.remake_motion(db, user, job_id))
 
 
 # ---- clips ----------------------------------------------------------------------------------------

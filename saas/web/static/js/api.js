@@ -207,6 +207,8 @@ export const STATUS_LABEL = {
   fetching: "Fetching",
   transcribing: "Listening",
   selecting: "Choosing moments",
+  writing: "Writing the script",
+  review: "Needs your review",
   rendering: "Rendering",
   done: "Done",
   failed: "Failed",

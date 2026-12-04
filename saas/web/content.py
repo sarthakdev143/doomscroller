@@ -971,6 +971,15 @@ API_ENDPOINTS = [
     ("GET", "/jobs", "Your recent jobs, newest first (status, limit, before)", "jobs:read"),
     ("GET", "/jobs/{id}", "One job: status, stage, progress, credits, and its clips when done", "jobs:read"),
     ("POST", "/jobs/{id}/cancel", "Cancel a queued or running job; its credits come back in full", "jobs:write"),
+    ("GET", "/jobs/{id}/script", "Prompt to video: the script's beats, each with its fact-check, and the exact price",
+     "jobs:read"),
+    ("PUT", "/jobs/{id}/script", "Prompt to video: edit the script (every beat once, by id) while it is in review",
+     "jobs:write"),
+    ("POST", "/jobs/{id}/script/rewrite", "Prompt to video: have the AI write one beat afresh (beat)", "jobs:write"),
+    ("POST", "/jobs/{id}/confirm", "Prompt to video: render the reviewed script; holds the price (accept_flags when "
+     "facts are flagged)", "jobs:write"),
+    ("POST", "/jobs/{id}/remake", "Prompt to video: a finished video's script again, as a new job in review",
+     "jobs:write"),
     ("GET", "/clips", "Finished clips, newest first (job_id, limit, before)", "clips:read"),
     ("GET", "/clips/{id}", "One clip: title, description, hashtags, length, score, language", "clips:read"),
     ("GET", "/clips/{id}/links", "Fresh signed links to the video, the download and the thumbnail", "clips:read"),
@@ -1004,7 +1013,9 @@ API_OPTIONS = [  # (option, what it does); allowed values and defaults come from
     ("caption_languages", "More languages to caption each Short in: each comes again, its captions translated line by "
                           "line on the speech and its title, description and hashtags translated; free, like frames "
                           "(Shorts only)"),
-    ("output", "shorts, or highlights for one long 16:9 video with chapters (send several links as source_urls)"),
+    ("output", "shorts, or highlights for one long 16:9 video with chapters (send several links as source_urls); "
+               "motion makes a video from a prompt instead, with its own options (prompt, template, language, tone, "
+               "voice, seconds) and no source"),
     ("minutes", "How long the highlights video runs at most (highlights only; 5 when not set)"),
 ]
 API_ERRORS = [
@@ -1016,7 +1027,7 @@ API_ERRORS = [
      "The key or the account is not allowed to do this"),
     ("429", "too_many_active_jobs, daily_limit, rate limit", "Too many at once; wait and try again"),
 ]
-JOB_FLOW = ("queued", "fetching", "transcribing", "selecting", "rendering")
+JOB_FLOW = ("queued", "fetching", "transcribing", "selecting", "writing", "rendering")  # writing: Prompt to video
 JOB_ENDS = ("done", "failed", "canceled")
 MCP_TOOLS = [
     ("get_balance", "", "Credits left (1 credit is 1 minute of video) and your plan", "billing:read"),
@@ -1032,6 +1043,13 @@ MCP_TOOLS = [
      "jobs:read"),
     ("create_highlights", "urls, minutes, language, sfx",
      "Starts a highlights job: one 16:9 video with chapters, charged exactly as estimated; no captions", "jobs:write"),
+    ("create_motion_video", "prompt, template, language, tone, seconds, voice",
+     "Prompt to video: the AI writes and fact-checks a script for a faceless Short; nothing is charged yet",
+     "jobs:write"),
+    ("get_motion_script", "job_id", "The script's beats with their fact-checks, and the exact price", "jobs:read"),
+    ("update_motion_script", "job_id, beats, heading", "Edit the script while it is in review", "jobs:write"),
+    ("render_motion_video", "job_id, accept_flags", "Render the reviewed script; holds and then charges the price",
+     "jobs:write"),
     ("get_job", "job_id", "Status, progress, credits charged, and the clips with download links when done",
      "jobs:read"),
     ("list_jobs", "status, limit", "Recent jobs", "jobs:read"),

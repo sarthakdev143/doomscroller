@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "template": "map",
+  "title": "The True Size of Countries",
+  "hook": "The map on your wall has been lying to you about size.",
+  "countries": [
+    {"name": "United Kingdom", "flag": "🇬🇧", "shown": "243,610 km²", "say": "Start with the United Kingdom, about two hundred and forty thousand square kilometres."},
+    {"name": "Japan", "flag": "🇯🇵", "shown": "377,975 km²", "say": "Japan is about half as big again, though most maps make it look small."},
+    {"name": "India", "flag": "🇮🇳", "shown": "3.29M km²", "say": "India covers over three million square kilometres. That is thirteen United Kingdoms."},
+    {"name": "United States", "flag": "🇺🇸", "shown": "9.83M km²", "say": "The United States is three times bigger than India, with Alaska included."},
+    {"name": "Russia", "flag": "🇷🇺", "shown": "17.1M km²", "say": "And Russia covers over seventeen million square kilometres, the largest country on Earth."}
+  ],
+  "outro": "Which country surprised you most when you saw its real size?"
+}

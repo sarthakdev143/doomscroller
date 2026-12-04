@@ -249,6 +249,12 @@ def screens(seed: dict) -> list[dict]:
             document.querySelector('[name=urls]').value = ['https://www.youtube.com/watch?v=6C-xmYnZ_Rc',
               'https://youtu.be/6C-xmYnZ_Rc?t=579'].join(String.fromCharCode(10));
         }"""},
+        # Prompt to video: its form, and a script waiting for review (each beat with its fact-check)
+        {"name": "app-new-motion", "path": "/app/new", "as": "main", "click": "[data-track=new-make-motion]",
+         "eval": """() => {
+            document.querySelector('[name=prompt]').value = 'What would happen if the Moon disappeared';
+        }"""},
+        {"name": "app-job-review", "path": f"/app/jobs/{j['review']}", "as": "main", "wait": "[data-beat]"},
         {"name": "app-job-running", "path": f"/app/jobs/{j['running']}", "as": "main", "settle": False},
         {"name": "app-job-done", "path": f"/app/jobs/{j['done']}", "as": "main"},
         {"name": "app-job-package", "path": f"/app/jobs/{j['done']}", "as": "main",

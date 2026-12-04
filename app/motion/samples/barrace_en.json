@@ -1,0 +1,28 @@
+{
+  "schema": 2,
+  "template": "barrace",
+  "title": "Most Populous Countries",
+  "unit": "millions of people",
+  "hook": "For seventy years one country led this race. Watch who catches it.",
+  "series": [
+    {"name": "India", "emoji": "🇮🇳"},
+    {"name": "China", "emoji": "🇨🇳"},
+    {"name": "USA", "emoji": "🇺🇸"},
+    {"name": "Indonesia", "emoji": "🇮🇩"},
+    {"name": "Pakistan", "emoji": "🇵🇰"},
+    {"name": "Nigeria", "emoji": "🇳🇬"},
+    {"name": "Brazil", "emoji": "🇧🇷"}
+  ],
+  "frames": [
+    {"label": "1950", "values": [357, 544, 158, 70, 37, 37, 54]},
+    {"label": "1975", "values": [623, 917, 216, 133, 68, 60, 107]},
+    {"label": "2000", "values": [1057, 1264, 282, 214, 154, 123, 175]},
+    {"label": "2023", "values": [1429, 1426, 340, 278, 240, 224, 216]}
+  ],
+  "beats": [
+    {"say": "In nineteen fifty, China already had more than half a billion people."},
+    {"say": "By the year two thousand, both giants had passed one billion people each."},
+    {"say": "Then in twenty twenty-three, India quietly overtook China for first place."}
+  ],
+  "outro": "Which country do you think will be third by twenty fifty?"
+}
