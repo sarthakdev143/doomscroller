@@ -42,14 +42,22 @@ def urls(path: Path, channel: str, count: int) -> list[str]:
     return (listed + [u for u in got if u not in listed])[:max(count, len(listed))]
 
 
+# YouTube asks datacenter IPs (GitHub's runners) to sign in on its web client; some other clients still answer.
+_CLIENTS = ("", "youtube:player_client=tv_simply", "youtube:player_client=android_vr", "youtube:player_client=web_embedded",
+            "youtube:player_client=mweb")
+
+
 def download(url: str, out: Path) -> Path | None:
-    try:
-        run(["yt-dlp", "-f", "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4",
-             "-o", str(out), "--print-to-file", "%(title)s", str(out.with_suffix(".title")), url])
-    except subprocess.CalledProcessError as exc:
-        print(f"download failed {url}: {exc.stderr[-400:]}", file=sys.stderr)
-        return None
-    return out if out.is_file() else None
+    for client in _CLIENTS if "youtu" in url else ("",):
+        try:
+            run(["yt-dlp", "-f", "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4",
+                 *(["--extractor-args", client] if client else []), "-o", str(out),
+                 "--print-to-file", "%(title)s", str(out.with_suffix(".title")), url])
+            if out.is_file():
+                return out
+        except subprocess.CalledProcessError as exc:
+            print(f"download failed {url} {client or 'web'}: {exc.stderr.strip()[-200:]}", file=sys.stderr)
+    return None
 
 
 def gray_frames(video: Path, fps: float) -> np.ndarray:
@@ -214,6 +222,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--urls", default="docs/saas/motion-reference-urls.txt")
     p.add_argument("--channel", default="https://www.youtube.com/@zackdfilms/shorts")
     p.add_argument("--count", type=int, default=6)
+    p.add_argument("--mirror", default="https://www.tiktok.com/@zackdfilms", help="fallback cross-post feed")
     p.add_argument("--local", nargs="*", default=[], help="analyse these mp4s instead of downloading (our samples)")
     a = p.parse_args(argv)
     out = Path(a.out)
@@ -227,6 +236,19 @@ def main(argv: list[str] | None = None) -> None:
             got = download(url, out / f"ref{i}.mp4")
             if got:
                 jobs.append((f"ref{i}", got, url))
+        if len(jobs) < a.count and a.mirror:  # the same channel's cross-posts, where YouTube refuses the runner
+            try:
+                listed = run(["yt-dlp", "--flat-playlist", "--playlist-end", str(a.count * 2), "--print", "url",
+                              a.mirror]).stdout.split()
+            except subprocess.CalledProcessError as exc:
+                listed = []
+                print(f"mirror listing failed: {exc.stderr.strip()[-300:]}", file=sys.stderr)
+            for i, url in enumerate(listed):
+                if len(jobs) >= a.count:
+                    break
+                got = download(url, out / f"mirror{i}.mp4")
+                if got:
+                    jobs.append((f"mirror{i}", got, url))
     for name, video, src in jobs:
         print(f"analysing {name} {src}", flush=True)
         title = video.with_suffix(".title")
