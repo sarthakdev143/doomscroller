@@ -164,7 +164,7 @@ if sys.argv[1] == "probe":
     except subprocess.TimeoutExpired:
         print("@@GL timed out")
     # Eevee is left out: headless on Colab it gets no GPU EGL surface and falls back to ~290 s a frame.
-    probe(bin_, (("cycles", (720, 1280), 16, False), ("cycles", (1080, 1920), 16, False)))
+    probe(bin_, (("cycles", (720, 1280), 16, False), ("cycles", (1080, 1920), 32, False)))
 elif sys.argv[1] == "bench":  # what a Cycles frame's time goes on: one street and one room beat, toggled
     from app.motion import film3d
 

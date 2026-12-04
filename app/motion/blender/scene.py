@@ -60,6 +60,9 @@ def engine_setup(engine, samples, size):
         sc.cycles.samples = samples
         sc.cycles.use_adaptive_sampling = True
         sc.cycles.use_denoising = True
+        # On the GPU: OIDN on a Colab VM's two CPU cores took ~10 s of a 10.3 s 540p frame.
+        sc.cycles.denoiser = "OPTIX" if prefs.compute_device_type == "OPTIX" else "OPENIMAGEDENOISE"
+        sc.cycles.denoising_use_gpu = True
         sc.cycles.max_bounces = 4
         sc.cycles.volume_bounces = 1
         sc.cycles.volume_step_rate = 4.0
