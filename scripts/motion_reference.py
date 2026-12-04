@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import statistics
 import subprocess
@@ -48,15 +49,54 @@ _CLIENTS = ("", "youtube:player_client=tv_simply", "youtube:player_client=androi
 
 
 def download(url: str, out: Path) -> Path | None:
-    for client in _CLIENTS if "youtu" in url else ("",):
+    """yt-dlp directly, then through the proxies in REFERENCE_PROXIES (space-separated, e.g. a Tor socks port the
+    workflow starts), then an Invidious instance's proxied stream."""
+    proxies = ["", *os.environ.get("REFERENCE_PROXIES", "").split()]
+    for proxy in proxies:
+        for client in _CLIENTS if "youtu" in url else ("",):
+            try:
+                run(["yt-dlp", "-f", "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format",
+                     "mp4", *(["--extractor-args", client] if client else []), *(["--proxy", proxy] if proxy else []),
+                     "-o", str(out), "--print-to-file", "%(title)s", str(out.with_suffix(".title")), url], timeout=300)
+                if out.is_file():
+                    print(f"downloaded {url} via {proxy or 'direct'} {client or 'web'}", flush=True)
+                    return out
+            except subprocess.CalledProcessError as exc:
+                print(f"download failed {url} {proxy or 'direct'} {client or 'web'}: {exc.stderr.strip()[-120:]}",
+                      file=sys.stderr)
+            except subprocess.TimeoutExpired:
+                print(f"download timed out {url} {proxy}", file=sys.stderr)
+    return invidious(url, out) if "youtu" in url else None
+
+
+def invidious(url: str, out: Path) -> Path | None:
+    import urllib.request
+
+    vid = re.search(r"(?:shorts/|v=|youtu\.be/)([\w-]{11})", url)
+    if not vid:
+        return None
+    try:
+        with urllib.request.urlopen("https://api.invidious.io/instances.json?sort_by=health", timeout=30) as r:
+            hosts = [h for h, meta in json.load(r) if meta.get("api") and meta.get("type") == "https"]
+    except Exception as exc:
+        print(f"invidious list failed: {exc}", file=sys.stderr)
+        return None
+    for host in hosts[:12]:
         try:
-            run(["yt-dlp", "-f", "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format", "mp4",
-                 *(["--extractor-args", client] if client else []), "-o", str(out),
-                 "--print-to-file", "%(title)s", str(out.with_suffix(".title")), url])
-            if out.is_file():
+            with urllib.request.urlopen(f"https://{host}/api/v1/videos/{vid.group(1)}?local=true", timeout=30) as r:
+                meta = json.load(r)
+            streams = sorted(meta.get("formatStreams") or [], key=lambda s: int(str(s.get("size", "0x0")).split("x")[-1] or 0))
+            if not streams:
+                continue
+            src = streams[-1]["url"]
+            src = src if src.startswith("http") else f"https://{host}{src}"
+            urllib.request.urlretrieve(src, out)
+            if out.stat().st_size > 100_000:
+                out.with_suffix(".title").write_text(meta.get("title", ""), encoding="utf-8")
+                print(f"downloaded {url} via invidious {host}", flush=True)
                 return out
-        except subprocess.CalledProcessError as exc:
-            print(f"download failed {url} {client or 'web'}: {exc.stderr.strip()[-200:]}", file=sys.stderr)
+        except Exception as exc:
+            print(f"invidious {host}: {type(exc).__name__} {str(exc)[:80]}", file=sys.stderr)
     return None
 
 
@@ -119,6 +159,7 @@ def sound(video: Path, work: Path) -> dict:
     lufs = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
     import soundfile as sf
     x, rate = sf.read(str(wav), dtype="float32")
+    wav.unlink()
     return {"lufs": float(lufs[-1]) if lufs else None, **onsets(x, rate)}
 
 
@@ -222,7 +263,6 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--urls", default="docs/saas/motion-reference-urls.txt")
     p.add_argument("--channel", default="https://www.youtube.com/@zackdfilms/shorts")
     p.add_argument("--count", type=int, default=6)
-    p.add_argument("--mirror", default="https://www.tiktok.com/@zackdfilms", help="fallback cross-post feed")
     p.add_argument("--local", nargs="*", default=[], help="analyse these mp4s instead of downloading (our samples)")
     a = p.parse_args(argv)
     out = Path(a.out)
@@ -236,19 +276,6 @@ def main(argv: list[str] | None = None) -> None:
             got = download(url, out / f"ref{i}.mp4")
             if got:
                 jobs.append((f"ref{i}", got, url))
-        if len(jobs) < a.count and a.mirror:  # the same channel's cross-posts, where YouTube refuses the runner
-            try:
-                listed = run(["yt-dlp", "--flat-playlist", "--playlist-end", str(a.count * 2), "--print", "url",
-                              a.mirror]).stdout.split()
-            except subprocess.CalledProcessError as exc:
-                listed = []
-                print(f"mirror listing failed: {exc.stderr.strip()[-300:]}", file=sys.stderr)
-            for i, url in enumerate(listed):
-                if len(jobs) >= a.count:
-                    break
-                got = download(url, out / f"mirror{i}.mp4")
-                if got:
-                    jobs.append((f"mirror{i}", got, url))
     for name, video, src in jobs:
         print(f"analysing {name} {src}", flush=True)
         title = video.with_suffix(".title")
