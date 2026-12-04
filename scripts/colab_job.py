@@ -127,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-minutes", type=float, default=60)
     ap.add_argument("--colab", help="path to the colab CLI")
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(errors="replace")  # a VM log line a Windows console cannot encode must not end the job
     for path in [a.script, *a.upload]:
         if not path.is_file():
             sys.exit(f"not a file: {path}")
