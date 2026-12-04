@@ -17,9 +17,9 @@ from pathlib import Path
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "diffusers", "transformers", "accelerate",
                 "sentencepiece", "ftfy", "imageio", "imageio-ffmpeg"], check=True)
 
+import imageio  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
-from diffusers.utils import export_to_video  # noqa: E402
 from PIL import Image  # noqa: E402
 
 OUT = Path("/kaggle/working")
@@ -115,7 +115,10 @@ def main():
                     first = gen(Image.open(shots_file.parent / shot["image"]).convert("RGB"), shot["prompt"])
                 seconds = round(time.time() - t, 1)
                 frames = to_uint8(first)
-                export_to_video(list(frames), str(folder / f"{shot['id']}.mp4"), fps=fps)
+                with imageio.get_writer(folder / f"{shot['id']}.mp4", fps=fps, codec="libx264", quality=None,
+                                        pixelformat="yuv420p", ffmpeg_params=["-crf", "20"]) as writer:
+                    for frame in frames:
+                        writer.append_data(frame)
                 rows.append(frames)
                 info["clips"].append({"id": shot["id"], "seconds": seconds, "frames": len(frames),
                                       "size": list(frames.shape[1:3])})
