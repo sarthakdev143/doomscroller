@@ -203,7 +203,7 @@ def rng(seed):
 def place_ocean():
     """Under water: a sunlit surface above, haze that turns distance blue, god rays through the volume, a sandy
     floor with rocks. Scale: a 30 m whale fits with room."""
-    world(color=(0.03, 0.22, 0.42), strength=1.6)
+    world(color=(0.02, 0.14, 0.32), strength=1.0)
     floor = plane(400, -14, noise_mat("sand", (0.55, 0.5, 0.38), (0.35, 0.33, 0.25), 0.15), cuts=60, name="seabed")
     displace(floor, 1.2, 6.0)
     # The surface: a flat plane whose waves are only a bump (the Ocean modifier cost ~35 s a frame on a T4).
@@ -229,14 +229,14 @@ def place_ocean():
     nt = vm.node_tree
     nt.nodes.remove(nt.nodes["Principled BSDF"])
     pv = nt.nodes.new("ShaderNodeVolumePrincipled")
-    pv.inputs["Color"].default_value = (0.35, 0.75, 0.95, 1)
-    pv.inputs["Density"].default_value = 0.012
+    pv.inputs["Color"].default_value = (0.12, 0.5, 0.85, 1)
+    pv.inputs["Density"].default_value = 0.016
     pv.inputs["Absorption Color"].default_value = (0.3, 0.7, 0.9, 1)
     pv.inputs["Anisotropy"].default_value = 0.65
     nt.links.new(pv.outputs["Volume"], nt.nodes["Material Output"].inputs["Volume"])
     vol.data.materials.append(vm)
     sun((-18, 8, 20), 12.0, (0.9, 0.97, 1.0), 2.0)
-    area((0, 0, 14), (0, 0, 0), 60000, 120, (0.6, 0.85, 1.0))  # the bright surface as a soft fill from above
+    area((0, 0, 14), (0, 0, 0), 15000, 120, (0.5, 0.8, 1.0))  # the bright surface as a soft fill from above
 
 
 def place_street():
@@ -319,7 +319,7 @@ def place_park():
     world("park", strength=1.0)
     g = plane(600, 0, noise_mat("grass", (0.12, 0.32, 0.06), (0.25, 0.45, 0.1), 0.8, 0.9, 0.3), cuts=60)
     displace(g, 0.4, 25.0)
-    box((0, 0, 0.3), (600, 3, 0.1), noise_mat("path", (0.42, 0.34, 0.24), (0.33, 0.27, 0.2), 2.0), "path")
+    box((0, 0, 0.0), (600, 3, 0.36), noise_mat("path", (0.42, 0.34, 0.24), (0.33, 0.27, 0.2), 2.0), "path")
     r = rng(5)
     leaf, bark = mat("leaf", (0.12, 0.35, 0.08), 0.8), mat("bark", (0.25, 0.16, 0.1), 0.9)
     for i in range(60):
@@ -339,7 +339,7 @@ def place_prehistoric():
     """Late-Cretaceous plain at golden hour: dry ground, ferns, haze."""
     world("prehistoric", strength=0.8, rotate=120)
     g = plane(800, 0, noise_mat("dirt", (0.35, 0.28, 0.15), (0.22, 0.3, 0.1), 0.5, 0.9, 0.3), cuts=60)
-    displace(g, 2.0, 30.0)
+    displace(g, 0.5, 30.0)
     r = rng(3)
     fern = mat("fern", (0.15, 0.3, 0.06), 0.8)
     for i in range(120):
@@ -549,7 +549,7 @@ def key_camera(cam, shot, beat, roots):
         if beat["place"] == "ocean":
             pos.z = min(max(pos.z, -12.0), 13.0)
         else:
-            pos.z = max(pos.z, 0.25)
+            pos.z = max(pos.z, 0.5)
         cam.location = pos
         cam.rotation_euler = (target - pos).to_track_quat("-Z", "Y").to_euler()
         cam.data.dof.focus_distance = (target - pos).length
