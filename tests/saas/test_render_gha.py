@@ -120,6 +120,22 @@ def test_plan_picks_the_least_loaded_account_and_target(gha, saas_db):
     assert dispatcher.plan(saas_db).target == "acct-b/render-3"  # the other account is idle
 
 
+def test_equally_busy_runners_take_turns_and_a_soft_cap_waits_never_local(gha, saas_db, monkeypatch):
+    from app.config import settings as app_settings
+    from saas.render import dispatcher
+
+    picked = []
+    for _ in range(6):
+        target = dispatcher.plan(saas_db).target
+        picked.append(target)
+        dispatcher.record_success(saas_db, target, dispatched=True)
+    assert sorted(picked) == sorted(TARGETS * 2)  # spread evenly, not drained one repo at a time
+    monkeypatch.setattr(app_settings, "balance_caps", '{"render-runners": {"hour": 2}}')
+    monkeypatch.setattr(dispatcher.render_settings, "gha_overflow", "local")
+    p = dispatcher.plan(saas_db)
+    assert p.action == "wait" and p.reason == "at_capacity"  # every repo at its soft cap: queue, not this machine
+
+
 def test_the_per_account_cap_is_backpressure_not_a_fallback(gha, saas_db, monkeypatch):
     from saas.models.render import RenderDispatch
     from saas.render import dispatcher

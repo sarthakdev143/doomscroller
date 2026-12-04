@@ -67,8 +67,8 @@ def _fresh_ai_capacity(monkeypatch):
     from app.clipper import ai
     from app.config import settings
 
-    monkeypatch.setattr(settings, "clip_ai_capacity_file", "")
     monkeypatch.setattr(settings, "balance_state_file", "")
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)  # CI sets it: a test's pools start at member 0, as off CI
     ai.reset_capacity()
     balance.reset()
     yield

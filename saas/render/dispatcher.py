@@ -42,6 +42,7 @@ from .github import GitHub, GitHubError, parse_tokens
 log = logging.getLogger("saas.render")
 
 PROTOCOL = 1
+RUNNER_POOL = "render-runners"
 # A dispatch's token outlives the slowest path: waiting for a runner, the source download, the run's own timeout.
 _TOKEN_SLACK_MIN = 30
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
@@ -183,6 +184,9 @@ def record_success(db: Session, target: str, *, dispatched: bool = False) -> Non
         row.disabled_until, row.disabled_reason = None, None
     if dispatched:
         row.dispatched_total = int(row.dispatched_total or 0) + 1
+        from app import balance
+
+        balance.record(RUNNER_POOL, target)
     db.add(row)
     db.commit()
 
@@ -244,9 +248,20 @@ def plan(db: Session, *, exclude: tuple[str, ...] = (), ignore_cap: bool = False
         if not ignore_cap:
             return Plan("local" if render_settings.gha_overflow == "local" else "wait", reason="at_capacity")
         open_ = ready
-    best = min(open_, key=lambda t: (per_account.get(account_of(t), 0), load.get(t, 0),
-                                     int(rows[t].dispatched_total or 0), t))
-    return Plan("remote", target=best)
+    from app import balance  # here, not at import: app.config must not load before the worker clears its env file
+
+    # Soft per-repo caps (BALANCE_CAPS "render-runners", in dispatches: Actions minutes) hold the job in the queue,
+    # never send it to this machine.
+    free = [t for t in open_ if balance.wait(RUNNER_POOL, [t]) <= 0]
+    if not free:
+        return Plan("wait", reason="at_capacity")
+
+    def busy(t: str) -> tuple[int, int]:
+        return per_account.get(account_of(t), 0), load.get(t, 0)
+
+    least = min(map(busy, free))
+    # Among the least busy, the one with the fewest dispatches this hour (app/balance.py).
+    return Plan("remote", target=balance.pick(RUNNER_POOL, [t for t in free if busy(t) == least]))
 
 
 def may_claim(worker) -> bool:

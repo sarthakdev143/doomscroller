@@ -23,6 +23,7 @@ from typing import Callable, Iterable, Optional
 
 import httpx
 
+from app import apikeys
 from app.config import settings
 from app.logging_config import scrub_secrets as _scrub_secrets
 
@@ -283,11 +284,17 @@ def _giphy_memes(data: object) -> list[Candidate]:
 
 
 def _request(url: str, params: dict) -> dict:
-    """GET a meme library's JSON. Nothing raised from here may contain the key."""
+    """GET a meme library's JSON, on one of its keys when it takes one (app/balance.py spreads them; the key is added
+    here). Nothing raised from here may contain the key."""
     name = provider() or "the meme library"
     metering.record("api", provider=str(name).lower(), requests=1)
+    keyed = {GIPHY: ("api_key", settings.giphy_api_key), TENOR: ("key", settings.tenor_api_key)}.get(name)
     try:
-        response = httpx.get(url, params=params, timeout=_TIMEOUT)
+        if keyed:
+            response = apikeys.send(name.lower(), keyed[1],
+                                    lambda key: httpx.get(url, params={keyed[0]: key, **params}, timeout=_TIMEOUT))
+        else:
+            response = httpx.get(url, params=params, timeout=_TIMEOUT)
     except UnicodeEncodeError:
         raise BadKey(f"the {name} API key has a stray character in it, so paste it again") from None
     except (httpx.HTTPError, httpx.InvalidURL):
@@ -382,12 +389,12 @@ def search(query: str) -> list[Candidate]:
     cached = _read_search_cache(cache)
     if cached is None:
         if library == TENOR:
-            body = _request(_TENOR_SEARCH_URL, {"key": settings.tenor_api_key, "client_key": "doomscroller",
+            body = _request(_TENOR_SEARCH_URL, {"client_key": "doomscroller",
                                                 "q": query, "limit": _RESULTS_PER_SEARCH,
                                                 "media_filter": "mp4,tinymp4,gif", "contentfilter": "high"})
             cached = body.get("results")
         else:
-            body = _request(_GIPHY_SEARCH_URL, {"api_key": settings.giphy_api_key, "q": query,
+            body = _request(_GIPHY_SEARCH_URL, {"q": query,
                                                "limit": _RESULTS_PER_SEARCH, "rating": "pg"})
             cached = body.get("data")
         if not isinstance(cached, list):
@@ -406,13 +413,12 @@ def trending(limit: int = _RESULTS_PER_SEARCH) -> list[Candidate]:
     cached = _read_search_cache(cache)
     if cached is None:
         if library == TENOR:
-            body = _request(_TENOR_FEATURED_URL, {"key": settings.tenor_api_key, "client_key": "doomscroller",
+            body = _request(_TENOR_FEATURED_URL, {"client_key": "doomscroller",
                                                  "limit": _RESULTS_PER_SEARCH, "media_filter": "mp4,tinymp4,gif",
                                                  "contentfilter": "high"})
             cached = body.get("results")
         else:
-            body = _request(_GIPHY_TRENDING_URL, {"api_key": settings.giphy_api_key,
-                                                 "limit": _RESULTS_PER_SEARCH, "rating": "pg"})
+            body = _request(_GIPHY_TRENDING_URL, {"limit": _RESULTS_PER_SEARCH, "rating": "pg"})
             cached = body.get("data")
         if not isinstance(cached, list):
             raise MemeError(f"{library} sent an unreadable reply")

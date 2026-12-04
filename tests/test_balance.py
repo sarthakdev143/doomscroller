@@ -72,6 +72,15 @@ def test_backoff_isolates_one_member_and_retires_it_after_repeated_failures(cloc
     assert balance.penalize("p", KEYS[1], 401) == balance.RETIRE_SEC  # a wrong key is out for the day at once
 
 
+def test_a_named_wait_replaces_the_backoff_and_order_puts_resting_members_last(clock):
+    assert balance.penalize("o", KEYS[0], 429, seconds=578.4) == pytest.approx(578.4)
+    balance.penalize("o", KEYS[1], 429, seconds=30)
+    balance.record("o", KEYS[2])
+    assert balance.order("o", KEYS) == [KEYS[3], KEYS[2], KEYS[1], KEYS[0]]  # free (least used first), then soonest free
+    assert balance.order("o", []) == [] and balance.pick("o", KEYS[:2]) is None
+    assert balance.wait("o", KEYS[:2]) == pytest.approx(30)
+
+
 def test_fresh_jobs_start_at_rotating_members(clock, monkeypatch):
     firsts = Counter()
     for run in range(200):

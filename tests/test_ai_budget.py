@@ -16,7 +16,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app import apikeys
 from app.clipper import ai, broll, edit, memes, produce, shots, standalone, subtitles
 from app.clipper.media import MediaInfo
 from app.clipper.signals import Signals
@@ -135,7 +134,7 @@ def job(monkeypatch, tmp_path):
                         "clip_ai_api_model": "openai/gpt-oss-120b", "clip_ai_api_vision_model": "qwen/qwen3.8-27b",
                         "clip_ai_api_effort": "low", "clip_ai_api_vision_effort": "none",
                         "clip_ai_api_max_tokens": 2048, "clip_ai_api_models": "", "clip_ai_api_vision_models": "",
-                        "clip_ai_capacity_file": "", "content_dir": str(tmp_path / "content"),
+                        "content_dir": str(tmp_path / "content"),
                         "pixabay_api_key": "px_test_only", "pexels_api_key": ""}.items():
         monkeypatch.setattr(settings, name, value)
     for name in ("_low_effort_models", "_reasoning_off_models", "_reasoning_required"):
@@ -144,7 +143,6 @@ def job(monkeypatch, tmp_path):
     monkeypatch.setattr(ai, "_image_caps", {})
     monkeypatch.setattr(ai.time, "sleep", lambda s: None)
     ai.reset_capacity()
-    apikeys.reset()
     calls: list[dict] = []
 
     def post(url, json=None, headers=None, timeout=None):

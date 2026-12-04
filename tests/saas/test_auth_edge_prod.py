@@ -194,3 +194,49 @@ def test_mail_test_reports_smtp_failures_without_secrets(core, monkeypatch, caps
     monkeypatch.setattr(core, "smtp_password", "right")
     assert _manage().main(["mail-test", "me@example.com"]) == 0
     assert sent["to"] == "me@example.com" and "OK: sent via smtp.gmail.com:587" in capsys.readouterr().out
+
+
+def test_several_smtp_senders_share_the_mail_and_a_refused_one_passes_it_on(core, monkeypatch):
+    import smtplib
+
+    from saas.auth import mailer
+
+    monkeypatch.setattr(core, "smtp_host", "smtp-relay.brevo.com")
+    monkeypatch.setattr(core, "smtp_user", "a@relay, b@relay")
+    monkeypatch.setattr(core, "smtp_password", "key-a,key-b")
+    logins = []
+    refused = set()
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, user, password):
+            logins.append((user, password))
+            if user in refused:
+                raise smtplib.SMTPAuthenticationError(535, b"bad")
+
+        def send_message(self, msg):
+            pass
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    for _ in range(4):
+        assert mailer.send_test("me@example.com")[0]
+    assert sorted(logins) == [("a@relay", "key-a")] * 2 + [("b@relay", "key-b")] * 2  # spread, each its own key
+    logins.clear()
+    refused.add("a@relay")
+    assert mailer.send_test("me@example.com")[0] and mailer.send_test("me@example.com")[0]
+    assert [u for u, _ in logins] == ["a@relay", "b@relay", "b@relay"]  # a rests after its refusal
+    assert mailer._senders() == {"a@relay": "key-a", "b@relay": "key-b"}
+    monkeypatch.setattr(core, "smtp_user", "one@gmail.com")
+    monkeypatch.setattr(core, "smtp_password", "abcd efgh, ijkl")
+    assert mailer._senders() == {"one@gmail.com": "abcd efgh, ijkl"}  # one sender keeps its password whole

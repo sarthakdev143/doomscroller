@@ -388,32 +388,20 @@ def _fitted(words: list[Word], piece: str, offset: float, end: float = math.inf)
 def _request(path: str, language: str = "") -> dict:
     """``language``: an ISO 639-1 code the speech is known to be in, so Whisper transcribes it rather than guessing."""
     base = str(settings.clip_stt_base_url or "").strip().rstrip("/")
-    raw_keys = settings.clip_stt_api_key
-    keys = apikeys.candidates(raw_keys) or [""]
     data = {"model": settings.clip_stt_model, "response_format": "verbose_json",
             "timestamp_granularities[]": ["word", "segment"]}
     if language:
         data["language"] = language
     if language in PROMPTS:
         data["prompt"] = PROMPTS[language]
-    for index, key in enumerate(keys):
+
+    def post(key: str) -> httpx.Response:
         with open(path, "rb") as audio:
-            response = httpx.post(
-                f"{base}/audio/transcriptions",
-                headers={"authorization": f"Bearer {key}"},
-                data=data,
-                files={"file": (os.path.basename(path), audio, "audio/mpeg")},
-                timeout=_TIMEOUT,
-            )
-        if response.status_code not in apikeys.REFUSED_STATUSES:
-            if response.status_code == 200:
-                apikeys.accept(key)
-            break
-        # A revoked or mistyped key: try the backup key in the same setting, if there is one.
-        apikeys.refuse(key)
-        if index + 1 < len(keys):
-            log.warning("whisper: %s was refused (HTTP %s); trying %s", apikeys.label(key, raw_keys),
-                        response.status_code, apikeys.label(keys[index + 1], raw_keys))
+            return httpx.post(f"{base}/audio/transcriptions", headers={"authorization": f"Bearer {key}"}, data=data,
+                              files={"file": (os.path.basename(path), audio, "audio/mpeg")}, timeout=_TIMEOUT)
+
+    # CLIP_STT_API_KEY may hold several keys: calls spread over them (app/balance.py, pool "whisper").
+    response = apikeys.send("whisper", settings.clip_stt_api_key, post)
     if response.status_code != 200:
         raise RuntimeError(f"transcription returned {response.status_code}: {scrub_secrets(response.text[:200])}")
     body = response.json()

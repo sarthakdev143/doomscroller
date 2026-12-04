@@ -25,6 +25,7 @@ from typing import Callable, Iterable, Optional
 
 import httpx
 
+from app import apikeys
 from app.config import settings
 from app.logging_config import scrub_secrets as _scrub_secrets
 
@@ -224,11 +225,20 @@ def _pixabay_candidates(hits: object) -> list[Candidate]:
 
 
 def _request(url: str, params: dict, headers: Optional[dict] = None) -> dict:
-    """GET a library's JSON. Nothing raised from here may contain the key."""
+    """GET a library's JSON on one of its keys (app/balance.py spreads them; the key is added here). Nothing raised
+    from here may contain the key."""
     name = provider() or "the stock library"
     metering.record("api", provider=str(name).lower(), requests=1)
+
+    def get(key: str) -> httpx.Response:
+        if name == PEXELS:
+            return httpx.get(url, params=params, headers={**(headers or {}), "Authorization": key}, timeout=_TIMEOUT)
+        return httpx.get(url, params={"key": key, **params}, headers=headers or {}, timeout=_TIMEOUT)
+
     try:
-        response = httpx.get(url, params=params, headers=headers or {}, timeout=_TIMEOUT)
+        # Pexels treats working around its rate limit as grounds for losing access: a 429 there never switches keys.
+        response = (apikeys.send("pexels", settings.pexels_api_key, get, apikeys.REFUSED_STATUSES) if name == PEXELS
+                    else apikeys.send("pixabay", settings.pixabay_api_key, get, apikeys.SWITCH_STATUSES | {400}))
     except UnicodeEncodeError:
         raise BadKey(f"the {name} API key has a stray character in it, so paste it again") from None
     except (httpx.HTTPError, httpx.InvalidURL):
@@ -294,15 +304,14 @@ def search(query: str) -> list[Candidate]:
     if library == PEXELS:
         if cached is None:
             body = _request(_PEXELS_URL, {"query": query, "orientation": orientation, "size": "medium",
-                                          "per_page": _RESULTS_PER_SEARCH},
-                            {"Authorization": settings.pexels_api_key})
+                                          "per_page": _RESULTS_PER_SEARCH})
             cached = body.get("videos") if isinstance(body, dict) else None
             if not isinstance(cached, list):
                 raise StockError("Pexels sent an unreadable reply")
             _write_search_cache(cache, cached)
         return _pexels_candidates(cached, orientation)
     if cached is None:
-        body = _request(_PIXABAY_URL, {"key": settings.pixabay_api_key, "q": query, "video_type": "film",
+        body = _request(_PIXABAY_URL, {"q": query, "video_type": "film",
                                        "safesearch": "true", "per_page": _RESULTS_PER_SEARCH})
         cached = body.get("hits") if isinstance(body, dict) else None
         if not isinstance(cached, list):

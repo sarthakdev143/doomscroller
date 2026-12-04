@@ -78,26 +78,51 @@ def _deliver(mail: Mail) -> tuple[bool, str]:
     msg["Message-ID"] = make_msgid(domain=(settings.smtp_from or settings.support_email).split("@")[-1])
     msg.set_content(mail.text)
     msg.add_alternative(mail.html, subtype="html")
-    try:
-        ctx = ssl.create_default_context()
-        if settings.smtp_ssl:
-            server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=20, context=ctx)
-        else:
-            server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20)
-        with server:
-            if settings.smtp_starttls and not settings.smtp_ssl:
-                server.starttls(context=ctx)
-            if settings.smtp_user:
-                server.login(settings.smtp_user, settings.smtp_password)
-            server.send_message(msg)
-    except smtplib.SMTPAuthenticationError:
-        log.error("mail '%s' failed: SMTP login refused", mail.subject)
-        return False, ("SMTP login refused. For Gmail use an App Password (Google Account > Security > "
+    from app import balance  # here, not at import: app.config must not load before the worker clears its env file
+
+    senders = _senders()
+    refused = ""
+    # Several senders share the mail (app/balance.py, pool "mail"); a refused login passes the message to the next.
+    for user in balance.order(MAIL_POOL, list(senders)):
+        try:
+            ctx = ssl.create_default_context()
+            if settings.smtp_ssl:
+                server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=20, context=ctx)
+            else:
+                server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20)
+            with server:
+                if settings.smtp_starttls and not settings.smtp_ssl:
+                    server.starttls(context=ctx)
+                if user:
+                    server.login(user, senders[user])
+                server.send_message(msg)
+        except smtplib.SMTPAuthenticationError:
+            balance.penalize(MAIL_POOL, user, 401)
+            log.error("mail '%s' failed: SMTP login refused (sender %d of %d)", mail.subject,
+                      list(senders).index(user) + 1, len(senders))
+            refused = ("SMTP login refused. For Gmail use an App Password (Google Account > Security > "
                        "2-Step Verification > App passwords), not the account password.")
-    except Exception as exc:
-        log.error("mail '%s' failed: %s", mail.subject, type(exc).__name__)
-        return False, f"{type(exc).__name__}: {str(exc)[:200]}"
-    return True, f"sent via {settings.smtp_host}:{settings.smtp_port}"
+            continue
+        except Exception as exc:
+            log.error("mail '%s' failed: %s", mail.subject, type(exc).__name__)
+            return False, f"{type(exc).__name__}: {str(exc)[:200]}"
+        balance.record(MAIL_POOL, user)
+        return True, f"sent via {settings.smtp_host}:{settings.smtp_port}"
+    return False, refused
+
+
+MAIL_POOL = "mail"
+
+
+def _senders() -> dict[str, str]:
+    """SMTP login -> password. SAAS_SMTP_USER may name several logins on the same host, comma-separated, with
+    SAAS_SMTP_PASSWORD comma-separated in the same order (or one password for all); one login keeps its password
+    whole. No login: one sender that does not log in."""
+    users = [u.strip() for u in (settings.smtp_user or "").split(",") if u.strip()] or [""]
+    if len(users) == 1:
+        return {users[0]: settings.smtp_password}
+    passwords = [p.strip() for p in (settings.smtp_password or "").split(",")]
+    return {u: passwords[i] if i < len(passwords) else passwords[0] for i, u in enumerate(users)}
 
 
 def send(to: str, subject: str, paragraphs: list[str], button: tuple[str, str] | None = None) -> None:

@@ -32,9 +32,10 @@ call no API route could serve goes on to the CLI's free models, as extra capacit
 A free tier's limits are per model (Groq names the model in its 429: "Rate limit reached for model X ... on tokens
 per day"), so one model's daily budget covers a handful of jobs. Each call therefore walks a chain of routes
 (``CLIP_AI_API_MODELS`` for text, ``CLIP_AI_API_VISION_MODELS`` for pictures; each entry a model, optionally on its own
-OpenAI-compatible endpoint with its own key variable). A per-minute limit is waited out on the same model; a longer one
-marks that route busy until its retry-after, process-wide (and across processes through ``CLIP_AI_CAPACITY_FILE``),
-and the call moves on. When every route is busy, :class:`AIBusy` says how long until the first frees: "the AI could
+OpenAI-compatible endpoint with its own key variable). Calls are balanced over the routes and over each model's keys
+(:mod:`app.balance`, docs/balancing.md). A per-minute limit is waited out on the same model; a longer one rests that
+key until its retry-after (across processes through ``BALANCE_STATE_FILE``), and the call moves to another key or
+route. When every route is busy, :class:`AIBusy` says how long until the first frees: "the AI could
 not answer now" must never read as "the AI judged and found nothing", which is what failed jobs as "no moments".
 On Groq with no chain configured, the free providers follow Groq's own models (:data:`FREE_TEXT_ROUTES`), each
 skipped until its key is set, and a call marked ``size=SMALL`` tries each provider's small models first.
@@ -243,15 +244,11 @@ def api_provider() -> str:
 
 
 def _api_keys_raw() -> str:
-    """The key setting as written: it may hold several keys, a main one and backups (app/apikeys.py)."""
+    """The key setting as written: it may hold several keys, balanced (app/apikeys.py)."""
     generic = str(getattr(settings, "clip_ai_api_key", "") or "").strip()
     if api_provider() == ANTHROPIC:
         return generic or (settings.anthropic_api_key or "").strip()
     return generic
-
-
-def _api_key() -> str:
-    return apikeys.first(_api_keys_raw())
 
 
 def _api_base() -> str:
@@ -505,7 +502,7 @@ GROQ_SMALL_MODELS = frozenset({"openai/gpt-oss-20b"})
 GROQ_VISION_MODELS = ("qwen/qwen3.8-27b",)
 # A task-size hint (ask(..., size=SMALL)): a short, simple judgement (a yes/no, a hook rewrite) that a provider's small
 # model answers as well as its large one. It goes to each provider's "size": "small" routes first, so the large models'
-# daily budgets are left for picking and editing. Providers keep their order: a small task never leaves Groq sooner.
+# daily budgets are left for picking and editing. Providers keep their order, which weights the balancing.
 SMALL = "small"
 # The free providers after Groq, each skipped while its key is unset (docs/saas/ai-providers.md has the sign-up links,
 # free limits and the docs each line was read from, 2026-12-02). Ordered by quality, then by how much each gives a day:
@@ -528,7 +525,7 @@ FREE_TEXT_ROUTES = (
 FREE_VISION_ROUTES = (
     {"model": "gemini-3.6-flash", **_GEMINI},
     {"model": "gemini-3.5-flash-lite", "size": SMALL, **_GEMINI},
-    {"model": "@cf/google/gemma-4-26b-a4b-it", **_CLOUDFLARE},
+    {"model": "@cf/google/gemma-4-26b-a4b-it", "size": SMALL, **_CLOUDFLARE},
     {"model": "google/gemma-4-31b-it:free", **_OPENROUTER},
 )
 _CLOUDFLARE_ACCOUNT_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -686,73 +683,24 @@ def route_keys() -> list[str]:
 
 
 # ---- capacity: which routes are at a limit, and until when ---------------------------------------------------------
+# Kept in app/balance.py (shared across processes through BALANCE_STATE_FILE): each model is a pool of its keys
+# ("ai:<model>"), and a key at a limit rests there alone. A route is busy while every one of its keys rests.
 
 _BUSY_DEFAULT_SEC = 120.0  # a limit or outage that names no wait
 _OUTAGE_SEC = 60.0  # a route that kept failing with 5xx or no connection rests this long
 _DEAD_MODEL_SEC = 6 * 3600.0  # a model this key cannot use (missing, retired, no access)
 _busy_lock = threading.Lock()
-_route_busy: dict[str, tuple[float, str]] = {}  # route ident -> (wall-clock time it frees, why); shared via the file
 _route_dead: dict[str, float] = {}  # route ident -> monotonic time to try again; misconfiguration, never "busy"
-_shared_seen: list = [None]  # (path, mtime) of the capacity file last read
 
 
-def _capacity_path() -> str:
-    return str(getattr(settings, "clip_ai_capacity_file", "") or "").strip()
+def _key_pool(route: Route) -> str:
+    """The balance pool of this model's keys: limits are per model and account."""
+    return f"ai:{route.model}"
 
 
-def _load_shared(now: float) -> None:
-    """Merge what other processes (SaaS workers) learned. Caller holds _busy_lock."""
-    path = _capacity_path()
-    if not path:
-        return
-    try:
-        stamp = (path, os.stat(path).st_mtime)
-    except OSError:
-        return
-    if _shared_seen[0] == stamp:
-        return
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    _shared_seen[0] = stamp
-    for ident, value in (data.items() if isinstance(data, dict) else ()):
-        try:
-            until, why = float(value["until"]), str(value.get("why") or "")[:60]
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
-        if math.isfinite(until) and until > now and until > _route_busy.get(ident, (0.0, ""))[0]:
-            _route_busy[str(ident)] = (until, why)
-
-
-def _save_shared(now: float) -> None:
-    """Write the live limits for other processes, atomically. Caller holds _busy_lock."""
-    path = _capacity_path()
-    if not path:
-        return
-    live = {k: {"until": round(u, 1), "why": w} for k, (u, w) in _route_busy.items() if u > now}
-    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    try:
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(tmp).write_text(json.dumps(live), encoding="utf-8")
-        os.replace(tmp, path)
-        _shared_seen[0] = (path, os.stat(path).st_mtime)
-    except OSError as exc:  # a lost write costs another process one refused request, nothing more
-        log.debug("ai: could not write the capacity file: %s", type(exc).__name__)
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-
-
-def _mark_busy(route: Route, seconds: float, why: str) -> None:
-    now = time.time()
-    with _busy_lock:
-        _load_shared(now)
-        until = now + max(1.0, seconds)
-        if until > _route_busy.get(route.ident, (0.0, ""))[0]:
-            _route_busy[route.ident] = (until, why)
-        _save_shared(now)
+def _refused_pool(route: Route) -> str:
+    """Keys the endpoint refused (401/403): tried last, never counted as busy, so a fixed key works on the next call."""
+    return f"ai-refused:{route.key_env}"
 
 
 def _mark_dead(route: Route, seconds: float) -> None:
@@ -761,10 +709,11 @@ def _mark_dead(route: Route, seconds: float) -> None:
 
 
 def _route_state(route: Route) -> tuple[bool, float]:
-    """(usable at all, seconds until its limit frees). Caller holds _busy_lock."""
-    if _route_dead.get(route.ident, 0.0) > time.monotonic():
-        return False, 0.0
-    return True, max(0.0, _route_busy.get(route.ident, (0.0, ""))[0] - time.time())
+    """(usable at all, seconds until one of its keys is free of its limit)."""
+    with _busy_lock:
+        if _route_dead.get(route.ident, 0.0) > time.monotonic():
+            return False, 0.0
+    return True, balance.wait(_key_pool(route), apikeys.parse(route.keys))
 
 
 def busy_for(*, vision: bool = False) -> float:
@@ -772,10 +721,7 @@ def busy_for(*, vision: bool = False) -> float:
     is configured, which is not "busy")."""
     if backend() != "api":
         return _cli_busy_for()
-    routes = _routes(vision)
-    with _busy_lock:
-        _load_shared(time.time())
-        states = [_route_state(r) for r in routes]
+    states = [_route_state(r) for r in _routes(vision)]
     waits = [left for usable, left in states if usable]
     return min(waits) if waits and all(w > 0 for w in waits) else 0.0
 
@@ -802,9 +748,8 @@ def reset_capacity() -> None:
     """Forget every limit and dead route (tests)."""
     global _claude_busy_until
     with _busy_lock:
-        _route_busy.clear()
         _route_dead.clear()
-        _shared_seen[0] = None
+    balance.reset()
     with _state_lock:
         _claude_busy_until = 0.0
         _model_down_until.clear()
@@ -964,28 +909,39 @@ def _fit_images(prompt: str, files: Sequence[str], cap: int, out_dir: str) -> tu
 
 
 def _ask_api_with(prompt: str, files: Sequence[str], sheets_dir: str = "", *, size: str = "") -> Optional[str]:
-    """Walk the routes for this kind of call: the first that answers wins. A route at a limit or down is remembered
-    and skipped; when every route is, the call raises :class:`AIBusy` with the shortest wait among them."""
+    """Try the routes for this kind of call until one answers. They are balanced (app/balance.py, pools "ai-text" and
+    "ai-vision"): an answer costs a route its place in the size-sorted chain (1 for the first, 2 for the second ...),
+    so the best routes carry most calls without draining first. A full-size task stays on the large models while one
+    answers, a SMALL task on the small ones. A route at a limit or down is skipped; when every
+    route is, the call raises :class:`AIBusy` with the shortest wait among them."""
     waits: list[float] = []
     refused: set[tuple[str, str]] = set()  # (endpoint, keys) that refused every key, for every model behind them
-    for route in _sized(_routes(bool(files)), size):
+    chain = _sized(_routes(bool(files)), size)
+    pool = "ai-vision" if files else "ai-text"
+    by_ident = {route.ident: (place, route) for place, route in enumerate(chain, 1)}
+    # Balancing never lowers quality: a full-size task is balanced over the large models only, and reaches a small one
+    # only when every large route is resting; a SMALL task is balanced over the small models, then the large ones.
+    small = [r.ident for r in chain if r.small]
+    large = [r.ident for r in chain if not r.small]
+    tiers = [small, large] if size == SMALL else [large, small]
+    for ident in [ident for tier in tiers for ident in balance.order(pool, tier)]:
+        place, route = by_ident[ident]
         if (route.base, route.keys) in refused:
             continue
-        with _busy_lock:
-            _load_shared(time.time())
-            usable, left = _route_state(route)
+        usable, left = _route_state(route)
         if not usable:
             continue
         if left > 0:
             waits.append(left)
             continue
         try:
-            return _ask_route(route, prompt, files, sheets_dir)
+            reply = _ask_route(route, prompt, files, sheets_dir)
+            balance.record(pool, ident, units=place)
+            return reply
         except _RouteDown as down:
             if down.refused:
                 refused.add((route.base, route.keys))
             if down.busy:
-                _mark_busy(route, down.seconds, down.why)
                 waits.append(max(1.0, down.seconds))
             elif down.seconds > 0:
                 _mark_dead(route, down.seconds)
@@ -1000,7 +956,10 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
     """One call on one route. Returns the reply, or None for a refusal, an empty or unusable reply or a request this
     model will not take; raises _RouteDown when the route is at a limit, down, or unusable with its key."""
     raw_keys, base, provider, model = route.keys, route.base, route.provider, route.model
-    key = apikeys.first(raw_keys)
+    pool, refused_pool = _key_pool(route), _refused_pool(route)
+    # This model's keys, least used first and those at a limit after; keys the endpoint refused go last of all.
+    keys = sorted(balance.order(pool, apikeys.parse(raw_keys)), key=lambda k: balance.wait(refused_pool, [k]) > 0)
+    key = keys[0] if keys else ""
     tried = {key}
     if not key or not base or not model:
         return None
@@ -1027,6 +986,12 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
         metering.record("llm", provider=provider, model=served_by or model, ok=ok, images=len(sent),
                         **{"input_tokens": 0, "output_tokens": 0, **(counts or {}), **extra})
 
+    def rest_all() -> float:
+        """The endpoint is down for every key: each rests _OUTAGE_SEC, which is the route's wait."""
+        for k in keys:
+            balance.penalize(pool, k, 503, seconds=_OUTAGE_SEC)
+        return _OUTAGE_SEC
+
     shrunk = lowered = False
     attempt = 0
     chain = "CLIP_AI_API_VISION_MODELS" if files else "CLIP_AI_API_MODELS"
@@ -1044,7 +1009,7 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                 attempt += 1
                 continue
             spent(False)
-            raise _RouteDown(_OUTAGE_SEC, f"could not be reached ({type(exc).__name__})")
+            raise _RouteDown(rest_all(), f"could not be reached ({type(exc).__name__})")
         status = response.status_code
         if _dead_model(response) or status == 402:
             # Missing, retired, not open to this account (a limited preview) or only on a paid plan (402): the key is
@@ -1052,9 +1017,9 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
             spent(False)
             raise _RouteDown(_DEAD_MODEL_SEC, f"is not available to this key (HTTP {status})", busy=False)
         if status in apikeys.REFUSED_STATUSES:
-            # A revoked or mistyped key: the next backup key in the setting, if there is one, gets the same request.
-            apikeys.refuse(key)
-            spare = next((k for k in apikeys.candidates(raw_keys) if k not in tried), "")
+            # A revoked or mistyped key: the next key in the setting, if there is one, gets the same request.
+            balance.penalize(refused_pool, key, status)
+            spare = next((k for k in keys if k not in tried), "")
             if spare:
                 log.warning("%s api refused %s (HTTP %s); trying %s", provider, apikeys.label(key, raw_keys), status,
                             apikeys.label(spare, raw_keys))
@@ -1062,11 +1027,13 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                 tried.add(key)
                 _, headers, _ = build(sent_prompt, sent, model, key, base, effort)
                 continue
-            # Not rested: apikeys already prefers a key that works, and a fixed key must work on the next call.
+            # Not busy: a refused key is only tried last, and a fixed key must work on the next call.
             spent(False)
             raise _RouteDown(0.0, f"refused every key in {route.key_env} (HTTP {status})", busy=False, refused=True)
         elif status == 200:
-            apikeys.accept(key)
+            balance.record(pool, key)
+            if balance.wait(refused_pool, [key]) > 0:
+                balance.record(refused_pool, key, units=0)  # a fixed key: no longer tried last
         smaller = _fitted_max_tokens(response, body.get("max_tokens")) if status in (413, 429) else None
         if smaller and not shrunk:
             # Groq reserves the reply budget against its per-minute token limit, so a request can be "too
@@ -1105,7 +1072,20 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
                 attempt += 1
                 continue
             spent(False, rate_limited=True)
-            raise _RouteDown(wait if wait > 0 else _DAILY_DEFAULT_SEC if daily else _BUSY_DEFAULT_SEC,
+            # Only this key rests: another key (another account) of the same model may still take the call.
+            rest = balance.penalize(pool, key, 429, seconds=wait if wait > 0 else _DAILY_DEFAULT_SEC if daily
+                                    else _BUSY_DEFAULT_SEC)
+            spare = next((k for k in keys if k not in tried and balance.wait(pool, [k]) <= 0), "")
+            if spare:
+                log.warning("%s api: %s %s is at its limit; trying %s", provider, model, apikeys.label(key, raw_keys),
+                            apikeys.label(spare, raw_keys))
+                key, attempt = spare, 0
+                tried.add(key)
+                _, headers, _ = build(sent_prompt, sent, model, key, base, effort)
+                continue
+            # The soonest of this key's rest and the other keys' (a refused key is no limit, so it does not count).
+            others = [k for k in keys if k != key and balance.wait(pool, [k]) > 0]
+            raise _RouteDown(min(rest, balance.wait(pool, others)) if others else rest,
                              "is at its daily limit" if daily else "is at its rate limit")
         if (status in (408, 409) or status >= 500) and attempt < _API_RETRIES:
             time.sleep(_retry_wait(response, attempt))
@@ -1113,7 +1093,7 @@ def _ask_route(route: Route, prompt: str, files: Sequence[str], sheets_dir: str 
             continue
         if status in (408, 409) or status >= 500:
             spent(False)
-            raise _RouteDown(_OUTAGE_SEC, f"is unavailable (HTTP {status})")
+            raise _RouteDown(rest_all(), f"is unavailable (HTTP {status})")
         try:
             data = response.json()
         except ValueError:
