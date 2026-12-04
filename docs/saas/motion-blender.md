@@ -50,11 +50,28 @@ update and the water volume. 1080p native costs ~3x for detail the upscale mostl
 
 ## Compute (`scripts/story3d_render.py`)
 
-The render-gpu pools in `app/balance.py`, cheapest adequate first: Kaggle T4 (free weekly quota; a queue of up to an
-hour, so non-urgent batches only), Colab T4 (~1.3 units/h, prototype iteration and urgent renders), Colab L4
-(2.73 units/h, only when both T4 members are at their daily cap). Daily soft caps in GPU minutes: 240 / 60 / 20.
+The render-gpu pools in `app/balance.py`, cheapest per finished Short first: Kaggle T4 (free weekly quota; a queue
+of up to an hour, so non-urgent batches only), Colab L4, then Colab T4. Daily soft caps in GPU minutes: 240 / 25 / 75.
 Each job records its minutes. Colab jobs go through `scripts/colab_job.py` (one machine, always released). Never G4.
+The owner's first order put the T4 before the L4 (1.3 vs 2.73 units an hour); the measurements reverse it, because the
+L4 finishes a Short ~3x faster:
 
+| Step | Whale on a T4 (`run1`) | Steps on a T4 (`run1`) | Whale on an L4 (`run2`) |
+|---|---|---|---|
+| Frames | 1079 (36 s) | 1257 (42 s) | 1079 (36 s) |
+| Setup (Blender, uv venv, npm, Chrome) | ~6 min (shared) | | ~3 min |
+| Voice + Whisper | 4.8 min | 5.8 min | 1.4 min |
+| Blender | 52 min (2.9 s/frame) | 45 min (2.2 s/frame) | 16 min (0.9 s/frame) |
+| Remotion captions | 10.3 min (2 vCPUs) | 11.4 min | ~2 min |
+| GPU minutes / units | ~70 min / ~1.5 | | 22 min / 0.99 |
+
+On a T4 path tracing is ~0.6 s of a 720p frame; the rest is Blender's per-frame scene update and the water volume.
+Cheaper next: render 24 fps (-20%), cache Blender, the venv and node_modules as a Kaggle dataset (-3 to -5 min a
+job), and on T4s move voice and the Remotion pass to a CPU runner (-25% of GPU time).
+
+**Proposed volume**: Kaggle's ~30 free GPU hours a week carry ~25 Shorts a week at a T4's ~70 minutes; one Colab L4
+Short a day on top (the 25-minute daily cap, ~1 unit). That is ~4-5 Shorts a day for ~30 units a month, so the
+~1,090-unit reserve lasts about three years.
 ## Assets (all CC0 / public domain)
 
 - Characters: Quaternius "Animated Woman" (poly.pizza `qJ2gsTUBHL`, public domain; committed as

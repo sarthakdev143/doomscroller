@@ -4,8 +4,9 @@
     python scripts/story3d_render.py whale --urgent              # skip Kaggle's queue: Colab T4, then L4
     python scripts/story3d_render.py whale --engine cycles --samples 24 --out DIR
 
-Members of the render-gpu pools, cheapest first: Kaggle T4 (free weekly quota, often a long queue), Colab T4
-(~1.3 units/h), Colab L4 (2.73 units/h, only when the T4s are capped). The shared balancer (app/balance.py) keeps a
+Members of the render-gpu pools, cheapest per finished Short first (measured, docs/saas/motion-blender.md): Kaggle
+T4 (free weekly quota, often an hour's queue), Colab L4 (2.73 units/h but ~3x a T4's speed: ~1.0 unit a Short),
+Colab T4 (~1.3 units/h, ~1.5 units a Short; the fallback when the L4 is capped or unavailable). The shared balancer (app/balance.py) keeps a
 daily soft cap of GPU minutes per member (DEFAULT_CAPS "render-gpu:*"); every job records the minutes it took, so a
 burst spills over to the next member instead of draining the Colab reserve. Set BALANCE_STATE_FILE so the minutes
 persist between runs. One machine at a time: colab_job.py refuses while any Colab machine is assigned, and a Kaggle
@@ -31,8 +32,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from app import balance  # noqa: E402
 
-# (member, compute units per hour): the cheapest adequate first. Never G4 for this.
-MEMBERS = [("kaggle-t4", 0.0), ("colab-t4", 1.3), ("colab-l4", 2.73)]
+# (member, compute units per hour), cheapest per Short first: an L4 Short took 22 min, a T4 one ~70. Never G4.
+MEMBERS = [("kaggle-t4", 0.0), ("colab-l4", 2.73), ("colab-t4", 1.3)]
 COLAB = os.environ.get("COLAB_CLI", r"C:\Users\umesh\AppData\Local\Temp\opencode\colabvenv\Scripts\colab.exe")
 KERNEL, DATASET = "doomscrollerofficial/doomscroller-story3d", "doomscrollerofficial/doomscroller-story3d-src"
 

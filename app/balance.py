@@ -37,10 +37,10 @@ log = logging.getLogger(__name__)
 # Per member, in the pool's units. OpenCode publishes no limits for its free models: kept well under any plausible one.
 DEFAULT_CAPS: dict[str, dict[str, float]] = {"opencode": {"hour": 40, "day": 400},
                                              # GPU minutes a day (scripts/story3d_render.py): Kaggle's ~30 h a week
-                                             # free, a small Colab share on top so the unit reserve lasts months.
+                                             # free, about one Colab Short a day on top so the unit reserve lasts years.
                                              "render-gpu:kaggle-t4": {"day": 240},
-                                             "render-gpu:colab-t4": {"day": 60},
-                                             "render-gpu:colab-l4": {"day": 20}}
+                                             "render-gpu:colab-l4": {"day": 25},
+                                             "render-gpu:colab-t4": {"day": 75}}
 BACKOFF_BASE_SEC = 60.0
 BACKOFF_MAX_SEC = 3600.0
 RETIRE_AFTER = 4
