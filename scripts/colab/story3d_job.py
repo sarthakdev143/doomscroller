@@ -51,6 +51,7 @@ def sheet(frames, path, cols=6):
     """A contact sheet of the given PNGs (ffmpeg tile, 270 px wide cells)."""
     lst = path.with_suffix(".txt")
     lst.write_text("".join(f"file '{f}'\n" for f in frames))
+    cols = min(cols, len(frames))
     rows = (len(frames) + cols - 1) // cols
     sh(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-vf",
         f"scale=270:480,tile={cols}x{rows}", "-frames:v", "1", "-q:v", "4", str(path)])
@@ -83,21 +84,25 @@ def probe(bin_, configs):
         spans = [(i * 4.5, i * 4.5 + 0.1, (i + 1) * 4.5) for i in range(n)]
         film = film3d.plan(script, spans, [], 30, duration=n * 4.5)
         hdri = film3d._hdris(CACHE, {b["place"] for b in film["beats"]})
-        for engine, size, beats in configs:
+        for engine, size, samples, every in configs:
             key = f"{engine}_{size[0]}"
             frames = OUT / f"{key}_{name}"
             job = json.loads(json.dumps(film))
-            job["beats"] = job["beats"][:beats] if beats else job["beats"]
+            if not every:  # the first beat in each place, its first two shots, two frames each
+                job["beats"] = [b for i, b in enumerate(job["beats"])
+                                if b["place"] not in {x["place"] for x in job["beats"][:i]}]
+                for beat in job["beats"]:
+                    beat["shots"] = beat["shots"][:2]
             for beat in job["beats"]:
                 for shot in beat["shots"]:
-                    shot["end"] = min(shot["end"], shot["start"] + (3 if beats else 2))
-            job.update(engine=engine, samples=32 if engine == "eevee" else 24, size=list(size),
+                    shot["end"] = min(shot["end"], shot["start"] + 2)
+            job.update(engine=engine, samples=samples, size=list(size),
                        budget_sec_per_frame=99, frames=str(frames), hdri=hdri,
                        model_dirs=[str(d) for d in film3d.MODEL_DIRS])
             path = OUT / f"{key}_{name}.json"
             path.write_text(json.dumps(job))
             t = time.time()
-            rc = blend(bin_, path, OUT / f"{key}_{name}.log", 420)
+            rc = blend(bin_, path, OUT / f"{key}_{name}.log", 600)
             report = json.loads((frames / "render.json").read_text()) if (frames / "render.json").is_file() else {}
             spf = [s["sec_per_frame"] for s in report.get("shots", [])]
             runs[f"{key}_{name}"] = {"rc": rc, "wall": round(time.time() - t, 1),
@@ -106,23 +111,32 @@ def probe(bin_, configs):
                                      "first_shot": spf[0] if spf else None}
             pngs = sorted(frames.glob("*.png"))
             if pngs:
-                sheet(pngs[1::3], OUT / f"sheet_{key}_{name}.jpg")
+                sheet(pngs[::2], OUT / f"sheet_{key}_{name}.jpg")
             (OUT / "probe.json").write_text(json.dumps(runs, indent=1))
 
 
 def render(bin_, names, engine, samples):
-    sh(f"{sys.executable} -m pip install -q -r {SRC}/requirements.txt kokoro-onnx==0.6.1 soundfile==0.14.0 "
+    # The app's own pins in a clean 3.12 venv (uv: ~1 min), so the image's packages neither clash nor get upgraded.
+    venv = Path("/tmp/story3d_venv")
+    sh(f"{sys.executable} -m pip install -q uv && uv venv -q --python 3.12 {venv} && uv pip install -q --python "
+       f"{venv}/bin/python -r {SRC}/requirements.txt kokoro-onnx==0.6.1 soundfile==0.14.0 "
        f"-r {SRC}/requirements-local-stt.txt")
+    path = os.environ["PATH"]
+    if subprocess.run("node -e 'process.exit(+process.versions.node.split(`.`)[0] < 20)'", shell=True).returncode:
+        sh("curl -fsSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz | tar -xJ -C /tmp")
+        path = f"/tmp/node-v22.12.0-linux-x64/bin:{path}"
     sh(f"cd {SRC}/app/motion/remotion && npm ci --no-audit --no-fund --loglevel=error "
-       "&& npx --yes remotion browser ensure")
+       "&& npx --yes remotion browser ensure", env={**os.environ, "PATH": path})
     env = {**os.environ, "BLENDER_BIN": bin_, "BLENDER_ENGINE": engine, "BLENDER_SAMPLES": str(samples),
-           "MOTION_CACHE": str(CACHE), "PYTHONPATH": str(SRC)}
+           "MOTION_CACHE": str(CACHE), "PYTHONPATH": str(SRC), "PATH": f"{venv}/bin:{path}",
+           "DOOMSCROLLER_ENV_FILE": "", "VIRTUAL_ENV": str(venv)}
+    py = f"{venv}/bin/python"
     for name in names:
         out = OUT / name
         out.mkdir(parents=True, exist_ok=True)
         (out / "script.json").write_text((SRC / f"app/motion/blender/samples/story3d_{name}_en.json").read_text())
         t = time.time()
-        sh([sys.executable, "-c", "import json, sys; from pathlib import Path; from app.motion import pipeline; "
+        sh([py, "-c", "import json, sys; from pathlib import Path; from app.motion import pipeline; "
             "o = Path(sys.argv[1]); s = json.loads((o / 'script.json').read_text()); "
             "pipeline.render_script(s, 'en', 'curious', o)", str(out)], cwd=SRC, env=env)
         print(f"@@done {name} {time.time() - t:.0f} s", flush=True)
@@ -149,10 +163,10 @@ if sys.argv[1] == "probe":
         print("\n".join(l for l in (gl.stdout + gl.stderr).splitlines() if "@@GL" in l or "rror" in l)[-800:])
     except subprocess.TimeoutExpired:
         print("@@GL timed out")
-    probe(bin_, (("cycles", (720, 1280), None), ("cycles", (1080, 1920), 2), ("eevee", (720, 1280), 2),
-                  ("eevee", (1080, 1920), 2)))
+    # Eevee is left out: headless on Colab it gets no GPU EGL surface and falls back to ~290 s a frame.
+    probe(bin_, (("cycles", (720, 1280), 16, False), ("cycles", (1080, 1920), 16, False)))
 elif sys.argv[1] == "smoke":  # every place and shot once, tiny, on whatever device there is (a free CPU kernel)
-    probe(bin_, (("cycles", (180, 320), None),))
+    probe(bin_, (("cycles", (180, 320), 8, True),))
 else:
     render(bin_, sys.argv[2].split(","), sys.argv[3], int(sys.argv[4]))
 print(f"@@total {time.time() - started:.0f} s", flush=True)

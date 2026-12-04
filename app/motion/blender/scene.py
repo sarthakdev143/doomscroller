@@ -200,19 +200,13 @@ def place_ocean():
     floor with rocks. Scale: a 30 m whale fits with room."""
     world(color=(0.004, 0.03, 0.08), strength=1.0)
     floor = plane(400, -14, noise_mat("sand", (0.55, 0.5, 0.38), (0.35, 0.33, 0.25), 0.15), cuts=60, name="seabed")
-    displace(floor, 2.5, 6.0)
-    surf = plane(400, 16, name="surface")
-    om = surf.modifiers.new("ocean", "OCEAN")
-    om.geometry_mode, om.size, om.resolution, om.wave_scale = "GENERATE", 4.0, 10, 0.8
-    om.repeat_x = om.repeat_y = 4
-    water = bpy.data.materials.new("surface")
-    water.use_nodes = True
+    displace(floor, 1.2, 6.0)
+    # The surface: a flat plane whose waves are only a bump (the Ocean modifier cost ~35 s a frame on a T4).
+    water = noise_mat("surface", (0.5, 0.8, 0.9), (0.4, 0.7, 0.85), 0.08, 0.05, 1.0)
     p = water.node_tree.nodes["Principled BSDF"]
-    p.inputs["Base Color"].default_value = (0.5, 0.8, 0.9, 1)
-    p.inputs["Roughness"].default_value = 0.05
     p.inputs["Transmission Weight"].default_value = 1.0
     p.inputs["IOR"].default_value = 1.33
-    surf.data.materials.append(water)
+    plane(400, 16, water, name="surface")
     r = rng(7)
     for i in range(40):
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1, location=((r() - .5) * 160, (r() - .2) * 160,
