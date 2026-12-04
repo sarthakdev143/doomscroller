@@ -16,6 +16,8 @@ import barrace from '../../samples/barrace_en.json';
 import map from '../../samples/map_en.json';
 import timeline from '../../samples/timeline_en.json';
 import globe from '../../samples/globe_en.json';
+import Story3d from './templates/Story3d.jsx';
+import story3d from '../../blender/samples/story3d_whale_en.json';
 
 // One composition per template; the id is the script's "template". Props are the script JSON plus the pipeline's
 // timing (scenes_t, words, duration, fps); see docs/saas/motion-engine.md.
@@ -27,6 +29,7 @@ const TEMPLATES = {
   map: [withFonts(MapCompare, 'map'), map],
   timeline: [withFonts(Timeline, 'timeline'), timeline],
   globe: [withFonts(Globe, 'globe'), globe],
+  story3d: [withFonts(Story3d, 'story3d'), story3d],
 };
 
 // Studio preview of a bare script: three seconds a beat and evenly spread words, so a sample opens without the pipeline.

@@ -144,7 +144,10 @@ def beats(script: dict, spans: list, words: list[list[Word]]) -> tuple[list, Opt
         counts.append((round(v - 0.1, 3), round(max(v + 0.6, said[1]), 3)) if counting and said else
                       (round(v - 0.1, 3), round(v + 1.1, 3)) if counting else None)
     last = _payoff(script)
-    if last is not None:
+    shown = next((i for i, s in enumerate(script.get("scenes", [])) if s.get("kind") == "reveal"), None)
+    if shown is not None:  # story3d: the reveal scene's first word
+        reveal = spans[shown][1]
+    elif last is not None:
         at = audio.find(words[last], script["items"][-1]["name"])
         reveal = words[last][at].start if at is not None else spans[last][1] + 0.85
     else:
@@ -187,6 +190,9 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
     duration = plan["duration"]
     props = {**script, "template": template, "lang": lang, "tone": tone, "fps": FPS, **timing_props(plan),
              "layout": quality.LAYOUT, "watermark": watermark_text}
+    if template == "story3d":
+        props["picture"] = film_picture(script, plan, out_dir, cache)
+        step("rendering", 0.6)
     silent, boxes = out_dir / "frames.mp4", out_dir / "boxes.json"
     job = out_dir / "remotion_job.json"
     job.write_text(json.dumps({"props": props, "out": str(silent), "boxes": str(boxes), "cache": str(cache),
@@ -194,6 +200,8 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
                               ensure_ascii=False), encoding="utf-8")
     subprocess.run(["node", str(REMOTION / "render.mjs"), str(job)], check=True, cwd=str(REMOTION),
                    stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
+    if props.get("picture"):  # an intermediate, not something MOTION_CACHE should keep
+        (cache / "remotion-public" / props["picture"]).unlink(missing_ok=True)
     frames = json.loads(silent.with_name(silent.name + ".json").read_text(encoding="utf-8"))
     clock["frames"] = time.time()
     step("rendering", 0.85)
@@ -218,6 +226,25 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
               "quality": quality.check(final, boxes, out_dir, FPS)}
     (out_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return report
+
+
+def film_picture(script: dict, plan: dict, out_dir: Path, cache: Path) -> str:
+    """The story3d template's film (app/motion/film3d.py): Blender draws every beat's shots on this machine's GPU.
+    Written under Remotion's public dir; -> its path there. Adds the picture's sound cues to ``plan`` and the render's
+    timings to ``out_dir/render3d.json``."""
+    from . import film3d
+
+    film3d.check(script)
+    starts = [w.start for ws in plan["line_words"] for w in ws]
+    film = film3d.plan(script, plan["spans"], starts, FPS, duration=plan["duration"])
+    rel = f"story3d/{out_dir.name}.mp4"
+    picture = cache / "remotion-public" / rel
+    picture.parent.mkdir(parents=True, exist_ok=True)
+    report = film3d.render(film, picture, cache, engine=os.environ.get("BLENDER_ENGINE", "eevee"),
+                           samples=int(os.environ.get("BLENDER_SAMPLES", "32")))
+    (out_dir / "render3d.json").write_text(json.dumps({**report, "film": film}, indent=1), encoding="utf-8")
+    plan["cues"] = film3d.cues(film, FPS, plan["reveal"])
+    return rel
 
 
 def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, voice: str, cache: Path,
@@ -262,7 +289,7 @@ def soundtrack(plan: dict, out_dir: Path) -> Path:
     import numpy as np
     duration, spans = plan["duration"], plan["spans"]
     cue_path = out_dir / "sfx.wav"
-    cue_list = audio.cues(spans, plan["counts"], plan["reveal"])
+    cue_list = plan.get("cues") or audio.cues(spans, plan["counts"], plan["reveal"])
     sfx.build_track(str(cue_path), duration, cue_list, seed=plan["seed"])
     voice_line = np.zeros(int(audio.RATE * duration) + 1, dtype=np.float32)
     for sound, (_, v, _) in zip(plan["audios"], spans):

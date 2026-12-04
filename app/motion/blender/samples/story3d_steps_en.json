@@ -1,0 +1,36 @@
+{
+  "schema": 2,
+  "template": "story3d",
+  "title": "Where 10,000 Steps Came From",
+  "cast": {
+    "maya": {"model": "woman", "size": 1.68, "dim": "h"},
+    "sam": {"model": "man", "size": 1.8, "dim": "h"}
+  },
+  "scenes": [
+    {"kind": "hook", "say": "Maya walked straight past her bus stop, because her watch still said four thousand steps.",
+     "place": "street", "camera": "truck", "size": "medium", "focus": "maya",
+     "actors": [{"who": "maya", "do": "walk", "at": [-4, -8.4]}]},
+    {"kind": "beat", "say": "Every night she forced herself up to ten thousand, the number everyone swears by.",
+     "place": "room", "camera": "dolly_in", "size": "medium", "focus": "maya",
+     "actors": [{"who": "maya", "do": "walk", "at": [-2, 0], "face": 30, "then": "gesture"}]},
+    {"kind": "beat", "say": "But that number never came from a lab. It came from a Japanese pedometer sold in the nineteen sixties.",
+     "place": "room", "camera": "push_close", "size": "close", "focus": "maya",
+     "actors": [{"who": "maya", "do": "shock", "at": [0, 1], "face": -60, "then": "idle"}]},
+    {"kind": "beat", "say": "Its name, manpo-kei, means ten thousand step meter, and the round number simply sold well.",
+     "place": "street", "camera": "orbit", "size": "medium", "angle": "low", "focus": "maya",
+     "actors": [{"who": "maya", "do": "walk", "at": [6, -8.4], "face": 180}]},
+    {"kind": "beat", "say": "Decades later, scientists finally counted. For many adults, the biggest gains showed up by about seven thousand steps a day.",
+     "place": "park", "camera": "truck", "size": "wide", "focus": "maya",
+     "actors": [{"who": "maya", "do": "run", "at": [-12, 0, 0.4]}]},
+    {"kind": "beat", "say": "Walking more still helped, just with smaller and smaller returns.",
+     "place": "park", "camera": "crane_up", "size": "medium", "focus": "maya",
+     "actors": [{"who": "maya", "do": "walk", "at": [-3, 0, 0.4], "then": "idle"}]},
+    {"kind": "beat", "say": "So that evening, Maya caught the bus home and waved the number goodbye.",
+     "place": "street", "camera": "dolly_in", "size": "medium", "focus": "maya",
+     "actors": [{"who": "maya", "do": "wave", "at": [0, -8.4], "face": 90},
+                {"who": "sam", "do": "walk", "at": [9, -7.6], "face": 180, "then": "wave"}]},
+    {"kind": "outro", "say": "Did you know ten thousand steps started as an advert? Tell me below.",
+     "place": "room", "camera": "orbit", "size": "close", "focus": "maya",
+     "actors": [{"who": "maya", "do": "idle", "at": [0, 0], "face": -90}]}
+  ]
+}

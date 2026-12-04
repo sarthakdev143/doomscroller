@@ -1,0 +1,37 @@
+{
+  "schema": 2,
+  "template": "story3d",
+  "title": "How Big Is a Blue Whale?",
+  "cast": {
+    "diver": {"model": "woman", "size": 1.7, "dim": "h"},
+    "shark": {"model": "shark", "size": 6, "dim": "l"},
+    "car": {"model": "sedan", "size": 4.5, "dim": "l"},
+    "trex": {"model": "trex", "size": 12, "dim": "l"},
+    "whale": {"model": "whale", "size": 30, "dim": "l"}
+  },
+  "scenes": [
+    {"kind": "hook", "say": "The diver looked up, and the shadow sliding over her was longer than a basketball court.",
+     "place": "ocean", "camera": "dolly_in", "size": "medium", "angle": "low", "focus": "diver",
+     "actors": [{"who": "diver", "do": "swim", "at": [-2, 0, 0]}, {"who": "whale", "do": "swim", "at": [-45, 22, 9]}]},
+    {"kind": "beat", "say": "She was one point seven metres tall, about the height of an average adult.",
+     "place": "ocean", "camera": "orbit", "size": "medium", "focus": "diver",
+     "actors": [{"who": "diver", "do": "idle", "at": [0, 0, 0], "face": 90}]},
+    {"kind": "beat", "say": "A great white shark cruised past her at six metres, as long as three and a half of her.",
+     "place": "ocean", "camera": "truck", "size": "wide", "focus": "shark",
+     "actors": [{"who": "diver", "do": "idle", "at": [0, 3, 0], "face": -90},
+                {"who": "shark", "do": "swim", "at": [-14, -2, 0.5]}]},
+    {"kind": "beat", "say": "Six family cars parked bumper to bumper on the seabed would stretch about twenty seven metres.",
+     "place": "ocean", "camera": "crane_down", "size": "wide", "angle": "high", "focus": "car",
+     "actors": [{"who": "car", "do": "idle", "at": [-13, 0, -13.6], "count": 6},
+                {"who": "diver", "do": "swim", "at": [-12, 4, -8]}]},
+    {"kind": "beat", "say": "Even a T. rex, twelve metres from snout to tail, would be well under half of it.",
+     "place": "prehistoric", "camera": "dolly_in", "size": "wide", "angle": "low", "focus": "trex",
+     "actors": [{"who": "trex", "do": "walk", "at": [-10, 0, 0]}]},
+    {"kind": "reveal", "say": "Then the blue whale glided in. Up to thirty metres long, the largest animal that has ever lived.",
+     "place": "ocean", "focus": "whale",
+     "actors": [{"who": "whale", "do": "swim", "at": [-30, 0, 2]}, {"who": "diver", "do": "idle", "at": [2, -10, 0], "face": 90}]},
+    {"kind": "outro", "say": "And it lives on krill, animals smaller than your thumb. Would you swim next to it?",
+     "place": "ocean", "camera": "orbit", "size": "close", "focus": "diver",
+     "actors": [{"who": "diver", "do": "swim", "at": [0, 0, 0]}, {"who": "whale", "do": "swim", "at": [-40, 18, 6]}]}
+  ]
+}

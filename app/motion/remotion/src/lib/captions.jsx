@@ -30,7 +30,9 @@ export function groupWords(words) {
   return groups.map((g, i) => ({ words: g, start: g[0].start, end: Math.min(g[g.length - 1].end + .35, groups[i + 1] ? groups[i + 1][0].start : Infinity) }));
 }
 
-export function Captions({ words, lang, accent }) {
+// plain: the story3d template's look, from the reference (docs/saas/motion-reference.md): sentence case, all white,
+// a thin outline and a soft shadow, no highlight colour.
+export function Captions({ words, lang, accent, plain }) {
   const frame = useCurrentFrame(), { fps } = useVideoConfig(), L = useLayout(), t = frame / fps;
   const groups = React.useMemo(() => groupWords(words || []), [words]);
   const g = groups.find(x => t >= x.start && t < x.end);
@@ -40,7 +42,7 @@ export function Captions({ words, lang, accent }) {
   const text = g.words.map(w => w.text).join(' ');
   // Width left for the wider word gap (GAP em instead of a space, two gaps a line) and the highlight's growth.
   const fit = fitLines(text, { maxW: L.column.x1 - L.column.x0 - 130, maxLines: 2, base: Math.min(88, Math.floor(bandH / (2 * lh))),
-                               min: 40, family: f.family, weight: f.weight, upper: !dv });
+                               min: 40, family: f.family, weight: f.weight, upper: !dv && !plain });
   // Lines as word indexes, so each word keeps its own colour and highlight.
   let n = 0;
   const lines = fit.lines.map(line => line.split(' ').map(() => n++));
@@ -50,15 +52,15 @@ export function Captions({ words, lang, accent }) {
   return (
     <div style={{ position: 'absolute', left: L.column.x0, width: L.column.x1 - L.column.x0, top: L.caption_y - lines.length * lineH / 2,
                   textAlign: 'center', fontFamily: f.family, fontWeight: f.weight, fontSize: fit.size,
-                  textTransform: dv ? 'none' : 'uppercase', color: '#fff', opacity: Math.min(1, enter * 1.5) }}>
+                  textTransform: dv || plain ? 'none' : 'uppercase', color: '#fff', opacity: Math.min(1, enter * 1.5) }}>
       {lines.map((ln, li) => (
         <div key={li} style={{ height: lineH, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: `${GAP}em`, whiteSpace: 'nowrap' }}>
           {ln.map(i => {
             const w = g.words[i], said = t >= w.start, on = i === active;
             const pop = on ? spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 12, stiffness: 260 } }) : 0;
             return <span key={i} id="caption" className="txt cap" style={{ display: 'inline-block', lineHeight: 1.04, opacity: said ? 1 : 0,
-              color: on ? accent : '#fff', transform: `scale(${(1 + GROW * Math.min(1, pop)) * (.94 + .06 * enter)})`,
-              WebkitTextStroke: `${Math.round(fit.size * .16)}px #000`, paintOrder: 'stroke fill',
+              color: on && !plain ? accent : '#fff', transform: `scale(${(1 + GROW * Math.min(1, pop)) * (.94 + .06 * enter)})`,
+              WebkitTextStroke: `${Math.round(fit.size * (plain ? .08 : .16))}px #000`, paintOrder: 'stroke fill',
               textShadow: '0 6px 18px rgba(0,0,0,.55)' }}>{w.text}</span>;
           })}
         </div>
