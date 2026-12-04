@@ -1,4 +1,5 @@
-"""The motion quality gate: no text overlaps, nothing flashes, frame 0 works as a thumbnail, plus a contact sheet.
+"""The motion quality gate: no text overlaps, nothing flashes, frame 0 works as a thumbnail, the sound sits at -14
+LUFS, plus a contact sheet.
 
     python -m app.motion.quality OUT_DIR/report.json   # exit 1 when the render failed a gate
 
@@ -21,6 +22,7 @@ from app.winproc import background_subprocess_kwargs
 LAYOUT = json.loads((Path(__file__).resolve().parent / "remotion" / "src" / "layout.json").read_text(encoding="utf-8"))
 FLASH_STEP = 40      # of 255: a full-frame luma jump this big, out and back, reads as a flash
 SLACK = 2            # px: anti-aliasing and rounding
+LUFS, LUFS_SLACK = -14.0, 1.0  # the platforms' loudness target, and how far the AAC mux may drift from it
 
 
 def _rect(b: dict) -> tuple[float, float, float, float]:
@@ -110,8 +112,16 @@ def contact_sheet(video: Path, png: Path, duration: float, tiles: int = 18) -> N
              "-frames:v", "1", str(png)])
 
 
+def loudness(video: Path) -> float:
+    """The soundtrack's integrated loudness in LUFS (EBU R128), -inf when silent or unmeasurable."""
+    found = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", _ffmpeg(["-i", str(video), "-vn", "-af", "ebur128", "-f", "null", "-"]))
+    return float(found[-1]) if found else -math.inf
+
+
 def check(video: Path, boxes_path: Path, out_dir: Path, fps: int) -> dict:
     frames = json.loads(Path(boxes_path).read_text(encoding="utf-8")) if Path(boxes_path).is_file() else {}
+    lufs = loudness(video)
+    loud_ok = abs(lufs - LUFS) <= LUFS_SLACK
     stats = _stats(video)
     luma = [s["YAVG"] for s in stats]
     duration = len(luma) / fps
@@ -121,9 +131,10 @@ def check(video: Path, boxes_path: Path, out_dir: Path, fps: int) -> dict:
     flash = flashes(luma, fps)
     first = bool(stats) and first_frame_ok(stats[0])
     missing = sum(1 for f in range(len(luma)) if str(f) not in frames)
-    return {"ok": not overlaps and not flash and first and missing == 0, "overlaps": overlaps, "flashes": flash,
-            "first_frame": {"ok": first, **(stats[0] if stats else {})}, "frames_checked": len(frames),
-            "frames_unchecked": missing}
+    return {"ok": not overlaps and not flash and first and missing == 0 and loud_ok, "overlaps": overlaps,
+            "flashes": flash, "first_frame": {"ok": first, **(stats[0] if stats else {})},
+            "loudness": {"ok": loud_ok, "lufs": lufs if math.isfinite(lufs) else None},
+            "frames_checked": len(frames), "frames_unchecked": missing}
 
 
 if __name__ == "__main__":

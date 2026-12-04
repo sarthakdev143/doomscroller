@@ -1,53 +1,47 @@
 {
- "_": "CC0 glTF models from poly.pizza (Kenney, Quaternius and others; every entry listed as CC0 1.0 on poly.pizza, checked 3 Dec 2026). render.mjs fetches static.poly.pizza/<uuid>.glb once into the asset cache. dim: what a measured value means for the model (h height, l length, v volume); kind: the procedural stand-in used when the download fails. Entries with no uuid are drawn (kind planet), never fetched.",
+ "_": "CC0 glTF models from poly.pizza (Kenney, Quaternius and others; every entry listed as CC0 1.0 on poly.pizza, checked 3 Dec 2026). render.mjs fetches static.poly.pizza/<uuid>.glb once into the asset cache. dim: what a measured value means for the model (h height, l length, v volume); kind: the procedural stand-in used when the download fails (icon: the emoji tile, never a form of another kind). Entries with no uuid are always drawn (planets, skyscraper, satellite, sputnik, battery, ice, hourglass: src/lib/assets.jsx), never fetched. words are matched in order, the specific before the generic.",
  "models": {
   "skyscraper": {
-   "uuid": "71ba3a39-2aab-44e8-92f2-99bf5d0ba4f7",
-   "by": "Kenney",
-   "dim": "h",
-   "kind": "tower"
+   "kind": "skyscraper",
+   "dim": "h"
   },
-  "glass_tower": {
-   "uuid": "11f09e73-8df5-4ad8-b721-ff1315948a5e",
-   "by": "Kenney",
-   "dim": "h",
-   "kind": "tower"
+  "satellite": {
+   "kind": "satellite",
+   "dim": "l"
   },
-  "office": {
-   "uuid": "b946d1a0-babe-4249-9964-5c3368f706d5",
-   "by": "Kenney",
-   "dim": "h",
-   "kind": "tower"
+  "sputnik": {
+   "kind": "sputnik",
+   "dim": "l"
   },
-  "brick": {
-   "uuid": "6c49f4dd-c032-4e50-b257-68bbe01bcf16",
-   "by": "Quaternius",
-   "dim": "h",
-   "kind": "tower"
+  "battery": {
+   "kind": "battery",
+   "dim": "h"
+  },
+  "ice": {
+   "kind": "ice",
+   "dim": "h"
+  },
+  "hourglass": {
+   "kind": "hourglass",
+   "dim": "h"
   },
   "house": {
    "uuid": "d42ffe97-ae91-40b8-9189-24fab8a608fb",
    "by": "Quaternius",
    "dim": "h",
-   "kind": "tower"
+   "kind": "icon"
   },
   "castle": {
    "uuid": "22b576c3-24c2-45c4-a89c-b088901c3695",
    "by": "Quaternius",
    "dim": "l",
-   "kind": "tower"
-  },
-  "tower": {
-   "uuid": "749bb696-9058-4290-a5d6-92fb97a9a641",
-   "by": "Quaternius",
-   "dim": "h",
-   "kind": "tower"
+   "kind": "icon"
   },
   "lighthouse": {
    "uuid": "b636f408-b481-4316-8fd5-cf6b784be2f3",
    "by": "MaverickFX",
    "dim": "h",
-   "kind": "tower"
+   "kind": "icon"
   },
   "car": {
    "uuid": "34db1344-31cc-49ac-bc46-c055f68e39ca",
@@ -318,22 +312,16 @@
   }
  },
  "emoji": {
-  "🏢": "office",
+  "🏢": "skyscraper",
   "🏙️": "skyscraper",
   "🏙": "skyscraper",
   "🌆": "skyscraper",
-  "🏬": "office",
-  "🏨": "office",
-  "🏛️": "brick",
-  "🏛": "brick",
+  "🏬": "skyscraper",
+  "🏨": "skyscraper",
   "🏠": "house",
   "🏡": "house",
   "🏘️": "house",
   "🏰": "castle",
-  "🏯": "castle",
-  "🗼": "glass_tower",
-  "🕌": "tower",
-  "⛪": "tower",
   "🚗": "car",
   "🚘": "car",
   "🏎️": "car",
@@ -355,7 +343,6 @@
   "🚁": "helicopter",
   "🚀": "rocket",
   "🛸": "spaceship",
-  "🛰️": "spaceship",
   "🧑‍🚀": "astronaut",
   "👨‍🚀": "astronaut",
   "👩‍🚀": "astronaut",
@@ -423,13 +410,43 @@
   "☀️": "sun",
   "☀": "sun",
   "🌞": "sun",
-  "🪐": "saturn"
+  "🪐": "saturn",
+  "🗼": "skyscraper",
+  "🛰️": "satellite",
+  "🛰": "satellite",
+  "🔋": "battery",
+  "🪫": "battery",
+  "🧊": "ice",
+  "❄️": "ice",
+  "❄": "ice",
+  "⏳": "hourglass",
+  "⌛": "hourglass",
+  "🦉": "bird",
+  "🦜": "bird",
+  "🐧": "bird"
  },
  "words": {
+  "sputnik": "sputnik",
+  "space station": "satellite",
+  "iss": "satellite",
+  "hubble": "satellite",
+  "webb": "satellite",
+  "satellite": "satellite",
+  "in space": "astronaut",
+  "gagarin": "astronaut",
+  "cosmonaut": "astronaut",
+  "battery": "battery",
+  "hourglass": "hourglass",
+  "ice": "ice",
   "skyscraper": "skyscraper",
   "tower": "skyscraper",
-  "building": "office",
+  "building": "skyscraper",
   "burj": "skyscraper",
+  "टावर": "skyscraper",
+  "टॉवर": "skyscraper",
+  "इमारत": "skyscraper",
+  "बिल्डिंग": "skyscraper",
+  "बुर्ज": "skyscraper",
   "house": "house",
   "castle": "castle",
   "lighthouse": "lighthouse",
@@ -482,8 +499,7 @@
   "sun": "sun",
   "mars": "mars",
   "jupiter": "jupiter",
-  "saturn": "saturn",
-  "planet": "earth"
+  "saturn": "saturn"
  },
  "units": {
   "worth": "gold",

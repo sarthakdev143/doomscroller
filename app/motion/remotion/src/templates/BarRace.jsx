@@ -13,7 +13,7 @@ import { useLayout } from '../lib/layout.jsx';
 import { FONTS } from '../lib/fonts.js';
 import { Fit, Label, Pill, Zone, useT } from '../lib/ui.jsx';
 
-const LEAD = { en: 'leads', hi: 'सबसे आगे' };
+const LEAD = { en: 'leads', hi: 'सबसे आगे', mr: 'सर्वात पुढे' };
 const BAR_X0 = 190;    // screen px: flags left of the bars, name + value after each bar's end
 const fmt0 = v => Math.round(v).toLocaleString('en-US');
 

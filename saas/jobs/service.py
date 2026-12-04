@@ -151,7 +151,7 @@ class MotionOptions(BaseModel):
 
     output: Literal["motion"]
     prompt: str = Field(min_length=3, max_length=MOTION_PROMPT_MAX_CHARS)
-    language: Literal[tuple(motion_voices.VOICES)] = "en"
+    language: Literal[tuple(motion_voices.LANGUAGES)] = "en"
     tone: Literal[motion_script.TONES] = "curious"
     template: Literal[motion_script.TEMPLATES] = "facts"
     voice: Optional[str] = None  # one of the language's voices; its first when not given
@@ -166,7 +166,7 @@ class MotionOptions(BaseModel):
 
     @model_validator(mode="after")
     def _voice(self):
-        voices = motion_voices.VOICES[self.language][1]
+        voices = motion_voices.LANGUAGES[self.language]
         self.voice = self.voice or next(iter(voices))
         if self.voice not in voices:
             raise ValueError(f"voice for {languages.label(self.language)} must be one of {', '.join(voices)}")

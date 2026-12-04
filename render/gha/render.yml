@@ -90,12 +90,10 @@ jobs:
 
       - name: Python packages
         # A pinned code_ref from before local Whisper has no requirements-local-stt.txt: it renders without it. A motion
-        # job has no speech to transcribe.
-        env:
-          MODE: ${{ inputs.mode }}
+        # job uses it too: Whisper times the words of its own voice for the captions.
         run: |
           python -m pip install --quiet -r code/requirements-saas.txt
-          if [ "$MODE" != motion ] && [ -f code/requirements-local-stt.txt ]; then python -m pip install --quiet -r code/requirements-local-stt.txt; fi
+          if [ -f code/requirements-local-stt.txt ]; then python -m pip install --quiet -r code/requirements-local-stt.txt; fi
 
       # "Prompt to video" only (mode motion): the motion engine's own stack, from the engine's own script
       # (app/motion/runner_setup.sh: its voice and its renderer), with its public models, fonts, npm packages and
@@ -103,14 +101,13 @@ jobs:
       - uses: actions/setup-node@v4
         if: inputs.mode == 'motion'
         with:
-          node-version: "20"
+          node-version: "22"
       - uses: actions/cache@v4
         if: inputs.mode == 'motion'
         with:
           path: |
             /home/runner/.cache/motion
             /home/runner/.npm
-            /home/runner/.cache/ms-playwright
             code/app/motion/remotion/node_modules/.remotion
           key: motion-${{ hashFiles('code/app/motion/runner_setup.sh', 'code/app/motion/pipeline.py', 'code/app/motion/remotion/package-lock.json') }}
       - name: Motion stack
@@ -118,9 +115,9 @@ jobs:
         working-directory: code
         run: bash app/motion/runner_setup.sh
 
-      # The local Whisper model (public weights, ~1.6 GB), so the last speech-to-text route does not download it per job.
+      # The local Whisper model (public weights, ~1.6 GB), so the last speech-to-text route (and a motion job's word
+      # timings) does not download it per job.
       - uses: actions/cache@v4
-        if: inputs.mode != 'motion'
         with:
           path: ~/.cache/huggingface/hub
           key: faster-whisper-large-v3-turbo-${{ hashFiles('code/requirements-local-stt.txt') }}

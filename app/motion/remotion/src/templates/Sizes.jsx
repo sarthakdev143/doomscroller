@@ -7,20 +7,21 @@ import * as THREE from 'three';
 import { Stage3D } from '../lib/stage.jsx';
 import { instance, pickModel, silhouette, useAssets } from '../lib/assets.jsx';
 import { cameraAt, projector, shot, union } from '../lib/camera.js';
-import { M, sceneAt } from '../lib/look.js';
+import { M, counted, sceneAt } from '../lib/look.js';
 import { placeLabels, useLayout, zoneRect } from '../lib/layout.jsx';
 import { FONTS } from '../lib/fonts.js';
 import { Fit, Label, Pill, Zone, labelBox, useEnter, useT } from '../lib/ui.jsx';
 
 const WORDS = { en: { times: (r, n) => `${r}× ${n}`, scale: 'True scale', pick: 'Which one shocked you? 👇' },
-                hi: { times: (r, n) => `${r}× ${n}`, scale: 'असली साइज़', pick: 'आपको क्या लगा? 👇' } };
+                hi: { times: (r, n) => `${r}× ${n}`, scale: 'असली साइज़', pick: 'आपको क्या लगा? 👇' },
+                mr: { times: (r, n) => `${r}× ${n}`, scale: 'खरा आकार', pick: 'तुम्हाला काय वाटलं? 👇' } };
 
 function build(data, lk, assets, keys) {
   const P = lk.P, root = new THREE.Group(), items = data.items;
   const k = 12 / Math.max(...items.map(it => it.value));       // world units per metre: the biggest is 12 units
   let x = 0, prev = 0;
   const out = items.map((it, j) => {
-    const obj = instance(assets, keys[j], P, it.emoji);
+    const obj = instance(assets, keys[j], P, it.emoji, it.name);
     const s = it.value * k;
     obj.scale.setScalar(s);
     const size = obj.userData.size.clone().multiplyScalar(s), half = size.x / 2;
@@ -47,12 +48,14 @@ function Sizes({ data, lk }) {
   const keys = useMemo(() => data.items.map(it => pickModel(it)), [data]);
   const assets = useAssets(keys, data.assets?.models || []);
   const set = useMemo(() => assets && build(data, lk, assets, keys), [assets]);
-  const { i, s, sinceVoice, k } = sceneAt(S, t);
+  const { i, s, k } = sceneAt(S, t);
   const card = useEnter(i === 0 ? 0 : s.voice - .05, lk.pop);
   if (!set) return null;
 
   set.items.forEach((o, j) => {
-    const dt = i === 0 ? -1 : t - (S[j + 1].voice - .1), on = i > j || (i === j + 1 && dt >= 0) || i > n;
+    // The biggest rises on its name (the pipeline's reveal, where the music drops), the others as their line starts.
+    const at = j === n - 1 && data.reveal != null ? data.reveal - .1 : S[j + 1].voice - .1;
+    const dt = i === 0 ? -1 : t - at, on = i > j || (i === j + 1 && dt >= 0) || i > n;
     o.sil(!on);
     const rise = i === j + 1 ? M.easeOut(M.clamp(dt / .8)) : 1;
     o.obj.scale.set(o.base, o.base * (on ? Math.max(.02, rise) : 1), o.base);
@@ -78,7 +81,7 @@ function Sizes({ data, lk }) {
   });
   const at = placeLabels(want, L, [zoneRect(L, 'title'), zoneRect(L, 'info')]);
   const it = active >= 0 && data.items[active];
-  const g = M.easeOut(M.span(sinceVoice, -.1, 1.1));
+  const g = M.easeOut(counted(s, t));
   const ratio = it && active > 0 ? (it.value / data.items[0].value) : 0;
   return (
     <>

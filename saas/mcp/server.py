@@ -281,14 +281,16 @@ def build_server() -> MCPServer:
                                                  "world' or 'what if the Moon disappeared'.", min_length=3,
                                      max_length=service.MOTION_PROMPT_MAX_CHARS)],
         template: Annotated[Literal[service.motion_script.TEMPLATES], Field(
-            description="facts: a kinetic-text 'did you know' story; ranking: items compared on one number, revealed "
-                        "smallest to biggest as 3D pillars.")] = "facts",
-        language: Annotated[Literal[tuple(service.motion_voices.VOICES)], Field(
+            description="facts: a 'did you know' story, one 3D hero and fact per beat; ranking: items compared on one "
+                        "number, revealed smallest to biggest as 3D objects; sizes: real things side by side at true "
+                        "scale; barrace: a bar-chart race over time; map: the true size of countries; timeline: "
+                        "milestones along a 3D path; globe: places on a 3D Earth.")] = "facts",
+        language: Annotated[Literal[tuple(service.motion_voices.LANGUAGES)], Field(
             description="Language of the voice, captions and titles (ISO 639-1).")] = "en",
         tone: Annotated[Literal[service.motion_script.TONES], Field(description="The script's tone.")] = "curious",
         seconds: Annotated[Literal[tuple(service.motion_script.SIZES)], Field(description="About how long.")] = 45,
         voice: Annotated[Optional[str], Field(description="A voice of the language: " + "; ".join(
-            f"{lang}: {', '.join(v[1])}" for lang, v in service.motion_voices.VOICES.items())
+            f"{lang}: {', '.join(v)}" for lang, v in service.motion_voices.LANGUAGES.items())
             + ". Its first when omitted.", max_length=40)] = None,
     ) -> str:
         options = {"output": "motion", "prompt": prompt, "template": template, "language": language, "tone": tone,

@@ -1,8 +1,10 @@
-# Motion Shorts (docs/saas/motion-engine.md): renders the sample Shorts from the committed scripts in
-# app/motion/samples/, so it needs no secrets and spends no AI call. Kokoro voice (Apache-2.0); the Remotion project in
-# app/motion/remotion (React + three.js in headless Chrome over SwiftShader, no GPU) for frames and captions; the
-# clipper's music and SFX. One job per sample; each job uploads the mp4, the quality report and a contact sheet, and
-# fails when the quality gate does (text overlap, flashes, a black first frame).
+# Motion Shorts (docs/saas/motion-engine.md, docs/saas/motion-audio.md): renders sample Shorts from the committed
+# scripts in app/motion/samples/ through the whole pipeline (app.motion.pipeline.render_script), so it needs no secrets
+# and spends no AI call: Kokoro / SYSPIN voice, Whisper word timings, Remotion frames and captions (React + three.js in
+# headless Chrome over SwiftShader, no GPU), CC0 music with its drop on the reveal, SFX, ducking, -14 LUFS. The stack
+# is installed by app/motion/runner_setup.sh, exactly as a render repo's runner installs it for a motion job. One job
+# per sample; each uploads the mp4, its report, audio sheet and contact sheet, and fails when the quality gate does
+# (text overlap, flashes, a black first frame, loudness off -14 LUFS).
 name: motion-spike
 
 on:
@@ -13,7 +15,7 @@ on:
         default: ""
   # workflow_dispatch only works once the file is on the default branch; until then a push to a motion branch runs it.
   push:
-    branches: [team/motion-spike, team/motion-visuals]
+    branches: [team/motion-int]
     paths:
       - "app/motion/**"
       - "scripts/motion_samples.py"
@@ -34,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [ranking_en, ranking_hi, facts_en, facts_en2, sizes_en, barrace_en, map_en, timeline_en, globe_en]
+        sample: [ranking_hi, facts_en, sizes_en, barrace_en, map_en, timeline_en, globe_mr]
     env:
       DOOMSCROLLER_ENV_FILE: ""
       PYTHONUTF8: "1"
@@ -53,52 +55,54 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.want.outputs.go
 
-      - name: Sample exists
-        id: has
-        if: steps.want.outputs.go
-        run: test -f app/motion/samples/${{ matrix.sample }}.json && echo "go=1" >> "$GITHUB_OUTPUT" || echo "no script for ${{ matrix.sample }} yet"
-
       - uses: actions/setup-python@v5
-        if: steps.has.outputs.go
+        if: steps.want.outputs.go
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.txt
 
       - uses: actions/setup-node@v4
-        if: steps.has.outputs.go
+        if: steps.want.outputs.go
         with:
           node-version: "22"
 
-      - name: Cache voice model, glTF models and the world map
-        if: steps.has.outputs.go
+      - name: Cache the voice models, music, 3D models and the world map
+        if: steps.want.outputs.go
         uses: actions/cache@v4
         with:
           path: .motion-cache
-          key: motion-assets-v2-${{ hashFiles('app/motion/pipeline.py', 'app/motion/remotion/src/models.json') }}
-          restore-keys: motion-assets-v2-
+          key: motion-assets-v3-${{ hashFiles('app/motion/pipeline.py', 'app/motion/music.json', 'app/motion/remotion/src/models.json') }}
+          restore-keys: motion-assets-v3-
 
-      - name: Cache node_modules and Chrome headless shell
-        if: steps.has.outputs.go
-        id: nm
+      - name: Cache the Whisper model (word timings)
+        if: steps.want.outputs.go
         uses: actions/cache@v4
         with:
-          path: app/motion/remotion/node_modules
+          path: ~/.cache/huggingface
+          key: motion-whisper-large-v3-turbo
+
+      - name: Cache node_modules and Chrome headless shell
+        if: steps.want.outputs.go
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            app/motion/remotion/node_modules
           key: motion-node-${{ runner.os }}-${{ hashFiles('app/motion/remotion/package-lock.json') }}
 
-      - name: Install ffmpeg, the voice and Remotion
-        if: steps.has.outputs.go
+      - name: Install ffmpeg, fonts and the motion stack (app/motion/runner_setup.sh)
+        if: steps.want.outputs.go
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt kokoro-onnx==0.6.1 soundfile==0.14.0
-          cd app/motion/remotion
-          if [ "${{ steps.nm.outputs.cache-hit }}" != "true" ]; then npm ci --no-audit --no-fund; fi
-          npx remotion browser ensure
+          python -m pip install -r requirements.txt
+          bash app/motion/runner_setup.sh
+          python -c "from app.motion import pipeline; assert pipeline.ready(), 'motion stack incomplete'"
 
       - name: Render
-        if: steps.has.outputs.go
+        if: steps.want.outputs.go
         run: |
           nproc
           /usr/bin/time -v python scripts/motion_samples.py out ${{ matrix.sample }} 2> out-time.txt || (cat out-time.txt; exit 1)
@@ -106,23 +110,23 @@ jobs:
           cat out/${{ matrix.sample }}/report.json
 
       - name: Upload
-        if: always() && steps.has.outputs.go
+        if: always() && steps.want.outputs.go
         uses: actions/upload-artifact@v4
         with:
           name: motion-${{ matrix.sample }}
           path: |
             out/*/*.mp4
-            !out/*/frames*.mp4
+            out/*/*.jpg
             out/*/report.json
             out/*/script.json
+            out/*/audio.json
             out/*/contact.png
-            out/*/thumbnail.jpg
             out/*/boxes.json
             out/*/frames.mp4.json
             out-time.txt
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Quality gate (overlap, flashes, first frame)
-        if: steps.has.outputs.go
+      - name: Quality gate (overlap, flashes, first frame, loudness)
+        if: steps.want.outputs.go
         run: python -m app.motion.quality out/${{ matrix.sample }}/report.json

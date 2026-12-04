@@ -130,7 +130,13 @@ function Post({ P, opt }) {
       dof.render = (r, write, read, dt, mask) => { dof.uniforms.tDepth.value = read.depthTexture; render(r, write, read, dt, mask); };
       c.addPass(dof);
     }
-    if (opt.bloom !== 0) c.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? 1));
+    if (opt.bloom !== 0) {
+      const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? 1);
+      // The glow is a wide blur: its mip chain from a quarter of the frame looks the same and costs a quarter.
+      const size = bloom.setSize.bind(bloom);
+      bloom.setSize = (w, h) => size(Math.round(w / 2), Math.round(h / 2));
+      c.addPass(bloom);
+    }
     c.addPass(new OutputPass());
     c.addPass(new FXAAPass());
     const grade = new ShaderPass(GRADE);

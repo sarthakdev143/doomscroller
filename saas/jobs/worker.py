@@ -914,10 +914,14 @@ def prompt_note(*, asked, found: int, prompt: str) -> Optional[str]:
 
 
 def motion_words(row: Clip, job: Job) -> None:
-    """A motion video's words: the publish package its script's check wrote, in the language's own title style."""
+    """A motion video's words: the publish package its script's check wrote, in the language's own title style, with
+    the credit its voice's licence asks for (CC BY) appended to the description."""
+    from app.motion.worker import credits
+
     post = (job.script or {}).get("post") or {}
     row.title = str(post.get("title") or job.source_title or "")[:200]
-    row.description = str(post.get("description") or "")[:5000]
+    owed = "\n".join(credits(str((job.options or {}).get("voice") or "")))
+    row.description = "\n\n".join(p for p in (str(post.get("description") or "")[:4800], owed) if p)
     row.hashtags = [str(h)[:60] for h in post.get("hashtags") or []][:30]
     row.language = str((job.options or {}).get("language") or "")[:8]
     row.start_s, row.end_s = 0.0, float(row.duration_s or 0)

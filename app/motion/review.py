@@ -22,17 +22,29 @@ _FIXED = ("id", "kind")  # what a beat is, never edited
 # them in step with clean).
 LIMITS = {
     "ranking": {"title": 40, "unit": 24, "say": 160, "name": 22, "emoji": 8, "shown": 12},
+    "sizes": {"title": 40, "unit": 24, "say": 160, "name": 22, "emoji": 8, "shown": 12},
     "facts": {"title": 40, "say": 200, "headline": 26, "emoji": 8, "prefix": 3, "suffix": 9, "label": 30},
+    "barrace": {"title": 40, "unit": 28, "say": 160},
+    "map": {"title": 40, "say": 160, "name": 32, "flag": 8, "shown": 14},
+    "timeline": {"title": 24, "say": 160, "year": 10, "emoji": 8},
+    "globe": {"title": 40, "say": 160, "name": 22, "emoji": 8, "shown": 14},
 }
+_SORTED = ("ranking", "sizes")  # script.clean orders these by value, so an edited number can move its beat
 
 
 def beats(script: dict) -> list[dict]:
     """The script in narration order, one beat per spoken line: {"id", "say", and what the template shows}."""
-    if script["template"] == "ranking":
-        return [{"id": "hook", "say": script["hook"]},
-                *({"id": f"items.{i}", **it} for i, it in enumerate(script["items"])),
-                {"id": "outro", "say": script["outro"]}]
-    return [{"id": f"scenes.{i}", **s} for i, s in enumerate(script["scenes"])]
+    if script["template"] == "facts":
+        return [{"id": f"scenes.{i}", **s} for i, s in enumerate(script["scenes"])]
+    rows = scripts._BEATS[script["template"]]
+    return [{"id": "hook", "say": script["hook"]},
+            *({"id": f"{rows}.{i}", **row} for i, row in enumerate(script[rows])),
+            {"id": "outro", "say": script["outro"]}]
+
+
+def _shown(script: dict) -> dict:
+    """What the screen shows outside the beats (a bar race's series and its numbers over time)."""
+    return {k: script[k] for k in ("series", "frames") if k in script}
 
 
 def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple[dict, dict]:
@@ -45,14 +57,18 @@ def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple
         raise ValueError("Send every beat of the script once.")
     merged = [{**old, **{k: v for k, v in by_id[old["id"]].items() if k in old and k not in _FIXED}} for old in olds]
     head = {k: (heading or {}).get(k, script.get(k)) for k in ("title", "unit") if k in script}
-    if script["template"] == "ranking":
-        middle = merged[1:-1]
-        order = sorted(range(len(middle)), key=lambda i: scripts._number(middle[i].get("value")) or 0.0)
-        raw = {**head, "hook": merged[0]["say"], "items": [middle[i] for i in order], "outro": merged[-1]["say"]}
-        ids = ["hook", *(middle[i]["id"] for i in order), "outro"]
-    else:
-        raw = {**head, "scenes": merged}
+    rest = {k: v for k, v in script.items() if k not in ("schema", "template")}
+    if script["template"] == "facts":
+        raw = {**rest, **head, "scenes": merged}
         ids = [b["id"] for b in merged]
+    else:
+        middle = merged[1:-1]
+        order = list(range(len(middle)))
+        if script["template"] in _SORTED:
+            order.sort(key=lambda i: scripts._number(middle[i].get("value")) or 0.0)
+        raw = {**rest, **head, "hook": merged[0]["say"], scripts._BEATS[script["template"]]: [middle[i] for i in order],
+               "outro": merged[-1]["say"]}
+        ids = ["hook", *(middle[i]["id"] for i in order), "outro"]
     out = scripts.clean(script["template"], raw)
     if out is None or len(beats(out)) != len(olds):
         raise ValueError("Every beat needs its words, and every number must be a number above zero.")
@@ -64,10 +80,16 @@ def _lang(lang: str) -> str:
 
 
 _CHECK = """You are the fact-checker of a faceless YouTube Short before it is published. Topic: {topic!r}.
-Every beat of its script as JSON (its id, what the narrator says, and what is shown on screen):
+Its title: {title!r}. Every beat of its script as JSON (its id, what the narrator says, and what is shown on screen):
 {beats}
+Also on screen (judge these numbers in the "hook" beat's entry): {shown}
 For EVERY beat give one entry: does it state a fact or a number, and is that right by well-established, documented
-knowledge (encyclopedias, official figures)? A number on screen and the number said must agree.
+knowledge (encyclopedias, official figures)? Check EVERY number shown on screen (value, shown, number, year, lat/lon,
+the chart's values), not only the narration; a number on screen and the number said must agree.
+Check category membership too: every entry of a list must truly belong to the category the title and topic name, by
+its strict definition (in "tallest buildings" a tower or mast such as Tokyo Skytree or the CN Tower is NOT a building;
+a dwarf planet is not a planet). An entry that does not belong is "wrong", whatever its numbers, and its fix replaces
+it with the right member of the category (its name and figures).
 - verdict: "ok" (correct), "wrong" (incorrect), "unsure" (you cannot confirm it) or "none" (no factual claim).
 - confidence: 0-100, how sure you are of your verdict.
 - fix: only when wrong, the corrected fields of that beat under the same names (e.g. {{"value": 828, "shown": "828 m",
@@ -125,7 +147,9 @@ def check(script: dict, *, topic: str, lang: str) -> dict:
 
     current = beats(script)
     style = languages.get(lang).title_style if languages.get(lang) else "the script's language"
-    reply = ai.ask_json(_CHECK.format(topic=topic, style=style, beats=json.dumps(current, ensure_ascii=False)))
+    reply = ai.ask_json(_CHECK.format(topic=topic, style=style, title=script.get("title", ""),
+                                      beats=json.dumps(current, ensure_ascii=False),
+                                      shown=json.dumps(_shown(script), ensure_ascii=False) if _shown(script) else "nothing"))
     claims = {str(c.get("id")): c for c in (reply or {}).get("claims") or [] if isinstance(c, dict)}
     fixed, checks = [dict(b) for b in current], {}
     for beat in fixed:

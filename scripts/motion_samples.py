@@ -25,6 +25,7 @@ from app.motion.pipeline import render  # noqa: E402
 SAMPLES = {
     "ranking_en": ("ranking", "the richest people in history, adjusted for inflation", "en", "dramatic"),
     "ranking_hi": ("ranking", "दुनिया की सबसे ऊँची इमारतें", "hi", "curious"),
+    "ranking_mr": ("ranking", "जगातील सर्वात उंच इमारती", "mr", "curious"),
     "facts_en": ("facts", "what would happen if the Moon disappeared", "en", "curious"),
     "facts_en2": ("facts", "why your phone battery dies faster in the cold", "en", "funny"),
     "sizes_en": ("sizes", "how big is a blue whale really", "en", "curious"),
@@ -32,6 +33,7 @@ SAMPLES = {
     "map_en": ("map", "how big countries really are, without the map lying", "en", "curious"),
     "timeline_en": ("timeline", "the space race, from Sputnik to the James Webb telescope", "en", "inspiring"),
     "globe_en": ("globe", "the most extreme places on Earth", "en", "dramatic"),
+    "globe_mr": ("globe", "पृथ्वीवरची टोकाची ठिकाणं", "mr", "dramatic"),
 }
 FIXTURES = Path(__file__).resolve().parents[1] / "app" / "motion" / "samples"
 

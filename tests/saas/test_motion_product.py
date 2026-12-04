@@ -91,8 +91,11 @@ def test_options_are_the_engines_own_choices():
     from saas.jobs.service import MotionOptions, parse_options
 
     opts = parse_options(dict(OPTS))
-    assert isinstance(opts, MotionOptions) and opts.voice == next(iter(worker.VOICES["en"][1]))
+    assert isinstance(opts, MotionOptions) and opts.voice == worker.DEFAULT_VOICE["en"]
     assert parse_options({**OPTS, "language": "hi"}).voice == "hm_omega"
+    assert parse_options({**OPTS, "language": "mr", "voice": "mr_female"}).voice == "mr_female"
+    assert set(MotionOptions.model_fields["language"].annotation.__args__) == {"en", "hi", "mr"}
+    assert set(worker.LANGUAGES["en"]) == {v for v, spec in worker.VOICES.items() if spec["lang"] == "en"}
     assert parse_options({**OPTS, "prompt": "  two\n\x00 words "}).prompt == "two words"
     for bad in ({**OPTS, "voice": "hm_omega"}, {**OPTS, "language": "es"}, {**OPTS, "template": "vlog"},
                 {**OPTS, "seconds": 90}, {**OPTS, "tone": "angry"}, {**OPTS, "prompt": "x"}, {**OPTS, "clips": 3},
@@ -466,6 +469,65 @@ def test_a_fix_the_template_cannot_take_is_not_applied(monkeypatch):
     monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
     out = review.check(_facts(), topic="moon", lang="en")
     assert out["script"] == _facts() and out["checks"]["scenes.1"]["flagged"]
+
+
+def test_the_check_asks_for_category_membership_and_swaps_a_non_member(monkeypatch):
+    """Tokyo Skytree is a tower, not a building: the check is asked about membership, and its sure fix (a real
+    building in its place) is applied, re-sorted into the ranking."""
+    from app.clipper import ai
+    from app.motion import review, script
+
+    tallest = script.clean("ranking", {"title": "Tallest buildings", "unit": "height", "hook": "Which is tallest?",
+                                       "outro": "Which one would you climb?", "items": [
+        {"name": "Shanghai Tower", "value": 632, "shown": "632 m", "say": "Shanghai Tower twists to 632 metres."},
+        {"name": "Tokyo Skytree", "value": 634, "shown": "634 m", "say": "Tokyo Skytree reaches 634 metres."},
+        {"name": "Burj Khalifa", "value": 828, "shown": "828 m", "say": "Burj Khalifa rises to 828 metres."}]})
+    fix = {"name": "Merdeka 118", "value": 679, "shown": "679 m", "say": "Merdeka 118 rises to 679 metres."}
+    reply = {"claims": [{"id": "items.1", "verdict": "wrong", "confidence": 92, "fix": fix,
+                         "note": "Skytree is a broadcast tower, not a building.", "source": "CTBUH"}]
+             + [{"id": i, "verdict": "ok", "confidence": 95} for i in ("hook", "items.0", "items.2", "outro")]}
+    prompts = []
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: prompts.append(prompt) or reply)
+    out = review.check(tallest, topic="tallest buildings", lang="en")
+    assert "category" in prompts[0] and "Tallest buildings" in prompts[0] and "NOT a building" in prompts[0]
+    names = [it["name"] for it in out["script"]["items"]]
+    assert names == ["Shanghai Tower", "Merdeka 118", "Burj Khalifa"] and "Tokyo Skytree" not in str(out["script"])
+    fixed = out["checks"]["items.1"]
+    assert fixed["corrected"]["name"] == ["Tokyo Skytree", "Merdeka 118"] and not fixed["flagged"]
+
+
+def test_every_template_round_trips_through_the_review_and_shows_its_chart_to_the_check(monkeypatch):
+    import json
+    from pathlib import Path
+
+    from app.clipper import ai
+    from app.motion import review, script
+
+    for path in sorted(Path("app/motion/samples").glob("*.json")):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        s = script.clean(raw["template"], raw)
+        out, moved = review.rebuild(s, review.beats(s))
+        assert out == s and all(k == v for k, v in moved.items()), path.name
+        assert set(review.LIMITS[s["template"]]) >= {"title", "say"}, path.name
+    race = script.clean("barrace", json.loads(Path("app/motion/samples/barrace_en.json").read_text(encoding="utf-8")))
+    prompts = []
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: prompts.append(prompt) or None)
+    review.check(race, topic="population", lang="en")
+    assert json.dumps(race["frames"][0]["values"]) in prompts[0]
+
+
+def test_the_marathi_voice_credit_goes_into_the_description():
+    from types import SimpleNamespace
+
+    from saas.jobs.worker import motion_words
+
+    post = {"title": "t", "description": "About tall towers.", "hashtags": ["#a"]}
+    for voice, credited in (("mr_male", True), ("af_heart", False)):
+        row = SimpleNamespace(duration_s=30.0)
+        motion_words(row, SimpleNamespace(script={"post": post}, source_title="", options={"voice": voice,
+                                                                                         "language": "x"}))
+        assert row.description.startswith("About tall towers.")
+        assert ("CC BY 4.0" in row.description) is credited, voice
 
 
 def test_limits_match_what_clean_keeps():

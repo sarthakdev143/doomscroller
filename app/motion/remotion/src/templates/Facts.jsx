@@ -8,12 +8,13 @@ import { Sequence } from 'remotion';
 import { Stage3D } from '../lib/stage.jsx';
 import { dots, instance, pickModel, useAssets } from '../lib/assets.jsx';
 import { cameraAt, shot } from '../lib/camera.js';
-import { M, sceneAt } from '../lib/look.js';
+import { M, counted, sceneAt } from '../lib/look.js';
 import { Fit, Pill, Zone, useEnter, useT } from '../lib/ui.jsx';
 import { useLayout } from '../lib/layout.jsx';
 
 const WORDS = { en: { hook: 'Did you know?', fact: (a, b) => `Fact ${a}/${b}`, outro: 'Comment below 👇' },
-                hi: { hook: 'क्या आप जानते हैं?', fact: (a, b) => `फैक्ट ${a}/${b}`, outro: 'कमेंट में बताओ 👇' } };
+                hi: { hook: 'क्या आप जानते हैं?', fact: (a, b) => `फैक्ट ${a}/${b}`, outro: 'कमेंट में बताओ 👇' },
+                mr: { hook: 'तुम्हाला माहीत आहे का?', fact: (a, b) => `फॅक्ट ${a}/${b}`, outro: 'कमेंटमध्ये सांगा 👇' } };
 const MOVES = ['orbit', 'push', 'crane', 'rise', 'orbit', 'push'];
 const GAP = 9;
 
@@ -41,8 +42,10 @@ function build(data, lk, assets, keys) {
     root.add(obj, plinth, halo);
     return { obj, halo, size, c: new THREE.Vector3(x, lift + size.y / 2, 0) };
   });
-  const dust = dots(700, new THREE.Vector3(GAP * data.scenes.length + 20, 14, 26), new THREE.Color(P.accent2), .09, 4);
-  dust.position.x = GAP * (data.scenes.length - 1) / 2;
+  // Dust behind the gallery only: a mote the camera flies through becomes a frame-sized additive sprite, and on
+  // software GL that overdraw was the template's slowest frames.
+  const dust = dots(360, new THREE.Vector3(GAP * data.scenes.length + 20, 14, 18), new THREE.Color(P.accent2), .09, 4);
+  dust.position.set(GAP * (data.scenes.length - 1) / 2, 0, -13);
   root.add(dust);
   return { root, heroes, dust };
 }
@@ -78,7 +81,7 @@ function Facts({ data, lk }) {
   let idx = 0;
   return (
     <>
-      <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: hero.c, r: 3 }} opt={{ fogNear: 12, fogFar: 70, bloom: .55, shift: (L.stage.y0 + L.stage.y1) / 2 - 960 }}>
+      <Stage3D lk={lk} scale={data.gl_scale ?? .6} pose={pose} light={{ c: hero.c, r: 3 }} opt={{ fogNear: 12, fogFar: 70, bloom: .55, shift: (L.stage.y0 + L.stage.y1) / 2 - 960 }}>
         <primitive object={set.root} />
       </Stage3D>
       {scenes.map((sc, j) => {
@@ -87,7 +90,8 @@ function Facts({ data, lk }) {
         const from = Math.round(S[j].start * fps), len = Math.max(1, Math.round(S[j].end * fps) - from);
         return (
           <Sequence key={j} from={from} durationInFrames={len} layout="none">
-            <Card sc={sc} pill={pill} head={freshHeadline(sc.headline, sc.say)} data={data} voice={S[j].voice - S[j].start}
+            <Card sc={sc} pill={pill} head={freshHeadline(sc.headline, sc.say)} data={data}
+                  beat={{ voice: S[j].voice - S[j].start, count: S[j].count && S[j].count.map(c => c - S[j].start) }}
                   len={len / fps} pop={lk.pop} title={j === 0} />
           </Sequence>
         );
@@ -97,10 +101,10 @@ function Facts({ data, lk }) {
 }
 
 // Times are local to the beat's Sequence.
-function Card({ sc, pill, head, data, voice, len, pop, title }) {
+function Card({ sc, pill, head, data, beat, len, pop, title }) {
   const { t } = useT();
-  const enter = useEnter(title ? -1 : voice - .05, pop), out = 1 - M.span(t, len - .22, .2);
-  const g = M.easeOut(M.span(t - voice, 0, 1.2));
+  const enter = useEnter(title ? -1 : beat.voice - .05, pop), out = 1 - M.span(t, len - .22, .2);
+  const g = M.easeOut(counted(beat, t));
   const dec = String(sc.number ?? '').includes('.') ? 1 : 0;
   const num = sc.kind === 'stat' ? `${sc.prefix || ''}${M.counting((sc.number ?? 0).toFixed(dec), g)}${sc.suffix || ''}` : '';
   const style = { ...enter, opacity: enter.opacity * out };

@@ -18,12 +18,17 @@ export const M = {
   },
 };
 
+// How far scene s's counter has run at t (0..1, before easing): the pipeline's window scenes_t[].count, which ends as
+// the narrator says the number (and the tick SFX are spaced on it); about a second from the voice when absent.
+export const counted = (s, t, d = 1.2) =>
+  s.count ? M.span(t, s.count[0], Math.max(.1, s.count[1] - s.count[0])) : M.span(t - s.voice, -.1, d);
+
 // The scene playing at t and how far into it we are.
 export function sceneAt(scenes, t) {
   let i = scenes.findIndex(s => t < s.end);
   if (i < 0) i = scenes.length - 1;
   const s = scenes[i];
-  return { i, s, local: t - s.start, sinceVoice: t - s.voice, k: M.clamp((t - s.start) / Math.max(.01, s.end - s.start)) };
+  return { i, s, local: t - s.start, k: M.clamp((t - s.start) / Math.max(.01, s.end - s.start)) };
 }
 
 export const PALETTES = {

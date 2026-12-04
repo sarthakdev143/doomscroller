@@ -1,5 +1,5 @@
 """The motion spike's pure logic: AI reply cleaning and the voice/caption timeline (no AI, no TTS, no browser)."""
-from app.motion import pipeline, script
+from app.motion import audio, pipeline, script
 
 
 def test_ranking_reply_is_cleaned_and_sorted():
@@ -83,7 +83,7 @@ def test_timeline_and_words_cover_each_line():
     spans = pipeline.timeline([2.0, 3.0])
     assert spans[0][0] == 0 and spans[1][0] == spans[0][2]
     assert spans[1][2] > spans[1][1] + 3.0
-    words = pipeline.words_for("one two three", 1.0, 3.0)
+    words = audio.estimate(["one", "two", "three"], 1.0, 3.0)
     assert [w.text for w in words] == ["one", "two", "three"]
     assert words[0].start == 1.0 and abs(words[-1].end - 4.0) < 1e-9
     assert all(a.end == b.start for a, b in zip(words, words[1:]))

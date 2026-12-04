@@ -286,8 +286,13 @@ def app_new(request: Request, user: User = Depends(require_user), db: Session = 
 # What each motion template makes, in the new-job page's words; a template the engine adds without a line here shows
 # its own name.
 _MOTION_TEMPLATES = {
-    "facts": ("Kinetic facts", "Big words, emoji and counting numbers over a 3D field, one idea per beat."),
-    "ranking": ("3D ranking", "Items rise as 3D pillars from smallest to biggest, then the #1 reveal."),
+    "facts": ("Kinetic facts", "One idea per beat: a 3D hero, big words and counting numbers."),
+    "ranking": ("3D ranking", "Items revealed as 3D objects from smallest to biggest, then the #1."),
+    "sizes": ("Size comparison", "Real things side by side at true scale, the camera pulling back."),
+    "barrace": ("Bar chart race", "Rivals racing as 3D bars through the years."),
+    "map": ("True size of countries", "Countries' real outlines stacked at their true relative size."),
+    "timeline": ("3D timeline", "Milestones in order, the camera travelling along a glowing path."),
+    "globe": ("3D globe", "A flight around the Earth to each place, with its number."),
 }
 MOTION_EXAMPLES = ("What would happen if the Moon disappeared", "The 5 tallest buildings in the world",
                    "Why your phone battery dies faster in the cold", "The richest people in history, adjusted for "
@@ -301,7 +306,7 @@ def motion_choices() -> dict:
     return {"available": service.motion_available(),
             "templates": [(t, *_MOTION_TEMPLATES.get(t, (t.title(), ""))) for t in service.motion_script.TEMPLATES],
             "languages": [{"code": code, "name": languages.label(code), "voices": list(voices.items())}
-                          for code, (_, voices) in service.motion_voices.VOICES.items()],
+                          for code, voices in service.motion_voices.LANGUAGES.items()],
             "tones": service.motion_script.TONES, "seconds": list(service.motion_script.SIZES),
             "credits": service.motion_terms()["credits"], "examples": MOTION_EXAMPLES,
             "prompt_max": service.MOTION_PROMPT_MAX_CHARS}

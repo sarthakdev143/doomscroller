@@ -7,10 +7,11 @@ import * as THREE from 'three';
 import { Stage3D } from '../lib/stage.jsx';
 import { dots, instance, pickModel, useAssets } from '../lib/assets.jsx';
 import { cameraAt, shot, union } from '../lib/camera.js';
-import { M, sceneAt } from '../lib/look.js';
+import { M, counted, sceneAt } from '../lib/look.js';
 import { Fit, Pill, Zone, useEnter, useT } from '../lib/ui.jsx';
 
-const WORDS = { en: { pick: 'What comes next? 👇', from: (a, b) => `${a} → ${b}` }, hi: { pick: 'आगे क्या होगा? 👇', from: (a, b) => `${a} → ${b}` } };
+const WORDS = { en: { pick: 'What comes next? 👇', from: (a, b) => `${a} → ${b}` }, hi: { pick: 'आगे क्या होगा? 👇', from: (a, b) => `${a} → ${b}` },
+                mr: { pick: 'पुढे काय होईल? 👇', from: (a, b) => `${a} → ${b}` } };
 const STEP = 9;
 
 function build(data, lk, assets, keys) {
@@ -21,7 +22,7 @@ function build(data, lk, assets, keys) {
   tube.position.y = .05;
   root.add(tube);
   const stones = ev.map((e, j) => {
-    const obj = instance(assets, keys[j], P, e.emoji), sz = obj.userData.size, s = 2.4 / Math.max(sz.y, sz.x * .8, sz.z * .8);
+    const obj = instance(assets, keys[j], P, e.emoji, e.title), sz = obj.userData.size, s = 2.4 / Math.max(sz.y, sz.x * .8, sz.z * .8);
     obj.scale.setScalar(s);
     const size = sz.clone().multiplyScalar(s), at = pts[j];
     obj.position.set(at.x, .35, at.z);
@@ -33,7 +34,10 @@ function build(data, lk, assets, keys) {
     return { obj, ring, size, c: new THREE.Vector3(at.x, .35 + size.y / 2, at.z) };
   });
   const motes = dots(260, new THREE.Vector3(.1, .1, .1), new THREE.Color(P.accent).multiplyScalar(2), .16, 9);
-  root.add(motes, dots(600, new THREE.Vector3(STEP * ev.length + 30, 12, 30), new THREE.Color(P.accent2), .08, 2));
+  // Dust high above the path only (the camera never flies through it: see Facts.jsx).
+  const dust = dots(300, new THREE.Vector3(STEP * ev.length + 30, 6, 30), new THREE.Color(P.accent2), .08, 2);
+  dust.position.set(STEP * (ev.length - 1) / 2, 7, 0);
+  root.add(motes, dust);
   return { root, curve, stones, motes };
 }
 
@@ -43,7 +47,7 @@ function Timeline({ data, lk }) {
   const keys = useMemo(() => ev.map(e => pickModel(e)), [data]);
   const assets = useAssets(keys, data.assets?.models || []);
   const set = useMemo(() => assets && build(data, lk, assets, keys), [assets]);
-  const { i, s, sinceVoice, k } = sceneAt(S, t);
+  const { i, s, k } = sceneAt(S, t);
   const card = useEnter(i === 0 ? 0 : s.voice - .05, lk.pop);
   if (!set) return null;
 
@@ -67,12 +71,12 @@ function Timeline({ data, lk }) {
   };
   const pose = cameraAt(S, t, shotFor, lk.T);
   const e = i >= 1 && i <= n ? ev[i - 1] : null;
-  const yearG = M.easeOut(M.span(sinceVoice, -.1, .9));
+  const yearG = M.easeOut(counted(s, t, .9));
   const prevYear = i > 1 && /^\d+$/.test(ev[i - 2].year) && /^\d+$/.test(e?.year || '') ? +ev[i - 2].year : null;
   const year = e ? (prevYear !== null ? String(Math.round(M.lerp(prevYear, +e.year, yearG))) : e.year) : '';
   return (
     <>
-      <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: e ? set.stones[i - 1].c : all.c, r: e ? 4 : all.s.x / 2 }} opt={{ fogNear: 40, fogFar: 160 + all.s.x * 5, bloom: .55 }}>
+      <Stage3D lk={lk} scale={data.gl_scale ?? .6} pose={pose} light={{ c: e ? set.stones[i - 1].c : all.c, r: e ? 4 : all.s.x / 2 }} opt={{ fogNear: 40, fogFar: 160 + all.s.x * 5, bloom: .55 }}>
         <primitive object={set.root} />
       </Stage3D>
       <Zone name="title">

@@ -7,13 +7,14 @@ import * as THREE from 'three';
 import { Stage3D } from '../lib/stage.jsx';
 import { useAssets } from '../lib/assets.jsx';
 import { cameraAt, shot } from '../lib/camera.js';
-import { M, sceneAt } from '../lib/look.js';
+import { M, counted, sceneAt } from '../lib/look.js';
 import { Fit, Pill, Zone, useEnter, useT } from '../lib/ui.jsx';
 
 const ALIASES = { 'united states': 'united states of america', usa: 'united states of america', us: 'united states of america',
   uk: 'united kingdom', britain: 'united kingdom', 'great britain': 'united kingdom', drc: 'dem. rep. congo',
   'democratic republic of the congo': 'dem. rep. congo', 'south korea': 'south korea', czechia: 'czechia' };
-const WORDS = { en: { real: 'Real size', pick: 'Which one surprised you? 👇' }, hi: { real: 'असली साइज़', pick: 'आपको किसने चौंकाया? 👇' } };
+const WORDS = { en: { real: 'Real size', pick: 'Which one surprised you? 👇' }, hi: { real: 'असली साइज़', pick: 'आपको किसने चौंकाया? 👇' },
+                mr: { real: 'खरा आकार', pick: 'तुम्हाला कशाने थक्क केलं? 👇' } };
 const KM = 111.32, UNIT = 100;   // km per degree of latitude; km per world unit
 
 export function findCountry(list, name) {
@@ -62,7 +63,7 @@ function MapCompare({ data, lk }) {
   const words = WORDS[data.lang] || WORDS.en, S = data.scenes_t, n = data.countries.length;
   const assets = useAssets([], [], true);
   const set = useMemo(() => assets && build(data, lk, assets.__geo), [assets]);
-  const { i, s, sinceVoice, k } = sceneAt(S, t);
+  const { i, s, k } = sceneAt(S, t);
   const card = useEnter(i === 0 ? 0 : s.voice - .05, lk.pop);
   if (!set) return null;
 
@@ -99,7 +100,7 @@ function MapCompare({ data, lk }) {
         {c && (
           <div style={{ ...card, opacity: card.opacity * (1 - M.span(k, .93, .07)), display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
             <Fit id="name" text={`${c.flag} ${c.name}`} lang={data.lang} base={76} lines={1} />
-            <Fit id="value" text={M.counting(c.shown, M.easeOut(M.span(sinceVoice, -.1, 1.1)))} lang={data.lang} role="display" base={140} lines={1} style={{ color: 'var(--accent)' }} />
+            <Fit id="value" text={M.counting(c.shown, M.easeOut(counted(s, t)))} lang={data.lang} role="display" base={140} lines={1} style={{ color: 'var(--accent)' }} />
           </div>
         )}
         {i > n && <div style={card}><Pill id="pick">{words.pick}</Pill></div>}

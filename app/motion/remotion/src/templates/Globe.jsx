@@ -7,13 +7,14 @@ import * as THREE from 'three';
 import { Stage3D } from '../lib/stage.jsx';
 import { useAssets } from '../lib/assets.jsx';
 import { projector } from '../lib/camera.js';
-import { M, sceneAt } from '../lib/look.js';
+import { M, counted, sceneAt } from '../lib/look.js';
 import { placeLabels, useLayout, zoneRect } from '../lib/layout.jsx';
 import { FONTS } from '../lib/fonts.js';
 import { Fit, Label, Pill, Zone, labelBox, useEnter, useT } from '../lib/ui.jsx';
 
 const R = 5;
-const WORDS = { en: { places: n => `${n} places`, pick: 'Would you go? 👇' }, hi: { places: n => `${n} जगहें`, pick: 'आप जाएंगे? 👇' } };
+const WORDS = { en: { places: n => `${n} places`, pick: 'Would you go? 👇' }, hi: { places: n => `${n} जगहें`, pick: 'आप जाएंगे? 👇' },
+                mr: { places: n => `${n} ठिकाणं`, pick: 'तुम्ही जाल? 👇' } };
 
 // Unit vector for a latitude/longitude, matching SphereGeometry's UVs (u = 0 at longitude -180).
 export function dirOf(lat, lon) {
@@ -85,14 +86,16 @@ function build(data, lk, list) {
 }
 
 // The camera for beat b at progress k: wide and turning for the hook and outro, pushing in over a place otherwise.
+// Never closer than 2.7 R from the centre, and over a place the view tilts up (tilt, radians) so the Earth's limb
+// arcs across the top of the frame while the place sits under the captions: the curve always reads as a planet.
 function framing(data, b, k, lk) {
   const n = data.places.length;
   if (b === 0 || b > n) {
     const p0 = data.places[0], lon = (b ? data.places[n - 1].lon : p0.lon - 40) + 25 * lk.dir * k, lat = b ? 15 : 20;
-    return { d: dirOf(lat, lon), dist: R * (b ? M.lerp(2.5, 2.9, M.smooth(k)) : M.lerp(2.75, 2.5, M.smooth(k))) };
+    return { d: dirOf(lat, lon), dist: R * (b ? M.lerp(3.6, 4.3, M.smooth(k)) : M.lerp(4.4, 4.0, M.smooth(k))), tilt: 0 };
   }
   const p = data.places[b - 1];
-  return { d: dirOf(p.lat + 10, p.lon + 6 * lk.dir * (k - .5)), dist: R * M.lerp(2.35, 2.0, M.smooth(k)) };
+  return { d: dirOf(p.lat, p.lon + 6 * lk.dir * (k - .5)), dist: R * M.lerp(3.1, 2.75, M.smooth(k)), tilt: .095 };
 }
 
 function poseAt(data, S, t, lk) {
@@ -102,9 +105,12 @@ function poseAt(data, S, t, lk) {
     const a = framing(data, i - 1, 1, lk), b = M.easeInOut(local / 1.2);
     const q = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), new THREE.Quaternion().setFromUnitVectors(a.d, f.d), b);
     lift = Math.sin(Math.PI * b) * R * .7;
-    f = { d: a.d.clone().applyQuaternion(q), dist: M.lerp(a.dist, f.dist, b) };
+    f = { d: a.d.clone().applyQuaternion(q), dist: M.lerp(a.dist, f.dist, b), tilt: M.lerp(a.tilt, f.tilt, b) };
   }
-  const p = f.d.clone().multiplyScalar(f.dist + lift), l = f.d.clone().multiplyScalar(R * .8);
+  const p = f.d.clone().multiplyScalar(f.dist + lift);
+  // Aim above the centre by `tilt`: up, made perpendicular to the view line (zero straight over a pole).
+  const up = new THREE.Vector3(0, 1, 0).addScaledVector(f.d, -f.d.y);
+  const l = up.lengthSq() > 1e-6 ? up.normalize().multiplyScalar((f.dist + lift) * Math.tan(f.tilt)) : new THREE.Vector3();
   return { p, l, fov: lk.lens, focus: f.dist + lift - R, dof: .6, d: f.d };
 }
 
@@ -113,7 +119,7 @@ function Globe({ data, lk }) {
   const words = WORDS[data.lang] || WORDS.en, S = data.scenes_t, n = data.places.length;
   const assets = useAssets([], [], true);
   const set = useMemo(() => assets && build(data, lk, assets.__geo), [assets]);
-  const { i, s, sinceVoice, k } = sceneAt(S, t);
+  const { i, s, k } = sceneAt(S, t);
   const card = useEnter(i === 0 ? 0 : s.voice - .05, lk.pop);
   if (!set) return null;
 
@@ -148,7 +154,7 @@ function Globe({ data, lk }) {
         {place && (
           <div style={{ ...card, opacity: card.opacity * (1 - M.span(k, .93, .07)), display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
             <Fit id="name" text={`${place.emoji} ${place.name}`} lang={data.lang} base={74} lines={1} />
-            <Fit id="value" text={M.counting(place.shown, M.easeOut(M.span(sinceVoice, -.1, 1.1)))} lang={data.lang} role="display" base={170} lines={1} style={{ color: 'var(--accent)' }} />
+            <Fit id="value" text={M.counting(place.shown, M.easeOut(counted(s, t)))} lang={data.lang} role="display" base={170} lines={1} style={{ color: 'var(--accent)' }} />
           </div>
         )}
         {i > n && <div style={card}><Pill id="pick">{words.pick}</Pill></div>}

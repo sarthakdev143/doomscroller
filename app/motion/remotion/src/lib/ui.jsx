@@ -5,7 +5,7 @@ import { AbsoluteFill, continueRender, delayRender, spring, useCurrentFrame, use
 import { measureText } from '@remotion/layout-utils';
 import { BoxReporter, DEFAULT_LAYOUT, LayoutCtx, Txt, fitLines, useLayout } from './layout.jsx';
 import { Captions } from './captions.jsx';
-import { FONTS, ready } from './fonts.js';
+import { FONTS, deva, ready } from './fonts.js';
 import { look, sceneAt } from './look.js';
 
 // Fonts first: text is measured for layout, so nothing renders until the faces are in.
@@ -23,6 +23,7 @@ export function withFonts(Template, name) {
           <Template data={props} lk={lk} />
           <Progress scenes={props.scenes_t} accent={lk.P.accent} />
           <Captions words={props.words} lang={props.lang} accent={lk.P.accent} />
+          {props.watermark ? <Watermark text={props.watermark} /> : null}
           <BoxReporter />
         </AbsoluteFill>
       </LayoutCtx.Provider>
@@ -34,6 +35,15 @@ export function useT() {
   const frame = useCurrentFrame(), { fps } = useVideoConfig();
   return { frame, fps, t: frame / fps };
 }
+
+// The free plan's mark: one small line between the progress bar and the title zone, where no other text goes (so it
+// is not a "txt" box for the overlap check).
+const Watermark = ({ text }) => {
+  const L = useLayout();
+  return <div style={{ position: 'absolute', top: 68, left: L.column.x0, width: L.column.x1 - L.column.x0, height: 30,
+                       textAlign: 'center', font: `800 24px/30px ${FONTS.ui}`, color: 'rgba(255,255,255,.72)',
+                       textShadow: '0 2px 8px rgba(0,0,0,.6)', overflow: 'hidden', whiteSpace: 'nowrap' }}>{text}</div>;
+};
 
 function Progress({ scenes, accent }) {
   const { t } = useT();
@@ -64,11 +74,12 @@ export function Zone({ name, children, align = 'center', style }) {
 export function Fit({ text, lang, role = 'ui', base, lines = 2, maxW, maxH, upper, id, style, lineHeight = 1.06 }) {
   const L = useLayout();
   const f = FONTS.pick(lang, role), w = maxW ?? (L.column.x1 - L.column.x0);
-  let fit = fitLines(text, { maxW: w, maxLines: lines, base, family: f.family, weight: f.weight, upper: upper && lang !== 'hi' });
-  if (maxH) while (fit.size > 24 && fit.lines.length * fit.size * (lang === 'hi' ? 1.3 : lineHeight) > maxH)
-    fit = fitLines(text, { maxW: w, maxLines: lines, base: Math.floor(fit.size * .92), family: f.family, weight: f.weight, upper: upper && lang !== 'hi' });
+  const dv = deva(lang);
+  let fit = fitLines(text, { maxW: w, maxLines: lines, base, family: f.family, weight: f.weight, upper: upper && !dv });
+  if (maxH) while (fit.size > 24 && fit.lines.length * fit.size * (dv ? 1.3 : lineHeight) > maxH)
+    fit = fitLines(text, { maxW: w, maxLines: lines, base: Math.floor(fit.size * .92), family: f.family, weight: f.weight, upper: upper && !dv });
   return (
-    <Txt id={id} style={{ fontFamily: f.family, fontWeight: f.weight, fontSize: fit.size, lineHeight: lang === 'hi' ? 1.3 : lineHeight,
+    <Txt id={id} style={{ fontFamily: f.family, fontWeight: f.weight, fontSize: fit.size, lineHeight: dv ? 1.3 : lineHeight,
                           whiteSpace: 'nowrap', textShadow: '0 6px 24px rgba(0,0,0,.55)', ...style }}>
       {fit.lines.map((l, i) => <div key={i}>{l}</div>)}
     </Txt>

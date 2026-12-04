@@ -7,12 +7,13 @@ import * as THREE from 'three';
 import { Stage3D } from '../lib/stage.jsx';
 import { dimOf, dots, fillGaps, instance, pickModel, silhouette, useAssets } from '../lib/assets.jsx';
 import { cameraAt, projector, shot, union } from '../lib/camera.js';
-import { M, sceneAt } from '../lib/look.js';
+import { M, counted, sceneAt } from '../lib/look.js';
 import { placeLabels, useLayout, zoneRect } from '../lib/layout.jsx';
 import { FONTS } from '../lib/fonts.js';
 import { Fit, Label, Pill, Zone, labelBox, useEnter, useT } from '../lib/ui.jsx';
 
-const WORDS = { en: { top: n => `Top ${n}`, pick: 'Your pick? 👇' }, hi: { top: n => `टॉप ${n}`, pick: 'आपका जवाब? 👇' } };
+const WORDS = { en: { top: n => `Top ${n}`, pick: 'Your pick? 👇' }, hi: { top: n => `टॉप ${n}`, pick: 'आपका जवाब? 👇' },
+                mr: { top: n => `टॉप ${n}`, pick: 'तुमचं उत्तर? 👇' } };
 const MOVES = ['orbit', 'push', 'crane', 'orbit', 'push', 'crane'];
 
 function build(data, lk, assets, keys) {
@@ -20,7 +21,7 @@ function build(data, lk, assets, keys) {
   const vmax = Math.max(...items.map(it => it.value));
   let x = 0, prevHalf = 0;
   const out = items.map((it, j) => {
-    const obj = instance(assets, keys[j], P, it.emoji);
+    const obj = instance(assets, keys[j], P, it.emoji, it.name);
     const volume = (data.measure || (dimOf(keys[j]) === 'v' ? 'volume' : 'linear')) === 'volume';
     // Volume-type amounts (money, mass) grow as the cube root, so 35x the value is 3.3x the size, not a dull slab
     // next to a tower; lengths and heights stay at true linear scale and the camera frames each one on its own.
@@ -59,11 +60,12 @@ function Ranking({ data, lk }) {
   const keys = useMemo(() => fillGaps(data.items.map(it => pickModel(it, data))), [data]);
   const assets = useAssets(keys, data.assets?.models || []);
   const set = useMemo(() => assets && build(data, lk, assets, keys), [assets]);
-  const { i, s, sinceVoice, k } = sceneAt(S, t);
+  const { i, s, k } = sceneAt(S, t);
   const card = useEnter(i === 0 ? 0 : s.voice - .05, lk.pop);
   if (!set) return null;
 
-  const revealAt = j => S[j + 1].voice - .05 + (j === n - 1 ? .6 : 0);   // the #1 is held a beat longer
+  // The #1 is held a beat longer: revealed on its name (the pipeline's reveal, where the music drops and the hit lands).
+  const revealAt = j => j === n - 1 ? data.reveal ?? S[j + 1].voice + .55 : S[j + 1].voice - .05;
   set.items.forEach((o, j) => {
     const dt = t - revealAt(j), on = dt >= 0;
     o.sil(!on);
@@ -118,7 +120,7 @@ function Ranking({ data, lk }) {
   }
 
   const it = focusItem && data.items[i - 1];
-  const g = M.easeOut(M.span(sinceVoice, -.1, 1.1));
+  const g = M.easeOut(counted(s, t));
   const out = i >= 1 && i <= n ? 1 - M.span(k, .93, .07) : 1;
   return (
     <>

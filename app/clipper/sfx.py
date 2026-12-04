@@ -20,9 +20,11 @@ import numpy as np
 from app.config import settings
 
 RATE = 48000
-WHOOSH, IMPACT, POP = "whoosh", "impact", "pop"
-_GAIN = {WHOOSH: 0.05, IMPACT: 0.22, POP: 0.10}
+WHOOSH, IMPACT, POP, TICK, RISER = "whoosh", "impact", "pop", "tick", "riser"
+RISER_SEC = 1.4
+_GAIN = {WHOOSH: 0.05, IMPACT: 0.22, POP: 0.10, TICK: 0.035, RISER: 0.06}
 # A pack file whose stem names one of these replaces the synth for that cue kind.
+# The riser and tick are always synthesised: their timing (a riser ends exactly on its cue) is part of the sound.
 _KIND_ALIASES = {WHOOSH: ("whoosh", "sweep", "riser"), IMPACT: ("impact", "boom", "thud", "hit"),
                  POP: ("pop", "click", "snap", "blip")}
 _AUDIO = {".wav", ".mp3", ".ogg", ".opus", ".flac"}
@@ -71,6 +73,22 @@ def _pop() -> np.ndarray:
     count = int(RATE * 0.065)
     t = np.arange(count) / RATE
     return np.sin(2 * np.pi * (820 - 4200 * t) * t) * np.exp(-t * 60)
+
+
+def _tick() -> np.ndarray:
+    count = int(RATE * 0.03)
+    t = np.arange(count) / RATE
+    return np.sin(2 * np.pi * 2400 * t) * np.exp(-t * 180)
+
+
+def _riser(rng: np.random.Generator) -> np.ndarray:
+    """Noise and a tone sweeping up for RISER_SEC, loudest at its very end (the cue time is where it lands)."""
+    count = int(RATE * RISER_SEC)
+    t = np.linspace(0, 1, count)
+    tone = np.sin(2 * np.pi * np.cumsum(180 * 8 ** t) / RATE)
+    noise = rng.normal(0, 1, count)
+    airy = noise - np.convolve(noise, np.ones(12) / 12, mode="same")
+    return (0.6 * tone + 0.5 * airy) * t ** 2.2
 
 
 def pack_dir() -> Path:
@@ -233,8 +251,8 @@ def build_track(path: str, duration: float, cues: Sequence[Cue], seed: str = "",
     safe_duration = duration if math.isfinite(duration) and duration > 0 else 0.0
     rng = np.random.default_rng(7)
     track = np.zeros(max(1, int(RATE * (safe_duration + 1.0))), dtype=np.float64)
-    makers = {WHOOSH: lambda: _whoosh(rng), IMPACT: _impact, POP: _pop}
-    pack = {kind: pack_pick(kind, seed, language=language) for kind in makers}
+    makers = {WHOOSH: lambda: _whoosh(rng), IMPACT: _impact, POP: _pop, TICK: _tick, RISER: lambda: _riser(rng)}
+    pack = {kind: pack_pick(kind, seed, language=language) if kind in _KIND_ALIASES else None for kind in makers}
     for cue in cues:
         if not math.isfinite(cue.at):
             continue
