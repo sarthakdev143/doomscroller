@@ -103,7 +103,7 @@ jobs:
           print(json.dumps({"seconds": round(time.time() - started, 1), "files": app.files, "clip": result["clips"][0]}))
           assert set(app.files) == {"motion.mp4", "motion.jpg"} and result["clips"][0]["duration_s"] > 20
           EOF
-          mkdir -p out && cp work/out/* out/ work/motion/report.json work/motion/audio.json work/motion/contact.png out/
+          mkdir -p out && cp work/out/* work/motion/report.json work/motion/audio.json work/motion/contact.png out/
           ffprobe -v error -show_entries stream=codec_name,width,height,duration out/motion.mp4
           python -m app.motion.quality work/motion/report.json
 

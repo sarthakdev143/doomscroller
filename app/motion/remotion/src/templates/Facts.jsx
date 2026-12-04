@@ -81,7 +81,7 @@ function Facts({ data, lk }) {
   let idx = 0;
   return (
     <>
-      <Stage3D lk={lk} scale={data.gl_scale ?? .6} pose={pose} light={{ c: hero.c, r: 3 }} opt={{ fogNear: 12, fogFar: 70, bloom: .55, shift: (L.stage.y0 + L.stage.y1) / 2 - 960 }}>
+      <Stage3D lk={lk} scale={data.gl_scale ?? .55} pose={pose} light={{ c: hero.c, r: 3 }} opt={{ fogNear: 12, fogFar: 70, bloom: .55, shift: (L.stage.y0 + L.stage.y1) / 2 - 960 }}>
         <primitive object={set.root} />
       </Stage3D>
       {scenes.map((sc, j) => {

@@ -61,9 +61,9 @@ frame, about 3-5 runner minutes including setup) and two or three AI calls.
   requires the runner capability `motion`. The script travels in the dispatch's spec (`GET /_render/v1/jobs/{id}/spec`
   returns `script`), so there is no source download and no new secret.
 - `render.yml` installs the motion stack only for `mode == 'motion'`, through the engine's own
-  `app/motion/runner_setup.sh` (today Kokoro plus Playwright's Chromium; Node, `npm ci` and Remotion's browser when
-  `app/motion/remotion/` exists), with the models, fonts, npm cache and browsers cached. Other jobs skip it, and motion
-  jobs skip the local Whisper install.
+  `app/motion/runner_setup.sh` (Kokoro, CPU torch for the Marathi voices, faster-whisper for the word timings, Node,
+  `npm ci` and Remotion's Chrome), with the voice models, music, 3D models, npm cache, Chrome and the Whisper model
+  cached. Other jobs skip it.
 - `run_job.render_motion` calls the engine's single entry point, `app.motion.pipeline.render_script(script, lang, tone,
   out_dir, voice=, watermark_text=, on_stage=)` -> `{"video", "thumbnail", "duration", ...}`, and uploads only the MP4
   and its thumbnail. A runner reports `motion` from `pipeline.ready()`.
@@ -79,10 +79,14 @@ frame, about 3-5 runner minutes including setup) and two or three AI calls.
 - `script.TEMPLATES`, `script.TONES`, `script.SIZES` ({seconds: beats per template}) and `script.clean(template,
   reply)`: the product offers exactly these and validates every edit with `clean`.
 - `script.write(template, topic, lang, tone, seconds)` (raises `ai.AIBusy`), `review.beats/rebuild/check/rewrite` and
-  `review.LIMITS` (the review screen's input limits; a test keeps them in step with `clean`). A new template adds its
-  branch to `script.lines`, `review.beats` and `review.rebuild`.
-- `worker.VOICES = {lang: (phonemizer code, {voice id: label})}`: the languages and voices the product offers.
-- `pipeline.render_script(...)`, `pipeline.ready()` and `runner_setup.sh`: whatever renders the frames.
+  `review.LIMITS` (the review screen's input limits; a test keeps them in step with `clean`). All seven templates
+  (ranking, facts, sizes, barrace, map, timeline, globe) are offered; a new one adds its list to `script._BEATS` and
+  its limits to `review.LIMITS`. The check judges every number shown on screen (a bar race's chart included, in its
+  hook beat) and whether every entry truly belongs to the list's category (a tower is not a building).
+- `worker.LANGUAGES = {lang: {voice id: label}}` (default voice first), derived from `worker.VOICES`: the languages
+  (en, hi, mr) and voices the product offers. `worker.credits(voice)`: the attribution its description must carry.
+- `pipeline.render_script(...)`, `pipeline.ready()` and `runner_setup.sh`. There is no caption style: captions are
+  drawn by the engine (word by word, above the centre).
 
 ## API and MCP
 
@@ -96,5 +100,5 @@ heading?}`, `POST /jobs/{id}/script/rewrite {beat}`, `POST /jobs/{id}/confirm {a
 
 - Metering of the script calls on the job (the admin cost view shows the render only).
 - A "your script is ready" mail (writing takes about a minute; the page waits).
-- Voices and languages beyond Kokoro's English and Hindi, and templates beyond the two: the engine agents' work; the
-  product picks them up from the lists above.
+- Languages beyond en, hi and mr: Kokoro also speaks es, fr, it, pt, ja and zh, but none was in the voice bake-off and
+  the templates' fonts cover Latin and Devanagari only; the product picks a new one up from `worker.VOICES`.

@@ -173,7 +173,8 @@ function satellite(P, sputnik) {
   const cells = new THREE.CanvasTexture(cv); cells.colorSpace = THREE.SRGBColorSpace;
   const wingMat = new THREE.MeshStandardMaterial({ map: cells, metalness: .6, roughness: .25, side: THREE.DoubleSide });
   [-1, 1].forEach(s => {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(.5, .012, .2), wingMat); wing.position.set(s * .38, .3, 0);
+    // Wings stand face-on to the camera: flat, they vanish edge-on from a low shot.
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(.5, .2, .012), wingMat); wing.position.set(s * .38, .3, 0);
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, .14, 6), metal('#aab3c2')); arm.rotation.z = Math.PI / 2; arm.position.set(s * .12, .3, 0);
     g.add(wing, arm);
   });

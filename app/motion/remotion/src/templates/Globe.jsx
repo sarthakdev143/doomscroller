@@ -47,7 +47,10 @@ function earthTexture(list) {
       g.fill('evenodd'); g.stroke();
     }
   }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  // Antarctica's ring runs round the pole without closing over it: the ice south of 82°S is filled in directly.
+  g.fillStyle = land; g.fillRect(0, (90 + 82) / 180 * h, w, h);
+  // No anisotropic filtering: with the limb in frame, its extra taps are costly on software GL.
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
@@ -135,8 +138,9 @@ function Globe({ data, lk }) {
   // Labels for visited pins on the side facing the camera (the active one is on the card instead).
   const proj = projector(pose), f = FONTS.pick(data.lang, 'ui');
   const want = set.pins.map((p, j) => ({ p, j })).filter(({ p, j }) => (i > n || (j < i - 1)) && p.d.dot(pose.d) > .35).map(({ p, j }) => {
-    const at = proj(p.top), box = labelBox([{ text: `${data.places[j].name}`, font: f.family, size: 36, weight: f.weight }]);
-    return { id: j, x: at.x, y: at.y, w: box.w + 50, h: box.h, prio: j };
+    // Measured as drawn (emoji included, the same face), so a label placed inside the safe area stays inside it.
+    const at = proj(p.top), box = labelBox([{ text: `${data.places[j].emoji} ${data.places[j].name}`, font: f.family, size: 36, weight: f.weight }]);
+    return { id: j, x: at.x, y: at.y, w: box.w, h: box.h, prio: j };
   });
   const at = placeLabels(want, L, [zoneRect(L, 'title'), zoneRect(L, 'info')]);
   return (
@@ -160,7 +164,7 @@ function Globe({ data, lk }) {
         {i > n && <div style={card}><Pill id="pick">{words.pick}</Pill></div>}
       </Zone>
       {want.map(w => (
-        <Label key={w.id} id={`pin${w.id}`} at={at[w.id]} style={{ font: `800 36px/1.1 ${FONTS.ui}` }}>{data.places[w.id].emoji} {data.places[w.id].name}</Label>
+        <Label key={w.id} id={`pin${w.id}`} at={at[w.id]} style={{ font: `${f.weight} 36px/1.1 ${f.family}` }}>{data.places[w.id].emoji} {data.places[w.id].name}</Label>
       ))}
     </>
   );

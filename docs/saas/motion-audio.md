@@ -82,8 +82,10 @@ Voices live in `app/motion/worker.py` (`VOICES`, `DEFAULT_VOICE`); `python -m ap
 | `mr_male` (default mr) | mr | Marathi male (SYSPIN) | 1.08 (ffmpeg atempo) |
 | `mr_female` | mr | Marathi female (SYSPIN) | 1.08 |
 
-Every voice carries a `credit` line; SYSPIN's CC-BY-4.0 needs it in the video description (`audio.json` → `credits`).
-Marathi voices need CPU `torch` in the motion venv (the render workflow installs it only for `*_mr` samples).
+Every voice carries a `credit` line; the ones whose licence asks for attribution (SYSPIN's CC-BY-4.0: `attribution`
+in `VOICES`) are listed by `worker.credits(voice)`, written to `audio.json` → `credits` and appended automatically to
+the publish package's description (`saas.jobs.worker.motion_words`). The music is CC0 and needs none. Marathi voices
+need CPU `torch`; `app/motion/runner_setup.sh` installs it on every motion runner.
 
 Delivery, in order:
 
@@ -140,21 +142,16 @@ All times are seconds from the start of the video. Field names follow `docs/saas
 }
 ```
 
-What we ask the visuals to do with them: the #1 shockwave/sparkle on `reveal` (when the name is actually said),
-counters over `count` (the `pop` lands on `count[1]`), captions from `words` (no template change: the engine already
-reads them). `mr` is a new language code: Devanagari, so treat it like `hi` for fonts.
+How the templates use them (integrated on `team/motion-int`): the ranking's #1 and the size comparison's biggest are
+revealed on `reveal` (when the name is actually said: the riser, the hit and the music's drop land there); every
+counter (ranking, sizes, map, globe, timeline year, facts stats) runs over `count` (`look.js::counted`, the same
+ease-out the ticks are spaced on), so the number lands as it is said; captions come from `words`. `mr` renders in
+Devanagari like `hi` (`fonts.js::deva`).
 
-**Wiring into the Remotion pipeline** (for whoever merges `team/motion-visuals` and this branch): the audio side is
-three calls in `app/motion/pipeline.py`:
-
-1. `plan = voice_plan(script, template, topic, lang, tone, voice, cache, out_dir)` before any frame (voice,
-   alignment, beats, music placement);
-2. `props = {**script, ..., **timing_props(plan)}` for Remotion (replaces `words_for` and the old `scenes_t`);
-3. `mixed = soundtrack(plan, out_dir)` after the frames, then mux with `-map 0:v -map 1:a -c:v copy` (the engine's
-   picture is final; `mix.wav` is already at -14 LUFS, so no audio filter in the mux).
-
-The worker's `tts` step (`app/motion/worker.py`) replaces the engine branch's `tts` whole; the engine branch removed
-the Playwright `frames` step, which this branch still uses for its HTML-template renders.
+**In the pipeline** (`app/motion/pipeline.py::render_script`): `voice_plan` before any frame (voice, alignment, beats,
+music placement) → `timing_props(plan)` into the Remotion props → the Remotion render → `soundtrack(plan, out_dir)` →
+one mux with `-map 0:v -map 1:a -c:v copy` (the picture is final; `mix.wav` is already at -14 LUFS) → the quality gate,
+which now also measures the final loudness (-14 ± 1 LUFS).
 
 ## 5. Music
 

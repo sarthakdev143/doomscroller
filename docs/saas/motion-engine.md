@@ -1,15 +1,19 @@
 # Motion engine: script JSON in, a finished Short out
 
-Status: December 2026, branch `team/motion-visuals` (built on `team/motion-spike`, see `motion-spike.md` for the
-research, the voice and the cost). This file is the contract for the product agent (`team/motion-product`: questions
-UI, fact-check, render dispatch) and the audio agent (`team/motion-audio`: voice, music, SFX, word timings).
+Status: December 2026, branch `team/motion-int`: the visuals (`team/motion-visuals`), audio (`team/motion-audio`,
+see `motion-audio.md`) and product (`team/motion-product`, see `motion-product.md`) branches as one system.
 
 ## 1. The contract
 
 ```
-script JSON  ──►  app.motion.pipeline.render(template, topic, lang, tone, out_dir)  ──►  out_dir/<name>.mp4
- (schema 2)         voice (Kokoro) → timing → Remotion frames + captions → audio mix → quality gate     + report.json
+script JSON  ──►  app.motion.pipeline.render_script(script, lang, tone, out_dir, voice=, watermark_text=, on_stage=)
+ (schema 2)      voice_plan (voice, Whisper word timings, counters, reveal, music placement) → timing_props →
+                 Remotion frames + captions → soundtrack (music, SFX, ducking, -14 LUFS) → mux → quality gate
+                 ──►  out_dir/<name>.mp4 + <name>.jpg + report.json + audio.json
 ```
+
+`pipeline.render(template, topic, lang, tone, out_dir, voice)` is the CLI and samples' wrapper: it writes the script
+(one AI call) or reuses `out_dir/script.json`, then calls `render_script`.
 
 - **In:** a script JSON (section 3), either written by `app.motion.script.write` (one AI call) or placed in
   `out_dir/script.json` beforehand (then no AI call is spent: the product's "edit the script, re-render" path).
@@ -22,13 +26,15 @@ Inside the pipeline the Remotion step gets **props** = the script plus timing, a
 | Prop | Who fills it | Meaning |
 | --- | --- | --- |
 | everything in the script | script / product | section 3 |
-| `template`, `lang` (`en`/`hi`), `tone` | pipeline | picks the composition, fonts, palette family |
+| `template`, `lang` (`en`/`hi`/`mr`), `tone` | pipeline | picks the composition, fonts (Devanagari for hi and mr), palette family |
 | `fps`, `duration` | pipeline | 30; seconds |
-| `scenes_t: [{start, voice, end}]` | pipeline (audio agent) | one per narration line: the beat opens at `start`, the voice line starts at `voice` |
-| `words: [{text, start, end}]` | pipeline (audio agent) | caption words, seconds. Today estimated per line (`pipeline.words_for`); forced alignment replaces it without any template change |
+| `scenes_t: [{start, voice, end, count}]` | `pipeline.timing_props` | one per narration line: the beat opens at `start`, the voice line starts at `voice`; `count` = the counter window `[start, end]`, ending as the number is said (null: no counter) |
+| `words: [{text, start, end}]` | `pipeline.timing_props` | caption words: the script's own text, timed by Whisper on our own voice (`audio.align`) |
+| `reveal`, `drop` | `pipeline.timing_props` | when the payoff is said (ranking #1, biggest size; else the cut after the hook), and where the music drops |
 | `layout` | pipeline | `app/motion/remotion/src/layout.json` (section 5) |
+| `watermark` | pipeline | the free plan's mark, one small line above the title zone; empty = none |
 | `assets.models` | `render.mjs` | the model keys that downloaded |
-| `gl_scale` | optional | WebGL resolution scale (default 0.7 of 1080x1920) |
+| `gl_scale` | optional | WebGL resolution scale (default 0.7 of 1080x1920; facts 0.55, timeline 0.6) |
 | `style: {palette, transition, seed}` | optional, product | pin the look (section 4); empty = picked from the title |
 
 Run by hand (on a runner): `node app/motion/remotion/render.mjs job.json`, job = `{props, out, boxes, cache,
@@ -93,9 +99,10 @@ validator: anything it drops never reaches a template. Optional on every list en
  "outro": "..."}
 ```
 
-Samples: `app/motion/samples/*.json` (rendered by the workflow: `ranking_en`, `ranking_hi`, `facts_en`, `facts_en2`,
-`sizes_en`, `barrace_en`, `map_en`, `timeline_en`, `globe_en`). The new samples' figures were written from general
-knowledge, not by the AI chain; the product's fact-check pass must still run on AI scripts.
+Samples: `app/motion/samples/*.json`; the workflow renders one per template (`ranking_hi`, `facts_en`, `sizes_en`,
+`barrace_en`, `map_en`, `timeline_en`, `globe_mr`), the others on request. The samples' figures were written from
+general knowledge, not by the AI chain; the product's fact-check pass runs on AI scripts. `ranking_hi`/`ranking_mr`
+no longer list Tokyo Skytree (a tower, not a building): Ping An Finance Centre (599 m) takes its place.
 
 ## 4. Look and variety
 
@@ -108,7 +115,7 @@ palette, lens, transition and move order.
 
 Polish on every frame: three.js r187 through `@remotion/three` (React Three Fiber 9), image-based reflections (a
 PMREM room), a key light with soft shadows that follows the subject, a rim light, fog in the horizon colour, then a
-post chain: depth of field focused on the subject (a 12-tap disc blur reading the main pass's depth buffer), bloom on
+post chain: depth of field focused on the subject (an 8-tap disc blur reading the main pass's depth buffer), bloom on
 emissive accents only (threshold 1.0), NeutralToneMapping, FXAA, and a grade (saturation, warmth, vignette, fine
 grain). Card entrances and caption pops are Remotion `spring()`s. No white flashes (house rule; the #1 reveal is a
 floor shockwave and a sparkle burst).
@@ -148,8 +155,10 @@ during an overtake hide the smaller one's words until they separate. Cards leave
 (never a crossfade, which would put two cards' words on screen at once).
 
 **Captions** are drawn by Remotion (`src/lib/captions.jsx`), not burned in with libass any more: word-by-word in
-groups of up to 3 words and 2 lines, the spoken word in the accent colour with a spring pop, fitted to the 756 px
-column. Why Remotion over libass: the per-frame overlap check sees the real caption box, the captions share the
+groups of up to 3 words and 2 lines, the spoken word in the accent colour, grown 6% (never more: a 1.18 pop on a long
+word once swallowed the gap and read "THEBIGGEST"), words 0.34 em apart, fitted to the column and the band. Every word
+is its own `.txt` box, so the overlap gate fails any frame whose caption words touch. There is no caption style
+option. Why Remotion over libass: the per-frame overlap check sees the real caption box, the captions share the
 templates' fonts (Montserrat, Noto Sans Devanagari) and Chrome's text shaping for Hindi, and they animate with the
 same springs as everything else.
 
@@ -161,20 +170,32 @@ same springs as everything else.
 - **Flash**: a full-frame luma jump of 40/255 or more that comes back within a third of a second.
 - **First frame**: frame 0 must not be black (mean luma >= 20) and must have contrast (range >= 80): it is the
   thumbnail.
+- **Loudness**: the final mp4's integrated loudness (ffmpeg `ebur128`) within 1 LU of -14 LUFS.
 - **Contact sheet** `contact.png` and `thumbnail.jpg` in the artifact, for review.
 
 ## 7. Models
 
-`src/models.json`: 47 CC0 glTF models from poly.pizza (Kenney, Quaternius and a few others, each listed as CC0 1.0
-on poly.pizza, checked 3 Dec 2026): buildings, vehicles, animals, people, money (gold bars, coins, bags), phones,
-food, trophies, trees, mountains; plus 6 drawn planets (moon, earth, sun, mars, jupiter, saturn). poly.pizza answers
-HTTP 403 to datacenter IPs (GitHub's runners included), so a curated 35 of them (5.5 MB, the small ones) are committed
-in `app/motion/remotion/models/`; `render.mjs` tries the other 12 remotely (they load wherever poly.pizza is
+`src/models.json`: 42 CC0 glTF models from poly.pizza (Kenney, Quaternius and a few others, each listed as CC0 1.0
+on poly.pizza, checked 3 Dec 2026): houses, castles, vehicles, animals, people, money (gold bars, coins, bags), phones,
+food, trophies, trees, mountains; plus 12 drawn forms (6 planets, skyscraper, satellite, sputnik, battery, ice,
+hourglass). poly.pizza answers HTTP 403 to datacenter IPs (GitHub's runners included), so a curated 31 of them (the
+small ones) are committed in `app/motion/remotion/models/`; `render.mjs` tries the other 11 remotely (they load wherever poly.pizza is
 reachable). Picking order: the entry's `model`, the script's `model`, a money-type `unit` (worth, revenue, GDP ...),
-the emoji, a word in the name; otherwise a glossy emoji tile. In a ranking, items with no model borrow models of the
-family most items have (a line-up of towers stays towers). A model that is missing gets a procedural stand-in of the
-same kind (windowed tower, gold-bar stack, figure, phone, tile). Adding a model: an entry in `models.json` (and its
-emoji and words), and its `.glb` in `models/` if it should work on the runners.
+a word of the name (specific words first: "Sputnik", "space station", "tower", "टावर"), the emoji, then a word of the
+narration (facts); otherwise a glossy emoji tile. In a ranking, items with no model borrow models of the family most
+items have (a line-up of towers stays towers).
+
+Never a model of the wrong kind (the review found Mecca's clock tower and Shanghai Tower drawn as a medieval castle,
+Tokyo Skytree and Merdeka 118 as glass boxes, Burj Khalifa as a short office block, Sputnik as a sci-fi spaceship):
+- Every building and tower is a **procedural skyscraper** (`assets.jsx::skyscraper`): 1 unit tall and about a ninth
+  as wide, so a ranking scales them to their true height ratio; 3-5 tiers stepping back, lit windows, a crown, a spire
+  and a beacon; the item's name picks square setbacks, a round twisting stack or a tapering needle.
+- Satellites, space stations and space telescopes are a **procedural satellite** (foil bus, solar wings, dish);
+  Sputnik its own polished ball with four swept antennas.
+- Drawn too: battery, ice cube, hourglass and the planets. A download that fails falls back to a form of the same kind
+  (gold stack, figure, phone) or the emoji tile, never to another kind's form.
+Adding a model: an entry in `models.json` (and its emoji and words), and its `.glb` in `models/` if it should work on
+the runners.
 
 ## 8. Licences
 

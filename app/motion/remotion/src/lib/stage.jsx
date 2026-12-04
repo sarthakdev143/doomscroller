@@ -31,7 +31,7 @@ const GRADE = {
     }`,
 };
 
-// Depth of field from the main pass's own depth buffer: a 12-tap disc blur sized by distance from the focus plane.
+// Depth of field from the main pass's own depth buffer: an 8-tap disc blur sized by distance from the focus plane.
 // BokehPass re-renders the scene for depth and takes ~40 taps: on the runners' software GL that doubled frame time.
 const DOF = {
   uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, focus: { value: 10 }, aperture: { value: 0 }, maxblur: { value: .009 },
@@ -44,8 +44,8 @@ const DOF = {
       float r = coc(vUv);
       vec4 sum = texture2D(tDiffuse, vUv); float n = 1.0;
       if (r > .0004) {
-        for (int i = 0; i < 12; i++) {
-          float a = float(i) * 2.39996, d = sqrt((float(i) + .5) / 12.0);
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 2.39996, d = sqrt((float(i) + .5) / 8.0);
           vec2 o = vec2(cos(a) * aspect, sin(a)) * d * r;
           float w = step(.5 * d * r, coc(vUv + o));   // a sharp foreground pixel does not bleed into the blur
           sum += texture2D(tDiffuse, vUv + o) * w; n += w;
@@ -130,13 +130,7 @@ function Post({ P, opt }) {
       dof.render = (r, write, read, dt, mask) => { dof.uniforms.tDepth.value = read.depthTexture; render(r, write, read, dt, mask); };
       c.addPass(dof);
     }
-    if (opt.bloom !== 0) {
-      const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? 1);
-      // The glow is a wide blur: its mip chain from a quarter of the frame looks the same and costs a quarter.
-      const size = bloom.setSize.bind(bloom);
-      bloom.setSize = (w, h) => size(Math.round(w / 2), Math.round(h / 2));
-      c.addPass(bloom);
-    }
+    if (opt.bloom !== 0) c.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), opt.bloom ?? .45, .55, opt.bloomThreshold ?? 1));
     c.addPass(new OutputPass());
     c.addPass(new FXAAPass());
     const grade = new ShaderPass(GRADE);
