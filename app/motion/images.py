@@ -34,7 +34,8 @@ log = logging.getLogger(__name__)
 
 W, H = 1080, 1920  # every still leaves here at the video's size, 9:16
 _TIMEOUT = 120
-_SHORT_WAIT, _BUSY_TRIES = 30.0, 12
+# Pollinations' anonymous tier: one picture per IP every 45 s, refused (402/429) with the wait named.
+_SHORT_WAIT, _BUSY_TRIES = 60.0, 12
 
 
 class Refused(Exception):
@@ -166,7 +167,7 @@ def generate(prompt: str, seed: int, out: Path, providers: list[str], tries: int
                 img = to_frame(call(prompt, seed + attempt * 7919, key))
             except Refused as exc:
                 log.warning("%s (%s): %s", name, apikeys.label(key, ",".join(_keys(name))), exc)
-                if exc.status in (429, 503) and 0 < exc.wait <= _SHORT_WAIT and busy < _BUSY_TRIES:
+                if exc.status in (402, 429, 503) and 0 < exc.wait <= _SHORT_WAIT and busy < _BUSY_TRIES:
                     busy += 1  # a shared free endpoint that names a short wait: wait it out, it is not a refusal
                     time.sleep(exc.wait + 1)
                     continue
