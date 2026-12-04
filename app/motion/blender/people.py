@@ -24,7 +24,8 @@ PRESETS = {
     "sam": ({"gender": 1.0, "age": 0.5, "muscle": 0.6, "weight": 0.5, "height": 0.6, "caucasian": 0.4, "asian": 0.2,
              "african": 0.4}, "young_african_male", ["short02", "short"],
             [["male_casualsuit02", "casualsuit"], ["shoes02", "shoes"]], None),
-}GENDERED_SKIN = {0.0: "young_caucasian_female", 1.0: "young_caucasian_male"}
+}
+GENDERED_SKIN = {0.0: "young_caucasian_female", 1.0: "young_caucasian_male"}
 EXPRESSIONS = {
     "smile": {"mouthSmileLeft": 0.75, "mouthSmileRight": 0.75, "cheekSquintLeft": 0.35, "cheekSquintRight": 0.35,
               "eyeSquintLeft": 0.2, "eyeSquintRight": 0.2},
