@@ -1,87 +1,77 @@
-# Motion AI: cinematic "story" Shorts from generated stills
+# Motion AI: cinematic "story" Shorts with characters that move
 
-Status: December 2026, branch `team/motion-ai`. A prototype. **Not yet close to the Zack D. Films reference**
-(`motion-reference.md`); this doc says what was built, what was measured and what blocks it.
+Status: December 2026, branch `team/motion-ai`. A prototype, measured against Zack D. Films (`motion-reference.md`).
 
 ## Pipeline (template `story`)
 
-1. **Script and shot list** (`app/motion/script.py`, `_STORY`): one AI call writes a third-person story (event first,
-   one character, the mechanism explained as it happens), 1-3 characters with fixed looks, and per scene 2-4 shots
-   (an English image prompt and a camera move). `review.check` fact-checks it as for every template (shot prompts are
-   left out of the check). `pipeline.write_checked` does both and keeps `script.json`.
-2. **Cuts** (`cinema.plan_cuts`): each scene's voiced span is split into ~1.35 s cuts (min 0.8 s), each moved onto the
-   music's nearest beat (librosa, within 0.2 s), else the nearest word start (0.3 s). Cuts beyond a scene's shots are
-   punch-ins on the shot before; the first cut of each scene is a whip.
-3. **Stills** (`app/motion/images.py`): pools `img` (providers) and `img:<provider>` (keys) in `app/balance.py`. One
-   video keeps the provider that answered first (style consistency). Providers: Cloudflare FLUX.1 schnell, Gemini
-   image, Hugging Face FLUX.1 schnell, Pollinations, and `local` (SDXL DreamShaper Lightning on the runner's CPU,
-   `MOTION_LOCAL_IMAGES=1`). Every still passes `images.usable` (blank, black "blocked", flat), then one vision call
-   reviews the contact sheet (`cinema.review_stills`: nudity, wrong setting or character, garbled anatomy, text) and
-   up to 3 stills are redrawn. Character looks replace every mention of the character in a prompt; one seed per
-   character.
-4. **Motion** (`cinema.render`): Depth Anything V2 Small (Apache-2.0) per still; per frame a depth-weighted push, pull,
-   pan, tilt, orbit or handheld move, a punch-in snap, whip pans with motion blur and a 3-frame dissolve, a light leak
-   into the reveal, grade, vignette, grain. OpenCV remap, piped to x264.
-5. **Compose**: Remotion's `story` composition plays that film under the shared captions (`plain` style: sentence
-   case, white, thin outline, soft shadow, no highlight, as in the reference; kept in the owner's above-centre band).
-   Voice, music, SFX (a whoosh per whip, a pop per cut, an impact per punch-in, a riser into the reveal), -14 LUFS.
-6. **Gate**: overlap, flash, first frame, loudness (`quality.py`) plus the still checks above.
+1. **Script** (`app/motion/script.py`, `_STORY`): one AI call writes a third-person, past-tense story that starts on
+   the event, and plans it for few pictures: 1-2 characters (a fixed look each), 2-5 empty places reused across
+   scenes, and per scene the place, the character, its action (`idle walk run gesture shock fall float swim`, fitting
+   the place), a camera move and an optional close-up insert (at most 3). `review.check` fact-checks the narration as
+   for every template. `pipeline.write_checked` keeps `script.json`.
+2. **Pictures** (`cinema.pictures`, `cinema.draw`, `app/motion/images.py`): one 2x2 action sheet per character (rest,
+   moving, gesturing, reacting), one empty plate per place, the inserts. At most 10 pictures plus 3 redraws.
+   Cloudflare Workers AI **FLUX.2 [klein] 4B** at 720x1280 (~97 Neurons each); an insert gets the character's resting
+   puppet standing in the scene's plate as its reference image, so the same character appears in its own world.
+   Every picture passes `images.usable`; one vision call reviews the contact sheet (nudity or underwear, wrong setting
+   or character, people in an empty place, garbled anatomy, text) and redraws up to 3. Pools `img` and
+   `img:<provider>` in `app/balance.py`, soft caps 14 pictures per run per key.
+3. **Puppets** (`app/motion/puppet.py`, after lemomo-ai/lemo-animi): rembg (IS-Net) cuts the four poses out of the
+   sheet; each scene animates its character over the plate: a two-pose walk or run cycle with bob and travel, swim
+   strokes with a body wave, a breathing idle with sway, a gesture's pop, a shock's shake, a fall with gravity and
+   spin, a float. Contact shadow, the plate's colour cast, wide figures (a whale) swim instead of standing.
+4. **Cuts** (`cinema.plan_cuts`): a cut every ~1.1 s (reference: 0.8-1.5 s), each on the music's nearest beat
+   (librosa, 0.2 s) else a word start; each scene cycles medium / close / wide framings that follow the puppet, its
+   insert second, a whip into each scene, punch-ins snap.
+5. **Motion** (`cinema.render`): per frame the composite (plate + puppet) gets a Depth Anything V2 Small depth map
+   (the puppet near the camera) and a depth-weighted push, pull, pan, tilt, orbit or handheld move; whip pans with
+   motion blur and a 3-frame dissolve; a light leak into the reveal; grade, vignette, grain. OpenCV, piped to x264.
+6. **Compose**: Remotion's `story` composition plays that film under the captions (`plain`: sentence case, white,
+   thin outline, soft shadow, 1-3 words; in the owner's above-centre band). Voice, music, SFX: a whoosh per whip, a
+   pop per cut, an impact per punch-in, footsteps per stride, a whoosh per swim stroke, the fall's whoosh and landing,
+   a gesture's pop, a shock's hit, a riser into the reveal; -14 LUFS.
+7. **Gate**: overlap, flash, first frame, loudness (`quality.py`), plus the picture checks above.
 
-Workflow `.github/workflows/motion-ai.yml`: `script` → `draw` (18 parallel CPU jobs, 6 per video) → `render` →
-`compare` (side-by-side sheet, `scripts/motion_compare.py`), plus an API probe and a Blender benchmark.
+Why the puppets are composed in OpenCV rather than in Remotion: the camera's depth move and the framing that follows
+the character must transform plate and puppet together, frame-exact; Remotion still composes the film with the
+captions, so there is one composer.
 
-## Measured
+## Where it runs: the motion lab on the render repos
 
-| What | Result |
-|---|---|
-| Full render on a 4-core runner (48.6 s Hindi sample, 37 cuts, 20 stills) | 27 min, of which ~20 min Pollinations' per-IP wait, 2.9 min Remotion |
-| Quality gate | whale_en and space_hi pass (no overlaps, no flashes, -14.0 LUFS); whatif_en failed one flash at a whip (fixed since: the whip dissolve) |
-| Cut rhythm of our samples | 1.3 s mean, every cut on a word or a beat |
-| SDXL DreamShaper Lightning on the runner CPU | 319 s a still at 576x1024 (6 steps), 585 s at 768x1344; model load 38 s |
-| Pollinations anonymous | 1 picture per IP every 45 s; stamps a "pollinations.ai" logo; weak model (wrong species, nudity on "no spacesuit") |
-| Cloudflare / Gemini / HF | not testable here: their secrets are not set on this repository |
+The doomscroller repo's own Actions are paused (the account was flagged after the earlier parallel runs). Samples run
+on `doomscroller-ops/render-1..3`, which also render customers' jobs, inside hard limits:
 
-## Honest verdict
-
-The samples (`compare.jpg`) are far from Zack D. Films:
-
-- **Pictures**: the only provider that answered without a key is Pollinations' anonymous tier. Its stills have a
-  glowing orb in most frames, the wrong animals (a beluga and an elephant in the blue-whale film), changing faces,
-  a logo, and AI nudity in the Hindi space film (`space_hi` must not be shown to anyone). Zack's frames are
-  consistent, clean CG with readable action.
-- **Motion**: the reference animates its characters (a dog runs, falls, stands up) and its camera swoops through a
-  set. A moving camera over a still cannot do either; 2.5D parallax reads as "Ken Burns", not animation.
-- **Story**: the new prompt fixed the format (event first, third person), but facts still need the check's help.
-
-What would move it:
-
-1. Real image quality: Cloudflare FLUX (needs `CLOUDFLARE_AI_API_KEY` and `CLIP_AI_CLOUDFLARE_ACCOUNT_ID` on this repo)
-   or SDXL on the runners (wired as the `draw` stage, ~5 min a still, 20 stills over 6 parallel jobs ≈ 20 min).
-2. Characters that move: separate character cut-outs and backgrounds, animated in code (lemo-animi's approach), or
-   true 3D (Blender, benchmark pending) for a few hero shots.
-3. Foley per shot (Freesound CC0, `FREESOUND_API_KEY` exists on the render repos, not here).
+- A separate workflow, `.github/workflows/motion-lab.yml` (source: `render/gha/motion-lab.yml`), installed with
+  `python scripts/motion_lab.py install` through the contents API with the render account's classic token
+  (`GITHUB_PAT_CLASSIC` from the dev `.env`, read with python-dotenv, never printed). `render.yml` is never touched.
+- In the workflow itself: `concurrency: {group: motion-lab, cancel-in-progress: false}` (one motion-lab job per repo),
+  `workflow_dispatch` only, inputs validated, no downloads from video sites, no proxies.
+- `python scripts/motion_lab.py dispatch NAME --mode story ...` refuses (or with `--wait` waits, checking every 5
+  minutes) while 2 motion-lab runs are active across the repos, after 6 dispatches in an hour, within 2 minutes of the
+  last dispatch, or after 3 picture-drawing story runs in the UTC day; it picks the least-used free repo through the
+  balancer pool `motion-lab`. One Short per run, no matrix. `--on REPO --reuse RUN` re-renders from an earlier run's
+  script and pictures (only the review's redraws are drawn again).
+- `status` and `fetch NAME DIR` read runs and artifacts with the same token.
 
 ## Free-tier capacity (₹0)
 
-A 45 s story uses ~20-25 stills plus up to 3 redraws.
-
-| Provider | Free limit | Shorts a day |
+| Source | Free limit | Our use |
 |---|---|---|
-| Cloudflare Workers AI FLUX.1 schnell | 10,000 Neurons/day per account; ~58 Neurons a 1024² still at 6 steps (4.8/tile x4 + 9.6/step x6) → ~170 stills, shared with the text routes that also use Cloudflare | ~6 |
-| Pollinations anonymous | 1 still per IP per 45 s (each GitHub job is its own IP) | unbounded by quota, ~20 min of waiting per Short, logo on every still (a free account removes it) |
-| SDXL on GitHub runners | public repository: Actions minutes are free; 20 concurrent jobs | ~3 per hour of wall time at 6 jobs per Short |
-| Gemini image / HF Inference | not on Gemini's free API tier as far as this repo can tell (untested, no key); HF's free credit is a few cents a month | ~0 |
+| Cloudflare Workers AI (FLUX.2 klein 4B) | 10,000 Neurons a day per account, shared with the text routes | ≤14 pictures (~1,400 Neurons) a run, ≤3 drawing runs a day: ≤42% worst case, ~30% typical |
+| Gemini image | the render repos' keys answer 429 (no free image tier) | not used |
+| GitHub Actions on the render repos | public repos: free minutes; 20 concurrent jobs per account | ≤2 motion-lab jobs at once, ~10 min each |
 
-## Tools the owner suggested
+So **3 new Shorts a day** within these limits (more only with a second Cloudflare account, or the paid tier at
+$0.011 per 1,000 Neurons: ~₹1.3 a Short).
+
+## Tools
 
 | Tool | Decision |
 |---|---|
-| librosa | **Adopted**: cuts land on the music's beats (`cinema.beats`). |
-| HyperFrames (heygen-com) | Not adopted: Remotion already composes captions with the per-frame overlap check; the composer is not what limits quality. One composer kept. |
-| Blender (blender-mcp, patch-gg/cloud-blender-skills) | Benchmark job written (Cycles 32 spp + Eevee, 30 frames at 1080x1920); it was cancelled with the run, no number yet. |
-| React Three Rapier, Manim | Not used: no three.js or data beats in the story template. |
-| pixelfx (patch-gg) | Pixel-art effects; not the target look. |
-| video-shotcraft (Vincentwei1021) | A Remotion skill with shot recipe cards and beat sync; its ideas (beat sync, whips) are what `cinema.py` does; nothing to vendor. |
-| lemo-opuscar / lemo-animi (lemomo-ai) | Most relevant: images drawn as character and action sheets, cut out and moved in code (stop-motion). The next step for moving characters. |
-| claude-video (bradautomates), rea-video | Not needed: `scripts/motion_reference.py` does the shot-by-shot breakdown on the runner. |
-| heygen-com/TransVLM | Shot-transition detection; a VLM, too heavy for a runner; our detector is calibrated by eye instead. |
+| librosa | Adopted: cuts on the music's beats. |
+| lemo-animi (lemomo-ai) | Adopted as the method: action sheets cut into puppets and animated in code. |
+| rembg (IS-Net) | Adopted: clean cut-outs without the floor and shadows the model draws. |
+| FLUX.2 klein reference images | Adopted: inserts show the same character in its own place. |
+| HyperFrames | Not adopted: Remotion already composes and checks the captions; one composer. |
+| Blender (headless) | Not measured: the benchmark job was cancelled with the flagged account's runs, and new benchmark runs on the render repos are not worth their minutes until a rigged-asset path exists. |
+| React Three Rapier, Manim, pixelfx, video-shotcraft, claude-video, rea-video, TransVLM | Not used (see the earlier report in git history: no three.js or data beats; our analyser already does the breakdown). |
