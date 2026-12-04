@@ -101,6 +101,33 @@ def noise_mat(name, a, b, scale=0.4, rough=0.85, bump=0.4):
     return m
 
 
+def animal_skin(name, back, belly):
+    """Countershading: a dark back fading to a light belly by the surface's facing (world normal), with a fine
+    mottled bump, so smoothed low-poly animals read as skin rather than plastic."""
+    m = mat(name, back, 0.45)
+    nt = m.node_tree
+    p = nt.nodes["Principled BSDF"]
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[0].color = 0.25, (*belly, 1)
+    ramp.color_ramp.elements[1].position, ramp.color_ramp.elements[1].color = 0.6, (*back, 1)
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -1.0, 1.0
+    n = nt.nodes.new("ShaderNodeTexNoise")
+    n.inputs["Scale"].default_value = 60
+    n.inputs["Detail"].default_value = 6
+    bp = nt.nodes.new("ShaderNodeBump")
+    bp.inputs["Strength"].default_value = 0.12
+    nt.links.new(geo.outputs["Normal"], sep.inputs["Vector"])
+    nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
+    nt.links.new(mr.outputs["Result"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], p.inputs["Base Color"])
+    nt.links.new(n.outputs["Fac"], bp.inputs["Height"])
+    nt.links.new(bp.outputs["Normal"], p.inputs["Normal"])
+    return m
+
+
 # ------------------------------------------------------------------ geometry
 
 def add(obj, material=None):
@@ -251,7 +278,7 @@ def marine_snow(count, size, seed):
     mtp = tree.nodes.new("GeometryNodeMeshToPoints")
     mtp.inputs["Radius"].default_value = 0.012
     sm = tree.nodes.new("GeometryNodeSetMaterial")
-    sm.inputs["Material"].default_value = mat("snow", (0.8, 0.9, 1.0), 0.5, emit=(0.6, 0.8, 1.0), strength=0.6)
+    sm.inputs["Material"].default_value = mat("snow", (0.8, 0.9, 1.0), 0.5, emit=(0.6, 0.8, 1.0), strength=1.0)
     tree.links.new(gi.outputs[0], mtp.inputs["Mesh"])
     tree.links.new(mtp.outputs["Points"], sm.inputs["Geometry"])
     tree.links.new(sm.outputs["Geometry"], go.inputs[0])
@@ -353,7 +380,7 @@ def place_ocean(instance):
 def place_street(instance):
     """A city street in daylight: asphalt and paving, facades with window grids, street lamps, hydrants, bins,
     benches, planters and parked cars along both kerbs."""
-    world("street", strength=1.0, rotate=40)
+    world("street", strength=1.3, rotate=40)
     plane(600, 0, pbr("Asphalt031", 4.0, (0.1, 0.1, 0.11)), name="road")
     side = pbr("PavingStones092", 1.5, (0.5, 0.5, 0.48))
     for y in (-9, 9):
@@ -386,7 +413,7 @@ def place_street(instance):
         elif cars:
             o = instance(cars[i % len(cars)], 4.5, "l")
             o.location, o.rotation_euler[2] = (x, y, 0), math.radians(90 if i % 2 else -90)
-    sun((-42, 12, 128), 4.5, (1, 0.93, 0.82), 1.5)
+    sun((-42, 12, 128), 6.0, (1, 0.93, 0.82), 1.5)
 
 
 def _shell(floor_key, wall_key, size=(16, 16), height=3.2, window=True):
@@ -403,9 +430,10 @@ def _shell(floor_key, wall_key, size=(16, 16), height=3.2, window=True):
         box((w / 2, 0, height - 0.3), (0.2, d, 0.6), wall, "lintel")
         box((w / 2, d / 4 + 1.5, height / 2), (0.2, d / 2 - 3, height), wall, "pier")
         box((w / 2, -d / 4 - 1.5, height / 2), (0.2, d / 2 - 3, height), wall, "pier")
-        area((w / 2 + 2, 0, height / 2), (0, 90, 0), 1500, 5.0, (1, 0.93, 0.8))
+        area((w / 2 + 2, 0, height / 2), (0, 90, 0), 8000, 5.0, (1, 0.93, 0.8))
     bpy.ops.object.light_add(type="POINT", location=(-2, 2, height - 0.4))
-    bpy.context.object.data.energy, bpy.context.object.data.color = 150, (1, 0.8, 0.6)
+    bpy.context.object.data.energy, bpy.context.object.data.color = 500, (1, 0.8, 0.6)
+    area((0, -4, height - 0.05), (0, 0, 0), 600, 6.0, (1, 0.95, 0.9))  # a soft ceiling bounce
     sun((-35, 0, 90), 3.0, (1, 0.9, 0.75))
     return w, d
 
@@ -413,7 +441,7 @@ def _shell(floor_key, wall_key, size=(16, 16), height=3.2, window=True):
 def place_room(instance):
     """A lived-in apartment: wooden floor, sofa with cushions, coffee table, TV on a console, bookshelf with books,
     plants, armchair, a desk with a lamp and laptop, pictures and a clock on the walls."""
-    world("room", strength=0.6)
+    world("room", strength=1.0)
     w, d = _shell("WoodFloor051", "PaintedPlaster017")
     prop("Sofa_01", (-3.0, 6.2, 0), 180)
     prop("throw_pillows_01", (-3.0, 6.0, 0.45), 180)
@@ -440,7 +468,7 @@ def place_room(instance):
 def place_office(instance):
     """An open-plan office: rows of desks with laptops and notepads, chairs, shelves of boxes, ceiling strip lights,
     plants."""
-    world("office", strength=0.6)
+    world("office", strength=1.0)
     _shell("Concrete034", "Plaster001", (20, 18))
     for i, x in enumerate((-6, -2, 2, 6)):
         for y in (2.0, 5.0):
@@ -461,7 +489,7 @@ def place_office(instance):
 def place_hospital(instance):
     """A ward: tiled floor and walls, beds with pillows, a wheelchair, medical boxes on cabinets, strip lights, a
     wet-floor sign."""
-    world("hospital", strength=0.6)
+    world("hospital", strength=1.0)
     _shell("Tiles107", "Tiles074", (18, 16))
     for x in (-6, -2, 2, 6):
         prop("old_bed_frame", (x, 6.0, 0), 180)
@@ -477,7 +505,7 @@ def place_hospital(instance):
 def place_kitchen(instance):
     """A home kitchen: worktop run with stove, microwave, kettle, pots and boards, a dining table with chairs and a
     fruit bowl, shelves, a plant."""
-    world("kitchen", strength=0.6)
+    world("kitchen", strength=1.0)
     _shell("Tiles074", "PaintedPlaster017", (16, 14))
     top = pbr("Concrete034", 1.0, (0.85, 0.85, 0.82))
     box((0, 6.4, 0.45), (10, 0.9, 0.9), mat("cabinets", (0.85, 0.82, 0.75), 0.4), "cabinets")

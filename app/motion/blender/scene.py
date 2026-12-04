@@ -154,7 +154,7 @@ def instance(key, size, dim):
             sub = o.modifiers.new("smooth", "SUBSURF")
             sub.levels, sub.render_levels = 0, 1
             o.data.materials.clear()
-            o.data.materials.append(places.noise_mat(f"{key}_skin", *skin, 0.9 / max(size, 1) * 30, 0.45, 0.25))
+            o.data.materials.append(places.animal_skin(f"{key}_skin", *skin))
             for poly in o.data.polygons:
                 poly.use_smooth = True
             continue

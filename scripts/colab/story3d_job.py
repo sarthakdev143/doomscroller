@@ -144,7 +144,7 @@ def frames_only(bin_, key, size, samples, per_shot, shots, first_per_place, limi
                 shot["end"] = min(shot["end"], shot["start"] + per_shot)
         frames = OUT / f"{key}_{name}"
         job.update(samples=samples, size=list(size), budget_sec_per_frame=99, frames=str(frames), assets=assets,
-                   model_dirs=[str(d) for d in film3d.MODEL_DIRS], people_cache=str(CACHE / "story3d_people"))
+                   model_dirs=[str(d) for d in film3d.MODEL_DIRS], people_cache=str(film3d.people_cache(CACHE)))
         path = OUT / f"{key}_{name}.json"
         path.write_text(json.dumps(job))
         t = time.time()

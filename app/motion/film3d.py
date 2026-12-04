@@ -8,6 +8,7 @@ once into the cache. render() runs Blender, then upscales its frames to 1080x192
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -193,6 +194,12 @@ def fetch_assets(cache: Path) -> dict:
             "hdri": {p: got[("hdri", n)] for p, n in m["hdri"].items() if got.get(("hdri", n))}}
 
 
+def people_cache(cache: Path) -> Path:
+    """Where built people are kept: keyed by the builder and the clips, so a change to either builds them again."""
+    key = hashlib.sha1((ROOT / "blender" / "people.py").read_bytes() + json.dumps(MANIFEST["mocap"]).encode())
+    return cache / "story3d_people" / key.hexdigest()[:10]
+
+
 def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: tuple[int, int] = (720, 1280),
            budget: float = 4.0) -> dict:
     """Blender (Cycles) draws the film's frames at ``internal`` size, ffmpeg upscales them to 1080x1920 (Lanczos, a
@@ -201,7 +208,7 @@ def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: t
     shutil.rmtree(frames, ignore_errors=True)  # a failed earlier render's frames would fill gaps in this one
     job = {**film, "samples": samples, "size": list(internal), "budget_sec_per_frame": budget,
            "frames": str(frames), "model_dirs": [str(d) for d in MODEL_DIRS], "assets": fetch_assets(cache),
-           "people_cache": str(cache / "story3d_people")}
+           "people_cache": str(people_cache(cache))}
     job_path = out.parent / "film3d.json"
     job_path.write_text(json.dumps(job, indent=1), encoding="utf-8")
     t = time.time()

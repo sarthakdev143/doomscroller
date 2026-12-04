@@ -13,19 +13,18 @@ import bpy
 from mathutils import Matrix, Vector
 
 MODULE = "bl_ext.user_default.mpfb"
-# name: (macro values, skin, hair keywords, clothes keywords per slot, clothes colour or None, shoes)
+# name: (macro values, skin, hair names in order of preference, clothes names per slot, clothes colour or None)
 PRESETS = {
     "maya": ({"gender": 0.0, "age": 0.45, "muscle": 0.5, "weight": 0.45, "height": 0.45, "caucasian": 0.6, "asian": 0.3,
-              "african": 0.1}, "young_caucasian_female", ["bob", "short", "ponytail"],
-             [["tshirt", "shirt", "top"], ["jeans", "pants", "trousers"], ["sneaker", "shoe"]], None),
+              "african": 0.1}, "young_caucasian_female", ["toigo_blunt_bob", "bob02", "bob"],
+             [["female_casualsuit01", "casualsuit"], ["toigo_ballet_flats", "shoes01"]], None),
     "diver": ({"gender": 0.0, "age": 0.5, "muscle": 0.6, "weight": 0.4, "height": 0.55, "caucasian": 0.5, "asian": 0.2,
-               "african": 0.3}, "young_caucasian_female", ["ponytail", "bun", "short"],
-              [["long", "sweater", "shirt"], ["leggings", "pants", "trousers"]], (0.02, 0.03, 0.05)),
+               "african": 0.3}, "young_african_female", ["ponytail01", "bun", "braid"],
+              [["female_sportsuit01", "sportsuit"]], (0.02, 0.03, 0.05)),
     "sam": ({"gender": 1.0, "age": 0.5, "muscle": 0.6, "weight": 0.5, "height": 0.6, "caucasian": 0.4, "asian": 0.2,
-             "african": 0.4}, "young_african_male", ["short", "afro"],
-            [["shirt", "tshirt"], ["pants", "jeans", "trousers"], ["shoe", "sneaker"]], None),
-}
-GENDERED_SKIN = {0.0: "young_caucasian_female", 1.0: "young_caucasian_male"}
+             "african": 0.4}, "young_african_male", ["short02", "short"],
+            [["male_casualsuit02", "casualsuit"], ["shoes02", "shoes"]], None),
+}GENDERED_SKIN = {0.0: "young_caucasian_female", 1.0: "young_caucasian_male"}
 EXPRESSIONS = {
     "smile": {"mouthSmileLeft": 0.75, "mouthSmileRight": 0.75, "cheekSquintLeft": 0.35, "cheekSquintRight": 0.35,
               "eyeSquintLeft": 0.2, "eyeSquintRight": 0.2},
@@ -175,10 +174,14 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
     for f in range(f0, f1 + 1, max(1, (f1 - f0) // 8)):
         sc.frame_set(f)
         pose_heads.append(_facing({n: sm @ src.pose.bones[n].head for n in ("LeftUpLeg", "RightUpLeg")}))
-    f_src = sum(pose_heads, Vector()).normalized()
+    f_clip = sum(pose_heads, Vector()).normalized()
+    f_rest = _facing({n: sm @ src.data.bones[n].head_local for n in ("LeftUpLeg", "RightUpLeg")})
     f_dst = _facing({n: drest[n].translation for n in ("LeftUpLeg", "RightUpLeg")})
-    yaw = math.atan2(f_dst.y, f_dst.x) - math.atan2(f_src.y, f_src.x)
-    w = Matrix.Rotation(yaw, 3, "Z")
+
+    def turn(a, b):  # the rotation about Z taking direction a to direction b
+        return Matrix.Rotation(math.atan2(b.y, b.x) - math.atan2(a.y, a.x), 3, "Z")
+    w = turn(f_rest, f_dst)  # the source rest skeleton turned to face as the destination does
+    w_clip = turn(w @ f_clip, f_dst)  # then the clip turned so the body faces front (takes face either way)
     # The destination in the source's rest pose: each bone turned so its direction matches the source bone's.
     dref = {}
     for n in common:
@@ -203,7 +206,7 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
             r = drest[n].to_3x3()
             if n in dref:
                 s = sw @ src.pose.bones[n].matrix.to_3x3()
-                m[n] = w @ s @ srest[n].inverted() @ w.inverted() @ dref[n]
+                m[n] = w_clip @ w @ s @ srest[n].inverted() @ w.inverted() @ dref[n]
             else:
                 m[n] = (m[p] @ drest[p].to_3x3().inverted() @ r) if p else r
             local = (r.inverted() @ drest[p].to_3x3() @ m[p].inverted() @ m[n]) if p else r.inverted() @ m[n]
@@ -214,7 +217,7 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
         head = sm @ src.pose.bones[hips].head
         delta = Vector((0, 0, (head.z - hz) * k))
         if once:
-            delta += w @ Vector(((head.x - h0.x) * k, (head.y - h0.y) * k, 0))
+            delta += w_clip @ w @ Vector(((head.x - h0.x) * k, (head.y - h0.y) * k, 0))
         locs.append(drest[hips].to_3x3().inverted() @ delta)
     act = bpy.data.actions.new(name)
     n_frames = f1 - f0 + 1
