@@ -48,34 +48,77 @@ jobs:
           path: probe/
           retention-days: 7
 
-  probe-cpu:
+  samples:
+    name: Sample (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: whale_en, lang: en, tone: dramatic, voice: am_fenrir, topic: "How big a blue whale really is"}
+          - {name: whatif_en, lang: en, tone: dramatic, voice: am_fenrir, topic: "What would happen if you fell into the Mariana Trench"}
+          - {name: space_hi, lang: hi, tone: dramatic, voice: hm_omega, topic: "अगर आप बिना स्पेससूट के अंतरिक्ष में चले जाएं तो क्या होगा"}
+    env:
+      DOOMSCROLLER_ENV_FILE: ""
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+      MOTION_CACHE: /home/runner/.cache/motion
+      CLIP_AI_BACKEND: api
+      CLIP_AI_API_PROVIDER: openai_compatible
+      CLIP_AI_API_BASE_URL: https://api.groq.com/openai/v1
+      CLIP_AI_API_MODEL: openai/gpt-oss-120b
     steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core fonts-dejavu-core > /dev/null
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu && python -m pip install --quiet diffusers transformers accelerate safetensors pillow
-      - name: One SDXL-Lightning still on the runner's CPU
+          cache: pip
+          cache-dependency-path: requirements-saas.txt
+      - run: python -m pip install --quiet -r requirements-saas.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /home/runner/.cache/motion
+            /home/runner/.npm
+            app/motion/remotion/node_modules/.remotion
+          key: motion-ai-${{ hashFiles('app/motion/runner_setup.sh', 'app/motion/remotion/package-lock.json') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: motion-ai-hf-v1
+      - run: bash app/motion/runner_setup.sh
+      - name: Render
+        env:
+          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+          CLOUDFLARE_AI_API_KEY: ${{ secrets.CLOUDFLARE_AI_API_KEY }}
+          CLIP_AI_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLIP_AI_CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
         run: |
-          python - <<'EOF'
-          import time, torch
-          from diffusers import AutoPipelineForText2Image, DPMSolverMultistepScheduler
-          t = time.time()
-          pipe = AutoPipelineForText2Image.from_pretrained("Lykon/dreamshaper-xl-lightning", torch_dtype=torch.float32)
-          pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, algorithm_type="sde-dpmsolver++", use_karras_sigmas=True)
-          print("load", round(time.time() - t), "s", flush=True)
-          for w, h in ((576, 1024), (768, 1344)):
-              t = time.time()
-              img = pipe("3D animated film still, Pixar style, a giant blue whale swimming beside a tiny scuba diver, god rays, cinematic lighting, shallow depth of field",
-                         negative_prompt="text, watermark, blurry, deformed", num_inference_steps=6, guidance_scale=2.0,
-                         width=w, height=h, generator=torch.Generator().manual_seed(1)).images[0]
-              img.save(f"cpu_{w}x{h}.jpg", quality=92)
-              print(w, h, round(time.time() - t), "s", flush=True)
-          EOF
+          out=out/${{ matrix.name }}
+          mkdir -p $out
+          sample=app/motion/samples/story_${{ matrix.name }}.json
+          if [ -f $sample ]; then cp $sample $out/script.json; fi
+          python -m app.motion.pipeline --template story --topic "${{ matrix.topic }}" --lang ${{ matrix.lang }} \
+            --tone ${{ matrix.tone }} --voice ${{ matrix.voice }} --out $out
+      - name: Quality gate
+        run: python -m app.motion.quality out/${{ matrix.name }}/report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: motion-ai-probe-cpu
-          path: "*.jpg"
-          retention-days: 7
+          name: motion-ai-${{ matrix.name }}
+          path: |
+            out/${{ matrix.name }}/*.mp4
+            out/${{ matrix.name }}/*.jpg
+            out/${{ matrix.name }}/*.png
+            out/${{ matrix.name }}/*.json
+            out/${{ matrix.name }}/stills/
+          retention-days: 14

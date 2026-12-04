@@ -21,6 +21,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 import urllib.parse
 from pathlib import Path
@@ -33,6 +34,7 @@ log = logging.getLogger(__name__)
 
 W, H = 1080, 1920  # every still leaves here at the video's size, 9:16
 _TIMEOUT = 120
+_SHORT_WAIT, _BUSY_TRIES = 30.0, 12
 
 
 class Refused(Exception):
@@ -48,7 +50,9 @@ def _http():
 
 def _check(r) -> None:
     if r.status_code >= 400:
-        wait = float(r.headers.get("retry-after") or 0) if str(r.headers.get("retry-after") or "").isdigit() else 0.0
+        named = re.search(r"[Rr]etry after (\d+)\s*s", r.text)
+        wait = (float(r.headers["retry-after"]) if str(r.headers.get("retry-after") or "").isdigit()
+                else float(named.group(1)) if named else 0.0)
         raise Refused(r.status_code, r.text, wait)
 
 
@@ -114,9 +118,9 @@ def _keys(name: str) -> list[str]:
 
 
 def available() -> list[str]:
-    """Configured providers, in the order this video should try them (least used first)."""
+    """Configured providers, in the order this video should try them: least used first, resting ones last."""
     names = [n for n in PROVIDERS if _keys(n)]
-    return balance.order("img", names) if names else []
+    return sorted(balance.order("img", names), key=lambda n: balance.wait(f"img:{n}", _keys(n)) > 0) if names else []
 
 
 def to_frame(data: bytes) -> "Image.Image":
@@ -152,26 +156,34 @@ def generate(prompt: str, seed: int, out: Path, providers: list[str], tries: int
     for name in providers:
         _, call, _ = PROVIDERS[name]
         pool = f"img:{name}"
-        for attempt in range(tries):
+        attempt, busy = 0, 0
+        while attempt < tries:
             keys = balance.order(pool, _keys(name))
-            if not keys or balance.wait(pool, keys) > 0 and attempt:
+            if not keys or balance.wait(pool, keys) > 0:
                 break
             key = keys[0]
             try:
                 img = to_frame(call(prompt, seed + attempt * 7919, key))
             except Refused as exc:
-                balance.penalize(pool, key, exc.status, exc.wait)
                 log.warning("%s (%s): %s", name, apikeys.label(key, ",".join(_keys(name))), exc)
-                if exc.status in (401, 402, 403, 404) or exc.status == 429:
+                if exc.status in (429, 503) and 0 < exc.wait <= _SHORT_WAIT and busy < _BUSY_TRIES:
+                    busy += 1  # a shared free endpoint that names a short wait: wait it out, it is not a refusal
+                    time.sleep(exc.wait + 1)
+                    continue
+                balance.penalize(pool, key, exc.status, exc.wait)
+                if exc.status in (401, 402, 403, 404, 429, 503):
                     break
+                attempt += 1
                 continue
             except Exception as exc:  # a timeout or an undecodable body: the next seed, then the next provider
                 log.warning("%s: %s", name, type(exc).__name__)
+                attempt += 1
                 time.sleep(2)
                 continue
             why = usable(img)
             if why:
                 log.warning("%s gave an unusable still (%s), asking again", name, why)
+                attempt += 1
                 continue
             img.save(out, quality=93)
             balance.record(pool, key)
@@ -189,15 +201,10 @@ def probe(out_dir: Path) -> dict:
             report[name] = {"ok": False, "why": f"{PROVIDERS[name][0]} not set"}
             continue
         started = time.time()
-        try:
-            img = to_frame(PROVIDERS[name][1](
-                "3D animated film still, Pixar style, a blue whale swimming beside a tiny diver, cinematic lighting, "
-                "shallow depth of field, vertical 9:16", 42, _keys(name)[0]))
-            img.save(out_dir / f"{name}.jpg", quality=90)
-            report[name] = {"ok": usable(img) is None, "why": usable(img) or "", "seconds": round(time.time() - started, 1)}
-        except Exception as exc:
-            report[name] = {"ok": False, "why": str(exc)[:300] if isinstance(exc, Refused) else type(exc).__name__,
-                            "seconds": round(time.time() - started, 1)}
+        got = generate("3D animated film still, Pixar style, a blue whale swimming beside a tiny diver, cinematic "
+                       "lighting, shallow depth of field, vertical 9:16", 42, out_dir / f"{name}.jpg", [name], tries=1)
+        report[name] = {"ok": got == name, "why": "" if got else "refused or unusable (see the log)",
+                        "seconds": round(time.time() - started, 1)}
     (out_dir / "probe.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     return report
 

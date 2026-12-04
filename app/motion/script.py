@@ -11,7 +11,9 @@ from typing import Optional
 
 # Stdlib only at import (the AI client loads in `write`): the SaaS web process validates scripts with this module.
 SCHEMA = 2
-TEMPLATES = ("ranking", "facts", "sizes", "barrace", "map", "timeline", "globe")
+TEMPLATES = ("ranking", "facts", "sizes", "barrace", "map", "timeline", "globe", "story")
+# A story shot's camera move (app/motion/cinema.py draws each one).
+CAMERAS = ("push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "orbit", "shake")
 TONES = ("curious", "dramatic", "funny", "inspiring")
 # The list each template narrates one line per entry of, between its hook and outro.
 _BEATS = {"ranking": "items", "sizes": "items", "barrace": "beats", "map": "countries", "timeline": "events",
@@ -83,6 +85,28 @@ places: name max 20 characters; lat/lon in degrees (north and east positive); sh
 unit, max 12 characters ("-89.2°C")."""
 
 
+_STORY = """You are the writer and director of a viral {lo}-{hi} second YouTube Short in the style of Zack D. Films: a
+3D-animated, Pixar-like mini film that makes one fact or "what if" FELT through a character's experience, told in
+close-ups with a hard cut every 1-2 seconds. Topic: {topic!r}. Tone: {tone}. Language for everything spoken: {lang}.
+Rules:
+- {n} scenes. Scene 1 kind "hook": the most striking moment of the whole film first, and a line that opens a
+  curiosity gap within two seconds ("this is what happens if..."). Last scene kind "outro": a twist or a question
+  that makes people comment. The rest kind "beat". Tell ONE continuous story (cause, escalation, payoff), not a list.
+- say: 6-14 spoken words per scene. Only well-established, textbook-correct facts; a "what if" follows real science.
+  Scale and numbers are shown by comparison with things people know (a bus, a person, a house), said aloud.
+- characters: 1-3 recurring characters or hero objects, each with a fixed look in English (15-30 words: species or
+  age, body, clothing and colours, one distinctive detail). Shots name them as [id]; the same look is used every time.
+- shots: 2-4 per scene, one per 1-1.5 seconds of its line, each a different framing of the same moment or the next
+  moment. Mix extreme close-ups (eyes, hands, texture), close-ups, medium shots and one wide or aerial for scale.
+  prompt: in ENGLISH whatever the spoken language, 25-45 words: who ([id]) does what, where, the framing and angle
+  (e.g. "extreme close-up", "low-angle wide shot"), the lighting and mood. A picture only: never any written words,
+  letters, numbers, signs, captions or UI in it.
+  camera: one of {cameras}.
+- title: 2-5 words.
+Reply with JSON only:
+{{"title": "...", "characters": [{{"id": "diver", "look": "..."}}], "scenes": [{{"kind": "hook", "say": "...", "shots": [{{"prompt": "...", "camera": "push_in"}}]}}]}}"""
+
+
 def _text(raw: object, limit: int) -> str:
     clean = " ".join(str(raw or "").replace("#", " ").split())
     return clean if len(clean) <= limit else clean[:limit].rsplit(" ", 1)[0]
@@ -147,11 +171,35 @@ def _race(reply: dict) -> Optional[dict]:
     return {"unit": _text(reply.get("unit"), 28), "series": series, "frames": frames, "beats": beats}
 
 
+def _story(reply: dict) -> Optional[dict]:
+    """A story's characters and scenes, each scene with 1-4 shots; None when fewer than 4 scenes survive."""
+    cast = _items(reply.get("characters"), lambda r: {
+        "id": re.sub(r"[^a-z0-9_]", "", str(r.get("id") or "").lower())[:16], "look": _text(r.get("look"), 240)}
+        if re.sub(r"[^a-z0-9_]", "", str(r.get("id") or "").lower()) and _text(r.get("look"), 240) else None)[:3]
+
+    def shot(r: dict) -> Optional[dict]:
+        prompt = _text(r.get("prompt"), 420)
+        camera = str(r.get("camera") or "").strip().lower()
+        return {"prompt": prompt, "camera": camera if camera in CAMERAS else "push_in"} if prompt else None
+
+    def scene(r: dict) -> Optional[dict]:
+        say, shots = _text(r.get("say"), 200), _items(r.get("shots"), shot)[:4]
+        kind = str(r.get("kind") or "beat").strip().lower()
+        return {"kind": kind if kind in ("hook", "beat", "outro") else "beat", "say": say, "shots": shots} \
+            if say and shots else None
+
+    scenes = _items(reply.get("scenes"), scene)
+    return {"characters": cast, "scenes": scenes} if len(scenes) >= 4 else None
+
+
 def clean(template: str, reply: object) -> Optional[dict]:
     """The AI reply made safe for the template, or None when it is unusable (missing scenes or numbers)."""
     if not isinstance(reply, dict) or template not in TEMPLATES:
         return None
     head = {"schema": SCHEMA, "template": template, "title": _text(reply.get("title"), 40)}
+    if template == "story":
+        story = _story(reply)
+        return {**head, **story} if story else None
     if template == "facts":
         scenes = _items(reply.get("scenes"), _scene)
         return {**head, "scenes": scenes} if len(scenes) >= 4 else None
@@ -192,15 +240,15 @@ def clean(template: str, reply: object) -> Optional[dict]:
 
 def lines(script: dict) -> list[str]:
     """What the narrator says, one line per scene, in scene order."""
-    if script["template"] == "facts":
+    if "scenes" in script:  # facts and story
         return [s["say"] for s in script["scenes"]]
     return [script["hook"], *(row["say"] for row in script[_BEATS[script["template"]]]), script["outro"]]
 
 
 # How many beats (the template's narrated list, or the facts' scenes) a Short of about this many seconds holds.
-SIZES = {30: {"ranking": 4, "sizes": 4, "facts": 6, "barrace": 3, "map": 3, "timeline": 4, "globe": 3},
-         45: {"ranking": 5, "sizes": 5, "facts": 8, "barrace": 4, "map": 4, "timeline": 5, "globe": 4},
-         60: {"ranking": 7, "sizes": 7, "facts": 10, "barrace": 5, "map": 6, "timeline": 7, "globe": 6}}
+SIZES = {30: {"ranking": 4, "sizes": 4, "facts": 6, "barrace": 3, "map": 3, "timeline": 4, "globe": 3, "story": 7},
+         45: {"ranking": 5, "sizes": 5, "facts": 8, "barrace": 4, "map": 4, "timeline": 5, "globe": 4, "story": 10},
+         60: {"ranking": 7, "sizes": 7, "facts": 10, "barrace": 5, "map": 6, "timeline": 7, "globe": 6, "story": 13}}
 
 
 def write(template: str, topic: str, lang: str, tone: str, seconds: int = 45) -> Optional[dict]:
@@ -209,7 +257,7 @@ def write(template: str, topic: str, lang: str, tone: str, seconds: int = 45) ->
     from app.clipper import ai
 
     fill = {"n": SIZES.get(seconds, SIZES[45])[template], "lo": max(20, seconds - 8), "hi": seconds,
-            "topic": topic, "tone": tone, "lang": _LANG[lang]}
+            "topic": topic, "tone": tone, "lang": _LANG[lang], "cameras": ", ".join(CAMERAS)}
     prompt = {"ranking": _RANKING, "sizes": _SIZES, "facts": _FACTS, "barrace": _BARRACE, "map": _MAP,
-              "timeline": _TIMELINE, "globe": _GLOBE}[template].format(**fill)
+              "timeline": _TIMELINE, "globe": _GLOBE, "story": _STORY}[template].format(**fill)
     return clean(template, ai.ask_json(prompt))

@@ -28,13 +28,14 @@ LIMITS = {
     "map": {"title": 40, "say": 160, "name": 32, "flag": 8, "shown": 14},
     "timeline": {"title": 24, "say": 160, "year": 10, "emoji": 8},
     "globe": {"title": 40, "say": 160, "name": 22, "emoji": 8, "shown": 14},
+    "story": {"title": 40, "say": 200},
 }
 _SORTED = ("ranking", "sizes")  # script.clean orders these by value, so an edited number can move its beat
 
 
 def beats(script: dict) -> list[dict]:
     """The script in narration order, one beat per spoken line: {"id", "say", and what the template shows}."""
-    if script["template"] == "facts":
+    if "scenes" in script:  # facts and story
         return [{"id": f"scenes.{i}", **s} for i, s in enumerate(script["scenes"])]
     rows = scripts._BEATS[script["template"]]
     return [{"id": "hook", "say": script["hook"]},
@@ -58,7 +59,7 @@ def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple
     merged = [{**old, **{k: v for k, v in by_id[old["id"]].items() if k in old and k not in _FIXED}} for old in olds]
     head = {k: (heading or {}).get(k, script.get(k)) for k in ("title", "unit") if k in script}
     rest = {k: v for k, v in script.items() if k not in ("schema", "template")}
-    if script["template"] == "facts":
+    if "scenes" in script:
         raw = {**rest, **head, "scenes": merged}
         ids = [b["id"] for b in merged]
     else:
@@ -148,7 +149,8 @@ def check(script: dict, *, topic: str, lang: str) -> dict:
     current = beats(script)
     style = languages.get(lang).title_style if languages.get(lang) else "the script's language"
     reply = ai.ask_json(_CHECK.format(topic=topic, style=style, title=script.get("title", ""),
-                                      beats=json.dumps(current, ensure_ascii=False),
+                                      beats=json.dumps([{k: v for k, v in b.items() if k != "shots"} for b in current],
+                                                       ensure_ascii=False),
                                       shown=json.dumps(_shown(script), ensure_ascii=False) if _shown(script) else "nothing"))
     claims = {str(c.get("id")): c for c in (reply or {}).get("claims") or [] if isinstance(c, dict)}
     fixed, checks = [dict(b) for b in current], {}

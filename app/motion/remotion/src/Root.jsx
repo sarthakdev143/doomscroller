@@ -9,6 +9,7 @@ import BarRace from './templates/BarRace.jsx';
 import MapCompare from './templates/MapCompare.jsx';
 import Timeline from './templates/Timeline.jsx';
 import Globe from './templates/Globe.jsx';
+import Story from './templates/Story.jsx';
 import ranking from '../../samples/ranking_en.json';
 import facts from '../../samples/facts_en.json';
 import sizes from '../../samples/sizes_en.json';
@@ -27,6 +28,7 @@ const TEMPLATES = {
   map: [withFonts(MapCompare, 'map'), map],
   timeline: [withFonts(Timeline, 'timeline'), timeline],
   globe: [withFonts(Globe, 'globe'), globe],
+  story: [withFonts(Story, 'story'), { template: 'story', title: 'Story', characters: [], scenes: [{ kind: 'hook', say: 'A film drawn from generated stills.', shots: [] }] }],
 };
 
 // Studio preview of a bare script: three seconds a beat and evenly spread words, so a sample opens without the pipeline.

@@ -21,7 +21,7 @@ export function withFonts(Template, name) {
         <AbsoluteFill style={{ background: `linear-gradient(${lk.P.sky[0]}, ${lk.P.sky[1]} 60%, ${lk.P.sky[2]})`, fontFamily: FONTS.ui, color: '#fff',
                                '--accent': lk.P.accent, '--accent2': lk.P.accent2 }}>
           <Template data={props} lk={lk} />
-          <Progress scenes={props.scenes_t} accent={lk.P.accent} />
+          {name === 'story' ? null : <Progress scenes={props.scenes_t} accent={lk.P.accent} />}
           <Captions words={props.words} lang={props.lang} accent={lk.P.accent} />
           {props.watermark ? <Watermark text={props.watermark} /> : null}
           <BoxReporter />

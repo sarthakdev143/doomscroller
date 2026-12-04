@@ -293,6 +293,7 @@ _MOTION_TEMPLATES = {
     "map": ("True size of countries", "Countries' real outlines stacked at their true relative size."),
     "timeline": ("3D timeline", "Milestones in order, the camera travelling along a glowing path."),
     "globe": ("3D globe", "A flight around the Earth to each place, with its number."),
+    "story": ("Cinematic story", "A 3D-animated mini film in close-ups, a new shot every second or two."),
 }
 MOTION_EXAMPLES = ("What would happen if the Moon disappeared", "The 5 tallest buildings in the world",
                    "Why your phone battery dies faster in the cold", "The richest people in history, adjusted for "

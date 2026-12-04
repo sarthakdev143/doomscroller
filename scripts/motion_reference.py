@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-CUT = 0.32  # ffmpeg scene score above which a frame starts a new shot (hard cuts score 0.4-1.0, motion < 0.2)
+CUT = 3.0  # cut_scores: a frame this many times more different than its neighbours starts a new shot
 MIN_SHOT = 0.2  # seconds: two "cuts" closer than this are one flash/whip, not two shots
 W, H = 90, 160  # analysis resolution
 
@@ -50,7 +50,9 @@ _CLIENTS = ("", "youtube:player_client=tv_simply", "youtube:player_client=androi
 
 def download(url: str, out: Path) -> Path | None:
     """yt-dlp directly, then through the proxies in REFERENCE_PROXIES (space-separated, e.g. a Tor socks port the
-    workflow starts), then an Invidious instance's proxied stream."""
+    workflow starts), then an Invidious instance's proxied stream. A file already there (the workflow's cache) is kept."""
+    if out.is_file():
+        return out
     proxies = ["", *os.environ.get("REFERENCE_PROXIES", "").split()]
     for proxy in proxies:
         for client in _CLIENTS if "youtu" in url else ("",):
@@ -106,13 +108,32 @@ def gray_frames(video: Path, fps: float) -> np.ndarray:
     return np.frombuffer(raw, np.uint8).reshape(-1, H, W).astype(np.float32)
 
 
-def scene_scores(video: Path) -> list[tuple[float, float]]:
-    err = subprocess.run(["ffmpeg", "-v", "info", "-i", str(video), "-vf",
-                          "scale=180:320,select='gte(scene,0)',metadata=print:key=lavfi.scene_score", "-an", "-f",
-                          "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, text=True).stderr
-    times = [float(t) for t in re.findall(r"pts_time:([\d.]+)", err)]
-    scores = [float(s) for s in re.findall(r"lavfi\.scene_score=([\d.]+)", err)]
-    return list(zip(times, scores))
+def cut_scores(g: np.ndarray, fps: float) -> list[tuple[float, float]]:
+    """Per frame (time, score): its difference from the frame before over the median difference around it. A hard cut
+    scores far above CUT; fast camera moves raise the median with them and do not. (ffmpeg's scene score stayed under
+    0.1 on these Shorts' cuts, so it is not used.)"""
+    d = np.abs(np.diff(g, axis=0)).mean(axis=(1, 2))
+    out = []
+    for i, v in enumerate(d):
+        around = np.concatenate([d[max(0, i - 15):i], d[i + 1:i + 16]])
+        med = float(np.median(around)) if len(around) else 0.0
+        out.append(((i + 1) / fps, float(v / max(med, 2.0)) if v > 10 else 0.0))
+    return out
+
+
+def whips(g: np.ndarray, fps: float) -> int:
+    """Whip pans and swoops: short bursts (<= 0.3 s) where the picture's detail falls under half its running median
+    (motion blur)."""
+    sharp = np.abs(np.diff(g, axis=1)).mean(axis=(1, 2)) + np.abs(np.diff(g, axis=2)).mean(axis=(1, 2))
+    low = [sharp[i] < 0.5 * np.median(sharp[max(0, i - 30):i + 31]) for i in range(len(sharp))]
+    runs, n = 0, 0
+    for flag in [*low, False]:
+        if flag:
+            n += 1
+        else:
+            runs += 1 if 0 < n <= int(0.3 * fps) else 0
+            n = 0
+    return runs
 
 
 def cuts_from(scores: list[tuple[float, float]], threshold: float = CUT) -> list[float]:
@@ -221,19 +242,20 @@ def sheet(video: Path, times: list[float], out: Path, cols: int = 6, label=None)
 def analyse(video: Path, work: Path, name: str) -> dict:
     duration = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                           str(video)]).stdout)
-    scores = scene_scores(video)
+    fps = 30.0
+    g = gray_frames(video, fps)
+    scores = cut_scores(g, fps)
     cuts = cuts_from(scores)
     bounds = [0.0, *[c for c in cuts if 0.05 < c < duration - 0.05], duration]
     shots = [round(b - a, 3) for a, b in zip(bounds, bounds[1:]) if b - a > 0.01]
-    fps = 10.0
-    g = gray_frames(video, fps)
     cut_idx = {int(round(c * fps)) for c in cuts}
     diffs = [float(np.mean(np.abs(g[i] - g[i - 1]))) for i in range(1, len(g)) if i not in cut_idx and i - 1 not in cut_idx]
     per_shot = []
     for a, b in zip(bounds, bounds[1:]):
         i0, i1 = int(a * fps) + 1, int(b * fps) - 1
-        z = [zoom_rate(g[i], g[i + 1]) for i in range(i0, min(i1, len(g) - 1))] if i1 > i0 else []
-        zps = float(np.prod(z)) ** (fps / max(len(z), 1)) if z else 1.0
+        steps = range(i0, min(i1, len(g)) - 3, 3)
+        z = [zoom_rate(g[i], g[i + 3]) for i in steps]
+        zps = float(np.prod(z)) ** (fps / (3 * len(z))) if z else 1.0
         motion = (float(np.mean([np.mean(np.abs(g[i + 1] - g[i])) for i in range(i0, min(i1, len(g) - 1))]))
                   if i1 > i0 else 0.0)
         per_shot.append({"start": round(a, 2), "len": round(b - a, 2), "zoom_per_s": round(zps, 3),
@@ -249,12 +271,13 @@ def analyse(video: Path, work: Path, name: str) -> dict:
              "shots_over_2s": sum(s > 2 for s in shots), "first_cut": round(bounds[1], 2),
              "cuts_in_first_3s": sum(1 for c in cuts if c < 3),
              "in_shot_motion": round(statistics.mean(diffs), 2) if diffs else 0,
+             "whips": whips(g, fps), "whips_per_10s": round(10 * whips(g, fps) / duration, 1),
              "push_in_shots": sum(p["zoom_per_s"] > 1.02 for p in per_shot),
              "pull_out_shots": sum(p["zoom_per_s"] < 0.98 for p in per_shot)}
     for k in ("bright", "contrast", "sat", "warm"):
         stats[k] = round(statistics.mean(p[k] for p in per_shot), 3)
     return {"stats": stats, "sound": sound(video, work), "speech": speech(video), "shots": per_shot,
-            "score_hist": np.histogram([s for _, s in scores], bins=[0, .1, .2, .3, .4, .5, .7, 1.01])[0].tolist()}
+            "score_hist": np.histogram([s for _, s in scores], bins=[0, 1, 2, 3, 5, 10, 1e9])[0].tolist()}
 
 
 def main(argv: list[str] | None = None) -> None:
