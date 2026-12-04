@@ -53,6 +53,8 @@ jobs:
       PYTHONUNBUFFERED: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       MOTION_CACHE: /home/runner/.cache/motion
+      # A story's shot list is a long JSON reply: the render repos' RENDER_ENV caps replies at 2,048 tokens.
+      CLIP_AI_API_MAX_TOKENS: "8192"
     steps:
       - name: Check the inputs
         env:
