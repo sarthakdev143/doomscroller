@@ -263,6 +263,9 @@ def analyse(video: Path, work: Path, name: str) -> dict:
     mids = [(a + b) / 2 for a, b in zip(bounds, bounds[1:])]
     sheet(video, mids, work / f"{name}_shots.jpg")
     sheet(video, [i * 0.25 for i in range(9)], work / f"{name}_hook.jpg", cols=9)
+    # The first 15 s every half second, each tile marked where a cut was detected inside it: checks the detector by eye.
+    sheet(video, [i * 0.5 for i in range(int(min(15, duration) * 2))], work / f"{name}_strip.jpg", cols=10,
+          label=lambda t: f"{t:.1f}s" + (" CUT" if any(t - 0.5 < c <= t for c in cuts) else ""))
     srt = sorted(shots)
     stats = {"duration": round(duration, 2), "shots": len(shots), "cuts_per_s": round(len(shots) / duration, 2),
              "shot_mean": round(statistics.mean(shots), 2), "shot_median": round(statistics.median(shots), 2),
@@ -271,6 +274,7 @@ def analyse(video: Path, work: Path, name: str) -> dict:
              "shots_over_2s": sum(s > 2 for s in shots), "first_cut": round(bounds[1], 2),
              "cuts_in_first_3s": sum(1 for c in cuts if c < 3),
              "in_shot_motion": round(statistics.mean(diffs), 2) if diffs else 0,
+             "shots_at_2x": len(cuts_from(scores, 2.0)) + 1,  # the count with a looser detector, for honesty
              "whips": whips(g, fps), "whips_per_10s": round(10 * whips(g, fps) / duration, 1),
              "push_in_shots": sum(p["zoom_per_s"] > 1.02 for p in per_shot),
              "pull_out_shots": sum(p["zoom_per_s"] < 0.98 for p in per_shot)}
