@@ -1,0 +1,46 @@
+# Shot-by-shot breakdown of the reference Shorts (scripts/motion_reference.py, docs/saas/motion-reference.md): yt-dlp
+# downloads the listed URLs (docs/saas/motion-reference-urls.txt, else the newest @zackdfilms Shorts) and the script
+# measures cuts, camera motion, colour, loudness, sound density and speech. No secrets.
+name: motion-reference
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [team/motion-ai]
+    paths:
+      - "scripts/motion_reference.py"
+      - "docs/saas/motion-reference-urls.txt"
+      - ".github/workflows/motion-reference.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motion-reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet -U yt-dlp numpy pillow soundfile faster-whisper==1.2.1 av==14.2.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: reference-whisper-small
+      - run: python scripts/motion_reference.py --out ref --count 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motion-reference
+          path: ref/
+          retention-days: 14
