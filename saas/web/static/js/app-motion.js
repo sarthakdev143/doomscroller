@@ -7,7 +7,8 @@ import { api, busy, el, fail, minutes, plural } from "./api.js";
 const FINAL = ["done", "failed", "canceled"];
 const LABELS = { say: "Narration", headline: "On screen", name: "Name", value: "Number", number: "Number",
   shown: "Shown as", prefix: "Before the number", suffix: "After the number", label: "Under the number",
-  emoji: "Visual", title: "Title on screen", unit: "What the number measures" };
+  emoji: "Visual", title: "Title on screen", unit: "What the number measures", year: "Year", flag: "Flag",
+  lat: "Latitude (north +)", lon: "Longitude (east +)", model: "3D model" };
 const NUMBERS = new Set(["value", "number"]);
 let drawn = "";
 let wired = false;

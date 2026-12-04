@@ -151,7 +151,7 @@ function Post({ P, opt }) {
 }
 
 // pose: {p, l, fov, focus?, dof?} from camera.js; light: {c, r}, the subject the key light follows.
-export function Stage3D({ lk, scale = .7, pose, light, opt = {}, children }) {
+export function Stage3D({ lk, scale = .6, pose, light, opt = {}, children }) {
   return (
     <ThreeCanvas width={W} height={H} dpr={scale} style={{ position: 'absolute', left: 0, top: 0 }}
       gl={{ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }}

@@ -49,7 +49,9 @@ const boxes = {}, errors = [];
 let shown = -1;
 await renderMedia({
   composition, serveUrl, codec: 'h264', outputLocation: job.out, inputProps: props, muted: true,
-  concurrency: job.concurrency || null, chromiumOptions, imageFormat: 'jpeg', jpegQuality: 92, crf: 16,
+  // x264 encodes while the tabs draw, on the same 4 cores: its fastest presets leave them the CPU (crf 16 keeps the
+  // picture; the file is only an intermediate, the mux copies it).
+  concurrency: job.concurrency || null, chromiumOptions, imageFormat: 'jpeg', jpegQuality: 92, crf: 16, x264Preset: 'veryfast',
   timeoutInMilliseconds: 240000,
   onBrowserLog: ({ text, type }) => {
     if (text.startsWith('__boxes ')) { const d = JSON.parse(text.slice(8)); boxes[d.f] = d.b; }

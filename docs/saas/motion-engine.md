@@ -34,7 +34,7 @@ Inside the pipeline the Remotion step gets **props** = the script plus timing, a
 | `layout` | pipeline | `app/motion/remotion/src/layout.json` (section 5) |
 | `watermark` | pipeline | the free plan's mark, one small line above the title zone; empty = none |
 | `assets.models` | `render.mjs` | the model keys that downloaded |
-| `gl_scale` | optional | WebGL resolution scale (default 0.7 of 1080x1920; facts 0.55, timeline 0.6) |
+| `gl_scale` | optional | WebGL resolution scale (default 0.6 of 1080x1920; facts 0.55) |
 | `style: {palette, transition, seed}` | optional, product | pin the look (section 4); empty = picked from the title |
 
 Run by hand (on a runner): `node app/motion/remotion/render.mjs job.json`, job = `{props, out, boxes, cache,

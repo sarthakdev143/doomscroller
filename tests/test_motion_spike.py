@@ -20,7 +20,9 @@ def test_facts_stat_without_number_becomes_fact():
               {"kind": "stat", "say": "t", "number": "85", "suffix": "°"}, {"kind": "outro", "say": "o"}]
     out = script.clean("facts", {"title": "T", "scenes": scenes})
     assert [s["kind"] for s in out["scenes"]] == ["hook", "fact", "stat", "outro"]
-    assert out["scenes"][2]["number"] == 85.0
+    assert out["scenes"][2]["number"] == 85.0 and out["scenes"][2]["suffix"] == "°"
+    spaced = script.clean("facts", {"title": "T", "scenes": [*scenes[:2], {**scenes[2], "suffix": " mo"}, scenes[3]]})
+    assert spaced["scenes"][2]["suffix"] == " mo"  # the space before a word unit survives cleaning
 
 
 def test_committed_sample_scripts_survive_cleaning():

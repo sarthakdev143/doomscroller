@@ -126,7 +126,10 @@ def _scene(raw: dict) -> Optional[dict]:
         if number is None:
             scene["kind"] = "fact"
         else:
-            scene.update(number=number, prefix=_text(raw.get("prefix"), 3), suffix=_text(raw.get("suffix"), 9),
+            suffix = _text(raw.get("suffix"), 8)
+            if suffix and str(raw.get("suffix")).startswith(" "):  # "18 mo", not "18mo"; "%" stays tight
+                suffix = f" {suffix}"
+            scene.update(number=number, prefix=_text(raw.get("prefix"), 3), suffix=suffix,
                          label=_text(raw.get("label"), 30))
     return scene
 

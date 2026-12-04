@@ -76,7 +76,7 @@ function Timeline({ data, lk }) {
   const year = e ? (prevYear !== null ? String(Math.round(M.lerp(prevYear, +e.year, yearG))) : e.year) : '';
   return (
     <>
-      <Stage3D lk={lk} scale={data.gl_scale ?? .6} pose={pose} light={{ c: e ? set.stones[i - 1].c : all.c, r: e ? 4 : all.s.x / 2 }} opt={{ fogNear: 40, fogFar: 160 + all.s.x * 5, bloom: .55 }}>
+      <Stage3D lk={lk} scale={data.gl_scale} pose={pose} light={{ c: e ? set.stones[i - 1].c : all.c, r: e ? 4 : all.s.x / 2 }} opt={{ fogNear: 40, fogFar: 160 + all.s.x * 5, bloom: .55 }}>
         <primitive object={set.root} />
       </Stage3D>
       <Zone name="title">

@@ -104,7 +104,7 @@ jobs:
       - name: Render
         if: steps.want.outputs.go
         run: |
-          nproc
+          lscpu | grep -E "^Model name|^CPU\(s\)" | tee out-cpu.txt   # render times vary with the runner's CPU
           /usr/bin/time -v python scripts/motion_samples.py out ${{ matrix.sample }} 2> out-time.txt || (cat out-time.txt; exit 1)
           grep -E "Elapsed|Maximum resident" out-time.txt
           cat out/${{ matrix.sample }}/report.json
@@ -124,6 +124,7 @@ jobs:
             out/*/boxes.json
             out/*/frames.mp4.json
             out-time.txt
+            out-cpu.txt
           if-no-files-found: warn
           retention-days: 14
 
