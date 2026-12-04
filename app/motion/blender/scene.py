@@ -39,6 +39,7 @@ def engine_setup(engine, samples, size):
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGB"
     sc.render.use_motion_blur = True
+    sc.render.motion_blur_shutter = 0.35
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.look = "AgX - Medium High Contrast"
     sc.view_settings.exposure = 0.25
@@ -197,7 +198,7 @@ def rng(seed):
 def place_ocean():
     """Under water: a sunlit surface above, haze that turns distance blue, god rays through the volume, a sandy
     floor with rocks. Scale: a 30 m whale fits with room."""
-    world(color=(0.01, 0.07, 0.13), strength=1.0)
+    world(color=(0.004, 0.03, 0.08), strength=1.0)
     floor = plane(400, -14, noise_mat("sand", (0.55, 0.5, 0.38), (0.35, 0.33, 0.25), 0.15), cuts=60, name="seabed")
     displace(floor, 2.5, 6.0)
     surf = plane(400, 16, name="surface")
@@ -229,7 +230,7 @@ def place_ocean():
     nt.nodes.remove(nt.nodes["Principled BSDF"])
     pv = nt.nodes.new("ShaderNodeVolumePrincipled")
     pv.inputs["Color"].default_value = (0.25, 0.65, 0.8, 1)
-    pv.inputs["Density"].default_value = 0.022
+    pv.inputs["Density"].default_value = 0.012
     pv.inputs["Absorption Color"].default_value = (0.05, 0.35, 0.55, 1)
     pv.inputs["Anisotropy"].default_value = 0.65
     nt.links.new(pv.outputs["Volume"], nt.nodes["Material Output"].inputs["Volume"])
@@ -272,7 +273,7 @@ def place_street():
         while x < 160:
             w = 10 + 14 * r()
             h = 12 + 50 * r() ** 1.5
-            box((x + w / 2, y * (14 + 6 * r()), h / 2), (w - 1.2, 12, h), glass, "tower")
+            box((x + w / 2, y * (22 + 6 * r()), h / 2), (w - 1.2, 12, h), glass, "tower")  # fronts 16+ m out
             x += w
     cars = [m for m in ("sedan", "suv", "car") if m in MODELS]
     for i in range(10):
