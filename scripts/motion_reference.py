@@ -9,7 +9,7 @@
 
 and writes ``<out>/report.json`` plus a contact sheet per video (one frame per shot) and a hook strip.
 
-    python scripts/motion_reference.py --out ref [--urls docs/saas/motion-reference-urls.txt] [--count 6]
+    python scripts/motion_reference.py --out ref [--channel URL --prefix NAME] [--urls FILE] [--count 6]
 """
 from __future__ import annotations
 
@@ -293,6 +293,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--urls", default="docs/saas/motion-reference-urls.txt")
     p.add_argument("--channel", default="https://www.youtube.com/@zackdfilms/shorts")
     p.add_argument("--count", type=int, default=6)
+    p.add_argument("--prefix", default="ref", help="file and report name prefix (one per channel)")
     p.add_argument("--local", nargs="*", default=[], help="analyse these mp4s instead of downloading (our samples)")
     a = p.parse_args(argv)
     out = Path(a.out)
@@ -303,9 +304,9 @@ def main(argv: list[str] | None = None) -> None:
     else:
         jobs = []
         for i, url in enumerate(urls(Path(a.urls), a.channel, a.count)):
-            got = download(url, out / f"ref{i}.mp4")
+            got = download(url, out / f"{a.prefix}{i}.mp4")
             if got:
-                jobs.append((f"ref{i}", got, url))
+                jobs.append((f"{a.prefix}{i}", got, url))
     for name, video, src in jobs:
         print(f"analysing {name} {src}", flush=True)
         title = video.with_suffix(".title")

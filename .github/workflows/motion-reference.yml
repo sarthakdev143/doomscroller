@@ -1,6 +1,7 @@
-# Shot-by-shot breakdown of the reference Shorts (scripts/motion_reference.py, docs/saas/motion-reference.md): yt-dlp
-# downloads the listed URLs (docs/saas/motion-reference-urls.txt, else the newest @zackdfilms Shorts) and the script
-# measures cuts, camera motion, colour, loudness, sound density and speech. No secrets.
+# Shot-by-shot breakdown of the reference Shorts (scripts/motion_reference.py, docs/saas/motion-reference.md): per
+# channel, yt-dlp downloads its newest Shorts (Zack D. Films also takes the URLs in
+# docs/saas/motion-reference-urls.txt first) and the script measures cuts, camera motion, colour, loudness, sound
+# density and speech. No secrets.
 name: motion-reference
 
 on:
@@ -21,8 +22,17 @@ concurrency:
 
 jobs:
   reference:
+    name: Reference (${{ matrix.prefix }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {prefix: zack, channel: "https://www.youtube.com/@zackdfilms/shorts", urls: docs/saas/motion-reference-urls.txt}
+          - {prefix: professor, channel: "https://www.youtube.com/@ProfessorOfHow/shorts", urls: ""}
+          - {prefix: hazes, channel: "https://www.youtube.com/@HazesClips/shorts", urls: ""}
+          - {prefix: timmy, channel: "https://www.youtube.com/@architecturetimmy/shorts", urls: ""}
     env:
       PYTHONUTF8: "1"
       PYTHONUNBUFFERED: "1"
@@ -49,14 +59,14 @@ jobs:
           path: |
             ref/*.mp4
             ref/*.title
-          key: reference-videos-${{ hashFiles('docs/saas/motion-reference-urls.txt') }}-${{ github.run_id }}
-          restore-keys: reference-videos-${{ hashFiles('docs/saas/motion-reference-urls.txt') }}-
-      - run: python scripts/motion_reference.py --out ref --count 6
+          key: reference-videos-${{ matrix.prefix }}-${{ hashFiles('docs/saas/motion-reference-urls.txt') }}-${{ github.run_id }}
+          restore-keys: reference-videos-${{ matrix.prefix }}-${{ hashFiles('docs/saas/motion-reference-urls.txt') }}-
+      - run: python scripts/motion_reference.py --out ref --count 6 --channel "${{ matrix.channel }}" --prefix ${{ matrix.prefix }} --urls "${{ matrix.urls }}"
         env:
           REFERENCE_PROXIES: socks5://127.0.0.1:9050
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: motion-reference
+          name: motion-reference-${{ matrix.prefix }}
           path: ref/
           retention-days: 14
