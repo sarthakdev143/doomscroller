@@ -34,7 +34,9 @@ def test_prompt_and_seed_follow_the_character():
     out = script.clean("story", STORY)
     shot = out["scenes"][0]["shots"][0]
     text = cinema.prompt_for(shot, out["characters"])
-    assert "diver (a small diver in a yellow suit) shot 0.0" in text and text.startswith(cinema.STYLE)
+    assert "a small diver in a yellow suit shot 0.0" in text and cinema.STYLE in text
+    bare = cinema.prompt_for({"prompt": "close-up of Diver's eye, then the diver waves"}, out["characters"])
+    assert "close-up of a small diver in a yellow suit's eye, then the a small diver in a waves" in bare
     assert cinema.seed_for(shot, out["characters"], "t") == cinema.seed_for(out["scenes"][3]["shots"][1],
                                                                             out["characters"], "other")
 
@@ -51,6 +53,8 @@ def test_cuts_cover_the_voice_every_one_to_two_seconds():
     assert len(long) == 4 and [c["punch"] for c in long] == [False, False, True, True]
     assert long[2]["still"] == long[1]["still"] and all(c["still"] < len(drawn) for c in cuts)
     assert [c["whip"] for c in cuts if c["start"] in (4.1, 5.0)] == [True, True]
+    on_beat, _ = cinema.plan_cuts(out, spans, word_starts=[1.5], beat_times=[1.4, 3.3])
+    assert [c["start"] for c in on_beat][:3] == [0.0, 1.4, 2.733]  # the beat wins; 3.3 is too far from 2.73
     cues = cinema.cues(cuts, reveal=4.1)
     assert sum(c.sound == "whoosh" for c in cues) == 4 and sum(c.sound == "impact" for c in cues) == 4  # 3 punch-ins + the reveal
 
@@ -106,9 +110,9 @@ def test_reference_cuts_merge_flashes():
     spec = importlib.util.spec_from_file_location("motion_reference", Path("scripts/motion_reference.py"))
     ref = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ref)
-    scores = [(0.0, 0.0), (1.0, 9.0), (1.1, 8.0), (2.5, 1.0), (3.0, 5.0)]
+    scores = [(0.0, 0.0), (1.0, 0.9), (1.1, 0.8), (2.5, 0.1), (3.0, 0.5)]
     assert ref.cuts_from(scores) == [1.0, 3.0]
     y, x = np.mgrid[0:ref.H, 0:ref.W]
-    pan = [((x + 3 * i) % 40 < 20) * 200.0 for i in range(30)]  # a fast pan: big frame differences, but steady
-    other = [((y + 2 * i) % 30 < 15) * 120.0 + 40 for i in range(30)]
+    pan = [100 + 90 * np.sin(2 * np.pi * (x + i) / ref.W) for i in range(30)]  # a camera pan: changing, but steady
+    other = [100 + 90 * np.sin(2 * np.pi * (y + 2 * i) / ref.H) for i in range(30)]
     assert ref.cuts_from(ref.cut_scores(np.array(pan + other, np.float32), 30.0)) == [1.0]

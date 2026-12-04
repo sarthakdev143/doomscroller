@@ -10,5 +10,7 @@ python -m pip install --quiet kokoro-onnx==0.6.1 soundfile==0.14.0 -r requiremen
 python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
 # The story template's depth maps (app/motion/cinema.py: Depth Anything V2 Small on the CPU).
 python -m pip install --quiet "transformers>=4.45,<6"
+# Its cuts land on the music's beats (librosa's beat tracker).
+python -m pip install --quiet "librosa>=0.10,<1"
 # Frames and captions: the Remotion project's Node dependencies, then Remotion's own headless Chrome.
 (cd app/motion/remotion && npm ci --no-audit --no-fund --loglevel=error && npx --yes remotion browser ensure)

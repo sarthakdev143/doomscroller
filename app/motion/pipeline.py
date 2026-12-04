@@ -156,20 +156,27 @@ def render(template: str, topic: str, lang: str, tone: str, out_dir: Path, voice
     """The CLI and the samples: write the script (or reuse ``out_dir/script.json``), then render_script."""
     out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    script_path = out_dir / "script.json"
-    if script_path.is_file():  # re-renders spend no AI call
-        script = json.loads(script_path.read_text(encoding="utf-8"))
-    else:
-        script = scripts.write(template, topic, lang, tone)
-        if not script:
-            raise SystemExit("the AI chain gave no usable script")
-        from . import review
-        checked = review.check(script, topic=topic, lang=lang)  # the product's fact-check, its sure fixes applied
-        script = checked["script"]
-        (out_dir / "checks.json").write_text(json.dumps({k: checked[k] for k in ("checks", "post")}, ensure_ascii=False,
-                                                        indent=2), encoding="utf-8")
-        script_path.write_text(json.dumps(script, ensure_ascii=False, indent=2), encoding="utf-8")
+    script = write_checked(template, topic, lang, tone, out_dir)
     return Path(render_script(script, lang, tone, out_dir, voice=voice, seed=topic)["video"])
+
+
+def write_checked(template: str, topic: str, lang: str, tone: str, out_dir: Path) -> dict:
+    """``out_dir/script.json``: written by the AI chain and fact-checked (the product's check, its sure fixes applied,
+    the verdicts in checks.json), or the one already there (re-renders spend no AI call). The workflow calls this
+    alone to draw a story's stills on parallel runners before its render."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    script_path = out_dir / "script.json"
+    if script_path.is_file():
+        return json.loads(script_path.read_text(encoding="utf-8"))
+    script = scripts.write(template, topic, lang, tone)
+    if not script:
+        raise SystemExit("the AI chain gave no usable script")
+    from . import review
+    checked = review.check(script, topic=topic, lang=lang)
+    (out_dir / "checks.json").write_text(json.dumps({k: checked[k] for k in ("checks", "post")}, ensure_ascii=False,
+                                                    indent=2), encoding="utf-8")
+    script_path.write_text(json.dumps(checked["script"], ensure_ascii=False, indent=2), encoding="utf-8")
+    return checked["script"]
 
 
 def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: str = "", watermark_text: str = "",
@@ -236,7 +243,8 @@ def story_picture(script: dict, plan: dict, out_dir: Path, cache: Path, step) ->
     from . import cinema
 
     word_starts = [w.start for ws in plan["line_words"] for w in ws]
-    cuts, shots = cinema.plan_cuts(script, plan["spans"], word_starts)
+    beat_times = cinema.beats(plan["track_path"], plan["music"]["offset"], plan["duration"])
+    cuts, shots = cinema.plan_cuts(script, plan["spans"], word_starts, beat_times)
     paths, used = cinema.stills(shots, script, out_dir / "stills",
                                 on_shot=lambda k, n: step("rendering", 0.25 + 0.25 * k / n))
     redrawn = cinema.review_stills(paths, shots, script, out_dir / "stills")
@@ -247,7 +255,7 @@ def story_picture(script: dict, plan: dict, out_dir: Path, cache: Path, step) ->
     picture = cache / "remotion-public" / rel
     picture.parent.mkdir(parents=True, exist_ok=True)
     cinema.render(cuts, paths, depths, plan["duration"], picture, FPS, plan["reveal"])
-    cinema.write_plan(out_dir, cuts, shots, used, redrawn)
+    cinema.write_plan(out_dir, cuts, shots, used, redrawn, beat_times)
     plan["cues"] = cinema.cues(cuts, plan["reveal"])
     step("rendering", 0.6)
     return rel

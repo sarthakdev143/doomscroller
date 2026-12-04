@@ -1,6 +1,10 @@
-# Cinematic AI-storyboard Shorts (docs/saas/motion-ai.md): which free image providers answer from a runner, and the
-# sample Shorts. Secrets are mapped only into the steps that call the providers and are never printed. Optional:
-# CLOUDFLARE_AI_API_KEY + CLIP_AI_CLOUDFLARE_ACCOUNT_ID, GEMINI_API_KEY, HF_TOKEN, POLLINATIONS_API_KEY.
+# Cinematic AI-storyboard Shorts (docs/saas/motion-ai.md). Three stages per sample:
+#   script  the AI chain writes the story and its shot list, the fact-check corrects it (or a committed sample is used)
+#   draw    the stills, drawn by SDXL on the runners' CPUs (~5 min each), fanned out over parallel jobs
+#   render  voice, cuts on the beat, depth parallax film, Remotion captions, soundtrack, quality gate
+# plus a probe of the free image APIs and a Blender render benchmark. Secrets are mapped only into the steps that call
+# a provider and are never printed. Optional: CLOUDFLARE_AI_API_KEY + CLIP_AI_CLOUDFLARE_ACCOUNT_ID, GEMINI_API_KEY,
+# HF_TOKEN, POLLINATIONS_API_KEY.
 name: motion-ai
 
 on:
@@ -18,13 +22,19 @@ concurrency:
   group: motion-ai-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DOOMSCROLLER_ENV_FILE: ""
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
+  CLIP_AI_BACKEND: api
+  CLIP_AI_API_PROVIDER: openai_compatible
+  CLIP_AI_API_BASE_URL: https://api.groq.com/openai/v1
+  CLIP_AI_API_MODEL: openai/gpt-oss-120b
+
 jobs:
   probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      PYTHONUTF8: "1"
-      DOOMSCROLLER_ENV_FILE: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,26 +58,122 @@ jobs:
           path: probe/
           retention-days: 7
 
-  samples:
-    name: Sample (${{ matrix.name }})
+  blender:
+    name: Blender benchmark (Cycles and Eevee on the CPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Blender 4.2 LTS
+        run: |
+          curl -sL https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz | tar xJ
+          sudo apt-get install -y -qq --no-install-recommends libegl1 libgl1 libgl1-mesa-dri libegl-mesa0 libxi6 libxkbcommon0 libsm6 libxrender1 libxxf86vm1 libxfixes3 > /dev/null
+      - name: Render one second at 1080x1920
+        run: |
+          cat > bench.py <<'EOF'
+          import bpy, sys, time
+          engine = sys.argv[sys.argv.index("--") + 1]
+          s = bpy.context.scene
+          bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete()
+          bpy.ops.mesh.primitive_monkey_add(location=(0, 0, 1)); bpy.ops.object.shade_smooth()
+          m = bpy.context.object.modifiers.new("s", "SUBSURF"); m.levels = 2; m.render_levels = 2
+          bpy.ops.mesh.primitive_plane_add(size=20)
+          bpy.ops.object.light_add(type="AREA", location=(2, -2, 4)); bpy.context.object.data.energy = 800
+          bpy.ops.object.camera_add(location=(0, -4.5, 1.6), rotation=(1.45, 0, 0)); s.camera = bpy.context.object
+          s.render.resolution_x, s.render.resolution_y = 1080, 1920
+          s.frame_start, s.frame_end = 1, 30
+          s.render.engine = engine
+          if engine == "CYCLES":
+              s.cycles.device = "CPU"; s.cycles.samples = 32; s.cycles.use_denoising = True
+          s.render.image_settings.file_format = "JPEG"
+          s.render.filepath = f"//out_{engine}/f"
+          t = time.time(); bpy.ops.render.render(animation=True)
+          print(f"BENCH {engine}: {(time.time() - t):.1f} s for 30 frames (1 s of video)", flush=True)
+          EOF
+          for e in CYCLES BLENDER_EEVEE_NEXT; do
+            timeout 900 ./blender-4.2.0-linux-x64/blender -b --factory-startup -P bench.py -- $e 2>&1 | grep -E "BENCH|Error" || echo "BENCH $e: failed or over 15 min"
+          done
+
+  script:
+    name: Script (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: &samples
+        include:
+          - {name: whale_en, lang: en, tone: dramatic, voice: am_fenrir, topic: "How big a blue whale really is"}
+          - {name: whatif_en, lang: en, tone: dramatic, voice: am_fenrir, topic: "What would happen if you fell into the Mariana Trench"}
+          - {name: space_hi, lang: hi, tone: dramatic, voice: hm_omega, topic: "अगर आप बिना स्पेससूट के अंतरिक्ष में चले जाएं तो क्या होगा"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-saas.txt
+      - run: python -m pip install --quiet -r requirements-saas.txt
+      - name: Write and fact-check (or the committed sample)
+        env:
+          CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
+        run: |
+          mkdir -p out
+          sample=app/motion/samples/story_${{ matrix.name }}.json
+          if [ -f $sample ]; then cp $sample out/script.json; fi
+          python -c "import sys; from pathlib import Path; from app.motion.pipeline import write_checked; write_checked('story', sys.argv[1], sys.argv[2], sys.argv[3], Path('out'))" \
+            "${{ matrix.topic }}" ${{ matrix.lang }} ${{ matrix.tone }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: script-${{ matrix.name }}
+          path: out/
+          retention-days: 14
+
+  draw:
+    name: Stills (${{ matrix.name }} ${{ matrix.part }}/6)
+    needs: script
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: whale_en, lang: en, tone: dramatic, voice: am_fenrir, topic: "How big a blue whale really is"}
-          - {name: whatif_en, lang: en, tone: dramatic, voice: am_fenrir, topic: "What would happen if you fell into the Mariana Trench"}
-          - {name: space_hi, lang: hi, tone: dramatic, voice: hm_omega, topic: "अगर आप बिना स्पेससूट के अंतरिक्ष में चले जाएं तो क्या होगा"}
+        name: [whale_en, whatif_en, space_hi]
+        part: [0, 1, 2, 3, 4, 5]
     env:
-      DOOMSCROLLER_ENV_FILE: ""
-      PYTHONUTF8: "1"
-      PYTHONUNBUFFERED: "1"
+      MOTION_LOCAL_IMAGES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-saas.txt
+      - run: |
+          python -m pip install --quiet -r requirements-saas.txt
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet diffusers transformers accelerate safetensors
+      - uses: actions/download-artifact@v4
+        with:
+          name: script-${{ matrix.name }}
+          path: out
+      - run: python -m app.motion.cinema out/script.json stills ${{ matrix.part }}/6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stills-${{ matrix.name }}-${{ matrix.part }}
+          path: stills/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  samples:
+    name: Render (${{ matrix.name }})
+    needs: draw
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: *samples
+    env:
       MOTION_CACHE: /home/runner/.cache/motion
-      CLIP_AI_BACKEND: api
-      CLIP_AI_API_PROVIDER: openai_compatible
-      CLIP_AI_API_BASE_URL: https://api.groq.com/openai/v1
-      CLIP_AI_API_MODEL: openai/gpt-oss-120b
+      MOTION_LOCAL_IMAGES: "1"
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -93,7 +199,18 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: motion-ai-hf-v1
-      - run: bash app/motion/runner_setup.sh
+      - run: |
+          bash app/motion/runner_setup.sh
+          python -m pip install --quiet diffusers accelerate safetensors
+      - uses: actions/download-artifact@v4
+        with:
+          name: script-${{ matrix.name }}
+          path: out/${{ matrix.name }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stills-${{ matrix.name }}-*
+          path: out/${{ matrix.name }}/stills
+          merge-multiple: true
       - name: Render
         env:
           CLIP_AI_API_KEY: ${{ secrets.CLIP_AI_API_KEY }}
@@ -103,12 +220,8 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
         run: |
-          out=out/${{ matrix.name }}
-          mkdir -p $out
-          sample=app/motion/samples/story_${{ matrix.name }}.json
-          if [ -f $sample ]; then cp $sample $out/script.json; fi
           python -m app.motion.pipeline --template story --topic "${{ matrix.topic }}" --lang ${{ matrix.lang }} \
-            --tone ${{ matrix.tone }} --voice ${{ matrix.voice }} --out $out
+            --tone ${{ matrix.tone }} --voice ${{ matrix.voice }} --out out/${{ matrix.name }}
       - name: Quality gate
         run: python -m app.motion.quality out/${{ matrix.name }}/report.json
       - uses: actions/upload-artifact@v4
@@ -120,5 +233,6 @@ jobs:
             out/${{ matrix.name }}/*.jpg
             out/${{ matrix.name }}/*.png
             out/${{ matrix.name }}/*.json
-            out/${{ matrix.name }}/stills/
+            !out/${{ matrix.name }}/boxes.json
+            !out/${{ matrix.name }}/remotion_job.json
           retention-days: 14

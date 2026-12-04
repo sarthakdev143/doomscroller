@@ -22,7 +22,7 @@ export function withFonts(Template, name) {
                                '--accent': lk.P.accent, '--accent2': lk.P.accent2 }}>
           <Template data={props} lk={lk} />
           {name === 'story' ? null : <Progress scenes={props.scenes_t} accent={lk.P.accent} />}
-          <Captions words={props.words} lang={props.lang} accent={lk.P.accent} />
+          <Captions words={props.words} lang={props.lang} accent={lk.P.accent} plain={name === 'story'} />
           {props.watermark ? <Watermark text={props.watermark} /> : null}
           <BoxReporter />
         </AbsoluteFill>

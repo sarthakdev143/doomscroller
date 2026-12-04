@@ -89,7 +89,13 @@ def _huggingface(prompt: str, seed: int, key: str) -> bytes:
     return r.content
 
 
+_anon_last = [0.0]
+
+
 def _pollinations(prompt: str, seed: int, key: str) -> bytes:
+    if not key:  # the anonymous tier serves one picture per IP every 45 s: pace to it rather than be refused
+        time.sleep(max(0.0, _anon_last[0] + 46 - time.time()))
+        _anon_last[0] = time.time()
     query = {"width": 1080, "height": 1920, "seed": seed, "model": "flux", "nologo": "true", "private": "true"}
     base = "https://gen.pollinations.ai/image/" if key else "https://image.pollinations.ai/prompt/"
     with _http() as c:
@@ -101,17 +107,43 @@ def _pollinations(prompt: str, seed: int, key: str) -> bytes:
     return r.content
 
 
-# name -> (key setting, call, keyless allowed). Order: quality, then free volume.
+LOCAL_MODEL = "Lykon/dreamshaper-xl-lightning"  # SDXL fine-tune, CreativeML Open RAIL++-M (commercial use allowed)
+LOCAL_NEGATIVE = "text, letters, watermark, logo, nude, naked, gore, deformed, extra limbs, extra fingers, blurry, lowres"
+_local_pipe = None
+
+
+def _local(prompt: str, seed: int, key: str) -> bytes:
+    """SDXL on this machine's CPU (a GitHub runner: ~5 min a still at 576x1024, 6 steps). Quota-free and no third
+    party, so the workflow fans the stills of one video out over parallel jobs (``--draw``)."""
+    global _local_pipe
+    import torch
+    from diffusers import AutoPipelineForText2Image, DPMSolverMultistepScheduler
+
+    if _local_pipe is None:
+        _local_pipe = AutoPipelineForText2Image.from_pretrained(LOCAL_MODEL, torch_dtype=torch.float32)
+        _local_pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+            _local_pipe.scheduler.config, algorithm_type="sde-dpmsolver++", use_karras_sigmas=True)
+    img = _local_pipe(prompt, negative_prompt=LOCAL_NEGATIVE, num_inference_steps=6, guidance_scale=2.0, width=576,
+                      height=1024, generator=torch.Generator().manual_seed(seed)).images[0]
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+# name -> (key setting, call, keyless allowed). "local" is switched on by MOTION_LOCAL_IMAGES=1 (not a secret).
 PROVIDERS: dict[str, tuple[str, Callable[[str, int, str], bytes], bool]] = {
     "cloudflare": ("CLOUDFLARE_AI_API_KEY", _cloudflare, False),
     "gemini": ("GEMINI_API_KEY", _gemini, False),
     "huggingface": ("HF_TOKEN", _huggingface, False),
     "pollinations": ("POLLINATIONS_API_KEY", _pollinations, True),
+    "local": ("MOTION_LOCAL_IMAGES", _local, False),
 }
 
 
 def _keys(name: str) -> list[str]:
     env, _, keyless = PROVIDERS[name]
+    if name == "local":
+        return ["1"] if os.environ.get(env) == "1" else []
     keys = apikeys.parse(os.environ.get(env) or getattr(settings, env.lower(), ""))
     if name == "cloudflare" and not str(getattr(settings, "clip_ai_cloudflare_account_id", "") or "").strip():
         return []
@@ -119,9 +151,11 @@ def _keys(name: str) -> list[str]:
 
 
 def available() -> list[str]:
-    """Configured providers, in the order this video should try them: least used first, resting ones last."""
+    """Configured providers, in the order this video should try them: this machine's own model when it has one (no
+    quota to share), then the APIs least used first, resting ones last."""
     names = [n for n in PROVIDERS if _keys(n)]
-    return sorted(balance.order("img", names), key=lambda n: balance.wait(f"img:{n}", _keys(n)) > 0) if names else []
+    ranked = sorted(balance.order("img", names), key=lambda n: balance.wait(f"img:{n}", _keys(n)) > 0) if names else []
+    return sorted(ranked, key=lambda n: n != "local")
 
 
 def to_frame(data: bytes) -> "Image.Image":

@@ -86,16 +86,24 @@ unit, max 12 characters ("-89.2°C")."""
 
 
 _STORY = """You are the writer and director of a viral {lo}-{hi} second YouTube Short in the style of Zack D. Films: a
-3D-animated, Pixar-like mini film that makes one fact or "what if" FELT through a character's experience, told in
-close-ups with a hard cut every 1-2 seconds. Topic: {topic!r}. Tone: {tone}. Language for everything spoken: {lang}.
+3D-animated, Pixar-like mini film that makes one fact or "what if" FELT through what happens to one character, told in
+close-ups with a new shot every 1-2 seconds. Topic: {topic!r}. Tone: {tone}. Language for everything spoken: {lang}.
+How Zack D. Films narrates: a story in the third person, past tense, about one specific character ("The diver
+dropped into the water, and seconds later..."), the first words already ARE the event (no intro, no "did you know",
+no "in this video"); every line moves the story on and explains the real mechanism as it happens to the character;
+the end lands a twist or a surprising consequence.
 Rules:
-- {n} scenes. Scene 1 kind "hook": the most striking moment of the whole film first, and a line that opens a
-  curiosity gap within two seconds ("this is what happens if..."). Last scene kind "outro": a twist or a question
-  that makes people comment. The rest kind "beat". Tell ONE continuous story (cause, escalation, payoff), not a list.
-- say: 6-14 spoken words per scene. Only well-established, textbook-correct facts; a "what if" follows real science.
+- {n} scenes. Scene 1 kind "hook": the most striking moment, told as the story's first event. Last scene kind
+  "outro": the twist, then a short question that makes people comment. The rest kind "beat". ONE continuous story
+  (cause, escalation, payoff), never a list of trivia.
+- say: 8-15 spoken words per scene. Only well-established, textbook-correct facts; a "what if" follows real science.
   Scale and numbers are shown by comparison with things people know (a bus, a person, a house), said aloud.
+- Every shot must agree with the story's premise and with the shots before it (same place, same character, same
+  clothes, same time of day; a character "without a spacesuit" never wears a helmet).
 - characters: 1-3 recurring characters or hero objects, each with a fixed look in English (15-30 words: species or
-  age, body, clothing and colours, one distinctive detail). Shots name them as [id]; the same look is used every time.
+  age, gender, body, clothing and colours, one distinctive detail). id: a first name or a plain word for the thing,
+  never a job or role word that could change the picture (not "diver" for an astronaut). Shots name them as [id];
+  the same look is used every time. Everyone stays fully clothed.
 - shots: 2-4 per scene, one per 1-1.5 seconds of its line, each a different framing of the same moment or the next
   moment. Mix extreme close-ups (eyes, hands, texture), close-ups, medium shots and one wide or aerial for scale.
   prompt: in ENGLISH whatever the spoken language, 25-45 words: who ([id]) does what, where, the framing and angle
