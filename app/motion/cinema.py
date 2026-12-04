@@ -111,9 +111,13 @@ def draw(jobs: list[dict], out_dir: Path, on_picture=None) -> list[str]:
     if not order:
         raise RuntimeError("no image provider is configured")
     used = []
+    dropped = _dropped(out_dir)
     for k, job in enumerate(jobs):
         path = out_dir / job["key"]
         got = "cached"
+        if job["key"] in dropped:  # the review dropped this insert in an earlier run of the same script
+            used.append("dropped")
+            continue
         for attempt in range(2 if job["kind"] == "sheet" else 1):
             if path.is_file():
                 break
@@ -408,18 +412,28 @@ def sheet(paths: list[Path], out: Path, cols: int = 6) -> None:
 _REVIEW = """You are the strict image reviewer of a 3D-animated short film titled {title!r}. The contact sheet shows
 its {n} pictures, numbered 0-{last} in yellow (left to right, top to bottom). What each should show:
 {wanted}
-List every picture that is unusable: any nudity, underwear or gore; the wrong setting (e.g. underwater when it should
+List every picture that is unusable: any nudity, underwear, a bare chest, back, belly or legs (even a man's), or gore; the wrong setting (e.g. underwater when it should
 be in space); the wrong character (a woman where a man is wanted, a different species); a place that should be empty
 but has people or animals in it; garbled or melted anatomy (extra limbs, broken faces, fused hands); visible text or
 letters; an unreadable mess or an empty picture. Ignore small flaws.
 Reply with JSON only: {{"bad": [{{"picture": 0, "why": "..."}}]}}"""
 
 
+def _dropped(out_dir: Path) -> set[str]:
+    try:
+        return set(json.loads((out_dir / "dropped.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
 def review(jobs: list[dict], out_dir: Path, title: str) -> list[dict]:
-    """One vision call over the contact sheet; up to 3 pictures it rejects are drawn once more with a new seed (kept
-    only if the new one passes images.usable). -> the rejected pictures and why. No reviewer answering: no redraws."""
+    """One vision call over the contact sheet. A rejected insert is dropped (it is optional, and a redraw of the same
+    prompt was rejected again: a "skin bubbling" close-up came back as a bare chest twice); up to 3 rejected sheets or
+    plates are drawn once more with a new seed. -> the rejected pictures and what was done. No reviewer answering: no
+    change."""
     from app.clipper import ai
 
+    jobs = [j for j in jobs if (out_dir / j["key"]).is_file()]
     paths = [out_dir / j["key"] for j in jobs]
     sheet(paths, out_dir / "review.jpg")
     wanted = "\n".join(f"{k}: {j['wanted'][:200]}" for k, j in enumerate(jobs))
@@ -433,6 +447,11 @@ def review(jobs: list[dict], out_dir: Path, title: str) -> list[dict]:
     order = images.available()
     for b in bad:
         job = jobs[b["picture"]]
+        if job["kind"] == "insert":
+            paths[b["picture"]].unlink(missing_ok=True)
+            b["dropped"] = True
+            (out_dir / "dropped.json").write_text(json.dumps(sorted(_dropped(out_dir) | {job["key"]})), encoding="utf-8")
+            continue
         fresh = paths[b["picture"]].with_name(f"redraw_{job['key']}")
         ref = reference(job, out_dir)
         if images.generate(job["prompt"], job["seed"] + 7, fresh, order, size=job["size"], ref=ref) and (

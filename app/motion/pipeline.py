@@ -246,7 +246,7 @@ def story_picture(script: dict, plan: dict, out_dir: Path, cache: Path, step) ->
     jobs = cinema.pictures(script)
     used = cinema.draw(jobs, pics, on_picture=lambda k, n: step("rendering", 0.25 + 0.25 * k / n))
     redrawn = cinema.review(jobs, pics, script.get("title", ""))
-    cinema.sheet([pics / j["key"] for j in jobs], out_dir / "pictures.jpg")
+    cinema.sheet([pics / j["key"] for j in jobs if (pics / j["key"]).is_file()], out_dir / "pictures.jpg")
     step("rendering", 0.5)
     word_starts = [w.start for ws in plan["line_words"] for w in ws]
     beat_times = cinema.beats(plan["track_path"], plan["music"]["offset"], plan["duration"])

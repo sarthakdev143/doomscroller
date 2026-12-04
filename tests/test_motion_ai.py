@@ -36,6 +36,9 @@ def test_story_is_cleaned_and_reviewable():
     assert script.lines(out) == [f"line {i}" for i in range(5)]
     assert script.clean("story", {**STORY, "scenes": STORY["scenes"][:3]}) is None
     assert script.clean("story", {**STORY, "places": []}) is None
+    hindi = script.clean("story", {**STORY, "characters": [{"id": "आर्यन", "look": "a young man"}],
+                                   "scenes": [{**s, "who": "आर्यन"} for s in STORY["scenes"]]})
+    assert hindi["characters"][0]["id"] == "hero1" and {s["who"] for s in hindi["scenes"]} == {"hero1"}
     edited = [{**b, "say": "new words"} if b["id"] == "scenes.1" else b for b in review.beats(out)]
     again, moved = review.rebuild(out, edited)
     assert again["scenes"][1]["say"] == "new words" and again["places"] == out["places"] and moved["scenes.1"] == "scenes.1"
@@ -182,3 +185,19 @@ def test_reference_cuts_merge_flashes():
     pan = [100 + 90 * np.sin(2 * np.pi * (x + i) / ref.W) for i in range(30)]  # a camera pan: changing, but steady
     other = [100 + 90 * np.sin(2 * np.pi * (y + 2 * i) / ref.H) for i in range(30)]
     assert ref.cuts_from(ref.cut_scores(np.array(pan + other, np.float32), 30.0)) == [1.0]
+
+
+def test_review_drops_a_rejected_insert_for_good(tmp_path, monkeypatch):
+    from app.clipper import ai
+
+    _picture(720, 1280).save(tmp_path / "ins_01.jpg")
+    _picture(720, 1280).save(tmp_path / "place_reef.jpg")
+    jobs = [{"key": "place_reef.jpg", "kind": "place", "wanted": "reef", "prompt": "p", "seed": 1, "size": images.FRAME,
+             "ref": None},
+            {"key": "ins_01.jpg", "kind": "insert", "wanted": "a chest", "prompt": "p", "seed": 2, "size": images.FRAME,
+             "ref": None}]
+    monkeypatch.setattr(ai, "ask_json", lambda *a, **k: {"bad": [{"picture": 1, "why": "bare chest"}]})
+    bad = cinema.review(jobs, tmp_path, "T")
+    assert bad[0]["dropped"] and not (tmp_path / "ins_01.jpg").exists()
+    monkeypatch.setattr(images, "available", lambda: ["x"])
+    assert cinema.draw(jobs, tmp_path) == ["cached", "dropped"]  # a re-render does not draw it again

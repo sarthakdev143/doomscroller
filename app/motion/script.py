@@ -102,8 +102,8 @@ Rules:
   (cause, escalation, payoff), never a list of trivia.
 - say: 8-15 spoken words per scene. Only well-established, textbook-correct facts; a "what if" follows real science.
   Scale and numbers are shown by comparison with things people know (a bus, a person, a house), said aloud.
-- characters: 1-2, each with id (a first name or a plain word for the thing, never a role word like "diver" for an
-  astronaut) and look in English (15-30 words: species or age and gender, body, clothing and colours, one
+- characters: 1-2, each with id (a first name in Latin letters or a plain English word for the thing, never a role
+  word like "diver" for an astronaut) and look in English (15-30 words: species or age and gender, body, clothing and colours, one
   distinctive detail; people always fully clothed). A creature or object that is the hero (a whale, a meteor) is a
   character too.
 - places: 2-5, each with id and prompt in English (15-30 words): the environment only, EMPTY of people, animals and
@@ -112,7 +112,8 @@ Rules:
 - scenes: place (a place id), who (a character id, or "" for an empty shot), action (one of {actions}: what the
   character does in this line; it must fit the place: swim or float under water and in space, walk or run only on
   ground), camera (one of {cameras}), and optionally insert: a close-up picture in English
-  (20-40 words: a face, a hand, an object, a detail that explains the mechanism) shown inside the scene.
+  (20-40 words: a face, a hand, an object, a detail that explains the mechanism) shown inside the scene. Never bare
+  skin below the neck except hands: no bare chest, back, belly or legs, whatever the story says about the body.
 - No picture may contain written words, letters, numbers, signs or UI.
 - title: 2-5 words.
 Reply with JSON only:
@@ -186,23 +187,35 @@ def _ident(raw: object) -> str:
     return re.sub(r"[^a-z0-9_]", "", str(raw or "").lower())[:16]
 
 
+def _named(rows: object, field: str, limit: int, prefix: str, most: int) -> tuple[list[dict], dict[str, str]]:
+    """Rows with an id and ``field``, at most ``most``; -> (rows, {the id as written: the clean id}). An id with no
+    Latin letters (a Hindi script names its hero in Devanagari) becomes prefix + its number, so scenes still find it."""
+    out, ids = [], {}
+    for r in rows if isinstance(rows, list) else []:
+        raw, text = str((r or {}).get("id") or "").strip().lower() if isinstance(r, dict) else "", ""
+        if isinstance(r, dict):
+            text = _text(r.get(field), limit)
+        if raw and text and raw not in ids and len(out) < most:
+            ids[raw] = _ident(raw) or f"{prefix}{len(out) + 1}"
+            out.append({"id": ids[raw], field: text})
+    return out, {**{v: v for v in ids.values()}, **ids}  # a scene may also name it by the clean id
+
+
 def _story(reply: dict) -> Optional[dict]:
     """A story's characters, places and scenes; None when fewer than 4 scenes survive. A scene's place must be one of
     the places (else the first), its character one of the characters (else none), its action and camera known."""
-    cast = _items(reply.get("characters"), lambda r: {"id": _ident(r.get("id")), "look": _text(r.get("look"), 240)}
-                  if _ident(r.get("id")) and _text(r.get("look"), 240) else None)[:2]
-    places = _items(reply.get("places"), lambda r: {"id": _ident(r.get("id")), "prompt": _text(r.get("prompt"), 300)}
-                    if _ident(r.get("id")) and _text(r.get("prompt"), 300) else None)[:5]
+    cast, who_ids = _named(reply.get("characters"), "look", 240, "hero", 2)
+    places, place_ids = _named(reply.get("places"), "prompt", 300, "place", 5)
     if not places:
         return None
-    who_ok, place_ok = {c["id"] for c in cast}, {p["id"] for p in places}
 
     def scene(r: dict) -> Optional[dict]:
         say = _text(r.get("say"), 200)
         kind, action, camera = (str(r.get(k) or "").strip().lower() for k in ("kind", "action", "camera"))
-        who, place = _ident(r.get("who")), _ident(r.get("place"))
-        return {"kind": kind if kind in ("hook", "beat", "outro") else "beat", "say": say,
-                "place": place if place in place_ok else places[0]["id"], "who": who if who in who_ok else "",
+        who_raw, place_raw = (str(r.get(k) or "").strip().lower() for k in ("who", "place"))
+        who = who_ids.get(who_raw) or who_ids.get(_ident(who_raw), "")
+        place = place_ids.get(place_raw) or place_ids.get(_ident(place_raw)) or places[0]["id"]
+        return {"kind": kind if kind in ("hook", "beat", "outro") else "beat", "say": say, "place": place, "who": who,
                 "action": action if action in ACTIONS else "idle", "camera": camera if camera in CAMERAS else "push_in",
                 "insert": _text(r.get("insert"), 320)} if say else None
 
