@@ -25,8 +25,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-CUT = 3.0  # cut_scores: a frame this many times more different than its neighbours starts a new shot
-MIN_SHOT = 0.2  # seconds: two "cuts" closer than this are one flash/whip, not two shots
+CUT = 0.3  # cut_scores: a peak this far from similar starts a new shot
+MIN_SHOT = 0.3  # seconds: two "cuts" closer than this are one transition, not two shots
 W, H = 90, 160  # analysis resolution
 
 
@@ -108,17 +108,20 @@ def gray_frames(video: Path, fps: float) -> np.ndarray:
     return np.frombuffer(raw, np.uint8).reshape(-1, H, W).astype(np.float32)
 
 
-def cut_scores(g: np.ndarray, fps: float) -> list[tuple[float, float]]:
-    """Per frame (time, score): its difference from the frame before over the median difference around it. A hard cut
-    scores far above CUT; fast camera moves raise the median with them and do not. (ffmpeg's scene score stayed under
-    0.1 on these Shorts' cuts, so it is not used.)"""
-    d = np.abs(np.diff(g, axis=0)).mean(axis=(1, 2))
-    out = []
-    for i, v in enumerate(d):
-        around = np.concatenate([d[max(0, i - 15):i], d[i + 1:i + 16]])
-        med = float(np.median(around)) if len(around) else 0.0
-        out.append(((i + 1) / fps, float(v / max(med, 2.0)) if v > 10 else 0.0))
-    return out
+def cut_scores(g: np.ndarray, fps: float, k: int = 3) -> list[tuple[float, float]]:
+    """Per frame (time, score): 1 - the structural similarity (zero-mean correlation of 36x64 thumbnails) of the frames
+    k before and k after it, kept only where it peaks within 0.2 s. Continuous camera moves stay similar over 0.2 s;
+    cuts, dissolves and the motion-blurred match cuts these Shorts use do not. Calibrated by eye on a half-second strip
+    (ref1: 14 cuts found in the first 15 s against 14 counted). ffmpeg's scene score and plain frame differences
+    found 0-3 there, so neither is used."""
+    small = np.stack([np.asarray(Image.fromarray(f).resize((36, 64)), np.float32) for f in g])
+    f = small.reshape(len(small), -1)
+    f = f - f.mean(1, keepdims=True)
+    f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-6
+    # Plus a small share of the step from the frame before, so a hard cut peaks on its first frame, not a 2k-frame plateau.
+    s = np.array([1 - float(f[i - k] @ f[i + k]) + 0.1 * (1 - float(f[i - 1] @ f[i])) for i in range(k, len(f) - k)])
+    win = int(0.2 * fps)
+    return [((i + k) / fps, float(v) if v == s[max(0, i - win):i + win + 1].max() else 0.0) for i, v in enumerate(s)]
 
 
 def whips(g: np.ndarray, fps: float) -> int:
@@ -274,14 +277,14 @@ def analyse(video: Path, work: Path, name: str) -> dict:
              "shots_over_2s": sum(s > 2 for s in shots), "first_cut": round(bounds[1], 2),
              "cuts_in_first_3s": sum(1 for c in cuts if c < 3),
              "in_shot_motion": round(statistics.mean(diffs), 2) if diffs else 0,
-             "shots_at_2x": len(cuts_from(scores, 2.0)) + 1,  # the count with a looser detector, for honesty
+             "shots_strict": len(cuts_from(scores, 0.5)) + 1,  # the count with a stricter detector, for honesty
              "whips": whips(g, fps), "whips_per_10s": round(10 * whips(g, fps) / duration, 1),
              "push_in_shots": sum(p["zoom_per_s"] > 1.02 for p in per_shot),
              "pull_out_shots": sum(p["zoom_per_s"] < 0.98 for p in per_shot)}
     for k in ("bright", "contrast", "sat", "warm"):
         stats[k] = round(statistics.mean(p[k] for p in per_shot), 3)
     return {"stats": stats, "sound": sound(video, work), "speech": speech(video), "shots": per_shot,
-            "score_hist": np.histogram([s for _, s in scores], bins=[0, 1, 2, 3, 5, 10, 1e9])[0].tolist()}
+            "score_hist": np.histogram([s for _, s in scores if s], bins=[0, .1, .2, .3, .5, .8, 2.01])[0].tolist()}
 
 
 def main(argv: list[str] | None = None) -> None:
