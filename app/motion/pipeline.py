@@ -235,15 +235,14 @@ def film_picture(script: dict, plan: dict, out_dir: Path, cache: Path) -> str:
     from . import film3d
 
     film3d.check(script)
-    starts = [w.start for ws in plan["line_words"] for w in ws]
-    film = film3d.plan(script, plan["spans"], starts, FPS, duration=plan["duration"])
+    words = [{"text": w.text, "start": w.start, "end": w.end} for ws in plan["line_words"] for w in ws]
+    film = film3d.plan(script, plan["spans"], words, film3d.FPS, duration=plan["duration"])
     rel = f"story3d/{out_dir.name}.mp4"
     picture = cache / "remotion-public" / rel
     picture.parent.mkdir(parents=True, exist_ok=True)
-    report = film3d.render(film, picture, cache, engine=os.environ.get("BLENDER_ENGINE", "eevee"),
-                           samples=int(os.environ.get("BLENDER_SAMPLES", "32")))
+    report = film3d.render(film, picture, cache, samples=int(os.environ.get("BLENDER_SAMPLES", "16")))
     (out_dir / "render3d.json").write_text(json.dumps({**report, "film": film}, indent=1), encoding="utf-8")
-    plan["cues"] = film3d.cues(film, FPS, plan["reveal"])
+    plan["cues"] = film3d.cues(film, plan["reveal"])
     return rel
 
 

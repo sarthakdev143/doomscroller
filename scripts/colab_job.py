@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("script", type=Path)
     ap.add_argument("args", nargs="*", help="passed to the script")
-    ap.add_argument("--gpu", default="L4", help="T4, L4, G4, A100 or H100 (default L4)")
+    ap.add_argument("--gpu", default="L4", help="CPU, T4, L4, G4, A100 or H100 (default L4)")
     ap.add_argument("--upload", action="append", default=[], type=Path)
     ap.add_argument("--download", action="append", default=[], help="path relative to /content")
     ap.add_argument("--env", action="append", default=[], help="NAME=VALUE, or NAME to copy it from here")
@@ -136,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit("a Colab machine is already assigned (or the CLI is not signed in): one machine at a time")
     started, rc = time.time(), 1
     try:
-        if cli.run("new", "-s", SESSION, "--gpu", a.gpu, timeout=900).returncode:
+        accel = [] if a.gpu.upper() == "CPU" else ["--gpu", a.gpu]  # CPU: the cheap runtime for builds and checks
+        if cli.run("new", "-s", SESSION, *accel, timeout=900).returncode:
             raise RuntimeError(f"could not get a {a.gpu}")
         for path in [a.script, *a.upload]:
             cli.run("upload", "-s", SESSION, str(path), f"/content/{path.name}")

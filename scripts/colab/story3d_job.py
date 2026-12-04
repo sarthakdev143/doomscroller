@@ -1,16 +1,17 @@
-"""The story3d job on a rented Colab GPU, started by scripts/colab_job.py (docs/saas/motion-blender.md).
+"""The story3d job on a rented Colab machine, started by scripts/colab_job.py (docs/saas/motion-blender.md).
 
-    python scripts/colab_job.py scripts/colab/story3d_job.py probe --gpu T4 --upload src.tar.gz \
-        --download out/probe.json --download out/sheet_eevee_720.jpg ...
-    ... story3d_job.py render whale,steps eevee 32 --gpu T4 --upload src.tar.gz --download out/whale/whale.mp4 ...
+    python scripts/colab_job.py scripts/colab/story3d_job.py smoke --gpu CPU --upload src.tar.gz \
+        --env KAGGLE_API_TOKEN --download out/sheet_smoke_whale.jpg ...
+    ... story3d_job.py probe --gpu L4 ...       ... story3d_job.py render whale,steps 16 --gpu L4 ...
 
-src.tar.gz is `git archive HEAD app requirements.txt requirements-local-stt.txt` (on Kaggle: src.bin from a dataset,
-JOB_ROOT=/kaggle/working). Blender 4.2 LTS comes from download.blender.org into /tmp (~30 s on Colab), HDRIs from
-Poly Haven into the motion cache. ``probe [720]`` times Cycles at 720x1280/16 samples and 1080x1920/32 samples on the
-first beat of each place (two shots, two frames each) and writes out/probe.json plus a contact sheet per setting.
-``bench`` times one street and one room beat with motion blur, depth of field and HDRI toggled. ``smoke`` renders
-every shot once at 180x320 (a free Kaggle CPU kernel catches scene-building bugs). ``render`` runs the whole pipeline
-(voice, Blender, Remotion captions, soundtrack, quality gate) for each named sample into out/<name>/.
+src.tar.gz is `git archive HEAD app requirements.txt requirements-local-stt.txt`. Blender 4.2 LTS comes from
+download.blender.org into /tmp (~30 s). The film's assets (MPFB and its packs, CMU takes, Poly Haven props and skies,
+ambientCG materials) and the built people come from the private Kaggle dataset doomscroller-story3d-assets when
+KAGGLE_API_TOKEN is passed (one ~1.5 GB file), else from their sources; ``smoke`` uploads them there afterwards.
+``smoke`` (a CPU runtime) builds the people and every place once and renders one frame of the first two shots of
+each beat at 180x320; ``probe`` renders two frames of the first two shots of each place's first beat at 720x1280 on
+the GPU and writes out/probe.json; ``render`` runs the whole pipeline (voice, Blender, Remotion captions,
+soundtrack, quality gate) for each named sample into out/<name>/. Every mode writes contact sheets.
 """
 import json
 import os
@@ -25,6 +26,7 @@ from pathlib import Path
 
 CONTENT = Path(os.environ.get("JOB_ROOT", "/content"))  # /kaggle/working on Kaggle
 SRC, OUT, CACHE = Path("/tmp/story3d_src"), CONTENT / "out", Path("/tmp/story3d_cache")
+DATASET = "doomscrollerofficial/doomscroller-story3d-assets"
 started = time.time()
 
 
@@ -49,8 +51,49 @@ def unpack():
     sys.path.insert(0, str(SRC))
 
 
+def kaggle(*args, check=True):
+    return subprocess.run([sys.executable, "-m", "kaggle", *args], check=check, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True)
+
+
+def pull_assets():
+    """The cached assets and people: attached as a Kaggle input, else downloaded from the Kaggle dataset when a
+    token was passed and the dataset exists."""
+    attached = next(Path("/kaggle/input").rglob("assets.bin"), None) if Path("/kaggle/input").is_dir() else None
+    if attached:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        sh(f"tar -xf {attached} -C {CACHE}")
+        return
+    if not os.environ.get("KAGGLE_API_TOKEN"):
+        return
+    sh(f"{sys.executable} -m pip install -q kaggle")
+    got = kaggle("datasets", "download", DATASET, "-p", "/tmp/kc", "--unzip", check=False)
+    if (Path("/tmp/kc") / "assets.bin").is_file():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        sh(f"tar -xf /tmp/kc/assets.bin -C {CACHE} && rm -rf /tmp/kc")
+        print(f"@@assets from Kaggle in {time.time() - started:.0f} s", flush=True)
+    else:
+        print("@@no Kaggle asset cache yet:", (got.stdout + got.stderr)[-300:], flush=True)
+
+
+def push_assets():
+    """The assets and built people as one file (.bin: Kaggle would try to unpack an archive) in the dataset."""
+    if not os.environ.get("KAGGLE_API_TOKEN"):
+        return
+    up = Path("/tmp/kcu")
+    up.mkdir(exist_ok=True)
+    sh(f"tar -cf {up}/assets.bin -C {CACHE} story3d_assets story3d_people")
+    (up / "dataset-metadata.json").write_text(json.dumps({"title": "doomscroller-story3d-assets", "id": DATASET,
+                                                          "licenses": [{"name": "other"}]}))
+    exists = kaggle("datasets", "status", DATASET, check=False).returncode == 0
+    r = kaggle("datasets", *(("version", "-m", "story3d assets") if exists else ("create",)), "-p", str(up),
+               "--dir-mode", "skip", check=False)
+    print("@@kaggle push", r.returncode, (r.stdout + r.stderr)[-300:], flush=True)
+
+
 def sheet(frames, path, cols=6):
     """A contact sheet of the given PNGs (ffmpeg tile, 270 px wide cells)."""
+    frames = frames[:48]
     lst = path.with_suffix(".txt")
     lst.write_text("".join(f"file '{f}'\n" for f in frames))
     cols = min(cols, len(frames))
@@ -70,54 +113,55 @@ def blend(bin_, job, log, limit):
         timer.start()
         for line in p.stdout:
             fh.write(line)
-            if line.startswith("@@") or "rror" in line or "GPU" in line or "EGL" in line:
+            if line.startswith("@@") or "rror" in line or "Traceback" in line:
                 print(line.rstrip()[:300], flush=True)
         timer.cancel()
         return p.wait()
 
 
-def probe(bin_, configs):
+def frames_only(bin_, key, size, samples, per_shot, shots, first_per_place, limit):
+    """Both samples' films with fake timing (4.5 s a line), cut down to ``shots`` shots a beat of ``per_shot``
+    frames (only each place's first beat when ``first_per_place``), rendered straight to PNGs. -> per-sample stats."""
     from app.motion import film3d
 
+    assets = film3d.fetch_assets(CACHE)
+    print(f"@@assets ready in {time.time() - started:.0f} s: {len(assets['polyhaven'])} props, "
+          f"{len(assets['ambientcg'])} materials, {len(assets['mocap'])} clips", flush=True)
     runs = {}
     for name in ("whale", "steps"):
         script = json.loads((SRC / f"app/motion/blender/samples/story3d_{name}_en.json").read_text())
         n = len(script["scenes"])
         spans = [(i * 4.5, i * 4.5 + 0.1, (i + 1) * 4.5) for i in range(n)]
-        film = film3d.plan(script, spans, [], 30, duration=n * 4.5)
-        hdri = film3d._hdris(CACHE, {b["place"] for b in film["beats"]})
-        for engine, size, samples, every in configs:
-            key = f"{engine}_{size[0]}"
-            frames = OUT / f"{key}_{name}"
-            job = json.loads(json.dumps(film))
-            if not every:  # the first beat in each place, its first two shots, two frames each
-                job["beats"] = [b for i, b in enumerate(job["beats"])
-                                if b["place"] not in {x["place"] for x in job["beats"][:i]}]
-                for beat in job["beats"]:
-                    beat["shots"] = beat["shots"][:2]
-            for beat in job["beats"]:
-                for shot in beat["shots"]:
-                    shot["end"] = min(shot["end"], shot["start"] + 2)
-            job.update(engine=engine, samples=samples, size=list(size),
-                       budget_sec_per_frame=99, frames=str(frames), hdri=hdri,
-                       model_dirs=[str(d) for d in film3d.MODEL_DIRS])
-            path = OUT / f"{key}_{name}.json"
-            path.write_text(json.dumps(job))
-            t = time.time()
-            rc = blend(bin_, path, OUT / f"{key}_{name}.log", 600)
-            report = json.loads((frames / "render.json").read_text()) if (frames / "render.json").is_file() else {}
-            spf = [s["sec_per_frame"] for s in report.get("shots", [])]
-            runs[f"{key}_{name}"] = {"rc": rc, "wall": round(time.time() - t, 1),
-                                     "device": report.get("device"), "frames": sum(s["frames"] for s in report.get("shots", [])),
-                                     "median_sec_per_frame": sorted(spf)[len(spf) // 2] if spf else None,
-                                     "first_shot": spf[0] if spf else None}
-            pngs = sorted(frames.glob("*.png"))
-            if pngs:
-                sheet(pngs[::2], OUT / f"sheet_{key}_{name}.jpg")
-            (OUT / "probe.json").write_text(json.dumps(runs, indent=1))
+        words = [{"text": w, "start": i * 4.5 + 0.2 + j * 0.35, "end": i * 4.5 + 0.5 + j * 0.35}
+                 for i, s in enumerate(script["scenes"]) for j, w in enumerate(s["say"].split()[:12])]
+        job = film3d.plan(script, spans, words, film3d.FPS, duration=n * 4.5)
+        if first_per_place:
+            job["beats"] = [b for i, b in enumerate(job["beats"])
+                            if b["place"] not in {x["place"] for x in job["beats"][:i]}]
+        for beat in job["beats"]:
+            beat["shots"] = beat["shots"][:shots]
+            for shot in beat["shots"]:
+                shot["end"] = min(shot["end"], shot["start"] + per_shot)
+        frames = OUT / f"{key}_{name}"
+        job.update(samples=samples, size=list(size), budget_sec_per_frame=99, frames=str(frames), assets=assets,
+                   model_dirs=[str(d) for d in film3d.MODEL_DIRS], people_cache=str(CACHE / "story3d_people"))
+        path = OUT / f"{key}_{name}.json"
+        path.write_text(json.dumps(job))
+        t = time.time()
+        rc = blend(bin_, path, OUT / f"{key}_{name}.log", limit)
+        report = json.loads((frames / "render.json").read_text()) if (frames / "render.json").is_file() else {}
+        spf = sorted(s["sec_per_frame"] for s in report.get("shots", []))
+        runs[name] = {"rc": rc, "wall": round(time.time() - t, 1), "people_seconds": report.get("people_seconds"),
+                      "frames": sum(s["frames"] for s in report.get("shots", [])),
+                      "median_sec_per_frame": spf[len(spf) // 2] if spf else None}
+        pngs = sorted(frames.glob("*.png"))
+        if pngs:
+            sheet(pngs[::per_shot], OUT / f"sheet_{key}_{name}.jpg")
+        (OUT / f"{key}.json").write_text(json.dumps(runs, indent=1))
+    return runs
 
 
-def render(bin_, names, engine, samples):
+def render(bin_, names, samples):
     # The app's own pins in a clean 3.12 venv (uv: ~1 min), so the image's packages neither clash nor get upgraded.
     venv = Path("/tmp/story3d_venv")
     sh(f"{sys.executable} -m pip install -q uv && uv venv -q --python 3.12 {venv} && uv pip install -q --python "
@@ -129,9 +173,9 @@ def render(bin_, names, engine, samples):
         path = f"/tmp/node-v22.12.0-linux-x64/bin:{path}"
     sh(f"cd {SRC}/app/motion/remotion && npm ci --no-audit --no-fund --loglevel=error "
        "&& npx --yes remotion browser ensure", env={**os.environ, "PATH": path})
-    env = {**os.environ, "BLENDER_BIN": bin_, "BLENDER_ENGINE": engine, "BLENDER_SAMPLES": str(samples),
-           "MOTION_CACHE": str(CACHE), "PYTHONPATH": str(SRC), "PATH": f"{venv}/bin:{path}",
-           "DOOMSCROLLER_ENV_FILE": "", "VIRTUAL_ENV": str(venv)}
+    env = {**os.environ, "BLENDER_BIN": bin_, "BLENDER_SAMPLES": str(samples), "MOTION_CACHE": str(CACHE),
+           "PYTHONPATH": str(SRC), "PATH": f"{venv}/bin:{path}", "DOOMSCROLLER_ENV_FILE": "",
+           "VIRTUAL_ENV": str(venv)}
     py = f"{venv}/bin/python"
     for name in names:
         out = OUT / name
@@ -149,52 +193,20 @@ def render(bin_, names, engine, samples):
         report["wall_seconds"] = round(time.time() - t, 1)
         (out / "report.json").write_text(json.dumps(report, indent=1))
         sh(["ffmpeg", "-y", "-v", "error", "-i", str(out / f"{name}.mp4"), "-vf",
-            "fps=1,scale=216:384,tile=8x5", "-frames:v", "1", "-q:v", "4", str(out / "sheet.jpg")])
+            "fps=1,scale=216:384,tile=8x6", "-frames:v", "1", "-q:v", "4", str(out / "sheet.jpg")])
 
 
 OUT.mkdir(exist_ok=True)
 subprocess.run("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader", shell=True)
 unpack()
 bin_ = blender()
+pull_assets()
 print(f"@@setup {time.time() - started:.0f} s", flush=True)
-if sys.argv[1] == "probe":
-    try:  # which OpenGL Eevee would get headless: the NVIDIA driver's EGL, or a software fallback
-        gl = subprocess.run([bin_, "-b", "--factory-startup", "--python-expr", "import gpu; print('@@GL', gpu.platform.vendor_get(), "
-                             "gpu.platform.renderer_get(), gpu.platform.backend_type_get())"],
-                            capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
-        print("\n".join(l for l in (gl.stdout + gl.stderr).splitlines() if "@@GL" in l or "rror" in l)[-800:])
-    except subprocess.TimeoutExpired:
-        print("@@GL timed out")
-    # Eevee is left out: headless on Colab it gets no GPU EGL surface and falls back to ~290 s a frame.
-    probe(bin_, (("cycles", (720, 1280), 16, False), ("cycles", (1080, 1920), 32, False))[:1 if "720" in sys.argv else 2])
-elif sys.argv[1] == "bench":  # what a Cycles frame's time goes on: one street and one room beat, toggled
-    from app.motion import film3d
-
-    script = json.loads((SRC / "app/motion/blender/samples/story3d_steps_en.json").read_text())
-    film = film3d.plan(script, [(i * 4.5, i * 4.5 + 0.1, (i + 1) * 4.5) for i in range(8)], [], 30, duration=36)
-    film["beats"] = [film["beats"][0], film["beats"][1]]
-    for beat in film["beats"]:
-        beat["shots"] = beat["shots"][:2]
-        for shot in beat["shots"]:
-            shot["end"] = shot["start"] + 2
-    hdri = film3d._hdris(CACHE, {"street", "room"})
-    res = {}
-    for key, extra in (("base", {}), ("no_mb", {"motion_blur": False}), ("no_dof", {"dof": False}),
-                       ("no_hdri", {"hdri": {}}), ("bare", {"motion_blur": False, "dof": False, "hdri": {}}),
-                       ("bare_s4", {"motion_blur": False, "dof": False, "hdri": {}, "samples": 4})):
-        frames = OUT / f"bench_{key}"
-        job = {**film, "engine": "cycles", "samples": 8, "size": [540, 960], "budget_sec_per_frame": 99,
-               "frames": str(frames), "hdri": hdri, "model_dirs": [str(d) for d in film3d.MODEL_DIRS], **extra}
-        path = OUT / f"bench_{key}.json"
-        path.write_text(json.dumps(job))
-        rc = blend(bin_, path, OUT / f"bench_{key}.log", 300)
-        rep = json.loads((frames / "render.json").read_text()) if (frames / "render.json").is_file() else {}
-        res[key] = {"rc": rc, "sec_per_frame": [s["sec_per_frame"] for s in rep.get("shots", [])]}
-        print("@@bench", key, res[key], flush=True)
-        (OUT / "bench.json").write_text(json.dumps(res, indent=1))
-    sheet(sorted((OUT / "bench_base").glob("*.png")), OUT / "sheet_bench.jpg", cols=8)
-elif sys.argv[1] == "smoke":  # every place and shot once, tiny, on whatever device there is (a free CPU kernel)
-    probe(bin_, (("cycles", (180, 320), 8, True),))
+if sys.argv[1] == "smoke":  # a CPU runtime: Cycles falls back to the CPU
+    frames_only(bin_, "smoke", (180, 320), 4, 1, 2, False, 3600)
+    push_assets()
+elif sys.argv[1] == "probe":
+    frames_only(bin_, "probe", (720, 1280), 16, 2, 2, True, 1500)
 else:
-    render(bin_, sys.argv[2].split(","), sys.argv[3], int(sys.argv[4]))
+    render(bin_, sys.argv[2].split(","), int(sys.argv[3]))
 print(f"@@total {time.time() - started:.0f} s", flush=True)

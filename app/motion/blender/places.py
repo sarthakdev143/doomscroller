@@ -1,0 +1,537 @@
+"""The story3d film's places (Blender only): procedural ground and shells dressed with Poly Haven props and
+ambientCG PBR materials by a kit-bash layout per place, the light (HDRI, sun, fills), the underwater effects
+(deep-blue volume with sun shafts, projected caustics, marine snow) and a colour grade per place (compositor).
+``build(place, assets, models, instance)`` is the entry point; ``instance`` imports a cast model (scene.py's).
+"""
+import math
+import os
+
+import bpy
+
+A = {}  # the film's fetched assets (film3d.fetch_assets), set by build()
+
+
+def rng(seed):
+    state = [seed * 2654435761 % 2**32 or 1]
+
+    def r():
+        state[0] = (1103515245 * state[0] + 12345) % 2**31
+        return state[0] / 2**31
+    return r
+
+
+# ------------------------------------------------------------------ materials
+
+def mat(name, color, rough=0.6, metal=0.0, emit=None, strength=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    p = m.node_tree.nodes["Principled BSDF"]
+    p.inputs["Base Color"].default_value = (*color, 1)
+    p.inputs["Roughness"].default_value = rough
+    p.inputs["Metallic"].default_value = metal
+    if emit:
+        p.inputs["Emission Color"].default_value = (*emit, 1)
+        p.inputs["Emission Strength"].default_value = strength
+    return m
+
+
+def pbr(key, tile=2.0, fallback=(0.5, 0.5, 0.5), tint=None):
+    """An ambientCG material (colour, roughness, GL normal) mapped in world metres, ``tile`` metres a repeat, box
+    projected so walls and floors both read; a flat ``fallback`` colour when the maps are missing."""
+    folder = A.get("ambientcg", {}).get(key)
+    m = mat(key, fallback, 0.8)
+    if not folder or not os.path.isdir(folder):
+        return m
+    nt = m.node_tree
+    p = nt.nodes["Principled BSDF"]
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (1 / tile,) * 3
+    nt.links.new(geo.outputs["Position"], mp.inputs["Vector"])
+    files = {f.split("_")[-1].split(".")[0]: os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".jpg")}
+
+    def tex(kind, data):
+        if kind not in files:
+            return None
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = bpy.data.images.load(files[kind], check_existing=True)
+        t.image.colorspace_settings.name = "Non-Color" if data else "sRGB"
+        t.projection, t.projection_blend = "BOX", 0.3
+        nt.links.new(mp.outputs["Vector"], t.inputs["Vector"])
+        return t
+    col = tex("Color", False)
+    if col:
+        if tint:
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
+            mix.inputs["Factor"].default_value = 1.0
+            mix.inputs[7].default_value = (*tint, 1)
+            nt.links.new(col.outputs["Color"], mix.inputs[6])
+            nt.links.new(mix.outputs[2], p.inputs["Base Color"])
+        else:
+            nt.links.new(col.outputs["Color"], p.inputs["Base Color"])
+    rough = tex("Roughness", True)
+    if rough:
+        nt.links.new(rough.outputs["Color"], p.inputs["Roughness"])
+    nor = tex("NormalGL", True)
+    if nor:
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(nor.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], p.inputs["Normal"])
+    return m
+
+
+def noise_mat(name, a, b, scale=0.4, rough=0.85, bump=0.4):
+    """Two colours mixed by noise, with matching bump (skin of animals, water surface)."""
+    m = mat(name, a, rough)
+    nt = m.node_tree
+    n = nt.nodes.new("ShaderNodeTexNoise")
+    n.inputs["Scale"].default_value = scale
+    n.inputs["Detail"].default_value = 8
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (*a, 1)
+    ramp.color_ramp.elements[1].color = (*b, 1)
+    bp = nt.nodes.new("ShaderNodeBump")
+    bp.inputs["Strength"].default_value = bump
+    p = nt.nodes["Principled BSDF"]
+    nt.links.new(n.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], p.inputs["Base Color"])
+    nt.links.new(n.outputs["Fac"], bp.inputs["Height"])
+    nt.links.new(bp.outputs["Normal"], p.inputs["Normal"])
+    return m
+
+
+# ------------------------------------------------------------------ geometry
+
+def add(obj, material=None):
+    if material:
+        obj.data.materials.append(material)
+    return obj
+
+
+def plane(size, z=0.0, material=None, cuts=0, name="ground"):
+    bpy.ops.mesh.primitive_plane_add(size=size, location=(0, 0, z))
+    o = bpy.context.object
+    o.name = name
+    if cuts:
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.subdivide(number_cuts=cuts)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    return add(o, material)
+
+
+def displace(o, strength, scale):
+    tex = bpy.data.textures.new(o.name + "_tex", "CLOUDS")
+    tex.noise_scale = scale
+    m = o.modifiers.new("disp", "DISPLACE")
+    m.texture, m.strength = tex, strength
+    bpy.ops.object.shade_smooth()
+
+
+def box(loc, dims, material, name="box"):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
+    o = bpy.context.object
+    o.name, o.scale = name, dims
+    return add(o, material)
+
+
+_PROPS = {}  # this beat's imported Poly Haven models: id -> collection
+
+
+def prop(key, loc, yaw=0.0, scale=1.0):
+    """A Poly Haven model (real-world size) at ``loc`` turned ``yaw`` degrees; imported once per beat into a hidden
+    collection and placed as an instance, so a street of lamps costs one lamp. None when the model is missing."""
+    path = A.get("polyhaven", {}).get(key)
+    if not path or not os.path.isfile(path):
+        return None
+    if key not in _PROPS:
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=path)
+        coll = bpy.data.collections.new(f"prop_{key}")
+        for o in [o for o in bpy.data.objects if o not in before]:
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+            coll.objects.link(o)
+        _PROPS[key] = coll
+    e = bpy.data.objects.new(key, None)
+    e.instance_type, e.instance_collection = "COLLECTION", _PROPS[key]
+    e.location, e.rotation_euler, e.scale = loc, (0, 0, math.radians(yaw)), (scale,) * 3
+    bpy.context.scene.collection.objects.link(e)
+    return e
+
+
+def scatter(keys, n, area, seed, z=0.0, avoid=None, scale=(0.8, 1.3)):
+    """``n`` props picked from ``keys`` at random spots in ``area`` ((x0, x1), (y0, y1)), random yaw and scale,
+    skipping spots where ``avoid(x, y)`` is true (the actors' lane)."""
+    r = rng(seed)
+    for _ in range(n):
+        x, y = area[0][0] + r() * (area[0][1] - area[0][0]), area[1][0] + r() * (area[1][1] - area[1][0])
+        if avoid and avoid(x, y):
+            continue
+        prop(keys[int(r() * len(keys))], (x, y, z), r() * 360, scale[0] + r() * (scale[1] - scale[0]))
+
+
+# ------------------------------------------------------------------ light
+
+def world(place, color=(0.05, 0.05, 0.06), strength=1.0, rotate=0.0):
+    w = bpy.data.worlds.new("world")
+    bpy.context.scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    bg = nt.nodes["Background"]
+    bg.inputs["Strength"].default_value = strength
+    path = A.get("hdri", {}).get(place, "")
+    if path and os.path.isfile(path):
+        env = nt.nodes.new("ShaderNodeTexEnvironment")
+        env.image = bpy.data.images.load(path)
+        mp = nt.nodes.new("ShaderNodeMapping")
+        mp.inputs["Rotation"].default_value[2] = math.radians(rotate)
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+        nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
+        nt.links.new(env.outputs["Color"], bg.inputs["Color"])
+    else:
+        bg.inputs["Color"].default_value = (*color, 1)
+    return w
+
+
+def sun(rot, strength, color=(1, 0.96, 0.9), angle=1.0):
+    bpy.ops.object.light_add(type="SUN", rotation=[math.radians(r) for r in rot])
+    s = bpy.context.object
+    s.data.energy, s.data.color, s.data.angle = strength, color, math.radians(angle)
+    return s
+
+
+def area(loc, rot, power, size, color=(1, 0.95, 0.88)):
+    bpy.ops.object.light_add(type="AREA", location=loc, rotation=[math.radians(r) for r in rot])
+    a = bpy.context.object
+    a.data.energy, a.data.size, a.data.color = power, size, color
+    return a
+
+
+def caustics(z, power):
+    """A spot light straight down whose beam is broken up by an animated Voronoi edge pattern: the rippling light
+    of a sunlit surface on everything below it, and visible shafts in the water volume."""
+    bpy.ops.object.light_add(type="SPOT", location=(0, 0, z))
+    s = bpy.context.object
+    s.data.energy, s.data.spot_size, s.data.spot_blend = power, math.radians(120), 0.6
+    s.data.shadow_soft_size, s.data.use_nodes = 0.0, True
+    nt = s.data.node_tree
+    em = nt.nodes["Emission"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (6, 6, 6)
+    vo = nt.nodes.new("ShaderNodeTexVoronoi")
+    vo.voronoi_dimensions, vo.feature = "4D", "DISTANCE_TO_EDGE"
+    fc = vo.inputs["W"].driver_add("default_value")
+    fc.driver.expression = "frame / 40"
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[0].color = 0.0, (1, 1, 1, 1)
+    ramp.color_ramp.elements[1].position, ramp.color_ramp.elements[1].color = 0.08, (0.15, 0.15, 0.15, 1)
+    nt.links.new(tc.outputs["Normal"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], vo.inputs["Vector"])
+    nt.links.new(vo.outputs["Distance"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], em.inputs["Strength"])
+    return s
+
+
+def marine_snow(count, size, seed):
+    """Drifting specks around the camera's working volume: points rendered as tiny spheres (Cycles draws point
+    clouds natively), sinking slowly over the beat."""
+    r = rng(seed)
+    me = bpy.data.meshes.new("snow")
+    me.from_pydata([((r() - .5) * size[0], (r() - .5) * size[1], (r() - .5) * size[2]) for _ in range(count)], [], [])
+    o = bpy.data.objects.new("snow", me)
+    bpy.context.scene.collection.objects.link(o)
+    gn = o.modifiers.new("points", "NODES")
+    tree = bpy.data.node_groups.new("snow", "GeometryNodeTree")
+    tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    gi, go = tree.nodes.new("NodeGroupInput"), tree.nodes.new("NodeGroupOutput")
+    mtp = tree.nodes.new("GeometryNodeMeshToPoints")
+    mtp.inputs["Radius"].default_value = 0.012
+    sm = tree.nodes.new("GeometryNodeSetMaterial")
+    sm.inputs["Material"].default_value = mat("snow", (0.8, 0.9, 1.0), 0.5, emit=(0.6, 0.8, 1.0), strength=0.6)
+    tree.links.new(gi.outputs[0], mtp.inputs["Mesh"])
+    tree.links.new(mtp.outputs["Points"], sm.inputs["Geometry"])
+    tree.links.new(sm.outputs["Geometry"], go.inputs[0])
+    gn.node_group = tree
+    fc = o.driver_add("location", 2)
+    fc.driver.expression = "-frame * 0.004"
+    return o
+
+
+def grade(place):
+    """The Zack D. Films look per place (compositor): teal shadows, warm highlights, saturation and contrast up, a
+    little bloom, a soft vignette."""
+    lift, gamma, gain, sat, contrast = GRADES.get(place, GRADES["street"])
+    sc = bpy.context.scene
+    sc.use_nodes = True
+    nt = sc.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    rl, comp = nt.nodes.new("CompositorNodeRLayers"), nt.nodes.new("CompositorNodeComposite")
+    cb = nt.nodes.new("CompositorNodeColorBalance")
+    cb.correction_method = "LIFT_GAMMA_GAIN"
+    cb.lift, cb.gamma, cb.gain = (*lift, 1), (*gamma, 1), (*gain, 1)
+    hs = nt.nodes.new("CompositorNodeHueSat")
+    hs.inputs["Saturation"].default_value = sat
+    bc = nt.nodes.new("CompositorNodeBrightContrast")
+    bc.inputs["Contrast"].default_value = contrast
+    glare = nt.nodes.new("CompositorNodeGlare")
+    glare.glare_type, glare.quality, glare.mix, glare.threshold = "FOG_GLOW", "MEDIUM", -0.85, 0.9
+    ell = nt.nodes.new("CompositorNodeEllipseMask")
+    ell.width, ell.height = 0.95, 0.9
+    blur = nt.nodes.new("CompositorNodeBlur")
+    blur.size_x = blur.size_y = 120
+    vig = nt.nodes.new("CompositorNodeMixRGB")
+    vig.blend_type = "MULTIPLY"
+    vig.inputs[0].default_value = 0.35
+    nt.links.new(rl.outputs["Image"], cb.inputs["Image"])
+    nt.links.new(cb.outputs["Image"], hs.inputs["Image"])
+    nt.links.new(hs.outputs["Image"], bc.inputs["Image"])
+    nt.links.new(bc.outputs["Image"], glare.inputs["Image"])
+    nt.links.new(ell.outputs["Mask"], blur.inputs["Image"])
+    nt.links.new(glare.outputs["Image"], vig.inputs[1])
+    nt.links.new(blur.outputs["Image"], vig.inputs[2])
+    nt.links.new(vig.outputs["Image"], comp.inputs["Image"])
+
+
+# lift, gamma, gain (RGB), saturation, contrast per place
+GRADES = {
+    "ocean": ((0.92, 1.0, 1.08), (0.95, 1.0, 1.08), (1.0, 1.05, 1.1), 1.25, 12),
+    "street": ((0.95, 1.0, 1.05), (1.0, 1.0, 0.98), (1.08, 1.02, 0.95), 1.2, 10),
+    "room": ((0.96, 1.0, 1.04), (1.02, 1.0, 0.96), (1.1, 1.03, 0.94), 1.18, 10),
+    "office": ((0.95, 1.0, 1.05), (1.0, 1.0, 1.0), (1.05, 1.03, 0.98), 1.12, 10),
+    "hospital": ((0.94, 1.0, 1.06), (0.98, 1.0, 1.04), (1.02, 1.04, 1.06), 1.05, 8),
+    "kitchen": ((0.96, 1.0, 1.04), (1.02, 1.0, 0.96), (1.1, 1.03, 0.94), 1.2, 10),
+    "park": ((0.95, 1.0, 1.04), (1.0, 1.02, 0.98), (1.06, 1.04, 0.95), 1.25, 10),
+    "prehistoric": ((0.95, 0.98, 1.05), (1.02, 1.0, 0.95), (1.12, 1.03, 0.9), 1.2, 12),
+}
+
+
+# ------------------------------------------------------------------ places
+
+def lane(width):
+    """True near the x axis, where the scripts put the actors and the cameras work."""
+    return lambda x, y: abs(y) < width
+
+
+def place_ocean(instance):
+    """Deep under water: sand with rocks and shells, a dark-blue volume that turns distance into blue, the sun's
+    shafts and projected caustics from the surface, marine snow."""
+    world("ocean", color=(0.003, 0.03, 0.09), strength=1.0)
+    floor = plane(400, -14, pbr("Ground054", 3.0, (0.3, 0.32, 0.28), tint=(0.75, 0.85, 0.9)), cuts=60, name="seabed")
+    displace(floor, 1.2, 6.0)
+    water = noise_mat("surface", (0.15, 0.45, 0.65), (0.1, 0.35, 0.55), 0.08, 0.05, 1.0)
+    water.node_tree.nodes["Principled BSDF"].inputs["Transmission Weight"].default_value = 1.0
+    surf = plane(400, 16, water, name="surface")
+    surf.visible_shadow = False  # glass would block the sun (caustics): the light shafts need it to pass
+    scatter(["coast_rocks_01", "coast_rocks_02", "boulder_01", "sand_rocks_small_01"], 60, ((-120, 120), (-60, 120)), 7,
+            z=-14.2, scale=(1.5, 4.0))
+    scatter(["lambis_shell", "sand_rocks_small_01"], 40, ((-40, 40), (-20, 40)), 8, z=-13.9, scale=(1.0, 2.0))
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 1))
+    vol = bpy.context.object
+    vol.name, vol.scale = "water_volume", (400, 400, 30)
+    vm = bpy.data.materials.new("water_volume")
+    vm.use_nodes = True
+    nt = vm.node_tree
+    nt.nodes.remove(nt.nodes["Principled BSDF"])
+    pv = nt.nodes.new("ShaderNodeVolumePrincipled")
+    pv.inputs["Color"].default_value = (0.02, 0.22, 0.5, 1)
+    pv.inputs["Density"].default_value = 0.035
+    pv.inputs["Absorption Color"].default_value = (0.1, 0.45, 0.8, 1)
+    pv.inputs["Anisotropy"].default_value = 0.75
+    nt.links.new(pv.outputs["Volume"], nt.nodes["Material Output"].inputs["Volume"])
+    vol.data.materials.append(vm)
+    sun((-12, 6, 20), 14.0, (0.85, 0.97, 1.0), 1.0)
+    caustics(15, 400000)
+    area((0, 0, 14), (0, 0, 0), 2500, 120, (0.35, 0.7, 1.0))
+    marine_snow(5000, (80, 60, 26), 3)
+
+
+def place_street(instance):
+    """A city street in daylight: asphalt and paving, facades with window grids, street lamps, hydrants, bins,
+    benches, planters and parked cars along both kerbs."""
+    world("street", strength=1.0, rotate=40)
+    plane(600, 0, pbr("Asphalt031", 4.0, (0.1, 0.1, 0.11)), name="road")
+    side = pbr("PavingStones092", 1.5, (0.5, 0.5, 0.48))
+    for y in (-9, 9):
+        box((0, y, 0.08), (600, 6, 0.16), side, "pavement")
+    lines = mat("lines", (0.9, 0.85, 0.6), 0.5)
+    for x in range(-150, 150, 8):
+        box((x, 0, 0.01), (3.5, 0.18, 0.02), lines, "line")
+    facade = pbr("Facade006", 9.0, (0.4, 0.4, 0.42))
+    r = rng(11)
+    for y in (-1, 1):
+        x = -160
+        while x < 160:
+            w, h = 10 + 14 * r(), 14 + 45 * r() ** 1.5
+            box((x + w / 2, y * (18 + 2 * r()), h / 2), (w - 0.4, 12, h), facade, "building")
+            x += w
+    for x in range(-60, 61, 12):
+        for y in (-11.4, 11.4):
+            prop("street_lamp_01", (x, y, 0.16), 90 if y > 0 else -90)
+    scatter(["fire_hydrant", "metal_trash_can", "utility_box_01", "modular_street_seating", "planter_box_01",
+             "potted_plant_02", "exterior_aircon_unit"], 26, ((-60, 60), (-11.8, -10.2)), 21, z=0.16, scale=(0.95, 1.05))
+    scatter(["fire_hydrant", "metal_trash_can", "utility_box_01", "modular_street_seating", "planter_box_01",
+             "potted_plant_02"], 26, ((-60, 60), (10.2, 11.8)), 22, z=0.16, scale=(0.95, 1.05))
+    for x in range(-50, 51, 20):
+        prop("water_manhole_cover", (x + 3, 2.5, 0.01))
+    cars = [m for m in ("sedan", "suv", "car") if m in A.get("models", ())]
+    for i in range(12):
+        x, y = -66 + i * 11 + 3 * r(), 4.6 if i % 2 else -4.6
+        if i % 4 == 3:
+            prop("covered_car", (x, y, 0), 90 if i % 2 else -90)
+        elif cars:
+            o = instance(cars[i % len(cars)], 4.5, "l")
+            o.location, o.rotation_euler[2] = (x, y, 0), math.radians(90 if i % 2 else -90)
+    sun((-42, 12, 128), 4.5, (1, 0.93, 0.82), 1.5)
+
+
+def _shell(floor_key, wall_key, size=(16, 16), height=3.2, window=True):
+    """An interior: floor, four walls (one with a wide window), ceiling, warm practical light and window daylight."""
+    w, d = size
+    plane(max(w, d) + 4, 0, pbr(floor_key, 1.5, (0.4, 0.3, 0.2)), name="floor")
+    wall = pbr(wall_key, 2.0, (0.75, 0.72, 0.66))
+    box((0, d / 2, height / 2), (w, 0.2, height), wall, "wall_back")
+    box((-w / 2, 0, height / 2), (0.2, d, height), wall, "wall_left")
+    box((0, -d / 2 - 6, height / 2), (w, 0.2, height), wall, "wall_front")  # far behind the cameras
+    box((0, 0, height + 0.05), (w + 1, d + 14, 0.1), wall, "ceiling")
+    if window:  # the right wall: sill, lintel and the two piers around a 6 m window
+        box((w / 2, 0, 0.45), (0.2, d, 0.9), wall, "sill")
+        box((w / 2, 0, height - 0.3), (0.2, d, 0.6), wall, "lintel")
+        box((w / 2, d / 4 + 1.5, height / 2), (0.2, d / 2 - 3, height), wall, "pier")
+        box((w / 2, -d / 4 - 1.5, height / 2), (0.2, d / 2 - 3, height), wall, "pier")
+        area((w / 2 + 2, 0, height / 2), (0, 90, 0), 1500, 5.0, (1, 0.93, 0.8))
+    bpy.ops.object.light_add(type="POINT", location=(-2, 2, height - 0.4))
+    bpy.context.object.data.energy, bpy.context.object.data.color = 150, (1, 0.8, 0.6)
+    sun((-35, 0, 90), 3.0, (1, 0.9, 0.75))
+    return w, d
+
+
+def place_room(instance):
+    """A lived-in apartment: wooden floor, sofa with cushions, coffee table, TV on a console, bookshelf with books,
+    plants, armchair, a desk with a lamp and laptop, pictures and a clock on the walls."""
+    world("room", strength=0.6)
+    w, d = _shell("WoodFloor051", "PaintedPlaster017")
+    prop("Sofa_01", (-3.0, 6.2, 0), 180)
+    prop("throw_pillows_01", (-3.0, 6.0, 0.45), 180)
+    prop("CoffeeTable_01", (-3.0, 4.2, 0))
+    prop("ArmChair_01", (-6.2, 3.5, 0), 120)
+    prop("ClassicConsole_01", (-7.6, 0.5, 0), 90)
+    prop("Television_01", (-7.6, 0.5, 0.8), 90)
+    prop("wooden_bookshelf_worn", (1.5, 7.7, 0), 180)
+    prop("decorative_book_set_01", (1.5, 7.6, 1.1), 180)
+    prop("WoodenTable_01", (4.5, 6.6, 0), 0)
+    prop("desk_lamp_arm_01", (4.0, 6.8, 0.75), 200)
+    prop("classic_laptop", (4.8, 6.5, 0.75), 190)
+    prop("side_table_01", (-5.0, 6.5, 0))
+    prop("potted_plant_01", (-7.0, 7.0, 0))
+    prop("potted_plant_04", (6.8, 7.0, 0))
+    prop("potted_plant_04", (6.6, -3.0, 0))
+    prop("hanging_picture_frame_01", (-3.0, 7.88, 1.8), 180)
+    prop("hanging_picture_frame_02", (-1.6, 7.88, 1.6), 180)
+    prop("wall_clock", (3.0, 7.88, 2.3), 180)
+    prop("modern_ceiling_lamp_01", (-3.0, 3.0, 3.2))
+    box((-3.0, 4.0, 0.005), (4.0, 3.0, 0.01), pbr("Plaster001", 0.6, (0.6, 0.3, 0.25), tint=(0.9, 0.45, 0.35)), "rug")
+
+
+def place_office(instance):
+    """An open-plan office: rows of desks with laptops and notepads, chairs, shelves of boxes, ceiling strip lights,
+    plants."""
+    world("office", strength=0.6)
+    _shell("Concrete034", "Plaster001", (20, 18))
+    for i, x in enumerate((-6, -2, 2, 6)):
+        for y in (2.0, 5.0):
+            prop("metal_office_desk", (x, y, 0), 180)
+            prop("GreenChair_01", (x, y - 1.0, 0), 0)
+            prop("classic_laptop", (x + 0.2, y + 0.1, 0.76), 180 + 10 * i)
+            prop("office_notepads", (x - 0.4, y, 0.76), 30 * i)
+    for x in (-8.5, -6.5):
+        prop("steel_frame_shelves_01", (x, 8.6, 0), 180)
+        prop("cardboard_box_01", (x, 8.6, 1.0), 180)
+    for x in (-6, 0, 6):
+        for y in (0, 5):
+            prop("mounted_fluorescent_lights", (x, y, 3.15))
+    for at in ((8.5, 8.0), (-9.0, -2.0), (8.5, -3.0)):
+        prop("potted_plant_02", (*at, 0))
+
+
+def place_hospital(instance):
+    """A ward: tiled floor and walls, beds with pillows, a wheelchair, medical boxes on cabinets, strip lights, a
+    wet-floor sign."""
+    world("hospital", strength=0.6)
+    _shell("Tiles107", "Tiles074", (18, 16))
+    for x in (-6, -2, 2, 6):
+        prop("old_bed_frame", (x, 6.0, 0), 180)
+        prop("throw_pillows_01", (x, 6.9, 0.55), 180)
+        prop("drawer_cabinet", (x + 1.4, 7.2, 0), 180)
+        prop("medical_box", (x + 1.4, 7.2, 0.9), 200)
+    prop("wheelchair_01", (-7.0, 2.0, 0), 60)
+    prop("WetFloorSign_01", (3.5, 1.0, 0), 20)
+    for x in (-5, 0, 5):
+        prop("mounted_fluorescent_lights", (x, 4, 3.15))
+
+
+def place_kitchen(instance):
+    """A home kitchen: worktop run with stove, microwave, kettle, pots and boards, a dining table with chairs and a
+    fruit bowl, shelves, a plant."""
+    world("kitchen", strength=0.6)
+    _shell("Tiles074", "PaintedPlaster017", (16, 14))
+    top = pbr("Concrete034", 1.0, (0.85, 0.85, 0.82))
+    box((0, 6.4, 0.45), (10, 0.9, 0.9), mat("cabinets", (0.85, 0.82, 0.75), 0.4), "cabinets")
+    box((0, 6.4, 0.92), (10.2, 1.0, 0.05), top, "worktop")
+    prop("electric_stove", (-2.0, 6.4, 0), 180)
+    prop("vintage_microwave", (2.0, 6.5, 0.95), 180)
+    prop("vintage_electric_kettle", (0.8, 6.3, 0.95), 160)
+    prop("pot_enamel_01", (-2.2, 6.3, 0.95), 0)
+    prop("wooden_cutting_board", (3.5, 6.3, 0.95), 170)
+    prop("Shelf_01", (-4.0, 6.85, 1.8), 180)
+    prop("dining_table", (-1.0, 2.0, 0))
+    for dx, yaw in ((-1.0, 90), (1.0, -90), (0, 0)):
+        prop("dining_chair_02", (-1.0 + dx, 2.0 + (0 if dx else -0.9), 0), yaw)
+    prop("wooden_bowl_01", (-1.0, 2.0, 0.76))
+    for i in range(4):
+        prop("food_apple_01", (-1.05 + 0.07 * i, 2.0 + 0.04 * (i % 2), 0.82))
+    prop("potted_plant_01", (6.5, 5.5, 0))
+
+
+def place_park(instance):
+    """A park: rolling textured grass, a gravel path, full trees and shrubs, benches, a picnic table, lamps, mossy
+    rocks."""
+    world("park", strength=1.0)
+    g = plane(600, 0, pbr("Grass004", 2.5, (0.15, 0.35, 0.08)), cuts=60, name="grass")
+    displace(g, 0.4, 25.0)
+    box((0, 0, 0.0), (600, 3, 0.36), pbr("Ground037", 2.0, (0.42, 0.34, 0.24)), "path")
+    scatter(["island_tree_01", "island_tree_02", "jacaranda_tree"], 70, ((-120, 120), (-70, 70)), 5, avoid=lane(7))
+    scatter(["shrub_01", "shrub_02", "shrub_04"], 90, ((-90, 90), (-40, 40)), 6, avoid=lane(3.2))
+    scatter(["rock_moss_set_01"], 20, ((-80, 80), (-40, 40)), 9, avoid=lane(4))
+    for x in range(-40, 41, 16):
+        prop("painted_wooden_bench", (x, 2.8, 0.1), 180)
+        prop("street_lamp_02", (x + 6, -2.4, 0.1))
+    prop("wooden_picnic_table", (12, -7, 0.1), 20)
+    sun((-50, 10, 150), 4.0)
+
+
+def place_prehistoric(instance):
+    """A Late-Cretaceous plain at golden hour: dry ground, boulders, quiver trees, dead trunks and ferns, haze."""
+    world("prehistoric", strength=0.8, rotate=120)
+    g = plane(800, 0, pbr("Ground037", 3.0, (0.35, 0.28, 0.15), tint=(1.0, 0.85, 0.65)), cuts=60, name="ground")
+    displace(g, 0.5, 30.0)
+    scatter(["namaqualand_boulders_01", "quiver_tree_01", "dead_tree_trunk"], 50, ((-150, 150), (-100, 100)), 3,
+            avoid=lane(14), scale=(1.0, 2.5))
+    scatter(["fern_02"], 120, ((-80, 80), (-50, 50)), 4, avoid=lane(9), scale=(1.5, 3.0))
+    sun((-70, 0, 30), 5.0, (1, 0.72, 0.45))
+
+
+PLACES = {"ocean": place_ocean, "street": place_street, "room": place_room, "office": place_office,
+          "hospital": place_hospital, "kitchen": place_kitchen, "park": place_park, "prehistoric": place_prehistoric}
+
+
+def build(place, assets, instance):
+    A.clear()
+    A.update(assets)
+    _PROPS.clear()
+    PLACES[place](instance)
+    grade(place)

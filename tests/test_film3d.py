@@ -17,7 +17,7 @@ def test_samples_plan_into_contiguous_shots_cut_like_the_reference(path):
     script = json.loads(path.read_text(encoding="utf-8"))
     film3d.check(script)
     n = len(script["scenes"])
-    words = [i * 0.37 for i in range(int(n * 5 / 0.37))]
+    words = [{"text": "w", "start": i * 0.37, "end": i * 0.37 + 0.3} for i in range(int(n * 5 / 0.37))]
     film = film3d.plan(script, _spans(n), words, 30, duration=n * 5.0)
     edge = 0
     for beat, scene in zip(film["beats"], script["scenes"]):
@@ -30,6 +30,11 @@ def test_samples_plan_into_contiguous_shots_cut_like_the_reference(path):
         assert all(film3d.MIN_SHOT <= x for x in lengths)
         assert lengths[0] <= hold + film3d.SNAP + 0.05 and all(x <= 1.9 for x in lengths[1:-1])
         assert {s["focus"] for s in beat["shots"]} <= {a["who"] for a in beat["actors"]}
+        if scene.get("near"):  # the scale reveal: off the small figure's face, then the big one side on
+            biggest = max(beat["actors"], key=lambda a: script["cast"][a["who"]]["size"])["who"]
+            first, second = beat["shots"][:2]
+            assert (first["move"], first["focus"], first["behind"]) == ("pull_reveal", scene["near"], biggest)
+            assert (second["size"], second["focus"]) == ("scale", biggest)
         edge = beat["end"]
     assert edge == n * 5 * 30
     places = [s["place"] for s in script["scenes"]]
@@ -61,6 +66,6 @@ def test_cues_whoosh_into_beats_and_hit_the_reveal():
     script = json.loads(SAMPLES[-1].read_text(encoding="utf-8"))  # the whale: has a reveal
     n = len(script["scenes"])
     film = film3d.plan(script, _spans(n), [], 30, duration=n * 5.0)
-    out = film3d.cues(film, 30, 27.0)
+    out = film3d.cues(film, 27.0)
     kinds = [c.sound for c in out]
     assert kinds.count("whoosh") >= n - 1 and "riser" in kinds and out[-1].at == 27.0

@@ -2,7 +2,7 @@
 
     python scripts/story3d_render.py whale,steps                 # non-urgent: Kaggle's free T4 first
     python scripts/story3d_render.py whale --urgent              # skip Kaggle's queue: Colab T4, then L4
-    python scripts/story3d_render.py whale --engine cycles --samples 24 --out DIR
+    python scripts/story3d_render.py whale --samples 24 --out DIR
 
 Members of the render-gpu pools, cheapest per finished Short first (measured, docs/saas/motion-blender.md): Kaggle
 T4 (free weekly quota, often an hour's queue), Colab L4 (2.73 units/h but ~3x a T4's speed: ~1.0 unit a Short),
@@ -36,6 +36,7 @@ from app import balance  # noqa: E402
 MEMBERS = [("kaggle-t4", 0.0), ("colab-l4", 2.73), ("colab-t4", 1.3)]
 COLAB = os.environ.get("COLAB_CLI", r"C:\Users\umesh\AppData\Local\Temp\opencode\colabvenv\Scripts\colab.exe")
 KERNEL, DATASET = "doomscrollerofficial/doomscroller-story3d", "doomscrollerofficial/doomscroller-story3d-src"
+ASSETS = "doomscrollerofficial/doomscroller-story3d-assets"  # filled by the job's smoke mode
 
 
 def choose(urgent: bool) -> str | None:
@@ -61,7 +62,7 @@ def downloads(names: list[str]) -> list[str]:
 def run_colab(gpu: str, args: list[str], names: list[str], out: Path, work: Path) -> int:
     cmd = [sys.executable, str(ROOT / "scripts" / "colab_job.py"), str(ROOT / "scripts" / "colab" / "story3d_job.py"),
            *args, "--gpu", gpu, "--upload", str(src_tar(work / "src.tar.gz")), "--out", str(out),
-           "--max-minutes", "160", "--colab", COLAB]
+           "--max-minutes", "160", "--colab", COLAB, "--env", "KAGGLE_API_TOKEN"]
     for rel in downloads(names):
         cmd += ["--download", rel]
     return subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
@@ -91,7 +92,7 @@ def run_kaggle(args: list[str], names: list[str], out: Path, work: Path) -> int:
     (kdir / "kernel-metadata.json").write_text(json.dumps({
         "id": KERNEL, "title": "doomscroller-story3d", "code_file": "story3d.py", "language": "python",
         "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True,
-        "dataset_sources": [DATASET], "competition_sources": [], "kernel_sources": []}), encoding="utf-8")
+        "dataset_sources": [DATASET, ASSETS], "competition_sources": [], "kernel_sources": []}), encoding="utf-8")
     kaggle(env, "kernels", "push", "-p", str(kdir), "--accelerator", "NvidiaTeslaT4")
     time.sleep(60)
     while any(s in (st := state()) for s in ("running", "queued")):
@@ -104,8 +105,7 @@ def run_kaggle(args: list[str], names: list[str], out: Path, work: Path) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", help="comma-separated samples: whale, steps")
-    ap.add_argument("--engine", default="eevee", choices=("eevee", "cycles"))
-    ap.add_argument("--samples", type=int, default=32)
+    ap.add_argument("--samples", type=int, default=16)
     ap.add_argument("--urgent", action="store_true", help="skip Kaggle (its free T4 queue can take an hour)")
     ap.add_argument("--out", type=Path, default=Path(tempfile.gettempdir()) / "story3d")
     a = ap.parse_args()
@@ -114,7 +114,9 @@ def main() -> int:
     if member is None:
         sys.exit("every render-gpu member is at its daily cap; try tomorrow or raise BALANCE_CAPS")
     rate = dict(MEMBERS)[member]
-    args = ["render", a.names, a.engine, str(a.samples)]
+    args = ["render", a.names, str(a.samples)]
+    from kaggle_ci import token_env
+    os.environ["KAGGLE_API_TOKEN"] = token_env()["KAGGLE_API_TOKEN"]  # the job pulls the asset cache with it
     print(f"rendering {a.names} on {member} ({rate} units/h)", flush=True)
     started = time.time()
     with tempfile.TemporaryDirectory() as tmp:
