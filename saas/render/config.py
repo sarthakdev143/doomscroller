@@ -103,8 +103,9 @@ def running_commit() -> str:
 
 render_settings = RenderSettings()
 # SAAS_GHA_CODE_REF unset (it was a by-hand step that went stale on every update): pin the running commit instead.
+PINNED_RUNNING_COMMIT = ""
 if not render_settings.gha_code_ref.strip():
-    render_settings.gha_code_ref = running_commit()
+    render_settings.gha_code_ref = PINNED_RUNNING_COMMIT = running_commit()
 
 
 def request_cap(path: str) -> int:

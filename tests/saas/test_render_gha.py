@@ -192,6 +192,23 @@ def test_an_unset_code_ref_pins_the_running_commit():
     assert config.running_commit() == head and len(head) == 40
 
 
+def test_the_pinned_running_commit_counts_as_on_github_without_asking(monkeypatch):
+    """Once the code repo was hidden from other accounts, GitHub told the render account's token the commit did not
+    exist, and every job rendered on the laptop ("code_ref_not_on_github", 2026-12-05)."""
+    from saas.render import dispatcher
+
+    class NotFound:
+        def commit_exists(self, repo, ref):
+            return False
+
+    monkeypatch.setattr(dispatcher, "github", lambda: NotFound())
+    monkeypatch.setattr(dispatcher.render_settings, "gha_code_repo", "owner/code")
+    monkeypatch.setattr(dispatcher, "_code_check", {})
+    monkeypatch.setattr(dispatcher, "PINNED_RUNNING_COMMIT", "a" * 40)
+    assert dispatcher.code_ref_on_github("a" * 40)
+    assert not dispatcher.code_ref_on_github("b" * 40)  # a hand-set ref is still checked
+
+
 def test_misconfiguration_renders_locally(gha, saas_db, monkeypatch):
     from saas.render import dispatcher
     from saas.render.config import render_settings

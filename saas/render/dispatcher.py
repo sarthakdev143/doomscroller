@@ -36,7 +36,7 @@ from ..jobs import storage
 from ..models.jobs import RUNNING_STATUSES, Job
 from ..models.render import HELD, REMOTE_ACTIVE, RenderDispatch, RenderEvent, RenderTarget
 from . import tokens
-from .config import parse_list, render_settings
+from .config import PINNED_RUNNING_COMMIT, parse_list, render_settings
 from .github import GitHub, GitHubError, parse_tokens
 
 log = logging.getLogger("saas.render")
@@ -199,6 +199,10 @@ def code_ref_on_github(ref: str) -> bool:
     """Whether the runner's checkout target exists (checked hourly; an error checking counts as yes)."""
     repo = (render_settings.gha_code_repo or "").strip()
     if not repo:
+        return True
+    # The running commit is on GitHub by construction (config.running_commit). Asking the API with the render
+    # account's token wrongly said no once the code repo was hidden from other accounts, and every job rendered here.
+    if ref and ref == PINNED_RUNNING_COMMIT:
         return True
     key = f"{repo}@{ref}"
     hit = _code_check.get(key)
