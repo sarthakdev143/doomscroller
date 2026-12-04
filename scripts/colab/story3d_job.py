@@ -52,7 +52,7 @@ def unpack():
 
 
 def kaggle(*args, check=True):
-    return subprocess.run([sys.executable, "-m", "kaggle", *args], check=check, stdin=subprocess.DEVNULL,
+    return subprocess.run(["kaggle", *args], check=check, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True)
 
 

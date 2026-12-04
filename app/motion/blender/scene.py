@@ -124,8 +124,9 @@ def instance(key, size, dim):
         s = size / max(ext.z, 1e-6)
         root.scale = (s, s, s)
         arm = next((o for o in new if o.type == "ARMATURE"), None)
-        root.update({"arm": arm.name if arm else "", "actions": "\n".join(actions), "dim": dim, "mpfb": 1,
-                     "height": ext.z * s, "length": max(ext.x, ext.y) * s})
+        for k, v in {"arm": arm.name if arm else "", "actions": "\n".join(actions), "dim": dim, "mpfb": 1,
+                     "height": ext.z * s, "length": max(ext.x, ext.y) * s}.items():
+            root[k] = v
         return root
     before = set(bpy.data.objects)
     acts = set(bpy.data.actions)
@@ -162,8 +163,9 @@ def instance(key, size, dim):
             if p:
                 p.inputs["Roughness"].default_value = max(p.inputs["Roughness"].default_value, 0.5)
     arm = next((o for o in new if o.type == "ARMATURE"), None)
-    root.update({"arm": arm.name if arm else "", "actions": "\n".join(a.name for a in bpy.data.actions if a not in acts),
-                 "dim": dim, "height": ext.z * s, "length": max(ext.x, ext.y) * s})
+    for k, v in {"arm": arm.name if arm else "", "actions": "\n".join(a.name for a in bpy.data.actions if a not in acts),
+                 "dim": dim, "height": ext.z * s, "length": max(ext.x, ext.y) * s}.items():
+        root[k] = v
     if arm and arm.animation_data:
         arm.animation_data.action = None
     return root

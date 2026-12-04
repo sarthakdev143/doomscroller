@@ -273,7 +273,7 @@ def grade(place):
     rl, comp = nt.nodes.new("CompositorNodeRLayers"), nt.nodes.new("CompositorNodeComposite")
     cb = nt.nodes.new("CompositorNodeColorBalance")
     cb.correction_method = "LIFT_GAMMA_GAIN"
-    cb.lift, cb.gamma, cb.gain = (*lift, 1), (*gamma, 1), (*gain, 1)
+    cb.lift, cb.gamma, cb.gain = lift, gamma, gain
     hs = nt.nodes.new("CompositorNodeHueSat")
     hs.inputs["Saturation"].default_value = sat
     bc = nt.nodes.new("CompositorNodeBrightContrast")
