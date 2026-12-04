@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "template": "globe",
+  "title": "Earth's Most Extreme Places",
+  "hook": "From boiling air to the deepest ocean, these places push Earth to its limits.",
+  "places": [
+    {"name": "Death Valley", "emoji": "🔥", "lat": 36.46, "lon": -116.87, "shown": "56.7°C", "say": "Death Valley holds the hottest air temperature ever recorded, fifty-six point seven degrees."},
+    {"name": "Atacama Desert", "emoji": "🏜️", "lat": -24.5, "lon": -69.25, "shown": "~1 mm/yr", "say": "Parts of Chile's Atacama Desert get about one millimetre of rain in a year."},
+    {"name": "Mawsynram", "emoji": "🌧️", "lat": 25.3, "lon": 91.58, "shown": "11,872 mm", "say": "Mawsynram in India is among the wettest places, with nearly twelve metres of rain a year."},
+    {"name": "Challenger Deep", "emoji": "🌊", "lat": 11.35, "lon": 142.2, "shown": "10,935 m", "say": "The Challenger Deep in the Pacific drops nearly eleven kilometres below the surface."},
+    {"name": "Vostok Station", "emoji": "🥶", "lat": -78.46, "lon": 106.84, "shown": "-89.2°C", "say": "And Vostok Station in Antarctica hit minus eighty-nine point two degrees, the coldest ever measured."}
+  ],
+  "outro": "Which of these places would you dare to visit first?"
+}

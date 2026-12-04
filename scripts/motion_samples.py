@@ -27,6 +27,11 @@ SAMPLES = {
     "ranking_hi": ("ranking", "दुनिया की सबसे ऊँची इमारतें", "hi", "curious"),
     "facts_en": ("facts", "what would happen if the Moon disappeared", "en", "curious"),
     "facts_en2": ("facts", "why your phone battery dies faster in the cold", "en", "funny"),
+    "sizes_en": ("sizes", "how big is a blue whale really", "en", "curious"),
+    "barrace_en": ("barrace", "the most populous countries, 1950 to 2023", "en", "dramatic"),
+    "map_en": ("map", "how big countries really are, without the map lying", "en", "curious"),
+    "timeline_en": ("timeline", "the space race, from Sputnik to the James Webb telescope", "en", "inspiring"),
+    "globe_en": ("globe", "the most extreme places on Earth", "en", "dramatic"),
 }
 FIXTURES = Path(__file__).resolve().parents[1] / "app" / "motion" / "samples"
 

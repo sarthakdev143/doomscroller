@@ -1,0 +1,502 @@
+{
+ "_": "CC0 glTF models from poly.pizza (Kenney, Quaternius and others; every entry listed as CC0 1.0 on poly.pizza, checked 3 Dec 2026). render.mjs fetches static.poly.pizza/<uuid>.glb once into the asset cache. dim: what a measured value means for the model (h height, l length, v volume); kind: the procedural stand-in used when the download fails. Entries with no uuid are drawn (kind planet), never fetched.",
+ "models": {
+  "skyscraper": {
+   "uuid": "71ba3a39-2aab-44e8-92f2-99bf5d0ba4f7",
+   "by": "Kenney",
+   "dim": "h",
+   "kind": "tower"
+  },
+  "glass_tower": {
+   "uuid": "11f09e73-8df5-4ad8-b721-ff1315948a5e",
+   "by": "Kenney",
+   "dim": "h",
+   "kind": "tower"
+  },
+  "office": {
+   "uuid": "b946d1a0-babe-4249-9964-5c3368f706d5",
+   "by": "Kenney",
+   "dim": "h",
+   "kind": "tower"
+  },
+  "brick": {
+   "uuid": "6c49f4dd-c032-4e50-b257-68bbe01bcf16",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "tower"
+  },
+  "house": {
+   "uuid": "d42ffe97-ae91-40b8-9189-24fab8a608fb",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "tower"
+  },
+  "castle": {
+   "uuid": "22b576c3-24c2-45c4-a89c-b088901c3695",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "tower"
+  },
+  "tower": {
+   "uuid": "749bb696-9058-4290-a5d6-92fb97a9a641",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "tower"
+  },
+  "lighthouse": {
+   "uuid": "b636f408-b481-4316-8fd5-cf6b784be2f3",
+   "by": "MaverickFX",
+   "dim": "h",
+   "kind": "tower"
+  },
+  "car": {
+   "uuid": "34db1344-31cc-49ac-bc46-c055f68e39ca",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "sedan": {
+   "uuid": "d35173c8-6078-4367-8f87-b1f2599f0bb7",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "suv": {
+   "uuid": "e5fbf2ee-5c9e-47d5-8ab6-80cacd463baa",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "truck": {
+   "uuid": "f4b28921-b45e-4653-b54c-c3976e4ea0fe",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "tank": {
+   "uuid": "4a40c214-87f9-4cdb-bc72-003c96f49f76",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "train": {
+   "uuid": "18e950a2-e71a-4479-8865-31de94e5b3d0",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "steam_train": {
+   "uuid": "83605753-0012-4887-a821-b2988c0c45a4",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "ship": {
+   "uuid": "940a453e-eed5-4ae2-afc7-98171c92d87b",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "helicopter": {
+   "uuid": "e3dfeb10-5525-4a39-83d8-13a709aaca4b",
+   "by": "kazuma",
+   "dim": "l",
+   "kind": "box"
+  },
+  "rocket": {
+   "uuid": "244c027c-40f0-45ca-a707-0f8e855c9831",
+   "by": "hat_my_guy",
+   "dim": "h",
+   "kind": "box"
+  },
+  "spaceship": {
+   "uuid": "fb4a47c7-5453-433d-959d-0d3903b578e3",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "box"
+  },
+  "dog": {
+   "uuid": "de55d76a-f578-4979-97ff-2a62edac32f3",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "cat": {
+   "uuid": "67f5e3fe-37ee-4c86-95c8-d269d8c9f8ba",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "fox": {
+   "uuid": "e18e86df-1692-48d8-ac6e-1e25ab4ad574",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "horse": {
+   "uuid": "d37dbc87-ca61-4b2c-a2da-d2f0c4240bef",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "cow": {
+   "uuid": "48c5f4af-07d6-4493-a261-0919967afe85",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "panda": {
+   "uuid": "fb175c69-6c26-452a-87fe-16a1a9aa99a7",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "blob"
+  },
+  "bird": {
+   "uuid": "bc6de37a-fdc5-4ef2-85c6-4a2e7b5db9d5",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "whale": {
+   "uuid": "7300e697-2543-4a9a-a77d-dedf29251fd7",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "shark": {
+   "uuid": "d2d374ea-eb1d-4659-8cc7-816a83b82470",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "trex": {
+   "uuid": "34eed102-48f0-43dd-bc6f-ef7a6dfddfbb",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "dinosaur": {
+   "uuid": "7b873860-f23f-4266-b341-5c5e6770cfa0",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "man": {
+   "uuid": "3746be88-6799-4817-929b-6bc067c47caa",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "person"
+  },
+  "woman": {
+   "uuid": "51d5abdd-bb87-4b8d-9967-21738ffb8437",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "person"
+  },
+  "astronaut": {
+   "uuid": "0076345b-bbea-42d5-931c-4a5ad2050b18",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "person"
+  },
+  "gold": {
+   "uuid": "1a8d43b5-9376-442a-84f9-35827779aab6",
+   "by": "Quaternius",
+   "dim": "v",
+   "kind": "gold"
+  },
+  "gold_bars": {
+   "uuid": "7cf09c1e-4e91-4f23-8c13-12c0d4336e1f",
+   "by": "hat_my_guy",
+   "dim": "v",
+   "kind": "gold"
+  },
+  "coins": {
+   "uuid": "81b2bb3a-c7ba-408c-bc55-f8689f6e9e91",
+   "by": "Quaternius",
+   "dim": "v",
+   "kind": "gold"
+  },
+  "money_bag": {
+   "uuid": "2ccec256-4c6e-4179-8668-3c72721ddeb9",
+   "by": "Quaternius",
+   "dim": "v",
+   "kind": "gold"
+  },
+  "chest": {
+   "uuid": "bec58c2b-89ea-4c99-8ffe-47214f2fe4f9",
+   "by": "Quaternius",
+   "dim": "v",
+   "kind": "gold"
+  },
+  "gem": {
+   "uuid": "975e55e6-5400-4fd1-97a1-6deaebb19c1a",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "blob"
+  },
+  "phone": {
+   "uuid": "bb788859-3dca-4a80-b4da-f5f26e6148f6",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "phone"
+  },
+  "laptop": {
+   "uuid": "8190e659-7079-442f-9ed9-083f67b1746b",
+   "by": "Kenney",
+   "dim": "l",
+   "kind": "box"
+  },
+  "tree": {
+   "uuid": "24cf9df9-435f-408e-971b-640d670ce973",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "blob"
+  },
+  "mountain": {
+   "uuid": "5642bd4a-1742-4025-9700-511a7a55c0b2",
+   "by": "Quaternius",
+   "dim": "h",
+   "kind": "blob"
+  },
+  "trophy": {
+   "uuid": "b56b0827-c9f6-46e6-9a5d-160225686ee7",
+   "by": "CreativeTrio",
+   "dim": "h",
+   "kind": "gold"
+  },
+  "crown": {
+   "uuid": "1381b02a-8310-437b-a2a7-82cab0a94a4c",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "gold"
+  },
+  "burger": {
+   "uuid": "4b1c0f01-344b-4f4b-a401-e0cbbd3a6022",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "pizza": {
+   "uuid": "39c42afe-d7d8-42d1-870f-175a479bde0c",
+   "by": "Quaternius",
+   "dim": "l",
+   "kind": "blob"
+  },
+  "moon": {
+   "kind": "planet",
+   "dim": "h",
+   "tint": "#b9b9b4"
+  },
+  "earth": {
+   "kind": "planet",
+   "dim": "h",
+   "tint": "#1d5fa6",
+   "land": "#3d9a5c"
+  },
+  "sun": {
+   "kind": "planet",
+   "dim": "h",
+   "tint": "#ffa31a",
+   "glow": true
+  },
+  "mars": {
+   "kind": "planet",
+   "dim": "h",
+   "tint": "#c1440e"
+  },
+  "jupiter": {
+   "kind": "planet",
+   "dim": "h",
+   "tint": "#c9a27e"
+  },
+  "saturn": {
+   "kind": "planet",
+   "dim": "l",
+   "tint": "#d9b77a",
+   "ring": "#cdb48a"
+  }
+ },
+ "emoji": {
+  "🏢": "office",
+  "🏙️": "skyscraper",
+  "🏙": "skyscraper",
+  "🌆": "skyscraper",
+  "🏬": "office",
+  "🏨": "office",
+  "🏛️": "brick",
+  "🏛": "brick",
+  "🏠": "house",
+  "🏡": "house",
+  "🏘️": "house",
+  "🏰": "castle",
+  "🏯": "castle",
+  "🗼": "glass_tower",
+  "🕌": "tower",
+  "⛪": "tower",
+  "🚗": "car",
+  "🚘": "car",
+  "🏎️": "car",
+  "🏎": "car",
+  "🚙": "suv",
+  "🚕": "sedan",
+  "🚓": "sedan",
+  "🚚": "truck",
+  "🚛": "truck",
+  "🚜": "truck",
+  "🚂": "steam_train",
+  "🚆": "train",
+  "🚄": "train",
+  "🚅": "train",
+  "🚢": "ship",
+  "🛳️": "ship",
+  "🛳": "ship",
+  "⛴️": "ship",
+  "🚁": "helicopter",
+  "🚀": "rocket",
+  "🛸": "spaceship",
+  "🛰️": "spaceship",
+  "🧑‍🚀": "astronaut",
+  "👨‍🚀": "astronaut",
+  "👩‍🚀": "astronaut",
+  "🐕": "dog",
+  "🐶": "dog",
+  "🐈": "cat",
+  "🐱": "cat",
+  "🦊": "fox",
+  "🐎": "horse",
+  "🐴": "horse",
+  "🐄": "cow",
+  "🐮": "cow",
+  "🐂": "cow",
+  "🐼": "panda",
+  "🐦": "bird",
+  "🕊️": "bird",
+  "🦅": "bird",
+  "🐋": "whale",
+  "🐳": "whale",
+  "🦈": "shark",
+  "🦖": "trex",
+  "🦕": "dinosaur",
+  "🧍": "man",
+  "🧍‍♂️": "man",
+  "🚶": "man",
+  "👨": "man",
+  "🧑": "man",
+  "👤": "man",
+  "👩": "woman",
+  "🧍‍♀️": "woman",
+  "💰": "money_bag",
+  "💵": "gold_bars",
+  "💸": "gold_bars",
+  "🪙": "coins",
+  "🥇": "trophy",
+  "🏆": "trophy",
+  "👑": "crown",
+  "💎": "gem",
+  "📱": "phone",
+  "📲": "phone",
+  "💻": "laptop",
+  "🌳": "tree",
+  "🌲": "tree",
+  "⛰️": "mountain",
+  "🏔️": "mountain",
+  "🗻": "mountain",
+  "🍔": "burger",
+  "🍕": "pizza",
+  "🌕": "moon",
+  "🌖": "moon",
+  "🌗": "moon",
+  "🌘": "moon",
+  "🌑": "moon",
+  "🌒": "moon",
+  "🌓": "moon",
+  "🌔": "moon",
+  "🌙": "moon",
+  "🌛": "moon",
+  "🌜": "moon",
+  "🌝": "moon",
+  "🌚": "moon",
+  "🌍": "earth",
+  "🌎": "earth",
+  "🌏": "earth",
+  "☀️": "sun",
+  "☀": "sun",
+  "🌞": "sun",
+  "🪐": "saturn"
+ },
+ "words": {
+  "skyscraper": "skyscraper",
+  "tower": "skyscraper",
+  "building": "office",
+  "burj": "skyscraper",
+  "house": "house",
+  "castle": "castle",
+  "lighthouse": "lighthouse",
+  "car": "car",
+  "truck": "truck",
+  "tank": "tank",
+  "train": "train",
+  "ship": "ship",
+  "boat": "ship",
+  "titanic": "ship",
+  "helicopter": "helicopter",
+  "rocket": "rocket",
+  "saturn v": "rocket",
+  "spaceship": "spaceship",
+  "astronaut": "astronaut",
+  "dog": "dog",
+  "cat": "cat",
+  "fox": "fox",
+  "horse": "horse",
+  "cow": "cow",
+  "panda": "panda",
+  "bird": "bird",
+  "eagle": "bird",
+  "whale": "whale",
+  "shark": "shark",
+  "t-rex": "trex",
+  "t. rex": "trex",
+  "tyrannosaurus": "trex",
+  "dinosaur": "dinosaur",
+  "human": "man",
+  "person": "man",
+  "man": "man",
+  "woman": "woman",
+  "gold": "gold",
+  "money": "gold",
+  "coin": "coins",
+  "diamond": "gem",
+  "phone": "phone",
+  "iphone": "phone",
+  "laptop": "laptop",
+  "tree": "tree",
+  "mountain": "mountain",
+  "everest": "mountain",
+  "trophy": "trophy",
+  "crown": "crown",
+  "burger": "burger",
+  "pizza": "pizza",
+  "moon": "moon",
+  "earth": "earth",
+  "sun": "sun",
+  "mars": "mars",
+  "jupiter": "jupiter",
+  "saturn": "saturn",
+  "planet": "earth"
+ },
+ "units": {
+  "worth": "gold",
+  "wealth": "gold",
+  "money": "gold",
+  "revenue": "gold",
+  "gdp": "gold",
+  "price": "gold",
+  "cost": "gold",
+  "salary": "gold",
+  "fortune": "gold",
+  "धन": "gold",
+  "संपत्ति": "gold",
+  "दौलत": "gold"
+ }
+}
