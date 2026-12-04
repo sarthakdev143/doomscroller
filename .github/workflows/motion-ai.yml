@@ -236,3 +236,41 @@ jobs:
             !out/${{ matrix.name }}/boxes.json
             !out/${{ matrix.name }}/remotion_job.json
           retention-days: 14
+
+  compare:
+    name: Comparison sheet (ours against the references)
+    needs: samples
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null && python -m pip install --quiet pillow
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: motion-ai-*_*
+          path: ours
+      - name: The newest reference breakdown
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" -w motion-reference -b team/motion-ai -s success -L 1 --json databaseId -q '.[0].databaseId')
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -D refs
+      - run: |
+          args=()
+          for f in ours/*/*.mp4; do args+=("OURS|$(basename "$f" .mp4)=$f"); done
+          for p in zack professor hazes timmy; do
+            for i in 0 1; do
+              v=refs/motion-reference-$p/$p$i.mp4
+              [ -f "$v" ] && args+=("$p|$(head -c 26 refs/motion-reference-$p/$p$i.title)=$v")
+            done
+          done
+          python scripts/motion_compare.py compare.jpg "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motion-ai-compare
+          path: compare.jpg
+          retention-days: 14

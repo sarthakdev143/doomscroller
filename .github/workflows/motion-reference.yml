@@ -63,7 +63,8 @@ jobs:
           restore-keys: reference-videos-${{ matrix.prefix }}-${{ hashFiles('docs/saas/motion-reference-urls.txt') }}-
       - run: python scripts/motion_reference.py --out ref --count 6 --channel "${{ matrix.channel }}" --prefix ${{ matrix.prefix }} --urls "${{ matrix.urls }}"
         env:
-          REFERENCE_PROXIES: socks5://127.0.0.1:9050
+          # Tor gives each SOCKS username its own circuit (IsolateSOCKSAuth): a blocked exit is followed by others.
+          REFERENCE_PROXIES: socks5://a:x@127.0.0.1:9050 socks5://b:x@127.0.0.1:9050 socks5://c:x@127.0.0.1:9050 socks5://d:x@127.0.0.1:9050
       - uses: actions/upload-artifact@v4
         if: always()
         with:

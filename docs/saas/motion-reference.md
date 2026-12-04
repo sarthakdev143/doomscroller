@@ -9,6 +9,12 @@ workflow by hand. With fewer than 6 listed, the newest @zackdfilms Shorts fill t
 sign in; the workflow gets through with a PO-token provider for yt-dlp plus Tor (all 6 downloaded on the first try),
 and caches the files between runs.
 
+**Channels:** the workflow covers four (a matrix job each): @zackdfilms, @ProfessorOfHow, @HazesClips and
+@architecturetimmy. Only Zack D. Films is measured below. The first four-channel run was cancelled by GitHub
+(annotation "owner marked spammy" on every job, 2026-12-04 06:33 UTC) before the other three finished, and one of
+them (@architecturetimmy) had already failed because Tor's exit was refused too. Re-run once the account is cleared;
+the tables below then gain three more sections from `report.json`.
+
 ## The six Shorts (newest on the channel, 2026-12-04)
 
 | # | Title | Length | Shots | Mean / median shot | Shots < 1 s / 1-2 s / > 2 s | First change | Changes in first 3 s |
