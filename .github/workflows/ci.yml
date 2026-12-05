@@ -14,9 +14,9 @@ permissions:
   contents: read
 
 # One CI run at a time across the whole repo: a burst of parallel runs got an account flagged (2026-12-04).
-concurrency:
-  group: ci-${{ github.repository }}
-  cancel-in-progress: true
+concurrency:  # every workflow shares one queue: never more than one run at a time in this repo
+  group: serial-${{ github.repository }}
+  cancel-in-progress: false
 
 env:
   DOOMSCROLLER_ENV_FILE: ""

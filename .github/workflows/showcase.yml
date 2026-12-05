@@ -50,8 +50,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: showcase-${{ github.ref }}
+concurrency:  # every workflow shares one queue: never more than one run at a time in this repo
+  group: serial-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:

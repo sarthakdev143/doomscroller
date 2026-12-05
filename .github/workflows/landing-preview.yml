@@ -59,9 +59,9 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: landing-preview-${{ github.ref }}
-  cancel-in-progress: true
+concurrency:  # every workflow shares one queue: never more than one run at a time in this repo
+  group: serial-${{ github.repository }}
+  cancel-in-progress: false
 
 jobs:
   site:

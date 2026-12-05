@@ -49,8 +49,8 @@ permissions:
   actions: read   # a patch reads the frames of its base run
 
 # One run per commit: a draft of the whole film can run beside a stills run of the next look.
-concurrency:
-  group: landing-film-${{ github.sha }}
+concurrency:  # every workflow shares one queue: never more than one run at a time in this repo
+  group: serial-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
