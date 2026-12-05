@@ -363,6 +363,8 @@ def key_camera(cam, shot, beat, roots):
     dist0 = max(frame_h * height / 2 / vtan, 0.6)
     az0 = _facing(actor) + math.radians(shot.get("azimuth", 28))
     el0 = math.radians({"low": -10, "high": 25, "eye": 3}[shot.get("angle", "eye")])
+    if shot["focus"] == "@setup":  # a table-top setup is seen from above the table, never from under its edge
+        el0 = math.radians({"low": 14, "high": 38, "eye": 24}[shot.get("angle", "eye")])
     move, fixed = shot["move"], None
     for f in range(int(s) - 1, int(e) + 2):
         u = ease(min(1.0, max(0.0, (f - s) / max(e - s - 1, 1))))
@@ -478,7 +480,8 @@ def setup(beat, anchors, roots, beat_i):
         holder = bpy.data.objects.new("@setup", None)
         bpy.context.scene.collection.objects.link(holder)
         holder.location = base
-        for k, v in {"arm": "", "actions": "", "dim": "h", "height": 0.45, "length": 0.6}.items():
+        tall = 0.4 if "aquarium" in items else 0.28  # the camera frames the container
+        for k, v in {"arm": "", "actions": "", "dim": "h", "height": tall, "length": 0.6}.items():
             holder[k] = v
         roots["@setup"] = holder
         beat["actors"].append({"who": "@setup", "from": list(base), "to": list(base), "face": -90, "clips": [["idle", 0]]})
