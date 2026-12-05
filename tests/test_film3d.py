@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app.motion import film3d, story
+from app.motion import critic, film3d, story
 
 SAMPLES = sorted(Path("app/motion/blender/samples").glob("story3d_*.json"))
 
@@ -38,7 +38,8 @@ def test_samples_cut_only_on_their_planned_words_and_hold_two_to_four_seconds(pa
         lengths += [(s["end"] - s["start"]) / 24 for s in beat["shots"]]
         assert all((s["end"] - s["start"]) / 24 >= least - 0.05 for s in beat["shots"])
         assert all(s["move"] in story.MOVES + ("pull_out",) for s in beat["shots"])
-        assert {s["focus"] for s in beat["shots"]} <= {a["who"] for a in beat["actors"]}
+        assert {s["focus"] for s in beat["shots"]} <= {a["who"] for a in beat["actors"]} | {"@setup"}
+        assert all(beat["setup"] for s in beat["shots"] if s["focus"] == "@setup")
         edge = beat["end"]
     assert 2.0 <= sum(lengths) / len(lengths) <= 4.0 and max(lengths) <= film3d.MAX_SHOT + 1.0
 
@@ -76,11 +77,49 @@ def test_clean_maps_to_real_assets_and_reports_every_substitution():
         film3d.check({**out, "scenes": [{**out["scenes"][0], "shots": [{**shot, "props": ["parachute"]}]}]})
 
 
-def test_cues_whoosh_only_where_the_place_changes():
-    script = json.loads(SAMPLES[0].read_text(encoding="utf-8"))
+@pytest.mark.parametrize("path", SAMPLES, ids=lambda p: p.stem)
+def test_no_shot_repeats_another_and_a_body_keeps_its_stance(path):
+    script = json.loads(path.read_text(encoding="utf-8"))
     spans, words, duration = _timed(script)
     film = film3d.plan(script, spans, words, 24, duration=duration)
-    out = film3d.cues(film, 12.0)
-    places = [b["place"] for b in film["beats"]]
-    changes = sum(1 for a, b in zip(places, places[1:]) if a != b)
-    assert sum(c.sound == "whoosh" for c in out) == changes and out[-1].at == 12.0
+    assert critic.repeats(film) == []
+    for beat in film["beats"]:
+        for a in beat["actors"]:
+            stances = {c if c in ("sit", "lie") else "stand" for c, _ in a["clips"]}
+            assert len(stances) == 1, (a["who"], a["clips"])
+
+
+def test_the_cues_are_only_the_twist_riser_and_hit():
+    out = film3d.cues(12.0)
+    assert [c.sound for c in out] == ["riser", "impact"] and out[-1].at == 12.0 and film3d.cues(None) == []
+
+
+def test_the_critic_turns_each_problem_into_a_change():
+    clean = {"size": "close", "azimuth": 28, "framing": {"bad_after": 0.0}, "exposure": {"problem": "", "lift": 0},
+             "motion": [{"who": "a", "pops": [], "jumps": [], "slide": 0.1}]}
+    assert critic.judge(clean, {"score": 8, "subject_visible": True, "broken": []}) == ([], {})
+    assert critic.judge(clean, {"skipped": "no vision model configured"}) == ([], {})
+    framed = {**clean, "framing": {"bad_after": 0.6, "why_after": ["back to the camera"]}}
+    problems, change = critic.judge(framed, {"skipped": "x"})
+    assert "back to the camera" in problems[0] and change == {"size": "medium", "azimuth": -28}
+    popping = {**clean, "motion": [{"who": "a", "pops": [40], "jumps": [], "slide": 0.5}]}
+    problems, change = critic.judge(popping, {"skipped": "x"})
+    assert len(problems) == 2 and change == {"blend": 24}
+    problems, change = critic.judge(clean, {"score": 4, "subject_visible": True, "broken": ["face cut off"],
+                                            "fix": "darker"})
+    assert "face cut off" in problems[0] and change == {"exposure": -0.7}
+
+
+def test_a_setup_grows_one_built_item_at_a_time_and_stays_on_its_table():
+    script = json.loads(Path("app/motion/blender/samples/story3d_goldfish_en.json").read_text(encoding="utf-8"))
+    spans, words, duration = _timed(script)
+    film = film3d.plan(script, spans, words, 24, duration=duration)
+    beats = film["beats"]
+    assert {p for p, _ in beats[0]["setup"]} == {"fish_bowl", "goldfish"}
+    tank = next(b for b in beats if any(p == "aquarium" for p, _ in b["setup"]))
+    assert all(0 < f < 1 for p, f in tank["setup"] if p == "aquarium")  # built on screen, after the beat opens
+    later = [b for b in beats if b is not tank and any(p == "aquarium" for p, _ in b["setup"])]
+    assert later and all(f == 0.0 for b in later for p, f in b["setup"] if p == "aquarium")  # built once only
+    assert {p for p, _ in beats[-1]["setup"]} >= {"aquarium", "filter"}  # still there for the person in the outro
+    built = [f for b in beats for _, f in b["setup"] if f > 0]
+    assert len(built) == len({p for b in beats for p, f in b["setup"] if f > 0})

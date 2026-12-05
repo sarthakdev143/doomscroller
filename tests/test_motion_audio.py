@@ -52,8 +52,9 @@ def test_mood_pick_and_drop_offset():
     assert audio.mood("the tallest buildings", "dramatic") == "epic"
     assert audio.mood("the deadliest war in history", "curious") == "dark"
     assert audio.mood("the deadliest war in history", "funny") == "funny"
-    assert {t["mood"] for t in audio.LIBRARY["tracks"]} == {"epic", "curious", "funny", "dark", "upbeat"}
-    assert 15 <= len(audio.LIBRARY["tracks"]) <= 25
+    assert {t["mood"] for t in audio.LIBRARY["tracks"]} == {"epic", "curious", "funny", "dark", "upbeat", "story_build",
+                                                            "story_payoff", "setup_payoff"}
+    assert 25 <= len(audio.LIBRARY["tracks"]) <= 40
     assert audio.pick("epic", "a")["mood"] == "epic" and audio.pick("epic", "a") == audio.pick("epic", "a")
     # The strongest drop that leaves room for the whole video wins; none usable means start at 0 with no drop.
     assert audio.offset_for([(10.0, 4.0), (40.0, 9.0), (100.0, 12.0)], 30.0, 40.0, 100.0) == (10.0, 30.0)
@@ -150,3 +151,43 @@ def test_worker_splits_sentences_and_trims_padding():
     for name, v in worker.VOICES.items():
         assert v["lang"] in worker.DEFAULT_VOICE, name
     assert all(worker.VOICES[v]["lang"] == lang for lang, v in worker.DEFAULT_VOICE.items())
+
+
+def test_foley_lays_beds_panned_footsteps_falls_and_the_things_the_narrator_names(monkeypatch, tmp_path):
+    rate = audio.RATE
+    tick = np.zeros((rate, 2), dtype=np.float32)
+    for k in range(4):  # a take of four steps, 0.25 s apart
+        tick[k * rate // 4:k * rate // 4 + 200] = 0.5
+    asked = []
+
+    def fake(key, cache):
+        asked.append(key)
+        return tick.copy() if key in ("0514", "2452") else np.full((rate, 2), 0.05, dtype=np.float32)
+
+    monkeypatch.setattr(audio, "_foley_sound", fake)
+    film = {"fps": 24, "beats": [
+        {"place": "street", "start": 0, "end": 48, "actors": [{"clips": [["walk", 0.0]]}]},
+        {"place": "room", "start": 48, "end": 96, "actors": [{"clips": [["fall", 0.5]]}]}]}
+    out = audio.foley(film, [[0.5, -1.0, 1.0, "street"]], [Word("The", 2.1, 2.3), Word("bomb.", 2.3, 2.6)], 4.0,
+                      tmp_path, "seed")
+    assert out.shape == (rate * 4 + 1, 2)
+    step = out[int(0.5 * rate):int(0.55 * rate)]
+    assert np.abs(step[:, 0]).max() > 3 * np.abs(step[:, 1]).max()  # panned hard left
+    assert "1713" in asked and "2387" in asked and "2452" in asked and "1807" in asked  # beds, the fall, the bomb
+    assert np.abs(out[int(1.0 * rate)]).max() > 0  # the street's bed plays under the beat
+
+
+def test_the_story_music_arc_stops_for_the_breath_and_lands_the_payoff_on_the_twist():
+    rate = audio.RATE
+    build, payoff = np.ones((rate * 10, 2), dtype=np.float32), np.full((rate * 6, 2), 0.5, dtype=np.float32)
+    out = audio.arc(build, payoff, 5.0, 0.45)
+    assert out[int(4.0 * rate), 0] == 1.0 and out[int(4.8 * rate), 0] == 0.0 and out[int(5.1 * rate), 0] == 0.5
+    assert len(out) == len(build)
+
+
+def test_orpheus_tokens_become_snac_layers_and_the_gpu_voice_is_not_offered_to_cpu_customers():
+    frame = [128266 + c for c in (1, 4096 + 2, 8192 + 3, 12288 + 4, 16384 + 5, 20480 + 6, 24576 + 7)]
+    tokens = [128259, 999, 128257, *frame, *frame, 128266, 128258]  # a stray eighth code is dropped
+    assert worker.snac_codes(tokens) == ([1, 1], [2, 5, 2, 5], [3, 4, 6, 7, 3, 4, 6, 7])
+    assert worker.VOICES["orpheus_dan"]["cpu"] in worker.VOICES
+    assert "orpheus_dan" not in worker.LANGUAGES["en"]

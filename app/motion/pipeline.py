@@ -27,7 +27,7 @@ from app.clipper.transcribe import Word
 from app.config import settings
 from app.winproc import background_subprocess_kwargs
 
-from . import audio, quality
+from . import audio, film3d, quality
 from . import script as scripts
 from .worker import DEFAULT_VOICE, VOICES, credits
 
@@ -189,7 +189,9 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
     clock["voice"] = time.time()
     step("rendering", 0.25)
     duration = plan["duration"]
-    props = {**script, "template": template, "lang": lang, "tone": tone, "fps": FPS, **timing_props(plan),
+    # A story plays at the film's own 24 fps: 24 fps frames in a 30 fps composition repeat every fourth frame (judder).
+    fps = film3d.FPS if template == "story3d" else FPS
+    props = {**script, "template": template, "lang": lang, "tone": tone, "fps": fps, **timing_props(plan),
              "layout": quality.LAYOUT, "watermark": watermark_text}
     if template == "story3d":
         props["picture"] = film_picture(script, plan, out_dir, cache)
@@ -224,7 +226,7 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
               "seconds": {k: round(clock[k] - prev, 1) for k, prev in
                           zip(("voice", "frames", "done"), (clock["start"], clock["voice"], clock["frames"]))},
               "total_seconds": round(clock["done"] - clock["start"], 1),
-              "quality": quality.check(final, boxes, out_dir, FPS)}
+              "quality": quality.check(final, boxes, out_dir, fps)}
     (out_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return report
 
@@ -233,17 +235,19 @@ def film_picture(script: dict, plan: dict, out_dir: Path, cache: Path) -> str:
     """The story3d template's film (app/motion/film3d.py): Blender draws every beat's shots on this machine's GPU.
     Written under Remotion's public dir; -> its path there. Adds the picture's sound cues to ``plan`` and the render's
     timings to ``out_dir/render3d.json``."""
-    from . import film3d
-
     film3d.check(script)
     words = [{"text": w.text, "start": w.start, "end": w.end} for ws in plan["line_words"] for w in ws]
     film = film3d.plan(script, plan["spans"], words, film3d.FPS, duration=plan["duration"])
     rel = f"story3d/{out_dir.name}.mp4"
     picture = cache / "remotion-public" / rel
     picture.parent.mkdir(parents=True, exist_ok=True)
-    report = film3d.render(film, picture, cache, samples=int(os.environ.get("BLENDER_SAMPLES", "16")))
+    report = film3d.render(film, picture, cache, samples=int(os.environ.get("BLENDER_SAMPLES", "16")),
+                           strips=out_dir / "strips.jpg")
+    (out_dir / "critic.json").write_text(json.dumps(report.pop("critic_log"), indent=1), encoding="utf-8")
     (out_dir / "render3d.json").write_text(json.dumps({**report, "film": film}, indent=1), encoding="utf-8")
-    plan["cues"] = film3d.cues(film, plan["reveal"])
+    plan["cues"] = film3d.cues(plan["reveal"])
+    plan["foley"] = audio.foley(film, report["steps"], [w for ws in plan["line_words"] for w in ws], plan["duration"],
+                                cache, plan["seed"])
     return rel
 
 
@@ -253,28 +257,35 @@ def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, vo
     aligned words, counter windows, the reveal, and the music track placed with its drop on the reveal."""
     lines = scripts.lines(script)
     voice_dir = out_dir / "voice"
-    # A story is told by a calm male narrator, as Zack D. Films' are (docs/saas/story-playbook.md).
-    voice = voice or ("am_michael" if template == "story3d" and lang == "en" else DEFAULT_VOICE[lang])
+    # A story is told by an expressive male narrator (docs/saas/motion-blender.md, "Voice"); Kokoro without a GPU.
+    voice = voice or ("orpheus_dan" if template == "story3d" and lang == "en" else DEFAULT_VOICE[lang])
     if VOICES[voice]["lang"] != lang:
         raise SystemExit(f"voice {voice} does not speak {lang}")
     said = _worker("tts", {"cache": str(cache), "voice": voice, "lines": lines, "out_dir": str(voice_dir)},
                    out_dir / "tts_job.json")
+    voice = said.get("voice", voice)  # the worker's fallback when the GPU voice could not run
     audios, line_words, anchored = voice_track(script, lines, voice_dir, said.get("heard"), said["durations"])
     reveals = frozenset(i for i, s in enumerate(script.get("scenes", [])) if s.get("kind") == "reveal")
     spans = timeline([len(a) / audio.RATE for a in audios], reveals)
     duration = spans[-1][2]
     line_words = [audio.shifted(ws, v) for ws, (_, v, _) in zip(line_words, spans)]
     counts, reveal = beats(script, spans, line_words)
-    mood = audio.mood(" ".join(lines), tone)
+    story = template == "story3d"  # a story's music arcs: a build bed, silence at the twist, an ironic payoff bed
+    mood = "story_build" if story else audio.mood(" ".join(lines), tone)
     track = audio.pick(mood, f"{template}:{topic}") if settings.clip_music else None
     track_path = audio.fetch(track, cache) if track else None
     offset, drop = (audio.offset_for(audio.drops(track_path), reveal, duration, track["seconds"])
-                    if track_path and reveal is not None else (0.0, None))
+                    if track_path and reveal is not None and not story else (0.0, None))
+    ending = "setup_payoff" if script.get("style") == "setup" else "story_payoff"  # a warm finish, or an ironic one
+    payoff = audio.pick(ending, topic) if story and settings.clip_music and reveal is not None else None
+    payoff_path = audio.fetch(payoff, cache) if payoff else None
     return {"voice": voice, "audios": audios, "line_words": line_words, "anchored": anchored,
             "align_seconds": said.get("align_seconds"), "spans": spans, "duration": duration, "counts": counts,
             "reveal": reveal, "drop": drop, "track": track, "track_path": track_path, "seed": f"{template}:{topic}",
+            "payoff_path": payoff_path,
             "music": {"mood": mood, "track": track and track["title"], "offset": offset, "drop": drop,
-                      "fetched": bool(track_path)}}
+                      "fetched": bool(track_path), "payoff": payoff and payoff["title"],
+                      "payoff_from": audio.downbeat(payoff_path) if payoff_path else None}}
 
 
 def timing_props(plan: dict) -> dict:
@@ -302,10 +313,14 @@ def soundtrack(plan: dict, out_dir: Path) -> Path:
     if bed is None and settings.clip_music:  # offline: the clipper's own beds rather than silence
         fallback = music.pick(plan["seed"])
         bed = audio.bed(fallback, 0.0, duration) if fallback else None
+    if bed is not None and plan.get("payoff_path"):
+        reveal = plan["reveal"]
+        bed = audio.arc(bed, audio.bed(plan["payoff_path"], plan["music"]["payoff_from"], duration - reveal), reveal,
+                        _HOLD)
     talk = [(w.start, w.end) for ws in plan["line_words"] for w in ws]
     sound_dir = out_dir / "audio"
     sound_dir.mkdir(exist_ok=True)
-    parts = audio.stems(voice_line, audio.load(cue_path), bed, talk, duration)
+    parts = audio.stems(voice_line, audio.load(cue_path), bed, talk, duration, plan.get("foley"))
     for name, part in parts.items():
         audio.write_wav(sound_dir / f"{name}.wav", part)
     premix = sound_dir / "premix.wav"

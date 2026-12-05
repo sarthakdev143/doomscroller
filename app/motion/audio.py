@@ -5,7 +5,11 @@
 - Delivery: numbers and the words on screen get a small lift; a beat of silence before the #1 name.
 - Music: a CC0 track from ``music.json`` picked by mood, fetched once into the cache, its strongest drop placed on the
   reveal, ducked under every spoken word.
-- SFX: a whoosh into every scene, a riser into the reveal and a hit on it, ticks while a counter runs.
+  A story (story3d) arcs instead: a build bed, silence for the breath before the twist, then an ironic payoff bed
+  entering on its downbeat with the twist line (both picked from tracks a listening model scored for the role).
+- SFX: a whoosh into every scene, a riser into the reveal and a hit on it, ticks while a counter runs. A story gets
+  real foley (``foley.json``, BigSoundBank, CC0-like): each place's ambience, a footstep for every foot Blender saw
+  land (panned to where it is on screen, in the place's reverb), falls, cloth, and the things the narrator names.
 - The mix lands at -14 LUFS (two-pass loudnorm, in the final mux).
 """
 from __future__ import annotations
@@ -314,6 +318,176 @@ def bed(path: Path, offset: float, duration: float):
     return music * (0.1 / rms) if rms > 0 else music
 
 
+def downbeat(path: Path, after: float = 1.0) -> float:
+    """The track's first clear onset after ``after`` seconds (a note or beat starting): where a cut into it lands
+    on the music. Cached beside the file."""
+    import numpy as np
+    from app.clipper.media import read_ffmpeg
+    memo = path.with_suffix(".downbeat.json")
+    if memo.is_file():
+        return float(json.loads(memo.read_text(encoding="utf-8")))
+    raw = read_ffmpeg(["-i", str(path), "-t", "20", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"])
+    y = np.frombuffer(raw, dtype=np.float32)
+    energy = np.array([float(np.mean(y[i:i + 80] ** 2)) for i in range(0, len(y) - 80, 80)]) + 1e-9  # 10 ms
+    rise = energy[1:] / np.maximum(np.convolve(energy, np.ones(50) / 50, "same")[:-1], 1e-9)
+    start = int(after * 100)
+    hits = [i for i in range(start, len(rise) - 20) if rise[i] > 2.5 and rise[i] == rise[i - 20:i + 20].max()]
+    at = round((hits[0] + 1) / 100, 2) if hits else after
+    memo.write_text(json.dumps(at), encoding="utf-8")
+    return at
+
+
+def arc(build, payoff, reveal: float, hold: float):
+    """The story's music arc: the build bed until the breath before the twist (faded out), silence through the
+    breath, then the payoff bed coming in on its downbeat with the twist line. Both beds are stereo at RATE, each
+    already starting where it should play from; -> one bed as long as ``build``."""
+    import numpy as np
+    out = np.zeros_like(build)
+    stop, back, fade = int(RATE * max(0.0, reveal - hold)), int(RATE * reveal), int(RATE * 0.3)
+    out[:stop] = build[:stop]
+    if stop:
+        out[max(0, stop - fade):stop] *= np.linspace(1, 0, min(fade, stop))[:, None]
+    take = min(len(out) - back, len(payoff))
+    if take > 0:
+        out[back:back + take] = payoff[:take]
+    return out
+
+
+# ------------------------------------------------------------------ foley (story3d)
+
+FOLEY = json.loads((ROOT / "foley.json").read_text(encoding="utf-8"))
+
+
+def _foley_sound(key: str, cache: Path):
+    """A BigSoundBank recording (foley.json) as stereo float32 at RATE, fetched once into the cache; None offline."""
+    import numpy as np
+    from app.clipper.media import read_ffmpeg
+    path = cache / "foley" / f"{key}.mp3"
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".part")
+        try:
+            urllib.request.urlretrieve(f"https://bigsoundbank.com/UPLOAD/mp3/{key}.mp3", tmp)
+            tmp.replace(path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            return None
+    raw = read_ffmpeg(["-i", str(path), "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"])
+    return np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).copy()
+
+
+def hits(sound, length: float = 0.38) -> list:
+    """The single hits in a take of several (a run of footsteps): ``length`` s from each onset, faded out."""
+    import numpy as np
+    hop = RATE // 100
+    mono = np.abs(sound).mean(axis=1)
+    env = np.array([float(mono[i:i + hop].mean()) for i in range(0, len(mono) - hop, hop)])
+    if not len(env):
+        return []
+    thr, out, last = 0.3 * float(env.max()), [], -100
+    for i in range(10, len(env) - 10):
+        if env[i] > thr and env[i] == env[i - 10:i + 10].max() and i - last > 25:
+            a = max(0, (i - 2) * hop)
+            clip = sound[a:a + int(RATE * length)].copy()
+            clip *= np.linspace(1, 0, len(clip))[:, None] ** 2
+            out.append(clip)
+            last = i
+    return out
+
+
+def _reverb(sound, seconds: float, rng):
+    """``sound`` in a room whose reverb dies away in ``seconds`` (a decaying-noise impulse, 25% wet)."""
+    import numpy as np
+    if seconds <= 0:
+        return sound
+    t = np.arange(int(RATE * seconds)) / RATE
+    ir = rng.standard_normal((len(t), 2)) * np.exp(-6.9 * t / seconds)[:, None]
+    ir /= np.sqrt(np.sum(ir ** 2, axis=0))
+    n = len(sound) + len(ir) - 1
+    wet = np.stack([np.fft.irfft(np.fft.rfft(sound[:, c], n) * np.fft.rfft(ir[:, c], n), n) for c in (0, 1)], axis=1)
+    out = np.zeros((n, 2), dtype=np.float32)
+    out[:len(sound)] = sound
+    return out + 0.25 * wet.astype(np.float32)
+
+
+def _lay(track, sound, at: float, peak: float, pan: float = 0.0) -> None:
+    """Mix ``sound`` into ``track`` at ``at`` s, its peak at ``peak``, panned (-1 left .. 1 right, equal power)."""
+    import numpy as np
+    top = float(np.max(np.abs(sound))) if len(sound) else 0.0
+    a = max(0, int(RATE * at))
+    if top <= 0 or a >= len(track):
+        return
+    angle = (max(-1.0, min(1.0, pan)) + 1) * math.pi / 4
+    gains = np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * math.sqrt(2)
+    part = sound[:len(track) - a] * (peak / top) * gains
+    track[a:a + len(part)] += part
+
+
+def foley(film: dict, steps: list, words: list[Word], duration: float, cache: Path, seed: str):
+    """The picture's own sound, stereo at RATE: each place's ambience bed, a footstep for every foot that lands
+    (Blender's ``steps``: time, pan, gain, place; the place's floor, its reverb), a body hitting the ground on a fall,
+    cloth on a gesture, a whoosh into a new place, and the things the narrator names (a bomb, thunder, a phone).
+    Sounds that cannot be fetched are left out."""
+    import numpy as np
+    rng = np.random.default_rng(int(hashlib.sha1(seed.encode()).hexdigest()[:8], 16))
+    out = np.zeros((int(RATE * duration) + 1, 2), dtype=np.float32)
+    fps, places, got = film["fps"], FOLEY["places"], {}
+
+    def sound(key):
+        if key and key not in got:
+            got[key] = _foley_sound(key, cache)
+        return got.get(key) if key else None
+
+    for i, beat in enumerate(film["beats"]):
+        spec = places.get(beat["place"], {})
+        s, e = beat["start"] / fps, beat["end"] / fps
+        bed = sound(spec.get("bed"))
+        if bed is not None and len(bed):
+            need = int(RATE * (e - s + 0.6))
+            loop = np.tile(bed, (need // len(bed) + 1, 1))[:need]
+            fade = int(RATE * 0.3)
+            loop[:fade] *= np.linspace(0, 1, fade)[:, None]
+            loop[-fade:] *= np.linspace(1, 0, fade)[:, None]
+            rms = float(np.sqrt(np.mean(loop ** 2))) or 1.0
+            a = max(0, int(RATE * (s - 0.3)))
+            part = loop[:len(out) - a] * ((0.03 if beat["place"] == "sky" else 0.012) / rms)
+            out[a:a + len(part)] += part
+        if i and beat["place"] != film["beats"][i - 1]["place"]:
+            whoosh = sound(FOLEY["whoosh"][int(rng.integers(len(FOLEY["whoosh"])))])
+            if whoosh is not None:
+                _lay(out, whoosh[:int(RATE * 1.2)], max(0.0, s - 0.35), 0.1)
+        for actor in beat["actors"]:
+            for action, frac in actor["clips"]:
+                key = FOLEY["actions"].get(action)
+                clip = sound(key)
+                if clip is not None:
+                    take = hits(clip, 0.9)
+                    if take:
+                        _lay(out, _reverb(take[0], spec.get("reverb", 0), rng), s + (e - s) * frac +
+                             (0.5 if action == "fall" else 0.05), 0.25 if action == "fall" else 0.05)
+    slices: dict = {}
+    for at, pan, gain, place in steps:
+        surface = places.get(place, {}).get("steps")
+        if not surface:
+            continue
+        if place not in slices:
+            take = sound(FOLEY["steps"][surface])
+            slices[place] = [_reverb(h, places[place]["reverb"], rng) for h in hits(take)] if take is not None else []
+        if slices[place]:
+            _lay(out, slices[place][int(rng.integers(len(slices[place])))], at, 0.1 * gain, pan)
+    last: dict = {}
+    for w in words:
+        text = w.text.lower().strip(".,!?;:'\"")
+        for rule in FOLEY["words"]:
+            if re.match(rf"(?:{rule['match']})", text) and w.start - last.get(rule["sound"], -9) > 3:
+                clip = sound(rule["sound"])
+                if clip is not None:
+                    _lay(out, clip[:int(RATE * 3)] * np.linspace(1, 0, min(len(clip), int(RATE * 3)))[:, None],
+                         w.start, rule["gain"])
+                    last[rule["sound"]] = w.start
+    return out
+
+
 # ------------------------------------------------------------------ the mix
 
 DUCK_DB, OPEN_DB = -17.0, -9.0  # music under the voice, and between lines; relative to a voice at the same RMS
@@ -334,9 +508,10 @@ def duck(talk: list[tuple[float, float]], n: int, attack: float = 0.08, release:
     return np.interp(np.arange(n) / 480, np.arange(frames), out).astype(np.float32)
 
 
-def stems(voice, effects, music, talk: list[tuple[float, float]], duration: float) -> dict:
-    """The voice, SFX and ducked music as stereo float32 stems of ``duration`` seconds, levelled together: their sum
-    is the mix (under 0.9 peak), so an editor (Remotion) can play the three files and hear the same thing."""
+def stems(voice, effects, music, talk: list[tuple[float, float]], duration: float, foley=None) -> dict:
+    """The voice, SFX (with a story's stereo ``foley``) and ducked music as stereo float32 stems of ``duration``
+    seconds, levelled together: their sum is the mix (under 0.9 peak), so an editor (Remotion) can play the three
+    files and hear the same thing."""
     import numpy as np
     n = int(RATE * duration)
     vo = np.zeros(n, dtype=np.float32)
@@ -345,6 +520,9 @@ def stems(voice, effects, music, talk: list[tuple[float, float]], duration: floa
     vo = vo * (0.1 / rms) if rms > 0 else vo
     fx = np.zeros(n, dtype=np.float32)
     fx[:min(n, len(effects))] = effects[:n] * 1.6  # the synth cues are built quiet for clips with loud speech
+    fx = np.stack([fx, fx], axis=1)
+    if foley is not None:
+        fx[:min(n, len(foley))] += foley[:n]
     m = np.zeros((n, 2), dtype=np.float32)
     if music is not None and len(music):
         m[:min(n, len(music))] = music[:n]
@@ -353,7 +531,7 @@ def stems(voice, effects, music, talk: list[tuple[float, float]], duration: floa
         env[:fade_in] *= np.linspace(0, 1, fade_in)
         env[-fade_out:] *= np.linspace(1, 0, fade_out)
         m *= env[:, None]
-    out = {"voice": np.stack([vo, vo], axis=1), "sfx": np.stack([fx, fx], axis=1), "music": m}
+    out = {"voice": np.stack([vo, vo], axis=1), "sfx": fx, "music": m}
     peak = float(np.max(np.abs(sum(out.values())))) if n else 0.0
     return {k: v * (0.9 / peak) for k, v in out.items()} if peak > 0.9 else out
 

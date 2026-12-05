@@ -11,50 +11,379 @@
   "shoes01": "https://files.makehumancommunity.org/asset_packs/shoes01/shoes01_cc0.zip"
  },
  "mocap": {
-  "walk": {"take": "07_01", "from": 0.3, "to": 2.4},
-  "run": {"take": "09_01", "from": 0.1, "to": 1.15},
-  "idle": {"take": "26_09", "from": 3.8, "to": 6.0},
-  "talk": {"take": "18_08", "from": 0.5, "to": 10.0},
-  "gesture": {"take": "18_08", "from": 10.2, "to": 13.6},
-  "wave": {"take": "141_16", "from": 0.3, "to": 2.0},
-  "shock": {"take": "120_15", "from": 8.0, "to": 10.5, "once": true},
-  "fall": {"take": "90_16", "from": 1.8, "to": 6.0, "once": true},
-  "pickup": {"take": "26_09", "from": 0.5, "to": 4.0, "once": true},
-  "swim": {"take": "79_02", "from": 1.0, "to": 5.5},
-  "sit": {"take": "13_04", "from": 3.0, "to": 8.0},
-  "yawn": {"take": "111_32", "from": 0.4, "to": 4.5, "once": true},
-  "drink": {"take": "13_09", "from": 1.0, "to": 4.2, "once": true},
-  "type": {"take": "79_85", "from": 1.5, "to": 7.0},
-  "cry": {"take": "80_45", "from": 1.2, "to": 12.0}
+  "walk": {
+   "take": "07_01",
+   "from": 0.3,
+   "to": 2.4
+  },
+  "run": {
+   "take": "09_01",
+   "from": 0.1,
+   "to": 1.15
+  },
+  "idle": {
+   "take": "26_09",
+   "from": 3.8,
+   "to": 6.0
+  },
+  "talk": {
+   "take": "18_08",
+   "from": 0.5,
+   "to": 10.0
+  },
+  "gesture": {
+   "take": "18_08",
+   "from": 10.2,
+   "to": 13.6
+  },
+  "wave": {
+   "take": "141_16",
+   "from": 0.3,
+   "to": 2.0
+  },
+  "shock": {
+   "take": "120_15",
+   "from": 8.0,
+   "to": 10.5,
+   "once": true
+  },
+  "fall": {
+   "take": "90_16",
+   "from": 1.8,
+   "to": 6.0,
+   "once": true
+  },
+  "pickup": {
+   "take": "26_09",
+   "from": 0.5,
+   "to": 4.0,
+   "once": true
+  },
+  "swim": {
+   "take": "79_02",
+   "from": 1.0,
+   "to": 5.5
+  },
+  "sit": {
+   "take": "13_04",
+   "from": 3.0,
+   "to": 8.0
+  },
+  "yawn": {
+   "take": "111_32",
+   "from": 0.4,
+   "to": 4.5,
+   "once": true
+  },
+  "drink": {
+   "take": "13_09",
+   "from": 1.0,
+   "to": 4.2,
+   "once": true
+  },
+  "type": {
+   "take": "79_85",
+   "from": 1.5,
+   "to": 7.0
+  },
+  "cry": {
+   "take": "80_45",
+   "from": 1.2,
+   "to": 12.0
+  }
  },
  "props": {
-  "_": "What a shot may show besides people and places (story.py offers these to the writer). src: ph:<Poly Haven id>, glb:<committed model> or make:<built by places.py>; hold: hand (in the right hand), table (on the nearest surface), near (on the ground beside the subject); size: metres along its longest side (only for glb/make).",
-  "phone": {"src": "glb:phone", "hold": "hand", "size": 0.15, "words": ["smartphone", "cellphone", "mobile"]},
-  "laptop": {"src": "ph:classic_laptop", "hold": "table", "words": ["computer", "notebook computer"]},
-  "coffee": {"src": "make:mug", "hold": "hand", "size": 0.1, "words": ["mug", "cup", "tea", "coffee cup"]},
-  "alarm_clock": {"src": "ph:alarm_clock_01", "hold": "table", "words": ["clock", "alarm"]},
-  "watch": {"src": "ph:digital_wrist_watch", "hold": "table", "words": ["wristwatch", "smartwatch", "fitness tracker"]},
-  "book": {"src": "ph:book_encyclopedia_set_01", "hold": "table", "words": ["books", "notebook", "diary"]},
-  "suitcase": {"src": "ph:vintage_suitcase", "hold": "near", "words": ["luggage", "bag", "baggage"]},
-  "bottle": {"src": "ph:jug_01", "hold": "hand", "words": ["water", "jug", "drink"]},
-  "tea_set": {"src": "ph:tea_set_01", "hold": "table", "words": ["teapot", "tray"]},
-  "pillow": {"src": "ph:throw_pillows_01", "hold": "near", "words": ["cushion"]},
-  "food_cart": {"src": "make:cart", "hold": "near", "size": 1.0, "words": ["trolley", "catering cart", "service cart"]},
-  "wreckage": {"src": "make:wreckage", "hold": "near", "size": 6.0, "words": ["debris", "fuselage", "tail section", "plane wreck", "crash"]},
-  "car": {"src": "glb:sedan", "hold": "near", "size": 4.5, "words": ["vehicle", "sedan", "auto"]}
+  "_": "What a shot may show besides people and places (story.py offers these to the writer). src: ph:<Poly Haven id>, glb:<committed model> or make:<built by places.py>; hold: hand (in the right hand), table (on the nearest surface), near (on the ground beside the subject), setup (an item of the setup on the table, shown by \"subject\": \"setup\" shots and built on screen by a build shot); size: metres along its longest side (only for glb/make).",
+  "phone": {
+   "src": "glb:phone",
+   "hold": "hand",
+   "size": 0.15,
+   "words": [
+    "smartphone",
+    "cellphone",
+    "mobile"
+   ]
+  },
+  "laptop": {
+   "src": "ph:classic_laptop",
+   "hold": "table",
+   "words": [
+    "computer",
+    "notebook computer"
+   ]
+  },
+  "coffee": {
+   "src": "make:mug",
+   "hold": "hand",
+   "size": 0.1,
+   "words": [
+    "mug",
+    "cup",
+    "tea",
+    "coffee cup"
+   ]
+  },
+  "alarm_clock": {
+   "src": "ph:alarm_clock_01",
+   "hold": "table",
+   "words": [
+    "clock",
+    "alarm"
+   ]
+  },
+  "watch": {
+   "src": "ph:digital_wrist_watch",
+   "hold": "table",
+   "words": [
+    "wristwatch",
+    "smartwatch",
+    "fitness tracker"
+   ]
+  },
+  "book": {
+   "src": "ph:book_encyclopedia_set_01",
+   "hold": "table",
+   "words": [
+    "books",
+    "notebook",
+    "diary"
+   ]
+  },
+  "suitcase": {
+   "src": "ph:vintage_suitcase",
+   "hold": "near",
+   "words": [
+    "luggage",
+    "bag",
+    "baggage"
+   ]
+  },
+  "bottle": {
+   "src": "ph:jug_01",
+   "hold": "hand",
+   "words": [
+    "water",
+    "jug",
+    "drink"
+   ]
+  },
+  "tea_set": {
+   "src": "ph:tea_set_01",
+   "hold": "table",
+   "words": [
+    "teapot",
+    "tray"
+   ]
+  },
+  "pillow": {
+   "src": "ph:throw_pillows_01",
+   "hold": "near",
+   "words": [
+    "cushion"
+   ]
+  },
+  "food_cart": {
+   "src": "make:cart",
+   "hold": "near",
+   "size": 1.0,
+   "words": [
+    "trolley",
+    "catering cart",
+    "service cart"
+   ]
+  },
+  "wreckage": {
+   "src": "make:wreckage",
+   "hold": "near",
+   "size": 6.0,
+   "words": [
+    "debris",
+    "fuselage",
+    "tail section",
+    "plane wreck",
+    "crash"
+   ]
+  },
+  "car": {
+   "src": "glb:sedan",
+   "hold": "near",
+   "size": 4.5,
+   "words": [
+    "vehicle",
+    "sedan",
+    "auto"
+   ]
+  },
+  "fish_bowl": {
+   "src": "make:bowl",
+   "hold": "setup",
+   "size": 0.26,
+   "words": [
+    "bowl",
+    "goldfish bowl",
+    "glass bowl"
+   ]
+  },
+  "aquarium": {
+   "src": "make:tank",
+   "hold": "setup",
+   "size": 0.6,
+   "words": [
+    "tank",
+    "fish tank",
+    "aquarium tank"
+   ]
+  },
+  "gravel": {
+   "src": "make:gravel",
+   "hold": "setup",
+   "size": 0.58,
+   "words": [
+    "substrate",
+    "sand",
+    "pebbles"
+   ]
+  },
+  "water_plant": {
+   "src": "make:plant",
+   "hold": "setup",
+   "size": 0.25,
+   "words": [
+    "plant",
+    "plants",
+    "aquatic plant",
+    "live plants"
+   ]
+  },
+  "filter": {
+   "src": "make:filter",
+   "hold": "setup",
+   "size": 0.14,
+   "words": [
+    "filtration",
+    "pump",
+    "water filter"
+   ]
+  },
+  "goldfish": {
+   "src": "make:goldfish",
+   "hold": "setup",
+   "size": 0.08,
+   "words": [
+    "fish",
+    "goldfish"
+   ]
+  }
  },
- "polyhaven": ["street_lamp_01", "street_lamp_02", "fire_hydrant", "metal_trash_can", "utility_box_01", "modular_street_seating", "planter_box_01", "potted_plant_02", "concrete_road_barrier", "water_manhole_cover", "covered_car", "exterior_aircon_unit",
-               "Sofa_01", "CoffeeTable_01", "Television_01", "ClassicConsole_01", "wooden_bookshelf_worn", "decorative_book_set_01", "potted_plant_01", "potted_plant_04", "ArmChair_01", "throw_pillows_01", "WoodenTable_01", "desk_lamp_arm_01", "classic_laptop", "hanging_picture_frame_01", "hanging_picture_frame_02", "wall_clock", "modern_ceiling_lamp_01", "side_table_01",
-               "metal_office_desk", "GreenChair_01", "steel_frame_shelves_01", "cardboard_box_01", "mounted_fluorescent_lights", "office_notepads",
-               "old_bed_frame", "wheelchair_01", "medical_box", "drawer_cabinet", "WetFloorSign_01",
-               "electric_stove", "vintage_microwave", "vintage_electric_kettle", "wooden_cutting_board", "pot_enamel_01", "wooden_bowl_01", "food_apple_01", "dining_table", "dining_chair_02", "Shelf_01",
-               "island_tree_01", "island_tree_02", "jacaranda_tree", "shrub_01", "shrub_02", "shrub_04", "painted_wooden_bench", "wooden_picnic_table", "rock_moss_set_01",
-               "namaqualand_boulders_01", "quiver_tree_01", "dead_tree_trunk", "fern_02",
-               "coast_rocks_01", "coast_rocks_02", "sand_rocks_small_01", "lambis_shell", "boulder_01",
-               "GothicBed_01", "ClassicNightstand_01", "alarm_clock_01", "fir_tree_01", "pine_tree_01", "vintage_suitcase", "digital_wrist_watch", "book_encyclopedia_set_01", "jug_01", "tea_set_01"],
- "ambientcg": ["Asphalt031", "PavingStones092", "Concrete034", "WoodFloor051", "PaintedPlaster017", "Tiles107", "Tiles074", "Grass004", "Ground054", "Ground037", "Facade006", "Plaster001", "Snow004", "Fabric030", "Carpet014"],
- "hdri": {"street": "kloofendal_48d_partly_cloudy_puresky", "room": "kloofendal_48d_partly_cloudy_puresky",
-          "office": "kloofendal_48d_partly_cloudy_puresky", "hospital": "kloofendal_48d_partly_cloudy_puresky",
-          "kitchen": "kloofendal_48d_partly_cloudy_puresky", "park": "sunflowers_puresky", "prehistoric": "sunflowers_puresky",
-          "bedroom": "moonless_golf", "cabin": "qwantani_puresky", "sky": "qwantani_puresky", "snow": "snowy_forest_path_01"}
+ "polyhaven": [
+  "street_lamp_01",
+  "street_lamp_02",
+  "fire_hydrant",
+  "metal_trash_can",
+  "utility_box_01",
+  "modular_street_seating",
+  "planter_box_01",
+  "potted_plant_02",
+  "concrete_road_barrier",
+  "water_manhole_cover",
+  "covered_car",
+  "exterior_aircon_unit",
+  "Sofa_01",
+  "CoffeeTable_01",
+  "Television_01",
+  "ClassicConsole_01",
+  "wooden_bookshelf_worn",
+  "decorative_book_set_01",
+  "potted_plant_01",
+  "potted_plant_04",
+  "ArmChair_01",
+  "throw_pillows_01",
+  "WoodenTable_01",
+  "desk_lamp_arm_01",
+  "classic_laptop",
+  "hanging_picture_frame_01",
+  "hanging_picture_frame_02",
+  "wall_clock",
+  "modern_ceiling_lamp_01",
+  "side_table_01",
+  "metal_office_desk",
+  "GreenChair_01",
+  "steel_frame_shelves_01",
+  "cardboard_box_01",
+  "mounted_fluorescent_lights",
+  "office_notepads",
+  "old_bed_frame",
+  "wheelchair_01",
+  "medical_box",
+  "drawer_cabinet",
+  "WetFloorSign_01",
+  "electric_stove",
+  "vintage_microwave",
+  "vintage_electric_kettle",
+  "wooden_cutting_board",
+  "pot_enamel_01",
+  "wooden_bowl_01",
+  "food_apple_01",
+  "dining_table",
+  "dining_chair_02",
+  "Shelf_01",
+  "island_tree_01",
+  "island_tree_02",
+  "jacaranda_tree",
+  "shrub_01",
+  "shrub_02",
+  "shrub_04",
+  "painted_wooden_bench",
+  "wooden_picnic_table",
+  "rock_moss_set_01",
+  "namaqualand_boulders_01",
+  "quiver_tree_01",
+  "dead_tree_trunk",
+  "fern_02",
+  "coast_rocks_01",
+  "coast_rocks_02",
+  "sand_rocks_small_01",
+  "lambis_shell",
+  "boulder_01",
+  "GothicBed_01",
+  "ClassicNightstand_01",
+  "alarm_clock_01",
+  "fir_tree_01",
+  "pine_tree_01",
+  "vintage_suitcase",
+  "digital_wrist_watch",
+  "book_encyclopedia_set_01",
+  "jug_01",
+  "tea_set_01"
+ ],
+ "ambientcg": [
+  "Asphalt031",
+  "PavingStones092",
+  "Concrete034",
+  "WoodFloor051",
+  "PaintedPlaster017",
+  "Tiles107",
+  "Tiles074",
+  "Grass004",
+  "Ground054",
+  "Ground037",
+  "Facade006",
+  "Plaster001",
+  "Snow004",
+  "Fabric030",
+  "Carpet014"
+ ],
+ "hdri": {
+  "street": "kloofendal_48d_partly_cloudy_puresky",
+  "room": "kloofendal_48d_partly_cloudy_puresky",
+  "office": "kloofendal_48d_partly_cloudy_puresky",
+  "hospital": "kloofendal_48d_partly_cloudy_puresky",
+  "kitchen": "kloofendal_48d_partly_cloudy_puresky",
+  "park": "sunflowers_puresky",
+  "prehistoric": "sunflowers_puresky",
+  "bedroom": "moonless_golf",
+  "cabin": "qwantani_puresky",
+  "sky": "qwantani_puresky",
+  "snow": "snowy_forest_path_01"
+ }
 }

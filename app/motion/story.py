@@ -1,10 +1,12 @@
 """The story3d writer: a topic in, a narrated story and the shot plan that depicts it out (docs/saas/story-playbook.md).
 
-    script = story.write("the woman who survived falling 10,000 metres")   # 3 AI calls
+    script = story.write("the woman who survived falling 10,000 metres")   # 7 AI calls
 
-1. One call writes the story the Zack D. Films way (the playbook in the prompt) and, per line, the shots that show it:
-   the subject, its action clip, expression, props, the place and the camera move, from the catalogs below only.
-2. One call scores it on hook, curiosity gap, escalation, twist and payoff and rewrites it once when any score is weak.
+1. Five calls (one angle each, in parallel) write the story the Zack D. Films way (the playbook in the prompt) and,
+   per line, the shots that show it: the subject, its action clip, expression, props, the place and the camera move,
+   from the catalogs below only.
+2. One call scores the drafts on a viral rubric (hook, irony, comment bait, twist, punchline payoff, picture), picks
+   the best and rewrites it once when any of its scores is under 8.
 3. review.check fact-checks every line and applies the fixes it is sure of.
 ``clean`` validates the reply: anything outside a catalog becomes the closest real entry, or is dropped, and every such
 substitution is listed in the script's ``plan_report`` so a beat never silently shows something generic.
@@ -100,7 +102,7 @@ def clean(reply: object) -> Optional[dict]:
                 continue
             where = f"scene {i} shot {j}"
             who = str(sh.get("subject") or "").lower()
-            if who not in cast:
+            if who not in cast and who != film3d.SETUP:
                 report.append({"at": where, "field": "subject", "asked": who, "used": None})
                 continue
             others = []
@@ -118,11 +120,12 @@ def clean(reply: object) -> Optional[dict]:
                     shot_props.append(name)
             shots.append({
                 "cut_on": scripts._text(sh.get("cut_on"), 30),
-                "subject": who, "others": others[:3], "props": shot_props[:3],
+                "subject": who, "others": others[:3], "props": shot_props[:8 if who == film3d.SETUP else 3],
                 "action": _closest(sh.get("action"), film3d.ACTIONS, "action", where, report, "idle"),
                 "expression": _closest(sh.get("expression"), EXPRESSIONS, "expression", where, report, "neutral"),
                 "camera": _closest(sh.get("camera"), MOVES, "camera", where, report, "push_in"),
                 "size": _closest(sh.get("size"), SIZES, "size", where, report, "medium"),
+                "build": sh.get("build") is True and who == film3d.SETUP,
                 "shows": scripts._text(sh.get("shows"), 160)})
         if not shots:
             return None
@@ -147,15 +150,45 @@ _RULES = """How Zack D. Films tells a story (docs/saas/story-playbook.md):
   them. Tone: calm, confident, intrigued, a touch of drama by understatement; no exclamation marks, no hype words.
 - Punctuation is delivery: a comma where the narrator breathes, "..." only right before the twist.
 - EVERY line is something a camera can film: a person doing a concrete thing in a concrete place.
-- Only well-established, documented facts. Real people keep their real names, dates and places."""
+- Only well-established, documented facts. Real people keep their real names, dates and places.
+What makes people comment (the reason Zack's Shorts get millions of comments):
+- IRONY: at least one true detail that is ironic, absurd or darkly funny, stated deadpan, never explained as a joke
+  ("she still holds the record, and she never even wanted to be a flight attendant").
+- WAIT-WHAT: the twist must make a viewer rewind or type "wait, what?" in the comments.
+- ARGUMENT: a relatable or debatable angle the viewer wants to argue about or tag a friend with (who was to blame,
+  would you have done it, the unfairness of it), implied by the story, never asked.
+- PUNCHLINE: the payoff lands like the last line of a joke: short, dry, surprising, and it reframes the story."""
 
-_WRITE = """You write and direct a {lo}-{hi} second 3D-animated YouTube Short in the style of Zack D. Films about:
-{topic!r}. Language: English.
-""" + _RULES + """
-Then direct it. Each line happens in ONE place (all its shots share it). Give each line 1-2 shots (3 only for the
-twist): a new shot ONLY when the story moves to a new time, a reaction, a reveal or a new person; otherwise one shot
-holds while the camera moves. Each shot literally depicts its words: who is seen, what they do, their expression,
-what they hold or use, where they are. Props must fit the era and place.
+_RULES_SETUP = """How Blueprintoon builds a "Problem -> Fix -> Perfect setup" Short (docs/saas/story-playbook.md):
+- HOOK: a warning in the first words, second person, present tense: "NEVER ...", "Your X is NOT ...", "Stop ...,
+  do this instead". It names a common setup the viewer may own right now.
+- THE WRONG SETUP FAILS: 2 lines that show the common setup going wrong on screen, concretely and visibly (what the
+  animal suffers, what breaks), with the plain reason why. No gore, no blame on the viewer.
+- THE FIX, STEP BY STEP: 3-4 lines, each adds ONE real item and says why it matters in a few words ("a filter, so the
+  water stays clean"). Each step is built on screen: the item appears and snaps into place.
+- THE PERFECT SETUP: one line reveals the finished setup and how the animal is better off in it.
+- COMMENT TRIGGER: the last line asks one easy question that makes viewers answer or show their own build ("Which one
+  would you build?", "What would you add?"). This is the only question in the script.
+- PACE: {words} words in total (2.7 words a second), 6-16 words a line, plain everyday words, numbers as people say
+  them. Tone: confident, friendly, a little urgent in the hook, satisfied at the end; no exclamation marks.
+- Only well-established care facts (sizes, needs and dangers as vets and keepers state them). No brand names.
+What makes people comment and share: the "wait, I do that" sting of the hook, a visible failure, the satisfying
+build, and a question that is easy to answer."""
+
+_DIRECT = {"story": """Then direct it. Each line happens in ONE place (all its shots share it). Give each line 1-2 shots (3 only for
+the twist): a new shot ONLY when the story moves to a new time, a reaction, a reveal or a new person; otherwise one
+shot holds while the camera moves. Each shot literally depicts its words: who is seen, what they do, their
+expression, what they hold or use, where they are. Props must fit the era and place.""",
+           "setup": """Then direct it. Each line happens in ONE place with a table (room, kitchen or bedroom; all its shots share
+it). The setup itself is a subject: "subject": "setup" frames the setup on the table, and its "props" are the
+setup's items. A step's shot has "build": true: its props appear one by one and snap into place as the line says
+them; every later setup shot lists the items already built plus the new one, so the setup grows. The failing setup
+and the finished one are setup shots too. A person (the owner) may appear in 1-2 shots reacting or pointing.
+Give each line 1-2 shots."""}
+
+_WRITE = """You write and direct a {lo}-{hi} second 3D-animated YouTube Short about: {topic!r}. Language: English.
+{rules}
+{direct}
 Choose only from these lists (the renderer has nothing else):
 - cast kinds: {people} | animals: {animals}
 - places: {places}
@@ -167,23 +200,44 @@ Reply with JSON only:
 {{"title": "2-6 words", "cast": [{{"id": "vesna", "kind": "woman_formal", "look": "who they are, 10-20 words"}}],
 "scenes": [{{"kind": "hook|beat|reveal|outro", "say": "...", "place": "...",
 "shots": [{{"cut_on": "the word of this line where the shot starts (first shot: the first word)", "subject": "vesna",
-"action": "...", "expression": "...", "props": ["..."], "camera": "...", "size": "...",
+"action": "...", "expression": "...", "props": ["..."], "camera": "...", "size": "...", "build": false,
 "others": [{{"who": "...", "action": "...", "expression": "..."}}], "shows": "what the viewer sees, 8-20 words"}}]}}]}}"""
 
-_REVIEW = """You are the story editor of Zack D. Films. Score this Short's script from 1 to 10 on each of: hook (the
-strange event stated in the first words), curiosity (a gap the viewer needs closed), escalation (each line raises
-the stakes, cause and effect), twist (a late reveal that reframes the story), payoff (a short satisfying last line),
-picture (every shot literally shows its words with the listed assets). The rules it must follow:
-""" + _RULES + """
-The script: {script}
-If every score is 8 or more, reply {{"scores": {{...}}, "rewrite": null}}. Otherwise rewrite the whole script to fix
-the weak parts (same JSON shape, same catalogs, same facts, same length) and reply
-{{"scores": {{...}}, "weak": "what was weak, 20 words", "rewrite": {{...the full script...}}}}. JSON only."""
+_RUBRIC = {"story": """You are the story editor of Zack D. Films, whose Shorts get millions of views and thousands of comments.
+Score each candidate script from 1 to 10 on: hook (the strange event in the first words), irony (an ironic, absurd or
+darkly funny true detail), comment_bait (a relatable or debatable angle people will argue about or tag a friend
+with), twist (a late "wait, what?" reveal that reframes the story), payoff (the last line lands like a punchline),
+picture (every shot literally shows its words with the listed assets).""",
+           "setup": """You are the editor of Blueprintoon, whose pet and home setup Shorts get millions of views. Score each candidate
+script from 1 to 10 on: hook (a warning that makes an owner think "wait, I do that"), failure (the wrong setup fails
+visibly and believably), build (each step adds one clear item with its reason, satisfying to watch), payoff (the
+finished setup is a clear, satisfying upgrade), comment_bait (an easy question viewers will answer), picture (every
+shot literally shows its words with the listed assets, the setup growing step by step)."""}
+
+_REVIEW = """{rubric} The rules they must follow:
+{rules}
+The candidates: {candidates}
+Pick the best one. If every score of the best is 8 or more, reply
+{{"scores": [{{...per candidate, in order...}}], "best": index, "rewrite": null}}. Otherwise rewrite the best one to
+fix its weak parts (same JSON shape, same catalogs, true facts only, same length) and reply
+{{"scores": [...], "best": index, "weak": "what was weak, 20 words", "rewrite": {{...the full script...}}}}. JSON only."""
+# One angle per candidate, so the five drafts differ in more than wording.
+ANGLES = {"story": ("Open on the most absurd true detail.", "Start the moment everything went wrong.",
+                    "Build the whole story towards an ironic punchline.", "Lead with the detail nobody believes is true.",
+                    "Tell it as a darkly funny twist of fate."),
+          "setup": ("Open on the most common mistake.", "Make the failure as visible as possible.",
+                    "Make each build step feel satisfying.", "Lead with the surprising fact behind the warning.",
+                    "End on the most satisfying finished setup.")}
+STYLES = {"story": _RULES, "setup": _RULES_SETUP}
 
 
-def write(topic: str, seconds: int = 38) -> Optional[dict]:
-    """The story and its shot plan, self-reviewed and fact-checked. -> the script (with ``review`` scores, the
-    fact-check ``checks`` and the ``plan_report``), or None when no model answers usably. Raises ai.AIBusy."""
+def write(topic: str, seconds: int = 38, style: str = "story") -> Optional[dict]:
+    """The story and its shot plan: five drafts, the best by a viral rubric (rewritten once when weak), fact-checked.
+    ``style`` "story" is the Zack D. Films true story, "setup" the Blueprintoon problem -> fix -> perfect setup.
+    -> the script (with ``review`` scores, the fact-check ``checks`` and the ``plan_report``), or None when no model
+    answers usably. Raises ai.AIBusy."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from app.clipper import ai
     from . import review
 
@@ -193,25 +247,32 @@ def write(topic: str, seconds: int = 38) -> Optional[dict]:
             "places": ", ".join(film3d.PLACES), "actions": ", ".join(film3d.ACTIONS),
             "expressions": ", ".join(EXPRESSIONS), "props": ", ".join(_props()), "moves": ", ".join(MOVES),
             "sizes": ", ".join(SIZES)}
-    first = ai.ask_json(_WRITE.format(**fill))
-    out = clean(first)
-    if out is None:
+    fill["rules"] = STYLES[style].format(**fill)
+    write_prompt = _WRITE.replace("{direct}", _DIRECT[style]).format(**fill)
+    with ThreadPoolExecutor(len(ANGLES[style])) as pool:
+        drafts = list(pool.map(lambda a: ai.ask_json(write_prompt + f"\nAngle for this draft: {a}"), ANGLES[style]))
+    drafts = [d for d in drafts if clean(d)]
+    if not drafts:
         return None
-    reply = ai.ask_json(_REVIEW.format(script=json.dumps(first, ensure_ascii=False), **fill)) or {}
+    reply = ai.ask_json(_REVIEW.format(rubric=_RUBRIC[style], candidates=json.dumps(drafts, ensure_ascii=False),
+                                       **fill)) or {}
+    best = reply.get("best") if isinstance(reply.get("best"), int) and 0 <= reply.get("best") < len(drafts) else 0
     better = clean(reply.get("rewrite")) if reply.get("rewrite") else None
-    scores = reply.get("scores") if isinstance(reply.get("scores"), dict) else {}
-    out = better or out
-    out["review"] = {"scores": scores, "weak": scripts._text(reply.get("weak"), 200), "rewritten": better is not None}
+    every = reply.get("scores") if isinstance(reply.get("scores"), list) else []
+    scores = every[best] if best < len(every) and isinstance(every[best], dict) else {}
+    out = better or clean(drafts[best])
+    out["review"] = {"scores": scores, "weak": scripts._text(reply.get("weak"), 200), "rewritten": better is not None,
+                     "drafts": len(drafts), "best": best, "style": style}
     checked = review.check(out, topic=topic, lang="en")
-    return {**checked["script"], "review": out["review"], "plan_report": out["plan_report"],
+    return {**checked["script"], "style": style, "review": out["review"], "plan_report": out["plan_report"],
             "checks": checked["checks"], "post": checked["post"]}
 
 
-if __name__ == "__main__":  # python -m app.motion.story "the topic" OUT.json
+if __name__ == "__main__":  # python -m app.motion.story "the topic" OUT.json [story|setup]
     import sys
     from pathlib import Path
 
-    got = write(sys.argv[1])
+    got = write(sys.argv[1], style=sys.argv[3] if len(sys.argv) > 3 else "story")
     if got is None:
         raise SystemExit("no model wrote a usable story")
     Path(sys.argv[2]).write_text(json.dumps(got, ensure_ascii=False, indent=1), encoding="utf-8")

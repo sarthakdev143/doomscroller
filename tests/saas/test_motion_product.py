@@ -95,7 +95,7 @@ def test_options_are_the_engines_own_choices():
     assert parse_options({**OPTS, "language": "hi"}).voice == "hm_omega"
     assert parse_options({**OPTS, "language": "mr", "voice": "mr_female"}).voice == "mr_female"
     assert set(MotionOptions.model_fields["language"].annotation.__args__) == {"en", "hi", "mr"}
-    assert set(worker.LANGUAGES["en"]) == {v for v, spec in worker.VOICES.items() if spec["lang"] == "en"}
+    assert set(worker.LANGUAGES["en"]) == {v for v, spec in worker.VOICES.items() if spec["lang"] == "en" and "cpu" not in spec}
     assert parse_options({**OPTS, "prompt": "  two\n\x00 words "}).prompt == "two words"
     for bad in ({**OPTS, "voice": "hm_omega"}, {**OPTS, "language": "es"}, {**OPTS, "template": "vlog"},
                 {**OPTS, "seconds": 90}, {**OPTS, "tone": "angry"}, {**OPTS, "prompt": "x"}, {**OPTS, "clips": 3},

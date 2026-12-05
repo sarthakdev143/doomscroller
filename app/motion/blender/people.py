@@ -147,7 +147,8 @@ def build(preset, assets, path, fps):
     bpy.context.scene.render.fps = fps
     for action, clip in assets["mocap"].items():
         # only a fall keeps its forward travel: a startle or a pick-up that wandered off would leave the frame
-        retarget(rig, clip["bvh"], clip["from"], clip["to"], f"{preset}|{action}", fps, action == "fall")
+        retarget(rig, clip["bvh"], clip["from"], clip["to"], f"{preset}|{action}", fps, action == "fall",
+                 loop=not clip.get("once") and action != "fall")
     for act in bpy.data.actions:
         act.use_fake_user = True
     objs = {root, *[o for o in bpy.data.objects if o not in before]}
@@ -172,11 +173,13 @@ def _facing(heads):
     return f.normalized()
 
 
-def retarget(dst, bvh, t0, t1, name, fps, travel):
+def retarget(dst, bvh, t0, t1, name, fps, travel, loop=False):
     """The BVH take's seconds [t0, t1] onto ``dst`` as action ``name``. Each bone keeps its source's world direction
     relative to a T-pose reference (the destination's bones turned to the source's rest directions); the clip is
     turned to face the destination's front; hips keep their height (scaled to the destination), and their forward
-    travel only when ``travel`` (a fall), so a looped walk stays on the path the scene gives it."""
+    travel only when ``travel`` (a fall), so a looped walk stays on the path the scene gives it. A ``loop`` clip's
+    last half second is cross-faded into its first, so repeating it never snaps the pose; the action's "speed" is
+    the take's forward travel in metres a second (unscaled rig), so a walk can be played at its path's pace."""
     before = set(bpy.data.objects)
     bpy.ops.import_anim.bvh(filepath=bvh, use_fps_scale=True, update_scene_fps=False, update_scene_duration=False,
                             rotate_mode="NATIVE")
@@ -238,8 +241,23 @@ def retarget(dst, bvh, t0, t1, name, fps, travel):
         if travel:
             delta += w_clip @ w @ Vector(((head.x - h0.x) * k, (head.y - h0.y) * k, 0))
         locs.append(drest[hips].to_3x3().inverted() @ delta)
-    act = bpy.data.actions.new(name)
+    travelled = Vector(((head.x - h0.x) * k, (head.y - h0.y) * k, 0)).length
     n_frames = f1 - f0 + 1
+    blend = min(round(fps * 0.5), n_frames // 3) if loop else 0
+    if blend:  # frame i of the first `blend` becomes tail i faded into head i; the tail itself is dropped
+        for qs in keys.values():
+            for i in range(blend):
+                tail = qs[n_frames - blend + i].copy()
+                if tail.dot(qs[i]) < 0:
+                    tail.negate()
+                qs[i] = tail.slerp(qs[i], (i + 1) / blend)
+            del qs[n_frames - blend:]
+        for i in range(blend):
+            locs[i] = locs[n_frames - blend + i].lerp(locs[i], (i + 1) / blend)
+        del locs[n_frames - blend:]
+        n_frames -= blend
+    act = bpy.data.actions.new(name)
+    act["speed"] = travelled / max((f1 - f0) / fps, 1e-3)
     for n, qs in keys.items():
         for i in range(4):
             fc = act.fcurves.new(f'pose.bones["{n}"].rotation_quaternion', index=i, action_group=n)

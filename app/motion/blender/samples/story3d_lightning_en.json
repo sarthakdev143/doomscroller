@@ -1,0 +1,310 @@
+{
+ "schema": 2,
+ "template": "story3d",
+ "title": "Struck Seven Times",
+ "cast": {
+  "roy": {
+   "model": "mpfb:man_worker",
+   "size": 1.75,
+   "dim": "h",
+   "look": "Roy Sullivan, a sturdy Virginia park ranger in work clothes, weathered face, 1940s to 1970s"
+  },
+  "wife": {
+   "model": "mpfb:woman",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Roy's wife, a calm young woman in simple 1970s house clothes, hair tied back"
+  },
+  "friend": {
+   "model": "mpfb:man",
+   "size": 1.75,
+   "dim": "h",
+   "look": "a fellow park worker in casual 1970s clothes, wary and keeping his distance"
+  }
+ },
+ "scenes": [
+  {
+   "kind": "hook",
+   "say": "The ranger was fishing when lightning hit him, and set his hair on fire.",
+   "place": "park",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "wide",
+     "shows": "Roy stands alone at a mountain pond under dark clouds, calmly fishing"
+    },
+    {
+     "cut_on": "lightning",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "shock",
+     "expression": "shock",
+     "camera": "static",
+     "size": "medium",
+     "shows": "A white bolt hits Roy, he jolts, and small flames rise from his hair"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "It was the seventh time for Roy Sullivan, and he survived every one.",
+   "place": "park",
+   "shots": [
+    {
+     "cut_on": "It",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "idle",
+     "expression": "tired",
+     "camera": "orbit",
+     "size": "close",
+     "shows": "Roy pats out his smoking hair, sighing like this is routine"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "The first time, in nineteen forty-two, it blew the nail off his big toe.",
+   "place": "cabin",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "fall",
+     "expression": "pain",
+     "camera": "crane_down",
+     "size": "medium",
+     "shows": "Young Roy in a wooden lookout cabin is knocked down by a flash"
+    },
+    {
+     "cut_on": "nail",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "sit",
+     "expression": "pain",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Roy sits on the floor clutching his bare, scorched foot, toenail gone"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Then it burned off his eyebrows while he drove his truck through the mountains.",
+   "place": "street",
+   "shots": [
+    {
+     "cut_on": "Then",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "car"
+     ],
+     "action": "sit",
+     "expression": "shock",
+     "camera": "follow",
+     "size": "medium",
+     "shows": "Roy grips the wheel of his old truck on a mountain road, eyebrows smoking"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "So he kept a can of water in his truck, in case his hair caught fire.",
+   "place": "street",
+   "shots": [
+    {
+     "cut_on": "So",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "bottle",
+      "car"
+     ],
+     "action": "pickup",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Roy calmly sets a water can on his truck seat, glancing up at the sky"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Eventually, coworkers refused to stand near him, and even his wife got struck hanging laundry.",
+   "place": "park",
+   "shots": [
+    {
+     "cut_on": "Eventually,",
+     "subject": "roy",
+     "others": [
+      {
+       "who": "friend",
+       "action": "walk",
+       "expression": "fear"
+      }
+     ],
+     "props": [],
+     "action": "wave",
+     "expression": "sad",
+     "camera": "pull_out",
+     "size": "wide",
+     "shows": "Roy waves at a coworker, who quickly backs away as storm clouds gather"
+    },
+    {
+     "cut_on": "wife",
+     "subject": "wife",
+     "others": [],
+     "props": [],
+     "action": "shock",
+     "expression": "shock",
+     "camera": "push_in",
+     "size": "medium",
+     "shows": "A bolt flashes down beside Roy's wife at a backyard clothesline, laundry flying from her hands"
+    }
+   ]
+  },
+  {
+   "kind": "reveal",
+   "say": "Roy put out his hair, kept fishing... then a bear tried to steal his trout.",
+   "place": "park",
+   "shots": [
+    {
+     "cut_on": "Roy",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "sit",
+     "expression": "tired",
+     "camera": "static",
+     "size": "medium",
+     "shows": "Hair still smoking, Roy sits back down at the pond and casts his line again"
+    },
+    {
+     "cut_on": "then",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "idle",
+     "expression": "shock",
+     "camera": "reveal",
+     "size": "wide",
+     "shows": "Roy holds up a fresh trout and freezes, staring at the bushes rustling beside him"
+    }
+   ]
+  },
+  {
+   "kind": "outro",
+   "say": "So the man lightning couldn't kill hit the bear with a stick.",
+   "place": "park",
+   "shots": [
+    {
+     "cut_on": "So",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "gesture",
+     "expression": "neutral",
+     "camera": "orbit",
+     "size": "medium",
+     "shows": "Smoking Roy swings a tree branch toward the bushes, trout still tucked under his arm"
+    }
+   ]
+  }
+ ],
+ "plan_report": [],
+ "review": {
+  "scores": {
+   "hook": 8,
+   "irony": 9,
+   "comment_bait": 7,
+   "twist": 7,
+   "payoff": 9,
+   "picture": 6
+  },
+  "weak": "Wife reveal was predictable, bear payoff had a dangling modifier and an unfilmable offscreen bear, twist sat too early.",
+  "rewritten": true,
+  "drafts": 5,
+  "best": 1
+ },
+ "checks": {
+  "scenes.0": {
+   "verdict": "ok",
+   "confidence": 80,
+   "note": "Seventh strike, June 1977, hit Sullivan while fishing; it singed his hair and burned his chest.",
+   "source": "Wikipedia: Roy Sullivan; Guinness World Records",
+   "flagged": false
+  },
+  "scenes.1": {
+   "verdict": "ok",
+   "confidence": 95,
+   "note": "Roy Sullivan survived seven lightning strikes between 1942 and 1977.",
+   "source": "Guinness World Records; Wikipedia: Roy Sullivan",
+   "flagged": false
+  },
+  "scenes.2": {
+   "verdict": "ok",
+   "confidence": 90,
+   "note": "In 1942, in a fire lookout tower, a strike knocked off his big toenail.",
+   "source": "Wikipedia: Roy Sullivan",
+   "flagged": false
+  },
+  "scenes.3": {
+   "verdict": "ok",
+   "confidence": 90,
+   "note": "Second strike, 1969, hit him driving on a mountain road; it burned off his eyebrows.",
+   "source": "Wikipedia: Roy Sullivan",
+   "flagged": false
+  },
+  "scenes.4": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "After his hair caught fire in 1972, he carried a can of water.",
+   "source": "Wikipedia: Roy Sullivan",
+   "flagged": false
+  },
+  "scenes.5": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "People avoided him; his wife was struck while hanging clothes in their backyard.",
+   "source": "Wikipedia: Roy Sullivan",
+   "flagged": false
+  },
+  "scenes.6": {
+   "verdict": "ok",
+   "confidence": 75,
+   "note": "After the 1977 strike, a bear tried to steal trout from his line.",
+   "source": "Wikipedia: Roy Sullivan",
+   "flagged": false
+  },
+  "scenes.7": {
+   "verdict": "ok",
+   "confidence": 75,
+   "note": "Accounts say he struck the bear with a tree branch.",
+   "source": "Wikipedia: Roy Sullivan",
+   "flagged": false
+  }
+ },
+ "post": {
+  "title": "Lightning Hit This Man Seven Times, Then a Bear Showed Up",
+  "description": "Park ranger Roy Sullivan was struck by lightning seven times and lived through every one. After the last strike, a bear tried to steal his fish.",
+  "hashtags": [
+   "#RoySullivan",
+   "#Lightning",
+   "#TrueStory",
+   "#WorldRecord",
+   "#Shorts"
+  ]
+ }
+}

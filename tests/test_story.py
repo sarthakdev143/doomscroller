@@ -9,23 +9,25 @@ def _reply(say_prefix):
                                    "props": [], "camera": "push_in", "size": "medium"}]} for i in range(5)]}
 
 
-def test_write_rewrites_a_weak_story_once_then_fact_checks_it(monkeypatch):
+def test_write_picks_the_best_of_five_drafts_rewrites_it_once_then_fact_checks_it(monkeypatch):
     calls = []
 
     def ask_json(prompt, **kw):
         calls.append(prompt)
-        if len(calls) == 1:
-            assert "HOOK" in prompt and "cut_on" in prompt  # the playbook and the shot plan are asked for
-            return _reply("Weak")
-        if len(calls) == 2:
-            assert "Weak line 0" in prompt
-            return {"scores": {"hook": 5, "payoff": 9}, "weak": "the hook", "rewrite": _reply("Strong")}
+        if "Angle for this draft" in prompt:
+            assert "HOOK" in prompt and "IRONY" in prompt and "cut_on" in prompt  # playbook, comment triggers, shots
+            return _reply("Weak") if story.ANGLES["story"][2] in prompt else None if story.ANGLES["story"][0] in prompt else _reply("Meh")
+        if "candidates" in prompt:
+            assert prompt.count("Weak line 0") == 1 and prompt.count("Meh line 0") == 3  # the unusable draft is gone
+            return {"scores": [{"hook": 6}, {"hook": 5, "irony": 9}, {"hook": 7}, {"hook": 4}], "best": 1,
+                    "weak": "the hook", "rewrite": _reply("Strong")}
         return {"claims": [{"id": "scenes.0", "verdict": "wrong", "confidence": 95, "fix": {"say": "Fixed line 0"}}],
                 "post": {"title": "T"}}
 
     monkeypatch.setattr(ai, "ask_json", ask_json)
     out = story.write("a topic")
-    assert len(calls) == 3 and out["review"]["rewritten"] and out["review"]["scores"]["hook"] == 5
+    assert len(calls) == 7 and out["review"]["rewritten"] and out["review"]["scores"] == {"hook": 5, "irony": 9}
+    assert out["review"]["drafts"] == 4 and out["review"]["best"] == 1
     assert out["scenes"][0]["say"] == "Fixed line 0" and out["scenes"][1]["say"] == "Strong line 1 with words"
     assert out["checks"]["scenes.0"]["corrected"] and out["scenes"][0]["shots"]  # the fix keeps the shot plan
 

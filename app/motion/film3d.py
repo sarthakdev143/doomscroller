@@ -23,6 +23,8 @@ from pathlib import Path
 
 from app.winproc import background_subprocess_kwargs
 
+from . import critic
+
 ROOT = Path(__file__).resolve().parent
 MODEL_DIRS = [ROOT / "remotion" / "models"]  # the committed CC0 glTF animals, vehicles and props
 MANIFEST = json.loads((ROOT / "blender" / "assets.json").read_text(encoding="utf-8"))
@@ -35,6 +37,7 @@ FALL_SPEED = 14.0  # metres a second down through the sky place, the camera fall
 FPS = 24  # rendered frame rate: 20% fewer frames than the 30 fps composition, which plays it as is
 # A cut is a story beat (docs/saas/motion-reference.md): no shot shorter than this, a little shorter at the twist.
 MIN_SHOT, MIN_SHOT_REVEAL, MAX_SHOT = 1.6, 1.0, 5.0
+SETUP = "setup"  # the shot subject that frames the setup on the table (the "setup" story style), not a cast member
 _UA = {"User-Agent": "doomscroller-story3d/1.0"}
 
 
@@ -93,12 +96,24 @@ def plan(script: dict, spans: list, words: list[dict], fps: int, *, duration: fl
     with their camera moves, each starting on the word that motivates it. No filler: a cut only where the plan has
     one. -> {"fps", "cast", "beats", "words"} with frames."""
     cast = script["cast"]
-    beats = []
+    beats, seen, built = [], set(), set()
     for i, (scene, (s, _, e)) in enumerate(zip(script["scenes"], spans)):
         e = duration if i == len(spans) - 1 else e
         cuts = _cut_times(scene, s, e, words)
-        lead = cuts[0][1]["subject"]
-        order = list(dict.fromkeys(w for _, sh in cuts for w in (sh["subject"], *(o["who"] for o in sh["others"]))))
+        order = list(dict.fromkeys(w for _, sh in cuts for w in (sh["subject"], *(o["who"] for o in sh["others"]))
+                                   if w != SETUP))
+        lead = next((sh["subject"] for _, sh in cuts if sh["subject"] != SETUP), order[0] if order else "")
+        setup = []  # the setup on the table: [item, when it appears (share of the beat)]; new items of a build appear
+        for at, sh in cuts:  # one by one, 0.7 s apart, from the start of the shot that builds them
+            if sh["subject"] != SETUP:
+                continue
+            new = [p for p in sh.get("props", []) if p not in {x for x, _ in setup}]
+            for n, p in enumerate(new):
+                when = (max(at - s, 0.4) + 0.7 * n) / (e - s) if sh.get("build") and p not in built else 0.0
+                setup.append([p, round(min(when, 0.9), 4)])
+                built.add(p)
+        if not setup and beats and beats[-1]["place"] == scene["place"]:  # a built setup stays on its table
+            setup = [[p, 0.0] for p, _ in beats[-1]["setup"]]
         actors = []
         for k, who in enumerate(order):
             clips, faces, props = [], [], []
@@ -112,6 +127,9 @@ def plan(script: dict, spans: list, words: list[dict], fps: int, *, duration: fl
                 if not faces or faces[-1][0] != mine["expression"]:
                     faces.append([mine["expression"], frac])
                 props += [p for p in sh.get("props", []) if sh["subject"] == who and p not in props]
+            stance = lambda a: a if a in ("sit", "lie") else "stand"  # noqa: E731
+            # A body keeps the stance it opens the beat with: sitting or lying is set up on a seat or bed at the start.
+            clips = [c for c in clips if stance(c[0]) == stance(clips[0][0])]
             actor = _layout(who, order.index(who) - 1, lead, cast, clips[0][0], e - s, scene["place"])
             actors.append({**actor, "clips": clips, "expressions": faces, "props": props})
         big = next((a["who"] for a in actors if cast[a["who"]]["dim"] == "l" and a["who"] != lead), "")
@@ -119,13 +137,24 @@ def plan(script: dict, spans: list, words: list[dict], fps: int, *, duration: fl
         for k, (at, sh) in enumerate(cuts):
             end = cuts[k + 1][0] if k + 1 < len(cuts) else e
             move = sh["camera"] if sh["camera"] != "reveal" or big else "pull_out"
-            shots.append({"start": round(at * fps), "end": round(end * fps), "size": sh["size"], "move": move,
-                          "focus": sh["subject"], "behind": big if move == "reveal" else "",
-                          "azimuth": {"wide": 50, "ecu": 10}.get(sh["size"], 28) * (1 if (i + k) % 2 == 0 else -1),
-                          "angle": "low" if scene["kind"] in ("hook", "reveal") and k == 0 else "eye",
-                          "shows": sh.get("shows", "")})
+            shot = {"start": round(at * fps), "end": round(end * fps), "size": sh["size"], "move": move,
+                    "focus": "@setup" if sh["subject"] == SETUP else sh["subject"],
+                    "behind": big if move == "reveal" else "",
+                    "azimuth": {"wide": 50, "ecu": 10}.get(sh["size"], 28) * (1 if (i + k) % 2 == 0 else -1),
+                    "angle": "low" if scene["kind"] in ("hook", "reveal") and k == 0 else "eye",
+                    "shows": sh.get("shows", "")}
+            doing = critic.doing(shot, {"actors": actors, "start": round(s * fps), "end": round(e * fps), "setup": setup})[0]
+            for step in range(4):  # never the same set, framing and action twice: change the size, side, angle
+                sign = (scene["place"], shot["focus"], doing, shot["size"], shot["angle"], shot["azimuth"] > 0)
+                if sign not in seen:
+                    break
+                shot["size"] = {"wide": "medium", "medium": "close", "close": "wide", "ecu": "medium"}[shot["size"]]
+                shot["azimuth"] = -shot["azimuth"] if step % 2 == 0 else shot["azimuth"]
+                shot["angle"] = ("high", "low", "eye", "high")[step]
+            seen.add(sign)
+            shots.append(shot)
         beats.append({"place": scene["place"], "start": round(s * fps), "end": round(e * fps), "actors": actors,
-                      "shots": shots, "kind": scene["kind"]})
+                      "shots": shots, "kind": scene["kind"], "say": scene["say"], "setup": setup})
     return {"fps": fps, "cast": cast, "beats": beats,
             "words": [{"text": w["text"], "start": w["start"], "end": w["end"]} for w in words]}
 
@@ -143,7 +172,7 @@ def check(script: dict) -> None:
             raise ValueError(f"scene {i}: needs say, a place in {PLACES} and shots")
         for sh in s["shots"]:
             people = [sh.get("subject"), *(o.get("who") for o in sh.get("others", []))]
-            if any(p not in cast for p in people) or sh.get("action") not in ACTIONS:
+            if any(p not in cast and p != SETUP for p in people) or sh.get("action") not in ACTIONS:
                 raise ValueError(f"scene {i}: a shot names someone not cast or an unknown action")
             unknown = set(sh.get("props", [])) - set(MANIFEST["props"])
             if unknown:
@@ -228,20 +257,48 @@ def people_cache(cache: Path) -> Path:
 
 
 def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: tuple[int, int] = (720, 1280),
-           budget: float = 4.0) -> dict:
-    """Blender (Cycles) draws the film's frames at ``internal`` size, ffmpeg upscales them to 1080x1920 (Lanczos, a
-    light sharpen) into ``out``. -> Blender's render report plus the wall seconds."""
+           budget: float = 4.0, rounds: int = 2, strips: Path | None = None) -> dict:
+    """Blender (Cycles) draws the film's frames at ``internal`` size; the critic (app/motion/critic.py) judges every
+    shot and up to ``rounds`` times Blender re-renders only the failing ones with its changes; ffmpeg upscales the
+    frames to 1080x1920 (Lanczos, a light sharpen) into ``out``; ``strips`` gets every shot's last judged frames.
+    -> Blender's render report (its critic entries and footsteps) plus the wall seconds and the critic's log."""
     frames = cache / "frames3d" / out.stem  # not under Remotion's public dir, which its bundler copies whole
     shutil.rmtree(frames, ignore_errors=True)  # a failed earlier render's frames would fill gaps in this one
     job = {**film, "samples": samples, "size": list(internal), "budget_sec_per_frame": budget,
            "frames": str(frames), "model_dirs": [str(d) for d in MODEL_DIRS], "assets": fetch_assets(cache),
            "people_cache": str(people_cache(cache))}
     job_path = out.parent / "film3d.json"
-    job_path.write_text(json.dumps(job, indent=1), encoding="utf-8")
     t = time.time()
-    subprocess.run([os.environ.get("BLENDER_BIN", "blender"), "-b", "--factory-startup", "-noaudio", "-P",
-                    str(ROOT / "blender" / "scene.py"), "--", str(job_path)], check=True, stdin=subprocess.DEVNULL,
-                   **background_subprocess_kwargs(low_priority=True))
+    report = _blender(job, job_path)
+    log = {"repeats": critic.repeats(film), "shots": {}}
+    todo = [(e["beat"], e["shot"]) for e in report["critic"]]
+    changes: dict = {}
+    for round_ in range(rounds + 1):  # judge, then re-render only the failing shots with the critic's changes
+        entries = {(e["beat"], e["shot"]): e for e in report["critic"]}
+        fixes: dict = {}
+        for b, k in todo:
+            e, beat = entries[(b, k)], film["beats"][b]
+            shot = {**beat["shots"][k], "size": e["size"], "azimuth": e.get("azimuth")}
+            seen = critic.look(shot, beat, beat.get("say", ""),
+                               critic.strip(frames, e["start"], e["end"], frames / f"strip_{b}_{k}.jpg"))
+            problems, change = critic.judge(e, seen)
+            log["shots"].setdefault(f"{b}:{k}", []).append({"problems": problems, "change": change, "vision": seen,
+                                                           "framing": e["framing"], "exposure": e["exposure"]})
+            if problems and change and round_ < rounds:
+                changes[(b, k)] = {**changes.get((b, k), {}), **change}
+                fixes.setdefault(str(b), {})[str(k)] = changes[(b, k)]
+        if not fixes:
+            break
+        again = _blender({**job, "only": fixes, "report": f"render_fix{round_}.json"}, job_path)
+        redone = {(e["beat"], e["shot"]) for e in again["critic"]}
+        spans = [(e["start"] / film["fps"], (e["end"] + 1) / film["fps"]) for e in again["critic"]]
+        report["critic"] = [e for e in report["critic"] if (e["beat"], e["shot"]) not in redone] + again["critic"]
+        report["steps"] = [s for s in report["steps"] if not any(a <= s[0] < z for a, z in spans)] + again["steps"]
+        todo = sorted(redone)
+    last = {key: rounds_[-1] for key, rounds_ in log["shots"].items()}
+    log["failing"] = {key: r["problems"] for key, r in last.items() if r["problems"]}
+    log["passed"] = not log["failing"] and not log["repeats"]
+    log["rerendered"] = {f"{b}:{k}": c for (b, k), c in changes.items()}
     blend = time.time() - t
     total = film["beats"][-1]["end"]
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-framerate", str(film["fps"]), "-start_number", "0", "-i",
@@ -249,25 +306,32 @@ def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: t
                     "scale=1080:1920:flags=lanczos,unsharp=5:5:0.6,format=yuv420p", "-c:v", "libx264", "-crf", "16",
                     "-preset", "veryfast", str(out)], check=True, stdin=subprocess.DEVNULL,
                    **background_subprocess_kwargs(low_priority=True))
-    report = json.loads((frames / "render.json").read_text(encoding="utf-8"))
+    shots = sorted(frames.glob("strip_*.jpg"), key=lambda p: [int(x) for x in p.stem.split("_")[1:]])
+    if strips and shots:  # what the critic saw, one shot a row, for the people who review the critic
+        listing = frames / "strips.txt"
+        listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in shots), encoding="utf-8")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-vf",
+                        f"scale=540:320,tile=2x{(len(shots) + 1) // 2}", "-frames:v", "1", "-q:v", "4", str(strips)],
+                       check=True, stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
     shutil.rmtree(frames, ignore_errors=True)
-    return {**report, "blender_seconds": round(blend, 1), "frames": total}
+    return {**report, "blender_seconds": round(blend, 1), "frames": total,
+            "critic_log": log}
 
 
-def cues(film: dict, reveal: float | None) -> list:
-    """Sound for the picture: a soft whoosh only where the story moves to a new place, a hit when someone falls or
-    is shocked, the riser and impact on the reveal."""
+def _blender(job: dict, job_path: Path) -> dict:
+    """One Blender run on ``job`` (all beats, or the critic's ``only`` shots); -> its render report."""
+    job_path.write_text(json.dumps(job, indent=1), encoding="utf-8")
+    subprocess.run([os.environ.get("BLENDER_BIN", "blender"), "-b", "--factory-startup", "-noaudio", "-P",
+                    str(ROOT / "blender" / "scene.py"), "--", str(job_path)], check=True, stdin=subprocess.DEVNULL,
+                   **background_subprocess_kwargs(low_priority=True))
+    return json.loads((Path(job["frames"]) / job.get("report", "render.json")).read_text(encoding="utf-8"))
+
+
+def cues(reveal: float | None) -> list:
+    """The synthesised accents: a riser into the twist and a hit on it. Everything the picture itself sounds like
+    (ambience, footsteps, falls, whooshes into a new place, what the narrator names) is audio.foley's."""
     from app.clipper import sfx
 
-    fps, out = film["fps"], []
-    for i, beat in enumerate(film["beats"]):
-        if i and beat["place"] != film["beats"][i - 1]["place"]:
-            out.append(sfx.Cue(max(0.0, beat["start"] / fps - 0.1), sfx.WHOOSH))
-        for a in beat["actors"]:
-            for action, at in a["clips"]:
-                if action in ("fall", "shock"):
-                    t = (beat["start"] + (beat["end"] - beat["start"]) * at) / fps
-                    out.append(sfx.Cue(t + (0.6 if action == "fall" else 0.05), sfx.IMPACT))
-    if reveal is not None:
-        out += [sfx.Cue(max(0.0, reveal - sfx.RISER_SEC), sfx.RISER), sfx.Cue(reveal, sfx.IMPACT)]
-    return out
+    if reveal is None:
+        return []
+    return [sfx.Cue(max(0.0, reveal - sfx.RISER_SEC), sfx.RISER), sfx.Cue(reveal, sfx.IMPACT)]

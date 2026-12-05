@@ -1,161 +1,161 @@
 {
  "schema": 2,
  "template": "story3d",
- "title": "The Boy Who Stayed Awake",
+ "title": "The Boy Who Wouldn't Sleep",
  "cast": {
   "randy": {
    "model": "mpfb:man",
    "size": 1.75,
    "dim": "h",
-   "look": "Randy Gardner, skinny seventeen-year-old San Diego student, 1964, short dark hair, rumpled shirt, heavy-lidded eyes"
+   "look": "Randy Gardner, a skinny seventeen-year-old San Diego student in 1964, short hair, dark circles under his eyes"
   },
-  "friend": {
+  "bruce": {
    "model": "mpfb:man",
    "size": 1.75,
    "dim": "h",
-   "look": "teenage high school friend in a 1960s windbreaker, alert and patient, keeping Randy awake"
+   "look": "Bruce McAllister, Randy's high school friend and project partner, keeping him awake with games and talk"
   },
   "dement": {
    "model": "mpfb:man_formal",
    "size": 1.75,
    "dim": "h",
-   "look": "William Dement, Stanford sleep scientist in a 1960s suit and tie, calm, observant, carrying notes"
-  },
-  "old_randy": {
-   "model": "mpfb:man",
-   "size": 1.75,
-   "dim": "h",
-   "look": "Randy Gardner decades later, grey-haired older man in plain pajamas, worn and sleepless"
+   "look": "William Dement, a calm Stanford sleep scientist in a suit and tie, taking careful notes"
   }
  },
  "scenes": [
   {
    "kind": "hook",
-   "say": "The boy hadn't slept in four days, when the street sign beside him became a man.",
-   "place": "street",
+   "say": "The seventeen-year-old hadn't slept in four days, and he was certain he was a famous football player.",
+   "place": "room",
    "shots": [
     {
      "cut_on": "The",
      "subject": "randy",
      "others": [],
-     "props": [],
-     "action": "walk",
-     "expression": "tired",
-     "camera": "follow",
-     "size": "medium",
-     "shows": "Exhausted teenage boy shuffles along a dim 1960s street at night, eyes barely open"
-    },
-    {
-     "cut_on": "street",
-     "subject": "randy",
-     "others": [],
-     "props": [],
-     "action": "idle",
-     "expression": "tired",
-     "camera": "static",
-     "size": "wide",
-     "shows": "The boy stops beside a tall street sign on a pole, swaying under a streetlight"
-    },
-    {
-     "cut_on": "became",
-     "subject": "randy",
-     "others": [],
-     "props": [],
-     "action": "shock",
-     "expression": "fear",
-     "camera": "push_in",
-     "size": "close",
-     "shows": "The boy recoils as the sign's pole and plate blur into the dark shape of a standing man"
-    }
-   ]
-  },
-  {
-   "kind": "beat",
-   "say": "Randy Gardner was seventeen, and he was doing it for a science fair.",
-   "place": "bedroom",
-   "shots": [
-    {
-     "cut_on": "Randy",
-     "subject": "randy",
-     "others": [],
      "props": [
-      "book",
       "alarm_clock"
      ],
-     "action": "sit",
-     "expression": "smile",
-     "camera": "orbit",
-     "size": "medium",
-     "shows": "Randy sits on his bed with a science notebook, an alarm clock beside him, grinning confidently"
-    }
-   ]
-  },
-  {
-   "kind": "beat",
-   "say": "His friends took turns walking him outside whenever his eyes began to close.",
-   "place": "street",
-   "shots": [
-    {
-     "cut_on": "His",
-     "subject": "friend",
-     "others": [
-      {
-       "who": "randy",
-       "action": "walk",
-       "expression": "tired"
-      }
-     ],
-     "props": [],
-     "action": "walk",
-     "expression": "neutral",
-     "camera": "follow",
-     "size": "wide",
-     "shows": "A friend steers drowsy Randy down a night street, nudging him whenever his eyes droop shut"
-    }
-   ]
-  },
-  {
-   "kind": "beat",
-   "say": "Soon he forgot simple words, snapping at anyone who spoke to him.",
-   "place": "room",
-   "shots": [
-    {
-     "cut_on": "Soon",
-     "subject": "randy",
-     "others": [],
-     "props": [],
-     "action": "gesture",
-     "expression": "pain",
+     "action": "yawn",
+     "expression": "tired",
      "camera": "push_in",
      "size": "medium",
-     "shows": "Randy struggles mid-sentence, rubbing his forehead, unable to find a simple word"
+     "shows": "A worn-out teenage boy yawns beside a ticking alarm clock in a plain 1960s living room"
     },
     {
-     "cut_on": "snapping",
+     "cut_on": "certain",
      "subject": "randy",
      "others": [
       {
-       "who": "friend",
-       "action": "shock",
+       "who": "bruce",
+       "action": "idle",
        "expression": "shock"
       }
      ],
      "props": [],
-     "action": "talk",
-     "expression": "pain",
-     "camera": "static",
+     "action": "gesture",
+     "expression": "smile",
+     "camera": "orbit",
      "size": "medium",
-     "shows": "Randy snaps angrily at his friend, who flinches back in surprise"
+     "shows": "Randy proudly poses like a star athlete while his friend stares at him, stunned"
     }
    ]
   },
   {
    "kind": "beat",
-   "say": "Word spread, so sleep scientist William Dement came to watch over him.",
+   "say": "He also waved at a street sign, sure it was a person.",
+   "place": "street",
+   "shots": [
+    {
+     "cut_on": "He",
+     "subject": "randy",
+     "others": [
+      {
+       "who": "bruce",
+       "action": "idle",
+       "expression": "shock"
+      }
+     ],
+     "props": [],
+     "action": "wave",
+     "expression": "smile",
+     "camera": "static",
+     "size": "medium",
+     "shows": "Randy politely waves hello at a street sign on a night sidewalk while his friend stares"
+    },
+    {
+     "cut_on": "sure",
+     "subject": "randy",
+     "others": [],
+     "props": [],
+     "action": "talk",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Close on Randy calmly chatting to the metal sign as if it answered"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "So his friends walked him through the streets all night, shaking him whenever his eyes closed.",
+   "place": "street",
+   "shots": [
+    {
+     "cut_on": "So",
+     "subject": "randy",
+     "others": [
+      {
+       "who": "bruce",
+       "action": "walk",
+       "expression": "neutral"
+      }
+     ],
+     "props": [],
+     "action": "walk",
+     "expression": "tired",
+     "camera": "follow",
+     "size": "wide",
+     "shows": "Two teenagers walk down an empty night street, Randy dragging his feet under the streetlights"
+    },
+    {
+     "cut_on": "shaking",
+     "subject": "bruce",
+     "others": [
+      {
+       "who": "randy",
+       "action": "shock",
+       "expression": "tired"
+      }
+     ],
+     "props": [],
+     "action": "gesture",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "His friend shakes Randy's shoulder as his eyes slide shut, and Randy jolts awake"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Then a Stanford sleep scientist showed up, just to watch what the boy's brain would do.",
    "place": "room",
    "shots": [
     {
-     "cut_on": "Word",
+     "cut_on": "Then",
+     "subject": "dement",
+     "others": [],
+     "props": [
+      "book"
+     ],
+     "action": "walk",
+     "expression": "neutral",
+     "camera": "follow",
+     "size": "medium",
+     "shows": "A man in a suit walks into the living room holding a notebook"
+    },
+    {
+     "cut_on": "watch",
      "subject": "dement",
      "others": [
       {
@@ -167,27 +167,38 @@
      "props": [
       "book"
      ],
-     "action": "walk",
+     "action": "idle",
      "expression": "neutral",
-     "camera": "follow",
+     "camera": "orbit",
      "size": "medium",
-     "shows": "A suited scientist with a notebook walks in and sits watching the slumped, exhausted boy"
+     "shows": "The scientist studies the exhausted boy on the couch, quietly writing notes"
     }
    ]
   },
   {
    "kind": "beat",
-   "say": "Then he became convinced he was a famous football player.",
+   "say": "On the last night, he beat the scientist at pinball, about a hundred games in a row.",
    "place": "room",
    "shots": [
     {
-     "cut_on": "Then",
+     "cut_on": "On",
+     "subject": "randy",
+     "others": [],
+     "props": [],
+     "action": "idle",
+     "expression": "tired",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Late at night, Randy stands swaying, exhausted, eyes half closed"
+    },
+    {
+     "cut_on": "beat",
      "subject": "randy",
      "others": [
       {
        "who": "dement",
-       "action": "idle",
-       "expression": "neutral"
+       "action": "shock",
+       "expression": "shock"
       }
      ],
      "props": [],
@@ -195,34 +206,82 @@
      "expression": "smile",
      "camera": "orbit",
      "size": "medium",
-     "shows": "Randy proudly mimes throwing a football while the scientist quietly takes notes"
-    }
-   ]
-  },
-  {
-   "kind": "beat",
-   "say": "After eleven days, he finally slept, for fourteen hours straight.",
-   "place": "bedroom",
-   "shots": [
+     "shows": "Randy suddenly grins and pumps his fists in victory as the scientist recoils in disbelief"
+    },
     {
-     "cut_on": "After",
-     "subject": "randy",
+     "cut_on": "hundred",
+     "subject": "dement",
      "others": [],
      "props": [
-      "pillow",
-      "alarm_clock"
+      "book"
      ],
-     "action": "lie",
-     "expression": "asleep",
-     "camera": "crane_down",
-     "size": "wide",
-     "shows": "Randy collapses into bed and sleeps deeply, the alarm clock ticking beside him"
+     "action": "idle",
+     "expression": "shock",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Close on the scientist's stunned face, his notebook hanging forgotten in his hand"
     }
    ]
   },
   {
    "kind": "reveal",
-   "say": "He woke up fine, and scientists saw no harm... but decades later, he could barely sleep.",
+   "say": "Randy Gardner did all this... for a high school science fair, after losing a coin toss.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "Randy",
+     "subject": "randy",
+     "others": [],
+     "props": [
+      "alarm_clock"
+     ],
+     "action": "sit",
+     "expression": "tired",
+     "camera": "pull_out",
+     "size": "medium",
+     "shows": "Randy sits hollow-eyed next to the alarm clock, the room cluttered with days of wakefulness"
+    },
+    {
+     "cut_on": "science",
+     "subject": "bruce",
+     "others": [
+      {
+       "who": "randy",
+       "action": "idle",
+       "expression": "tired"
+      }
+     ],
+     "props": [
+      "book"
+     ],
+     "action": "talk",
+     "expression": "smile",
+     "camera": "static",
+     "size": "medium",
+     "shows": "Bruce cheerfully holds up a school project notebook while Randy sways beside him"
+    },
+    {
+     "cut_on": "losing",
+     "subject": "bruce",
+     "others": [
+      {
+       "who": "randy",
+       "action": "shock",
+       "expression": "shock"
+      }
+     ],
+     "props": [],
+     "action": "gesture",
+     "expression": "smile",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Bruce grins and flicks his thumb like a tossed coin while a fresh-faced Randy stares, dismayed"
+    }
+   ]
+  },
+  {
+   "kind": "outro",
+   "say": "He beat sleep for eleven days, and decades later, sleep got even with years of insomnia.",
    "place": "bedroom",
    "shots": [
     {
@@ -232,28 +291,15 @@
      "props": [
       "pillow"
      ],
-     "action": "yawn",
-     "expression": "smile",
-     "camera": "static",
-     "size": "medium",
-     "shows": "Young Randy wakes, stretches and yawns, looking rested and cheerful"
-    },
-    {
-     "cut_on": "scientists",
-     "subject": "dement",
-     "others": [],
-     "props": [
-      "book"
-     ],
-     "action": "talk",
-     "expression": "smile",
-     "camera": "push_in",
-     "size": "close",
-     "shows": "The scientist closes his notebook with a satisfied, reassuring smile"
+     "action": "lie",
+     "expression": "asleep",
+     "camera": "crane_down",
+     "size": "wide",
+     "shows": "Young Randy lies sprawled on his bed, fast asleep, face buried in his pillow"
     },
     {
      "cut_on": "decades",
-     "subject": "old_randy",
+     "subject": "randy",
      "others": [],
      "props": [
       "alarm_clock",
@@ -263,27 +309,7 @@
      "expression": "tired",
      "camera": "push_in",
      "size": "close",
-     "shows": "A grey-haired man lies wide awake in the dark, staring at the clock"
-    }
-   ]
-  },
-  {
-   "kind": "outro",
-   "say": "The boy who refused to sleep spent years begging for it.",
-   "place": "bedroom",
-   "shots": [
-    {
-     "cut_on": "The",
-     "subject": "old_randy",
-     "others": [],
-     "props": [
-      "alarm_clock"
-     ],
-     "action": "sit",
-     "expression": "sad",
-     "camera": "pull_out",
-     "size": "wide",
-     "shows": "The old man sits on the edge of his bed, alone, sleepless in the night"
+     "shows": "Same bed, an older Randy lies wide awake in the dark, staring at the glowing alarm clock"
     }
    ]
   }
@@ -291,89 +317,76 @@
  "plan_report": [],
  "review": {
   "scores": {
-   "hook": 9,
-   "curiosity": 8,
-   "escalation": 8,
+   "hook": 8,
+   "irony": 8,
+   "comment_bait": 8,
    "twist": 8,
-   "payoff": 9,
-   "picture": 7
+   "payoff": 6,
+   "picture": 6
   },
-  "weak": "Hook shots never show the sign becoming a man; Dement's watch prop is a pun, not a filmed action.",
-  "rewritten": true
+  "weak": "Flat insomnia payoff; basketball and coin-toss shots lacked props; middle beats were symptoms lists without absurd escalation.",
+  "rewritten": true,
+  "drafts": 5,
+  "best": 4
  },
  "checks": {
   "scenes.0": {
    "verdict": "ok",
-   "confidence": 80,
-   "note": "Around day four of his record attempt, Gardner reportedly mistook a street sign for a person.",
-   "source": "Wikipedia, 'Randy Gardner record'",
+   "confidence": 85,
+   "note": "Gardner, 17, imagined he was San Diego Chargers player Paul Lowe around day four.",
+   "source": "Wikipedia: Randy Gardner sleep deprivation experiment",
    "flagged": false
   },
   "scenes.1": {
    "verdict": "ok",
-   "confidence": 93,
-   "note": "Gardner was 17 and staying awake for a San Diego high-school science fair project in 1963-64.",
-   "source": "Wikipedia, 'Randy Gardner record'; Stanford Medicine",
+   "confidence": 85,
+   "note": "Documented hallucination: he mistook a street sign for a person.",
+   "source": "Wikipedia: Randy Gardner sleep deprivation experiment",
    "flagged": false
   },
   "scenes.2": {
    "verdict": "ok",
-   "confidence": 80,
-   "note": "His friends Bruce McAllister and Joe Marciano kept him awake and active in shifts.",
-   "source": "Wikipedia, 'Randy Gardner record'",
+   "confidence": 70,
+   "note": "Friends Bruce McAllister and Joe Marciano kept him active and awake around the clock.",
+   "source": "William Dement, The Promise of Sleep (1999)",
    "flagged": false
   },
   "scenes.3": {
    "verdict": "ok",
-   "confidence": 75,
-   "note": "Documented symptoms included irritability, moodiness, memory lapses and speech trouble.",
-   "source": "Wikipedia, 'Randy Gardner record'",
+   "confidence": 85,
+   "note": "Stanford's William Dement read about the attempt and came to observe it.",
+   "source": "Wikipedia: Randy Gardner sleep deprivation experiment",
    "flagged": false
   },
   "scenes.4": {
    "verdict": "ok",
-   "confidence": 88,
-   "note": "Stanford sleep researcher William Dement read about the attempt and joined to observe.",
-   "source": "Wikipedia, 'William C. Dement'; Stanford Medicine",
+   "confidence": 75,
+   "note": "Dement recounted that Gardner beat him at pinball about 100 games straight near the end.",
+   "source": "William Dement, The Promise of Sleep (1999)",
    "flagged": false
   },
   "scenes.5": {
    "verdict": "ok",
-   "confidence": 85,
-   "note": "He believed he was Paul Lowe, a San Diego Chargers football player.",
-   "source": "Wikipedia, 'Randy Gardner record'",
+   "confidence": 75,
+   "note": "It was a San Diego high school science fair project; a coin toss chose Gardner.",
+   "source": "Wikipedia: Randy Gardner sleep deprivation experiment",
    "flagged": false
   },
   "scenes.6": {
    "verdict": "ok",
-   "confidence": 88,
-   "note": "He stayed awake 264.4 hours (about 11 days), then slept roughly 14 hours.",
-   "source": "Wikipedia, 'Randy Gardner record'",
-   "flagged": false
-  },
-  "scenes.7": {
-   "verdict": "ok",
-   "confidence": 80,
-   "note": "No lasting harm was seen at the time; in later life he reported years of insomnia.",
-   "source": "NPR, 2017 interview with Randy Gardner",
-   "flagged": false
-  },
-  "scenes.8": {
-   "verdict": "ok",
-   "confidence": 70,
-   "note": "Dramatic summary of his documented later-life insomnia; reasonable framing.",
-   "source": "NPR, 2017 interview with Randy Gardner",
+   "confidence": 85,
+   "note": "He stayed awake 264.4 hours, about 11 days, and later reported years of insomnia.",
+   "source": "NPR, 'Randy Gardner's Sleepless Record' (2017); Wikipedia",
    "flagged": false
   }
  },
  "post": {
-  "title": "He Stayed Awake for 11 Days Straight. Decades Later, He Couldn't Sleep",
-  "description": "In 1963, 17-year-old Randy Gardner stayed awake for 264 hours for a school science fair. He began to see things that weren't there and grew confused about who he was. Doctors said he recovered fine, but years later he struggled to sleep at all.",
+  "title": "The Boy Who Stayed Awake 11 Days for a Science Fair",
+  "description": "In 1963, a 17-year-old named Randy Gardner went 11 days without sleep for a school science project. He hallucinated, thought he was a football star, and still beat a Stanford sleep scientist at pinball. Here is what happens to your body when you stop sleeping.",
   "hashtags": [
-   "#RandyGardner",
    "#sleep",
-   "#sleepdeprivation",
-   "#science",
+   "#RandyGardner",
+   "#sciencefacts",
    "#history",
    "#shorts"
   ]

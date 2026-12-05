@@ -162,11 +162,12 @@ def frames_only(bin_, key, size, samples, per_shot, shots, first_per_place, limi
 
 
 def render(bin_, names, samples):
-    # The app's own pins in a clean 3.12 venv (uv: ~1 min), so the image's packages neither clash nor get upgraded.
+    # The app's own pins in a clean 3.12 venv (uv: ~2 min), so the image's packages neither clash nor get upgraded;
+    # torch, transformers and snac for the GPU narrator (worker.py, Orpheus).
     venv = Path("/tmp/story3d_venv")
     sh(f"{sys.executable} -m pip install -q uv && uv venv -q --python 3.12 {venv} && uv pip install -q --python "
        f"{venv}/bin/python -r {SRC}/requirements.txt kokoro-onnx==0.6.1 soundfile==0.14.0 "
-       f"-r {SRC}/requirements-local-stt.txt")
+       f"-r {SRC}/requirements-local-stt.txt torch==2.6.0 'transformers>=4.48,<4.57' accelerate==1.2.1 snac==1.2.1")
     path = os.environ["PATH"]
     if subprocess.run("node -e 'process.exit(+process.versions.node.split(`.`)[0] < 20)'", shell=True).returncode:
         sh("curl -fsSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz | tar -xJ -C /tmp")

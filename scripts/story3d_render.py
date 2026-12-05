@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -56,13 +57,31 @@ def src_tar(dest: Path) -> Path:
 
 
 def downloads(names: list[str]) -> list[str]:
-    return [f"out/{n}/{f}" for n in names for f in (f"{n}.mp4", "report.json", "sheet.jpg", "audio.json")]
+    return [f"out/{n}/{f}" for n in names for f in (f"{n}.mp4", "report.json", "sheet.jpg", "audio.json", "critic.json",
+                                                     "strips.jpg")]
+
+
+def ai_env() -> list[str]:
+    """The AI chain's settings (for the job's vision critic), copied from the checkout's env files into this process
+    so colab_job.py can pass them by name; a value is never printed."""
+    from dotenv import dotenv_values
+    from kaggle_ci import git
+    main = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+    names = set()
+    for path in (main / ".env", main / ".env.saas"):
+        for k, v in (dotenv_values(path) if path.is_file() else {}).items():
+            if v and re.match(r"^(CLIP_AI_|GEMINI_|OPENROUTER_|CLOUDFARE_|CLOUDFLARE_|GROQ_)", k):
+                os.environ.setdefault(k, v)
+                names.add(k)
+    return sorted(names)
 
 
 def run_colab(gpu: str, args: list[str], names: list[str], out: Path, work: Path) -> int:
     cmd = [sys.executable, str(ROOT / "scripts" / "colab_job.py"), str(ROOT / "scripts" / "colab" / "story3d_job.py"),
            *args, "--gpu", gpu, "--upload", str(src_tar(work / "src.tar.gz")), "--out", str(out),
            "--max-minutes", "160", "--colab", COLAB, "--env", "KAGGLE_API_TOKEN"]
+    for name in ai_env():
+        cmd += ["--env", name]
     for rel in downloads(names):
         cmd += ["--download", rel]
     return subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode

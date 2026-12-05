@@ -668,11 +668,112 @@ def make(kind, size):
                     mat("panel", (0.8, 0.8, 0.82), 0.4, 0.4), "panel")
             p.rotation_euler = (r(), r(), r() * 3)
             parts.append(p)
+    elif kind in SETUP_PARTS:
+        parts += SETUP_PARTS[kind](size, r)
     else:
         raise RuntimeError(f"no builder for prop {kind!r}")
     for p in parts:
         p.parent = root  # the root sits at the origin with no transform, so the parts keep their places
     return root
+
+
+def glass(name, tint=(0.95, 0.98, 1.0), rough=0.02, ior=1.45, weight=1.0):
+    """A clear (or, rougher and tinted, murky) transmissive material: glass and water for the setup props."""
+    m = mat(name, tint, rough)
+    p = m.node_tree.nodes["Principled BSDF"]
+    p.inputs["Transmission Weight"].default_value = weight
+    p.inputs["IOR"].default_value = ior
+    return m
+
+
+def _bowl(size, r):
+    """A round goldfish bowl, its water murky green (the failing setup)."""
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=size / 2, location=(0, 0, size * 0.42), segments=48, ring_count=24)
+    shell = add(bpy.context.object, glass("bowl_glass"))
+    shell.modifiers.new("open", "SOLIDIFY").thickness = 0.004
+    bpy.ops.object.shade_smooth()
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=size / 2 - 0.006, location=(0, 0, size * 0.42), segments=48,
+                                         ring_count=24)
+    water = add(bpy.context.object, glass("murky_water", (0.45, 0.55, 0.3), 0.35, 1.33, 0.75))
+    bpy.ops.object.shade_smooth()
+    cut = water.modifiers.new("level", "BOOLEAN")  # water up to 70% of the bowl: a box cuts the top away
+    bpy.ops.mesh.primitive_cube_add(size=size, location=(0, 0, size * 0.42 + size * 0.7))
+    cutter = bpy.context.object
+    cutter.hide_render = cutter.hide_viewport = True
+    cut.object, cut.operation = cutter, "DIFFERENCE"
+    return [shell, water, cutter]
+
+
+def _tank(size, r):
+    """A rectangular aquarium, ``size`` long, half as deep and 0.6 as tall, with clear water and a dark lid rim."""
+    l, w, h = size, size * 0.5, size * 0.6
+    bpy.ops.mesh.primitive_cube_add(location=(0, 0, h / 2))
+    shell = add(bpy.context.object, glass("tank_glass"))
+    shell.scale = (l / 2, w / 2, h / 2)
+    shell.modifiers.new("walls", "SOLIDIFY").thickness = 0.006
+    water = box((0, 0, h * 0.45), (l - 0.012, w - 0.012, h * 0.88), glass("clear_water", (0.85, 0.95, 1.0), 0.02,
+                                                                      1.33), "water")
+    rim = box((0, 0, h), (l + 0.01, w + 0.01, 0.015), mat("rim", (0.03, 0.03, 0.03), 0.4), "rim")
+    return [shell, water, rim]
+
+
+def _gravel(size, r):
+    """A bed of small rounded pebbles, ``size`` long (sits on the tank's floor)."""
+    out = [box((0, 0, 0.012), (size, size * 0.48, 0.024), mat("gravel_bed", (0.42, 0.36, 0.28), 0.9), "gravel_bed")]
+    for _ in range(40):
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=0.006 + r() * 0.006, subdivisions=1,
+                                              location=((r() - .5) * size * 0.95, (r() - .5) * size * 0.45, 0.025))
+        tone = 0.3 + r() * 0.35
+        out.append(add(bpy.context.object, mat(f"pebble{len(out) % 4}", (tone, tone * 0.88, tone * 0.7), 0.8)))
+    return out
+
+
+def _plant(size, r):
+    """A clump of tall aquarium plant leaves, ``size`` tall, gently curved."""
+    green = mat("leaf", (0.08, 0.4, 0.12), 0.5)
+    out = []
+    for i in range(9):
+        bpy.ops.mesh.primitive_plane_add(size=1, location=((r() - .5) * 0.06, (r() - .5) * 0.04, 0))
+        leaf = add(bpy.context.object, green)
+        leaf.scale = (0.012, 1, 1)
+        leaf.dimensions = (0.014, size * (0.6 + r() * 0.4), 0.001)
+        leaf.rotation_euler = (math.radians(90 - 12 * (r() - .5)), 0, r() * math.pi)
+        leaf.location.z = leaf.dimensions[1] / 2
+        bend = leaf.modifiers.new("bend", "SIMPLE_DEFORM")
+        bend.deform_method, bend.angle, bend.deform_axis = "BEND", math.radians(25 + 30 * r()), "X"
+        out.append(leaf)
+    return out
+
+
+def _filter(size, r):
+    """A hang-on back filter: a dark box with an intake tube into the water."""
+    black = mat("filter", (0.04, 0.05, 0.05), 0.5)
+    out = [box((0, 0, size * 0.5), (size * 0.6, size * 0.35, size), black, "filter_body")]
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=size * 1.1, location=(0, -size * 0.2, size * 0.05))
+    out.append(add(bpy.context.object, black))
+    return out
+
+
+def _goldfish(size, r):
+    """A goldfish ``size`` long, facing +x: an orange body, a fanned tail and fins, black eyes."""
+    orange = mat("goldfish", (0.95, 0.35, 0.04), 0.25)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=(0, 0, 0))
+    body = add(bpy.context.object, orange)
+    body.scale = (size * 0.32, size * 0.13, size * 0.2)
+    bpy.ops.object.shade_smooth()
+    bpy.ops.mesh.primitive_cone_add(radius1=size * 0.22, depth=size * 0.35, location=(-size * 0.42, 0, 0),
+                                    rotation=(0, math.radians(90), 0))
+    tail = add(bpy.context.object, orange)
+    tail.scale = (1, 0.15, 1)
+    eyes = []
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=size * 0.035, location=(size * 0.22, side * size * 0.1, size * 0.05))
+        eyes.append(add(bpy.context.object, mat("eye", (0.01, 0.01, 0.01), 0.1)))
+    return [body, tail, *eyes]
+
+
+SETUP_PARTS = {"bowl": _bowl, "tank": _tank, "gravel": _gravel, "plant": _plant, "filter": _filter,
+               "goldfish": _goldfish}
 
 PLACES = {"ocean": place_ocean, "street": place_street, "room": place_room, "bedroom": place_bedroom,
           "office": place_office, "hospital": place_hospital, "kitchen": place_kitchen, "park": place_park,

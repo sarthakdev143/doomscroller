@@ -38,12 +38,33 @@ rules in its writer prompt (`_RULES`) and its self-review, so every story3d scri
 10. **Delivery**: a calm adult male narrator; the voice starts on frame 0; a breath of silence before the twist;
     punctuation is delivery (commas where he breathes, "..." only before the twist).
 
+## Comment triggers: why people type under a Zack Short
+
+The owner's verdict on the first two story3d Shorts (December 2026): "decent", but nobody would comment. Zack's Shorts
+get thousands of comments because each one plants something to react to. From the six transcripts:
+
+| Trigger | What it is | In the references |
+|---|---|---|
+| **Irony** | a true detail that is ironic, absurd or darkly funny, said deadpan, never explained as a joke | the kidnapping was staged "just so he could go drinking with his friends" |
+| **Wait, what?** | the twist makes a viewer rewind or type "wait what" | "there had never been a kidnapping"; "the person they placed in there was a little six-year-old boy" |
+| **Argument** | a relatable or debatable angle: who was to blame, would you have done it, the unfairness | Thanos: "the fear behind it isn't crazy"; the salad towers that "some say" closed the bar |
+| **Punchline payoff** | the last line lands like the end of a joke: short, dry, surprising, it reframes the story | "Now he walks around on two legs, almost like a human" |
+
+Rules 11-14 for the writer (in `story._RULES`): at least one ironic or darkly funny true detail; a twist strong
+enough for "wait, what?"; an implied debate or tag-a-friend angle, never asked as a question to the viewer; a payoff
+that lands as a punchline. Still no call to action.
+
+**Best of five.** `story.write` drafts five scripts in parallel, one angle each (open on the most absurd detail,
+start where it went wrong, build to an ironic punchline, lead with the unbelievable detail, a darkly funny twist of
+fate). One review call scores every draft from 1 to 10 on hook, irony, comment bait, twist, payoff and picture,
+keeps the best and rewrites it once when any of its scores is under 8. The fact-check runs last on the winner.
+
 ## How the product follows it
 
-- `story.write(topic)`: call 1 writes the story and its shot plan from the catalogs only (cast kinds, places,
-  motion-capture actions, expressions, props, camera moves); call 2 scores hook, curiosity, escalation, twist, payoff
-  and picture from 1 to 10 and rewrites the whole script once when any score is under 8; call 3 is the existing
-  fact-check (`review.check`), whose sure fixes change the words and keep the shot plan.
+- `story.write(topic)`: five calls write drafts with their shot plans from the catalogs only (cast kinds, places,
+  motion-capture actions, expressions, props, camera moves); one call scores them on the viral rubric above, keeps
+  the best and rewrites it once when weak; the last call is the existing fact-check (`review.check`), whose sure
+  fixes change the words and keep the shot plan.
 - `story.clean` maps every name outside a catalog to its synonym or closest real entry, or drops it, and lists each
   substitution in the script's `plan_report`; `film3d.check` refuses a prop with no asset; Blender (`scene.py`) raises
   when a person has no clip for an action or a prop's asset is missing, so a beat never silently shows less.
