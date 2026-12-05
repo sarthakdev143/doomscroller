@@ -608,9 +608,9 @@ def place_sky(instance):
     world("sky", strength=1.3)
     r = rng(17)
     puff = mat("cloud", (1, 1, 1), 0.9)
-    for _ in range(90):
-        x, y = (r() - .5) * 160, (r() - .5) * 160
-        if abs(x) < 10 and abs(y) < 10:
+    for _ in range(70):
+        x, y = (r() - .5) * 220, (r() - .5) * 220
+        if abs(x) < 35 and abs(y) < 35:  # the fall column and the camera's orbit around it stay clear
             continue
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=4 + 10 * r(), location=(x, y, 30 - r() * 380))
         o = bpy.context.object
@@ -627,7 +627,8 @@ def place_snow(instance):
     world("snow", strength=1.1)
     g = plane(600, 0, pbr("Snow004", 2.0, (0.9, 0.92, 0.95)), cuts=60, name="snow")
     displace(g, 1.5, 30.0)
-    scatter(["fir_tree_01", "pine_tree_01"], 90, ((-120, 120), (-80, 120)), 13, avoid=lane(8), scale=(0.9, 1.5))
+    # shortcut: fir_tree_01 only (pine_tree_01's huge LODs ran a 12 GB machine out of memory), decimate pines for variety
+    scatter(["fir_tree_01"], 45, ((-120, 120), (-80, 120)), 13, avoid=lane(8), scale=(0.9, 1.5))
     scatter(["rock_moss_set_01", "dead_tree_trunk"], 20, ((-60, 60), (-30, 60)), 14, avoid=lane(5))
     snow = marine_snow(4000, (60, 40, 20), 8)
     snow.location.z = 10

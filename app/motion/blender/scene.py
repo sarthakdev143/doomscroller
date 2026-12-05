@@ -182,7 +182,7 @@ def instance(key, size, dim):
 
 def clip_action(root, action):
     names = [n for n in root["actions"].split("\n") if n]
-    shorts = {n: n.split("|")[-1].lower() for n in names}
+    shorts = {n: n.split("|")[-1].split(".")[0].lower() for n in names}  # a second copy is "walk.001"
     for want in [action, *CLIPS.get(action, [])]:
         for n in names:
             if shorts[n] == want.lower():
@@ -436,7 +436,7 @@ def render_beat(beat_i, beat, frames, report):
             actor["pitch"] = 80 if first == "swim" else 60
         for action, _ in actor["clips"]:
             clip = clip_action(root, action)
-            if root.get("mpfb") and (clip is None or clip.name.split("|")[-1].lower() not in
+            if root.get("mpfb") and (clip is None or clip.name.split("|")[-1].split(".")[0].lower() not in
                                      {c.lower() for c in (action, *CLIPS.get(action, []))}):
                 raise RuntimeError(f"beat {beat_i}: {actor['who']} has no clip for {action!r}")
         animate(root, actor, beat["start"], beat["end"])
