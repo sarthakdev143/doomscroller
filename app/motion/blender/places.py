@@ -716,12 +716,12 @@ def _tank(size, r):
     """A rectangular aquarium, ``size`` long, half as deep and 0.6 as tall: see-through glass, lightly tinted water
     up to 90%, a thin black frame along the top edges (open, so the camera sees in from above)."""
     l, w, h = size, size * 0.5, size * 0.6
-    walls = [box((0, -w / 2, h / 2), (l, 0.006, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_front"),
-             box((0, w / 2, h / 2), (l, 0.006, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_back"),
-             box((-l / 2, 0, h / 2), (0.006, w, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_left"),
-             box((l / 2, 0, h / 2), (0.006, w, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_right"),
+    walls = [box((0, -w / 2, h / 2), (l, 0.006, h), _seethrough("tank_glass", (0.6, 0.7, 0.7), 0.06), "glass_front"),
+             box((0, w / 2, h / 2), (l, 0.006, h), _seethrough("tank_glass", (0.6, 0.7, 0.7), 0.06), "glass_back"),
+             box((-l / 2, 0, h / 2), (0.006, w, h), _seethrough("tank_glass", (0.6, 0.7, 0.7), 0.06), "glass_left"),
+             box((l / 2, 0, h / 2), (0.006, w, h), _seethrough("tank_glass", (0.6, 0.7, 0.7), 0.06), "glass_right"),
              box((0, 0, 0.003), (l, w, 0.006), mat("tank_floor", (0.05, 0.05, 0.05), 0.6), "glass_floor")]
-    water = box((0, 0, h * 0.45), (l - 0.014, w - 0.014, h * 0.88), _seethrough("clear_water", (0.6, 0.85, 0.95), 0.18),
+    water = box((0, 0, h * 0.45), (l - 0.014, w - 0.014, h * 0.88), _seethrough("clear_water", (0.2, 0.45, 0.5), 0.08, 0.0),
                 "water")
     black = mat("rim", (0.02, 0.02, 0.02), 0.4)
     frame = [box((0, s * w / 2, h), (l + 0.01, 0.012, 0.012), black, "rim") for s in (-1, 1)]

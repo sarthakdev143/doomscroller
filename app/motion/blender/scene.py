@@ -358,6 +358,8 @@ def key_camera(cam, shot, beat, roots):
     root = roots[shot["focus"]]
     height = _subject(root)
     frame_h, aim_k, lens, fstop = SIZES[shot["size"]]
+    if shot["focus"] == "@setup":  # the whole setup stays readable: never closer than most of it, deep focus
+        frame_h, fstop = max(frame_h, 0.75 if root["height"] >= 1 else 0.45), max(fstop, 8.0)
     cam.data.lens = lens
     cam.data.dof.use_dof = FILM.get("dof", True)
     cam.data.dof.aperture_fstop = fstop
