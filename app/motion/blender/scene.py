@@ -13,6 +13,7 @@ import os
 import sys
 import time
 
+import bmesh
 import bpy
 from mathutils import Euler, Vector
 
@@ -151,6 +152,11 @@ def instance(key, size, dim):
         if o.type != "MESH":
             continue
         if skin:  # smooth the facets after the armature bends them, and a mottled two-tone skin
+            bm = bmesh.new()  # flat-shaded packs split every face apart; joined, they subdivide as one body
+            bm.from_mesh(o.data)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+            bm.to_mesh(o.data)
+            bm.free()
             sub = o.modifiers.new("smooth", "SUBSURF")
             sub.levels, sub.render_levels = 0, 1
             o.data.materials.clear()
