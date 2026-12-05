@@ -74,6 +74,12 @@ of up to an hour, so non-urgent batches only), Colab L4, then Colab T4. Daily so
 always released; `--gpu CPU` for the cheap runtime the smoke test uses). Never G4. The owner's first order put the T4
 before the L4 (1.3 vs 2.73 units an hour); the measurements reverse it, because the L4 finishes a Short ~3x faster.
 
+With the asset upgrade (MPFB people, dressed sets, 24 fps; `run4`, both samples in one L4 job, 64.7 GPU minutes,
+2.94 units, so ~1.5 units a Short): setup and the Kaggle asset pull ~5 min shared; whale 864 frames, Blender 27.8 min
+(1.9 s a frame including each beat's build), voice 1.2 min, captions ~2 min; steps 1005 frames, Blender 26.7 min
+(1.6 s a frame), voice 1.1 min, captions ~2 min. The dressed sets made a frame ~2x dearer than the low-poly film; 24 fps
+won back 20%.
+
 Low-poly version (before the asset upgrade):
 
 | Step | Whale on a T4 (`run1`) | Steps on a T4 (`run1`) | Whale on an L4 (`run2`) |
