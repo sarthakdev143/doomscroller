@@ -128,7 +128,8 @@ def frames_only(bin_, key, size, samples, per_shot, shots, first_per_place, limi
     print(f"@@assets ready in {time.time() - started:.0f} s: {len(assets['polyhaven'])} props, "
           f"{len(assets['ambientcg'])} materials, {len(assets['mocap'])} clips", flush=True)
     runs = {}
-    for name in sorted(p.stem.split("_")[1] for p in (SRC / "app/motion/blender/samples").glob("story3d_*_en.json")):
+    every = sorted(p.stem.split("_")[1] for p in (SRC / "app/motion/blender/samples").glob("story3d_*_en.json"))
+    for name in sys.argv[2].split(",") if len(sys.argv) > 2 else every:  # smoke [names]: only these samples
         script = json.loads((SRC / f"app/motion/blender/samples/story3d_{name}_en.json").read_text())
         n = len(script["scenes"])
         spans = [(i * 4.5, i * 4.5 + 0.1, (i + 1) * 4.5) for i in range(n)]

@@ -42,7 +42,9 @@ def doing(shot: dict, beat: dict) -> tuple[str, str]:
     if shot["focus"] == "@setup":
         at = (shot["start"] - beat["start"]) / max(beat["end"] - beat["start"], 1)
         return ("builds" if any(at - 0.01 <= f < at + 0.5 for _, f in beat.get("setup", [])) else "stands"), "neutral"
-    actor = next((a for a in beat["actors"] if a["who"] == shot["focus"]), beat["actors"][0])
+    actor = next((a for a in beat["actors"] if a["who"] == shot["focus"]), None)
+    if actor is None:
+        return "idle", "neutral"
     at = (shot["start"] - beat["start"]) / max(beat["end"] - beat["start"], 1)
     action = next((c for c, f in reversed(actor["clips"]) if f <= at + 1e-6), actor["clips"][0][0])
     face = next((x for x, f in reversed(actor.get("expressions") or [["neutral", 0]]) if f <= at + 1e-6), "neutral")
@@ -79,7 +81,9 @@ def judge(entry: dict, seen: dict) -> tuple[list[str], dict]:
             change["blend"] = 24
         if m["slide"] > 0.35:
             problems.append(f"motion: {m['who']} feet slide {m['slide']:.0%} of planted frames")
-    if not seen.get("skipped"):
+    if seen.get("skipped"):  # unjudged is not passed; there is nothing to change for it
+        problems.append(f"vision: not judged ({seen['skipped'][:60]})")
+    else:
         broken = [b for b in seen.get("broken") or [] if isinstance(b, str)]
         if not seen.get("subject_visible", True) or int(seen.get("score") or 0) < 6 or broken:
             problems.append(f"vision {seen.get('score')}/10: " + "; ".join(broken or ["subject or action unclear"]))

@@ -704,17 +704,29 @@ def _bowl(size, r):
     return [shell, water, cutter]
 
 
+def _seethrough(name, tint, alpha, rough=0.05):
+    """Glass or water drawn as a faint, glossy see-through surface (alpha, not refraction): a tank's six layers of
+    refracting glass and water ran out of light bounces and rendered as a black box."""
+    m = mat(name, tint, rough)
+    m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = alpha
+    return m
+
+
 def _tank(size, r):
-    """A rectangular aquarium, ``size`` long, half as deep and 0.6 as tall, with clear water and a dark lid rim."""
+    """A rectangular aquarium, ``size`` long, half as deep and 0.6 as tall: see-through glass, lightly tinted water
+    up to 90%, a thin black frame along the top edges (open, so the camera sees in from above)."""
     l, w, h = size, size * 0.5, size * 0.6
-    bpy.ops.mesh.primitive_cube_add(location=(0, 0, h / 2))
-    shell = add(bpy.context.object, glass("tank_glass"))
-    shell.scale = (l / 2, w / 2, h / 2)
-    shell.modifiers.new("walls", "SOLIDIFY").thickness = 0.006
-    water = box((0, 0, h * 0.45), (l - 0.012, w - 0.012, h * 0.88), glass("clear_water", (0.85, 0.95, 1.0), 0.02,
-                                                                      1.33), "water")
-    rim = box((0, 0, h), (l + 0.01, w + 0.01, 0.015), mat("rim", (0.03, 0.03, 0.03), 0.4), "rim")
-    return [shell, water, rim]
+    walls = [box((0, -w / 2, h / 2), (l, 0.006, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_front"),
+             box((0, w / 2, h / 2), (l, 0.006, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_back"),
+             box((-l / 2, 0, h / 2), (0.006, w, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_left"),
+             box((l / 2, 0, h / 2), (0.006, w, h), _seethrough("tank_glass", (0.9, 0.97, 1.0), 0.12), "glass_right"),
+             box((0, 0, 0.003), (l, w, 0.006), mat("tank_floor", (0.05, 0.05, 0.05), 0.6), "glass_floor")]
+    water = box((0, 0, h * 0.45), (l - 0.014, w - 0.014, h * 0.88), _seethrough("clear_water", (0.6, 0.85, 0.95), 0.18),
+                "water")
+    black = mat("rim", (0.02, 0.02, 0.02), 0.4)
+    frame = [box((0, s * w / 2, h), (l + 0.01, 0.012, 0.012), black, "rim") for s in (-1, 1)]
+    frame += [box((s * l / 2, 0, h), (0.012, w + 0.01, 0.012), black, "rim") for s in (-1, 1)]
+    return [*walls, water, *frame]
 
 
 def _gravel(size, r):

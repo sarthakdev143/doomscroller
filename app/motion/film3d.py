@@ -257,9 +257,10 @@ def people_cache(cache: Path) -> Path:
 
 
 def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: tuple[int, int] = (720, 1280),
-           budget: float = 4.0, rounds: int = 2, strips: Path | None = None) -> dict:
+           budget: float = 4.0, rounds: int = 1, strips: Path | None = None, most: int = 6) -> dict:
     """Blender (Cycles) draws the film's frames at ``internal`` size; the critic (app/motion/critic.py) judges every
-    shot and up to ``rounds`` times Blender re-renders only the failing ones with its changes; ffmpeg upscales the
+    shot and up to ``rounds`` times Blender re-renders only the failing ones (the ``most`` worst) with its changes;
+    ffmpeg upscales the
     frames to 1080x1920 (Lanczos, a light sharpen) into ``out``; ``strips`` gets every shot's last judged frames.
     -> Blender's render report (its critic entries and footsteps) plus the wall seconds and the critic's log."""
     frames = cache / "frames3d" / out.stem  # not under Remotion's public dir, which its bundler copies whole
@@ -276,6 +277,7 @@ def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: t
     for round_ in range(rounds + 1):  # judge, then re-render only the failing shots with the critic's changes
         entries = {(e["beat"], e["shot"]): e for e in report["critic"]}
         fixes: dict = {}
+        wanted: list = []
         for b, k in todo:
             e, beat = entries[(b, k)], film["beats"][b]
             shot = {**beat["shots"][k], "size": e["size"], "azimuth": e.get("azimuth")}
@@ -285,8 +287,10 @@ def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: t
             log["shots"].setdefault(f"{b}:{k}", []).append({"problems": problems, "change": change, "vision": seen,
                                                            "framing": e["framing"], "exposure": e["exposure"]})
             if problems and change and round_ < rounds:
-                changes[(b, k)] = {**changes.get((b, k), {}), **change}
-                fixes.setdefault(str(b), {})[str(k)] = changes[(b, k)]
+                wanted.append((int(seen.get("score") or 10), b, k, change))
+        for _, b, k, change in sorted(wanted)[:most]:  # the worst shots first: a round re-renders at most `most`
+            changes[(b, k)] = {**changes.get((b, k), {}), **change}
+            fixes.setdefault(str(b), {})[str(k)] = changes[(b, k)]
         if not fixes:
             break
         again = _blender({**job, "only": fixes, "report": f"render_fix{round_}.json"}, job_path)

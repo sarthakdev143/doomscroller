@@ -337,6 +337,8 @@ def _aim(actor, root, f, beat, size, aim_k, height):
     along the body, inside a long animal's body (at its head for the closer sizes)."""
     here = where(actor, f, beat["start"], beat["end"])
     fwd = Vector((math.cos(_facing(actor)), math.sin(_facing(actor)), 0))
+    if actor["who"] == "@setup":
+        return here + Vector((0, 0, root["aim"] * (1.0 if size in ("medium", "wide") else 1.3)))
     if actor.get("pitch"):
         return here + fwd * height * (0.5 if actor["pitch"] > 0 else -0.5) * (1.6 if aim_k > 0.8 else 1.0) + Vector(
             (0, 0, 0.35 if actor["pitch"] < 0 else 0))
@@ -480,8 +482,9 @@ def setup(beat, anchors, roots, beat_i):
         holder = bpy.data.objects.new("@setup", None)
         bpy.context.scene.collection.objects.link(holder)
         holder.location = base
-        tall = 0.4 if "aquarium" in items else 0.28  # the camera frames the container
-        for k, v in {"arm": "", "actions": "", "dim": "h", "height": tall, "length": 0.6}.items():
+        # The camera frames the container by its width (a tall frame is narrow) and aims at its middle.
+        tall, aim = (1.0, 0.18) if "aquarium" in items else (0.45, 0.11)
+        for k, v in {"arm": "", "actions": "", "dim": "h", "height": tall, "length": 0.6, "aim": aim}.items():
             holder[k] = v
         roots["@setup"] = holder
         beat["actors"].append({"who": "@setup", "from": list(base), "to": list(base), "face": -90, "clips": [["idle", 0]]})

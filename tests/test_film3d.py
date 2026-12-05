@@ -98,12 +98,14 @@ def test_the_critic_turns_each_problem_into_a_change():
     clean = {"size": "close", "azimuth": 28, "framing": {"bad_after": 0.0}, "exposure": {"problem": "", "lift": 0},
              "motion": [{"who": "a", "pops": [], "jumps": [], "slide": 0.1}]}
     assert critic.judge(clean, {"score": 8, "subject_visible": True, "broken": []}) == ([], {})
-    assert critic.judge(clean, {"skipped": "no vision model configured"}) == ([], {})
+    problems, change = critic.judge(clean, {"skipped": "no vision model configured"})
+    assert problems == ["vision: not judged (no vision model configured)"] and change == {}  # never a silent pass
+    fine = {"score": 9, "subject_visible": True, "broken": []}
     framed = {**clean, "framing": {"bad_after": 0.6, "why_after": ["back to the camera"]}}
-    problems, change = critic.judge(framed, {"skipped": "x"})
+    problems, change = critic.judge(framed, fine)
     assert "back to the camera" in problems[0] and change == {"size": "medium", "azimuth": -28}
     popping = {**clean, "motion": [{"who": "a", "pops": [40], "jumps": [], "slide": 0.5}]}
-    problems, change = critic.judge(popping, {"skipped": "x"})
+    problems, change = critic.judge(popping, fine)
     assert len(problems) == 2 and change == {"blend": 24}
     problems, change = critic.judge(clean, {"score": 4, "subject_visible": True, "broken": ["face cut off"],
                                             "fix": "darker"})
@@ -123,3 +125,38 @@ def test_a_setup_grows_one_built_item_at_a_time_and_stays_on_its_table():
     assert {p for p, _ in beats[-1]["setup"]} >= {"aquarium", "filter"}  # still there for the person in the outro
     built = [f for b in beats for _, f in b["setup"] if f > 0]
     assert len(built) == len({p for b in beats for p, f in b["setup"] if f > 0})
+
+def test_render_rerenders_only_the_worst_failing_shots_and_logs_every_round(monkeypatch, tmp_path):
+    film = {"fps": 24, "cast": {}, "words": [], "beats": [
+        {"place": "room", "start": 0, "end": 48, "say": "a", "actors": [], "setup": [],
+         "shots": [{"start": 0, "end": 24, "size": "close", "focus": "x", "move": "static", "angle": "eye",
+                    "azimuth": 28}, {"start": 24, "end": 48, "size": "wide", "focus": "x", "move": "static",
+                                     "angle": "eye", "azimuth": -50}]}]}
+
+    def entry(k, light=""):
+        return {"beat": 0, "shot": k, "start": 24 * k, "end": 24 * k + 23, "size": "close" if k == 0 else "wide",
+                "azimuth": 28, "framing": {"bad_after": 0.0}, "exposure": {"problem": light, "lift": 0},
+                "motion": []}
+
+    runs = []
+
+    def blender(job, path):
+        runs.append(job.get("only"))
+        if job.get("only"):
+            return {"critic": [entry(0)], "steps": [[0.5, 0, 1, "room"]]}
+        return {"critic": [entry(0), entry(1)], "steps": [[0.2, 0, 1, "room"], [1.5, 0, 1, "room"]]}
+
+    looks = iter([{"score": 3, "subject_visible": True, "broken": ["face cut off"], "fix": "wider"},
+                  {"score": 9, "subject_visible": True, "broken": []},
+                  {"score": 8, "subject_visible": True, "broken": []}])
+    monkeypatch.setattr(film3d, "_blender", blender)
+    monkeypatch.setattr(film3d, "fetch_assets", lambda cache: {})
+    monkeypatch.setattr(film3d.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(critic, "strip", lambda frames, s, e, out: out)
+    monkeypatch.setattr(critic, "look", lambda shot, beat, say, image: next(looks))
+    report = film3d.render(film, tmp_path / "o.mp4", tmp_path)
+    assert runs == [None, {"0": {"0": {"size": "medium"}}}]  # one round, only the failing shot, made wider
+    log = report["critic_log"]
+    assert len(log["shots"]["0:0"]) == 2 and log["shots"]["0:0"][-1]["problems"] == [] and log["passed"]
+    assert log["rerendered"] == {"0:0": {"size": "medium"}}
+    assert sorted(s[0] for s in report["steps"]) == [0.5, 1.5]  # the re-rendered shot's footsteps replace its old ones
