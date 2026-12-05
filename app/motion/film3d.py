@@ -23,7 +23,7 @@ from pathlib import Path
 from app.winproc import background_subprocess_kwargs
 
 ROOT = Path(__file__).resolve().parent
-MODEL_DIRS = [ROOT / "blender" / "models", ROOT / "remotion" / "models"]
+MODEL_DIRS = [ROOT / "remotion" / "models"]  # the committed CC0 glTF animals, vehicles and props
 MANIFEST = json.loads((ROOT / "blender" / "assets.json").read_text(encoding="utf-8"))
 PLACES = ("ocean", "street", "room", "office", "hospital", "kitchen", "park", "prehistoric")
 ACTIONS = ("idle", "walk", "run", "swim", "talk", "wave", "gesture", "shock", "fall", "pickup", "jump")

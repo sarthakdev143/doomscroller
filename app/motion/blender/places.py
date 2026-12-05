@@ -247,14 +247,15 @@ def caustics(z, power):
     em = nt.nodes["Emission"]
     tc = nt.nodes.new("ShaderNodeTexCoord")
     mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (6, 6, 6)
+    mp.inputs["Scale"].default_value = (3.5, 3.5, 3.5)
     vo = nt.nodes.new("ShaderNodeTexVoronoi")
     vo.voronoi_dimensions, vo.feature = "4D", "DISTANCE_TO_EDGE"
+    vo.inputs["Randomness"].default_value = 0.9
     fc = vo.inputs["W"].driver_add("default_value")
     fc.driver.expression = "frame / 40"
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[0].color = 0.0, (1, 1, 1, 1)
-    ramp.color_ramp.elements[1].position, ramp.color_ramp.elements[1].color = 0.08, (0.15, 0.15, 0.15, 1)
+    ramp.color_ramp.elements[1].position, ramp.color_ramp.elements[1].color = 0.12, (0.35, 0.35, 0.35, 1)
     nt.links.new(tc.outputs["Normal"], mp.inputs["Vector"])
     nt.links.new(mp.outputs["Vector"], vo.inputs["Vector"])
     nt.links.new(vo.outputs["Distance"], ramp.inputs["Fac"])
@@ -442,27 +443,19 @@ def place_room(instance):
     """A lived-in apartment: wooden floor, sofa with cushions, coffee table, TV on a console, bookshelf with books,
     plants, armchair, a desk with a lamp and laptop, pictures and a clock on the walls."""
     world("room", strength=1.0)
-    w, d = _shell("WoodFloor051", "PaintedPlaster017")
-    prop("Sofa_01", (-3.0, 6.2, 0), 180)
-    prop("throw_pillows_01", (-3.0, 6.0, 0.45), 180)
-    prop("CoffeeTable_01", (-3.0, 4.2, 0))
-    prop("ArmChair_01", (-6.2, 3.5, 0), 120)
-    prop("ClassicConsole_01", (-7.6, 0.5, 0), 90)
-    prop("Television_01", (-7.6, 0.5, 0.8), 90)
-    prop("wooden_bookshelf_worn", (1.5, 7.7, 0), 180)
-    prop("decorative_book_set_01", (1.5, 7.6, 1.1), 180)
-    prop("WoodenTable_01", (4.5, 6.6, 0), 0)
-    prop("desk_lamp_arm_01", (4.0, 6.8, 0.75), 200)
-    prop("classic_laptop", (4.8, 6.5, 0.75), 190)
-    prop("side_table_01", (-5.0, 6.5, 0))
-    prop("potted_plant_01", (-7.0, 7.0, 0))
-    prop("potted_plant_04", (6.8, 7.0, 0))
-    prop("potted_plant_04", (6.6, -3.0, 0))
-    prop("hanging_picture_frame_01", (-3.0, 7.88, 1.8), 180)
-    prop("hanging_picture_frame_02", (-1.6, 7.88, 1.6), 180)
-    prop("wall_clock", (3.0, 7.88, 2.3), 180)
-    prop("modern_ceiling_lamp_01", (-3.0, 3.0, 3.2))
-    box((-3.0, 4.0, 0.005), (4.0, 3.0, 0.01), pbr("Plaster001", 0.6, (0.6, 0.3, 0.25), tint=(0.9, 0.45, 0.35)), "rug")
+    _shell("WoodFloor051", "PaintedPlaster017", (10, 9))  # small, so every framing has furniture in it
+    for key, at, yaw in (("Sofa_01", (-2.2, 3.6, 0), 180), ("throw_pillows_01", (-2.2, 3.45, 0.45), 180),
+                         ("CoffeeTable_01", (-2.2, 2.3, 0), 0), ("ArmChair_01", (-4.0, 1.6, 0), 120),
+                         ("ClassicConsole_01", (-4.6, -1.0, 0), 90), ("Television_01", (-4.6, -1.0, 0.8), 90),
+                         ("wooden_bookshelf_worn", (1.6, 4.25, 0), 180), ("WoodenTable_01", (3.6, 3.7, 0), 0),
+                         ("desk_lamp_arm_01", (3.2, 3.9, 0.75), 200), ("classic_laptop", (3.8, 3.6, 0.75), 190),
+                         ("side_table_01", (-3.9, 3.7, 0), 0), ("potted_plant_01", (-4.4, 4.0, 0), 0),
+                         ("potted_plant_04", (4.5, 4.0, 0), 0), ("potted_plant_04", (4.4, -2.5, 0), 0),
+                         ("hanging_picture_frame_01", (-2.2, 4.38, 1.8), 180),
+                         ("hanging_picture_frame_02", (-1.0, 4.38, 1.6), 180), ("wall_clock", (3.5, 4.38, 2.3), 180),
+                         ("modern_ceiling_lamp_01", (-2.0, 1.5, 3.2), 0)):
+        prop(key, at, yaw)
+    box((-2.2, 2.3, 0.005), (3.2, 2.4, 0.01), pbr("Plaster001", 0.6, (0.6, 0.3, 0.25), tint=(0.9, 0.45, 0.35)), "rug")
 
 
 def place_office(instance):

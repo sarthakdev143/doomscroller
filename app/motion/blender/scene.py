@@ -264,11 +264,35 @@ def _subject(root):
     return max(root["height"] if root["dim"] == "h" else root["length"] * 0.5, 0.3)
 
 
+def _clear_line(target, pos):
+    """``pos`` pulled in towards ``target`` until nothing of the set stands between them (walls, props, an animal's
+    body): a ray from the subject out to the camera, skipping surfaces it leaves from inside. The actors are hidden
+    while the shots are keyed (render_beat), so they never block their own camera."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = pos - target
+    dist = out.length
+    if dist < 1e-3:
+        return pos
+    d = out / dist
+    start = 0.3
+    for _ in range(6):
+        hit, loc, normal, *_ = bpy.context.scene.ray_cast(dg, target + d * start, d, distance=dist - start)
+        if not hit:
+            return pos
+        along = (loc - target).length
+        if normal.dot(d) > 0:  # leaving a body we started inside: look past it
+            start = along + 0.05
+            continue
+        return target + d * max(0.4, along - 0.3)
+    return pos
+
+
 def _key(cam, f, pos, target, place):
     if place == "ocean":
         pos.z = min(max(pos.z, -12.0), 13.0)
     else:
         pos.z = max(pos.z, 0.5)
+    pos = _clear_line(target, pos)
     cam.location = pos
     cam.rotation_euler = (target - pos).to_track_quat("-Z", "Y").to_euler()
     cam.data.dof.focus_distance = (target - pos).length
@@ -347,6 +371,10 @@ def key_camera(cam, shot, beat, roots):
         if actor.get("pitch"):  # lying flat: the body runs forward from the root, the head at its far end
             fwd = Vector((math.cos(facing), math.sin(facing), 0))
             target = where(actor, f, beat["start"], beat["end"]) + fwd * height * (0.5 + 0.4 * (aim_k > 0.8))
+        elif root["dim"] == "l":  # a long animal or car: aim inside its body, at its head for the closer sizes
+            fwd = Vector((math.cos(facing), math.sin(facing), 0))
+            target = (where(actor, f, beat["start"], beat["end"]) + Vector((0, 0, root["height"] * 0.5)) +
+                      fwd * root["length"] * (0.32 if shot["size"] in ("close", "ecu") else 0.0))
         else:
             target = where(actor, f, beat["start"], beat["end"]) + Vector((0, 0, height * aim_k))
         offset = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
@@ -379,6 +407,10 @@ def render_beat(beat, frames, report):
             row = instance(cast["model"], cast["size"], cast["dim"])
             row.location = Vector(actor["from"]) + Vector((root["length"] * 1.04 * k, 0, 0))
             row.rotation_euler = root.rotation_euler
+    for root in roots.values():  # people out of the camera's line-of-sight test (render visibility is separate)
+        if root["dim"] == "h":
+            for o in [root, *root.children_recursive]:
+                o.hide_viewport = True
     bpy.ops.object.camera_add()
     cam = bpy.context.object
     bpy.context.scene.camera = cam
