@@ -87,8 +87,9 @@ def enable(assets):
 def _pick(asset_service, subdir, words):
     """The first installed asset (.mhclo) whose name contains one of ``words`` (in order), else any."""
     names = sorted(str(p) for p in asset_service.list_mhclo_assets(asset_subdir=subdir))
-    for w in words:
-        hit = [n for n in names if w in os.path.basename(n).lower()]
+    for w in words:  # an exact name first: "male_casualsuit02" is also inside "female_casualsuit02"
+        hit = [n for n in names if os.path.basename(n).lower() == f"{w}.mhclo"]
+        hit = hit or [n for n in names if w in os.path.basename(n).lower()]
         if hit:
             return hit[0]
     return names[0] if names else None

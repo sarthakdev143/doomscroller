@@ -489,7 +489,7 @@ def place_hospital(instance):
     """A ward: tiled floor and walls, beds with pillows, a wheelchair, medical boxes on cabinets, strip lights, a
     wet-floor sign."""
     world("hospital", strength=1.0)
-    _shell("Tiles107", "Tiles074", (18, 16))
+    _shell("Tiles107", "PaintedPlaster017", (18, 16))
     for x in (-6, -2, 2, 6):
         prop("old_bed_frame", (x, 6.0, 0), 180)
         prop("throw_pillows_01", (x, 6.9, 0.55), 180)

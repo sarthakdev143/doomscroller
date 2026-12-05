@@ -402,7 +402,7 @@ def _prop(name, root, actor, anchors, beat_i, place):
         obj.scale = [v / max(arm.matrix_world.to_scale()[0], 1e-6) for v in obj.scale]
         return f"{name} in hand"
     if place == "sky":  # falling with its owner
-        obj.parent, obj.location = root, (1.6, 0.6, 0.5)
+        obj.parent, obj.location = root, (7.0, 4.0, -1.5)  # clear of the camera, which frames the person
         return f"{name} falling beside {actor['who']}"
     base = Vector(actor["from"])
     if spec["hold"] == "table" and anchors.get("table"):

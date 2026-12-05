@@ -34,7 +34,7 @@ SPEED = {"walk": 1.3, "run": 3.6, "swim": 0.7}  # metres a second for a 1.7 m pe
 FALL_SPEED = 14.0  # metres a second down through the sky place, the camera falling along
 FPS = 24  # rendered frame rate: 20% fewer frames than the 30 fps composition, which plays it as is
 # A cut is a story beat (docs/saas/motion-reference.md): no shot shorter than this, a little shorter at the twist.
-MIN_SHOT, MIN_SHOT_REVEAL = 1.6, 1.0
+MIN_SHOT, MIN_SHOT_REVEAL, MAX_SHOT = 1.6, 1.0, 5.0
 _UA = {"User-Agent": "doomscroller-story3d/1.0"}
 
 
@@ -55,7 +55,17 @@ def _cut_times(scene: dict, s: float, e: float, words: list[dict]) -> list[tuple
                   None)
         if at is not None and e - at >= least:
             out.append((at, shot))
-    return out
+    split = []
+    for k, (at, shot) in enumerate(out):  # a hold past MAX_SHOT gets a match cut: same subject, one size closer
+        end = out[k + 1][0] if k + 1 < len(out) else e
+        split.append((at, shot))
+        if end - at > MAX_SHOT:
+            mid = min((w["start"] for w in said if at + least <= w["start"] <= end - least),
+                      key=lambda t: abs(t - (at + end) / 2), default=None)
+            if mid is not None:
+                closer = {"wide": "medium", "medium": "close", "close": "medium", "ecu": "close"}[shot["size"]]
+                split.append((mid, {**shot, "size": closer, "camera": "push_in" if closer != "medium" else "orbit"}))
+    return split
 
 
 def _layout(who: str, k: int, lead: str, cast: dict, first: str, seconds: float, place: str) -> dict:

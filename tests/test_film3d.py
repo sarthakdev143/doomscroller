@@ -40,7 +40,7 @@ def test_samples_cut_only_on_their_planned_words_and_hold_two_to_four_seconds(pa
         assert all(s["move"] in story.MOVES + ("pull_out",) for s in beat["shots"])
         assert {s["focus"] for s in beat["shots"]} <= {a["who"] for a in beat["actors"]}
         edge = beat["end"]
-    assert 2.0 <= sum(lengths) / len(lengths) <= 4.0
+    assert 2.0 <= sum(lengths) / len(lengths) <= 4.0 and max(lengths) <= film3d.MAX_SHOT + 1.0
 
 
 def test_an_actors_clips_expressions_and_props_follow_the_shots():
