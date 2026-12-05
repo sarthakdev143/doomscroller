@@ -87,7 +87,8 @@ class Colab:
     def remote(self, code: str, tries: int = 4) -> str:
         """Run a short snippet on the VM; a fresh VM sometimes drops the first exec, so retry."""
         for _ in range(tries):
-            out = self.run("exec", "-s", SESSION, "--timeout", "120", code=code + "\nprint('@@OK')")
+            out = self.run("exec", "-s", SESSION, "--timeout", "120", code=code + "\nprint('@@OK')",
+                           timeout=240)  # a VM that is gone must not hang a poll for 15 minutes
             if "@@OK" in out.stdout:
                 return out.stdout
             time.sleep(20)
