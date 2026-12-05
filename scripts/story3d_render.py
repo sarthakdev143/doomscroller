@@ -79,7 +79,7 @@ def ai_env() -> list[str]:
 def run_colab(gpu: str, args: list[str], names: list[str], out: Path, work: Path) -> int:
     cmd = [sys.executable, str(ROOT / "scripts" / "colab_job.py"), str(ROOT / "scripts" / "colab" / "story3d_job.py"),
            *args, "--gpu", gpu, "--upload", str(src_tar(work / "src.tar.gz")), "--out", str(out),
-           "--max-minutes", "160", "--colab", COLAB, "--env", "KAGGLE_API_TOKEN"]
+           "--max-minutes", str(30 + 55 * len(names)), "--colab", COLAB,  # ~45-55 min a Short with the critic "--env", "KAGGLE_API_TOKEN"]
     for name in ai_env():
         cmd += ["--env", name]
     for rel in downloads(names):
