@@ -59,6 +59,34 @@ start where it went wrong, build to an ironic punchline, lead with the unbelieva
 fate). One review call scores every draft from 1 to 10 on hook, irony, comment bait, twist, payoff and picture,
 keeps the best and rewrites it once when any of its scores is under 8. The fact-check runs last on the winner.
 
+## The second style: Problem -> Fix -> Perfect setup (Blueprintoon)
+
+Read from the public channel page only (December 2026): Blueprintoon (@blueprintoon), 41.9K subscribers from a
+handful of Shorts: "NEVER touch your corn snake when its eyes go blue" (3.5M views), "Ranking Best Sleeper Builds"
+(4.7M), "Never Keep Koi in a Tank (Do This Instead)" (122K), "Your cockatiel is NOT playing with its mirror" (56K).
+Its line: "Every setup fails first. Then we fix it. Animated shorts that build the perfect pet & home setup, one
+problem at a time." It links every product shown (an affiliate site) and asks for setup requests in the comments.
+
+| Beat | What it does | Example ("NEVER put your goldfish in a bowl") |
+|---|---|---|
+| **Warning hook** | "NEVER ...", "Your X is NOT ...", "Do this instead": the viewer may own this setup now | "NEVER put your goldfish in a round bowl. Do this instead." |
+| **The wrong setup fails** | 2 lines, visible on screen, with the plain reason | murky bowl, the fish gasping at the surface: no filter, little oxygen |
+| **The fix, step by step** | 3-4 lines, one real item each and why; each built on screen (drops in, snaps into place) | tank, filter, gravel, plants |
+| **The perfect setup** | the finished build and how the animal is better off | "Now your goldfish swims in clean water, with room to grow" |
+| **Comment trigger** | one easy question (the style's only question) | "What would you add to your tank first?" |
+
+**Its viral rubric** (`story._RUBRIC["setup"]`), 1-10 each, the best of five drafts rewritten once when any is
+under 8: hook (a warning that makes an owner think "wait, I do that"), failure (the wrong setup fails visibly and
+believably), build (each step one clear item with its reason, satisfying to watch), payoff (the finished setup is a
+clear, satisfying upgrade), comment_bait (an easy question viewers will answer), picture (every shot shows its words,
+the setup growing step by step). Pace and plain words as above; only established care facts; no brand names (the
+affiliate links are a publishing step, not narration).
+
+**Its scene plan**: places with a table (room, kitchen, bedroom); `"subject": "setup"` shots frame the setup from
+above its table; a step's shot has `"build": true` and its new items appear one by one, 0.7 s apart (dropping 25 cm
+while scaling up, eased in and out: no pop); a built setup stays for later lines in the same place; a person may
+react or point in 1-2 shots. Setup items so far: fish bowl (murky), aquarium, gravel, water plants, filter, goldfish.
+
 ## How the product follows it
 
 - `story.write(topic)`: five calls write drafts with their shot plans from the catalogs only (cast kinds, places,
@@ -68,5 +96,6 @@ keeps the best and rewrites it once when any of its scores is under 8. The fact-
 - `story.clean` maps every name outside a catalog to its synonym or closest real entry, or drops it, and lists each
   substitution in the script's `plan_report`; `film3d.check` refuses a prop with no asset; Blender (`scene.py`) raises
   when a person has no clip for an action or a prop's asset is missing, so a beat never silently shows less.
-- Voice: Kokoro `am_michael` (US male) for story3d at its 1.06 speed (~2.8 words a second), with 0.45 s more silence
-  before a `reveal` line (`pipeline.timeline`).
+- Voice: Orpheus 3B `orpheus_dan` (US male, the most pitch movement at Zack's pace in the December 2026
+  bake-off, motion-blender.md) on the render GPU, Kokoro `am_michael` without one; 0.45 s more silence before a
+  `reveal` line (`pipeline.timeline`).

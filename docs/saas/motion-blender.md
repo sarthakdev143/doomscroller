@@ -8,14 +8,28 @@ Measured against Zack D. Films (`motion-reference.md`).
 
 1. **Script** (`app/motion/story.py`, `python -m app.motion.story "topic" OUT.json`): an AI writer that follows
    `story-playbook.md` writes the story and, per line, the shots that depict it (subject, action clip, expression,
-   props, place, camera move, size, the word each shot starts on), from the catalogs only; a second call scores it
-   and rewrites it once when weak; the existing fact-check fixes words and keeps the shot plan. `story.clean` maps
+   props, place, camera move, size, the word each shot starts on), from the catalogs only: five drafts (one angle
+   each), one call scores them on the style's viral rubric, keeps the best and rewrites it once when weak; the
+   existing fact-check fixes words and keeps the shot plan. Two styles: `story` (Zack D. Films, a true story with an
+   ironic twist) and `setup` (Blueprintoon, problem -> fix -> perfect setup: `python -m app.motion.story "topic"
+   OUT.json setup`), whose `"subject": "setup"` shots film a table-top setup that a `build` shot grows item by item
+   (each drops in and scales up, eased: no pop; a built setup stays on its table). `story.clean` maps
    anything outside a catalog to the closest real asset or drops it, and lists every substitution in `plan_report`.
    Cast: MPFB kinds (woman, woman_formal, woman_athletic, man, man_formal, man_worker) or the committed animals.
    Places: ocean, street, room, bedroom, office, hospital, kitchen, park, prehistoric, cabin, sky, snow. Samples:
-   `app/motion/blender/samples/story3d_*.json`, both written by this writer from a one-line prompt.
-2. **Voice and timing**: the existing pipeline (`pipeline.voice_plan`): Kokoro `am_michael` for stories, Whisper word
-   times, the scene timeline with a 0.45 s breath before a `reveal` line. Narration starts on frame 0.
+   `app/motion/blender/samples/story3d_*.json`, all written by this writer from a one-line prompt.
+2. **Voice and timing**: the existing pipeline (`pipeline.voice_plan`), Whisper word times, the scene timeline
+   with a 0.45 s breath before a `reveal` line. Narration starts on frame 0. **Voice**: Orpheus 3B (`orpheus_dan`,
+   worker.py) on the render GPU, Kokoro `am_michael` when there is none (the worker falls back and reports it). The
+   bake-off (December 2026, one L4, the same 47-word passage with a pause and a punchline): Orpheus (dan, leo, zac,
+   leo with sigh/chuckle tags), Maya-1 (two voice descriptions, with tags), Dia 1.6B, IndexTTS-2 (cloning a stock
+   prompt), Kokoro; Chatterbox failed to install (its package import), Higgs Audio v2 failed to load (its model
+   type no longer matches its code). Whisper round trip: every voice 0-8% word error. Pitch movement (semitone
+   spread, the measurable part of expressiveness): Orpheus dan 5.5, leo 5.0, IndexTTS-2 4.5, Maya dry 4.1, Kokoro
+   3.9, Dia 3.2, Maya warm 3.0; pace: Orpheus dan 2.6 words a second (Zack's median 2.7), Maya 2.2-2.4, Dia 3.1,
+   IndexTTS-2 3.6. A listening model (Gemini) scored every voice 43-44 of 50 and could not separate them, so the
+   choice rests on the measures: Orpheus dan, most pitch movement at Zack's pace, a consistent named voice, emotion
+   tags available, Apache-2.0. It speaks ~2.7x slower than real time on an L4 (~2.5 min a Short).
 3. **Shot plan** (`app/motion/film3d.py`, `plan`): every line is a beat in one place; its shots come from the script
    and each starts on its `cut_on` word as spoken. A cut is a story beat (new time, reaction, reveal, new person) or
    an action cut (a clip change on the cut); no shot under 1.6 s (1.0 s at the twist), and a hold past 5 s gets a
@@ -51,8 +65,32 @@ Measured against Zack D. Films (`motion-reference.md`).
      Frames are rendered at 720x1280 and upscaled to 1080x1920 (Lanczos + light sharpen) by ffmpeg.
 5. **Compose** (`pipeline.film_picture`): the film goes under Remotion's `story3d` composition (`Story3d.jsx`):
    captions in the owner's above-centre band, the reference's style (sentence case, white, thin outline, soft shadow,
-   no highlight), word-timed; no progress bar. Sound: voice, music with its drop on the reveal, a whoosh into every
-   beat and whip, an impact on falls and shocks, riser + impact on the reveal; -14 LUFS. Then the quality gate.
+   no highlight), word-timed; no progress bar; the composition runs at the film's 24 fps (24 fps frames in a 30 fps
+   composition repeated every fourth frame: the "lag"). Sound: the voice; foley (`foley.json`, BigSoundBank's
+   CC0-like library): each place's ambience bed, a footstep for every foot Blender saw land (its time and screen
+   position from the critic's bone tracking, panned, in the place's reverb), a body hitting the ground on a fall,
+   cloth on a gesture, a whoosh into a new place, and what the narrator names (bomb, thunder, phone, door, car...);
+   the music arc: a build bed (tracks a listening model scored for it), silence for the breath, then an ironic
+   payoff bed (warm for a setup) entering on its downbeat with the twist line, ducked under the voice; riser + hit
+   on the twist; -14 LUFS. Then the quality gate.
+
+## The critic (`app/motion/critic.py`, scene.py): nothing reaches the owner unjudged
+
+- **Before a shot renders** (Blender): the people's bones are tracked over the beat (armatures only, cheap). The
+  subject's face is projected through the shot's camera on every third frame: outside the picture, the top of the
+  head cut off (not in an extreme close-up), the back turned to a close camera, or the set between face and lens
+  counts against the angle; above 15% of frames, the other side, a more frontal angle, one size wider and both are
+  tried and the best is keyed.
+- **While it renders**: every second frame's brightness, clipped white and crushed black; a blown or murky shot
+  renders again with its exposure corrected (twice at most), a one-frame flash with twice the samples.
+- **After it renders**: per person, pose pops (a frame-to-frame body change 3.5x its neighbours'), root jumps and
+  foot sliding (a planted foot moving over 0.45 m/s); a vision model (the AI chain's vision routes) looks at three
+  frames of the shot against its line and what it must show, and lists defects. `critic.judge` turns each problem
+  into a change (wider, other side, exposure, longer clip blends); Blender re-renders only those shots (`only`), at
+  most twice, and the critic judges them again. `critic.json` holds every round; `strips.jpg` what the critic saw.
+- **By construction**: looped clips are cross-faded end to start (no loop snap), clip changes blend over half a
+  second, a walk's playback speed matches its path (no sliding), a body keeps its stance through a beat, and no two
+  shots repeat set, subject, action, size, angle and side (`film3d.plan`; `critic.repeats` checks).
 
 ## Engine and speed
 
