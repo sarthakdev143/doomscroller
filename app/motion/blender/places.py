@@ -354,8 +354,8 @@ def place_ocean(instance):
     water.node_tree.nodes["Principled BSDF"].inputs["Transmission Weight"].default_value = 1.0
     surf = plane(400, 16, water, name="surface")
     surf.visible_shadow = False  # glass would block the sun (caustics): the light shafts need it to pass
-    scatter(["coast_rocks_01", "coast_rocks_02", "boulder_01", "sand_rocks_small_01"], 60, ((-120, 120), (-60, 120)), 7,
-            z=-14.2, scale=(1.5, 4.0))
+    scatter(["coast_rocks_01", "coast_rocks_02", "boulder_01", "sand_rocks_small_01"], 60, ((-120, 120), (-120, 120)), 7,
+            z=-14.2, avoid=lambda x, y: abs(x) < 70 and abs(y) < 50, scale=(0.6, 1.4))
     scatter(["lambis_shell", "sand_rocks_small_01"], 40, ((-40, 40), (-20, 40)), 8, z=-13.9, scale=(1.0, 2.0))
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 1))
     vol = bpy.context.object
@@ -413,7 +413,7 @@ def place_street(instance):
         elif cars:
             o = instance(cars[i % len(cars)], 4.5, "l")
             o.location, o.rotation_euler[2] = (x, y, 0), math.radians(90 if i % 2 else -90)
-    sun((-42, 12, 128), 6.0, (1, 0.93, 0.82), 1.5)
+    sun((-22, 10, 128), 6.0, (1, 0.93, 0.82), 1.5)  # high: the towers' shadows stay off the pavement
 
 
 def _shell(floor_key, wall_key, size=(16, 16), height=3.2, window=True):

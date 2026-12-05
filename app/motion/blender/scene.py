@@ -157,6 +157,9 @@ def instance(key, size, dim):
             o.data.materials.append(places.animal_skin(f"{key}_skin", *skin))
             for poly in o.data.polygons:
                 poly.use_smooth = True
+            bpy.context.view_layer.objects.active = o  # the packs' custom (faceted) normals would ring every face
+            if o.data.has_custom_normals:
+                bpy.ops.mesh.customdata_custom_splitnormals_clear()
             continue
         for slot in o.material_slots:  # the packs' glossy plastic reads as toys; matte it
             p = slot.material and slot.material.node_tree and slot.material.node_tree.nodes.get("Principled BSDF")

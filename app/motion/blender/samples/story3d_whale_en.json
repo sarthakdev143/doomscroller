@@ -29,7 +29,7 @@
      "actors": [{"who": "trex", "do": "walk", "at": [-10, 0, 0]}]},
     {"kind": "reveal", "say": "Then the blue whale glided in. Up to thirty metres long, the largest animal that has ever lived.",
      "place": "ocean", "focus": "whale", "near": "diver",
-     "actors": [{"who": "whale", "do": "idle", "at": [-15, 0, 0]}, {"who": "diver", "do": "shock", "at": [-4.2, -5, 0.7], "face": -90, "then": "idle"}]},
+     "actors": [{"who": "whale", "do": "idle", "at": [-15, 0, 0]}, {"who": "diver", "do": "shock", "at": [-4.2, -9, 2.8], "face": -90, "then": "idle"}]},
     {"kind": "outro", "say": "And it lives on krill, animals smaller than your thumb. Would you swim next to it?",
      "place": "ocean", "camera": "orbit", "size": "close", "focus": "diver",
      "actors": [{"who": "diver", "do": "swim", "at": [0, 0, 0]}, {"who": "whale", "do": "swim", "at": [-40, 18, 6]}]}
