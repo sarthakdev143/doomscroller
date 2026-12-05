@@ -6,23 +6,22 @@ Measured against Zack D. Films (`motion-reference.md`).
 
 ## Pipeline (template `story3d`)
 
-1. **Script**: a scene JSON (`app/motion/blender/samples/story3d_*.json`, hand-written for now; `film3d.check`
-   validates it). `cast`: per character an MPFB person `mpfb:<preset>` (maya, diver, sam) or a glTF model, and a
-   real size (`dim` h = height, l = length). `scenes`: per narrated line its `kind` (hook, beat, reveal, outro), `say`,
-   `place` (ocean, street, room, office, hospital, kitchen, park, prehistoric), the first shot's `camera` move, `size`
-   and `angle`, the `focus`, for a reveal the `near` actor, and `actors`: who, `do` (idle walk run swim talk wave
-   gesture shock fall pickup jump), optional `then` (a second clip blended in at 55% of the line; a walker stops
-   there), `at` (metres), `face` (degrees, 0 = +x, so screen direction holds), `count` (a row, bumper to bumper).
-2. **Voice and timing**: the existing pipeline (`pipeline.voice_plan`): Kokoro, Whisper word times, the scene
-   timeline. Narration starts on frame 0 (the 0.25 s lead).
-3. **Shot plan** (`app/motion/film3d.py`, `plan`): every line is a beat; a beat is cut every ~1.1 s on the nearest
-   word start (0.8-1.5 s, `motion-reference.md`), no shot under 0.6 s. The first shot uses the scene's camera intent;
-   the rest cycle shot-director moves and sizes (close push-in, low orbit, ECU dolly-in, high crane-up, truck,
-   handheld), each sealed: a start, an end, an ease, one move. A change of place opens on a whip. The `reveal` opens on
-   a 2.4 s pull-back off the `near` actor's face (ECU, 35 mm, f/2) that re-aims and re-focuses to the big actor's eye
-   until its head fills the frame behind the small figure, then a side-on scale shot of the whole animal (dolly-out,
-   24 mm, f/11); riser and impact on its first word. Wide and scale shots frame the biggest actor, the others the
-   scene's focus. Rendered at 24 fps (20% fewer frames; the 30 fps composition plays it as is).
+1. **Script** (`app/motion/story.py`, `python -m app.motion.story "topic" OUT.json`): an AI writer that follows
+   `story-playbook.md` writes the story and, per line, the shots that depict it (subject, action clip, expression,
+   props, place, camera move, size, the word each shot starts on), from the catalogs only; a second call scores it
+   and rewrites it once when weak; the existing fact-check fixes words and keeps the shot plan. `story.clean` maps
+   anything outside a catalog to the closest real asset or drops it, and lists every substitution in `plan_report`.
+   Cast: MPFB kinds (woman, woman_formal, woman_athletic, man, man_formal, man_worker) or the committed animals.
+   Places: ocean, street, room, bedroom, office, hospital, kitchen, park, prehistoric, cabin, sky, snow. Samples:
+   `app/motion/blender/samples/story3d_*.json`, both written by this writer from a one-line prompt.
+2. **Voice and timing**: the existing pipeline (`pipeline.voice_plan`): Kokoro `am_michael` for stories, Whisper word
+   times, the scene timeline with a 0.45 s breath before a `reveal` line. Narration starts on frame 0.
+3. **Shot plan** (`app/motion/film3d.py`, `plan`): every line is a beat in one place; its shots come from the script
+   and each starts on its `cut_on` word as spoken. A cut is a story beat (new time, reaction, reveal, new person) or
+   an action cut (a clip change on the cut); no shot under 1.6 s (1.0 s at the twist), and a hold past 5 s gets a
+   match cut one size closer. No whips, no blur inserts; one slow move per shot (push in, pull out, a 28-degree orbit,
+   a 20-degree crane, follow, static) and gentle focus (f/4 close, f/5.6 medium). `reveal` pulls back off a small
+   subject's face to the big one behind it. Rendered at 24 fps.
 4. **Blender** (`app/motion/blender/scene.py`, `blender -b -P scene.py -- film3d.json`):
    - **People** (`people.py`): MPFB 2 (MakeHuman for Blender, installed headless from the cached zip with its asset
      packs) builds each preset once per job: body macros, skin, high-poly eyes, brows, lashes, teeth, hair, an outfit
@@ -44,9 +43,11 @@ Measured against Zack D. Films (`motion-reference.md`).
      vignette.
    - **Animals and vehicles**: the committed Quaternius models, welded, smoothed (subdivision after the armature) and
      countershaded (dark back to light belly by surface normal, fine mottled bump); Poly Haven's covered car.
-   - Each shot keys its own camera on every frame (distance from the shot size, lens, f-stop, the move, a little
-     handheld drift so it never rests, focus distance on the subject) and renders its own frame range, so a cut never
-     motion-blurs into the next shot. A per-shot time budget halves the samples of later shots when a shot runs over.
+   - **Fulfilment**: people who sit or lie go to the place's seats and beds (anchors); props go in the right hand,
+     on the nearest table or beside the subject; the render fails, naming the beat, when a clip or a prop's asset is
+     missing, and `render3d.json` lists what each beat showed (`fulfilled`).
+   - Each shot keys its own camera on every frame (distance from the shot size, lens, f-stop, the move, focus
+     distance on the subject) and renders its own frame range, so a cut never motion-blurs into the next shot. A per-shot time budget halves the samples of later shots when a shot runs over.
      Frames are rendered at 720x1280 and upscaled to 1080x1920 (Lanczos + light sharpen) by ffmpeg.
 5. **Compose** (`pipeline.film_picture`): the film goes under Remotion's `story3d` composition (`Story3d.jsx`):
    captions in the owner's above-centre band, the reference's style (sentence case, white, thin outline, soft shadow,
