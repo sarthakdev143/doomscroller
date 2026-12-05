@@ -1,0 +1,326 @@
+{
+ "schema": 2,
+ "template": "story3d",
+ "title": "She Fell Ten Kilometres",
+ "cast": {
+  "vesna": {
+   "model": "mpfb:woman_formal",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Vesna Vulović, 22-year-old Yugoslav flight attendant, 1972 JAT uniform, dark hair in a neat bun"
+  },
+  "bruno": {
+   "model": "mpfb:man_worker",
+   "size": 1.75,
+   "dim": "h",
+   "look": "Bruno Honke, middle-aged Czech villager and former wartime medic, rugged winter work clothes"
+  },
+  "clerk": {
+   "model": "mpfb:man_formal",
+   "size": 1.75,
+   "dim": "h",
+   "look": "1970s JAT airline scheduling clerk in a grey suit, holding the crew roster"
+  },
+  "other_vesna": {
+   "model": "mpfb:woman_formal",
+   "size": 1.66,
+   "dim": "h",
+   "look": "a second young JAT flight attendant also named Vesna, same 1972 uniform, lighter hair"
+  }
+ },
+ "scenes": [
+  {
+   "kind": "hook",
+   "say": "The flight attendant was at the back when a bomb ripped the plane apart, ten kilometres up.",
+   "place": "cabin",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "food_cart"
+     ],
+     "action": "walk",
+     "expression": "neutral",
+     "camera": "follow",
+     "size": "medium",
+     "shows": "Vesna calmly pushes a food cart down the aisle at the rear of the airliner"
+    },
+    {
+     "cut_on": "bomb",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "wreckage",
+      "food_cart"
+     ],
+     "action": "shock",
+     "expression": "shock",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "A blast tears through the cabin wall behind her, debris flying past her terrified face"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "But she never fell out, because a food cart had pinned her inside the tail.",
+   "place": "cabin",
+   "shots": [
+    {
+     "cut_on": "But",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "food_cart",
+      "wreckage"
+     ],
+     "action": "lie",
+     "expression": "fear",
+     "camera": "push_in",
+     "size": "medium",
+     "shows": "Vesna lies trapped on the floor of the torn tail, a heavy food cart crushing her legs"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "So Vesna Vulović rode the broken tail all the way down, onto a snowy, wooded Czech hillside.",
+   "place": "sky",
+   "shots": [
+    {
+     "cut_on": "So",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "wreckage"
+     ],
+     "action": "fall",
+     "expression": "fear",
+     "camera": "crane_down",
+     "size": "wide",
+     "shows": "The severed tail section tumbles through cold clouds toward snowy forested hills far below"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Then a villager named Bruno Honke, a wartime medic, found her screaming in the wreckage.",
+   "place": "snow",
+   "shots": [
+    {
+     "cut_on": "Then",
+     "subject": "bruno",
+     "others": [],
+     "props": [
+      "wreckage"
+     ],
+     "action": "run",
+     "expression": "shock",
+     "camera": "follow",
+     "size": "wide",
+     "shows": "Bruno runs through deep snow between trees toward smoking airliner wreckage"
+    },
+    {
+     "cut_on": "screaming",
+     "subject": "vesna",
+     "others": [
+      {
+       "who": "bruno",
+       "action": "pickup",
+       "expression": "fear"
+      }
+     ],
+     "props": [
+      "wreckage"
+     ],
+     "action": "lie",
+     "expression": "pain",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Vesna cries out in pain among twisted metal as Bruno kneels and lifts her free"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "She woke from a coma with a broken skull and legs, but eventually she walked again.",
+   "place": "hospital",
+   "shots": [
+    {
+     "cut_on": "She",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "pillow"
+     ],
+     "action": "lie",
+     "expression": "tired",
+     "camera": "crane_down",
+     "size": "medium",
+     "shows": "Bandaged Vesna slowly opens her eyes in a hospital bed, legs in casts"
+    },
+    {
+     "cut_on": "eventually",
+     "subject": "vesna",
+     "others": [],
+     "props": [],
+     "action": "walk",
+     "expression": "smile",
+     "camera": "pull_out",
+     "size": "wide",
+     "shows": "Months later Vesna takes careful, smiling steps down the hospital corridor on her own"
+    }
+   ]
+  },
+  {
+   "kind": "reveal",
+   "say": "But she was never meant to be there... the airline had mixed her up with another Vesna.",
+   "place": "office",
+   "shots": [
+    {
+     "cut_on": "But",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "suitcase"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "static",
+     "size": "medium",
+     "shows": "Vesna stands in the airline crew office holding her suitcase, ready for her assigned flight"
+    },
+    {
+     "cut_on": "airline",
+     "subject": "clerk",
+     "others": [],
+     "props": [
+      "book"
+     ],
+     "action": "gesture",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "The clerk taps the crew roster book, pointing at the name Vesna without looking twice"
+    },
+    {
+     "cut_on": "another",
+     "subject": "other_vesna",
+     "others": [
+      {
+       "who": "vesna",
+       "action": "idle",
+       "expression": "shock"
+      }
+     ],
+     "props": [
+      "suitcase"
+     ],
+     "action": "wave",
+     "expression": "smile",
+     "camera": "reveal",
+     "size": "wide",
+     "shows": "A second flight attendant named Vesna waves across the office as the real mix-up becomes clear"
+    }
+   ]
+  },
+  {
+   "kind": "outro",
+   "say": "And since she remembered nothing of the fall, she was never afraid to fly again.",
+   "place": "cabin",
+   "shots": [
+    {
+     "cut_on": "And",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "coffee"
+     ],
+     "action": "drink",
+     "expression": "smile",
+     "camera": "pull_out",
+     "size": "medium",
+     "shows": "Vesna sits relaxed in an airliner seat, calmly sipping coffee by the window"
+    }
+   ]
+  }
+ ],
+ "plan_report": [],
+ "review": {
+  "scores": {
+   "hook": 9,
+   "curiosity": 8,
+   "escalation": 8,
+   "twist": 8,
+   "payoff": 9,
+   "picture": 8
+  },
+  "weak": "",
+  "rewritten": false
+ },
+ "checks": {
+  "scenes.0": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "JAT Flight 367 broke apart at about 10,160 m on 26 January 1972. The official cause was a bomb, though some later dispute it.",
+   "source": "Wikipedia: JAT Flight 367; Guinness World Records",
+   "flagged": false
+  },
+  "scenes.1": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "Investigators found her pinned inside the tail section by a food cart.",
+   "source": "Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.2": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "The tail landed on a snowy, wooded slope near Srbská Kamenice, Czechoslovakia.",
+   "source": "Wikipedia: JAT Flight 367",
+   "flagged": false
+  },
+  "scenes.3": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "Bruno Honke, a villager and former WWII medic, found her screaming and gave first aid.",
+   "source": "Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.4": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "She had a fractured skull, two broken legs and broken vertebrae. She came out of a coma and walked again within months.",
+   "source": "Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.5": {
+   "verdict": "ok",
+   "confidence": 80,
+   "note": "Vulović said JAT confused her with another flight attendant also named Vesna.",
+   "source": "Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.6": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "She had no memory of the fall and said she had no fear of flying afterward.",
+   "source": "Wikipedia: Vesna Vulović",
+   "flagged": false
+  }
+ },
+ "post": {
+  "title": "She Fell Ten Kilometres Without a Parachute and Lived",
+  "description": "In 1972 a bomb tore apart a jet ten kilometres above Czechoslovakia. Flight attendant Vesna Vulović rode the broken tail all the way down and survived. She was never even supposed to be on that flight.",
+  "hashtags": [
+   "#VesnaVulovic",
+   "#TrueStory",
+   "#History",
+   "#Survival",
+   "#Aviation",
+   "#Shorts"
+  ]
+ }
+}

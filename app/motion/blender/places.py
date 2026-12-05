@@ -335,6 +335,10 @@ GRADES = {
     "kitchen": ((0.96, 1.0, 1.04), (1.02, 1.0, 0.96), (1.1, 1.03, 0.94), 1.2, 10),
     "park": ((0.95, 1.0, 1.04), (1.0, 1.02, 0.98), (1.06, 1.04, 0.95), 1.25, 10),
     "prehistoric": ((0.95, 0.98, 1.05), (1.02, 1.0, 0.95), (1.12, 1.03, 0.9), 1.2, 12),
+    "bedroom": ((0.9, 0.97, 1.1), (0.98, 1.0, 1.04), (1.12, 1.02, 0.9), 1.15, 12),
+    "cabin": ((0.96, 1.0, 1.04), (1.0, 1.0, 0.98), (1.06, 1.03, 0.96), 1.12, 8),
+    "sky": ((0.94, 0.98, 1.06), (1.0, 1.0, 1.02), (1.05, 1.03, 1.0), 1.2, 10),
+    "snow": ((0.92, 0.98, 1.08), (0.98, 1.0, 1.04), (1.02, 1.03, 1.06), 1.05, 10),
 }
 
 
@@ -456,6 +460,7 @@ def place_room(instance):
                          ("modern_ceiling_lamp_01", (-2.0, 1.5, 3.2), 0)):
         prop(key, at, yaw)
     box((-2.2, 2.3, 0.005), (3.2, 2.4, 0.01), pbr("Plaster001", 0.6, (0.6, 0.3, 0.25), tint=(0.9, 0.45, 0.35)), "rug")
+    ANCHORS.update(sit=[(-2.2, 3.15, 0, -90), (-4.0, 1.6, 0, -60)], table=(-2.2, 2.3, 0.42))
 
 
 def place_office(instance):
@@ -477,6 +482,7 @@ def place_office(instance):
             prop("mounted_fluorescent_lights", (x, y, 3.15))
     for at in ((8.5, 8.0), (-9.0, -2.0), (8.5, -3.0)):
         prop("potted_plant_02", (*at, 0))
+    ANCHORS.update(sit=[(-2.0, 1.25, 0, 90), (2.0, 1.25, 0, 90)], table=(-1.7, 1.8, 0.76))
 
 
 def place_hospital(instance):
@@ -493,6 +499,8 @@ def place_hospital(instance):
     prop("WetFloorSign_01", (3.5, 1.0, 0), 20)
     for x in (-5, 0, 5):
         prop("mounted_fluorescent_lights", (x, 4, 3.15))
+    ANCHORS.update(lie=[(-2.0, 5.15, 0.62, -90), (2.0, 5.15, 0.62, -90)], sit=[(-0.9, 5.4, 0, 0)],
+                   table=(-0.6, 7.2, 0.92))
 
 
 def place_kitchen(instance):
@@ -516,6 +524,7 @@ def place_kitchen(instance):
     for i in range(4):
         prop("food_apple_01", (-1.05 + 0.07 * i, 2.0 + 0.04 * (i % 2), 0.82))
     prop("potted_plant_01", (6.5, 5.5, 0))
+    ANCHORS.update(sit=[(-1.0, 1.3, 0, 90), (-2.0, 2.0, 0, 0)], table=(-0.8, 1.9, 0.78))
 
 
 def place_park(instance):
@@ -546,13 +555,137 @@ def place_prehistoric(instance):
     sun((-70, 0, 30), 5.0, (1, 0.72, 0.45))
 
 
-PLACES = {"ocean": place_ocean, "street": place_street, "room": place_room, "office": place_office,
-          "hospital": place_hospital, "kitchen": place_kitchen, "park": place_park, "prehistoric": place_prehistoric}
+def place_bedroom(instance):
+    """A bedroom at night: a double bed with pillows, nightstand with an alarm clock and lamp, wardrobe, rug,
+    moonlight through the window and a warm bedside light."""
+    world("bedroom", strength=0.4)
+    _shell("WoodFloor051", "PaintedPlaster017", (9, 8))
+    prop("GothicBed_01", (0, 2.4, 0), 180)
+    prop("throw_pillows_01", (0, 3.3, 0.6), 180)
+    prop("ClassicNightstand_01", (1.4, 3.6, 0), 180)
+    prop("alarm_clock_01", (1.4, 3.55, 0.62), 200)
+    prop("desk_lamp_arm_01", (1.6, 3.7, 0.62), 220)
+    prop("ClassicNightstand_01", (-1.4, 3.6, 0), 180)
+    prop("wooden_bookshelf_worn", (-3.6, 3.9, 0), 180)
+    prop("potted_plant_04", (3.8, 3.8, 0))
+    prop("hanging_picture_frame_02", (0, 3.98, 1.9), 180)
+    box((0, 1.0, 0.005), (3.0, 2.0, 0.01), pbr("Carpet014", 0.8, (0.5, 0.4, 0.35)), "rug")
+    bpy.ops.object.light_add(type="POINT", location=(1.6, 3.5, 1.0))
+    bpy.context.object.data.energy, bpy.context.object.data.color = 60, (1, 0.7, 0.4)
+    ANCHORS.update(lie=[(0, 1.55, 0.62, -90)], sit=[(1.0, 1.8, 0, 0)], table=(1.35, 3.5, 0.63))
+
+
+def place_cabin(instance):
+    """An airliner cabin: two-and-two rows of blue fabric seats down a carpeted aisle, overhead bins, window rows
+    glowing with daylight, ceiling light strips."""
+    world("cabin", strength=0.6)
+    carpet, wall = pbr("Carpet014", 1.0, (0.3, 0.3, 0.35), tint=(0.6, 0.65, 0.85)), mat("cabin_wall", (0.88, 0.88, 0.86), 0.5)
+    fabric, frame = pbr("Fabric030", 0.5, (0.15, 0.2, 0.45), tint=(0.35, 0.45, 0.95)), mat("seat_frame", (0.25, 0.25, 0.27), 0.4, 0.6)
+    box((0, 0, -0.05), (30, 4.0, 0.1), carpet, "floor")
+    box((0, 0, 2.25), (30, 4.0, 0.1), wall, "ceiling")
+    glass = mat("window", (0.8, 0.9, 1.0), 0.1, emit=(0.75, 0.88, 1.0), strength=6.0)
+    for y in (-2.0, 2.0):
+        box((0, y, 1.1), (30, 0.1, 2.3), wall, "side")
+        box((0, y * 0.85, 1.95), (30, 0.6, 0.35), wall, "bins")
+        for x in range(-14, 15):
+            box((x + 0.3, y * 0.97, 1.15), (0.28, 0.04, 0.38), glass, "window")
+    for x in [i * 0.86 for i in range(-14, 14)]:
+        for y in (-1.35, -0.85, 0.85, 1.35):
+            box((x, y, 0.42), (0.46, 0.46, 0.12), fabric, "seat")
+            back = box((x - 0.24, y, 0.82), (0.09, 0.46, 0.72), fabric, "backrest")
+            back.rotation_euler[1] = math.radians(-10)
+            box((x, y, 0.2), (0.4, 0.06, 0.4), frame, "leg")
+        ANCHORS.setdefault("sit", []).append((x + 0.12, -0.85, 0, 0))
+    for x in range(-12, 13, 3):
+        area((x, 0, 2.18), (0, 0, 0), 120, 1.5, (1, 0.96, 0.9))
+    ANCHORS["sit"].sort(key=lambda a: abs(a[0]))
+    ANCHORS["table"] = (0.5, -0.85, 0.75)
+
+
+def place_sky(instance):
+    """High in open sky: sunlit cumulus puffs stacked down the fall column and a sea of cloud far below, so a body
+    falling past them shows speed and height."""
+    world("sky", strength=1.3)
+    r = rng(17)
+    puff = mat("cloud", (1, 1, 1), 0.9)
+    for _ in range(90):
+        x, y = (r() - .5) * 160, (r() - .5) * 160
+        if abs(x) < 10 and abs(y) < 10:
+            continue
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=4 + 10 * r(), location=(x, y, 30 - r() * 380))
+        o = bpy.context.object
+        o.scale = (1.6, 1.3, 0.7)
+        add(o, puff)
+        displace(o, 2.5, 3.0)
+    sea = plane(4000, -420, mat("cloud_sea", (0.95, 0.96, 1.0), 0.9), cuts=80, name="cloud_sea")
+    displace(sea, 25.0, 60.0)
+    sun((-35, 10, 60), 5.0, (1, 0.95, 0.88))
+
+
+def place_snow(instance):
+    """A snowy mountain forest: deep snow on rolling ground, fir and pine trees, falling snow, an overcast sky."""
+    world("snow", strength=1.1)
+    g = plane(600, 0, pbr("Snow004", 2.0, (0.9, 0.92, 0.95)), cuts=60, name="snow")
+    displace(g, 1.5, 30.0)
+    scatter(["fir_tree_01", "pine_tree_01"], 90, ((-120, 120), (-80, 120)), 13, avoid=lane(8), scale=(0.9, 1.5))
+    scatter(["rock_moss_set_01", "dead_tree_trunk"], 20, ((-60, 60), (-30, 60)), 14, avoid=lane(5))
+    snow = marine_snow(4000, (60, 40, 20), 8)
+    snow.location.z = 10
+    sun((-30, 0, 40), 1.5, (0.9, 0.95, 1.0), 8.0)
+
+
+def make(kind, size):
+    """A simple prop built here when no CC0 model fits: a mug, a catering cart, a broken fuselage tail section.
+    -> an empty at the origin holding the parts (render_beat moves or parents it)."""
+    root = bpy.data.objects.new(kind, None)
+    bpy.context.scene.collection.objects.link(root)
+    parts = []
+    r = rng(5)
+    if kind == "mug":
+        white = mat("mug", (0.92, 0.9, 0.86), 0.25)
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.04, depth=0.1, location=(0, 0, 0.05))
+        parts.append(add(bpy.context.object, white))
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.025, minor_radius=0.007, location=(0.045, 0, 0.05),
+                                         rotation=(math.radians(90), 0, 0))
+        parts.append(add(bpy.context.object, white))
+    elif kind == "cart":
+        parts.append(box((0, 0, 0.55), (0.8, 0.4, 1.0), mat("cart", (0.75, 0.76, 0.78), 0.3, 0.8), "food_cart"))
+        for dx in (-0.3, 0.3):
+            for dy in (-0.15, 0.15):
+                bpy.ops.mesh.primitive_cylinder_add(radius=0.04, depth=0.03, location=(dx, dy, 0.04),
+                                                    rotation=(math.radians(90), 0, 0))
+                parts.append(add(bpy.context.object, mat("wheel", (0.05, 0.05, 0.05), 0.6)))
+    elif kind == "wreckage":  # the tail of an airliner: a torn white tube along x, its red fin, scattered panels
+        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=1.9, depth=size, location=(0, 0, 1.6),
+                                            rotation=(0, math.radians(90 + 8), 0), end_fill_type="NOTHING")
+        tube = add(bpy.context.object, mat("fuselage", (0.88, 0.88, 0.9), 0.35, 0.3))
+        tube.modifiers.new("shell", "SOLIDIFY").thickness = 0.06
+        displace(tube, 0.25, 0.6)
+        parts += [tube, box((size * 0.35, 0, 4.0), (2.2, 0.15, 2.6), mat("fin", (0.7, 0.1, 0.1), 0.4), "fin")]
+        for _ in range(8):
+            p = box(((r() - .5) * 9, (r() - .5) * 9, 0.1), (0.6 + r(), 0.4 + r(), 0.04),
+                    mat("panel", (0.8, 0.8, 0.82), 0.4, 0.4), "panel")
+            p.rotation_euler = (r(), r(), r() * 3)
+            parts.append(p)
+    else:
+        raise RuntimeError(f"no builder for prop {kind!r}")
+    for p in parts:
+        p.parent = root  # the root sits at the origin with no transform, so the parts keep their places
+    return root
+
+PLACES = {"ocean": place_ocean, "street": place_street, "room": place_room, "bedroom": place_bedroom,
+          "office": place_office, "hospital": place_hospital, "kitchen": place_kitchen, "park": place_park,
+          "prehistoric": place_prehistoric, "cabin": place_cabin, "sky": place_sky, "snow": place_snow}
+ANCHORS = {}  # where this place lets a person sit or lie and set things down (filled by the place builder)
 
 
 def build(place, assets, instance):
+    """The place, dressed and lit, with its grade; -> its anchors {"sit": [(x, y, z, face)], "lie": [...],
+    "table": (x, y, z)} for render_beat."""
     A.clear()
     A.update(assets)
     _PROPS.clear()
+    ANCHORS.clear()
     PLACES[place](instance)
     grade(place)
+    return {k: list(v) if isinstance(v, list) else v for k, v in ANCHORS.items()}

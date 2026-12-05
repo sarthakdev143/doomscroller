@@ -34,7 +34,7 @@ from .worker import DEFAULT_VOICE, VOICES, credits
 ROOT = Path(__file__).resolve().parent
 REMOTION = ROOT / "remotion"
 FPS = 30
-_LEAD, _GAP, _TAIL = 0.25, 0.35, 1.2
+_LEAD, _GAP, _TAIL, _HOLD = 0.25, 0.35, 1.2, 0.45
 # Downloaded once into MOTION_CACHE; every licence permits commercial use (see docs/saas/motion-spike.md).
 ASSETS = {
     "kokoro-v1.0.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
@@ -72,12 +72,13 @@ def _worker(kind: str, job: dict, path: Path) -> dict:
     return json.loads(path.with_suffix(".out.json").read_text(encoding="utf-8"))
 
 
-def timeline(durations: list[float]) -> list[tuple[float, float, float]]:
-    """(scene start, voice start, scene end) per line: each line is spoken a beat after its scene opens."""
+def timeline(durations: list[float], hold: frozenset = frozenset()) -> list[tuple[float, float, float]]:
+    """(scene start, voice start, scene end) per line: each line is spoken a beat after its scene opens; the lines
+    in ``hold`` (a story's reveal) are waited for a breath longer, the silence before the twist."""
     spans, cursor = [], 0.0
     for i, dur in enumerate(durations):
         voice = cursor + (_LEAD if i == 0 else 0.08)
-        end = voice + dur + (_TAIL if i == len(durations) - 1 else _GAP)
+        end = voice + dur + (_TAIL if i == len(durations) - 1 else _GAP) + (_HOLD if i + 1 in hold else 0.0)
         spans.append((cursor, voice, end))
         cursor = end
     return spans
@@ -252,13 +253,15 @@ def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, vo
     aligned words, counter windows, the reveal, and the music track placed with its drop on the reveal."""
     lines = scripts.lines(script)
     voice_dir = out_dir / "voice"
-    voice = voice or DEFAULT_VOICE[lang]
+    # A story is told by a calm male narrator, as Zack D. Films' are (docs/saas/story-playbook.md).
+    voice = voice or ("am_michael" if template == "story3d" and lang == "en" else DEFAULT_VOICE[lang])
     if VOICES[voice]["lang"] != lang:
         raise SystemExit(f"voice {voice} does not speak {lang}")
     said = _worker("tts", {"cache": str(cache), "voice": voice, "lines": lines, "out_dir": str(voice_dir)},
                    out_dir / "tts_job.json")
     audios, line_words, anchored = voice_track(script, lines, voice_dir, said.get("heard"), said["durations"])
-    spans = timeline([len(a) / audio.RATE for a in audios])
+    reveals = frozenset(i for i, s in enumerate(script.get("scenes", [])) if s.get("kind") == "reveal")
+    spans = timeline([len(a) / audio.RATE for a in audios], reveals)
     duration = spans[-1][2]
     line_words = [audio.shifted(ws, v) for ws, (_, v, _) in zip(line_words, spans)]
     counts, reveal = beats(script, spans, line_words)

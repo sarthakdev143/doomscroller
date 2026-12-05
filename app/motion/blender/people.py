@@ -14,29 +14,45 @@ from mathutils import Matrix, Vector
 
 MODULE = "bl_ext.user_default.mpfb"
 # name: (macro values, skin, hair names in order of preference, clothes names per slot, clothes colour or None)
-PRESETS = {
-    "maya": ({"gender": 0.0, "age": 0.45, "muscle": 0.5, "weight": 0.45, "height": 0.45, "caucasian": 0.6, "asian": 0.3,
-              "african": 0.1}, "young_caucasian_female", ["toigo_blunt_bob", "bob02", "bob"],
-             [["female_casualsuit01", "casualsuit"], ["toigo_ballet_flats", "shoes01"]], None),
-    "diver": ({"gender": 0.0, "age": 0.5, "muscle": 0.6, "weight": 0.4, "height": 0.55, "caucasian": 0.5, "asian": 0.2,
-               "african": 0.3}, "young_african_female", ["ponytail01", "bun", "braid"],
-              [["female_sportsuit01", "sportsuit"]], (0.02, 0.03, 0.05)),
-    "sam": ({"gender": 1.0, "age": 0.5, "muscle": 0.6, "weight": 0.5, "height": 0.6, "caucasian": 0.4, "asian": 0.2,
+PRESETS = {  # the cast kinds story.py offers the writer
+    "woman": ({"gender": 0.0, "age": 0.45, "muscle": 0.5, "weight": 0.45, "height": 0.45, "caucasian": 0.6,
+               "asian": 0.3, "african": 0.1}, "young_caucasian_female", ["toigo_blunt_bob", "bob02", "bob"],
+              [["female_casualsuit01", "casualsuit"], ["toigo_ballet_flats", "shoes01"]], None),
+    "woman_formal": ({"gender": 0.0, "age": 0.4, "muscle": 0.45, "weight": 0.4, "height": 0.55, "caucasian": 0.9,
+                      "asian": 0.05, "african": 0.05}, "young_caucasian_female",
+                     ["rehmanpolanski_hair_bun_brown", "bun", "ponytail01"],
+                     [["female_elegantsuit01", "elegantsuit"], ["toigo_ballet_flats", "shoes01"]], None),
+    "woman_athletic": ({"gender": 0.0, "age": 0.5, "muscle": 0.6, "weight": 0.4, "height": 0.55, "caucasian": 0.5,
+                        "asian": 0.2, "african": 0.3}, "young_african_female", ["ponytail01", "bun", "braid"],
+                       [["female_sportsuit01", "sportsuit"]], (0.02, 0.03, 0.05)),
+    "man": ({"gender": 1.0, "age": 0.5, "muscle": 0.6, "weight": 0.5, "height": 0.6, "caucasian": 0.4, "asian": 0.2,
              "african": 0.4}, "young_african_male", ["short02", "short"],
             [["male_casualsuit02", "casualsuit"], ["shoes02", "shoes"]], None),
+    "man_formal": ({"gender": 1.0, "age": 0.6, "muscle": 0.5, "weight": 0.55, "height": 0.6, "caucasian": 0.8,
+                    "asian": 0.1, "african": 0.1}, "young_caucasian_male", ["short04", "short01"],
+                   [["male_elegantsuit01", "elegantsuit"], ["shoes01", "shoes"]], None),
+    "man_worker": ({"gender": 1.0, "age": 0.55, "muscle": 0.65, "weight": 0.55, "height": 0.6, "caucasian": 0.5,
+                    "asian": 0.3, "african": 0.2}, "young_asian_male", ["short01", "short"],
+                   [["male_worksuit01", "worksuit"], ["shoes03", "shoes"]], None),
 }
 GENDERED_SKIN = {0.0: "young_caucasian_female", 1.0: "young_caucasian_male"}
-EXPRESSIONS = {
+EXPRESSIONS = {  # ARKit face units per expression the shot plan may ask for (story.EXPRESSIONS)
+    "neutral": {"mouthSmileLeft": 0.1, "mouthSmileRight": 0.1},
     "smile": {"mouthSmileLeft": 0.75, "mouthSmileRight": 0.75, "cheekSquintLeft": 0.35, "cheekSquintRight": 0.35,
               "eyeSquintLeft": 0.2, "eyeSquintRight": 0.2},
-    "soft": {"mouthSmileLeft": 0.25, "mouthSmileRight": 0.25},
     "shock": {"jawOpen": 0.45, "eyeWideLeft": 0.9, "eyeWideRight": 0.9, "browInnerUp": 0.9, "browOuterUpLeft": 0.7,
               "browOuterUpRight": 0.7, "mouthFunnel": 0.25},
+    "fear": {"jawOpen": 0.3, "eyeWideLeft": 0.8, "eyeWideRight": 0.8, "browInnerUp": 1.0, "mouthStretchLeft": 0.5,
+             "mouthStretchRight": 0.5},
     "sad": {"mouthFrownLeft": 0.7, "mouthFrownRight": 0.7, "browInnerUp": 0.7, "mouthPressLeft": 0.3,
             "mouthPressRight": 0.3},
+    "tired": {"eyeBlinkLeft": 0.45, "eyeBlinkRight": 0.45, "browInnerUp": 0.3, "mouthFrownLeft": 0.2,
+              "mouthFrownRight": 0.2, "jawOpen": 0.05},
+    "asleep": {"eyeBlinkLeft": 1.0, "eyeBlinkRight": 1.0, "jawOpen": 0.05},
+    "pain": {"eyeSquintLeft": 0.7, "eyeSquintRight": 0.7, "browDownLeft": 0.8, "browDownRight": 0.8,
+             "mouthStretchLeft": 0.5, "mouthStretchRight": 0.5, "noseSneerLeft": 0.4, "noseSneerRight": 0.4,
+             "jawOpen": 0.15},
 }
-FACE_FOR = {"idle": "soft", "walk": "soft", "run": "soft", "swim": "soft", "talk": "smile", "wave": "smile",
-            "gesture": "smile", "shock": "shock", "fall": "shock", "pickup": "soft"}
 # Letters to Microsoft visemes, the first group that matches wins.
 VISEMES = [("ch|sh", "sh_ch_jh_zh_16"), ("th", "th_dh_17"), ("oo|u|w", "w_uw_07"), ("o", "ow_08"), ("a", "aa_02"),
            ("e", "ey_eh_uh_04"), ("i|y", "y_iy_ih_ix_06"), ("m|b|p", "p_b_m_21"), ("f|v", "f_v_18"),
@@ -269,34 +285,37 @@ def _set(blocks, name, value, frame):
         kb.keyframe_insert("value", frame=frame)
 
 
-def face(root, actions, start, end, fps, words):
-    """The face over a beat: each action's expression eased in over 6 frames (and out of the previous one), a blink
-    every ~3 s, and for "talk" the mouth shaped per letter group of each spoken word."""
+def face(root, actions, expressions, start, end, fps, words):
+    """The face over a beat: the shot plan's expressions, each eased in over 6 frames from the one before, a blink
+    every ~3 s unless the eyes are already set (tired, asleep), and while the "talk" clip plays the mouth shaped per
+    letter group of each narrated word."""
     blocks = _keys(root)
     if not blocks:
         return
     units = {u for e in EXPRESSIONS.values() for u in e}
     span, prev = end - start, None
-    for action, at in actions:
+    for name, at in expressions or [["neutral", 0.0]]:
         f = int(start + span * at)
-        expr = EXPRESSIONS[FACE_FOR.get(action, "soft")]
+        expr = EXPRESSIONS.get(name, EXPRESSIONS["neutral"])
         for u in units:
             if prev is not None:
                 _set(blocks, u, prev.get(u, 0.0), f)
             _set(blocks, u, expr.get(u, 0.0), f + (6 if prev is not None else 0))
         prev = expr
-    for f in range(int(start) + 20, int(end), int(fps * 3.1)):
-        for side in ("eyeBlinkLeft", "eyeBlinkRight"):
-            _set(blocks, side, 0.0, f)
-            _set(blocks, side, 1.0, f + 2)
-            _set(blocks, side, 0.0, f + 5)
-    if not any(a == "talk" for a, _ in actions):
+    if not any("eyeBlinkLeft" in EXPRESSIONS.get(n, {}) for n, _ in expressions or []):
+        for f in range(int(start) + 20, int(end), int(fps * 3.1)):
+            for side in ("eyeBlinkLeft", "eyeBlinkRight"):
+                _set(blocks, side, 0.0, f)
+                _set(blocks, side, 1.0, f + 2)
+                _set(blocks, side, 0.0, f + 5)
+    talking = [(start + span * at, start + span * (actions[k + 1][1] if k + 1 < len(actions) else 1.0))
+               for k, (a, at) in enumerate(actions) if a == "talk"]
+    if not talking:
         return
+    words = [w for w in words if any(t0 <= w["start"] * fps < t1 for t0, t1 in talking)]
     vis = [v for _, v in VISEMES]
     for w in words:
         a, b = w["start"] * fps, w["end"] * fps
-        if b < start or a > end:
-            continue
         letters = [c for c in w["text"].lower() if c.isalpha()]
         groups = [letters[i:i + 2] for i in range(0, len(letters), 2)][:4] or [["a"]]
         step = (b - a) / len(groups)

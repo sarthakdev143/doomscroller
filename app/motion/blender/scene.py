@@ -35,8 +35,8 @@ CLIPS = {"idle": ["Idle", "Idle_Neutral", "Man_Idle", "TRex_Idle", "Swim", "Eati
          "shock": ["HitRecieve", "HitReact", "RecieveHit", "Man_Death", "Idle"],
          "fall": ["Death", "Man_Death", "TRex_Death"],
          "pickup": ["PickUp", "Interact"],
-         "jump": ["Jump", "Man_Jump", "TRex_Jump"]}
-ONCE = {"fall", "jump", "pickup", *(a for a, c in ASSETS.get("mocap", {}).items() if c.get("once"))}
+         "lie": ["idle", "Idle"]}  # lying down is the idle clip with the body laid flat (render_beat)
+ONCE = {"fall", "pickup", *(a for a, c in ASSETS.get("mocap", {}).items() if c.get("once"))}
 # Animals whose low-poly packs get a smoothed body and a mottled skin: (dark back, light belly).
 SKINS = {"whale": ((0.06, 0.09, 0.14), (0.25, 0.3, 0.36)), "shark": ((0.2, 0.24, 0.28), (0.75, 0.78, 0.8)),
          "trex": ((0.22, 0.2, 0.13), (0.45, 0.38, 0.25))}
@@ -222,6 +222,7 @@ def animate(root, actor, start, end):
             strip.use_auto_blend = False
     a, b = Vector(actor["from"]), Vector(actor["to"])
     d = b - a
+    d.z = 0  # falling through the sky keeps the way the body faces
     yaw = math.atan2(d.x, -d.y) if d.length > 1e-3 else math.radians(actor.get("face", 0) + 90)
     pitch = math.radians(actor.get("pitch", 0))
     root.animation_data_clear()
@@ -245,9 +246,9 @@ def where(actor, f, start, end):
 
 # ------------------------------------------------------------------ camera
 
-SIZES = {  # frame height in subject heights, aim point as a share of the height, lens mm, f-stop
-    "wide": (2.6, 0.5, 28, 8.0), "medium": (1.15, 0.62, 40, 2.8), "close": (0.45, 0.86, 70, 2.0),
-    "ecu": (0.2, 0.9, 100, 1.6), "scale": (0.0, 0.45, 24, 11.0)}
+SIZES = {  # frame height in subject heights, aim point as a share of the height, lens mm, f-stop (gentle focus fall-off)
+    "wide": (2.6, 0.5, 28, 11.0), "medium": (1.15, 0.62, 40, 5.6), "close": (0.45, 0.86, 60, 4.0),
+    "ecu": (0.2, 0.9, 85, 2.8), "scale": (0.0, 0.45, 24, 11.0)}
 
 
 def ease(u):
@@ -256,6 +257,7 @@ def ease(u):
 
 def _facing(actor):
     travel = Vector(actor["to"]) - Vector(actor["from"])
+    travel.z = 0
     return math.atan2(travel.y, travel.x) if travel.length > 1e-3 else math.radians(actor.get("face", 0))
 
 
@@ -290,7 +292,7 @@ def _clear_line(target, pos):
 def _key(cam, f, pos, target, place):
     if place == "ocean":
         pos.z = min(max(pos.z, -12.0), 13.0)
-    else:
+    elif place != "sky":
         pos.z = max(pos.z, 0.5)
     pos = _clear_line(target, pos)
     cam.location = pos
@@ -302,7 +304,7 @@ def _key(cam, f, pos, target, place):
 
 
 def key_reveal(cam, shot, beat, roots):
-    """The scale reveal: an extreme close-up of the near actor's face, held, then the camera pulls straight back
+    """The scale reveal: an extreme close-up of the small subject's face, held, then the camera pulls straight back
     along the line from the big actor's eye through that face, re-aiming and re-focusing from the face to the eye,
     until the eye and head fill the frame behind the small figure."""
     near = next(a for a in beat["actors"] if a["who"] == shot["focus"])
@@ -310,7 +312,7 @@ def key_reveal(cam, shot, beat, roots):
     rn, rb = roots[near["who"]], roots[big["who"]]
     s, e = shot["start"], shot["end"]
     fwd = Vector((math.cos(_facing(big)), math.sin(_facing(big)), 0))
-    cam.data.lens, cam.data.dof.use_dof, cam.data.dof.aperture_fstop = 35, True, 2.0
+    cam.data.lens, cam.data.dof.use_dof, cam.data.dof.aperture_fstop = 35, True, 2.8
     vtan = 18.0 / 35
     for f in range(int(s) - 1, int(e) + 2):
         u = ease(min(1.0, max(0.0, ((f - s) / max(e - s - 1, 1) - 0.15) / 0.85)))
@@ -321,92 +323,130 @@ def key_reveal(cam, shot, beat, roots):
         out = out.normalized()
         far = (face - eye).length + rb["height"] * 0.9 / 2 / vtan
         pos = eye + out * ((face - eye).length + 0.55 + (far - (face - eye).length) * u) + Vector((0, 0, 0.1))
-        target = face.lerp(eye, u)
-        _key(cam, f, pos, target, beat["place"])
+        _key(cam, f, pos, face.lerp(eye, u), beat["place"])
+
+
+def _aim(actor, root, f, beat, size, aim_k, height):
+    """The point the camera looks at on frame f: a person's chest or face by shot size, a lying or flying person
+    along the body, inside a long animal's body (at its head for the closer sizes)."""
+    here = where(actor, f, beat["start"], beat["end"])
+    fwd = Vector((math.cos(_facing(actor)), math.sin(_facing(actor)), 0))
+    if actor.get("pitch"):
+        return here + fwd * height * (0.5 if actor["pitch"] > 0 else -0.5) * (1.6 if aim_k > 0.8 else 1.0) + Vector(
+            (0, 0, 0.35 if actor["pitch"] < 0 else 0))
+    if root["dim"] == "l":
+        return here + Vector((0, 0, root["height"] * 0.5)) + fwd * root["length"] * (0.32 if size in ("close", "ecu") else 0)
+    return here + Vector((0, 0, height * aim_k * actor.get("aim_scale", 1.0)))
 
 
 def key_camera(cam, shot, beat, roots):
     """Key the camera on every frame of the shot (one frame past each end, for motion blur): its distance from the
-    shot size, the move (shot-director vocabulary) along the shot, a little handheld drift so it never rests."""
-    if shot["move"] == "pull_reveal":
+    shot size and one slow, smooth move along the shot (push in, pull out, a gentle orbit or crane, a follow that
+    travels with the subject, or a static camera that only turns to keep it framed)."""
+    if shot["move"] == "reveal":
         return key_reveal(cam, shot, beat, roots)
     s, e = shot["start"], shot["end"]
     actor = next(a for a in beat["actors"] if a["who"] == shot["focus"])
     root = roots[shot["focus"]]
     height = _subject(root)
     frame_h, aim_k, lens, fstop = SIZES[shot["size"]]
-    if shot["size"] == "scale":  # the whole of the biggest thing, side on, to show its length
-        frame_h = max(root["length"], root["height"]) * 1.15 * 16 / 9
-        aim_k = 0.0
     cam.data.lens = lens
     cam.data.dof.use_dof = FILM.get("dof", True)
     cam.data.dof.aperture_fstop = fstop
     vtan = 18.0 / lens
-    dist0 = max(frame_h * height / 2 / vtan if shot["size"] != "scale" else frame_h / 2 / vtan, 0.6)
-    facing = _facing(actor)
-    az0 = facing + math.radians(shot.get("azimuth", 35))
-    el0 = math.radians({"low": -12, "high": 28, "eye": 4, "top": 70}[shot.get("angle", "eye")])
-    move = shot["move"]
-    seed = places.rng(int(s) + 3)
-    ph = [seed() * 6.28 for _ in range(6)]
+    dist0 = max(frame_h * height / 2 / vtan, 0.6)
+    az0 = _facing(actor) + math.radians(shot.get("azimuth", 28))
+    el0 = math.radians({"low": -10, "high": 25, "eye": 3}[shot.get("angle", "eye")])
+    move, fixed = shot["move"], None
     for f in range(int(s) - 1, int(e) + 2):
         u = ease(min(1.0, max(0.0, (f - s) / max(e - s - 1, 1))))
         dist, az, el = dist0, az0, el0
-        if move == "dolly_in":
-            dist = dist0 * (1.35 - 0.45 * u)
-        elif move == "dolly_out":
-            dist = dist0 * (0.85 + 0.6 * u)
-        elif move == "push_close":
-            dist = dist0 * (1.8 - 0.8 * ease(min(1.0, u / 0.45)))
+        if move == "push_in":
+            dist = dist0 * (1.18 - 0.26 * u)
+        elif move == "pull_out":
+            dist = dist0 * (0.9 + 0.32 * u)
         elif move == "orbit":
-            az = az0 + math.radians(-30 + 60 * u)
+            az = az0 + math.radians(-14 + 28 * u)
         elif move == "crane_up":
-            el = el0 + math.radians(-10 + 40 * u)
+            el = el0 + math.radians(-6 + 20 * u)
         elif move == "crane_down":
-            el = el0 + math.radians(30 - 40 * u)
-        elif move == "whip":
-            az = az0 + math.radians(75) * (1 - ease(min(1.0, (f - s) / 7)))
-        elif move == "truck":
-            az = az0 + math.radians(-12 + 24 * u)
-        if actor.get("pitch"):  # lying flat: the body runs forward from the root, the head at its far end
-            fwd = Vector((math.cos(facing), math.sin(facing), 0))
-            target = where(actor, f, beat["start"], beat["end"]) + fwd * height * (0.5 + 0.4 * (aim_k > 0.8))
-        elif root["dim"] == "l":  # a long animal or car: aim inside its body, at its head for the closer sizes
-            fwd = Vector((math.cos(facing), math.sin(facing), 0))
-            target = (where(actor, f, beat["start"], beat["end"]) + Vector((0, 0, root["height"] * 0.5)) +
-                      fwd * root["length"] * (0.32 if shot["size"] in ("close", "ecu") else 0.0))
-        else:
-            target = where(actor, f, beat["start"], beat["end"]) + Vector((0, 0, height * aim_k))
-        offset = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
-        t = f / FPS
-        shake = 0.012 * dist * (2.5 if move == "handheld" else 1.0)
-        jitter = Vector((math.sin(t * 1.3 + ph[0]) + .5 * math.sin(t * 3.1 + ph[1]),
-                         math.sin(t * 1.1 + ph[2]) + .5 * math.sin(t * 2.7 + ph[3]),
-                         math.sin(t * 1.7 + ph[4]) + .5 * math.sin(t * 3.7 + ph[5]))) * shake
-        _key(cam, f, target + offset + jitter, target, beat["place"])
+            el = el0 + math.radians(16 - 20 * u)
+        target = _aim(actor, root, f, beat, shot["size"], aim_k, height)
+        pos = target + Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el))) * dist
+        if move == "static":  # the camera stays where the shot began and only turns
+            fixed = fixed or pos
+            pos = fixed.copy()
+        _key(cam, f, pos, target, beat["place"])
+
+
+# ------------------------------------------------------------------ props
+
+def _prop(name, root, actor, anchors, beat_i, place):
+    """The shot's prop, really there: in the subject's right hand, on the nearest table, or on the ground beside
+    them. Raises (fails the render) when its asset is missing, so a beat never shows less than its words say."""
+    spec = ASSETS["props"][name]
+    kind, key = spec["src"].split(":", 1)
+    if kind == "ph":
+        obj = places.prop(key, (0, 0, 0))
+    elif kind == "glb":
+        obj = instance(key, spec["size"], "l") if key in MODELS else None
+    else:
+        obj = places.make(key, spec["size"])
+    if obj is None:
+        raise RuntimeError(f"beat {beat_i}: prop {name!r} ({spec['src']}) has no asset on this machine")
+    arm = bpy.data.objects.get(root["arm"]) if root["arm"] else None
+    hand = arm and arm.data.bones.get("RightHand")
+    if spec["hold"] == "hand" and hand:
+        obj.parent, obj.parent_type, obj.parent_bone = arm, "BONE", "RightHand"
+        obj.location = (0, -hand.length * 0.6, 0.02)  # from the bone's tail back into the palm
+        obj.scale = [v / max(arm.matrix_world.to_scale()[0], 1e-6) for v in obj.scale]
+        return f"{name} in hand"
+    if place == "sky":  # falling with its owner
+        obj.parent, obj.location = root, (1.6, 0.6, 0.5)
+        return f"{name} falling beside {actor['who']}"
+    base = Vector(actor["from"])
+    if spec["hold"] == "table" and anchors.get("table"):
+        obj.location = Vector(anchors["table"])
+        return f"{name} on the table"
+    obj.location = base + Vector((0.7, -0.4, 0))
+    return f"{name} beside {actor['who']}"
 
 
 # ------------------------------------------------------------------ main
 
-def render_beat(beat, frames, report):
+def render_beat(beat_i, beat, frames, report):
     clear()
     mode = engine_setup(report["samples"], FILM["size"])
-    places.build(beat["place"], {**ASSETS, "models": list(MODELS)}, instance)
-    roots = {}
+    anchors = places.build(beat["place"], {**ASSETS, "models": list(MODELS)}, instance)
+    roots, done = {}, []
     for actor in beat["actors"]:
         cast = FILM["cast"][actor["cast"]]
         root = instance(cast["model"], cast["size"], cast["dim"])
         roots[actor["who"]] = root
-        if actor["clips"][0][0] == "swim" and cast["dim"] == "h":  # people swim lying flat
-            clip = clip_action(root, "swim")
-            actor.update(pitch=80, clip_speed=1.0 if clip and "swim" in clip.name.lower() else 0.5)
+        first, notes = actor["clips"][0][0], []
+        if cast["dim"] == "h" and first in ("sit", "lie"):
+            spot = (anchors.get(first) or [None]).pop(0) if anchors.get(first) else None
+            if spot:  # the chair or bed of this place
+                actor.update({"from": list(spot[:3]), "to": list(spot[:3]), "face": spot[3]})
+            else:
+                notes.append(f"no {'seat' if first == 'sit' else 'bed'} here: on the floor")
+            if first == "lie":
+                actor.update(pitch=-90, aim_scale=0.0)
+        if cast["dim"] == "h" and (first == "swim" or beat["place"] == "sky"):  # people swim and fall lying flat
+            actor["pitch"] = 80 if first == "swim" else 60
+        for action, _ in actor["clips"]:
+            clip = clip_action(root, action)
+            if root.get("mpfb") and (clip is None or clip.name.split("|")[-1].lower() not in
+                                     {c.lower() for c in (action, *CLIPS.get(action, []))}):
+                raise RuntimeError(f"beat {beat_i}: {actor['who']} has no clip for {action!r}")
         animate(root, actor, beat["start"], beat["end"])
         if root.get("mpfb"):
-            people.face(root, actor["clips"], beat["start"], beat["end"], FPS, FILM.get("words", []))
-        for k in range(1, actor.get("count", 1)):  # a row of the same thing, bumper to bumper, along +x
-            row = instance(cast["model"], cast["size"], cast["dim"])
-            row.location = Vector(actor["from"]) + Vector((root["length"] * 1.04 * k, 0, 0))
-            row.rotation_euler = root.rotation_euler
+            people.face(root, actor["clips"], actor.get("expressions", []), beat["start"], beat["end"], FPS,
+                        FILM.get("words", []))
+        notes += [_prop(p, root, actor, anchors, beat_i, beat["place"]) for p in actor.get("props", [])]
+        done.append({"who": actor["who"], "clips": [c for c, _ in actor["clips"]],
+                     "expressions": [x for x, _ in actor.get("expressions", [])], "notes": notes})
+    report["fulfilled"].append({"beat": beat_i, "place": beat["place"], "actors": done})
     for root in roots.values():  # people out of the camera's line-of-sight test (render visibility is separate)
         if root["dim"] == "h":
             for o in [root, *root.children_recursive]:
@@ -416,7 +456,7 @@ def render_beat(beat, frames, report):
     bpy.context.scene.camera = cam
     cam.data.sensor_fit = "AUTO"
     cam.data.sensor_width = 36
-    cam.data.clip_start, cam.data.clip_end = 0.05, 900
+    cam.data.clip_start, cam.data.clip_end = 0.05, 2000
     sc = bpy.context.scene
     for shot in beat["shots"]:
         cam.animation_data_clear()
@@ -430,7 +470,7 @@ def render_beat(beat, frames, report):
         spf = (time.time() - t) / max(n, 1)
         report["shots"].append({"start": sc.frame_start, "frames": n, "sec_per_frame": round(spf, 3),
                                 "samples": report["samples"], "place": beat["place"], "move": shot["move"],
-                                "size": shot["size"]})
+                                "size": shot["size"], "shows": shot.get("shows", "")})
         print(f"@@shot {sc.frame_start}-{sc.frame_end} {beat['place']} {shot['move']} {spf:.2f}s/frame", flush=True)
         if spf > FILM["budget_sec_per_frame"] and report["samples"] > 8:  # the shot budget: fewer samples next shot
             report["samples"] = max(8, report["samples"] // 2)
@@ -440,7 +480,7 @@ def render_beat(beat, frames, report):
 def main():
     frames = FILM["frames"]
     os.makedirs(frames, exist_ok=True)
-    report = {"size": FILM["size"], "samples": FILM["samples"], "shots": [], "people_seconds": 0.0}
+    report = {"size": FILM["size"], "samples": FILM["samples"], "shots": [], "fulfilled": [], "people_seconds": 0.0}
     t = time.time()
     presets = sorted({c["model"][5:] for c in FILM["cast"].values() if c["model"].startswith("mpfb:")})
     if presets:
@@ -453,8 +493,8 @@ def main():
                 people.build(preset, ASSETS, path, FPS)
                 print(f"@@person {preset} built in {time.time() - t:.0f} s", flush=True)
     report["people_seconds"] = round(time.time() - t, 1)
-    for beat in FILM["beats"]:
-        render_beat(beat, frames, report)
+    for i, beat in enumerate(FILM["beats"]):
+        render_beat(i, beat, frames, report)
     report["seconds"] = round(time.time() - t, 1)
     json.dump(report, open(os.path.join(frames, "render.json"), "w"), indent=1)
 

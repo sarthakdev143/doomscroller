@@ -17,7 +17,7 @@ import map from '../../samples/map_en.json';
 import timeline from '../../samples/timeline_en.json';
 import globe from '../../samples/globe_en.json';
 import Story3d from './templates/Story3d.jsx';
-import story3d from '../../blender/samples/story3d_whale_en.json';
+import story3d from '../../blender/samples/story3d_fall_en.json';
 
 // One composition per template; the id is the script's "template". Props are the script JSON plus the pipeline's
 // timing (scenes_t, words, duration, fps); see docs/saas/motion-engine.md.

@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -25,103 +26,118 @@ from app.winproc import background_subprocess_kwargs
 ROOT = Path(__file__).resolve().parent
 MODEL_DIRS = [ROOT / "remotion" / "models"]  # the committed CC0 glTF animals, vehicles and props
 MANIFEST = json.loads((ROOT / "blender" / "assets.json").read_text(encoding="utf-8"))
-PLACES = ("ocean", "street", "room", "office", "hospital", "kitchen", "park", "prehistoric")
-ACTIONS = ("idle", "walk", "run", "swim", "talk", "wave", "gesture", "shock", "fall", "pickup", "jump")
-MOVES = ("dolly_in", "dolly_out", "push_close", "orbit", "crane_up", "crane_down", "whip", "truck", "handheld")
-SIZES = ("wide", "medium", "close", "ecu", "scale")
+PLACES = ("ocean", "street", "room", "bedroom", "office", "hospital", "kitchen", "park", "prehistoric", "cabin", "sky",
+          "snow")
+ACTIONS = ("idle", "walk", "run", "swim", "talk", "wave", "gesture", "shock", "fall", "pickup", "sit", "lie", "yawn",
+           "drink", "type", "cry")
 SPEED = {"walk": 1.3, "run": 3.6, "swim": 0.7}  # metres a second for a 1.7 m person; scaled by the actor's size
+FALL_SPEED = 14.0  # metres a second down through the sky place, the camera falling along
 FPS = 24  # rendered frame rate: 20% fewer frames than the 30 fps composition, which plays it as is
-CUT_SEC, MIN_SHOT, SNAP = 1.1, 0.6, 0.3
-REVEAL_HOLD = 2.4  # the reveal's first shot is held: one long beat per film (motion-reference.md)
-# After a beat's first shot, its shots cycle these (size, move, azimuth from the subject's facing, angle).
-CYCLE = [("close", "push_close", 30, "eye"), ("medium", "orbit", 70, "low"), ("ecu", "dolly_in", 15, "eye"),
-         ("wide", "crane_up", -35, "high"), ("medium", "truck", 95, "eye"), ("close", "handheld", -25, "low")]
+# A cut is a story beat (docs/saas/motion-reference.md): no shot shorter than this, a little shorter at the twist.
+MIN_SHOT, MIN_SHOT_REVEAL = 1.6, 1.0
 _UA = {"User-Agent": "doomscroller-story3d/1.0"}
 
 
-def _cuts(t0: float, t1: float, starts: list[float], first: float) -> list[float]:
-    """Cut times inside (t0, t1): about every CUT_SEC (the first after ``first`` s), each moved to the nearest word
-    start within SNAP s, no shot shorter than MIN_SHOT."""
-    out, t = [], t0 + first
-    while t1 - t > MIN_SHOT + 0.2:
-        near = [w for w in starts if abs(w - t) <= SNAP and w - (out[-1] if out else t0) >= MIN_SHOT
-                and t1 - w >= MIN_SHOT]
-        cut = min(near, key=lambda w: abs(w - t)) if near else t
-        out.append(cut)
-        t = cut + CUT_SEC
+def _norm(word: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", word.lower())
+
+
+def _cut_times(scene: dict, s: float, e: float, words: list[dict]) -> list[tuple[float, dict]]:
+    """(start time, shot) for the shots that keep: each after the first starts on its ``cut_on`` word as spoken,
+    at least MIN_SHOT after the previous cut and before the line ends; a shot whose word is never said, or which
+    would be too short, is dropped (its line stays on the previous shot)."""
+    least = MIN_SHOT_REVEAL if scene["kind"] == "reveal" else MIN_SHOT
+    said = [w for w in words if s - 0.05 <= w["start"] < e]
+    out = [(s, scene["shots"][0])]
+    for shot in scene["shots"][1:]:
+        key = _norm(shot.get("cut_on", "").split()[0]) if shot.get("cut_on") else ""
+        at = next((w["start"] for w in said if key and _norm(w["text"]) == key and w["start"] >= out[-1][0] + least),
+                  None)
+        if at is not None and e - at >= least:
+            out.append((at, shot))
     return out
 
 
-def _actor(spec: dict, cast: dict, seconds: float) -> dict:
-    who, do = spec["who"], spec.get("do", "idle")
-    size = cast[who]["size"] if cast[who]["dim"] == "h" else cast[who]["size"] * 0.35
-    at = [*spec.get("at", [0, 0]), 0][:3]  # [x, y] or [x, y, z], metres
-    face = math.radians(spec.get("face", 0))
-    stop = 0.55 if spec.get("then") and not SPEED.get(spec["then"]) else 1.0  # moving, then standing still
-    step = SPEED.get(do, 0) * max(size / 1.7, 0.5) * seconds * stop
-    to = [*spec["to"], at[2]][:3] if spec.get("to") else [at[0] + math.cos(face) * step,
-                                                          at[1] + math.sin(face) * step, at[2]]
-    clips = [[do, 0.0]] + ([[spec["then"], 0.55]] if spec.get("then") else [])
-    return {"who": who, "cast": who, "clips": clips, "from": at, "to": to,
-            "stop": stop, "face": spec.get("face", 0), "count": spec.get("count", 1)}
+def _layout(who: str, k: int, lead: str, cast: dict, first: str, seconds: float, place: str) -> dict:
+    """Where an actor stands and goes in a beat: the lead at the origin (a walker or runner along +x at its speed,
+    everyone down through the sky), the others beside the lead facing it, a big animal behind."""
+    c = cast[who]
+    if who == lead:
+        at, face = [0.0, 0.0, 0.0], 0.0
+    elif c["dim"] == "l":
+        at, face = [-c["size"] * 0.3, c["size"] * 0.45 + 2.0, 0.0], 0.0
+    else:
+        at = [1.1 * (k + 1) * (1 if k % 2 == 0 else -1), 1.0, 0.0]
+        face = math.degrees(math.atan2(-at[1], -at[0]))
+    size = c["size"] if c["dim"] == "h" else c["size"] * 0.35
+    step = SPEED.get(first, 0) * max(size / 1.7, 0.5) * seconds
+    to = [at[0] + math.cos(math.radians(face)) * step, at[1] + math.sin(math.radians(face)) * step, at[2]]
+    if place == "sky":
+        to[2] -= FALL_SPEED * seconds
+    return {"who": who, "cast": who, "from": at, "to": to, "face": face, "stop": 1.0, "count": 1}
 
 
 def plan(script: dict, spans: list, words: list[dict], fps: int, *, duration: float) -> dict:
-    """The film for scene.py: per scene a beat with its actors and shots (frames), plus the words (seconds) a
-    talking character's mouth follows. Scenes changing place start on a whip. A scene of kind "reveal" opens on a
-    held pull-back from its ``near`` actor's face that reveals the biggest actor behind it, then a side-on scale
-    shot of the biggest actor (or that scale shot alone without ``near``)."""
+    """The film for scene.py from the script's shot plan (story.py): per line a beat in its place, its actors with
+    the clip, expression and props each shot gives them (an action change on a cut is an action cut), and its shots
+    with their camera moves, each starting on the word that motivates it. No filler: a cut only where the plan has
+    one. -> {"fps", "cast", "beats", "words"} with frames."""
     cast = script["cast"]
-    starts = [w["start"] for w in words]
-    beats, prev_place = [], None
+    beats = []
     for i, (scene, (s, _, e)) in enumerate(zip(script["scenes"], spans)):
         e = duration if i == len(spans) - 1 else e
-        actors = [_actor(a, cast, e - s) for a in scene["actors"]]
-        focus = scene.get("focus") or actors[0]["who"]
-        biggest = max(actors, key=lambda a: cast[a["who"]]["size"])["who"]
-        reveal, near = scene.get("kind") == "reveal", scene.get("near")
-        times = [s, *_cuts(s, e, starts, REVEAL_HOLD if reveal else CUT_SEC), e]
+        cuts = _cut_times(scene, s, e, words)
+        lead = cuts[0][1]["subject"]
+        order = list(dict.fromkeys(w for _, sh in cuts for w in (sh["subject"], *(o["who"] for o in sh["others"]))))
+        actors = []
+        for k, who in enumerate(order):
+            clips, faces, props = [], [], []
+            for at, sh in cuts:
+                mine = sh if sh["subject"] == who else next((o for o in sh["others"] if o["who"] == who), None)
+                if mine is None:
+                    continue
+                frac = 0.0 if not clips else (at - s) / (e - s)
+                if not clips or clips[-1][0] != mine["action"]:
+                    clips.append([mine["action"], frac])
+                if not faces or faces[-1][0] != mine["expression"]:
+                    faces.append([mine["expression"], frac])
+                props += [p for p in sh.get("props", []) if sh["subject"] == who and p not in props]
+            actor = _layout(who, order.index(who) - 1, lead, cast, clips[0][0], e - s, scene["place"])
+            actors.append({**actor, "clips": clips, "expressions": faces, "props": props})
+        big = next((a["who"] for a in actors if cast[a["who"]]["dim"] == "l" and a["who"] != lead), "")
         shots = []
-        for k, (a, b) in enumerate(zip(times, times[1:])):
-            if reveal and near and k < 2:
-                size, move, az, angle, who = (("ecu", "pull_reveal", 0, "eye", near) if k == 0 else
-                                              ("scale", "dolly_out", 85, "eye", biggest))
-            elif k == 0:
-                size, move, az, angle = ("scale", "crane_up", 85, "eye") if reveal else (
-                    scene.get("size", "medium"), scene.get("camera", "dolly_in"), 35, scene.get("angle", "eye"))
-                if scene["place"] != prev_place and i and not reveal:
-                    move = "whip"
-                who = biggest if size in ("wide", "scale") else focus
-            else:
-                size, move, az, angle = CYCLE[(k - 1 + i) % len(CYCLE)]
-                who = biggest if size in ("wide", "scale") else focus
-            shots.append({"start": round(a * fps), "end": round(b * fps), "size": size, "move": move,
-                          "azimuth": az, "angle": angle, "focus": who, "behind": biggest if move == "pull_reveal" else ""})
+        for k, (at, sh) in enumerate(cuts):
+            end = cuts[k + 1][0] if k + 1 < len(cuts) else e
+            move = sh["camera"] if sh["camera"] != "reveal" or big else "pull_out"
+            shots.append({"start": round(at * fps), "end": round(end * fps), "size": sh["size"], "move": move,
+                          "focus": sh["subject"], "behind": big if move == "reveal" else "",
+                          "azimuth": {"wide": 50, "ecu": 10}.get(sh["size"], 28) * (1 if (i + k) % 2 == 0 else -1),
+                          "angle": "low" if scene["kind"] in ("hook", "reveal") and k == 0 else "eye",
+                          "shows": sh.get("shows", "")})
         beats.append({"place": scene["place"], "start": round(s * fps), "end": round(e * fps), "actors": actors,
-                      "shots": shots, "kind": scene.get("kind", "beat")})
-        prev_place = scene["place"]
+                      "shots": shots, "kind": scene["kind"]})
     return {"fps": fps, "cast": cast, "beats": beats,
             "words": [{"text": w["text"], "start": w["start"], "end": w["end"]} for w in words]}
 
 
 def check(script: dict) -> None:
-    """A story3d script's shape; raises ValueError naming the first problem (scripts are hand-written for now)."""
+    """A story3d script's shape before it renders; raises ValueError naming the first problem."""
     cast = script.get("cast") or {}
     for who, c in cast.items():
         if c.get("dim") not in ("h", "l") or not c.get("model") or not c.get("size"):
             raise ValueError(f"cast {who}: needs model, size and dim h|l")
-    for i, s in enumerate(script.get("scenes") or []):
-        if s.get("place") not in PLACES or not s.get("say") or not s.get("actors"):
-            raise ValueError(f"scene {i}: needs say, a place in {PLACES} and actors")
-        for a in s["actors"]:
-            if a.get("who") not in cast or a.get("do", "idle") not in ACTIONS or a.get("then", "idle") not in ACTIONS:
-                raise ValueError(f"scene {i}: actor {a.get('who')} unknown or does an unknown action")
-        if s.get("camera", "dolly_in") not in MOVES or s.get("size", "medium") not in SIZES:
-            raise ValueError(f"scene {i}: unknown camera move or size")
-        if s.get("near") and s["near"] not in {a["who"] for a in s["actors"]}:
-            raise ValueError(f"scene {i}: near names no actor of the scene")
     if not script.get("scenes"):
         raise ValueError("no scenes")
+    for i, s in enumerate(script["scenes"]):
+        if s.get("place") not in PLACES or not s.get("say") or not s.get("shots"):
+            raise ValueError(f"scene {i}: needs say, a place in {PLACES} and shots")
+        for sh in s["shots"]:
+            people = [sh.get("subject"), *(o.get("who") for o in sh.get("others", []))]
+            if any(p not in cast for p in people) or sh.get("action") not in ACTIONS:
+                raise ValueError(f"scene {i}: a shot names someone not cast or an unknown action")
+            unknown = set(sh.get("props", [])) - set(MANIFEST["props"])
+            if unknown:
+                raise ValueError(f"scene {i}: no asset for props {sorted(unknown)}")
 
 
 def _get(url: str, path: Path) -> Path:
@@ -191,7 +207,8 @@ def fetch_assets(cache: Path) -> dict:
             "mocap": {a: {**c, "bvh": bvh[c["take"]]} for a, c in m["mocap"].items() if c["take"] in bvh},
             "polyhaven": {k[1]: v for k, v in got.items() if k[0] == "ph" and v},
             "ambientcg": {k[1]: v for k, v in got.items() if k[0] == "acg" and v},
-            "hdri": {p: got[("hdri", n)] for p, n in m["hdri"].items() if got.get(("hdri", n))}}
+            "hdri": {p: got[("hdri", n)] for p, n in m["hdri"].items() if got.get(("hdri", n))},
+            "props": {k: v for k, v in m["props"].items() if not k.startswith("_")}}
 
 
 def people_cache(cache: Path) -> Path:
@@ -228,20 +245,17 @@ def render(film: dict, out: Path, cache: Path, *, samples: int = 16, internal: t
 
 
 def cues(film: dict, reveal: float | None) -> list:
-    """Sound for the picture: a whoosh into every whip and beat change, a hit when someone falls, the riser and
-    impact on the reveal."""
+    """Sound for the picture: a soft whoosh only where the story moves to a new place, a hit when someone falls or
+    is shocked, the riser and impact on the reveal."""
     from app.clipper import sfx
 
     fps, out = film["fps"], []
     for i, beat in enumerate(film["beats"]):
-        if i:
+        if i and beat["place"] != film["beats"][i - 1]["place"]:
             out.append(sfx.Cue(max(0.0, beat["start"] / fps - 0.1), sfx.WHOOSH))
-        for shot in beat["shots"][1:]:
-            if shot["move"] in ("whip", "push_close"):
-                out.append(sfx.Cue(shot["start"] / fps, sfx.WHOOSH))
         for a in beat["actors"]:
             for action, at in a["clips"]:
-                if action in ("fall", "shock", "jump"):
+                if action in ("fall", "shock"):
                     t = (beat["start"] + (beat["end"] - beat["start"]) * at) / fps
                     out.append(sfx.Cue(t + (0.6 if action == "fall" else 0.05), sfx.IMPACT))
     if reveal is not None:
