@@ -150,4 +150,12 @@ CPU runtime) refreshes it.
 - Animals are still Quaternius low-poly under smoothing and countershading. No CC0 high-detail whale, shark or T. rex
   was found (Poly Pizza's are CC-BY; Sketchfab's download API needs a login).
 - Retargeting is by bone direction; feet can slide a little on walks and do not plant on uneven ground.
+- The critic's first full run (v4, fall and lightning) failed both Shorts honestly. The pose pops stayed after 24-frame
+  blends, so they come from inside the retargeted clips. Feet slid 45-100% on walks, so the path-speed match is not
+  working. 13 of about 15 shots per Short were never judged by vision, because every free vision route was rate
+  limited. Next:
+  - foot locking (IK pins on planted frames) and finding the pop frames inside the clips;
+  - a paid or dedicated vision route for the critic, with unjudged shots retried rather than skipped;
+  - the back-of-the-head check for lying people (it is skipped when a body is pitched).
+- Cost: with the critic and the GPU narrator, an L4 Short costs about 2.0-2.5 units, not 1.5.
 - Scripts are hand-written: the AI writer (`script.py`) needs a `story3d` prompt that outputs this scene JSON.
