@@ -408,7 +408,7 @@ def _prop(name, root, actor, anchors, beat_i, place):
     if spec["hold"] == "table" and anchors.get("table"):
         obj.location = Vector(anchors["table"])
         return f"{name} on the table"
-    obj.location = base + Vector((0.7, -0.4, 0))
+    obj.location = base + Vector((0.7 + spec.get("size", 0.5) * 0.7, -0.4, 0))  # a big prop stands clear of them
     return f"{name} beside {actor['who']}"
 
 

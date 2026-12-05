@@ -146,7 +146,8 @@ def build(preset, assets, path, fps):
     rig.parent = root
     bpy.context.scene.render.fps = fps
     for action, clip in assets["mocap"].items():
-        retarget(rig, clip["bvh"], clip["from"], clip["to"], f"{preset}|{action}", fps, bool(clip.get("once")))
+        # only a fall keeps its forward travel: a startle or a pick-up that wandered off would leave the frame
+        retarget(rig, clip["bvh"], clip["from"], clip["to"], f"{preset}|{action}", fps, action == "fall")
     for act in bpy.data.actions:
         act.use_fake_user = True
     objs = {root, *[o for o in bpy.data.objects if o not in before]}
@@ -171,11 +172,11 @@ def _facing(heads):
     return f.normalized()
 
 
-def retarget(dst, bvh, t0, t1, name, fps, once):
+def retarget(dst, bvh, t0, t1, name, fps, travel):
     """The BVH take's seconds [t0, t1] onto ``dst`` as action ``name``. Each bone keeps its source's world direction
     relative to a T-pose reference (the destination's bones turned to the source's rest directions); the clip is
     turned to face the destination's front; hips keep their height (scaled to the destination), and their forward
-    travel only when the clip is played once (a fall), so a looped walk stays on the path the scene gives it."""
+    travel only when ``travel`` (a fall), so a looped walk stays on the path the scene gives it."""
     before = set(bpy.data.objects)
     bpy.ops.import_anim.bvh(filepath=bvh, use_fps_scale=True, update_scene_fps=False, update_scene_duration=False,
                             rotate_mode="NATIVE")
@@ -234,7 +235,7 @@ def retarget(dst, bvh, t0, t1, name, fps, once):
             keys[n].append(q)
         head = sm @ src.pose.bones[hips].head
         delta = Vector((0, 0, (head.z - hz) * k))
-        if once:
+        if travel:
             delta += w_clip @ w @ Vector(((head.x - h0.x) * k, (head.y - h0.y) * k, 0))
         locs.append(drest[hips].to_3x3().inverted() @ delta)
     act = bpy.data.actions.new(name)
