@@ -30,6 +30,8 @@ from pathlib import Path
 
 import skia
 
+from app.winproc import background_subprocess_kwargs
+
 from . import anim, bear as bears, fx, paint, ranger as rangers, sets
 from .paint import fill, oval, rgb, rrect, shape, smooth, stroke, tone
 from .rig import Pose
@@ -743,11 +745,12 @@ class Film:
             z = 1.0
             cast = [self.cast[(shot.scene, w)] for w in shot.acts if (shot.scene, w) in self.cast]
             cx = fx_ if truck or moving or not cast else sum(a.x for a in cast) / len(cast)
-            if not truck:  # the highest face in the shot sets how far the frame lifts
+            lift = fy - H * HEAD_LINE  # how far the frame may sit before a face rises into the captions; a face on a
+            if not truck:  # farther plane takes only its depth's share of the camera's lift
                 for a in cast:
                     a.stand(sets.SETS[shot.place])
-                fy = min([fy] + [self.head_top(a, shot)[1] for a in cast])
-            center = [cx, max(H / 2 - 300, min(H / 2, fy + O[1] - H * HEAD_LINE))]
+                    lift = min(lift, (self.head_top(a, shot)[1] - H * HEAD_LINE) / a.depth)
+            center = [cx, max(H / 2 - 300, min(H / 2, O[1] + lift))]
         else:
             z = max(1.0, SCREEN[shot.size] * H / (focus.height * focus.s))
             center = None
@@ -769,7 +772,7 @@ class Film:
         z = max(1.0, z)
         if center is None:  # the focus's head top on the head line
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
-        travel = {"dolly": 340, "orbit": 260, "static": 40, "push_in": 60, "pull_out": 60, "reveal": 50,
+        travel = {"dolly": 230, "orbit": 200, "static": 40, "push_in": 60, "pull_out": 60, "reveal": 50,
                   "follow": 0}.get(move, 0)
         center[0] += travel * (1 - 2 * u) / z ** 0.5
         sharp = SHARP[shot.size]
@@ -974,7 +977,6 @@ def render(script: dict, out: Path, stills: list | None = None, estimate: bool =
         return {"shots": [(round(s.start, 2), s.place, s.subject, s.acts[s.subject][0], s.size, s.camera)
                           for s in film.shots]}
     n = round(plan["duration"] * FPS)
-    from app.winproc import background_subprocess_kwargs
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}",
                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p",
                             str(out / "scene.mp4")], stdin=subprocess.PIPE,
@@ -1086,7 +1088,7 @@ def frame_sheet(video: Path, out: Path, duration: float, tiles: int = 48) -> Non
     step = duration / tiles
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vf",
                     f"fps={1 / step:.4f},scale=180:320,tile=8x{-(-tiles // 8)}", "-frames:v", "1", "-q:v", "3",
-                    str(out)], check=True, stdin=subprocess.DEVNULL)
+                    str(out)], check=True, stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
 
 
 if __name__ == "__main__":
