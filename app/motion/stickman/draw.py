@@ -291,6 +291,14 @@ def cab_frame():
     return img
 
 
+def hat():
+    """Roy's ranger hat on its own, for the strike that knocks it off his head."""
+    img, d = _canvas(300, 200)
+    d.ellipse((10, 120, 290, 170), fill=(110, 92, 52, 255), outline=INK, width=6)
+    d.polygon([(70, 140), (90, 30), (150, 50), (210, 30), (230, 140)], fill=(128, 110, 64, 255), outline=INK)
+    return img
+
+
 def spark():
     """The strike's flash at the point of contact: a jagged yellow burst in ink."""
     img, d = _canvas(400, 400)
@@ -386,7 +394,7 @@ SPRITES = {
     "bear_walk": lambda: bear("walk"), "bear_stand": lambda: bear("stand"), "bear_run": lambda: ImageOps.mirror(bear("run")),  # fleeing to the right
     "truck": truck, "can": can, "splash": splash, "stick": stick, "laundry": laundry, "foot": foot,
     "foot_bare": lambda: foot(False).crop((150, 170, 550, 890)), "toenail": toenail, "paper": paper,
-    "truck_front": truck_front, "spark": spark, "cab_frame": cab_frame,
+    "truck_front": truck_front, "spark": spark, "cab_frame": cab_frame, "hat": hat,
     "roy_bust_struck_shock_frizz": lambda: bust("struck", "shock", hair="frizz", seed=11),
     "roy_bust_fish_shock": lambda: bust("fish", "shock", hat=True, seed=13),
     "roy_bust_stand_dazed_singed": lambda: bust("stand", "dazed", hat=True, singed=True, seed=12),
