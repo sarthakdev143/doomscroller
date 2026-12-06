@@ -28,6 +28,7 @@ import places  # noqa: E402
 JOB = json.load(open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8"))
 FPS = 24
 T = JOB["times"]  # word times (s): lightning, hit, hair, fire_end, end
+T["out"] = T["end"] - 1.15  # the flames go out, the arms drop: a deadpan beat to end on
 N = round(T["end"] * FPS)
 SHOTS = [("wide", 0, round(T["cut1"] * FPS)), ("medium", round(T["cut1"] * FPS), round(T["cut2"] * FPS)),
          ("close", round(T["cut2"] * FPS), N)]
@@ -138,9 +139,11 @@ def build_set():
                     (1.9 + rr() * 0.8, -6 + k * 1.3 + rr(), -0.12), rr() * 360, 0.5 + rr() * 0.5)
     for k in range(14):
         places.prop("fern_02", (1.4 + rr() * 1.2, -7 + k * 1.1 + rr() * 0.6, -0.02), rr() * 360, 1.2 + rr())
-    places.scatter(["fir_tree_01", "island_tree_01", "island_tree_02"], 28, ((-30, -6), (-25, 25)), 11,
+    # the cameras look along the shore (+Y) and back up the bank (-X): the woods stand there, the far shore beyond
+    places.scatter(["fir_tree_01", "island_tree_01", "island_tree_02", "pine_tree_01"], 34, ((-26, -3.5), (3, 40)), 11,
                    scale=(0.9, 1.4))
-    places.scatter(["fir_tree_01"], 40, ((45, 70), (-60, 60)), 12, z=-0.6, scale=(1.2, 2.0))  # the far shore
+    places.scatter(["shrub_01", "shrub_02", "fern_02"], 24, ((-8, 1.2), (2, 16)), 13, scale=(0.8, 1.4))
+    places.scatter(["fir_tree_01", "pine_tree_01"], 40, ((24, 40), (-20, 70)), 12, z=-0.6, scale=(1.2, 2.0))
     places.prop("rock_moss_set_01", (-1.6, 1.4, 0), 40, 0.8)
     sun = places.sun((-35, 15, -60), 1.6, (0.8, 0.86, 1.0), 4.0)
     places.area((-3, -4, 4), (60, 0, -40), 600, 4, (1.0, 0.86, 0.7))
@@ -169,9 +172,10 @@ def build_roy():
     preset = "man_formal"
     path = os.path.join(JOB["people_cache"], f"{preset}.blend")
     if not os.path.isfile(path):
+        before = set(bpy.data.objects)
         people.enable(JOB["assets"])
         people.build(preset, JOB["assets"], path, FPS)
-        for o in list(bpy.data.objects):
+        for o in [o for o in bpy.data.objects if o not in before]:  # only the build's: the set stays
             bpy.data.objects.remove(o, do_unlink=True)
     root, _ = people.append(preset, path)
     objs = list(root.children_recursive)
@@ -256,11 +260,11 @@ def build_rod():
 def build_fx():
     """The bolt (a jagged glowing tube with two branches), the flames for his hair, and the strike's light."""
     glow = places.mat("bolt", (0.8, 0.9, 1.0), 0.5, emit=(0.75, 0.85, 1.0), strength=60.0)
-    flame_mat = places.mat("flame", (1.0, 0.45, 0.08), 0.5, emit=(1.0, 0.42, 0.06), strength=25.0)
-    core = places.mat("flame_core", (1.0, 0.85, 0.3), 0.5, emit=(1.0, 0.85, 0.35), strength=35.0)
+    flame_mat = places.mat("flame", (1.0, 0.35, 0.05), 0.5, emit=(1.0, 0.3, 0.03), strength=5.0)
+    core = places.mat("flame_core", (1.0, 0.7, 0.2), 0.5, emit=(1.0, 0.62, 0.15), strength=7.0)
     flames = []
     for k in range(6):
-        bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.035, radius2=0.0, depth=0.14, location=(0, 0, 0))
+        bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.026, radius2=0.0, depth=0.1, location=(0, 0, 0))
         f = places.add(bpy.context.object, flame_mat if k % 2 else core)
         places.displace(f, 0.01, 0.05)
         flames.append(f)
@@ -399,7 +403,8 @@ def main():
         # ---- the body's big moves: a crouch to cast, the jolt, the dazed sway, the comic hop
         crouch = keyed(t, [(0, 0.0), (0.25, 0.04), (0.55, 0.0), (tL - 0.05, 0.0), (tL + 0.02, -0.05), (tL + 0.2, 0.06),
                            (tL + 0.45, 0.0)]) * height
-        hop = (0.04 * height * abs(math.sin((t - T["fire_end"]) * 9))) if t > T["fire_end"] + 0.1 else 0.0
+        # a frantic knee bounce while he slaps (down, so the feet stay planted), eased in and out
+        hop = -0.035 * height * abs(math.sin((t - tHair) * 9)) * smooth((t - tHair) / 0.3) * (1 - smooth((t - T["out"]) / 0.3))
         sway = wiggle(t, 1.3, 1) * 0.012 * height
         hip = hips0 + Vector((0, 0, -crouch + hop)) + side * sway
         pb = arm.pose.bones["Hips"]
@@ -415,9 +420,9 @@ def main():
         for name in body.spine[:-1]:
             body.turn(name, sx, lean / per, f, Quaternion((0, 1, 0), twist / per))
         look = keyed(t, [(0, 0.0), (tL, 0.0), (tL + 0.08, -0.4), (tL + 0.4, 0.1), (tHair, 0.05), (tHair + 0.25, -0.45),
-                         (T["fire_end"] + 0.4, -0.3), (T["end"], -0.2)])
-        tilt = keyed(t, [(0, 0.0), (T["fire_end"], 0.0), (T["fire_end"] + 0.3, 0.25), (T["end"] - 0.6, -0.2),
-                         (T["end"], 0.1)])
+                         (T["fire_end"] + 0.4, -0.3), (T["out"], -0.3), (T["out"] + 0.35, 0.05), (T["end"], 0.02)])
+        tilt = keyed(t, [(0, 0.0), (T["fire_end"], 0.0), (T["fire_end"] + 0.3, 0.25), (T["out"], -0.15),
+                         (T["out"] + 0.35, 0.0)])
         body.turn("Head", sx, look + wiggle(t, 1.7, 4) * 0.04, f, Quaternion((0, 1, 0), tilt))
         # ---- the rod: held two-handed in front, swung back and whipped forward to cast, dropped on the hit
         grip = body.head_of("Hips") + fwd * height * 0.25 + Vector((0, 0, height * 0.12)) - side * height * 0.06
@@ -465,21 +470,20 @@ def main():
         flail = math.sin((t - tHair) * 14)
         if hit < 0:
             rt, lt = r_grip, l_grip
-        elif t < tHair + 0.15:
+        else:  # flung up stiff and trembling, then slapping at the flames, then a deadpan drop of the arms
             k = smooth(hit / 0.12)
-            shake = Vector((0, 0, math.sin(hit * 60) * 0.02 * height * math.exp(-hit * 2)))
-            rt = (to_arm @ (rod.location)).lerp(up_r, k) + shake
-            lt = (to_arm @ (rod.location)).lerp(up_l, k) - shake
-            if hit > 0.6:  # dazed: arms sag slowly
-                sag = smooth((hit - 0.6) / 0.8)
-                rt = rt.lerp(shoulder_r + Vector((0, 0, -height * 0.25)) - side * height * 0.08, sag * 0.7)
-                lt = lt.lerp(shoulder_l + Vector((0, 0, -height * 0.25)) + side * height * 0.08, sag * 0.7)
-        else:  # the comic reaction: slapping at the flames on his head, both hands, out of phase
-            k = smooth((t - tHair - 0.15) / 0.2)
-            rt = (shoulder_r + Vector((0, 0, -height * 0.18))).lerp(pat - side * height * (0.07 + 0.03 * flail) + fwd * height * 0.03, k)
-            lt = (shoulder_l + Vector((0, 0, -height * 0.18))).lerp(pat + side * height * (0.07 - 0.03 * flail) + fwd * height * 0.03, k)
-            rt += Vector((0, 0, height * 0.05 * max(0, flail)))
-            lt += Vector((0, 0, height * 0.05 * max(0, -flail)))
+            buzz = Vector((0, 0, math.sin(hit * 60) * 0.025 * height * (0.4 + 0.6 * math.exp(-hit * 2))))
+            g0 = to_arm @ (aw @ grip)
+            rt, lt = g0.lerp(up_r, k) + buzz, g0.lerp(up_l, k) - buzz
+            slap = smooth((t - tHair - 0.05) / 0.2)
+            if slap > 0:  # out of phase, both hands
+                pr = pat - side * height * (0.07 + 0.03 * flail) + fwd * height * 0.03 + Vector((0, 0, height * 0.05 * max(0, flail)))
+                pl = pat + side * height * (0.07 - 0.03 * flail) + fwd * height * 0.03 + Vector((0, 0, height * 0.05 * max(0, -flail)))
+                rt, lt = rt.lerp(pr, slap), lt.lerp(pl, slap)
+            drop = smooth((t - T["out"]) / 0.35)
+            if drop > 0:
+                rt = rt.lerp(shoulder_r - Vector((0, 0, height * 0.3)) - side * height * 0.05 + fwd * height * 0.02, drop)
+                lt = lt.lerp(shoulder_l - Vector((0, 0, height * 0.3)) + side * height * 0.05 + fwd * height * 0.02, drop)
         body.two_bone("RightArm", "RightForeArm", "RightHand", rt, shoulder_r - Vector((0, 0, height * 0.3)) - side * height * 0.3, f)
         body.two_bone("LeftArm", "LeftForeArm", "LeftHand", lt, shoulder_l - Vector((0, 0, height * 0.3)) + side * height * 0.3, f)
         # ---- legs: feet planted where they stand, knees forward
@@ -504,15 +508,19 @@ def main():
     blocks = people._keys(root)
     units = {u for e in people.EXPRESSIONS.values() for u in e}
     for t, name in ((0, "neutral"), (tL - 0.05, "neutral"), (tL + 0.05, "shock"), (tL + 0.8, "pain"), (tHair, "pain"),
-                    (tHair + 0.2, "shock"), (T["end"], "fear")):
+                    (tHair + 0.2, "shock"), (T["out"], "fear"), (T["out"] + 0.3, "tired")):
         expr = people.EXPRESSIONS[name]
         for u in units:
             people._set(blocks, u, expr.get(u, 0.0), round(t * FPS))
-    for f in (12, 30):
+    for f in (12, 30, round((T["out"] + 0.6) * FPS)):  # the last: a slow deadpan blink
         for e in ("eyeBlinkLeft", "eyeBlinkRight"):
             people._set(blocks, e, 0.0, f)
             people._set(blocks, e, 1.0, f + 2)
             people._set(blocks, e, 0.0, f + 4)
+    hair = bpy.data.materials["hair"].node_tree.nodes["Principled BSDF"].inputs["Base Color"]  # it chars as it burns
+    for t, c in ((tHair, (0.16, 0.11, 0.08, 1)), (T["out"], (0.03, 0.025, 0.02, 1))):
+        hair.default_value = c
+        hair.keyframe_insert("default_value", frame=round(t * FPS))
     sc = bpy.context.scene
     hb = arm.pose.bones["Head"]
     for f in range(-2, N + 3):  # the head as actually posed (squash, stretch and its pop included)
@@ -537,11 +545,11 @@ def main():
         hat.keyframe_insert("rotation_quaternion", frame=f)
         # flames on his hair from "hair": they grow, flicker and lick upwards
         r = random.Random(f)
-        grow = smooth((t - tHair) / 0.25)
+        grow = smooth((t - tHair) / 0.25) * (1 - smooth((t - T["out"]) / 0.3))
         for k, fl in enumerate(flames):
             a = k / len(flames) * 6.28
             fl.location = top + Vector((math.cos(a) * 0.05, math.sin(a) * 0.05, 0.03 + 0.02 * r.random()))
-            s = grow * (0.7 + 0.5 * r.random()) if t >= tHair else 0.001
+            s = max(grow * (0.7 + 0.5 * r.random()), 0.001)
             fl.scale = (s * 0.9, s * 0.9, s * (1.2 + 0.6 * r.random()))
             fl.rotation_euler = (r.uniform(-0.25, 0.25), r.uniform(-0.25, 0.25), 0)
             for path in ("location", "scale", "rotation_euler"):
@@ -578,7 +586,7 @@ def main():
             head, top = head_track[min(max(f, -2), N + 2)]
             u = (f - s) / max(e - s, 1)
             if name == "wide":
-                lens, pos, aim = 24, Vector((-2.4, -6.2, 1.55)).lerp(Vector((-2.0, -5.5, 1.5)), smooth(u)), Vector((1.4, 0.4, 1.05))
+                lens, pos, aim = 30, Vector((-1.7, -4.7, 1.5)).lerp(Vector((-1.35, -4.15, 1.45)), smooth(u)), Vector((0.9, 0.6, 1.15))
             elif name == "medium":
                 lens, pos, aim = 35, Vector((1.6, -3.0, 1.5)).lerp(Vector((1.4, -2.7, 1.45)), smooth(u)), head - Vector((0, 0, 0.5))
             else:  # the head sits in the upper third, room above it for the flames, the caption below it
