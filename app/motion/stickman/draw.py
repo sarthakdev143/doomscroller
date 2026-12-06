@@ -12,7 +12,7 @@ import random
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 INK, PAPER = (52, 40, 32, 255), (255, 252, 244, 255)
 S = 1.0  # sprites are drawn on a 1000-unit tall figure box
@@ -168,7 +168,7 @@ def rod():
     """A fishing rod held low and pointing out over the water (butt at 40, 400), its line hanging from the tip."""
     img, d = _canvas(700, 700)
     d.line((40, 400, 680, 90), fill=(92, 60, 36, 255), width=12)
-    d.line((680, 90, 690, 700), fill=(70, 70, 70, 220), width=3)
+    d.line((680, 90, 690, 520), fill=(70, 70, 70, 220), width=3)  # a short line: the fish is lifted, dangling
     return img
 
 
@@ -279,6 +279,18 @@ def head_close(brows=True, soot=False, face="neutral"):
     return img
 
 
+def cab_frame():
+    """The truck's windshield seen from outside, close: a thick green frame and the steering wheel's rim, drawn in
+    front of the driver's face so the close-up still reads as "in his truck"."""
+    img, d = _canvas(900, 820)
+    body = (96, 120, 92, 255)
+    d.rectangle((0, 0, 900, 820), fill=body)
+    d.rounded_rectangle((70, 60, 830, 700), radius=60, fill=(0, 0, 0, 0), outline=INK, width=12)
+    d.arc((210, 560, 690, 1000), 200, 340, fill=(40, 36, 34, 255), width=34)
+    d.rectangle((0, 700, 900, 820), fill=body, outline=INK, width=10)
+    return img
+
+
 def spark():
     """The strike's flash at the point of contact: a jagged yellow burst in ink."""
     img, d = _canvas(400, 400)
@@ -371,10 +383,10 @@ SPRITES = {
     "cowork2_lean_away_shock": lambda: figure("lean_away", "shock", seed=32),
     "cowork_stand_neutral": lambda: figure("stand", "neutral", seed=33),
     "bolt": bolt, "bolt2": lambda: bolt(9), "flame": flame, "smoke": smoke, "smoke_dark": lambda: smoke(True), "rod": rod, "trout": trout,
-    "bear_walk": lambda: bear("walk"), "bear_stand": lambda: bear("stand"), "bear_run": lambda: bear("run"),
+    "bear_walk": lambda: bear("walk"), "bear_stand": lambda: bear("stand"), "bear_run": lambda: ImageOps.mirror(bear("run")),  # fleeing to the right
     "truck": truck, "can": can, "splash": splash, "stick": stick, "laundry": laundry, "foot": foot,
     "foot_bare": lambda: foot(False).crop((150, 170, 550, 890)), "toenail": toenail, "paper": paper,
-    "truck_front": truck_front, "spark": spark,
+    "truck_front": truck_front, "spark": spark, "cab_frame": cab_frame,
     "roy_bust_struck_shock_frizz": lambda: bust("struck", "shock", hair="frizz", seed=11),
     "roy_bust_fish_shock": lambda: bust("fish", "shock", hat=True, seed=13),
     "roy_bust_stand_dazed_singed": lambda: bust("stand", "dazed", hat=True, singed=True, seed=12),

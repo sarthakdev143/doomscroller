@@ -101,7 +101,8 @@ def judge(entry: dict, seen: dict) -> tuple[list[str], dict]:
 
 
 _LOOK_2D = """You are the picture editor of an animated YouTube Short: stickman characters acting over painted
-backgrounds. Three frames (start, middle, end) of ONE shot. The narrator says: {say!r}
+backgrounds. Three frames of ONE shot, left to right in time (usually just before its main event, just after it,
+and its end). The narrator says: {say!r}
 The shot must show: {intent}
 The caption shows only the phrase being spoken at that moment, so it is never "cut off"; it sits slightly above
 the middle of the frame by design, over the background art. Judge only the picture. Reply JSON only:
@@ -187,7 +188,8 @@ def review_video(video: Path, shots: list[dict], out: Path, fps: int = 30) -> di
     (out / "strips").mkdir(parents=True, exist_ok=True)
     for s in shots:
         strip_path = out / "strips" / f"{s['id']}.jpg"
-        picks = [s["start"] + (s["end"] - s["start"]) * u for u in (0.15, 0.5, 0.85)]
+        # the shot's own moments (before and after its event) when given, else 15%, 50% and 85% through
+        picks = s.get("frames") or [s["start"] + (s["end"] - s["start"]) * u for u in (0.15, 0.5, 0.85)]
         args = []
         for t in picks:
             args += ["-ss", f"{t:.3f}", "-i", str(video)]
