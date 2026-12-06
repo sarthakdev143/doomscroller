@@ -19,6 +19,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from . import draw
+
 W, H = 1280, 1280 * 1920 / 1080
 CAPTION_CENTER = 0.44  # the owner's caption band, slightly above centre (a user override of B2's bottom label)
 CAPTION_CHARS = 24  # one 72-unit line of Noto Sans fits about this many characters in the safe width
@@ -26,7 +28,7 @@ SAFE_TOP, SAFE_BOTTOM = H * 0.08, H * (1 - 0.18)
 SKY_BOTTOM = H * CAPTION_CENTER - 54 - 24  # the caption label is 108 units tall; 24 units clear on each side
 GROUND_TOP = H * CAPTION_CENTER + 54 + 24
 GROUND = 1840  # the feet line
-FIG_W = 360  # a stickman sprite 360 x 600 units
+FIG_W = 450  # a stickman sprite 450 x 750 units
 FIG_H = FIG_W * 1000 / 600
 
 
@@ -105,6 +107,17 @@ def swap(id_, sprite_a, sprite_b, cx, at, length, *, reason, w=FIG_W, top=None):
     return [a, b]
 
 
+def rod(id_, cx, length, reason, angles):
+    """The fishing rod held in the fishing pose's right hand (its butt at the hand), the line hanging to the water."""
+    w = 280
+    hand_x, hand_y = draw.POSES["fish"]["rh"]
+    top = GROUND - FIG_H
+    x = cx - FIG_W / 2 + hand_x * FIG_W / 600 - 60 * w / 700
+    y = top + hand_y * FIG_W / 600 - 840 * w / 700
+    keys = [{"t": t, "angle": a} for t, a in zip((0, length / 2, length), angles)]
+    return img(id_, "art/rod.png", x, max(y, GROUND_TOP + 4), w, role="prop", reason=reason, keys=keys)
+
+
 def bg(name, drift, length):
     """The painted set: a square painting covering the tall frame, drifting a little sideways (a slow camera)."""
     x0 = (W - H) / 2
@@ -165,8 +178,7 @@ def plan(timing: dict) -> list[dict]:
     cut = s.at("lightning")
     add("hook-fishing", s.start, cut, lambda L: [
         bg("bg_lake.jpg", 30, L),
-        img("rod", "art/rod.png", 560, 1260, 420, role="prop", reason="the fishing rod's tip bobs over the water",
-            keys=[{"t": 0, "angle": 0}, {"t": L / 2, "angle": -0.05}, {"t": L, "angle": 0.02}]),
+        rod("rod", 470, L, "the fishing rod's tip bobs over the water", (0, -0.05, 0.02)),
         figure("roy", "roy_fish_neutral", 470, L, reason="the ranger fishing, calm, breathing")],
         "A wide calm moment: the ranger fishes on the bank while the storm gathers above.")
     hit, fire = s.at("hit") - cut, s.at("fire") - cut
@@ -175,7 +187,7 @@ def plan(timing: dict) -> list[dict]:
         *swap("roy", "roy_fish_shock", "roy_struck_shock_frizz", 640, hit, L,
               reason="the ranger jolts from fishing into the stiff struck pose as the bolt lands"),
         *bolt("strike", 640, ht, hit),
-        img("flame", "art/flame.png", 590, ht - 110, 100, role="prop", reason="his hair catches fire on 'fire'",
+        img("flame", "art/flame.png", 590, max(ht - 90, GROUND_TOP + 4), 100, role="prop", reason="his hair catches fire on 'fire'",
             keys=[{"t": max(0.0, fire - 0.2), "alpha": 0, "w": 50}, {"t": fire, "alpha": 1, "w": 100},
                   {"t": fire + 0.4, "alpha": 1, "w": 112}, {"t": max(fire + 0.6, L), "alpha": 1, "w": 100}])],
         "Closer on the ranger as the bolt hits him and his hair catches fire.")
@@ -209,11 +221,11 @@ def plan(timing: dict) -> list[dict]:
     add("toe", cut, s.end, lambda L: [
         bg("paper.png", 0, L),
         heading("toe-note", "BIG TOE: NAIL GONE", 0.2),
-        img("foot", "art/foot_bare.png", 330, 1150, 480, h=617, role="actor",
+        img("foot", "art/foot_bare.png", 300, 1090, 600, h=771, role="actor",
             reason="his bare foot flinches, the big toe now bare",
             keys=[{"t": 0, "angle": 0}, {"t": 0.25, "angle": 0.05}, {"t": L, "angle": 0.0}]),
-        img("nail", "art/toenail.png", 470, 1300, 80, role="prop", reason="the toenail flies off the big toe",
-            keys=[{"t": 0, "x": 470, "y": 1300, "angle": 0}, {"t": min(1.2, L * 0.6), "x": 900, "y": 1160, "angle": 6},
+        img("nail", "art/toenail.png", 470, 1290, 80, role="prop", reason="the toenail flies off the big toe",
+            keys=[{"t": 0, "x": 470, "y": 1290, "angle": 0}, {"t": min(1.2, L * 0.6), "x": 900, "y": 1160, "angle": 6},
                   {"t": L, "x": 980, "y": 1700, "angle": 9}])],
         "A person-free close-up: the big toe's nail pops off and tumbles away.")
 
@@ -251,7 +263,7 @@ def plan(timing: dict) -> list[dict]:
         bg("bg_road.jpg", 20, L),
         img("truck", "art/truck.png", 480, 1480, 640, role="prop", reason="the pickup parked at the roadside",
             keys=[{"t": 0, "y": 1480}, {"t": L, "y": 1484}]),
-        figure("roy", "roy_point_smug", 300, L, reason="Roy points proudly at his solution"),
+        figure("roy", "roy_point_smug", 310, L, reason="Roy points proudly at his solution"),
         img("can", "art/can.png", 620, 1500, 130, role="prop", reason="the water can appears in the truck bed on 'can'",
             keys=[{"t": max(0.0, can_at - 0.25), "alpha": 0, "y": 1430}, {"t": can_at, "alpha": 1, "y": 1500},
                   {"t": max(can_at + 0.3, L), "alpha": 1, "y": 1500}])],
@@ -259,10 +271,10 @@ def plan(timing: dict) -> list[dict]:
     add("douse", cut, s.end, lambda L: [
         bg("bg_road.jpg", -20, L),
         heading("case", "JUST IN CASE", 0.1),
-        img("flame", "art/flame.png", 595, ht - 100, 90, role="prop", reason="the flame on his hair goes out",
+        img("flame", "art/flame.png", 595, max(ht - 90, GROUND_TOP + 4), 90, role="prop", reason="the flame on his hair goes out",
             keys=[{"t": 0, "alpha": 1, "w": 90}, {"t": 0.9, "alpha": 0, "w": 50}]),
         figure("roy", "roy_pour_annoyed", 640, L, reason="Roy tips the can over his own burning head"),
-        img("can", "art/can.png", 600, ht - 40, 110, role="prop", reason="the can tips over his head",
+        img("can", "art/can.png", 730, ht + 40, 110, role="prop", reason="the can tips over his head",
             keys=[{"t": 0, "angle": 0}, {"t": 0.4, "angle": 2.2}, {"t": L, "angle": 2.3}]),
         img("water", "art/splash.png", 560, ht - 60, 160, role="prop", reason="water pours down over his head",
             keys=[{"t": 0.3, "alpha": 0, "y": ht - 60}, {"t": 0.6, "alpha": 1, "y": ht - 20},
@@ -273,10 +285,10 @@ def plan(timing: dict) -> list[dict]:
     cut = s.at("wife")
     add("coworkers", s.start, cut, lambda L: [
         bg("bg_station.jpg", 20, L),
-        figure("left", "cowork_lean_away_worried", 0, L, reason="a coworker edges away from him",
-               keys=[{"t": 0, "x": 300}, {"t": L, "x": 90}]),
-        figure("right", "cowork2_lean_away_shock", 0, L, reason="another coworker backs off the other way",
-               keys=[{"t": 0, "x": 560}, {"t": L, "x": 760}]),
+        figure("left", "cowork_lean_away_worried", 0, L, reason="a coworker edges away from him", w=380,
+               keys=[{"t": 0, "x": 300}, {"t": L, "x": 85}]),
+        figure("right", "cowork2_lean_away_shock", 0, L, reason="another coworker backs off the other way", w=380,
+               keys=[{"t": 0, "x": 560}, {"t": L, "x": 740}]),
         figure("roy", "roy_stand_worried", 640, L, reason="Roy stands alone in front of the ranger station")],
         "At the ranger station his coworkers edge away from Roy on both sides.")
     hit = s.at("struck") - cut
@@ -295,23 +307,22 @@ def plan(timing: dict) -> list[dict]:
         bg("bg_lake.jpg", 30, L),
         img("smoke", "art/smoke.png", 330, ht - 50, 120, role="prop", reason="the last smoke leaves his put-out hair",
             keys=[{"t": 0, "alpha": 0.9, "y": ht - 50}, {"t": L, "alpha": 0, "y": GROUND_TOP + 10}]),
-        img("rod", "art/rod.png", 470, 1260, 420, role="prop", reason="his rod bends with a trout on the line",
-            keys=[{"t": 0, "angle": 0}, {"t": L, "angle": -0.06}]),
-        img("trout", "art/trout.png", 840, 1600, 170, role="prop", reason="the trout wriggles on the line",
+        rod("rod", 380, L, "his rod bends with a trout on the line", (0, -0.03, -0.06)),
+        img("trout", "art/trout.png", 760, 1560, 220, role="prop", reason="the trout wriggles on the line",
             keys=[{"t": 0, "angle": 0.2}, {"t": L / 2, "angle": -0.2}, {"t": L, "angle": 0.15}]),
         figure("roy", "roy_fish_smug", 380, L, reason="Roy keeps fishing, unbothered")],
         "Back at the lake Roy keeps fishing as if nothing happened; a trout bites.")
     grab = s.at("steal") - cut
     add("bear", cut, s.end, lambda L: [
         bg("bg_lake.jpg", -30, L),
-        figure("roy", "roy_fish_shock", 300, L, reason="Roy turns, shocked, as a bear comes for his catch"),
-        img("trout", "art/trout.png", 700, 1520, 160, role="prop", reason="the trout dangling where the bear grabs",
+        figure("roy", "roy_fish_shock", 302, L, reason="Roy turns, shocked, as a bear comes for his catch"),
+        img("trout", "art/trout.png", 640, 1500, 200, role="prop", reason="the trout dangling where the bear grabs",
             keys=[{"t": 0, "angle": 0.2}, {"t": L, "angle": -0.2}]),
-        img("bear-walk", "art/bear_walk.png", 720, 1500, 380, h=338, role="actor",
+        img("bear-walk", "art/bear_walk.png", 640, 1430, 480, h=427, role="actor",
             reason="a bear walks in towards the trout",
-            keys=[{"t": 0, "x": 720, "alpha": 0}, {"t": 0.3, "x": 700, "alpha": 1},
-                  {"t": max(0.4, grab - 0.08), "x": 640, "alpha": 1}, {"t": grab + 0.08, "x": 640, "alpha": 0}]),
-        img("bear-stand", "art/bear_stand.png", 640, 1420, 400, h=356, role="actor",
+            keys=[{"t": 0, "x": 640, "alpha": 0}, {"t": 0.3, "x": 625, "alpha": 1},
+                  {"t": max(0.4, grab - 0.08), "x": 590, "alpha": 1}, {"t": grab + 0.08, "x": 590, "alpha": 0}]),
+        img("bear-stand", "art/bear_stand.png", 590, 1420, 480, h=427, role="actor",
             reason="the bear rears up and grabs the trout",
             keys=[{"t": max(0.0, grab - 0.08), "alpha": 0}, {"t": grab + 0.08, "alpha": 1},
                   {"t": max(grab + 0.3, L), "alpha": 1}])],
@@ -326,11 +337,11 @@ def plan(timing: dict) -> list[dict]:
         img("stick", "art/stick.png", 420, 1400, 340, role="prop", reason="the stick swings down on 'hit'",
             keys=[{"t": 0, "angle": -0.8}, {"t": max(0.1, hit - 0.1), "angle": -0.9}, {"t": hit + 0.15, "angle": 0.3},
                   {"t": max(hit + 0.3, L), "angle": 0.25}]),
-        img("bear-stand", "art/bear_stand.png", 700, 1420, 400, h=356, role="actor", reason="the bear holds its ground",
+        img("bear-stand", "art/bear_stand.png", 640, 1420, 480, h=427, role="actor", reason="the bear holds its ground",
             keys=[{"t": 0, "alpha": 1}, {"t": hit + 0.05, "alpha": 1}, {"t": hit + 0.2, "alpha": 0}]),
-        img("bear-run", "art/bear_run.png", 690, 1500, 380, h=338, role="actor", reason="hit, the bear runs away",
-            keys=[{"t": hit + 0.05, "alpha": 0, "x": 690}, {"t": hit + 0.2, "alpha": 1, "x": 700},
-                  {"t": max(hit + 0.4, L), "alpha": 1, "x": 740}])],
+        img("bear-run", "art/bear_run.png", 600, 1430, 480, h=427, role="actor", reason="hit, the bear runs away",
+            keys=[{"t": hit + 0.05, "alpha": 0, "x": 600}, {"t": hit + 0.2, "alpha": 1, "x": 610},
+                  {"t": max(hit + 0.4, L), "alpha": 1, "x": 640}])],
         "Roy swings his stick and the bear runs off: the punchline.")
     for a, b in zip(shots, shots[1:]):  # shots butt-join: no gap, no overlap
         b["start"] = a["end"]
