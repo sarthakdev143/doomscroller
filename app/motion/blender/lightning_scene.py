@@ -134,11 +134,13 @@ def build_set():
     lake = places.plane(400, -0.25, water, name="lake")
     lake.location.x = 202.2
     rr = places.rng(3)
-    for k in range(10):
-        places.prop(("coast_rocks_01", "coast_rocks_02", "sand_rocks_small_01")[k % 3],
-                    (1.9 + rr() * 0.8, -6 + k * 1.3 + rr(), -0.12), rr() * 360, 0.5 + rr() * 0.5)
+    for k in range(10):  # small stones along the waterline (coast_rocks_* are cliffs metres high: they buried him)
+        places.prop(("sand_rocks_small_01", "rock_moss_set_01")[k % 2],
+                    (2.0 + rr() * 0.6, -6 + k * 1.6 + rr(), -0.1), rr() * 360, 0.35 + rr() * 0.3)
     for k in range(14):
-        places.prop("fern_02", (1.4 + rr() * 1.2, -7 + k * 1.1 + rr() * 0.6, -0.02), rr() * 360, 1.2 + rr())
+        x, y = 1.4 + rr() * 1.2, -7 + k * 1.1 + rr() * 0.6
+        if not -4.5 < y < 1.5:  # none between the close cameras and him
+            places.prop("fern_02", (x, y, -0.02), rr() * 360, 0.8 + rr() * 0.6)
     # the cameras look along the shore (+Y) and back up the bank (-X): the woods stand there, the far shore beyond
     places.scatter(["fir_tree_01", "island_tree_01", "island_tree_02", "pine_tree_01"], 34, ((-26, -3.5), (3, 40)), 11,
                    scale=(0.9, 1.4))
@@ -149,7 +151,6 @@ def build_set():
             for o in coll.objects if "tree" in coll.name else ():
                 if o.type == "MESH" and len(o.data.polygons) > 60000:
                     o.modifiers.new("preview", "DECIMATE").ratio = 60000 / len(o.data.polygons)
-    places.prop("rock_moss_set_01", (-1.6, 1.4, 0), 40, 0.8)
     sun = places.sun((-35, 15, -60), 1.6, (0.8, 0.86, 1.0), 4.0)
     places.area((-3, -4, 4), (60, 0, -40), 600, 4, (1.0, 0.86, 0.7))
     return sun, bg
@@ -265,8 +266,8 @@ def build_rod():
 def build_fx():
     """The bolt (a jagged glowing tube with two branches), the flames for his hair, and the strike's light."""
     glow = places.mat("bolt", (0.8, 0.9, 1.0), 0.5, emit=(0.75, 0.85, 1.0), strength=60.0)
-    flame_mat = places.mat("flame", (1.0, 0.35, 0.05), 0.5, emit=(1.0, 0.3, 0.03), strength=5.0)
-    core = places.mat("flame_core", (1.0, 0.7, 0.2), 0.5, emit=(1.0, 0.62, 0.15), strength=7.0)
+    flame_mat = places.mat("flame", (1.0, 0.35, 0.05), 0.5, emit=(1.0, 0.3, 0.03), strength=2.2)
+    core = places.mat("flame_core", (1.0, 0.7, 0.2), 0.5, emit=(1.0, 0.62, 0.15), strength=3.0)
     flames = []
     for k in range(6):
         bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.026, radius2=0.0, depth=0.1, location=(0, 0, 0))
@@ -554,7 +555,7 @@ def main():
         for k, fl in enumerate(flames):
             a = k / len(flames) * 6.28
             fl.location = top + Vector((math.cos(a) * 0.05, math.sin(a) * 0.05, 0.03 + 0.02 * r.random()))
-            s = max(grow * (0.7 + 0.5 * r.random()), 0.001)
+            s = max(grow * (0.5 + 0.35 * r.random()), 0.001)
             fl.scale = (s * 0.9, s * 0.9, s * (1.2 + 0.6 * r.random()))
             fl.rotation_euler = (r.uniform(-0.25, 0.25), r.uniform(-0.25, 0.25), 0)
             for path in ("location", "scale", "rotation_euler"):
