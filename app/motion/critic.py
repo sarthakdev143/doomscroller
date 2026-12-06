@@ -103,7 +103,8 @@ def judge(entry: dict, seen: dict) -> tuple[list[str], dict]:
 _LOOK_2D = """You are the picture editor of an animated YouTube Short: stickman characters acting over painted
 backgrounds. Three frames (start, middle, end) of ONE shot. The narrator says: {say!r}
 The shot must show: {intent}
-Judge only what you see. Reply JSON only:
+The caption shows only the phrase being spoken at that moment, so it is never "cut off"; it sits slightly above
+the middle of the frame by design, over the background art. Judge only the picture. Reply JSON only:
 {{"shows_the_line": true/false (a viewer who hears the line sees it happen), "broken": ["each visible defect, 3-8
 words: limb detached or through a prop, figure floating off the ground, object cut off by the frame, text clipped or
 overlapping, prop in the wrong place, empty or unreadable frame, two copies of a figure"], "score": 1-10 (how

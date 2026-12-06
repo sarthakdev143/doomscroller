@@ -164,9 +164,10 @@ def smoke():
 
 
 def rod():
-    img, d = _canvas(700, 900)
-    d.line((60, 840, 640, 60), fill=(92, 60, 36, 255), width=12)
-    d.line((640, 60, 660, 900), fill=(70, 70, 70, 200), width=3)
+    """A fishing rod held low and pointing out over the water (butt at 40, 400), its line hanging from the tip."""
+    img, d = _canvas(700, 420)
+    d.line((40, 400, 680, 90), fill=(92, 60, 36, 255), width=12)
+    d.line((680, 90, 690, 420), fill=(70, 70, 70, 220), width=3)
     return img
 
 
@@ -225,6 +226,68 @@ def truck():
     for wx in (250, 860):
         d.ellipse((wx - 105, 380, wx + 105, 590), fill=(40, 36, 34, 255), outline=INK, width=8)
         d.ellipse((wx - 45, 440, wx + 45, 530), fill=(160, 160, 150, 255), outline=INK, width=6)
+    return img
+
+
+def truck_front():
+    """An old pickup seen from the front, for the road that comes towards the camera; its windshield is open so the
+    driver drawn behind shows through."""
+    img, d = _canvas(900, 760)
+    body = (96, 120, 92, 255)
+    d.rounded_rectangle((150, 60, 750, 360), radius=50, fill=body, outline=INK, width=10)
+    d.polygon([(215, 110), (685, 110), (720, 320), (180, 320)], fill=(0, 0, 0, 0), outline=INK)
+    d.rounded_rectangle((60, 330, 840, 620), radius=40, fill=body, outline=INK, width=10)
+    d.rounded_rectangle((300, 420, 600, 560), radius=18, fill=(70, 72, 66, 255), outline=INK, width=8)
+    for k in range(5):
+        d.line((320, 446 + k * 24, 580, 446 + k * 24), fill=(150, 150, 140, 255), width=6)
+    for hx in (180, 720):
+        d.ellipse((hx - 70, 410, hx + 70, 550), fill=(250, 236, 190, 255), outline=INK, width=9)
+    d.rounded_rectangle((40, 600, 860, 660), radius=20, fill=(160, 160, 150, 255), outline=INK, width=8)
+    for wx in (150, 750):
+        d.rounded_rectangle((wx - 70, 640, wx + 70, 755), radius=24, fill=(40, 36, 34, 255), outline=INK, width=8)
+    return img
+
+
+def bust(pose, face, **kw):
+    """The upper body of a stickman (head to hips), for a closer shot that still fits under the caption band."""
+    return figure(pose, face, **kw).crop((0, 0, 600, 620))
+
+
+def head_close(brows=True, soot=False, face="neutral"):
+    """Roy's head filling the frame: ranger hat, dot eyes, and eyebrows that the eyebrows strike burns away."""
+    img, d = _canvas(700, 760)
+    rng = random.Random(9)
+    cx, cy, r = 350, 470, 250
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=PAPER, outline=INK, width=12)
+    for dx in (-90, 90):
+        d.ellipse((cx + dx - 18, cy - 40 - 18, cx + dx + 18, cy - 40 + 18), fill=INK)
+        if brows:
+            d.line(_wobble([(cx + dx - 55, cy - 115), (cx + dx + 55, cy - 125)], rng, 1.5), fill=INK, width=16)
+    if face == "shock":
+        d.ellipse((cx - 38, cy + 80, cx + 38, cy + 170), outline=INK, width=12)
+    else:
+        d.line((cx - 50, cy + 120, cx + 50, cy + 120), fill=INK, width=12)
+    if soot:
+        for _ in range(14):
+            x, y = cx + rng.uniform(-180, 180), cy + rng.uniform(-170, -80)
+            d.ellipse((x - 10, y - 6, x + 10, y + 6), fill=(60, 52, 48, 220))
+    d.ellipse((cx - r - 110, cy - r * 0.92, cx + r + 110, cy - r * 0.92 + 56), fill=(110, 92, 52, 255), outline=INK,
+              width=10)
+    d.polygon([(cx - r * 0.7, cy - r * 0.86), (cx - r * 0.55, cy - r * 1.55), (cx, cy - r * 1.42),
+               (cx + r * 0.55, cy - r * 1.55), (cx + r * 0.7, cy - r * 0.86)], fill=(128, 110, 64, 255), outline=INK)
+    return img
+
+
+def spark():
+    """The strike's flash at the point of contact: a jagged yellow burst in ink."""
+    img, d = _canvas(400, 400)
+    pts = []
+    for k in range(24):
+        a = math.pi * 2 * k / 24
+        rad = 190 if k % 2 == 0 else 80
+        pts.append((200 + math.cos(a) * rad, 200 + math.sin(a) * rad))
+    d.polygon(pts, fill=(255, 220, 70, 255), outline=INK)
+    d.ellipse((140, 140, 260, 260), fill=(255, 250, 220, 255))
     return img
 
 
@@ -307,7 +370,13 @@ SPRITES = {
     "bolt": bolt, "bolt2": lambda: bolt(9), "flame": flame, "smoke": smoke, "rod": rod, "trout": trout,
     "bear_walk": lambda: bear("walk"), "bear_stand": lambda: bear("stand"), "bear_run": lambda: bear("run"),
     "truck": truck, "can": can, "splash": splash, "stick": stick, "laundry": laundry, "foot": foot,
-    "foot_bare": lambda: foot(False), "toenail": toenail, "paper": paper,
+    "foot_bare": lambda: foot(False).crop((150, 170, 550, 890)), "toenail": toenail, "paper": paper,
+    "truck_front": truck_front, "spark": spark,
+    "roy_bust_struck_shock_frizz": lambda: bust("struck", "shock", hair="frizz", seed=11),
+    "roy_bust_fish_shock": lambda: bust("fish", "shock", hat=True, seed=13),
+    "roy_bust_stand_dazed_singed": lambda: bust("stand", "dazed", hat=True, singed=True, seed=12),
+    "roy_bust_pour_annoyed": lambda: bust("pour", "annoyed", hat=True, seed=14),
+    "roy_head_brows": lambda: head_close(True), "roy_head_nobrows": lambda: head_close(False, True, "shock"),
 }
 
 
