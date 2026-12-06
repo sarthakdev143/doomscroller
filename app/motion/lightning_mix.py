@@ -101,7 +101,7 @@ def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path) -> Pat
             frames = [heads[str(f)] for f in range(int(s * FPS), int(e * FPS) + 1) if str(f) in heads]
             y = caption_y(frames)
             (Path(tmp) / f"w{k}.txt").write_text(text.upper().strip(",."), encoding="utf-8")
-            draws.append(f"drawtext=fontfile=font.ttf:textfile=w{k}.txt:fontsize=104:fontcolor=white:borderw=9:"
+            draws.append(f"drawtext=fontfile=font.ttf:textfile=w{k}.txt:fontsize=132:fontcolor=white:borderw=11:"
                          f"bordercolor=black@0.9:x=(w-text_w)/2:y=h*{y}-text_h/2:enable='between(t,{s:.3f},{e:.3f})'")
         vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(scene / "scene.mp4"), "-i", str(mix.resolve()), "-vf", vf,

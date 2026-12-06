@@ -139,11 +139,12 @@ def build_set():
                     (1.9 + rr() * 0.8, -6 + k * 1.3 + rr(), -0.12), rr() * 360, 0.5 + rr() * 0.5)
     for k in range(14):
         places.prop("fern_02", (1.4 + rr() * 1.2, -7 + k * 1.1 + rr() * 0.6, -0.02), rr() * 360, 1.2 + rr())
-    # the cameras look along the shore (+Y) and back up the bank (-X): the woods stand there, the far shore beyond
-    places.scatter(["fir_tree_01", "island_tree_01", "island_tree_02", "pine_tree_01"], 34, ((-26, -3.5), (3, 40)), 11,
+    # the cameras look along the shore (+Y) and back up the bank (-X): the woods stand there, the far shore beyond.
+    # No pine_tree_01: its 3.6 GB in Cycles overflows a T4 machine's 12 GB of RAM with the rest of the set.
+    places.scatter(["fir_tree_01", "island_tree_01", "island_tree_02"], 34, ((-26, -3.5), (3, 40)), 11,
                    scale=(0.9, 1.4))
     places.scatter(["shrub_01", "shrub_02", "fern_02"], 24, ((-8, 1.2), (2, 16)), 13, scale=(0.8, 1.4))
-    places.scatter(["fir_tree_01", "pine_tree_01"], 40, ((24, 40), (-20, 70)), 12, z=-0.6, scale=(1.2, 2.0))
+    places.scatter(["fir_tree_01"], 40, ((24, 40), (-20, 70)), 12, z=-0.6, scale=(1.2, 2.0))
     places.prop("rock_moss_set_01", (-1.6, 1.4, 0), 40, 0.8)
     sun = places.sun((-35, 15, -60), 1.6, (0.8, 0.86, 1.0), 4.0)
     places.area((-3, -4, 4), (60, 0, -40), 600, 4, (1.0, 0.86, 0.7))
