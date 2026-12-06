@@ -60,7 +60,20 @@ if stills:
         "load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.bfloat16},
         components_to_quantize=["transformer", "text_encoder_2"])
     flux = FluxPipeline.from_pretrained(local, quantization_config=quant, torch_dtype=torch.bfloat16).to("cuda")
-    flux.vae.to(torch.bfloat16)  # loaded beside 4-bit parts it keeps float32 biases; image-to-image encodes in bf16
+    # beside the 4-bit parts the VAE loads with mixed float32/bf16 tensors and image-to-image crashes on them: encode
+    # wholly in float32, hand the pipeline bf16 latents
+    flux.vae.to(torch.float32)
+    encode = flux.vae.encode
+
+    def encode_f32(x, *a, **k):
+        out = encode(x.float(), *a, **k)
+        d = out.latent_dist
+        for n in ("parameters", "mean", "logvar", "std", "var"):
+            setattr(d, n, getattr(d, n).to(torch.bfloat16))
+        return out
+    flux.vae.encode = encode_f32
+    decode = flux.vae.decode
+    flux.vae.decode = lambda z, *a, **k: decode(z.float(), *a, **k)
     refine = FluxImg2ImgPipeline.from_pipe(flux)
     print(f"@@flux loaded in {time.time() - t0:.0f} s", flush=True)
     for t in stills:
@@ -72,8 +85,12 @@ if stills:
                        max_sequence_length=256, generator=g).images[0]
         else:
             src = Image.open(find(t["src"])).convert("RGB").crop(tuple(t["crop"])).resize((w, h), Image.LANCZOS)
-            img = refine(t["prompt"], image=src, width=w, height=h, strength=t["strength"], num_inference_steps=8,
-                         guidance_scale=0.0, max_sequence_length=256, generator=g).images[0]
+            try:
+                img = refine(t["prompt"], image=src, width=w, height=h, strength=t["strength"], num_inference_steps=8,
+                             guidance_scale=0.0, max_sequence_length=256, generator=g).images[0]
+            except RuntimeError as exc:  # the plain crop still starts a shot; the videos must not be lost to it
+                print(f"@@{t['name']}: refine failed ({exc}); the plain crop is used", flush=True)
+                img = src
         img.save(OUT / f"{t['name']}.png")
         timing[t["name"]] = round(time.time() - t0, 1)
         print(f"@@{t['name']} {timing[t['name']]} s", flush=True)
