@@ -161,6 +161,58 @@ def number_runs(words: list[Word]) -> list[tuple[int, int]]:
     return runs
 
 
+_UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                     "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {w: 10 * (i + 2) for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
+_SCALES = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9}
+_ORDINALS = {"first": "one", "second": "two", "third": "three", "fifth": "five", "eighth": "eight", "ninth": "nine",
+             "twelfth": "twelve"}
+
+
+def spoken_digits(tokens: list[str]) -> Optional[str]:
+    """An English spoken number as captions show it: "nineteen forty-two" 1942, "sixty-seventh" 67th, "seven
+    hundred and twenty" 720, keeping the last token's punctuation. None when it is not a number, or when it is under 3
+    ("one", "first", "second": words read better there, and "second" is also a unit of time)."""
+    tail = re.search(r"[^\w-]*$", tokens[-1]).group() if tokens else ""
+    parts = [p for t in tokens for p in re.split(r"[-–]", t.lower().strip(".,!?;:'\"")) if p and p != "and"]
+    if not parts:
+        return None
+    ordinal = False
+    last = parts[-1]
+    if last in _ORDINALS or last.endswith(("th", "ieth")):
+        base = _ORDINALS.get(last) or (last[:-4] + "y" if last.endswith("ieth") else last[:-2])
+        parts[-1], ordinal = base, True
+    groups, total, current = [], 0, None  # groups: the plain "nineteen" "forty-two" pairs of a year said aloud
+    for p in parts:
+        if p in _UNITS or p in _TENS:
+            value = _UNITS.get(p, _TENS.get(p))
+            joins = current is not None and ((current >= 100 and current % 100 == 0) or
+                                             (current % 100 >= 20 and current % 10 == 0 and value < 10))
+            if current is not None and not joins:
+                groups.append(current)
+                current = value
+            else:
+                current = (current or 0) + value
+        elif p in _SCALES:
+            current = (current or 1) * _SCALES[p]
+            if _SCALES[p] >= 1000:
+                total, current = total + current, None
+        else:
+            return None
+    if groups:  # a year: "nineteen forty-two"
+        if len(groups) != 1 or total or not (10 <= groups[0] <= 99 and current is not None and current < 100):
+            return None
+        value = groups[0] * 100 + current
+    else:
+        value = total + (current or 0)
+    if value < 3:
+        return None
+    suffix = ""
+    if ordinal:
+        suffix = "th" if 10 <= value % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th")
+    return f"{value}{suffix}{tail}"
+
+
 def said_number(words: list[Word]) -> Optional[tuple[float, float]]:
     """When the line's main number is spoken: its longest number run (the later one on a tie), so "number one, eight
     hundred and twenty eight metres" gives the 828, not the "one"."""

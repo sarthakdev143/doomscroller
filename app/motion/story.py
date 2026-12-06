@@ -55,15 +55,22 @@ def _props() -> dict:
     return {k: v for k, v in film3d.MANIFEST["props"].items() if not k.startswith("_")}
 
 
+def film_catalog() -> dict:
+    """What the Blender film (film3d) can draw: the default catalog a plan is written and checked against. Another
+    renderer passes its own of the same shape (app/motion/cartoon/short.CATALOG)."""
+    return {"people": PEOPLE, "animals": ANIMALS, "places": film3d.PLACES, "actions": film3d.ACTIONS,
+            "props": _props(), "expressions": EXPRESSIONS, "moves": MOVES, "sizes": SIZES}
+
+
 def _closest(value: object, allowed, field: str, where: str, report: list, default: Optional[str] = None):
-    """``value`` if it is in ``allowed``, else its synonym or closest entry (reported), else ``default`` (reported)."""
+    """``value`` if it is in ``allowed``, else its synonym or closest entry (reported), else ``default`` (reported).
+    For props ``allowed`` is the catalog's {name: {"words": [...]}}, so a prop's own words match too."""
     raw = str(value or "").strip().lower().replace("-", "_")
     if raw in allowed:
         return raw
     pick = SYNONYMS.get(field, {}).get(raw.replace("_", " "))
     if field == "prop":
-        props = _props()
-        pick = next((k for k, v in props.items() if raw.replace("_", " ") in v.get("words", [])), None)
+        pick = next((k for k, v in allowed.items() if raw.replace("_", " ") in v.get("words", [])), None)
     if pick is None:
         near = difflib.get_close_matches(raw, list(allowed), n=1, cutoff=0.6)
         pick = near[0] if near else default
@@ -72,21 +79,27 @@ def _closest(value: object, allowed, field: str, where: str, report: list, defau
     return pick
 
 
-def clean(reply: object) -> Optional[dict]:
-    """The writer's reply made safe for film3d: the cast, scenes with their shots, every name from a catalog.
-    None when fewer than 4 scenes survive or a scene has no shot that shows anyone."""
+def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
+    """The writer's reply made safe for its renderer (``catalog``, film3d's by default): the cast, scenes with their
+    shots, every name from the catalog. None when fewer than 4 scenes survive or a scene has no shot that shows
+    anyone. Optional fields kept when valid: a scene's ``year``, a shot's own ``place`` (a line that moves between a
+    truck and its cab) and its ``strike`` (the word of the line on which something visibly hits the subject)."""
     if not isinstance(reply, dict):
         return None
+    cat = catalog or film_catalog()
     report: list = []
-    props = _props()
+    props = cat["props"]
+    people, animals = cat["people"], cat["animals"]
+    first_person = next(iter(people))
     cast = {}
     for c in reply.get("cast") if isinstance(reply.get("cast"), list) else []:
         cid = re.sub(r"[^a-z0-9_]", "", str((c or {}).get("id", "")).lower())[:16] if isinstance(c, dict) else ""
         if not cid or cid in cast:
             continue
-        kind = _closest(c.get("kind"), {*PEOPLE, *ANIMALS}, "cast", f"cast {cid}", report, "woman")
-        dim, size = ANIMALS.get(kind, ("h", 1.75 if kind.startswith("man") else 1.66))
-        cast[cid] = {"model": kind if kind in ANIMALS else f"mpfb:{kind}", "size": size, "dim": dim,
+        kind = _closest(c.get("kind"), {*people, *animals}, "cast", f"cast {cid}", report,
+                        "woman" if "woman" in people else first_person)
+        dim, size = animals.get(kind, ("h", 1.75 if kind.startswith("man") else 1.66))
+        cast[cid] = {"model": kind if kind in animals else f"mpfb:{kind}", "size": size, "dim": dim,
                      "look": scripts._text(c.get("look"), 160)}
     if not cast:
         return None
@@ -95,7 +108,10 @@ def clean(reply: object) -> Optional[dict]:
         say = scripts._text((s or {}).get("say"), 220) if isinstance(s, dict) else ""
         if not say:
             continue
-        place = _closest(s.get("place"), film3d.PLACES, "place", f"scene {i}", report, "room")
+        places = cat["places"]
+        place = _closest(s.get("place"), places, "place", f"scene {i}", report, "room" if "room" in places else
+                         places[0])
+        said = {re.sub(r"[^a-z0-9]", "", w.lower()) for w in say.split()}
         shots = []
         for j, sh in enumerate(s.get("shots") if isinstance(s.get("shots"), list) else []):
             if not isinstance(sh, dict):
@@ -109,28 +125,38 @@ def clean(reply: object) -> Optional[dict]:
             for o in sh.get("others") if isinstance(sh.get("others"), list) else []:
                 ow = str((o or {}).get("who") or "").lower() if isinstance(o, dict) else ""
                 if ow in cast and ow != who:
-                    others.append({"who": ow, "action": _closest(o.get("action"), film3d.ACTIONS, "action", where,
+                    others.append({"who": ow, "action": _closest(o.get("action"), cat["actions"], "action", where,
                                                                  report, "idle"),
-                                   "expression": _closest(o.get("expression"), EXPRESSIONS, "expression", where,
-                                                          report, "neutral")})
+                                   "expression": _closest(o.get("expression"), cat["expressions"], "expression",
+                                                          where, report, "neutral")})
             shot_props = []
             for p in sh.get("props") if isinstance(sh.get("props"), list) else []:
                 name = _closest(p, props, "prop", where, report)
                 if name and name not in shot_props:
                     shot_props.append(name)
-            shots.append({
+            shot = {
                 "cut_on": scripts._text(sh.get("cut_on"), 30),
                 "subject": who, "others": others[:3], "props": shot_props[:8 if who == film3d.SETUP else 3],
-                "action": _closest(sh.get("action"), film3d.ACTIONS, "action", where, report, "idle"),
-                "expression": _closest(sh.get("expression"), EXPRESSIONS, "expression", where, report, "neutral"),
-                "camera": _closest(sh.get("camera"), MOVES, "camera", where, report, "push_in"),
-                "size": _closest(sh.get("size"), SIZES, "size", where, report, "medium"),
+                "action": _closest(sh.get("action"), cat["actions"], "action", where, report, "idle"),
+                "expression": _closest(sh.get("expression"), cat["expressions"], "expression", where, report,
+                                       "neutral"),
+                "camera": _closest(sh.get("camera"), cat["moves"], "camera", where, report, "push_in"),
+                "size": _closest(sh.get("size"), cat["sizes"], "size", where, report, "medium"),
                 "build": sh.get("build") is True and who == film3d.SETUP,
-                "shows": scripts._text(sh.get("shows"), 160)})
+                "shows": scripts._text(sh.get("shows"), 160)}
+            if sh.get("place") and sh.get("place") != place:
+                shot["place"] = _closest(sh.get("place"), places, "place", where, report, place)
+            strike = re.sub(r"[^a-z0-9]", "", str(sh.get("strike") or "").lower())
+            if strike in said:
+                shot["strike"] = strike
+            shots.append(shot)
         if not shots:
             return None
         kind = str(s.get("kind") or "beat").lower()
-        scenes.append({"kind": kind if kind in KINDS else "beat", "say": say, "place": place, "shots": shots[:3]})
+        scene = {"kind": kind if kind in KINDS else "beat", "say": say, "place": place, "shots": shots[:3]}
+        if isinstance(s.get("year"), int) and 1000 <= s["year"] <= 2100:
+            scene["year"] = s["year"]
+        scenes.append(scene)
     if len(scenes) < 4:
         return None
     return {"schema": scripts.SCHEMA, "template": "story3d", "title": scripts._text(reply.get("title"), 60),
@@ -266,6 +292,48 @@ def write(topic: str, seconds: int = 38, style: str = "story") -> Optional[dict]
     checked = review.check(out, topic=topic, lang="en")
     return {**checked["script"], "style": style, "review": out["review"], "plan_report": out["plan_report"],
             "checks": checked["checks"], "post": checked["post"]}
+
+
+_DIRECT_ONLY = """You direct a {seconds}-second animated YouTube Short about {topic!r}. Its narration is final (the owner
+approved it): never change, add or drop a word, one scene per line, in this order:
+{lines}
+{direct} A shot may name its own "place" when its line moves between two of them (outside a truck, then in its cab).
+Give each scene its "year" (when the line happens, a number, or null) and each shot a "strike": the word of its line
+on which lightning or another sudden blow visibly hits someone in that shot, or null. Prefer camera moves that show
+depth: a dolly across a wide establishing shot, a reveal (focus pulls to what appears) on a surprise.
+Choose only from these lists (the renderer has nothing else):
+- cast kinds: {people} | animals: {animals}
+- places: {places}
+- actions: {actions}
+- expressions: {expressions}
+- props: {props}
+- camera moves: {moves}; sizes: {sizes}
+Reply with JSON only:
+{{"title": "2-6 words", "cast": [{{"id": "roy", "kind": "...", "look": "who they are, 10-20 words"}}],
+"scenes": [{{"kind": "hook|beat|reveal|outro", "say": "the line, exactly", "place": "...", "year": 1977,
+"shots": [{{"cut_on": "the word of this line where the shot starts (first shot: the first word)", "subject": "roy",
+"place": "only if it differs from the scene's", "action": "...", "expression": "...", "props": ["..."],
+"camera": "...", "size": "...", "strike": null, "others": [{{"who": "...", "action": "...", "expression": "..."}}],
+"shows": "what the viewer sees, 8-20 words"}}]}}]}}"""
+
+
+def direct(lines: list[str], topic: str, catalog: Optional[dict] = None, seconds: int = 42) -> Optional[dict]:
+    """The shot plan for a narration someone already approved (one AI call): ``lines`` one per scene, directed from
+    ``catalog`` (film3d's by default) under the same directing rules ``write`` uses. -> the script (its ``say``s
+    exactly ``lines``, with the ``plan_report`` of substitutions), or None when the reply is unusable or changed a
+    line. Raises ai.AIBusy."""
+    from app.clipper import ai
+
+    cat = catalog or film_catalog()
+    fill = {"topic": topic, "seconds": seconds, "lines": "\n".join(f"{i + 1}. {line}" for i, line in enumerate(lines)),
+            "direct": _DIRECT["story"], "people": ", ".join(f"{k} ({v})" for k, v in cat["people"].items()),
+            "animals": ", ".join(cat["animals"]), "places": ", ".join(cat["places"]),
+            "actions": ", ".join(cat["actions"]), "expressions": ", ".join(cat["expressions"]),
+            "props": ", ".join(cat["props"]), "moves": ", ".join(cat["moves"]), "sizes": ", ".join(cat["sizes"])}
+    out = clean(ai.ask_json(_DIRECT_ONLY.format(**fill)), cat)
+    if out is None or [s["say"] for s in out["scenes"]] != [scripts._text(line, 220) for line in lines]:
+        return None
+    return out
 
 
 if __name__ == "__main__":  # python -m app.motion.story "the topic" OUT.json [story|setup]

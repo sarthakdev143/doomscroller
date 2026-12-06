@@ -9,12 +9,8 @@ on:
   # workflow_dispatch only works once the file is on the default branch; until then a push to the branch runs it.
   push:
     branches: [team/2d-motion]
-    paths:
-      - "app/motion/cartoon/**"
-      - "app/motion/lightning_mix.py"
-      - "app/motion/worker.py"  # the narration's voice
-      - "app/motion/audio.py"
-      - "app/motion/pipeline.py"
+    paths:  # the one scene only (the full Short has cartoon-short.yml); shared code is covered by tests/test_cartoon.py
+      - "app/motion/cartoon/lightning.py"
       - ".github/workflows/cartoon-render.yml"
 
 permissions:

@@ -21,6 +21,24 @@ def _captions(keys=frozenset({1.82})):
     return [(row[1], row[9]) for row in rows]
 
 
+def test_spoken_numbers_become_digits_in_the_captions_small_ones_stay_words():
+    from app.motion.audio import spoken_digits
+    cases = {"sixty-seventh": "67th", "seventh,": "7th,", "nineteen forty-two,": "1942,", "twenty-two": "22",
+             "seven hundred and twenty": "720", "two thousand five": "2005", "twenty-first": "21st",
+             "twelfth": "12th", "three": "3", "one": None, "first": None, "second": None, "time": None, "with": None}
+    for said, shown in cases.items():
+        assert spoken_digits(said.split()) == shown, said
+    words = [["Later", 0.0, 0.3], ["it", 0.3, 0.4], ["was", 0.4, 0.5], ["the", 0.5, 0.6], ["sixty-seventh", 0.6, 1.2],
+             ["bear.", 1.2, 1.5], ["In", 1.6, 1.7], ["nineteen", 1.7, 2.0], ["forty-two,", 2.0, 2.5], ["the", 2.5, 2.6],
+             ["first", 2.6, 2.9], ["one.", 2.9, 3.1]]
+    shown = lm.digits(words)
+    assert [w[0] for w in shown] == ["Later", "it", "was", "the", "67th", "bear.", "In", "1942,", "the", "first",
+                                     "one."]
+    assert shown[7][1:] == [1.7, 2.5]  # the whole spoken span, from its first word (keys name words by start)
+    got = lm.caption_ass(words, {0.6}, 0.41)
+    assert "67th" in got and "sixty" not in got and "\\c&H3B5BFF&\\fscx" in got.split("67th")[0].rsplit("{", 1)[1]
+
+
 def test_story_captions_are_one_line_phrases_of_two_to_four_words_on_the_words_times():
     got = _captions()
     assert len(got) == len(WORDS)  # one event per spoken word: the highlight moves on the word's own time

@@ -35,12 +35,34 @@ FONT = Path(__file__).resolve().parent / "fonts" / "Montserrat-Black.ttf"
 CAPTION_Y = 0.46
 
 
+def digits(words: list) -> list:
+    """The words as captions show them: each spoken number ("nineteen forty-two", "sixty-seventh") one token in
+    digits (audio.spoken_digits) on the span of the words that say it, its first word's start kept (key words are
+    named by start time)."""
+    from .audio import spoken_digits
+    out, i = [], 0
+    while i < len(words):
+        for j in range(min(len(words), i + 5) - 1, i - 1, -1):  # the longest run that reads as one number
+            run = words[i:j + 1]
+            if any(w[0][-1] in ",.!?;:" for w in run[:-1]):
+                continue
+            shown = spoken_digits([w[0] for w in run])
+            if shown:
+                out.append([shown, run[0][1], run[-1][2]])
+                i = j + 1
+                break
+        else:
+            out.append(list(words[i]))
+            i += 1
+    return out
+
+
 def caption_ass(words: list, keys: set, caption_y: float = CAPTION_Y) -> str:
     """The story captions as an ASS document: ``words`` [[text, start, end]] in video time, ``keys`` the start times
     of the beat's key words (drawn in the key colour, a little larger)."""
     from app.clipper import caption_styles, captions
     from app.clipper.transcribe import Word
-    timed = [Word(w[0], w[1], w[2]) for w in words]
+    timed = [Word(w[0], w[1], w[2]) for w in digits(words)]
     layout = captions.Layout(caption_y=round(1920 * caption_y))
     return captions.build_ass(timed, "", words[-1][2] + 1, captions.font_family(str(FONT)), str(FONT), layout=layout,
                               caption_style=caption_styles.STORY, keys=frozenset(keys))

@@ -93,6 +93,9 @@ react or point in 1-2 shots. Setup items so far: fish bowl (murky), aquarium, gr
   motion-capture actions, expressions, props, camera moves); one call scores them on the viral rubric above, keeps
   the best and rewrites it once when weak; the last call is the existing fact-check (`review.check`), whose sure
   fixes change the words and keep the shot plan.
+- `story.direct(lines, topic, catalog)`: one call directs a narration the owner already approved (no word changed)
+  from a renderer's catalog: film3d's by default, or the 2.5D cartoon's (`cartoon/short.CATALOG`: its sets, actions,
+  props, cast). It adds a scene's `year`, a shot's own `place` and its `strike` word (lightning or a blow lands on it).
 - `story.clean` maps every name outside a catalog to its synonym or closest real entry, or drops it, and lists each
   substitution in the script's `plan_report`; `film3d.check` refuses a prop with no asset; Blender (`scene.py`) raises
   when a person has no clip for an action or a prop's asset is missing, so a beat never silently shows less.

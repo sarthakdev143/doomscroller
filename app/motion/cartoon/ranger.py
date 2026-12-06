@@ -10,6 +10,7 @@ Character units: 1000 tall with the hat, feet at (0, 0), up is -y.
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import skia
@@ -64,6 +65,27 @@ class Look:
     tint: float = 0.0  # the electric flash on his clothes, 0..1
     sway: float = 0.0  # secondary motion of hair, degrees
     hands_front: bool = False  # the forearms and hands in front of the head (slapping at it)
+    # who he or she is (one rig for the whole cast): these switches and a palette (``dressed``)
+    mustache: bool = True
+    brows: bool = True  # False: burned off
+    badge: bool = True
+    tie: bool = True
+    skirt: bool = False
+    lashes: bool = False
+    paunch: float = 0.0  # 0 trim .. 1 a belly
+    bare_foot: bool = False  # his right boot blown off
+
+
+@contextmanager
+def dressed(palette: dict):
+    """Draw with ``palette``'s colours in place of C's (another character on the same rig, or him older)."""
+    saved = dict(C)
+    C.update(palette)
+    try:
+        yield
+    finally:
+        C.clear()
+        C.update(saved)
 
 
 EXPRESSIONS = {  # the face's settings per expression
@@ -75,6 +97,12 @@ EXPRESSIONS = {  # the face's settings per expression
                   smile=-0.8),
     "deadpan": dict(brow_raise=-6, brow_tilt=-3, lids=0.5, pupil=1.0, mouth_open=0, mouth_wide=0.75, mouth_round=0,
                     smile=-0.08),
+    "smile": dict(brow_raise=6, brow_tilt=0, lids=0.12, pupil=1.0, mouth_open=0.25, mouth_wide=1.1, mouth_round=0,
+                  smile=1.0),
+    "sad": dict(brow_raise=4, brow_tilt=16, lids=0.25, pupil=1.0, mouth_open=0, mouth_wide=0.8, mouth_round=0,
+                smile=-0.6),
+    "pain": dict(brow_raise=-4, brow_tilt=20, lids=0.62, pupil=0.9, mouth_open=0.55, mouth_wide=1.25, mouth_round=0,
+                 smile=-0.9),
 }
 
 
@@ -163,7 +191,8 @@ TORSO_34 = [(-50, -210), (-98, -198), (-104, -150), (-94, -80), (-90, -6), (8, 6
 def _torso(c, look):
     T = look.turn
     w = 1 - 0.1 * abs(T)
-    body = smooth(turned(TORSO, TORSO_34, T))
+    belly = look.paunch * 0.2  # the belly rounds out over the belt, most at its middle
+    body = smooth([(x * (1 + belly * max(0.0, 1 - abs(y + 55) / 75)), y) for x, y in turned(TORSO, TORSO_34, T)])
     shape(c, body, _tinted(C["shirt"], look))
     if paint.XRAY:
         return
@@ -175,27 +204,17 @@ def _torso(c, look):
     for pts in ([(-84, -176), (-66, -132), (-62, -86)], [(84, -176), (70, -128), (68, -84)],  # folds from the armpits
                 [(-70, -24), (-42, -34), (-14, -26)], [(18, -28), (46, -36), (74, -24)]):  # cloth bunched at the belt
         _detail(c, [(x * w + d, y) for x, y in pts], shirt, closed=False)
-    for sx in (-1, 1):  # pockets with flaps and a button; the far one narrower
+    for sx in (-1, 1) if not look.skirt else ():  # pockets with flaps and a button; the far one narrower
         k = 1 - 0.25 * max(0.0, sx * T)
         px = sx * 52 * w + T * 22
         shape(c, rrect(px - 24 * k, -158, px + 24 * k, -116, 9), _tinted(C["shirt"], look), shade=0.9, line=DETAIL)
         flap = smooth([(px - 27 * k, -162), (px + 27 * k, -162), (px + 24 * k, -146), (px, -140), (px - 24 * k, -146)])
         shape(c, flap, _tinted(C["shirt_dark"], look), shade=1, line=DETAIL)
         fill(c, oval(px, -147, 4, 4), tone(C["shirt"], 0.6))
-    bx, k = 52 * w + T * 22, 1 - 0.25 * max(0.0, T)  # the ranger's badge on his left pocket: a gold shield with a star
-    shape(c, smooth([(bx - 17 * k, -137), (bx + 17 * k, -137), (bx + 16 * k, -118), (bx, -100), (bx - 16 * k, -118)],
-                    tension=0.5), C["buckle"], shade=0.8, line=3.0)
-    star = skia.Path()
-    for i in range(10):
-        r, a = (8 if i % 2 == 0 else 3.4), math.radians(-90 + 36 * i)
-        (star.moveTo if i == 0 else star.lineTo)(bx + math.cos(a) * r * k, -121 + math.sin(a) * r)
-    star.close()
-    fill(c, star, tone(C["buckle"], 0.62))
-    tie = smooth([(d - 11, -192), (d + 11, -192), (d + 16, -150), (d + 12, -78), (d, -62), (d - 12, -78),
-                  (d - 16, -150)], tension=0.6)
-    shape(c, tie, C["tie"], shade=0.85, line=DETAIL)
-    shape(c, smooth([(d - 13, -205), (d + 13, -205), (d + 10, -186), (d - 10, -186)], tension=0.5), C["tie"],
-          shade=0.9, line=DETAIL)
+    if look.badge:
+        _badge(c, 52 * w + T * 22, 1 - 0.25 * max(0.0, T))
+    if look.tie:
+        _tie(c, d)
     for sx in (-1, 1):  # collar points
         collar = skia.Path()
         collar.moveTo(d, -204)
@@ -210,6 +229,37 @@ def _torso(c, look):
     fill(c, rrect(bx - 9, -6, bx + 9, 6, 2), tone(C["belt"], 0.8))
 
 
+def _badge(c, bx: float, k: float) -> None:
+    """The ranger's badge on his left pocket: a gold shield with a star."""
+    shape(c, smooth([(bx - 17 * k, -137), (bx + 17 * k, -137), (bx + 16 * k, -118), (bx, -100), (bx - 16 * k, -118)],
+                    tension=0.5), C["buckle"], shade=0.8, line=3.0)
+    star = skia.Path()
+    for i in range(10):
+        r, a = (8 if i % 2 == 0 else 3.4), math.radians(-90 + 36 * i)
+        (star.moveTo if i == 0 else star.lineTo)(bx + math.cos(a) * r * k, -121 + math.sin(a) * r)
+    star.close()
+    fill(c, star, tone(C["buckle"], 0.62))
+
+
+def _tie(c, d: float) -> None:
+    tie = smooth([(d - 11, -192), (d + 11, -192), (d + 16, -150), (d + 12, -78), (d, -62), (d - 12, -78),
+                  (d - 16, -150)], tension=0.6)
+    shape(c, tie, C["tie"], shade=0.85, line=DETAIL)
+    shape(c, smooth([(d - 13, -205), (d + 13, -205), (d + 10, -186), (d - 10, -186)], tension=0.5), C["tie"],
+          shade=0.9, line=DETAIL)
+
+
+def _skirt(c, look):
+    """A dress's skirt from the waist, flaring to just below the knee, over the thighs."""
+    if not look.skirt:
+        return
+    shape(c, smooth([(-100, -14), (100, -14), (118, 90), (140, 205), (0, 222), (-140, 205), (-118, 90)], tension=0.8),
+          _tinted(C["shirt"], look))
+    if not paint.XRAY:
+        for x in (-60, 0, 60):  # the pleats
+            _detail(c, [(x * 0.8, 20), (x * 1.05, 120), (x * 1.2, 205)], C["shirt"], closed=False)
+
+
 def _upper_arm(side):
     def draw(c, look):
         sleeve = smooth([(-27, -18), (27, -18), (30, 40), (24, 118), (-24, 118), (-30, 40)])
@@ -217,7 +267,7 @@ def _upper_arm(side):
         if paint.XRAY:
             return
         _detail(c, [(-16, 92), (0, 104), (18, 96)], C["shirt"], closed=False)  # the fold at the elbow
-        if side == "r":
+        if side == "r" and look.badge:
             patch = smooth([(-14, 6), (14, 6), (14, 30), (0, 40), (-14, 30)], tension=0.4)  # the shoulder patch
             shape(c, patch, C["patch"], shade=0.85, line=3.0)
     return draw
@@ -283,6 +333,15 @@ def _shin(c, look):
 def _foot(side):
     def draw(c, look):
         toe = 10 * look.turn + (-6 if side == "r" else 6)  # the toes point a little outwards and where he faces
+        if side == "r" and look.bare_foot:  # the boot blown off: a bare, singed foot with its big toe bare
+            shape(c, smooth([(-26, -34), (26, -34), (32, 0), (36 + toe, 16), (toe * 0.6, 22), (-34 + toe, 14),
+                             (-30, 0)]), C["skin"], shade=0.86)
+            if not paint.XRAY:
+                for k, x in enumerate((-22, -8, 6, 18)):  # toes; the big one (outermost) red where the nail was
+                    fill(c, oval(x + toe, 16, 7 if k else 9, 7 if k else 9), C["patch"] if k == 0 else
+                         tone(C["skin"], 0.85))
+                _soot(c, rrect(-30, -34, 36, 22, 8), look, [(0, -10, 24, 14)])
+            return
         boot = smooth([(-30, -38), (30, -38), (34 + toe * 0.5, -6), (40 + toe, 12), (toe * 0.6, 22), (-40 + toe, 12),
                        (-34 + toe * 0.5, -6)])
         shape(c, boot, C["boot"])
@@ -309,6 +368,10 @@ FACE_34 = [(18, 0), (-52, -8), (-104, -50), (-130, -118), (-126, -188), (-100, -
 
 
 def _hair_path(style: str, sway: float, T: float) -> skia.Path:
+    if style == "bun":  # pulled back over the crown into a round bun on top
+        cap = smooth([(-128, -120), (-130, -196), (-100, -254), (-40, -286), (30, -288), (96, -258), (128, -198),
+                      (128, -120), (108, -176), (50, -230), (-20, -238), (-90, -210), (-110, -170)])
+        return skia.Op(cap, oval(T * 30, -300, 62, 54), skia.PathOp.kUnion_PathOp) or cap
     if style == "frazzled":  # standing up in spikes after the strike
         pts = []
         for k in range(13):
@@ -353,7 +416,7 @@ def _head(c, look):
             if sx * T <= 0.25:
                 shape(c, smooth([(sx * 108, -168), (sx * 124, -172), (sx * 122, -128), (sx * 112, -132)], tension=0.5),
                       C["hair"], shade=1, line=DETAIL)
-    if look.hair == "frazzled" or not look.hat_on:  # the hairline over the forehead
+    if look.hair == "frazzled" or (not look.hat_on and look.hair != "bun"):  # the hairline over the forehead
         fringe = smooth([(-112, -186), (-80, -236), (-20, -256), (40, -250), (96, -228), (116, -186), (84, -214),
                          (30 + T * 14, -226), (-30 + T * 14, -224), (-84, -212)], tension=0.8)
         shape(c, fringe, hair, shade=0.85, line=DETAIL)
@@ -362,14 +425,16 @@ def _head(c, look):
         fill(c, oval(sx * 80 + T * 26, -84, 24 * k, 15), C["blush"])
     _soot(c, face, look, [(-60 + T * 20, -210, 34, 20), (70 + T * 20, -100, 26, 16), (-80 + T * 20, -60, 20, 14)])
     _eyes(c, look)
-    _brows(c, look)
+    if look.brows:
+        _brows(c, look)
     _mouth(c, look)
     mx = T * 30
     mus = smooth([(x * (1 - 0.18 * max(0.0, (1 if x > 0 else -1) * T)) + mx, y) for x, y in (
         (0, -82), (-34, -92), (-70, -84), (-98, -62), (-104, -46), (-86, -50), (-60, -58), (-30, -56), (-10, -64),
         (0, -60), (10, -64), (30, -56), (60, -58), (86, -50), (104, -46), (98, -62), (70, -84), (34, -92))],
         tension=0.9)
-    shape(c, mus, C["hair"], shade=0.78, line=DETAIL)
+    if look.mustache:
+        shape(c, mus, C["hair"], shade=0.78, line=DETAIL)
     nx = T * 46
     fill(c, oval(nx + 12, -88, 30, 12), tone(C["skin"], 0.78, alpha=0.7), 5)  # the nose's shadow on his lip
     shape(c, oval(nx, -104, 30 + 4 * abs(T), 25), C["nose"], shade=0.85, line=DETAIL)
@@ -406,6 +471,13 @@ def _eyes(c, look):
             stroke(c, edge, tone(C["skin"], 0.5), 4.0)
         c.restore()
         stroke(c, eye, tone(C["skin"], 0.45), 4.5)
+        if look.lashes:  # three lashes flicking out at the outer corner
+            for k in range(3):
+                a = math.radians(-150 + 30 * k) if sx < 0 else math.radians(-30 - 30 * k)
+                lash = skia.Path()
+                lash.moveTo(cx + math.cos(a) * rx, cy + math.sin(a) * ry)
+                lash.lineTo(cx + math.cos(a) * (rx + 14), cy + math.sin(a) * (ry + 14))
+                stroke(c, lash, C["pupil"], 4.0)
 
 
 def _brows(c, look):
@@ -543,7 +615,7 @@ def ranger() -> tuple[Rig, list[Part]]:
         Part("shin_r", 11, _shin), Part("shin_l", 11, _shin),
         Part("foot_r", 12, _foot("r")), Part("foot_l", 12, _foot("l")),
         Part("arm_r", 20, _upper_arm("r")), Part("arm_l", 20, _upper_arm("l")),
-        Part("torso", 30, _torso),
+        Part("hips", 25, _skirt), Part("torso", 30, _torso),
         Part("fore_r", _front(40), _forearm), Part("fore_l", _front(40), _forearm),
         Part("hand_r", _front(42), _hand("r")), Part("hand_l", _front(42), _hand("l")),
         Part("neck", 44, _neck),
