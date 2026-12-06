@@ -12,10 +12,10 @@ def test_plan_puts_the_strike_and_flames_on_their_words():
     assert 6 <= t["end"] <= 8
 
 
-def test_caption_stays_off_the_head():
-    assert lm.caption_y([]) == 0.42
-    assert lm.caption_y([[0.1, 0.3]]) == 0.42  # head low in frame: the default spot is clear
-    y = lm.caption_y([[0.5, 0.7]])  # head across the middle: the caption drops below it
-    assert y - 0.04 > 1 - 0.5
-    y = lm.caption_y([[0.2, 0.62]])  # head reaching low: no room below, so above it
-    assert y + 0.04 < 1 - 0.62
+def test_captions_are_short_phrases_on_the_words_times():
+    got = lm.phrases(WORDS)
+    assert [p[0] for p in got] == ["The ranger was fishing", "when lightning hit him", "and set his", "hair on fire"]
+    assert all(2 <= len(p[0].split()) <= 4 for p in got)
+    assert got[1][1] == 1.38 and got[0][2] == got[1][1]  # on screen from its first word until the next phrase
+    assert got[-1][2] == 4.7 + 0.6
+    assert all(s < e for _, s, e in got)

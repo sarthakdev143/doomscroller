@@ -7,8 +7,9 @@ WORDS.json is the narration's Whisper words, [[text, start, end], ...] in second
 "dan" line, scripts/colab/narration_job.py). ``plan`` turns them into the picture's beats: the bolt on "lightning",
 the flames on "hair", cuts, the end. ``finish`` lays the voice, the storm ambience, a thunder crack on the strike, a
 whoosh as the hat flies, the fire on the flames and a music bed whose strongest drop lands on the strike, mixed to
--14 LUFS; and burns ONE caption track (a word at a time, bold, white with a dark outline, a little above the middle,
-moved below the head whenever the head is there) onto SCENE_DIR/scene.mp4 scaled to 1080x1920.
+-14 LUFS; and burns ONE caption track in Zack D. Films' style (short phrases of 2-4 words on the words' own times,
+a bold sans in white with a soft shadow, one fixed place slightly above the middle) onto SCENE_DIR/scene.mp4 scaled
+to 1080x1920.
 """
 from __future__ import annotations
 
@@ -23,7 +24,12 @@ from . import audio
 
 LEAD = 0.35  # seconds of picture before the first word: the cast starts before the line
 FPS = 24
-FONTS = [Path("C:/Windows/Fonts/ariblk.ttf"), Path(__file__).resolve().parents[1] / "clipper/fonts/NotoSansDevanagari-Bold.ttf"]
+FONTS = [Path("C:/Windows/Fonts/segoeuib.ttf"), Path("C:/Windows/Fonts/arialbd.ttf"),
+         Path(__file__).resolve().parents[1] / "clipper/fonts/NotoSansDevanagari-Bold.ttf"]
+# The captions' one fixed place (centre of the line, a fraction of the height from the top) and size at 1080x1920:
+# slightly above the middle, Zack's moderate size (his x-height is ~2% of the frame). The picture keeps the face
+# above this line (ai_scene.PUSH), so it never moves.
+CAPTION_Y, CAPTION_SIZE = 0.46, 74
 
 
 def _at(words: list, name: str) -> list:
@@ -43,19 +49,24 @@ def plan(words: list, lead: float = LEAD, tail: float = 2.2) -> dict:
     return t
 
 
-def caption_y(heads: list, default: float = 0.42, half: float = 0.04) -> float:
-    """Where a caption's middle goes (fraction of the height from the top) over frames whose head spans ``heads``
-    ([bottom, top] in camera coordinates, 0 at the bottom): ``default`` unless that covers the head, then just below
-    the head (or above it when below would go past 82% of the height)."""
-    if not heads:
-        return default
-    top = 1 - max(h[1] for h in heads) - 0.02
-    bottom = 1 - min(h[0] for h in heads) + 0.02
-    if default + half < top or default - half > bottom:
-        return default
-    if bottom + half <= 0.82:
-        return round(bottom + half, 3)
-    return round(max(top - half, 0.12), 3)
+def phrases(words: list, most: int = 4) -> list:
+    """Zack-style caption phrases: the words split at punctuation, a long run cut into even pieces of at most
+    ``most`` words; -> [(text without punctuation, start, end)], each phrase on screen until the next begins (the last
+    0.6 s past its final word). Times are the words' own (Whisper's)."""
+    runs, run = [], []
+    for w in words:
+        run.append(w)
+        if w[0][-1] in ",.!?;:":
+            runs.append(run)
+            run = []
+    runs += [run] if run else []
+    out = []
+    for run in runs:
+        pieces = -(-len(run) // most)
+        size = -(-len(run) // pieces)
+        out += [run[i:i + size] for i in range(0, len(run), size)]
+    starts = [p[0][1] for p in out] + [out[-1][-1][2] + 0.6]
+    return [(" ".join(w[0].strip(",.!?;:") for w in p), starts[k], starts[k + 1]) for k, p in enumerate(out)]
 
 
 def sound(words: list, t: dict, voice: Path, out: Path, cache: Path) -> Path:
@@ -93,20 +104,20 @@ def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dic
     """``t``: the beats (plan's), when the picture was made to other ones (a later voice, the bolt's own moment)."""
     t = t or plan(words)
     lead = t["lead"]
-    heads = json.loads((scene / "scene.json").read_text())["head"]
     font = next(f for f in FONTS if f.is_file())
     mix = sound(words, t, voice, out, cache)
     norm, _ = audio.loudnorm(mix)
     with tempfile.TemporaryDirectory() as tmp:  # drawtext reads the font and words from here: no path escaping
         shutil.copy(font, Path(tmp) / "font.ttf")
         draws = []
-        for k, (text, s, e) in enumerate(words):
-            s, e = s + lead, (words[k + 1][1] + lead if k + 1 < len(words) else e + lead + 0.6)
-            frames = [heads[str(f)] for f in range(int(s * FPS), int(e * FPS) + 1) if str(f) in heads]
-            y = caption_y(frames)
-            (Path(tmp) / f"w{k}.txt").write_text(text.upper().strip(",."), encoding="utf-8")
-            draws.append(f"drawtext=fontfile=font.ttf:textfile=w{k}.txt:fontsize=132:fontcolor=white:borderw=11:"
-                         f"bordercolor=black@0.9:x=(w-text_w)/2:y=h*{y}-text_h/2:enable='gte(t,{s:.3f})*lt(t,{e:.3f})'")  # half-open: one word a frame
+        for k, (text, s, e) in enumerate(phrases(words)):
+            (Path(tmp) / f"p{k}.txt").write_text(text, encoding="utf-8")
+            # Zack's look: white, a soft shadow (a faint wide edge under a shifted dark one), no hard outline; one
+            # fixed baseline for the whole video; half-open windows, so one phrase a frame
+            draws.append(f"drawtext=fontfile=font.ttf:textfile=p{k}.txt:fontsize={CAPTION_SIZE}:fontcolor=white:"
+                         "borderw=3:bordercolor=black@0.28:shadowcolor=black@0.55:shadowx=0:shadowy=4:"
+                         f"x=(w-text_w)/2:y=h*{CAPTION_Y}-ascent/2:"
+                         f"enable='gte(t,{s + lead:.3f})*lt(t,{e + lead:.3f})'")
         vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(scene / "scene.mp4"), "-i", str(mix.resolve()), "-vf", vf,
                         "-af", norm, "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p",

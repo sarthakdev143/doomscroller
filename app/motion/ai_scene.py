@@ -13,9 +13,9 @@ beats and finishes the sound and captions):
 Each link starts on the previous link's last frame, so nothing jumps: no cuts between generations. assemble drops
 each link's first frame (a repeat of the frame before), matches its colour to the frame before (the correction fades
 out over a second), and moves the camera in by a smooth digital push-in (crop) instead of cutting closer. LINKS.json
-is {"links": [{"clip", "from": first frame kept, "frames": how many, "body": [top, bottom] of his head (and chest,
-during the strike) in the source frame, fractions from the top}, ...] adding up to the scene, "lead", "tail",
-"strike"} (assemble). Writes OUT_DIR/joins.json: the frame-to-frame difference at every join against the
+is {"links": [{"clip", "from": first frame kept, "frames": how many, "speed": played this many times as fast
+(optional: a calm stretch sped up so the voice can start with the scene)}, ...] adding up to the scene, "lead",
+"tail", "strike"} (assemble). Writes OUT_DIR/joins.json: the frame-to-frame difference at every join against the
 differences inside the links.
 """
 from __future__ import annotations
@@ -94,9 +94,11 @@ def _smooth(u: float) -> float:
 
 
 # the camera: (seconds, zoom, centre x, centre y) in the source frame, eased between; wide on the cast and the strike
-# (the hat flies out of the top, he doubles over), then in on his burning head once he straightens up
-PUSH = [(0.0, 1.0, 0.5, 0.5), (2.6, 1.03, 0.5, 0.48), (3.4, 1.1, 0.5, 0.46), (4.4, 1.15, 0.5, 0.45),
-        (5.3, 1.6, 0.5, 0.33), (7.25, 1.72, 0.5, 0.32)]
+# (the hat flies out of the top, he doubles over), then in on his burning head once he straightens up. Only to 1.2x
+# and framed low: his face (18-42% down the source frame) stays above the fixed caption line (lightning_mix.CAPTION_Y)
+# and the flames above it stay in.
+PUSH = [(0.0, 1.0, 0.5, 0.5), (3.6, 1.05, 0.5, 0.5), (4.3, 1.05, 0.5, 0.5), (5.2, 1.2, 0.5, 0.467),
+        (7.0, 1.22, 0.5, 0.46)]
 
 
 def camera(t: float, keys=PUSH) -> tuple[float, float, float]:
@@ -112,16 +114,18 @@ def camera(t: float, keys=PUSH) -> tuple[float, float, float]:
     return z, min(max(cx - w / 2, 0.0), 1 - w), min(max(cy - w / 2, 0.0), 1 - w)
 
 
-def _read(clip: str, first: int, n: int):
+def _read(clip: str, first: int, n: int, speed: float = 1.0):
+    """``n`` frames of ``clip`` from frame ``first``, played ``speed`` times as fast (the nearest source frame)."""
     import numpy as np
     from app.clipper.media import read_ffmpeg
     w, h = SIZE
-    raw = read_ffmpeg(["-i", clip, "-vf", f"select=between(n\\,{first}\\,{first + n - 1}),scale={w}:{h}",
+    span = round((n - 1) * speed) + 1
+    raw = read_ffmpeg(["-i", clip, "-vf", f"select=between(n\\,{first}\\,{first + span - 1}),scale={w}:{h}",
                        "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
     frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, h, w, 3)
-    if len(frames) != n:
-        raise ValueError(f"{clip} from frame {first} gave {len(frames)} frames, needs {n}")
-    return frames
+    if len(frames) != span:
+        raise ValueError(f"{clip} from frame {first} gave {len(frames)} frames, needs {span}")
+    return frames[[round(i * speed) for i in range(n)]]
 
 
 def match_colour(frames, before):
@@ -158,17 +162,16 @@ def assemble(cut: dict, out: Path, voice: Path, words: list) -> Path:
     if sum(p["frames"] for p in links) != total:
         raise ValueError(f"the links have {sum(p['frames'] for p in links)} frames, the scene {total}")
     out.mkdir(parents=True, exist_ok=True)
-    parts, joins, bodies = [], [], []
+    parts, joins = [], []
     for k, link in enumerate(links):
-        frames = _read(link["clip"], link.get("from", 0), link["frames"])
+        frames = _read(link["clip"], link.get("from", 0), link["frames"], link.get("speed", 1.0))
         if parts:
             joins.append(sum(len(p) for p in parts))
             frames = match_colour(frames, parts[-1][-1])
         parts.append(frames)
-        bodies += [link["body"]] * len(frames)
     src = np.concatenate(parts)
     w, h = SIZE
-    heads, final = {}, np.empty((len(src), OUT_SIZE[1] // 4, OUT_SIZE[0] // 4, 3), dtype=np.uint8)
+    final = np.empty((len(src), OUT_SIZE[1] // 4, OUT_SIZE[0] // 4, 3), dtype=np.uint8)
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
                             f"{OUT_SIZE[0]}x{OUT_SIZE[1]}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "14",
                             "-pix_fmt", "yuv420p", str(out / "scene.mp4")], stdin=subprocess.PIPE)
@@ -178,8 +181,6 @@ def assemble(cut: dict, out: Path, voice: Path, words: list) -> Path:
         frame = Image.fromarray(f).resize(OUT_SIZE, Image.LANCZOS, box=box)
         enc.stdin.write(frame.tobytes())
         final[i] = np.asarray(frame)[::4, ::4]
-        b_top, b_bottom = ((y - top) * z for y in bodies[i])  # his head and chest on screen, from the top
-        heads[str(i)] = [round(1 - b_bottom, 3), round(1 - b_top, 3)]
     enc.stdin.close()
     if enc.wait():
         raise RuntimeError("ffmpeg could not encode the scene")
@@ -188,7 +189,6 @@ def assemble(cut: dict, out: Path, voice: Path, words: list) -> Path:
     report = {"joins": {str(j): d[j - 1] for j in joins}, "inside_median": inside[len(inside) // 2],
               "inside_p95": inside[int(len(inside) * 0.95)], "inside_max": inside[-1], "diffs": d}
     (out / "joins.json").write_text(json.dumps(report, indent=1))
-    (out / "scene.json").write_text(json.dumps({"head": heads}))
     return lightning_mix.finish(out, voice, words, out / "lightning_scene.mp4", out / "cache", t)
 
 

@@ -8,7 +8,7 @@ Arguments: the size and the Cycles samples; an optional third "A-B" renders only
 preview (trees decimated to fit a T4's 12 GB RAM); the final (720x1280 or more) keeps every tree whole: run it on an
 L4 (~53 GB RAM).
 scene_times.json is app.motion.lightning_mix's plan. Writes out/scene.mp4 (silent, 24 fps), out/scene.json (the
-head's place on screen per frame) and out/sheet.jpg (every 4th frame).
+shots rendered) and out/sheet.jpg (every 4th frame).
 """
 import json
 import shutil

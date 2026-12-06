@@ -8,8 +8,7 @@ Every action is keyed by hand, frame by frame, from smooth control curves timed 
 two-bone solver places the arms on the rod and the legs on planted feet (no foot sliding, no mocap that does not
 fit), the spine and head bend about world axes, the upper body squashes and stretches on the hit. Three shots
 (wide, medium, close) with a camera that always drifts; each shot renders its own frame range into
-<frames>/NNNNN.png. Writes <frames>/scene.json: the head's place on screen per frame, for captions that never cover
-the face.
+<frames>/NNNNN.png. Writes <frames>/scene.json: the shots rendered.
 """
 import json
 import math
@@ -18,7 +17,6 @@ import random
 import sys
 
 import bpy
-from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -585,7 +583,7 @@ def main():
     bpy.context.scene.camera = cam
     cam.data.sensor_fit, cam.data.sensor_width = "AUTO", 36
     cam.data.dof.use_dof, cam.data.dof.aperture_fstop = True, 5.6
-    frames, report = JOB["frames"], {"head": {}, "shots": []}
+    frames, report = JOB["frames"], {"shots": []}
     os.makedirs(frames, exist_ok=True)
     sc = bpy.context.scene
     only = JOB.get("only_frames")
@@ -614,13 +612,6 @@ def main():
             cam.keyframe_insert("rotation_euler", frame=f)
             cam.data.keyframe_insert("lens", frame=f)
             cam.data.dof.keyframe_insert("focus_distance", frame=f)
-        sc.frame_set(s)
-        for f in range(s, e):
-            sc.frame_set(f)
-            hd, tp = head_track[f]
-            a = world_to_camera_view(sc, cam, hd - (tp - hd))
-            b = world_to_camera_view(sc, cam, tp + (tp - hd) * 0.6)
-            report["head"][f] = [round(min(a.y, b.y), 3), round(max(a.y, b.y), 3)]
         sc.frame_start, sc.frame_end = s, e - 1
         if only:
             sc.frame_start, sc.frame_end = max(s, only[0]), min(e - 1, only[1])
