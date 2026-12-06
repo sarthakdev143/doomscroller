@@ -24,11 +24,22 @@ from pathlib import Path
 LEAD = 0.35  # seconds of picture before the first word: the cast starts before the line
 FPS = 24
 # A heavy sans bundled with the code (SIL OFL, app/motion/fonts/OFL.txt), so every machine draws the same captions
-FONTS = [Path(__file__).resolve().parent / "fonts" / "Montserrat-ExtraBold.ttf"]
-# The captions' one fixed place (centre of the line, a fraction of the height from the top) and size at 1080x1920:
-# slightly above the middle, big and heavy. The picture keeps the face clear of this line (the 2D scene frames him
-# below it, ai_scene.PUSH keeps the AI footage's chin under it), so it never moves.
-CAPTION_Y, CAPTION_SIZE = 0.38, 92
+FONT = Path(__file__).resolve().parent / "fonts" / "Montserrat-ExtraBold.ttf"
+# The captions' one fixed place by default (centre of the line, a fraction of the height from the top; a picture
+# made for another line passes its own to finish) and their size at 1080x1920: big and heavy, each phrase shrunk
+# only as far as it needs to fit CAPTION_FIT of the width. The picture keeps the face clear of the line
+# (ai_scene.PUSH keeps the AI footage's chin under 0.46; the 2D scene frames him below its own line).
+CAPTION_Y, CAPTION_SIZE, CAPTION_FIT = 0.46, 92, 0.86
+
+
+def caption_size(text: str, width: int = 1080) -> int:
+    """The phrase's font size: CAPTION_SIZE, or less when that would run wider than CAPTION_FIT of the frame."""
+    from PIL import ImageFont
+    limit = CAPTION_FIT * width
+    size = min(CAPTION_SIZE, int(CAPTION_SIZE * limit / ImageFont.truetype(str(FONT), CAPTION_SIZE).getlength(text)))
+    while size > 12 and ImageFont.truetype(str(FONT), size).getlength(text) > limit:  # widths are not quite linear
+        size -= 1
+    return size
 
 
 def _at(words: list, name: str) -> list:
@@ -101,27 +112,29 @@ def sound(words: list, t: dict, voice: Path, out: Path, cache: Path) -> Path:
     return wav
 
 
-def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dict | None = None) -> Path:
-    """``t``: the beats (plan's), when the picture was made to other ones (a later voice, the bolt's own moment)."""
+def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dict | None = None,
+           caption_y: float = CAPTION_Y) -> Path:
+    """``t``: the beats (plan's), when the picture was made to other ones (a later voice, the bolt's own moment);
+    ``caption_y``: the captions' line, when the picture keeps a different line clear."""
     from . import audio
     t = t or plan(words)
     lead = t["lead"]
-    font = next(f for f in FONTS if f.is_file())
     mix = sound(words, t, voice, out, cache)
     norm, _ = audio.loudnorm(mix)
     with tempfile.TemporaryDirectory() as tmp:  # drawtext reads the font and words from here: no path escaping
-        shutil.copy(font, Path(tmp) / "font.ttf")
+        shutil.copy(FONT, Path(tmp) / "font.ttf")
         draws = []
         for k, (text, s, e) in enumerate(phrases(words)):
             (Path(tmp) / f"p{k}.txt").write_text(text, encoding="utf-8")
             # white, a dark outline and a soft shadow (wide faint dark halos a little lower, under the text); one
-            # fixed baseline for the whole video; half-open windows, so one phrase a frame
-            common = (f"drawtext=fontfile=font.ttf:textfile=p{k}.txt:fontsize={CAPTION_SIZE}:x=(w-text_w)/2:"
+            # fixed line for the whole video; half-open windows, so one phrase a frame
+            size = caption_size(text)
+            common = (f"drawtext=fontfile=font.ttf:textfile=p{k}.txt:fontsize={size}:x=(w-text_w)/2:"
                       f"enable='gte(t,{s + lead:.3f})*lt(t,{e + lead:.3f})'")
             for border, alpha in ((22, 0.08), (14, 0.12)):
                 draws.append(f"{common}:fontcolor=black@{alpha}:borderw={border}:bordercolor=black@{alpha}:"
-                             f"y=h*{CAPTION_Y}-ascent/2+9")
-            draws.append(f"{common}:fontcolor=white:borderw=7:bordercolor=0x1A1A1A:y=h*{CAPTION_Y}-ascent/2")
+                             f"y=h*{caption_y}-ascent/2+9")
+            draws.append(f"{common}:fontcolor=white:borderw=7:bordercolor=0x1A1A1A:y=h*{caption_y}-ascent/2")
         vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str((scene / "scene.mp4").resolve()), "-i", str(mix.resolve()), "-vf", vf,
                         "-af", norm, "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p",

@@ -12,6 +12,15 @@ def test_plan_puts_the_strike_and_flames_on_their_words():
     assert 6 <= t["end"] <= 8
 
 
+def test_a_long_phrase_shrinks_to_fit_the_frame_a_short_one_keeps_the_full_size():
+    from PIL import ImageFont
+    assert lm.caption_size("on fire") == lm.CAPTION_SIZE
+    for text in ("The ranger was fishing", "when lightning hit him"):
+        size = lm.caption_size(text)
+        assert size < lm.CAPTION_SIZE
+        assert ImageFont.truetype(str(lm.FONT), size).getlength(text) <= lm.CAPTION_FIT * 1080 + 1
+
+
 def test_captions_are_short_phrases_on_the_words_times():
     got = lm.phrases(WORDS)
     assert [p[0] for p in got] == ["The ranger was fishing", "when lightning hit him", "and set his", "hair on fire"]

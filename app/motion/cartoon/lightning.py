@@ -7,7 +7,7 @@ every action keyed to the narration's words; the sound and the captions are ligh
 Writes OUT_DIR/scene.mp4 (1080x1920, 24 fps), OUT_DIR/lightning_2d.mp4 (with sound and captions) and
 OUT_DIR/render.json (CPU seconds); with --stills only OUT_DIR/still_<t>.png at those times (design review).
 
-He stands low in the frame, smaller, so the fixed caption line (lightning_mix.CAPTION_Y) sits in the sky over him;
+He stands low in the frame, so the fixed caption line (CAPTION_LINE) sits in the sky over his hat;
 the push-in is anchored just above his head, so his face grows downwards, never into the caption.
 """
 from __future__ import annotations
@@ -29,8 +29,9 @@ from .ranger import ANKLES, C, EXPRESSIONS, HEAD_TOP, Look, draw_hat, draw_skele
 from .rig import Pose
 
 FPS, W, H = 24, lake.W, lake.H
-FEET, SCALE = (430.0, 1822.0), 0.94  # where he stands on screen, and his size (character units to pixels)
-ANCHOR = (430.0, 1000.0)  # the push-in's fixed point: just above his head, under the caption line
+FEET, SCALE = (430.0, 1822.0), 1.0  # where he stands on screen, and his size (character units to pixels)
+CAPTION_LINE = 0.36  # the captions' fixed line here: in the sky, over his hat (lightning_mix.finish)
+ANCHOR = (430.0, 950.0)  # the push-in's fixed point: just above his head, under the caption line
 GROUND = 1700.0  # where loose props come to rest, on the bank just behind him (in shot through the push-in)
 LEAD, TAIL = 0.5, 1.45  # the voice starts 0.5 s in; the reaction runs 1.45 s past the last word
 ROD = 660.0  # rod length, character units
@@ -409,4 +410,4 @@ if __name__ == "__main__":
     else:
         print(json.dumps(render(words, out)))
         print(lightning_mix.finish(out, Path(sys.argv[2]), words, out / "lightning_2d.mp4", out / "cache",
-                                   beats(words)))
+                                   beats(words), CAPTION_LINE))
