@@ -8,7 +8,8 @@ plan.json is a list of tasks run in order, each model loaded once:
   {"kind": "refine", "name", "src", "crop": [x0, y0, x1, y1], "prompt", "seed", "strength", "size"}
       a crop of an earlier image (or an uploaded one) re-detailed by FLUX.1-schnell image-to-image (strength 0: the
       plain crop, no model loaded)
-  {"kind": "video", "name", "image", "prompt", "frames", "seed", "steps"}       Wan 2.2 TI2V-5B (Apache-2.0), 704x1280
+  {"kind": "video", "name", "image", "prompt", "frames", "seed", "steps", "avoid"?}  Wan 2.2 TI2V-5B (Apache-2.0),
+      704x1280; "avoid" is added to the negative prompt (", hat" keeps a lost hat lost)
 Writes out/<name>.png or out/<name>.mp4 (24 fps) plus out/<name>_last.png and out/<name>_sheet.jpg (every 4th frame)
 for videos, and out/timing.json: the GPU seconds each task took.
 """
@@ -119,7 +120,7 @@ if clips:
         t0 = time.time()
         img = Image.open(find(t["image"])).convert("RGB").resize((704, 1280), Image.LANCZOS)
         try:
-            frames = wan(image=img, prompt=t["prompt"], negative_prompt=NEG, height=1280, width=704,
+            frames = wan(image=img, prompt=t["prompt"], negative_prompt=NEG + t.get("avoid", ""), height=1280, width=704,
                          num_frames=t["frames"], num_inference_steps=t.get("steps", 40), guidance_scale=5.0,
                          generator=torch.Generator("cpu").manual_seed(t["seed"])).frames[0]
         except Exception as exc:  # noqa: BLE001 - one failed take must not lose the others (or the download)

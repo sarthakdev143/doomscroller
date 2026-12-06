@@ -3,15 +3,15 @@ L4), on the same words and timing as the Blender scene (app.motion.lightning_mix
 
     python -m app.motion.ai_scene keyframes PLAN.json                       first frames: FLUX.1-schnell, a few seeds
     python -m app.motion.ai_scene first_shots PLAN.json KEY.png x0,y0,x1,y1 the cast (wide) and the strike (medium,
-                                                                            a re-detailed crop of the same frame)
-    python -m app.motion.ai_scene close_shot PLAN.json LAST.png x0,y0,x1,y1 the flames (close, from the strike's last
-                                                                            frame, so the hat is already gone)
+                                                                            a crop of the same frame)
+    python -m app.motion.ai_scene close_shot PLAN.json SRC.png x0,y0,x1,y1  the flames (close, his head redrawn)
+    python -m app.motion.ai_scene fire_out PLAN.json FRAME.png SECONDS      the close-up's end, continued from a frame
     python -m app.motion.ai_scene assemble PICKS.json OUT_DIR VOICE.wav WORDS.json
 
-Three shots cut on the words: the wide until "lightning", the medium until just before "hair", the close-up to the
-end. Each shot starts from a frame of the one character, so his face and clothes stay his. PICKS.json lists the
-chosen clip per shot: {"clip": path, "from": seconds to skip, "head": [bottom, top] of his head on screen (0 at the
-bottom)} for the captions, which keep off his face.
+Three shots: the wide until "lightning", the medium strike, the close-up to the end. Each shot starts from a frame
+of the one character, so his face and clothes stay his. PICKS.json lists the segments in order, {"clip": path,
+"from": first frame used, "frames": how many, "head": [bottom, top] of his head on screen (0 at the bottom)}, adding
+up to the scene's length; the head keeps the captions off his face.
 """
 from __future__ import annotations
 
@@ -50,6 +50,10 @@ SHOTS = {  # what happens in each shot, for Wan
              "hands, the fire goes out with a little puff of grey smoke, then he looks at the camera with a "
              "deadpan, unimpressed face, a few singed hairs smoking. Comedic."),
 }
+SHOTS["fire_out"] = (f"{STYLE}. Close-up of {BARE}, bare head, no hat. Small orange flames on top of his messy hair; "
+                     "he frantically pats and slaps at the flames with both hands, the fire goes out with a little "
+                     "puff of grey smoke, then he slowly lowers his hands and stares at the camera with a deadpan, "
+                     "unimpressed face while a thin wisp of smoke rises from his singed hair. Static camera. Comedic.")
 SEEDS = [11, 23]  # two takes a shot: the glitch check picks one, or asks for new seeds
 
 
@@ -92,27 +96,37 @@ def close_shot(t: dict, src: str, crop: str, seeds=SEEDS[:1], strength=0.65) -> 
                        "frames": _frames(t["end"] - t["cut2"]), "seed": s, "steps": 30} for s in seeds]
 
 
+def fire_out(t: dict, start: str, seconds: str, seed: int = 11) -> list:
+    """The end of the close-up, ``seconds`` long, continued from a frame of an earlier take (``start``: bare-headed,
+    burning): the fire goes out, the deadpan look. Told to avoid the hat, which Wan put back in that take."""
+    return [{"kind": "video", "name": f"fire_out_s{seed}", "image": Path(start).name, "prompt": SHOTS["fire_out"],
+             "frames": _frames(float(seconds)), "seed": seed, "steps": 30, "avoid": ", hat, cap, headwear"}]
+
+
 def assemble(picks: list, out: Path, voice: Path, words: list) -> Path:
     """The chosen clips cut on the words into out/scene.mp4 (704x1280, 24 fps) with the head's place per frame
     (out/scene.json), then the voice, sound, captions and 1080x1920 finish (lightning_mix.finish)."""
-    t = lightning_mix.plan(words)
-    bounds = [0.0, t["lightning"], t["cut2"], t["end"]]
+    total = round(lightning_mix.plan(words)["end"] * FPS)
+    if sum(p["frames"] for p in picks) != total:
+        raise ValueError(f"the picks have {sum(p['frames'] for p in picks)} frames, the scene {total}")
     out.mkdir(parents=True, exist_ok=True)
-    heads, parts = {}, []
+    heads, parts, a = {}, [], 0
     with tempfile.TemporaryDirectory() as tmp:
         for k, pick in enumerate(picks):
-            a, b = round(bounds[k] * FPS), round(bounds[k + 1] * FPS)
+            n, first = pick["frames"], pick.get("from", 0)
             part = Path(tmp) / f"{k}.mp4"
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{pick.get('from', 0.0):.3f}", "-i", pick["clip"],
-                            "-frames:v", str(b - a), "-vf", "fps=24,scale=704:1280,setsar=1", "-an", "-c:v", "libx264",
-                            "-crf", "12", str(part)], check=True, stdin=subprocess.DEVNULL)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", pick["clip"], "-vf",
+                            f"select=between(n\\,{first}\\,{first + n - 1}),setpts=N/24/TB,scale=704:1280,setsar=1",
+                            "-r", "24", "-an", "-c:v", "libx264", "-crf", "12", str(part)],
+                           check=True, stdin=subprocess.DEVNULL)
             got = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                                       "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(part)],
                                      capture_output=True, text=True, check=True).stdout.strip())
-            if got < b - a:
-                raise ValueError(f"shot {k}: {pick['clip']} from {pick.get('from', 0)} s has {got} frames, needs {b - a}")
+            if got != n:
+                raise ValueError(f"segment {k}: {pick['clip']} from frame {first} gave {got} frames, needs {n}")
             parts.append(part)
-            heads.update({str(f): pick["head"] for f in range(a, b)})
+            heads.update({str(f): pick["head"] for f in range(a, a + n)})
+            a += n
         lst = Path(tmp) / "list.txt"
         lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts))
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
@@ -128,6 +142,7 @@ if __name__ == "__main__":
                        json.loads(Path(sys.argv[5]).read_text(encoding="utf-8"))))
     else:
         t = lightning_mix.plan(json.loads((target.parent / "words.json").read_text(encoding="utf-8")))  # beside the plan
-        tasks = {"keyframes": keyframes, "first_shots": first_shots, "close_shot": close_shot}[cmd](t, *sys.argv[3:])
+        tasks = {"keyframes": keyframes, "first_shots": first_shots, "close_shot": close_shot,
+                 "fire_out": fire_out}[cmd](t, *sys.argv[3:])
         target.write_text(json.dumps(tasks, indent=1))
         print(f"{len(tasks)} tasks -> {target}")
