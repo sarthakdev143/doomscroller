@@ -21,6 +21,7 @@ MAIN, CB = Path("/tmp/venv_main"), Path("/tmp/venv_cb")
 NARRATORS = [("1_orpheus_tara", "orpheus", "tara"), ("2_orpheus_leo", "orpheus", "leo"),
              ("3_orpheus_zac", "orpheus", "zac"), ("4_kokoro_am_michael", "kokoro", "am_michael"),
              ("5_kokoro_am_fenrir", "kokoro", "am_fenrir"), ("6_chatterbox", "chatterbox", "")]
+NARRATORS = [n for n in NARRATORS if len(sys.argv) < 2 or n[0] in sys.argv[1:]]  # names given: only those
 started = time.time()
 
 
@@ -35,13 +36,15 @@ with tarfile.open(CONTENT / "src.tar.gz") as t:
     t.extractall(SRC, filter="data")
 line = (CONTENT / "line.txt").read_text(encoding="utf-8").strip()
 sh(f"{sys.executable} -m pip install -q uv")
-sh(f"uv venv -q --python 3.12 {MAIN} && uv pip install -q --python {MAIN}/bin/python soundfile==0.14.0 numpy "
-   "torch==2.6.0 'transformers>=4.48,<4.57' accelerate==1.2.1 snac==1.2.1 kokoro-onnx==0.6.1")
-base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+main = [n for n in NARRATORS if n[1] != "chatterbox"]
 cache = Path("/tmp/voices_cache")
-cache.mkdir(exist_ok=True)
-for f in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
-    sh(f"curl -fsSL -o {cache / f} {base}{f}")
+if main:
+    sh(f"uv venv -q --python 3.12 {MAIN} && uv pip install -q --python {MAIN}/bin/python soundfile==0.14.0 numpy "
+       "torch==2.6.0 'transformers>=4.48,<4.57' accelerate==1.2.1 snac==1.2.1 kokoro-onnx==0.6.1")
+    base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+    cache.mkdir(exist_ok=True)
+    for f in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
+        sh(f"curl -fsSL -o {cache / f} {base}{f}")
 # Orpheus and Kokoro through the worker's own engines: the same code the films use
 runner = """
 import json, sys, time
@@ -69,9 +72,9 @@ for name, engine, model in json.loads(sys.argv[4]):
 (out / "main.json").write_text(json.dumps(done))
 """
 (OUT / "run_main.py").write_text(runner)
-main = [n for n in NARRATORS if n[1] != "chatterbox"]
-sh(f"cd {SRC} && PYTHONPATH={SRC} {MAIN}/bin/python {OUT / 'run_main.py'} \"{line}\" {cache} {OUT} '{json.dumps(main)}'",
-   check=False)
+if main:
+    sh(f"cd {SRC} && PYTHONPATH={SRC} {MAIN}/bin/python {OUT / 'run_main.py'} \"{line}\" {cache} {OUT} "
+       f"'{json.dumps(main)}'", check=False)
 # Chatterbox: its built-in voice when that is a man's (median pitch under 165 Hz), else cloned from prompt.wav
 cb = """
 import json, sys, time
@@ -93,11 +96,14 @@ json.dump({"seconds": round(time.time() - t, 1), "voice": voice, "pitch_hz": rou
 print("@@ 6_chatterbox", voice, round(hz), flush=True)
 """
 (OUT / "run_cb.py").write_text(cb)
-got = sh(f"uv venv -q --python 3.11 {CB} && uv pip install -q --python {CB}/bin/python chatterbox-tts==0.1.7 && "
-         f"{CB}/bin/python {OUT / 'run_cb.py'} \"{line}\" {OUT} {CONTENT / 'prompt.wav'}", check=False)
+# setuptools < 81: its watermarker (perth) needs pkg_resources, else it loads as None and Chatterbox will not start
 report = json.loads((OUT / "main.json").read_text()) if (OUT / "main.json").is_file() else {}
-report["6_chatterbox"] = json.loads((OUT / "cb.json").read_text()) if (OUT / "cb.json").is_file() else {
-    "error": f"install or run failed (exit {got.returncode}), see job.log"}
+if any(n[1] == "chatterbox" for n in NARRATORS):
+    got = sh(f"uv venv -q --python 3.11 {CB} && uv pip install -q --python {CB}/bin/python chatterbox-tts==0.1.7 "
+             f"'setuptools<81' && {CB}/bin/python {OUT / 'run_cb.py'} \"{line}\" {OUT} {CONTENT / 'prompt.wav'}",
+             check=False)
+    report["6_chatterbox"] = json.loads((OUT / "cb.json").read_text()) if (OUT / "cb.json").is_file() else {
+        "error": f"install or run failed (exit {got.returncode}), see job.log"}
 for name, *_ in NARRATORS:
     wav = OUT / f"{name}.wav"
     if wav.is_file():
