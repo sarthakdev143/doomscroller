@@ -23,14 +23,12 @@ from pathlib import Path
 
 LEAD = 0.35  # seconds of picture before the first word: the cast starts before the line
 FPS = 24
-FONTS = [Path("C:/Windows/Fonts/segoeuib.ttf"), Path("C:/Windows/Fonts/arialbd.ttf"),  # a clean bold sans:
-         Path("/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf"),  # apt fonts-roboto (CI)
-         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-         Path(__file__).resolve().parents[1] / "clipper/fonts/NotoSansDevanagari-Bold.ttf"]
+# A heavy sans bundled with the code (SIL OFL, app/motion/fonts/OFL.txt), so every machine draws the same captions
+FONTS = [Path(__file__).resolve().parent / "fonts" / "Montserrat-ExtraBold.ttf"]
 # The captions' one fixed place (centre of the line, a fraction of the height from the top) and size at 1080x1920:
-# slightly above the middle, Zack's moderate size (his x-height is ~2% of the frame). The picture keeps the face
-# above this line (ai_scene.PUSH), so it never moves.
-CAPTION_Y, CAPTION_SIZE = 0.46, 74
+# slightly above the middle, big and heavy. The picture keeps the face clear of this line (the 2D scene frames him
+# below it, ai_scene.PUSH keeps the AI footage's chin under it), so it never moves.
+CAPTION_Y, CAPTION_SIZE = 0.38, 92
 
 
 def _at(words: list, name: str) -> list:
@@ -116,12 +114,14 @@ def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dic
         draws = []
         for k, (text, s, e) in enumerate(phrases(words)):
             (Path(tmp) / f"p{k}.txt").write_text(text, encoding="utf-8")
-            # Zack's look: white, a soft shadow (a faint wide edge under a shifted dark one), no hard outline; one
+            # white, a dark outline and a soft shadow (wide faint dark halos a little lower, under the text); one
             # fixed baseline for the whole video; half-open windows, so one phrase a frame
-            draws.append(f"drawtext=fontfile=font.ttf:textfile=p{k}.txt:fontsize={CAPTION_SIZE}:fontcolor=white:"
-                         "borderw=3:bordercolor=black@0.28:shadowcolor=black@0.55:shadowx=0:shadowy=4:"
-                         f"x=(w-text_w)/2:y=h*{CAPTION_Y}-ascent/2:"
-                         f"enable='gte(t,{s + lead:.3f})*lt(t,{e + lead:.3f})'")
+            common = (f"drawtext=fontfile=font.ttf:textfile=p{k}.txt:fontsize={CAPTION_SIZE}:x=(w-text_w)/2:"
+                      f"enable='gte(t,{s + lead:.3f})*lt(t,{e + lead:.3f})'")
+            for border, alpha in ((22, 0.08), (14, 0.12)):
+                draws.append(f"{common}:fontcolor=black@{alpha}:borderw={border}:bordercolor=black@{alpha}:"
+                             f"y=h*{CAPTION_Y}-ascent/2+9")
+            draws.append(f"{common}:fontcolor=white:borderw=7:bordercolor=0x1A1A1A:y=h*{CAPTION_Y}-ascent/2")
         vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str((scene / "scene.mp4").resolve()), "-i", str(mix.resolve()), "-vf", vf,
                         "-af", norm, "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p",

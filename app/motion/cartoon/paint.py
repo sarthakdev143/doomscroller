@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import skia
 
-LINE = 5.0  # outline width in character units (a 1000-unit tall character)
+LINE = 6.0  # outline width in character units (a 1000-unit tall character): one weight for every part
 SHADE = (7.0, 9.0)  # how far the lit fill is pulled up-left over the shade: the shade's crescent width
 
 
@@ -67,10 +67,20 @@ def stroke(canvas: skia.Canvas, path: skia.Path, color: int, width: float = LINE
     canvas.drawPath(path, paint)
 
 
+XRAY = None  # (fill, outline) while the scene draws a cartoon x-ray frame: every shape becomes a silhouette
+RIM = (5.0, 6.0)  # the rim light's width on the top-left edge
+
+
 def shape(canvas: skia.Canvas, path: skia.Path, color: int, shade: float = 0.82, line: float = LINE,
           line_tone: float = 0.55, soft: float = 3.0) -> None:
     """One part in the house style: the shade colour over the whole shape, the lit fill on top pulled up-left (so a
-    soft crescent of shade stays on the lower right), then the outline in a darker tone of the fill."""
+    soft crescent of shade stays on the lower right), a thin rim of light along the top-left edge of outlined parts,
+    then the outline in a darker tone of the fill."""
+    if XRAY:
+        fill(canvas, path, XRAY[0])
+        if line:
+            stroke(canvas, path, XRAY[1], line)
+        return
     if shade < 1:
         fill(canvas, path, tone(color, shade))
         canvas.save()
@@ -82,4 +92,12 @@ def shape(canvas: skia.Canvas, path: skia.Path, color: int, shade: float = 0.82,
     else:
         fill(canvas, path, color)
     if line:
+        inner = skia.Path(path)
+        inner.offset(*RIM)
+        rim = skia.Op(path, inner, skia.PathOp.kDifference_PathOp)
+        if rim is not None:
+            canvas.save()
+            canvas.clipPath(path, doAntiAlias=True)
+            fill(canvas, rim, tone(color, 1.28, alpha=0.75), 1.5)
+            canvas.restore()
         stroke(canvas, path, tone(color, line_tone), line)

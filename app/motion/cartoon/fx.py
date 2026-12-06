@@ -62,6 +62,16 @@ def flash(c, w: int, h: int, level: float) -> None:
         c.drawRect(skia.Rect.MakeWH(w, h), skia.Paint(Color=rgb("EAF6FF", FLASH_MAX * anim.clamp(level))))
 
 
+def grade(c, w: int, h: int, color: int, amount: float) -> None:
+    """The scene's light: ``color`` multiplied over the whole frame by ``amount`` (0 none .. 1 full), so a storm
+    darkens and cools everything, the character included."""
+    if amount <= 0:
+        return
+    k = anim.clamp(amount)
+    tint = skia.Color(*(int(255 + (f(color) - 255) * k) for f in (skia.ColorGetR, skia.ColorGetG, skia.ColorGetB)))
+    c.drawRect(skia.Rect.MakeWH(w, h), skia.Paint(Color=tint, BlendMode=skia.BlendMode.kMultiply))
+
+
 def glow(c, x: float, y: float, radius: float, color: int) -> None:
     paint = skia.Paint(AntiAlias=True)
     paint.setShader(skia.GradientShader.MakeRadial(skia.Point(x, y), radius, [color, tone(color, 1.0, alpha=0.0)]))
