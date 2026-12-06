@@ -6,7 +6,8 @@
 plan.json is a list of tasks run in order, each model loaded once:
   {"kind": "image", "name", "prompt", "seed", "size": [w, h]}                     FLUX.1-schnell (Apache-2.0)
   {"kind": "refine", "name", "src", "crop": [x0, y0, x1, y1], "prompt", "seed", "strength", "size"}
-      a crop of an earlier image (or an uploaded one) re-detailed by FLUX.1-schnell image-to-image
+      a crop of an earlier image (or an uploaded one) re-detailed by FLUX.1-schnell image-to-image (strength 0: the
+      plain crop, no model loaded)
   {"kind": "video", "name", "image", "prompt", "frames", "seed", "steps"}       Wan 2.2 TI2V-5B (Apache-2.0), 704x1280
 Writes out/<name>.png or out/<name>.mp4 (24 fps) plus out/<name>_last.png and out/<name>_sheet.jpg (every 4th frame)
 for videos, and out/timing.json: the GPU seconds each task took.
@@ -45,7 +46,10 @@ from PIL import Image  # noqa: E402
 
 plan = json.loads((CONTENT / "plan.json").read_text())
 timing = {}
-stills = [t for t in plan if t["kind"] in ("image", "refine")]
+for t in [t for t in plan if t["kind"] == "refine" and not t["strength"]]:  # a plain crop: no model needed
+    Image.open(find(t["src"])).convert("RGB").crop(tuple(t["crop"])).resize(tuple(t["size"]), Image.LANCZOS).save(
+        OUT / f"{t['name']}.png")
+stills = [t for t in plan if t["kind"] == "image" or t["kind"] == "refine" and t["strength"]]
 if stills:
     from diffusers import FluxImg2ImgPipeline, FluxPipeline
     from diffusers.quantizers import PipelineQuantizationConfig
@@ -101,25 +105,27 @@ if stills:
 clips = [t for t in plan if t["kind"] == "video"]
 if clips:
     from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
-    from diffusers.quantizers import PipelineQuantizationConfig
     from diffusers.utils import export_to_video
     t0 = time.time()
     mid = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
     vae = AutoencoderKLWan.from_pretrained(mid, subfolder="vae", torch_dtype=torch.float32)
-    # the 11 GB umT5 in 4 bits, so the whole pipeline sits on the 24 GB GPU (no CPU offload, no RAM squeeze)
-    quant = PipelineQuantizationConfig(quant_backend="bitsandbytes_4bit", quant_kwargs={
-        "load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.bfloat16},
-        components_to_quantize=["text_encoder"])
-    wan = WanImageToVideoPipeline.from_pretrained(mid, vae=vae, quantization_config=quant,
-                                                  torch_dtype=torch.bfloat16).to("cuda")
-    wan.vae.enable_tiling()  # decoding 3 s of 704x1280 in one piece would not fit beside the transformer
+    wan = WanImageToVideoPipeline.from_pretrained(mid, vae=vae, torch_dtype=torch.bfloat16)
+    # each model on the GPU only while it runs (the machine has 52 GB of RAM): with the transformer still there the
+    # VAE could not decode even tiled
+    wan.enable_model_cpu_offload()
+    wan.vae.enable_tiling()
     print(f"@@wan loaded in {time.time() - t0:.0f} s, expand_timesteps={wan.config.expand_timesteps}", flush=True)
     for t in clips:
         t0 = time.time()
         img = Image.open(find(t["image"])).convert("RGB").resize((704, 1280), Image.LANCZOS)
-        frames = wan(image=img, prompt=t["prompt"], negative_prompt=NEG, height=1280, width=704,
-                     num_frames=t["frames"], num_inference_steps=t.get("steps", 40), guidance_scale=5.0,
-                     generator=torch.Generator("cpu").manual_seed(t["seed"])).frames[0]
+        try:
+            frames = wan(image=img, prompt=t["prompt"], negative_prompt=NEG, height=1280, width=704,
+                         num_frames=t["frames"], num_inference_steps=t.get("steps", 40), guidance_scale=5.0,
+                         generator=torch.Generator("cpu").manual_seed(t["seed"])).frames[0]
+        except Exception as exc:  # noqa: BLE001 - one failed take must not lose the others (or the download)
+            print(f"@@{t['name']} failed: {type(exc).__name__}: {str(exc)[:300]}", flush=True)
+            torch.cuda.empty_cache()
+            continue
         path = OUT / f"{t['name']}.mp4"
         export_to_video(frames, str(path), fps=24)
         Image.fromarray((np.clip(frames[-1], 0, 1) * 255).astype("uint8")).save(OUT / f"{t['name']}_last.png")

@@ -68,13 +68,15 @@ def _box(crop: str) -> list:
 
 
 def first_shots(t: dict, key: str, crop: str, seeds=SEEDS) -> list:
+    # the key frame is drawn at 1088x1920, so a medium crop is already Wan's 704x1280: no re-detailing needed
     medium = {"kind": "refine", "name": "medium", "src": Path(key).name, "crop": _box(crop), "seed": 5,
-              "strength": 0.35, "size": [1088, 1920], "prompt": f"{STYLE}. Medium shot of {RANGER}, fishing {PLACE}."}
+              "strength": 0, "size": [704, 1280], "prompt": ""}
     return [medium] + [
         {"kind": "video", "name": f"{shot}_s{s}", "image": img, "prompt": SHOTS[shot], "frames": _frames(span),
          "seed": s, "steps": 40}
-        for shot, img, span in (("cast", Path(key).name, t["lightning"]), ("strike", "medium.png", t["cut2"] - t["lightning"]))
-        for s in seeds]
+        for shot, img, span, takes in (("cast", Path(key).name, t["lightning"], seeds[:1]),  # calm: one take is enough
+                                       ("strike", "medium.png", t["cut2"] - t["lightning"], seeds))
+        for s in takes]
 
 
 def close_shot(t: dict, last: str, crop: str, seeds=SEEDS) -> list:
