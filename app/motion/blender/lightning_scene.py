@@ -68,7 +68,7 @@ def setup_render():
     sc.render.engine = "CYCLES"
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.look = "AgX - Punchy"
-    sc.view_settings.exposure = 0.35
+    sc.view_settings.exposure = 0.3
     sc.render.use_motion_blur = True
     sc.render.motion_blur_shutter = 0.4
     prefs = bpy.context.preferences.addons["cycles"].preferences
@@ -101,7 +101,7 @@ def build_set():
     w.use_nodes = True
     nt = w.node_tree
     bg = nt.nodes["Background"]
-    bg.inputs["Strength"].default_value = 0.55
+    bg.inputs["Strength"].default_value = 0.8
     if os.path.isfile(JOB.get("sky", "")):
         env = nt.nodes.new("ShaderNodeTexEnvironment")
         env.image = bpy.data.images.load(JOB["sky"])
@@ -152,7 +152,7 @@ def build_set():
                 if o.type == "MESH" and len(o.data.polygons) > 60000:
                     o.modifiers.new("preview", "DECIMATE").ratio = 60000 / len(o.data.polygons)
     sun = places.sun((-35, 15, -60), 1.6, (0.8, 0.86, 1.0), 4.0)
-    places.area((-3, -4, 4), (60, 0, -40), 600, 4, (1.0, 0.86, 0.7))
+    places.area((-3, -4, 4), (60, 0, -40), 380, 4, (1.0, 0.86, 0.7))
     return sun, bg
 
 
@@ -194,9 +194,9 @@ def build_roy():
     arm = next(o for o in objs if o.type == "ARMATURE")
     arm.animation_data_clear()
     # The whale sample's look: smooth flat colours, no photographic textures; a ranger's khaki
-    looks = {"suit": flat("khaki", (0.5, 0.42, 0.24), 0.7), "shoe": flat("boots", (0.12, 0.07, 0.04), 0.5),
+    looks = {"suit": flat("khaki", (0.36, 0.3, 0.15), 0.7), "shoe": flat("boots", (0.12, 0.07, 0.04), 0.5),
              "hair": flat("hair", (0.16, 0.11, 0.08), 0.6), "brow": flat("brows", (0.14, 0.09, 0.06), 0.7)}
-    skin = flat("skin", (0.95, 0.66, 0.5), 0.5, 0.2)
+    skin = flat("skin", (0.78, 0.48, 0.34), 0.5, 0.2)
     words = {"suit": ("suit",), "shoe": ("shoe",), "hair": ("hair", "short", "bob", "bun", "ponytail"),
              "brow": ("brow",)}
     for o in objs:
@@ -266,11 +266,12 @@ def build_rod():
 def build_fx():
     """The bolt (a jagged glowing tube with two branches), the flames for his hair, and the strike's light."""
     glow = places.mat("bolt", (0.8, 0.9, 1.0), 0.5, emit=(0.75, 0.85, 1.0), strength=60.0)
-    flame_mat = places.mat("flame", (1.0, 0.35, 0.05), 0.5, emit=(1.0, 0.3, 0.03), strength=2.2)
-    core = places.mat("flame_core", (1.0, 0.7, 0.2), 0.5, emit=(1.0, 0.62, 0.15), strength=3.0)
+    # pure light, no lit base colour (it read as a pale paper crown); deep orange so AgX keeps the hue
+    flame_mat = places.mat("flame", (0, 0, 0), 0.5, emit=(1.0, 0.22, 0.01), strength=9.0)
+    core = places.mat("flame_core", (0, 0, 0), 0.5, emit=(1.0, 0.5, 0.06), strength=12.0)
     flames = []
-    for k in range(6):
-        bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.026, radius2=0.0, depth=0.1, location=(0, 0, 0))
+    for k in range(9):
+        bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.024, radius2=0.0, depth=0.1, location=(0, 0, 0))
         f = places.add(bpy.context.object, flame_mat if k % 2 else core)
         places.displace(f, 0.01, 0.05)
         flames.append(f)
@@ -380,6 +381,8 @@ class Body:
 
 
 def main():
+    for o in list(bpy.data.objects):  # the factory startup's cube, light and camera
+        bpy.data.objects.remove(o, do_unlink=True)
     setup_render()
     sun, bg = build_set()
     root, arm, objs = build_roy()
@@ -553,11 +556,13 @@ def main():
         r = random.Random(f)
         grow = smooth((t - tHair) / 0.25) * (1 - smooth((t - T["out"]) / 0.3))
         for k, fl in enumerate(flames):
-            a = k / len(flames) * 6.28
-            fl.location = top + Vector((math.cos(a) * 0.05, math.sin(a) * 0.05, 0.03 + 0.02 * r.random()))
-            s = max(grow * (0.5 + 0.35 * r.random()), 0.001)
-            fl.scale = (s * 0.9, s * 0.9, s * (1.2 + 0.6 * r.random()))
-            fl.rotation_euler = (r.uniform(-0.25, 0.25), r.uniform(-0.25, 0.25), 0)
+            spot = random.Random(k)  # each flame keeps its own spot on the scalp; only its size and lean flicker
+            a, rad = spot.uniform(0, 6.28), spot.uniform(0.0, 0.07)
+            fl.location = top + Vector((math.cos(a) * rad, math.sin(a) * rad, 0.02 - rad * 0.4 + 0.01 * r.random()))
+            s = max(grow * spot.uniform(0.5, 1.0) * (0.75 + 0.35 * r.random()), 0.001)
+            fl.scale = (s * 0.9, s * 0.9, s * (1.0 + 0.8 * r.random()))
+            lean = rad * 6  # outer flames lean outwards, all of them lick and sway
+            fl.rotation_euler = (-math.sin(a) * lean + r.uniform(-0.2, 0.2), math.cos(a) * lean + r.uniform(-0.2, 0.2), 0)
             for path in ("location", "scale", "rotation_euler"):
                 fl.keyframe_insert(path, frame=f)
         fire_light.location = top + Vector((0.15, -0.1, 0.15))
@@ -572,7 +577,7 @@ def main():
         flash.data.keyframe_insert("energy", frame=f)
         bolt.hide_render = not (tL - 0.01 <= t <= tL + 0.22)
         bolt.keyframe_insert("hide_render", frame=f)
-        bg.inputs["Strength"].default_value = 0.55 + 0.6 * flicker
+        bg.inputs["Strength"].default_value = 0.8 + 0.8 * flicker
         bg.inputs["Strength"].keyframe_insert("default_value", frame=f)
     # ---- the camera: wide, medium, close; always drifting; a shake on the hit
     bpy.ops.object.camera_add()
