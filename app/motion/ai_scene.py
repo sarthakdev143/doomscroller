@@ -116,7 +116,7 @@ def _read(clip: str, first: int, n: int):
     from app.clipper.media import read_ffmpeg
     w, h = SIZE
     raw = read_ffmpeg(["-i", clip, "-vf", f"select=between(n\\,{first}\\,{first + n - 1}),scale={w}:{h}",
-                       "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                       "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
     frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, h, w, 3)
     if len(frames) != n:
         raise ValueError(f"{clip} from frame {first} gave {len(frames)} frames, needs {n}")
