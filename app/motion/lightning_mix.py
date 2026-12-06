@@ -123,7 +123,7 @@ def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dic
                          f"x=(w-text_w)/2:y=h*{CAPTION_Y}-ascent/2:"
                          f"enable='gte(t,{s + lead:.3f})*lt(t,{e + lead:.3f})'")
         vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(scene / "scene.mp4"), "-i", str(mix.resolve()), "-vf", vf,
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str((scene / "scene.mp4").resolve()), "-i", str(mix.resolve()), "-vf", vf,
                         "-af", norm, "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", str(out.resolve())],
                        check=True, cwd=tmp, stdin=subprocess.DEVNULL)
