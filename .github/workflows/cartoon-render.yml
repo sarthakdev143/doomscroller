@@ -35,7 +35,8 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-roboto > /dev/null
+          # libgl1/libegl1: skia-python's wheel links the GL loader even when it only draws on the CPU
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-roboto libgl1 libegl1 > /dev/null
           python -m pip install --quiet -r requirements.txt
       - name: Render
         run: |
