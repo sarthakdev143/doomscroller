@@ -7,9 +7,9 @@ WORDS.json is the narration's Whisper words, [[text, start, end], ...] in second
 "dan" line, scripts/colab/narration_job.py). ``plan`` turns them into the picture's beats: the bolt on "lightning",
 the flames on "hair", cuts, the end. ``finish`` lays the voice, the storm ambience, a thunder crack on the strike, a
 whoosh as the hat flies, the fire on the flames and a music bed whose strongest drop lands on the strike, mixed to
--14 LUFS; and burns ONE caption track in Zack D. Films' style (short phrases of 2-4 words on the words' own times,
-a bold sans in white with a soft shadow, one fixed place slightly above the middle) onto SCENE_DIR/scene.mp4 scaled
-to 1080x1920.
+-14 LUFS; and burns ONE caption track (the story look, caption_ass: phrases of 2-4 words on the words' own times
+that pop in, the spoken word in yellow, the key words red and larger, one fixed line slightly above the middle)
+onto SCENE_DIR/scene.mp4 scaled to 1080x1920.
 """
 from __future__ import annotations
 
@@ -28,20 +28,22 @@ FPS = 24
 # A heavy sans bundled with the code (SIL OFL, app/motion/fonts/OFL.txt), so every machine draws the same captions
 FONT = Path(__file__).resolve().parent / "fonts" / "Montserrat-Black.ttf"
 # The captions' one fixed place by default (centre of the line, a fraction of the height from the top; a picture
-# made for another line passes its own to finish) and their size at 1080x1920: big and heavy, each phrase shrunk
-# only as far as it needs to fit CAPTION_FIT of the width. The picture keeps the face clear of the line
-# (ai_scene.PUSH keeps the AI footage's chin under 0.46; the 2D scene frames him below its own line).
-CAPTION_Y, CAPTION_SIZE, CAPTION_FIT = 0.46, 128, 0.9
+# made for another line passes its own to finish). The look is the clipper's ``story`` captions
+# (app/clipper/caption_styles.STORY): big, one line, each phrase shrunk only as far as it must to fit. The picture
+# keeps the face clear of the line (ai_scene.PUSH keeps the AI footage's chin under 0.46; the 2D scenes frame below
+# their own line).
+CAPTION_Y = 0.46
 
 
-def caption_size(text: str, width: int = 1080) -> int:
-    """The phrase's font size: CAPTION_SIZE, or less when that would run wider than CAPTION_FIT of the frame."""
-    from PIL import ImageFont
-    limit = CAPTION_FIT * width
-    size = min(CAPTION_SIZE, int(CAPTION_SIZE * limit / ImageFont.truetype(str(FONT), CAPTION_SIZE).getlength(text)))
-    while size > 12 and ImageFont.truetype(str(FONT), size).getlength(text) > limit:  # widths are not quite linear
-        size -= 1
-    return size
+def caption_ass(words: list, keys: set, caption_y: float = CAPTION_Y) -> str:
+    """The story captions as an ASS document: ``words`` [[text, start, end]] in video time, ``keys`` the start times
+    of the beat's key words (drawn in the key colour, a little larger)."""
+    from app.clipper import caption_styles, captions
+    from app.clipper.transcribe import Word
+    timed = [Word(w[0], w[1], w[2]) for w in words]
+    layout = captions.Layout(caption_y=round(1920 * caption_y))
+    return captions.build_ass(timed, "", words[-1][2] + 1, captions.font_family(str(FONT)), str(FONT), layout=layout,
+                              caption_style=caption_styles.STORY, keys=frozenset(keys))
 
 
 def _at(words: list, name: str) -> list:
@@ -59,26 +61,6 @@ def plan(words: list, lead: float = LEAD, tail: float = 2.2) -> dict:
     t["cut2"] = round(t["hair"] - 0.12, 3)  # the punch-in lands just before the flames catch
     t["end"] = round(t["fire_end"] + tail, 3)
     return t
-
-
-def phrases(words: list, most: int = 4) -> list:
-    """Zack-style caption phrases: the words split at punctuation, a long run cut into even pieces of at most
-    ``most`` words; -> [(text without punctuation, start, end)], each phrase on screen until the next begins (the last
-    0.6 s past its final word). Times are the words' own (Whisper's)."""
-    runs, run = [], []
-    for w in words:
-        run.append(w)
-        if w[0][-1] in ",.!?;:":
-            runs.append(run)
-            run = []
-    runs += [run] if run else []
-    out = []
-    for run in runs:
-        pieces = -(-len(run) // most)
-        size = -(-len(run) // pieces)
-        out += [run[i:i + size] for i in range(0, len(run), size)]
-    starts = [p[0][1] for p in out] + [out[-1][-1][2] + 0.6]
-    return [(" ".join(w[0].strip(",.!?;:") for w in p), starts[k], starts[k + 1]) for k, p in enumerate(out)]
 
 
 def sound(words: list, t: dict, voice: Path, out: Path, cache: Path) -> Path:
@@ -123,26 +105,24 @@ def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dic
     lead = t["lead"]
     mix = sound(words, t, voice, out, cache)
     norm, _ = audio.loudnorm(mix)
-    with tempfile.TemporaryDirectory() as tmp:  # drawtext reads the font and words from here: no path escaping
-        shutil.copy(FONT, Path(tmp) / "font.ttf")
-        draws = []
-        for k, (text, s, e) in enumerate(phrases(words)):
-            (Path(tmp) / f"p{k}.txt").write_text(text, encoding="utf-8")
-            # white, a dark outline and a soft shadow (wide faint dark halos a little lower, under the text); one
-            # fixed line for the whole video; half-open windows, so one phrase a frame
-            size = caption_size(text)
-            common = (f"drawtext=fontfile=font.ttf:textfile=p{k}.txt:fontsize={size}:x=(w-text_w)/2:"
-                      f"enable='gte(t,{s + lead:.3f})*lt(t,{e + lead:.3f})'")
-            for border, alpha in ((26, 0.08), (16, 0.13)):
-                draws.append(f"{common}:fontcolor=black@{alpha}:borderw={border}:bordercolor=black@{alpha}:"
-                             f"y=h*{caption_y}-ascent/2+9")
-            draws.append(f"{common}:fontcolor=white:borderw=9:bordercolor=0x161616:y=h*{caption_y}-ascent/2")
-        vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str((scene / "scene.mp4").resolve()), "-i", str(mix.resolve()), "-vf", vf,
-                        "-af", norm, "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p",
-                        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", str(out.resolve())],
-                       check=True, cwd=tmp, stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
+    shifted = [[w[0], w[1] + lead, w[2] + lead] for w in words]
+    keys = {w[1] for w in shifted if w[0].lower().strip(".,!?") in ("lightning", "fire")}
+    burn(scene / "scene.mp4", mix, caption_ass(shifted, keys, caption_y), out, norm)
     return out
+
+
+def burn(picture: Path, sound: Path, ass: str, out: Path, audio_filter: str = "") -> None:
+    """``picture`` scaled to 1080x1920 with the ``ass`` captions burned in (libass, with the bundled font), and
+    ``sound`` (levelled by ``audio_filter`` when it is not already)."""
+    with tempfile.TemporaryDirectory() as tmp:  # the captions and their font read from here: no path escaping
+        shutil.copy(FONT, Path(tmp) / FONT.name)
+        (Path(tmp) / "captions.ass").write_text(ass, encoding="utf-8")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(picture.resolve()), "-i", str(sound.resolve()),
+                        "-vf", "scale=1080:1920:flags=lanczos,subtitles=captions.ass:fontsdir=.",
+                        *(["-af", audio_filter] if audio_filter else []), "-c:v", "libx264", "-crf", "16",
+                        "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                        "-shortest", str(out.resolve())],
+                       check=True, cwd=tmp, stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
 
 
 if __name__ == "__main__":

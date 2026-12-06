@@ -1,3 +1,5 @@
+import re
+
 from app.motion import lightning_mix as lm
 
 WORDS = [["The", 0.0, 0.14], ["ranger", 0.14, 0.56], ["was", 0.56, 0.92], ["fishing", 0.92, 1.38], ["when", 1.38, 1.82],
@@ -12,19 +14,46 @@ def test_plan_puts_the_strike_and_flames_on_their_words():
     assert 6 <= t["end"] <= 8
 
 
-def test_a_long_phrase_shrinks_to_fit_the_frame_a_short_one_keeps_the_full_size():
+def _captions(keys=frozenset({1.82})):
+    """The caption events of the story look: (start, the ASS text) per event."""
+    ass = lm.caption_ass(WORDS, keys, 0.41)
+    rows = [line.split(",", 9) for line in ass.splitlines() if line.startswith("Dialogue:") and ",Caption," in line]
+    return [(row[1], row[9]) for row in rows]
+
+
+def test_story_captions_are_one_line_phrases_of_two_to_four_words_on_the_words_times():
+    got = _captions()
+    assert len(got) == len(WORDS)  # one event per spoken word: the highlight moves on the word's own time
+    plain = [re.sub(r"\{[^}]*\}", "", text) for _, text in got]
+    phrases = [plain[k] for k in (0, 4, 8, 11)]
+    assert phrases == ["The ranger was fishing", "when lightning hit him,", "and set his", "hair on fire."]
+    assert all("\\N" not in text for _, text in got)  # never a second line
+    assert all(f"\\pos(540,{round(1920 * 0.41)})" in text for _, text in got)  # one fixed line
+
+
+def test_each_phrase_pops_in_once_and_the_spoken_word_turns_yellow_without_resizing():
+    got = _captions()
+    pops = [k for k, (_, text) in enumerate(got) if "\\t(0,70," in text]
+    assert pops == [0, 4, 8, 11]  # the overshoot plays on a phrase's first word only, and settles by 120 ms
+    assert all("\\t(70,120," in got[k][1] for k in pops)
+    for k, (_, text) in enumerate(got):
+        tokens = re.findall(r"\{([^}]*)\}([^{]+)", text)
+        spoken = [w.strip() for tags, w in tokens if "\\c&H00E5FF&" in tags]
+        assert spoken == [WORDS[k][0]]  # exactly the word being said is yellow
+    # sizes never change between the words of a phrase (no reflow): only colours do
+    sizes = lambda text: re.findall(r"\\fscx(\d+)\\fscy\d+\}", text)  # noqa: E731
+    assert sizes(got[5][1]) == sizes(got[6][1]) == sizes(got[7][1])
+
+
+def test_the_beats_key_words_stay_red_and_larger_and_every_phrase_fits_the_width():
     from PIL import ImageFont
-    assert lm.caption_size("on fire") == lm.CAPTION_SIZE
-    for text in ("The ranger was fishing", "when lightning hit him"):
-        size = lm.caption_size(text)
-        assert size < lm.CAPTION_SIZE
-        assert ImageFont.truetype(str(lm.FONT), size).getlength(text) <= lm.CAPTION_FIT * 1080 + 1
-
-
-def test_captions_are_short_phrases_on_the_words_times():
-    got = lm.phrases(WORDS)
-    assert [p[0] for p in got] == ["The ranger was fishing", "when lightning hit him", "and set his", "hair on fire"]
-    assert all(2 <= len(p[0].split()) <= 4 for p in got)
-    assert got[1][1] == 1.38 and got[0][2] == got[1][1]  # on screen from its first word until the next phrase
-    assert got[-1][2] == 4.7 + 0.6
-    assert all(s < e for _, s, e in got)
+    got = _captions()
+    for _, text in got[4:8]:  # "when lightning hit him,": "lightning" is the key word
+        tags = dict((w, t) for t, w in re.findall(r"\{([^}]*)\}([^{]+)", text))
+        assert "\\fscx112\\fscy112" in tags["lightning "] and "\\fscx100" in tags["when "]
+    assert "\\c&H3B5BFF&" in dict((w, t) for t, w in re.findall(r"\{([^}]*)\}([^{]+)", got[4][1]))["lightning "]
+    face = ImageFont.truetype(str(lm.FONT), 1000)
+    for _, text in got:
+        size = int(re.search(r"\\fs(\d+)", text).group(1))
+        width = face.getlength(re.sub(r"\{[^}]*\}", "", text)) / sum(face.getmetrics()) * size * 1.12
+        assert width <= 1080 - 2 * 24

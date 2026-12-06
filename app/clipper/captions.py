@@ -337,7 +337,7 @@ def _drawable(texts: Sequence[str]) -> bool:
 
 
 def _word_tokens(plain: Sequence[str], index: int, size: int, style: CaptionStyle, reset: str,
-                 accented: set[int]) -> list[str]:
+                 accented: set[int], pop_in: bool = False) -> list[str]:
     """The line as it looks while word ``index`` is being said. Tags open and close only between words."""
     accent = style.line_ass_colour(style.accent)
     grow = _scale(style.grow)
@@ -345,6 +345,17 @@ def _word_tokens(plain: Sequence[str], index: int, size: int, style: CaptionStyl
     waiting = False
     for other, text in enumerate(plain):
         mode = style.highlight
+        if mode == "story":
+            # Every word carries its own colour and size, so no \\r and no reflow; on the line's first event each word
+            # also lands from 80% with a small overshoot, all together: the line pops in as one.
+            colour = accent if other == index else style.line_ass_colour(style.key if other in accented else
+                                                                        style.primary)
+            size_ = grow if other in accented else 100
+            pop = (f"\\fscx{size_ * 4 // 5}\\fscy{size_ * 4 // 5}\\t(0,70,\\fscx{size_ * 27 // 25}"
+                   f"\\fscy{size_ * 27 // 25})\\t(70,120,\\fscx{size_}\\fscy{size_})") if pop_in else \
+                f"\\fscx{size_}\\fscy{size_}"
+            tokens.append(f"{{\\c{colour}{pop}}}{text}")
+            continue
         if mode == "color" and other == index:
             # \\r resets to the style, so the fitted size has to come back with it.
             text = f"{{\\c{accent}\\t(0,70,\\fscx{grow}\\fscy{grow})}}{text}{reset}"
@@ -384,11 +395,20 @@ def _karaoke_text(group: Sequence[Word], plain: Sequence[str], start: float) -> 
 
 
 def _caption_events(words: Sequence[Word], font_path: Optional[str] = None, y: int = Layout.caption_y,
-                    style: object = None, x: int = _WIDTH // 2) -> list[str]:
+                    style: object = None, x: int = _WIDTH // 2, keys: frozenset = frozenset()) -> list[str]:
+    """``keys``: the start times of the words the ``story`` look emphasises (the caller picks them per beat)."""
     style = caption_styles.get(style)
     blur = f"\\blur{style.blur}" if style.blur else ""
     events: list[str] = []
-    for group in group_words(_normalised_words(words), style.max_words, style.line_chars):
+    if style.highlight == "story":  # phrases split at the narrator's pauses, a long one into even pieces
+        groups = []
+        for run in group_words(_normalised_words(words), 10 ** 6, 10 ** 6):
+            pieces = -(-len(run) // style.max_words)
+            size = -(-len(run) // pieces)
+            groups += [run[i:i + size] for i in range(0, len(run), size)]
+    else:
+        groups = group_words(_normalised_words(words), style.max_words, style.line_chars)
+    for group in groups:
         plain = [_safe(w.text).upper() if style.uppercase else _safe(w.text) for w in group]
         if not _drawable(plain):
             continue
@@ -406,9 +426,13 @@ def _caption_events(words: Sequence[Word], font_path: Optional[str] = None, y: i
                           f"{head}{colours}}}{line}")
             continue
         reset = f"{{\\r\\fs{size}{blur}}}"
-        accented = _emphasised(plain) if style.emphasis else set()
+        if style.highlight == "story":
+            accented = {i for i, w in enumerate(group) if w.start in keys}
+        else:
+            accented = _emphasised(plain) if style.emphasis else set()
         for index, word in enumerate(group):
-            line = "\\N".join(_line_breaks(_word_tokens(plain, index, size, style, reset, accented), style.line_chars))
+            tokens = _word_tokens(plain, index, size, style, reset, accented, pop_in=index == 0)
+            line = "\\N".join(_line_breaks(tokens, style.line_chars))
             start = word.start
             if index + 1 < len(group):
                 end = group[index + 1].start
@@ -719,7 +743,7 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
               font_path: Optional[str] = None, beats: Sequence[tuple] = (), creator: str = "", brand: str = "",
               layout: Layout = Layout(), summary_cues: Sequence[tuple[float, float, str]] = (),
               watermark: str = "", logo: bool = False, caption_style: object = None,
-              phrases: Sequence[tuple[float, float, str]] = ()) -> str:
+              phrases: Sequence[tuple[float, float, str]] = (), keys: frozenset = frozenset()) -> str:
     """Full ASS document. ``words``, ``beats`` and ``phrases`` must already be in output time.
 
     ``watermark`` is a small, semi-transparent line kept on screen above the brand, inside the safe band.
@@ -735,7 +759,7 @@ def build_ass(words: Sequence[Word], hook: str, duration: float, font: str,
     # With no credit to make room for, a feed canvas puts the captions in the band under the picture, not over it.
     caption_y = layout.caption_y if creator else (layout.caption_alone_y or layout.caption_y)
     if words:
-        caption_lines = _caption_events(words, font_path, caption_y, style, x=x)
+        caption_lines = _caption_events(words, font_path, caption_y, style, x=x, keys=keys)
     elif phrases:
         caption_lines = _phrase_events(phrases, font_path, caption_y, style, x=x)
     else:
