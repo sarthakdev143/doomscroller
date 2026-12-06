@@ -1,0 +1,57 @@
+# 2D cartoon route (app/motion/cartoon): draws the lightning scene on a CPU runner with skia (the vector ranger rig,
+# the lakeshore set, the lightning, fire and smoke), then adds the committed narration, the foley and music mix at
+# -14 LUFS and the fixed phrase captions (app.motion.lightning_mix). Uploads the MP4, a sheet of every 4th frame and
+# the CPU time per second of video.
+name: cartoon-render
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch only works once the file is on the default branch; until then a push to the branch runs it.
+  push:
+    branches: [team/2d-motion]
+    paths:
+      - "app/motion/cartoon/**"
+      - "app/motion/lightning_mix.py"
+      - ".github/workflows/cartoon-render.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serial-cartoon
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-roboto > /dev/null
+          python -m pip install --quiet -r requirements.txt
+      - name: Render
+        run: |
+          s=app/motion/cartoon/samples
+          /usr/bin/time -v python -m app.motion.cartoon.lightning $s/lightning_words.json $s/lightning_voice.flac out 2> time.txt || (tail -40 time.txt; exit 1)
+          grep -E "User time|System time|Elapsed|Maximum resident" time.txt | tee out/time.txt
+          cat out/render.json
+      - name: Frame sheet (every 4th frame)
+        run: |
+          ffmpeg -v error -y -i out/lightning_2d.mp4 -vf "select='not(mod(n\,4))',scale=180:320,tile=11x4" -frames:v 1 -q:v 3 out/frame_sheet.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartoon-lightning
+          path: |
+            out/lightning_2d.mp4
+            out/frame_sheet.jpg
+            out/render.json
+            out/time.txt
+          retention-days: 14

@@ -20,11 +20,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import audio
 
 LEAD = 0.35  # seconds of picture before the first word: the cast starts before the line
 FPS = 24
-FONTS = [Path("C:/Windows/Fonts/segoeuib.ttf"), Path("C:/Windows/Fonts/arialbd.ttf"),
+FONTS = [Path("C:/Windows/Fonts/segoeuib.ttf"), Path("C:/Windows/Fonts/arialbd.ttf"),  # a clean bold sans:
+         Path("/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf"),  # apt fonts-roboto (CI)
+         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
          Path(__file__).resolve().parents[1] / "clipper/fonts/NotoSansDevanagari-Bold.ttf"]
 # The captions' one fixed place (centre of the line, a fraction of the height from the top) and size at 1080x1920:
 # slightly above the middle, Zack's moderate size (his x-height is ~2% of the frame). The picture keeps the face
@@ -71,6 +72,8 @@ def phrases(words: list, most: int = 4) -> list:
 
 def sound(words: list, t: dict, voice: Path, out: Path, cache: Path) -> Path:
     import numpy as np
+
+    from . import audio  # here, not at the top: the picture's renderers import plan() without the sound stack
     duration = t["end"]
     rng = np.random.default_rng(7)
     said = audio.load(voice)
@@ -102,6 +105,7 @@ def sound(words: list, t: dict, voice: Path, out: Path, cache: Path) -> Path:
 
 def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dict | None = None) -> Path:
     """``t``: the beats (plan's), when the picture was made to other ones (a later voice, the bolt's own moment)."""
+    from . import audio
     t = t or plan(words)
     lead = t["lead"]
     font = next(f for f in FONTS if f.is_file())
