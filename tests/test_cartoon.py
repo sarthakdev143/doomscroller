@@ -56,7 +56,7 @@ def test_thrown_props_land_on_the_bank_and_settle():
     scene = lightning.Scene(lightning.beats(WORDS))
     x, y, ang, _ = scene.hat_flight[-1]
     assert y == pytest.approx(lightning.GROUND, abs=2)
-    assert min(abs(ang - k * 180) for k in range(-10, 11)) < 2  # flat on the grass
+    assert min(abs(ang - k * 360) for k in range(-5, 6)) < 2  # flat on the grass, right way up
     assert min(p[1] for p in scene.hat_flight) < scene.hat_flight[0][1] - 300  # it flew up first
 
 

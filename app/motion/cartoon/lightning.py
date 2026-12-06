@@ -201,7 +201,7 @@ class Scene:
             if landed >= 2 or (landed and abs(vy) < 80):
                 vx *= 0.6
                 w *= 0.5
-                ang += (round(ang / 180) * 180 - ang) * 0.35  # settles flat
+                ang += (round(ang / 360) * 360 - ang) * 0.35  # settles flat, right way up
         return out
 
     def _flight(self, flight, t):
