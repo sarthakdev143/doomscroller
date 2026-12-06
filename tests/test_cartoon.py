@@ -60,6 +60,39 @@ def test_thrown_props_land_on_the_bank_and_settle():
     assert min(p[1] for p in scene.hat_flight) < scene.hat_flight[0][1] - 300  # it flew up first
 
 
+def test_the_xray_flickers_skeleton_and_him_three_times_on_the_strike():
+    scene = lightning.Scene(lightning.beats(WORDS))
+    frames = [scene.xray(scene.S + (k + 0.5) / lightning.FPS) for k in range(12)]
+    assert frames == [True, True, False, False] * 2 + [True, True, False, False]
+    assert not scene.xray(scene.S - 0.5 / lightning.FPS)
+
+
+def test_crouching_legs_foreshorten_straight_down_to_the_planted_boots():
+    scene = lightning.Scene(lightning.beats(WORDS))
+    for t in (0.1, scene.S + 0.05, scene.S + 0.16):  # at rest, squashed by the jolt, stretched on the rebound
+        pose, root = scene.pose(t)
+        mats = scene.rig.matrices(root, pose)
+        for side in "rl":
+            hip, knee = mats[f"leg_{side}"].mapXY(0, 0), mats[f"shin_{side}"].mapXY(0, 0)
+            ankle = mats[f"foot_{side}"].mapXY(0, 0)
+            want = lightning._to_screen(ranger.ANKLES[side])
+            if t < scene.S + 0.1:
+                assert math.hypot(ankle.x() - want[0], ankle.y() - want[1]) < 2  # the boot stays planted
+            else:  # the jolt's rebound stretches him off the ground: a hop, straight up
+                assert ankle.y() < want[1] - 5 and abs(ankle.x() - want[0]) < 2
+            # the knee on the hip-ankle line: no bowing out
+            u = (knee.y() - hip.y()) / (ankle.y() - hip.y())
+            assert abs(knee.x() - (hip.x() + (ankle.x() - hip.x()) * u)) < 1
+
+
+def test_the_orbit_slides_the_set_round_him_and_leaves_him_put():
+    def where(depth):
+        c = skia.Surface(4, 4).getCanvas()
+        fx.Camera(1.0, (0, 0), pan=(50.0, 0.0)).apply(c, depth)
+        return c.getTotalMatrix().mapXY(0, 0).x()
+    assert where(1.0) == 0 and where(0.1) == pytest.approx(-45) and where(1.6) == pytest.approx(30)
+
+
 def test_the_strike_lights_the_frame_but_never_whites_it_out():
     surface = skia.Surface(8, 8)
     c = surface.getCanvas()

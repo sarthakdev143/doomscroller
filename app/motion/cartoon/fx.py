@@ -131,16 +131,18 @@ def smoke(c, puffs, t: float) -> None:
 
 
 class Camera:
-    """Screen = zoom about ``anchor`` plus shake; a layer of depth d takes the part 1 + (zoom - 1) * d of the zoom
-    and d of the shake, so near layers move more than far ones (parallax)."""
+    """Screen = zoom about ``anchor`` plus shake and an orbit; a layer of depth d takes the part 1 + (zoom - 1) * d of
+    the zoom and d of the shake, so near layers move more than far ones (parallax), and slides by (d - 1) of the orbit
+    ``pan``: round the subject at depth 1, the far layers drift one way and the foreground the other."""
 
-    def __init__(self, zoom: float, anchor, shake=(0.0, 0.0)):
-        self.zoom, self.anchor, self.shake = zoom, anchor, shake
+    def __init__(self, zoom: float, anchor, shake=(0.0, 0.0), pan=(0.0, 0.0)):
+        self.zoom, self.anchor, self.shake, self.pan = zoom, anchor, shake, pan
 
     def apply(self, c, depth: float = 1.0) -> None:
         z = 1 + (self.zoom - 1) * depth
         ax, ay = self.anchor
-        c.translate(ax + self.shake[0] * depth, ay + self.shake[1] * depth)
+        c.translate(ax + self.shake[0] * depth + self.pan[0] * (depth - 1),
+                    ay + self.shake[1] * depth + self.pan[1] * (depth - 1))
         c.scale(z, z)
         c.translate(-ax, -ay)
 

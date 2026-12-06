@@ -7,11 +7,14 @@ every action keyed to the narration's words; the sound and the captions are ligh
 The narration is made here, on the CPU: LINE in the default narrator (worker.DEFAULT_VOICE, Kokoro am_michael), its
 words timed by Whisper (worker.tts) and mapped onto the script (audio.align); --words/--voice reuse a made one (a
 design review on a machine without the voice stack). Writes OUT_DIR/scene.mp4 (1080x1920, 24 fps),
-OUT_DIR/lightning_2d.mp4 (with sound and captions), OUT_DIR/words.json and OUT_DIR/render.json (CPU seconds, the
+OUT_DIR/lightning_25d.mp4 (with sound and captions), OUT_DIR/words.json and OUT_DIR/render.json (CPU seconds, the
 narration's pace); with --stills only OUT_DIR/still_<t>.png at those times.
 
-He stands low in the frame, so the fixed caption line (CAPTION_LINE) sits in the sky over his hat;
-the push-in is anchored just above his head, so his face grows downwards, never into the caption.
+2.5D: the set is a multiplane (lake.LAYERS), each layer pushed, orbited and shaken by its depth, blurred and hazed by
+its distance from the focus on him; he casts a soft sun shadow, then a hard one away from each flash.
+
+The framing: full body for the cast, a push to knees-up, a punch-in to waist-up on the strike. Every push is anchored
+just above his hat, so he grows downwards and his face never reaches the fixed caption line (CAPTION_LINE) above it.
 """
 from __future__ import annotations
 
@@ -24,6 +27,8 @@ from pathlib import Path
 
 import skia
 
+from app.winproc import background_subprocess_kwargs
+
 from .. import lightning_mix
 from . import anim, fx, lake, paint
 from .anim import Track
@@ -33,10 +38,10 @@ from .rig import Pose
 
 FPS, W, H = 24, lake.W, lake.H
 LINE = "The ranger was fishing when lightning hit him, and set his hair on fire."
-FEET, SCALE = (430.0, 1822.0), 1.0  # where he stands on screen, and his size (character units to pixels)
-CAPTION_LINE = 0.36  # the captions' fixed line here: in the sky, over his hat (lightning_mix.finish)
-ANCHOR = (430.0, 950.0)  # the push-in's fixed point: just above his head, under the caption line
-GROUND = 1700.0  # where loose props come to rest, on the bank just behind him (in shot through the push-in)
+FEET, SCALE = (430.0, 1880.0), 1.0  # where he stands on screen, and his size (character units to pixels)
+CAPTION_LINE = 0.41  # the captions' fixed line here: in the sky, just over his hat (lightning_mix.finish)
+ANCHOR = (430.0, 860.0)  # the push-in's fixed point: just above his hat, under the caption line
+GROUND = 1500.0  # where loose props come to rest, on the bank just behind him (in shot through the push-in)
 LEAD, TAIL = 0.5, 1.45  # the voice starts 0.5 s in; the reaction runs 1.45 s past the last word
 ROD = 660.0  # rod length, character units
 BOBBER_AT = (880.0, 1300.0)  # where the cast lands on the lake
@@ -90,7 +95,12 @@ class Scene:
                             (S + 0.16, (0.9, 1.16), "out"), (S + 0.3, (1.04, 0.97)), (S + 0.46, (1.0, 1.0)))
         self.turn = Track((0, 0.55), (1.5, 0.55), (1.9, 0.3, "inout"), (S - 0.02, 0.3), (S + 0.06, 0.0, "out"),
                           (out + 0.2, 0.0), (out + 0.5, -0.12))
-        self.zoom = Track((0, 1.0), (S - 0.2, 1.08), (S + 0.6, 1.12), (Hr, 1.22), (end, 1.4))
+        # full body for the cast, a slow push to knees-up, punched in to waist-up by the strike, then a creep
+        self.zoom = Track((0, 1.0), (1.2, 1.03), (S - 0.05, 1.28, "inout"), (S + 0.08, 1.46, "out"), (end, 1.52))
+        self.pan = Track((0, 70.0), (end, -70.0))  # the slow orbit: the set slides past him
+        # the push's fixed height: over his hat, then (the hat blown off) low enough that his hair, not the hat's
+        # empty air, sits just under the caption line
+        self.anchor_y = Track((0, ANCHOR[1]), (S, ANCHOR[1]), (S + 0.08, 1340.0, "out"))
         self.grade = Track((0, 0.0), (0.4, 0.04), (S - 0.05, 0.42, "in"), (S + 0.6, 0.3), (end, 0.06))
         self.storm = Track((0, 0.1), (S, 1.0), (end, 0.75))
         self.fire = Track((0, 0.0), (Hr, 0.0), (Hr + 0.22, 1.0, "back"), (Hr + 0.8, 0.9), (out - 0.5, 0.55),
@@ -144,9 +154,9 @@ class Scene:
                     hands_front=self.slaps[0] <= t < out + 0.15)
 
     def xray(self, t: float) -> bool:
-        """The cartoon x-ray: on for two of the strike's first four frames."""
+        """The cartoon x-ray flicker on the thunder crack: skeleton two frames, him two frames, three times over."""
         k = int((t - self.S) * FPS)
-        return 0 <= t - self.S and k in (0, 2)
+        return 0 <= t - self.S and k < 10 and (k // 2) % 2 == 0
 
     # ---------------------------------------------------------------- the body
 
@@ -181,10 +191,21 @@ class Scene:
         return p, root
 
     def _legs(self, p: Pose, root: skia.Matrix) -> None:
-        """The feet stay planted wherever the hips go: the knees bend (a little outwards), the boots stay flat."""
-        for side, bend in (("r", -1), ("l", 1)):
-            self.rig.ik(f"leg_{side}", f"shin_{side}", _to_screen(ANKLES[side]), root, p, bend=bend)
-            p.rot[f"foot_{side}"] = -(p.rot[f"leg_{side}"] + p.rot[f"shin_{side}"])
+        """The feet stay planted wherever the hips go: seen from the front the knees bend towards the camera, so the
+        legs aim at the boots and foreshorten (never bowing out); the boots stay flat and full size."""
+        reach = self.rig.bones["leg_r"].length + self.rig.bones["shin_r"].length
+        for side in "rl":
+            leg = f"leg_{side}"
+            p.rot[leg] = p.rot[f"shin_{side}"] = 0.0
+            p.scale.pop(leg, None)
+            inv = skia.Matrix()
+            self.rig.matrices(root, p)[leg].invert(inv)
+            dx, dy = inv.mapXY(*_to_screen(ANKLES[side]))
+            k = min(1.0, math.hypot(dx, dy) / reach)
+            p.rot[leg] = math.degrees(math.atan2(dy, dx)) - 90
+            p.scale[leg] = (1.0, k)
+            p.rot[f"foot_{side}"] = -p.rot[leg]
+            p.scale[f"foot_{side}"] = (1.0, 1 / k)
 
     def _arms(self, t: float, p: Pose, root: skia.Matrix) -> None:
         S, out = self.S, self.out
@@ -318,25 +339,76 @@ class Scene:
 
     # ---------------------------------------------------------------- one frame
 
-    def draw(self, c, t: float) -> None:
-        S = self.S
-        st = {"storm": self.storm(t),
-              "ripples": [(BOBBER_AT[0], BOBBER_AT[1] + 6, t - 1.32)] if t > 1.32 else []}
-        cam = fx.Camera(self.zoom(t), ANCHOR, fx.shake(t, S))
-        for layer, depth in lake.LAYERS:
+    @staticmethod
+    def _layer(c, cam, layer, depth: float, t: float, st: dict) -> None:
+        """One plane of the multiplane: placed by its depth, out of focus by its distance from him (a little for the
+        far set, a lot for the foreground right at the lens) and hazed by distance (the air between). Out of focus
+        is drawn small and scaled up smoothly: the blur for a sixteenth of a full-frame blur's cost."""
+        shrink = round(1 + 4 * max(0.0, 0.8 - depth) + 12 * max(0.0, depth - 1.2))  # 1 = in focus
+        haze = 0.5 * max(0.0, 0.7 - depth)
+        if shrink == 1:
             c.save()
             cam.apply(c, depth)
             layer(c, t, st)
             c.restore()
+            return
+        small = skia.Surface(W // shrink, H // shrink)
+        sc = small.getCanvas()
+        sc.scale(1 / shrink, 1 / shrink)
+        cam.apply(sc, depth)
+        layer(sc, t, st)
+        if haze:
+            sc.drawPaint(skia.Paint(Color=paint.tone(lake.P["sky_low"], 1.0, alpha=haze),
+                                    BlendMode=skia.BlendMode.kSrcATop))
+        c.drawImageRect(small.makeImageSnapshot(), skia.Rect.MakeWH(W, H),
+                        skia.SamplingOptions(skia.FilterMode.kLinear))
+
+    def _cast_shadow(self, c, cam, mats, look, alpha: float, skew: float, length: float) -> None:
+        """His silhouette laid down from his feet across the bank behind him, away from the light (front right; in
+        front of him it would fall out of the frame): drawn small and scaled up, which softens its edge."""
+        if alpha < 0.02:
+            return
+        small = skia.Surface(W // 3, H // 3)
+        sc = small.getCanvas()
+        sc.scale(1 / 3, 1 / 3)
+        cam.apply(sc, 1.0)
+        sc.concat(skia.Matrix.MakeAll(1, skew, -skew * FEET[1], 0, length, FEET[1] * (1 - length), 0, 0, 1))
+        paint.XRAY = (rgb("1F3A1A"), rgb("1F3A1A"))
+        self.rig.draw(sc, self.parts, mats, look)
+        paint.XRAY = None
+        c.save()
+        c.resetMatrix()
+        c.drawImageRect(small.makeImageSnapshot(), skia.Rect.MakeWH(W, H), skia.SamplingOptions(skia.FilterMode.kLinear),
+                        skia.Paint(Alphaf=alpha))
+        c.restore()
+
+    def draw(self, c, t: float) -> None:
+        S = self.S
+        st = {"storm": self.storm(t),
+              "ripples": [(BOBBER_AT[0], BOBBER_AT[1] + 6, t - 1.32)] if t > 1.32 else []}
+        cam = fx.Camera(self.zoom(t), (ANCHOR[0], self.anchor_y(t)), fx.shake(t, S, 34.0), (self.pan(t), 0.0))
+        for layer, depth in lake.LAYERS:
+            self._layer(c, cam, layer, depth, t, st)
         c.save()
         cam.apply(c, 1.0)
-        fill(c, oval(FEET[0], FEET[1] + 4, 150, 24), rgb("2F5A22", 0.3), blur=6)  # his shadow
         look = self.look(t)
         pose, root = self.pose(t)
         mats = self.rig.matrices(root, pose)
-        _, hat_y, _, _ = self._frame(self.hat_flight, t - S)
+        flash = self._flash(t)
+        if flash > 0.05:  # each flash throws a hard, long shadow away from the bolt
+            self._cast_shadow(c, cam, mats, look, 0.5 * min(1.0, flash), 0.9, 0.4)
+        else:  # the low sun's soft shadow, gone as the storm takes the light
+            self._cast_shadow(c, cam, mats, look, 0.3 * (1 - anim.clamp(st["storm"])), 0.6, 0.28)
+        fill(c, oval(FEET[0], FEET[1] + 4, 150, 24), rgb("1F3A1A", 0.3), blur=8)  # the soft pool under him
+        for side in "rl":  # contact shadows where the boots meet the grass
+            sole = mats[f"foot_{side}"].mapXY(0, 24)
+            fill(c, oval(sole.x(), sole.y() + 2, 54, 11), rgb("1F3A1A", 0.45), blur=3)
+        hat_x, hat_y, _, _ = self._frame(self.hat_flight, t - S)
         _, before_y, _, _ = self._frame(self.hat_flight, t - S - 1 / FPS)
         behind = t >= S + 0.03 and hat_y >= before_y  # coming down (or landed): it falls behind him, not across him
+        if t >= S + 0.03:  # the hat's contact shadow, gathering as it comes down
+            near = anim.clamp(1 - (GROUND - hat_y) / 500)
+            fill(c, oval(hat_x, GROUND + 6, 150 * (0.6 + 0.4 * near), 18), rgb("1F3A1A", 0.4 * near), blur=5)
         if behind:
             self.draw_hat_loose(c, t)
         held = t < S
@@ -367,12 +439,13 @@ class Scene:
                 fx.bolt(c, (hat_top[0] + 200, -700), hat_top, seed)
         c.restore()
         for layer, depth in lake.FRONT:
-            c.save()
-            cam.apply(c, depth)
-            layer(c, t, st)
-            c.restore()
+            self._layer(c, cam, layer, depth, t, st)
         fx.grade(c, W, H, STORM, self.grade(t))
-        fx.flash(c, W, H, anim.pulse(t, S - 0.04, 0.03, 0.12) + 0.6 * anim.pulse(t, S + 0.08, 0.03, 0.2))
+        fx.flash(c, W, H, flash)
+
+    def _flash(self, t: float) -> float:
+        """The two strokes of the bolt lighting the frame."""
+        return anim.pulse(t, self.S - 0.04, 0.03, 0.12) + 0.6 * anim.pulse(t, self.S + 0.08, 0.03, 0.2)
 
 
 def render(words: list, out: Path, stills: list | None = None) -> dict:
@@ -394,7 +467,7 @@ def render(words: list, out: Path, stills: list | None = None) -> dict:
     started, cpu = time.time(), time.process_time()
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}",
                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p",
-                            str(out / "scene.mp4")], stdin=subprocess.PIPE)
+                            str(out / "scene.mp4")], stdin=subprocess.PIPE, **background_subprocess_kwargs(low_priority=True))
     for i in range(n):
         enc.stdin.write(frame(i / FPS).tobytes())
     enc.stdin.close()
@@ -439,5 +512,5 @@ if __name__ == "__main__":
         report = {**render(words, out), "narration": pace}
         (out / "render.json").write_text(json.dumps(report, indent=1))
         print(json.dumps(report))
-        print(lightning_mix.finish(out, voice, words, out / "lightning_2d.mp4", out / "cache", beats(words),
+        print(lightning_mix.finish(out, voice, words, out / "lightning_25d.mp4", out / "cache", beats(words),
                                    CAPTION_LINE))

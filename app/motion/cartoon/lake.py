@@ -63,6 +63,20 @@ def sky(c, t, s):
     glow.setShader(skia.GradientShader.MakeRadial(skia.Point(880, 300), 520, [tone(P["sun"], 1.0, alpha=0.7 * (1 - storm)),
                                                                              tone(P["sun"], 1.0, alpha=0.0)]))
     c.drawCircle(880, 300, 520, glow)
+    if storm < 0.95:  # god rays fanning down from the sun, fading as the storm takes the light
+        rays = skia.Paint(AntiAlias=True, BlendMode=skia.BlendMode.kScreen)
+        rays.setShader(skia.GradientShader.MakeRadial(skia.Point(880, 300), 1500, [
+            tone(P["sun"], 1.0, alpha=0.1 * (1 - storm)), tone(P["sun"], 1.0, alpha=0.0)]))
+        for k in range(7):  # each ray three nested wedges: soft edges without a (slow) blur
+            a = math.radians(108 + k * 14 + 3 * math.sin(t * 0.4 + k))
+            for spread in (1.0, 2.0, 3.2):
+                s = math.radians(spread * (1 + (k % 3) * 0.6))
+                ray = skia.Path()
+                ray.moveTo(880, 300)
+                ray.lineTo(880 + math.cos(a - s) * 1800, 300 + math.sin(a - s) * 1800)
+                ray.lineTo(880 + math.cos(a + s) * 1800, 300 + math.sin(a + s) * 1800)
+                ray.close()
+                c.drawPath(ray, rays)
     for k, (y, x0, ln) in enumerate(((240, -100, 700), (420, 400, 800), (620, -200, 600), (760, 500, 700))):
         x = x0 + 10 * t * (1 + k % 2)
         fill(c, oval(x + ln / 2, y, ln / 2, 14), tone(P["haze"], 1.0, alpha=0.35), 10)
@@ -212,6 +226,7 @@ def foreground(c, t, s):
     _flower(c, 930, H - 110, 1.4)
 
 
-# depth per layer: how much of the camera's motion it takes (the foreground, above 1, is drawn in front of him)
-LAYERS = [(sky, 0.0), (mountains, 0.15), (far_trees, 0.45), (lake, 0.6), (shore, 0.85), (bank, 1.0)]
-FRONT = [(foreground, 1.15)]
+# depth per layer, the multiplane: how much of the camera's push, orbit and shake it takes, and how far it sits from
+# the focus on him at 1 (blur, haze); the foreground, above 1, is drawn in front of him and passes close to the lens
+LAYERS = [(sky, 0.03), (mountains, 0.12), (far_trees, 0.35), (lake, 0.55), (shore, 0.8), (bank, 1.0)]
+FRONT = [(foreground, 1.6)]

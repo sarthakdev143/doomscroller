@@ -20,16 +20,18 @@ import sys
 import tempfile
 from pathlib import Path
 
+from app.winproc import background_subprocess_kwargs
+
 
 LEAD = 0.35  # seconds of picture before the first word: the cast starts before the line
 FPS = 24
 # A heavy sans bundled with the code (SIL OFL, app/motion/fonts/OFL.txt), so every machine draws the same captions
-FONT = Path(__file__).resolve().parent / "fonts" / "Montserrat-ExtraBold.ttf"
+FONT = Path(__file__).resolve().parent / "fonts" / "Montserrat-Black.ttf"
 # The captions' one fixed place by default (centre of the line, a fraction of the height from the top; a picture
 # made for another line passes its own to finish) and their size at 1080x1920: big and heavy, each phrase shrunk
 # only as far as it needs to fit CAPTION_FIT of the width. The picture keeps the face clear of the line
 # (ai_scene.PUSH keeps the AI footage's chin under 0.46; the 2D scene frames him below its own line).
-CAPTION_Y, CAPTION_SIZE, CAPTION_FIT = 0.46, 92, 0.86
+CAPTION_Y, CAPTION_SIZE, CAPTION_FIT = 0.46, 128, 0.9
 
 
 def caption_size(text: str, width: int = 1080) -> int:
@@ -131,15 +133,15 @@ def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dic
             size = caption_size(text)
             common = (f"drawtext=fontfile=font.ttf:textfile=p{k}.txt:fontsize={size}:x=(w-text_w)/2:"
                       f"enable='gte(t,{s + lead:.3f})*lt(t,{e + lead:.3f})'")
-            for border, alpha in ((22, 0.08), (14, 0.12)):
+            for border, alpha in ((26, 0.08), (16, 0.13)):
                 draws.append(f"{common}:fontcolor=black@{alpha}:borderw={border}:bordercolor=black@{alpha}:"
                              f"y=h*{caption_y}-ascent/2+9")
-            draws.append(f"{common}:fontcolor=white:borderw=7:bordercolor=0x1A1A1A:y=h*{caption_y}-ascent/2")
+            draws.append(f"{common}:fontcolor=white:borderw=9:bordercolor=0x161616:y=h*{caption_y}-ascent/2")
         vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str((scene / "scene.mp4").resolve()), "-i", str(mix.resolve()), "-vf", vf,
                         "-af", norm, "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", str(out.resolve())],
-                       check=True, cwd=tmp, stdin=subprocess.DEVNULL)
+                       check=True, cwd=tmp, stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
     return out
 
 

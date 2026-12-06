@@ -77,12 +77,12 @@ jobs:
           cat out/render.json
       - name: Frame sheet (every 4th frame)
         run: |
-          ffmpeg -v error -y -i out/lightning_2d.mp4 -vf "select='not(mod(n\,4))',scale=180:320,tile=11x4" -frames:v 1 -q:v 3 out/frame_sheet.jpg
+          ffmpeg -v error -y -i out/lightning_25d.mp4 -vf "select='not(mod(n\,4))',scale=180:320,tile=11x4" -frames:v 1 -q:v 3 out/frame_sheet.jpg
       - uses: actions/upload-artifact@v4
         with:
           name: cartoon-lightning
           path: |
-            out/lightning_2d.mp4
+            out/lightning_25d.mp4
             out/frame_sheet.jpg
             out/render.json
             out/time.txt

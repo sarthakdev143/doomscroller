@@ -74,8 +74,8 @@ RIM = (5.0, 6.0)  # the rim light's width on the top-left edge
 def shape(canvas: skia.Canvas, path: skia.Path, color: int, shade: float = 0.82, line: float = LINE,
           line_tone: float = 0.55, soft: float = 3.0) -> None:
     """One part in the house style: the shade colour over the whole shape, the lit fill on top pulled up-left (so a
-    soft crescent of shade stays on the lower right), a thin rim of light along the top-left edge of outlined parts,
-    then the outline in a darker tone of the fill."""
+    soft crescent of shade stays on the lower right); on outlined parts a soft top-to-base gradient (volume) and a
+    thin rim of light along the top-left edge; then the outline in a darker tone of the fill."""
     if XRAY:
         fill(canvas, path, XRAY[0])
         if line:
@@ -91,7 +91,16 @@ def shape(canvas: skia.Canvas, path: skia.Path, color: int, shade: float = 0.82,
         canvas.restore()
     else:
         fill(canvas, path, color)
-    if line:
+    if line:  # volume: light falling off from the top of the part to a soft dark at its base
+        b = path.getBounds()
+        grad = skia.Paint(AntiAlias=True)
+        grad.setShader(skia.GradientShader.MakeLinear(
+            [skia.Point(0, b.top()), skia.Point(0, b.bottom())],
+            [skia.Color(255, 255, 255, 34), skia.Color(255, 255, 255, 0), skia.Color(20, 10, 30, 40)], [0.0, 0.45, 1.0]))
+        canvas.save()
+        canvas.clipPath(path, doAntiAlias=True)
+        canvas.drawPath(path, grad)
+        canvas.restore()
         inner = skia.Path(path)
         inner.offset(*RIM)
         rim = skia.Op(path, inner, skia.PathOp.kDifference_PathOp)

@@ -25,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from app.winproc import background_subprocess_kwargs
+
 from . import lightning_mix
 
 FPS = 24
@@ -174,7 +176,8 @@ def assemble(cut: dict, out: Path, voice: Path, words: list) -> Path:
     final = np.empty((len(src), OUT_SIZE[1] // 4, OUT_SIZE[0] // 4, 3), dtype=np.uint8)
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
                             f"{OUT_SIZE[0]}x{OUT_SIZE[1]}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "14",
-                            "-pix_fmt", "yuv420p", str(out / "scene.mp4")], stdin=subprocess.PIPE)
+                            "-pix_fmt", "yuv420p", str(out / "scene.mp4")], stdin=subprocess.PIPE,
+                           **background_subprocess_kwargs(low_priority=True))
     for i, f in enumerate(src):
         z, left, top = camera(i / FPS)
         box = (left * w, top * h, (left + 1 / z) * w, (top + 1 / z) * h)

@@ -1,8 +1,9 @@
 """The park ranger: a 1940s US park ranger in the Infographics Show manner (big round head, small body, flat colours,
 a soft shade and a rim of light, warm darker outlines), as a bone rig of vector parts. A face rig (lids and blinks,
-pupils, brows, a parametric mouth for expressions and lip sync), a 3/4 turn (``Look.turn``: the face and the
-clothes' details slide towards where he faces, the far eye narrows, only the near ear shows), cartoon four-finger
-hands in four poses, a campaign hat, swappable hair, soot, and a cartoon x-ray (silhouette and skeleton).
+pupils, brows, a parametric mouth for expressions and lip sync), a 3/4 turn (``Look.turn``: the torso and face
+outlines morph into their 3/4 drawings, the features and clothes' details slide towards where he faces, the far eye
+narrows, only the near ear shows), cloth folds and seams, a badge, hair clumps, cartoon four-finger hands in four
+poses, a stitched campaign hat, swappable hair, soot, and a cartoon x-ray (silhouette and skeleton).
 
 Character units: 1000 tall with the hat, feet at (0, 0), up is -y.
 """
@@ -127,6 +128,19 @@ def _tinted(color: int, look) -> int:
     return _mix(color, rgb("BFE6FF"), look.tint * 0.8) if look.tint else color
 
 
+def turned(front: list, three_quarter: list, turn: float) -> list:
+    """An outline between its front view and its 3/4 view (drawn facing screen right, point for point), by how far
+    he has turned; mirrored when he turns to the left."""
+    u = anim.clamp(abs(turn) / 0.6)
+    sx = 1 if turn >= 0 else -1  # the front views are symmetric, so the left 3/4 is the right one mirrored
+    return [(sx * (a[0] + (b[0] - a[0]) * u), a[1] + (b[1] - a[1]) * u) for a, b in zip(front, three_quarter)]
+
+
+def _detail(c, points, color, width: float = 3.5, closed: bool = False) -> None:
+    """A fold, seam or strand: a soft curve in a darker tone of the cloth or hair."""
+    stroke(c, smooth(points, closed=closed), tone(color, 0.72, alpha=0.75), width)
+
+
 def _soot(c, body: skia.Path, look, spots) -> None:
     """Smudges of soot inside ``body``: (x, y, rx, ry) each, darker as ``look.soot`` grows."""
     if look.soot <= 0 or paint.XRAY:
@@ -140,16 +154,27 @@ def _soot(c, body: skia.Path, look, spots) -> None:
 
 # ------------------------------------------------------------------ the body (each in its bone's space)
 
+TORSO = [(-58, -210), (-112, -196), (-120, -150), (-104, -80), (-100, -6), (0, 6), (100, -6), (104, -80), (120, -150),
+         (112, -196), (58, -210), (0, -200)]
+TORSO_34 = [(-50, -210), (-98, -198), (-104, -150), (-94, -80), (-90, -6), (8, 6), (98, -6), (110, -84), (126, -148),
+            (110, -196), (62, -212), (10, -202)]  # the chest rounds out towards where he faces, the back flattens
+
+
 def _torso(c, look):
     T = look.turn
     w = 1 - 0.1 * abs(T)
-    body = smooth([(x * w + T * 6, y) for x, y in ((-58, -210), (-112, -196), (-120, -150), (-104, -80), (-100, -6),
-                                                    (0, 6), (100, -6), (104, -80), (120, -150), (112, -196),
-                                                    (58, -210), (0, -200))])
+    body = smooth(turned(TORSO, TORSO_34, T))
     shape(c, body, _tinted(C["shirt"], look))
     if paint.XRAY:
         return
     d = T * 28
+    shirt = _tinted(C["shirt"], look)
+    if abs(T) > 0.15:  # the side seam comes round into view on the back side
+        _detail(c, turned([(-112, -190), (-104, -100), (-100, -14)], [(-72, -192), (-68, -100), (-64, -14)], T), shirt,
+                closed=False)
+    for pts in ([(-84, -176), (-66, -132), (-62, -86)], [(84, -176), (70, -128), (68, -84)],  # folds from the armpits
+                [(-70, -24), (-42, -34), (-14, -26)], [(18, -28), (46, -36), (74, -24)]):  # cloth bunched at the belt
+        _detail(c, [(x * w + d, y) for x, y in pts], shirt, closed=False)
     for sx in (-1, 1):  # pockets with flaps and a button; the far one narrower
         k = 1 - 0.25 * max(0.0, sx * T)
         px = sx * 52 * w + T * 22
@@ -157,6 +182,15 @@ def _torso(c, look):
         flap = smooth([(px - 27 * k, -162), (px + 27 * k, -162), (px + 24 * k, -146), (px, -140), (px - 24 * k, -146)])
         shape(c, flap, _tinted(C["shirt_dark"], look), shade=1, line=DETAIL)
         fill(c, oval(px, -147, 4, 4), tone(C["shirt"], 0.6))
+    bx, k = 52 * w + T * 22, 1 - 0.25 * max(0.0, T)  # the ranger's badge on his left pocket: a gold shield with a star
+    shape(c, smooth([(bx - 17 * k, -137), (bx + 17 * k, -137), (bx + 16 * k, -118), (bx, -100), (bx - 16 * k, -118)],
+                    tension=0.5), C["buckle"], shade=0.8, line=3.0)
+    star = skia.Path()
+    for i in range(10):
+        r, a = (8 if i % 2 == 0 else 3.4), math.radians(-90 + 36 * i)
+        (star.moveTo if i == 0 else star.lineTo)(bx + math.cos(a) * r * k, -121 + math.sin(a) * r)
+    star.close()
+    fill(c, star, tone(C["buckle"], 0.62))
     tie = smooth([(d - 11, -192), (d + 11, -192), (d + 16, -150), (d + 12, -78), (d, -62), (d - 12, -78),
                   (d - 16, -150)], tension=0.6)
     shape(c, tie, C["tie"], shade=0.85, line=DETAIL)
@@ -180,7 +214,10 @@ def _upper_arm(side):
     def draw(c, look):
         sleeve = smooth([(-27, -18), (27, -18), (30, 40), (24, 118), (-24, 118), (-30, 40)])
         shape(c, sleeve, _tinted(C["shirt"], look))
-        if side == "r" and not paint.XRAY:
+        if paint.XRAY:
+            return
+        _detail(c, [(-16, 92), (0, 104), (18, 96)], C["shirt"], closed=False)  # the fold at the elbow
+        if side == "r":
             patch = smooth([(-14, 6), (14, 6), (14, 30), (0, 40), (-14, 30)], tension=0.4)  # the shoulder patch
             shape(c, patch, C["patch"], shade=0.85, line=3.0)
     return draw
@@ -190,6 +227,7 @@ def _forearm(c, look):
     sleeve = smooth([(-24, -6), (24, -6), (23, 60), (21, 100), (-21, 100), (-23, 60)])
     shape(c, sleeve, _tinted(C["shirt"], look))
     if not paint.XRAY:
+        _detail(c, [(-17, 26), (-2, 38), (12, 34)], C["shirt"], closed=False)
         shape(c, rrect(-24, 90, 24, 112, 6), _tinted(C["shirt_dark"], look), shade=1, line=DETAIL)  # the cuff
 
 
@@ -230,10 +268,16 @@ def _hand(side):
 
 def _thigh(c, look):
     shape(c, smooth([(-36, -14), (36, -14), (38, 70), (33, 150), (-33, 150), (-38, 70)]), C["trousers"])
+    if not paint.XRAY:
+        _detail(c, [(2, 4), (4, 76), (2, 146)], C["trousers"], 3.0, closed=False)  # the pressed crease
+        _detail(c, [(-22, 128), (-4, 140), (16, 134)], C["trousers"], closed=False)  # bunched above the knee
 
 
 def _shin(c, look):
     shape(c, smooth([(-34, -6), (34, -6), (33, 60), (30, 122), (-30, 122), (-33, 60)]), C["trousers"])
+    if not paint.XRAY:
+        _detail(c, [(2, 10), (3, 70), (2, 112)], C["trousers"], 3.0, closed=False)
+        _detail(c, [(-24, 100), (-6, 110), (18, 104)], C["trousers"], closed=False)  # break over the boot
 
 
 def _foot(side):
@@ -260,6 +304,8 @@ def _neck(c, look):
 
 FACE = [(0, 0), (-68, -10), (-110, -58), (-126, -120), (-120, -186), (-96, -240), (-50, -270), (0, -278), (50, -270),
         (96, -240), (120, -186), (126, -120), (110, -58), (68, -10)]
+FACE_34 = [(18, 0), (-52, -8), (-104, -50), (-130, -118), (-126, -188), (-100, -244), (-46, -274), (6, -280), (56, -270),
+           (98, -236), (118, -180), (124, -118), (120, -64), (84, -14)]  # the chin and cheek lead, the skull trails
 
 
 def _hair_path(style: str, sway: float, T: float) -> skia.Path:
@@ -288,10 +334,20 @@ def _head(c, look):
     hair = _mix(C["hair"], C["burnt"], look.hair_burnt)
     if not look.hat_on or look.hair == "frazzled":
         shape(c, _hair_path(look.hair, look.sway, T), hair, shade=0.8)
-    face = smooth([(x + T * 10 * (1 + y / 280), y) for x, y in FACE])  # the jaw leans into the turn
+        if not paint.XRAY:  # clumps: a few strands from the crown out towards the spikes
+            for k in range(1, 12, 2):
+                a = math.radians(-170 + k * (160 / 12))
+                _detail(c, [(math.cos(a) * 70 - T * 10, -150 + math.sin(a) * 66),
+                            (math.cos(a) * 150 - T * 10, -150 + math.sin(a) * 140)], hair, 4.0, closed=False)
+    face = smooth(turned(FACE, FACE_34, T))
     shape(c, face, C["skin"], shade=0.86)
     if paint.XRAY:
         return
+    if look.hat_on:  # the brim's shadow across his brow
+        c.save()
+        c.clipPath(face, doAntiAlias=True)
+        fill(c, oval(T * 20, -282, 150, 46), tone(C["skin"], 0.72, alpha=0.6), 12)
+        c.restore()
     if look.hat_on and look.hair == "neat":  # sideburns under the hat
         for sx in (-1, 1):
             if sx * T <= 0.25:
@@ -315,6 +371,7 @@ def _head(c, look):
         tension=0.9)
     shape(c, mus, C["hair"], shade=0.78, line=DETAIL)
     nx = T * 46
+    fill(c, oval(nx + 12, -88, 30, 12), tone(C["skin"], 0.78, alpha=0.7), 5)  # the nose's shadow on his lip
     shape(c, oval(nx, -104, 30 + 4 * abs(T), 25), C["nose"], shade=0.85, line=DETAIL)
     fill(c, oval(nx - 9, -113, 9, 6), rgb("FFFFFF", 0.55))
 
@@ -405,9 +462,19 @@ def draw_hat(c, flex: float = 0.0, turn: float = 0.0) -> None:
         stroke(c, pinch, tone(C["hat"], 0.6), DETAIL)
         shape(c, smooth([(-90, -26), (-88, -56), (0, -62), (88, -56), (90, -26), (0, -22)], tension=0.5), C["band"],
               shade=0.85, line=DETAIL)
-        shape(c, oval(turn * 40, -42, 15, 15), tone(C["hat"], 0.85), shade=0.8, line=3.0)
+        shape(c, oval(turn * 40, -42, 15, 15), C["buckle"], shade=0.8, line=3.0)
+        _stitch(c, [(-84, -70), (0, -76), (84, -70)], C["hat"])
     shape(c, brim, C["hat"], shade=0.8)
+    if not paint.XRAY:
+        _stitch(c, [(-176, -8), (-100, -22), (0, -28), (100, -22), (176, -8)], C["hat"])
     c.restore()
+
+
+def _stitch(c, points, color) -> None:
+    """A row of stitches along a curve (the hat's seams)."""
+    p = skia.Paint(AntiAlias=True, Color=tone(color, 0.62, alpha=0.8), Style=skia.Paint.kStroke_Style, StrokeWidth=3.0,
+                   StrokeCap=skia.Paint.kRound_Cap, PathEffect=skia.DashPathEffect.Make([9.0, 9.0], 0.0))
+    c.drawPath(smooth(points, closed=False), p)
 
 
 def _hat_on_head(c, look):
