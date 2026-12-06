@@ -1,10 +1,12 @@
 """The hand-animated lightning scene on a rented Colab GPU (app/motion/blender/lightning_scene.py):
 
-    python scripts/colab_job.py scripts/colab/lightning_job.py 720x1280 64 --gpu T4 --upload src.tar.gz \
+    python scripts/colab_job.py scripts/colab/lightning_job.py 720x1280 64 --gpu L4 --upload src.tar.gz \
         --upload scripts/colab/story3d_job.py --upload scene_times.json --env KAGGLE_API_TOKEN \
         --download out/scene.mp4 --download out/scene.json --download out/sheet.jpg ...
 
-Arguments: the size and the Cycles samples; an optional third "A-B" renders only those frames (a preview).
+Arguments: the size and the Cycles samples; an optional third "A-B" renders only those frames. Below 720 wide it is a
+preview (trees decimated to fit a T4's 12 GB RAM); the final (720x1280 or more) keeps every tree whole: run it on an
+L4 (~53 GB RAM).
 scene_times.json is app.motion.lightning_mix's plan. Writes out/scene.mp4 (silent, 24 fps), out/scene.json (the
 head's place on screen per frame) and out/sheet.jpg (every 4th frame).
 """
@@ -29,7 +31,7 @@ w, h = map(int, sys.argv[1].split("x"))
 frames = base.OUT / "frames"
 job = {"times": json.loads((base.CONTENT / "scene_times.json").read_text()), "size": [w, h],
        "samples": int(sys.argv[2]), "assets": assets, "people_cache": str(film3d.people_cache(base.CACHE)),
-       "sky": str(sky), "frames": str(frames)}
+       "sky": str(sky), "frames": str(frames), "preview": w < 720}
 if len(sys.argv) > 3:
     job["only_frames"] = list(map(int, sys.argv[3].split("-")))
 (base.OUT / "job.json").write_text(json.dumps(job))
