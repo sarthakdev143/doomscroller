@@ -99,7 +99,7 @@ def figure(pose: str, face: str = "neutral", hat: bool = False, hair: str = "", 
     img = Image.new("RGBA", (600, 1000), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     r = 78
-    if hair == "long":  # the wife: long hair falling behind the head
+    if hair in ("long", "long_frizz"):  # the wife: long hair falling behind the head
         hx, hy = j["head"]
         d.polygon([(hx - r - 6, hy - 20), (hx + r + 6, hy - 20), (hx + r + 14, hy + 120), (hx - r - 14, hy + 120)],
                   fill=(120, 72, 40, 255))
@@ -108,10 +108,10 @@ def figure(pose: str, face: str = "neutral", hat: bool = False, hair: str = "", 
         _line(d, [j[a], j[b], j[c]], rng)
     hx, hy = j["head"]
     d.ellipse((hx - r, hy - r, hx + r, hy + r), fill=PAPER, outline=INK, width=W_LINE - 2)
-    if hair == "long":
+    if hair in ("long", "long_frizz"):
         d.chord((hx - r - 4, hy - r - 6, hx + r + 4, hy - r * 0.25), 180, 360, fill=(120, 72, 40, 255), outline=INK,
                 width=4)
-    if hair == "frizz":  # struck by lightning: every hair standing up
+    if hair in ("frizz", "long_frizz"):  # struck by lightning: every hair standing up
         for k in range(11):
             a = math.pi * (1.1 + 0.8 * k / 10)
             d.line((hx + math.cos(a) * r, hy + math.sin(a) * r, hx + math.cos(a) * (r + 46), hy + math.sin(a) * (r + 46)),
@@ -156,18 +156,19 @@ def flame():
     return img
 
 
-def smoke():
+def smoke(dark=False):
     img, d = _canvas(260, 220)
+    fill = (88, 80, 74, 235) if dark else (170, 165, 160, 210)  # dark reads against a pale sky
     for x, y, r in ((70, 150, 55), (140, 110, 65), (200, 150, 45), (130, 60, 45)):
-        d.ellipse((x - r, y - r, x + r, y + r), fill=(170, 165, 160, 210), outline=(110, 105, 100, 255), width=4)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=fill, outline=(60, 52, 48, 255), width=4)
     return img
 
 
 def rod():
     """A fishing rod held low and pointing out over the water (butt at 40, 400), its line hanging from the tip."""
-    img, d = _canvas(700, 420)
+    img, d = _canvas(700, 700)
     d.line((40, 400, 680, 90), fill=(92, 60, 36, 255), width=12)
-    d.line((680, 90, 690, 420), fill=(70, 70, 70, 220), width=3)
+    d.line((680, 90, 690, 700), fill=(70, 70, 70, 220), width=3)
     return img
 
 
@@ -317,7 +318,9 @@ def stick():
 
 
 def laundry():
+    """Four shirts pegged on their own short rope (along y=30), so they hang from the line her hands are on."""
     img, d = _canvas(900, 360)
+    d.line((0, 30, 900, 34), fill=(90, 80, 70, 255), width=5)
     colors = [(200, 110, 90, 255), (120, 150, 190, 255), (230, 220, 190, 255), (150, 170, 120, 255)]
     for k, c in enumerate(colors):
         x = 40 + k * 215
@@ -363,11 +366,11 @@ SPRITES = {
     "roy_struck_shock_frizz": lambda: figure("struck", "shock", hat=False, hair="frizz", seed=11),
     "roy_stand_dazed_singed": lambda: figure("stand", "dazed", hat=True, singed=True, seed=12),
     "wife_hang_neutral": lambda: figure("hang", "neutral", hair="long", seed=21),
-    "wife_struck_shock": lambda: figure("struck", "shock", hair="frizz", seed=22),
+    "wife_struck_shock": lambda: figure("struck", "shock", hair="long_frizz", seed=22),
     "cowork_lean_away_worried": lambda: figure("lean_away", "worried", seed=31),
     "cowork2_lean_away_shock": lambda: figure("lean_away", "shock", seed=32),
     "cowork_stand_neutral": lambda: figure("stand", "neutral", seed=33),
-    "bolt": bolt, "bolt2": lambda: bolt(9), "flame": flame, "smoke": smoke, "rod": rod, "trout": trout,
+    "bolt": bolt, "bolt2": lambda: bolt(9), "flame": flame, "smoke": smoke, "smoke_dark": lambda: smoke(True), "rod": rod, "trout": trout,
     "bear_walk": lambda: bear("walk"), "bear_stand": lambda: bear("stand"), "bear_run": lambda: bear("run"),
     "truck": truck, "can": can, "splash": splash, "stick": stick, "laundry": laundry, "foot": foot,
     "foot_bare": lambda: foot(False).crop((150, 170, 550, 890)), "toenail": toenail, "paper": paper,

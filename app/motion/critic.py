@@ -106,7 +106,8 @@ The shot must show: {intent}
 The caption shows only the phrase being spoken at that moment, so it is never "cut off"; it sits slightly above
 the middle of the frame by design, over the background art. Judge only the picture. Reply JSON only:
 {{"shows_the_line": true/false (a viewer who hears the line sees it happen), "broken": ["each visible defect, 3-8
-words: limb detached or through a prop, figure floating off the ground, object cut off by the frame, text clipped or
+words, in the characters and props, not the background painting's own framing or weather: limb detached or through
+a prop, figure floating off the ground, a character or prop cut off by the frame, text clipped or
 overlapping, prop in the wrong place, empty or unreadable frame, two copies of a figure"], "score": 1-10 (how
 clearly and well this shot shows its line)}}"""
 VISION_WAIT_S = 900  # how long one shot's review may wait for a free vision route before it counts as unjudged
