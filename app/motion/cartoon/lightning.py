@@ -334,9 +334,10 @@ class Scene:
         look = self.look(t)
         pose, root = self.pose(t)
         mats = self.rig.matrices(root, pose)
-        hat_x, hat_y, _, _ = self._frame(self.hat_flight, t - S)
-        landed = t >= S + 0.03 and hat_y >= GROUND
-        if landed:
+        _, hat_y, _, _ = self._frame(self.hat_flight, t - S)
+        _, before_y, _, _ = self._frame(self.hat_flight, t - S - 1 / FPS)
+        behind = t >= S + 0.03 and hat_y >= before_y  # coming down (or landed): it falls behind him, not across him
+        if behind:
             self.draw_hat_loose(c, t)
         held = t < S
         if not held:
@@ -353,7 +354,7 @@ class Scene:
             draw_skeleton(c, mats, look)
         top = mats["head"].mapXY(0, HEAD_TOP - 20)
         fx.flames(c, top.x(), top.y() + 30, 150 * SCALE, t, self.fire(t), seed=3)
-        if t >= S + 0.03 and not landed:
+        if t >= S + 0.03 and not behind:  # rising off his head, in front
             self.draw_hat_loose(c, t)
         if S <= t < S + 0.5 and not xray:
             mid = mats["torso"].mapXY(0, -120)

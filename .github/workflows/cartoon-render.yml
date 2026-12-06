@@ -33,13 +33,35 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # the voice model, music and foley (out/cache) and Whisper's weights: fetched once, then from the cache
+      # The curated music and foley, fetched once per catalogue and then always from here: once warm, a render makes
+      # no call to archive.org or BigSoundBank (audio.fetch and _foley_sound read the cache first).
+      - uses: actions/cache@v4
+        id: sound
+        with:
+          path: |
+            out/cache/music
+            out/cache/foley
+          key: cartoon-sound-${{ hashFiles('app/motion/music.json', 'app/motion/foley.json') }}
+      - name: A cold sound cache fills from this repo's mirror release (sound-mirror.yml), not the source sites
+        if: steps.sound.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out/cache/music out/cache/foley mirror
+          if gh release download sound-v1 -R "${{ github.repository }}" -D mirror; then
+            for f in mirror/music_*.mp3; do mv "$f" "out/cache/music/${f#mirror/music_}"; done
+            for f in mirror/foley_*.mp3; do mv "$f" "out/cache/foley/${f#mirror/foley_}"; done
+          else
+            echo "::warning::no sound-v1 release yet: this run fetches from the source sites"
+          fi
+      # the voice model (pipeline.ASSETS) and Whisper's weights, the same way
       - uses: actions/cache@v4
         with:
           path: |
-            out/cache
+            out/cache/*.onnx
+            out/cache/*.bin
             ~/.cache/huggingface
-          key: cartoon-cache-v2-${{ hashFiles('app/motion/music.json', 'app/motion/foley.json', 'app/motion/pipeline.py') }}
+          key: cartoon-voice-${{ hashFiles('app/motion/pipeline.py', 'requirements-local-stt.txt') }}
       - name: Install
         run: |
           # libgl1/libegl1: skia-python's wheel links the GL loader even when it only draws on the CPU

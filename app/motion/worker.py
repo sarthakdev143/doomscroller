@@ -29,10 +29,10 @@ VOICES = {
                  "label": "Bella: US female, energetic", "credit": _KOKORO},
     "am_fenrir": {"engine": "kokoro", "model": "am_fenrir", "code": "en-us", "lang": "en", "speed": 1.12,
                   "label": "Fenrir: US male, energetic", "credit": _KOKORO},
-    # The owner's narrator (December 2026), on the CPU: slowed from Kokoro's brisk default towards Zack D. Films'
-    # ~2.7 words a second, which reads as a calm storyteller rather than an announcer
-    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 0.9,
-                   "label": "Michael: US male, calm storyteller", "credit": _KOKORO},
+    # The owner's narrator (December 2026), on the CPU: a little slower than Kokoro's brisk default and a breath at
+    # each comma, towards Zack D. Films' ~2.7 words a second (speed 0.9 alone measured 3.2): a calm storyteller
+    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 0.84,
+                   "clause_pause": 0.28, "label": "Michael: US male, calm storyteller", "credit": _KOKORO},
     # The story narrator (docs/saas/motion-blender.md, "Voice"): Orpheus 3B on the render GPU, Kokoro am_michael
     # without one. Apache-2.0 (its Llama 3.2 base: the Llama community licence); neither asks for credit.
     "orpheus_dan": {"engine": "orpheus", "model": "dan", "repo": "unsloth/orpheus-3b-0.1-ft", "lang": "en",
@@ -64,12 +64,19 @@ ALIGN_MODEL = "large-v3-turbo"  # the model the render runners already cache for
 # A pause after each sentence, by how it ends: questions and exclamations breathe a little longer.
 _PAUSE = {"?": 0.24, "!": 0.2, ".": 0.18, "।": 0.18}
 _SENTENCE = re.compile(r"(?<=[.!?।])\s+")
+_CLAUSE = re.compile(r"(?<=[,;])\s+")
 
 
-def sentences(line: str) -> list[tuple[str, float]]:
-    """A line as (sentence, pause after it): each sentence is voiced on its own, so a long line never runs on."""
+def sentences(line: str, clause_pause: float = 0.0) -> list[tuple[str, float]]:
+    """A line as (sentence, pause after it): each sentence is voiced on its own, so a long line never runs on. With
+    ``clause_pause`` a voice also breathes at commas: each clause voiced on its own, that much silence after it."""
     parts = [p.strip() for p in _SENTENCE.split(line.strip()) if p.strip()]
-    return [(p, _PAUSE.get(p[-1], 0.15) if k < len(parts) - 1 else 0.0) for k, p in enumerate(parts)]
+    out = []
+    for k, p in enumerate(parts):
+        clauses = [c for c in _CLAUSE.split(p) if c] if clause_pause else [p]
+        out += [(c, clause_pause) for c in clauses[:-1]]
+        out.append((clauses[-1], _PAUSE.get(p[-1], 0.15) if k < len(parts) - 1 else 0.0))
+    return out
 
 
 def trim(audio, rate: int, floor_db: float = -42.0, pad: float = 0.03):
@@ -205,7 +212,7 @@ def tts(job: dict) -> dict:
     durations = []
     for i, line in enumerate(job["lines"]):
         pieces, rate = [], 24000
-        for text, pause in sentences(line):
+        for text, pause in sentences(line, voice.get("clause_pause", 0.0)):
             audio, rate = say(text)
             pieces += [trim(np.asarray(audio, dtype="float32"), rate), np.zeros(int(rate * pause), dtype="float32")]
         path = out / f"line{i:02d}.wav"

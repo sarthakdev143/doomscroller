@@ -146,6 +146,11 @@ def test_every_template_gets_counters_on_its_numbers_and_a_reveal():
 
 def test_worker_splits_sentences_and_trims_padding():
     assert worker.sentences("Is it? Yes! It is.") == [("Is it?", 0.24), ("Yes!", 0.2), ("It is.", 0.0)]
+    line = "He was fishing when it hit him, and set his hair on fire. Then, nothing."
+    assert worker.sentences(line) == [("He was fishing when it hit him, and set his hair on fire.", 0.18),
+                                      ("Then, nothing.", 0.0)]  # no clause pause: commas stay inside
+    assert worker.sentences(line, 0.28) == [("He was fishing when it hit him,", 0.28),
+                                            ("and set his hair on fire.", 0.18), ("Then,", 0.28), ("nothing.", 0.0)]
     sound = np.concatenate([np.zeros(2400), np.ones(100), np.zeros(4800)]).astype(np.float32)
     assert len(worker.trim(sound, 24000)) == 100 + 2 * 720
     for name, v in worker.VOICES.items():
