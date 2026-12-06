@@ -26,7 +26,9 @@ def test_the_push_in_stays_inside_the_frame_and_only_moves_in():
         z, left, top = ai_scene.camera(i / ai_scene.FPS)
         assert 0 <= left <= 1 - 1 / z + 1e-9 and 0 <= top <= 1 - 1 / z + 1e-9
         zooms.append(z)
-    assert zooms == sorted(zooms) and zooms[0] == 1.0 and 1.2 <= zooms[-1] <= 1.25  # in, but the face clears the caption
+    assert zooms == sorted(zooms) and zooms[0] == 1.0 and 1.1 <= zooms[-1] <= 1.15  # in, but the face clears the caption
+    z, _, top = ai_scene.camera(6.0)
+    assert (0.45 - top) * z < 0.44 and (0.08 - top) * z >= 0  # his chin above the caption line, the flames in frame
 
 
 def test_colour_match_lands_the_join_then_fades_out():

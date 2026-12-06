@@ -94,11 +94,11 @@ def _smooth(u: float) -> float:
 
 
 # the camera: (seconds, zoom, centre x, centre y) in the source frame, eased between; wide on the cast and the strike
-# (the hat flies out of the top, he doubles over), then in on his burning head once he straightens up. Only to 1.2x
-# and framed low: his face (18-42% down the source frame) stays above the fixed caption line (lightning_mix.CAPTION_Y)
-# and the flames above it stay in.
-PUSH = [(0.0, 1.0, 0.5, 0.5), (3.6, 1.05, 0.5, 0.5), (4.3, 1.05, 0.5, 0.5), (5.2, 1.2, 0.5, 0.467),
-        (7.0, 1.22, 0.5, 0.46)]
+# (the hat flies out of the top, he doubles over), then in on his burning head once he straightens up. Only to 1.14x
+# and framed low: his chin (~45% down the source frame) stays above the fixed caption line (lightning_mix.CAPTION_Y)
+# and the flames above his head (~8%) stay in.
+PUSH = [(0.0, 1.0, 0.5, 0.5), (1.5, 1.0, 0.5, 0.5), (2.4, 1.05, 0.5, 0.526), (4.0, 1.05, 0.5, 0.526),
+        (5.0, 1.12, 0.5, 0.516), (6.7, 1.14, 0.5, 0.51)]
 
 
 def camera(t: float, keys=PUSH) -> tuple[float, float, float]:
