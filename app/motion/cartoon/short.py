@@ -745,11 +745,12 @@ class Film:
             z = 1.0
             cast = [self.cast[(shot.scene, w)] for w in shot.acts if (shot.scene, w) in self.cast]
             cx = fx_ if truck or moving or not cast else sum(a.x for a in cast) / len(cast)
-            lift = fy - H * HEAD_LINE  # how far the frame may sit before a face rises into the captions; a face on a
+            line = H * (HEAD_LINE + 0.025)  # with room to spare: wide shots hold their framing while the cast moves
+            lift = fy - line  # how far the frame may sit before a face rises into the captions; a face on a
             if not truck:  # farther plane takes only its depth's share of the camera's lift
                 for a in cast:
                     a.stand(sets.SETS[shot.place])
-                    lift = min(lift, (self.head_top(a, shot)[1] - H * HEAD_LINE) / a.depth)
+                    lift = min(lift, (self.head_top(a, shot)[1] - line) / a.depth)
             center = [cx, max(H / 2 - 300, min(H / 2, O[1] + lift))]
         else:
             z = max(1.0, SCREEN[shot.size] * H / (focus.height * focus.s))
@@ -785,8 +786,9 @@ class Film:
             focus_depth = start_depth + (focus.depth - start_depth) * pull
             sharp = max(sharp, 10.0)
         shake = (0.0, 0.0)
+        # lightning punches in and shakes; a stick's blow does not (a punch-in lifts the faces into the captions)
         strikes = [a.struck_at for a in self.cast.values() if a.beat.i == shot.scene and a.struck_at is not None]
-        strikes += [shot.strike] if shot.strike is not None else []
+        strikes += [s for s, _ in self._strikes(shot)]
         for s_ in strikes:
             if s_ is not None and shot.start <= s_ <= shot.end + 0.01:
                 if t >= s_:
