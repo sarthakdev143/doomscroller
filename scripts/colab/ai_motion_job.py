@@ -48,7 +48,8 @@ stills = [t for t in plan if t["kind"] in ("image", "refine")]
 if stills:
     from diffusers import FluxImg2ImgPipeline, FluxPipeline
     t0 = time.time()
-    flux = FluxPipeline.from_pretrained("black-forest-labs/FLUX.1-schnell", torch_dtype=torch.bfloat16)
+    # the official weights, mirrored ungated (black-forest-labs' repo needs a signed-in token)
+    flux = FluxPipeline.from_pretrained("unsloth/FLUX.1-schnell", torch_dtype=torch.bfloat16)
     flux.enable_model_cpu_offload()
     refine = FluxImg2ImgPipeline.from_pipe(flux)
     refine.enable_model_cpu_offload()
