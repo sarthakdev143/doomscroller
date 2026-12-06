@@ -27,10 +27,10 @@ FPS = 24
 STYLE = ("stylized 3D cartoon animation render, Pixar-like CGI, appealing exaggerated proportions, big expressive "
          "eyes, expressive face, smooth clean shapes, bright saturated colors, soft warm daylight, crisp detail, "
          "vertical 9:16 frame")
-RANGER = ("a friendly middle-aged 1940s American park ranger with a big round nose, rosy cheeks and a bushy brown "
-          "mustache, short brown hair, wearing a tan khaki ranger uniform shirt with two chest pockets and a dark "
-          "green tie, olive trousers, brown leather belt and boots, and a tan campaign hat with a wide flat brim and "
-          "a pinched peak")
+BARE = ("a friendly middle-aged 1940s American park ranger with a big round nose, rosy cheeks and a bushy brown "
+        "mustache, short brown hair, wearing a tan khaki ranger uniform shirt with two chest pockets and a dark "
+        "green tie, olive trousers, brown leather belt and boots")  # after the strike: the hat is gone
+RANGER = f"{BARE}, and a tan campaign hat with a wide flat brim and a pinched peak"
 PLACE = ("on a grassy lake shore, a sunny blue lake with gentle ripples, pine trees and green hills behind, a big "
          "dark storm cloud rolling in over the hills")
 KEY = (f"{STYLE}. Full-body shot of {RANGER}, standing {PLACE}, calmly holding a fishing rod with both hands, "
@@ -39,11 +39,13 @@ SHOTS = {  # what happens in each shot, for Wan
     "cast": (f"{STYLE}. {RANGER} stands {PLACE}. He swings the fishing rod back and casts the line forward, the line "
              "arcs over the lake and the red bobber lands on the water with a small splash, then he relaxes and "
              "smiles contentedly. The camera slowly pushes in."),
-    "strike": (f"{STYLE}. {RANGER} fishing {PLACE}. Suddenly a bright jagged lightning bolt strikes down from the "
-               "storm cloud straight onto his head with a blue-white flash and sparks; he jolts stiffly with a "
-               "shocked cartoon face, eyes wide, his campaign hat flies off his head and spins away through the air, "
-               "he drops the rod. Comedic."),
-    "fire": (f"{STYLE}. Close-up of {RANGER} without his hat, his short brown hair standing up. Small orange flames "
+    # Wan spends a calm first half unless told the strike comes at once (two takes did); the hat leaves only with it
+    "strike": (f"{STYLE}. In the very first moment, a huge bright jagged lightning bolt slams down from the dark storm "
+               f"cloud straight onto the top of the hat of {RANGER}, with a blue-white flash; at that instant he jolts "
+               "stiffly, his whole body crackling with electricity, eyes wide in cartoon shock, and the impact knocks "
+               "his campaign hat off his head, it spins up and away out of the frame, he drops the fishing rod. "
+               "Static camera. Comedic."),
+    "fire": (f"{STYLE}. Close-up of {BARE}, no hat, his short brown hair standing up. Small orange flames "
              "flicker on top of his hair; he panics and frantically slaps at the flames on his head with both "
              "hands, the fire goes out with a little puff of grey smoke, then he looks at the camera with a "
              "deadpan, unimpressed face, a few singed hairs smoking. Comedic."),
@@ -79,12 +81,15 @@ def first_shots(t: dict, key: str, crop: str, seeds=SEEDS) -> list:
         for s in takes]
 
 
-def close_shot(t: dict, last: str, crop: str, seeds=SEEDS) -> list:
-    close = {"kind": "refine", "name": "close", "src": Path(last).name, "crop": _box(crop), "seed": 7,
-             "strength": 0.4, "size": [1088, 1920],
-             "prompt": f"{STYLE}. Close-up of {RANGER} without his hat, hair messy and standing up, stunned, {PLACE}."}
+def close_shot(t: dict, src: str, crop: str, seeds=SEEDS[:1], strength=0.65) -> list:
+    """The close-up's first frame: his head cropped from ``src`` and redrawn bare-headed (the hat flew off in the
+    strike), strong enough to lose the hat, weak enough to keep his face."""
+    close = {"kind": "refine", "name": "close", "src": Path(src).name, "crop": _box(crop), "seed": 7,
+             "strength": strength, "size": [1088, 1920],
+             "prompt": f"{STYLE}. Close-up of {BARE}, NO hat, bare head, short "
+                       f"messy brown hair sticking straight up, singed, stunned wide eyes, {PLACE}."}
     return [close] + [{"kind": "video", "name": f"fire_s{s}", "image": "close.png", "prompt": SHOTS["fire"],
-                       "frames": _frames(t["end"] - t["cut2"]), "seed": s, "steps": 40} for s in seeds]
+                       "frames": _frames(t["end"] - t["cut2"]), "seed": s, "steps": 30} for s in seeds]
 
 
 def assemble(picks: list, out: Path, voice: Path, words: list) -> Path:
