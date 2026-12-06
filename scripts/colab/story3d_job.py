@@ -198,17 +198,18 @@ def render(bin_, names, samples):
             "fps=1,scale=216:384,tile=8x6", "-frames:v", "1", "-q:v", "4", str(out / "sheet.jpg")])
 
 
-OUT.mkdir(exist_ok=True)
-subprocess.run("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader", shell=True)
-unpack()
-bin_ = blender()
-pull_assets()
-print(f"@@setup {time.time() - started:.0f} s", flush=True)
-if sys.argv[1] == "smoke":  # a CPU runtime: Cycles falls back to the CPU
-    frames_only(bin_, "smoke", (180, 320), 4, 1, 2, False, 3600)
-    push_assets()
-elif sys.argv[1] == "probe":
-    frames_only(bin_, "probe", (720, 1280), 16, 2, 2, True, 1500)
-else:
-    render(bin_, sys.argv[2].split(","), int(sys.argv[3]))
-print(f"@@total {time.time() - started:.0f} s", flush=True)
+if __name__ == "__main__":  # lightning_job.py imports the helpers above
+    OUT.mkdir(exist_ok=True)
+    subprocess.run("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader", shell=True)
+    unpack()
+    bin_ = blender()
+    pull_assets()
+    print(f"@@setup {time.time() - started:.0f} s", flush=True)
+    if sys.argv[1] == "smoke":  # a CPU runtime: Cycles falls back to the CPU
+        frames_only(bin_, "smoke", (180, 320), 4, 1, 2, False, 3600)
+        push_assets()
+    elif sys.argv[1] == "probe":
+        frames_only(bin_, "probe", (720, 1280), 16, 2, 2, True, 1500)
+    else:
+        render(bin_, sys.argv[2].split(","), int(sys.argv[3]))
+    print(f"@@total {time.time() - started:.0f} s", flush=True)
