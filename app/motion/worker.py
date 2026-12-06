@@ -30,9 +30,9 @@ VOICES = {
     "am_fenrir": {"engine": "kokoro", "model": "am_fenrir", "code": "en-us", "lang": "en", "speed": 1.12,
                   "label": "Fenrir: US male, energetic", "credit": _KOKORO},
     # The owner's narrator (December 2026), on the CPU: a little slower than Kokoro's brisk default and a breath at
-    # each comma, towards Zack D. Films' ~2.7 words a second (speed 0.9 alone measured 3.2): a calm storyteller
-    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 0.84,
-                   "clause_pause": 0.28, "label": "Michael: US male, calm storyteller", "credit": _KOKORO},
+    # each comma, towards Zack D. Films' ~2.7 words a second (0.9 alone measured 3.2, 0.84 with a 0.28 s breath 3.0)
+    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 0.8,
+                   "clause_pause": 0.32, "label": "Michael: US male, calm storyteller", "credit": _KOKORO},
     # The story narrator (docs/saas/motion-blender.md, "Voice"): Orpheus 3B on the render GPU, Kokoro am_michael
     # without one. Apache-2.0 (its Llama 3.2 base: the Llama community licence); neither asks for credit.
     "orpheus_dan": {"engine": "orpheus", "model": "dan", "repo": "unsloth/orpheus-3b-0.1-ft", "lang": "en",
