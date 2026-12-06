@@ -336,6 +336,152 @@ def direct(lines: list[str], topic: str, catalog: Optional[dict] = None, seconds
     return out
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def phrases(line: str) -> list[str]:
+    """A line as the phrases a storyboard draws one gag for: its sentences, each split at a comma only where both
+    sides keep three words or more ("and said, I'll see you later." stays whole; "Untouched." is its own)."""
+    out = []
+    for sentence in (s for s in _SENTENCE_END.split(line.strip()) if s):
+        words, chunk = sentence.split(), []
+        for k, w in enumerate(words):
+            chunk.append(w)
+            if w.endswith(",") and len(chunk) >= 3 and len(words) - k - 1 >= 3:
+                out.append(" ".join(chunk))
+                chunk = []
+        if chunk:
+            out.append(" ".join(chunk))
+    return out
+
+
+_BOARD = """You storyboard a 2D cartoon YouTube Short in the style of the Infographics Show and Zack D. Films. The
+narration is final. For EVERY phrase below, write one concrete visual gag that shows the phrase LITERALLY and makes it
+FUNNY: what the viewer sees, the key action, the camera, and the payoff frame. It must read with the sound OFF. Never
+"X stands near Y"; never two people standing still; every shot has a character moving the whole time. Small details
+(a toenail, eyebrows, a wheel, a mark on a wall) get an extreme close-up (size ecu, focus on that thing) so they are
+BIG on screen. Use cartoon devices: speed lines, impact frames, dust clouds, slow motion, inserts, reaction shots.
+A phrase gets 1 shot, or 2-3 when its payoff needs a reaction or an insert (each later "cut_on" a later word of it).
+The bar, for example:
+- "took his big toenail": ECU of his boot; the bolt hits, the sole blasts off, the toenail spins through the air in
+  slow motion with a ping and lands in the grass; then Roy hopping on one foot.
+- "took his eyebrows": close-up; the bolt zaps his face; his eyebrows burn into two smoking tufts and float away; he
+  touches his bare brow ridge in shock.
+- "his truck rolled to a cliff edge": the truck rolling; cut to an ECU of the front wheel stopping half over the edge,
+  a pebble falling, a long beat; Roy's terrified face.
+- "I'll see you later": the chief glances at the far-off bolt, says it, and sprints off so fast he leaves a dust cloud
+  and his hat hanging in mid-air.
+- "Untouched": the wife frizzy and smoking, the laundry singed; Roy beside her, perfectly fine, sipping coffee.
+- "the sixty-seventh bear": an ECU of a wall of tally marks; he carves the 67th.
+The cast: {cast}
+The lines, each with its place, its year and its phrases (keep each phrase exactly):
+{lines}
+Choose only from these lists (the renderer has nothing else):
+- places: {places}
+- actions: {actions}
+- expressions: {expressions}
+- focus (what an ecu or close shot frames): {focus}
+- gags (effects on top): {gags}
+- props: {props}
+- camera moves: {moves}; sizes: {sizes}
+"strike" is the word of the phrase on which lightning (or a blow, for "swing") lands, else null; "count" a number the
+gags show (icons, tally marks), else null. Reply with JSON only:
+{{"phrases": [{{"phrase": "exactly as given", "sees": "what the viewer sees, 15-35 words", "action": "the key
+action, 5-15 words", "camera": "the camera, 4-12 words", "payoff": "the payoff frame, 5-15 words", "shots":
+[{{"cut_on": "a word of the phrase", "place": "...", "subject": "a cast id", "focus": "body|...", "size": "...",
+"camera": "...", "acts": {{"a cast id": ["action", "expression"]}}, "props": ["..."], "gags": ["..."],
+"strike": null, "count": null}}]}}]}}"""
+
+_BOARD_REVIEW = """You are the story editor. Here is a storyboard, one entry per narrated phrase:
+{board}
+For each phrase: would a viewer with the sound OFF understand the line from the pictures alone, and laugh? Score it
+1-10. Rewrite every entry under 8 to be more literal, bigger on screen and funnier, with the same lists and JSON
+shape (keep each "phrase" exactly). Reply JSON only: {{"scores": [one number per phrase, in order], "weak": "what was
+weak, 20 words", "phrases": [the full storyboard, rewritten where weak]}}"""
+
+
+def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
+    """A storyboard reply made safe for the renderer: one entry per phrase of every line (in order, the text exactly
+    the narration's), each with 1-3 shots whose names come from ``catalog`` (else the closest, reported). None when
+    a phrase has no usable shot."""
+    entries = reply.get("phrases") if isinstance(reply, dict) and isinstance(reply.get("phrases"), list) else []
+    report: list = []
+    out, n = [], 0
+    for i, scene in enumerate(script["scenes"]):
+        line = {"say": scene["say"], "place": scene["place"], "kind": scene["kind"], "keys": scene.get("keys", []),
+                "phrases": []}
+        if scene.get("year"):
+            line["year"] = scene["year"]
+        for text in phrases(scene["say"]):
+            got = entries[n] if n < len(entries) and isinstance(entries[n], dict) else {}
+            n += 1
+            words = [re.sub(r"[^a-z0-9]", "", w.lower()) for w in text.split()]
+            shots = []
+            for j, sh in enumerate(got.get("shots") if isinstance(got.get("shots"), list) else []):
+                if not isinstance(sh, dict) or j > 2:
+                    continue
+                where = f"line {i} phrase '{text[:24]}' shot {j}"
+                who = str(sh.get("subject") or "").lower()
+                if who not in script["cast"]:
+                    report.append({"at": where, "field": "subject", "asked": who, "used": None})
+                    continue
+                cut = re.sub(r"[^a-z0-9]", "", str(sh.get("cut_on") or "").lower())
+                acts = {}
+                for w, ae in (sh.get("acts") or {}).items() if isinstance(sh.get("acts"), dict) else []:
+                    if str(w).lower() in script["cast"] and isinstance(ae, list) and ae:
+                        acts[str(w).lower()] = [
+                            _closest(ae[0], catalog["actions"], "action", where, report, "idle"),
+                            _closest(ae[1] if len(ae) > 1 else "", catalog["expressions"], "expression", where,
+                                     report, "neutral")]
+                acts.setdefault(who, ["idle", "neutral"])
+                strike = re.sub(r"[^a-z0-9]", "", str(sh.get("strike") or "").lower())
+                shot = {"cut_on": cut if cut in words and j else words[0],
+                        "place": _closest(sh.get("place"), catalog["places"], "place", where, report, scene["place"]),
+                        "subject": who,
+                        "focus": _closest(sh.get("focus") or "body", catalog["focus"], "focus", where, report, "body"),
+                        "size": _closest(sh.get("size"), catalog["sizes"], "size", where, report, "medium"),
+                        "camera": _closest(sh.get("camera"), catalog["moves"], "camera", where, report, "push_in"),
+                        "acts": acts,
+                        "props": [p for p in (_closest(x, catalog["props"], "prop", where, report)
+                                              for x in sh.get("props") or [] if isinstance(sh.get("props"), list))
+                                  if p],
+                        "gags": [g for g in (_closest(x, catalog["gags"], "gag", where, report)
+                                             for x in sh.get("gags") or [] if isinstance(sh.get("gags"), list)) if g],
+                        "strike": strike if strike in words else None,
+                        "count": sh["count"] if isinstance(sh.get("count"), int) and 0 < sh["count"] < 1000 else None}
+                shots.append(shot)
+            if not shots:
+                return None
+            line["phrases"].append({"phrase": text, **{k: scripts._text(got.get(k), 240) for k in
+                                                        ("sees", "action", "camera", "payoff")}, "shots": shots})
+        out.append(line)
+    return {"title": script.get("title", ""), "cast": script["cast"], "lines": out, "plan_report": report}
+
+
+def storyboard(script: dict, catalog: dict) -> Optional[dict]:
+    """The storyboard of a directed script (two AI calls): a literal, funny visual gag for every phrase of every line,
+    then the editor's sound-off review, which rewrites every phrase it scores under 8. -> the clean storyboard (with
+    the review's scores and notes), or None. Raises ai.AIBusy."""
+    from app.clipper import ai
+
+    cast = ", ".join(f"{k} ({v['model'].removeprefix('mpfb:')}: {v.get('look', '')})" for k, v in script["cast"].items())
+    lines = "\n".join(f"{i + 1}. [{s['place']}, {s.get('year') or 'same year'}] " + " | ".join(phrases(s["say"]))
+                      for i, s in enumerate(script["scenes"]))
+    fill = {"cast": cast, "lines": lines, **{k: ", ".join(catalog[k]) for k in
+                                             ("places", "actions", "expressions", "focus", "gags", "props", "moves",
+                                              "sizes")}}
+    first = ai.ask_json(_BOARD.format(**fill))
+    board = clean_board(first, script, catalog)
+    if board is None:
+        return None
+    review = ai.ask_json(_BOARD_REVIEW.format(board=json.dumps(first, ensure_ascii=False))) or {}
+    better = clean_board(review, script, catalog) if review.get("phrases") else None
+    out = better or board
+    scores = review.get("scores") if isinstance(review.get("scores"), list) else []
+    out["review"] = {"scores": scores, "weak": scripts._text(review.get("weak"), 200), "rewritten": better is not None}
+    return out
+
+
 if __name__ == "__main__":  # python -m app.motion.story "the topic" OUT.json [story|setup]
     import sys
     from pathlib import Path

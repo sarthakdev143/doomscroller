@@ -1,6 +1,7 @@
 # The full story Short in the 2.5D cartoon style (app/motion/cartoon/short.py), all on a CPU runner: the narration
-# in the default narrator (Kokoro am_michael) with the music arc (pipeline.voice_plan), every frame of the shot plan
-# (app/motion/cartoon/samples/lightning_short.json, the AI planner's plan with its noted corrections) drawn with skia,
+# in the default narrator (Kokoro am_michael) with the music arc (pipeline.voice_plan), every frame of the storyboard
+# (app/motion/cartoon/samples/lightning_storyboard.json: the AI planner's gag per phrase, its corrections noted in it)
+# drawn with skia,
 # the foley and the -14 LUFS mix, and the story captions. Uploads the MP4, a frame sheet and render.json (CPU seconds
 # per finished second, the pace and the critic's findings).
 name: cartoon-short
@@ -17,6 +18,7 @@ on:
       - "app/motion/story.py"
       - "app/motion/audio.py"
       - "app/motion/pipeline.py"
+      - "app/motion/worker.py"
       - "app/clipper/captions.py"
       - "app/clipper/caption_styles.py"
       - ".github/workflows/cartoon-short.yml"
@@ -74,7 +76,7 @@ jobs:
           python -m pip install --quiet -r requirements.txt -r requirements-local-stt.txt kokoro-onnx==0.6.1 soundfile==0.14.0
       - name: Render (narration, picture, sound, captions, critic)
         run: |
-          /usr/bin/time -v python -m app.motion.cartoon.short render app/motion/cartoon/samples/lightning_short.json out 2> time.txt || (tail -60 time.txt; exit 1)
+          /usr/bin/time -v python -m app.motion.cartoon.short render app/motion/cartoon/samples/lightning_storyboard.json out 2> time.txt || (tail -60 time.txt; exit 1)
           grep -E "User time|System time|Elapsed|Maximum resident" time.txt | tee out/time.txt
           python -c "import json; r = json.load(open('out/render.json')); print(json.dumps({k: r[k] for k in ('seconds', 'cpu_s_per_video_s', 'words_per_s', 'critic')}, indent=1))"
       - uses: actions/upload-artifact@v4

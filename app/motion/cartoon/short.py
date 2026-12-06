@@ -1,21 +1,22 @@
-"""A full story Short in the 2.5D cartoon style, drawn from a shot plan (app/motion/story.py's schema).
+"""A full story Short in the 2.5D cartoon style, drawn from its storyboard (story.storyboard: a gag per phrase).
 
-    python -m app.motion.cartoon.short plan LINES.txt TOPIC OUT.json    # the AI planner directs approved lines
-    python -m app.motion.cartoon.short render PLAN.json OUT_DIR [--stills 1.0,4.2 [--estimate]]
+    python -m app.motion.cartoon.short plan LINES.txt TOPIC OUT.json     # the AI planner directs approved lines
+    python -m app.motion.cartoon.short board PLAN.json OUT.json          # ... then storyboards every phrase
+    python -m app.motion.cartoon.short render BOARD.json OUT_DIR [--stills 1.0,4.2 [--estimate]]
+    python -m app.motion.cartoon.short critic OUT_DIR                   # the vision critic on a render
 
-render: the narration in the default narrator with the music arc (pipeline.voice_plan), the shots cut on the plan's
-words (film3d._cut_times), each frame drawn on the CPU with skia, the foley and the -14 LUFS mix
-(pipeline.soundtrack), and the story captions (lightning_mix.caption_ass: spoken numbers as digits, the plan's key
-words red). Writes OUT_DIR/short.mp4, OUT_DIR/render.json (CPU seconds, pace, the critic's findings) and
-OUT_DIR/frame_sheet.jpg. --stills draws only OUT_DIR/still_<t>.png; with --estimate the words are spread by length
-instead of voiced (a design review where the voice stack is not installed).
+render: the narration in the default narrator with the music arc (pipeline.voice_plan, tight gaps), each phrase's
+shots cut on their words, every frame drawn on the CPU with skia, the foley and the -14 LUFS mix
+(pipeline.soundtrack), and the story captions (lightning_mix.caption_ass). Writes OUT_DIR/short.mp4,
+OUT_DIR/render.json (CPU seconds, pace, every shot with its storyboard, the frame critic's findings) and
+OUT_DIR/frame_sheet.jpg. --stills draws only OUT_DIR/still_<t>.png; with --estimate the words are spread by length.
 
-The picture: every set a multiplane (sets.SETS). Each layer takes the camera's zoom as zoom ** depth and its travel in
-proportion to depth, so a dolly slides the far mountains a little, the cast and ground fully and the foreground past
-the lens; out-of-focus planes are drawn small and scaled up (cheap depth of field: deep for a wide, shallow for a
-close-up, a rack focus on a reveal). The focus actor's head sits under the fixed caption line in every framing.
-A plan shot's "strike" word lands lightning (a bolt, two flashes, an x-ray flicker, soot) on its subject, or on the
-set's strike point when the subject runs from it; on a "swing" it is the moment the blow lands.
+The picture: every set a multiplane (sets.SETS): a layer at depth d takes the camera's zoom as zoom ** d and its
+travel in proportion to d; out-of-focus planes are drawn small and scaled up (deep focus for a wide, shallow for a
+close-up, a rack focus on a reveal). A shot frames its subject's body with the head under the fixed caption line, or
+(its "focus") a face, a foot, the hands or a thing in the set big in an extreme close-up. Its "gags" (gags.py) land
+on its "strike" word (lightning, or a stick's blow on a "swing") or early in the shot. "slowmo" slows the picture
+(not the voice) through the gag.
 """
 from __future__ import annotations
 
@@ -32,11 +33,11 @@ import skia
 
 from app.winproc import background_subprocess_kwargs
 
-from . import anim, bear as bears, fx, paint, ranger as rangers, sets
-from .paint import fill, oval, rgb, rrect, shape, smooth, stroke, tone
+from . import anim, bear as bears, fx, gags, paint, ranger as rangers, sets
+from .paint import fill, oval, rgb, tone
 from .rig import Pose
 
-# What this renderer can draw: the catalog the planner directs from (story.direct) and checks against (story.clean).
+# What this renderer can draw: the catalog the planner directs from (story.direct, story.storyboard).
 CATALOG = {
     "people": {"ranger": "a park ranger in a tan uniform and campaign hat (the lead; drawn older with the year)",
                "ranger_chief": "an older chief ranger, grey moustache, darker uniform",
@@ -44,23 +45,39 @@ CATALOG = {
                "woman": "a woman in a 1970s house dress, hair in a bun"},
     "animals": {"bear": ("l", 1.0)},
     "places": tuple(sets.SETS),
-    "actions": ("idle", "fish", "slap_fire", "shock", "run", "fall", "sit_hurt", "drive", "place", "walk",
-                "hurry_off", "wave", "hang_laundry", "hold_basket", "swing", "steal", "flee"),
+    "actions": ("idle", "fish", "slap_fire", "shock", "run", "sprint_off", "hop", "flinch", "touch_face", "point",
+                "sip", "carve", "recoil", "double_take", "head_in_hands", "talk", "fall", "sit_hurt", "drive",
+                "place", "pat", "pour", "walk", "hurry_off", "wave", "hang_laundry", "hold_basket", "swing", "steal",
+                "flee"),
     "props": {"rod": {"words": ["fishing rod", "pole", "line"]}, "trout": {"words": ["fish", "trout"]},
               "water_can": {"words": ["can", "water", "bucket", "bottle"]}, "stick": {"words": ["branch", "club"]},
               "laundry": {"words": ["clothes", "sheets", "clothesline", "washing"]},
-              "truck": {"words": ["car", "pickup", "vehicle"]}},
+              "truck": {"words": ["car", "pickup", "vehicle"]}, "mug": {"words": ["coffee", "cup", "tea"]},
+              "knife": {"words": ["pocketknife", "blade"]}, "tally_wall": {"words": ["tally", "marks", "wall", "board"]}},
     "expressions": ("neutral", "smile", "shock", "fear", "sad", "tired", "pain", "deadpan"),
-    "moves": ("push_in", "pull_out", "dolly", "follow", "static", "reveal", "orbit"),
-    "sizes": ("wide", "medium", "close"),
+    "moves": ("push_in", "pull_out", "dolly", "follow", "static", "reveal", "orbit", "crash_zoom"),
+    "sizes": ("wide", "medium", "close", "ecu"),
+    # what a close or ecu shot frames: the subject's body or face, a part of it, or a thing in the set
+    "focus": ("body", "face", "foot", "hands", "wheel", "wall", "can", "trout", "mug"),
+    "gags": ("speed_lines", "impact_frame", "dust_cloud", "slowmo", "ping", "icons", "brows_burn", "sole_blast",
+             "hat_hang", "pebble_fall", "singe", "sweat", "stars", "smoke", "fire", "splash"),
 }
 
 FPS, W, H = 24, sets.W, sets.H
 O = (W / 2, H / 2)  # the screen point the camera's focus maps to
 CAPTION_LINE = 0.41  # the captions' fixed line (fraction of the height)
 HEAD_LINE = 0.47  # the focus actor's head top on screen: just under the caption line
-SCREEN = {"medium": 0.78, "close": 1.15}  # a whole body's height on screen per size (fraction of the frame)
-SHARP = {"wide": 2.5, "medium": 6.0, "close": 9.0}  # how fast focus falls off with depth (deep to shallow)
+SCREEN = {"medium": 0.78, "close": 1.15, "ecu": 1.7}  # a whole body's height on screen per size (of the frame)
+SHARP = {"wide": 2.5, "medium": 6.0, "close": 9.0, "ecu": 9.0}  # how fast focus falls off with depth
+# An insert on a thing: its size in the actor's units, and how much of the frame's height it fills per shot size
+EXTENT = {"face": 330, "foot": 150, "hands": 170, "can": 260, "mug": 170, "trout": 220, "wheel": 230, "wall": 560}
+FILL = {"ecu": 0.5, "close": 0.38, "medium": 0.26, "wide": 0.18}
+INSERT_Y = 0.66  # where a thing in an insert sits on screen: under the caption line
+INSERT_ZOOM = 8.0  # the most an insert zooms: past it a tiny actor's set dissolves into blur
+GAP, TAIL = 0.1, 0.7  # a tight story: a breath between lines, a short tail
+BEAT = 0.45  # ... and a beat more after a one- or two-word punchline, or a slow-motion gag, to land
+SLOW = 0.32  # slow motion's rate
+MOVERS = ("run", "walk", "flee")  # the camera tracks these; someone hurrying or sprinting off leaves the frame
 STORM = rgb("3C4660")
 FACES = {"neutral": "calm", "smile": "smile", "shock": "shock", "fear": "panic", "sad": "sad", "tired": "deadpan",
          "pain": "pain", "deadpan": "deadpan"}
@@ -103,7 +120,7 @@ def _norm(word: str) -> str:
     return re.sub(r"[^a-z0-9]", "", word.lower())
 
 
-# ------------------------------------------------------------------ the plan in time
+# ------------------------------------------------------------------ the storyboard in time
 
 @dataclass
 class Shot:
@@ -113,17 +130,22 @@ class Shot:
     k: int
     place: str
     subject: str
+    focus: str
     camera: str
     size: str
     acts: dict  # who -> (action, expression) in this shot
     props: list
+    gags: list
     strike: float | None
-    shows: str = ""
+    count: int | None
+    phrase: str
+    sees: str
+    payoff: str
 
 
 @dataclass
 class Beat:
-    """One line: its place, its cast (who stands where), its shots, and the state it opens in."""
+    """One line: its place, its cast (who stands where), its shots, and the year it happens."""
     i: int
     start: float
     end: float
@@ -134,29 +156,46 @@ class Beat:
     order: list = field(default_factory=list)  # who, in order of first appearance (their spot)
 
 
-def timeline(script: dict, spans: list, words: list[dict], duration: float) -> list[Beat]:
-    """The plan's scenes on the narration's clock: each a Beat with its shots cut on their words."""
-    from .. import film3d
+def script_of(board: dict) -> dict:
+    """The storyboard as the narration pipeline reads a script (one scene per line)."""
+    return {"template": "story3d", "title": board.get("title", ""), "cast": board["cast"],
+            "scenes": [{"say": ln["say"], "kind": ln["kind"], "place": ln["place"], "keys": ln.get("keys", []),
+                        **({"year": ln["year"]} if ln.get("year") else {})} for ln in board["lines"]]}
+
+
+def timeline(board: dict, spans: list, line_words: list, duration: float) -> list[Beat]:
+    """Every phrase's shots on the narration's clock: a phrase opens on its first word (a line's first, on the line's
+    first frame), each later shot on its "cut_on" word, at least MIN_SHOT after the one before."""
     beats, year = [], 1977
-    for i, (scene, (s, _, e)) in enumerate(zip(script["scenes"], spans)):
+    for i, (line, (s, _, e), words) in enumerate(zip(board["lines"], spans, line_words)):
         e = duration if i == len(spans) - 1 else e
-        year = scene.get("year") or year
-        beat = Beat(i, s, e, scene["place"], year, scene["say"])
-        cuts = film3d._cut_times(scene, s, e, words)
-        said = [w for w in words if s - 0.05 <= w["start"] < e]
-        for k, (at, sh) in enumerate(cuts):
-            end = cuts[k + 1][0] if k + 1 < len(cuts) else e
-            acts = {sh["subject"]: (sh["action"], sh["expression"])}
-            acts.update({o["who"]: (o["action"], o["expression"]) for o in sh["others"]})
-            for who in acts:
-                if who not in beat.order:
-                    beat.order.append(who)
-            strike = next((w["start"] for w in said if sh.get("strike") and _norm(w["text"]) == sh["strike"]
-                           and at - 0.05 <= w["start"] < end), None)
-            beat.shots.append(Shot(at, end, i, k, sh.get("place") or scene["place"], sh["subject"], sh["camera"],
-                                   sh["size"], acts, list(sh.get("props", [])), strike, sh.get("shows", "")))
+        year = line.get("year") or year
+        beat = Beat(i, s, e, line["place"], year, line["say"])
+        at = 0  # the phrase's first word, as an index into the line's words
+        for n, ph in enumerate(line["phrases"]):
+            size = len(ph["phrase"].split())
+            mine = words[at:at + size]
+            at += size
+            for k, sh in enumerate(ph["shots"]):
+                start = s if n == 0 and k == 0 else mine[0].start if k == 0 else next(
+                    (w.start for w in mine if _norm(w.text) == sh["cut_on"]), None)
+                if start is None or (beat.shots and start < beat.shots[-1].start + MIN_SHOT):
+                    continue
+                strike = next((w.start for w in mine if sh.get("strike") and _norm(w.text) == sh["strike"]), None)
+                acts = {w: tuple(a) for w, a in sh["acts"].items()}
+                for who in acts:
+                    if who not in beat.order:
+                        beat.order.append(who)
+                beat.shots.append(Shot(start, e, i, len(beat.shots), sh["place"], sh["subject"], sh["focus"],
+                                       sh["camera"], sh["size"], acts, list(sh["props"]), list(sh["gags"]), strike,
+                                       sh.get("count"), ph["phrase"], ph.get("sees", ""), ph.get("payoff", "")))
+        for a, b in zip(beat.shots, beat.shots[1:]):
+            a.end = b.start
         beats.append(beat)
     return beats
+
+
+MIN_SHOT = 0.5  # seconds: a cut inside a phrase that would come sooner is dropped
 
 
 # ------------------------------------------------------------------ the cast
@@ -196,11 +235,11 @@ class Actor:
 
 # ------------------------------------------------------------------ poses
 
-def _planted(actor: Actor, p: Pose, root: skia.Matrix) -> None:
+def _planted(actor: Actor, p: Pose, root: skia.Matrix, sides: str = "rl") -> None:
     """The feet stay where they stand: the legs aim at them and foreshorten (the knees bend towards the camera)."""
     rig = actor.rig
     reach = rig.bones["leg_r"].length + rig.bones["shin_r"].length
-    for side in "rl":
+    for side in sides:
         leg = f"leg_{side}"
         p.rot[leg] = p.rot[f"shin_{side}"] = 0.0
         p.scale.pop(leg, None)
@@ -214,10 +253,10 @@ def _planted(actor: Actor, p: Pose, root: skia.Matrix) -> None:
         p.scale[f"foot_{side}"] = (1.0, 1 / k)
 
 
-def _reach(actor: Actor, p: Pose, root: skia.Matrix, side: str, x: float, y: float, bend: float | None = None):
+def _reach(actor: Actor, p: Pose, root: skia.Matrix, side: str, x: float, y: float) -> None:
     """The ``side`` hand to (x, y) in the actor's own units."""
     sx = -1 if side == "r" else 1
-    actor.rig.ik(f"arm_{side}", f"fore_{side}", tuple(root.mapXY(x, y)), root, p, bend=bend if bend else -sx)
+    actor.rig.ik(f"arm_{side}", f"fore_{side}", tuple(root.mapXY(x, y)), root, p, bend=-sx)
 
 
 def _stride(p: Pose, phase: float, amp: float, lean: float) -> float:
@@ -236,25 +275,26 @@ def _stride(p: Pose, phase: float, amp: float, lean: float) -> float:
 
 SHOCK = {"arm_r": 148, "fore_r": 32, "arm_l": -148, "fore_l": -32}
 DOWN = {"arm_r": 10, "fore_r": 8, "arm_l": -10, "fore_l": -8}
+ZIP = 0.35  # a sprint-off's wind-up before he is gone
 
 
 def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
     """The actor's body at ``u`` seconds into its action: -> {"pose", "root", "dx", "turn", "props", "face"}, the root
-    already moved (walking, running, falling) and the legs set."""
+    already moved (walking, sprinting, hopping) and the legs set. Every action keeps the body moving."""
     p = Pose()
     out = {"dx": 0.0, "dy": 0.0, "tilt": 0.0, "turn": 0.15, "props": {}, "face": {}}
     breathe = math.sin(2 * math.pi * t / 3.2 + actor.x)
-    p.scale["torso"] = (1.0, 1.0 + 0.012 * breathe)
-    p.rot["head"] = 2.5 * anim.noise(t, 1 + len(actor.who), 0.8)
-    hx, hy = 4 * anim.noise(t, 9 + len(actor.who), 0.6), 0.0
+    p.scale["torso"] = (1.0, 1.0 + 0.015 * breathe)
+    p.rot["head"] = 3 * anim.noise(t, 1 + len(actor.who), 0.9)
+    hx, hy = 6 * anim.noise(t, 9 + len(actor.who), 0.7), 0.0
     planted = True
     for b, v in DOWN.items():
-        p.rot[b] = v + 2 * anim.noise(t, hash(b) % 7, 0.7)
+        p.rot[b] = v + 3 * anim.noise(t, hash(b) % 7, 0.8)
     arms = []  # IK requests (side, x, y), done once the root is known
     face_dir = 1 if actor.x < W / 2 else -1  # turned in towards the middle of the frame
     impact = ctx.get("impact")  # a swing's blow (s, from the action's start)
     if action == "fish":
-        arms.append(("l", 175, -360))
+        arms.append(("l", 175, -360 + 10 * math.sin(t * 2)))
         out["turn"], out["props"]["rod"] = 0.45, True
     elif action == "slap_fire":
         for side, phase in (("r", 0.0), ("l", 0.5)):
@@ -265,24 +305,84 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         hy += 22 * abs(math.sin(u * math.pi * 5.5))
         p.rot["head"] += 6 * math.sin(t * 31)
         out["turn"], out["face"] = 0.0, {"hands_front": True}
-    elif action == "shock":
-        k = anim.back_out(u / 0.12)
-        sink = anim.ease_in_out((u - 0.7) / 0.8)
-        for b in SHOCK:
-            p.rot[b] = SHOCK[b] * k + (DOWN[b] - SHOCK[b]) * sink + 6 * anim.noise(t * 9, 6, 3.0) * (1 - sink)
-        hy += 30 * anim.pulse(u, 0.0, 0.05, 0.3)
+    elif action in ("shock", "flinch", "recoil"):
+        if action == "recoil" and impact is not None and u < impact:  # waits for the blow
+            p.rot["torso"] = 6
+        elif action == "shock":
+            k = anim.back_out(u / 0.12)
+            sink = anim.ease_in_out((u - 0.7) / 0.8)
+            for b in SHOCK:
+                p.rot[b] = SHOCK[b] * k + (DOWN[b] - SHOCK[b]) * sink + 6 * anim.noise(t * 9, 6, 3.0) * (1 - sink)
+            hy += 30 * anim.pulse(u, 0.0, 0.05, 0.3)
+        else:
+            k = anim.back_out((u - (impact or 0.0)) / 0.12)
+            lean = (-14 if action == "recoil" else 4) * k
+            p.rot["torso"] = lean + 2 * math.sin(t * 20)
+            p.rot["head"] += (8 if action == "flinch" else -10) * k
+            for side, sx in (("r", -1), ("l", 1)):  # hands up between him and it
+                arms.append((side, sx * (90 if action == "flinch" else 140), -720 - 20 * math.sin(t * 18)))
+            hy += (40 if action == "flinch" else 10) * k
+            out["face"] = {"lids": 0.85} if action == "flinch" else {"pupil": 0.45}
         out["turn"] = 0.0
-    elif action in ("run", "walk", "hurry_off"):
+    elif action in ("run", "walk", "hurry_off", "sprint_off"):
         planted = False
-        rate, amp, speed = {"run": (2.6, 1.0, 500), "walk": (1.7, 0.55, 260), "hurry_off": (2.2, 0.8, 560)}[action]
-        go = 1 if action != "hurry_off" else (1 if actor.x > W * 0.45 else -1)
-        start = 0.35 if action == "hurry_off" else 0.0  # hurrying off: a nervous half-turn, then away
+        rate, amp, speed = {"run": (2.6, 1.0, 500), "walk": (1.7, 0.55, 180), "hurry_off": (2.2, 0.8, 560),
+                            "sprint_off": (6.0, 1.3, 9000)}[action]
+        go = 1 if actor.x < W * 0.55 or action in ("run", "walk") else -1
+        start = ZIP if action == "sprint_off" else 0.35 if action == "hurry_off" else 0.0
         moving = max(0.0, u - start)
-        hy += _stride(p, moving * rate * 2 * math.pi, amp * anim.clamp(moving / 0.2), 7 * go * amp)
+        if action == "sprint_off" and u < ZIP:  # the wind-up: a crouch, leaning back, arms cocked
+            k = anim.ease_out(u / ZIP)
+            hy += 60 * k
+            p.rot["torso"] = -12 * go * k
+            for side, sx in (("r", -1), ("l", 1)):
+                p.rot[f"arm_{side}"] = sx * -40 * k
+        else:
+            hy += _stride(p, moving * rate * 2 * math.pi, amp * anim.clamp(moving / 0.2), 7 * go * amp)
         out["dx"] = go * speed * moving
         out["turn"] = 0.62 * go * anim.ease_out(u / 0.3)
-        if action == "hurry_off" and u < 0.9:
-            arms.append(("l" if go > 0 else "r", go * 190, -700 - 40 * math.sin(u * 18)))
+    elif action == "hop":  # on one foot, clutching the other
+        planted = False
+        hop = abs(math.sin(u * math.pi * 3.2))
+        out["dy"] = -70 * hop * actor.s
+        p.rot["leg_r"], p.rot["shin_r"] = 55, -95
+        p.rot["foot_r"] = 40
+        p.rot["leg_l"], p.rot["shin_l"] = -4, 4
+        arms += [("r", -150, -330), ("l", -90, -340)]
+        p.rot["torso"] = 8 * math.sin(u * 7)
+        out["turn"] = -0.15
+    elif action == "touch_face":
+        arms.append(("r", -40 + 10 * math.sin(u * 7), -880))
+        out["turn"] = 0.1
+    elif action == "point":  # an arm thrust up at something far off, shaking
+        jab = anim.back_out(u / 0.18)
+        arms.append(("l", 120 + 220 * jab + 8 * math.sin(t * 30), -760 - 140 * jab))
+        out["turn"] = 0.35
+    elif action == "sip":  # the mug up to his lips, a slow sip, down again
+        cycle = (u % 2.2) / 2.2
+        up = anim.ease_in_out(min(1.0, cycle / 0.3)) * (1 - anim.ease_in_out((cycle - 0.7) / 0.3))
+        arms.append(("r", -60 + 20 * up, -560 - 230 * up))
+        p.rot["head"] -= 6 * up
+        out["props"]["mug"], out["turn"] = True, 0.2 * face_dir
+        out["face"] = {"lids": 0.55 if up > 0.6 else 0.35}
+    elif action == "carve":  # a knife scratching a mark into the board beside him
+        stroke_ = (u * 1.6) % 1.0
+        arms.append(("l", 330 + 10 * math.sin(u * 30), -640 + 220 * stroke_))
+        out["props"]["knife"], out["turn"] = True, 0.45
+    elif action == "double_take":  # a glance away, then the head snaps back, twice, the eyes popping
+        turn = 0.5 if (u % 0.9) < 0.25 else -0.15 if (u % 0.9) < 0.5 else 0.45
+        p.rot["head"] += 12 * math.sin(u * 22) * anim.clamp(1 - u)
+        out["turn"], out["face"] = turn * face_dir, {"pupil": 0.35 if u > 0.35 else 1.0, "brow_raise": 26}
+    elif action == "head_in_hands":
+        for side, sx in (("r", -1), ("l", 1)):
+            arms.append((side, sx * 90, -820 + 8 * math.sin(u * 3)))
+        p.rot["head"] += 10
+        p.rot["torso"] = 6
+        out["face"] = {"lids": 0.7}
+    elif action == "talk":
+        arms.append(("l", 200 + 60 * math.sin(u * 5), -560 - 60 * abs(math.sin(u * 4))))
+        out["face"] = {"mouth_open": 0.35 + 0.35 * abs(math.sin(u * 14)), "mouth_round": 0.2}
+        out["turn"] = 0.3 * face_dir
     elif action == "fall":
         planted = False
         out["tilt"] = -82 * anim.back_out(u / 0.4, 1.2)
@@ -295,26 +395,29 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
             p.rot[f"leg_{side}"] = sx * 72
             p.rot[f"shin_{side}"] = -sx * 64
             p.rot[f"foot_{side}"] = -(p.rot[f"leg_{side}"] + p.rot[f"shin_{side}"])
-        if actor.struck_at is None or t >= actor.struck_at + 0.4:  # once hit: both hands on the hurt (right) foot
-            rub = 10 * math.sin(u * 14)
-            arms += [("r", -210 + rub, -70), ("l", -150 + rub, -60)]
+        rub = 10 * math.sin(u * 14)
+        arms += [("r", -210 + rub, -70), ("l", -150 + rub, -60)]
         out["turn"] = -0.2
-    elif action == "drive":
+    elif action in ("drive", "place", "pat", "pour"):
         wheel = ctx.get("wheel")
-        if wheel:
-            for side, dx in (("r", -165), ("l", 165)):
-                arms.append((side, *ctx["to_actor"](wheel[0] + dx + 8 * math.sin(t * 2), wheel[1] - 10)))
         hy += 4 * math.sin(t * 9)
         out["turn"] = 0.3
-    elif action == "place":
-        wheel = ctx.get("wheel")
-        reach = anim.ease_in_out(u / 0.55) * (1 - anim.ease_in_out((u - 0.75) / 0.5))
-        arms.append(("r", -150 - 120 * reach, -470 + 300 * reach))
-        if wheel:
+        if action == "drive" and wheel:
+            for side, dx in (("r", -165), ("l", 165)):
+                arms.append((side, *ctx["to_actor"](wheel[0] + dx + 8 * math.sin(t * 2), wheel[1] - 10)))
+        elif action == "place":  # the can lifted onto the seat, then patted
+            reach = anim.ease_in_out(u / 0.55)
+            pat = 20 * abs(math.sin(u * 9)) if u > 0.75 else 0.0
+            arms.append(("r", -150 - 140 * reach, -470 + 280 * reach - pat))
+            out["props"]["can"] = u < 0.62
+        elif action == "pat":
+            arms.append(("r", -290, -200 - 25 * abs(math.sin(u * 9))))
+        else:  # pour: the can lifted over his head and tipped
+            lift = anim.ease_in_out((u - 0.15) / 0.45)
+            arms.append(("r", -120 + 80 * lift, -300 - 760 * lift))
+            out["props"]["pour"] = lift
+        if wheel and action != "drive":
             arms.append(("l", *ctx["to_actor"](wheel[0] + 165, wheel[1] - 10)))
-        out["turn"], out["props"]["can"] = 0.25, u < 0.62
-        if ctx.get("glance") is not None and t >= ctx["glance"]:  # a wary look up at the roof
-            out["face"] = {"gaze": (0.0, -1.0), "brow_raise": 16, "brow_tilt": 12}
     elif action == "wave":
         arms.append(("l", 200 + 50 * math.sin(u * 16), -720))
     elif action == "hang_laundry":
@@ -322,7 +425,7 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
             arms.append((side, sx * (70 + 18 * math.sin(u * 3 + sx)), -700 + 12 * math.sin(u * 5)))
         out["turn"] = 0.2 * face_dir
     elif action == "hold_basket":
-        arms += [("r", -95, -300), ("l", 95, -300)]
+        arms += [("r", -95, -300 + 8 * math.sin(u * 4)), ("l", 95, -300 + 8 * math.sin(u * 4))]
         out["props"]["basket"] = True
         out["turn"] = 0.25 * face_dir
     elif action == "swing":
@@ -339,44 +442,30 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         arms.append(("l", *grip))
         p.rot["torso"] = -6 + 14 * anim.clamp((u - hit + 0.1) / 0.15)
         out["turn"], out["props"]["stick"] = 0.5, True
-    elif action == "steal":
+    elif action == "steal":  # a sneaky lean, the trout in its jaws, tiptoeing
         p.rot["torso"] = 9 + 3 * math.sin(u * 3)
+        hy -= 12 * abs(math.sin(u * 5))
         arms += [("r", -40, -600 + 20 * math.sin(u * 4)), ("l", 150, -420)]
         out["turn"], out["props"]["trout"] = -0.35, True
         out["face"] = {"gaze": (-0.8, 0.0), "brow_tilt": -14, "smile": 0.8}
     elif action == "flee":
-        hit = impact if impact is not None else 0.0
-        if u < hit:  # still stealing, until the stick lands
-            p.rot["torso"] = 9
-            arms += [("r", -40, -600), ("l", 150, -420)]
-            out["turn"], out["props"]["trout"] = -0.35, True
-            out["face"] = {"gaze": (-0.8, 0.0), "brow_tilt": -14, "smile": 0.8}
-        elif u < hit + 0.3:  # the blow: a squashed jolt, eyes wide, the trout dropped
-            k = anim.pulse(u, hit, 0.05, 0.25)
-            for b in SHOCK:
-                p.rot[b] = SHOCK[b] * 0.7 * k
-            hy += 40 * k
-            out["face"] = {"pupil": 0.3, "mouth_open": 0.8, "brow_tilt": 20}
-            out["props"]["dropped"] = u - hit
-        else:  # away, fast
-            planted = False
-            moving = u - hit - 0.3
-            hy += _stride(p, moving * 3.0 * 2 * math.pi, 1.0, 10)
-            out["dx"] = 950 * moving
-            out["turn"] = 0.75
-            out["face"] = {"pupil": 0.3, "mouth_open": 0.6, "brow_tilt": 20}
-            out["props"]["dropped"] = u - hit
-    else:  # idle: weight on one hip, a hand on it now and then; holding a stick, it rests on his shoulder
+        planted = False
+        hy += _stride(p, u * 3.0 * 2 * math.pi, 1.0, 10)
+        out["dx"] = 950 * u
+        out["turn"] = 0.75
+        out["face"] = {"pupil": 0.3, "mouth_open": 0.6, "brow_tilt": 20}
+        out["props"]["dropped"] = u
+    else:  # idle: weight shifting, a hand on the hip now and then; holding a stick, it rests on his shoulder
         if ctx.get("stick"):
             arms.append(("l", 200, -530))
             out["props"]["shoulder"] = True
         elif actor.kind != "bear" and math.sin(actor.x) > 0.3:
             arms.append(("r", -150, -300))
-        out["turn"] = 0.2 * face_dir
+        out["turn"] = 0.2 * face_dir + 0.1 * math.sin(t * 0.8)
     struck = actor.struck_at
-    if struck is not None and 0 <= t - struck < 1.4 and action not in ("run", "swing", "fall", "sit_hurt"):
+    if struck is not None and 0 <= t - struck < 1.2 and action in ("idle", "fish", "drive", "hang_laundry", "shock"):
         k = anim.back_out((t - struck) / 0.12)
-        sink = anim.ease_in_out((t - struck - 0.7) / 0.7)
+        sink = anim.ease_in_out((t - struck - 0.6) / 0.6)
         arms = []
         for b in SHOCK:
             p.rot[b] = SHOCK[b] * k + (DOWN[b] - SHOCK[b]) * sink + 6 * anim.noise(t * 9, 6, 3.0) * (1 - sink)
@@ -389,82 +478,12 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
     root.preScale(actor.s, actor.s)
     if planted:
         _planted(actor, p, root)
+    elif action == "hop":
+        _planted(actor, p, root, "l")
     for side, x, y in arms:
         _reach(actor, p, root, side, x, y)
     out["pose"], out["root"] = p, root
     return out
-
-
-# ------------------------------------------------------------------ props
-
-def draw_rod(c, hand, t: float, line_to=None, angle: float = -48.0) -> None:
-    a = math.radians(angle + 3 * math.sin(t * 1.3))
-    tip = (hand[0] + math.cos(a) * 520, hand[1] + math.sin(a) * 520)
-    rod = skia.Path()
-    rod.moveTo(hand[0] - math.cos(a) * 90, hand[1] - math.sin(a) * 90)
-    rod.quadTo(hand[0] + math.cos(a) * 300, hand[1] + math.sin(a) * 300 + 20, *tip)
-    stroke(c, rod, rgb("4A2B17"), 11)
-    stroke(c, rod, rgb("8A5A33"), 5)
-    if line_to:
-        line = skia.Path()
-        line.moveTo(*tip)
-        line.quadTo((tip[0] + line_to[0]) / 2, max(tip[1], line_to[1]) + 40, *line_to)
-        stroke(c, line, rgb("FFFFFF", 0.8), 2.5)
-        shape(c, oval(line_to[0], line_to[1] - 6, 11, 11), rgb("E8423A"), shade=0.8, line=3)
-
-
-def draw_trout(c, x: float, y: float, s: float, angle: float = 0.0) -> None:
-    c.save()
-    c.translate(x, y)
-    c.rotate(angle)
-    c.scale(s, s)
-    body = smooth([(-70, 0), (-30, -24), (30, -22), (70, -4), (70, 6), (30, 22), (-30, 22)], tension=0.9)
-    tail = smooth([(60, 0), (100, -30), (92, 0), (100, 30)], tension=0.4)
-    shape(c, tail, rgb("7E9B6E"), shade=0.85, line=3)
-    shape(c, body, rgb("A8C28E"), shade=0.85, line=3.5)
-    fill(c, smooth([(-60, 4), (60, 4), (40, 14), (-40, 14)], tension=0.8), rgb("E59A9A", 0.8))  # the pink stripe
-    for k in range(6):
-        fill(c, oval(-30 + k * 16, -8 + (k % 2) * 6, 3, 3), rgb("3E4A30"))
-    fill(c, oval(-50, -4, 6, 6), rgb("FFFFFF"))
-    fill(c, oval(-51, -4, 3, 3), rgb("1A1A1A"))
-    c.restore()
-
-
-def draw_can(c, x: float, y: float, s: float) -> None:
-    """A red metal water can with a handle and a spout, standing on (x, y)."""
-    c.save()
-    c.translate(x, y)
-    c.scale(s, s)
-    stroke(c, smooth([(-40, -150), (0, -200), (40, -150)], closed=False), rgb("7A1E18"), 10)
-    stroke(c, smooth([(50, -120), (100, -150)], closed=False), rgb("7A1E18"), 14)
-    shape(c, rrect(-60, -150, 60, 0, 16), rgb("C0392B"), shade=0.82)
-    fill(c, rrect(-45, -110, 45, -60, 8), rgb("F2E6C9"))
-    fill(c, rrect(-30, -92, 30, -80, 3), rgb("2E86C1"))  # "WATER", as a blue stripe
-    c.restore()
-
-
-def draw_stick(c, hand, angle: float) -> None:
-    a = math.radians(angle)
-    tip = (hand[0] + math.cos(a) * 330, hand[1] + math.sin(a) * 330)
-    stick = skia.Path()
-    stick.moveTo(hand[0] - math.cos(a) * 40, hand[1] - math.sin(a) * 40)
-    stick.lineTo(*tip)
-    stroke(c, stick, rgb("4A2E1A"), 22)
-    stroke(c, stick, rgb("7A5232"), 12)
-    twig = skia.Path()
-    mid = (hand[0] + math.cos(a) * 200, hand[1] + math.sin(a) * 200)
-    twig.moveTo(*mid)
-    twig.lineTo(mid[0] + math.cos(a - 0.7) * 70, mid[1] + math.sin(a - 0.7) * 70)
-    stroke(c, twig, rgb("5E3E22"), 9)
-
-
-def draw_basket(c, a, b) -> None:
-    cx, cy = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 30
-    basket = smooth([(cx - 120, cy - 40), (cx + 120, cy - 40), (cx + 95, cy + 70), (cx - 95, cy + 70)], tension=0.3)
-    fill(c, oval(cx, cy - 46, 110, 34), rgb("FFFFFF"))  # the folded laundry in it
-    shape(c, basket, rgb("C49A5A"), shade=0.82)
-    for k in range(5):
-        stroke(c, smooth([(cx - 110 + k * 55, cy - 36), (cx - 88 + k * 44, cy + 66)], closed=False), rgb("9C7440"), 4)
 
 
 # ------------------------------------------------------------------ the film
@@ -481,14 +500,14 @@ def _hat_flight(c, start, age: float, s: float) -> None:
 
 
 class Film:
-    """The whole Short as a function of time: the beats, their casts, the camera, the effects."""
+    """The whole Short as a function of time: the beats, their casts, the camera, the gags."""
 
-    def __init__(self, script: dict, beats: list[Beat], words: list[dict], duration: float):
-        self.script, self.beats, self.words, self.duration = script, beats, words, duration
+    def __init__(self, board: dict, beats: list[Beat], words: list[dict], duration: float):
+        self.board, self.beats, self.words, self.duration = board, beats, words, duration
         self.cast = {}
         for beat in beats:
             for n, who in enumerate(beat.order):
-                actor = Actor(who, script["cast"][who]["model"].removeprefix("mpfb:"), beat, n)
+                actor = Actor(who, board["cast"][who]["model"].removeprefix("mpfb:"), beat, n)
                 if actor.kind == "ranger":
                     self._state(actor, beat)
                 self.cast[(beat.i, who)] = actor
@@ -497,6 +516,7 @@ class Film:
             for s, target in self._strikes(sh):
                 if target is not None and target.struck_at is None:
                     target.struck_at = s
+        self.seen = {}  # this frame's drawn actors: who -> (mats, pose result, look)
 
     def _state(self, actor: Actor, beat: Beat) -> None:
         """What the line says about him at the start: already struck (hair on fire, "still burning")."""
@@ -510,7 +530,18 @@ class Film:
     def shot_at(self, t: float) -> Shot:
         return next((sh for sh in reversed(self.shots) if sh.start <= t), self.shots[0])
 
-    def _look(self, actor: Actor, expression: str, t: float, extra: dict) -> rangers.Look:
+    def slow(self, t: float, shot: Shot) -> float:
+        """The picture's clock in this shot: in slow motion from its gag (the strike, or just in) onwards."""
+        if "slowmo" not in shot.gags:
+            return t
+        at = shot.strike if shot.strike is not None else shot.start + 0.2
+        return t if t <= at else at + (t - at) * SLOW
+
+    def _gag_time(self, shot: Shot) -> float:
+        """When this shot's gag lands: on its strike word, else just after the cut."""
+        return shot.strike if shot.strike is not None else shot.start + 0.2
+
+    def _look(self, actor: Actor, expression: str, t: float, extra: dict, shot: Shot) -> rangers.Look:
         face = dict(rangers.EXPRESSIONS[FACES.get(expression, "calm")])
         struck = actor.struck_at is not None and t >= actor.struck_at
         if struck and t - actor.struck_at < 0.7:
@@ -518,17 +549,18 @@ class Film:
         lids = face.pop("lids")
         lids = max(lids, anim.pulse((t + actor.x * 0.37) % 3.7, 3.2, 0.08, 0.12))  # blinks, out of step
         look = rangers.Look(**face, lids=lids, **{k: v for k, v in actor.switches.items()})
-        after = struck or getattr(actor, "pre_struck", False)
-        say = {_norm(w) for w in actor.beat.say.split()}
+        after = struck or actor.pre_struck or ("fire" in shot.gags and actor.who == shot.subject)
         if after and not actor.is_bear:
             look.hat_on = False
             look.hair = "frazzled"
             look.soot = 1.0 if not struck else anim.ease_out((t - actor.struck_at - 0.04) / 0.25)
             look.hair_burnt = 0.5
-            if "eyebrows" in say:
-                look.brows = False
-            if "toenail" in say:
-                look.bare_foot = True
+        burnt = [sh for sh in actor.beat.shots if "brows_burn" in sh.gags and sh.subject == actor.who]
+        if burnt and t >= self._gag_time(burnt[0]) + 0.12:
+            look.brows = False
+        blasted = [sh for sh in actor.beat.shots if "sole_blast" in sh.gags and sh.subject == actor.who]
+        if blasted and t >= self._gag_time(blasted[0]):
+            look.bare_foot = True
         if struck and t - actor.struck_at < 0.5:
             look.tint = (1.0 if int((t - actor.struck_at) * 16) % 2 == 0 else 0.3) * (1 - (t - actor.struck_at) / 0.5)
         look.sway = 12 * anim.noise(t, 2, 2.0)
@@ -549,46 +581,73 @@ class Film:
         return p.x(), p.y()
 
     def _ctx(self, actor: Actor, shot: Shot, action: str, began: float) -> dict:
-        """What an action needs from the shot: a swing's moment of impact, the cab's wheel, when to look up."""
-        ctx = {"impact": None, "wheel": None, "glance": None}
+        """What an action needs from the shot: a swing's moment of impact, the cab's wheel, a stick to hold."""
+        ctx = {"impact": None, "wheel": None}
         if shot.strike is not None and shot.acts.get(shot.subject, ("",))[0] == "swing":
             ctx["impact"] = shot.strike - began
         if shot.place == "cab":
             ctx["wheel"] = sets.WHEEL
         ctx["stick"] = "stick" in shot.props and actor.who == shot.subject
-        if action == "place":
-            ctx["glance"] = next((w["start"] for w in self.words if _norm(w["text"]) == "hair" and
-                                  actor.beat.start <= w["start"] < actor.beat.end), None)
-        inv = self._inverse(actor, skia.Matrix())
+        inv = skia.Matrix()
+        root = skia.Matrix()
+        root.preTranslate(actor.x, actor.y)
+        root.preScale(actor.s, actor.s)
+        root.invert(inv)
         ctx["to_actor"] = lambda x, y: (inv.mapXY(x, y).x(), inv.mapXY(x, y).y())
         return ctx
+
+    def _posed(self, actor: Actor, shot: Shot, t: float):
+        """(pose result, matrices, action, expression) of the actor at picture time ``t`` in this shot's set."""
+        actor.stand(sets.SETS[shot.place])
+        action, expression, began = actor.act(t)
+        got = pose(actor, action, t - began, t, self._ctx(actor, shot, action, began))
+        return got, actor.rig.matrices(got["root"], got["pose"]), action, expression
 
     def head_top(self, actor: Actor, shot: Shot) -> tuple:
         """Where the top of his head (or hat) is in this shot, held steady (taken once, early in the shot) so the
         framing never jitters with a slap or a jolt; a mover's x is tracked separately."""
         t = min(shot.start + 0.4, shot.end)
-        action, expression, began = actor.act(t)
-        got = pose(actor, action, t - began, t, self._ctx(actor, shot, action, began))
-        mats = actor.rig.matrices(got["root"], got["pose"])
+        got, mats, _, expression = self._posed(actor, shot, t)
         if actor.is_bear:
             p = mats["head"].mapXY(0, bears.HEAD_TOP - 30)
         else:
-            hat = self._look(actor, expression, t, {}).hat_on
+            hat = self._look(actor, expression, t, {}, shot).hat_on
             p = mats["head"].mapXY(0, rangers.HEAD_TOP - (150 if hat else 70))
         return p.x() - got["dx"] * actor.s, p.y()
 
+    def target(self, shot: Shot) -> tuple | None:
+        """The world point an insert frames (its "focus"): a part of the subject, or a thing in the set."""
+        actor = self.cast.get((shot.scene, shot.subject))
+        if actor is None or shot.focus in ("body", "face"):
+            return None
+        t = min(shot.start + 0.3, shot.end)
+        got, mats, _, _ = self._posed(actor, shot, t)
+        s = actor.s
+        if shot.focus == "foot":
+            p = mats["foot_r"].mapXY(0, -10)
+        elif shot.focus in ("hands", "mug"):
+            p = mats["hand_r"].mapXY(0, 30)
+        elif shot.focus == "trout":
+            p = mats["head"].mapXY(0, -40)
+        elif shot.focus == "can":
+            return actor.x - 300 * s, 1560.0
+        elif shot.focus == "wheel":
+            x = self.truck_state(actor, shot.end, shot)[0]
+            return x + 300 * s, actor.y - 60 * s
+        else:  # the wall of tally marks beside him
+            return actor.x + 490 * s, actor.y - 630 * s
+        return p.x(), p.y()
+
     def draw_actor(self, c, actor: Actor, t: float, shot: Shot, faces: list | None = None, cam=None) -> None:
-        action, expression, began = actor.act(t)
-        actor.stand(sets.SETS[shot.place])
-        got = pose(actor, action, t - began, t, self._ctx(actor, shot, action, began))
-        root, p = got["root"], got["pose"]
-        look = self._look(actor, expression, t, got["face"])
+        got, mats, action, expression = self._posed(actor, shot, t)
+        look = self._look(actor, expression, t, got["face"], shot)
         look.turn = got["turn"]
-        truck = "truck" in shot.props and shot.place == "road" and actor.who == shot.subject
-        if truck:
-            self._truck(c, actor, t, shot, look, p)
+        if action == "sprint_off" and t - actor.act(t)[2] > ZIP and actor.switches.get("hat_on", True):
+            look.hat_on = False  # his hat stays behind, hanging in the air (the hat_hang gag draws it)
+        if "truck" in shot.props and shot.place == "road" and actor.who == shot.subject:
+            self._truck(c, actor, t, shot, look, got["pose"])
             return
-        mats = actor.rig.matrices(root, p)
+        self.seen[actor.who] = (mats, got, look)
         if faces is not None and cam is not None:
             hx, hy = self._head(mats, actor)
             r = 150 * actor.s
@@ -609,103 +668,102 @@ class Film:
                 rangers.draw_skeleton(c, mats, look)
         self._props(c, actor, mats, got, t, shot)
         head = self._head(mats, actor)
-        if actor.burning:
+        burning = actor.burning or ("fire" in shot.gags and actor.who == shot.subject and
+                                    got["props"].get("pour", 0.0) < 0.95)
+        if burning:
             fx.flames(c, head[0], head[1] + 40 * actor.s, 150 * actor.s, t, 1.0, seed=3)
             fx.smoke(c, [(t - k * 0.35 - (t % 0.35), head[0], head[1], 15 * actor.s, 0.4) for k in range(4)], t)
-        elif actor.struck_at is not None and t > actor.struck_at + 0.3 or getattr(actor, "pre_struck", False):
+        elif actor.struck_at is not None and t > actor.struck_at + 0.3 or actor.pre_struck or (
+                "smoke" in shot.gags and actor.who == shot.subject):
             fx.smoke(c, [(math.floor(t / 0.5) * 0.5 - k * 0.5, head[0], head[1], 11 * actor.s, 0.4)
                          for k in range(3)], t)
         if actor.struck_at is not None and 0 <= t - actor.struck_at < 1.2 and not actor.is_bear:
-            if actor.switches.get("hat_on", True):
+            if actor.switches.get("hat_on", True) and shot.focus != "foot":
                 _hat_flight(c, (head[0], head[1] + 40 * actor.s), t - actor.struck_at, actor.s)
             if 0 <= t - actor.struck_at < 0.5 and not xray:
                 mid = mats["torso"].mapXY(0, -120)
                 fx.crackle(c, mid.x(), mid.y(), 280 * actor.s, t, 1)
 
-    def _inverse(self, actor: Actor, inv: skia.Matrix) -> skia.Matrix:
-        root = skia.Matrix()
-        root.preTranslate(actor.x, actor.y)
-        root.preScale(actor.s, actor.s)
-        root.invert(inv)
-        return inv
-
     def _props(self, c, actor: Actor, mats, got: dict, t: float, shot: Shot) -> None:
         props, s = got["props"], actor.s
         hand_l = mats["hand_l"].mapXY(0, 40)
         hand_r = mats["hand_r"].mapXY(0, 40)
+
+        def at(x, y, draw):
+            c.save()
+            c.translate(x, y)
+            c.scale(s, s)
+            draw()
+            c.restore()
+
         if props.get("rod") or ("rod" in shot.props and actor.who == shot.subject and actor.kind == "ranger"):
             struck = actor.struck_at
             if struck is not None and t >= struck:  # flung from his hands by the strike
                 age = t - struck
-                x = hand_l.x() + 500 * age * s
-                y = hand_l.y() - 1200 * age * s + 1900 * age * age * s
                 if age < 1.2:
                     c.save()
-                    c.translate(x, y)
+                    c.translate(hand_l.x() + 500 * age * s, hand_l.y() - 1200 * age * s + 1900 * age * age * s)
                     c.rotate(500 * age)
                     c.scale(s, s)
-                    draw_rod(c, (0, 0), t)
+                    gags.rod(c, (0, 0), t)
                     c.restore()
             elif props.get("rod"):
-                c.save()
-                c.translate(hand_l.x(), hand_l.y())
-                c.scale(s, s)
-                draw_rod(c, (0, 0), t, line_to=((880 - hand_l.x()) / s, (1300 - hand_l.y()) / s))
-                c.restore()
+                at(hand_l.x(), hand_l.y(), lambda: gags.rod(c, (0, 0), t, line_to=((880 - hand_l.x()) / s,
+                                                                                  (1300 - hand_l.y()) / s)))
         if props.get("stick") or ("stick" in shot.props and actor.who == shot.subject):
             fore = mats["fore_l"].mapXY(0, 0)
             ang = math.degrees(math.atan2(hand_l.y() - fore.y(), hand_l.x() - fore.x()))
-            c.save()
-            c.translate(hand_l.x(), hand_l.y())
-            c.scale(s, s)
-            draw_stick(c, (0, 0), -52 if props.get("shoulder") else ang - 20)  # up and back over his shoulder, or swung
-            c.restore()
+            at(hand_l.x(), hand_l.y(), lambda: gags.stick(c, (0, 0), -52 if props.get("shoulder") else ang - 20))
         if props.get("trout"):
             mouth = mats["head"].mapXY(got["turn"] * 56, -50)
-            draw_trout(c, mouth.x() + 20 * s, mouth.y() + 30 * s, s * 1.2, -70 + 8 * math.sin(t * 6))
+            gags.trout(c, mouth.x() + 20 * s, mouth.y() + 30 * s, s * 1.2, -70 + 8 * math.sin(t * 6),
+                       12 * math.sin(t * 14))
         if "dropped" in props:
             age = props["dropped"]
-            mouth = mats["head"].mapXY(0, -50)
-            y = min(actor.y - 20 * s, mouth.y() + 1800 * age * age * s)
-            draw_trout(c, mouth.x() - 120 * age * s, y, s * 1.2, -70 + 400 * min(age, 0.4))
+            y = min(actor.y - 20 * s, actor.y - 700 * s + 1800 * age * age * s)
+            gags.trout(c, actor.x - 120 * age * s, y, s * 1.2, -70 + 400 * min(age, 0.4), 20 * math.sin(t * 20))
         if props.get("can"):
-            draw_can(c, hand_r.x(), hand_r.y() + 140 * s, s * 0.9)
-        elif "water_can" in shot.props and actor.who == shot.subject and got["props"].get("can") is False:
-            draw_can(c, actor.x - 300 * s, 1600, s * 0.9)  # set down on the seat beside him
+            gags.can(c, hand_r.x(), hand_r.y() + 140 * s, s * 0.9)
+        elif "pour" in props:
+            lift = props["pour"]
+            gags.can(c, hand_r.x(), hand_r.y() + 140 * s * (1 - lift), s * 0.9, -150 * anim.clamp((lift - 0.8) / 0.2))
+        elif "water_can" in shot.props and actor.who == shot.subject:
+            gags.can(c, actor.x - 300 * s, 1600, s * 0.9)  # standing on the seat beside him
         if props.get("basket"):
-            draw_basket(c, (hand_r.x(), hand_r.y()), (hand_l.x(), hand_l.y()))
-        if actor.struck_at is not None and "toenail" in {_norm(w) for w in actor.beat.say.split()}:
-            age = t - actor.struck_at
-            if 0 <= age < 1.3:  # the boot blown off, and the toenail spinning away
-                foot = mats["foot_r"].mapXY(0, 0)
-                bx, by = foot.x() - 380 * age * s, foot.y() - 1500 * age * s + 2200 * age * age * s
-                c.save()
-                c.translate(bx, by)
-                c.rotate(-600 * age)
-                c.scale(s, s)
-                shape(c, smooth([(-30, -40), (30, -40), (40, 12), (0, 22), (-40, 12)]), rangers.C["boot"])
-                c.restore()
-                fill(c, oval(foot.x() + 260 * age * s, foot.y() - 2000 * age * s + 2600 * age * age * s, 12 * s,
-                             8 * s), rgb("FFF6E8"))
+            gags.basket(c, (hand_r.x(), hand_r.y()), (hand_l.x(), hand_l.y()))
+        if props.get("mug"):
+            gags.mug(c, hand_r.x() + 10 * s, hand_r.y() + 60 * s, s, t)
+        if props.get("knife"):
+            at(hand_l.x(), hand_l.y(), lambda: gags.knife(c, (0, 0), 20))
+        if "tally_wall" in shot.props and actor.who == shot.subject:
+            carving = anim.clamp((t - shot.start - 0.25) / 0.9)
+            tip = gags.tally_wall(c, actor.x + 230 * s, actor.y - 980 * s, 520 * s, 700 * s, shot.count or 67,
+                                  carving, s)
+            if 0 < carving < 1:
+                fill(c, oval(tip[0] + 14 * s, tip[1], 8 * s, 6 * s), rgb("E8C9A0"))  # a wood chip
 
     def truck_state(self, actor: Actor, t: float, shot: Shot) -> tuple[float, float, float]:
-        """(x, speed, tilt) of his truck: driving, or (the line ends at a cliff) rolling to a stop with its front
-        wheel over the edge, teetering."""
-        u = t - shot.start
+        """(x, speed, tilt) of his truck over the line: driving, or (the line ends at a cliff) rolling from its first
+        road shot to a stop with its front wheel half over the edge (just after an insert of that wheel opens),
+        teetering."""
+        road = [sh for sh in actor.beat.shots if sh.place == "road" and "truck" in sh.props]
+        t0 = road[0].start if road else shot.start
         if "cliff" in {_norm(w) for w in actor.beat.say.split()}:
-            stop = sets.CLIFF_X - 300 * actor.s + 70  # the front wheel just past the edge
-            roll = anim.clamp(u / 1.8)
-            after = max(0.0, u - 1.8)
+            wheel = next((sh for sh in road if sh.focus == "wheel"), None)
+            stop_at = (wheel.start + 0.3) if wheel else t0 + 1.8
+            stop = sets.CLIFF_X - 300 * actor.s + 70  # the front wheel half over the edge
+            roll = anim.clamp((t - t0) / max(stop_at - t0, 0.3))
+            after = max(0.0, t - stop_at)
             nose = 5 * (1 - math.exp(-after * 3)) + 5 * math.sin(after * 9) * math.exp(-after * 1.5)
-            return stop - 450 * (1 - roll) ** 2, 500 * (1 - roll), nose if u > 1.8 else 0.0
-        return actor.x + 900 * u, 900.0, 0.0
+            return stop - 450 * (1 - roll) ** 2, 500 * (1 - roll), nose if t > stop_at else 0.0
+        return actor.x + 900 * (t - t0), 900.0, 0.0
 
     def _truck(self, c, actor: Actor, t: float, shot: Shot, look, p: Pose) -> None:
         """The lead in his truck on the road, seen through its window."""
         x, speed, tilt = self.truck_state(actor, t, shot)
         s = actor.s
 
-        def driver(c2, bob):  # seated at the wheel, his head in the window, whatever the plan's action does to legs
+        def driver(c2, bob):  # seated at the wheel, his head in the window
             root = skia.Matrix()
             root.preTranslate(-150, -12 + bob)
             root.preScale(0.3, 0.3)
@@ -713,12 +771,8 @@ class Film:
                                "head": p.rot.get("head", 0.0)})
             mats = actor.rig.matrices(root, seated)
             parts = [q for q in actor.parts if not q.bone.startswith(("leg", "shin", "foot"))]
-            xray = self.xray(actor, t)
             with rangers.dressed(actor.palette):
-                if xray:
-                    paint.XRAY = (rangers.C["xray"], rangers.C["xray_line"])
                 actor.rig.draw(c2, parts, mats, look)
-                paint.XRAY = None
             if actor.struck_at is not None and t > actor.struck_at:
                 head = mats["head"].mapXY(0, rangers.HEAD_TOP)
                 fx.smoke(c2, [(math.floor(t / 0.5) * 0.5 - k * 0.5, head.x(), head.y(), 20, 0.4) for k in range(3)], t)
@@ -735,26 +789,31 @@ class Film:
         fx_, fy = self.head_top(focus, shot)
         action, _, began = focus.act(t)
         truck = "truck" in shot.props and shot.place == "road"
-        moving = action in ("run", "walk", "flee")  # tracked; someone hurrying off is let walk out of shot
-        if truck:
+        moving = action in MOVERS
+        thing = self.target(shot)
+        if truck and thing is None:
             fx_, fy = self.truck_state(focus, t, shot)[0] + 60 * focus.s, focus.y - 330 * focus.s
-        elif moving:  # the camera tracks a mover, easing in
+        elif moving:  # the camera tracks a mover
             got = pose(focus, action, t - began, t, self._ctx(focus, shot, action, began))
             fx_ += got["dx"] * focus.s
-        if shot.size == "wide":  # the whole set; framed up only as far as keeps every face under the captions
+        center = None
+        if thing is not None:  # an insert: the thing big, under the caption line
+            z = min(INSERT_ZOOM, max(1.0, FILL[shot.size] * H / (EXTENT[shot.focus] * focus.s)))
+            center = [thing[0] - (W / 2 - O[0]) / z, thing[1] - (H * INSERT_Y - O[1]) / z]
+        elif shot.size == "wide":  # the whole set, framed up only as far as keeps every face under the captions
             z = 1.0
             cast = [self.cast[(shot.scene, w)] for w in shot.acts if (shot.scene, w) in self.cast]
             cx = fx_ if truck or moving or not cast else sum(a.x for a in cast) / len(cast)
             line = H * (HEAD_LINE + 0.025)  # with room to spare: wide shots hold their framing while the cast moves
-            lift = fy - line  # how far the frame may sit before a face rises into the captions; a face on a
-            if not truck:  # farther plane takes only its depth's share of the camera's lift
+            lift = fy - line  # a face on a farther plane takes only its depth's share of the camera's lift
+            if not truck:
                 for a in cast:
                     a.stand(sets.SETS[shot.place])
                     lift = min(lift, (self.head_top(a, shot)[1] - line) / a.depth)
             center = [cx, max(H / 2 - 300, min(H / 2, O[1] + lift))]
         else:
-            z = max(1.0, SCREEN[shot.size] * H / (focus.height * focus.s))
-            center = None
+            size = "ecu" if shot.focus == "face" and shot.size == "ecu" else shot.size
+            z = max(1.0, SCREEN[size] * H / (focus.height * focus.s))
             others = [self.cast[(shot.scene, w)] for w in shot.acts if w != shot.subject
                       and (shot.scene, w) in self.cast]
             if others and (shot.size == "medium" or shot.camera == "reveal") and not moving:
@@ -770,11 +829,12 @@ class Film:
             z *= 1.0 + 0.06 * u
         elif move == "reveal":
             z *= 1.0 + 0.05 * u
+        elif move == "crash_zoom":  # slammed in over the first beat of the shot
+            z *= 0.62 + 0.38 * anim.ease_out((t - shot.start) / 0.18)
         z = max(1.0, z)
         if center is None:  # the focus's head top on the head line
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
-        travel = {"dolly": 230, "orbit": 200, "static": 40, "push_in": 60, "pull_out": 60, "reveal": 50,
-                  "follow": 0}.get(move, 0)
+        travel = {"dolly": 230, "orbit": 200, "static": 30, "push_in": 50, "pull_out": 50, "reveal": 40}.get(move, 0)
         center[0] += travel * (1 - 2 * u) / z ** 0.5
         sharp = SHARP[shot.size]
         focus_depth = focus.depth
@@ -786,16 +846,11 @@ class Film:
             focus_depth = start_depth + (focus.depth - start_depth) * pull
             sharp = max(sharp, 10.0)
         shake = (0.0, 0.0)
-        # lightning punches in and shakes; a stick's blow does not (a punch-in lifts the faces into the captions)
-        strikes = [a.struck_at for a in self.cast.values() if a.beat.i == shot.scene and a.struck_at is not None]
-        strikes += [s for s, _ in self._strikes(shot)]
-        for s_ in strikes:
-            if s_ is not None and shot.start <= s_ <= shot.end + 0.01:
-                if t >= s_:
-                    z *= 1 + 0.12 * anim.ease_out((t - s_) / 0.08)
-                sx, sy = fx.shake(t, s_, 34.0)
-                shake = (shake[0] + sx, shake[1] + sy)
-        if action == "sit_hurt" and shot.size != "wide":  # seated hurt: his feet (the hurt one) stay in frame
+        hits = [s for s, _ in self._strikes(shot)] + ([shot.strike] if shot.strike is not None else [])
+        for s_ in hits:  # lightning or a blow shakes the frame
+            sx, sy = fx.shake(t, s_, 34.0 if self._strikes(shot) else 18.0)
+            shake = (shake[0] + sx, shake[1] + sy)
+        if action == "sit_hurt" and shot.size != "wide" and thing is None:  # his feet stay in frame
             z = max(1.0, min(z, (0.95 - HEAD_LINE) * H / (700 * focus.s)))
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
         return Camera(z, tuple(center), focus_depth, sharp, shake)
@@ -806,34 +861,110 @@ class Film:
         shot = self.shot_at(t)
         set_ = sets.SETS[shot.place]
         beat = self.beats[shot.scene]
-        cam = self.camera(t, shot)
-        burn = 0.0
+        pt = self.slow(t, shot)  # the picture's clock (slow motion through a gag)
+        cam = self.camera(pt, shot)
+        self.seen = {}
         struck = None
         for a in self.cast.values():
-            if a.beat.i == beat.i and a.struck_at is not None and t >= a.struck_at:
-                struck = t - a.struck_at
-        tower_hit = shot.strike if (shot.place == "tower" and shot.acts.get(shot.subject, ("",))[0] == "run") else None
-        if tower_hit is not None and t >= tower_hit - 0.3:
-            burn = anim.ease_out((t - tower_hit + 0.3) / 0.4)
-        elif shot.place == "tower" and shot.k > 0:
-            burn = 1.0
-        st = {"storm": 1.0 if shot.place != "lake" else 0.9, "t": t - beat.start, "burn": burn, "struck": struck,
+            if a.beat.i == beat.i and a.struck_at is not None and pt >= a.struck_at:
+                struck = pt - a.struck_at
+        burn = 1.0 if shot.place == "tower" and "burning" in {_norm(w) for w in beat.say.split()} else 0.0
+        st = {"storm": 1.0 if shot.place != "lake" else 0.9, "t": pt - beat.start, "burn": burn, "struck": struck,
               "speed": 900.0 if shot.place == "cab" else 0.0, "ripples": []}
-        layers = [(d, 0, n, ("set", fn)) for n, (fn, d) in enumerate(set_.layers)]
+        insert = shot.focus not in ("body", "face")  # an insert: nothing passes in front of the thing it shows
+        layers = [(d, 0, n, ("set", fn)) for n, (fn, d) in enumerate(set_.layers) if not (insert and d > 1.05)]
         for s in self._far_bolts(shot):  # lightning far off, in the sky over the mountains
-            if s - 0.02 <= t < s + 0.1 or s + 0.2 <= t < s + 0.28:
-                layers.append((0.13, 0, -1, ("set", lambda cc, *_, s=s: fx.bolt(cc, (230, 60), (330, 1010), 21))))
-        actors = [a for (i, _), a in self.cast.items() if i == beat.i]
+            if s - 0.02 <= pt < s + 0.1 or s + 0.2 <= pt < s + 0.28:
+                layers.append((0.13, 0, -1, ("set", lambda cc, *_: fx.bolt(cc, (230, 60), (330, 1010), 21))))
+        actors = [a for (i, w), a in self.cast.items() if i == beat.i and (not insert or w in shot.acts)]
         layers += [(a.depth, 1, n, ("actor", a)) for n, a in enumerate(actors)]
         layers.sort(key=lambda x: x[:3])
         for depth, _, _, (kind, what) in layers:
             if kind == "set":
                 cam.layer(c, depth, lambda cc, fn=what: fn(cc, st["t"], st))
             else:
-                cam.layer(c, depth, lambda cc, a=what: self.draw_actor(cc, a, t, shot, faces, cam))
-        self._bolts(c, cam, t, shot, set_)
+                cam.layer(c, depth, lambda cc, a=what: self.draw_actor(cc, a, pt, shot, faces, cam))
+        cam.layer(c, 1.0, lambda cc: self._gags(cc, pt, shot), sharp=True)
+        self._bolts(c, cam, pt, shot, set_)
         fx.grade(c, W, H, STORM, 0.14 if shot.place != "lake" else 0.08)
-        fx.flash(c, W, H, self._flash(t, shot))
+        fx.flash(c, W, H, self._flash(pt, shot))
+        self._screen_gags(c, cam, t, pt, shot)
+
+    def _gags(self, c, t: float, shot: Shot) -> None:
+        """The shot's gags in the world, on the subject (and on whoever a blow lands on)."""
+        seen = self.seen.get(shot.subject)
+        actor = self.cast.get((shot.scene, shot.subject))
+        if seen is None or actor is None:
+            return
+        mats, got, _ = seen
+        s, g, at = actor.s, shot.gags, self._gag_time(shot)
+        head = self._head(mats, actor)
+        if "brows_burn" in g:
+            brows = [mats["head"].mapXY(sx * 48, -203) for sx in (-1, 1)]
+            gags.tufts(c, [(p.x(), p.y()) for p in brows], t - at - 0.1, s, t)
+        if "sole_blast" in g and t >= at:
+            foot = mats["foot_r"].mapXY(0, 20)
+            gags.sole(c, foot.x(), foot.y(), t - at, s)
+            spot, landed = gags.toenail(c, foot.x(), foot.y() - 20 * s, max(0.0, t - at), s, actor.y + 4 * s)
+            if landed and "ping" in g:
+                land = at + gags.toenail_lands(foot.y() - 20 * s, actor.y + 4 * s, s)
+                gags.ping(c, spot[0], spot[1] - 20 * s, t - land, s * 1.4)
+        elif "ping" in g:
+            tip = (actor.x + 490 * s, actor.y - 630 * s) if "tally_wall" in shot.props else head
+            gags.ping(c, tip[0], tip[1], t - shot.start - 1.15, s * 1.4)
+        if "dust_cloud" in g:
+            action, _, began = actor.act(t)
+            go = ZIP if action == "sprint_off" else 0.0
+            gags.dust(c, actor.x, actor.y, t - began - go, s * 1.2, seed=shot.k)
+        if "hat_hang" in g:
+            action, _, began = actor.act(t)
+            if action == "sprint_off" and t - began > ZIP:
+                hang = t - began - ZIP
+                top = mats["head"].mapXY(0, rangers.HEAD_TOP + 52)
+                hx = actor.x + (top.x() - (actor.x + got["dx"] * s))  # where his head was, before he went
+                hy = top.y() + max(0.0, hang - 0.6) ** 2 * 3000 * s
+                c.save()
+                c.translate(hx, min(hy, actor.y - 40 * s))
+                c.scale(s, s)
+                with rangers.dressed(actor.palette):
+                    rangers.draw_hat(c)
+                c.restore()
+        if "pebble_fall" in g and shot.focus == "wheel":
+            gags.pebble(c, sets.CLIFF_X + 10, actor.y - 4 * s, t - shot.start - 0.45, s * 1.5)
+        if "sweat" in g:
+            gags.sweat(c, (head[0], head[1] + 120 * s), t, s)
+        if "splash" in g and "pour" in got["props"] and got["props"]["pour"] > 0.8:
+            pour_at = shot.start + 0.15 + 0.45 * 0.8
+            gags.splash(c, head[0], head[1] + 40 * s, t - pour_at, s)
+        if "stars" in g:
+            hit = shot.strike if shot.strike is not None else shot.start
+            victim = next((self.seen[w] for w, (a, _) in shot.acts.items() if a in ("recoil", "flee")
+                           and w in self.seen), None)
+            if t >= hit:
+                if victim is not None:
+                    vm = victim[0]
+                    vh = vm["head"].mapXY(0, bears.HEAD_TOP if "bear" in shot.acts else rangers.HEAD_TOP)
+                    gags.stars(c, (vh.x(), vh.y()), t, s)
+                else:
+                    gags.stars(c, head, t, s)
+
+    def _screen_gags(self, c, cam, t: float, pt: float, shot: Shot) -> None:
+        """Gags drawn over the finished frame at screen size: pop-up icons, speed lines, the impact frame."""
+        if "icons" in shot.gags and "tally_wall" not in shot.props:  # a scoreboard row along the bottom
+            gags.icons(c, W / 2, H * 0.87, W - 140, shot.count or 7, pt - shot.start - 0.25)
+        if "speed_lines" in shot.gags:
+            actor = self.cast.get((shot.scene, shot.subject))
+            action = actor.act(pt)[0] if actor else "idle"
+            if action in ("run", "sprint_off", "flee", "walk", "hurry_off", "drive"):
+                y = cam(actor.x, actor.y - 500 * actor.s, actor.depth)[1] if actor else H / 2
+                if action != "sprint_off" or pt - actor.act(pt)[2] > ZIP:
+                    gags.speed_lines(c, W, H, t, y, seed=shot.k)
+            elif t - shot.start < 0.4 or (shot.strike is not None and 0 <= t - shot.strike < 0.35):
+                gags.speed_lines(c, W, H, t, None, seed=shot.k)
+        if "impact_frame" in shot.gags:
+            at = shot.strike if shot.strike is not None else shot.start + 0.15
+            if 0 <= t - at < 2 / FPS:
+                gags.impact(c, W, H)
 
     def _strikes(self, shot: Shot):
         """(time, target actor or None for the set's strike point) of the lightning in this shot."""
@@ -863,14 +994,15 @@ class Film:
                 if target is None:
                     hit = set_.strike_point
                 else:
-                    action, _, began = target.act(s)
-                    target.stand(set_)
-                    got = pose(target, action, s - began, s, self._ctx(target, shot, action, began))
-                    head = target.rig.matrices(got["root"], got["pose"])["head"].mapXY(0, rangers.HEAD_TOP)
-                    hit = (head.x(), head.y())
+                    got, mats, _, _ = self._posed(target, shot, s)
+                    point = mats["foot_r"].mapXY(0, 0) if shot.focus == "foot" else \
+                        mats["head"].mapXY(0, rangers.HEAD_TOP)
+                    hit = (point.x(), point.y())
                     if "truck" in shot.props and shot.place == "road":
                         hit = (self.truck_state(target, s, shot)[0] - 150 * target.s, target.y - 280 * target.s)
                 origin = (set_.bolt_from[0] if set_.bolt_from[0] is not None else hit[0] + 220, set_.bolt_from[1])
+                if shot.focus == "foot" and target is not None:  # in an insert the bolt comes in from above frame
+                    origin = (hit[0] + 160 * target.s, hit[1] - 1400 * target.s)
                 depth = target.depth if target is not None else 0.78
 
                 def bolt(cc, origin=origin, hit=hit, seed=seed):
@@ -926,22 +1058,23 @@ class Camera:
                         skia.SamplingOptions(skia.FilterMode.kLinear))
 
 
-# ------------------------------------------------------------------ the critic
+# ------------------------------------------------------------------ the critics
 
 def critic(film: Film, luma: list, diffs: list, faces: dict, words: list[dict]) -> dict:
-    """What a picture editor would bounce: flashes and frame pops outside a cut or a strike, the same shot twice,
-    and a face under the caption line while a caption shows."""
+    """What a picture editor would bounce: flashes and frame pops outside a cut, a strike or a gag, the same shot
+    twice, and a face under the caption line while a caption shows."""
     from .. import quality
     cuts = {round(sh.start * FPS) for sh in film.shots}
-    strikes = [s for sh in film.shots for s, _ in film._strikes(sh)]
+    hits = [sh.strike if sh.strike is not None else sh.start for sh in film.shots
+            if sh.strike is not None or "impact_frame" in sh.gags]
     expected = lambda f: (any(abs(f - c_) <= 1 for c_ in cuts)  # noqa: E731
-                          or any(-2 <= f - s * FPS <= 12 for s in strikes))
+                          or any(-2 <= f - s * FPS <= 12 for s in hits))
     flashes = [t for t in quality.flashes(luma, FPS) if not expected(round(t * FPS))]
     typical = sorted(diffs)[len(diffs) // 2] if diffs else 0.0
     pops = [round(f / FPS, 2) for f, d in enumerate(diffs) if d > max(18.0, 4 * typical) and not expected(f)]
     seen, repeats = {}, []
     for sh in film.shots:
-        sign = (sh.place, sh.subject, sh.acts[sh.subject][0], sh.size, sh.camera)
+        sign = (sh.place, sh.subject, sh.acts[sh.subject][0], sh.size, sh.focus, sh.camera)
         if sign in seen:
             repeats.append(f"{sh.start:.1f}s repeats {seen[sign]:.1f}s: {sign}")
         seen.setdefault(sign, sh.start)
@@ -950,7 +1083,8 @@ def critic(film: Film, luma: list, diffs: list, faces: dict, words: list[dict]) 
     over = []
     for f, rows in faces.items():
         t = f / FPS
-        if not showing(t):
+        sh = film.shot_at(t)
+        if not showing(t) or sh.focus == "face" or sh.size == "ecu":  # a face filling an insert is the point
             continue
         for who, (x, y), r in rows:
             if 0 <= x <= W and y - r < band[1] and y + r * 0.2 > band[0]:
@@ -959,16 +1093,74 @@ def critic(film: Film, luma: list, diffs: list, faces: dict, words: list[dict]) 
             "caption_over_face_frames": len(over)}
 
 
+_JUDGE = """You are the picture editor of a 2D-animated YouTube Short. These are three frames (start, middle, end) of
+ONE shot. The narrator says: {phrase!r}
+The storyboard says the shot shows: {sees}
+Its payoff frame: {payoff}
+Judge only what you see in the frames. Does this show the storyboard? Would a viewer with the sound off get the line?
+Reply JSON only: {{"score": 1-10, "missing": "what the frames do not show of the storyboard, 5-25 words, or none"}}"""
+PASS = 8  # a shot under this is fixed and re-rendered
+VISION_POOL = "vision"
+
+
+def vision(out: Path) -> dict:
+    """The vision critic on a finished render (OUT/short.mp4 and its render.json): for every shot three frames
+    against its storyboard, scored 1-10 by the vision model, the calls spaced through app.balance's "vision" pool.
+    An unjudged shot fails. Writes OUT/critic_log.json; -> {"shots": [...], "failed": [...]}."""
+    from app import balance
+    from app.clipper import ai
+    report = json.loads((out / "render.json").read_text(encoding="utf-8"))  # every shot with its storyboard
+    strips = out / "critic"
+    strips.mkdir(exist_ok=True)
+    rows, member = [], ["vision"]
+    for n, sh in enumerate(report["shots"]):
+        strip = strips / f"shot{n:02d}.jpg"
+        picks = [sh["t"] + (sh["end"] - sh["t"]) * u for u in (0.2, 0.55, 0.9)]
+        args = []
+        for p in picks:
+            args += ["-ss", f"{p:.3f}", "-i", str(out / "short.mp4")]
+        subprocess.run(["ffmpeg", "-y", "-v", "error", *args, "-filter_complex",
+                        "[0:v]scale=360:640[a];[1:v]scale=360:640[b];[2:v]scale=360:640[c];[a][b][c]hstack=3",
+                        "-frames:v", "1", "-q:v", "3", str(strip)], check=True, stdin=subprocess.DEVNULL,
+                       **background_subprocess_kwargs(low_priority=True))
+        verdict: dict = {"skipped": "no vision model configured"} if not ai.can_see() else {}
+        for _ in range(3):
+            if verdict.get("skipped"):
+                break
+            while (wait := balance.wait(VISION_POOL, member)) > 0:
+                time.sleep(min(wait, 30))
+            try:
+                got = ai.ask_json(_JUDGE.format(phrase=sh["phrase"], sees=sh["sees"], payoff=sh["payoff"]),
+                                  files=[str(strip)])
+            except ai.AIBusy as exc:
+                balance.penalize(VISION_POOL, member[0], 429)
+                verdict = {"error": str(exc)[:80]}
+                continue
+            balance.record(VISION_POOL, member[0])
+            if isinstance(got, dict) and isinstance(got.get("score"), (int, float)):
+                verdict = got
+                break
+        score = int(verdict.get("score") or 0)
+        rows.append({"shot": n, "t": sh["t"], "line": sh["line"], "phrase": sh["phrase"], "sees": sh["sees"],
+                     "score": score if score else None, "missing": verdict.get("missing"),
+                     "judged": bool(score), "pass": score >= PASS, "strip": strip.name,
+                     **({"why_unjudged": verdict.get("skipped") or verdict.get("error") or "no usable reply"}
+                        if not score else {})})
+    log = {"pass_mark": PASS, "shots": rows, "failed": [r["shot"] for r in rows if not r["pass"]]}
+    (out / "critic_log.json").write_text(json.dumps(log, indent=1, ensure_ascii=False), encoding="utf-8")
+    return log
+
+
 # ------------------------------------------------------------------ render
 
-def render(script: dict, out: Path, stills: list | None = None, estimate: bool = False) -> dict:
+def render(board: dict, out: Path, stills: list | None = None, estimate: bool = False) -> dict:
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     clock = time.time()
-    plan = _voice(script, out, estimate)
+    plan = _voice(board, out, estimate)
     words = [{"text": w.text, "start": w.start, "end": w.end} for ws in plan["line_words"] for w in ws]
-    beats = timeline(script, plan["spans"], words, plan["duration"])
-    film = Film(script, beats, words, plan["duration"])
+    beats = timeline(board, plan["spans"], plan["line_words"], plan["duration"])
+    film = Film(board, beats, words, plan["duration"])
     surface = skia.Surface(W, H)
     c = surface.getCanvas()
     if stills:
@@ -976,8 +1168,7 @@ def render(script: dict, out: Path, stills: list | None = None, estimate: bool =
             c.clear(skia.ColorWHITE)
             film.draw(c, t)
             surface.makeImageSnapshot().save(str(out / f"still_{t:.2f}.png"))
-        return {"shots": [(round(s.start, 2), s.place, s.subject, s.acts[s.subject][0], s.size, s.camera)
-                          for s in film.shots]}
+        return {"shots": _shots(film)}
     n = round(plan["duration"] * FPS)
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}",
                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p",
@@ -1001,85 +1192,103 @@ def render(script: dict, out: Path, stills: list | None = None, estimate: bool =
         raise RuntimeError("ffmpeg could not encode the picture")
     draw_cpu, draw_wall = time.process_time() - cpu, time.time() - drawn
     mix = _sound(film, plan, out)
-    keys = _keys(script, plan)
     from .. import lightning_mix
     cap = [[w["text"], w["start"], w["end"]] for w in words]
-    lightning_mix.burn(out / "scene.mp4", mix, lightning_mix.caption_ass(cap, keys, CAPTION_LINE), out / "short.mp4")
+    lightning_mix.burn(out / "scene.mp4", mix, lightning_mix.caption_ass(cap, _keys(board, plan), CAPTION_LINE),
+                       out / "short.mp4")
     spoken = sum(ws[-1].end - ws[0].start for ws in plan["line_words"] if ws)
     report = {"frames": n, "seconds": round(n / FPS, 2), "draw_cpu_s": round(draw_cpu, 1),
               "draw_wall_s": round(draw_wall, 1), "cpu_s_per_video_s": round(draw_cpu / (n / FPS), 2),
               "total_wall_s": round(time.time() - clock, 1), "voice": plan["voice"], "aligned": plan["anchored"],
-              "words_per_s": round(len(words) / spoken, 2), "music": plan["music"],
-              "shots": [{"t": round(s.start, 2), "place": s.place, "subject": s.subject,
-                         "action": s.acts[s.subject][0], "size": s.size, "camera": s.camera,
-                         "strike": s.strike} for s in film.shots],
+              "words_per_s": round(len(words) / spoken, 2), "music": plan["music"], "shots": _shots(film),
               "critic": critic(film, luma, diffs, faces, words)}
-    (out / "render.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    (out / "render.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     return report
 
 
-def _voice(script: dict, out: Path, estimate: bool) -> dict:
-    """pipeline.voice_plan (the narration, its timeline, word times, the music arc), or for a design review the
+def _shots(film: Film) -> list:
+    return [{"t": round(s.start, 2), "end": round(s.end, 2), "line": s.scene, "phrase": s.phrase, "sees": s.sees,
+             "payoff": s.payoff, "place": s.place, "subject": s.subject, "focus": s.focus, "size": s.size,
+             "camera": s.camera, "acts": {w: list(a) for w, a in s.acts.items()}, "gags": s.gags,
+             "strike": s.strike} for s in film.shots]
+
+
+def _voice(board: dict, out: Path, estimate: bool) -> dict:
+    """pipeline.voice_plan (the narration, its tight timeline, word times, the music arc), or for a design review the
     words spread by length at the narrator's pace."""
     from .. import audio, pipeline
+    script = script_of(board)
+    gaps = [GAP + (BEAT if len(ln["phrases"][-1]["phrase"].split()) <= 2 else 0.0)
+            + (BEAT if any("slowmo" in sh["gags"] for sh in ln["phrases"][-1]["shots"]) else 0.0)
+            for ln in board["lines"]]
     if not estimate:
         import os
         os.environ.setdefault("MOTION_CACHE", str(out / "cache"))
-        return pipeline.voice_plan(script, "story3d", script.get("title", ""), "en", "funny", "", pipeline._cache(),
-                                   out)
+        return pipeline.voice_plan(script, "story3d", script["title"], "en", "funny", "", pipeline._cache(), out,
+                                   gap=gaps, tail=TAIL)
     lines = [s["say"] for s in script["scenes"]]
-    durs = [len(line.split()) / 2.86 for line in lines]
+    durs = [len(line.split()) / 3.2 for line in lines]
     hold = frozenset(i for i, s in enumerate(script["scenes"]) if s.get("kind") == "reveal")
-    spans = pipeline.timeline(durs, hold)
+    spans = pipeline.timeline(durs, hold, gaps, TAIL)
     words = [audio.estimate(line.split(), v, d) for line, (_, v, _), d in zip(lines, spans, durs)]
     return {"line_words": words, "spans": spans, "duration": spans[-1][2], "voice": "estimate", "anchored": [],
             "music": {}}
 
 
-def _keys(script: dict, plan: dict) -> set:
-    """The start times of each line's key words (the plan's "keys", by text): red and larger in the captions."""
+def _keys(board: dict, plan: dict) -> set:
+    """The start times of each line's key words (the storyboard's "keys", by text): red and larger in the captions."""
     out = set()
-    for scene, ws in zip(script["scenes"], plan["line_words"]):
-        wanted = {_norm(k) for k in scene.get("keys", [])}
+    for line, ws in zip(board["lines"], plan["line_words"]):
+        wanted = {_norm(k) for k in line.get("keys", [])}
         out |= {w.start for w in ws if _norm(w.text) in wanted}
     return out
 
 
 def _sound(film: Film, plan: dict, out: Path) -> Path:
     """The pipeline's mix (voice, the music arc, the twist's riser and hit, the foley) with a thunder crack on every
-    strike and the fire while a head burns, levelled to -14 LUFS."""
+    strike, a whack on a blow, a whoosh on a sprint-off, a ping, the fire while a head burns, levelled to -14 LUFS."""
     import numpy as np
 
     from .. import audio, film3d, pipeline
     cache = Path(__import__("os").environ["MOTION_CACHE"])
-    fps = FPS
-    beats = [{"place": sets.SETS[b.place].place, "start": round(b.start * fps), "end": round(b.end * fps),
+    beats = [{"place": sets.SETS[b.place].place, "start": round(b.start * FPS), "end": round(b.end * FPS),
               "actors": [{"clips": [[a, (sh.start - b.start) / max(b.end - b.start, 0.01)]
                                     for sh in b.shots for w, (a, _) in sh.acts.items() if w == who and a in
                                     ("fall", "shock", "swing")]}
                          for who in b.order]} for b in film.beats]
     words = [w for ws in plan["line_words"] for w in ws]
-    fol = audio.foley({"fps": fps, "beats": beats}, [], words, plan["duration"], cache, plan["seed"])
+    fol = audio.foley({"fps": FPS, "beats": beats}, [], words, plan["duration"], cache, plan["seed"])
     rng = np.random.default_rng(5)
+
+    def lay(key, at, peak, length=3.0):
+        clip = audio._foley_sound(key, cache)
+        if clip is not None:
+            clip = clip[:int(audio.RATE * length)]
+            audio._lay(fol, clip * np.linspace(1, 0, len(clip))[:, None] ** 0.5, at, peak)
+
     thunders = [w.start for w in words if re.match(r"(lightning|struck|thunder|storm)", w.text.lower())]
     for sh in film.shots:
         for s, _ in film._strikes(sh):
             if all(abs(s - w) > 1.5 for w in thunders):
-                clip = audio._foley_sound("3113", cache)
-                if clip is not None:
-                    audio._lay(fol, clip[:int(audio.RATE * 3)] * np.linspace(1, 0, int(audio.RATE * 3))[:, None]
-                               ** 0.5, s - 0.02, 0.45)
+                lay("3113", s - 0.02, 0.45)
         if sh.strike is not None and sh.acts[sh.subject][0] == "swing":
             whack = audio._foley_sound(audio.FOLEY["actions"]["fall"], cache)  # the stick landing on the bear
             if whack is not None:
                 takes = audio.hits(whack, 0.5)
                 audio._lay(fol, takes[0] if takes else whack[:audio.RATE // 2], sh.strike, 0.3)
+        if any(a == "sprint_off" for a, _ in sh.acts.values()):
+            lay(audio.FOLEY["whoosh"][0], sh.start + ZIP, 0.3, 1.0)
+        if "ping" in sh.gags:  # a bright little bell for something small landing
+            tt = np.arange(int(audio.RATE * 0.5)) / audio.RATE
+            bell = (np.sin(2 * np.pi * 2093 * tt) * np.exp(-tt * 9)).astype(np.float32)
+            audio._lay(fol, np.stack([bell, bell], axis=1), film._gag_time(sh) + 0.9, 0.12)
+        if "splash" in sh.gags:
+            lay("1290", sh.start + 0.5, 0.25, 1.5)
     burning = [b for b in film.beats if any(a.burning for (i, _), a in film.cast.items() if i == b.i)]
     fire = audio._foley_sound("2857", cache) if burning else None
     for b in burning:
         if fire is not None:
-            part = fire[:int(audio.RATE * (b.end - b.start))]
-            audio._lay(fol, audio._reverb(part, 0.0, rng), b.start, 0.08)
+            audio._lay(fol, audio._reverb(fire[:int(audio.RATE * (b.end - b.start))], 0.0, rng), b.start, 0.08)
     plan["cues"] = film3d.cues(plan["reveal"])
     plan["foley"] = fol
     return pipeline.soundtrack(plan, out)
@@ -1094,20 +1303,29 @@ def frame_sheet(video: Path, out: Path, duration: float, tiles: int = 48) -> Non
 
 
 if __name__ == "__main__":
+    from .. import story
     if sys.argv[1] == "plan":
-        from .. import story
         lines = [x.strip() for x in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines() if x.strip()]
         got = story.direct(lines, sys.argv[3], CATALOG)
         if got is None:
             raise SystemExit("the planner gave no usable plan")
         Path(sys.argv[4]).write_text(json.dumps(got, ensure_ascii=False, indent=1), encoding="utf-8")
         print(json.dumps(got["plan_report"], indent=1))
+    elif sys.argv[1] == "board":
+        got = story.storyboard(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")), CATALOG)
+        if got is None:
+            raise SystemExit("the planner gave no usable storyboard")
+        Path(sys.argv[3]).write_text(json.dumps(got, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(json.dumps({"review": got["review"], "substitutions": got["plan_report"]}, indent=1))
+    elif sys.argv[1] == "critic":
+        log = vision(Path(sys.argv[2]))
+        print(json.dumps([(r["shot"], r["score"], r["phrase"][:30], r["missing"]) for r in log["shots"]], indent=0))
     else:
-        script = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+        board = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
         out = Path(sys.argv[3])
         stills = ([float(x) for x in sys.argv[sys.argv.index("--stills") + 1].split(",")]
                   if "--stills" in sys.argv else None)
-        report = render(script, out, stills, "--estimate" in sys.argv)
+        report = render(board, out, stills, "--estimate" in sys.argv)
         if not stills:
             frame_sheet(out / "short.mp4", out / "frame_sheet.jpg", report["seconds"])
-        print(json.dumps(report, indent=1))
+        print(json.dumps({k: report[k] for k in report if k != "shots"}, indent=1))

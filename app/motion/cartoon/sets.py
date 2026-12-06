@@ -426,26 +426,25 @@ LAUNDRY = [(150, 150, 210, rgb("FFFFFF")), (360, 110, 150, rgb("9EC5E8")), (530,
 
 
 def clothesline(c, t, s):
-    """Two T-poles and the line, with sheets and shirts swaying; a strike (s["struck"]) blows them off and away."""
+    """Two T-poles and the line, with sheets and shirts swaying; after a strike (s["struck"]) they hang singed black
+    and smoking, a hole burnt through each."""
     for x in (-40, 1040):
         stroke(c, smooth([(x, 1640), (x, LINE_Y - 30)], closed=False), WOOD_DARK, 16)
         stroke(c, smooth([(x - 50, LINE_Y - 30), (x + 50, LINE_Y - 30)], closed=False), WOOD_DARK, 12)
     sag = smooth([(-40, LINE_Y - 30), (500, LINE_Y + 20), (1040, LINE_Y - 30)], closed=False)
     stroke(c, sag, rgb("DDDDDD"), 4)
-    gone = s.get("struck")
+    burnt = s.get("struck") is not None and s["struck"] >= 0
     for k, (x, w, drop, color) in enumerate(LAUNDRY):
         y = LINE_Y + 20 - 40 * abs(x - 500) / 540
-        c.save()
-        if gone is not None and gone >= 0:  # blown off: up and away, tumbling
-            c.translate((k - 1.5) * 500 * gone, -1400 * gone + 1500 * gone * gone)
-            c.rotate((k - 1.5) * 220 * gone)
         sway = 10 * anim.noise(t, k, 1.2)
         piece = smooth([(x - w / 2, y), (x + w / 2, y), (x + w / 2 + sway, y + drop), (x + sway * 0.5, y + drop + 12),
                         (x - w / 2 + sway, y + drop)], tension=0.4)
-        shape(c, piece, color, shade=0.88, line=4)
+        shape(c, piece, tone(color, 0.32) if burnt else color, shade=0.88, line=4)
+        if burnt:
+            fill(c, oval(x + sway * 0.4, y + drop * 0.55, w * 0.18, drop * 0.14), rgb("1A1410"))  # the burnt hole
+            fx.smoke(c, [(t - k * 0.3 - j * 0.45, x, y + drop * 0.3, 18, 0.2) for j in range(3)], t)
         for px in (x - w / 2 + 14, x + w / 2 - 14):  # the pegs
             fill(c, rrect(px - 5, y - 12, px + 5, y + 14, 3), rgb("B07A48"))
-        c.restore()
 
 
 def yard_ground(c, t, s):

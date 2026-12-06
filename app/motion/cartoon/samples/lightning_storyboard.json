@@ -1,0 +1,1015 @@
+{
+ "title": "Struck Seven Times",
+ "cast": {
+  "roy": {
+   "model": "mpfb:ranger",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Roy Sullivan, a broad, steady Shenandoah park ranger, tan uniform and campaign hat, aging from young to sixty-five"
+  },
+  "chief": {
+   "model": "mpfb:ranger_chief",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Roy's boss, an older chief ranger with a grey moustache, darker uniform, nervous eyes on the sky"
+  },
+  "wife": {
+   "model": "mpfb:woman",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Roy's wife, a cheerful woman in a 1970s house dress, hair in a bun, hanging washing"
+  },
+  "kid": {
+   "model": "mpfb:worker",
+   "size": 1.66,
+   "dim": "h",
+   "look": "A young park worker in a blue work shirt, no hat, listening wide-eyed to Roy's stories"
+  },
+  "bear": {
+   "model": "bear",
+   "size": 1.0,
+   "dim": "l",
+   "look": "A bold black bear, shaggy and greedy, with a fresh trout clamped in its jaws"
+  }
+ },
+ "lines": [
+  {
+   "say": "His hair was on fire, and a bear was stealing his trout.",
+   "place": "lake",
+   "kind": "hook",
+   "keys": [
+    "fire",
+    "bear"
+   ],
+   "phrases": [
+    {
+     "phrase": "His hair was on fire,",
+     "sees": "A calm lakeshore at dawn. Roy, rod in one hand, has a crackling flame on top of his head and frantically slaps at it with his free hand.",
+     "action": "Roy slaps his burning hair while still holding the rod",
+     "camera": "Medium shot, slow push in on his flaming head",
+     "payoff": "Smoke puffs rise with every slap; the flame keeps relighting",
+     "shots": [
+      {
+       "cut_on": "his",
+       "place": "lake",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "push_in",
+       "acts": {
+        "roy": [
+         "slap_fire",
+         "pain"
+        ]
+       },
+       "props": [
+        "rod"
+       ],
+       "gags": [
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "and a bear was stealing his trout.",
+     "sees": "Medium two-shot: a huge grinning bear wades up beside Roy, grabs the trout right off his line in its jaws and tiptoes off with it. Cut to Roy's smoking face doing a double take at the empty hook.",
+     "action": "The bear plucks the trout off Roy's hook in plain view",
+     "camera": "Medium two-shot on bear and Roy, then crash zoom on Roy",
+     "payoff": "Bear tiptoeing away, trout flapping in its mouth; Roy's double take",
+     "shots": [
+      {
+       "cut_on": "and",
+       "place": "lake",
+       "subject": "bear",
+       "focus": "body",
+       "size": "medium",
+       "camera": "static",
+       "acts": {
+        "bear": [
+         "steal",
+         "smile"
+        ],
+        "roy": [
+         "slap_fire",
+         "pain"
+        ]
+       },
+       "props": [
+        "rod",
+        "trout"
+       ],
+       "gags": [
+        "speed_lines",
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      },
+      {
+       "cut_on": "trout",
+       "place": "lake",
+       "subject": "roy",
+       "focus": "face",
+       "size": "close",
+       "camera": "crash_zoom",
+       "acts": {
+        "roy": [
+         "double_take",
+         "shock"
+        ]
+       },
+       "props": [
+        "rod"
+       ],
+       "gags": [
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    }
+   ],
+   "year": 1977
+  },
+  {
+   "say": "Lightning had just hit him. For the seventh time.",
+   "place": "lake",
+   "kind": "beat",
+   "keys": [
+    "seventh"
+   ],
+   "phrases": [
+    {
+     "phrase": "Lightning had just hit him.",
+     "sees": "Rewind flash: a bolt drops from a clear sky onto Roy mid-cast. Impact frame shows his skeleton glowing white; then he stands frazzled and smoking.",
+     "action": "A lightning bolt slams straight down onto Roy",
+     "camera": "Medium shot, crash zoom on the impact",
+     "payoff": "Roy stands smoking, rod blackened and drooping",
+     "shots": [
+      {
+       "cut_on": "lightning",
+       "place": "lake",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "crash_zoom",
+       "acts": {
+        "roy": [
+         "shock",
+         "pain"
+        ]
+       },
+       "props": [
+        "rod"
+       ],
+       "gags": [
+        "impact_frame",
+        "smoke"
+       ],
+       "strike": "hit",
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "For the seventh time.",
+     "sees": "Close on Roy's sooty face. Seven little lightning-bolt icons pop up around his head one by one like a scoreboard while he wearily wipes soot from his cheek.",
+     "action": "Seven bolt icons pop up as Roy wipes soot",
+     "camera": "Close-up, slow push in on his face",
+     "payoff": "Seven bolt icons orbit his deadpan, sooty face",
+     "shots": [
+      {
+       "cut_on": "for",
+       "place": "lake",
+       "subject": "roy",
+       "focus": "face",
+       "size": "close",
+       "camera": "push_in",
+       "acts": {
+        "roy": [
+         "touch_face",
+         "tired"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "icons",
+        "smoke"
+       ],
+       "strike": null,
+       "count": 7
+      }
+     ]
+    }
+   ],
+   "year": 1977
+  },
+  {
+   "say": "The first one chased him out of a burning fire tower, and took his big toenail.",
+   "place": "tower",
+   "kind": "beat",
+   "keys": [
+    "toenail"
+   ],
+   "phrases": [
+    {
+     "phrase": "The first one chased him out of a burning fire tower,",
+     "sees": "1942: a young Roy bursts out of a burning fire tower and sprints down the hill, a jagged lightning bolt zigzagging behind him like a dog chasing him.",
+     "action": "Young Roy flees the burning tower, bolt on his heels",
+     "camera": "Wide, following Roy as he runs downhill",
+     "payoff": "Roy running flat out, bolt crackling inches behind",
+     "shots": [
+      {
+       "cut_on": "the",
+       "place": "tower",
+       "subject": "roy",
+       "focus": "body",
+       "size": "wide",
+       "camera": "follow",
+       "acts": {
+        "roy": [
+         "run",
+         "fear"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "speed_lines",
+        "smoke"
+       ],
+       "strike": "chased",
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "and took his big toenail.",
+     "sees": "ECU of Roy's running boot. The bolt hits, the sole blasts off, and the big toenail spins through the air in slow motion with a ping. Then Roy hops one-footed.",
+     "action": "Bolt blasts his sole off; toenail flies away",
+     "camera": "ECU on the boot, then medium follow",
+     "payoff": "Roy hopping on one foot in a dust cloud",
+     "shots": [
+      {
+       "cut_on": "and",
+       "place": "tower",
+       "subject": "roy",
+       "focus": "foot",
+       "size": "ecu",
+       "camera": "static",
+       "acts": {
+        "roy": [
+         "flinch",
+         "fear"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "sole_blast",
+        "slowmo",
+        "ping",
+        "impact_frame"
+       ],
+       "strike": "took",
+       "count": null
+      },
+      {
+       "cut_on": "toenail",
+       "place": "tower",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "follow",
+       "acts": {
+        "roy": [
+         "hop",
+         "pain"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "dust_cloud",
+        "stars"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    }
+   ],
+   "year": 1942
+  },
+  {
+   "say": "The second came through his truck window, took his eyebrows, and his truck rolled to a cliff edge.",
+   "place": "cab",
+   "kind": "beat",
+   "keys": [
+    "eyebrows",
+    "cliff"
+   ],
+   "phrases": [
+    {
+     "phrase": "The second came through his truck window,",
+     "sees": "1969: Roy drives his truck, whistling, elbow out the window. A bolt bends sideways and zaps straight through the open window into the cab.",
+     "action": "A bolt swerves through the open truck window",
+     "camera": "Medium in the cab, crash zoom on impact",
+     "payoff": "Impact frame: cab lit white, Roy frozen mid-whistle",
+     "shots": [
+      {
+       "cut_on": "the",
+       "place": "cab",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "crash_zoom",
+       "acts": {
+        "roy": [
+         "drive",
+         "shock"
+        ]
+       },
+       "props": [
+        "truck"
+       ],
+       "gags": [
+        "impact_frame"
+       ],
+       "strike": "window",
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "took his eyebrows,",
+     "sees": "Close-up as the bolt zaps Roy's face. His eyebrows burn into two smoking tufts and float away. ECU as he touches his bare brow ridge in shock.",
+     "action": "His eyebrows burn off and float away",
+     "camera": "Close-up, then ECU on his bare brow",
+     "payoff": "Roy fingering his bare, smoking brow ridge",
+     "shots": [
+      {
+       "cut_on": "took",
+       "place": "cab",
+       "subject": "roy",
+       "focus": "face",
+       "size": "close",
+       "camera": "static",
+       "acts": {
+        "roy": [
+         "flinch",
+         "pain"
+        ]
+       },
+       "props": [
+        "truck"
+       ],
+       "gags": [
+        "brows_burn",
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      },
+      {
+       "cut_on": "eyebrows",
+       "place": "cab",
+       "subject": "roy",
+       "focus": "face",
+       "size": "ecu",
+       "camera": "push_in",
+       "acts": {
+        "roy": [
+         "touch_face",
+         "shock"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "and his truck rolled to a cliff edge.",
+     "sees": "The smoking truck rolls along the mountain road; ECU of its front wheel stopping half over the cliff edge as a pebble tumbles into the void in slow motion; then Roy's terrified, sweating face.",
+     "action": "The truck rolls and stops teetering half over the cliff",
+     "camera": "Wide side view of truck and cliff, then push in on Roy",
+     "payoff": "Truck see-sawing over the abyss; Roy's sweaty browless face",
+     "shots": [
+      {
+       "focus": "body",
+       "props": [
+        "truck"
+       ],
+       "gags": [
+        "smoke"
+       ],
+       "strike": null,
+       "count": null,
+       "cut_on": "and",
+       "place": "road",
+       "subject": "roy",
+       "size": "wide",
+       "camera": "follow",
+       "acts": {
+        "roy": [
+         "drive",
+         "fear"
+        ]
+       }
+      },
+      {
+       "focus": "wheel",
+       "props": [
+        "truck"
+       ],
+       "gags": [
+        "pebble_fall",
+        "slowmo"
+       ],
+       "strike": null,
+       "count": null,
+       "cut_on": "to",
+       "place": "road",
+       "subject": "roy",
+       "size": "ecu",
+       "camera": "static",
+       "acts": {
+        "roy": [
+         "drive",
+         "fear"
+        ]
+       }
+      },
+      {
+       "focus": "face",
+       "props": [],
+       "gags": [
+        "sweat",
+        "smoke"
+       ],
+       "strike": null,
+       "count": null,
+       "cut_on": "edge",
+       "place": "cab",
+       "subject": "roy",
+       "size": "close",
+       "camera": "crash_zoom",
+       "acts": {
+        "roy": [
+         "recoil",
+         "fear"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "year": 1969
+  },
+  {
+   "say": "So he kept a can of water in his truck. For his hair.",
+   "place": "cab",
+   "kind": "beat",
+   "keys": [
+    "hair"
+   ],
+   "phrases": [
+    {
+     "phrase": "So he kept a can of water in his truck.",
+     "sees": "1973: Roy, browless, plonks a big dented water can on the passenger seat, pulls the seatbelt across it, clicks it in, and pats it proudly like a buddy. The can is the size of a passenger.",
+     "action": "Roy seatbelts the water can in and pats it",
+     "camera": "Medium on Roy and the can, slow push in on the can",
+     "payoff": "Water can buckled in like a passenger, gleaming",
+     "shots": [
+      {
+       "cut_on": "so",
+       "place": "cab",
+       "subject": "roy",
+       "focus": "can",
+       "size": "medium",
+       "camera": "push_in",
+       "acts": {
+        "roy": [
+         "place",
+         "smile"
+        ]
+       },
+       "props": [
+        "water_can",
+        "truck"
+       ],
+       "gags": [],
+       "strike": null,
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "For his hair.",
+     "sees": "Close on Roy at the wheel: his hair is on fire again; without looking he lifts the water can and dumps it over his head with a big splash; the flame fizzles to steam; he drives on, dripping.",
+     "action": "Hair ignites; Roy calmly douses it with the can",
+     "camera": "Close on Roy, crash zoom on the flare",
+     "payoff": "Soaked deadpan Roy, steam rising, empty can upside down over his head",
+     "shots": [
+      {
+       "focus": "face",
+       "props": [
+        "water_can"
+       ],
+       "gags": [
+        "fire",
+        "splash",
+        "smoke"
+       ],
+       "strike": null,
+       "count": null,
+       "cut_on": "for",
+       "place": "cab",
+       "subject": "roy",
+       "size": "close",
+       "camera": "crash_zoom",
+       "acts": {
+        "roy": [
+         "pour",
+         "deadpan"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "year": 1973
+  },
+  {
+   "say": "His boss saw lightning far away, and said, I'll see you later.",
+   "place": "road",
+   "kind": "beat",
+   "keys": [
+    "later"
+   ],
+   "phrases": [
+    {
+     "phrase": "His boss saw lightning far away,",
+     "sees": "The chief in his ranger hat walks the park road beside Roy. A bright bolt cracks on the horizon, clearly visible between them. Cut close: the chief freezes, eyes bulging, trembling finger pointing at it, sweat flying.",
+     "action": "Chief spots a distant bolt, freezes and points in terror",
+     "camera": "Wide dolly with the bolt framed between them, then push in on chief",
+     "payoff": "Chief's bulging eyes and shaking finger at a far-off bolt",
+     "shots": [
+      {
+       "cut_on": "his",
+       "place": "road",
+       "subject": "chief",
+       "focus": "body",
+       "size": "wide",
+       "camera": "dolly",
+       "acts": {
+        "chief": [
+         "walk",
+         "neutral"
+        ],
+        "roy": [
+         "walk",
+         "neutral"
+        ]
+       },
+       "props": [],
+       "gags": [],
+       "strike": null,
+       "count": null
+      },
+      {
+       "cut_on": "away",
+       "place": "road",
+       "subject": "chief",
+       "focus": "face",
+       "size": "close",
+       "camera": "push_in",
+       "acts": {
+        "chief": [
+         "point",
+         "fear"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "sweat"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "and said, I'll see you later.",
+     "sees": "The chief glances from the bolt to Roy, says it, and sprints off so fast he leaves a dust cloud and his hat hanging in mid-air.",
+     "action": "Chief bolts away, leaving his hat floating",
+     "camera": "Close on chief, then static wide",
+     "payoff": "Hat hanging in mid-air; Roy blinks at the dust",
+     "shots": [
+      {
+       "cut_on": "and",
+       "place": "road",
+       "subject": "chief",
+       "focus": "face",
+       "size": "close",
+       "camera": "push_in",
+       "acts": {
+        "chief": [
+         "talk",
+         "fear"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "sweat"
+       ],
+       "strike": null,
+       "count": null
+      },
+      {
+       "cut_on": "later",
+       "place": "road",
+       "subject": "chief",
+       "focus": "body",
+       "size": "wide",
+       "camera": "static",
+       "acts": {
+        "chief": [
+         "sprint_off",
+         "fear"
+        ],
+        "roy": [
+         "double_take",
+         "deadpan"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "dust_cloud",
+        "hat_hang",
+        "speed_lines"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "say": "Even his wife got struck, hanging laundry. He was right beside her. Untouched.",
+   "place": "backyard",
+   "kind": "reveal",
+   "keys": [
+    "untouched"
+   ],
+   "phrases": [
+    {
+     "phrase": "Even his wife got struck, hanging laundry.",
+     "sees": "The wife cheerfully pins a sheet on the line. A bolt hits the clothesline; she lights up, her bun frizzes out and the sheets singe black.",
+     "action": "Bolt hits the clothesline while she pins sheets",
+     "camera": "Medium, then crash zoom on the strike",
+     "payoff": "Wife frizzled, clothespin in mouth, sheets smoking",
+     "shots": [
+      {
+       "cut_on": "even",
+       "place": "backyard",
+       "subject": "wife",
+       "focus": "body",
+       "size": "medium",
+       "camera": "static",
+       "acts": {
+        "wife": [
+         "hang_laundry",
+         "smile"
+        ]
+       },
+       "props": [
+        "laundry"
+       ],
+       "gags": [],
+       "strike": null,
+       "count": null
+      },
+      {
+       "cut_on": "struck",
+       "place": "backyard",
+       "subject": "wife",
+       "focus": "body",
+       "size": "medium",
+       "camera": "crash_zoom",
+       "acts": {
+        "wife": [
+         "shock",
+         "shock"
+        ]
+       },
+       "props": [
+        "laundry"
+       ],
+       "gags": [
+        "impact_frame",
+        "singe",
+        "smoke"
+       ],
+       "strike": "struck",
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "He was right beside her.",
+     "sees": "Camera pulls back from the smoking wife to reveal Roy one step away, still holding the laundry basket, as she recoils and stares at him.",
+     "action": "Pull back reveals Roy holding the basket beside her",
+     "camera": "Pull out from wife to a two-shot",
+     "payoff": "Smoking wife beside a spotless Roy with basket",
+     "shots": [
+      {
+       "cut_on": "he",
+       "place": "backyard",
+       "subject": "roy",
+       "focus": "body",
+       "size": "wide",
+       "camera": "pull_out",
+       "acts": {
+        "roy": [
+         "hold_basket",
+         "neutral"
+        ],
+        "wife": [
+         "recoil",
+         "shock"
+        ]
+       },
+       "props": [
+        "laundry"
+       ],
+       "gags": [
+        "smoke",
+        "singe"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "Untouched.",
+     "sees": "The wife stands frizzy and smoking, patting her singed hair, laundry blackened behind her. Roy beside her, perfectly fine, sips coffee from a mug.",
+     "action": "Roy calmly sips coffee while his wife smokes",
+     "camera": "Medium, slow push in on Roy",
+     "payoff": "Roy sipping coffee, spotless, wife glaring and smoking",
+     "shots": [
+      {
+       "cut_on": "untouched",
+       "place": "backyard",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "push_in",
+       "acts": {
+        "roy": [
+         "sip",
+         "deadpan"
+        ],
+        "wife": [
+         "touch_face",
+         "tired"
+        ]
+       },
+       "props": [
+        "mug",
+        "laundry"
+       ],
+       "gags": [
+        "singe",
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "say": "So, with his hair still burning... he hit the bear with a stick.",
+   "place": "lake",
+   "kind": "beat",
+   "keys": [
+    "stick"
+   ],
+   "phrases": [
+    {
+     "phrase": "So, with his hair still burning...",
+     "sees": "Back at the lake, Roy strides toward the bear, hair blazing like a torch, and yanks a stick from the ground without breaking step.",
+     "action": "Burning-haired Roy marches at the bear, grabbing a stick",
+     "camera": "Medium, following Roy from behind",
+     "payoff": "Silhouette of Roy, hair aflame, stick raised",
+     "shots": [
+      {
+       "cut_on": "so",
+       "place": "lake",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "follow",
+       "acts": {
+        "roy": [
+         "walk",
+         "deadpan"
+        ],
+        "bear": [
+         "steal",
+         "smile"
+        ]
+       },
+       "props": [
+        "stick",
+        "trout"
+       ],
+       "gags": [
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    },
+    {
+     "phrase": "he hit the bear with a stick.",
+     "sees": "Roy swings; the stick bonks the bear's head with an impact frame. The trout flies loose and the bear flees in a dust cloud while Roy waves, smoking.",
+     "action": "Stick bonks the bear; it drops the trout and flees",
+     "camera": "Crash zoom on the hit, then static wide",
+     "payoff": "Bear's dust trail; Roy waving, hair still smoking",
+     "shots": [
+      {
+       "cut_on": "he",
+       "place": "lake",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "crash_zoom",
+       "acts": {
+        "roy": [
+         "swing",
+         "deadpan"
+        ],
+        "bear": [
+         "recoil",
+         "shock"
+        ]
+       },
+       "props": [
+        "stick",
+        "trout"
+       ],
+       "gags": [
+        "impact_frame",
+        "speed_lines",
+        "stars"
+       ],
+       "strike": "hit",
+       "count": null
+      },
+      {
+       "cut_on": "stick",
+       "place": "lake",
+       "subject": "bear",
+       "focus": "body",
+       "size": "wide",
+       "camera": "static",
+       "acts": {
+        "bear": [
+         "flee",
+         "fear"
+        ],
+        "roy": [
+         "wave",
+         "smile"
+        ]
+       },
+       "props": [
+        "stick"
+       ],
+       "gags": [
+        "dust_cloud",
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
+      }
+     ]
+    }
+   ],
+   "year": 1977
+  },
+  {
+   "say": "Later he said it was the sixty-seventh bear he'd hit with a stick.",
+   "place": "station",
+   "kind": "outro",
+   "keys": [
+    "sixty-seventh"
+   ],
+   "phrases": [
+    {
+     "phrase": "Later he said it was the sixty-seventh bear he'd hit with a stick.",
+     "sees": "At the station, older Roy mimes a stick swing while the kid leans in wide-eyed. Cut to a whole wall of tally marks, each topped with a little bear-head icon; Roy's knife carves the 67th and a new bear icon pops up.",
+     "action": "Roy carves the 67th bear tally under a bear icon",
+     "camera": "Medium dolly, then push in on the bear tally wall",
+     "payoff": "Wall of bear icons and tallies; fresh 67th, wood chip pinging off",
+     "shots": [
+      {
+       "cut_on": "later",
+       "place": "station",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "dolly",
+       "acts": {
+        "roy": [
+         "swing",
+         "smile"
+        ],
+        "kid": [
+         "double_take",
+         "shock"
+        ]
+       },
+       "props": [
+        "stick"
+       ],
+       "gags": [],
+       "strike": null,
+       "count": null
+      },
+      {
+       "cut_on": "sixtyseventh",
+       "place": "station",
+       "subject": "roy",
+       "focus": "wall",
+       "size": "close",
+       "camera": "push_in",
+       "acts": {
+        "roy": [
+         "carve",
+         "deadpan"
+        ]
+       },
+       "props": [
+        "knife",
+        "tally_wall"
+       ],
+       "gags": [
+        "icons",
+        "ping"
+       ],
+       "strike": null,
+       "count": 67
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "plan_report": [],
+ "review": {
+  "scores": [
+   9,
+   7,
+   9,
+   8,
+   8,
+   8,
+   8,
+   8,
+   6,
+   7,
+   9,
+   7,
+   8,
+   9,
+   8,
+   9,
+   8,
+   9,
+   7
+  ],
+  "weak": "Key objects too small or tight: unseen bear, hidden cliff, tiny distant bolt, unclear can purpose, tally marks not showing bears.",
+  "rewritten": true
+ },
+ "corrections": [
+  "line 2 phrase 1: lightning lands on 'chased', behind the running Roy (the planner left the chase without a bolt)",
+  "line 2 phrase 2: the boot ECU is a planted flinch, not a run (an ECU cannot hold on a running foot)",
+  "line 3 phrase 3: three shots, the owner's bar: the truck rolling, the front wheel's ECU half over the edge with a pebble falling in slow motion, Roy's terrified face (the planner had one wide and a face)",
+  "line 4 phrase 2: the planner invented a strike in the cab; instead his hair catches and he dumps the can over his head (Sullivan really poured his water can over his burning head, 1973)",
+  "line 5 phrase 1: the close-up cuts on 'away', so the far-off bolt on 'lightning' shows in the wide"
+ ],
+ "notes": "Owner-approved script; line 9 says 'sixty-seventh' by the owner's deliberate comedic choice (the 67 meme); Sullivan's real claim was the twenty-second bear."
+}

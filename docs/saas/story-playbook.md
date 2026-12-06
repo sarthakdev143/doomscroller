@@ -96,6 +96,12 @@ react or point in 1-2 shots. Setup items so far: fish bowl (murky), aquarium, gr
 - `story.direct(lines, topic, catalog)`: one call directs a narration the owner already approved (no word changed)
   from a renderer's catalog: film3d's by default, or the 2.5D cartoon's (`cartoon/short.CATALOG`: its sets, actions,
   props, cast). It adds a scene's `year`, a shot's own `place` and its `strike` word (lightning or a blow lands on it).
+- `story.storyboard(script, catalog)`: before anything is drawn, one call writes a visual gag for every phrase
+  (`story.phrases`: each sentence, split at a comma only where both sides keep three words): what the viewer sees,
+  the key action, the camera, the payoff frame, and its 1-3 shots from the catalog (actions, ECU focus, gags such as
+  speed lines, impact frames, slow motion). A second call scores each phrase on whether it reads with the sound off
+  and rewrites those under 8. `cartoon/short.py` renders the storyboard; its vision critic scores three frames of
+  every shot against the storyboard (under 8, or unjudged, fails).
 - `story.clean` maps every name outside a catalog to its synonym or closest real entry, or drops it, and lists each
   substitution in the script's `plan_report`; `film3d.check` refuses a prop with no asset; Blender (`scene.py`) raises
   when a person has no clip for an action or a prop's asset is missing, so a beat never silently shows less.

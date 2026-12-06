@@ -401,11 +401,21 @@ def _caption_events(words: Sequence[Word], font_path: Optional[str] = None, y: i
     blur = f"\\blur{style.blur}" if style.blur else ""
     events: list[str] = []
     if style.highlight == "story":  # phrases split at the narrator's pauses, a long one into even pieces
+        def fits(group) -> bool:
+            plain = [_safe(w.text) for w in group]
+            return _fitted_size([join_words(plain)], style.size, _CAPTION_PAD, style.grow, font_path) >= style.size
+
+        def split(group) -> list:  # never shrink: a phrase too wide at full size is halved until it fits
+            if len(group) == 1 or fits(group):
+                return [group]
+            half = (len(group) + 1) // 2
+            return split(group[:half]) + split(group[half:])
+
         groups = []
         for run in group_words(_normalised_words(words), 10 ** 6, 10 ** 6):
             pieces = -(-len(run) // style.max_words)
             size = -(-len(run) // pieces)
-            groups += [run[i:i + size] for i in range(0, len(run), size)]
+            groups += [piece for i in range(0, len(run), size) for piece in split(run[i:i + size])]
     else:
         groups = group_words(_normalised_words(words), style.max_words, style.line_chars)
     for group in groups:

@@ -43,8 +43,8 @@ def test_story_captions_are_one_line_phrases_of_two_to_four_words_on_the_words_t
     got = _captions()
     assert len(got) == len(WORDS)  # one event per spoken word: the highlight moves on the word's own time
     plain = [re.sub(r"\{[^}]*\}", "", text) for _, text in got]
-    phrases = [plain[k] for k in (0, 4, 8, 11)]
-    assert phrases == ["The ranger was fishing", "when lightning hit him,", "and set his", "hair on fire."]
+    phrases = [plain[k] for k in (0, 2, 4, 6, 8, 11)]  # a phrase too wide at full size is split, never shrunk
+    assert phrases == ["The ranger", "was fishing", "when lightning", "hit him,", "and set his", "hair on fire."]
     assert all("\\N" not in text for _, text in got)  # never a second line
     assert all(f"\\pos(540,{round(1920 * 0.41)})" in text for _, text in got)  # one fixed line
 
@@ -52,7 +52,7 @@ def test_story_captions_are_one_line_phrases_of_two_to_four_words_on_the_words_t
 def test_each_phrase_pops_in_once_and_the_spoken_word_turns_yellow_without_resizing():
     got = _captions()
     pops = [k for k, (_, text) in enumerate(got) if "\\t(0,70," in text]
-    assert pops == [0, 4, 8, 11]  # the overshoot plays on a phrase's first word only, and settles by 120 ms
+    assert pops == [0, 2, 4, 6, 8, 11]  # the overshoot plays on a phrase's first word only, and settles by 120 ms
     assert all("\\t(70,120," in got[k][1] for k in pops)
     for k, (_, text) in enumerate(got):
         tokens = re.findall(r"\{([^}]*)\}([^{]+)", text)
@@ -60,16 +60,17 @@ def test_each_phrase_pops_in_once_and_the_spoken_word_turns_yellow_without_resiz
         assert spoken == [WORDS[k][0]]  # exactly the word being said is yellow
     # sizes never change between the words of a phrase (no reflow): only colours do
     sizes = lambda text: re.findall(r"\\fscx(\d+)\\fscy\d+\}", text)  # noqa: E731
-    assert sizes(got[5][1]) == sizes(got[6][1]) == sizes(got[7][1])
+    assert sizes(got[9][1]) == sizes(got[10][1]) and sizes(got[9][1])  # "and set his" after its first word
 
 
-def test_the_beats_key_words_stay_red_and_larger_and_every_phrase_fits_the_width():
+def test_the_beats_key_words_stay_red_and_larger_and_every_phrase_fits_the_width_at_full_size():
     from PIL import ImageFont
     got = _captions()
-    for _, text in got[4:8]:  # "when lightning hit him,": "lightning" is the key word
-        tags = dict((w, t) for t, w in re.findall(r"\{([^}]*)\}([^{]+)", text))
-        assert "\\fscx112\\fscy112" in tags["lightning "] and "\\fscx100" in tags["when "]
-    assert "\\c&H3B5BFF&" in dict((w, t) for t, w in re.findall(r"\{([^}]*)\}([^{]+)", got[4][1]))["lightning "]
+    assert {re.search(r"\\fs(\d+)", text).group(1) for _, text in got} == {"128"}  # never shrunk
+    for _, text in got[4:6]:  # "when lightning": "lightning" is the key word
+        tags = dict((w.strip(), t) for t, w in re.findall(r"\{([^}]*)\}([^{]+)", text))
+        assert "\\fscx112\\fscy112" in tags["lightning"] and "\\fscx100" in tags["when"]
+    assert "\\c&H3B5BFF&" in dict((w.strip(), t) for t, w in re.findall(r"\{([^}]*)\}([^{]+)", got[4][1]))["lightning"]
     face = ImageFont.truetype(str(lm.FONT), 1000)
     for _, text in got:
         size = int(re.search(r"\\fs(\d+)", text).group(1))

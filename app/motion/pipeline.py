@@ -72,13 +72,16 @@ def _worker(kind: str, job: dict, path: Path) -> dict:
     return json.loads(path.with_suffix(".out.json").read_text(encoding="utf-8"))
 
 
-def timeline(durations: list[float], hold: frozenset = frozenset()) -> list[tuple[float, float, float]]:
-    """(scene start, voice start, scene end) per line: each line is spoken a beat after its scene opens; the lines
-    in ``hold`` (a story's reveal) are waited for a breath longer, the silence before the twist."""
+def timeline(durations: list[float], hold: frozenset = frozenset(), gap: float | list = _GAP,
+             tail: float = _TAIL) -> list[tuple[float, float, float]]:
+    """(scene start, voice start, scene end) per line: each line is spoken a beat after its scene opens and holds
+    ``gap`` past its last word (a tight story passes less); the lines in ``hold`` (a story's reveal) are waited for a
+    breath longer, the silence before the twist."""
     spans, cursor = [], 0.0
     for i, dur in enumerate(durations):
         voice = cursor + (_LEAD if i == 0 else 0.08)
-        end = voice + dur + (_TAIL if i == len(durations) - 1 else _GAP) + (_HOLD if i + 1 in hold else 0.0)
+        after = gap[i] if isinstance(gap, (list, tuple)) else gap
+        end = voice + dur + (tail if i == len(durations) - 1 else after) + (_HOLD if i + 1 in hold else 0.0)
         spans.append((cursor, voice, end))
         cursor = end
     return spans
@@ -252,7 +255,7 @@ def film_picture(script: dict, plan: dict, out_dir: Path, cache: Path) -> str:
 
 
 def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, voice: str, cache: Path,
-               out_dir: Path) -> dict:
+               out_dir: Path, gap: float | list = _GAP, tail: float = _TAIL) -> dict:
     """Everything the picture needs from the sound, before any frame is drawn: the voiced lines, the scene timeline,
     aligned words, counter windows, the reveal, and the music track placed with its drop on the reveal."""
     lines = scripts.lines(script)
@@ -266,7 +269,7 @@ def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, vo
     voice = said.get("voice", voice)  # the worker's fallback when the GPU voice could not run
     audios, line_words, anchored = voice_track(script, lines, voice_dir, said.get("heard"), said["durations"])
     reveals = frozenset(i for i, s in enumerate(script.get("scenes", [])) if s.get("kind") == "reveal")
-    spans = timeline([len(a) / audio.RATE for a in audios], reveals)
+    spans = timeline([len(a) / audio.RATE for a in audios], reveals, gap, tail)
     duration = spans[-1][2]
     line_words = [audio.shifted(ws, v) for ws, (_, v, _) in zip(line_words, spans)]
     counts, reveal = beats(script, spans, line_words)
