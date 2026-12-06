@@ -29,8 +29,10 @@ VOICES = {
                  "label": "Bella: US female, energetic", "credit": _KOKORO},
     "am_fenrir": {"engine": "kokoro", "model": "am_fenrir", "code": "en-us", "lang": "en", "speed": 1.12,
                   "label": "Fenrir: US male, energetic", "credit": _KOKORO},
-    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 1.06,
-                   "label": "Michael: US male, calm", "credit": _KOKORO},
+    # The owner's narrator (December 2026), on the CPU: slowed from Kokoro's brisk default towards Zack D. Films'
+    # ~2.7 words a second, which reads as a calm storyteller rather than an announcer
+    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 0.9,
+                   "label": "Michael: US male, calm storyteller", "credit": _KOKORO},
     # The story narrator (docs/saas/motion-blender.md, "Voice"): Orpheus 3B on the render GPU, Kokoro am_michael
     # without one. Apache-2.0 (its Llama 3.2 base: the Llama community licence); neither asks for credit.
     "orpheus_dan": {"engine": "orpheus", "model": "dan", "repo": "unsloth/orpheus-3b-0.1-ft", "lang": "en",
@@ -46,7 +48,7 @@ VOICES = {
     "mr_female": {"engine": "syspin", "model": "MarathiFemale", "file": "mr_female_vits_30hrs.pt", "lang": "mr",
                   "speed": 1.08, "label": "Marathi female", "credit": _SYSPIN_CREDIT, "attribution": True},
 }
-DEFAULT_VOICE = {"en": "af_heart", "hi": "hm_omega", "mr": "mr_male"}
+DEFAULT_VOICE = {"en": "am_michael", "hi": "hm_omega", "mr": "mr_male"}
 # The voices per language, its default first: what the SaaS form, API and MCP offer for "Prompt to video" (its CPU
 # runners: the GPU-only story narrator is not offered).
 LANGUAGES = {lang: {v: VOICES[v]["label"] for v in sorted(VOICES, key=lambda v: v != default)

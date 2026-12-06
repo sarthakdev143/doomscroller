@@ -20,6 +20,7 @@ import json
 import math
 import re
 import subprocess
+import time
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -266,15 +267,22 @@ def fetch(track: dict, cache: Path) -> Optional[Path]:
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".part")
-    try:
-        urllib.request.urlretrieve(_ARCHIVE + urllib.parse.quote(track["file"]), tmp)
-        if hashlib.sha1(tmp.read_bytes()).hexdigest() != track["sha1"]:
-            raise ValueError(f"checksum mismatch for {track['file']}")
-        tmp.replace(path)
-        return path
-    except (OSError, ValueError):
-        tmp.unlink(missing_ok=True)
-        return None
+    # a named client (archive.org turns away Python's default agent from some hosts), three tries a few seconds apart
+    req = urllib.request.Request(_ARCHIVE + urllib.parse.quote(track["file"]),
+                                 headers={"User-Agent": "doomscroller-motion/1.0 (+https://github.com/sarthakdev143)"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                tmp.write_bytes(r.read())
+            if hashlib.sha1(tmp.read_bytes()).hexdigest() != track["sha1"]:
+                raise ValueError(f"checksum mismatch for {track['file']}")
+            tmp.replace(path)
+            return path
+        except (OSError, ValueError):
+            tmp.unlink(missing_ok=True)
+            if attempt < 2:
+                time.sleep(4 * (attempt + 1))
+    return None
 
 
 def drops(path: Path) -> list[tuple[float, float]]:

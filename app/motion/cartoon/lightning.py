@@ -2,10 +2,13 @@
 blown off, soot), his hair catches fire on "hair on fire", he slaps at it and ends deadpan. One continuous take,
 every action keyed to the narration's words; the sound and the captions are lightning_mix's.
 
-    python -m app.motion.cartoon.lightning WORDS.json VOICE.wav OUT_DIR [--stills 0.4,2.4,5.0]
+    python -m app.motion.cartoon.lightning OUT_DIR [--words WORDS.json --voice VOICE.wav] [--stills 0.4,2.4]
 
-Writes OUT_DIR/scene.mp4 (1080x1920, 24 fps), OUT_DIR/lightning_2d.mp4 (with sound and captions) and
-OUT_DIR/render.json (CPU seconds); with --stills only OUT_DIR/still_<t>.png at those times (design review).
+The narration is made here, on the CPU: LINE in the default narrator (worker.DEFAULT_VOICE, Kokoro am_michael), its
+words timed by Whisper (worker.tts) and mapped onto the script (audio.align); --words/--voice reuse a made one (a
+design review on a machine without the voice stack). Writes OUT_DIR/scene.mp4 (1080x1920, 24 fps),
+OUT_DIR/lightning_2d.mp4 (with sound and captions), OUT_DIR/words.json and OUT_DIR/render.json (CPU seconds, the
+narration's pace); with --stills only OUT_DIR/still_<t>.png at those times.
 
 He stands low in the frame, so the fixed caption line (CAPTION_LINE) sits in the sky over his hat;
 the push-in is anchored just above his head, so his face grows downwards, never into the caption.
@@ -29,6 +32,7 @@ from .ranger import ANKLES, C, EXPRESSIONS, HEAD_TOP, Look, draw_hat, draw_skele
 from .rig import Pose
 
 FPS, W, H = 24, lake.W, lake.H
+LINE = "The ranger was fishing when lightning hit him, and set his hair on fire."
 FEET, SCALE = (430.0, 1822.0), 1.0  # where he stands on screen, and his size (character units to pixels)
 CAPTION_LINE = 0.36  # the captions' fixed line here: in the sky, over his hat (lightning_mix.finish)
 ANCHOR = (430.0, 950.0)  # the push-in's fixed point: just above his head, under the caption line
@@ -402,12 +406,37 @@ def render(words: list, out: Path, stills: list | None = None) -> dict:
     return report
 
 
+def narrate(out: Path) -> tuple[Path, list, dict]:
+    """LINE spoken by the default narrator on the CPU and timed by Whisper: -> the wav, the script's words with
+    their times, and the pace."""
+    import os
+
+    from .. import audio, pipeline, worker
+    os.environ.setdefault("MOTION_CACHE", str(out / "cache"))  # the voice model, beside the music and foley
+    said = worker.tts({"cache": str(pipeline._cache()), "voice": worker.DEFAULT_VOICE["en"], "lines": [LINE],
+                       "out_dir": str(out / "voice")})
+    timed, anchored = audio.align(LINE, (said["heard"] or [None])[0], said["durations"][0])
+    words = [[w.text, w.start, w.end] for w in timed]
+    (out / "words.json").write_text(json.dumps(words))
+    spoken = words[-1][2] - words[0][1]
+    return out / "voice" / "line00.wav", words, {"voice": said["voice"], "anchored": round(anchored, 2),
+                                                 "spoken_s": round(spoken, 2),
+                                                 "words_per_s": round(len(words) / spoken, 2)}
+
+
 if __name__ == "__main__":
-    words = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    out = Path(sys.argv[3])
+    out = Path(sys.argv[1])
+    out.mkdir(parents=True, exist_ok=True)
+    if "--words" in sys.argv:
+        words = json.loads(Path(sys.argv[sys.argv.index("--words") + 1]).read_text(encoding="utf-8"))
+        voice, pace = Path(sys.argv[sys.argv.index("--voice") + 1]) if "--voice" in sys.argv else None, {}
+    else:
+        voice, words, pace = narrate(out)
     if "--stills" in sys.argv:
         render(words, out, [float(x) for x in sys.argv[sys.argv.index("--stills") + 1].split(",")])
     else:
-        print(json.dumps(render(words, out)))
-        print(lightning_mix.finish(out, Path(sys.argv[2]), words, out / "lightning_2d.mp4", out / "cache",
-                                   beats(words), CAPTION_LINE))
+        report = {**render(words, out), "narration": pace}
+        (out / "render.json").write_text(json.dumps(report, indent=1))
+        print(json.dumps(report))
+        print(lightning_mix.finish(out, voice, words, out / "lightning_2d.mp4", out / "cache", beats(words),
+                                   CAPTION_LINE))

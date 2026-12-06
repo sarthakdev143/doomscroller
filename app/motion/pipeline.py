@@ -257,8 +257,8 @@ def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, vo
     aligned words, counter windows, the reveal, and the music track placed with its drop on the reveal."""
     lines = scripts.lines(script)
     voice_dir = out_dir / "voice"
-    # A story is told by an expressive male narrator (docs/saas/motion-blender.md, "Voice"); Kokoro without a GPU.
-    voice = voice or ("orpheus_dan" if template == "story3d" and lang == "en" else DEFAULT_VOICE[lang])
+    # The owner's narrator for every template (Kokoro am_michael for English, on the CPU); orpheus_dan stays selectable
+    voice = voice or DEFAULT_VOICE[lang]
     if VOICES[voice]["lang"] != lang:
         raise SystemExit(f"voice {voice} does not speak {lang}")
     said = _worker("tts", {"cache": str(cache), "voice": voice, "lines": lines, "out_dir": str(voice_dir)},
