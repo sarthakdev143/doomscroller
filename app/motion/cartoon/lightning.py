@@ -73,7 +73,8 @@ class Scene:
         self.fire = Track((0, 0.0), (Hr, 0.0), (Hr + 0.25, 1.0, "back"), (Hr + 0.9, 0.9), (out - 0.45, 0.55),
                           (out, 0.0, "in"))
         self.slaps = (Hr + 0.35, out)
-        self.hat_flight = self._fly(self._hat_start(), (-640, -2800), -560, bounce=0.3)
+        # up out of the frame, then down onto the bank at his left, in shot (it lands during the slaps)
+        self.hat_flight = self._fly(self._hat_start(), (-120, -2800), -560, bounce=0.3)
         self.rod_flight = self._fly(_to_screen(self.grip(S)), (520, -950), 560, bounce=0.25)
         self.puffs = ([(out + k * 0.07, 0, 0, 34 + 8 * k, (-1) ** k * 0.4) for k in range(4)]
                       + [(out + 0.5 + k * 0.45, 0, 0, 20, 0.25) for k in range(4)]
