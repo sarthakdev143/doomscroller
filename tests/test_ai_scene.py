@@ -1,17 +1,39 @@
+import numpy as np
+
 from app.motion import ai_scene, lightning_mix
 
 from tests.test_lightning_mix import WORDS
 
 
-def test_each_shot_is_wan_length_and_long_enough_for_its_words():
+def test_chain_links_cover_the_scene_and_continue_each_strike_take():
     t = lightning_mix.plan(WORDS)
-    tasks = ai_scene.first_shots(t, "C:/x/key1.png", "100,200,900,1600") + ai_scene.close_shot(t, "strike_last.png",
-                                                                                                "0,0,500,900")
-    videos = [v for v in tasks if v["kind"] == "video"]
-    assert [v["name"] for v in videos] == ["cast_s11", "strike_s11", "strike_s23", "fire_s11"]
-    assert "hat" not in ai_scene.SHOTS["fire"].split("no hat")[0]  # the close-up never describes the hat back on
-    need = {"cast": t["lightning"], "strike": t["cut2"] - t["lightning"], "fire": t["end"] - t["cut2"]}
-    for v in videos:
-        assert (v["frames"] - 1) % 4 == 0
-        assert v["frames"] >= round(need[v["name"].split("_")[0]] * ai_scene.FPS) + 2
-    assert tasks[0]["src"] == "key1.png" and tasks[0]["crop"] == [100, 200, 900, 1600]
+    used = round(t["lightning"] * ai_scene.FPS)
+    tasks = ai_scene.chain(t, "C:/x/cast_f51.png", str(used))
+    strikes = [x for x in tasks if x["name"].startswith("strike")]
+    fires = [x for x in tasks if x["name"].startswith("fire")]
+    assert all((x["frames"] - 1) % 4 == 0 for x in tasks)
+    assert strikes[0]["image"] == "cast_f51.png"
+    assert {f["image"] for f in fires} == {f"strike_s{s}_last.png" for s in ai_scene.SEEDS}  # each take continued
+    assert all(f["avoid"] == ai_scene.NO_HAT for f in fires)
+    total = round(t["end"] * ai_scene.FPS)  # each link's first frame repeats the one before
+    assert used + (strikes[0]["frames"] - 1) + (fires[0]["frames"] - 1) >= total
+    assert used + strikes[0]["frames"] - 1 >= round(t["hair"] * ai_scene.FPS)  # the fire starts on "hair"
+
+
+def test_the_push_in_stays_inside_the_frame_and_only_moves_in():
+    zooms = []
+    for i in range(0, 175):
+        z, left, top = ai_scene.camera(i / ai_scene.FPS)
+        assert 0 <= left <= 1 - 1 / z + 1e-9 and 0 <= top <= 1 - 1 / z + 1e-9
+        zooms.append(z)
+    assert zooms == sorted(zooms) and zooms[0] == 1.0 and zooms[-1] > 1.7
+
+
+def test_colour_match_lands_the_join_then_fades_out():
+    rng = np.random.default_rng(1)
+    before = rng.integers(60, 120, (8, 8, 3), dtype=np.uint8)
+    frames = np.stack([rng.integers(100, 200, (8, 8, 3), dtype=np.uint8)] * 30)
+    got = ai_scene.match_colour(frames, before)
+    assert abs(got[0].mean() - before.mean()) < 2  # no step at the join
+    assert np.array_equal(got[-1], frames[-1])  # a second later, the clip's own colour
+    assert ai_scene.diffs(np.stack([before, before])) == [0.0]

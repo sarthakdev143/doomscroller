@@ -44,14 +44,14 @@ def plan(words: list) -> dict:
 def caption_y(heads: list, default: float = 0.42, half: float = 0.04) -> float:
     """Where a caption's middle goes (fraction of the height from the top) over frames whose head spans ``heads``
     ([bottom, top] in camera coordinates, 0 at the bottom): ``default`` unless that covers the head, then just below
-    the head (or above it when below would leave the picture's lower quarter)."""
+    the head (or above it when below would go past 82% of the height)."""
     if not heads:
         return default
     top = 1 - max(h[1] for h in heads) - 0.02
     bottom = 1 - min(h[0] for h in heads) + 0.02
     if default + half < top or default - half > bottom:
         return default
-    if bottom + half <= 0.75:
+    if bottom + half <= 0.82:
         return round(bottom + half, 3)
     return round(max(top - half, 0.12), 3)
 
