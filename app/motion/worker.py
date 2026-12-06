@@ -140,7 +140,9 @@ def _orpheus(cache: Path, voice: dict):
     from snac import SNAC
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(voice["repo"])
-    model = AutoModelForCausalLM.from_pretrained(voice["repo"], torch_dtype=torch.bfloat16).cuda().eval()
+    # bfloat16 where the GPU has it (L4); a T4 has no bfloat16 and runs the model in float16
+    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    model = AutoModelForCausalLM.from_pretrained(voice["repo"], torch_dtype=dtype).cuda().eval()
     snac = SNAC.from_pretrained("hubertsiuzdak/snac_24khz").cuda().eval()
 
     def say(text: str):
