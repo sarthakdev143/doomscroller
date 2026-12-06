@@ -12,6 +12,9 @@ on:
     paths:
       - "app/motion/cartoon/**"
       - "app/motion/lightning_mix.py"
+      - "app/motion/worker.py"  # the narration's voice
+      - "app/motion/audio.py"
+      - "app/motion/pipeline.py"
       - ".github/workflows/cartoon-render.yml"
 
 permissions:
