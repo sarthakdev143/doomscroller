@@ -263,7 +263,14 @@ def voice_plan(script: dict, template: str, topic: str, lang: str, tone: str, vo
         raise SystemExit(f"voice {voice} does not speak {lang}")
     said = _worker("tts", {"cache": str(cache), "voice": voice, "lines": lines, "out_dir": str(voice_dir)},
                    out_dir / "tts_job.json")
-    voice = said.get("voice", voice)  # the worker's fallback when the GPU voice could not run
+    return plan_voice(script, template, topic, tone, said.get("voice", voice), said, voice_dir, cache)
+
+
+def plan_voice(script: dict, template: str, topic: str, tone: str, voice: str, said: dict, voice_dir: Path,
+               cache: Path) -> dict:
+    """voice_plan's work after the worker has spoken the lines into ``voice_dir`` (``said``: its report), also for
+    a voice spoken on another machine (app/motion/stickman: Orpheus on a rented GPU)."""
+    lines = scripts.lines(script)
     audios, line_words, anchored = voice_track(script, lines, voice_dir, said.get("heard"), said["durations"])
     reveals = frozenset(i for i, s in enumerate(script.get("scenes", [])) if s.get("kind") == "reveal")
     spans = timeline([len(a) / audio.RATE for a in audios], reveals)

@@ -8,6 +8,7 @@ turns all of it into a pass or a fix per shot; film3d.render re-renders only the
 """
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -97,6 +98,115 @@ def judge(entry: dict, seen: dict) -> tuple[list[str], dict]:
             elif fix in ("brighter", "darker"):
                 change["exposure"] = (light.get("lift") or 0) + (0.7 if fix == "brighter" else -0.7)
     return problems, change
+
+
+_LOOK_2D = """You are the picture editor of an animated YouTube Short: stickman characters acting over painted
+backgrounds. Three frames (start, middle, end) of ONE shot. The narrator says: {say!r}
+The shot must show: {intent}
+Judge only what you see. Reply JSON only:
+{{"shows_the_line": true/false (a viewer who hears the line sees it happen), "broken": ["each visible defect, 3-8
+words: limb detached or through a prop, figure floating off the ground, object cut off by the frame, text clipped or
+overlapping, prop in the wrong place, empty or unreadable frame, two copies of a figure"], "score": 1-10 (how
+clearly and well this shot shows its line)}}"""
+VISION_WAIT_S = 900  # how long one shot's review may wait for a free vision route before it counts as unjudged
+
+
+def look_shot(image: Path, say: str, intent: str) -> dict:
+    """The vision model's verdict on one 2D shot. A busy chain is waited for (AIBusy carries the balancer's time
+    until the first route frees) instead of skipped; still busy after VISION_WAIT_S, it is {"skipped": ...}."""
+    import time
+
+    from app.clipper import ai
+    if not ai.can_see():
+        return {"skipped": "no vision model configured"}
+    waited = 0.0
+    while True:
+        try:
+            got = ai.ask_json(_LOOK_2D.format(say=say, intent=intent), files=[str(image)])
+            return got if isinstance(got, dict) else {"skipped": "no usable reply"}
+        except ai.AIBusy as exc:
+            if waited + exc.retry_after_s > VISION_WAIT_S:
+                return {"skipped": f"vision busy for {waited:.0f} s: {exc}"}
+            time.sleep(exc.retry_after_s)
+            waited += exc.retry_after_s
+
+
+def _gray_frames(video: Path, fps: int):
+    """Every frame of the video as 108x192 grey, float32 (numpy)."""
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-an", "-vf", f"fps={fps},scale=108:192,format=gray",
+                          "-f", "rawvideo", "-"], check=True, capture_output=True, stdin=subprocess.DEVNULL,
+                         **background_subprocess_kwargs(low_priority=True)).stdout
+    return np.frombuffer(raw, dtype=np.uint8).reshape(-1, 192, 108).astype(np.float32)
+
+
+def pops(frames, cuts: list[int], fps: int) -> list[float]:
+    """Times where the picture jumps between two frames far more than around them, inside a shot (a cut is meant to
+    change the picture): a pose snapping, an object appearing in one frame."""
+    import numpy as np
+    diff = np.abs(np.diff(frames, axis=0)).mean(axis=(1, 2))
+    out = []
+    for i, d in enumerate(diff, start=1):
+        if any(abs(i - c) <= 1 for c in cuts):
+            continue
+        around = np.median(diff[max(0, i - 13):i + 12])
+        if d > max(6.0, 5 * around):
+            out.append(round(i / fps, 2))
+    return out
+
+
+def same_shots(frames, shots: list[dict], fps: int, bits: int = 20) -> list[str]:
+    """Shots whose middle frames look the same (a 16x16 difference hash within ``bits`` of 256): a repeated shot."""
+    import numpy as np
+
+    def dhash(f):
+        rows = np.array_split(f, 16, axis=0)
+        grid = np.array([[c.mean() for c in np.array_split(r, 17, axis=1)] for r in rows])
+        return (grid[:, 1:] > grid[:, :-1]).flatten()
+    hashes = [dhash(frames[min(len(frames) - 1, int((s["start"] + s["end"]) / 2 * fps))]) for s in shots]
+    out = []
+    for i in range(len(shots)):
+        for j in range(i + 1, len(shots)):
+            if int((hashes[i] != hashes[j]).sum()) <= bits:
+                out.append(f"{shots[j]['id']} repeats {shots[i]['id']}")
+    return out
+
+
+def review_video(video: Path, shots: list[dict], out: Path, fps: int = 30) -> dict:
+    """The critic for a finished 2D Short (the stickman route): flashes, pops and repeated shots measured on the
+    decoded video, and a vision verdict per shot against its line (``shots``: id, start, end, say, intent). Unjudged
+    shots fail. -> the log, also written to ``out/critic.json`` with each shot's strip under ``out/strips``."""
+    from . import quality
+    frames = _gray_frames(video, fps)
+    luma = [float(f.mean()) for f in frames]
+    cuts = [round(s["start"] * fps) for s in shots[1:]]
+    log = {"flashes": quality.flashes(luma, fps), "pops": pops(frames, cuts, fps),
+           "repeats": same_shots(frames, shots, fps), "shots": {}}
+    (out / "strips").mkdir(parents=True, exist_ok=True)
+    for s in shots:
+        strip_path = out / "strips" / f"{s['id']}.jpg"
+        picks = [s["start"] + (s["end"] - s["start"]) * u for u in (0.15, 0.5, 0.85)]
+        args = []
+        for t in picks:
+            args += ["-ss", f"{t:.3f}", "-i", str(video)]
+        subprocess.run(["ffmpeg", "-y", "-v", "error", *args, "-filter_complex",
+                        "[0:v]trim=end_frame=1[a];[1:v]trim=end_frame=1[b];[2:v]trim=end_frame=1[c];"
+                        "[a][b][c]hstack=3,scale=810:480", "-frames:v", "1", "-q:v", "3", str(strip_path)],
+                       check=True, stdin=subprocess.DEVNULL, **background_subprocess_kwargs(low_priority=True))
+        seen = look_shot(strip_path, s["say"], s["intent"])
+        problems = [f"vision: not judged ({seen['skipped'][:80]})"] if seen.get("skipped") else []
+        if not seen.get("skipped"):
+            broken = [b for b in seen.get("broken") or [] if isinstance(b, str)]
+            if not seen.get("shows_the_line") or int(seen.get("score") or 0) < 7 or broken:
+                problems.append(f"vision {seen.get('score')}/10: " + "; ".join(broken or ["does not show its line"]))
+        problems += [f"pop at {t} s" for t in log["pops"] if s["start"] <= t < s["end"]]
+        problems += [f"flash at {t} s" for t in log["flashes"] if s["start"] <= t < s["end"]]
+        log["shots"][s["id"]] = {"start": s["start"], "end": s["end"], "say": s["say"], "vision": seen,
+                                 "problems": problems}
+    log["failing"] = {k: v["problems"] for k, v in log["shots"].items() if v["problems"]}
+    log["passed"] = not log["failing"] and not log["repeats"] and not log["flashes"] and not log["pops"]
+    (out / "critic.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
+    return log
 
 
 def repeats(film: dict) -> list[str]:

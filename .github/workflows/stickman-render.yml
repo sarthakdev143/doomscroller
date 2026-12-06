@@ -1,0 +1,77 @@
+# Stickman Shorts (docs/saas/motion-stickman.md): renders the lightning sample through the directing-stickman-videos
+# skill's Code Engine (B2 Colorful Hand-Drawn) on a CPU runner. The sound is already made (Orpheus narration on a
+# rented GPU, foley and the music arc mixed by app.motion.stickman.sound) and committed with the painted backgrounds;
+# this job draws the stickmen (app.motion.stickman.draw), builds the project (app.motion.stickman.lightning), applies
+# the owner's caption placement to a pinned checkout of the skill (app.motion.stickman.runtime) and runs its preview.
+# Uploads the MP4, captions, contact sheet, report and the runtime's reference-review evidence.
+name: stickman-render
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch only works once the file is on the default branch; until then a push to the branch runs it.
+  push:
+    branches: [team/stickman-motion]
+    paths:
+      - "app/motion/stickman/**"
+      - ".github/workflows/stickman-render.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serial-stickman
+  cancel-in-progress: false
+
+env:
+  SKILL_REPO: https://github.com/kaomei/stickman-video-director
+  SKILL_SHA: c39778a8cb77a30fe83b57db23711d1ba4850ab8
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: FFmpeg and Pillow
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install -q pillow==13.0.0
+      - name: The skill's runtime, pinned, with the caption placement
+        run: |
+          git init -q skill && cd skill
+          git remote add origin "$SKILL_REPO"
+          git sparse-checkout set --no-cone '/skills/directing-stickman-videos/*' '!/skills/directing-stickman-videos/assets/b-audio-library/' '!/skills/directing-stickman-videos/assets/b4/' '!/skills/directing-stickman-videos/assets/b5/' '!/skills/directing-stickman-videos/assets/b6/' '!/skills/directing-stickman-videos/assets/b7/' '!/skills/directing-stickman-videos/assets/b8/'
+          git fetch -q --depth 1 --filter=blob:none origin "$SKILL_SHA"
+          git checkout -q FETCH_HEAD
+          cd ..
+          python -m app.motion.stickman.runtime skill/skills/directing-stickman-videos
+          cd skill/skills/directing-stickman-videos && npm ci --no-audit --no-fund --loglevel=error && node scripts/autopilot.mjs doctor
+      - name: Draw the cast and build the project
+        run: |
+          python -m app.motion.stickman.draw build/art
+          cp app/motion/stickman/lightning/bg_*.jpg build/art/
+          mkdir -p build/sound/audio
+          ffmpeg -v error -i app/motion/stickman/lightning/mix.flac build/sound/audio/mix.wav
+          cp app/motion/stickman/lightning/timing.json build/sound/
+          python -m app.motion.stickman.lightning build/sound build/art build/project
+      - name: Validate and render
+        run: |
+          P="$GITHUB_WORKSPACE/build/project/project.json"
+          SECS=$(python -c "import json; print(int(json.load(open('build/sound/timing.json'))['duration']) + 1)")
+          cd skill/skills/directing-stickman-videos
+          node scripts/autopilot.mjs validate "$P" --seconds "$SECS"
+          node scripts/autopilot.mjs preview "$P" --seconds "$SECS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lightning-stickman
+          path: |
+            build/project/output
+            build/project/project.json
+          retention-days: 14
