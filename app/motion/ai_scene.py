@@ -86,8 +86,9 @@ def first_shots(t: dict, key: str, crop: str, seeds=SEEDS) -> list:
 
 
 def close_shot(t: dict, src: str, crop: str, seeds=SEEDS[:1], strength=0.65) -> list:
-    """The close-up's first frame: his head cropped from ``src`` and redrawn bare-headed (the hat flew off in the
-    strike), strong enough to lose the hat, weak enough to keep his face."""
+    """The close-up's first frame: his head cropped from ``src`` and redrawn, asked to be bare-headed (the hat flew
+    off in the strike). At strength 0.65 FLUX kept the hat anyway; Wan took it off and later put it back, so the
+    usable bare-headed part of the take is continued with fire_out (which keeps the hat out)."""
     close = {"kind": "refine", "name": "close", "src": Path(src).name, "crop": _box(crop), "seed": 7,
              "strength": strength, "size": [1088, 1920],
              "prompt": f"{STYLE}. Close-up of {BARE}, NO hat, bare head, short "
