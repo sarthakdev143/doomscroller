@@ -454,13 +454,6 @@ def yard_ground(c, t, s):
         _flower(c, x, y, 1.3)
 
 
-def sheet_front(c, t, s):
-    """The corner of a hanging sheet right at the lens, sliding past as the camera moves."""
-    sway = 14 * anim.noise(t, 9, 0.8)
-    sheet = smooth([(-200, -100), (260, -100), (240 + sway, 900), (-200, 940)], tension=0.3)
-    shape(c, sheet, rgb("F7F4EE"), shade=0.9, line=6)
-
-
 # ------------------------------------------------------------------ the library
 
 SETS = {
@@ -482,6 +475,6 @@ SETS = {
                            (station_ground, 1.0), (branch, 1.75), (bushes, 1.6)],
                    floor=1800.0, scale=0.62, spots=[(430, None, 1.0, 1.0), (720, None, 1.0, 0.92)], place="park"),
     "backyard": Set(layers=[(stormy_sky, 0.03), (yard_trees, 0.35), (house, 0.62), (fence, 0.8),
-                            (clothesline, 0.95), (yard_ground, 1.0), (sheet_front, 1.7)],
+                            (clothesline, 0.95), (yard_ground, 1.0), (bushes, 1.6)],
                     floor=1820.0, scale=0.7, spots=[(520, None, 1.0, 1.0), (800, None, 1.0, 1.0)], place="park"),
 }

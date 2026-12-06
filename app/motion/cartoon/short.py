@@ -364,8 +364,11 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
             out["turn"] = 0.75
             out["face"] = {"pupil": 0.3, "mouth_open": 0.6, "brow_tilt": 20}
             out["props"]["dropped"] = u - hit
-    else:  # idle: weight on one hip, a hand on it now and then
-        if actor.kind != "bear" and math.sin(actor.x) > 0.3:
+    else:  # idle: weight on one hip, a hand on it now and then; holding a stick, it rests on his shoulder
+        if ctx.get("stick"):
+            arms.append(("l", 200, -530))
+            out["props"]["shoulder"] = True
+        elif actor.kind != "bear" and math.sin(actor.x) > 0.3:
             arms.append(("r", -150, -300))
         out["turn"] = 0.2 * face_dir
     struck = actor.struck_at
@@ -550,6 +553,7 @@ class Film:
             ctx["impact"] = shot.strike - began
         if shot.place == "cab":
             ctx["wheel"] = sets.WHEEL
+        ctx["stick"] = "stick" in shot.props and actor.who == shot.subject
         if action == "place":
             ctx["glance"] = next((w["start"] for w in self.words if _norm(w["text"]) == "hair" and
                                   actor.beat.start <= w["start"] < actor.beat.end), None)
@@ -652,7 +656,7 @@ class Film:
             c.save()
             c.translate(hand_l.x(), hand_l.y())
             c.scale(s, s)
-            draw_stick(c, (0, 0), ang - 20)
+            draw_stick(c, (0, 0), -52 if props.get("shoulder") else ang - 20)  # up and back over his shoulder, or swung
             c.restore()
         if props.get("trout"):
             mouth = mats["head"].mapXY(got["turn"] * 56, -50)
@@ -729,7 +733,7 @@ class Film:
         fx_, fy = self.head_top(focus, shot)
         action, _, began = focus.act(t)
         truck = "truck" in shot.props and shot.place == "road"
-        moving = action in ("run", "walk", "hurry_off", "flee")
+        moving = action in ("run", "walk", "flee")  # tracked; someone hurrying off is let walk out of shot
         if truck:
             fx_, fy = self.truck_state(focus, t, shot)[0] + 60 * focus.s, focus.y - 330 * focus.s
         elif moving:  # the camera tracks a mover, easing in
@@ -739,10 +743,20 @@ class Film:
             z = 1.0
             cast = [self.cast[(shot.scene, w)] for w in shot.acts if (shot.scene, w) in self.cast]
             cx = fx_ if truck or moving or not cast else sum(a.x for a in cast) / len(cast)
+            if not truck:  # the highest face in the shot sets how far the frame lifts
+                for a in cast:
+                    a.stand(sets.SETS[shot.place])
+                fy = min([fy] + [self.head_top(a, shot)[1] for a in cast])
             center = [cx, max(H / 2 - 300, min(H / 2, fy + O[1] - H * HEAD_LINE))]
         else:
             z = max(1.0, SCREEN[shot.size] * H / (focus.height * focus.s))
             center = None
+            others = [self.cast[(shot.scene, w)] for w in shot.acts if w != shot.subject
+                      and (shot.scene, w) in self.cast]
+            if others and (shot.size == "medium" or shot.camera == "reveal") and not moving:
+                for a in others:
+                    a.stand(sets.SETS[shot.place])
+                fx_ = 0.65 * fx_ + 0.35 * sum(a.x for a in others) / len(others)  # a two-shot, the subject leading
         move = shot.camera
         if move == "push_in":
             z *= 0.86 + 0.14 * u
