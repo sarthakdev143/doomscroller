@@ -60,6 +60,7 @@ if stills:
         "load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.bfloat16},
         components_to_quantize=["transformer", "text_encoder_2"])
     flux = FluxPipeline.from_pretrained(local, quantization_config=quant, torch_dtype=torch.bfloat16).to("cuda")
+    flux.vae.to(torch.bfloat16)  # loaded beside 4-bit parts it keeps float32 biases; image-to-image encodes in bf16
     refine = FluxImg2ImgPipeline.from_pipe(flux)
     print(f"@@flux loaded in {time.time() - t0:.0f} s", flush=True)
     for t in stills:
