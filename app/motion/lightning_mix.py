@@ -30,14 +30,16 @@ def _at(words: list, name: str) -> list:
     return next(w for w in words if w[0].lower().strip(".,!?") == name)
 
 
-def plan(words: list) -> dict:
-    """The picture's beats (seconds on the scene's clock) from the line's words."""
-    shift = [[w[0], w[1] + LEAD, w[2] + LEAD] for w in words]
-    t = {"lightning": _at(shift, "lightning")[1], "hit": _at(shift, "hit")[1], "hair": _at(shift, "hair")[1],
-         "fire_end": _at(shift, "fire")[2]}
+def plan(words: list, lead: float = LEAD, tail: float = 2.2) -> dict:
+    """The picture's beats (seconds on the scene's clock) from the line's words, the voice starting ``lead`` seconds
+    in and the picture running ``tail`` seconds past the last word (the comic reaction)."""
+    shift = [[w[0], w[1] + lead, w[2] + lead] for w in words]
+    t = {"lead": lead, "lightning": _at(shift, "lightning")[1], "hit": _at(shift, "hit")[1],
+         "hair": _at(shift, "hair")[1], "fire_end": _at(shift, "fire")[2]}
+    t["strike"] = t["lightning"]  # when the bolt lands on screen: the thunder and the music's hit
     t["cut1"] = round(_at(shift, "hit")[2] + 0.35, 3)  # wide holds the strike and the hat's flight, then closer
     t["cut2"] = round(t["hair"] - 0.12, 3)  # the punch-in lands just before the flames catch
-    t["end"] = round(t["fire_end"] + 2.2, 3)  # the comic reaction plays out after the line
+    t["end"] = round(t["fire_end"] + tail, 3)
     return t
 
 
@@ -62,11 +64,11 @@ def sound(words: list, t: dict, voice: Path, out: Path, cache: Path) -> Path:
     rng = np.random.default_rng(7)
     said = audio.load(voice)
     vo = np.zeros(int(audio.RATE * duration) + 1, dtype=np.float32)
-    at = int(LEAD * audio.RATE)
+    at = int(t["lead"] * audio.RATE)
     vo[at:at + len(said)] = said[:len(vo) - at]
     film = {"fps": FPS, "beats": [{"place": "park", "start": 0, "end": round(duration * FPS), "actors": []}]}
     fx = audio.foley(film, [], [], duration, cache, "lightning-scene")
-    for key, when, peak, length in (("3113", t["lightning"] - 0.02, 0.5, 3.0), (audio.FOLEY["whoosh"][0], t["lightning"] + 0.05, 0.18, 1.0),
+    for key, when, peak, length in (("3113", t["strike"] - 0.02, 0.5, 3.0), (audio.FOLEY["whoosh"][0], t["strike"] + 0.05, 0.18, 1.0),
                                     ("2857", t["hair"], 0.16, duration - t["hair"])):
         clip = audio._foley_sound(key, cache)
         if clip is None:
@@ -78,17 +80,19 @@ def sound(words: list, t: dict, voice: Path, out: Path, cache: Path) -> Path:
     path = audio.fetch(track, cache)
     if path is None:
         raise RuntimeError(f"the music {track['file']} could not be fetched")
-    offset, _ = audio.offset_for(audio.drops(path), t["lightning"], duration, track["seconds"])
+    offset, _ = audio.offset_for(audio.drops(path), t["strike"], duration, track["seconds"])
     music = audio.bed(path, offset, duration)
-    talk = [(w[1] + LEAD, w[2] + LEAD) for w in words]
+    talk = [(w[1] + t["lead"], w[2] + t["lead"]) for w in words]
     stems = audio.stems(vo, np.zeros(1, dtype=np.float32), music, talk, duration, foley=fx)
     wav = out.with_suffix(".mix.wav")
     audio.write_wav(wav, sum(stems.values()))
     return wav
 
 
-def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path) -> Path:
-    t = plan(words)
+def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path, t: dict | None = None) -> Path:
+    """``t``: the beats (plan's), when the picture was made to other ones (a later voice, the bolt's own moment)."""
+    t = t or plan(words)
+    lead = t["lead"]
     heads = json.loads((scene / "scene.json").read_text())["head"]
     font = next(f for f in FONTS if f.is_file())
     mix = sound(words, t, voice, out, cache)
@@ -97,12 +101,12 @@ def finish(scene: Path, voice: Path, words: list, out: Path, cache: Path) -> Pat
         shutil.copy(font, Path(tmp) / "font.ttf")
         draws = []
         for k, (text, s, e) in enumerate(words):
-            s, e = s + LEAD, (words[k + 1][1] + LEAD if k + 1 < len(words) else e + LEAD + 0.6)
+            s, e = s + lead, (words[k + 1][1] + lead if k + 1 < len(words) else e + lead + 0.6)
             frames = [heads[str(f)] for f in range(int(s * FPS), int(e * FPS) + 1) if str(f) in heads]
             y = caption_y(frames)
             (Path(tmp) / f"w{k}.txt").write_text(text.upper().strip(",."), encoding="utf-8")
             draws.append(f"drawtext=fontfile=font.ttf:textfile=w{k}.txt:fontsize=132:fontcolor=white:borderw=11:"
-                         f"bordercolor=black@0.9:x=(w-text_w)/2:y=h*{y}-text_h/2:enable='between(t,{s:.3f},{e:.3f})'")
+                         f"bordercolor=black@0.9:x=(w-text_w)/2:y=h*{y}-text_h/2:enable='gte(t,{s:.3f})*lt(t,{e:.3f})'")  # half-open: one word a frame
         vf = "scale=1080:1920:flags=lanczos," + ",".join(draws)
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(scene / "scene.mp4"), "-i", str(mix.resolve()), "-vf", vf,
                         "-af", norm, "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p",

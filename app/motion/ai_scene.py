@@ -13,9 +13,10 @@ beats and finishes the sound and captions):
 Each link starts on the previous link's last frame, so nothing jumps: no cuts between generations. assemble drops
 each link's first frame (a repeat of the frame before), matches its colour to the frame before (the correction fades
 out over a second), and moves the camera in by a smooth digital push-in (crop) instead of cutting closer. LINKS.json
-lists the links in order, {"clip", "from": first frame kept, "frames": how many, "body": [top, bottom] of his head
-and chest in the source frame (fractions from the top)}, adding up to the scene. Writes OUT_DIR/joins.json: the
-frame-to-frame difference at every join against the differences inside the links.
+is {"links": [{"clip", "from": first frame kept, "frames": how many, "body": [top, bottom] of his head (and chest,
+during the strike) in the source frame, fractions from the top}, ...] adding up to the scene, "lead", "tail",
+"strike"} (assemble). Writes OUT_DIR/joins.json: the frame-to-frame difference at every join against the
+differences inside the links.
 """
 from __future__ import annotations
 
@@ -92,10 +93,10 @@ def _smooth(u: float) -> float:
     return u * u * (3 - 2 * u)
 
 
-# the camera: (seconds, zoom, centre x, centre y) in the source frame, eased between; wide on the cast, moving in on
-# the strike, close on his head for the fire
-PUSH = [(0.0, 1.0, 0.5, 0.5), (1.6, 1.04, 0.5, 0.47), (2.4, 1.12, 0.49, 0.42), (3.6, 1.4, 0.47, 0.36),
-        (4.6, 1.75, 0.46, 0.3), (7.25, 1.85, 0.46, 0.3)]
+# the camera: (seconds, zoom, centre x, centre y) in the source frame, eased between; wide on the cast and the strike
+# (the hat flies out of the top, he doubles over), then in on his burning head once he straightens up
+PUSH = [(0.0, 1.0, 0.5, 0.5), (2.6, 1.03, 0.5, 0.48), (3.4, 1.1, 0.5, 0.46), (4.4, 1.15, 0.5, 0.45),
+        (5.3, 1.6, 0.5, 0.33), (7.25, 1.72, 0.5, 0.32)]
 
 
 def camera(t: float, keys=PUSH) -> tuple[float, float, float]:
@@ -145,10 +146,15 @@ def diffs(frames) -> list[float]:
     return [round(float(np.abs(g[i + 1] - g[i]).mean()), 2) for i in range(len(g) - 1)]
 
 
-def assemble(links: list, out: Path, voice: Path, words: list) -> Path:
+def assemble(cut: dict, out: Path, voice: Path, words: list) -> Path:
+    """``cut``: {"links": [...], "lead", "tail": the voice's start and the reaction after it (lightning_mix.plan),
+    "strike": when the bolt lands on screen (s)}; Wan decides when its bolt lands, so the voice is placed to it."""
     import numpy as np
     from PIL import Image
-    total = round(lightning_mix.plan(words)["end"] * FPS)
+    links = cut["links"]
+    t = lightning_mix.plan(words, cut.get("lead", lightning_mix.LEAD), cut.get("tail", 2.2))
+    t["strike"] = cut.get("strike", t["strike"])
+    total = round(t["end"] * FPS)
     if sum(p["frames"] for p in links) != total:
         raise ValueError(f"the links have {sum(p['frames'] for p in links)} frames, the scene {total}")
     out.mkdir(parents=True, exist_ok=True)
@@ -183,7 +189,7 @@ def assemble(links: list, out: Path, voice: Path, words: list) -> Path:
               "inside_p95": inside[int(len(inside) * 0.95)], "inside_max": inside[-1], "diffs": d}
     (out / "joins.json").write_text(json.dumps(report, indent=1))
     (out / "scene.json").write_text(json.dumps({"head": heads}))
-    return lightning_mix.finish(out, voice, words, out / "lightning_scene.mp4", out / "cache")
+    return lightning_mix.finish(out, voice, words, out / "lightning_scene.mp4", out / "cache", t)
 
 
 if __name__ == "__main__":
