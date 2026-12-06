@@ -36,7 +36,8 @@ def find(name):
 
 OUT.mkdir(exist_ok=True)
 sh(f"{sys.executable} -m pip install -q -U git+https://github.com/huggingface/diffusers transformers accelerate "
-   "ftfy sentencepiece protobuf imageio imageio-ffmpeg hf_transfer")
+   "ftfy sentencepiece protobuf imageio imageio-ffmpeg hf_transfer bitsandbytes")
+sh("free -g | head -2; nvidia-smi --query-gpu=name,memory.total --format=csv,noheader")
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
@@ -47,12 +48,19 @@ timing = {}
 stills = [t for t in plan if t["kind"] in ("image", "refine")]
 if stills:
     from diffusers import FluxImg2ImgPipeline, FluxPipeline
+    from diffusers.quantizers import PipelineQuantizationConfig
+    from huggingface_hub import snapshot_download
     t0 = time.time()
-    # the official weights, mirrored ungated (black-forest-labs' repo needs a signed-in token)
-    flux = FluxPipeline.from_pretrained("unsloth/FLUX.1-schnell", torch_dtype=torch.bfloat16)
-    flux.enable_model_cpu_offload()
+    # the official weights, mirrored ungated (black-forest-labs' repo needs a signed-in token); only the diffusers
+    # folders, not the 24 GB single-file copy beside them
+    local = snapshot_download("unsloth/FLUX.1-schnell", allow_patterns=["*.json", "*.txt", "*.model", "*/*"],
+                              ignore_patterns=["flux1-schnell.safetensors", "ae.safetensors"])
+    # 4-bit transformer and T5 straight onto the GPU: bf16 with CPU offload overflowed the machine's RAM
+    quant = PipelineQuantizationConfig(quant_backend="bitsandbytes_4bit", quant_kwargs={
+        "load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.bfloat16},
+        components_to_quantize=["transformer", "text_encoder_2"])
+    flux = FluxPipeline.from_pretrained(local, quantization_config=quant, torch_dtype=torch.bfloat16).to("cuda")
     refine = FluxImg2ImgPipeline.from_pipe(flux)
-    refine.enable_model_cpu_offload()
     print(f"@@flux loaded in {time.time() - t0:.0f} s", flush=True)
     for t in stills:
         t0 = time.time()
@@ -69,16 +77,24 @@ if stills:
         timing[t["name"]] = round(time.time() - t0, 1)
         print(f"@@{t['name']} {timing[t['name']]} s", flush=True)
     del flux, refine
+    import gc
+    gc.collect()
     torch.cuda.empty_cache()
 clips = [t for t in plan if t["kind"] == "video"]
 if clips:
     from diffusers import AutoencoderKLWan, WanImageToVideoPipeline
+    from diffusers.quantizers import PipelineQuantizationConfig
     from diffusers.utils import export_to_video
     t0 = time.time()
     mid = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
     vae = AutoencoderKLWan.from_pretrained(mid, subfolder="vae", torch_dtype=torch.float32)
-    wan = WanImageToVideoPipeline.from_pretrained(mid, vae=vae, torch_dtype=torch.bfloat16)
-    wan.enable_model_cpu_offload()
+    # the 11 GB umT5 in 4 bits, so the whole pipeline sits on the 24 GB GPU (no CPU offload, no RAM squeeze)
+    quant = PipelineQuantizationConfig(quant_backend="bitsandbytes_4bit", quant_kwargs={
+        "load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.bfloat16},
+        components_to_quantize=["text_encoder"])
+    wan = WanImageToVideoPipeline.from_pretrained(mid, vae=vae, quantization_config=quant,
+                                                  torch_dtype=torch.bfloat16).to("cuda")
+    wan.vae.enable_tiling()  # decoding 3 s of 704x1280 in one piece would not fit beside the transformer
     print(f"@@wan loaded in {time.time() - t0:.0f} s, expand_timesteps={wan.config.expand_timesteps}", flush=True)
     for t in clips:
         t0 = time.time()
