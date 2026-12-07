@@ -238,17 +238,19 @@ def tufts(c, brows: list, age: float, s: float, t: float) -> None:
         return
     for k, (x, y) in enumerate(brows):
         u = anim.ease_out(age / 1.6)
-        px, py = x + (k - 0.5) * 160 * s * u + 20 * s * math.sin(t * 6 + k), y - 420 * s * u
+        px, py = x + (k - 0.5) * 260 * s * u + 30 * s * math.sin(t * 6 + k), y - 520 * s * u
         tuft = smooth([(-32, 0), (-10, -16), (14, -12), (34, 2), (10, 12), (-14, 10)], tension=0.9)
         c.save()
         c.translate(px, py)
         c.rotate(25 * math.sin(t * 5 + k))
-        c.scale(s, s)
-        fill(c, tuft, rgb("3A2414", 1 - 0.6 * u))
+        c.scale(s * 2.4, s * 2.4)  # big enough to read: a tuft the size of the brow it was
+        fill(c, oval(0, -6, 30, 16), rgb("FF8A2A", 0.7 * (1 - u)), 4)  # still smouldering
+        fill(c, tuft, rgb("3A2414", 1 - 0.5 * u))
+        stroke(c, tuft, rgb("1E120A", 1 - 0.5 * u), 3)
         c.restore()
         for j in range(3):  # its smoke trail
-            fill(c, oval(px - (k - 0.5) * 30 * s * j, py + 40 * s * (j + 1), 14 * s * (j + 1), 12 * s * (j + 1)),
-                 rgb("9A9A9E", 0.4 * (1 - u) / (j + 1)), 3)
+            fill(c, oval(px - (k - 0.5) * 40 * s * j, py + 60 * s * (j + 1), 24 * s * (j + 1), 20 * s * (j + 1)),
+                 rgb("9A9A9E", 0.5 * (1 - u) / (j + 1)), 4)
 
 
 def sole(c, x: float, y: float, age: float, s: float) -> None:

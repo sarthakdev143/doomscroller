@@ -40,7 +40,10 @@ DEFAULT_CAPS: dict[str, dict[str, float]] = {"opencode": {"hour": 40, "day": 400
                                              # free, about one Colab Short a day on top so the unit reserve lasts years.
                                              "render-gpu:kaggle-t4": {"day": 240},
                                              "render-gpu:colab-l4": {"day": 25},
-                                             "render-gpu:colab-t4": {"day": 75}}
+                                             "render-gpu:colab-t4": {"day": 75},
+                                             # the story Shorts' vision critic (cartoon/short.vision): ~30 shots a
+                                             # judging, a few judgings an hour, well under free vision quotas
+                                             "vision": {"hour": 90, "day": 900}}
 BACKOFF_BASE_SEC = 60.0
 BACKOFF_MAX_SEC = 3600.0
 RETIRE_AFTER = 4

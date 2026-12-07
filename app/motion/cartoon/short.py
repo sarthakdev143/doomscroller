@@ -141,6 +141,7 @@ class Shot:
     phrase: str
     sees: str
     payoff: str
+    shows: str = ""  # this shot's own part of the phrase's gag (the storyboard's, else made from the shot)
 
 
 @dataclass
@@ -188,7 +189,8 @@ def timeline(board: dict, spans: list, line_words: list, duration: float) -> lis
                         beat.order.append(who)
                 beat.shots.append(Shot(start, e, i, len(beat.shots), sh["place"], sh["subject"], sh["focus"],
                                        sh["camera"], sh["size"], acts, list(sh["props"]), list(sh["gags"]), strike,
-                                       sh.get("count"), ph["phrase"], ph.get("sees", ""), ph.get("payoff", "")))
+                                       sh.get("count"), ph["phrase"], ph.get("sees", ""), ph.get("payoff", ""),
+                                       sh.get("shows", "")))
         for a, b in zip(beat.shots, beat.shots[1:]):
             a.end = b.start
         beats.append(beat)
@@ -658,7 +660,7 @@ class Film:
         else:
             fill(c, oval(actor.x + got["dx"] * actor.s, actor.y + 6, 150 * actor.s, 24 * actor.s),
                  rgb("1F3A1A", 0.32), 8 * actor.s)  # contact shadow
-        xray = self.xray(actor, t)
+        xray = self.xray(actor, t) and shot.focus in ("body", "face")  # an insert shows its own gag instead
         with rangers.dressed(actor.palette):
             if xray:
                 paint.XRAY = (rangers.C["xray"], rangers.C["xray_line"])
@@ -791,6 +793,8 @@ class Film:
         truck = "truck" in shot.props and shot.place == "road"
         moving = action in MOVERS
         thing = self.target(shot)
+        if thing is not None and shot.size not in ("close", "ecu"):  # a medium on a thing: him and it, a two-shot
+            fx_, thing = (fx_ + thing[0]) / 2, None
         if truck and thing is None:
             fx_, fy = self.truck_state(focus, t, shot)[0] + 60 * focus.s, focus.y - 330 * focus.s
         elif moving:  # the camera tracks a mover
@@ -850,9 +854,19 @@ class Film:
         for s_ in hits:  # lightning or a blow shakes the frame
             sx, sy = fx.shake(t, s_, 34.0 if self._strikes(shot) else 18.0)
             shake = (shake[0] + sx, shake[1] + sy)
-        if action == "sit_hurt" and shot.size != "wide" and thing is None:  # his feet stay in frame
-            z = max(1.0, min(z, (0.95 - HEAD_LINE) * H / (700 * focus.s)))
+        whole = {"sit_hurt": 700, "hop": 1200}.get(action)  # sitting hurt, hopping: the feet stay in frame
+        if whole and shot.size != "wide" and thing is None:
+            z = max(1.0, min(z, (0.95 - HEAD_LINE) * H / (whole * focus.s)))
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
+        if thing is None and shot.size != "wide":  # every face in the shot under the captions, not just his
+            cam = Camera(z, tuple(center), focus_depth, sharp, shake)
+            for w in shot.acts:
+                other = self.cast.get((shot.scene, w))
+                if other is not None and other is not focus:
+                    other.stand(sets.SETS[shot.place])
+                    oy = cam(*self.head_top(other, shot), other.depth)[1]
+                    if oy < H * HEAD_LINE:  # lower the frame by what that face needs, at its plane's share
+                        center[1] -= (H * HEAD_LINE - oy) / cam.zoom(other.depth) / other.depth
         return Camera(z, tuple(center), focus_depth, sharp, shake)
 
     # ---------------------------------------------------------------- one frame
@@ -982,13 +996,13 @@ class Film:
         return [w["start"] for w in self.words if _norm(w["text"]) == "lightning" and shot.start <= w["start"] < shot.end]
 
     def _flash(self, t: float, shot: Shot) -> float:
-        near = sum(anim.pulse(t, s - 0.04, 0.03, 0.12) + 0.6 * anim.pulse(t, s + 0.08, 0.03, 0.2)
-                   for s, _ in self._strikes(shot))
+        near = sum(anim.pulse(t, s - 0.04, 0.03, 0.12) + 0.6 * anim.pulse(t, s + 0.08, 0.03, 0.12)
+                   + 0.4 * anim.pulse(t, s + 0.2, 0.03, 0.2) for s, _ in self._strikes(shot))
         return near + sum(0.35 * anim.pulse(t, s, 0.03, 0.15) for s in self._far_bolts(shot))
 
     def _bolts(self, c, cam, t: float, shot: Shot, set_: sets.Set) -> None:
         for s, target in self._strikes(shot):
-            for start, seed in ((s - 0.04, 11), (s + 0.08, 12)):
+            for start, seed in ((s - 0.04, 11), (s + 0.08, 12), (s + 0.2, 13)):  # three strokes, a flicker
                 if not start <= t < start + 0.08:
                     continue
                 if target is None:
@@ -1065,10 +1079,10 @@ def critic(film: Film, luma: list, diffs: list, faces: dict, words: list[dict]) 
     twice, and a face under the caption line while a caption shows."""
     from .. import quality
     cuts = {round(sh.start * FPS) for sh in film.shots}
-    hits = [sh.strike if sh.strike is not None else sh.start for sh in film.shots
-            if sh.strike is not None or "impact_frame" in sh.gags]
+    hits = [(sh.strike if sh.strike is not None else sh.start, 36 if "slowmo" in sh.gags else 12)
+            for sh in film.shots if sh.strike is not None or "impact_frame" in sh.gags]  # slow motion stretches it
     expected = lambda f: (any(abs(f - c_) <= 1 for c_ in cuts)  # noqa: E731
-                          or any(-2 <= f - s * FPS <= 12 for s in hits))
+                          or any(-2 <= f - s * FPS <= span for s, span in hits))
     flashes = [t for t in quality.flashes(luma, FPS) if not expected(round(t * FPS))]
     typical = sorted(diffs)[len(diffs) // 2] if diffs else 0.0
     pops = [round(f / FPS, 2) for f, d in enumerate(diffs) if d > max(18.0, 4 * typical) and not expected(f)]
@@ -1093,14 +1107,48 @@ def critic(film: Film, luma: list, diffs: list, faces: dict, words: list[dict]) 
             "caption_over_face_frames": len(over)}
 
 
-_JUDGE = """You are the picture editor of a 2D-animated YouTube Short. These are three frames (start, middle, end) of
-ONE shot. The narrator says: {phrase!r}
-The storyboard says the shot shows: {sees}
-Its payoff frame: {payoff}
-Judge only what you see in the frames. Does this show the storyboard? Would a viewer with the sound off get the line?
-Reply JSON only: {{"score": 1-10, "missing": "what the frames do not show of the storyboard, 5-25 words, or none"}}"""
+_JUDGE = """You are the picture editor of a 2D-animated YouTube Short. These are three frames (in order) of ONE shot.
+The narrator says: {phrase!r}
+The storyboard for the whole phrase (it may take several shots): {sees}
+THIS shot is shot {k} of {n} of the phrase, and its part is: {shows}
+Judge this shot only on its own part, from what you see in the frames. Does it show it clearly? Would a viewer with
+the sound off get it? Reply JSON only: {{"score": 1-10, "missing": "what the frames do not show of this shot's part,
+5-25 words, or none"}}"""
 PASS = 8  # a shot under this is fixed and re-rendered
 VISION_POOL = "vision"
+ACTIONS = {"slap_fire": "slapping at the flames on his head", "steal": "sneaking off with a trout in its jaws",
+           "double_take": "doing a double take", "shock": "jolted by lightning, arms flung up",
+           "touch_face": "touching his face", "run": "running away", "flinch": "flinching",
+           "hop": "hopping on one foot, clutching the other", "drive": "driving", "recoil": "recoiling",
+           "place": "setting a water can down on the seat", "pour": "dumping a can of water over his head",
+           "walk": "walking", "point": "pointing at something far off", "talk": "talking",
+           "sprint_off": "sprinting out of frame", "hang_laundry": "pinning laundry on a line",
+           "hold_basket": "holding a laundry basket", "sip": "sipping coffee from a mug", "swing": "swinging a stick",
+           "flee": "running away", "wave": "waving", "carve": "carving a mark with a knife", "pat": "patting it",
+           "head_in_hands": "with his head in his hands", "fish": "fishing", "sit_hurt": "sitting hurt",
+           "fall": "falling", "hurry_off": "hurrying off", "idle": "standing"}
+GAGS = {"speed_lines": "speed lines", "impact_frame": "a flash-inverted impact frame", "dust_cloud": "a dust cloud",
+        "slowmo": "slow motion", "ping": "a sparkle where something small lands",
+        "icons": "a row of {count} lightning-bolt icons popping up, the last one red",
+        "brows_burn": "his eyebrows burning off into smoking tufts that float away",
+        "sole_blast": "the boot sole blasting off and the toenail spinning through the air",
+        "hat_hang": "a hat left hanging in mid-air", "pebble_fall": "a pebble falling off the cliff edge",
+        "singe": "singed, smoking laundry", "sweat": "sweat drops flying", "stars": "dizzy stars",
+        "smoke": "smoke", "fire": "his hair on fire", "splash": "a splash of water"}
+FOCI = {"face": "a close-up of {who}'s face", "foot": "an extreme close-up of {who}'s boot",
+        "hands": "a close-up of {who}'s hands", "wheel": "an extreme close-up of the truck's front wheel at a cliff edge",
+        "wall": "a close-up of a board of tally marks", "can": "the water can on the truck seat",
+        "trout": "a close-up of the trout", "mug": "a close-up of the coffee mug"}
+
+
+def shows(shot: Shot) -> str:
+    """What one shot is for, in words a vision model can check: its framing, who does what, its gags."""
+    frame = FOCI.get(shot.focus, "a {size} shot").format(who=shot.subject, size=shot.size)
+    doing = "; ".join(f"{who} {ACTIONS.get(a, a)} ({e})" for who, (a, e) in shot.acts.items())
+    extra = [GAGS[g].format(count=shot.count or 7) for g in shot.gags if g in GAGS and g != "slowmo"]
+    hit = (" Lightning strikes." if shot.strike is not None and shot.acts[shot.subject][0] != "swing" else
+           " The stick hits." if shot.strike is not None else "")
+    return f"{frame}, in the {shot.place}: {doing}.{hit}" + (f" With {', '.join(extra)}." if extra else "")
 
 
 def vision(out: Path) -> dict:
@@ -1115,7 +1163,12 @@ def vision(out: Path) -> dict:
     rows, member = [], ["vision"]
     for n, sh in enumerate(report["shots"]):
         strip = strips / f"shot{n:02d}.jpg"
-        picks = [sh["t"] + (sh["end"] - sh["t"]) * u for u in (0.2, 0.55, 0.9)]
+        start, end = sh["t"], sh["end"]
+        if sh.get("gag_at") is not None and start <= sh["gag_at"] < end:  # one frame on the gag, one after it
+            gag = sh["gag_at"]
+            picks = [start + 0.12 * (gag - start), gag + 0.05, gag + 0.6 * (end - gag)]
+        else:
+            picks = [start + (end - start) * u for u in (0.2, 0.55, 0.9)]
         args = []
         for p in picks:
             args += ["-ss", f"{p:.3f}", "-i", str(out / "short.mp4")]
@@ -1124,24 +1177,26 @@ def vision(out: Path) -> dict:
                         "-frames:v", "1", "-q:v", "3", str(strip)], check=True, stdin=subprocess.DEVNULL,
                        **background_subprocess_kwargs(low_priority=True))
         verdict: dict = {"skipped": "no vision model configured"} if not ai.can_see() else {}
-        for _ in range(3):
+        for _ in range(5):  # patient: a refusal or an empty reply backs the pool off before the next try
             if verdict.get("skipped"):
                 break
             while (wait := balance.wait(VISION_POOL, member)) > 0:
                 time.sleep(min(wait, 30))
             try:
-                got = ai.ask_json(_JUDGE.format(phrase=sh["phrase"], sees=sh["sees"], payoff=sh["payoff"]),
-                                  files=[str(strip)])
+                got = ai.ask_json(_JUDGE.format(phrase=sh["phrase"], sees=sh["sees"], k=sh["k"] + 1, n=sh["of"],
+                                                shows=sh["shows"]), files=[str(strip)])
             except ai.AIBusy as exc:
                 balance.penalize(VISION_POOL, member[0], 429)
                 verdict = {"error": str(exc)[:80]}
                 continue
-            balance.record(VISION_POOL, member[0])
             if isinstance(got, dict) and isinstance(got.get("score"), (int, float)):
+                balance.record(VISION_POOL, member[0])
                 verdict = got
                 break
+            balance.penalize(VISION_POOL, member[0], 429)
+            verdict = {"error": "no usable reply"}
         score = int(verdict.get("score") or 0)
-        rows.append({"shot": n, "t": sh["t"], "line": sh["line"], "phrase": sh["phrase"], "sees": sh["sees"],
+        rows.append({"shot": n, "t": sh["t"], "line": sh["line"], "phrase": sh["phrase"], "shows": sh["shows"],
                      "score": score if score else None, "missing": verdict.get("missing"),
                      "judged": bool(score), "pass": score >= PASS, "strip": strip.name,
                      **({"why_unjudged": verdict.get("skipped") or verdict.get("error") or "no usable reply"}
@@ -1207,10 +1262,17 @@ def render(board: dict, out: Path, stills: list | None = None, estimate: bool = 
 
 
 def _shots(film: Film) -> list:
-    return [{"t": round(s.start, 2), "end": round(s.end, 2), "line": s.scene, "phrase": s.phrase, "sees": s.sees,
-             "payoff": s.payoff, "place": s.place, "subject": s.subject, "focus": s.focus, "size": s.size,
-             "camera": s.camera, "acts": {w: list(a) for w, a in s.acts.items()}, "gags": s.gags,
-             "strike": s.strike} for s in film.shots]
+    """Every shot with its storyboard, for the vision critic: its phrase, its own part, when its gag lands."""
+    out = []
+    for s in film.shots:
+        mine = [x for x in film.shots if x.scene == s.scene and x.phrase == s.phrase]
+        out.append({"t": round(s.start, 2), "end": round(s.end, 2), "line": s.scene, "phrase": s.phrase,
+                    "sees": s.sees, "payoff": s.payoff, "k": mine.index(s), "of": len(mine),
+                    "shows": s.shows or shows(s),
+                    "gag_at": round(film._gag_time(s), 2) if s.gags or s.strike is not None else None,
+                    "place": s.place, "subject": s.subject, "focus": s.focus, "size": s.size, "camera": s.camera,
+                    "acts": {w: list(a) for w, a in s.acts.items()}, "gags": s.gags, "strike": s.strike})
+    return out
 
 
 def _voice(board: dict, out: Path, estimate: bool) -> dict:

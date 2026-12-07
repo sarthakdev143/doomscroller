@@ -388,7 +388,8 @@ Choose only from these lists (the renderer has nothing else):
 gags show (icons, tally marks), else null. Reply with JSON only:
 {{"phrases": [{{"phrase": "exactly as given", "sees": "what the viewer sees, 15-35 words", "action": "the key
 action, 5-15 words", "camera": "the camera, 4-12 words", "payoff": "the payoff frame, 5-15 words", "shots":
-[{{"cut_on": "a word of the phrase", "place": "...", "subject": "a cast id", "focus": "body|...", "size": "...",
+[{{"cut_on": "a word of the phrase", "shows": "this shot's own part, 8-20 words", "place": "...",
+"subject": "a cast id", "focus": "body|...", "size": "...",
 "camera": "...", "acts": {{"a cast id": ["action", "expression"]}}, "props": ["..."], "gags": ["..."],
 "strike": null, "count": null}}]}}]}}"""
 
@@ -448,7 +449,8 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
                         "gags": [g for g in (_closest(x, catalog["gags"], "gag", where, report)
                                              for x in sh.get("gags") or [] if isinstance(sh.get("gags"), list)) if g],
                         "strike": strike if strike in words else None,
-                        "count": sh["count"] if isinstance(sh.get("count"), int) and 0 < sh["count"] < 1000 else None}
+                        "count": sh["count"] if isinstance(sh.get("count"), int) and 0 < sh["count"] < 1000 else None,
+                        "shows": scripts._text(sh.get("shows"), 160)}
                 shots.append(shot)
             if not shots:
                 return None
