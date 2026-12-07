@@ -697,10 +697,11 @@ class Film:
                 rangers.draw_skeleton(c, mats, look)
         self._props(c, actor, mats, got, t, shot)
         head = self._head(mats, actor)
-        burning = actor.burning or ("fire" in shot.gags and actor.who == shot.subject and
-                                    got["props"].get("pour", 0.0) < 0.95)
-        if burning:
-            fx.flames(c, head[0], head[1] + 40 * actor.s, 150 * actor.s, t, 1.0, seed=3)
+        pour = got["props"].get("pour", 0.0)
+        douse = max(0.0, 1.0 - pour / 0.95) if "fire" in shot.gags and actor.who == shot.subject else 0.0
+        burning = actor.burning or douse > 0.0
+        if burning:  # the water puts the fire out over its pour, never in one frame
+            fx.flames(c, head[0], head[1] + 40 * actor.s, 150 * actor.s, t, 1.0 if actor.burning else douse, seed=3)
             fx.smoke(c, [(t - k * 0.35 - (t % 0.35), head[0], head[1], 15 * actor.s, 0.4) for k in range(4)], t)
         elif actor.struck_at is not None and t > actor.struck_at + 0.3 or actor.pre_struck or (
                 "smoke" in shot.gags and actor.who == shot.subject):
@@ -862,8 +863,8 @@ class Film:
             z *= 1.0 + 0.06 * u
         elif move == "reveal":
             z *= 1.0 + 0.05 * u
-        elif move == "crash_zoom":  # a hard cut lands already close, then a slow push in: no per-frame slam to pop
-            z *= 0.84 + 0.16 * u
+        elif move == "crash_zoom":  # a hard cut lands already close, then an even push in: no per-frame slam to pop
+            z *= 0.86 + 0.14 * (t - shot.start) / max(shot.end - shot.start, 0.01)
         z = max(1.0, z)
         if center is None:  # the focus's head top on the head line
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
