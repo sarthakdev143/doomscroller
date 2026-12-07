@@ -338,8 +338,8 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         out["turn"] = 0.62 * go * anim.ease_out(u / 0.3)
     elif action in ("walk", "hurry_off", "sprint_off"):
         planted = False
-        rate, amp, speed = {"walk": (1.7, 0.55, 180), "hurry_off": (2.2, 0.8, 560),
-                            "sprint_off": (6.0, 1.3, 9000)}[action]
+        rate, amp, speed = {"walk": (1.9, 0.8, 220), "hurry_off": (2.2, 0.8, 560),
+                            "sprint_off": (6.0, 1.3, 15000)}[action]
         go = 1 if actor.x < W * 0.55 else -1
         start = ZIP if action == "sprint_off" else 0.35 if action == "hurry_off" else 0.0
         moving = max(0.0, u - start)
@@ -424,6 +424,8 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
             pat = 20 * abs(math.sin((u - 1.5) * 9)) if u > 1.5 else 0.0
             arms.append(("r", -140 - 160 * reach, -520 + 51 * reach - pat))
             out["props"]["can"] = u < 1.5  # held until it reaches the seat, then left there
+            out["face"] = {"smile": 1.0, "lids": 0.35, "brow_raise": 10} if u >= 1.5 else {"lids": 0.45}
+            p.rot["head"] += 4 * math.sin(u * 4)  # a satisfied nod as he pats it
         elif action == "pat":
             arms.append(("r", -290, -200 - 25 * abs(math.sin(u * 9))))
         else:  # pour: the can lifted over his head and tipped
@@ -444,6 +446,8 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         out["turn"] = 0.25 * face_dir
     elif action == "swing":
         hit = impact if impact is not None else 0.8
+        if impact is None:  # no blow lands in this shot: swing again and again, so the stick is never just held up
+            u = 0.35 + (u % 0.9)
         if u < hit - 0.4:
             grip = (40, -760)
         elif u < hit - 0.08:  # the wind-up: up and back, a held anticipation
@@ -452,14 +456,14 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         else:  # the blow: a fast arc across, then the follow-through
             e = anim.ease_in((u - hit + 0.08) / 0.08) if u < hit else 1.0
             follow = anim.ease_out((u - hit) / 0.35) if u >= hit else 0.0
-            grip = (-80 + 420 * e - 40 * follow, -830 + 200 * e + 90 * follow)  # high: across at the bear's head
+            grip = (-80 + 520 * e - 40 * follow, -830 + 230 * e + 90 * follow)  # high and far: across at the bear's head
         arms.append(("l", *grip))
         p.rot["torso"] = -6 + 14 * anim.clamp((u - hit + 0.1) / 0.15)
         out["turn"], out["props"]["stick"] = 0.5, True
     elif action == "steal":  # a sneaky lean, the trout in its jaws, tiptoeing off with a greedy grin
-        p.rot["torso"] = 9 + 3 * math.sin(u * 3)
-        hy -= 18 * abs(math.sin(u * 5))
-        out["dx"] = 45 * u
+        p.rot["torso"] = 9 + 6 * math.sin(u * 6)
+        hy -= 26 * abs(math.sin(u * 6))
+        out["dx"] = 70 * u
         arms += [("r", -40, -600 + 20 * math.sin(u * 4)), ("l", 150, -420)]
         out["turn"], out["props"]["trout"] = -0.35, True
         out["face"] = {"gaze": (-0.8, 0.0), "brow_tilt": 6, "brow_raise": 10, "smile": 1.0}
@@ -959,9 +963,9 @@ class Film:
             actor = self.cast.get((shot.scene, shot.subject))
             if actor is not None:
                 s = actor.s
-                x, y = actor.x - 620 * s, actor.y
+                x, y = actor.x - 150 * s, actor.y
                 fx.glow(c, x, y - 500 * s, 260, rgb("CFEAFF", 0.55))
-                fx.bolt(c, (x - 180 * s, y - 1900 * s), (x, y - 120 * s), 7, 0.75 + 0.25 * abs(math.sin(t * 18)))
+                fx.bolt(c, (x - 140 * s, y - 1200 * s), (x, y - 100 * s), 7, 0.75 + 0.25 * abs(math.sin(t * 18)))
         seen = self.seen.get(shot.subject)
         actor = self.cast.get((shot.scene, shot.subject))
         if seen is None or actor is None:
@@ -985,7 +989,8 @@ class Film:
         if "dust_cloud" in g:
             action, _, began = actor.act(t)
             go = ZIP if action == "sprint_off" else 0.0
-            gags.dust(c, actor.x, actor.y, t - began - go, s * 1.2, seed=shot.k)
+            x = actor.x if action == "sprint_off" else actor.x + got["dx"] * s  # the kick-off stays put, a runner's dust follows
+            gags.dust(c, x, actor.y, t - max(began, shot.start) - go, s * 1.2, seed=shot.k)
         if "hat_hang" in g:
             action, _, began = actor.act(t)
             if action == "sprint_off" and t - began > ZIP:
@@ -1243,6 +1248,10 @@ def vision(out: Path) -> dict:
             picks = [start + 0.12 * (gag - start), min(gag + 0.11, end - 0.05), gag + 0.65 * (end - gag)]  # in a bolt stroke, past the impact frame
         else:
             picks = [start + (end - start) * u for u in (0.2, 0.55, 0.9)]
+        if "flinch_insert" in sh["gags"]:  # the shot ends on four frames of his face: judge them, not the boot
+            picks[2] = end - 0.06
+        if "impact_frame" in sh["gags"] and sh.get("gag_at") is not None:  # two frames long: land on it, not past it
+            picks[1] = sh["gag_at"] + 0.02
         args = []
         for p in picks:
             args += ["-ss", f"{p:.3f}", "-i", str(out / "short.mp4")]

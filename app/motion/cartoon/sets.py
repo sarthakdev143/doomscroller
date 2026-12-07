@@ -444,10 +444,10 @@ def clothesline(c, t, s):
         sway = 10 * anim.noise(t, k, 1.2)
         piece = smooth([(x - w / 2, y), (x + w / 2, y), (x + w / 2 + sway, y + drop), (x + sway * 0.5, y + drop + 12),
                         (x - w / 2 + sway, y + drop)], tension=0.4)
-        shape(c, piece, tone(color, 0.32) if burnt else color, shade=0.88, line=4)
+        shape(c, piece, rgb("241C16") if burnt else color, shade=0.88, line=4)
         if burnt:
-            fill(c, oval(x + sway * 0.4, y + drop * 0.55, w * 0.18, drop * 0.14), rgb("1A1410"))  # the burnt hole
-            fx.smoke(c, [(t - k * 0.3 - j * 0.45, x, y + drop * 0.3, 18, 0.2) for j in range(3)], t)
+            fill(c, oval(x + sway * 0.4, y + drop * 0.55, w * 0.28, drop * 0.2), rgb("0B0806"))  # the burnt hole
+            fx.smoke(c, [(t - k * 0.3 - j * 0.45, x, y + drop * 0.3, 26, 0.3) for j in range(4)], t)
         for px in (x - w / 2 + 14, x + w / 2 - 14):  # the pegs
             fill(c, rrect(px - 5, y - 12, px + 5, y + 14, 3), rgb("B07A48"))
 
