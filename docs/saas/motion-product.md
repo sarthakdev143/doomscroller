@@ -77,6 +77,10 @@ frame, about 3-5 runner minutes including setup) and two or three AI calls.
 - `run_job.render_motion` calls the engine's single entry point, `app.motion.pipeline.render_script(script, lang, tone,
   out_dir, voice=, watermark_text=, on_stage=)` -> `{"video", "thumbnail", "duration", ...}`, and uploads only the MP4
   and its thumbnail. A runner reports `motion` from `pipeline.ready()`.
+- An English `story3d` script is drawn by the 2D cartoon engine, not Remotion:
+  `render_script` hands it to `app.motion.cartoon.product.render_script`, which plans the narration against the
+  cartoon catalog (or uses the board the script already carries, so the review and the render agree), draws it with
+  `app.motion.cartoon.short`, and returns the same report keys. Other languages stay with the 3D film.
 - A render that fails is the job's failure (`motion_failed`, refunded): another runner would draw the same script.
   A runner without the stack (older code or an older render.yml) refuses it (`missing_capability`); every hand-off
   that comes back, and a backend with no free runner, puts the job back in the queue as `waiting_runner` (backing off
