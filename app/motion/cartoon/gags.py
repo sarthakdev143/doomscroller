@@ -50,36 +50,36 @@ def trout(c, x: float, y: float, s: float, angle: float = 0.0, flap: float = 0.0
 
 
 def can(c, x: float, y: float, s: float, tilt: float = 0.0) -> None:
-    """A galvanised water can (a big blue water drop on it, so it never reads as fuel) with a handle and a spout,
-    standing on (x, y), tipped by ``tilt`` degrees."""
+    """A plain galvanised water can (a big blue water drop on it, so it never reads as fuel) with a top handle and a
+    screw cap, standing on (x, y), tipped by ``tilt`` degrees."""
     c.save()
     c.translate(x, y)
     c.rotate(tilt)
     c.scale(s, s)
-    stroke(c, smooth([(-40, -150), (0, -200), (40, -150)], closed=False), rgb("6E7A84"), 10)
-    stroke(c, smooth([(50, -120), (110, -160)], closed=False), rgb("6E7A84"), 14)
-    shape(c, rrect(-60, -150, 60, 0, 16), rgb("AEB8C0"), shade=0.82)
+    stroke(c, smooth([(-44, -152), (0, -214), (44, -152)], closed=False), rgb("6E7A84"), 11)  # the handle
+    shape(c, rrect(-26, -170, 26, -148, 5), rgb("8E99A2"), shade=0.8)  # the screw cap
+    shape(c, rrect(-64, -150, 64, 0, 16), rgb("AEB8C0"), shade=0.82)
     for y in (-110, -40):  # the ribs of the can
-        stroke(c, smooth([(-58, y), (58, y)], closed=False), rgb("8E99A2"), 4)
+        stroke(c, smooth([(-62, y), (62, y)], closed=False), rgb("8E99A2"), 4)
     drop = smooth([(0, -122), (24, -78), (14, -60), (0, -56), (-14, -60), (-24, -78)], tension=0.8)
     fill(c, drop, rgb("2E86C1"))
     fill(c, oval(-6, -80, 5, 8), rgb("FFFFFF", 0.7))
     c.restore()
 
 
-def stick(c, hand, angle: float) -> None:
+def stick(c, hand, angle: float, s: float = 1.0) -> None:
     a = math.radians(angle)
-    tip = (hand[0] + math.cos(a) * 330, hand[1] + math.sin(a) * 330)
+    tip = (hand[0] + math.cos(a) * 330 * s, hand[1] + math.sin(a) * 330 * s)
     p = skia.Path()
-    p.moveTo(hand[0] - math.cos(a) * 40, hand[1] - math.sin(a) * 40)
+    p.moveTo(hand[0] - math.cos(a) * 40 * s, hand[1] - math.sin(a) * 40 * s)
     p.lineTo(*tip)
-    stroke(c, p, rgb("4A2E1A"), 22)
-    stroke(c, p, rgb("7A5232"), 12)
+    stroke(c, p, rgb("4A2E1A"), 22 * s)
+    stroke(c, p, rgb("7A5232"), 12 * s)
     twig = skia.Path()
-    mid = (hand[0] + math.cos(a) * 200, hand[1] + math.sin(a) * 200)
+    mid = (hand[0] + math.cos(a) * 200 * s, hand[1] + math.sin(a) * 200 * s)
     twig.moveTo(*mid)
-    twig.lineTo(mid[0] + math.cos(a - 0.7) * 70, mid[1] + math.sin(a - 0.7) * 70)
-    stroke(c, twig, rgb("5E3E22"), 9)
+    twig.lineTo(mid[0] + math.cos(a - 0.7) * 70 * s, mid[1] + math.sin(a - 0.7) * 70 * s)
+    stroke(c, twig, rgb("5E3E22"), 9 * s)
 
 
 def basket(c, a, b) -> None:

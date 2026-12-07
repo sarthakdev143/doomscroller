@@ -260,7 +260,9 @@
        "props": [],
        "gags": [
         "speed_lines",
-        "smoke"
+        "smoke",
+        "dust_cloud",
+        "bolt_behind"
        ],
        "strike": null,
        "count": null
@@ -292,7 +294,8 @@
         "sole_blast",
         "slowmo",
         "ping",
-        "impact_frame"
+        "impact_frame",
+        "flinch_insert"
        ],
        "strike": "took",
        "count": null
@@ -423,20 +426,18 @@
      "payoff": "Truck see-sawing over the abyss; Roy's sweaty browless face",
      "shots": [
       {
-       "focus": "body",
-       "props": [
-        "truck"
-       ],
+       "focus": "face",
+       "props": [],
        "gags": [
-        "smoke"
+        "sweat"
        ],
        "strike": null,
        "count": null,
        "cut_on": "and",
-       "place": "road",
+       "place": "cab",
        "subject": "roy",
        "size": "medium",
-       "camera": "follow",
+       "camera": "static",
        "acts": {
         "roy": [
          "drive",
@@ -455,7 +456,7 @@
        ],
        "strike": null,
        "count": null,
-       "cut_on": "to",
+       "cut_on": "rolled",
        "place": "road",
        "subject": "roy",
        "size": "close",
@@ -904,24 +905,20 @@
        "place": "lake",
        "subject": "bear",
        "focus": "body",
-       "size": "wide",
+       "size": "medium",
        "camera": "static",
        "acts": {
         "bear": [
          "flee",
          "fear"
-        ],
-        "roy": [
-         "wave",
-         "smile"
         ]
        },
-       "props": [
-        "stick"
-       ],
+       "props": [],
        "gags": [
         "dust_cloud",
-        "smoke"
+        "smoke",
+        "speed_lines",
+        "stick_edge"
        ],
        "strike": null,
        "count": null

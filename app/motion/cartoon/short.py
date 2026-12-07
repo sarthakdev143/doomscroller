@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import skia
@@ -60,7 +60,8 @@ CATALOG = {
     # what a close or ecu shot frames: the subject's body or face, a part of it, or a thing in the set
     "focus": ("body", "face", "foot", "hands", "wheel", "wall", "can", "trout", "mug"),
     "gags": ("speed_lines", "impact_frame", "dust_cloud", "slowmo", "ping", "icons", "brows_burn", "sole_blast",
-             "hat_hang", "pebble_fall", "singe", "sweat", "stars", "smoke", "fire", "splash"),
+             "hat_hang", "pebble_fall", "singe", "sweat", "stars", "smoke", "fire", "splash", "flinch_insert",
+             "bolt_behind", "stick_edge"),
 }
 
 FPS, W, H = 24, sets.W, sets.H
@@ -70,7 +71,7 @@ HEAD_LINE = 0.47  # the focus actor's head top on screen: just under the caption
 SCREEN = {"medium": 0.78, "close": 1.15, "ecu": 1.7}  # a whole body's height on screen per size (of the frame)
 SHARP = {"wide": 2.5, "medium": 6.0, "close": 9.0, "ecu": 9.0}  # how fast focus falls off with depth
 # An insert on a thing: its size in the actor's units, and how much of the frame's height it fills per shot size
-EXTENT = {"face": 330, "foot": 150, "hands": 170, "can": 260, "mug": 170, "trout": 220, "wheel": 230, "wall": 560}
+EXTENT = {"face": 330, "foot": 150, "hands": 170, "can": 260, "mug": 170, "trout": 220, "wheel": 230, "wall": 720}
 FILL = {"ecu": 0.5, "close": 0.38, "medium": 0.26, "wide": 0.18}
 INSERT_Y = 0.66  # where a thing in an insert sits on screen: under the caption line
 INSERT_ZOOM = 12.0  # the most an insert zooms: past it a tiny actor's set dissolves into blur
@@ -327,11 +328,19 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
             out["face"] = ({"lids": 0.35, "brow_tilt": 24, "mouth_open": 0.6, "mouth_wide": 1.4, "smile": -1.0}
                            if action == "flinch" else {"pupil": 0.45})  # a wince, eyes squeezed, teeth bared
         out["turn"] = 0.0
-    elif action in ("run", "walk", "hurry_off", "sprint_off"):
+    elif action == "run":  # away from what is behind him: a forward lean, arms and legs pumping
         planted = False
-        rate, amp, speed = {"run": (2.6, 1.0, 500), "walk": (1.7, 0.55, 180), "hurry_off": (2.2, 0.8, 560),
+        rate, amp, speed = 2.6, 1.0, 500
+        go = 1 if actor.x < W * 0.55 else -1
+        moving = max(0.0, u)
+        hy += _stride(p, moving * rate * 2 * math.pi, amp * anim.clamp(moving / 0.2), 16 * go * amp)
+        out["dx"] = go * speed * moving
+        out["turn"] = 0.62 * go * anim.ease_out(u / 0.3)
+    elif action in ("walk", "hurry_off", "sprint_off"):
+        planted = False
+        rate, amp, speed = {"walk": (1.7, 0.55, 180), "hurry_off": (2.2, 0.8, 560),
                             "sprint_off": (6.0, 1.3, 9000)}[action]
-        go = 1 if actor.x < W * 0.55 or action in ("run", "walk") else -1
+        go = 1 if actor.x < W * 0.55 else -1
         start = ZIP if action == "sprint_off" else 0.35 if action == "hurry_off" else 0.0
         moving = max(0.0, u - start)
         if action == "sprint_off" and u < ZIP:  # the wind-up: a crouch, leaning back, arms cocked
@@ -354,9 +363,11 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         out["clutch"] = True  # both hands on the raised foot, wherever the hop puts it
         p.rot["torso"] = 8 * math.sin(u * 7)
         out["turn"] = -0.15
-    elif action == "touch_face":
-        arms.append(("r", -40 + 10 * math.sin(u * 7), -880))
-        out["turn"] = 0.1
+    elif action == "touch_face":  # a tired hand up to the sooty cheek, wiping it
+        wipe = math.sin(u * 6.0)
+        arms.append(("l", 120 + 12 * wipe, -515 + 20 * wipe))  # within the arm's reach, at the sooty cheek
+        p.rot["head"] -= 5 + 2 * wipe
+        out["turn"], out["face"] = -0.1, {"hands_front": True, "lids": 0.45}
     elif action == "point":  # an arm thrust up at something far off, shaking
         jab = anim.back_out(u / 0.18)
         arms.append(("l", 120 + 220 * jab + 8 * math.sin(t * 30), -760 - 140 * jab))
@@ -408,11 +419,11 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         if action == "drive" and wheel:
             for side, dx in (("r", -165), ("l", 165)):
                 arms.append((side, *ctx["to_actor"](wheel[0] + dx + 8 * math.sin(t * 2), wheel[1] - 10)))
-        elif action == "place":  # the can lifted onto the seat, then patted
-            reach = anim.ease_in_out(u / 0.55)
-            pat = 20 * abs(math.sin(u * 9)) if u > 0.75 else 0.0
-            arms.append(("r", -150 - 140 * reach, -470 + 280 * reach - pat))
-            out["props"]["can"] = u < 0.62
+        elif action == "place":  # the can held at his chest, set down on the seat, then patted
+            reach = anim.ease_in_out((u - 0.85) / 0.65)
+            pat = 20 * abs(math.sin((u - 1.5) * 9)) if u > 1.5 else 0.0
+            arms.append(("r", -140 - 160 * reach, -520 + 51 * reach - pat))
+            out["props"]["can"] = u < 1.5  # held until it reaches the seat, then left there
         elif action == "pat":
             arms.append(("r", -290, -200 - 25 * abs(math.sin(u * 9))))
         else:  # pour: the can lifted over his head and tipped
@@ -656,7 +667,7 @@ class Film:
             x = self.truck_state(actor, shot.end, shot)[0]
             return x + 300 * s, actor.y - 60 * s
         else:  # the wall of tally marks beside him
-            return actor.x + 490 * s, actor.y - 630 * s
+            return actor.x + 270 * s, actor.y - 630 * s
         return p.x(), p.y()
 
     def draw_actor(self, c, actor: Actor, t: float, shot: Shot, faces: list | None = None, cam=None) -> None:
@@ -754,12 +765,12 @@ class Film:
             y = min(actor.y - 20 * s, actor.y - 700 * s + 1800 * age * age * s)
             gags.trout(c, actor.x - 120 * age * s, y, s * 1.2, -70 + 400 * min(age, 0.4), 20 * math.sin(t * 20))
         if props.get("can"):
-            gags.can(c, hand_r.x(), hand_r.y() + 140 * s, s * 0.9)
+            gags.can(c, hand_r.x(), hand_r.y() + 100 * s, s * 1.25)  # held at the seat's own height, so it never jumps
         elif "pour" in props:
             lift = props["pour"]
             gags.can(c, hand_r.x(), hand_r.y() + 140 * s * (1 - lift), s * 0.9, -150 * anim.clamp((lift - 0.8) / 0.2))
         elif "water_can" in shot.props and actor.who == shot.subject:
-            gags.can(c, actor.x - 300 * s, 1600, s * 0.9)  # standing on the seat beside him
+            gags.can(c, actor.x - 300 * s, 1600, s * 1.25)  # standing on the seat beside him
         if props.get("basket"):
             gags.basket(c, (hand_r.x(), hand_r.y()), (hand_l.x(), hand_l.y()))
         if props.get("sheet"):  # the sheet she is pinning up, hanging from her hands
@@ -884,7 +895,7 @@ class Film:
         for s_ in hits:  # lightning or a blow shakes the frame
             sx, sy = fx.shake(t, s_, 34.0 if self._strikes(shot) else 18.0)
             shake = (shake[0] + sx, shake[1] + sy)
-        whole = {"sit_hurt": 700, "hop": 1200}.get(action)  # sitting hurt, hopping: the feet stay in frame
+        whole = {"sit_hurt": 700, "hop": 1200, "run": 1100}.get(action)  # feet in frame, even in a closer shot
         if whole and shot.size != "wide" and thing is None:
             z = max(1.0, min(z, (0.95 - HEAD_LINE) * H / (whole * focus.s)))
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
@@ -904,6 +915,9 @@ class Film:
 
     def draw(self, c, t: float, faces: list | None = None) -> None:
         shot = self.shot_at(t)
+        if "flinch_insert" in shot.gags and shot.end - t < 4 / FPS:  # the last four frames: his face, not the boot
+            shot = replace(shot, focus="face", size="close", camera="static", props=[], gags=["smoke"],
+                           acts={shot.subject: ("flinch", "pain")})
         set_ = sets.SETS[shot.place]
         beat = self.beats[shot.scene]
         pt = self.slow(t, shot)  # the picture's clock (slow motion through a gag)
@@ -937,6 +951,17 @@ class Film:
 
     def _gags(self, c, t: float, shot: Shot) -> None:
         """The shot's gags in the world, on the subject (and on whoever a blow lands on)."""
+        if "pebble_fall" in shot.gags and shot.focus == "wheel":  # before the seen check: the truck path has no mats
+            actor = self.cast.get((shot.scene, shot.subject))
+            if actor is not None:
+                gags.pebble(c, sets.CLIFF_X + 110, actor.y - 10, t - shot.start - 0.05, actor.s * 1.5)
+        if "bolt_behind" in shot.gags:  # the bolt that chased him, still at his heels
+            actor = self.cast.get((shot.scene, shot.subject))
+            if actor is not None:
+                s = actor.s
+                x, y = actor.x - 620 * s, actor.y
+                fx.glow(c, x, y - 500 * s, 260, rgb("CFEAFF", 0.55))
+                fx.bolt(c, (x - 180 * s, y - 1900 * s), (x, y - 120 * s), 7, 0.75 + 0.25 * abs(math.sin(t * 18)))
         seen = self.seen.get(shot.subject)
         actor = self.cast.get((shot.scene, shot.subject))
         if seen is None or actor is None:
@@ -979,8 +1004,6 @@ class Film:
             if victim is not None:
                 top = self.seen[victim][0]["head"].mapXY(0, -160)
                 gags.burst(c, top.x(), top.y(), t - shot.strike, s * 1.6)
-        if "pebble_fall" in g and shot.focus == "wheel":
-            gags.pebble(c, sets.CLIFF_X + 10, actor.y - 4 * s, t - shot.start - 0.45, s * 1.5)
         if "sweat" in g:
             gags.sweat(c, (head[0], head[1] + 120 * s), t, s)
         if "splash" in g and "pour" in got["props"] and got["props"]["pour"] > 0.8:
@@ -1011,6 +1034,8 @@ class Film:
                     gags.speed_lines(c, W, H, t, y, seed=shot.k)
             elif t - shot.start < 0.4 or (shot.strike is not None and 0 <= t - shot.strike < 0.35):
                 gags.speed_lines(c, W, H, t, None, seed=shot.k)
+        if "stick_edge" in shot.gags:  # the follow-through sweeps in from off-frame, a clear silhouette
+            gags.stick(c, (-200, H * 0.54), -14 - 6 * (t - shot.start), 1.7)
         if "impact_frame" in shot.gags:
             at = shot.strike if shot.strike is not None else shot.start + 0.15
             if 0 <= t - at < 2 / FPS:
@@ -1119,6 +1144,7 @@ def critic(film: Film, luma: list, diffs: list, faces: dict, words: list[dict]) 
     twice, and a face under the caption line while a caption shows."""
     from .. import quality
     cuts = {round(sh.start * FPS) for sh in film.shots}
+    cuts |= {round((sh.end - 4 / FPS) * FPS) for sh in film.shots if "flinch_insert" in sh.gags}  # the face insert
     hits = [(sh.strike if sh.strike is not None else sh.start, 36 if "slowmo" in sh.gags else 12)
             for sh in film.shots if sh.strike is not None or "impact_frame" in sh.gags]  # slow motion stretches it
     expected = lambda f: (any(abs(f - c_) <= 1 for c_ in cuts)  # noqa: E731
@@ -1174,7 +1200,9 @@ GAGS = {"speed_lines": "speed lines", "impact_frame": "a flash-inverted impact f
         "sole_blast": "the boot sole blasting off and the toenail spinning through the air",
         "hat_hang": "a hat left hanging in mid-air", "pebble_fall": "a pebble falling off the cliff edge",
         "singe": "singed, smoking laundry", "sweat": "sweat drops flying", "stars": "dizzy stars",
-        "smoke": "smoke", "fire": "his hair on fire", "splash": "a splash of water"}
+        "smoke": "smoke", "fire": "his hair on fire", "splash": "a splash of water",
+        "flinch_insert": "a flash of his pained face", "bolt_behind": "the bolt close behind him",
+        "stick_edge": "his stick sweeping in from off-frame"}
 PLACES = {"lake": "on a lakeshore", "tower": "by a fire lookout tower", "road": "on a mountain road",
           "cab": "inside his truck's cab", "station": "at a log ranger station", "backyard": "in a backyard"}
 FOCI = {"face": "a close-up of {who}'s face", "foot": "an extreme close-up of {who}'s boot",
@@ -1197,7 +1225,7 @@ def shows(shot: Shot) -> str:
 def vision(out: Path) -> dict:
     """The vision critic on a finished render (OUT/short.mp4 and its render.json): for every shot three frames
     against its storyboard, scored 1-10 by the vision model, the calls spaced through app.balance's "vision" pool.
-    A per-call timeout and a five-minute budget for the whole pass: a slow or resting provider leaves shots unjudged
+    A per-call timeout and a thirteen-minute budget for the whole pass: a slow or resting provider leaves shots unjudged
     (logged, the round goes on) instead of holding it. Writes OUT/critic_log.json; -> {"shots": [...], "failed": [...]}."""
     from app import balance
     from app.clipper import ai
@@ -1206,7 +1234,7 @@ def vision(out: Path) -> dict:
     strips = out / "critic"
     strips.mkdir(exist_ok=True)
     rows, member = [], ["vision"]
-    deadline = time.time() + 300  # the whole pass, not one shot
+    deadline = time.time() + 780  # the whole pass, not one shot: 29 shots at the provider's current pace
     for n, sh in enumerate(report["shots"]):
         strip = strips / f"shot{n:02d}.jpg"
         start, end = sh["t"], sh["end"]
