@@ -437,7 +437,7 @@
        "cut_on": "to",
        "place": "road",
        "subject": "roy",
-       "size": "ecu",
+       "size": "close",
        "camera": "static",
        "acts": {
         "roy": [
@@ -1007,7 +1007,7 @@
  "corrections": [
   "line 2 phrase 1: lightning lands on 'chased', behind the running Roy (the planner left the chase without a bolt)",
   "line 2 phrase 2: the boot ECU is a planted flinch, not a run (an ECU cannot hold on a running foot)",
-  "line 3 phrase 3: three shots, the owner's bar: the truck rolling, the front wheel's ECU half over the edge with a pebble falling in slow motion, Roy's terrified face (the planner had one wide and a face)",
+  "line 3 phrase 3: three shots, the owner's bar: the truck rolling, the front wheel's ECU half over the edge with a pebble falling in slow motion, Roy's terrified face (the planner had one wide and a face); the wheel at close, not ecu, so the road's end and the drop show (vision critic, 3/10 at ecu)",
   "line 4 phrase 2: the planner invented a strike in the cab; instead his hair catches and he dumps the can over his head (Sullivan really poured his water can over his burning head, 1973)",
   "line 5 phrase 1: the close-up cuts on 'away', so the far-off bolt on 'lightning' shows in the wide"
  ],

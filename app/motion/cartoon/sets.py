@@ -320,9 +320,10 @@ def cab_inside(c, t, s):
     stroke(c, hole, rgb("8FA382", 0.6), 6)
     fill(c, rrect(l + 120, bottom + 90, r - 120, bottom + 150, 20), rgb("2A3825"))  # the door pull
     seat = smooth([(-600, 1460), (W + 600, 1460), (W + 600, H + 800), (-600, H + 800)], tension=0.1)
-    _gradient(c, seat, rgb("8C5A3A"), rgb("5E3A24"), 1460, H)
-    for x in range(-500, W + 600, 140):  # the seat's piping
-        stroke(c, smooth([(x, 1470), (x + 20, H + 40)], closed=False), rgb("4A2E1C"), 6)
+    _gradient(c, seat, rgb("A8352E"), rgb("6E1E1A"), 1460, H)  # a red vinyl bench seat, tuck-and-roll
+    for y in range(1500, H + 200, 70):
+        stroke(c, smooth([(-600, y), (W + 600, y)], closed=False), rgb("5A1612"), 6)
+        stroke(c, smooth([(-600, y + 10), (W + 600, y + 10)], closed=False), rgb("D9675E", 0.5), 3)
 
 
 WHEEL = (560.0, 1480.0)  # the steering wheel's hub (world): his hands go to its rim

@@ -224,6 +224,24 @@ def ping(c, x: float, y: float, age: float, s: float) -> None:
     c.restore()
 
 
+def burst(c, x: float, y: float, age: float, s: float) -> None:
+    """The comic "WHACK" burst where a blow lands: a jagged yellow star with a red heart, popping and fading."""
+    if not 0 <= age < 0.45:
+        return
+    k = anim.back_out(age / 0.1) * (1 - anim.ease_in((age - 0.2) / 0.25))
+    pts = [(math.cos(math.radians(a)) * (90 if n % 2 else 46), math.sin(math.radians(a)) * (90 if n % 2 else 46))
+           for n, a in enumerate(range(0, 360, 30))]
+    star = smooth(pts, tension=0.1)
+    c.save()
+    c.translate(x, y)
+    c.rotate(15 * age)
+    c.scale(s * k, s * k)
+    fill(c, star, rgb("FFE066"))
+    stroke(c, star, rgb("D9480F"), 6)
+    fill(c, smooth([(p[0] * 0.5, p[1] * 0.5) for p in pts], tension=0.1), rgb("FA5252"))
+    c.restore()
+
+
 def bolt_icon(c, x: float, y: float, size: float, color: int) -> None:
     p = smooth([(-12, -40), (14, -40), (2, -8), (18, -8), (-14, 42), (-4, 4), (-20, 4)], tension=0.1)
     c.save()

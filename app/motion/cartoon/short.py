@@ -651,6 +651,8 @@ class Film:
         got, mats, action, expression = self._posed(actor, shot, t)
         look = self._look(actor, expression, t, got["face"], shot)
         look.turn = got["turn"]
+        if action == "point":
+            look.hand_l = "point"  # a pointing finger, not a fist
         if action == "sprint_off" and t - actor.act(t)[2] > ZIP and actor.switches.get("hat_on", True):
             look.hat_on = False  # his hat stays behind, hanging in the air (the hat_hang gag draws it)
         if "truck" in shot.props and shot.place == "road" and actor.who == shot.subject:
@@ -668,6 +670,12 @@ class Film:
             fill(c, oval(actor.x + got["dx"] * actor.s, actor.y + 6, 150 * actor.s, 24 * actor.s),
                  rgb("1F3A1A", 0.32), 8 * actor.s)  # contact shadow
         xray = self.xray(actor, t) and shot.focus in ("body", "face")  # an insert shows its own gag instead
+        if "tally_wall" in shot.props and actor.who == shot.subject:  # the board behind his carving hand
+            carving = anim.clamp((t - shot.start - 0.25) / 0.9)
+            tip = gags.tally_wall(c, actor.x + 230 * actor.s, actor.y - 980 * actor.s, 520 * actor.s, 700 * actor.s,
+                                  shot.count or 67, carving, actor.s)
+            if 0 < carving < 1:
+                fill(c, oval(tip[0] + 14 * actor.s, tip[1], 8 * actor.s, 6 * actor.s), rgb("E8C9A0"))  # a chip
         with rangers.dressed(actor.palette):
             if xray:
                 paint.XRAY = (rangers.C["xray"], rangers.C["xray_line"])
@@ -747,12 +755,6 @@ class Film:
             gags.mug(c, hand_r.x() + 10 * s, hand_r.y() + 60 * s, s, t)
         if props.get("knife"):
             at(hand_l.x(), hand_l.y(), lambda: gags.knife(c, (0, 0), -30, 2.0))
-        if "tally_wall" in shot.props and actor.who == shot.subject:
-            carving = anim.clamp((t - shot.start - 0.25) / 0.9)
-            tip = gags.tally_wall(c, actor.x + 230 * s, actor.y - 980 * s, 520 * s, 700 * s, shot.count or 67,
-                                  carving, s)
-            if 0 < carving < 1:
-                fill(c, oval(tip[0] + 14 * s, tip[1], 8 * s, 6 * s), rgb("E8C9A0"))  # a wood chip
 
     def truck_state(self, actor: Actor, t: float, shot: Shot) -> tuple[float, float, float]:
         """(x, speed, tilt) of his truck over the line: driving, or (the line ends at a cliff) rolling from its first
@@ -954,6 +956,11 @@ class Film:
                 with rangers.dressed(actor.palette):
                     rangers.draw_hat(c)
                 c.restore()
+        if shot.strike is not None and shot.acts[shot.subject][0] == "swing":  # the stick lands: a comic burst
+            victim = next((w for w, (a, _) in shot.acts.items() if w != shot.subject and w in self.seen), None)
+            if victim is not None:
+                top = self.seen[victim][0]["head"].mapXY(0, -160)
+                gags.burst(c, top.x(), top.y(), t - shot.strike, s * 1.6)
         if "pebble_fall" in g and shot.focus == "wheel":
             gags.pebble(c, sets.CLIFF_X + 10, actor.y - 4 * s, t - shot.start - 0.45, s * 1.5)
         if "sweat" in g:
@@ -1133,7 +1140,7 @@ PASS = 8  # a shot under this is fixed and re-rendered
 VISION_POOL = "vision"
 ACTIONS = {"slap_fire": "slapping at the flames on his head", "steal": "sneaking off with a trout in its jaws",
            "double_take": "doing a double take", "shock": "jolted by lightning, arms flung up",
-           "touch_face": "touching his face", "run": "running away", "flinch": "flinching",
+           "touch_face": "touching their own face", "run": "running away", "flinch": "flinching",
            "hop": "hopping on one foot, clutching the other", "drive": "driving", "recoil": "recoiling",
            "place": "setting a water can down on the seat", "pour": "dumping a can of water over his head",
            "walk": "walking", "point": "pointing at something far off", "talk": "talking",
@@ -1184,7 +1191,7 @@ def vision(out: Path) -> dict:
         start, end = sh["t"], sh["end"]
         if sh.get("gag_at") is not None and start <= sh["gag_at"] < end:  # one frame on the gag, one after it
             gag = sh["gag_at"]
-            picks = [start + 0.12 * (gag - start), min(gag + 0.16, end - 0.05), gag + 0.65 * (end - gag)]  # past the impact frame
+            picks = [start + 0.12 * (gag - start), min(gag + 0.11, end - 0.05), gag + 0.65 * (end - gag)]  # in a bolt stroke, past the impact frame
         else:
             picks = [start + (end - start) * u for u in (0.2, 0.55, 0.9)]
         args = []
