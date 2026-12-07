@@ -101,8 +101,8 @@ EXPRESSIONS = {  # the face's settings per expression
                   smile=1.0),
     "sad": dict(brow_raise=4, brow_tilt=16, lids=0.25, pupil=1.0, mouth_open=0, mouth_wide=0.8, mouth_round=0,
                 smile=-0.6),
-    "pain": dict(brow_raise=-4, brow_tilt=20, lids=0.62, pupil=0.9, mouth_open=0.55, mouth_wide=1.25, mouth_round=0,
-                 smile=-0.9),
+    "pain": dict(brow_raise=8, brow_tilt=26, lids=0.22, pupil=0.75, mouth_open=0.7, mouth_wide=1.45, mouth_round=0,
+                 smile=-1.0),  # an open-mouthed grimace, eyes wide: hurt, never sleepy
 }
 
 

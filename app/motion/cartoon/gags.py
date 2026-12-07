@@ -50,16 +50,20 @@ def trout(c, x: float, y: float, s: float, angle: float = 0.0, flap: float = 0.0
 
 
 def can(c, x: float, y: float, s: float, tilt: float = 0.0) -> None:
-    """A red metal water can with a handle and a spout, standing on (x, y), tipped by ``tilt`` degrees."""
+    """A galvanised water can (a big blue water drop on it, so it never reads as fuel) with a handle and a spout,
+    standing on (x, y), tipped by ``tilt`` degrees."""
     c.save()
     c.translate(x, y)
     c.rotate(tilt)
     c.scale(s, s)
-    stroke(c, smooth([(-40, -150), (0, -200), (40, -150)], closed=False), rgb("7A1E18"), 10)
-    stroke(c, smooth([(50, -120), (100, -150)], closed=False), rgb("7A1E18"), 14)
-    shape(c, rrect(-60, -150, 60, 0, 16), rgb("C0392B"), shade=0.82)
-    fill(c, rrect(-45, -110, 45, -60, 8), rgb("F2E6C9"))
-    fill(c, rrect(-30, -92, 30, -80, 3), rgb("2E86C1"))  # "WATER", as a blue stripe
+    stroke(c, smooth([(-40, -150), (0, -200), (40, -150)], closed=False), rgb("6E7A84"), 10)
+    stroke(c, smooth([(50, -120), (110, -160)], closed=False), rgb("6E7A84"), 14)
+    shape(c, rrect(-60, -150, 60, 0, 16), rgb("AEB8C0"), shade=0.82)
+    for y in (-110, -40):  # the ribs of the can
+        stroke(c, smooth([(-58, y), (58, y)], closed=False), rgb("8E99A2"), 4)
+    drop = smooth([(0, -122), (24, -78), (14, -60), (0, -56), (-14, -60), (-24, -78)], tension=0.8)
+    fill(c, drop, rgb("2E86C1"))
+    fill(c, oval(-6, -80, 5, 8), rgb("FFFFFF", 0.7))
     c.restore()
 
 
@@ -87,6 +91,17 @@ def basket(c, a, b) -> None:
         stroke(c, smooth([(cx - 110 + k * 55, cy - 36), (cx - 88 + k * 44, cy + 66)], closed=False), rgb("9C7440"), 4)
 
 
+def sheet(c, a, b, drop: float, t: float, singed: bool) -> None:
+    """A bedsheet held up by its two top corners at ``a`` and ``b``, rippling; scorched and smoking once struck."""
+    sway = 10 * math.sin(t * 3)
+    p = smooth([a, b, (b[0] + sway, b[1] + drop), ((a[0] + b[0]) / 2 + sway, max(a[1], b[1]) + drop + 14),
+                (a[0] + sway, a[1] + drop)], tension=0.4)
+    shape(c, p, rgb("4A3A30") if singed else rgb("FBFAF6"), shade=0.9, line=4)
+    if singed:
+        fill(c, oval((a[0] + b[0]) / 2, max(a[1], b[1]) + drop * 0.5, abs(b[0] - a[0]) * 0.2, drop * 0.15),
+             rgb("15100C"))
+
+
 def mug(c, x: float, y: float, s: float, t: float) -> None:
     """A white enamel coffee mug held at (x, y), steam curling off it."""
     c.save()
@@ -104,15 +119,17 @@ def mug(c, x: float, y: float, s: float, t: float) -> None:
     c.restore()
 
 
-def knife(c, hand, angle: float) -> None:
+def knife(c, hand, angle: float, size: float = 1.0) -> None:
+    """A pocketknife in a fist at `hand`: a wooden grip and a bright blade, `size` times its natural size."""
     a = math.radians(angle)
-    tip = (hand[0] + math.cos(a) * 90, hand[1] + math.sin(a) * 90)
-    stroke(c, smooth([(hand[0] - math.cos(a) * 40, hand[1] - math.sin(a) * 40), hand], closed=False),
-           rgb("6B4226"), 18)
+    tip = (hand[0] + math.cos(a) * 90 * size, hand[1] + math.sin(a) * 90 * size)
+    stroke(c, smooth([(hand[0] - math.cos(a) * 40 * size, hand[1] - math.sin(a) * 40 * size), hand], closed=False),
+           rgb("6B4226"), 18 * size)
     blade = skia.Path()
     blade.moveTo(*hand)
     blade.lineTo(*tip)
-    stroke(c, blade, rgb("D9DDE0"), 11)
+    stroke(c, blade, rgb("5E6366"), 13 * size)
+    stroke(c, blade, rgb("E9EDF0"), 8 * size)
 
 
 def tally_wall(c, x: float, top: float, w: float, h: float, count: int, carving: float, s: float) -> tuple:
@@ -257,7 +274,7 @@ def sole(c, x: float, y: float, age: float, s: float) -> None:
     """The boot's sole blasted off the foot at (x, y), flying out and down, spinning."""
     if not 0 <= age < 1.0:
         return
-    px, py = x - 900 * age * s, y + 300 * age * s - 600 * age * s + 1400 * age * age * s
+    px, py = x - 500 * age * s, y - 200 * age * s + 1400 * age * age * s
     c.save()
     c.translate(px, py)
     c.rotate(-720 * age)
@@ -266,16 +283,19 @@ def sole(c, x: float, y: float, age: float, s: float) -> None:
     c.restore()
 
 
+NAIL_UP, NAIL_SIDE, NAIL_G = 700.0, -110.0, 2800.0  # a short high pop, over the open grass: it lands in frame
+
+
 def toenail_lands(y: float, ground: float, s: float) -> float:
     """How long after launch from height ``y`` the toenail comes down on ``ground`` (its arc in ``toenail``)."""
-    a, b, c_ = 1100 * s, -1300 * s, y - ground
+    a, b, c_ = NAIL_G / 2 * s, -NAIL_UP * s, y - ground
     return (-b + math.sqrt(max(0.0, b * b - 4 * a * c_))) / (2 * a)
 
 
 def toenail(c, x: float, y: float, age: float, s: float, ground: float) -> tuple:
     """The toenail launched from (x, y): up in a high spinning arc, landing on ``ground``. -> (where it is, landed)."""
-    px = x + 520 * age * s
-    py = y - 1300 * age * s + 1100 * age * age * s
+    px = x + NAIL_SIDE * age * s
+    py = y - NAIL_UP * age * s + NAIL_G / 2 * age * age * s
     landed = py >= ground and age > 0.2
     if landed:
         py = ground
@@ -334,7 +354,12 @@ def stars(c, head: tuple, t: float, s: float) -> None:
 
 
 def splash(c, x: float, y: float, age: float, s: float, seed: int = 4) -> None:
-    """Water dumped over a head at (x, y): a gush, then droplets bursting out and falling."""
+    """Water dumped over a head at (x, y): a gush, droplets bursting out and falling, then steam rising off it."""
+    if age >= 0.3:  # the steam: white puffs climbing off the doused hair
+        for k in range(4):
+            u = ((age - 0.3) * 0.8 + k * 0.25) % 1.0
+            fill(c, oval(x + (k - 1.5) * 50 * s, y - 120 * s - 380 * s * u, (40 + 50 * u) * s, (36 + 44 * u) * s),
+                 rgb("F4F7FA", 0.75 * (1 - u)), 6)
     if not 0 <= age < 1.1:
         return
     r = random.Random(seed)

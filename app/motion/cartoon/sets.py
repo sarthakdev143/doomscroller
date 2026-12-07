@@ -213,17 +213,21 @@ def _road_piece(c, x0, t, s):
 def road_ground(c, t, s):
     """The road, and where it ends: a sheer rock face falling away past CLIFF_X into the hazy valley far below."""
     _tiled(_road_piece, 400)(c, t, s)
-    drop = smooth([(CLIFF_X - 30, ROAD[0] - 72), (CLIFF_X + 20, ROAD[0] - 20), (CLIFF_X + 6, ROAD[0] + 90),
-                   (CLIFF_X + 60, ROAD[1]), (CLIFF_X + 30, ROAD[1] + 160), (CLIFF_X + 110, H + 600),
-                   (CLIFF_X - 40, H + 600)], tension=0.6)
-    _gradient(c, drop, rgb("8C7A62"), rgb("4A3E30"), ROAD[0], H + 300)  # the rock face
+    void = skia.Path()  # the drop: nothing under the road's end but air, down to a hazy valley floor far below
+    void.addRect(skia.Rect.MakeLTRB(CLIFF_X, ROAD[0] - 72, CLIFF_X + 3000, H + 900))
+    _gradient(c, void, rgb("B9D3E0"), rgb("4E6A7C"), ROAD[0] - 72, H + 400)
+    r = random.Random(17)
+    for _ in range(14):  # treetops tiny with distance, far down
+        pine(c, CLIFF_X + 80 + r.random() * 1600, ROAD[1] + 380 + r.random() * 260, 26 + r.random() * 18,
+             rgb("4F6E66"))
+    lip = smooth([(CLIFF_X - 60, ROAD[0] - 72), (CLIFF_X + 6, ROAD[0] - 60), (CLIFF_X + 14, ROAD[0] + 20),
+                  (CLIFF_X - 4, ROAD[1] - 30), (CLIFF_X + 8, ROAD[1] + 40), (CLIFF_X - 50, ROAD[1] + 260),
+                  (CLIFF_X - 140, H + 900), (CLIFF_X - 220, H + 900)], tension=0.6)
+    _gradient(c, lip, rgb("8C7A62"), rgb("3E3428"), ROAD[0], H + 300)  # the rock face, falling away under the road
     for k in range(5):  # cracks down it
-        y = ROAD[0] + 40 + k * 90
-        stroke(c, smooth([(CLIFF_X + 10, y), (CLIFF_X + 40, y + 40), (CLIFF_X + 25, y + 80)], closed=False),
-               rgb("3A3026"), 5)
-    haze = skia.Path()  # the air over the drop: the valley floor far below, hazed out
-    haze.addRect(skia.Rect.MakeLTRB(CLIFF_X + 40, ROAD[0] + 20, CLIFF_X + 3000, H + 600))
-    _gradient(c, haze, rgb("CFE3EC", 0.0), rgb("9FB9C6", 0.85), ROAD[0], H + 200)
+        y = ROAD[0] + 40 + k * 110
+        stroke(c, smooth([(CLIFF_X - 10 - k * 14, y), (CLIFF_X - 30 - k * 14, y + 50), (CLIFF_X - 20 - k * 14, y + 90)],
+                         closed=False), rgb("2E261C"), 5)
 
 
 def _roadside_front(c, x0, t, s):
@@ -474,6 +478,6 @@ SETS = {
                            (station_ground, 1.0), (branch, 1.75), (bushes, 1.6)],
                    floor=1800.0, scale=0.62, spots=[(430, None, 1.0, 1.0), (720, None, 1.0, 0.92)], place="park"),
     "backyard": Set(layers=[(stormy_sky, 0.03), (yard_trees, 0.35), (house, 0.62), (fence, 0.8),
-                            (clothesline, 0.95), (yard_ground, 1.0), (bushes, 1.6)],
+                            (yard_ground, 1.0), (clothesline, 1.0), (bushes, 1.6)],
                     floor=1820.0, scale=0.7, spots=[(520, None, 1.0, 1.0), (800, None, 1.0, 1.0)], place="park"),
 }

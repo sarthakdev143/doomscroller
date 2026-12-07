@@ -73,7 +73,7 @@ SHARP = {"wide": 2.5, "medium": 6.0, "close": 9.0, "ecu": 9.0}  # how fast focus
 EXTENT = {"face": 330, "foot": 150, "hands": 170, "can": 260, "mug": 170, "trout": 220, "wheel": 230, "wall": 560}
 FILL = {"ecu": 0.5, "close": 0.38, "medium": 0.26, "wide": 0.18}
 INSERT_Y = 0.66  # where a thing in an insert sits on screen: under the caption line
-INSERT_ZOOM = 8.0  # the most an insert zooms: past it a tiny actor's set dissolves into blur
+INSERT_ZOOM = 12.0  # the most an insert zooms: past it a tiny actor's set dissolves into blur
 GAP, TAIL = 0.1, 0.7  # a tight story: a breath between lines, a short tail
 BEAT = 0.45  # ... and a beat more after a one- or two-word punchline, or a slow-motion gag, to land
 SLOW = 0.32  # slow motion's rate
@@ -324,7 +324,8 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
             for side, sx in (("r", -1), ("l", 1)):  # hands up between him and it
                 arms.append((side, sx * (90 if action == "flinch" else 140), -720 - 20 * math.sin(t * 18)))
             hy += (40 if action == "flinch" else 10) * k
-            out["face"] = {"lids": 0.85} if action == "flinch" else {"pupil": 0.45}
+            out["face"] = ({"lids": 0.35, "brow_tilt": 24, "mouth_open": 0.6, "mouth_wide": 1.4, "smile": -1.0}
+                           if action == "flinch" else {"pupil": 0.45})  # a wince, eyes squeezed, teeth bared
         out["turn"] = 0.0
     elif action in ("run", "walk", "hurry_off", "sprint_off"):
         planted = False
@@ -350,7 +351,7 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         p.rot["leg_r"], p.rot["shin_r"] = 55, -95
         p.rot["foot_r"] = 40
         p.rot["leg_l"], p.rot["shin_l"] = -4, 4
-        arms += [("r", -150, -330), ("l", -90, -340)]
+        out["clutch"] = True  # both hands on the raised foot, wherever the hop puts it
         p.rot["torso"] = 8 * math.sin(u * 7)
         out["turn"] = -0.15
     elif action == "touch_face":
@@ -363,13 +364,13 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
     elif action == "sip":  # the mug up to his lips, a slow sip, down again
         cycle = (u % 2.2) / 2.2
         up = anim.ease_in_out(min(1.0, cycle / 0.3)) * (1 - anim.ease_in_out((cycle - 0.7) / 0.3))
-        arms.append(("r", -60 + 20 * up, -560 - 230 * up))
+        arms.append(("r", -80 + 30 * up, -420 - 155 * up))  # the mug's rim at his lips, not over his eyes
         p.rot["head"] -= 6 * up
         out["props"]["mug"], out["turn"] = True, 0.2 * face_dir
         out["face"] = {"lids": 0.55 if up > 0.6 else 0.35}
     elif action == "carve":  # a knife scratching a mark into the board beside him
         stroke_ = (u * 1.6) % 1.0
-        arms.append(("l", 330 + 10 * math.sin(u * 30), -640 + 220 * stroke_))
+        arms.append(("l", 420 + 10 * math.sin(u * 30), -700 + 200 * stroke_))  # on the board, not beside it
         out["props"]["knife"], out["turn"] = True, 0.45
     elif action == "double_take":  # a glance away, then the head snaps back, twice, the eyes popping
         turn = 0.5 if (u % 0.9) < 0.25 else -0.15 if (u % 0.9) < 0.5 else 0.45
@@ -423,9 +424,9 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
     elif action == "wave":
         arms.append(("l", 200 + 50 * math.sin(u * 16), -720))
     elif action == "hang_laundry":
-        for side, sx in (("r", -1), ("l", 1)):
-            arms.append((side, sx * (70 + 18 * math.sin(u * 3 + sx)), -700 + 12 * math.sin(u * 5)))
-        out["turn"] = 0.2 * face_dir
+        reach = 18 * math.sin(u * 3)  # both hands up at the line off to one side, so the sheet hangs beside her face
+        arms += [("r", 70 + reach, -700 + 12 * math.sin(u * 5)), ("l", 320 + reach, -690)]
+        out["turn"], out["props"]["sheet"] = 0.3, True
     elif action == "hold_basket":
         arms += [("r", -95, -300 + 8 * math.sin(u * 4)), ("l", 95, -300 + 8 * math.sin(u * 4))]
         out["props"]["basket"] = True
@@ -440,16 +441,17 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         else:  # the blow: a fast arc across, then the follow-through
             e = anim.ease_in((u - hit + 0.08) / 0.08) if u < hit else 1.0
             follow = anim.ease_out((u - hit) / 0.35) if u >= hit else 0.0
-            grip = (-80 + 400 * e - 40 * follow, -830 + 420 * e + 90 * follow)
+            grip = (-80 + 420 * e - 40 * follow, -830 + 200 * e + 90 * follow)  # high: across at the bear's head
         arms.append(("l", *grip))
         p.rot["torso"] = -6 + 14 * anim.clamp((u - hit + 0.1) / 0.15)
         out["turn"], out["props"]["stick"] = 0.5, True
-    elif action == "steal":  # a sneaky lean, the trout in its jaws, tiptoeing
+    elif action == "steal":  # a sneaky lean, the trout in its jaws, tiptoeing off with a greedy grin
         p.rot["torso"] = 9 + 3 * math.sin(u * 3)
-        hy -= 12 * abs(math.sin(u * 5))
+        hy -= 18 * abs(math.sin(u * 5))
+        out["dx"] = 45 * u
         arms += [("r", -40, -600 + 20 * math.sin(u * 4)), ("l", 150, -420)]
         out["turn"], out["props"]["trout"] = -0.35, True
-        out["face"] = {"gaze": (-0.8, 0.0), "brow_tilt": -14, "smile": 0.8}
+        out["face"] = {"gaze": (-0.8, 0.0), "brow_tilt": 6, "brow_raise": 10, "smile": 1.0}
     elif action == "flee":
         planted = False
         hy += _stride(p, u * 3.0 * 2 * math.pi, 1.0, 10)
@@ -482,6 +484,11 @@ def pose(actor: Actor, action: str, u: float, t: float, ctx: dict) -> dict:
         _planted(actor, p, root)
     elif action == "hop":
         _planted(actor, p, root, "l")
+    if out.pop("clutch", False):
+        inv = skia.Matrix()
+        root.invert(inv)
+        foot = inv.mapXY(*actor.rig.matrices(root, p)["foot_r"].mapXY(0, 0))
+        arms += [("r", foot.x() - 30, foot.y() - 20), ("l", foot.x() + 40, foot.y() - 30)]
     for side, x, y in arms:
         _reach(actor, p, root, side, x, y)
     out["pose"], out["root"] = p, root
@@ -536,7 +543,7 @@ class Film:
         """The picture's clock in this shot: in slow motion from its gag (the strike, or just in) onwards."""
         if "slowmo" not in shot.gags:
             return t
-        at = shot.strike if shot.strike is not None else shot.start + 0.2
+        at = shot.strike + 0.3 if shot.strike is not None else shot.start + 0.2  # the bolt at speed, then slow
         return t if t <= at else at + (t - at) * SLOW
 
     def _gag_time(self, shot: Shot) -> float:
@@ -712,7 +719,7 @@ class Film:
             elif props.get("rod"):
                 at(hand_l.x(), hand_l.y(), lambda: gags.rod(c, (0, 0), t, line_to=((880 - hand_l.x()) / s,
                                                                                   (1300 - hand_l.y()) / s)))
-        if props.get("stick") or ("stick" in shot.props and actor.who == shot.subject):
+        if props.get("stick") or ("stick" in shot.props and actor.who == shot.subject and not actor.is_bear):
             fore = mats["fore_l"].mapXY(0, 0)
             ang = math.degrees(math.atan2(hand_l.y() - fore.y(), hand_l.x() - fore.x()))
             at(hand_l.x(), hand_l.y(), lambda: gags.stick(c, (0, 0), -52 if props.get("shoulder") else ang - 20))
@@ -733,10 +740,13 @@ class Film:
             gags.can(c, actor.x - 300 * s, 1600, s * 0.9)  # standing on the seat beside him
         if props.get("basket"):
             gags.basket(c, (hand_r.x(), hand_r.y()), (hand_l.x(), hand_l.y()))
+        if props.get("sheet"):  # the sheet she is pinning up, hanging from her hands
+            gags.sheet(c, (hand_r.x(), hand_r.y()), (hand_l.x(), hand_l.y()), 260 * s, t,
+                       actor.struck_at is not None and t >= actor.struck_at)
         if props.get("mug"):
             gags.mug(c, hand_r.x() + 10 * s, hand_r.y() + 60 * s, s, t)
         if props.get("knife"):
-            at(hand_l.x(), hand_l.y(), lambda: gags.knife(c, (0, 0), 20))
+            at(hand_l.x(), hand_l.y(), lambda: gags.knife(c, (0, 0), -30, 2.0))
         if "tally_wall" in shot.props and actor.who == shot.subject:
             carving = anim.clamp((t - shot.start - 0.25) / 0.9)
             tip = gags.tally_wall(c, actor.x + 230 * s, actor.y - 980 * s, 520 * s, 700 * s, shot.count or 67,
@@ -839,7 +849,7 @@ class Film:
         if center is None:  # the focus's head top on the head line
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
         travel = {"dolly": 230, "orbit": 200, "static": 30, "push_in": 50, "pull_out": 50, "reveal": 40}.get(move, 0)
-        center[0] += travel * (1 - 2 * u) / z ** 0.5
+        center[0] += travel * (1 - 2 * u) / z ** 0.5 * (1.0 if shot.size == "wide" else 0.4)  # a medium drifts
         sharp = SHARP[shot.size]
         focus_depth = focus.depth
         if move == "reveal":  # the focus pulls from the nearest other to the subject
@@ -890,7 +900,8 @@ class Film:
         for s in self._far_bolts(shot):  # lightning far off, in the sky over the mountains
             if s - 0.02 <= pt < s + 0.1 or s + 0.2 <= pt < s + 0.28:
                 layers.append((0.13, 0, -1, ("set", lambda cc, *_: fx.bolt(cc, (230, 60), (330, 1010), 21))))
-        actors = [a for (i, w), a in self.cast.items() if i == beat.i and (not insert or w in shot.acts)]
+        alone = insert or shot.size in ("close", "ecu")  # a close-up shows its own cast, no ghost behind them
+        actors = [a for (i, w), a in self.cast.items() if i == beat.i and (not alone or w in shot.acts)]
         layers += [(a.depth, 1, n, ("actor", a)) for n, a in enumerate(actors)]
         layers.sort(key=lambda x: x[:3])
         for depth, _, _, (kind, what) in layers:
@@ -1005,7 +1016,11 @@ class Film:
             for start, seed in ((s - 0.04, 11), (s + 0.08, 12), (s + 0.2, 13)):  # three strokes, a flicker
                 if not start <= t < start + 0.08:
                     continue
-                if target is None:
+                runner = self.cast.get((shot.scene, shot.subject))
+                if target is None and runner is not None:  # it chases him: it lands on the ground just behind him
+                    got, _, _, _ = self._posed(runner, shot, s)
+                    hit = (runner.x + got["dx"] * runner.s - 260 * runner.s, runner.y)
+                elif target is None:
                     hit = set_.strike_point
                 else:
                     got, mats, _, _ = self._posed(target, shot, s)
@@ -1135,6 +1150,8 @@ GAGS = {"speed_lines": "speed lines", "impact_frame": "a flash-inverted impact f
         "hat_hang": "a hat left hanging in mid-air", "pebble_fall": "a pebble falling off the cliff edge",
         "singe": "singed, smoking laundry", "sweat": "sweat drops flying", "stars": "dizzy stars",
         "smoke": "smoke", "fire": "his hair on fire", "splash": "a splash of water"}
+PLACES = {"lake": "on a lakeshore", "tower": "by a fire lookout tower", "road": "on a mountain road",
+          "cab": "inside his truck's cab", "station": "at a log ranger station", "backyard": "in a backyard"}
 FOCI = {"face": "a close-up of {who}'s face", "foot": "an extreme close-up of {who}'s boot",
         "hands": "a close-up of {who}'s hands", "wheel": "an extreme close-up of the truck's front wheel at a cliff edge",
         "wall": "a close-up of a board of tally marks", "can": "the water can on the truck seat",
@@ -1145,10 +1162,11 @@ def shows(shot: Shot) -> str:
     """What one shot is for, in words a vision model can check: its framing, who does what, its gags."""
     frame = FOCI.get(shot.focus, "a {size} shot").format(who=shot.subject, size=shot.size)
     doing = "; ".join(f"{who} {ACTIONS.get(a, a)} ({e})" for who, (a, e) in shot.acts.items())
-    extra = [GAGS[g].format(count=shot.count or 7) for g in shot.gags if g in GAGS and g != "slowmo"]
+    extra = [GAGS[g].format(count=shot.count or 7) for g in shot.gags if g in GAGS and g not in ("slowmo", "smoke")
+             and not (g == "icons" and "tally_wall" in shot.props)]
     hit = (" Lightning strikes." if shot.strike is not None and shot.acts[shot.subject][0] != "swing" else
            " The stick hits." if shot.strike is not None else "")
-    return f"{frame}, in the {shot.place}: {doing}.{hit}" + (f" With {', '.join(extra)}." if extra else "")
+    return f"{frame}, {PLACES.get(shot.place, shot.place)}: {doing}.{hit}" + (f" With {', '.join(extra)}." if extra else "")
 
 
 def vision(out: Path) -> dict:
@@ -1166,7 +1184,7 @@ def vision(out: Path) -> dict:
         start, end = sh["t"], sh["end"]
         if sh.get("gag_at") is not None and start <= sh["gag_at"] < end:  # one frame on the gag, one after it
             gag = sh["gag_at"]
-            picks = [start + 0.12 * (gag - start), gag + 0.05, gag + 0.6 * (end - gag)]
+            picks = [start + 0.12 * (gag - start), min(gag + 0.16, end - 0.05), gag + 0.65 * (end - gag)]  # past the impact frame
         else:
             picks = [start + (end - start) * u for u in (0.2, 0.55, 0.9)]
         args = []

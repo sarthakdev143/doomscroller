@@ -123,5 +123,5 @@ def test_the_toenail_lands_when_its_ping_says_and_slow_motion_slows_only_the_gag
     assert not gags.toenail(surface.getCanvas(), 0, 1000.0, land - 0.05, 1.0, 1100.0)[1]
     film, _ = _film()
     shot = next(sh for sh in film.shots if "slowmo" in sh.gags and sh.strike is not None)
-    assert film.slow(shot.strike - 0.1, shot) == shot.strike - 0.1
-    assert film.slow(shot.strike + 1.0, shot) == pytest.approx(shot.strike + short.SLOW)
+    assert film.slow(shot.strike + 0.2, shot) == shot.strike + 0.2  # the bolt itself at full speed
+    assert film.slow(shot.strike + 1.3, shot) == pytest.approx(shot.strike + 0.3 + short.SLOW)  # then slow
