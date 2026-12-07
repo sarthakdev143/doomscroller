@@ -99,3 +99,43 @@ def test_the_strike_lights_the_frame_but_never_whites_it_out():
     c.clear(skia.ColorBLACK)
     fx.flash(c, 8, 8, 5.0)
     assert surface.makeImageSnapshot().toarray()[..., :3].max() < 0.5 * 255
+
+
+def test_a_story_board_the_review_saw_is_used_as_is():
+    from app.motion.cartoon import product
+
+    board = {"lines": []}
+    assert product.board_for({"board": board, "scenes": [{"say": "x"}]}) is board
+
+
+def test_a_story_without_a_board_is_planned_for_the_cartoon(monkeypatch):
+    from app.motion import story
+    from app.motion.cartoon import product
+
+    seen = {}
+
+    def direct(lines, topic, catalog=None, seconds=42):
+        seen["lines"], seen["seconds"] = lines, seconds
+        return {"scenes": [{"say": line} for line in lines]}
+
+    monkeypatch.setattr(story, "direct", direct)
+    monkeypatch.setattr(story, "storyboard", lambda script, catalog: {"lines": script["scenes"]})
+    board = product.board_for({"scenes": [{"say": "One."}, {"say": "Two."}], "seconds": 30})
+    assert board == {"lines": [{"say": "One."}, {"say": "Two."}]}
+    assert seen == {"lines": ["One.", "Two."], "seconds": 30}
+
+
+def test_the_cartoon_speaks_english_only(tmp_path):
+    from app.motion.cartoon import product
+
+    with pytest.raises(ValueError):
+        product.render_script({"scenes": [{"say": "x"}]}, "hi", "funny", tmp_path)
+
+
+def test_a_story_goes_to_the_cartoon(monkeypatch, tmp_path):
+    from app.motion import pipeline
+    from app.motion.cartoon import product
+
+    monkeypatch.setattr(product, "render_script", lambda *a, **k: {"video": "sentinel"})
+    assert pipeline.render_script({"template": "story3d", "scenes": [{"say": "a"}]}, "en", "funny",
+                                  tmp_path) == {"video": "sentinel"}

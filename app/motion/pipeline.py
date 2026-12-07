@@ -182,10 +182,15 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
     out_dir = out_dir.resolve()  # ffmpeg runs with out_dir as its cwd
     out_dir.mkdir(parents=True, exist_ok=True)
     step = on_stage or (lambda stage, progress: None)
+    template = script["template"]
+    if template == "story3d" and lang == "en":  # the 2D cartoon draws the story; the 3D film keeps the other languages
+        from .cartoon import product as cartoon
+
+        return cartoon.render_script(script, lang, tone, out_dir, voice=voice, watermark_text=watermark_text,
+                                     on_stage=step)
     clock = {"start": time.time()}
     cache = _cache()
     seed = seed or script.get("title") or ""
-    template = script["template"]
 
     step("rendering", 0.1)
     plan = voice_plan(script, template, seed, lang, tone, voice, cache, out_dir)
