@@ -4,29 +4,412 @@
  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
  "license_note": "FreePD FAQ (web.archive.org/web/2024/https://freepd.com/): all music CC0 1.0; may be used on YouTube, in ads, and in an app that generates movies for users; no attribution required.",
  "tracks": [
-  {"file":"epic/Epic Blockbuster 2.mp3","mood":"epic","title":"Epic Blockbuster 2","artist":"Rafael Krux, CinematicWaves.com","seconds":159,"sha1":"651039573bcc8f1f9e0f800024ea9ca1bd1082a9"},
-  {"file":"epic/Heroic Adventure.mp3","mood":"epic","title":"Heroic Adventure","artist":"","seconds":143,"sha1":"2e227f8586271bdc59592d4f0a294359ae70b420"},
-  {"file":"epic/Strength of the Titans.mp3","mood":"epic","title":"Strength of the Titans","artist":"Kevin MacLeod","seconds":62,"sha1":"462d32ea5aa0995c0bd767f7f15bd936d6149e88"},
-  {"file":"epic/Video Game Blockbuster.mp3","mood":"epic","title":"Video Game Blockbuster","artist":"","seconds":143,"sha1":"26e164c775af3e74f27e5a2f34ce669e3d2c636b"},
-  {"file":"epic/Kings Trailer.mp3","mood":"epic","title":"Kings Trailer","artist":"","seconds":163,"sha1":"383de89631023f9f6812b2fb2e482390b1d34ea7"},
-  {"file":"featured/Mysterious Lights.mp3","mood":"curious","title":"Mysterious Lights","artist":"Bryan Teoh","seconds":179,"sha1":"98f83b787e20c9313d8262a30ba25c7da633dc40"},
-  {"file":"misc/Infinite Wonder.mp3","mood":"curious","title":"Infinite Wonder","artist":"Kevin MacLeod","seconds":190,"sha1":"7584e6ba9954ce6f16794449f5be45f23ac34649"},
-  {"file":"scoring/Magic in the Garden.mp3","mood":"curious","title":"Magic in the Garden","artist":"Rafael Krux","seconds":140,"sha1":"1f06b1a298ed6306a24914a1dccdb23f617f8168"},
-  {"file":"scoring/Travelers Notebook.mp3","mood":"curious","title":"Travelers Notebook","artist":"","seconds":123,"sha1":"12fa9560f5709b9ec3aa872bdf0c899c5e97bfb0"},
-  {"file":"electronic/Hear What They Say.mp3","mood":"curious","title":"Hear What They Say","artist":"Kevin MacLeod","seconds":138,"sha1":"b4efd3f027499f8265d495df720be524a8fb9a94"},
-  {"file":"comedy/Llama in Pajama.mp3","mood":"funny","title":"Llama in Pajama","artist":"Rafael Krux","seconds":97,"sha1":"4ea8c7a5620e9815e217f4b688ec0a9201af7f0e"},
-  {"file":"comedy/Silly Boy.mp3","mood":"funny","title":"Silly Boy","artist":"Rafael Krux","seconds":96,"sha1":"60c557a358cd3b9140f557428edb40c28fac8020"},
-  {"file":"comedy/Going Bananas.mp3","mood":"funny","title":"Going Bananas","artist":"Bryan Teoh","seconds":141,"sha1":"2314e369af12f53c7f3d1afd8ad75c5c4996bf66"},
-  {"file":"comedy/Comic Game Loop - Mischief.mp3","mood":"funny","title":"Comic Game Loop - Mischief","artist":"Kevin MacLeod","seconds":43,"sha1":"eab9fa6f8cba397d06150847057099733fba99b3"},
-  {"file":"horror/Horror Suspense.mp3","mood":"dark","title":"Horror Suspense","artist":"","seconds":140,"sha1":"cbe13b1aa8aeef323de471fb3715207c9329f304"},
-  {"file":"horror/Hidden Truth.mp3","mood":"dark","title":"Hidden Truth","artist":"Rafael Krux","seconds":99,"sha1":"f5440c4c054a23084253f55c83e047d4902f5184"},
-  {"file":"epic/Evil Incoming.mp3","mood":"dark","title":"Evil Incoming","artist":"Kevin MacLeod","seconds":175,"sha1":"6d7f721dc8ff818d3e8edd73a037dde556ed43d9"},
-  {"file":"horror/The Abyss.mp3","mood":"dark","title":"The Abyss","artist":"Alexander Nakarada","seconds":171,"sha1":"ebed1f43a14d89ddf2e0377073e56d3922244eec"},
-  {"file":"upbeat/Funshine.mp3","mood":"upbeat","title":"Funshine","artist":"Kevin MacLeod","seconds":165,"sha1":"2bca67bc649cd3267fcc6330b8abba6a6fc8a657"},
-  {"file":"upbeat/City Sunshine.mp3","mood":"upbeat","title":"City Sunshine","artist":"Kevin MacLeod","seconds":185,"sha1":"add58ed31e3d37fd1d0c51b63e53d199e2b92fcc"},
-  {"file":"upbeat/Inspiration.mp3","mood":"upbeat","title":"Inspiration","artist":"","seconds":138,"sha1":"ec77593defd00665d2f2c44eb2b00d0fd6cc217d"},
-  {"file":"upbeat/Motions.mp3","mood":"upbeat","title":"Motions","artist":"Orchestralis","seconds":117,"sha1":"153925694ba5ebbce6bbadc37a821bd05b360093"},
-  {"file":"world/Bollywood Groove.mp3","mood":"upbeat","title":"Bollywood Groove","artist":"Kevin MacLeod","seconds":150,"sha1":"632abd58426c070709d195fe3c69734b14072545"},
-  {"file":"electronic/Beat One.mp3","mood":"upbeat","title":"Beat One","artist":"Kevin MacLeod","seconds":180,"sha1":"91991c27beb90a55f78be2080e13d1ee815062e7"}
- ]
+  {
+   "file": "epic/Epic Blockbuster 2.mp3",
+   "mood": "epic",
+   "title": "Epic Blockbuster 2",
+   "artist": "Rafael Krux, CinematicWaves.com",
+   "seconds": 159,
+   "sha1": "651039573bcc8f1f9e0f800024ea9ca1bd1082a9"
+  },
+  {
+   "file": "epic/Heroic Adventure.mp3",
+   "mood": "epic",
+   "title": "Heroic Adventure",
+   "artist": "",
+   "seconds": 143,
+   "sha1": "2e227f8586271bdc59592d4f0a294359ae70b420"
+  },
+  {
+   "file": "epic/Strength of the Titans.mp3",
+   "mood": "epic",
+   "title": "Strength of the Titans",
+   "artist": "Kevin MacLeod",
+   "seconds": 62,
+   "sha1": "462d32ea5aa0995c0bd767f7f15bd936d6149e88"
+  },
+  {
+   "file": "epic/Video Game Blockbuster.mp3",
+   "mood": "epic",
+   "title": "Video Game Blockbuster",
+   "artist": "",
+   "seconds": 143,
+   "sha1": "26e164c775af3e74f27e5a2f34ce669e3d2c636b"
+  },
+  {
+   "file": "epic/Kings Trailer.mp3",
+   "mood": "epic",
+   "title": "Kings Trailer",
+   "artist": "",
+   "seconds": 163,
+   "sha1": "383de89631023f9f6812b2fb2e482390b1d34ea7"
+  },
+  {
+   "file": "featured/Mysterious Lights.mp3",
+   "mood": "curious",
+   "title": "Mysterious Lights",
+   "artist": "Bryan Teoh",
+   "seconds": 179,
+   "sha1": "98f83b787e20c9313d8262a30ba25c7da633dc40"
+  },
+  {
+   "file": "misc/Infinite Wonder.mp3",
+   "mood": "curious",
+   "title": "Infinite Wonder",
+   "artist": "Kevin MacLeod",
+   "seconds": 190,
+   "sha1": "7584e6ba9954ce6f16794449f5be45f23ac34649"
+  },
+  {
+   "file": "scoring/Travelers Notebook.mp3",
+   "mood": "curious",
+   "title": "Travelers Notebook",
+   "artist": "",
+   "seconds": 123,
+   "sha1": "12fa9560f5709b9ec3aa872bdf0c899c5e97bfb0"
+  },
+  {
+   "file": "comedy/Llama in Pajama.mp3",
+   "mood": "funny",
+   "title": "Llama in Pajama",
+   "artist": "Rafael Krux",
+   "seconds": 97,
+   "sha1": "4ea8c7a5620e9815e217f4b688ec0a9201af7f0e"
+  },
+  {
+   "file": "comedy/Going Bananas.mp3",
+   "mood": "funny",
+   "title": "Going Bananas",
+   "artist": "Bryan Teoh",
+   "seconds": 141,
+   "sha1": "2314e369af12f53c7f3d1afd8ad75c5c4996bf66"
+  },
+  {
+   "file": "comedy/Comic Game Loop - Mischief.mp3",
+   "mood": "funny",
+   "title": "Comic Game Loop - Mischief",
+   "artist": "Kevin MacLeod",
+   "seconds": 43,
+   "sha1": "eab9fa6f8cba397d06150847057099733fba99b3"
+  },
+  {
+   "file": "horror/Horror Suspense.mp3",
+   "mood": "dark",
+   "title": "Horror Suspense",
+   "artist": "",
+   "seconds": 140,
+   "sha1": "cbe13b1aa8aeef323de471fb3715207c9329f304"
+  },
+  {
+   "file": "horror/Hidden Truth.mp3",
+   "mood": "dark",
+   "title": "Hidden Truth",
+   "artist": "Rafael Krux",
+   "seconds": 99,
+   "sha1": "f5440c4c054a23084253f55c83e047d4902f5184"
+  },
+  {
+   "file": "epic/Evil Incoming.mp3",
+   "mood": "dark",
+   "title": "Evil Incoming",
+   "artist": "Kevin MacLeod",
+   "seconds": 175,
+   "sha1": "6d7f721dc8ff818d3e8edd73a037dde556ed43d9"
+  },
+  {
+   "file": "horror/The Abyss.mp3",
+   "mood": "dark",
+   "title": "The Abyss",
+   "artist": "Alexander Nakarada",
+   "seconds": 171,
+   "sha1": "ebed1f43a14d89ddf2e0377073e56d3922244eec"
+  },
+  {
+   "file": "upbeat/Funshine.mp3",
+   "mood": "upbeat",
+   "title": "Funshine",
+   "artist": "Kevin MacLeod",
+   "seconds": 165,
+   "sha1": "2bca67bc649cd3267fcc6330b8abba6a6fc8a657"
+  },
+  {
+   "file": "upbeat/City Sunshine.mp3",
+   "mood": "upbeat",
+   "title": "City Sunshine",
+   "artist": "Kevin MacLeod",
+   "seconds": 185,
+   "sha1": "add58ed31e3d37fd1d0c51b63e53d199e2b92fcc"
+  },
+  {
+   "file": "upbeat/Inspiration.mp3",
+   "mood": "upbeat",
+   "title": "Inspiration",
+   "artist": "",
+   "seconds": 138,
+   "sha1": "ec77593defd00665d2f2c44eb2b00d0fd6cc217d"
+  },
+  {
+   "file": "upbeat/Motions.mp3",
+   "mood": "upbeat",
+   "title": "Motions",
+   "artist": "Orchestralis",
+   "seconds": 117,
+   "sha1": "153925694ba5ebbce6bbadc37a821bd05b360093"
+  },
+  {
+   "file": "world/Bollywood Groove.mp3",
+   "mood": "upbeat",
+   "title": "Bollywood Groove",
+   "artist": "Kevin MacLeod",
+   "seconds": 150,
+   "sha1": "632abd58426c070709d195fe3c69734b14072545"
+  },
+  {
+   "file": "electronic/Beat One.mp3",
+   "mood": "upbeat",
+   "title": "Beat One",
+   "artist": "Kevin MacLeod",
+   "seconds": 180,
+   "sha1": "91991c27beb90a55f78be2080e13d1ee815062e7"
+  },
+  {
+   "file": "scoring/After the End.mp3",
+   "mood": "story_build",
+   "title": "After the End",
+   "artist": "",
+   "seconds": 98,
+   "sha1": "35b1fdc0aab027d345d348d1c6d55817ab64c82f",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 7,
+    "payoff_warm": 3,
+    "quality": 8
+   }
+  },
+  {
+   "file": "misc/Infinite Wonder.mp3",
+   "mood": "story_build",
+   "title": "Infinite Wonder",
+   "artist": "Kevin MacLeod",
+   "seconds": 190,
+   "sha1": "7584e6ba9954ce6f16794449f5be45f23ac34649",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 7,
+    "payoff_warm": 4,
+    "quality": 9
+   }
+  },
+  {
+   "file": "featured/Mysterious Lights.mp3",
+   "mood": "story_build",
+   "title": "Mysterious Lights",
+   "artist": "Bryan Teoh",
+   "seconds": 179,
+   "sha1": "98f83b787e20c9313d8262a30ba25c7da633dc40",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 6,
+    "payoff_warm": 4,
+    "quality": 9
+   }
+  },
+  {
+   "file": "scoring/Travelers Notebook.mp3",
+   "mood": "story_build",
+   "title": "Travelers Notebook",
+   "artist": "",
+   "seconds": 123,
+   "sha1": "12fa9560f5709b9ec3aa872bdf0c899c5e97bfb0",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 7,
+    "payoff_warm": 4,
+    "quality": 8
+   }
+  },
+  {
+   "file": "horror/Hidden Truth.mp3",
+   "mood": "story_build",
+   "title": "Hidden Truth",
+   "artist": "Rafael Krux",
+   "seconds": 99,
+   "sha1": "f5440c4c054a23084253f55c83e047d4902f5184",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 7,
+    "payoff_warm": 5,
+    "quality": 9
+   }
+  },
+  {
+   "file": "misc/Icicles Melting.mp3",
+   "mood": "story_build",
+   "title": "Icicles Melting",
+   "artist": "",
+   "seconds": 178,
+   "sha1": "ec25bbd8bcb8da353ec24eaf376fe8427e3828b4",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 8,
+    "payoff_warm": 3,
+    "quality": 8
+   }
+  },
+  {
+   "file": "misc/Infinite Peace.mp3",
+   "mood": "story_build",
+   "title": "Infinite Peace",
+   "artist": "",
+   "seconds": 76,
+   "sha1": "f7b7f4ffd2768cd4960aa995aaa73d733855493a",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 7,
+    "payoff_warm": 6,
+    "quality": 9
+   }
+  },
+  {
+   "file": "misc/Kalimba Relaxation Music.mp3",
+   "mood": "story_build",
+   "title": "Kalimba Relaxation Music",
+   "artist": "",
+   "seconds": 428,
+   "sha1": "3fab1519b72992ce321615594aded3ad0280a7b2",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 7,
+    "payoff_warm": 6,
+    "quality": 9
+   }
+  },
+  {
+   "file": "comedy/Managing Mischief.mp3",
+   "mood": "story_payoff",
+   "title": "Managing Mischief",
+   "artist": "",
+   "seconds": 164,
+   "sha1": "a70cd2dcc345b7fd99b387ed5b8abd10a1f03bba",
+   "judged": {
+    "build": 8,
+    "payoff_ironic": 9,
+    "payoff_warm": 4,
+    "quality": 8
+   }
+  },
+  {
+   "file": "comedy/Lurking Sloth.mp3",
+   "mood": "story_payoff",
+   "title": "Lurking Sloth",
+   "artist": "",
+   "seconds": 158,
+   "sha1": "bb4b80915ed1dc6d43489397c9e60f8d4c9ce7c4",
+   "judged": {
+    "build": 7,
+    "payoff_ironic": 8,
+    "payoff_warm": 4,
+    "quality": 8
+   }
+  },
+  {
+   "file": "scoring/Slice of Life.mp3",
+   "mood": "story_payoff",
+   "title": "Slice of Life",
+   "artist": "",
+   "seconds": 141,
+   "sha1": "f9d5b0f857aff64bc35e8719abfdb26fed984de9",
+   "judged": {
+    "build": 7,
+    "payoff_ironic": 8,
+    "payoff_warm": 3,
+    "quality": 8
+   }
+  },
+  {
+   "file": "misc/Icicles Melting.mp3",
+   "mood": "story_payoff",
+   "title": "Icicles Melting",
+   "artist": "",
+   "seconds": 178,
+   "sha1": "ec25bbd8bcb8da353ec24eaf376fe8427e3828b4",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 8,
+    "payoff_warm": 3,
+    "quality": 8
+   }
+  },
+  {
+   "file": "scoring/Dreams of Vain.mp3",
+   "mood": "story_payoff",
+   "title": "Dreams of Vain",
+   "artist": "",
+   "seconds": 97,
+   "sha1": "2e0061774ef72785a344b7a5e4503a3873165437",
+   "judged": {
+    "build": 8,
+    "payoff_ironic": 8,
+    "payoff_warm": 7,
+    "quality": 8
+   }
+  },
+  {
+   "file": "misc/Journey of Hope.mp3",
+   "mood": "setup_payoff",
+   "title": "Journey of Hope",
+   "artist": "",
+   "seconds": 349,
+   "sha1": "e478ca8a9a0e5af6a7f4ac35711a0e438979387a",
+   "judged": {
+    "build": 4,
+    "payoff_ironic": 5,
+    "payoff_warm": 9,
+    "quality": 8
+   }
+  },
+  {
+   "file": "upbeat/Inspiration.mp3",
+   "mood": "setup_payoff",
+   "title": "Inspiration",
+   "artist": "",
+   "seconds": 138,
+   "sha1": "ec77593defd00665d2f2c44eb2b00d0fd6cc217d",
+   "judged": {
+    "build": 9,
+    "payoff_ironic": 8,
+    "payoff_warm": 7,
+    "quality": 8
+   }
+  },
+  {
+   "file": "misc/Brewing Potions.mp3",
+   "mood": "setup_payoff",
+   "title": "Brewing Potions",
+   "artist": "",
+   "seconds": 94,
+   "sha1": "23cc7d042a9b1451f54c3cb09b7500e257113e26",
+   "judged": {
+    "build": 6,
+    "payoff_ironic": 7,
+    "payoff_warm": 8,
+    "quality": 8
+   }
+  },
+  {
+   "file": "scoring/Ice and Snow.mp3",
+   "mood": "setup_payoff",
+   "title": "Ice and Snow",
+   "artist": "",
+   "seconds": 142,
+   "sha1": "1d582783fd82d09b27de60bfe746fec2e2f1a791",
+   "judged": {
+    "build": 8,
+    "payoff_ironic": 4,
+    "payoff_warm": 9,
+    "quality": 9
+   }
+  }
+ ],
+ "judged_note": "story_build, story_payoff (ironic) and setup_payoff (warm): chosen from 38 FreePD candidates by a listening model (gemini-3.6-flash, 30 s excerpts, scores 1-10 for the build bed, the ironic and the warm payoff beds and production quality; busy tracks excluded). Silly Boy, Hear What They Say and Magic in the Garden were dropped as weak beds under a voice."
 }

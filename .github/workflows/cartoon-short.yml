@@ -1,0 +1,91 @@
+# The full story Short in the 2.5D cartoon style (app/motion/cartoon/short.py), all on a CPU runner: the narration
+# in the default narrator (Kokoro am_michael) with the music arc (pipeline.voice_plan), every frame of the storyboard
+# (app/motion/cartoon/samples/lightning_storyboard.json: the AI planner's gag per phrase, its corrections noted in it)
+# drawn with skia,
+# the foley and the -14 LUFS mix, and the story captions. Uploads the MP4, a frame sheet and render.json (CPU seconds
+# per finished second, the pace and the critic's findings).
+name: cartoon-short
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch only works once the file is on the default branch; until then a push to the branch runs it.
+  push:
+    branches: [team/2d-motion]
+    paths:
+      - "app/motion/cartoon/**"
+      - "!app/motion/cartoon/lightning.py"
+      - "app/motion/lightning_mix.py"
+      - "app/motion/story.py"
+      - "app/motion/audio.py"
+      - "app/motion/pipeline.py"
+      - "app/motion/worker.py"
+      - "app/clipper/captions.py"
+      - "app/clipper/caption_styles.py"
+      - ".github/workflows/cartoon-short.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serial-cartoon
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The curated music and foley, then the voice model and Whisper: as in cartoon-render.yml (shared cache keys)
+      - uses: actions/cache@v4
+        id: sound
+        with:
+          path: |
+            out/cache/music
+            out/cache/foley
+          key: cartoon-sound-${{ hashFiles('app/motion/music.json', 'app/motion/foley.json') }}
+      - name: A cold sound cache fills from this repo's mirror release (sound-mirror.yml), not the source sites
+        if: steps.sound.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out/cache/music out/cache/foley mirror
+          if gh release download sound-v1 -R "${{ github.repository }}" -D mirror; then
+            for f in mirror/music_*.mp3; do mv "$f" "out/cache/music/${f#mirror/music_}"; done
+            for f in mirror/foley_*.mp3; do mv "$f" "out/cache/foley/${f#mirror/foley_}"; done
+          else
+            echo "::warning::no sound-v1 release yet: this run fetches from the source sites"
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: |
+            out/cache/*.onnx
+            out/cache/*.bin
+            ~/.cache/huggingface
+          key: cartoon-voice-${{ hashFiles('app/motion/pipeline.py', 'requirements-local-stt.txt') }}
+      - name: Install
+        run: |
+          # libgl1/libegl1: skia-python's wheel links the GL loader even when it only draws on the CPU
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libgl1 libegl1 > /dev/null
+          python -m pip install --quiet -r requirements.txt -r requirements-local-stt.txt kokoro-onnx==0.6.1 soundfile==0.14.0
+      - name: Render (narration, picture, sound, captions, critic)
+        run: |
+          /usr/bin/time -v python -m app.motion.cartoon.short render app/motion/cartoon/samples/lightning_storyboard.json out 2> time.txt || (tail -60 time.txt; exit 1)
+          grep -E "User time|System time|Elapsed|Maximum resident" time.txt | tee out/time.txt
+          python -c "import json; r = json.load(open('out/render.json')); print(json.dumps({k: r[k] for k in ('seconds', 'cpu_s_per_video_s', 'words_per_s', 'critic')}, indent=1))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartoon-short
+          path: |
+            out/short.mp4
+            out/frame_sheet.jpg
+            out/render.json
+            out/time.txt
+            out/audio.json
+          retention-days: 14

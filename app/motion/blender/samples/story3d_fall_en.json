@@ -1,0 +1,384 @@
+{
+ "schema": 2,
+ "template": "story3d",
+ "title": "The Fall She Survived",
+ "cast": {
+  "vesna": {
+   "model": "mpfb:woman_formal",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Vesna Vulovic, 22-year-old Yugoslav flight attendant, dark hair in a bun, 1970s airline uniform"
+  },
+  "dispatcher": {
+   "model": "mpfb:man_formal",
+   "size": 1.75,
+   "dim": "h",
+   "look": "Yugoslav airline crew dispatcher in a grey 1970s suit, holding the duty roster"
+  },
+  "bruno": {
+   "model": "mpfb:man_worker",
+   "size": 1.75,
+   "dim": "h",
+   "look": "Bruno Honke, middle-aged Czech villager and former wartime medic, in worn work overalls"
+  },
+  "paul": {
+   "model": "mpfb:man_formal",
+   "size": 1.75,
+   "dim": "h",
+   "look": "Paul McCartney in 1985, mid-forties, dark suit, friendly face, mop of brown hair"
+  }
+ },
+ "scenes": [
+  {
+   "kind": "hook",
+   "say": "The flight attendant fell ten thousand metres from an exploding plane, and lived.",
+   "place": "sky",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "wreckage"
+     ],
+     "action": "fall",
+     "expression": "fear",
+     "camera": "follow",
+     "size": "wide",
+     "shows": "A uniformed flight attendant tumbles through freezing sky beside plane wreckage, far above the clouds"
+    },
+    {
+     "cut_on": "exploding",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "wreckage"
+     ],
+     "action": "shock",
+     "expression": "fear",
+     "camera": "pull_out",
+     "size": "wide",
+     "shows": "The airliner bursts apart high above the clouds, the flight attendant inside a torn cabin section"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "But she wasn't meant to be on board, the airline mixed her up with another Vesna.",
+   "place": "office",
+   "shots": [
+    {
+     "cut_on": "But",
+     "subject": "dispatcher",
+     "others": [
+      {
+       "who": "vesna",
+       "action": "idle",
+       "expression": "neutral"
+      }
+     ],
+     "props": [
+      "book"
+     ],
+     "action": "gesture",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "medium",
+     "shows": "A dispatcher points at the wrong name in a roster book while Vesna waits with her suitcase"
+    },
+    {
+     "cut_on": "mixed",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "suitcase"
+     ],
+     "action": "walk",
+     "expression": "smile",
+     "camera": "follow",
+     "size": "medium",
+     "shows": "Vesna smiles and wheels her suitcase out of the crew office, unaware of the mix-up"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "A bomb tore the plane apart, but a food cart pinned her inside the falling cabin.",
+   "place": "cabin",
+   "shots": [
+    {
+     "cut_on": "A",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "food_cart"
+     ],
+     "action": "shock",
+     "expression": "shock",
+     "camera": "push_in",
+     "size": "medium",
+     "shows": "Vesna stands by her food cart in the aisle as the cabin bursts apart around her"
+    },
+    {
+     "cut_on": "food",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "food_cart",
+      "wreckage"
+     ],
+     "action": "lie",
+     "expression": "pain",
+     "camera": "crane_down",
+     "size": "close",
+     "shows": "Vesna lies wedged under the heavy food cart inside the tilting, broken cabin"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "So the cabin crashed onto a snowy Czech hillside, where a former war medic found her.",
+   "place": "snow",
+   "shots": [
+    {
+     "cut_on": "So",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "wreckage"
+     ],
+     "action": "lie",
+     "expression": "pain",
+     "camera": "crane_down",
+     "size": "wide",
+     "shows": "The torn cabin section slams into deep snow on a wooded hillside, Vesna trapped inside"
+    },
+    {
+     "cut_on": "where",
+     "subject": "bruno",
+     "others": [
+      {
+       "who": "vesna",
+       "action": "lie",
+       "expression": "pain"
+      }
+     ],
+     "props": [
+      "wreckage"
+     ],
+     "action": "run",
+     "expression": "shock",
+     "camera": "follow",
+     "size": "medium",
+     "shows": "Bruno Honke runs through the snow toward the wreck and the injured young woman"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "She woke from a coma, the only one of twenty-eight people on board who lived.",
+   "place": "hospital",
+   "shots": [
+    {
+     "cut_on": "She",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "pillow"
+     ],
+     "action": "lie",
+     "expression": "asleep",
+     "camera": "push_in",
+     "size": "medium",
+     "shows": "Vesna lies motionless in a hospital bed, head bandaged, both legs in casts"
+    },
+    {
+     "cut_on": "only",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "pillow"
+     ],
+     "action": "cry",
+     "expression": "sad",
+     "camera": "pull_out",
+     "size": "close",
+     "shows": "Vesna, awake and alone, cries quietly in her hospital bed"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "The first thing she asked for was a cigarette.",
+   "place": "hospital",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "pillow"
+     ],
+     "action": "talk",
+     "expression": "tired",
+     "camera": "static",
+     "size": "close",
+     "shows": "Bandaged Vesna lifts two fingers to her lips, calmly miming a cigarette as she asks"
+    }
+   ]
+  },
+  {
+   "kind": "reveal",
+   "say": "Years later, she was handed the world record for highest fall survived... by Paul McCartney.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "Years",
+     "subject": "vesna",
+     "others": [],
+     "props": [],
+     "action": "walk",
+     "expression": "smile",
+     "camera": "follow",
+     "size": "medium",
+     "shows": "Older Vesna, walking again, crosses a bright reception room to collect her world record"
+    },
+    {
+     "cut_on": "by",
+     "subject": "paul",
+     "others": [
+      {
+       "who": "vesna",
+       "action": "idle",
+       "expression": "smile"
+      }
+     ],
+     "props": [
+      "book"
+     ],
+     "action": "wave",
+     "expression": "smile",
+     "camera": "reveal",
+     "size": "wide",
+     "shows": "Paul McCartney steps forward smiling and holds out the record certificate to Vesna"
+    },
+    {
+     "cut_on": "McCartney",
+     "subject": "vesna",
+     "others": [],
+     "props": [],
+     "action": "shock",
+     "expression": "shock",
+     "camera": "push_in",
+     "size": "close",
+     "shows": "Vesna's face freezes in disbelief as she takes the record from the Beatle"
+    }
+   ]
+  },
+  {
+   "kind": "outro",
+   "say": "Her favourite band, of course, had always been the Beatles.",
+   "place": "bedroom",
+   "shots": [
+    {
+     "cut_on": "She",
+     "subject": "vesna",
+     "others": [],
+     "props": [
+      "book"
+     ],
+     "action": "sit",
+     "expression": "smile",
+     "camera": "pull_out",
+     "size": "medium",
+     "shows": "Teenage Vesna sits on her 1960s bed, dreamily paging through a book about the Beatles"
+    }
+   ]
+  }
+ ],
+ "plan_report": [],
+ "review": {
+  "scores": {
+   "hook": 8,
+   "irony": 9,
+   "comment_bait": 7,
+   "twist": 7,
+   "payoff": 8,
+   "picture": 7
+  },
+  "weak": "It ran 114 words, 'It' was vague, the only-survivor stakes were missing, and the cigarette shot could not be filmed.",
+  "rewritten": true,
+  "drafts": 5,
+  "best": 2
+ },
+ "checks": {
+  "scenes.0": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "Vesna Vulović fell about 10,160 m from JAT Flight 367 in 1972; a bomb was the official cause.",
+   "source": "Guinness World Records; Encyclopaedia Britannica; Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.1": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "JAT reportedly confused her with another flight attendant named Vesna.",
+   "source": "Wikipedia: Vesna Vulović; The New York Times obituary (2016)",
+   "flagged": false
+  },
+  "scenes.2": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "Officially a bomb exploded. She was found pinned by a food cart inside the fuselage section.",
+   "source": "Wikipedia: JAT Flight 367; Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.3": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "The fuselage landed near Srbská Kamenice, Czechoslovakia. Bruno Honke, a WWII medic, found her.",
+   "source": "Wikipedia: Vesna Vulović; BBC News (2016)",
+   "flagged": false
+  },
+  "scenes.4": {
+   "verdict": "ok",
+   "confidence": 90,
+   "note": "28 people were on board and she was the sole survivor. She was in a coma for days.",
+   "source": "Wikipedia: JAT Flight 367; Aviation Safety Network",
+   "flagged": false
+  },
+  "scenes.5": {
+   "verdict": "ok",
+   "confidence": 75,
+   "note": "Accounts say that when she awoke from the coma, she asked for a cigarette.",
+   "source": "Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.6": {
+   "verdict": "ok",
+   "confidence": 90,
+   "note": "Paul McCartney presented her Guinness certificate in London in 1985.",
+   "source": "Guinness World Records; Wikipedia: Vesna Vulović",
+   "flagged": false
+  },
+  "scenes.7": {
+   "verdict": "wrong",
+   "confidence": 60,
+   "note": "Saying she joined 'only' for the Beatles overstates it. Her love of the Beatles drew her to London.",
+   "source": "Wikipedia: Vesna Vulović; The Independent obituary (2016)",
+   "flagged": true,
+   "corrected_by_hand": "the fact-check's note: her love of the Beatles is documented, 'only' was not"
+  }
+ },
+ "post": {
+  "title": "She Fell 10,000 Metres Without a Parachute and Lived",
+  "description": "In 1972, flight attendant Vesna Vulović survived a fall of over ten thousand metres when her plane broke apart above Czechoslovakia. She wasn't even supposed to be on that flight, and years later a Beatle handed her the world record.",
+  "hashtags": [
+   "#VesnaVulovic",
+   "#TrueStory",
+   "#AviationHistory",
+   "#Survival",
+   "#Shorts"
+  ]
+ }
+}

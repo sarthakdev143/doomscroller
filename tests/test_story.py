@@ -1,0 +1,40 @@
+from app.clipper import ai
+from app.motion import review, story
+
+
+def _reply(say_prefix):
+    return {"title": "t", "cast": [{"id": "ana", "kind": "woman", "look": "x"}],
+            "scenes": [{"kind": "hook" if i == 0 else "beat", "say": f"{say_prefix} line {i} with words", "place": "room",
+                        "shots": [{"cut_on": say_prefix, "subject": "ana", "action": "walk", "expression": "neutral",
+                                   "props": [], "camera": "push_in", "size": "medium"}]} for i in range(5)]}
+
+
+def test_write_picks_the_best_of_five_drafts_rewrites_it_once_then_fact_checks_it(monkeypatch):
+    calls = []
+
+    def ask_json(prompt, **kw):
+        calls.append(prompt)
+        if "Angle for this draft" in prompt:
+            assert "HOOK" in prompt and "IRONY" in prompt and "cut_on" in prompt  # playbook, comment triggers, shots
+            return _reply("Weak") if story.ANGLES["story"][2] in prompt else None if story.ANGLES["story"][0] in prompt else _reply("Meh")
+        if "candidates" in prompt:
+            assert prompt.count("Weak line 0") == 1 and prompt.count("Meh line 0") == 3  # the unusable draft is gone
+            return {"scores": [{"hook": 6}, {"hook": 5, "irony": 9}, {"hook": 7}, {"hook": 4}], "best": 1,
+                    "weak": "the hook", "rewrite": _reply("Strong")}
+        return {"claims": [{"id": "scenes.0", "verdict": "wrong", "confidence": 95, "fix": {"say": "Fixed line 0"}}],
+                "post": {"title": "T"}}
+
+    monkeypatch.setattr(ai, "ask_json", ask_json)
+    out = story.write("a topic")
+    assert len(calls) == 7 and out["review"]["rewritten"] and out["review"]["scores"] == {"hook": 5, "irony": 9}
+    assert out["review"]["drafts"] == 4 and out["review"]["best"] == 1
+    assert out["scenes"][0]["say"] == "Fixed line 0" and out["scenes"][1]["say"] == "Strong line 1 with words"
+    assert out["checks"]["scenes.0"]["corrected"] and out["scenes"][0]["shots"]  # the fix keeps the shot plan
+
+
+def test_a_strong_story_is_kept_and_an_edit_changes_words_only():
+    out = story.clean(_reply("Good"))
+    edited = [{**b, "say": "New words"} if b["id"] == "scenes.2" else b for b in review.beats(out)]
+    new, moved = review.rebuild(out, edited)
+    assert new["scenes"][2]["say"] == "New words" and new["scenes"][2]["shots"] == out["scenes"][2]["shots"]
+    assert moved == {b["id"]: b["id"] for b in review.beats(out)} and "id" not in new["scenes"][0]

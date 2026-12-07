@@ -1,0 +1,391 @@
+{
+ "schema": 2,
+ "template": "story3d",
+ "title": "Ditch The Goldfish Bowl",
+ "cast": {
+  "maya": {
+   "model": "mpfb:woman",
+   "size": 1.66,
+   "dim": "h",
+   "look": "friendly young goldfish owner in a cozy sweater, hair loose, caring but slightly worried about her fish"
+  }
+ },
+ "scenes": [
+  {
+   "kind": "hook",
+   "say": "NEVER put your goldfish in a round bowl. Do this instead.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "NEVER",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "fish_bowl",
+      "goldfish"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "medium",
+     "build": false,
+     "shows": "A small round bowl on the table, one goldfish circling the cramped glass"
+    },
+    {
+     "cut_on": "Do",
+     "subject": "maya",
+     "others": [],
+     "props": [
+      "fish_bowl",
+      "goldfish"
+     ],
+     "action": "gesture",
+     "expression": "shock",
+     "camera": "static",
+     "size": "medium",
+     "build": false,
+     "shows": "Maya stops beside the bowl and points at it, eyes wide with sudden alarm"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "In a bowl, its waste turns the water toxic in days, with no filter.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "In",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "fish_bowl",
+      "goldfish"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "close",
+     "build": false,
+     "shows": "The bowl water turns murky green and cloudy, debris drifting around the struggling goldfish"
+    },
+    {
+     "cut_on": "with",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "fish_bowl",
+      "goldfish"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "orbit",
+     "size": "close",
+     "build": false,
+     "shows": "Orbit around the bare bowl: nothing moving the water, scum building along the glass"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "The fish gasps at the surface, because a tiny bowl holds little oxygen.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "fish_bowl",
+      "goldfish"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "static",
+     "size": "ecu",
+     "build": false,
+     "shows": "Goldfish mouth breaks the cloudy surface again and again, gulping for air"
+    },
+    {
+     "cut_on": "because",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "fish_bowl",
+      "goldfish"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "pull_out",
+     "size": "wide",
+     "build": false,
+     "shows": "Pull back to show how tiny the bowl is, a narrow water surface for air"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Start with a real tank, at least twenty gallons, because goldfish grow big.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "Start",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "aquarium"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "crane_down",
+     "size": "wide",
+     "build": true,
+     "shows": "The bowl is gone; a long empty glass tank drops onto the table and snaps in place"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Add a filter, so the water stays clean and full of oxygen.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "Add",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "aquarium",
+      "filter"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "medium",
+     "build": true,
+     "shows": "A filter clicks onto the tank rim and starts pushing a gentle stream of water"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Lay smooth gravel on the bottom, big enough that your fish cannot swallow it.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "Lay",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "aquarium",
+      "filter",
+      "gravel"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "crane_down",
+     "size": "medium",
+     "build": true,
+     "shows": "Smooth rounded gravel pours in and settles flat across the tank floor"
+    },
+    {
+     "cut_on": "big",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "aquarium",
+      "filter",
+      "gravel"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "static",
+     "size": "ecu",
+     "build": false,
+     "shows": "Close on the gravel: each smooth stone clearly too large for a goldfish mouth"
+    }
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Add live plants, so your fish has cover and something to nibble.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "Add",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "aquarium",
+      "filter",
+      "gravel",
+      "water_plant"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "orbit",
+     "size": "medium",
+     "build": true,
+     "shows": "Green live plants rise from the gravel one by one and sway in the current"
+    }
+   ]
+  },
+  {
+   "kind": "reveal",
+   "say": "Now your goldfish swims in clean water, with room to grow for years.",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "Now",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "aquarium",
+      "filter",
+      "gravel",
+      "water_plant",
+      "goldfish"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "push_in",
+     "size": "close",
+     "build": true,
+     "shows": "The goldfish drops in and glides happily through crystal clear water between plants"
+    },
+    {
+     "cut_on": "with",
+     "subject": "setup",
+     "others": [],
+     "props": [
+      "aquarium",
+      "filter",
+      "gravel",
+      "water_plant",
+      "goldfish"
+     ],
+     "action": "idle",
+     "expression": "neutral",
+     "camera": "pull_out",
+     "size": "wide",
+     "build": false,
+     "shows": "Pull back to the full finished tank glowing on the table, spacious and bright"
+    }
+   ]
+  },
+  {
+   "kind": "outro",
+   "say": "What would you add to your tank first?",
+   "place": "room",
+   "shots": [
+    {
+     "cut_on": "What",
+     "subject": "maya",
+     "others": [],
+     "props": [
+      "aquarium",
+      "filter",
+      "gravel"
+     ],
+     "action": "wave",
+     "expression": "smile",
+     "camera": "static",
+     "size": "medium",
+     "build": false,
+     "shows": "Maya smiles beside the finished tank and waves to camera, goldfish swimming behind her"
+    }
+   ]
+  }
+ ],
+ "plan_report": [],
+ "review": {
+  "scores": {
+   "hook": 9,
+   "failure": 9,
+   "build": 9,
+   "payoff": 8,
+   "comment_bait": 8,
+   "picture": 9
+  },
+  "weak": "",
+  "rewritten": false,
+  "drafts": 5,
+  "best": 1,
+  "style": "setup"
+ },
+ "style": "setup",
+ "checks": {
+  "scenes.0": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "Welfare groups advise against bowls for goldfish; they are too small and unfiltered.",
+   "source": "RSPCA goldfish care guidance",
+   "flagged": false
+  },
+  "scenes.1": {
+   "verdict": "ok",
+   "confidence": 80,
+   "note": "Goldfish excrete ammonia; in small unfiltered water it builds to toxic levels quickly.",
+   "source": "RSPCA goldfish care guidance; Encyclopaedia Britannica (aquarium nitrogen cycle)",
+   "flagged": false
+  },
+  "scenes.2": {
+   "verdict": "ok",
+   "confidence": 75,
+   "note": "Small bowls have limited water and surface for gas exchange; surface gasping signals low oxygen.",
+   "source": "RSPCA goldfish care guidance",
+   "flagged": false
+  },
+  "scenes.3": {
+   "verdict": "ok",
+   "confidence": 75,
+   "note": "Twenty gallons is a widely cited minimum for one goldfish; commons often need more.",
+   "source": "RSPCA goldfish care guidance; aquarium-keeping manuals",
+   "flagged": false
+  },
+  "scenes.4": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "Filters remove waste and move the surface, which improves oxygen exchange.",
+   "source": "RSPCA goldfish care guidance",
+   "flagged": false
+  },
+  "scenes.5": {
+   "verdict": "ok",
+   "confidence": 80,
+   "note": "Goldfish sift substrate and can choke on gravel; large smooth stones are recommended.",
+   "source": "RSPCA goldfish care guidance",
+   "flagged": false
+  },
+  "scenes.6": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "Goldfish graze on plants, and plants provide cover and enrichment.",
+   "source": "RSPCA goldfish care guidance",
+   "flagged": false
+  },
+  "scenes.7": {
+   "verdict": "ok",
+   "confidence": 85,
+   "note": "With proper care, goldfish commonly live 10 years or more and keep growing.",
+   "source": "Encyclopaedia Britannica, 'Goldfish'",
+   "flagged": false
+  },
+  "scenes.8": {
+   "verdict": "none",
+   "confidence": 95,
+   "note": "A question to viewers, not a factual claim.",
+   "source": "n/a",
+   "flagged": false
+  }
+ },
+ "post": {
+  "title": "Why Your Goldfish Should Never Live in a Bowl",
+  "description": "A round bowl slowly poisons and suffocates a goldfish. Here is the simple tank setup that keeps it healthy and growing for years.",
+  "hashtags": [
+   "#goldfish",
+   "#aquarium",
+   "#fishtank",
+   "#petcare",
+   "#shorts"
+  ]
+ }
+}

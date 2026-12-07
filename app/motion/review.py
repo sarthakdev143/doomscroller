@@ -34,7 +34,7 @@ _SORTED = ("ranking", "sizes")  # script.clean orders these by value, so an edit
 
 def beats(script: dict) -> list[dict]:
     """The script in narration order, one beat per spoken line: {"id", "say", and what the template shows}."""
-    if script["template"] == "facts":
+    if "scenes" in script:  # facts and story3d
         return [{"id": f"scenes.{i}", **s} for i, s in enumerate(script["scenes"])]
     rows = scripts._BEATS[script["template"]]
     return [{"id": "hook", "say": script["hook"]},
@@ -56,6 +56,11 @@ def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple
     if len(edited or []) != len(olds) or set(by_id) != {b["id"] for b in olds}:
         raise ValueError("Send every beat of the script once.")
     merged = [{**old, **{k: v for k, v in by_id[old["id"]].items() if k in old and k not in _FIXED}} for old in olds]
+    if script["template"] == "story3d":  # story.clean checked its shot plan when written; edits change words only
+        out = {**script, "scenes": [{k: v for k, v in m.items() if k != "id"} for m in merged]}
+        if not all(scripts._text(s.get("say"), 220) for s in out["scenes"]):
+            raise ValueError("Every beat needs its words.")
+        return out, {b["id"]: b["id"] for b in olds}
     head = {k: (heading or {}).get(k, script.get(k)) for k in ("title", "unit") if k in script}
     rest = {k: v for k, v in script.items() if k not in ("schema", "template")}
     if script["template"] == "facts":

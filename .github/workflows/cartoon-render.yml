@@ -1,0 +1,87 @@
+# 2D cartoon route (app/motion/cartoon), all on a CPU runner: the narration in the default narrator (Kokoro
+# am_michael) timed by Whisper, the lightning scene drawn with skia to those words (the vector ranger rig, the
+# lakeshore set, the lightning, fire and smoke), then the foley and music mix at -14 LUFS and the fixed phrase
+# captions (app.motion.lightning_mix). Uploads the MP4, a sheet of every 4th frame, the CPU time and the pace.
+name: cartoon-render
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch only works once the file is on the default branch; until then a push to the branch runs it.
+  push:
+    branches: [team/2d-motion]
+    paths:  # the one scene only (the full Short has cartoon-short.yml); shared code is covered by tests/test_cartoon.py
+      - "app/motion/cartoon/lightning.py"
+      - ".github/workflows/cartoon-render.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serial-cartoon
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The curated music and foley, fetched once per catalogue and then always from here: once warm, a render makes
+      # no call to archive.org or BigSoundBank (audio.fetch and _foley_sound read the cache first).
+      - uses: actions/cache@v4
+        id: sound
+        with:
+          path: |
+            out/cache/music
+            out/cache/foley
+          key: cartoon-sound-${{ hashFiles('app/motion/music.json', 'app/motion/foley.json') }}
+      - name: A cold sound cache fills from this repo's mirror release (sound-mirror.yml), not the source sites
+        if: steps.sound.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out/cache/music out/cache/foley mirror
+          if gh release download sound-v1 -R "${{ github.repository }}" -D mirror; then
+            for f in mirror/music_*.mp3; do mv "$f" "out/cache/music/${f#mirror/music_}"; done
+            for f in mirror/foley_*.mp3; do mv "$f" "out/cache/foley/${f#mirror/foley_}"; done
+          else
+            echo "::warning::no sound-v1 release yet: this run fetches from the source sites"
+          fi
+      # the voice model (pipeline.ASSETS) and Whisper's weights, the same way
+      - uses: actions/cache@v4
+        with:
+          path: |
+            out/cache/*.onnx
+            out/cache/*.bin
+            ~/.cache/huggingface
+          key: cartoon-voice-${{ hashFiles('app/motion/pipeline.py', 'requirements-local-stt.txt') }}
+      - name: Install
+        run: |
+          # libgl1/libegl1: skia-python's wheel links the GL loader even when it only draws on the CPU
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libgl1 libegl1 > /dev/null
+          python -m pip install --quiet -r requirements.txt -r requirements-local-stt.txt kokoro-onnx==0.6.1 soundfile==0.14.0
+      - name: Render (narration on the CPU, then the picture, sound and captions)
+        run: |
+          /usr/bin/time -v python -m app.motion.cartoon.lightning out 2> time.txt || (tail -40 time.txt; exit 1)
+          grep -E "User time|System time|Elapsed|Maximum resident" time.txt | tee out/time.txt
+          cat out/render.json
+      - name: Frame sheet (every 4th frame)
+        run: |
+          ffmpeg -v error -y -i out/lightning_25d.mp4 -vf "select='not(mod(n\,4))',scale=180:320,tile=11x4" -frames:v 1 -q:v 3 out/frame_sheet.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartoon-lightning
+          path: |
+            out/lightning_25d.mp4
+            out/frame_sheet.jpg
+            out/render.json
+            out/time.txt
+            out/words.json
+            out/voice/line00.wav
+          retention-days: 14

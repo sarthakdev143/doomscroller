@@ -29,8 +29,14 @@ VOICES = {
                  "label": "Bella: US female, energetic", "credit": _KOKORO},
     "am_fenrir": {"engine": "kokoro", "model": "am_fenrir", "code": "en-us", "lang": "en", "speed": 1.12,
                   "label": "Fenrir: US male, energetic", "credit": _KOKORO},
-    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 1.06,
-                   "label": "Michael: US male, calm", "credit": _KOKORO},
+    # The owner's narrator (December 2026), on the CPU, at the owner's faster storytelling pace: about 3.1-3.3 words a
+    # second with a short breath at each comma (0.8 with a 0.32 s breath measured 2.6 over a whole Short: too slow)
+    "am_michael": {"engine": "kokoro", "model": "am_michael", "code": "en-us", "lang": "en", "speed": 0.97,
+                   "clause_pause": 0.12, "label": "Michael: US male, calm storyteller", "credit": _KOKORO},
+    # The story narrator (docs/saas/motion-blender.md, "Voice"): Orpheus 3B on the render GPU, Kokoro am_michael
+    # without one. Apache-2.0 (its Llama 3.2 base: the Llama community licence); neither asks for credit.
+    "orpheus_dan": {"engine": "orpheus", "model": "dan", "repo": "unsloth/orpheus-3b-0.1-ft", "lang": "en",
+                    "speed": 1.0, "label": "Dan: US male storyteller, expressive (GPU)", "credit": "", "cpu": "am_michael"},
     "bm_george": {"engine": "kokoro", "model": "bm_george", "code": "en-gb", "lang": "en", "speed": 1.06,
                   "label": "George: British male, calm", "credit": _KOKORO},
     "hm_omega": {"engine": "kokoro", "model": "hm_omega", "code": "hi", "lang": "hi", "speed": 1.1,
@@ -42,9 +48,11 @@ VOICES = {
     "mr_female": {"engine": "syspin", "model": "MarathiFemale", "file": "mr_female_vits_30hrs.pt", "lang": "mr",
                   "speed": 1.08, "label": "Marathi female", "credit": _SYSPIN_CREDIT, "attribution": True},
 }
-DEFAULT_VOICE = {"en": "af_heart", "hi": "hm_omega", "mr": "mr_male"}
-# The voices per language, its default first: what the SaaS form, API and MCP offer for "Prompt to video".
-LANGUAGES = {lang: {v: VOICES[v]["label"] for v in sorted(VOICES, key=lambda v: v != default) if VOICES[v]["lang"] == lang}
+DEFAULT_VOICE = {"en": "am_michael", "hi": "hm_omega", "mr": "mr_male"}
+# The voices per language, its default first: what the SaaS form, API and MCP offer for "Prompt to video" (its CPU
+# runners: the GPU-only story narrator is not offered).
+LANGUAGES = {lang: {v: VOICES[v]["label"] for v in sorted(VOICES, key=lambda v: v != default)
+                    if VOICES[v]["lang"] == lang and "cpu" not in VOICES[v]}
              for lang, default in DEFAULT_VOICE.items()}
 
 
@@ -56,12 +64,19 @@ ALIGN_MODEL = "large-v3-turbo"  # the model the render runners already cache for
 # A pause after each sentence, by how it ends: questions and exclamations breathe a little longer.
 _PAUSE = {"?": 0.24, "!": 0.2, ".": 0.18, "।": 0.18}
 _SENTENCE = re.compile(r"(?<=[.!?।])\s+")
+_CLAUSE = re.compile(r"(?<=[,;])\s+")
 
 
-def sentences(line: str) -> list[tuple[str, float]]:
-    """A line as (sentence, pause after it): each sentence is voiced on its own, so a long line never runs on."""
+def sentences(line: str, clause_pause: float = 0.0) -> list[tuple[str, float]]:
+    """A line as (sentence, pause after it): each sentence is voiced on its own, so a long line never runs on. With
+    ``clause_pause`` a voice also breathes at commas: each clause voiced on its own, that much silence after it."""
     parts = [p.strip() for p in _SENTENCE.split(line.strip()) if p.strip()]
-    return [(p, _PAUSE.get(p[-1], 0.15) if k < len(parts) - 1 else 0.0) for k, p in enumerate(parts)]
+    out = []
+    for k, p in enumerate(parts):
+        clauses = [c for c in _CLAUSE.split(p) if c] if clause_pause else [p]
+        out += [(c, clause_pause) for c in clauses[:-1]]
+        out.append((clauses[-1], _PAUSE.get(p[-1], 0.15) if k < len(parts) - 1 else 0.0))
+    return out
 
 
 def trim(audio, rate: int, floor_db: float = -42.0, pad: float = 0.03):
@@ -126,23 +141,83 @@ def _syspin(cache: Path, voice: dict):
     return say
 
 
+def _orpheus(cache: Path, voice: dict):
+    """Orpheus TTS (an LLM that speaks in SNAC audio codes) on the GPU: prompt "<voice>: <text>" between its
+    start and end tokens, sample the codes, decode them with SNAC at 24 kHz. Seeded per sentence: the same
+    script always sounds the same."""
+    import torch
+    from snac import SNAC
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(voice["repo"])
+    # bfloat16 where the GPU has it (L4); a T4 has no bfloat16 and runs the model in float16
+    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    model = AutoModelForCausalLM.from_pretrained(voice["repo"], torch_dtype=dtype).cuda().eval()
+    snac = SNAC.from_pretrained("hubertsiuzdak/snac_24khz").cuda().eval()
+
+    def say(text: str):
+        torch.manual_seed(7)
+        ids = tok(f"{voice['model']}: {text}", return_tensors="pt").input_ids
+        x = torch.cat([torch.tensor([[128259]]), ids, torch.tensor([[128009, 128260]])], 1).cuda()
+        with torch.inference_mode():
+            y = model.generate(x, max_new_tokens=2400, do_sample=True, temperature=0.5, top_p=0.9,
+                               repetition_penalty=1.1, eos_token_id=128258)
+        return snac_audio(y[0, x.shape[1]:].tolist(), snac), 24000
+    return say
+
+
+def snac_codes(tokens: list[int]) -> tuple[list[int], list[int], list[int]]:
+    """Orpheus' generated tokens as SNAC's three code layers: the audio after the last start-of-speech token, in
+    frames of seven (one coarse, two middle, four fine codes)."""
+    if 128257 in tokens:
+        tokens = tokens[len(tokens) - tokens[::-1].index(128257):]
+    codes = [t - 128266 for t in tokens if 128266 <= t <= 156937]
+    codes = codes[:len(codes) // 7 * 7]
+    l1, l2, l3 = [], [], []
+    for i in range(0, len(codes), 7):
+        s = [c % 4096 for c in codes[i:i + 7]]
+        l1.append(s[0])
+        l2 += [s[1], s[4]]
+        l3 += [s[2], s[3], s[5], s[6]]
+    return l1, l2, l3
+
+
+def snac_audio(tokens: list[int], snac):
+    import torch
+    layers = snac_codes(tokens)
+    if not layers[0]:
+        return torch.zeros(1).numpy()
+    with torch.inference_mode():
+        codes = [torch.tensor(layer, device="cuda").unsqueeze(0) for layer in layers]
+        audio = snac.decoder(snac.quantizer.from_codes(codes))[0, 0].float().cpu().numpy()
+    return audio[2048:]  # the decoder's warm-up
+
+
 def tts(job: dict) -> dict:
     import numpy as np
     import soundfile as sf
 
-    voice = VOICES[job["voice"]]
-    say = (_kokoro if voice["engine"] == "kokoro" else _syspin)(Path(job["cache"]), voice)
+    name = job["voice"]
+    if VOICES[name]["engine"] == "orpheus":  # a GPU voice: Kokoro's on a machine without one
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                raise ImportError("no CUDA")
+            import snac  # noqa: F401
+        except ImportError:
+            name = VOICES[name]["cpu"]
+    voice = VOICES[name]
+    say = {"kokoro": _kokoro, "syspin": _syspin, "orpheus": _orpheus}[voice["engine"]](Path(job["cache"]), voice)
     out = Path(job["out_dir"])
     out.mkdir(parents=True, exist_ok=True)
     durations = []
     for i, line in enumerate(job["lines"]):
         pieces, rate = [], 24000
-        for text, pause in sentences(line):
+        for text, pause in sentences(line, voice.get("clause_pause", 0.0)):
             audio, rate = say(text)
             pieces += [trim(np.asarray(audio, dtype="float32"), rate), np.zeros(int(rate * pause), dtype="float32")]
         path = out / f"line{i:02d}.wav"
         sf.write(path, np.concatenate(pieces), rate)
-        if voice["engine"] != "kokoro" and voice["speed"] != 1:
+        if voice["engine"] == "syspin" and voice["speed"] != 1:
             sped = path.with_suffix(".tempo.wav")
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-af", f"atempo={voice['speed']}",
                             str(sped)], check=True, stdin=subprocess.DEVNULL,
@@ -151,7 +226,7 @@ def tts(job: dict) -> dict:
         durations.append(sf.info(str(path)).duration)
     spoken = time.time()
     heard = _heard(out, len(job["lines"]), job["lines"], voice["lang"])
-    return {"durations": durations, "heard": heard, "align_seconds": round(time.time() - spoken, 1)}
+    return {"durations": durations, "heard": heard, "align_seconds": round(time.time() - spoken, 1), "voice": name}
 
 
 def _heard(out: Path, count: int, lines: list[str], lang: str) -> list | None:

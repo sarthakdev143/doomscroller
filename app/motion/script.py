@@ -192,7 +192,7 @@ def clean(template: str, reply: object) -> Optional[dict]:
 
 def lines(script: dict) -> list[str]:
     """What the narrator says, one line per scene, in scene order."""
-    if script["template"] == "facts":
+    if "scenes" in script:  # facts and story3d
         return [s["say"] for s in script["scenes"]]
     return [script["hook"], *(row["say"] for row in script[_BEATS[script["template"]]]), script["outro"]]
 
