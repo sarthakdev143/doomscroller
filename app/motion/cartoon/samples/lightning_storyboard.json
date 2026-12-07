@@ -243,6 +243,27 @@
        ],
        "strike": "chased",
        "count": null
+      },
+      {
+       "cut_on": "out",
+       "place": "tower",
+       "subject": "roy",
+       "focus": "body",
+       "size": "medium",
+       "camera": "follow",
+       "acts": {
+        "roy": [
+         "run",
+         "fear"
+        ]
+       },
+       "props": [],
+       "gags": [
+        "speed_lines",
+        "smoke"
+       ],
+       "strike": null,
+       "count": null
       }
      ]
     },
@@ -414,7 +435,7 @@
        "cut_on": "and",
        "place": "road",
        "subject": "roy",
-       "size": "wide",
+       "size": "medium",
        "camera": "follow",
        "acts": {
         "roy": [

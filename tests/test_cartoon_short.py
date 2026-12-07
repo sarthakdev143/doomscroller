@@ -106,6 +106,15 @@ def test_bodies_keep_the_head_under_the_captions_and_inserts_frame_their_thing_b
         elif "truck" not in sh.props and sh.focus != "face":
             x, y = film.head_top(actor, sh)
             assert cam(x, y, actor.depth)[1] >= band_bottom - 40, (sh.start, sh.place, sh.subject)
+            if sh.size == "wide":  # a wide only establishes: its subject is at least a third of the frame
+                feet = cam(actor.x, actor.y, actor.depth)[1]
+                assert feet - cam(x, y, actor.depth)[1] >= 0.35 * short.H - 1, (sh.start, sh.place)
+            for w in sh.acts:  # and nobody else's face sits under the caption line
+                other = film.cast[(sh.scene, w)]
+                if other is not actor:
+                    other.stand(sets.SETS[sh.place])
+                    ox, oy = film.head_top(other, sh)
+                    assert cam(ox, oy, other.depth)[1] >= band_bottom - 40, (sh.start, w)
     assert short.critic(film, [], [], {}, film.words)["repeats"] == []
 
 

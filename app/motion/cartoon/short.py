@@ -526,6 +526,7 @@ class Film:
                 if target is not None and target.struck_at is None:
                     target.struck_at = s
         self.seen = {}  # this frame's drawn actors: who -> (mats, pose result, look)
+        self._heads = {}  # head_top is fixed per (actor, shot): sampled once, not every frame
 
     def _state(self, actor: Actor, beat: Beat) -> None:
         """What the line says about him at the start: already struck (hair on fire, "still burning")."""
@@ -613,16 +614,27 @@ class Film:
         return got, actor.rig.matrices(got["root"], got["pose"]), action, expression
 
     def head_top(self, actor: Actor, shot: Shot) -> tuple:
-        """Where the top of his head (or hat) is in this shot, held steady (taken once, early in the shot) so the
-        framing never jitters with a slap or a jolt; a mover's x is tracked separately."""
-        t = min(shot.start + 0.4, shot.end)
-        got, mats, _, expression = self._posed(actor, shot, t)
-        if actor.is_bear:
-            p = mats["head"].mapXY(0, bears.HEAD_TOP - 30)
-        else:
-            hat = self._look(actor, expression, t, {}, shot).hat_on
-            p = mats["head"].mapXY(0, rangers.HEAD_TOP - (150 if hat else 70))
-        return p.x() - got["dx"] * actor.s, p.y()
+        """Where the top of his head (or hat) is in this shot: the highest it gets, held steady, so the framing never
+        jitters with a jolt and a face thrown up early in the shot never rises into the captions; a mover's x is
+        tracked separately."""
+        key = (id(actor), shot.start)
+        if key not in self._heads:
+            best = None
+            for u in (0.02, 0.3, 0.6, 0.9):
+                t = shot.start + (shot.end - shot.start) * u
+                got, mats, _, expression = self._posed(actor, shot, t)
+                if actor.is_bear:
+                    p = mats["head"].mapXY(0, bears.HEAD_TOP - 30)
+                else:
+                    hat = self._look(actor, expression, t, {}, shot).hat_on
+                    p = mats["head"].mapXY(0, rangers.HEAD_TOP - (150 if hat else 70))
+                point = p.x() - got["dx"] * actor.s, p.y()
+                if best is None:
+                    best = point  # his x where the shot finds him (a mover is tracked from there), his highest head
+                elif point[1] < best[1]:
+                    best = best[0], point[1]
+            self._heads[key] = best
+        return self._heads[key]
 
     def target(self, shot: Shot) -> tuple | None:
         """The world point an insert frames (its "focus"): a part of the subject, or a thing in the set."""
@@ -694,7 +706,8 @@ class Film:
                 "smoke" in shot.gags and actor.who == shot.subject):
             fx.smoke(c, [(math.floor(t / 0.5) * 0.5 - k * 0.5, head[0], head[1], 11 * actor.s, 0.4)
                          for k in range(3)], t)
-        if actor.struck_at is not None and 0 <= t - actor.struck_at < 1.2 and not actor.is_bear:
+        if actor.struck_at is not None and 0 <= t - actor.struck_at < 1.2 and not actor.is_bear \
+                and shot.start <= actor.struck_at < shot.end:  # only the shot the strike lands in, never hanging over the next
             if actor.switches.get("hat_on", True) and shot.focus != "foot":
                 _hat_flight(c, (head[0], head[1] + 40 * actor.s), t - actor.struck_at, actor.s)
             if 0 <= t - actor.struck_at < 0.5 and not xray:
@@ -715,7 +728,7 @@ class Film:
 
         if props.get("rod") or ("rod" in shot.props and actor.who == shot.subject and actor.kind == "ranger"):
             struck = actor.struck_at
-            if struck is not None and t >= struck:  # flung from his hands by the strike
+            if struck is not None and t >= struck and shot.start <= struck < shot.end:  # flung from his hands by the strike
                 age = t - struck
                 if age < 1.2:
                     c.save()
@@ -816,17 +829,21 @@ class Film:
         if thing is not None:  # an insert: the thing big, under the caption line
             z = min(INSERT_ZOOM, max(1.0, FILL[shot.size] * H / (EXTENT[shot.focus] * focus.s)))
             center = [thing[0] - (W / 2 - O[0]) / z, thing[1] - (H * INSERT_Y - O[1]) / z]
-        elif shot.size == "wide":  # the whole set, framed up only as far as keeps every face under the captions
-            z = 1.0
+        elif shot.size == "wide":  # a set piece still reads: the subject at least a third of the frame, the set above him
             cast = [self.cast[(shot.scene, w)] for w in shot.acts if (shot.scene, w) in self.cast]
+            body = max(1.0, focus.y - fy)  # head to feet, in world units
+            z = max(1.0, min((0.35 * H / body) ** (1 / focus.depth), 1.75))  # 1.75: past it the set piece itself goes
             cx = fx_ if truck or moving or not cast else sum(a.x for a in cast) / len(cast)
-            line = H * (HEAD_LINE + 0.025)  # with room to spare: wide shots hold their framing while the cast moves
-            lift = fy - line  # a face on a farther plane takes only its depth's share of the camera's lift
+            # a wide holds its framing while the cast moves; the tower is tall, so its subject sits low and the burning
+            # cab and the roof above him stay in the frame
+            line = H * (0.64 if shot.place == "tower" else HEAD_LINE + 0.025)
+            lift = (fy - O[1] - (line - O[1]) / z ** focus.depth) / focus.depth  # his head on the line, the set above it
             if not truck:
                 for a in cast:
                     a.stand(sets.SETS[shot.place])
-                    lift = min(lift, (self.head_top(a, shot)[1] - line) / a.depth)
-            center = [cx, max(H / 2 - 300, min(H / 2, O[1] + lift))]
+                    head = self.head_top(a, shot)[1]
+                    lift = min(lift, (head - O[1] - (line - O[1]) / z ** a.depth) / a.depth)
+            center = [cx, max(H / 2 - 300, O[1] + lift)]
         else:
             size = "ecu" if shot.focus == "face" and shot.size == "ecu" else shot.size
             z = max(1.0, SCREEN[size] * H / (focus.height * focus.s))
@@ -845,8 +862,8 @@ class Film:
             z *= 1.0 + 0.06 * u
         elif move == "reveal":
             z *= 1.0 + 0.05 * u
-        elif move == "crash_zoom":  # slammed in over the first beat of the shot
-            z *= 0.62 + 0.38 * anim.ease_out((t - shot.start) / 0.18)
+        elif move == "crash_zoom":  # a hard cut lands already close, then a slow push in: no per-frame slam to pop
+            z *= 0.84 + 0.16 * u
         z = max(1.0, z)
         if center is None:  # the focus's head top on the head line
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
@@ -872,13 +889,14 @@ class Film:
             center = [fx_ - (W / 2 - O[0]) / z, fy - (H * HEAD_LINE - O[1]) / z]
         if thing is None and shot.size != "wide":  # every face in the shot under the captions, not just his
             cam = Camera(z, tuple(center), focus_depth, sharp, shake)
+            line = H * CAPTION_LINE + 100  # the caption band, with a margin
             for w in shot.acts:
                 other = self.cast.get((shot.scene, w))
                 if other is not None and other is not focus:
                     other.stand(sets.SETS[shot.place])
                     oy = cam(*self.head_top(other, shot), other.depth)[1]
-                    if oy < H * HEAD_LINE:  # lower the frame by what that face needs, at its plane's share
-                        center[1] -= (H * HEAD_LINE - oy) / cam.zoom(other.depth) / other.depth
+                    if oy < line:  # lower the frame by what that face needs, at its plane's share
+                        center[1] -= (line - oy) / cam.zoom(other.depth) / other.depth
         return Camera(z, tuple(center), focus_depth, sharp, shake)
 
     # ---------------------------------------------------------------- one frame
@@ -902,8 +920,7 @@ class Film:
         for s in self._far_bolts(shot):  # lightning far off, in the sky over the mountains
             if s - 0.02 <= pt < s + 0.1 or s + 0.2 <= pt < s + 0.28:
                 layers.append((0.13, 0, -1, ("set", lambda cc, *_: fx.bolt(cc, (230, 60), (330, 1010), 21))))
-        alone = insert or shot.size in ("close", "ecu")  # a close-up shows its own cast, no ghost behind them
-        actors = [a for (i, w), a in self.cast.items() if i == beat.i and (not alone or w in shot.acts)]
+        actors = [a for (i, w), a in self.cast.items() if i == beat.i and w in shot.acts]  # only who the shot casts
         layers += [(a.depth, 1, n, ("actor", a)) for n, a in enumerate(actors)]
         layers.sort(key=lambda x: x[:3])
         for depth, _, _, (kind, what) in layers:
@@ -1179,13 +1196,16 @@ def shows(shot: Shot) -> str:
 def vision(out: Path) -> dict:
     """The vision critic on a finished render (OUT/short.mp4 and its render.json): for every shot three frames
     against its storyboard, scored 1-10 by the vision model, the calls spaced through app.balance's "vision" pool.
-    An unjudged shot fails. Writes OUT/critic_log.json; -> {"shots": [...], "failed": [...]}."""
+    A per-call timeout and a five-minute budget for the whole pass: a slow or resting provider leaves shots unjudged
+    (logged, the round goes on) instead of holding it. Writes OUT/critic_log.json; -> {"shots": [...], "failed": [...]}."""
     from app import balance
     from app.clipper import ai
+    from app.config import settings
     report = json.loads((out / "render.json").read_text(encoding="utf-8"))  # every shot with its storyboard
     strips = out / "critic"
     strips.mkdir(exist_ok=True)
     rows, member = [], ["vision"]
+    deadline = time.time() + 300  # the whole pass, not one shot
     for n, sh in enumerate(report["shots"]):
         strip = strips / f"shot{n:02d}.jpg"
         start, end = sh["t"], sh["end"]
@@ -1205,8 +1225,16 @@ def vision(out: Path) -> dict:
         for _ in range(5):  # patient: a refusal or an empty reply backs the pool off before the next try
             if verdict.get("skipped"):
                 break
-            while (wait := balance.wait(VISION_POOL, member)) > 0:
-                time.sleep(min(wait, 30))
+            left = deadline - time.time()
+            if left <= 0:
+                verdict = {"error": "vision budget spent"}
+                break
+            wait = balance.wait(VISION_POOL, member)
+            if wait > 0:  # the pool is resting: leave this shot unjudged, the round goes on
+                verdict = {"error": f"vision pool resting {wait:.0f}s"}
+                break
+            old = settings.clip_ai_timeout_sec
+            settings.clip_ai_timeout_sec = min(old, max(5.0, left))  # a call never outlives the pass's budget
             try:
                 got = ai.ask_json(_JUDGE.format(phrase=sh["phrase"], sees=sh["sees"], k=sh["k"] + 1, n=sh["of"],
                                                 shows=sh["shows"]), files=[str(strip)])
@@ -1214,6 +1242,8 @@ def vision(out: Path) -> dict:
                 balance.penalize(VISION_POOL, member[0], 429)
                 verdict = {"error": str(exc)[:80]}
                 continue
+            finally:
+                settings.clip_ai_timeout_sec = old
             if isinstance(got, dict) and isinstance(got.get("score"), (int, float)):
                 balance.record(VISION_POOL, member[0])
                 verdict = got
