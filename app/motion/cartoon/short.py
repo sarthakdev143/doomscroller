@@ -581,8 +581,9 @@ class Film:
             look.soot = 1.0 if not struck else anim.ease_out((t - actor.struck_at - 0.04) / 0.25)
             look.hair_burnt = 0.5
         burnt = [sh for sh in actor.beat.shots if "brows_burn" in sh.gags and sh.subject == actor.who]
-        if burnt and t >= self._gag_time(burnt[0]) + 0.12:
-            look.brows = False
+        if burnt and t >= self._gag_time(burnt[0]):
+            look.brows = False  # they are gone the moment the tufts lift
+            look.mouth_open, look.smile, look.brow_tilt = max(look.mouth_open, 0.6), -1.0, 24  # a wince, not a blank stare
         blasted = [sh for sh in actor.beat.shots if "sole_blast" in sh.gags and sh.subject == actor.who]
         if blasted and t >= self._gag_time(blasted[0]):
             look.bare_foot = True
@@ -963,7 +964,7 @@ class Film:
             actor = self.cast.get((shot.scene, shot.subject))
             if actor is not None:
                 s = actor.s
-                x, y = actor.x - 150 * s, actor.y
+                x, y = actor.x + self._posed(actor, shot, t)[0]["dx"] * s - 150 * s, actor.y  # it keeps up with him
                 fx.glow(c, x, y - 500 * s, 260, rgb("CFEAFF", 0.55))
                 fx.bolt(c, (x - 140 * s, y - 1200 * s), (x, y - 100 * s), 7, 0.75 + 0.25 * abs(math.sin(t * 18)))
         seen = self.seen.get(shot.subject)
@@ -1040,7 +1041,8 @@ class Film:
             elif t - shot.start < 0.4 or (shot.strike is not None and 0 <= t - shot.strike < 0.35):
                 gags.speed_lines(c, W, H, t, None, seed=shot.k)
         if "stick_edge" in shot.gags:  # the follow-through sweeps in from off-frame, a clear silhouette
-            gags.stick(c, (-200, H * 0.54), -14 - 6 * (t - shot.start), 1.7)
+            sweep = anim.clamp((t - shot.start) / max(shot.end - shot.start, 0.01))
+            gags.stick(c, (-120 + 160 * sweep, H * 0.52), -22 - 10 * sweep, 2.4)
         if "impact_frame" in shot.gags:
             at = shot.strike if shot.strike is not None else shot.start + 0.15
             if 0 <= t - at < 2 / FPS:
@@ -1268,7 +1270,10 @@ def vision(out: Path) -> dict:
                 verdict = {"error": "vision budget spent"}
                 break
             wait = balance.wait(VISION_POOL, member)
-            if wait > 0:  # the pool is resting: leave this shot unjudged, the round goes on
+            if 0 < wait <= 90 and wait < left:  # a short per-minute rest: wait it out, the pass has the budget
+                time.sleep(wait + 0.5)
+                continue
+            if wait > 0:  # a long rest: leave this shot unjudged, the round goes on
                 verdict = {"error": f"vision pool resting {wait:.0f}s"}
                 break
             old = settings.clip_ai_timeout_sec

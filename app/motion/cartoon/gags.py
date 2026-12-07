@@ -321,8 +321,8 @@ def toenail(c, x: float, y: float, age: float, s: float, ground: float) -> tuple
     c.translate(px, py)
     c.rotate(0 if landed else 900 * age)
     c.scale(s, s)
-    shape(c, oval(0, 0, 26, 18), rgb("FFF4E2"), shade=0.88, line=4)
-    fill(c, oval(-6, -4, 8, 5), rgb("FFFFFF"))
+    shape(c, oval(0, 0, 40, 28), rgb("FFF4E2"), shade=0.88, line=6)
+    fill(c, oval(-9, -6, 13, 8), rgb("FFFFFF"))
     c.restore()
     return (px, py), landed
 
