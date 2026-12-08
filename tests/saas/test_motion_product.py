@@ -552,3 +552,22 @@ def test_limits_match_what_clean_keeps():
          "label": long}] * 4})
     for k in ("say", "headline", "emoji", "prefix", "suffix", "label"):
         assert len(facts["scenes"][0][k]) <= review.LIMITS["facts"][k], k
+
+
+def test_a_story_edit_changes_words_not_its_shot_plan():
+    from app.motion import review
+
+    script = {"schema": "motion/1", "template": "story", "title": "Struck",
+              "cast": {"roy": {"model": "mpfb:ranger", "look": "a ranger"}},
+              "scenes": [{"kind": kind, "say": say, "place": "lake",
+                          "shots": [{"cut_on": "his", "subject": "roy", "action": "idle", "expression": "neutral",
+                                     "camera": "push_in", "size": "medium", "shows": "x"}]}
+                         for kind, say in (("hook", "His hair was on fire."), ("beat", "It hit him again."),
+                                           ("beat", "He ran."), ("outro", "Untouched."))]}
+    edited = review.beats(script)
+    edited[1]["say"] = "It hit him once more."
+    out, moved = review.rebuild(script, edited)
+    assert out["scenes"][1]["say"] == "It hit him once more."
+    assert out["scenes"][1]["shots"] == script["scenes"][1]["shots"]
+    assert all(k == v for k, v in moved.items())
+    assert set(review.LIMITS["story"]) >= {"title", "say"}
