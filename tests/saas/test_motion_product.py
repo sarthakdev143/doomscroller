@@ -571,3 +571,15 @@ def test_a_story_edit_changes_words_not_its_shot_plan():
     assert out["scenes"][1]["shots"] == script["scenes"][1]["shots"]
     assert all(k == v for k, v in moved.items())
     assert set(review.LIMITS["story"]) >= {"title", "say"}
+
+
+def test_a_story_job_speaks_english_only():
+    import pytest
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import service
+
+    base = {"output": "motion", "prompt": "The dog came back three times", "template": "story"}
+    assert service.parse_options({**base, "language": "en"}).template == "story"
+    with pytest.raises(ApiError):
+        service.parse_options({**base, "language": "hi"})

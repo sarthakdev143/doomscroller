@@ -87,7 +87,7 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
     board = board_for(script)
     (out_dir / "board.json").write_text(json.dumps(board, indent=1, ensure_ascii=False), encoding="utf-8")
     step("rendering", 0.1)
-    report = short.render(board, out_dir)
+    report = short.render(board, out_dir, voice=voice)
     video = out_dir / "short.mp4"
     thumb = out_dir / "thumb.jpg"
     from app.clipper.media import run_ffmpeg

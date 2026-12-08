@@ -1306,11 +1306,11 @@ def vision(out: Path) -> dict:
 
 # ------------------------------------------------------------------ render
 
-def render(board: dict, out: Path, stills: list | None = None, estimate: bool = False) -> dict:
+def render(board: dict, out: Path, stills: list | None = None, estimate: bool = False, voice: str = "") -> dict:
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     clock = time.time()
-    plan = _voice(board, out, estimate)
+    plan = _voice(board, out, estimate, voice)
     words = [{"text": w.text, "start": w.start, "end": w.end} for ws in plan["line_words"] for w in ws]
     beats = timeline(board, plan["spans"], plan["line_words"], plan["duration"])
     film = Film(board, beats, words, plan["duration"])
@@ -1373,7 +1373,7 @@ def _shots(film: Film) -> list:
     return out
 
 
-def _voice(board: dict, out: Path, estimate: bool) -> dict:
+def _voice(board: dict, out: Path, estimate: bool, voice: str = "") -> dict:
     """pipeline.voice_plan (the narration, its tight timeline, word times, the music arc), or for a design review the
     words spread by length at the narrator's pace."""
     from .. import audio, pipeline
@@ -1384,7 +1384,7 @@ def _voice(board: dict, out: Path, estimate: bool) -> dict:
     if not estimate:
         import os
         os.environ.setdefault("MOTION_CACHE", str(out / "cache"))
-        return pipeline.voice_plan(script, "story3d", script["title"], "en", "funny", "", pipeline._cache(), out,
+        return pipeline.voice_plan(script, "story3d", script["title"], "en", "funny", voice, pipeline._cache(), out,
                                    gap=gaps, tail=TAIL)
     lines = [s["say"] for s in script["scenes"]]
     durs = [len(line.split()) / 3.2 for line in lines]
