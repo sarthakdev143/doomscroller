@@ -133,7 +133,7 @@ def test_the_visitors_language_leads_the_hero_and_both_languages_stay_in_the_pro
     sides = re.findall(r'<img class="e-reel__side[^>]*src="([^"?]+)', reel)
     assert [s.split("?")[0] for s in sides] == [f"/static/media/d/{s['poster']}" for s in shorts[1:3]]
     proof = _section(page, "proof")
-    cuts = re.findall(r'<li class="e-cut"><img src="([^"?]+)', proof)
+    cuts = re.findall(r'<li class="e-cut">\s*<div class="e-cut__frame">\s*<img src="([^"?]+)', proof)
     assert [c.split("?")[0] for c in cuts] == [f"/static/media/d/{s['poster']}" for s in shorts]
     for s in shorts:
         if s.get("edited"):
