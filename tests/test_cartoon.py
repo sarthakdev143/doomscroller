@@ -108,21 +108,28 @@ def test_a_story_board_the_review_saw_is_used_as_is():
     assert product.board_for({"board": board, "scenes": [{"say": "x"}]}) is board
 
 
-def test_a_story_without_a_board_is_planned_for_the_cartoon(monkeypatch):
-    from app.motion import story
+def test_a_story_without_a_board_is_bridged_from_its_own_shots():
     from app.motion.cartoon import product
 
-    seen = {}
-
-    def direct(lines, topic, catalog=None, seconds=42):
-        seen["lines"], seen["seconds"] = lines, seconds
-        return {"scenes": [{"say": line} for line in lines]}
-
-    monkeypatch.setattr(story, "direct", direct)
-    monkeypatch.setattr(story, "storyboard", lambda script, catalog: {"lines": script["scenes"]})
-    board = product.board_for({"scenes": [{"say": "One."}, {"say": "Two."}], "seconds": 30})
-    assert board == {"lines": [{"say": "One."}, {"say": "Two."}]}
-    assert seen == {"lines": ["One.", "Two."], "seconds": 30}
+    script = {"title": "Struck", "cast": {"roy": {"model": "mpfb:ranger", "look": "a ranger"}},
+              "scenes": [{"kind": "hook", "say": "His hair was on fire.", "place": "lake",
+                          "shots": [{"cut_on": "his", "subject": "roy", "action": "slap_fire",
+                                     "expression": "pain", "size": "medium", "strike": "fire",
+                                     "shows": "he slaps the flames"}]},
+                         {"kind": "beat", "say": "Then it hit him again.", "place": "tower",
+                          "shots": [{"cut_on": "then", "subject": "roy", "action": "fall",
+                                     "expression": "shock"}]},
+                         {"kind": "beat", "say": "He got up.", "place": "tower",
+                          "shots": [{"cut_on": "he", "subject": "roy", "action": "hop", "expression": "pain"}]},
+                         {"kind": "outro", "say": "Untouched.", "place": "tower",
+                          "shots": [{"cut_on": "untouched", "subject": "roy", "action": "sip",
+                                     "expression": "deadpan"}]}]}
+    board = product.board_for(script)
+    assert [line["say"] for line in board["lines"]] == [s["say"] for s in script["scenes"]]
+    first = board["lines"][0]["phrases"][0]["shots"][0]
+    assert first["acts"]["roy"] == ["slap_fire", "pain"]
+    assert "impact_frame" in first["gags"] and "smoke" in first["gags"]
+    assert board["lines"][1]["phrases"][0]["shots"][0]["gags"] == ["stars"]
 
 
 def test_the_cartoon_speaks_english_only(tmp_path):

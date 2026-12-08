@@ -28,6 +28,7 @@ LIMITS = {
     "map": {"title": 40, "say": 160, "name": 32, "flag": 8, "shown": 14},
     "timeline": {"title": 24, "say": 160, "year": 10, "emoji": 8},
     "globe": {"title": 40, "say": 160, "name": 22, "emoji": 8, "shown": 14},
+    "story": {"title": 60, "say": 220},
 }
 _SORTED = ("ranking", "sizes")  # script.clean orders these by value, so an edited number can move its beat
 
@@ -56,7 +57,7 @@ def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple
     if len(edited or []) != len(olds) or set(by_id) != {b["id"] for b in olds}:
         raise ValueError("Send every beat of the script once.")
     merged = [{**old, **{k: v for k, v in by_id[old["id"]].items() if k in old and k not in _FIXED}} for old in olds]
-    if script["template"] == "story3d":  # story.clean checked its shot plan when written; edits change words only
+    if script["template"] in ("story3d", "story"):  # story.clean checked its shot plan when written; edits change words
         out = {**script, "scenes": [{k: v for k, v in m.items() if k != "id"} for m in merged]}
         if not all(scripts._text(s.get("say"), 220) for s in out["scenes"]):
             raise ValueError("Every beat needs its words.")

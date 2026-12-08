@@ -183,7 +183,7 @@ def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: s
     out_dir.mkdir(parents=True, exist_ok=True)
     step = on_stage or (lambda stage, progress: None)
     template = script["template"]
-    if template == "story3d" and lang == "en":  # the 2D cartoon draws the story; the 3D film keeps the other languages
+    if template == "story" or (template == "story3d" and lang == "en"):  # the 2D cartoon draws the story
         from .cartoon import product as cartoon
 
         return cartoon.render_script(script, lang, tone, out_dir, voice=voice, watermark_text=watermark_text,

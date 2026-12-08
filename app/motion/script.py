@@ -11,7 +11,7 @@ from typing import Optional
 
 # Stdlib only at import (the AI client loads in `write`): the SaaS web process validates scripts with this module.
 SCHEMA = 2
-TEMPLATES = ("ranking", "facts", "sizes", "barrace", "map", "timeline", "globe")
+TEMPLATES = ("ranking", "facts", "sizes", "barrace", "map", "timeline", "globe", "story")
 TONES = ("curious", "dramatic", "funny", "inspiring")
 # The list each template narrates one line per entry of, between its hook and outro.
 _BEATS = {"ranking": "items", "sizes": "items", "barrace": "beats", "map": "countries", "timeline": "events",
@@ -151,6 +151,11 @@ def clean(template: str, reply: object) -> Optional[dict]:
     """The AI reply made safe for the template, or None when it is unusable (missing scenes or numbers)."""
     if not isinstance(reply, dict) or template not in TEMPLATES:
         return None
+    if template == "story":  # story.clean validates the narration, cast and shot plan
+        from . import story
+
+        got = story.clean(reply)
+        return {**got, "template": "story"} if got is not None else None
     head = {"schema": SCHEMA, "template": template, "title": _text(reply.get("title"), 40)}
     if template == "facts":
         scenes = _items(reply.get("scenes"), _scene)
@@ -198,9 +203,9 @@ def lines(script: dict) -> list[str]:
 
 
 # How many beats (the template's narrated list, or the facts' scenes) a Short of about this many seconds holds.
-SIZES = {30: {"ranking": 4, "sizes": 4, "facts": 6, "barrace": 3, "map": 3, "timeline": 4, "globe": 3},
-         45: {"ranking": 5, "sizes": 5, "facts": 8, "barrace": 4, "map": 4, "timeline": 5, "globe": 4},
-         60: {"ranking": 7, "sizes": 7, "facts": 10, "barrace": 5, "map": 6, "timeline": 7, "globe": 6}}
+SIZES = {30: {"ranking": 4, "sizes": 4, "facts": 6, "barrace": 3, "map": 3, "timeline": 4, "globe": 3, "story": 4},
+         45: {"ranking": 5, "sizes": 5, "facts": 8, "barrace": 4, "map": 4, "timeline": 5, "globe": 4, "story": 6},
+         60: {"ranking": 7, "sizes": 7, "facts": 10, "barrace": 5, "map": 6, "timeline": 7, "globe": 6, "story": 8}}
 
 
 def write(template: str, topic: str, lang: str, tone: str, seconds: int = 45) -> Optional[dict]:
@@ -208,6 +213,13 @@ def write(template: str, topic: str, lang: str, tone: str, seconds: int = 45) ->
     every model is at its limit, so a queued job can wait for one."""
     from app.clipper import ai
 
+    if template == "story":  # the story writer: narration, shot plan and the fact-check, drawn by the 2D cartoon
+        from . import story
+
+        got = story.write(topic, seconds)
+        if got is not None:
+            got["template"] = "story"
+        return got
     fill = {"n": SIZES.get(seconds, SIZES[45])[template], "lo": max(20, seconds - 8), "hi": seconds,
             "topic": topic, "tone": tone, "lang": _LANG[lang]}
     prompt = {"ranking": _RANKING, "sizes": _SIZES, "facts": _FACTS, "barrace": _BARRACE, "map": _MAP,
