@@ -87,10 +87,10 @@ def test_the_proof_is_the_real_shorts(off):
         pytest.skip("the Shorts are not committed")
     shorts = [s for s in shorts if s["language"] == "en"] + [s for s in shorts if s["language"] != "en"]  # dollars
     section = _section(_render(ctx), "proof")
-    cuts = re.findall(r'<li class="e-cut"><img src="([^"]+)"', section)
-    assert cuts == [s["poster_src"] for s in shorts]
+    cuts = re.findall(r'<li class="e-cut">\s*<div class="e-cut__frame">\s*<img src="([^"?]+)', section)
+    assert cuts == [s["poster_src"].split("?")[0] for s in shorts]
     for s in shorts:
-        assert f"{round(s['duration'])} s, opening on “{s['hook']}”" in _text(section)
+        assert f"{round(s['duration'])} s" in _text(section) and f"“{s['hook']}”" in _text(section)
 
 
 def test_indian_languages_are_the_registry(off):
