@@ -103,7 +103,7 @@ def test_options_are_the_engines_own_choices():
     assert parse_options({**OPTS, "language": "hi"}).voice == "hm_omega"
     assert parse_options({**OPTS, "language": "mr", "voice": "mr_female"}).voice == "mr_female"
     assert set(MotionOptions.model_fields["language"].annotation.__args__) == {"en", "hi", "mr"}
-    assert set(worker.LANGUAGES["en"]) == {v for v, spec in worker.VOICES.items() if spec["lang"] == "en"}
+    assert set(worker.LANGUAGES["en"]) == {v for v, spec in worker.VOICES.items() if spec["lang"] == "en" and "cpu" not in spec}
     assert parse_options({**OPTS, "prompt": "  two\n\x00 words "}).prompt == "two words"
     for bad in ({**OPTS, "voice": "hm_omega"}, {**OPTS, "language": "es"}, {**OPTS, "template": "vlog"},
                 {**OPTS, "seconds": 90}, {**OPTS, "tone": "angry"}, {**OPTS, "prompt": "x"}, {**OPTS, "clips": 3},
@@ -552,3 +552,34 @@ def test_limits_match_what_clean_keeps():
          "label": long}] * 4})
     for k in ("say", "headline", "emoji", "prefix", "suffix", "label"):
         assert len(facts["scenes"][0][k]) <= review.LIMITS["facts"][k], k
+
+
+def test_a_story_edit_changes_words_not_its_shot_plan():
+    from app.motion import review
+
+    script = {"schema": "motion/1", "template": "story", "title": "Struck",
+              "cast": {"roy": {"model": "mpfb:ranger", "look": "a ranger"}},
+              "scenes": [{"kind": kind, "say": say, "place": "lake",
+                          "shots": [{"cut_on": "his", "subject": "roy", "action": "idle", "expression": "neutral",
+                                     "camera": "push_in", "size": "medium", "shows": "x"}]}
+                         for kind, say in (("hook", "His hair was on fire."), ("beat", "It hit him again."),
+                                           ("beat", "He ran."), ("outro", "Untouched."))]}
+    edited = review.beats(script)
+    edited[1]["say"] = "It hit him once more."
+    out, moved = review.rebuild(script, edited)
+    assert out["scenes"][1]["say"] == "It hit him once more."
+    assert out["scenes"][1]["shots"] == script["scenes"][1]["shots"]
+    assert all(k == v for k, v in moved.items())
+    assert set(review.LIMITS["story"]) >= {"title", "say"}
+
+
+def test_a_story_job_speaks_english_only():
+    import pytest
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import service
+
+    base = {"output": "motion", "prompt": "The dog came back three times", "template": "story"}
+    assert service.parse_options({**base, "language": "en"}).template == "story"
+    with pytest.raises(ApiError):
+        service.parse_options({**base, "language": "hi"})

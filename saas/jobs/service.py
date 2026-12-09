@@ -170,6 +170,8 @@ class MotionOptions(BaseModel):
         self.voice = self.voice or next(iter(voices))
         if self.voice not in voices:
             raise ValueError(f"voice for {languages.label(self.language)} must be one of {', '.join(voices)}")
+        if self.template == "story" and self.language != "en":
+            raise ValueError("the story template speaks English only")
         return self
 
 

@@ -1,0 +1,37 @@
+{
+ "source": "BigSoundBank (Joseph Sardin), https://bigsoundbank.com/UPLOAD/mp3/<id>.mp3",
+ "license": "BigSoundBank Free & Royalty-Free licence (CC0-equivalent): copy, remix, use commercially, no attribution",
+ "license_url": "https://bigsoundbank.com/licenses.html",
+ "steps": {"concrete": "0514", "wood": "0165", "parquet": "0376", "snow": "3363", "grass": "1253", "leaves": "0137"},
+ "places": {
+  "street": {"steps": "concrete", "bed": "1713", "reverb": 0.5},
+  "room": {"steps": "parquet", "bed": "2387", "reverb": 0.35},
+  "bedroom": {"steps": "parquet", "bed": "1372", "reverb": 0.3},
+  "office": {"steps": "parquet", "bed": "0032", "reverb": 0.55},
+  "hospital": {"steps": "concrete", "bed": "0456", "reverb": 0.8},
+  "kitchen": {"steps": "wood", "bed": "1157", "reverb": 0.45},
+  "park": {"steps": "grass", "bed": "0097", "reverb": 0.0},
+  "prehistoric": {"steps": "leaves", "bed": "0100", "reverb": 0.0},
+  "cabin": {"steps": "parquet", "bed": "1471", "reverb": 0.2},
+  "sky": {"steps": "", "bed": "0146", "reverb": 0.0},
+  "snow": {"steps": "snow", "bed": "0595", "reverb": 0.0},
+  "ocean": {"steps": "", "bed": "", "reverb": 0.0}
+ },
+ "words": [
+  {"match": "bomb|explod|blew up|blast", "sound": "1807", "gain": 0.45},
+  {"match": "lightning|struck|thunder|storm", "sound": "3113", "gain": 0.45},
+  {"match": "electric|shock", "sound": "0134", "gain": 0.25},
+  {"match": "crash|smash|shatter", "sound": "1643", "gain": 0.3},
+  {"match": "applau|cheer", "sound": "2363", "gain": 0.25},
+  {"match": "phone|rang|call", "sound": "0063", "gain": 0.2},
+  {"match": "alarm", "sound": "2816", "gain": 0.2},
+  {"match": "door", "sound": "1703", "gain": 0.25},
+  {"match": "fire|burn|flame", "sound": "2857", "gain": 0.2},
+  {"match": "water|rain", "sound": "1290", "gain": 0.2},
+  {"match": "truck|car|drove", "sound": "2987", "gain": 0.25},
+  {"match": "keyboard|typed|computer", "sound": "0229", "gain": 0.15},
+  {"match": "pinball|game|arcade", "sound": "1417", "gain": 0.15}
+ ],
+ "actions": {"fall": "2452", "shock": "0013", "pickup": "0013", "gesture": "0013"},
+ "whoosh": ["1796", "1795", "1801", "0573"]
+}

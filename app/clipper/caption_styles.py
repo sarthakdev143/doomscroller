@@ -18,6 +18,8 @@ Highlight modes (how the word being spoken is shown):
 - ``pop``     words appear in place as they are said, each landing with a small overshoot;
 - ``box``     the spoken word sits on a solid accent box, in dark type;
 - ``accent``  numbers and the line's key word stay in the accent colour; the spoken word only grows a little.
+- ``story``   (``STORY``, the motion Shorts' own) the line pops in, the spoken word turns the accent colour, the key
+  words the caller names stay in ``key`` at ``grow``; sizes never change between words, so nothing reflows.
 
 Colours are ASS ``&HAABBGGRR`` (alpha first, 00 opaque), as the Style line takes them.
 """
@@ -63,6 +65,8 @@ class CaptionStyle:
     emphasis: bool = False
     # Milliseconds a caption group fades in on its first word; 0 for a hard cut.
     fade_in: int = 0
+    # ``story``: the colour of the beat's key words (numbers, the punchline), drawn ``grow`` times larger.
+    key: str = "&H003B5BFF"
 
     def line_ass_colour(self, colour: str) -> str:
         """A Style-line colour (``&HAABBGGRR``) as an inline override (``&HBBGGRR&``)."""
@@ -101,6 +105,13 @@ TWOTONE = CaptionStyle(
 )
 
 STYLES: dict[str, CaptionStyle] = {s.name: s for s in (BOLD, MINIMAL, KARAOKE, POP, BOXED, TWOTONE)}
+# The animated story Shorts' look (app/motion), not a clipper option: one line of up to four words that pops in
+# (a <=120 ms overshoot), the word being said in yellow, the beat's key words in a hot red-orange and a little larger.
+STORY = CaptionStyle(
+    name="story", label="Story", blurb="One popping line; the spoken word yellow, the key words red and larger.",
+    highlight="story", uppercase=False, size=128, grow=1.12, max_words=4, line_chars=40, outline=9, shadow=5,
+    back_colour="&H70000000", blur=1,
+)
 DEFAULT = BOLD.name
 NAMES: tuple[str, ...] = tuple(STYLES)
 

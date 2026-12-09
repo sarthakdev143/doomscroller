@@ -1,0 +1,63 @@
+# The curated music (app/motion/music.json, from archive.org) and foley (app/motion/foley.json, from BigSoundBank)
+# mirrored once as assets of a release on this repo, named as the renderers cache them (music_<sha1>.mp3,
+# foley_<key>.mp3), so renders restore them from here and never depend on those sites (archive.org truncates and
+# stalls downloads). Run again with a new tag when a catalogue changes.
+name: sound-mirror
+
+on:
+  workflow_dispatch:
+  # workflow_dispatch only works once the file is on the default branch; until then a push to the branch runs it.
+  push:
+    branches: [team/2d-motion]
+    paths:
+      - ".github/workflows/sound-mirror.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: serial-cartoon
+  cancel-in-progress: false
+
+env:
+  TAG: sound-v1
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download, verify
+        run: |
+          mkdir -p mirror
+          python3 - <<'EOF'
+          import hashlib, json, subprocess, sys, urllib.parse
+          music = json.load(open("app/motion/music.json"))["tracks"]
+          foley = json.load(open("app/motion/foley.json"))
+          keys = (set(foley["steps"].values()) | {p["bed"] for p in foley["places"].values() if p["bed"]}
+                  | {w["sound"] for w in foley["words"]} | set(foley["actions"].values()) | set(foley["whoosh"]))
+          want = {f"music_{t['sha1']}.mp3": ("https://archive.org/download/freepd/" + urllib.parse.quote(t["file"]),
+                                             t["sha1"]) for t in music}
+          want.update({f"foley_{k}.mp3": (f"https://bigsoundbank.com/UPLOAD/mp3/{k}.mp3", None) for k in keys})
+          bad = []
+          for name, (url, sha1) in sorted(want.items()):
+              path = f"mirror/{name}"
+              for _ in range(6):  # resume a truncated transfer, a few tries
+                  subprocess.run(["curl", "-sSL", "--retry", "5", "--retry-all-errors", "-C", "-", "-o", path, url])
+                  if sha1 is None or hashlib.sha1(open(path, "rb").read()).hexdigest() == sha1:
+                      break
+              else:
+                  bad.append(name)
+              print(name, "ok" if name not in bad else "FAILED", flush=True)
+          if bad:
+              sys.exit(f"could not fetch {bad}")
+          EOF
+          du -sh mirror
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Curated music and foley ($TAG)" \
+            --notes "Mirror of app/motion/music.json (FreePD, public domain) and app/motion/foley.json (BigSoundBank, CC0-equivalent) for the renderers."
+          gh release upload "$TAG" mirror/* --clobber

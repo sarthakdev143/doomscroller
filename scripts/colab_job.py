@@ -87,7 +87,8 @@ class Colab:
     def remote(self, code: str, tries: int = 4) -> str:
         """Run a short snippet on the VM; a fresh VM sometimes drops the first exec, so retry."""
         for _ in range(tries):
-            out = self.run("exec", "-s", SESSION, "--timeout", "120", code=code + "\nprint('@@OK')")
+            out = self.run("exec", "-s", SESSION, "--timeout", "120", code=code + "\nprint('@@OK')",
+                           timeout=240)  # a VM that is gone must not hang a poll for 15 minutes
             if "@@OK" in out.stdout:
                 return out.stdout
             time.sleep(20)
@@ -119,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("script", type=Path)
     ap.add_argument("args", nargs="*", help="passed to the script")
-    ap.add_argument("--gpu", default="L4", help="T4, L4, G4, A100 or H100 (default L4)")
+    ap.add_argument("--gpu", default="L4", help="CPU, T4, L4, G4, A100 or H100 (default L4)")
     ap.add_argument("--upload", action="append", default=[], type=Path)
     ap.add_argument("--download", action="append", default=[], help="path relative to /content")
     ap.add_argument("--env", action="append", default=[], help="NAME=VALUE, or NAME to copy it from here")
@@ -127,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-minutes", type=float, default=60)
     ap.add_argument("--colab", help="path to the colab CLI")
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(errors="replace")  # a VM log line a Windows console cannot encode must not end the job
     for path in [a.script, *a.upload]:
         if not path.is_file():
             sys.exit(f"not a file: {path}")
@@ -136,7 +138,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit("a Colab machine is already assigned (or the CLI is not signed in): one machine at a time")
     started, rc = time.time(), 1
     try:
-        if cli.run("new", "-s", SESSION, "--gpu", a.gpu, timeout=900).returncode:
+        accel = [] if a.gpu.upper() == "CPU" else ["--gpu", a.gpu]  # CPU: the cheap runtime for builds and checks
+        if cli.run("new", "-s", SESSION, *accel, timeout=900).returncode:
             raise RuntimeError(f"could not get a {a.gpu}")
         for path in [a.script, *a.upload]:
             cli.run("upload", "-s", SESSION, str(path), f"/content/{path.name}")

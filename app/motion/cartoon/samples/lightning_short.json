@@ -1,0 +1,402 @@
+{
+ "schema": 2,
+ "template": "story3d",
+ "title": "Struck Seven Times",
+ "cast": {
+  "roy": {
+   "model": "mpfb:ranger",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Roy Sullivan, a broad, steady Shenandoah park ranger, tan uniform and campaign hat, aging from young to sixty-five"
+  },
+  "chief": {
+   "model": "mpfb:ranger_chief",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Roy's boss, an older chief ranger with a grey moustache, darker uniform, nervous eyes on the sky"
+  },
+  "wife": {
+   "model": "mpfb:woman",
+   "size": 1.66,
+   "dim": "h",
+   "look": "Roy's wife, a cheerful woman in a 1970s house dress, hair in a bun, hanging washing"
+  },
+  "kid": {
+   "model": "mpfb:worker",
+   "size": 1.66,
+   "dim": "h",
+   "look": "A young park worker in a blue work shirt, no hat, listening wide-eyed to Roy's stories"
+  },
+  "bear": {
+   "model": "bear",
+   "size": 1.0,
+   "dim": "l",
+   "look": "A bold black bear, shaggy and greedy, with a fresh trout clamped in its jaws"
+  }
+ },
+ "scenes": [
+  {
+   "kind": "hook",
+   "say": "His hair was on fire, and a bear was stealing his trout.",
+   "place": "lake",
+   "shots": [
+    {
+     "cut_on": "His",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "rod"
+     ],
+     "action": "slap_fire",
+     "expression": "shock",
+     "camera": "push_in",
+     "size": "close",
+     "build": false,
+     "shows": "Old Roy at the lakeshore slaps at his smoking, flaming hair, fishing rod in his other hand"
+    },
+    {
+     "cut_on": "and",
+     "subject": "bear",
+     "others": [
+      {
+       "who": "roy",
+       "action": "slap_fire",
+       "expression": "shock"
+      }
+     ],
+     "props": [
+      "trout"
+     ],
+     "action": "steal",
+     "expression": "neutral",
+     "camera": "reveal",
+     "size": "medium",
+     "build": false,
+     "shows": "Focus pulls behind Roy to a black bear snatching his trout off the shore"
+    }
+   ],
+   "year": 1977,
+   "keys": [
+    "fire",
+    "bear"
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "Lightning had just hit him. For the seventh time.",
+   "place": "lake",
+   "shots": [
+    {
+     "cut_on": "Lightning",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "rod"
+     ],
+     "action": "shock",
+     "expression": "pain",
+     "camera": "static",
+     "size": "wide",
+     "build": false,
+     "shows": "A lightning bolt slams into Roy fishing at the lake edge, rod flying from his hands",
+     "strike": "hit"
+    },
+    {
+     "cut_on": "For",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "sit_hurt",
+     "expression": "deadpan",
+     "camera": "push_in",
+     "size": "close",
+     "build": false,
+     "shows": "Roy sits smoking on the shore, staring flatly at the camera, utterly unsurprised"
+    }
+   ],
+   "year": 1977,
+   "keys": [
+    "seventh"
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "The first one chased him out of a burning fire tower, and took his big toenail.",
+   "place": "tower",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "run",
+     "expression": "fear",
+     "camera": "dolly",
+     "size": "wide",
+     "build": false,
+     "shows": "Young Roy runs down the steps of a burning wooden fire tower as lightning strikes",
+     "strike": "chased"
+    },
+    {
+     "cut_on": "and",
+     "subject": "roy",
+     "others": [],
+     "props": [],
+     "action": "sit_hurt",
+     "expression": "pain",
+     "camera": "push_in",
+     "size": "close",
+     "build": false,
+     "shows": "Young Roy sits at the tower's base clutching his bare foot, big toenail gone",
+     "strike": "took"
+    }
+   ],
+   "year": 1942,
+   "keys": [
+    "toenail"
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "The second came through his truck window, took his eyebrows, and his truck rolled to a cliff edge.",
+   "place": "cab",
+   "shots": [
+    {
+     "cut_on": "The",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "truck"
+     ],
+     "action": "drive",
+     "expression": "shock",
+     "camera": "static",
+     "size": "medium",
+     "build": false,
+     "shows": "Lightning bursts through Roy's truck window while he drives, singeing his eyebrows clean off",
+     "strike": "came"
+    },
+    {
+     "cut_on": "and",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "truck"
+     ],
+     "action": "sit_hurt",
+     "expression": "fear",
+     "camera": "pull_out",
+     "size": "wide",
+     "build": false,
+     "shows": "Roy's dazed in his truck as it rolls to a stop at a mountain cliff edge",
+     "place": "road"
+    }
+   ],
+   "year": 1969,
+   "keys": [
+    "eyebrows",
+    "cliff"
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "So he kept a can of water in his truck. For his hair.",
+   "place": "cab",
+   "shots": [
+    {
+     "cut_on": "So",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "water_can",
+      "truck"
+     ],
+     "action": "place",
+     "expression": "deadpan",
+     "camera": "push_in",
+     "size": "medium",
+     "build": false,
+     "shows": "Roy sets a metal can of water on his truck seat, then pats his hair"
+    }
+   ],
+   "year": 1973,
+   "keys": [
+    "hair"
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "His boss saw lightning far away, and said, I'll see you later.",
+   "place": "road",
+   "shots": [
+    {
+     "cut_on": "His",
+     "subject": "chief",
+     "others": [
+      {
+       "who": "roy",
+       "action": "idle",
+       "expression": "neutral"
+      }
+     ],
+     "props": [],
+     "action": "idle",
+     "expression": "fear",
+     "camera": "dolly",
+     "size": "wide",
+     "build": false,
+     "shows": "The chief ranger beside Roy on a mountain road spots distant lightning over the ridge"
+    },
+    {
+     "cut_on": "and",
+     "subject": "chief",
+     "others": [
+      {
+       "who": "roy",
+       "action": "idle",
+       "expression": "deadpan"
+      }
+     ],
+     "props": [],
+     "action": "hurry_off",
+     "expression": "smile",
+     "camera": "static",
+     "size": "medium",
+     "build": false,
+     "shows": "The chief waves a nervous goodbye and hurries away, leaving Roy standing alone"
+    }
+   ],
+   "keys": [
+    "later"
+   ]
+  },
+  {
+   "kind": "reveal",
+   "say": "Even his wife got struck, hanging laundry. He was right beside her. Untouched.",
+   "place": "backyard",
+   "shots": [
+    {
+     "cut_on": "Even",
+     "subject": "wife",
+     "others": [],
+     "props": [
+      "laundry"
+     ],
+     "action": "hang_laundry",
+     "expression": "shock",
+     "camera": "dolly",
+     "size": "wide",
+     "build": false,
+     "shows": "Roy's wife pins laundry on a backyard line as lightning strikes her",
+     "strike": "struck"
+    },
+    {
+     "cut_on": "He",
+     "subject": "roy",
+     "others": [
+      {
+       "who": "wife",
+       "action": "fall",
+       "expression": "pain"
+      }
+     ],
+     "props": [
+      "laundry"
+     ],
+     "action": "hold_basket",
+     "expression": "deadpan",
+     "camera": "reveal",
+     "size": "medium",
+     "build": false,
+     "shows": "Focus pulls to Roy right beside her, holding the laundry basket, completely unharmed"
+    }
+   ],
+   "keys": [
+    "untouched"
+   ]
+  },
+  {
+   "kind": "beat",
+   "say": "So, with his hair still burning... he hit the bear with a stick.",
+   "place": "lake",
+   "shots": [
+    {
+     "cut_on": "So",
+     "subject": "roy",
+     "others": [],
+     "props": [
+      "stick"
+     ],
+     "action": "idle",
+     "expression": "tired",
+     "camera": "push_in",
+     "size": "close",
+     "build": false,
+     "shows": "Old Roy, hair still smoking and flickering, grips a stick with weary determination"
+    },
+    {
+     "cut_on": "he",
+     "subject": "roy",
+     "others": [
+      {
+       "who": "bear",
+       "action": "flee",
+       "expression": "fear"
+      }
+     ],
+     "props": [
+      "stick"
+     ],
+     "action": "swing",
+     "expression": "deadpan",
+     "camera": "static",
+     "size": "wide",
+     "build": false,
+     "shows": "Roy whacks the bear with his stick; it drops the trout and flees",
+     "strike": "hit"
+    }
+   ],
+   "year": 1977,
+   "keys": [
+    "stick"
+   ]
+  },
+  {
+   "kind": "outro",
+   "say": "Later he said it was the sixty-seventh bear he'd hit with a stick.",
+   "place": "station",
+   "shots": [
+    {
+     "cut_on": "Later",
+     "subject": "roy",
+     "others": [
+      {
+       "who": "kid",
+       "action": "idle",
+       "expression": "shock"
+      }
+     ],
+     "props": [
+      "stick"
+     ],
+     "action": "idle",
+     "expression": "deadpan",
+     "camera": "push_in",
+     "size": "medium",
+     "build": false,
+     "shows": "Roy at the ranger station calmly tells a stunned young worker, stick resting on his shoulder"
+    }
+   ],
+   "keys": [
+    "sixty-seventh"
+   ]
+  }
+ ],
+ "plan_report": [],
+ "corrections": [
+  "scene 2 shot 1: strike on 'took' (the planner put lightning only on the tower, so the toenail line had no hit)",
+  "scenes 6 and 7: the twist (kind reveal, the music's silence before it) moved from the bear line to the wife line, the real 'wait, what?' at ~80%",
+  "keys: each line's caption key words, from the owner-approved script (not planner output)"
+ ],
+ "notes": "Owner-approved script (v13/script_options.md, draft A). Line 9 says 'sixty-seventh' by the owner's deliberate comedic choice (the 67 meme); Sullivan's real claim was the twenty-second bear."
+}
