@@ -436,6 +436,20 @@ form.elements.url.addEventListener("keydown", (e) => {
     estimate($("[data-estimate]"));
   }
 });
+form.elements.url.addEventListener("input", () => {  // an edited link is no longer the one that was checked
+  if (state.source?.kind === "url" && state.source.url !== form.elements.url.value.trim()) {
+    state.source = null;
+    $("[data-source-result]").hidden = true;
+    summarise();
+  }
+});
+form.elements.urls.addEventListener("input", () => {  // the batch's checked items came from the old text
+  if (state.batch.length) {
+    state.batch = [];
+    drawBatch();
+    summarise();
+  }
+});
 
 /* ---- a file: sent in parts (chunked-upload.js), so a file of several GB goes up through the edge ---------- */
 

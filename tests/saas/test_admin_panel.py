@@ -40,6 +40,8 @@ def test_ip_allowlist_hides_panel(client, monkeypatch):
     client.app.dependency_overrides[guard.require_admin] = lambda: ADMIN
     monkeypatch.setattr(settings, "admin_ip_allowlist", "10.0.0.0/8")
     assert client.get("/admin/api/live").status_code == 404
+    monkeypatch.setattr(settings, "admin_ip_allowlist", "203.0.113.5/33")  # a typo must not open the panel to all
+    assert client.get("/admin/api/live").status_code == 404
 
 
 def test_admin_mutation_needs_csrf_and_is_audited(client, saas_db):

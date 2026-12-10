@@ -3929,6 +3929,23 @@ button.reel {
     height: 52px;
     padding: 0 22px;
   }
+
+  /* the review's render panel is not the new-job bar: it stays in the flow, so it never covers the beats */
+  .summary.review__render {
+    position: static;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--radius-3);
+    background: var(--bg-1);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .summary.review__render .kicker {
+    display: block;
+  }
 }
 
 /* a phone: the cost on its own line over a full-width button, so a range never wraps beside the button */

@@ -47,8 +47,11 @@ except Exception:  # pragma: no cover - only before the core agent lands
 
 
 def ip_gate(request: Request) -> None:
-    nets = netutil.parse_network_list(settings.admin_ip_allowlist)
-    if nets and not netutil.in_any(client_ip(request), nets):
+    wanted = (settings.admin_ip_allowlist or "").strip()
+    if not wanted:
+        return
+    nets = netutil.parse_network_list(wanted)
+    if not nets or not netutil.in_any(client_ip(request), nets):  # a list that parses to nothing denies, never opens
         raise AdminDenied(404, "not_found", "Not found.")
 
 
