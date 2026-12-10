@@ -231,7 +231,11 @@ class Api:
 
     def download(self, url: str, dest: Path, size: int) -> None:
         import httpx
+        from urllib.parse import urlsplit
 
+        here, there = urlsplit(str(self.http.base_url)), urlsplit(str(url))
+        if (there.scheme or there.netloc) and (there.scheme, there.netloc) != (here.scheme, here.netloc):
+            raise Infra("bad_source_url", "the file is not on the app's origin")  # never the job token elsewhere
         have = dest.stat().st_size if dest.exists() else 0
         delay = 2.0
         for n in range(8):
@@ -491,7 +495,7 @@ def render(api: Api, say: Say, workspace: Path, *, clipper=None, capabilities=No
     logo_path, memes = None, []
     for a in spec.get("assets") or []:
         name = re.sub(r"[^A-Za-z0-9._-]", "_", str(a.get("name") or a["id"]))[-120:]
-        dest = assets_dir / f"{a['id']}" / name
+        dest = assets_dir / re.sub(r"[^A-Za-z0-9._-]", "_", str(a["id"]))[:60] / name  # never a path from the spec
         dest.parent.mkdir(parents=True, exist_ok=True)
         api.download(a["url"], dest, int(a.get("size") or 0))
         if a.get("kind") == "logo":

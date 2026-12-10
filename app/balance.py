@@ -20,6 +20,7 @@ logged or returned in text: callers log a member by its index.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -94,17 +95,68 @@ def _load(now: float) -> None:
             _state[str(pool)] = {str(h): _clean(e, now) for h, e in members.items()}
 
 
+@contextlib.contextmanager
+def _file_lock(path: str):
+    """One writer at a time across processes (the state file is shared by every worker)."""
+    fh = open(f"{path}.lock", "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+    finally:
+        fh.close()
+
+
+def _merge(disk: object, mine: dict, now: float) -> dict:
+    """Two states as one, taking the more cautious side of each entry: every use, the later time, the longer rest."""
+    disk = disk if isinstance(disk, dict) else {}
+    out = {}
+    for pool in set(disk) | set(mine):
+        d = disk.get(pool) if isinstance(disk.get(pool), dict) else {}
+        m = mine.get(pool) or {}
+        rows = {}
+        for key in set(d) | set(m):
+            a, b = _clean(d.get(key), now), _clean(m.get(key), now)
+            uses = sorted([list(u) for u in {tuple(u) for u in a["uses"] + b["uses"]}])
+            rows[key] = {"uses": uses, "last": max(a["last"], b["last"]), "fails": max(a["fails"], b["fails"]),
+                         "until": max(a["until"], b["until"])}
+        out[pool] = rows
+    return out
+
+
 def _save() -> None:
-    """Caller holds _lock. shortcut: two processes writing at once lose one record (caps are soft), use SQLite if
-    that ever matters."""
+    """Caller holds _lock. Merges with the file under a lock, so a parallel worker's write is not lost."""
     path = _path()
     if not path:
         return
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(tmp).write_text(json.dumps(_state), encoding="utf-8")
-        os.replace(tmp, path)
+        with _file_lock(path):
+            try:
+                disk = json.loads(Path(path).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                disk = {}
+            merged = _merge(disk, _state, time.time())
+            _state.clear()
+            _state.update(merged)
+            Path(tmp).write_text(json.dumps(_state), encoding="utf-8")
+            os.replace(tmp, path)
     except OSError as exc:  # a lost write costs some evenness, nothing more
         log.debug("balance: could not write the state file: %s", type(exc).__name__)
         try:

@@ -101,3 +101,26 @@ def test_state_is_shared_through_the_file_without_any_member_in_the_clear(clock,
     assert not any(k in text for k in KEYS)
     state.write_text("{not json", encoding="utf-8")  # a broken file is no state, never a crash
     assert balance.pick("opencode", KEYS[:2]) in KEYS[:2]
+
+
+def test_a_save_merges_a_parallel_workers_state_instead_of_losing_it(tmp_path, monkeypatch):
+    import json
+    import time
+
+    from app import balance
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "balance_state_file", str(tmp_path / "balance.json"))
+    balance._state.clear()
+    now = time.time()
+    balance._state["vision"] = {"k1": {"uses": [[now - 10, 2.0]], "last": now - 10, "fails": 1, "until": 0.0}}
+    balance._save()
+    disk = json.loads((tmp_path / "balance.json").read_text(encoding="utf-8"))
+    disk["vision"]["k2"] = {"uses": [], "last": now - 5, "fails": 0, "until": now + 60}  # another worker's write
+    (tmp_path / "balance.json").write_text(json.dumps(disk), encoding="utf-8")
+    balance._state["vision"]["k1"]["fails"] = 2
+    balance._save()
+    saved = json.loads((tmp_path / "balance.json").read_text(encoding="utf-8"))["vision"]
+    assert saved["k2"]["until"] == now + 60 and saved["k1"]["fails"] == 2
+    assert saved["k1"]["uses"] == [[now - 10, 2.0]]
+    balance._state.clear()
