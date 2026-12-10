@@ -147,9 +147,16 @@ function render(job) {
   }
 }
 
+// One line for a dropped connection, updated in place instead of a toast every try; after a few it offers Retry.
+const offline = el("p", { class: "notice", role: "status", hidden: true });
+root.querySelector("[data-job-error-box]").before(offline);
+let pollMisses = 0;
+
 async function poll() {
   try {
     const job = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
+    pollMisses = 0;
+    offline.hidden = true;
     render(job);
     // A script in review waits for the customer: the review screen calls poll again when they act.
     if (!FINAL.includes(job.status) && job.status !== "review") setTimeout(poll, document.hidden ? 8000 : 2000);
@@ -159,8 +166,17 @@ async function poll() {
       root.querySelector("[data-job-title]").textContent = "Job not found";
       return;
     }
-    fail(err);
-    setTimeout(poll, 6000);
+    pollMisses += 1;
+    offline.hidden = false;
+    offline.textContent = "";
+    if (pollMisses < 4) {
+      offline.append(el("span", { text: "Couldn’t reach the server. Trying again…" }));
+      setTimeout(poll, 6000);
+    } else {
+      const retry = el("button", { type: "button", class: "btn btn--ghost btn--sm", text: "Retry" });
+      retry.addEventListener("click", () => { pollMisses = 0; poll(); });
+      offline.append(el("span", { text: "Couldn’t reach the server." }), " ", retry);
+    }
   }
 }
 

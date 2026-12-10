@@ -316,7 +316,7 @@ def graph(page: dict, site: dict, *, home: bool, page_offers: list[dict]) -> dic
     nodes: list[dict] = [
         organization,
         {"@type": "WebSite", "@id": website, "url": f"{base}/", "name": site["brand"],
-         "description": site["description"], "publisher": {"@id": org}, "inLanguage": "en"},
+         "description": site["description"], "publisher": {"@id": org}, "inLanguage": page.get("lang") or "en"},
     ]
     webpage = {"@type": "WebPage", "@id": f"{url}#webpage", "url": url, "name": page["title"],
                "description": page["description"], "isPartOf": {"@id": website},

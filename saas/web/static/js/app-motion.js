@@ -78,8 +78,19 @@ function collect(box) {
 
 async function draw(root, box, jobId, refresh) {
   const id = encodeURIComponent(jobId);
-  const view = await api(`/api/jobs/${id}/script`);
   const state = box.querySelector("[data-review-state]");
+  let view;
+  try {
+    view = await api(`/api/jobs/${id}/script`);
+  } catch (err) {
+    box.hidden = false;
+    const retry = el("button", { type: "button", class: "btn btn--ghost btn--sm", text: "Retry" });
+    retry.addEventListener("click", () => draw(root, box, jobId, refresh));
+    state.replaceChildren(el("span", { text: err.message }), " ", retry);
+    box.querySelector("[data-review-render]").closest(".cluster").hidden = true;
+    return;
+  }
+  box.querySelector("[data-review-render]").closest(".cluster").hidden = false;
   let dirty = false;
   const head = box.querySelector("[data-review-heading]");
   head.replaceChildren(el("div", { class: "options" }, Object.entries(view.heading || {})
@@ -117,10 +128,12 @@ async function draw(root, box, jobId, refresh) {
 
   const q = view.quote;
   box.querySelector("[data-review-cost]").textContent = minutes(q.credits);
-  box.querySelector("[data-review-balance]").textContent = q.funding === "free"
+  const balance = box.querySelector("[data-review-balance]");
+  balance.textContent = q.funding === "free"
     ? `From your free tier (${minutes(q.free.minutes)} left). Charged only when the video is made.`
     : q.funding ? `You have ${minutes(q.balance)}. Charged only when the video is made; nothing if it fails.`
-      : `You have ${minutes(q.balance)}: not enough. Buy minutes first.`;
+      : `You have ${minutes(q.balance)}: not enough.`;
+  if (!q.funding) balance.append(" ", el("a", { href: "/app/billing", "data-track": "review-billing", text: "Buy minutes" }));
   const flags = box.querySelector("[data-review-flags]");
   const accept = box.querySelector("[data-review-accept]");
   flags.hidden = accept.hidden = !view.flags;

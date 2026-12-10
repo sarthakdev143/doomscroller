@@ -465,7 +465,10 @@ def test_ds_look_without_ds_weight(site):
         assert "/static/css/redesign-d.css" not in sheets and "/static/css/site.css" in sheets, path
         assert "/static/css/pages.css" not in sheets, path
         preloads = re.findall(r'<link rel="preload" href="([^"]+)" as="font"', head)
-        assert preloads == ["/static/fonts/inter-latin-wght-normal.woff2"], path
+        want = ["/static/fonts/inter-latin-wght-normal.woff2"]
+        if path == "/hi/":  # its copy is mostly Devanagari: preload that face too, not just the Latin one
+            want.append("/static/fonts/noto-sans-devanagari-devanagari-wght-normal.woff2")
+        assert preloads == want, path
         assert '<meta name="theme-color" content="#07070a">' in head, path
         scripts = [s.split("?")[0] for s in re.findall(r'<script[^>]* src="([^"]+)"', page)]
         assert scripts == ["/static/js/site.js"], (path, scripts)

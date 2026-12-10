@@ -542,6 +542,7 @@ class Film:
                     target.struck_at = s
         self.seen = {}  # this frame's drawn actors: who -> (mats, pose result, look)
         self._heads = {}  # head_top is fixed per (actor, shot): sampled once, not every frame
+        self._targets = {}  # ... and so is an insert's target
 
     def _state(self, actor: Actor, beat: Beat) -> None:
         """What the line says about him at the start: already struck (hair on fire, "still burning")."""
@@ -657,6 +658,12 @@ class Film:
         actor = self.cast.get((shot.scene, shot.subject))
         if actor is None or shot.focus in ("body", "face"):
             return None
+        key = (id(actor), shot.start)
+        if key not in self._targets:
+            self._targets[key] = self._target(actor, shot)
+        return self._targets[key]
+
+    def _target(self, actor: Actor, shot: Shot) -> tuple:
         t = min(shot.start + 0.3, shot.end)
         got, mats, _, _ = self._posed(actor, shot, t)
         s = actor.s
@@ -1102,6 +1109,10 @@ class Camera:
     far planes barely move and the foreground sweeps past; out of focus (by |d - focus| and the shot's sharpness)
     it is drawn small and scaled up."""
 
+    # Offscreen blurred layers, reused by size across frames. A render draws on one thread, so a surface can outlive
+    # the camera that made it; clear() and a save/restore keep each layer's output exactly what a fresh surface gave.
+    _surfaces: dict = {}
+
     def __init__(self, z: float, center: tuple, focus: float, sharp: float, shake=(0.0, 0.0)):
         self.z, self.center, self.focus, self.sharp, self.shake = z, center, focus, sharp, shake
 
@@ -1135,11 +1146,17 @@ class Camera:
             draw(c)
             c.restore()
             return
-        small = skia.Surface(W // shrink, H // shrink)
+        key = (W // shrink, H // shrink)
+        small = self._surfaces.get(key)
+        if small is None:
+            small = self._surfaces[key] = skia.Surface(*key)
         sc = small.getCanvas()
+        sc.clear(skia.ColorTRANSPARENT)  # reused from another layer: start it empty
+        sc.save()
         sc.scale(1 / shrink, 1 / shrink)
         self._apply(sc, d)
         draw(sc)
+        sc.restore()
         c.drawImageRect(small.makeImageSnapshot(), skia.Rect.MakeWH(W, H),
                         skia.SamplingOptions(skia.FilterMode.kLinear))
 

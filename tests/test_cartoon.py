@@ -101,6 +101,47 @@ def test_the_strike_lights_the_frame_but_never_whites_it_out():
     assert surface.makeImageSnapshot().toarray()[..., :3].max() < 0.5 * 255
 
 
+def test_a_reused_blurred_layer_draws_the_same_pixels_and_leaves_no_ghost():
+    from app.motion.cartoon import short
+
+    cam = short.Camera(2.0, (short.O[0] + 300, short.O[1]), 1.0, short.SHARP["close"])
+    red = skia.Paint()
+    red.setColor(skia.ColorRED)
+
+    def snap(draw):
+        surface = skia.Surface(short.W, short.H)
+        c = surface.getCanvas()
+        c.clear(skia.ColorWHITE)
+        cam.layer(c, 0.1, draw)  # far from the focus: drawn small, scaled back up
+        return surface.makeImageSnapshot().toarray()
+
+    cx = short.O[0] + (cam.center[0] - short.O[0]) * 0.1  # the plane point the camera maps to the centre
+    cy = short.O[1] + (cam.center[1] - short.O[1]) * 0.1
+
+    def circle(c):
+        c.drawCircle(cx, cy, 60, red)
+
+    first = snap(circle)
+    empty = snap(lambda c: None)  # a layer in between: the surface is reused
+    assert (first != empty).any()  # the circle did land
+    assert (snap(circle) == first).all()  # same pixels as a fresh surface gave
+    assert empty[..., :3].min() == 255  # nothing left over from the red circle
+
+
+def test_an_insert_target_is_worked_out_once_per_shot():
+    from types import SimpleNamespace
+
+    from app.motion.cartoon import short
+
+    calls = []
+    film = SimpleNamespace(cast={("lake", "roy"): object()}, _targets={},
+                           _target=lambda actor, shot: calls.append(1) or (1.0, 2.0))
+    shot = SimpleNamespace(scene="lake", subject="roy", focus="foot", start=1.0)
+    assert short.Film.target(film, shot) == (1.0, 2.0)
+    assert short.Film.target(film, shot) == (1.0, 2.0)
+    assert len(calls) == 1
+
+
 def test_a_story_board_the_review_saw_is_used_as_is():
     from app.motion.cartoon import product
 

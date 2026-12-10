@@ -7,7 +7,16 @@ const $ = (sel) => document.querySelector(sel);
 let account = null;
 let catalog = null;
 let subscription = null;
+let subFailed = false;
+let intervalBound = false;
 let cursor = null;
+
+/** A failed request is not an empty one: say it failed, and offer the way back. */
+function retryButton(onRetry) {
+  const b = el("button", { class: "link-btn", type: "button", text: "Retry", "data-track": "billing-retry" });
+  b.addEventListener("click", onRetry);
+  return b;
+}
 
 const KIND = {
   grant: "Added", purchase: "Bought", pack: "Bought", plan: "Monthly minutes", subscription_grant: "Monthly minutes",
@@ -67,6 +76,12 @@ function renderCatalog() {
   const plans = $("[data-plans]");
   packs.textContent = "";
   plans.textContent = "";
+  if (!catalog) {
+    const line = (what) => el("p", { class: "error-text price__note", role: "alert" }, `Couldn’t load ${what}. `, retryButton(load));
+    packs.append(line("prices"));
+    plans.append(line("plans"));
+    return;
+  }
   // the pack with the lowest price a minute, when there is a clear one
   const rates = (catalog.packs || []).map((p) => Number(p.per_credit_minor)).filter(Number.isFinite);
   const lowest = rates.length > 1 ? Math.min(...rates) : NaN;
@@ -95,11 +110,11 @@ function renderCatalog() {
     $("[data-year-label]").textContent = `Yearly, ${plural(saved[0], "month", "months")} free`;
   }
   // "pass": plans are 30-day passes renewed by hand (SAAS_PLAN_BILLING=pass); the words come from the catalog
-  const pass = catalog.plan_billing === "pass";
-  const label = catalog.plan_label || "monthly";
   const draw = () => {
     plans.textContent = "";
     const per = interval();
+    const pass = catalog.plan_billing === "pass";
+    const label = catalog.plan_label || "monthly";
     (catalog.plans || []).forEach((p) => {
       const price = p.prices?.[per] || p.prices?.month;
       if (!price) return;
@@ -119,7 +134,10 @@ function renderCatalog() {
     });
     if (!plans.children.length) plans.append(el("p", { class: "muted price__note", text: "No plans right now." }));
   };
-  document.querySelectorAll('[name="interval"]').forEach((r) => r.addEventListener("change", draw));
+  if (!intervalBound) {
+    intervalBound = true;
+    document.querySelectorAll('[name="interval"]').forEach((r) => r.addEventListener("change", draw));
+  }
   draw();
 
   const note = $("[data-pay-note]");
@@ -136,18 +154,34 @@ function sentence(s) {
 
 /** The headline and the line under it: the balance said once (balanceParts), then how the account pays. */
 function renderBalance() {
-  if (!account) return;
+  const out = $("[data-bill-balance]");
+  const left = $("[data-bill-left]");
+  if (!account) {
+    // the account is one shared fetch per page, so a reload is the only real retry
+    out.textContent = "Couldn’t load your balance. ";
+    out.append(retryButton(() => location.reload()));
+    left.hidden = true;
+    return;
+  }
+  left.hidden = false;
   const b = balanceParts(account);
   const freeOnly = b.unit.startsWith("free");
-  $("[data-bill-balance]").textContent = freeOnly ? b.short : plural(b.figure, "minute", "minutes");
+  out.textContent = freeOnly ? b.short : plural(b.figure, "minute", "minutes");
   $("[data-bill-free]").textContent = sentence(b.note);
 }
 
 function renderPlan() {
-  const freeOnly = account ? balanceParts(account).unit.startsWith("free") : false;
-  $("[data-bill-plan]").textContent = subscription ? `${account?.plan?.name || "Your"} plan.` : "";
   const subLine = $("[data-bill-sub]");
   const cancel = $("[data-bill-cancel]");
+  if (subFailed) {
+    $("[data-bill-plan]").textContent = "";
+    subLine.textContent = "Couldn’t load your plan. ";
+    subLine.append(retryButton(load));
+    cancel.hidden = true;
+    return;
+  }
+  const freeOnly = account ? balanceParts(account).unit.startsWith("free") : false;
+  $("[data-bill-plan]").textContent = subscription ? `${account?.plan?.name || "Your"} plan.` : "";
   if (!subscription) {
     subLine.textContent = freeOnly ? "" : "Pay as you go.";
     cancel.hidden = true;
@@ -255,16 +289,21 @@ async function loadLedger(reset = false) {
 
 $("[data-ledger-more]").addEventListener("click", (e) => busy(e.currentTarget, () => loadLedger()));
 
-Promise.all([
-  me,
-  api("/api/billing/catalog").catch(() => ({ plans: [], packs: [] })),
-  api("/api/billing/subscription").catch(() => ({ subscription: null })),
-]).then(([acct, cat, sub]) => {
-  account = acct;
-  catalog = cat;
-  subscription = sub.subscription;
-  renderBalance();
-  renderPlan();
-  renderCatalog();
-});
+/** Fetch the three, each on its own: a failed one is said as failed, never drawn as empty. */
+function load() {
+  return Promise.allSettled([
+    me,
+    api("/api/billing/catalog"),
+    api("/api/billing/subscription"),
+  ]).then(([acct, cat, sub]) => {
+    account = acct.status === "fulfilled" ? acct.value : null;
+    catalog = cat.status === "fulfilled" ? cat.value : null;
+    subFailed = sub.status === "rejected";
+    subscription = sub.status === "fulfilled" ? sub.value.subscription : null;
+    renderBalance();
+    renderPlan();
+    renderCatalog();
+  });
+}
+load();
 loadLedger(true);

@@ -164,22 +164,28 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
 
 
 _RULES = """How Zack D. Films tells a story (docs/saas/story-playbook.md):
-- HOOK: the very first words state the strange true event, mid-action, third person, past tense, about one concrete
-  person ("The dog was hit by a car, and although he survived...", "She rolled the last body into the cooler, then...").
-  Never open on a date, a name or a summary; never "Did you know", "Imagine", "In this video", no question first.
+- HOOK: 6-14 words, the very first words state the strange true event, mid-action, third person, past tense, about one
+  concrete person ("The dog was hit by a car, and although he survived...", "She rolled the last body into the cooler,
+  then..."). Never open on a date, a name or a summary; never "Did you know", "Imagine", "In this video", no question
+  first.
 - CURIOSITY GAP: the hook leaves out the why; line 2 adds an odd detail that makes the viewer need the answer.
 - ESCALATION: 3-5 lines, each raising the stakes or the strangeness, chained by cause and effect with "but", "so",
   "then", "until", "eventually". A story, never a list of facts. One line may explain the mechanism plainly.
-- TWIST or REVEAL at about 80%: the fact that changes how everything before it reads.
-- PAYOFF: a short last line that resolves the gap with irony or feeling. No call to action, no "comment below".
+- MIDPOINT RE-HOOK: at line 4-5 a new complication or a bigger number; never two middle lines without raising the stakes.
+- TWIST: exactly one line, kind "reveal", between 70% and 85% of the lines, a NEW fact the viewer did not have yet.
+  The last line is kind "outro": it is the payoff, never the twist.
+- PAYOFF: 10 words or fewer, calling back the hook's own detail (its object, number, place or phrase) now changed;
+  never a moral or a summary. No call to action, no "comment below".
 - PACE: {words} words in total (2.7 words a second), 8-18 words a line, plain everyday words, numbers as people say
-  them. Tone: calm, confident, intrigued, a touch of drama by understatement; no exclamation marks, no hype words.
+  them; an exact specific (3 metres, 11 seconds, 67 bears) beats a vague one (huge, many, some). Tone: calm, confident,
+  intrigued, a touch of drama by understatement; no exclamation marks, no hype words.
 - Punctuation is delivery: a comma where the narrator breathes, "..." only right before the twist.
 - EVERY line is something a camera can film: a person doing a concrete thing in a concrete place.
 - Only well-established, documented facts. Real people keep their real names, dates and places.
 What makes people comment (the reason Zack's Shorts get millions of comments):
 - IRONY: at least one true detail that is ironic, absurd or darkly funny, stated deadpan, never explained as a joke
-  ("she still holds the record, and she never even wanted to be a flight attendant").
+  ("she still holds the record, and she never even wanted to be a flight attendant"). The absurd detail is delivered
+  as plain fact, flat, the way a bored narrator reads a weather report.
 - WAIT-WHAT: the twist must make a viewer rewind or type "wait, what?" in the comments.
 - ARGUMENT: a relatable or debatable angle the viewer wants to argue about or tag a friend with (who was to blame,
   would you have done it, the unfairness of it), implied by the story, never asked.
@@ -204,7 +210,12 @@ build, and a question that is easy to answer."""
 _DIRECT = {"story": """Then direct it. Each line happens in ONE place (all its shots share it). Give each line 1-2 shots (3 only for
 the twist): a new shot ONLY when the story moves to a new time, a reaction, a reveal or a new person; otherwise one
 shot holds while the camera moves. Each shot literally depicts its words: who is seen, what they do, their
-expression, what they hold or use, where they are. Props must fit the era and place.""",
+expression, what they hold or use, where they are. Props must fit the era and place. The hook's first shot is
+mid-action, the strange thing already happening: no establishing wide, no empty place, no title card. Never two
+people standing still; never "X stands near Y". Every shot has someone doing something, and a small named object (a
+toenail, a bolt, a ring) gets a close or an ecu. Every prop the line names is visible in its shot. No two consecutive
+shots repeat the same subject, size and camera. When no action fits the verb, compose it from the nearest action plus
+the prop plus the gag.""",
            "setup": """Then direct it. Each line happens in ONE place with a table (room, kitchen or bedroom; all its shots share
 it). The setup itself is a subject: "subject": "setup" frames the setup on the table, and its "props" are the
 setup's items. A step's shot has "build": true: its props appear one by one and snap into place as the line says
@@ -361,7 +372,9 @@ FUNNY: what the viewer sees, the key action, the camera, and the payoff frame. I
 "X stands near Y"; never two people standing still; every shot has a character moving the whole time. Small details
 (a toenail, eyebrows, a wheel, a mark on a wall) get an extreme close-up (size ecu, focus on that thing) so they are
 BIG on screen. Use cartoon devices: speed lines, impact frames, dust clouds, slow motion, inserts, reaction shots.
-A phrase gets 1 shot, or 2-3 when its payoff needs a reaction or an insert (each later "cut_on" a later word of it).
+A phrase's words set its shots: 1-4 words, 1 shot; 5-9 words, 2; 10 or more, 3. Each shot needs at least 0.6 s of
+words after its "cut_on" word (a cut under the minimum shot length is silently dropped), so each later "cut_on" is a
+later word. One gag per line, never repeated on every shot.
 The bar, for example:
 - "took his big toenail": ECU of his boot; the bolt hits, the sole blasts off, the toenail spins through the air in
   slow motion with a ping and lands in the grass; then Roy hopping on one foot.
