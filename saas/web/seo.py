@@ -36,6 +36,10 @@ AI_CRAWLERS = (
 )
 # The app's paths. They live on the app's own origin, and the site redirects them there (functions/_lib/app.js).
 APP_PATHS = ("/app", "/api/", "/admin", "/auth/")
+# The rupee copy of every page (/inr/...), served to India at the root URL by the edge (functions/_middleware.js),
+# never linked and not in the sitemap, and each copy canonicalised to its root page: keeping crawlers out of the copy
+# leaves one indexable URL per page (making the rupee copy rank instead needs a full hreflang set, a project of its own).
+CURRENCY_COPIES = ("/inr/",)
 
 _SYMBOLS = {"₹": "INR", "$": "USD", "€": "EUR", "£": "GBP"}
 
@@ -44,7 +48,7 @@ _SYMBOLS = {"₹": "INR", "$": "USD", "€": "EUR", "£": "GBP"}
 
 def robots_txt(public_url: str) -> str:
     base = public_url.rstrip("/")
-    closed = [f"Disallow: {p}" for p in APP_PATHS]
+    closed = [f"Disallow: {p}" for p in (*APP_PATHS, *CURRENCY_COPIES)]
     lines = ["User-agent: *", *closed, ""]
     # Disallow before Allow: Google reads the longest match, but some parsers take the first rule that matches.
     lines += [f"User-agent: {bot}" for bot in AI_CRAWLERS] + [*closed, "Allow: /", ""]

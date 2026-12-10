@@ -140,7 +140,8 @@ def test_robots_lets_every_ai_crawler_read_the_site_and_keeps_the_app_closed(sit
     for bot in ("GPTBot", "OAI-SearchBot", "ClaudeBot", "PerplexityBot", "Google-Extended", "CCBot"):
         assert bot in named, bot
     for group in groups[:2]:
-        assert [line for line in group if line.startswith("Disallow:")] == [f"Disallow: {p}" for p in seo.APP_PATHS]
+        assert [line for line in group if line.startswith("Disallow:")] == \
+            [f"Disallow: {p}" for p in (*seo.APP_PATHS, *seo.CURRENCY_COPIES)]
     parser = urllib.robotparser.RobotFileParser()
     parser.parse(text.splitlines())
     for agent in ("*", "Googlebot", "Bingbot", *seo.AI_CRAWLERS):
