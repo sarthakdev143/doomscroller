@@ -50,6 +50,11 @@ async function quote() {
     $("[data-motion-submit]").disabled = !q.ok;
   } catch (err) {
     $("[data-motion-error]").textContent = err.message;
+    $("[data-motion-cost]").textContent = "–";  // never a stale price over an enabled button
+    $("[data-motion-submit]").disabled = true;
+    const short = $("[data-motion-short]");
+    short.textContent = err.message;
+    short.hidden = false;
   }
 }
 

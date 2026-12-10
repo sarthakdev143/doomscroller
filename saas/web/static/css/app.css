@@ -1055,6 +1055,13 @@ main:focus {
   text-decoration-color: currentColor;
 }
 
+@media (pointer: coarse) {  /* a thumb, not a cursor: every icon control gets the 44px target */
+  .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .icon-btn {
   appearance: none;
   display: inline-grid;

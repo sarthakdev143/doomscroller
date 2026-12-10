@@ -24,6 +24,10 @@ $("[data-profile-form]").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
   const state = $("[data-profile-state]");
+  if (!account) {  // the zone list is not the account's yet: saving would overwrite it with the browser's
+    state.textContent = "Couldn’t load your account. Reload and try again.";
+    return;
+  }
   await busy(form.querySelector("button[type=submit]"), async () => {
     try {
       await api("/api/me", { method: "PATCH", body: { name: form.elements.name.value.trim(), timezone: form.elements.timezone.value, notify_ready: form.elements.notify_ready.checked } });
