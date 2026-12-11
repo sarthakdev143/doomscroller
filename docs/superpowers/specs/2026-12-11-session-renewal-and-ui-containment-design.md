@@ -85,7 +85,7 @@ Use one conditional SQL update for the selected activity write. Its predicates m
 - require `expires_at > now`; and
 - require the stored `last_seen_at` to be older than this request's activity timestamp, preventing an older concurrent request from moving activity backwards.
 
-A successful renewal is one affected row from the conditional update that also extends expiry. This guarded write rechecks the stored token hash and validity before renewal. A stale cookie cannot extend a rotated or revoked session. Ordinary concurrent requests retain the same token and cannot overwrite a newer activity/expiry value with an older one.
+A successful renewal is one affected row from the conditional update that also extends expiry. Reflect the successfully written timestamps on the returned `AuthSession`; a zero-row result does not mark renewal or update that object. This guarded write rechecks the stored token hash and validity before renewal. A stale cookie cannot extend a rotated or revoked session. Ordinary concurrent requests retain the same token and cannot overwrite a newer activity/expiry value with an older one.
 
 `lookup()` may accept the existing request through `from_request()` without changing its current callers' required arguments. Only after the guarded renewal succeeds, it records the renewed session on `request.state`. It does not store or log the raw token in request state. Existing per-request authentication caching in `deps.py` remains unchanged.
 
@@ -153,7 +153,7 @@ Do not change `.reel__frame`, its `overflow: hidden`, the video/image sizing rul
 
 ## 9. Test and acceptance plan
 
-All new regression tests must fail against the pre-fix behavior for the intended reason before implementation, then pass afterward. Keep production accounts, credentials, cookies, and databases out of every test.
+Each new defect-regression test must fail against the pre-fix behavior for the intended reason before implementation, then pass afterward. Preservation checks for unchanged security and responsive behavior must pass both before and after. Keep production accounts, credentials, cookies, and databases out of every test.
 
 ### Focused local automated tests
 
