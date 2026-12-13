@@ -654,6 +654,7 @@ service and the same queue, so payments the old Worker stored are still there.
 | `/waitlist-admin/` 404 on the marketing site | it is still on a deploy from before this change | step 11 |
 | "This address is not set up" (503) on the app origin | the app's project answers on a host that is not the one in `edge-app/app-origin.json` (the name was suffixed, or a custom domain was added) | step 1's check; for a custom domain, give `app-origin.json` that origin first |
 | Cloudflare error 1027 | the free plan's daily request limit | see Budget |
+| The studio is offline after the project folder was moved | the scheduled task still runs the old path (Last Result `0x8007010B`) | from the new folder: `powershell -ExecutionPolicy Bypass -File edge-app\scripts\studio-autostart.ps1 install` in an Administrator PowerShell; until then the app can be run by hand (`\.venv-saas\Scripts\python.exe scripts\saas_serve.py`) but will not survive a reboot |
 
 ## Budget (free plan)
 
