@@ -359,6 +359,14 @@ def offer(worker, job_id: str, *, source: str, options: dict, watermark_text: Op
                          recent_memes=recent_memes, logo_path=logo_path, custom_memes=custom_memes)
     except Exception:
         log.exception("render hand-off of %s failed; rendering locally", job_id)
+        db = worker.sessions()  # a row made before the error would otherwise leave a second, remote render alive
+        try:
+            supersede_active(db, job_id)
+        except Exception:
+            db.rollback()
+            log.exception("could not end the hand-off row of %s", job_id)
+        finally:
+            db.close()
         return Outcome(False, prepared, reason="handoff_error")
 
 

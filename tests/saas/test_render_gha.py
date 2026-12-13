@@ -610,3 +610,30 @@ def test_local_mode_survives_a_broken_render_module(client, core, saas_db, sourc
     w = worker()
     w.sessions = Broken
     assert dispatcher.run_fallback(w) is False  # logged, never in the way of claiming
+
+
+def test_a_hand_off_error_after_its_row_ends_it_before_a_local_render(client, core, saas_db, sources, gha, monkeypatch):
+    from saas.jobs.engine import MockEngine
+    from saas.models.render import ORPHANED, RenderDispatch
+    from saas.render import dispatcher
+
+    u = make_user(saas_db, "he@example.com", plan="pro", credits=20)
+    h = login(client, "he@example.com")
+    job = create_job(client, h)
+
+    def boom(worker, job_id, user_id, prepared, **kw):
+        db = worker.sessions()
+        try:
+            db.add(RenderDispatch(job_id=job_id, user_id=user_id, origin="saas", target=TARGETS[0],
+                                  account=TARGETS[0].split("/")[0], state="dispatched"))
+            db.commit()
+        finally:
+            db.close()
+        raise RuntimeError("after the row")
+
+    monkeypatch.setattr(dispatcher, "_dispatch", boom)
+    worker(MockEngine()).run_one()
+    saas_db.expire_all()
+    rows = saas_db.query(RenderDispatch).filter(RenderDispatch.job_id == job["id"]).all()
+    assert rows and all(r.state in ORPHANED for r in rows), [r.state for r in rows]
+    assert client.get(f"/api/jobs/{job['id']}", headers=h).json()["status"] == "done"  # it rendered here
