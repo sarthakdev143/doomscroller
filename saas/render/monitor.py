@@ -279,8 +279,10 @@ class Monitor:
         return True
 
     def _capacity(self, db: Session) -> None:
+        """Refresh the load GitHub reports for every target. Every call spends the account's hourly API budget, so
+        the check is every five minutes, not every poll: the balancer sees the external load within one tick of it."""
         now = utcnow()
-        if self._capacity_at and now - self._capacity_at < timedelta(seconds=60):
+        if self._capacity_at and now - self._capacity_at < timedelta(seconds=300):
             return
         self._capacity_at = now
         gh = dispatcher.github()
