@@ -3917,9 +3917,15 @@ button.reel {
   }
 
   .summary .kicker,
-  .summary dl,
-  .summary [data-sum-note] {
+  .summary dl {
     display: none;
+  }
+
+  .summary [data-sum-note] {  /* the bar says why its button is disabled */
+    grid-column: 1 / -1;
+    order: 1;
+    margin: 0;
+    font-size: 12px;
   }
 
   .summary__cost {
