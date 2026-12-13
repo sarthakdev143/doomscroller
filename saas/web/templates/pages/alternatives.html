@@ -1,0 +1,61 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head with context %}
+{#
+  The Compare cluster's hub (saas/web/content.py PAGES): every /alternatives/<tool>/ page in one table, then one
+  "which to pick" paragraph per tool. The cells are each tool's own RIVALS rows (their facts marked data-src with the
+  memo's tag) and our OUR_ROWS; nothing here is a figure of its own.
+#}
+{% set o = ours %}
+{% set a = alternatives %}
+{% set content_title = "Clipper alternatives compared: price, Hindi, API" %}
+{% set content_description = brand_name ~ " and " ~ (a.tools|length) ~ " other clippers side by side: price a minute, Hindi, captions, posting, API and the free tier, each with its full comparison." %}
+{% set content_kicker = "Compare" %}
+{% set content_track = "alternatives" %}
+{% set content_still = none %}
+{% set faq_items = [
+  ("How do I choose between these clippers?",
+   "Start with the table: the price a minute, whether it clips Hindi, the caption languages, whether it posts for you, an API, and a free tier. Each tool's name opens the full comparison, where every figure carries its source."),
+  ("What does " ~ brand_name ~ " cost?",
+   brand_name ~ " is " ~ o.per_minute ~ " a minute of video on a pack, from " ~ o.pack_from ~ " for " ~ o.pack_from_minutes ~ " minutes that never expire, or " ~ o.lo ~ " a minute on a plan. Your first " ~ o.free_shorts ~ " Shorts or " ~ o.free_minutes ~ " minutes of video are free."),
+  ("Which of these clip Hindi videos?",
+   brand_name ~ " " ~ o.hindi_line ~ ". The table says what each other tool states about Hindi, and Opus Clip's help centre says it does not support it."),
+  ("Do they have an API?",
+   brand_name ~ " has a REST API and an MCP server on every paid plan, spending the same credits as the app. The table names what each other tool offers."),
+  ("Can I post straight to YouTube or TikTok?",
+   "From " ~ brand_name ~ " you post each Short yourself, with its title, description, hashtags, thumbnail and three suggested times ready. Some of the tools in the table post for you."),
+  ("Is there a free plan?",
+   "Your first " ~ o.free_shorts ~ " Shorts or " ~ o.free_minutes ~ " minutes of video are free, with a watermark. The table lists each tool's free tier where the analysis found one."),
+] %}
+
+{% block h1 %}Every {{ brand_name }} alternative, side by side.{% endblock %}
+{% block answer %}{{ brand_name }} turns a long video into captioned vertical Shorts, and these are its alternatives: {{ a.tools|map(attribute="name")|join(", ") }}. The table compares what each charges a minute, whether it clips Hindi, its captions, posting, API and free tier, and every tool's name opens the full comparison with the source of each figure. {{ brand_name }} starts at {{ o.per_minute }} a minute on a pack and {{ o.lo }} on a plan.{% endblock %}
+{% block hero_more %}<a class="ct-pill" href="#compare" data-track="alt-hub-to-table">See the table</a>{% endblock %}
+
+{% block body %}
+<section class="ct-sec" id="compare" data-track-section="compare" aria-labelledby="ct-hub-compare-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("At a glance", "Six lines on each one.", "ct-hub-compare-title") }}
+    <div class="ct-table-wrap">
+      <table class="ct-table ct-table--vs ct-table--stack">
+        <thead><tr><th scope="col">Tool</th>{% for c in a.columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          <tr class="ct-us-row"><th scope="row">{{ brand_name }}</th>{% for cell in a.ours %}<td class="ct-us" data-label="{{ a.columns[loop.index0] }}">{{ cell }}</td>{% endfor %}</tr>
+          {%- for t in a.tools %}
+          <tr><th scope="row"><a href="{{ site_url }}{{ t.path }}" data-track="alt-hub-{{ t.slug }}">{{ t.name }}</a></th>{% for cell in t.cells %}<td data-label="{{ a.columns[loop.index0] }}">{{ cell }}</td>{% endfor %}</tr>
+          {%- endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ct-note">Their side as of {{ o.memo_date }}, from the sources on each comparison page; a row the analysis did not check is marked not compared. {{ brand_name }}'s side is its <a href="{{ site_url }}/pricing/" data-track="alt-hub-pricing">pricing</a> and its plans.</p>
+  </div>
+</section>
+
+<section class="ct-sec" data-track-section="choose" aria-labelledby="ct-hub-choose-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Which to pick", "Start from what you need.", "ct-hub-choose-title") }}
+    {%- for t in a.tools %}
+    <p class="ct-p"><strong>Pick <a href="{{ site_url }}{{ t.path }}" data-track="alt-hub-pick-{{ t.slug }}">{{ t.name }}</a></strong> if you {{ t.pick }}. <strong>Pick {{ brand_name }}</strong> if you {{ t.pick_us }}.</p>
+    {%- endfor %}
+  </div>
+</section>
+{% endblock %}

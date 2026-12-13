@@ -1,0 +1,49 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head with context %}
+{#
+  The Use cases cluster's hub (saas/web/content.py PAGES): the six pages, each with a one-line description. The list
+  is content_index, so a new use-case page appears here as soon as it is in PAGES; the blurbs are this page's copy.
+#}
+{% set o = ours %}
+{% set use_links = (content_index|selectattr("group", "equalto", "Use cases")|first).links %}
+{% set blurbs = {
+  "/use-cases/podcasts/": "Episodes into Shorts, cut on whole sentences.",
+  "/use-cases/hindi-podcasts/": "Hindi episodes, clipped from the Hindi speech.",
+  "/use-cases/gaming/": "Twitch, Kick and YouTube gameplay into Shorts.",
+  "/use-cases/cricket-highlights/": "A recorded match into one highlights video with chapters.",
+  "/use-cases/education/": "Lectures and courses, one whole idea a Short.",
+  "/use-cases/hindi-creators/": "Hindi videos into Shorts for Hindi creators.",
+} %}
+{% set content_title = "Use cases: podcasts, gaming, lectures, cricket, Hindi" %}
+{% set content_description = "What long videos become Shorts: podcasts, Hindi podcasts, gaming, cricket highlights, lectures and Hindi creators, each with the page that shows how it is cut." %}
+{% set content_kicker = "Use case" %}
+{% set content_track = "use-cases" %}
+{% set content_still = none %}
+{% set faq_items = [
+  ("Which use case fits my videos?",
+   "Pick the one that is your kind of video: a podcast, a Hindi podcast, a gaming stream or replay, a cricket match, a lecture or course, or a Hindi creator's video. Each page shows what that kind gets, with the formats and the price."),
+  ("Do the pages list what each kind costs?",
+   "Yes. Every page quotes the same catalog, so an hour is " ~ o.examples[2].amount ~ " at " ~ o.per_minute ~ " a minute, and a plan is " ~ o.lo ~ " a minute."),
+  ("Does " ~ brand_name ~ " work for Hindi videos?",
+   "Yes. " ~ o.hindi_line ~ ". The Hindi podcast and Hindi creator pages go into it."),
+  ("Can I clip a Twitch stream or a cricket match?",
+   "Yes. Send a Twitch, Kick or YouTube link, or upload the file, up to " ~ o.upload ~ ". A cricket match can come back as Shorts, or as one long highlights video with chapters, from the job options."),
+  ("Are there more pages than these six?",
+   "Yes: the comparisons with other clippers, the guides, the developer docs and the Hindi page are all linked from the footer of every page."),
+] %}
+
+{% block h1 %}What {{ brand_name }} is used for.{% endblock %}
+{% block answer %}{{ brand_name }} turns long videos into Shorts, and these are the kinds of video it is used for: podcasts, Hindi podcasts, gaming streams, cricket matches, lectures and Hindi creators' videos. Each page shows how that kind is cut, what it keeps in frame, and what it costs, all from the same catalog: {{ o.per_minute }} a minute on a pack and {{ o.lo }} on a plan.{% endblock %}
+
+{% block body %}
+<section class="ct-sec ct-more" data-track-section="use-cases" aria-labelledby="ct-uses-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Use cases", "Pick your kind of video.", "ct-uses-title") }}
+    <ul class="ct-more__list" role="list">
+      {%- for l in use_links if l.path != content_path %}
+      <li><a class="ct-more__link" href="{{ site_url }}{{ l.path }}" data-track="{{ l.track }}"><span class="ct-more__name">{{ l.label }}</span> <span class="ct-more__sub">{{ blurbs[l.path] }}</span></a></li>
+      {%- endfor %}
+    </ul>
+  </div>
+</section>
+{% endblock %}

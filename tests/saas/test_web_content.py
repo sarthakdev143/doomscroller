@@ -403,8 +403,8 @@ def test_every_source_is_the_memos_url_and_kind():
 
 def test_each_comparison_lists_the_sources_it_uses(site):
     for path in _paths():
-        if not path.startswith("/alternatives/"):
-            continue
+        if not path.startswith("/alternatives/") or path == "/alternatives/":
+            continue  # the hub is no single comparison: each row links to the page that lists its sources
         body = _body(_page(site, path))
         used = {t for t, _w in THEIRS.findall(body)}
         listed = set(re.findall(r'<li id="src-([a-z]+\d+)">', body))

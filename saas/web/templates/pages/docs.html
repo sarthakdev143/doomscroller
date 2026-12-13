@@ -1,0 +1,47 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head with context %}
+{#
+  The Developers cluster's hub (saas/web/content.py PAGES): the REST API and the MCP server docs. The list is
+  content_index, so both pages are linked as soon as they are in PAGES; the blurbs are this page's copy.
+#}
+{% set o = ours %}
+{% set ref = docs %}
+{% set dev_links = (content_index|selectattr("group", "equalto", "Developers")|first).links %}
+{% set blurbs = {
+  "/docs/api/": "Every endpoint, option, error and webhook of the REST API.",
+  "/docs/mcp/": "The MCP tools, and how to add the server to Claude, Cursor or VS Code.",
+} %}
+{% set content_title = "Developer docs: the REST API and the MCP server" %}
+{% set content_description = "The " ~ brand_name ~ " API and MCP server: every endpoint, tool and job option, with a quick start, the errors and the webhooks, on one page each." %}
+{% set content_kicker = "Developers" %}
+{% set content_track = "docs" %}
+{% set content_still = none %}
+{% set faq_items = [
+  ("Where do I start with the API?",
+   "With the quick start on the API page: one estimate call, one job, a poll and a download, four requests that make one Short. It is a REST API, JSON in and out, at " ~ o.api_base ~ "."),
+  ("Which plans include a key?",
+   "Every paid plan: " ~ ref.plans|join(", ") ~ ". One key works for both the REST API and the MCP server; create it in Settings, Developers."),
+  ("What does it cost to use?",
+   "The same credits as the app: a job costs the video's length in minutes, or " ~ o.multiplier ~ " times the length of the Shorts it makes, whichever is more. The estimate call is free and gives the range. A minute is " ~ o.per_minute ~ " on a pack and " ~ o.lo ~ " on a plan."),
+  ("What can an AI assistant do with the MCP server?",
+   "Check what a video will cost, start a job, read its progress, and hand back each Short with its download links and the words to post it with. It works from Claude, Cursor, VS Code and other assistants that speak MCP."),
+  ("Are there webhooks?",
+   "Yes. Register an https endpoint and each finished, failed or canceled job is POSTed to it, signed, with every clip's links. The API page has the event list, the signature check and the retries."),
+] %}
+
+{% block h1 %}The {{ brand_name }} developer docs.{% endblock %}
+{% block answer %}{{ brand_name }} has two ways in for developers: a REST API at {{ o.api_base }} and a remote MCP server at {{ o.mcp_url }}. Both use the same API key, come with every paid plan, and spend the same credits as the app. One page has every endpoint, option, error and webhook; the other has every MCP tool and the setup for Claude, Cursor and VS Code.{% endblock %}
+
+{% block body %}
+<section class="ct-sec ct-more" data-track-section="docs" aria-labelledby="ct-docs-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Docs", "Two pages, one key.", "ct-docs-title") }}
+    <ul class="ct-more__list" role="list">
+      {%- for l in dev_links if l.path != content_path %}
+      <li><a class="ct-more__link" href="{{ site_url }}{{ l.path }}" data-track="{{ l.track }}"><span class="ct-more__name">{{ l.label }}</span> <span class="ct-more__sub">{{ blurbs[l.path] }}</span></a></li>
+      {%- endfor %}
+    </ul>
+    <p class="ct-note">Also worth reading: <a href="{{ site_url }}/long-video-to-shorts/" data-track="docs-hub-guide">what a job does</a> and <a href="{{ site_url }}/pricing/" data-track="docs-hub-pricing">the plans</a>.</p>
+  </div>
+</section>
+{% endblock %}

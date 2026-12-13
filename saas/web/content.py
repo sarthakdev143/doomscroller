@@ -832,22 +832,52 @@ def rival_pages() -> list[tuple[str, str]]:
     return [(slug, f"/alternatives/{slug}/") for slug in RIVALS]
 
 
+# ---- the hub pages ---------------------------------------------------------------------------------------------------
+# The "alternative" and "use case" clusters' middle level: one page per cluster listing its pages, so a reader and a
+# crawler reach every child from one URL. A rival's cell is the row its own page already states (RIVALS), marked as the
+# memo's; a row the memo does not verify for it is "Not compared", never a new figure.
+HUB_COLUMNS = (("price", "Price a minute"), ("hindi", "Hindi"), ("captions", "Captions"),
+               ("posting", "Posting"), ("api", "API and MCP"), ("free", "Free to try"))
+
+
+def alternatives_context(facts: dict) -> dict:
+    """The comparison table and the "which to pick" lines of /alternatives/, from RIVALS and OUR_ROWS."""
+    tools = []
+    for slug, path in rival_pages():
+        r = RIVALS[slug]
+        them = [t.removeprefix(UNCAPTIONED) for t in r["them"]
+                if not (t.startswith(UNCAPTIONED) and facts["hindi"]["word"])]
+        us = [t.removeprefix(INR_ONLY) for t in r["us"]
+              if not (t.startswith(INR_ONLY) and not facts.get("inr", True))]
+        tools.append({
+            "slug": slug, "name": r["name"], "path": path,
+            "cells": [rich(r["rows"][k][0], facts) if k in r["rows"] else "Not compared" for k, _label in HUB_COLUMNS],
+            "pick": rich(them[0], facts) if them else "",
+            "pick_us": rich(us[0], facts) if us else "",
+        })
+    return {"columns": [label for _k, label in HUB_COLUMNS],
+            "ours": [rich(OUR_ROWS[k][1], facts) for k, _label in HUB_COLUMNS], "tools": tools}
+
+
 # ---- every content page ----------------------------------------------------------------------------------------------
 # path -> (template, the index's group, its link label). Titles, descriptions and H1s live with each page.
 GROUPS = ("Compare", "Guides", "Use cases", "Developers")
 PAGES: dict[str, tuple[str, str, str]] = {
+    "/alternatives/": ("pages/alternatives.html", "Compare", "All alternatives"),
     **{path: ("pages/alternative.html", "Compare", f"{RIVALS[slug]['name']} alternative")
        for slug, path in rival_pages()},
     "/long-video-to-shorts/": ("pages/long_video_to_shorts.html", "Guides", "Long video to Shorts"),
     "/youtube-shorts-maker/": ("pages/youtube_shorts_maker.html", "Guides", "YouTube Shorts maker"),
     "/translate-shorts-captions/": ("pages/translate_captions.html", "Guides", "Translate Shorts captions"),
     "/hi/": ("pages/hi.html", "Guides", "हिंदी में"),
+    "/use-cases/": ("pages/use_cases.html", "Use cases", "All use cases"),
     "/use-cases/podcasts/": ("pages/use_podcasts.html", "Use cases", "Podcasts"),
     "/use-cases/hindi-podcasts/": ("pages/use_hindi_podcasts.html", "Use cases", "Hindi podcasts"),
     "/use-cases/gaming/": ("pages/use_gaming.html", "Use cases", "Gaming"),
     "/use-cases/cricket-highlights/": ("pages/use_cricket_highlights.html", "Use cases", "Cricket highlights"),
     "/use-cases/education/": ("pages/use_education.html", "Use cases", "Education"),
     "/use-cases/hindi-creators/": ("pages/use_hindi_creators.html", "Use cases", "Hindi creators"),
+    "/docs/": ("pages/docs.html", "Developers", "All docs"),
     "/docs/api/": ("pages/docs_api.html", "Developers", "API"),
     "/docs/mcp/": ("pages/docs_mcp.html", "Developers", "MCP server"),
 }
@@ -907,7 +937,9 @@ def page_context(path: str, *, brand: str, public_url: str, static: bool, with_m
         ctx["hreflang"] = hreflang(public_url)
     if path == "/hi/":
         ctx["page_lang"] = "hi"
-    if path.startswith("/alternatives/"):
+    if path == "/alternatives/":
+        ctx["alternatives"] = alternatives_context(facts)
+    elif path.startswith("/alternatives/"):
         slug = path.split("/")[2]
         ctx["rival"] = rival_context(slug, facts)
     if path.startswith("/docs/"):

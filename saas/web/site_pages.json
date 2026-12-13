@@ -8,6 +8,7 @@
     "/refunds",
     "/cookies",
     "/waitlist/thanks",
+    "/alternatives",
     "/alternatives/opus-clip",
     "/alternatives/vizard",
     "/alternatives/klap",
@@ -19,12 +20,14 @@
     "/youtube-shorts-maker",
     "/translate-shorts-captions",
     "/hi",
+    "/use-cases",
     "/use-cases/podcasts",
     "/use-cases/hindi-podcasts",
     "/use-cases/gaming",
     "/use-cases/cricket-highlights",
     "/use-cases/education",
     "/use-cases/hindi-creators",
+    "/docs",
     "/docs/api",
     "/docs/mcp"
   ]
