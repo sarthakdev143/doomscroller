@@ -915,17 +915,6 @@ body.page-e:lang(hi) {
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.5);
 }
 
-.e-cut__play {
-  display: inline-block;
-  width: 0;
-  height: 0;
-  margin-right: 8px;
-  vertical-align: -1px;
-  border-left: 8px solid #fff;
-  border-top: 5px solid transparent;
-  border-bottom: 5px solid transparent;
-}
-
 .e-cut__m {
   margin-top: 8px;
   color: var(--e-ink-3);
