@@ -128,6 +128,31 @@ def test_a_reused_blurred_layer_draws_the_same_pixels_and_leaves_no_ghost():
     assert empty[..., :3].min() == 255  # nothing left over from the red circle
 
 
+def test_a_static_set_layer_is_drawn_once_into_a_reused_picture():
+    from app.motion.cartoon import sets
+
+    sets._PICTURES.clear()
+    surface = skia.Surface(sets.W, sets.H)
+    c = surface.getCanvas()
+
+    c.clear(skia.ColorTRANSPARENT)
+    sets.far_ridge(c, 0.0, {})
+    first = surface.makeImageSnapshot().toarray()
+    assert first[..., 3].max() > 0  # it really drew something
+    assert len(sets._PICTURES) == 1
+
+    c.clear(skia.ColorTRANSPARENT)
+    sets.far_ridge(c, 12.5, {})  # a later frame: this layer ignores the clock
+    assert len(sets._PICTURES) == 1  # the same Picture replayed, not built again
+    assert (surface.makeImageSnapshot().toarray() == first).all()
+
+    plain = skia.Surface(sets.W, sets.H)  # the layer's own drawing, with no cache in the way
+    pc = plain.getCanvas()
+    pc.clear(skia.ColorTRANSPARENT)
+    sets.far_ridge.__wrapped__(pc, y=1040, color=None, seed=7)
+    assert (plain.makeImageSnapshot().toarray() == first).all()
+
+
 def test_an_insert_target_is_worked_out_once_per_shot():
     from types import SimpleNamespace
 

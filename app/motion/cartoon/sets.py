@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
+from functools import wraps
 
 import skia
 
@@ -45,11 +46,32 @@ def _tiled(draw_one, period: float, lo: float = -2600, hi: float = 5200):
 
 # ------------------------------------------------------------------ shared pieces
 
+_PICTURES: dict = {}  # a static layer drawn once: (layer, args, kwargs, canvas w, h) -> skia.Picture
+_BOUNDS = skia.Rect.MakeLTRB(-5000, -3000, 9000, 5000)  # covers every set, so a replay is never culled
+
+
+def _static(draw):
+    """A set layer that ignores the clock: its paths are built once into a Picture and replayed under the camera's
+    transform every frame (keyed by the layer, its arguments and the canvas size)."""
+    @wraps(draw)
+    def layer(c, t, s, *args, **kwargs):
+        size = c.getBaseLayerSize()
+        key = (draw, args, tuple(kwargs.items()), size.width(), size.height())
+        pic = _PICTURES.get(key)
+        if pic is None:
+            recorder = skia.PictureRecorder()
+            draw(recorder.beginRecording(_BOUNDS), *args, **kwargs)
+            pic = _PICTURES[key] = recorder.finishRecordingAsPicture()
+        c.drawPicture(pic)
+    return layer
+
+
 def stormy_sky(c, t, s):
     lake.sky(c, t, {**s, "storm": max(s.get("storm", 1.0), 0.75)})
 
 
-def far_ridge(c, t, s, y=1040, color=None, seed=7):
+@_static
+def far_ridge(c, y=1040, color=None, seed=7):
     """A forested ridge on the horizon, tiled: dark pines on a hazy hill."""
     r = random.Random(seed)
     color = color or P["pine_far"]
@@ -95,7 +117,8 @@ def branch(c, t, s, x=1180, y=-60, flip=1, length=700):
     c.restore()
 
 
-def bushes(c, t, s, xs=((-40, H - 60, 1.3), (1100, H - 30, 1.2))):
+@_static
+def bushes(c, xs=((-40, H - 60, 1.3), (1100, H - 30, 1.2))):
     for x, y, size in xs:
         bush = _cloud_path(x, y, size)
         shape(c, bush, P["bush"], shade=0.78, line=0)
@@ -115,7 +138,8 @@ def reeds_front(c, t, s):
 
 # ------------------------------------------------------------------ the fire lookout tower (1942)
 
-def tower_hill(c, t, s):
+@_static
+def tower_hill(c):
     hill = smooth([(-500, H + 400), (-500, 1520), (100, 1430), (560, 1395), (1000, 1430), (1600, 1520),
                    (1600, H + 400)], tension=0.8)
     _gradient(c, hill, P["hill"], P["hill_low"], 1390, H)
@@ -181,7 +205,8 @@ CLIFF_X = 2350.0  # where the road falls away (world x)
 ROAD = (1600.0, 1780.0)  # the road's far and near edges (world y)
 
 
-def valley(c, t, s):
+@_static
+def valley(c):
     r = random.Random(3)
     for y, color, low in ((1150, P["hill_far"], P["hill_far_low"]), (1300, P["hill"], P["hill_low"])):
         hill = smooth([(-2700, H + 600)] + [(x, y + 40 * math.sin(x / 330 + y)) for x in range(-2700, 5400, 240)]
@@ -192,7 +217,7 @@ def valley(c, t, s):
         pine(c, x, 1330 + r.random() * 80, 50 + r.random() * 40, tone(P["pine_far"], 0.9 + 0.2 * r.random()))
 
 
-def _road_piece(c, x0, t, s):
+def _road_piece(c, x0):
     if x0 >= CLIFF_X:
         return
     far, near = ROAD
@@ -210,9 +235,10 @@ def _road_piece(c, x0, t, s):
         fill(c, oval(x0 + 40 + k * 63, near + 30 + (k % 3) * 22, 9, 5), rgb("5E5242"))
 
 
-def road_ground(c, t, s):
+@_static
+def road_ground(c):
     """The road, and where it ends: a sheer rock face falling away past CLIFF_X into the hazy valley far below."""
-    _tiled(_road_piece, 400)(c, t, s)
+    _tiled(_road_piece, 400)(c)
     void = skia.Path()  # the drop: nothing under the road's end but air, down to a hazy valley floor far below
     void.addRect(skia.Rect.MakeLTRB(CLIFF_X, ROAD[0] - 72, CLIFF_X + 3000, H + 900))
     _gradient(c, void, rgb("B9D3E0"), rgb("4E6A7C"), ROAD[0] - 72, H + 400)
@@ -230,7 +256,7 @@ def road_ground(c, t, s):
                          closed=False), rgb("2E261C"), 5)
 
 
-def _roadside_front(c, x0, t, s):
+def _roadside_front(c, x0):
     if x0 < CLIFF_X:  # low roadside scrub and a marker post along the bottom: it sweeps past, never over a face
         bush = _cloud_path(x0, H + 40, 1.6)
         shape(c, bush, tone(P["bush"], 0.85), shade=0.8, line=0)
@@ -238,8 +264,9 @@ def _roadside_front(c, x0, t, s):
         fill(c, rrect(x0 + 260, H - 240, x0 + 290, H - 210, 0), rgb("C0392B"))
 
 
-def road_front(c, t, s):
-    _tiled(_roadside_front, 1300)(c, t, s)
+@_static
+def road_front(c):
+    _tiled(_roadside_front, 1300)(c)
 
 
 def truck(c, x: float, y: float, scale: float, t: float, speed: float, tilt: float = 0.0, look_in=None) -> None:
@@ -297,7 +324,8 @@ def _scrolling(draw, depth: float):
     return layer
 
 
-def cab_trees(c, t, s):
+@_static
+def cab_trees(c):
     r = random.Random(12)
     for k in range(9):
         x = k * 190 + r.random() * 60
@@ -307,7 +335,8 @@ def cab_trees(c, t, s):
 WINDOW = (150.0, 560.0, 1000.0, 1180.0)  # the driver's door window, through which the world goes by (world)
 
 
-def cab_inside(c, t, s):
+@_static
+def cab_inside(c):
     """The cab around him: the driver's door with its window open on the world, the back wall, the bench seat."""
     l, top, r, bottom = WINDOW
     inside = skia.Path()
@@ -329,7 +358,8 @@ def cab_inside(c, t, s):
 WHEEL = (560.0, 1480.0)  # the steering wheel's hub (world): his hands go to its rim
 
 
-def cab_wheel(c, t, s):
+@_static
+def cab_wheel(c):
     """The steering wheel in front of him, at his chest."""
     wx, wy = WHEEL
     stroke(c, oval(wx, wy, 230, 70), rgb("1F1F1F"), 30)
@@ -348,13 +378,15 @@ def cab_dash(c, t, s):
         stroke(c, needle, rgb("C0392B"), 5)
 
 
-def pillar(c, t, s):
+@_static
+def pillar(c):
     fill(c, smooth([(1000, -800), (1500, -800), (1500, H + 800), (1060, H + 800)], tension=0.1), rgb("1C2618"))
 
 
 # ------------------------------------------------------------------ the ranger station
 
-def station_trees(c, t, s):
+@_static
+def station_trees(c):
     r = random.Random(21)
     x = -600
     while x < 1700:
@@ -397,12 +429,14 @@ def station_ground(c, t, s):
 
 # ------------------------------------------------------------------ the backyard
 
-def yard_trees(c, t, s):
+@_static
+def yard_trees(c):
     for x, h, kind in ((-80, 520, 0), (140, 420, 1), (900, 560, 0), (1120, 480, 1), (1300, 520, 0)):
         (round_tree if kind else pine)(c, x, 1260, h, P["leaf"] if kind else P["pine"])
 
 
-def house(c, t, s):
+@_static
+def house(c):
     """The back of the house: white clapboard siding, a window with curtains, the back door and its steps."""
     wall = rrect(-500, 820, 760, 1420, 0)
     fill(c, wall, rgb("EDE7DA"))
@@ -417,7 +451,8 @@ def house(c, t, s):
     shape(c, roof, rgb("6A4A3A"), shade=0.8)
 
 
-def fence(c, t, s):
+@_static
+def fence(c):
     for x in range(-500, 1700, 70):
         picket = smooth([(x, 1520), (x, 1330), (x + 22, 1300), (x + 44, 1330), (x + 44, 1520)], tension=0.2)
         shape(c, picket, rgb("F4F1EA"), shade=0.88, line=4)
