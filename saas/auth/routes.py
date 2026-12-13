@@ -14,6 +14,7 @@ Google-only mode (saas.auth.policy, SAAS_AUTH_GOOGLE_ONLY): every email/password
 from __future__ import annotations
 
 import hashlib
+import hmac
 import html
 import logging
 import time
@@ -520,7 +521,10 @@ def google_callback(request: Request, state: Optional[str] = None, code: Optiona
                     error: Optional[str] = None, db: Session = Depends(get_db)):
     if error:  # Google sends `state` back with the error, so the retry can keep next/invite
         row = google.find_state(db, state)
-        if row is not None and row.used_at is None:
+        # Only the browser that started this attempt (it holds the state cookie) may spend it: a state seen in
+        # someone's history must not cancel their sign-in.
+        if row is not None and row.used_at is None and hmac.compare_digest(
+                state or "", request.cookies.get(google.STATE_COOKIE) or ""):
             row.used_at = utcnow()
             db.commit()
         return _login_error(google.error_code(error), row)
@@ -851,7 +855,7 @@ def list_keys(user: User = Depends(require_user), db: Session = Depends(get_db))
 
 @router.post("/api/keys", status_code=201)
 def create_key(body: KeyIn, request: Request, user: User = Depends(require_verified_user),
-               db: Session = Depends(get_db)):
+               _sess: AuthSession = Depends(require_recent_auth), db: Session = Depends(get_db)):
     compat.rate_limit(request, "key_create", 10, 3600, key=f"user:{user.id}")
     if not keys_mod.plan_allows_api(db, user):
         raise ApiError(403, "plan_required", "API and MCP access come with any paid plan.")
