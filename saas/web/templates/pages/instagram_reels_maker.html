@@ -1,0 +1,63 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, costs, links with context %}
+{#
+  Reels and TikTok: the same 9:16 output as Shorts, and the per-platform copy the publish package cuts to each
+  platform's limits (saas/jobs/package.py, read into ours.pkg) with the suggested times from saas/jobs/schedule.py
+  (ours.schedule). No platform's own limit is stated beyond those the package works within.
+#}
+{% set o = ours %}
+{% set reels = o.schedule.instagram_reels %}
+{% set tiktok = o.schedule.tiktok %}
+{% set faq_items = [
+  ("Can I make Instagram Reels from a long video?",
+   "Yes. Send a video's link or file, and " ~ brand_name ~ " cuts vertical Shorts from it. The same MP4 is ready for Instagram Reels, TikTok and YouTube Shorts, with the words each platform needs."),
+  ("What size is a Reel?",
+   "The same as a Short: MP4, 1080 × 1920 (9:16), 30 frames a second. 1:1, 4:5 and 16:9 come too when you ask for them."),
+  ("What caption and hashtag limits does it write within?",
+   "Instagram: a caption of up to " ~ o.pkg.ig_caption ~ " characters with up to " ~ o.pkg.ig_hashtags ~ " hashtags. TikTok: up to " ~ o.pkg.tt_caption ~ " characters with up to " ~ o.pkg.tt_hashtags ~ " hashtags. YouTube Shorts gets its own title, description and tags."),
+  ("When should I post a Reel?",
+   "The package suggests three times per platform, in your time zone. For Reels: " ~ reels.weekday|join(", ") ~ " on weekdays and " ~ reels.weekend|join(", ") ~ " at weekends. For TikTok: " ~ tiktok.weekday|join(", ") ~ " on weekdays and " ~ tiktok.weekend|join(", ") ~ " at weekends. They are a starting point from the rules model, not a promise."),
+  ("How is a Reel different from a Short?",
+   "The clip is the same vertical video; where you post it differs. A Short goes to YouTube, a Reel to Instagram, and each platform gets its own copy: YouTube a title, description and tags, Instagram a caption and hashtags, each written within that platform's limits, with its own suggested times."),
+  ("Can I make Reels from a Hindi video?",
+   "Yes. " ~ o.hindi.line ~ ". The Hindi page and the page for Hindi creators have more."),
+] %}
+{% set content_title = "Instagram Reels maker: long video to Reels and TikTok" %}
+{% set content_description = "Turn a long video into Instagram Reels and TikToks: the same 9:16 1080 × 1920 clips, captions and hashtags within each platform's limits, and suggested times to post." %}
+{% set content_kicker = "Guide" %}
+{% set content_track = "guide-reels" %}
+{% set content_still = 2 %}
+
+{% block h1 %}Make Reels from a long video.{% endblock %}
+{% block answer %}{{ brand_name }} turns a long video into vertical clips for Instagram Reels and TikTok as well as YouTube Shorts: the same 9:16 video at 1080 × 1920, cut on whole sentences, captioned and framed on the speaker. Each clip comes with its caption and hashtags already cut to fit Instagram's and TikTok's limits, and three suggested times to post on each platform, in your own time zone. It costs {{ o.per_minute }} a minute of video, and your first {{ o.free_shorts }} Shorts are free.{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("Send the video", "A link from " ~ o.sources_text ~ ", or a file up to " ~ o.upload ~ ". Say what the clips should be about if you like."),
+  ("It finds the moments", "The speech is read as numbered sentences, and each clip starts and ends on a whole one, with filler, stutters and long pauses taken out."),
+  ("It frames them vertical", "1080 × 1920, 9:16, with the speaker kept in frame. A wide shot stays whole over a dimmed copy of itself."),
+  ("It writes each platform's words", "A caption for Instagram and one for TikTok, each cut to that platform's limits, plus a YouTube title, description and tags."),
+  ("You post them", "Download the MP4 and paste the words, at one of the suggested times for each platform."),
+], "From one long video to Reels and TikToks.", "How it works", "ct-reels-steps-title", "reels-steps") }}
+
+{{ facts([
+  ("Output", "MP4, 1080 × 1920 (9:16), 30 frames a second; 1:1, 4:5 and 16:9 when you ask"),
+  ("Instagram", "Caption up to " ~ o.pkg.ig_caption ~ " characters, " ~ o.pkg.ig_hashtags ~ " hashtags at most"),
+  ("TikTok", "Caption up to " ~ o.pkg.tt_caption ~ " characters, " ~ o.pkg.tt_hashtags ~ " hashtags at most"),
+  ("YouTube Shorts", "Title " ~ o.pkg.yt_title ~ " characters, description " ~ o.pkg.yt_desc ~ ", " ~ o.pkg.yt_tags ~ " tags within " ~ o.pkg.yt_tags_chars ~ " characters"),
+  ("Reels times", reels.weekday|join(", ") ~ " on weekdays; " ~ reels.weekend|join(", ") ~ " at weekends"),
+  ("TikTok times", tiktok.weekday|join(", ") ~ " on weekdays; " ~ tiktok.weekend|join(", ") ~ " at weekends"),
+  ("Length", o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds, as you choose"),
+], "What comes back with every clip.", "Output", "ct-reels-output-title", "reels-output") }}
+
+{{ shorts(content_media, "Real Shorts, cut from a long video.") }}
+
+{{ costs("What a video costs.", "Price", "reels-cost", "video") }}
+
+{{ links([
+  ("/hi/", "हिंदी में", "The same story in Hindi", "reels-more-hi"),
+  ("/use-cases/hindi-creators/", "Hindi creators", "Shorts from Hindi videos", "reels-more-hindi-creators"),
+  ("/shorts-captions/", "Shorts captions", "Word by word, or line by line", "reels-more-captions"),
+  ("/youtube-shorts-specs/", "YouTube Shorts specs", "What each Short is cut and written within", "reels-more-specs"),
+], "Keep reading.", "More", "ct-reels-more-title", "reels-more") }}
+{% endblock %}

@@ -1,0 +1,53 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, facts, links with context %}
+{#
+  A reference, not a claim about YouTube. Our side is read from the code: the clip range and default from the job
+  options (ours.limits), the frame from the renderer, the title, description, tag count and tag characters from the
+  publish package (saas/jobs/package.py, through ours.pkg). YouTube's own limits are not quoted anywhere in the
+  repository, so the page points at YouTube Help instead of guessing them.
+#}
+{% set o = ours %}
+{% set faq_items = [
+  ("How long can a Short be?", "In " ~ brand_name ~ ", " ~ o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds, as you choose; " ~ o.limits.clip_seconds_default ~ " is the default. Check YouTube Help for YouTube's own current maximum."),
+  ("What title length does it write?", o.pkg.yt_title ~ " characters. A longer title is cut to fit, with an ellipsis at the end."),
+  ("How long can the description be?", o.pkg.yt_desc ~ " characters. It carries your description, #Shorts and up to four hashtags."),
+  ("How many tags does it write?", "Up to " ~ o.pkg.yt_tags ~ " keywords, within " ~ o.pkg.yt_tags_chars ~ " characters."),
+  ("What resolution are the Shorts?", "MP4, 1080 × 1920 (9:16), 30 frames a second. 1:1, 4:5 and 16:9 come too when you ask for them."),
+  ("Are these YouTube's own limits?", "They are the limits " ~ brand_name ~ " cuts and writes within, read from the product's code. YouTube's own limits for Shorts are in YouTube Help, and this page does not restate them."),
+] %}
+{% set content_title = "YouTube Shorts specs: what we cut and write within" %}
+{% set content_description = "The limits every Zebracut Short is cut and written within: clip length, title, description and tags, the 1080 × 1920 frame, and where to check YouTube's own limits." %}
+{% set content_kicker = "Reference" %}
+{% set content_track = "guide-shorts-specs" %}
+{% set content_still = 1 %}
+
+{% block h1 %}YouTube Shorts specs.{% endblock %}
+{% block answer %}{{ brand_name }} cuts each Short from {{ o.clip_lo }} to {{ o.clip_hi }} seconds, as you choose, and writes its YouTube copy within {{ o.pkg.yt_title }} characters for the title, {{ o.pkg.yt_desc }} for the description, and {{ o.pkg.yt_tags }} tags inside {{ o.pkg.yt_tags_chars }} characters. The video is an MP4 at 1080 × 1920 (9:16), 30 frames a second. These are the limits the product works to; YouTube's own current limits are in YouTube Help, and this page does not restate them.{% endblock %}
+
+{% block body %}
+{{ facts([
+  ("Frame", "MP4, 1080 × 1920 (9:16), 30 frames a second; 1:1, 4:5 or 16:9 when you ask"),
+  ("Short length", o.clip_lo ~ " to " ~ o.clip_hi ~ " seconds, as you choose (" ~ o.limits.clip_seconds_default ~ " by default)"),
+  ("Title", o.pkg.yt_title ~ " characters"),
+  ("Description", o.pkg.yt_desc ~ " characters, ending with #Shorts and up to four hashtags"),
+  ("Tags", o.pkg.yt_tags ~ " keywords within " ~ o.pkg.yt_tags_chars ~ " characters"),
+  ("Package", "The MP4, its thumbnail, and a zip with the words for every platform"),
+], "What every Short is cut and written within.", "Our limits", "ct-specs-ours-title", "specs-ours") }}
+
+<section class="ct-sec" data-track-section="specs-youtube" data-reveal aria-labelledby="ct-specs-youtube-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("YouTube's own", "For YouTube's limits, check YouTube Help.", "ct-specs-youtube-title") }}
+    <p class="ct-p">YouTube publishes the current limits for Shorts itself, and they can change. This page only states what {{ brand_name }} does, so nothing here is a guess at YouTube's.</p>
+    <p class="ct-note"><a class="ct-more__link" href="https://support.google.com/youtube/answer/15824265" rel="nofollow" data-track="specs-youtube-help">YouTube Help on Shorts</a></p>
+  </div>
+</section>
+
+{{ shorts(content_media) }}
+
+{{ links([
+  ("/youtube-shorts-maker/", "YouTube Shorts maker", "The whole process", "specs-more-maker"),
+  ("/shorts-captions/", "Shorts captions", "What goes on screen", "specs-more-captions"),
+  ("/instagram-reels-maker/", "Instagram Reels maker", "The same clip for Reels and TikTok", "specs-more-reels"),
+  ("/docs/api/", "The API", "max_clip_seconds and the rest", "specs-more-api"),
+], "Keep reading.", "More", "ct-specs-more-title", "specs-more") }}
+{% endblock %}

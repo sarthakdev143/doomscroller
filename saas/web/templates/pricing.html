@@ -17,6 +17,9 @@
 {% set cta_href = (google_start("/app") if google_only else "/signup") if live else "#join" %}
 {% set e = estimate %}
 {% set charge_rule = "A job costs your video’s length, or three times the Shorts you take from it, whichever is more." %}
+{#- The FAQ's answers read the same catalog as the table above: which plans include API and MCP, and how long unused plan minutes carry over. -#}
+{% set api_plans = plan_table.cols|selectattr("limits.api")|map(attribute="name")|list if plan_table else [] %}
+{% set api_line = (api_plans|join(", ") ~ " include both.") if api_plans else "Every paid plan includes both." %}
 
 {% block title %}Pricing | {{ brand_name }}{% endblock %}
 {% block description %}Pay per minute of video you send, as you go or monthly. Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free.{% endblock %}
@@ -225,6 +228,40 @@
       <li>MP4, thumbnail, title, description and hashtags, editable before you download</li>
       <li>Suggested times to post</li>
     </ul>
+  </div>
+</section>
+
+<section class="pd-sec" data-track-section="faq" data-reveal aria-labelledby="pricing-faq-title">
+  <div class="pd-frame pd-sec__grid">
+    <header class="pd-sec__head">
+      <h2 class="pd-h2" id="pricing-faq-title">Questions about minutes and&nbsp;plans.</h2>
+    </header>
+    <div class="pd-rules">
+      <details>
+        <summary data-track="pricing-faq-1">What is a credit?</summary>
+        <p>One credit is one minute of source video. A job costs your video’s length in minutes, rounded up, or {{ e.multiplier }} times the minutes of Shorts you take from it, whichever is more.</p>
+      </details>
+      <details>
+        <summary data-track="pricing-faq-2">Do minutes expire?</summary>
+        <p>Minutes you buy in a pack never expire. On a plan, unused minutes carry over while the plan renews; the table above shows for how long.</p>
+      </details>
+      <details>
+        <summary data-track="pricing-faq-3">Should I buy a pack or a plan?</summary>
+        <p>A pack is a one-time payment for minutes that never expire, for posting now and then. A plan is a monthly subscription: minutes every month at a lower price per minute, with API and MCP access.</p>
+      </details>
+      <details>
+        <summary data-track="pricing-faq-4">What happens if a job fails?</summary>
+        <p>{{ policy.FAILED_JOB }} A job holds its minutes while it runs and is charged only if it makes Shorts, so a failure or a cancellation returns the whole hold. {{ policy.NO_REFUNDS }}</p>
+      </details>
+      <details>
+        <summary data-track="pricing-faq-5">Is GST included?</summary>
+        <p>The prices above are before tax: GST is added at checkout where it applies.</p>
+      </details>
+      <details>
+        <summary data-track="pricing-faq-6">Which plan includes API and MCP?</summary>
+        <p>{{ api_line }} The free tier has neither. Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first, are free once per person, with a watermark.</p>
+      </details>
+    </div>
   </div>
 </section>
 

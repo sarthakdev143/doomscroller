@@ -1,0 +1,66 @@
+{% extends "pages/_layout.html" %}
+{% from "pages/_macros.html" import section_head, shorts, steps, facts, links with context %}
+{#
+  Captions: the styles and the caption languages are the job options' (saas/jobs/service.py CAPTION_STYLES,
+  caption_languages), the labels the picker's (app/clipper/caption_styles.py), and the languages' word/line split the
+  engine's registry (redesign.language_facts). What each language gets is content.hindi_copy, which flips with
+  HINDI_WORD_CAPTIONS_VERIFIED: this page never states a word-by-word claim of its own.
+#}
+{% set o = ours %}
+{% set faq_items = [
+  ("Are Shorts captions automatic?",
+   "Yes. Captions are on by default for every job, and every Short comes with them. Turn them off with the captions option when you start a job."),
+  ("Are the captions word by word?",
+   o.hindi.captions ~ ". Word by word, each word is on screen as it is spoken; a line stays on screen while the line it carries is spoken."),
+  ("Which caption styles can I choose?",
+   o.caption_styles_count ~ ": " ~ o.caption_styles_text ~ ". Pick one per job with the caption_style option; Bold is the default."),
+  ("How are the captions timed to the speech?",
+   "They follow the speech. Each word or line is on screen only while the speech it carries is spoken, and a translated line is shown for as long as the line it carries is spoken."),
+  ("Can I get the captions in other languages?",
+   "Yes. Choose up to " ~ o.languages.translated ~ " more of the " ~ o.languages.count ~ " languages when you start the job, and each Short comes again with its captions, hook, title and hashtags translated. Translated versions are free and are not counted as Shorts."),
+  ("Do captions cost extra?",
+   "No. They come with every Short, at " ~ o.per_minute ~ " a minute of video on the " ~ o.best_pack ~ " pack and " ~ o.lo ~ " on the " ~ o.best_plan ~ " plan. Your first " ~ o.free_shorts ~ " Shorts or " ~ o.free_minutes ~ " minutes of video are free."),
+] %}
+{% set content_title = "Shorts captions: word by word, timed to the speech" %}
+{% set content_description = "Automatic captions for every Short: word by word in English, line captions in the other languages, six caption looks and timing that follows the speech." %}
+{% set content_kicker = "Guide" %}
+{% set content_track = "guide-shorts-captions" %}
+{% set content_still = 3 %}
+
+{% block h1 %}Captions for your Shorts.{% endblock %}
+{% block answer %}{{ brand_name }} captions every Short automatically: {{ o.hindi.captions }}. {{ o.caption_styles_count }} caption looks are yours to choose per job, from Bold to Karaoke, and every word or line stays on screen while the speech it carries is spoken. Captions come on every job by default, and each Short can carry more languages, translated free, when you start it.{% endblock %}
+
+{% block body %}
+{{ steps([
+  ("Send the video", "A link from " ~ o.sources_text ~ ", or a file up to " ~ o.upload ~ ". Set the spoken language, or leave it on auto."),
+  ("The speech is read", "The words are transcribed, and the captions are built from that transcript, on the clock of the speech."),
+  ("The captions are shaped", "Word by word where the language is word-timed; otherwise short lines that end at a sentence, a pause or a glance's length, each kept on the speech it carries."),
+  ("A look is applied", "One of the " ~ o.caption_styles_count ~ " styles, chosen per job, with its own type and colours."),
+  ("More languages, if you asked", "Each translated version is rendered line by line, in the same look, with a font made for the translation's script."),
+], "How the captions are made.", "How it works", "ct-captions-steps-title", "captions-steps") }}
+
+{{ facts([
+  ("Languages", o.hindi.captions),
+  ("Caption look", o.caption_styles_count ~ " styles, chosen per job: " ~ o.caption_styles_text),
+  ("Timing", "Every word or line on the clock of the speech it carries"),
+  ("More languages", ("Up to " ~ o.languages.translated ~ " more per Short, translated free") if o.languages.translated else "The language spoken"),
+  ("Cost", "Included in every Short"),
+], "What the captions look like.", "Captions", "ct-captions-facts-title", "captions-facts") }}
+
+<section class="ct-sec" data-track-section="captions-languages" data-reveal aria-labelledby="ct-captions-langs-title">
+  <div class="ct-frame ct-sec__in">
+    {{ section_head("Languages", o.languages.count ~ " languages, from the code.", "ct-captions-langs-title") }}
+    <p class="ct-p">{{ o.languages.names|join(", ") }}.</p>
+    <p class="ct-note">The video itself can be in any of them. Word-by-word captions come in {{ o.languages.word_text }}; the others get line captions for now.</p>
+  </div>
+</section>
+
+{{ shorts(content_media, "Real Shorts, cut from a long video.") }}
+
+{{ links([
+  ("/translate-shorts-captions/", "Translate Shorts captions", "Each Short again in more languages", "captions-more-translate"),
+  ("/alternatives/submagic/", "Submagic alternative", "Caption styles and languages compared", "captions-more-submagic"),
+  ("/long-video-to-shorts/", "Long video to Shorts", "The whole process", "captions-more-guide"),
+  ("/docs/api/", "The API", "captions and caption_style", "captions-more-api"),
+], "Keep reading.", "More", "ct-captions-more-title", "captions-more") }}
+{% endblock %}
