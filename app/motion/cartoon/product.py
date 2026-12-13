@@ -15,6 +15,8 @@ def _norm(word: object) -> str:
 def _by_phrase(shots: list, texts: list) -> list:
     """The scene's shots split over its phrases: each shot joins the phrase its cut_on word is in (a phrase with none
     of its own draws the one before it), so a shot is never repeated in the next phrase."""
+    if not shots:
+        return [[] for _ in texts]
     words = [[_norm(w) for w in text.split()] for text in texts]
     groups = [[] for _ in texts]
     at = 0
