@@ -1404,7 +1404,12 @@ body.page-e:lang(hi) {
 
 @media (max-width: 900px) {
   .e-nav {
-    display: none;
+    display: flex;
+    gap: 16px;
+  }
+
+  .e-nav a:not([href="/pricing/"]):not([href$="/pricing/"]) {
+    display: none;  /* a phone keeps the one link that matters: the price */
   }
 
   .e-head .e-btn {
