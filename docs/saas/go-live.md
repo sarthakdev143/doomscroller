@@ -577,6 +577,10 @@ the Google client and the BMC webhook.
   `npx wrangler pages deployment tail --project-name doomscroller-studio`.
 - **Taking the studio down:** `studio-autostart.ps1 stop`, which also keeps the watchdog and reboots from starting it
   until `studio-autostart.ps1 start`. Visitors get the offline page and BMC still queues.
+- **Load check (read-only, safe against production):** `python scripts/load_test.py --seconds 20 --workers 10`.
+  It GETs only, and prints requests a second, p50/p95/p99 and the error rate; it fails past 1% errors or 2 s p95.
+  The 2026-12-14 run at 10 concurrent users through Cloudflare, the tunnel and the app: 21 rps, 0 errors,
+  p50 394 ms, p95 875 ms, p99 1.5 s. Raise `--workers` to find where the laptop or the tunnel bends.
 - **Rotating `EDGE_SECRET` or `RELAY_TOKEN`:** change `.env.saas`, run `npx wrangler secret bulk <file>` in
   `edge-app\`, then `studio-autostart.ps1 restart`. In between, requests get 403 `edge_only`; nothing is lost.
 
