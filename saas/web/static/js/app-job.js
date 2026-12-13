@@ -9,6 +9,13 @@ import { copyText, toast } from "./site.js";
 
 const root = document.querySelector("[data-job]");
 const jobId = root.dataset.job;
+// An edited clip's words are only in this page until saved: leaving asks first.
+window.addEventListener("beforeunload", (e) => {
+  if (document.querySelector("[data-clip-form][data-dirty]")) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 const STAGES = ["queued", "fetching", "transcribing", "selecting", "rendering", "done"];
 const MOTION_STAGES = ["queued", "writing", "review", "rendering", "done"]; // a video from a prompt
 const FINAL = ["done", "failed", "canceled"];
@@ -270,11 +277,13 @@ function clipCard(clip) {
     form.elements.title.value = words.title || "";
     form.elements.description.value = words.description || "";
     form.elements.hashtags.value = (words.hashtags || []).join(" ");
+    delete form.dataset.dirty;  // the form now shows what is stored
   };
   fill(clip);
   counters(form);
   const saveState = node.querySelector("[data-save-state]");
   form.addEventListener("input", () => {
+    form.dataset.dirty = "1";
     saveState.textContent = "Not saved yet";
   });
   form.addEventListener("submit", async (e) => {
@@ -288,6 +297,7 @@ function clipCard(clip) {
           body: { title: form.elements.title.value.trim(), description: form.elements.description.value, hashtags },
         });
         form.elements.hashtags.value = (saved.hashtags || hashtags).join(" ");
+        delete form.dataset.dirty;
         saveState.textContent = "Saved";
         // Every file of this clip in that language now carries these words.
         (clip.formats || []).filter((f) => f.language === saved.language).forEach((f) => {
