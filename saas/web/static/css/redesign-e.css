@@ -1115,6 +1115,13 @@ body.page-e:lang(hi) {
   font-size: 15px;
 }
 
+.e-plan__head {
+  color: var(--e-ink-3);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .e-plan__rows {
   margin-top: auto;
   padding-top: 20px;

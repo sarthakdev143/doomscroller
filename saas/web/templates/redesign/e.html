@@ -278,6 +278,7 @@
         <p class="e-plan__price">from {{ ours.pack_from }}</p>
         <p class="e-plan__what">Minutes that never expire.</p>
         <ul class="e-plan__rows" role="list">
+          <li class="e-plan__head" aria-hidden="true"><span>Minutes</span><span>Price</span><span>Each</span></li>
           {%- for p in ours.packs %}
           <li><span>{{ p.minutes }} min</span><span>{{ p.price }}</span><span>{{ p.per_minute }}/min</span></li>
           {%- endfor %}
@@ -288,6 +289,7 @@
         <p class="e-plan__price">from {{ ours.plans[0].price }}<span> a month</span></p>
         <p class="e-plan__what">API and MCP included. Unused minutes carry over a month.</p>
         <ul class="e-plan__rows" role="list">
+          <li class="e-plan__head" aria-hidden="true"><span>Plan</span><span>Price</span><span>Minutes</span></li>
           {%- for p in ours.plans %}
           <li><span>{{ p.name }}</span><span>{{ p.price }}</span><span>{{ p.minutes }} min</span></li>
           {%- endfor %}
