@@ -850,14 +850,19 @@ body.page-e:lang(hi) {
 
 .e-cuts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px;
-  max-width: 58rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(190px, 240px);
+  gap: 18px;
+  overflow-x: auto;
+  padding-bottom: 10px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
   margin-top: 40px;
 }
 
 .e-cut {
   min-width: 0;
+  scroll-snap-align: start;
 }
 
 /* each poster framed as the finished Short it is: a phone-shaped card with its caption over the picture */
@@ -1476,8 +1481,10 @@ body.page-e:lang(hi) {
   }
 
   .e-cuts {
+    grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
+    overflow: visible;
   }
 
   .e-cut__t {
