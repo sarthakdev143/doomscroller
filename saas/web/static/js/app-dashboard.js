@@ -14,6 +14,13 @@ const STAGE = { queued: "Waiting its turn", fetching: "Fetching the video", tran
   rendering: "Rendering" };
 const state = { jobs: null, clips: null, free: 0 };
 let lastRunning = null;
+
+/** A failed load is not an empty one: keep what is on screen, say it failed, and offer the way back. */
+function failedLoad(out, message, retry) {
+  out.textContent = `${message} `;
+  out.append(el("button", { class: "link-btn", type: "button", text: "Retry", onclick: retry }));
+  out.hidden = false;
+}
 let deckFor = "";
 let deckNow = null;
 let unfollow = () => {};
@@ -183,6 +190,7 @@ async function loadJobs() {
     state.jobs = jobs;
     box.textContent = "";
     box.removeAttribute("aria-busy");
+    $("[data-jobs-error]").hidden = true;
     const running = jobs.filter((j) => !FINAL.includes(j.status));
     const rest = jobs.filter((j) => FINAL.includes(j.status));
     if (lastRunning !== null && running.length < lastRunning) {
@@ -201,13 +209,9 @@ async function loadJobs() {
     // A script waiting for its review moves only when the customer acts: it keeps no poll going.
     if (running.some((j) => j.status !== "review")) setTimeout(loadJobs, document.hidden ? 10000 : 4000);
   } catch (err) {
-    box.hidden = true;
     box.removeAttribute("aria-busy");
-    const out = $("[data-jobs-error]");
-    out.textContent = `Couldn’t load your jobs. ${err.message}`;
-    out.hidden = false;
-    state.jobs = state.jobs || [];
-    writeLine();
+    if (!state.jobs) box.textContent = "";
+    failedLoad($("[data-jobs-error]"), `Couldn’t load your jobs. ${err.message}`, loadJobs);
   }
 }
 
@@ -219,14 +223,16 @@ async function loadShelf() {
     state.clips = clips;
     const shelf = $("[data-shelf]");
     shelf.textContent = "";
+    $("[data-shelf-error]").hidden = true;
     const more = clips.slice(3);
     const reels = more.map((c) => reel(c, { track: "dash-shelf-clip", meta: ago(c.created_at) }));
     shelf.append(...reels);
     $("[data-shelf-section]").hidden = !more.length;
     unfollow();
     unfollow = followView(reels.map((r) => r.media).filter(Boolean));
-  } catch (_) {
-    state.clips = [];
+  } catch (err) {
+    $("[data-shelf-section]").hidden = false;
+    failedLoad($("[data-shelf-error]"), `Couldn’t load your Shorts. ${err.message}`, loadShelf);
   }
   writeLine();
 }
