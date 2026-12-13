@@ -90,8 +90,8 @@ export async function position(db, row) {
 
 /**
  * What an invited person needs: their sign-up link while the invite is open, the app's sign-in page once they have an
- * account. The link only works for the Google account of the email it was issued to (saas/waitlist/service.py
- * redeem_invite), so it is safe to show to whoever holds the referral code.
+ * account. Only for the connection that joined (already(), which compares the network): the referral code alone is
+ * public, so /api/waitlist/me never returns this.
  */
 export function inviteView(row, now = Date.now()) {
   if (row.status !== "invited") return {};
@@ -129,7 +129,12 @@ function turnstileHostnames(env, request) {
 }
 
 async function verifyTurnstile(env, request, token, ip) {
-  if (!env.TURNSTILE_SECRET_KEY) return { ok: true, used: false };
+  if (!env.TURNSTILE_SECRET_KEY) {
+    // Same rule as ipSalt: local dev runs without the secret, a deployment never silently skips the check.
+    if (isLocal(request)) return { ok: true, used: false };
+    console.error("turnstile secret missing: refusing sign-ups outside local dev");
+    return { ok: false, used: false, missing: true };
+  }
   if (!token || typeof token !== "string" || token.length > 2048) return { ok: false, used: true };
   const form = new FormData();
   form.append("secret", env.TURNSTILE_SECRET_KEY);
@@ -203,6 +208,7 @@ export async function join(context) {
   if (!rlEmail.ok) return tooMany(rlEmail.retryAfter);
 
   const ts_ = await verifyTurnstile(env, request, data.cf_turnstile_response || data["cf-turnstile-response"], ip);
+  if (ts_.missing) return fail(503, "misconfigured", "The waitlist is not configured yet. Please try again later.");
   if (!ts_.ok) return fail(400, "turnstile_failed", "Please complete the verification and try again.");
 
   const db = env.DB;
@@ -333,15 +339,18 @@ export async function me(context) {
   if (!rl.ok) return tooMany(rl.retryAfter);
   const code = (new URL(request.url).searchParams.get("code") || "").trim().toLowerCase();
   if (!/^[a-z0-9]{6,16}$/.test(code)) return fail(404, "not_found", "No waitlist entry for that code.");
-  const row = await env.DB.prepare("SELECT seq, rank_key, referrals_counted, referral_code, status, invite_code, " +
-    "invite_expires_at, redeemed_at FROM waitlist WHERE referral_code = ?1 AND status != 'removed'").bind(code).first();
+  const row = await env.DB.prepare("SELECT seq, rank_key, referrals_counted, referral_code, status FROM waitlist " +
+    "WHERE referral_code = ?1 AND status != 'removed'").bind(code).first();
   if (!row) return fail(404, "not_found", "No waitlist entry for that code.");
   const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status = 'joined' AND flagged = 0")
     .first();
+  // The referral code is public (it is in everyone's referral link), so this answer is public too: no status,
+  // invite code or sign-in link. An invited person gets those in the invite email, or on /waitlist/thanks from
+  // the join they made themselves (already(), which also checks the network).
   return json({
-    ok: true, status: row.status, position: row.status === "joined" ? await position(env.DB, row) : null,
+    ok: true, position: row.status === "joined" ? await position(env.DB, row) : null,
     total: total?.n ?? 0, referrals: row.referrals_counted, referral_url: referralUrl(request, row.referral_code),
-    referral_code: row.referral_code, ...inviteView(row),
+    referral_code: row.referral_code,
   });
 }
 

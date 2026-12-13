@@ -432,10 +432,10 @@ function sendBmc(target, body, { signature, headers = {} } = {}) {
     headers: { "Content-Type": "application/json", "x-signature-sha256": signature ?? sign(body), ...headers },
   });
 }
-function relay(target, path, { method = "GET", token = RELAY_TOKEN, body } = {}) {
+function relay(target, path, { method = "GET", token = RELAY_TOKEN, body, ip = "203.0.113.50" } = {}) {
   return target.dispatchFetch(`${PUBLIC}${path}`, {
     method, body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": "application/json" },
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "CF-Connecting-IP": ip, "Content-Type": "application/json" },
   });
 }
 async function rows() {
@@ -547,6 +547,31 @@ describe("BMC relay: pull and ack", () => {
     assert.equal((await relay(mf, "/_relay/bmc/ack", { method: "POST", token: "wrong", body: { acks: [] } })).status, 401);
     const weak = makeMf(server.address().port, { RELAY_TOKEN: "too-short" });
     assert.equal((await relay(weak, "/_relay/bmc/events", { token: "too-short" })).status, 503);
+  });
+
+  test("locks a host out after 10 wrong tokens, before looking at the token", async () => {
+    const ip = "203.0.113.44";
+    for (let i = 0; i < 10; i++) {
+      const r = await relay(mf, "/_relay/bmc/events", { token: `wrong-token-${i}-`.padEnd(40, "z"), ip });
+      assert.equal(r.status, 401);
+      await r.arrayBuffer();
+    }
+    const locked = await relay(mf, "/_relay/bmc/events", { ip });
+    assert.equal(locked.status, 429);
+    assert.equal(locked.headers.get("retry-after"), "900");
+    assert.doesNotMatch(await locked.text(), /body_b64/);
+    const other = await relay(mf, "/_relay/bmc/events", { ip: "203.0.113.45" });
+    assert.equal(other.status, 200, "per host");
+    await other.arrayBuffer();
+    // Requests with no Authorization header cost nothing and never lock anyone out.
+    for (let i = 0; i < 12; i++) {
+      const r = await relay(mf, "/_relay/bmc/events", { token: null, ip: "203.0.113.46" });
+      assert.equal(r.status, 401);
+      await r.arrayBuffer();
+    }
+    const fine = await relay(mf, "/_relay/bmc/events", { ip: "203.0.113.46" });
+    assert.equal(fine.status, 200);
+    await fine.arrayBuffer();
   });
 
   test("pull returns queued events oldest first, byte-exact, with a cursor; it does not consume them", async () => {

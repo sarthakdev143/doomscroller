@@ -16,7 +16,7 @@
 // new attempt number) and is stored as its own row; the laptop collapses those on the business key
 // (saas.billing.bmc.stable_key), so a payment is credited once.
 
-import { bytesToBase64, safeEqual, sha256Hex, verifyHmacHex } from "./crypto.js";
+import { bytesToBase64, canonicalIp, hmacHex, safeEqual, sha256Hex, verifyHmacHex } from "./crypto.js";
 import { json } from "./pages.js";
 
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -114,13 +114,66 @@ export async function receiveBmc(request, env) {
 
 // ---- laptop side: pull and ack -------------------------------------------------------------------
 
-function authorize(request, env) {
+// Same lockout as the waitlist sync gate (edge/functions/_lib/machine.js): FAIL_LIMIT wrong tokens from one
+// host in FAIL_WINDOW seconds lock that host out, checked before the compare so a locked-out guesser learns
+// nothing more from further tries.
+const FAIL_LIMIT = 10;
+const FAIL_WINDOW = 900;
+const FAIL_BUCKET = "relay_fail";
+
+// shortcut: the relay database has no rate_limits table of its own (edge-app/migrations), so the counters'
+// table (the same shape machine.js uses) is created once per isolate; move it into a migration when that
+// directory is free to edit.
+let countersReady;
+function ensureCounters(env) {
+  if (!countersReady) {
+    countersReady = env.DB.prepare(
+      "CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT NOT NULL, key TEXT NOT NULL, " +
+      "window_start INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (bucket, key, window_start))",
+    ).run().catch((err) => {
+      countersReady = undefined;
+      throw err;
+    });
+  }
+  return countersReady;
+}
+
+async function failures(env, key) {
+  const now = Math.floor(Date.now() / 1000);
+  const ws = now - (now % FAIL_WINDOW);
+  const rows = await env.DB.prepare(
+    "SELECT window_start, count FROM rate_limits WHERE bucket = ?1 AND key = ?2 AND window_start IN (?3, ?4)",
+  ).bind(FAIL_BUCKET, key, ws, ws - FAIL_WINDOW).all();
+  let cur = 0, prev = 0;
+  for (const r of rows.results || []) (r.window_start === ws ? (cur = r.count) : (prev = r.count));
+  return { estimate: prev * ((FAIL_WINDOW - (now - ws)) / FAIL_WINDOW) + cur, ws };
+}
+
+async function recordFailure(env, key, ws) {
+  await env.DB.prepare(
+    "INSERT INTO rate_limits (bucket, key, window_start, count) VALUES (?1, ?2, ?3, 1) " +
+    "ON CONFLICT (bucket, key, window_start) DO UPDATE SET count = count + 1",
+  ).bind(FAIL_BUCKET, key, ws).run();
+}
+
+async function authorize(request, env) {
   const token = env.RELAY_TOKEN || "";
   if (token.length < 32 || !env.DB) {
     return json(503, { error: "not_configured", message: "The relay is not configured." });
   }
-  const m = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") || "");
+  await ensureCounters(env);
+  const host = canonicalIp(request.headers.get("CF-Connecting-IP") || "") || "unknown";
+  const key = await hmacHex(token, `${FAIL_BUCKET}:${host}`); // no raw IP in D1, as on the site
+  const { estimate, ws } = await failures(env, key);
+  if (estimate >= FAIL_LIMIT) {
+    return json(429, { error: "locked_out", message: "Too many failed attempts. Try again in 15 minutes." },
+      { "Retry-After": "900" });
+  }
+  const header = request.headers.get("authorization") || "";
+  const m = /^Bearer\s+(\S+)\s*$/i.exec(header);
   if (!safeEqual(m ? m[1] : "", token)) {
+    // Only a request that tried a token counts (one without the header costs no D1 write).
+    if (header) await recordFailure(env, key, ws);
     return json(401, { error: "unauthorized", message: "A valid relay token is required." },
       { "WWW-Authenticate": 'Bearer realm="relay"' });
   }
@@ -186,7 +239,7 @@ async function ack(request, env) {
 }
 
 export async function relayApi(request, env, url, path) {
-  const denied = authorize(request, env);
+  const denied = await authorize(request, env);
   if (denied) return denied;
   try {
     if (path === "/_relay/bmc/events" && request.method === "GET") return await pull(env, url);

@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { APP_ORIGIN } from "../functions/_lib/app.js";
 import { SYNC_COLUMNS } from "../functions/_lib/sync.js";
+import { inviteView } from "../functions/_lib/waitlist.js";
 import { ADMIN_ON, ADMIN_PASSWORD, REPO, SITE, makeSite } from "./site-helpers.mjs";
 
 const TOKEN = "0123456789abcdef".repeat(4); // 64 hex characters, like scripts/waitlist_sync_setup.ps1 makes
@@ -199,7 +200,7 @@ describe("GET /api/waitlist/sync", () => {
   });
 });
 
-describe("POST /api/waitlist/status: the app's decisions, shown by /api/waitlist/me", () => {
+describe("POST /api/waitlist/status: the app's decisions, never disclosed by a public code lookup", () => {
   let mf;
   const call = (path, headers = {}, init = {}) => mf.dispatchFetch(`${SITE}${path}`,
     { redirect: "manual", ...init, headers: { "CF-Connecting-IP": "198.51.100.120", ...headers } });
@@ -207,6 +208,9 @@ describe("POST /api/waitlist/status: the app's decisions, shown by /api/waitlist
     { ...headers, "Content-Type": "application/json" }, { method: "POST", body: JSON.stringify({ updates }) });
   const me = async (code) => (await call(`/api/waitlist/me?code=${code}`)).json();
   const id = (n) => `wl_${String(n).padStart(24, "0")}`;
+  // A row's own status is no longer disclosed by /me, so tests that care read it from D1.
+  const dbRow = async (seq) => (await mf.getD1Database("DB", "site"))
+    .prepare("SELECT status FROM waitlist WHERE seq = ?1").bind(seq).first();
   const future = new Date(Date.now() + 7 * 86400e3).toISOString();
   before(async () => {
     mf = await makeSite({ bindings: { WAITLIST_SYNC_TOKEN: TOKEN } });
@@ -228,20 +232,32 @@ describe("POST /api/waitlist/status: the app's decisions, shown by /api/waitlist
     await get.arrayBuffer();
   });
 
-  test("an invite: /me says they are in, with their sign-up link, and the people behind move up", async () => {
+  test("an invite is recorded, but /me (a public code) gives out no status, invite code or link", async () => {
     assert.equal((await me("code0007")).position, 5);
     const r = await push([{ id: id(1), seq: 1, state: "invited", invite_code: "ABCD-EFGH-JKMN", invite_expires_at: future }]);
     assert.equal(r.status, 200);
     assert.deepEqual(await r.json(), { ok: true, matched: [id(1)], missing: [] });
     const m = await me("code0001");
-    assert.equal(m.status, "invited");
-    assert.equal(m.position, null);
-    assert.equal(m.sign_in_url, `${APP_ORIGIN}/signup?invite=ABCD-EFGH-JKMN`);
+    assert.equal(m.status, undefined);
+    assert.equal(m.sign_in_url, undefined);
     assert.equal(m.invite_expired, undefined);
-    assert.doesNotMatch(JSON.stringify(m), /@company\.io/);
+    assert.equal(m.position, null);
+    assert.equal(m.referral_code, "code0001");
+    assert.doesNotMatch(JSON.stringify(m), /ABCD-EFGH-JKMN|@company\.io/);
     const behind = await me("code0007");
     assert.equal(behind.position, 4, "one fewer ahead");
-    assert.equal(behind.sign_in_url, undefined, "only the invited get a link");
+    assert.equal(behind.sign_in_url, undefined, "only the invited get a link, and only from the join itself");
+  });
+
+  test("inviteView still builds the link for the join's own browser (already())", () => {
+    const now = Date.now();
+    const open = inviteView({ status: "invited", invite_code: "ABCD-EFGH-JKMN",
+      invite_expires_at: new Date(now + 86400e3).toISOString() }, now);
+    assert.equal(open.sign_in_url, `${APP_ORIGIN}/signup?invite=ABCD-EFGH-JKMN`);
+    assert.equal(inviteView({ status: "invited", redeemed_at: "2026-01-01T00:00:00Z" }, now).sign_in_url,
+      `${APP_ORIGIN}/login`);
+    assert.equal(inviteView({ status: "invited", invite_code: "X", invite_expires_at: "2026-01-01T00:00:00Z" }, now)
+      .invite_expired, true);
   });
 
   test("matched by id and seq together; anything else is reported missing and changes nothing", async () => {
@@ -253,7 +269,7 @@ describe("POST /api/waitlist/status: the app's decisions, shown by /api/waitlist
     const body = await r.json();
     assert.deepEqual(body.matched, []);
     assert.equal(body.missing.length, 2);
-    assert.equal((await me("code0002")).status, "joined");
+    assert.equal((await dbRow(2)).status, "joined");
   });
 
   test("an expired invite, a sign-up, a removal and a take-back", async () => {
@@ -263,19 +279,18 @@ describe("POST /api/waitlist/status: the app's decisions, shown by /api/waitlist
       { id: id(6), seq: 6, state: "removed" },
     ]);
     assert.equal((await r.json()).matched.length, 3);
-    const expired = await me("code0002");
-    assert.equal(expired.invite_expired, true);
-    assert.equal(expired.sign_in_url, null);
-    const joined = await me("code0003");
-    assert.equal(joined.signed_up, true);
-    assert.equal(joined.sign_in_url, `${APP_ORIGIN}/login`);
+    for (const code of ["code0002", "code0003"]) {
+      const m = await me(code);
+      assert.equal(m.status, undefined);
+      assert.equal(m.sign_in_url, undefined);
+      assert.equal(m.invite_expired, undefined);
+    }
     const removed = await call("/api/waitlist/me?code=code0006");
     assert.equal(removed.status, 404);
     await removed.arrayBuffer();
     const back = await push([{ id: id(2), seq: 2, state: "waiting" }]);
     assert.equal((await back.json()).matched.length, 1);
     const waiting = await me("code0002");
-    assert.equal(waiting.status, "joined");
     assert.ok(waiting.position >= 1);
     assert.equal(waiting.sign_in_url, undefined);
   });
@@ -292,6 +307,6 @@ describe("POST /api/waitlist/status: the app's decisions, shown by /api/waitlist
       assert.equal(r.status, 400, JSON.stringify(updates).slice(0, 80));
       await r.arrayBuffer();
     }
-    assert.equal((await me("code0007")).status, "joined");
+    assert.equal((await dbRow(7)).status, "joined");
   });
 });

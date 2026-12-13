@@ -136,19 +136,31 @@ describe("the marketing site on the real runtime", () => {
     }
   });
 
-  test("the waitlist stays: its Functions and D1 answer", async () => {
+  test("the waitlist stays: its Functions and D1 answer", async (t) => {
     const g = await get("/api/waitlist");
     assert.equal(g.status, 405);
     assert.equal((await g.json()).error, "method_not_allowed");
-    const join = await mf.dispatchFetch(`${SITE}/api/waitlist`, {
+    // No Turnstile secret is bound in tests: on a real host a join now fails closed instead of skipping the check.
+    const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    const refused = await mf.dispatchFetch(`${SITE}/api/waitlist`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Origin: SITE, "CF-Connecting-IP": "198.51.100.40",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
+      headers: { "Content-Type": "application/json", Origin: SITE, "CF-Connecting-IP": "198.51.100.40", "User-Agent": UA },
+      body: JSON.stringify({ email: "routing@company.io", ts: Date.now() - 6000, website: "" }),
+    });
+    assert.equal(refused.status, 503);
+    assert.equal((await refused.json()).error, "misconfigured");
+    // Local development (the URL the runtime sees is local) needs no secret, so the form works end to end there.
+    const local = await makeSite({ asSent: true });
+    t.after(() => local.dispose());
+    const ORIGIN = "http://localhost:8788";
+    const join = await local.dispatchFetch(`${ORIGIN}/api/waitlist`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": "198.51.100.41", "User-Agent": UA },
       body: JSON.stringify({ email: "routing@company.io", ts: Date.now() - 6000, website: "" }),
     });
     const joined = await join.json();
     assert.equal(join.status, 200, JSON.stringify(joined));
-    const me = await get(`/api/waitlist/me?code=${joined.referral_code}`);
+    const me = await local.dispatchFetch(`${ORIGIN}/api/waitlist/me?code=${joined.referral_code}`);
     assert.equal(me.status, 200);
     assert.equal((await me.json()).position, 1);
   });
@@ -177,6 +189,11 @@ describe("the marketing site on the real runtime", () => {
     assert.equal(anon.status, 401);
     assert.match(anon.headers.get("www-authenticate") || "", /^Basic/);
     await anon.arrayBuffer();
+    // A join without a Turnstile secret is refused now (the test above), so the dashboard's data is seeded.
+    const db = await mf.getD1Database("DB", "site");
+    await db.prepare("INSERT INTO waitlist (id, email, email_canonical, status, created_at, rank_key, referral_code) " +
+      "VALUES ('wl_dashboard00000000001', 'routing@company.io', 'routing@company.io', 'joined', " +
+      "'2026-12-01T00:00:00.000Z', 1, 'dashcode1')").run();
     const auth = { Authorization: `Basic ${Buffer.from(`admin:${ADMIN_PASSWORD}`).toString("base64")}`, "CF-Connecting-IP": "198.51.100.41" };
     const dash = await get("/waitlist-admin/", { headers: auth });
     const html = await dash.text();
