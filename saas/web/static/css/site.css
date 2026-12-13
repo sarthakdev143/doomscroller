@@ -56,13 +56,7 @@
 }
 
 :is(.e-card, .e-plan) {
-  transition: transform var(--motion-base) var(--ease-out), background-color var(--motion-base) ease;
-}
-
-@media (hover: hover) {
-  :is(.e-card, .e-plan):hover {
-    transform: translateY(-3px);
-  }
+  transition: background-color var(--motion-base) ease;  /* they do not open anything: no lift on hover */
 }
 
 /* ---- a modal (site.js's [data-modal-open]: the trailer, and any other) comes in, it does not cut in ------------- */

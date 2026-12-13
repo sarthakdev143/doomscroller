@@ -23,6 +23,8 @@
   and puts the cursor in the form.
 #}
 {% set google_href = "/auth/google/start?intent=waitlist" %}
+{% set live = launch_mode != "waitlist" %}
+{% set join_href = (google_start("/app") if google_only else "/signup") if live else google_href %}
 {% set media = "/static/media/e/" %}
 {% set e_home = e_home|default(false) %}
 {% set indian = ours.languages.indian %}
@@ -307,11 +309,13 @@
 <section class="e-sec e-join" id="join" data-track-section="join" data-reveal aria-labelledby="e-join-title">
   <div class="e-wrap e-join__in">
     <h2 class="e-h2" id="e-join-title">Your first {{ d.free.shorts }} Shorts are free.</h2>
-    <p class="e-sub">Join the waitlist with your Google account or your email.</p>
-    <a class="e-btn e-btn--google" href="{{ google_href }}" data-track="e-join-google">{{ g() }}<span>Continue with Google</span></a>
+    <p class="e-sub">{{ "Start with your Google account." if live else "Join the waitlist with your Google account or your email." }}</p>
+    <a class="e-btn e-btn--google" href="{{ join_href }}" data-track="e-join-google">{{ g() }}<span>Continue with Google</span></a>
+    {%- if not live %}
     <p class="e-or"><span>or</span></p>
     <div class="e-join__form">{{ waitlist_form("end", button="Join", theme="dark") }}</div>
     <p class="e-join__consent">By joining you agree to our <a href="{{ site_url }}/privacy/" data-track="e-join-privacy">privacy policy</a>.</p>
+    {%- endif %}
   </div>
 </section>
 
