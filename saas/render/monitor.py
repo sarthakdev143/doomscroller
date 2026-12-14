@@ -284,9 +284,9 @@ class Monitor:
         now = utcnow()
         if self._capacity_at and now - self._capacity_at < timedelta(seconds=300):
             return
-        self._capacity_at = now
         gh = dispatcher.github()
         rows = dispatcher.target_rows(db)
+        self._capacity_at = now  # after the work: a failed refresh is retried on the next tick
         for name, row in rows.items():
             if row.backoff_until and row.backoff_until > now:
                 continue

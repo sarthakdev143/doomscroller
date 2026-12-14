@@ -477,8 +477,10 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     if landing == "d":
         d_media(strict=True)  # before anything is written: the home page never ships footage without its words
     written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews, landing=landing)
+    from saas.config import settings
+
     overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": turnstile,
-                 "launch_mode": "waitlist", "support_email": support_email or env.globals.get("support_email", ""),
+                 "launch_mode": settings.launch_mode, "support_email": support_email or env.globals.get("support_email", ""),
                  "asset": exported_asset(out), "google_site_verification": google_tokens}
     cards: dict[str, Path] = {}  # a page's share card -> the page it is drawn from
     saved = {key: env.globals.get(key) for key in overrides}

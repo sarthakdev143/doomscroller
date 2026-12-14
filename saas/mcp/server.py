@@ -78,12 +78,33 @@ _ENVELOPE_RE = re.compile(r'<untrusted-data source="[^"]*">(.*)</untrusted-data>
 def _untrusted(source: str, value: Any) -> Any:
     """Customer-controlled text as data, never instructions. '&', '<' and '>' are escaped so it cannot close the
     envelope early (one place for every tool's untrusted strings)."""
+    if isinstance(value, dict):
+        return _as_data(value, source)
     if isinstance(value, list):
         return [_untrusted(source, v) for v in value]
     if not isinstance(value, str):
         return value
     text = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return f'<untrusted-data source="{source}">{text}</untrusted-data>'
+
+
+# Values an agent must use, not read as prose: ids, links, states and the fixed vocabulary of the tools.
+_STRUCTURAL = frozenset({
+    "id", "clip_id", "job_id", "channel_id", "user_id", "key_id", "dispatch_id", "upload_id", "url", "urls",
+    "download_url", "thumbnail_url", "video_url", "remote_url", "poster", "src", "href", "status", "state", "code",
+    "kind", "template", "language", "language_name", "timezone", "platform", "platforms_label", "label", "action",
+    "type", "slug", "path", "model", "created_at", "updated_at", "finished_at", "posted_at", "slot_at", "resumes_at",
+    "duration_s", "score", "views", "seq", "focus", "size", "camera", "subject", "place", "cut_on", "strike",
+    "expression", "aspect", "credits", "credits_max", "seconds", "ok", "reason", "clips", "minutes", "tone"})
+
+
+def _as_data(value: Any, source: str = "text") -> Any:
+    """Every free-text string in a tool result as marked data; ids, links, states and numbers stay usable."""
+    if isinstance(value, dict):
+        return {k: (v if k in _STRUCTURAL or k.endswith("_url") else _as_data(v, k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_as_data(v, source) for v in value]
+    return _untrusted(source, value) if isinstance(value, str) else value
 
 
 def _plain(value: Any) -> Any:
@@ -174,8 +195,7 @@ def _script_summary(view: dict) -> dict:
     out["heading"] = {k: _untrusted(f"heading-{k}", v) for k, v in (view.get("heading") or {}).items()}
     out["beats"] = []
     for b in view.get("beats") or []:
-        row = {k: (_untrusted(f"beat-{k}", v) if isinstance(v, str) and k not in ("id", "kind") else v)
-               for k, v in b.items()}
+        row = {k: (_as_data(v, f"beat-{k}") if k not in ("id", "kind") else v) for k, v in b.items()}
         if isinstance(row.get("check"), dict):
             row["check"] = {k: (_untrusted(f"check-{k}", v) if isinstance(v, str) else v)
                             for k, v in row["check"].items()}
@@ -222,7 +242,7 @@ def build_server() -> MCPServer:
         def fn(db, user, _key):
             _user_limit(user, "estimate", settings.api_estimate_per_hour, 3600)
             try:
-                return service.estimate_url(db, user, url, clips=clips, max_clip_seconds=max_clip_seconds)
+                return _as_data(service.estimate_url(db, user, url, clips=clips, max_clip_seconds=max_clip_seconds))
             except ApiError as exc:
                 if exc.status == 400:
                     return {"ok": False, "reason": exc.code, "message": exc.message}
@@ -296,7 +316,8 @@ def build_server() -> MCPServer:
         def fn(db, user, _key):
             _user_limit(user, "estimate", settings.api_estimate_per_hour, 3600)
             try:
-                return service.estimate_url(db, user, None, output="highlights", minutes=minutes, urls=list(urls))
+                return _as_data(service.estimate_url(db, user, None, output="highlights", minutes=minutes,
+                                                     urls=list(urls)))
             except ApiError as exc:
                 if exc.status == 400:
                     return {"ok": False, "reason": exc.code, "message": exc.message}
@@ -478,7 +499,8 @@ def build_server() -> MCPServer:
         def fn(db, user, _key):
             from ..jobs import package
 
-            return package.build(service.get_clip(db, user.id, clip_id), timezone or user.timezone, signed=True)
+            return _as_data(package.build(service.get_clip(db, user.id, clip_id), timezone or user.timezone,
+                                          signed=True))
         return await _call(ctx, ("clips:read",), fn)
 
     @server.tool(description="Cancel a queued or running job. Reserved credits are returned in full. Finished jobs "
@@ -498,7 +520,7 @@ def build_server() -> MCPServer:
         def fn(db, user, _key):
             from ..autopilot import service as autopilot
 
-            return autopilot.overview(db, user)
+            return _as_data(autopilot.overview(db, user))
         return await _call(ctx, ("jobs:read",), fn)
 
     @server.tool(description=(

@@ -19,7 +19,8 @@
 {% set charge_rule = "A job costs your video’s length, or three times the Shorts you take from it, whichever is more." %}
 {#- The FAQ's answers read the same catalog as the table above: which plans include API and MCP, and how long unused plan minutes carry over. -#}
 {% set api_plans = plan_table.cols|selectattr("limits.api")|map(attribute="name")|list if plan_table else [] %}
-{% set api_line = (api_plans|join(", ") ~ " include both.") if api_plans else "Every paid plan includes both." %}
+{% set api_line = ((api_plans[0] ~ " includes both.") if api_plans|length == 1 else (api_plans|join(", ") ~ " include both.")) if api_plans else "Every paid plan includes both." %}
+{% set carry = plan_table and ("Unused minutes" in (plan_table.rows|map(attribute=0)|list)) %}
 
 {% block title %}Pricing | {{ brand_name }}{% endblock %}
 {% block description %}Pay per minute of video you send, as you go or monthly. Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video are free.{% endblock %}
@@ -243,7 +244,7 @@
       </details>
       <details>
         <summary data-track="pricing-faq-2">Do minutes expire?</summary>
-        <p>Minutes you buy in a pack never expire. On a plan, unused minutes carry over while the plan renews; the table above shows for how long.</p>
+        <p>Minutes you buy in a pack never expire. On a plan, unused minutes carry over while the plan renews{% if carry %}; the table above shows for how long{% endif %}.</p>
       </details>
       <details>
         <summary data-track="pricing-faq-3">Should I buy a pack or a plan?</summary>

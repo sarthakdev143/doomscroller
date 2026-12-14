@@ -339,18 +339,21 @@ export async function me(context) {
   if (!rl.ok) return tooMany(rl.retryAfter);
   const code = (new URL(request.url).searchParams.get("code") || "").trim().toLowerCase();
   if (!/^[a-z0-9]{6,16}$/.test(code)) return fail(404, "not_found", "No waitlist entry for that code.");
-  const row = await env.DB.prepare("SELECT seq, rank_key, referrals_counted, referral_code, status FROM waitlist " +
-    "WHERE referral_code = ?1 AND status != 'removed'").bind(code).first();
+  const row = await env.DB.prepare("SELECT seq, rank_key, referrals_counted, referral_code, status, ip_hash, " +
+    "invite_code, invite_expires_at, redeemed_at FROM waitlist WHERE referral_code = ?1 AND status != 'removed'")
+    .bind(code).first();
   if (!row) return fail(404, "not_found", "No waitlist entry for that code.");
   const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status = 'joined' AND flagged = 0")
     .first();
   // The referral code is public (it is in everyone's referral link), so this answer is public too: no status,
-  // invite code or sign-in link. An invited person gets those in the invite email, or on /waitlist/thanks from
-  // the join they made themselves (already(), which also checks the network).
+  // invite code or sign-in link to anyone else. The connection that joined keeps seeing its own invite state
+  // (the same rule already() follows), so /waitlist/thanks can show the link after an invite is granted.
+  const same = row.ip_hash && row.ip_hash === await hmacHex(salt, hostKey(clientIp(request)));
   return json({
     ok: true, position: row.status === "joined" ? await position(env.DB, row) : null,
     total: total?.n ?? 0, referrals: row.referrals_counted, referral_url: referralUrl(request, row.referral_code),
     referral_code: row.referral_code,
+    ...(same ? { status: row.status, ...inviteView(row) } : {}),
   });
 }
 

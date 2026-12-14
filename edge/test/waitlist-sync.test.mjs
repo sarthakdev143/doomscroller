@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { APP_ORIGIN } from "../functions/_lib/app.js";
 import { SYNC_COLUMNS } from "../functions/_lib/sync.js";
 import { inviteView } from "../functions/_lib/waitlist.js";
-import { ADMIN_ON, ADMIN_PASSWORD, REPO, SITE, makeSite } from "./site-helpers.mjs";
+import { hostKey, hmacHex } from "../functions/_lib/http.js";
+import { ADMIN_ON, ADMIN_PASSWORD, REPO, SALT, SITE, makeSite } from "./site-helpers.mjs";
 
 const TOKEN = "0123456789abcdef".repeat(4); // 64 hex characters, like scripts/waitlist_sync_setup.ps1 makes
 const BASIC = { Authorization: `Basic ${Buffer.from(`admin:${ADMIN_PASSWORD}`).toString("base64")}` };
@@ -247,6 +248,21 @@ describe("POST /api/waitlist/status: the app's decisions, never disclosed by a p
     const behind = await me("code0007");
     assert.equal(behind.position, 4, "one fewer ahead");
     assert.equal(behind.sign_in_url, undefined, "only the invited get a link, and only from the join itself");
+  });
+
+  test("the connection that joined keeps seeing its own invite state, and nobody else does", async () => {
+    const ip = "198.51.100.120";
+    const db = await mf.getD1Database("DB", "site");
+    await db.prepare("UPDATE waitlist SET ip_hash = ?1, status = 'invited', invite_code = 'SAME-NETW-ORK1', " +
+      "invite_expires_at = ?2 WHERE seq = 2").bind(await hmacHex(SALT, hostKey(ip)), future).run();
+    const own = await me("code0002");
+    assert.equal(own.status, "invited");
+    assert.match(own.sign_in_url || "", /\/signup\?invite=SAME-NETW-ORK1$/);
+    const other = await me("code0001");  // a different network asks about the same public code family
+    assert.equal(other.status, undefined);
+    assert.equal(other.sign_in_url, undefined);
+    await db.prepare("UPDATE waitlist SET ip_hash = 'iphash-secret', status = 'joined', invite_code = NULL, " +
+      "invite_expires_at = NULL WHERE seq = 2").run();  // the tests after this one read the seeded row
   });
 
   test("inviteView still builds the link for the join's own browser (already())", () => {

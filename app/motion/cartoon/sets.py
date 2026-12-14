@@ -46,7 +46,9 @@ def _tiled(draw_one, period: float, lo: float = -2600, hi: float = 5200):
 
 # ------------------------------------------------------------------ shared pieces
 
-_PICTURES: dict = {}  # a static layer drawn once: (layer, args, kwargs, canvas w, h) -> skia.Picture
+# A static layer drawn once: (layer, args, kwargs, canvas w, h) -> skia.Picture. No lock: under CPython a dict
+# write is atomic and playing a Picture is thread-safe, so a concurrent render at worst records a layer twice.
+_PICTURES: dict = {}
 _BOUNDS = skia.Rect.MakeLTRB(-5000, -3000, 9000, 5000)  # covers every set, so a replay is never culled
 
 

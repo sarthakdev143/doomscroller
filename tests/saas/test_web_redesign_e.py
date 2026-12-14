@@ -780,3 +780,10 @@ def test_the_footer_names_who_runs_it(monkeypatch):
     assert '<a href="https://www.linkedin' not in _render(launch_mode="waitlist"), "no page given, plain text"
     monkeypatch.setattr(settings, "operator_name", "")
     assert "Zebracut is built and run from India." in _text(_render(launch_mode="waitlist"))
+
+
+def test_the_join_band_follows_launch_mode():
+    open_join = _section(_render(launch_mode="open"), "join")
+    assert "data-waitlist-form" not in open_join and "Join the waitlist" not in _text(open_join)
+    assert "Start with your Google account" in _text(open_join)
+    assert "data-waitlist-form" in _section(_render(launch_mode="waitlist"), "join")

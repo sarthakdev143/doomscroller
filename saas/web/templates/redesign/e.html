@@ -22,6 +22,7 @@
   hero's Short (muted, on screen only, never under reduced motion until asked; its sound on request), opens the trailer
   and puts the cursor in the form.
 #}
+{% from "partials/google_button.html" import google_start with context %}
 {% set google_href = "/auth/google/start?intent=waitlist" %}
 {% set live = launch_mode != "waitlist" %}
 {% set join_href = (google_start("/app") if google_only else "/signup") if live else google_href %}
@@ -89,7 +90,7 @@
       <a href="{{ site_url }}/pricing/" data-track="e-nav-pricing">Pricing</a>
       <a href="#faq" data-track="e-nav-faq">FAQ</a>
     </nav>
-    <a class="e-btn e-btn--google e-btn--sm" href="{{ google_href }}" data-track="e-head-google" data-head-cta>{{ g() }}<span>Continue<span class="e-btn__more"> with Google</span></span></a>
+    <a class="e-btn e-btn--google e-btn--sm" href="{{ join_href }}" data-track="e-head-google" data-head-cta>{{ g() }}<span>Continue<span class="e-btn__more"> with Google</span></span></a>
   </div>
 </header>
 {% endblock %}
