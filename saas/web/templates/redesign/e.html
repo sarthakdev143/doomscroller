@@ -106,7 +106,7 @@
       <h1 class="e-title" id="e-title">The best and most affordable YouTube tool, end to end.</h1>
       <p class="e-lede">Long videos into Shorts in {{ ours.languages.count }} languages{% if extras %}, with {{ extras|join(" and ") }}{% endif %}. Autopilot {{ "runs your channel" if ap.live else "is coming" }}. {{ said }} a minute of video.</p>
       <div class="e-hero__go">
-        <a class="e-btn e-btn--google" href="{{ google_href }}" data-track="e-hero-google" data-hero-cta>{{ g() }}<span>Continue with Google</span></a>
+        <a class="e-btn e-btn--google" href="{{ join_href }}" data-track="e-hero-google" data-hero-cta>{{ g() }}<span>Continue with Google</span></a>
         <a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<i aria-hidden="true"></i></a>
       </div>
       <p class="e-hero__note">Your first {{ d.free.shorts }} Shorts are free.{% if launch_mode == "waitlist" %} We let people in from the waitlist in batches.{% endif %}</p>

@@ -196,9 +196,6 @@ def _script_summary(view: dict) -> dict:
     out["beats"] = []
     for b in view.get("beats") or []:
         row = {k: (_as_data(v, f"beat-{k}") if k not in ("id", "kind") else v) for k, v in b.items()}
-        if isinstance(row.get("check"), dict):
-            row["check"] = {k: (_untrusted(f"check-{k}", v) if isinstance(v, str) else v)
-                            for k, v in row["check"].items()}
         out["beats"].append(row)
     if isinstance(view.get("post"), dict):
         out["post"] = {k: (_untrusted(f"post-{k}", v) if isinstance(v, (str, list)) else v)
