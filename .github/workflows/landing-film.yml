@@ -168,7 +168,7 @@ jobs:
           find src -name '*.mp4' | sort
       - name: Encode
         run: python3 scripts/landing_film/shorts.py --src src --out shorts-web --config "scripts/landing_film/$SHORTS_CONFIG"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: shorts-web
           path: shorts-web
@@ -204,7 +204,7 @@ jobs:
             --out "$RUNNER_TEMP/inputs" --frames "$FRAMES" --config "scripts/landing_film/$CONFIG"
           rm -rf "$RUNNER_TEMP/inputs/_frames" "$RUNNER_TEMP"/inputs/_face* "$RUNNER_TEMP/inputs/work.mp4"
           du -sh "$RUNNER_TEMP/inputs"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: film-inputs
           path: ${{ runner.temp }}/inputs
@@ -292,7 +292,7 @@ jobs:
           [ $status -eq 0 ] || { tail -40 blender.log; exit $status; }
           got=$(ls out/$CAM/f*.png | wc -l)
           [ "$got" -eq "$want" ] || { echo "::error::rendered $got of $want frames"; exit 1; }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: frames-${{ matrix.name }}
           path: out
@@ -381,7 +381,7 @@ jobs:
       - name: Remove the inputs
         if: always()
         run: rm -rf "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/src" "$RUNNER_TEMP/enc"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: frames-private
           path: out
@@ -467,7 +467,7 @@ jobs:
       - name: Remove the inputs
         if: always()
         run: rm -rf "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/src" "$RUNNER_TEMP/enc"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: frames-${{ matrix.name }}
           path: out
@@ -541,13 +541,13 @@ jobs:
           python3 scripts/landing_film/encode.py --frames rendered --web web --review review \
             --mode "${{ needs.plan.outputs.mode }}" --config "scripts/landing_film/$CONFIG" \
             --compare compare --note "approved: full run $COMPARE_RUN (NASA footage); new: $CONFIG"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: needs.plan.outputs.mode == 'full'
         with:
           name: film-web
           path: web
           retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: film-review
           path: review

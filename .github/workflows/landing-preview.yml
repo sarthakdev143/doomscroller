@@ -152,13 +152,13 @@ jobs:
           PY
           cat "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: landing-site
           path: ${{ runner.temp }}/site
           retention-days: 3
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: landing-site-keys
           path: ${{ runner.temp }}/site-keys
@@ -219,7 +219,7 @@ jobs:
           sleep 1
           python scripts/landing_preview/capture.py --base http://127.0.0.1:8081 --out preview-out --only ${{ matrix.kind }} --path "$PAGE" --keys
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: landing-preview-${{ steps.name.outputs.slug }}-${{ matrix.kind }}
@@ -283,7 +283,7 @@ jobs:
               print("::warning::" + f)
           PY
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: landing-checks-${{ steps.name.outputs.slug }}
@@ -337,7 +337,7 @@ jobs:
           done
           exit $status
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: landing-gpu
@@ -381,7 +381,7 @@ jobs:
           pages=$(python -c "import json, os; print(','.join(json.loads(os.environ['SHOTS'])))")
           python scripts/landing_preview/shots.py --base http://127.0.0.1:8080 --out shots-out --pages "$pages" --slices 16
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: landing-shots
