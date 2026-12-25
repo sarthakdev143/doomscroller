@@ -48,8 +48,12 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 
 ## Next 3 tasks
 - [x] CI green on pushed code: master 51801249461 + live 51805485874, all 5 jobs success (incl. Windows SaaS leg C15, slow tier with cv2+libEGL)
-- [ ] Commit follow-up (live + FF master), deploy_site.ps1, restart laptop app (clear stale `opencode` pool
-  in balance.json + job_9811… not_before while stopped), verify job leaves waiting_ai + invite seq=3 renews.
+- [x] Follow-up committed 56b060a, pushed live+master, deploy_site.ps1 deployed (marketing+edge), laptop app
+  restarted on new code; stale `opencode` pool cleared + job_9811… released at restart → writing→review;
+  invites seq=3/4/5/6/7 renewed to 2027-01-08 and pushed to site. Fresh reviewer FIX-FIRST findings all
+  fixed (browser-only bearer link, time-window edge cap, resend-nothing, thanks.js null-clear, fresh/usable
+  key fallback, durable redemption commit); 119 targeted + google-only suites green. CI on 56b060a running
+  (live 51855977177 in_progress, master 51856028829 pending) — check verdict next session.
 - [ ] Owner: phone check (Google sign-in → /app, start a job) — step 13 of docs/saas/go-live.md
 - [ ] Optional later: L1 legal-page improvements, C23 miniflare stable, B-M3 Postgres row-lock path
 
@@ -57,7 +61,7 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - none
 
 ## Handoff
-- Next: reviewer verdict → commit/push both branches → deploy_site.ps1 → autostart restart with balance/job unblock → verify → owner phone check
+- Next: check CI verdict on 56b060a (gh run view 51855977177 / 51856028829); then owner phone Google sign-in + job check; GOAL.md commit
 - Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2/5b03143 (live==master==5b03143); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above; follow-up gates above
 - Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes; OPENCODE_API_KEYs currently 401 at provider (owner may need to fix keys — opencode extra capacity only)
 - Dirty files: follow-up diff on live (10 files listed in session); edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked
