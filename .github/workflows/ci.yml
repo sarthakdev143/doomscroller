@@ -102,14 +102,14 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
-      - name: Install ffmpeg and fonts
+      - name: Install ffmpeg, fonts, and GL libs (skia needs libEGL on Linux runners)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core libegl1 libgl1
 
       - name: Install Python dependencies
         run: |
-                    python -m pip install -r requirements.txt -c constraints.txt
+          python -m pip install -r requirements.txt -c constraints.txt
 
       - name: Run slow test suite
         run: pytest -q -m slow --ignore=tests/saas -o console_output_style=classic -rfE --junitxml=slow-junit.xml

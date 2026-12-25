@@ -120,8 +120,11 @@ async function scenarios() {
   check("join works", a.status === 200 && a.data.ok && a.data.already === false && a.data.position === 1 &&
     /\/\?ref=[a-z0-9]{8}$/.test(a.data.referral_url), JSON.stringify(a.data));
   const aCode = a.data?.referral_code;
+  // C3 (2026-12-25 audit): the join sets a `wl_seen` cookie; the private already-view needs it.
+  const aSeen = (a.headers.get("set-cookie") || "").match(/wl_seen=[^;]+/)?.[0];
+  check("join sets the wl_seen browser cookie", !!aSeen, a.headers.get("set-cookie") || "");
 
-  const dup = await join("203.0.113.1", { email: "alice@company.io" });
+  const dup = await join("203.0.113.1", { email: "alice@company.io" }, aSeen ? { Cookie: aSeen } : {});
   check("duplicate (same person) returns already + their link", dup.status === 200 && dup.data.already === true &&
     dup.data.referral_url === a.data.referral_url && dup.data.position === 1, JSON.stringify(dup.data));
   const dupOther = await join("198.51.100.200", { email: "ALICE@company.io" });
@@ -207,7 +210,8 @@ async function scenarios() {
   // ---- IPv6 ----------------------------------------------------------------------------------------
   const v6 = await join("2001:db8:aa:1::5", { email: "six@company.io" });
   check("IPv6 join works", v6.status === 200 && v6.data.ok && v6.data.already === false, JSON.stringify(v6.data));
-  const v6same = await join("2001:db8:aa:1:ffff::9", { email: "six@company.io" });
+  const v6Seen = (v6.headers.get("set-cookie") || "").match(/wl_seen=[^;]+/)?.[0];
+  const v6same = await join("2001:db8:aa:1:ffff::9", { email: "six@company.io" }, v6Seen ? { Cookie: v6Seen } : {});
   check("same IPv6 /64 is the same visitor (gets their link back)", v6same.data?.already === true &&
     v6same.data.referral_url === v6.data.referral_url, JSON.stringify(v6same.data));
   const v6codes = [];
@@ -218,7 +222,7 @@ async function scenarios() {
   await join("2001:db8:cc:2::1", { email: "v6samenet@company.io", ref: v6r.data.referral_code });
   const v6me = await me(v6r.data.referral_code);
   check("IPv6 referrals: other /48 counts, same /48 does not", v6me.data.referrals === 1, JSON.stringify(v6me.data));
-  const mapped = await join("::ffff:203.0.113.1", { email: "alice@company.io" });
+  const mapped = await join("::ffff:203.0.113.1", { email: "alice@company.io" }, aSeen ? { Cookie: aSeen } : {});
   check("IPv4-mapped IPv6 is the same client as the IPv4 address", mapped.data?.already === true &&
     mapped.data.referral_url === a.data.referral_url, JSON.stringify(mapped.data));
 
