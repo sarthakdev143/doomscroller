@@ -5,7 +5,7 @@
   "description": "The app's edge: its Pages project (pages/, the app origin) and the Worker behind it (Workers VPC proxy to the laptop, Buy Me a Coffee relay on D1). Setup: docs/saas/go-live.md",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",

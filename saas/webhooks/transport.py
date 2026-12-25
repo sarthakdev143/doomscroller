@@ -107,6 +107,9 @@ def validate_url(raw: object, *, resolve: bool = True) -> str:
         raise _refuse("Percent-encode anything outside plain ASCII in the URL's path.")
     if local:
         return urlunsplit((scheme, parts.netloc.lower(), path, query, ""))
+    # A-S7: port policy first — before DNS — so a refused port never even probes the host.
+    if port is not None and port != 443:
+        raise _refuse("Webhook URLs must use port 443.")
     try:
         ipaddress.ip_address(host.strip("[]"))
         raise _refuse("Use a host name, not an IP address.")
@@ -120,8 +123,6 @@ def validate_url(raw: object, *, resolve: bool = True) -> str:
         raise _refuse("The endpoint must be on the public internet.")
     if host in _own_hosts():
         raise _refuse("The endpoint can't be this service's own address.")
-    if port is not None and port != 443 and not 1024 <= port <= 65535:
-        raise _refuse("Use port 443, or a port from 1024 to 65535.")
     if resolve:
         try:
             addrs = _resolve(host, port or 443, webhook_settings.connect_timeout_s)

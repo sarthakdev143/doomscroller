@@ -33,10 +33,13 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), "edge-e2e-"));
   const env = {
     ...process.env,
-    DOOMSCROLLER_ENV_FILE: "", SAAS_ENV_FILE: "", SAAS_ENV: "prod", SAAS_ENGINE: "mock",  // prod: what the owner runs
+    DOOMSCROLLER_ENV_FILE: "", SAAS_ENV_FILE: "", SAAS_ENV: "dev", SAAS_ENGINE: "mock",  // A-S6: dev so the hermetic login checks pass Turnstile; prod behavior is covered in tests/saas
     SAAS_TRUST_PROXY: "edge", SAAS_EDGE_SECRET: EDGE_SECRET, SAAS_PUBLIC_URL: PUBLIC,
     SAAS_DATABASE_URL: `sqlite:///${join(dir, "e2e.db").replace(/\\/g, "/")}`, SAAS_DATA_DIR: join(dir, "data"),
     SAAS_SECRET_KEY: "e2e-secret-key-not-for-production-0123456789", SAAS_HIBP_ENABLED: "false",
+    // A-S6 (2026-12-25 audit): prod + no Turnstile secret now fails closed (correct in
+    // production). This e2e is hermetic, so boot the app in dev for the login-path checks;
+    // the edge gate itself (the thing under test) is env-independent.
     SAAS_TURNSTILE_SECRET_KEY: "", SAAS_SMTP_HOST: "", SAAS_GOOGLE_CLIENT_ID: "",
   };
   app = spawn(PY, ["-m", "uvicorn", "saas.main:app", "--host", "127.0.0.1", "--port", String(port), "--log-level", "warning"],

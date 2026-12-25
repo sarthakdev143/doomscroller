@@ -281,7 +281,10 @@ class SecurityMiddleware:
         state = scope.setdefault("state", {})
         state["csp_nonce"] = nonce
 
-        csrf_cookie = request.cookies.get(CSRF_COOKIE) or ""
+        # A-N1: accept the __Host- prefixed cookie in prod. (Starlette's cookie dict keeps one
+        # value per name; a tossed duplicate under the same name collapses to one — the __Host-
+        # prefix's host-only property is what actually stops tossing from sibling subdomains.)
+        csrf_cookie = request.cookies.get(f"__Host-{CSRF_COOKIE}") or request.cookies.get(CSRF_COOKIE) or ""
         csrf_valid = bool(_TOKEN_RE.match(csrf_cookie))
         csrf_token = csrf_cookie if csrf_valid else secrets.token_urlsafe(24)
         state["csrf_token"] = csrf_token
@@ -298,8 +301,13 @@ class SecurityMiddleware:
                         headers[name] = value
                 ctype = headers.get("content-type", "")
                 if not csrf_valid and ctype.startswith("text/html"):
-                    cookie = (f"{CSRF_COOKIE}={csrf_token}; Path=/; Max-Age=31536000; SameSite=Lax"
-                              + ("; Secure" if settings.is_prod else ""))
+                    # A-N1: __Host- (host-only, no Domain) so a sibling subdomain cannot plant a
+                    # matching cookie (cookie tossing). __Host- REQUIRES Secure + Path=/, so it is
+                    # only used in prod; dev (http) keeps the plain name — the reader below accepts both.
+                    if settings.is_prod:
+                        cookie = f"__Host-{CSRF_COOKIE}={csrf_token}; Path=/; Max-Age=31536000; SameSite=Lax; Secure"
+                    else:
+                        cookie = f"{CSRF_COOKIE}={csrf_token}; Path=/; Max-Age=31536000; SameSite=Lax"
                     headers.append("set-cookie", cookie)
             await send(message)
 

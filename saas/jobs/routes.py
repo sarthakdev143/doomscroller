@@ -108,12 +108,19 @@ def delete_upload(upload_id: str, user: User = Depends(require_user), db: Sessio
     return {"ok": True}
 
 
+def _idempotency_key(request: Request) -> Optional[str]:
+    """B-S3: the caller's Idempotency-Key header (bounded, opaque), if they sent one."""
+    raw = (request.headers.get("idempotency-key") or "").strip()
+    return raw[:200] or None
+
+
 @router.post("/api/jobs", status_code=201)
 def create_job(body: JobIn, request: Request, user: User = Depends(require_verified_user),
                db: Session = Depends(get_db)):
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{user.id}")
     job = service.create_job(db, user, source_url=body.source_url, upload_id=body.upload_id, options=body.options,
-                             source_urls=body.source_urls, via="web")
+                             source_urls=body.source_urls, via="web",
+                             idempotency_key=_idempotency_key(request))
     return service.job_view(db, job)
 
 

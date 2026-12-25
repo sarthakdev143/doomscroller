@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: serial-cartoon
+  group: serial-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
@@ -38,12 +38,12 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
       # The curated music and foley, then the voice model and Whisper: as in cartoon-render.yml (shared cache keys)
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         id: sound
         with:
           path: |
@@ -62,7 +62,7 @@ jobs:
           else
             echo "::warning::no sound-v1 release yet: this run fetches from the source sites"
           fi
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: |
             out/cache/*.onnx
@@ -79,7 +79,7 @@ jobs:
           /usr/bin/time -v python -m app.motion.cartoon.short render app/motion/cartoon/samples/lightning_storyboard.json out 2> time.txt || (tail -60 time.txt; exit 1)
           grep -E "User time|System time|Elapsed|Maximum resident" time.txt | tee out/time.txt
           python -c "import json; r = json.load(open('out/render.json')); print(json.dumps({k: r[k] for k in ('seconds', 'cpu_s_per_video_s', 'words_per_s', 'critic')}, indent=1))"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: cartoon-short
           path: |

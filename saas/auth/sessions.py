@@ -79,8 +79,16 @@ def lookup(db: Session, raw: Optional[str]) -> Optional[tuple[AuthSession, User]
     if sess.last_seen_at + idle_limit(user) <= now:
         return None
     if now - sess.last_seen_at >= _TOUCH_EVERY:
-        db.execute(update(AuthSession).where(AuthSession.id == sess.id).values(last_seen_at=now))
-        db.commit()
+        # Reviewer MEDIUM (flush-only touches): a flush-only touch dies uncommitted on GET-only
+        # traffic (get_db closes without commit), so idle expiry fired despite activity. Touch
+        # in its OWN transaction; never commit/rollback the caller's session (A-S5's real rule).
+        from ..db import session_scope
+
+        try:
+            with session_scope() as own:
+                own.execute(update(AuthSession).where(AuthSession.id == sess.id).values(last_seen_at=now))
+        except Exception:
+            pass  # a failed touch must not fail the request; next touch retries
         sess.last_seen_at = now
     return sess, user
 
@@ -122,3 +130,8 @@ def revoke_presented(db: Session, request: Request, reason: str = "replaced") ->
 
 def recently_authenticated(sess: AuthSession) -> bool:
     return sess.reauth_at is not None and utcnow() - sess.reauth_at <= timedelta(minutes=settings.reauth_minutes)
+
+
+def mfa_fresh(sess: AuthSession) -> bool:
+    """A-S1: the session's MFA proof must be recent, not merely present sometime in its life."""
+    return sess.mfa_at is not None and utcnow() - sess.mfa_at <= timedelta(hours=settings.admin_mfa_fresh_hours)

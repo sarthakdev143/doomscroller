@@ -324,6 +324,29 @@ def test_transient_error_is_retried_without_counting_an_attempt(client, pub, saa
     assert post_row(saas_db, post["id"]).error_code is None
 
 
+def test_b_m4_interrupted_uploads_count_toward_attempts(client, pub, saas_db):
+    """B-M4 (2026-12-25 audit): a transient error AFTER bytes were sent (an interrupted upload
+    session exists) burns an attempt; past max_content_attempts the post fails instead of
+    looping init→fail until the deadline. Pre-send transients stay free (previous test)."""
+    from saas.publish.providers import PublishError
+    from saas.publish.providers.mock import MockProvider
+
+    _u, _c, _h, _conn, post = _scheduled(client, saas_db, "interrupt@example.com")
+    row = post_row(saas_db, post["id"])
+    row.upload_session = "sess-1"  # bytes already went out on a previous try
+    saas_db.commit()
+    MockProvider.script["youtube"] = [
+        PublishError("upload_interrupted", "interrupted", kind="transient")] * 5
+    for _ in range(5):
+        outcome = runner().tick()["posts"].get(post["id"], "")
+        due_now(saas_db, post["id"])
+        if outcome.startswith("failed"):
+            break
+    row = post_row(saas_db, post["id"])
+    assert row.status == "failed", (row.status, row.attempts, row.error_code)
+    assert row.error_code == "upload_interrupted"
+
+
 def test_content_error_is_final_and_can_be_retried_by_hand(client, pub, saas_db):
     from saas.publish.providers import PublishError
     from saas.publish.providers.mock import MockProvider

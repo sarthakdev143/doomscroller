@@ -236,6 +236,16 @@ def _add_bytes(dispatch_id: str, n: int) -> None:
         db.close()
 
 
+def _bytes_received_now(dispatch_id: str) -> int:
+    """B-N3: fresh counter read for the in-lock budget check (ctx's is an auth-time snapshot)."""
+    db = SessionLocal()
+    try:
+        row = db.get(RenderDispatch, dispatch_id)
+        return int(row.bytes_received or 0) if row is not None else 0
+    finally:
+        db.close()
+
+
 # ---- routes -------------------------------------------------------------------------------------
 
 @router.get("/ping")
@@ -379,7 +389,9 @@ async def _receive(request: Request, ctx: Ctx, stage: Path, path: str, offset: i
         return _err(413, "payload_too_large", f"Send at most {part_cap} bytes per request.")
     final = stage / "out" / rel
     part = final.with_name(final.name + ".part")
-    async with _lock(f"{ctx.dispatch_id}:{rel}"):
+    # B-N3 (2026-12-25 audit): budget is checked against ctx.bytes_received snapshotted at auth
+    # time; lock per DISPATCH for the check+write so parallel files cannot each spend the same room.
+    async with _lock(f"{ctx.dispatch_id}"):
         index = _read_index(stage)
         done = index.get(rel)
         if done is not None:
@@ -394,7 +406,8 @@ async def _receive(request: Request, ctx: Ctx, stage: Path, path: str, offset: i
         if offset != have:
             return _err(409, "offset_mismatch", "Resume from the byte this server has.", have=have)
         budget = min(total - have, part_cap)
-        room = render_settings.render_max_job_mb * 1024 * 1024 - ctx.bytes_received
+        # B-N3: re-read inside the per-dispatch lock (the auth snapshot goes stale under parallel files).
+        room = render_settings.render_max_job_mb * 1024 * 1024 - _bytes_received_now(ctx.dispatch_id)
         if budget > room:
             return _err(413, "job_too_large", "This render has uploaded more than a job may.")
         part.parent.mkdir(parents=True, exist_ok=True)

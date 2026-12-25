@@ -135,12 +135,15 @@ $("[data-codes-done]").addEventListener("click", () => mfaView(account?.mfa_enab
 
 $("[data-mfa-new-codes]").addEventListener("click", async (e) => {
   if (!window.confirm("Make new recovery codes? The old ones stop working.")) return;
+  // Reviewer MEDIUM #5: the backend now requires factor proof (A-M7) — prompt first, like disable.
+  const code = window.prompt("Enter a current code from your authenticator app (or one recovery code) to make new recovery codes.");
+  if (!code) return;
   await busy(e.currentTarget, async () => {
     try {
-      const res = await api("/api/me/mfa/recovery-codes", { method: "POST" });
+      const res = await api("/api/me/mfa/recovery-codes", { method: "POST", body: { code: code.trim() } });
       showCodes(res.recovery_codes || []);
     } catch (err) {
-      $("[data-mfa-on-error]").textContent = err.message;
+      $("[data-mfa-on-error]").textContent = err.code === "invalid_code" ? "That code didn’t match. Check the time on your phone and try the next one." : err.message;
     }
   });
 });

@@ -83,9 +83,25 @@ def register(server, call) -> bool:
             options["made_for_kids"] = made_for_kids
 
         def fn(db, user, _key):
+            from ..auth.errors import ApiError
+
             service.require_any(user)
-            post = service.create_post(db, user, clip_id=clip_id, connection_id=account_id, at=at, title=title,
-                                       caption=caption, options=options, mode="inbox", via="mcp")
+            try:
+                post = service.create_post(db, user, clip_id=clip_id, connection_id=account_id, at=at, title=title,
+                                           caption=caption, options=options, mode="inbox", via="mcp")
+            except ApiError as exc:
+                # B-S14 (2026-12-25 audit): a retry after a lost response hits the dedupe key —
+                # return the existing post instead of telling the user it failed when it posted.
+                if exc.code == "already_posted":
+                    from ..models.publish import PublishPost
+
+                    existing = (db.query(PublishPost)
+                                .filter(PublishPost.user_id == user.id, PublishPost.clip_id == clip_id,
+                                        PublishPost.connection_id == account_id)
+                                .order_by(PublishPost.created_at.desc()).first())
+                    if existing is not None:
+                        return _view(db, existing)
+                raise
             return _view(db, post)
         return await call(ctx, ("publish:write",), fn)
 

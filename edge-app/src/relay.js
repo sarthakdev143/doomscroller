@@ -68,8 +68,31 @@ export async function receiveBmc(request, env) {
   }
   const raw = await readCapped(request, MAX_BODY_BYTES);
   if (raw === null) return json(413, { error: "payload_too_large", message: "Event too large." });
+  // C13 (2026-12-25 audit): flood brake on signature failures. Without it, an invalid-signature
+  // flood burns the Workers free-quota request budget doing HMACs nobody asked for. Reuses the
+  // relay counters table (bmc_fail bucket, same pattern as authorize()).
+  await ensureCounters(env);
+  const failKey = await hmacHex(secret, `bmc_fail:${canonicalIp(request.headers.get("CF-Connecting-IP") || "") || "unknown"}`);
+  const failNow = Math.floor(Date.now() / 1000);
+  const failWs = failNow - (failNow % FAIL_WINDOW);
+  {
+    const rows = await env.DB.prepare(
+      "SELECT window_start, count FROM rate_limits WHERE bucket = ?1 AND key = ?2 AND window_start IN (?3, ?4)",
+    ).bind("bmc_fail", failKey, failWs, failWs - FAIL_WINDOW).all();
+    let cur = 0, prev = 0;
+    for (const r of rows.results || []) (r.window_start === failWs ? (cur = r.count) : (prev = r.count));
+    const estimate = prev * ((FAIL_WINDOW - (failNow - failWs)) / FAIL_WINDOW) + cur;
+    if (estimate >= FAIL_LIMIT) {
+      return json(429, { error: "locked_out", message: "Too many failed attempts. Try again in 15 minutes." },
+        { "Retry-After": "900" });
+    }
+  }
   const sig = (request.headers.get("x-signature-sha256") || "").trim().toLowerCase();
   if (!(await verifyHmacHex(secret, raw, sig))) {
+    await env.DB.prepare(
+      "INSERT INTO rate_limits (bucket, key, window_start, count) VALUES (?1, ?2, ?3, 1) " +
+      "ON CONFLICT (bucket, key, window_start) DO UPDATE SET count = count + 1",
+    ).bind("bmc_fail", failKey, failWs).run().catch(() => {});
     return json(400, { error: "invalid_signature", message: "Signature verification failed." });
   }
 
@@ -201,10 +224,14 @@ async function pull(env, url) {
   });
 }
 
+const MAX_ACK_BYTES = 256 * 1024; // C19: ack bodies are ~200 small objects; cap the parse like BMC bodies
+
 async function ack(request, env) {
   let body;
   try {
-    body = await request.json();
+    const raw = await readCapped(request, MAX_ACK_BYTES);
+    if (raw === null) return json(413, { error: "payload_too_large", message: "Ack body too large." });
+    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
   } catch {
     body = null;
   }

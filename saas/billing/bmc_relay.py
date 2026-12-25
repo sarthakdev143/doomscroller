@@ -129,7 +129,7 @@ def apply_event(ev: dict) -> Outcome:
         age = int(ev.get("received_at")) - int(event.get("created") or 0)
     except (TypeError, ValueError):
         age = 10**9
-    if age > settings.bmc_max_event_age_hours * 3600:
+    if age > settings.bmc_max_event_age_hours * 3600 or age < -3600:  # A-N2: future-dated beyond 1h skew
         return Outcome(True, "ignored", "stale event")
     try:
         response = process_event("bmc", bmc.stable_key(etype, data), etype,

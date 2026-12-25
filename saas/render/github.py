@@ -213,7 +213,13 @@ class GitHub:
     # ---- endpoints --------------------------------------------------------------------------------
 
     def dispatch(self, target: str, workflow: str, ref: str, inputs: dict) -> None:
-        self.request("POST", target, f"/repos/{target}/actions/workflows/{workflow}/dispatches",
+        # B-S12 (2026-12-25 audit): workflow/ref come from operator env; quote them so a value
+        # like "../other" can never walk the path into a different GitHub API endpoint.
+        from urllib.parse import quote
+
+        if "/" in workflow or "\\" in workflow or ".." in workflow.split("/"):
+            raise GitHubError("invalid", f"workflow name must be a bare .yml/.yaml file name, got {workflow!r}")
+        self.request("POST", target, f"/repos/{target}/actions/workflows/{quote(workflow, safe='')}/dispatches",
                      json={"ref": ref, "inputs": inputs})
 
     def count_active(self, target: str) -> int:

@@ -75,6 +75,9 @@ class Job(Base):
     watermark: Mapped[bool] = mapped_column(Boolean, default=False)
     via: Mapped[str] = mapped_column(String(12), default="web")  # web | api | mcp | autopilot
     api_key_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # B-S3 (2026-12-25 audit): client-supplied Idempotency-Key for POST /api/jobs, unique per user.
+    # A retried request after a lost response returns this same job instead of double-charging.
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     worker_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -108,6 +111,10 @@ class Job(Base):
 
 Index("ix_jobs_queue", Job.status, Job.priority, Job.created_at)
 Index("ix_jobs_user_created", Job.user_id, Job.created_at)
+# B-S3: one job per (user, idempotency key). Partial (WHERE key IS NOT NULL) because most
+# rows have no key; SQLite and Postgres both support partial unique indexes.
+Index("uq_jobs_user_idempotency", Job.user_id, Job.idempotency_key, unique=True,
+      sqlite_where=Job.idempotency_key.is_not(None), postgresql_where=Job.idempotency_key.is_not(None))
 
 
 class Clip(Base):

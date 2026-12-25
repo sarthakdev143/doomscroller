@@ -1,0 +1,13 @@
+# C4 (2026-12-25 audit): weekly updates for GitHub Actions and pip so floating tags/pins
+# stop silently aging. Actions are still tag-referenced in workflows until SHA-pinning
+# lands (see CRITIQUE.md C4); Dependabot keeps the tags themselves current meanwhile.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"

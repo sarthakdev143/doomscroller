@@ -541,7 +541,25 @@ class Worker:
                 self._fail(job_id, "timeout", "Your job took too long and was stopped. Your credits were returned.")
                 self._release_inputs(job_id)
                 if os.environ.get("SAAS_WORKER_EXIT_ON_TIMEOUT", "1") == "1":
+                    # B-S9 + reviewer LOW: os._exit orphans engine child processes (ffmpeg/yt-dlp).
+                    # Kill the process TREE first — taskkill /T on Windows (production), SIGTERM to the
+                    # process group elsewhere — then exit for the supervisor restart.
+                    try:
+                        if os.name == "nt":
+                            import subprocess as _sp
+
+                            _sp.run(["taskkill", "/PID", str(os.getpid()), "/T", "/F"],
+                                    capture_output=True, timeout=10, stdin=_sp.DEVNULL)
+                        else:
+                            import signal as _signal
+
+                            os.killpg(os.getpgid(0), _signal.SIGTERM)
+                    except Exception:
+                        pass
                     os._exit(3)  # the engine thread can't be interrupted; the supervisor restarts us
+                # With exit disabled the engine thread keeps running against a now-final job: its
+                # guarded transitions reject the result, but compute continues to the next stage
+                # boundary. This mode is a debugging aid, not a production setting.
                 return
 
     # ---- endings ----------------------------------------------------------------------------------

@@ -30,7 +30,7 @@
   }
 
   function call(url, method, body) {
-    var headers = { 'Accept': 'application/json', 'X-CSRF-Token': cookie('csrf') };
+    var headers = { 'Accept': 'application/json', 'X-CSRF-Token': cookie('__Host-csrf') || cookie('csrf') }; // reviewer HIGH: prod __Host-csrf first
     var opts = { method: method || 'POST', credentials: 'same-origin', headers: headers };
     if (body !== undefined && opts.method !== 'GET') {
       headers['Content-Type'] = 'application/json';

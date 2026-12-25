@@ -95,6 +95,18 @@ class User(Base):
         return self.status == "active"
 
 
+class FreeGrantFingerprint(Base):
+    """A-M5 (reviewer MEDIUM #4): one free-tier grant per device fingerprint, enforced by a
+    UNIQUE primary key (insert = claim). A cross-row NOT EXISTS inside an UPDATE is not atomic
+    under Postgres READ COMMITTED; a unique insert is, on every backend."""
+
+    __tablename__ = "free_grant_fingerprints"
+
+    fingerprint: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    granted_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
 class AuthSession(Base):
     """A server-side browser session. The cookie carries a random token; only its SHA-256 is stored."""
 

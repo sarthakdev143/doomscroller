@@ -52,6 +52,12 @@ def create_app() -> FastAPI:
 
     security_middleware.install(app)
 
+    # C11 (2026-12-25 audit): dependency-free liveness probe for the local watchdog / tunnel.
+    # Registered before the routers so no route or page can shadow it; must stay trivial.
+    @app.get("/healthz")
+    def _healthz() -> dict:
+        return {"status": "ok"}
+
     for prefix, directory in STATIC_DIRS.items():
         directory.mkdir(parents=True, exist_ok=True)
         app.mount(prefix, _RevalidatingStaticFiles(directory=str(directory)), name=prefix.strip("/"))

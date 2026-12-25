@@ -37,9 +37,14 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const COLUMNS = "seq, id, created_at, received_at, completed_at, size, sha256, chunk_count, chunk_size, key_id, format";
 
+const KEEP_BUDGET_BYTES = 400 * 1024 * 1024; // C17: total kept bytes, not just count (D1 file budget 500 MB)
+
 export function keepCount(env) {
   const n = Number.parseInt(env.BACKUP_KEEP ?? "", 10);
-  return Number.isFinite(n) ? Math.min(100, Math.max(1, n)) : DEFAULT_KEEP;
+  const byCount = Number.isFinite(n) ? Math.min(100, Math.max(1, n)) : DEFAULT_KEEP;
+  // C17 (2026-12-25 audit): 100 x 24 MB = 2.4 GB would blow the file's own 500 MB budget.
+  const byBytes = Math.max(1, Math.floor(KEEP_BUDGET_BYTES / MAX_SIZE));
+  return Math.min(byCount, byBytes);
 }
 
 function hex(buf) {

@@ -36,7 +36,7 @@ class FeedError(Exception):
 
 def get(url: str, *, method: str = "GET") -> tuple[int, str]:
     """(status, body) of one request to youtube.com. Tests replace this; nothing else here touches the network."""
-    with httpx.Client(timeout=TIMEOUT_S, headers=_UA, follow_redirects=False) as client:
+    with httpx.Client(timeout=TIMEOUT_S, headers=_UA, follow_redirects=False, trust_env=False) as client:  # B-S8
         with client.stream(method, url) as res:
             body = b""
             for chunk in res.iter_bytes():

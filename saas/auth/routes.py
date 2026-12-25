@@ -590,6 +590,11 @@ def _google_user(db: Session, request: Request, claims: dict, data: dict) -> tup
         user = db.get(User, link_user_id)
         if user is None:
             raise ApiError(400, "account_unavailable", "Account unavailable.")
+        # A-M6: linking binds this Google identity to the signed-in account permanently.
+        # Google has verified `email`; require it to be the account's own address, so a
+        # link flow completed with someone else's Google account cannot take the account over.
+        if service.normalise_email(user.email) != email:
+            raise ApiError(409, "google_email_mismatch", "That Google account has a different email address.")
     else:
         user = service.find_user_for_google(db, email)
         if reauth_user_id and (user is None or user.id != reauth_user_id):
@@ -796,8 +801,10 @@ def totp_confirm(body: CodeIn, request: Request, user: User = Depends(require_us
 
 
 @router.post("/api/me/mfa/totp/disable")
-def totp_disable(body: CodeIn, user: User = Depends(require_user), _sess: AuthSession = Depends(require_recent_auth),
-                 db: Session = Depends(get_db)):
+def totp_disable(body: CodeIn, request: Request, user: User = Depends(require_user),
+                 _sess: AuthSession = Depends(require_recent_auth), db: Session = Depends(get_db)):
+    # A-M7: disabling removes the second factor, so guesses against it are throttled per user.
+    compat.rate_limit(request, "totp_disable", 10, 900, key=f"user:{user.id}")
     if user.role == "admin":
         raise ApiError(403, "mfa_mandatory", "Admins can't turn off two-factor authentication.")
     if not totp.verify(db, user, body.code):
@@ -811,17 +818,23 @@ def totp_disable(body: CodeIn, user: User = Depends(require_user), _sess: AuthSe
 
 
 @router.post("/api/me/mfa/recovery-codes")
-def regenerate_codes(user: User = Depends(require_user), _sess: AuthSession = Depends(require_recent_auth),
-                     db: Session = Depends(get_db)):
+def regenerate_codes(body: CodeIn, request: Request, user: User = Depends(require_user),
+                     _sess: AuthSession = Depends(require_recent_auth), db: Session = Depends(get_db)):
+    # A-M7: minting new recovery codes (and voiding the old set) needs factor proof, not just a session.
+    compat.rate_limit(request, "recovery_regen", 5, 900, key=f"user:{user.id}")
     if not service.has_totp(db, user.id):
         raise ApiError(400, "mfa_not_enabled", "Turn on two-factor authentication first.")
+    if not totp.verify(db, user, body.code):
+        db.commit()
+        raise ApiError(401, "invalid_code", "That code didn't work.")
     codes = totp.regenerate_recovery_codes(db, user)
     db.commit()
     return {"recovery_codes": codes}
 
 
 @router.get("/api/me/export")
-def export_me(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+def export_me(request: Request, user: User = Depends(require_user),
+              _sess: AuthSession = Depends(require_recent_auth), db: Session = Depends(get_db)):
     compat.rate_limit(request, "export", 5, 3600, key=f"user:{user.id}")
     data = service.export_account(db, user)
     return JSONResponse(data, headers={"Content-Disposition": "attachment; filename=\"account-export.json\""})

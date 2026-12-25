@@ -27,6 +27,17 @@ class SaasSettings(BaseSettings):
 
     # ---- core (integrator) -------------------------------------------------------------------
     env: str = "dev"  # dev | prod. prod turns on Secure cookies, HSTS and strict checks.
+
+    @field_validator("env", mode="before")
+    @classmethod
+    def _env_must_be_dev_or_prod(cls, v: Any) -> Any:
+        # A-M8 (2026-12-25 audit): is_prod is exact-match "prod"; a typo like
+        # "production" must fail loudly at boot, not silently run without prod protections.
+        if isinstance(v, str):
+            v = v.strip().lower()
+            if v not in ("dev", "prod"):
+                raise ValueError(f"SAAS_ENV must be 'dev' or 'prod', got {v!r}")
+        return v
     brand_name: str = "doomscroller"  # the owner's name and spelling (lowercase)
     public_url: str = "http://127.0.0.1:8700"
     # The marketing site's origin when it is not this app's: the app runs on its own origin and the site, with its
@@ -45,7 +56,18 @@ class SaasSettings(BaseSettings):
 
     # Proxy trust. Only honour CF-Connecting-IP / X-Forwarded-For when the app sits behind them,
     # or any client can forge its own IP and walk past every per-IP limit.
-    trust_proxy: str = "none"  # none | cloudflare | forwarded
+    trust_proxy: str = "none"  # none | cloudflare | forwarded | edge
+
+    @field_validator("trust_proxy", mode="before")
+    @classmethod
+    def _trust_proxy_must_be_known(cls, v: Any) -> Any:
+        # C10/A-S8 (2026-12-25 audit): an unknown value silently disables ALL proxy trust
+        # (client_ip falls back to the socket peer) — fail loudly instead.
+        if isinstance(v, str):
+            v = v.strip().lower()
+            if v not in ("none", "cloudflare", "forwarded", "edge"):
+                raise ValueError(f"SAAS_TRUST_PROXY must be none|cloudflare|forwarded|edge, got {v!r}")
+        return v
 
     # ---- auth (core agent) ---------------------------------------------------------------------
     session_days: int = 30
@@ -61,6 +83,7 @@ class SaasSettings(BaseSettings):
     session_idle_hours: int = 72  # a session unused this long is dead even inside session_days
     admin_session_idle_minutes: int = 60  # admins idle out much sooner
     reauth_minutes: int = 10  # window in which sensitive actions skip the password prompt
+    admin_mfa_fresh_hours: int = 12  # A-S1: admin MFA proof must be this fresh, else step up again
     password_min_length: int = 10
     hibp_enabled: bool = True  # breached-password check (k-anonymity range API); fails open
     hibp_timeout_s: float = 2.0

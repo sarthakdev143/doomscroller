@@ -29,8 +29,28 @@ logs/
 .env
 .env.local
 
-# Multi-channel config (points at per-channel secrets); the template channels.example.json is tracked
+# Multi-channel config (points at per-channel secrets); the template channels.example.json is tracked.
+# C20 (2026-12-25 audit): the glob also catches channels.json.bak-style copies.
 channels.json
+channels*.json
+!channels.example.json
+
+# Generated marketing-site output (C2, 2026-12-25 audit): edge/public is produced by
+# scripts/saas_export_static.py (deploy_site.ps1 exports before deploying). The committed
+# copy let template edits pass CI green while deploying stale; untracked now.
+# Reviewer LOW: a parent-directory exclusion cannot be re-included by file negations
+# (git silently ignores !/edge/public/_headers here), so ignore the CONTENTS except the
+# two routing files the Functions read at deploy time.
+/edge/public/*
+!/edge/public/_headers
+!/edge/public/_routes.json
+
+# Root operator scripts (C1, 2026-12-25 audit): secret-shaped one-offs live OUTSIDE the tree
+# or in secrets/ — never at the root where one `git add -A` publishes them. The two launchers
+# everyone needs stay tracked.
+/*.ps1
+!/start.ps1
+!/stop.ps1
 
 # Editor
 .vscode/

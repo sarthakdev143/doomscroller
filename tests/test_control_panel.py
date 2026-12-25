@@ -663,20 +663,36 @@ def test_clip_file_upload_streams_into_inbox_enforces_auth_extension_and_size_ca
     inbox = tmp_path / "content" / "inbox"
     assert list(inbox.glob("*")) == []
 
-    # 5. Valid upload lands inside content/inbox/, queues ClipJob for review by default, and starts worker
+    # 5. Valid upload lands inside content/inbox/, queues ClipJob for review by default, and starts worker.
+    # B-S6 (2026-12-25 audit): uploads now pass a magic-byte + ffprobe gate, so the "valid" payload
+    # is a real (tiny) MP4 generated with ffmpeg instead of fake bytes; non-video bytes get 415.
+    def _tiny_mp4() -> bytes:
+        import subprocess as _sp
+        import tempfile as _tf
+        from pathlib import Path as _P
+
+        out = _P(_tf.mkdtemp()) / "tiny.mp4"
+        _sp.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.1",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out)],
+                check=True, capture_output=True, stdin=_sp.DEVNULL)
+        return out.read_bytes()
+
+    _tiny = _tiny_mp4()
+    fake = c.post("/api/clip/upload?filename=fake.mp4", content=b"fake-mp4-binary-payload")
+    assert fake.status_code == 415, fake.text
     monkeypatch.setattr(clip_job, "MAX_UPLOAD_BYTES", 1024 * 1024)
     ok = c.post(
         "/api/clip/upload?filename=My%20Phone%20Video!.mp4&count=2",
-        content=b"fake-mp4-binary-payload",
+        content=_tiny,
     )
-    assert ok.status_code == 200
+    assert ok.status_code == 200, ok.text
     body = ok.json()
-    assert body["status"] == "queued" and body["bytes"] == len(b"fake-mp4-binary-payload")
+    assert body["status"] == "queued" and body["bytes"] == len(_tiny)
     assert ran_worker == [True]
 
     saved_files = list(inbox.glob("*.mp4"))
     assert len(saved_files) == 1
-    assert saved_files[0].read_bytes() == b"fake-mp4-binary-payload"
+    assert saved_files[0].read_bytes() == _tiny
 
     jobs = c.get("/api/clip/jobs").json()["jobs"]
     assert jobs[0]["id"] == body["job_id"]
@@ -2271,10 +2287,20 @@ def test_wave18_upload_clip_cleans_final_path_on_unexpected_enqueue_failure(tmp_
     monkeypatch.setattr(settings, "content_dir", str(tmp_path / "content"))
     monkeypatch.setattr(clip_job, "enqueue_from_panel", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("db crash")))
 
+    # B-S6: the payload must pass the media gate to reach enqueue (a real tiny MP4).
+    import subprocess as _sp
+    import tempfile as _tf
+    from pathlib import Path as _P
+
+    _tiny_path = _P(_tf.mkdtemp()) / "tiny.mp4"
+    _sp.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.1",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(_tiny_path)],
+            check=True, capture_output=True, stdin=_sp.DEVNULL)
+
     c = TestClient(review_app, raise_server_exceptions=False)
     assert c.get("/?key=panel-test-key", follow_redirects=False).status_code == 303
 
-    resp = c.post("/api/clip/upload?filename=crash.mp4", content=b"fake-video-bytes")
+    resp = c.post("/api/clip/upload?filename=crash.mp4", content=_tiny_path.read_bytes())
     assert resp.status_code == 500
     inbox = tmp_path / "content" / "inbox"
     assert list(inbox.glob("*")) == []

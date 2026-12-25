@@ -488,6 +488,20 @@ def start_run(db: Session, *, origin: str, job_id: str, user_id: str, source_rel
         try:
             gh.dispatch(target, render_settings.gha_workflow, render_settings.gha_ref, inputs)
         except GitHubError as exc:
+            # Reviewer MEDIUM #10: a lost response (kind "network") is just as ambiguous as a
+            # 5xx after the POST — GitHub may have accepted the dispatch. Same handling.
+            if exc.kind in ("server", "network"):
+                # B-S13 (2026-12-25 audit): a 5xx AFTER the POST may mean GitHub accepted the
+                # dispatch and choked answering. Failing over immediately would start a second
+                # run for the same job. Mark dispatched-unknown and let the monitor reconcile
+                # by correlation id; if no run appears, the lease-expiry path falls back.
+                if _guarded(db, row.id, ("dispatching",), state="dispatched", dispatched_at=utcnow()):
+                    event(db, "dispatch_unknown", target=target, job_id=job_id, dispatch_id=row.id,
+                          detail=f"{exc.kind}: {exc.message}")
+                    db.commit()
+                    db.refresh(row)
+                    return row, ""
+                return None, "superseded"
             _guarded(db, row.id, ("dispatching",), state="undelivered", finished_at=utcnow(),
                      reason=f"{exc.kind}: {exc.message}"[:300])
             event(db, "dispatch_failed", target=target, job_id=job_id, dispatch_id=row.id,

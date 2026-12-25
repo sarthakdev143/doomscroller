@@ -79,6 +79,11 @@ _ID_RE = re.compile(r"^ups_[0-9a-f]{32}$")
 CLIENT_PARALLEL = 3  # what the browser runs, and what a session tells API clients to run
 MAX_PARALLEL_PARTS = 4  # parts one user may stream at once in this process (a retry may overlap a dying request)
 MAX_PARTS_STREAMING = 24  # parts streaming at once in this process, all users together
+# B-S17 (2026-12-25 audit): these counters are PER-PROCESS. The caps above are therefore
+# soft under N web workers (effective cap = value × workers). Production runs ONE web
+# process (saas_serve) plus separate job workers that never stream uploads, so the caps
+# hold as configured; if the web tier is ever scaled out, move _streaming/_inflight to
+# the DB (a `receiving` session state) — see CRITIQUE.md B-S17.
 SESSIONS_PER_HOUR = 20  # the "upload" bucket single uploads use too
 PARTS_PER_HOUR = 3000  # 150 GB an hour at 50 MB parts
 PART_IDLE_S = 120.0  # a part that stops sending this long is dropped, freeing its slot for the retry
@@ -323,7 +328,12 @@ async def _stream_part(request: Request, folder: Path, n: int, expected: int, di
         written = 0
         buf = bytearray()
         stream = request.stream().__aiter__()
+        # B-M2 (2026-12-25 audit): a TOTAL deadline around the whole part. The per-chunk idle
+        # timeout alone lets a client drip 1 byte/119s forever, holding a streaming slot.
+        # Floor 10 min; scales with expected size at a gentle 10 KiB/s so slow links still finish.
+        total_deadline_s = max(600.0, expected / 10240.0)
         try:
+          with anyio.fail_after(total_deadline_s):
             while True:
                 try:
                     with anyio.fail_after(PART_IDLE_S):

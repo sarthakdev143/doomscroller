@@ -94,8 +94,11 @@ def estimate(body: EstimateIn, request: Request, p: ApiPrincipal = Depends(requi
 def create_job(body: JobIn, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
                db: Session = Depends(get_db)):
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{p.user_id}")
+    from .routes import _idempotency_key  # shared header parsing (B-S3)
+
     job = service.create_job(db, p.user, source_url=body.source_url, upload_id=body.upload_id, options=body.options,
-                             source_urls=body.source_urls, via="api", api_key_id=p.key.id)
+                             source_urls=body.source_urls, via="api", api_key_id=p.key.id,
+                             idempotency_key=_idempotency_key(request))
     return service.job_view(db, job, signed=True, include_clips=p.has("clips:read"))
 
 

@@ -99,7 +99,6 @@ def health(db: Session = Depends(get_db)) -> HealthOut:
     return HealthOut(
         status="ok",
         use_mock=settings.use_mock,
-        db_url=settings.db_url,
         pending_count=int(pending),
     )
 

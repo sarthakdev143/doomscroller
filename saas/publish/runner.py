@@ -588,11 +588,22 @@ class Runner:
                        timedelta(seconds=60), error_code=exc.code, error_message=exc.message,
                        notice="Checking whether it went out.")
             return "checking"
+        # B-M4 (2026-12-25 audit): interrupted UPLOADS count as attempts; pre-send transients do not.
+        # The distinction matters: a network blip before any bytes went out is free to retry
+        # (test_transient_error_is_retried_without_counting_an_attempt), but a TikTok chunk 500
+        # after bytes were sent burns a whole server-side upload session per cycle — counting
+        # those bounds the init→fail loop by attempts as well as by the deadline.
+        interrupted_upload = (frm == "scheduled" and (post.remote_ref or post.upload_session)
+                              and exc.code in ("upload_interrupted", "outcome_unknown"))
         if frm == "scheduled" and (post.remote_ref or post.upload_session):
             # A refusal or a clear error before the bytes finished: what exists on the platform's side (an upload
             # session, a container) is not public, so a fresh attempt is safe and the stale handle is dropped.
             # (A dropped connection mid-upload is kind "unknown" and never comes here.)
-            self._write(db, post, remote_ref=None, upload_session=None)
+            self._write(db, post, remote_ref=None, upload_session=None,
+                        attempts=post.attempts + 1 if interrupted_upload else post.attempts)
+            if interrupted_upload and post.attempts >= publish_settings.max_content_attempts:
+                return self._end(db, post, cur, "failed", exc.code,
+                                 "The upload kept being interrupted. Check the file and try posting again.")
         if exc.kind == "account":
             db.refresh(conn)
             if conn.status == "active":

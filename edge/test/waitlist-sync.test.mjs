@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { APP_ORIGIN } from "../functions/_lib/app.js";
 import { SYNC_COLUMNS } from "../functions/_lib/sync.js";
-import { inviteView } from "../functions/_lib/waitlist.js";
+import { inviteView, seenToken } from "../functions/_lib/waitlist.js";
 import { hostKey, hmacHex } from "../functions/_lib/http.js";
 import { ADMIN_ON, ADMIN_PASSWORD, REPO, SALT, SITE, makeSite } from "./site-helpers.mjs";
 
@@ -251,11 +251,17 @@ describe("POST /api/waitlist/status: the app's decisions, never disclosed by a p
   });
 
   test("the connection that joined keeps seeing its own invite state, and nobody else does", async () => {
+    // C3 (2026-12-25 audit): same IP alone is no longer enough — the private view also needs
+    // the join-time `wl_seen` cookie. Same IP WITHOUT the cookie gets the public view.
     const ip = "198.51.100.120";
     const db = await mf.getD1Database("DB", "site");
     await db.prepare("UPDATE waitlist SET ip_hash = ?1, status = 'invited', invite_code = 'SAME-NETW-ORK1', " +
       "invite_expires_at = ?2 WHERE seq = 2").bind(await hmacHex(SALT, hostKey(ip)), future).run();
-    const own = await me("code0002");
+    const noCookie = await me("code0002");
+    assert.equal(noCookie.status, undefined, "same IP but no join cookie: public view only");
+    assert.equal(noCookie.sign_in_url, undefined);
+    const seen = await seenToken(SALT, id(2));
+    const own = await (await call("/api/waitlist/me?code=code0002", { Cookie: `wl_seen=${seen}` })).json();
     assert.equal(own.status, "invited");
     assert.match(own.sign_in_url || "", /\/signup\?invite=SAME-NETW-ORK1$/);
     const other = await me("code0001");  // a different network asks about the same public code family

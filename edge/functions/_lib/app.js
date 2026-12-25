@@ -25,7 +25,7 @@ export { APP_ORIGIN, routePath };
 // Exact paths (after normalising) that belong to the app.
 export const APP_EXACT = new Set([
   "/app", "/login", "/signup", "/logout", "/settings", "/admin", "/mcp", "/verify-email", "/forgot", "/_relay",
-  "/_render",
+  "/_render", "/healthz", // C11 (2026-12-25 audit): the SaaS app's liveness probe lives on the app route table
 ]);
 
 // Path prefixes that belong to the app. Each ends in "/", so "/app/" never matches "/apple-touch-icon.png"
@@ -40,7 +40,7 @@ export const APP_PREFIXES = [
 export const SITE_EXCEPTIONS = ["/api/waitlist", "/api/backup"];
 
 // Paths only programs call. They get a 404 that names the new address instead of a redirect.
-const MACHINE = ["/api", "/mcp", "/webhooks", "/_relay", "/_render"];
+const MACHINE = ["/api", "/mcp", "/webhooks", "/_relay", "/_render", "/healthz"];
 
 export function isAppPath(path) {
   if (SITE_EXCEPTIONS.some((s) => path === s || path.startsWith(`${s}/`))) return false;

@@ -59,6 +59,12 @@ def _env_port(name: str, default: int) -> int:
 API_PORT = _env_port("DOOMSCROLLER_API_PORT", 8000)
 REVIEW_PORT = _env_port("DOOMSCROLLER_REVIEW_PORT", 8600)
 HOST = os.environ.get("DOOMSCROLLER_HOST", "127.0.0.1").strip() or "127.0.0.1"
+# B-M1 (2026-12-25 audit): same guard as scripts/serve_slim.py — the internal API is unauthenticated.
+if HOST not in {"127.0.0.1", "localhost", "::1"}:
+    raise SystemExit(
+        f"Refusing to start: DOOMSCROLLER_HOST={HOST!r} is non-loopback. The internal API (:8000) has no "
+        "authentication; bind 127.0.0.1 and expose only the panel (:8600) through the tunnel."
+    )
 
 SLIM_CMD = [PYTHON, "scripts/serve_slim.py"]
 PORTS = (("API", API_PORT), ("Review", REVIEW_PORT))

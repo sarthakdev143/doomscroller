@@ -7,6 +7,7 @@ reachable when a tunnel exposes it, never the main API. Every route needs the RE
 from __future__ import annotations
 
 import hmac
+import os
 import re
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qs
@@ -39,21 +40,43 @@ _COOKIE = "review_key"
 _NO_STORE = {"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"}
 
 
+# B-S4 (2026-12-25 audit): PAGE is one large inline script, so script/style need 'unsafe-inline'
+# for now; the win is default-src 'self' + frame-ancestors 'none' as defense-in-depth.
+_PANEL_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+              "img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+
+
 @review_app.middleware("http")
 async def _security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Content-Security-Policy", _PANEL_CSP)
     if request.url.path.startswith("/api/"):
         for k, v in _NO_STORE.items():
             response.headers.setdefault(k, v)
     return response
 
 
+def _trust_proxy(request: Request) -> bool:
+    # B-S5 (2026-12-25 audit): only honour X-Forwarded-Proto when the panel sits behind a
+    # TRUSTED proxy. The tunnel/code path sets DOOMSCROLLER_TRUST_PROXY=1; loopback callers
+    # (the owner's own machine, tests) are also trusted because only local processes can
+    # reach :8600 without the tunnel anyway. A remote direct caller spoofing the header
+    # over plain HTTP gets no Secure cookie.
+    if os.environ.get("DOOMSCROLLER_TRUST_PROXY", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "localhost", "::1", "testserver")
+
+
 def _is_https(request: Request) -> bool:
-    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
-    return proto == "https" or request.url.scheme == "https"
+    if _trust_proxy(request):
+        proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        if proto == "https":
+            return True
+    return request.url.scheme == "https"
 
 
 def _allowed(request: Request) -> bool:
@@ -172,10 +195,41 @@ class FailureCleanupRequest(BaseModel):
     action: str = "archive"
 
 
+# B-N4 (2026-12-25 audit): FAILED key guesses are throttled per IP (successful unlocks never
+# count — the owner unlocks from one IP all day). In-memory is enough for the single-owner
+# panel (a restart resets the counter — acceptable for a 90-day-token brute-force brake).
+_login_failures: dict[str, list[float]] = {}
+_LOGIN_WINDOW_S = 60.0
+_LOGIN_MAX_FAILURES = 30
+
+
+def _login_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def _login_throttled(request: Request) -> bool:
+    """True when this IP has already burned its failed-guess budget this window."""
+    import time as _time
+
+    now = _time.monotonic()
+    hits = [t for t in _login_failures.get(_login_ip(request), []) if now - t < _LOGIN_WINDOW_S]
+    _login_failures[_login_ip(request)] = hits
+    return len(hits) >= _LOGIN_MAX_FAILURES
+
+
+def _login_failed(request: Request) -> None:
+    import time as _time
+
+    _login_failures.setdefault(_login_ip(request), []).append(_time.monotonic())
+
+
 def _unlock_or_locked(request: Request, key: str = ""):
     # Never let a phone cache the page: a stale copy hides new tabs and fixes until cleared by hand.
     if not settings.review_token:
         return HTMLResponse(UNCONFIGURED, status_code=503, headers=_NO_STORE)
+    if key and _login_throttled(request):
+        return HTMLResponse(locked_page("Too many attempts. Wait a minute and try again."),
+                            status_code=429, headers=_NO_STORE)
     if key and hmac.compare_digest(key.encode(), settings.review_token.encode()):
         response = RedirectResponse("/", status_code=303)
         response.set_cookie(
@@ -188,6 +242,7 @@ def _unlock_or_locked(request: Request, key: str = ""):
         )
         return response
     if key:
+        _login_failed(request)
         return HTMLResponse(locked_page("Invalid review key."), status_code=401, headers=_NO_STORE)
     if not _allowed(request):
         return HTMLResponse(LOCKED, status_code=401, headers=_NO_STORE)
@@ -686,6 +741,38 @@ def api_queue_clip(body: ClipRequest, request: Request) -> dict:
     return {"job_id": job_id, "status": "queued"}
 
 
+async def _validate_panel_upload(path, ext: str) -> None:
+    """B-S6 + reviewer LOW: magic-byte + ffprobe gate for panel uploads (same checks as SaaS
+    uploads.inspect). ffprobe runs in a thread and its ProbeError maps to 415, never a bare 500
+    or a blocked event loop. A renamed executable/polyglot fails magic; no video stream fails ffprobe.
+    """
+    from pathlib import Path as _Path
+
+    try:
+        from saas.jobs.probe import ffprobe as _ffprobe
+        from saas.jobs.uploads import check_magic
+    except Exception:
+        return  # saas layer unavailable in this process: extension+containment already applied
+    try:
+        with open(path, "rb") as f:
+            head = f.read(16)
+    except OSError as exc:
+        raise HTTPException(400, f"could not read the uploaded file: {exc}")
+    try:
+        check_magic(head, ext)
+    except Exception as exc:
+        raise HTTPException(415, getattr(exc, "message", None)
+                            or "That file's contents don't match a supported video format.")
+    import anyio
+
+    try:
+        info = await anyio.to_thread.run_sync(_ffprobe, _Path(path))
+    except Exception:
+        raise HTTPException(415, "That file has no playable video.")
+    if not info.get("has_video"):
+        raise HTTPException(415, "That file has no playable video.")
+
+
 @review_app.post("/api/clip/upload")
 async def api_upload_clip(
     request: Request,
@@ -704,16 +791,71 @@ async def api_upload_clip(
 
     written = 0
     try:
-        with open(part_path, "wb") as handle:
+        # B-S6 (2026-12-25 audit): stream to disk in bounded chunks (threaded writes off the event
+        # loop; never buffer the whole file in RAM), then sniff magic bytes + ffprobe before
+        # handing the file to the clipper — the extension allowlist alone lets a renamed
+        # executable reach ffmpeg untested.
+        import anyio
+        import queue as _queue
+
+        work: _queue.Queue = _queue.Queue(maxsize=8)  # bounded hand-off: at most ~8 chunks in flight
+        write_error: list[BaseException] = []
+
+        def _writer() -> None:
+            # Reviewer MEDIUM: on error, DRAIN AND DISCARD remaining items instead of exiting —
+            # exiting would deadlock the collector on a full bounded queue forever.
+            try:
+                with open(part_path, "wb") as handle:
+                    while True:
+                        item = work.get()
+                        if item is None:
+                            break
+                        try:
+                            handle.write(item)
+                        except BaseException as exc:
+                            write_error.append(exc)
+                            # drain until sentinel so producers never block
+                            while True:
+                                nxt = work.get()
+                                if nxt is None:
+                                    return
+            except BaseException as exc:  # open() failed before the loop
+                write_error.append(exc)
+                while True:
+                    nxt = work.get()
+                    if nxt is None:
+                        return
+
+        async def _collect() -> None:
+            nonlocal written
             async for chunk in request.stream():
                 if not chunk:
                     continue
                 written += len(chunk)
                 if written > clip_job.MAX_UPLOAD_BYTES:
                     raise HTTPException(413, "video exceeds upload size limit")
-                handle.write(chunk)
+                await anyio.to_thread.run_sync(work.put, chunk)
+
+        # Writer thread + bounded queue: the collector blocks (in a thread) only when the
+        # queue is full, so at most ~8 chunks are ever held in RAM beyond the current one.
+        import threading as _threading
+
+        t = _threading.Thread(target=_writer, daemon=True, name="panel-upload-writer")
+        t.start()
+        try:
+            await _collect()
+        finally:
+            # sentinel wakes the writer on every path (success, 413, disconnect)
+            try:
+                await anyio.to_thread.run_sync(work.put, None)
+            except Exception:
+                pass
+            await anyio.to_thread.run_sync(t.join, abandon_on_cancel=True)
+        if write_error:
+            raise HTTPException(400, f"could not save the uploaded file: {write_error[0]}")
         if written == 0:
             raise HTTPException(400, "uploaded file is empty")
+        await _validate_panel_upload(part_path, final_path.suffix.lower())
         part_path.replace(final_path)
         job_id = clip_job.enqueue_from_panel(
             str(final_path),

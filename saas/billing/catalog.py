@@ -115,8 +115,9 @@ def ensure_seeded(db: Session) -> None:
         return
     with _seed_lock:
         if db.query(Plan.id).first() is None:
+            # A-S5: flush-only. Callers (checkout paths) commit at their own boundary;
+            # committing here would silently persist half-finished caller work.
             seed_catalog(db)
-            db.commit()
 
 
 def region_for(db: Session, country: Optional[str]) -> tuple[str, str]:

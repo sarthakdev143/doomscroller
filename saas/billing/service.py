@@ -143,6 +143,10 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
     if provider.name == "bmc":
         from . import bmc  # what the BMC page really charges (it may be USD while the catalog is INR)
 
+        # Reviewer LOW (BMC promo): BMC charges its page's fixed price, so a percent discount
+        # cannot be honoured on its checkout (promo_codes_at_checkout already refuses this at
+        # the promo check above for percent codes; anything reaching here with a promo is a
+        # credit code, which never discounts `amount`). Charge the BMC amount undiscounted.
         amount, charge_currency = bmc.bmc_charge(price)
         sub_amount = amount
     payment = Payment(user_id=user.id, provider=provider.name, kind=kind, item_slug=slug, interval=interval,
@@ -214,10 +218,23 @@ def _checkout_promo(db: Session, user: User, code: str, kind: str) -> PromoCode:
     return promo
 
 
+def _cancel_open_payment(db: Session, payment: Payment) -> None:
+    """Cancel a still-open payment (A-M4): a late provider fulfilment then reads as duplicate."""
+    if payment.status in OPEN_STATUSES:
+        payment.status = "canceled"
+        db.flush()
+
+
 def _hold_promo(db: Session, promo: PromoCode, user: User, payment: Payment) -> None:
     existing = db.query(PromoRedemption).filter(PromoRedemption.promo_id == promo.id,
                                                 PromoRedemption.user_id == user.id).one_or_none()
     if existing is not None:  # an abandoned earlier checkout: reuse its slot
+        # A-M4: the earlier checkout is abandoned — cancel its payment so it cannot
+        # still be paid at the discounted amount alongside the new one.
+        if existing.payment_id and existing.payment_id != payment.id:
+            old = db.get(Payment, existing.payment_id)
+            if old is not None:
+                _cancel_open_payment(db, old)
         if existing.status == "released":
             _claim_slot(db, promo)
         existing.status = "pending"
@@ -235,6 +252,12 @@ def release_stale_promo_holds(db: Session) -> int:
                                              PromoRedemption.created_at < cutoff).all()
     for r in stale:
         r.status = "released"
+        # A-M4: the held payment is stale too — cancel it so a late fulfilment cannot
+        # still collect the discount after the slot was given back.
+        if r.payment_id:
+            held = db.get(Payment, r.payment_id)
+            if held is not None:
+                _cancel_open_payment(db, held)
         db.execute(update(PromoCode).where(PromoCode.id == r.promo_id, PromoCode.redemptions > 0)
                    .values(redemptions=PromoCode.redemptions - 1))
     db.flush()
@@ -296,9 +319,12 @@ def _mark_paid(db: Session, payment: Payment, provider_payment_id: Optional[str]
 
 def _after_first_payment(db: Session, user: User, payment: Payment) -> None:
     if payment.promo_code_id:
+        # A-M4: only the payment the redemption currently points at may apply it; a payment
+        # whose hold was superseded/released must not consume the redemption.
         db.execute(update(PromoRedemption).where(PromoRedemption.promo_id == payment.promo_code_id,
-                                                 PromoRedemption.user_id == user.id)
-                   .values(status="applied", payment_id=payment.id))
+                                                 PromoRedemption.user_id == user.id,
+                                                 PromoRedemption.payment_id == payment.id)
+                   .values(status="applied"))
     first = user.first_paid_at is None
     if first:
         user.first_paid_at = utcnow()
@@ -487,8 +513,9 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
     if reason == "chargeback" or refunded_minor is None or payment.amount_minor <= 0:
         target = granted
     else:
-        frac = min(1.0, max(0.0, int(refunded_minor) / payment.amount_minor))
-        target = int(round(granted * frac))
+        # A-N3: integer half-up (float round() is banker's and can be off by one credit).
+        refunded = min(int(refunded_minor), int(payment.amount_minor))
+        target = (2 * refunded * granted + int(payment.amount_minor)) // (2 * int(payment.amount_minor)) if granted else 0
     delta = target - int(payment.credits_reversed or 0)
     shortfall = 0
     if delta > 0:
@@ -510,6 +537,44 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
             user.billing_hold = True
     compat.log_event(db, f"payment_{reason}", "high" if reason == "chargeback" else "medium",
                      user_id=payment.user_id, detail={"payment": payment.id, "reversed": delta, "shortfall": shortfall})
+
+    fully_reversed = (reason == "chargeback"
+                      or refunded_minor is None
+                      or (payment.amount_minor > 0 and int(refunded_minor or 0) >= int(payment.amount_minor)))
+    if fully_reversed and payment.kind == "plan":
+        # A-M2: a fully refunded/charged-back PLAN payment ends the subscription — otherwise
+        # monthly grants keep flowing for money that was given back. Reviewer LOW: passes
+        # (kind="pack" with subscription_id, stacked days) must NOT end the whole subscription;
+        # refunding one pass forfeits only what reverse_payment already clawed above.
+        if payment.subscription_id:
+            sub = db.get(Subscription, payment.subscription_id)
+            if sub is not None and sub.status in ("active", "past_due"):
+                end_subscription(db, sub, status="canceled")
+    # A-M3 + reviewer MEDIUM: proportional referral clawback on ANY reversal (a 99% refund must
+    # not keep 100% of the reward). Cumulative target mirrors credits_reversed; each step's
+    # ledger key is idempotent, and the referral voids only at full reversal.
+    ref_row = db.query(Referral).filter(Referral.payment_id == payment.id,
+                                        Referral.status == "rewarded").one_or_none()
+    if ref_row is not None and payment.amount_minor > 0:
+        reward = int(ref_row.reward_credits or settings.referral_reward_credits or 0)
+        if reward > 0:
+            # Cumulative proportional target from credits reversed so far (mirrors the pack math above).
+            granted_total = int(payment.credits or reward)
+            already = int(getattr(ref_row, "reward_clawed", 0) or 0)
+            if granted_total > 0:
+                due = (2 * int(payment.credits_reversed or 0) * reward + granted_total) // (2 * granted_total)
+            else:
+                due = reward
+            claw = max(0, due - already)
+            if claw > 0:
+                ledger.debit(db, ref_row.referrer_id, claw, kind="refund",
+                             idempotency_key=f"reverse:referral:{ref_row.id}:{due}", clamp=True,
+                             note="Referral reward reversed (refund)")
+                ref_row.reward_clawed = due
+        if fully_reversed:
+            ref_row.status = "void"
+            ref_row.reason = "payment_reversed"
+        db.flush()
     db.flush()
     return {"reversed": max(0, delta), "shortfall": shortfall}
 

@@ -386,6 +386,8 @@ Tabs & shortcuts (press `?` on desktop for keyboard help: `J`/`K` navigate, `Spa
 
 ## Contributing & CI
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the slim-daemon architecture, hard engineering/security invariants, TDD workflow, and CLI reference. GitHub Actions CI (`.github/workflows/ci.yml`) runs `node --check` on `app.review_ui.PAGE`, `python scripts/final_audit.py --offline`, and `pytest -q -m "not slow"` across Ubuntu and Windows on every push and pull request.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the slim-daemon architecture, hard engineering/security invariants, TDD workflow, and CLI reference. GitHub Actions CI (`.github/workflows/ci.yml`) runs `node --check` on `app.review_ui.PAGE`, `python scripts/final_audit.py --offline`, and `pytest -q -m "not slow"` across Ubuntu and Windows on every push to `master`/`worktree-saas-launch`/`live` and every pull request (C5/C16, 2026-12-25 audit).
+>
+> **Beyond this README:** the multi-tenant SaaS app lives in `saas/` (own venv `.venv-saas`, port 8700, `SAAS_*` env; runbook `docs/saas/go-live.md`), the marketing site in `edge/` and the app-edge Worker in `edge-app/` (both Cloudflare, Node ≥22.12). The local single-owner pipeline above is unchanged.
 
 

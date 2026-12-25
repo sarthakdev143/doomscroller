@@ -181,6 +181,9 @@ def sync_jobs(db: Session, ch: AutopilotChannel) -> None:
     db.flush()  # the session doesn't autoflush: the planner must see the new queue rows
 
 
+POSTING_STUCK_AFTER = timedelta(hours=2)  # B-S2: a claim older than this with nothing to show is reset
+
+
 def sync_posts(db: Session, ch: AutopilotChannel) -> None:
     for item in _items(db, ch, "posting", "posted"):
         if item.status == "posted" and item.remote_id:
@@ -198,6 +201,14 @@ def sync_posts(db: Session, ch: AutopilotChannel) -> None:
         elif posts and all(p.status in FINAL_POST_STATUSES for p in posts):
             item.status = "failed"
             item.message = next((p.error_message for p in posts if p.error_message), "Posting didn't go through.")
+        elif item.status == "posting" and not posts and item.updated_at is not None \
+                and item.updated_at <= utcnow() - POSTING_STUCK_AFTER:
+            # B-S2: post_item claims (commits "posting") BEFORE creating posts; a crash between
+            # the claim and the final commit strands the item here forever. Reset it to queued
+            # so the next round retries (create_post's dedupe makes a double-post impossible).
+            item.status = "queued"
+            item.slot_at = None
+            item.message = "Posting was interrupted; it will be tried again."
 
 
 # ---- 3. the brain ---------------------------------------------------------------------------------------------

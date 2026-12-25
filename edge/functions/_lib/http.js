@@ -131,8 +131,11 @@ export function ipSalt(env, request) {
 
 /**
  * Sliding-window rate limit backed by D1 (two fixed windows, the previous one weighted by overlap),
- * shared by every edge location. Returns {ok, retryAfter}. Fails open if D1 errors: a limiter outage
- * must not take the waitlist down (Cloudflare's own DDoS protection still sits in front).
+ * shared by every edge location. Returns {ok, retryAfter}.
+ *
+ * C6 (2026-12-25 audit): on a D1 error this FAILS CLOSED ({ok:false, unavailable:true}) — a
+ * limiter that silently opens exactly when storage is distressed is worse than a brief 503.
+ * Callers that historically depended on fail-open map `unavailable` to their own 503.
  */
 export async function rateLimit(env, bucket, key, limit, windowS) {
   const now = Math.floor(Date.now() / 1000);
@@ -151,7 +154,8 @@ export async function rateLimit(env, bucket, key, limit, windowS) {
     const weight = (windowS - (now - ws)) / windowS;
     const estimate = prevCount * weight + count;
     if (Math.random() < 0.02) {
-      // Opportunistic cleanup of windows nobody can read any more.
+      // C18 (2026-12-25 audit): opportunistic cleanup of windows nobody can read any more.
+      // The 2-day horizon covers every bucket's window (max 1h), so expired rows always die here.
       await env.DB.prepare("DELETE FROM rate_limits WHERE window_start < ?1").bind(now - 2 * 86400).run();
     }
     if (estimate <= limit) return { ok: true, retryAfter: 0 };
@@ -164,7 +168,7 @@ export async function rateLimit(env, bucket, key, limit, windowS) {
     return { ok: false, retryAfter: Math.max(1, Math.min(2 * windowS, wait)) };
   } catch (err) {
     console.error("rate limiter unavailable", err && err.message);
-    return { ok: true, retryAfter: 0 };
+    return { ok: false, retryAfter: 5, unavailable: true };
   }
 }
 
@@ -172,6 +176,15 @@ export function tooMany(retryAfter) {
   return fail(429, "rate_limited", "Too many attempts. Please wait a moment and try again.", {
     "Retry-After": String(retryAfter),
   });
+}
+
+/**
+ * C6: a limiter that could not run at all. Join paths fail closed with this (503) rather
+ * than waving traffic through; answer-only paths (me) keep their looser behavior by
+ * checking `rl.unavailable` themselves.
+ */
+export function limiterDown() {
+  return fail(503, "unavailable", "Please try again in a moment.", { "Retry-After": "5" });
 }
 
 /**

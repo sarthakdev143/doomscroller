@@ -1,37 +1,192 @@
 {
- "source": "BigSoundBank (Joseph Sardin), https://bigsoundbank.com/UPLOAD/mp3/<id>.mp3",
+ "actions": {
+  "fall": "2452",
+  "gesture": "0013",
+  "pickup": "0013",
+  "shock": "0013"
+ },
  "license": "BigSoundBank Free & Royalty-Free licence (CC0-equivalent): copy, remix, use commercially, no attribution",
  "license_url": "https://bigsoundbank.com/licenses.html",
- "steps": {"concrete": "0514", "wood": "0165", "parquet": "0376", "snow": "3363", "grass": "1253", "leaves": "0137"},
  "places": {
-  "street": {"steps": "concrete", "bed": "1713", "reverb": 0.5},
-  "room": {"steps": "parquet", "bed": "2387", "reverb": 0.35},
-  "bedroom": {"steps": "parquet", "bed": "1372", "reverb": 0.3},
-  "office": {"steps": "parquet", "bed": "0032", "reverb": 0.55},
-  "hospital": {"steps": "concrete", "bed": "0456", "reverb": 0.8},
-  "kitchen": {"steps": "wood", "bed": "1157", "reverb": 0.45},
-  "park": {"steps": "grass", "bed": "0097", "reverb": 0.0},
-  "prehistoric": {"steps": "leaves", "bed": "0100", "reverb": 0.0},
-  "cabin": {"steps": "parquet", "bed": "1471", "reverb": 0.2},
-  "sky": {"steps": "", "bed": "0146", "reverb": 0.0},
-  "snow": {"steps": "snow", "bed": "0595", "reverb": 0.0},
-  "ocean": {"steps": "", "bed": "", "reverb": 0.0}
+  "bedroom": {
+   "bed": "1372",
+   "reverb": 0.3,
+   "steps": "parquet"
+  },
+  "cabin": {
+   "bed": "1471",
+   "reverb": 0.2,
+   "steps": "parquet"
+  },
+  "hospital": {
+   "bed": "0456",
+   "reverb": 0.8,
+   "steps": "concrete"
+  },
+  "kitchen": {
+   "bed": "1157",
+   "reverb": 0.45,
+   "steps": "wood"
+  },
+  "ocean": {
+   "bed": "",
+   "reverb": 0.0,
+   "steps": ""
+  },
+  "office": {
+   "bed": "0032",
+   "reverb": 0.55,
+   "steps": "parquet"
+  },
+  "park": {
+   "bed": "0097",
+   "reverb": 0.0,
+   "steps": "grass"
+  },
+  "prehistoric": {
+   "bed": "0100",
+   "reverb": 0.0,
+   "steps": "leaves"
+  },
+  "room": {
+   "bed": "2387",
+   "reverb": 0.35,
+   "steps": "parquet"
+  },
+  "sky": {
+   "bed": "0146",
+   "reverb": 0.0,
+   "steps": ""
+  },
+  "snow": {
+   "bed": "0595",
+   "reverb": 0.0,
+   "steps": "snow"
+  },
+  "street": {
+   "bed": "1713",
+   "reverb": 0.5,
+   "steps": "concrete"
+  }
  },
- "words": [
-  {"match": "bomb|explod|blew up|blast", "sound": "1807", "gain": 0.45},
-  {"match": "lightning|struck|thunder|storm", "sound": "3113", "gain": 0.45},
-  {"match": "electric|shock", "sound": "0134", "gain": 0.25},
-  {"match": "crash|smash|shatter", "sound": "1643", "gain": 0.3},
-  {"match": "applau|cheer", "sound": "2363", "gain": 0.25},
-  {"match": "phone|rang|call", "sound": "0063", "gain": 0.2},
-  {"match": "alarm", "sound": "2816", "gain": 0.2},
-  {"match": "door", "sound": "1703", "gain": 0.25},
-  {"match": "fire|burn|flame", "sound": "2857", "gain": 0.2},
-  {"match": "water|rain", "sound": "1290", "gain": 0.2},
-  {"match": "truck|car|drove", "sound": "2987", "gain": 0.25},
-  {"match": "keyboard|typed|computer", "sound": "0229", "gain": 0.15},
-  {"match": "pinball|game|arcade", "sound": "1417", "gain": 0.15}
+ "sha1": {
+  "0013": "faa8de9f3ddca44b6c4cc334e14f545a730eb4fd",
+  "0032": "a95cc99ab6fa7f37c2eac4dde6362c8ec1e9cf1a",
+  "0063": "0582902e8936a814f84afe85649da5dd0fdd9c42",
+  "0097": "71318f3421ab77b72eb21b0cbd4900efac85a99a",
+  "0100": "2b9c37a844fe1936f14828838ce2e50fc5b00582",
+  "0134": "74abb0d4b69b99867cc41e082a27dfa5731b7a25",
+  "0137": "9cf195021622c33daa015cf8e47e388209634557",
+  "0146": "525fab7b36aa353615de3984f1123d25025ee822",
+  "0165": "19d2e100b852f47ffd874c7e540ab53a7e81c6fc",
+  "0229": "3930f1ac4f1767bda05e94fd49b7cc53e3f199f2",
+  "0376": "724684000d902897f2e902b382732c45c2e1a832",
+  "0456": "5be7bb91247f8ab619c23683287793c8b3500368",
+  "0514": "d345e9d4d397d70c6b4e6051956c9e223b3416e4",
+  "0573": "d6e02460bc79753e2e0c845f8b879ca4bacd394e",
+  "0595": "e2c9d869282b98e33fab75a1bb6d7d36d565ba78",
+  "1157": "6a43ba55f58a823b8bec149e0084f18bbaf6aa01",
+  "1253": "57e61368270a561cec97b67a1a27e6731caceb50",
+  "1290": "70b3ca38d930cb0f302ce5e9729128f9c8f7933b",
+  "1372": "ab1a5b184a9ddebe9ea9f914314a34cae69323bb",
+  "1417": "a84b77b7957678a04e3939cdf04efef7f267bcf6",
+  "1471": "bfcf080742819f048a465bb7f93d05310d59ad85",
+  "1643": "5a1f160bd9ea901814a7ecf0629182806c681c37",
+  "1703": "537563560a848e26d9239f1f9dc244cb044d6bc4",
+  "1713": "2d0a850f59acb7094b28df708cd102ade79dc9b1",
+  "1795": "8ed2fcd33699b6994d7b87720a47b6e6f88f8f7b",
+  "1796": "c02c66aa10a0ccfc86a778f847b709b20472dca0",
+  "1801": "bae9b9982e54a6a002c8b31bf1f03681ce77e133",
+  "1807": "1466d0ead5b5f5ad38ad222aadd382c1e5fe936d",
+  "2363": "2b5b1c586bb35d3f0a265c6ec5f5479f00e06af8",
+  "2387": "b1f87fd47418212432204bf4ee30574f8850a5ab",
+  "2452": "f34465a16aa21c9c77cb07d60d7d72a462d469a5",
+  "2816": "78932568669043e1b8f7b5f239d3b1a62dea0801",
+  "2857": "f9ed55c6d04db40979fd8257ab6423f3e36afda7",
+  "2987": "57019ac8b965d1ceff1b776dbba67871f1598f4c",
+  "3113": "7cda36b298fa39beb9be8c4bca195f69e5dae980",
+  "3363": "1e7311e0b3159054a328f025e51631d7ef1139b1"
+ },
+ "source": "BigSoundBank (Joseph Sardin), https://bigsoundbank.com/UPLOAD/mp3/<id>.mp3",
+ "steps": {
+  "concrete": "0514",
+  "grass": "1253",
+  "leaves": "0137",
+  "parquet": "0376",
+  "snow": "3363",
+  "wood": "0165"
+ },
+ "whoosh": [
+  "1796",
+  "1795",
+  "1801",
+  "0573"
  ],
- "actions": {"fall": "2452", "shock": "0013", "pickup": "0013", "gesture": "0013"},
- "whoosh": ["1796", "1795", "1801", "0573"]
+ "words": [
+  {
+   "gain": 0.45,
+   "match": "bomb|explod|blew up|blast",
+   "sound": "1807"
+  },
+  {
+   "gain": 0.45,
+   "match": "lightning|struck|thunder|storm",
+   "sound": "3113"
+  },
+  {
+   "gain": 0.25,
+   "match": "electric|shock",
+   "sound": "0134"
+  },
+  {
+   "gain": 0.3,
+   "match": "crash|smash|shatter",
+   "sound": "1643"
+  },
+  {
+   "gain": 0.25,
+   "match": "applau|cheer",
+   "sound": "2363"
+  },
+  {
+   "gain": 0.2,
+   "match": "phone|rang|call",
+   "sound": "0063"
+  },
+  {
+   "gain": 0.2,
+   "match": "alarm",
+   "sound": "2816"
+  },
+  {
+   "gain": 0.25,
+   "match": "door",
+   "sound": "1703"
+  },
+  {
+   "gain": 0.2,
+   "match": "fire|burn|flame",
+   "sound": "2857"
+  },
+  {
+   "gain": 0.2,
+   "match": "water|rain",
+   "sound": "1290"
+  },
+  {
+   "gain": 0.25,
+   "match": "truck|car|drove",
+   "sound": "2987"
+  },
+  {
+   "gain": 0.15,
+   "match": "keyboard|typed|computer",
+   "sound": "0229"
+  },
+  {
+   "gain": 0.15,
+   "match": "pinball|game|arcade",
+   "sound": "1417"
+  }
+ ]
 }

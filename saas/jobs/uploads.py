@@ -52,6 +52,8 @@ _HEADER_CAP = 16 * 1024
 _MAX_PARTS = 16
 _SLACK = 256 * 1024  # boundaries, a preamble, an epilogue
 _inflight: dict[str, int] = {}  # user id -> uploads still streaming in this process
+# B-S17 (2026-12-25 audit): per-process counter — the pending cap is exact only for the
+# single web process production runs; see saas/jobs/chunked.py note and CRITIQUE.md B-S17.
 _inflight_lock = threading.Lock()
 
 
@@ -167,17 +169,24 @@ async def stream_file(request: Request, folder: Path, cap: int, too_large_messag
 
         try:
             total = 0
-            async for chunk in request.stream():
-                total += len(chunk)
-                if total > cap + _OTHER_PARTS_CAP + _HEADER_CAP + _SLACK:
-                    raise _TooLarge()  # bytes the parser never reports (preamble, epilogue) count too
-                parser.write(chunk)
-                if len(state["buf"]) >= _FLUSH_AT:
-                    await flush()
-            parser.finalize()
-            await flush()
+            # B-M2 (2026-12-25 audit): total deadline for the whole upload (same shape as chunked
+            # parts): a drip-feed must not hold this request — and its temp file — forever.
+            # Floor 10 min; ~10 KiB/s above that so slow links still finish.
+            deadline_s = max(600.0, (cap + _OTHER_PARTS_CAP) / 10240.0)
+            with anyio.fail_after(deadline_s):
+                async for chunk in request.stream():
+                    total += len(chunk)
+                    if total > cap + _OTHER_PARTS_CAP + _HEADER_CAP + _SLACK:
+                        raise _TooLarge()  # bytes the parser never reports (preamble, epilogue) count too
+                    parser.write(chunk)
+                    if len(state["buf"]) >= _FLUSH_AT:
+                        await flush()
+                parser.finalize()
+                await flush()
         except _TooLarge:
             raise ApiError(413, "upload_too_large", too_large_message)
+        except TimeoutError:
+            raise ApiError(408, "upload_interrupted", "The upload took too long. Send it again.")
         except _BadMultipart:
             raise ApiError(400, "invalid_multipart", "The upload was malformed. Try again.")
         except ClientDisconnect:
@@ -217,7 +226,31 @@ def pending_uploads(db: Session, user_id: str) -> int:
                                                    UploadSession.state.in_(LIVE_STATES)).count()
 
 
+def sweep_orphan_parts(user_id: str, *, older_than_s: float = 6 * 3600) -> int:
+    """B-S16 (2026-12-25 audit): opportunistically delete this user's stale `.part` temps.
+
+    The hourly worker sweep (chunked.cleanup_abandoned) is the backstop, but if workers are
+    saturated it may not run for long stretches while disk fills. Called from receive(), so
+    any upload activity also reaps — bounded to the caller's own folder, files aged out only.
+    """
+    import time as _time
+
+    folder = storage.uploads_dir(user_id)
+    if not folder.is_dir():
+        return 0
+    removed = 0
+    for stale in folder.glob(".*.part"):
+        try:
+            if stale.is_file() and _time.time() - stale.stat().st_mtime > older_than_s:
+                stale.unlink()
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 async def receive(request: Request, db: Session, user: User) -> Upload:
+    sweep_orphan_parts(user.id)  # B-S16: cheap, self-healing disk hygiene on the hot path
     feats = catalog.features_for(db, user)
     cap_mb = min(int(feats.get("max_upload_mb", 500)), settings.max_upload_mb)
     cap_mb = min(cap_mb, plan_cap_mb(feats))  # one request never takes more than a whole file may be

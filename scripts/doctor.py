@@ -334,13 +334,24 @@ def run_doctor(
     elif not db_ok:
         warnings.append(f"SQLite quick_check failed: {db_quick_check}")
 
-    # 7. Live daemon ports (127.0.0.1:8000 & 127.0.0.1:8600)
+    # 7. Live daemon ports (127.0.0.1:8000 & 127.0.0.1:8600 & SaaS 127.0.0.1:8700)
     api_port = _env_port("DOOMSCROLLER_API_PORT", 8000, dotenv_vals)
     review_port = _env_port("DOOMSCROLLER_REVIEW_PORT", 8600, dotenv_vals)
     api_listening = _check_port("127.0.0.1", api_port)
     review_listening = _check_port("127.0.0.1", review_port)
+    saas_port = 8700
+    saas_listening = _check_port("127.0.0.1", saas_port)
 
-    overall_ok = bool(py_ok and media_ok and db_ok)
+    # 7b. SaaS DB quick_check (C10): the SAME production database the live app must not corrupt.
+    saas_db_path = base_root / "saas.db"
+    saas_db_exists, saas_db_quick_check, saas_db_ok = _sqlite_quick_check(saas_db_path)
+    if saas_db_exists and not saas_db_ok:
+        warnings.append(f"SaaS database quick_check failed: {saas_db_quick_check}")
+
+    # C10 (2026-12-25 audit): a missing REVIEW_TOKEN, missing dirs, or a corrupt SaaS DB is a
+    # production failure, not a warning — the panel refuses to start without the token and the
+    # growth loop needs its inbox. (Fresh-checkout bootstrap still works: --fix creates them.)
+    overall_ok = bool(py_ok and media_ok and db_ok and env_exists and review_token_set and dirs_ok and saas_db_ok)
 
     return {
         "ok": overall_ok,
@@ -385,7 +396,13 @@ def run_doctor(
         "ports": {
             "api": {"host": "127.0.0.1", "port": api_port, "listening": api_listening},
             "review": {"host": "127.0.0.1", "port": review_port, "listening": review_listening},
+            "saas": {"host": "127.0.0.1", "port": saas_port, "listening": saas_listening},
             "daemon_running": bool(api_listening and review_listening),
+        },
+        "saas_database": {
+            "exists": saas_db_exists,
+            "quick_check": saas_db_quick_check,
+            "ok": saas_db_ok,
         },
         "fixes_applied": fixes_applied,
         "warnings": warnings,
@@ -439,10 +456,18 @@ def _print_human(report: dict) -> None:
         f"{'present' if db['exists'] else 'missing'} (quick_check={db['quick_check']})"
     )
     api_p, rev_p = ports["api"], ports["review"]
+    saas_p = ports.get("saas", {"port": 8700, "listening": False})
     print(
         f"  [INFO] Daemon ports : API {api_p['port']}={'listening' if api_p['listening'] else 'free'}, "
-        f"Panel {rev_p['port']}={'listening' if rev_p['listening'] else 'free'}"
+        f"Panel {rev_p['port']}={'listening' if rev_p['listening'] else 'free'}, "
+        f"SaaS {saas_p['port']}={'listening' if saas_p['listening'] else 'free'}"
     )
+    saas_db = report.get("saas_database")
+    if saas_db:
+        print(
+            f"  {_tag(saas_db['ok'])} SaaS DB      : "
+            f"{'present' if saas_db['exists'] else 'missing'} (quick_check={saas_db['quick_check']})"
+        )
     if report["fixes_applied"]:
         print(f"\nFixes applied: {', '.join(report['fixes_applied'])}")
     if report["warnings"]:

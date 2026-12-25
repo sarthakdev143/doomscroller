@@ -635,6 +635,10 @@ def mount(app: FastAPI) -> None:
     server = build_server()
     # The SDK's DNS-rebinding guard protects unauthenticated local servers. Ours requires a Bearer key a
     # browser never attaches on its own, and it runs behind our own host/proxy config, so it is off.
+    # B-N6 (2026-12-25 audit) HARD INVARIANT: this mount must NEVER gain cookie-session auth.
+    # DNS-rebinding protection is off precisely because Bearer keys cannot be attached by a
+    # browser; if cookie auth ever lands here, enable the protection (with the public host
+    # allowlisted) in the same change. test_b_n6 asserts no cookie dependency reaches /mcp.
     manager = StreamableHTTPSessionManager(app=server._lowlevel_server, json_response=True, stateless=True,
                                            security_settings=TransportSecuritySettings(
                                                enable_dns_rebinding_protection=False),

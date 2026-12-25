@@ -132,15 +132,17 @@ def join(db: Session, request: Request, data: dict) -> Outcome:
     raw_email = str(data.get("email") or "").strip()[:320]
 
     # Bots that fill the honeypot get a convincing "ok" and nothing else.
+    # Reviewer MEDIUM #6: these refusal paths return without committing, so their events use
+    # commit=True (own transaction) or they vanish with the request session.
     fc = forms.check(honeypot=data.get("website"), ts=data.get("ts"))
     if fc.honeypot:
         events.log(db, "honeypot", "medium", ip=ip, fingerprint=fp, visitor_id=vid, path=request.url.path,
-                   detail={"form": "waitlist"})
+                   detail={"form": "waitlist"}, commit=True)
         return Outcome(200, {"ok": True, "position": None, "referral_url": None, "already": False,
                              "confirm_required": True})
     if fc.too_fast:
         events.log(db, "form_too_fast", "low", ip=ip, fingerprint=fp, visitor_id=vid, path=request.url.path,
-                   detail={"form": "waitlist", "fill_ms": fc.fill_ms})
+                   detail={"form": "waitlist", "fill_ms": fc.fill_ms}, commit=True)
         return _err(400, "too_fast", "That was quick! Please wait a moment and submit again.")
 
     try:
@@ -151,12 +153,15 @@ def join(db: Session, request: Request, data: dict) -> Outcome:
         return _err(400, "invalid_email", "Enter a valid email address.")
     if disposable.is_disposable(email):
         events.log(db, "disposable_email", "low", ip=ip, fingerprint=fp, visitor_id=vid, path=request.url.path,
-                   detail={"domain": disposable.domain_of(email)})
+                   detail={"domain": disposable.domain_of(email)}, commit=True)
         return _err(400, "disposable_email", "Please use a permanent email address, not a disposable one.")
 
     token = data.get("cf_turnstile_response") or data.get("cf-turnstile-response")
-    if turnstile.enabled() and not turnstile.verify(token, ip, action="waitlist"):
-        events.log(db, "turnstile_failed", "medium", ip=ip, fingerprint=fp, visitor_id=vid, path=request.url.path)
+    # Reviewer LOW (A-S6 bypass): do not gate on enabled() — in prod with no secret configured
+    # verify() now fails closed; skipping the call here would bypass the captcha entirely.
+    if not turnstile.verify(token, ip, action="waitlist"):
+        events.log(db, "turnstile_failed", "medium", ip=ip, fingerprint=fp, visitor_id=vid, path=request.url.path,
+                   commit=True)
         return _err(400, "turnstile_failed", "Please complete the verification and try again.")
 
     existing = find(db, email)

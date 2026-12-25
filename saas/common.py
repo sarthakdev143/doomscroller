@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import secrets
 import uuid
 from datetime import datetime, timezone
@@ -9,6 +10,9 @@ from datetime import datetime, timezone
 from fastapi import Request
 
 from .config import settings
+
+_log = logging.getLogger("saas.common")
+_warned_trust: set[str] = set()
 
 
 def utcnow() -> datetime:
@@ -40,6 +44,11 @@ def client_ip(request: Request) -> str:
     past every per-IP limit, ban and fingerprint cluster, so the default trusts nothing.
     """
     mode = settings.trust_proxy.lower()
+    if mode == "cloudflare" and settings.is_prod and "cloudflare" not in _warned_trust:
+        # A-S8: forgeable if the origin bypasses Cloudflare; edge mode is the prod answer.
+        _warned_trust.add("cloudflare")
+        _log.warning("SAAS_TRUST_PROXY=cloudflare in prod: CF headers are forgeable if the origin "
+                     "is reachable directly. Prefer SAAS_TRUST_PROXY=edge (signed) in production.")
     if mode == "cloudflare":
         ip = _valid_ip(request.headers.get("cf-connecting-ip"))
         if ip:
@@ -56,7 +65,13 @@ def client_ip(request: Request) -> str:
 
 def client_country(request: Request) -> str | None:
     """Cloudflare's country header, when behind Cloudflare (or the edge proxy, whose gate sets it from its signed
-    request: saas/auth/edge.py). GeoIP enrichment lives in saas.tracking."""
+    request: saas/auth/edge.py). GeoIP enrichment lives in saas.tracking.
+
+    A-S8 (2026-12-25 audit): in `cloudflare` mode the header is only as honest as the network
+    path — if the origin is reachable without Cloudflare in front, anyone can forge their
+    country (and hence their price tier). Prod must use `edge` mode (signed headers) or a
+    firewall that only admits Cloudflare; `cloudflare` mode in prod logs a loud warning.
+    """
     if settings.trust_proxy.lower() in ("cloudflare", "edge"):
         cc = (request.headers.get("cf-ipcountry") or "").strip().upper()
         if len(cc) == 2 and cc not in ("XX", "T1"):

@@ -221,6 +221,8 @@ async def csp_report(request: Request, db: Session = Depends(get_db)):
             _csp_seen[key] = now
             if len(_csp_seen) > 5000:
                 _csp_seen.clear()
+        # Reviewer MEDIUM #6: this handler never commits its session; own-transaction commit.
         await anyio.to_thread.run_sync(lambda: events.log(
-            db, "csp_violation", "low", detail={"directive": directive, "blocked": blocked, "page": page}))
+            db, "csp_violation", "low", detail={"directive": directive, "blocked": blocked, "page": page},
+            commit=True))
     return Response(status_code=204)

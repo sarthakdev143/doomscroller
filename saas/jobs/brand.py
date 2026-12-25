@@ -18,6 +18,7 @@ import io
 import logging
 import secrets
 import subprocess
+import threading
 import warnings
 from pathlib import Path
 from typing import Optional
@@ -90,24 +91,30 @@ def sniff_image(head: bytes) -> Optional[str]:
     return None
 
 
+# B-N1 (2026-12-25 audit): Pillow's limit/filter are process-global; serialize decodes so
+# concurrent uploads cannot restore a stale limit or leak the error filter into other threads.
+_open_lock = threading.Lock()
+
+
 def _open_image(data: bytes) -> Image.Image:
     """Decode fully with Pillow's decompression-bomb guard turned into a hard error."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", Image.DecompressionBombWarning)
-        old = Image.MAX_IMAGE_PIXELS
-        Image.MAX_IMAGE_PIXELS = _PIL_PIXEL_LIMIT
-        try:
-            im = Image.open(io.BytesIO(data))
-            im.load()
-            return im
-        except (Image.DecompressionBombWarning, Image.DecompressionBombError):
-            raise ApiError(415, "image_too_large", "That image is too large.")
-        except ApiError:
-            raise
-        except Exception:
-            raise ApiError(415, "invalid_image", "That file isn't an image we can read.")
-        finally:
-            Image.MAX_IMAGE_PIXELS = old
+    with _open_lock:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            old = Image.MAX_IMAGE_PIXELS
+            Image.MAX_IMAGE_PIXELS = _PIL_PIXEL_LIMIT
+            try:
+                im = Image.open(io.BytesIO(data))
+                im.load()
+                return im
+            except (Image.DecompressionBombWarning, Image.DecompressionBombError):
+                raise ApiError(415, "image_too_large", "That image is too large.")
+            except ApiError:
+                raise
+            except Exception:
+                raise ApiError(415, "invalid_image", "That file isn't an image we can read.")
+            finally:
+                Image.MAX_IMAGE_PIXELS = old
 
 
 def rasterise_svg(data: bytes) -> bytes:

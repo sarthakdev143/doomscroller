@@ -215,6 +215,28 @@ def seal(plain: bytes, key: bytes, backup_id: str) -> bytes:
     return header + AESGCM(key).encrypt(nonce, plain, header + backup_id.encode("utf-8"))
 
 
+def seal_file(src: Path, dst: Path, key: bytes, backup_id: str) -> None:
+    """B-N2: stream-encrypt src -> dst in the same .dsb wire format as seal()
+    (MAGIC + key-id + nonce + AES-GCM ciphertext+tag, AAD = header + backup_id),
+    via the raw Cipher API so a multi-GB bundle never sits whole in RAM."""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    nonce = secrets.token_bytes(12)
+    header = MAGIC + bytes.fromhex(key_id(key)) + nonce
+    enc = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
+    enc.authenticate_additional_data(header + backup_id.encode("utf-8"))
+    with open(dst, "wb") as out:
+        out.write(header)
+        with open(src, "rb") as f:
+            while True:
+                block = f.read(1 << 20)
+                if not block:
+                    break
+                out.write(enc.update(block))
+        out.write(enc.finalize())
+        out.write(enc.tag)
+
+
 def blob_key_id(blob: bytes) -> Optional[str]:
     return blob[8:16].hex() if len(blob) >= 28 and blob[:8] == MAGIC else None
 
@@ -252,19 +274,32 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def build_bundle(snapshot: Path, *, env_path: Optional[Path] = None, include_env: Optional[bool] = None) -> bytes:
-    """A zip of the snapshot, the SaaS env file and a manifest (row counts per table, for the restore's check)."""
+def build_bundle(snapshot: Path, *, env_path: Optional[Path] = None, include_env: Optional[bool] = None,
+                 dest: Optional[Path] = None) -> bytes:
+    """A zip of the snapshot, the SaaS env file and a manifest (row counts per table, for the restore's check).
+
+    B-N2 (2026-12-25 audit): with `dest` given the zip streams to disk (a multi-GB DB must not
+    sit whole in web-process RAM); without it, returns the bytes in memory (tests/small DBs).
+    """
     include_env = offsite_settings.include_env if include_env is None else include_env
     env_path = env_path if env_path is not None else env_file()
     with_env = bool(include_env and env_path is not None and env_path.is_file() and env_path.name != ".env")
     manifest = {"format": FORMAT, "made_at": _iso(datetime.now(timezone.utc)), "db_bytes": snapshot.stat().st_size,
                 "db_sha256": _sha256_file(snapshot), "tables": table_counts(snapshot), "env_included": with_env}
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+
+    def _fill(zf: zipfile.ZipFile) -> None:
         zf.writestr("manifest.json", json.dumps(manifest, indent=1, sort_keys=True))
         zf.write(snapshot, "saas.db")
         if with_env:
             zf.write(env_path, ENV_NAME_IN_BUNDLE)
+
+    if dest is not None:
+        with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            _fill(zf)
+        return b""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        _fill(zf)
     return buf.getvalue()
 
 
@@ -339,6 +374,7 @@ class Remote:
         self.base = c.url.rstrip("/")
         self.client = httpx.Client(
             timeout=offsite_settings.timeout_s, follow_redirects=False, transport=transport or _transport,
+            trust_env=False,  # B-S8: the endpoint is operator-fixed; never route the bearer via env proxies
             headers={"Authorization": f"Bearer {c.token}", "User-Agent": "doomscroller-backup/1",
                      "Accept": "application/json"})
 
@@ -413,15 +449,20 @@ def prepare(c: Creds, *, snapshot: Optional[Path] = None, pending_dir: Optional[
     key = c.key
     now = datetime.now(timezone.utc)
     d = pending_dir or _pending_dir()
+    backup_id = _new_id(now)
+    chunk = max(4, min(512, int(offsite_settings.chunk_kb))) * 1024
+    # B-N2: bundle to a temp FILE, seal to the pending FILE — no whole-DB bytes in RAM.
+    # (seal() below still encrypts in memory per chunk of the AES-GCM stream via seal_file.)
     with tempfile.TemporaryDirectory(prefix="saas-offsite-") as tmp:
         snap = snapshot if snapshot is not None else backup.run_backup(dest=Path(tmp), keep=1)
-        plain = build_bundle(snap)
-    backup_id = _new_id(now)
-    blob = seal(plain, key, backup_id)
-    chunk = max(4, min(512, int(offsite_settings.chunk_kb))) * 1024
-    meta = {"id": backup_id, "created_at": _iso(now), "size": len(blob), "sha256": hashlib.sha256(blob).hexdigest(),
-            "chunk_size": chunk, "chunks": math.ceil(len(blob) / chunk), "key_id": key_id(key), "format": FORMAT}
-    (d / f"{backup_id}.dsb").write_bytes(blob)
+        bundled = Path(tmp) / "bundle.zip"
+        build_bundle(snap, dest=bundled)
+        out_path = d / f"{backup_id}.dsb"
+        seal_file(bundled, out_path, key, backup_id)
+    meta = {"id": backup_id, "created_at": _iso(now), "size": out_path.stat().st_size,
+            "sha256": _sha256_file(out_path),
+            "chunk_size": chunk, "chunks": math.ceil(out_path.stat().st_size / chunk),
+            "key_id": key_id(key), "format": FORMAT}
     (d / f"{backup_id}.json").write_text(json.dumps(meta), encoding="utf-8")
     return meta
 

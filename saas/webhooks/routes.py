@@ -76,9 +76,11 @@ def do_create(db: Session, user: User, body: EndpointIn, request: Request) -> di
     compat.rate_limit(request, "webhook_create", webhook_settings.create_per_hour, 3600, key=f"user:{user.id}")
     _plan_check(db, user)
     endpoint, secret = service.create_endpoint(db, user, body.url, description=body.description, events=body.events)
-    db.commit()
+    # Reviewer MEDIUM #6: log BEFORE commit (or with commit=True) — after commit the event
+    # rode an uncommitted session that get_db closed without persisting.
     compat.log_event(db, "webhook_endpoint_created", "info", ip=client_ip(request), user_id=user.id,
                      detail={"endpoint": endpoint.id})
+    db.commit()
     return {"endpoint": service.endpoint_view(endpoint), "secret": secret}
 
 
@@ -100,9 +102,9 @@ def do_delete(db: Session, user: User, endpoint_id: str) -> dict:
 def do_rotate(db: Session, user: User, endpoint_id: str, body: RotateIn, request: Request) -> dict:
     compat.rate_limit(request, "webhook_rotate", 10, 3600, key=f"user:{user.id}")
     endpoint, secret = service.rotate_secret(db, user, endpoint_id, overlap_hours=body.expire_previous_after_hours)
-    db.commit()
     compat.log_event(db, "webhook_secret_rotated", "info", ip=client_ip(request), user_id=user.id,
                      detail={"endpoint": endpoint.id})
+    db.commit()
     return {"endpoint": service.endpoint_view(endpoint), "secret": secret}
 
 

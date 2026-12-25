@@ -168,7 +168,7 @@ def assess(db: Session, request: Request, email: str | None, fingerprint: str | 
                    visitor_id=getattr(vis, "id", None),
                    detail={"score": v.score, "reasons": v.reasons, "email_domain": disposable.domain_of(email_n),
                            "blocked": v.block},
-                   path=request.url.path, commit=True)
+                   path=request.url.path)  # A-M1: joins caller's txn; caller commits
     return v
 
 

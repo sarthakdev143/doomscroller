@@ -87,7 +87,7 @@ def require_admin(request: Request, db: Session = Depends(get_db)) -> User:
     sess, user = found
     if user.role != "admin":
         raise ApiError(403, "forbidden", "Admins only.")
-    if not totp.is_enabled(db, user.id) or sess.mfa_at is None:
+    if not totp.is_enabled(db, user.id) or not sessions.mfa_fresh(sess):
         raise ApiError(403, "mfa_required", "Admin access needs two-factor authentication on this session.")
     return user
 

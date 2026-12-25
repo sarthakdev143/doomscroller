@@ -196,8 +196,11 @@ def test_a_public_https_url_is_rebuilt_clean(monkeypatch, core):
     from saas.webhooks import transport
 
     monkeypatch.setattr(ssrf, "resolve_host", lambda host, port: ["93.184.216.34"])
-    assert transport.validate_url("HTTPS://Hooks.Example.com:8443/in?x=1#frag") == "https://hooks.example.com:8443/in?x=1"
+    # A-S7 (2026-12-25 audit): non-443 ports are refused outright (port-oracle hardening).
+    with pytest.raises(Exception):
+        transport.validate_url("HTTPS://Hooks.Example.com:8443/in?x=1#frag")
     assert transport.validate_url("https://hooks.example.com:443/in") == "https://hooks.example.com/in"
+    assert transport.validate_url("HTTPS://Hooks.Example.com/in?x=1#frag") == "https://hooks.example.com/in?x=1"
     monkeypatch.setattr(settings, "public_url", "https://studio.example.com")
     with pytest.raises(Exception):
         transport.validate_url("https://studio.example.com/api/hook")  # this service's own address
@@ -417,7 +420,9 @@ def test_a_private_address_is_refused_before_and_at_connect_time(hooks, saas_db,
 
     monkeypatch.setattr(hooks, "allow_insecure_localhost", False)
     user = make_user(saas_db, "ssrf@example.com", plan="studio")
-    endpoint = WebhookEndpoint(id="whe_ssrf", user_id=user.id, url=f"https://hooks.example.com:{listener.port}/in",
+    # A-S7: non-443 ports are refused at validation now; use 443 so the DNS/socket layers are
+    # what actually get exercised here.
+    endpoint = WebhookEndpoint(id="whe_ssrf", user_id=user.id, url="https://hooks.example.com/in",
                                events=list(service.DEFAULT_EVENTS))
     service._set_secret(endpoint, service.new_secret())
     saas_db.add(endpoint)

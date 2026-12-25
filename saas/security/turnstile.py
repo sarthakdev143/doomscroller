@@ -24,6 +24,11 @@ def enabled() -> bool:
 
 def verify(token: str | None, ip: str, *, action: str | None = None, client: httpx.Client | None = None) -> bool:
     if not settings.turnstile_secret_key:
+        # A-S6 (2026-12-25 audit): no secret configured is a dev/test convenience only.
+        # In prod a missing secret must fail closed, not silently pass every captcha.
+        if settings.is_prod:
+            log.warning("turnstile secret not configured in prod; verification fails closed")
+            return False
         return True
     if not token or len(token) > 2048:
         return False

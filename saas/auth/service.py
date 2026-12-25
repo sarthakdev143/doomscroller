@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import Request
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
 from ..common import client_country, client_ip, utcnow
@@ -165,8 +165,11 @@ def signup_gates(db: Session, request: Request, *, email: str, invite: Optional[
     verdict = compat.assess_signup(db, request, email, fingerprint, honeypot=honeypot, form_ts=form_ts,
                                    turnstile_ok=turnstile_ok)
     if verdict.get("block"):
+        # A-M1 + reviewer MEDIUM #6: discard the caller's flushed work (invite redemption etc.)
+        # FIRST, then record the refusal in its own transaction so it survives the refusal.
+        db.rollback()
         compat.log_event(db, "signup_blocked", "warning", ip=client_ip(request), fingerprint=fingerprint,
-                         detail={"reasons": verdict.get("reasons", [])[:10], "method": method})
+                         detail={"reasons": verdict.get("reasons", [])[:10], "method": method}, commit=True)
         raise ApiError(403, "signup_blocked",
                        f"We couldn't create an account from here. Contact {settings.support_email} if this is a mistake.")
     return entry, verdict
@@ -287,9 +290,32 @@ def grant_free_credits(db: Session, user: User) -> int:
         user.flags = {**(user.flags or {}), "free_credits_withheld": reason}
         db.flush()
         return 0
+    # A-M5 (reviewer MEDIUM #4): claim the fingerprint with a UNIQUE-insert marker row BEFORE
+    # granting. Insert-or-conflict is atomic on every backend (a NOT EXISTS inside an UPDATE is
+    # snapshot-evaluated on Postgres READ COMMITTED and both racers win).
+    from sqlalchemy.exc import IntegrityError
+
+    from ..models.core import FreeGrantFingerprint
+    from sqlalchemy import insert as _insert
+
+    if user.signup_fingerprint:
+        try:
+            with db.begin_nested():
+                db.execute(_insert(FreeGrantFingerprint).values(
+                    fingerprint=user.signup_fingerprint, user_id=user.id, granted_at=utcnow()))
+        except IntegrityError:
+            user.flags = {**(user.flags or {}), "free_credits_withheld": "fingerprint_already_granted"}
+            db.flush()
+            return 0
     entry = ledger.grant_free(db, user.id, amount, shorts, idempotency_key=f"free:{_hash_canonical(user.email)}",
                               note=f"Free tier: {amount} minutes or {shorts} shorts")
     if entry is None:
+        # Undo the marker claim so a same-inbox retry is withheld by the idempotency key,
+        # not by a phantom fingerprint claim.
+        if user.signup_fingerprint:
+            db.execute(delete(FreeGrantFingerprint).where(
+                FreeGrantFingerprint.fingerprint == user.signup_fingerprint,
+                FreeGrantFingerprint.user_id == user.id))
         user.flags = {**(user.flags or {}), "free_credits_withheld": "inbox_already_granted"}
         db.flush()
         return 0
@@ -380,12 +406,20 @@ def complete_mfa_challenge(db: Session, raw: Optional[str], code: str) -> Option
     if not raw or len(raw) > 200:
         return None
     ch = db.query(MfaChallenge).filter(MfaChallenge.token_hash == sha256_hex(raw)).one_or_none()
-    if ch is None or ch.used_at is not None or ch.expires_at <= utcnow() or ch.attempts >= MFA_MAX_ATTEMPTS:
+    if ch is None or ch.used_at is not None or ch.expires_at <= utcnow():
         return None
     user = db.get(User, ch.user_id)
     if user is None or user.status != "active":
         return None
-    ch.attempts += 1
+    # A-S2: atomic guarded increment — concurrent guesses cannot all read attempts=4 and slip one
+    # more guess each past the cap.
+    res = db.execute(update(MfaChallenge).where(MfaChallenge.id == ch.id, MfaChallenge.used_at.is_(None),
+                                               MfaChallenge.attempts < MFA_MAX_ATTEMPTS)
+                     .values(attempts=MfaChallenge.attempts + 1))
+    if res.rowcount != 1:
+        return None
+    # NOTE: do NOT ch.attempts += 1 here — the ORM object already reflects the UPDATE via
+    # synchronization, and a second +1 would double-count on flush (caught by test_a_s2).
     db.flush()
     if not totp.verify(db, user, code):
         return None

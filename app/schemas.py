@@ -155,7 +155,8 @@ class QuotaOut(BaseModel):
 class HealthOut(BaseModel):
     status: str
     use_mock: bool
-    db_url: Optional[str] = None
+    # B-S15 (2026-12-25 audit): no db_url here — it can embed credentials and
+    # this endpoint is unauthenticated (loopback-only by B-M1, but still).
     pending_count: int
 
 

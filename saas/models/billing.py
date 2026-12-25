@@ -258,6 +258,9 @@ class Referral(Base):
     referred_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id", ondelete="CASCADE"), unique=True)
     status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | rewarded | void
     reward_credits: Mapped[int] = mapped_column(Integer, default=0)
+    # Reviewer MEDIUM (A-M3 proportional clawback): credits clawed back so far; tracked in meta.clawed
+    # until now — a real column survives JSON-null rows and is queryable.
+    reward_clawed: Mapped[int] = mapped_column(Integer, default=0)
     payment_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     reason: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

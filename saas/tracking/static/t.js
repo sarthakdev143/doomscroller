@@ -483,7 +483,7 @@
   function hideBanner() { if (banner && banner.parentNode) banner.parentNode.removeChild(banner); banner = null; }
   function choose(choice) {
     hideBanner();
-    var headers = { 'Content-Type': 'application/json' }, tok = cookie('csrf');
+    var headers = { 'Content-Type': 'application/json' }, tok = cookie('__Host-csrf') || cookie('csrf'); // reviewer HIGH: prod __Host-csrf first
     if (tok) headers['X-CSRF-Token'] = tok;
     fetch(CONSENT, { method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify({ choice: choice }) })
       .then(function (r) { return r.json(); })

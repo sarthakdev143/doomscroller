@@ -5,7 +5,7 @@
   "description": "Marketing site + waitlist backend on Cloudflare Pages Functions and D1 (free tier). The app has its own origin (edge-app/pages).",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "wrangler pages dev public --port 8788",

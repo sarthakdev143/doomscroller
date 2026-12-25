@@ -3,9 +3,10 @@
 /** Where a waitlist join leaves its result for /waitlist/thanks. */
 export const RESULT_KEY = "ds_waitlist";
 
-/** Headers for a state-changing fetch: the double-submit CSRF token, when the security layer set one. */
+/** Headers for a state-changing fetch: the double-submit CSRF token, when the security layer set one.
+ * Reviewer HIGH (2026-12-25): prod sets `__Host-csrf` (A-N1); read it first, then plain `csrf`. */
 export function csrfHeaders() {
-  const match = document.cookie.match(/(?:^|;\s*)csrf=([^;]+)/);
+  const match = document.cookie.match(/(?:^|;\s*)(?:__Host-)?csrf=([^;]+)/);
   return match ? { "X-CSRF-Token": decodeURIComponent(match[1]) } : {};
 }
 

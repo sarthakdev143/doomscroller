@@ -24,6 +24,14 @@ A configured proxy (``--proxy``, or the ``allow`` argument) is let through, and 
 request goes: the guard can only see the connection to the proxy. Do not point a customer fetch at a proxy that
 can reach the LAN.
 
+Residual surface (B-N5, 2026-12-25 audit): the guard patches ``socket.socket.connect/connect_ex`` in-process.
+Paths that bypass it: raw UDP/sendmsg, TLS stacks with a custom BIO, and subprocesses that spawn their own
+network stack (ffmpeg's HLS/DASH demuxer inside the engine). Mitigations in place: ffprobe is whitelisted to
+the ``file`` protocol for uploads (saas/jobs/probe.py), the yt-dlp entry points run under ``python -m
+app.clipper.netguard`` (whole-process guard), and customer downloads go through the extractor allowlist above.
+A future hardening step is an egress firewall rule on the host; until then this is a documented residual,
+not a silent one.
+
 It also holds the one rewrite of a link into the form yt-dlp can fetch (:func:`fetchable_url`: a Vimeo page link
 becomes its player URL), so the estimate and the download fetch the same thing.
 

@@ -134,7 +134,7 @@ class InstagramProvider:
                 short = data.get("access_token")
                 if not short:
                     raise PublishError("oauth_exchange", "Instagram didn't return a token.", kind="account")
-                granted = data.get("permissions") or []
+                granted = data.get("permissions")  # B-S10: None (absent) is NOT the same as granted-all
                 if isinstance(granted, str):
                     granted = [p.strip() for p in granted.split(",") if p.strip()]
                 r2 = c.get(f"{GRAPH}/access_token", params={"grant_type": "ig_exchange_token",
@@ -147,10 +147,12 @@ class InstagramProvider:
                                kind="account", detail=str(_err(r2).get("code") or r2.status_code))
         long = body(r2)
         expires = datetime.now(timezone.utc) + timedelta(seconds=int(long.get("expires_in") or 60 * 86400))
-        if granted and "instagram_business_content_publish" not in granted:
+        # B-S10 (2026-12-25 audit): when Meta returns no `permissions` field we cannot prove the
+        # publish scope was granted — fail as scope_missing instead of asserting every scope.
+        if granted is None or "instagram_business_content_publish" not in (granted or []):
             raise PublishError("scope_missing", "Allow posting when Instagram asks, then try again.", kind="account")
         return TokenSet(access_token=str(long["access_token"]), expires_at=expires, refresh_expires_at=expires,
-                        scopes=list(granted) or list(SCOPES), account_hint=str(data.get("user_id") or "") or None)
+                        scopes=list(granted or []), account_hint=str(data.get("user_id") or "") or None)
 
     def needs_refresh(self, tokens: TokenSet, now: datetime) -> bool:
         # Long-lived tokens last 60 days; renew in the last 10 (a token must be 24 hours old to refresh).

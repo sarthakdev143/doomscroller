@@ -158,13 +158,17 @@ def record_signup(db: Session, user_id: str, email: str, ip: Optional[str], fing
 
 
 def log_event(db: Session, kind: str, severity: str = "info", *, ip: Optional[str] = None,
-              user_id: Optional[str] = None, fingerprint: Optional[str] = None, detail: Any = None) -> None:
+              user_id: Optional[str] = None, fingerprint: Optional[str] = None, detail: Any = None,
+              commit: bool = False) -> None:
+    """Record a security event. `commit=False` (default) joins the caller's transaction;
+    `commit=True` writes in its own transaction (reviewer MEDIUM #6: refusal paths that
+    roll back or never commit must use it, or the event is silently lost)."""
     fn = _resolve("saas.security.events", "log")
     if fn is None:
         log.info("security event %s (%s) user=%s ip=%s", kind, severity, user_id, ip)
         return
     try:
-        fn(db, kind, severity, ip=ip, user_id=user_id, fingerprint=fingerprint, detail=detail)
+        fn(db, kind, severity, ip=ip, user_id=user_id, fingerprint=fingerprint, detail=detail, commit=commit)
     except Exception:
         log.exception("security event %s could not be recorded", kind)
 

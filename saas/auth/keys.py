@@ -118,10 +118,22 @@ def authenticate(db: Session, raw: Optional[str], request: Optional[Request], sc
     missing = [s for s in scopes if s not in (key.scopes or [])]
     if missing:
         raise ApiError(403, "insufficient_scope", f"This key lacks the '{missing[0]}' scope.", required=missing)
+    # B-S1: a key must not outlive the account state that earned it — verification revoked or a
+    # billing hold blocks the web path; API/MCP job creation must stop too.
+    if user.email_verified_at is None or user.billing_hold:
+        raise ApiError(403, "account_not_ready", "This account can't use API access right now.")
     compat.rate_limit(request, "api_key", settings.api_rate_per_minute, 60, key=f"key:{key.id}")
     if key.last_used_at is None or now - key.last_used_at >= _TOUCH_EVERY:
         ip = client_ip(request) if request is not None else None
-        db.execute(update(ApiKey).where(ApiKey.id == key.id).values(last_used_at=now, last_used_ip=ip))
-        db.commit()
+        # Reviewer MEDIUM: own-transaction touch (flush-only dies on read-only requests);
+        # never commit/rollback the caller's session (A-S5's real rule).
+        from ..db import session_scope
+
+        try:
+            with session_scope() as own:
+                own.execute(update(ApiKey).where(ApiKey.id == key.id)
+                            .values(last_used_at=now, last_used_ip=ip))
+        except Exception:
+            pass
         key.last_used_at = now
     return ApiPrincipal(user=user, key=key)

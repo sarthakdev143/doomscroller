@@ -101,10 +101,13 @@ def referrals(user: User = Depends(require_user), db: Session = Depends(get_db))
 
 
 @router.get("/billing/return")
-def billing_return(payment_id: Optional[str] = None, ref: Optional[str] = None,
+def billing_return(request: Request, payment_id: Optional[str] = None, ref: Optional[str] = None,
                    user: Optional[User] = Depends(optional_user), db: Session = Depends(get_db)):
     status = "pending"
     payment_id = ref or payment_id  # Dodo appends its own payment_id, so ours comes back as ref
+    if user is not None:
+        # A-N4: returning triggers provider API reconciliation; throttle refresh loops per user.
+        compat.rate_limit(request, "billing_return", 30, 60, key=f"user:{user.id}")
     if user is not None and payment_id:
         p = db.query(Payment).filter(Payment.id == payment_id, Payment.user_id == user.id).one_or_none()
         if p is not None and p.status in service.OPEN_STATUSES:  # don't wait for the webhook (or a disabled one)

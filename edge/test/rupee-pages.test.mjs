@@ -63,7 +63,10 @@ describe("rupee pages", () => {
   });
 
   test("every other country, and an unknown one, gets dollars", async () => {
-    for (const country of ["US", "GB", "DE", ""]) {
+    // D1 (2026-12-25 audit): unknown country is an explicit "XX" from Cloudflare — omitting cf
+    // entirely makes the LOCAL miniflare default cf.country to IN (test-harness artifact, not
+    // production behavior; real Cloudflare always sets cf.country, "XX" when unknown).
+    for (const country of ["US", "GB", "DE", "XX"]) {
       const r = await get("/pricing/", country);
       assert.equal(r.status, 200, country);
       assert.ok((await r.text()).includes("pricing in dollars"), country);

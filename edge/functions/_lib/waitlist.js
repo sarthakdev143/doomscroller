@@ -10,8 +10,8 @@
 //   - at most 25 counted referrals per referrer per day.
 import { APP_ORIGIN } from "./app.js";
 import { canonical, domainOf, isDisposable, normalise } from "./email.js";
-import { clientIp, fail, hmacHex, hostKey, ipSalt, isLocal, json, networkOf, randomCode, randomId, rateLimit,
-  readBody, sameOrigin, tooMany } from "./http.js";
+import { clientIp, fail, hmacHex, hostKey, ipSalt, isLocal, json, limiterDown, networkOf, randomCode, randomId,
+  rateLimit, readBody, safeEqual, sameOrigin, tooMany } from "./http.js";
 
 const ROLES = new Set(["creator", "agency", "editor", "marketer", "developer", "podcaster", "educator", "business",
   "other"]);
@@ -51,6 +51,33 @@ function cleanChannel(raw) {
   } catch {
     return null;
   }
+}
+
+/**
+ * C3 (2026-12-25 audit): the join-time browser token. At join we set a cookie
+ * `wl_seen=<id>.<HMAC(salt, id)>`; already()/me() only disclose the private view
+ * (status, invite link) to a request carrying the matching cookie AND ip_hash.
+ * IP equality alone was the old gate — behind carrier CGNAT or a shared /64, a
+ * stranger who knew your email or public referral code could claim your invite.
+ * The cookie is the secret; the IP check stays as a second factor.
+ */
+export const SEEN_COOKIE = "wl_seen";
+
+export async function seenToken(salt, id) {
+  return `${id}.${await hmacHex(salt, `seen:${id}`, 32)}`;
+}
+
+export async function seenCookieHeader(salt, id, request) {
+  const token = await seenToken(salt, id);
+  // Reviewer LOW: Secure whenever the join arrived over https (production always does).
+  const secure = request && new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${SEEN_COOKIE}=${token}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure}`;
+}
+
+export async function hasSeenToken(request, salt, id) {
+  const running = (request.headers.get("cookie") || "").match(/(?:^|;\s*)wl_seen=([^;]+)/);
+  if (!running || !id) return false;
+  return safeEqual(running[1], await seenToken(salt, id));
 }
 
 /** UTM and landing path from the page URL (the form's own page, sent as Referer or page_url). */
@@ -173,6 +200,7 @@ export async function join(context) {
 
   for (const [bucket, limit, windowS] of [["join_ip_min", 5, 60], ["join_ip_hour", 20, 3600]]) {
     const rl = await rateLimit(env, bucket, ipHash, limit, windowS);
+    if (rl.unavailable) return limiterDown(); // C6: fail closed on joins
     if (!rl.ok) return tooMany(rl.retryAfter);
   }
 
@@ -205,6 +233,7 @@ export async function join(context) {
   const canon = canonical(email);
   const emailKey = await hmacHex(salt, canon);
   const rlEmail = await rateLimit(env, "join_email", emailKey, 5, 3600);
+  if (rlEmail.unavailable) return limiterDown(); // C6
   if (!rlEmail.ok) return tooMany(rlEmail.retryAfter);
 
   const ts_ = await verifyTurnstile(env, request, data.cf_turnstile_response || data["cf-turnstile-response"], ip);
@@ -215,7 +244,7 @@ export async function join(context) {
   const existing = await db.prepare(
     "SELECT * FROM waitlist WHERE (email = ?1 OR email_canonical = ?2) AND status != 'removed' ORDER BY seq LIMIT 1",
   ).bind(email, canon).first();
-  if (existing) return already(request, db, existing, ipHash);
+  if (existing) return already(request, db, existing, ipHash, salt);
 
   // ---- risk flags (flagged entries keep their place but never earn referral credit) -----------
   const cf = request.cf || {};
@@ -304,7 +333,14 @@ export async function join(context) {
       const msg = String(err && err.message);
       if (msg.includes("waitlist.email")) {
         const row = await db.prepare("SELECT * FROM waitlist WHERE email = ?1").bind(email).first();
-        if (row) return already(request, db, row, ipHash); // lost a race with the same address
+        if (row) return already(request, db, row, ipHash, salt); // lost a race with the same address
+      }
+      if (referralStatus === "counted" && msg.includes("uq_waitlist_counted_referral")) {
+        // C12: the partial unique index caught a same-network race the SELECTs missed.
+        // Downgrade this entry to a rejected referral and retry the insert without the bump.
+        referralStatus = "rejected";
+        referralReason = "sibling_network";
+        continue;
       }
       if (!msg.includes("referral_code")) {
         console.error("waitlist insert failed", msg);
@@ -317,13 +353,15 @@ export async function join(context) {
   return json({
     ok: true, already: false, position: await position(db, row), referral_url: referralUrl(request, code),
     referral_code: code,
-  });
+  }, 200, { "Set-Cookie": await seenCookieHeader(salt, id, request) }); // C3: this browser is the owner
 }
 
-async function already(request, db, row, ipHash) {
-  // Position and the referral link only go back to the connection that joined; anyone else typing
-  // the address learns nothing they could use (no referral code to farm, no place in line).
-  const same = row.ip_hash && row.ip_hash === ipHash;
+async function already(request, db, row, ipHash, salt) {
+  // C3: the private view (status + invite link) needs BOTH the join-time cookie and the joining
+  // IP hash. IP alone failed behind CGNAT/shared /64s; the cookie alone would leak a copied
+  // cookie from anywhere. The public referral code/position stay as they were.
+  const sameIp = row.ip_hash && row.ip_hash === ipHash;
+  const same = sameIp && salt && (await hasSeenToken(request, salt, row.id));
   return json({
     ok: true, already: true, position: same && row.status === "joined" ? await position(db, row) : null,
     referral_url: same ? referralUrl(request, row.referral_code) : null,
@@ -336,19 +374,22 @@ export async function me(context) {
   const salt = ipSalt(env, request);
   if (!salt) return fail(503, "misconfigured", "The waitlist is not configured yet.");
   const rl = await rateLimit(env, "me_ip", await hmacHex(salt, hostKey(clientIp(request))), 60, 60);
+  if (rl.unavailable) return limiterDown(); // C6
   if (!rl.ok) return tooMany(rl.retryAfter);
   const code = (new URL(request.url).searchParams.get("code") || "").trim().toLowerCase();
   if (!/^[a-z0-9]{6,16}$/.test(code)) return fail(404, "not_found", "No waitlist entry for that code.");
-  const row = await env.DB.prepare("SELECT seq, rank_key, referrals_counted, referral_code, status, ip_hash, " +
+  const row = await env.DB.prepare("SELECT id, seq, rank_key, referrals_counted, referral_code, status, ip_hash, " +
     "invite_code, invite_expires_at, redeemed_at FROM waitlist WHERE referral_code = ?1 AND status != 'removed'")
     .bind(code).first();
   if (!row) return fail(404, "not_found", "No waitlist entry for that code.");
   const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE status = 'joined' AND flagged = 0")
     .first();
   // The referral code is public (it is in everyone's referral link), so this answer is public too: no status,
-  // invite code or sign-in link to anyone else. The connection that joined keeps seeing its own invite state
-  // (the same rule already() follows), so /waitlist/thanks can show the link after an invite is granted.
-  const same = row.ip_hash && row.ip_hash === await hmacHex(salt, hostKey(clientIp(request)));
+  // invite code or sign-in link to anyone else. C3: the private view additionally requires the join-time
+  // `wl_seen` cookie (this browser joined) on top of the same-IP check, so /waitlist/thanks can show the
+  // link only to the browser that actually joined.
+  const same = row.ip_hash && row.ip_hash === await hmacHex(salt, hostKey(clientIp(request)))
+    && (await hasSeenToken(request, salt, row.id));
   return json({
     ok: true, position: row.status === "joined" ? await position(env.DB, row) : null,
     total: total?.n ?? 0, referrals: row.referrals_counted, referral_url: referralUrl(request, row.referral_code),

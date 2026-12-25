@@ -199,8 +199,23 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
     paid = to_minor(data.get("amount"), currency) or 0
     unit, charge_currency = bmc_charge(price)
     expected = unit * qty
+    # A-S4: validate BEFORE mutating anything. Reusing an open checkout row and overwriting its
+    # amount (incl. wiping a promo discount while promo_code_id still points at the promo) meant
+    # a rejected event still persisted its mutations when the caller committed.
+    if paid < expected or currency != charge_currency:
+        pending = (db.query(Payment).filter(Payment.user_id == user.id, Payment.provider == "bmc",
+                                            Payment.kind == "pack", Payment.item_slug == pack.slug,
+                                            Payment.status.in_(service.OPEN_STATUSES))
+                   .order_by(Payment.created_at).first())
+        if pending is not None:
+            service._amount_ok(db, pending, paid, currency, provider_ref=external)  # mismatch + flag only
+            pending.status = "failed"
+            db.flush()
+            return "rejected", pending.id
+        return "rejected", external
     pending = (db.query(Payment).filter(Payment.user_id == user.id, Payment.provider == "bmc", Payment.kind == "pack",
-                                        Payment.item_slug == pack.slug, Payment.status.in_(service.OPEN_STATUSES))
+                                        Payment.item_slug == pack.slug, Payment.promo_code_id.is_(None),
+                                        Payment.status.in_(service.OPEN_STATUSES))
                .order_by(Payment.created_at).first())
     payment = pending or Payment(user_id=user.id, provider="bmc", kind="pack", item_slug=pack.slug, interval="once",
                                  currency=charge_currency, tier=price.tier, status="pending")
@@ -212,10 +227,6 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
     if pending is None:
         db.add(payment)
     db.flush()
-    if paid < expected or currency != charge_currency:
-        service._amount_ok(db, payment, paid, currency, provider_ref=external)  # records the mismatch + flag
-        payment.status = "failed"
-        return "rejected", payment.id
     if not service._mark_paid(db, payment, str(data.get("transaction_id") or external)):
         return "duplicate", payment.id
     ledger.grant(db, user.id, payment.credits, kind="purchase", idempotency_key=f"purchase:{payment.id}",
@@ -254,6 +265,21 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None)
     if mapped is None:
         return _defer(db, etype, external, data, "no_matching_plan")
     plan, price = mapped
+    # A-S4: validate the reported amount against the mapped price BEFORE linking/mutating the
+    # subscription. Previously a rejected event still committed provider_subscription_id +
+    # amount changes onto the row (process_event commits regardless of handler outcome).
+    charge_amount, charge_currency = bmc_charge(price)
+    currency = str(data.get("currency") or "").upper()
+    reported = to_minor(data.get("amount"), currency or charge_currency)
+    if reported is None or reported != charge_amount or (currency and currency != charge_currency):
+        # Reviewer LOW: log the mismatch (previously visible via _amount_ok) — silent rejects
+        # hid real price-mapping bugs. Still no mutation of the subscription row.
+        from ..auth import compat as _compat
+
+        _compat.log_event(db, "bmc_membership_amount_mismatch", "high",
+                          detail={"expected": charge_amount, "got": reported, "currency": currency,
+                                  "plan": plan.slug, "ref": external})
+        return "rejected", external
     if sub is None:
         user = user or find_verified_user(db, data.get("supporter_email"))
         if user is None:
@@ -269,12 +295,11 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None)
             db.add(sub)
         sub.provider_subscription_id = ext_sub
         db.flush()
-    sub.amount_minor, sub.currency = bmc_charge(price)
+    sub.amount_minor, sub.currency = charge_amount, charge_currency
     sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
-    currency = str(data.get("currency") or "").upper()
     result = service.record_subscription_payment(
         db, sub, provider_ref=external, provider_payment_id=external,
-        amount_minor=to_minor(data.get("amount"), currency or sub.currency), currency=currency,
+        amount_minor=reported, currency=currency or charge_currency,
         period_start=start, period_end=end, first=sub.status == "incomplete")
     return result, sub.id
 
@@ -348,7 +373,7 @@ async def bmc_webhook(request: Request):
         age = time.time() - int(event.get("created") or 0)
     except (TypeError, ValueError):
         age = 10**9
-    if age > settings.bmc_max_event_age_hours * 3600:
+    if age > settings.bmc_max_event_age_hours * 3600 or age < -3600:  # A-N2: future-dated beyond 1h skew
         return JSONResponse({"ok": True, "status": "ignored", "detail": "stale event"})
     return await run_in_threadpool(process_event, "bmc", stable_key(etype, data), etype, _handler(etype, data), event)
 

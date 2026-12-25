@@ -586,7 +586,7 @@ the Google client and the BMC webhook.
 
 ## Switching the live page to direction D
 
-**Live since 2026-11-29.** `scripts/deploy_site.ps1` sets `SAAS_LANDING=d`, so every site deploy publishes direction D
+**Live since 2026-11-29.** `scripts/deploy_site.ps1` sets `SAAS_LANDING=e` (C16, 2026-12-25 audit: the runbook said "d"; direction E — a product page in D's dark look — is what actually deploys), so every site deploy publishes direction E
 (the MrBeast film, its Shorts and the two extra screens) as the home page, with its media under `/static/media/d/`.
 The footage text comes from `static/media/d/film.json` and `shorts.json`; swapping footage is a data change.
 

@@ -74,6 +74,17 @@ def quota_day(now: datetime) -> str:
     return now.astimezone(PACIFIC).date().isoformat()
 
 
+def _resume_offset(range_header: Optional[str]) -> Optional[int]:
+    """B-S11: parse YouTube's `Range: bytes=0-<n>` (n = last byte held) into the next offset to send."""
+    if not range_header:
+        return None
+    try:
+        last = int(str(range_header).rsplit("=", 1)[-1].rsplit("-", 1)[-1].strip())
+    except (TypeError, ValueError):
+        return None
+    return last + 1 if last >= 0 else None
+
+
 def clean_title(text: str) -> str:
     t = _ANGLE.sub("", " ".join((text or "").split())).strip()
     return (t[:99].rstrip() + "…") if len(t) > 100 else t or "New Short"
@@ -324,17 +335,33 @@ class YouTubeProvider:
         return self._send(ctx, session)
 
     def _send(self, ctx: PublishContext, session: str) -> StepResult:
+        size = ctx.file.size
         try:
             with self.http.client(publish_settings.http_timeout_s * 10) as c:
-                r = c.put(session, content=file_slice(ctx.file.path, 0, ctx.file.size),
-                          headers={"Content-Length": str(ctx.file.size), "Content-Type": "video/mp4"})
+                r = c.put(session, content=file_slice(ctx.file.path, 0, size),
+                          headers={"Content-Length": str(size), "Content-Type": "video/mp4"})
+                if r.status_code in (200, 201):
+                    return self._done(ctx, body(r))
+                if r.status_code == 308:
+                    # B-S11 (2026-12-25 audit): resumable upload — YouTube kept a prefix. Query the
+                    # held offset (Range) and resume from there in the SAME session instead of
+                    # escalating to unknown (which cost ~90 min + a fresh quota unit per stall).
+                    held = _resume_offset(r.headers.get("range"))
+                    if held is None or held >= size:
+                        raise PublishError("outcome_unknown", "YouTube kept only part of the upload.", kind="unknown")
+                    r2 = c.put(session, content=file_slice(ctx.file.path, held, size - held),
+                               headers={"Content-Length": str(size - held), "Content-Type": "video/mp4",
+                                        "Content-Range": f"bytes {held}-{size - 1}/{size}"})
+                    if r2.status_code in (200, 201):
+                        return self._done(ctx, body(r2))
+                    if r2.status_code == 308:
+                        raise PublishError("outcome_unknown", "YouTube kept only part of the upload.", kind="unknown")
+                    raise classify(r2, sent=True)
+                raise classify(r, sent=True)
+        except PublishError:
+            raise
         except httpx.HTTPError as exc:
             raise network_error(exc, sent=True, platform="YouTube")
-        if r.status_code in (200, 201):
-            return self._done(ctx, body(r))
-        if r.status_code == 308:
-            raise PublishError("outcome_unknown", "YouTube kept only part of the upload.", kind="unknown")
-        raise classify(r, sent=True)
 
     def _done(self, ctx: PublishContext, video: dict) -> StepResult:
         vid = str(video.get("id") or "")

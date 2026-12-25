@@ -67,7 +67,7 @@ jobs:
       stills: ${{ steps.p.outputs.stills }}
       compare_run: ${{ steps.p.outputs.compare_run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           sparse-checkout: |
             scripts/landing_film
@@ -150,13 +150,13 @@ jobs:
     env:
       SHORTS_CONFIG: ${{ needs.plan.outputs.shorts_config }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           sparse-checkout: scripts/landing_film
       - name: ffmpeg and Pillow
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet pillow==13.0.0
       - name: The showcase artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -168,7 +168,7 @@ jobs:
           find src -name '*.mp4' | sort
       - name: Encode
         run: python3 scripts/landing_film/shorts.py --src src --out shorts-web --config "scripts/landing_film/$SHORTS_CONFIG"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: shorts-web
           path: shorts-web
@@ -182,11 +182,11 @@ jobs:
     env:
       CONFIG: ${{ needs.plan.outputs.config }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: ffmpeg and Pillow
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet pillow==13.0.0
       - name: Download the NASA source and check it
         run: |
           read -r url srt sha bytes < <(python3 -c "import json; c=json.load(open('scripts/landing_film/$CONFIG')); d=json.load(open('scripts/showcase/edit_decision_list.json'))['sources'][c['source_id']]; print(d['url'], d['captions_url'], d['sha256'], d['bytes'])")
@@ -204,7 +204,7 @@ jobs:
             --out "$RUNNER_TEMP/inputs" --frames "$FRAMES" --config "scripts/landing_film/$CONFIG"
           rm -rf "$RUNNER_TEMP/inputs/_frames" "$RUNNER_TEMP"/inputs/_face* "$RUNNER_TEMP/inputs/work.mp4"
           du -sh "$RUNNER_TEMP/inputs"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: film-inputs
           path: ${{ runner.temp }}/inputs
@@ -215,7 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: blender
           key: blender-4.2.3-linux-x64
@@ -241,12 +241,12 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           sparse-checkout: scripts/landing_film
       - name: Libraries Blender needs, even headless
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6 libegl1 > /dev/null
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: blender
           key: blender-4.2.3-linux-x64
@@ -262,7 +262,7 @@ jobs:
             tar -xJf blender.tar.xz && rm blender.tar.xz && mv blender-4.2.3-linux-x64 blender
           fi
           ./blender/blender --version | head -1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: film-inputs
           path: inputs
@@ -292,7 +292,7 @@ jobs:
           [ $status -eq 0 ] || { tail -40 blender.log; exit $status; }
           got=$(ls out/$CAM/f*.png | wc -l)
           [ "$got" -eq "$want" ] || { echo "::error::rendered $got of $want frames"; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: frames-${{ matrix.name }}
           path: out
@@ -309,7 +309,7 @@ jobs:
       CONFIG: ${{ needs.plan.outputs.config }}
       STILLS: ${{ needs.plan.outputs.stills }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           sparse-checkout: |
             scripts/landing_film
@@ -319,8 +319,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 \
             libxkbcommon0 libsm6 libegl1 > /dev/null
-          python3 -m pip install --quiet pillow
-      - uses: actions/cache/restore@v4
+          python3 -m pip install --quiet pillow==13.0.0
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: blender
           key: blender-4.2.3-linux-x64
@@ -381,7 +381,7 @@ jobs:
       - name: Remove the inputs
         if: always()
         run: rm -rf "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/src" "$RUNNER_TEMP/enc"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: frames-private
           path: out
@@ -402,7 +402,7 @@ jobs:
       CAM: ${{ matrix.camera }}
       FR: ${{ matrix.frames }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           sparse-checkout: |
             scripts/landing_film
@@ -412,8 +412,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 \
             libxkbcommon0 libsm6 libegl1 > /dev/null
-          python3 -m pip install --quiet pillow
-      - uses: actions/cache/restore@v4
+          python3 -m pip install --quiet pillow==13.0.0
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: blender
           key: blender-4.2.3-linux-x64
@@ -467,7 +467,7 @@ jobs:
       - name: Remove the inputs
         if: always()
         run: rm -rf "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/src" "$RUNNER_TEMP/enc"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: frames-${{ matrix.name }}
           path: out
@@ -479,7 +479,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           sparse-checkout: scripts/landing_film
       - name: Frames of the base runs, in order (waits for one still rendering)
@@ -499,7 +499,7 @@ jobs:
             for d in base-$r/*/; do cp -a "$d". rendered/; done
             echo "after base run $r: $(find rendered -name 'f*.png' | wc -l) frames"
           done
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           pattern: frames-*
           merge-multiple: true
@@ -532,7 +532,7 @@ jobs:
       - name: ffmpeg and Pillow
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet pillow==13.0.0
       - name: Encode
         env:
           CONFIG: ${{ needs.plan.outputs.config }}
@@ -541,13 +541,13 @@ jobs:
           python3 scripts/landing_film/encode.py --frames rendered --web web --review review \
             --mode "${{ needs.plan.outputs.mode }}" --config "scripts/landing_film/$CONFIG" \
             --compare compare --note "approved: full run $COMPARE_RUN (NASA footage); new: $CONFIG"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: needs.plan.outputs.mode == 'full'
         with:
           name: film-web
           path: web
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: film-review
           path: review

@@ -69,8 +69,10 @@ Follow strict **RED → GREEN** test-driven development:
 3. **Pre-PR Gate** (mirrors `.github/workflows/ci.yml` on Ubuntu & Windows):
 
 ```bash
-# Fast test suite (runs in CI on every push/PR)
-pytest -q -m "not slow"
+# Fast test suite (runs in CI on every push/PR; C16: CI partitions SaaS into its own venv job,
+# so following this literally collects SaaS tests in the wrong venv — mirror CI instead:)
+pytest -q -m "not slow" --ignore=tests/saas        # core suite (requirements.txt)
+.venv-saas\Scripts\python.exe -m pytest tests/saas -q -m "not slow"   # SaaS suite (requirements-saas.txt)
 
 # Full test suite (includes real ffmpeg filtergraph integration renders; slow on a busy laptop,
 # so run it in chunks, e.g. `pytest -q -m slow tests/test_render_integration.py tests/test_slow_integration_audit.py`)

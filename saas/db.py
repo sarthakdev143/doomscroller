@@ -75,7 +75,46 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     add_missing_columns(engine)  # new columns first: the cleanup below queries the tables
+    add_missing_indexes(engine)
     _retire_catalog_features()
+
+
+def add_missing_indexes(bind: Engine) -> list[str]:
+    """Create model indexes (incl. partial/uniques) the live tables lack (reviewer MEDIUM #2).
+
+    `create_all` never adds indexes to existing tables, so a new partial unique index
+    (e.g. jobs idempotency, B-S3) silently never existed in production. Idempotent:
+    CREATE INDEX IF NOT EXISTS, dialect-portable (SQLite + Postgres both support it and
+    partial WHERE clauses). Returns names created.
+    """
+    from sqlalchemy import inspect, text
+
+    created: list[str] = []
+    existing_tables = set(inspect(bind).get_table_names())
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing_tables:
+            continue
+        have = {ix["name"] for ix in inspect(bind).get_indexes(table.name)}
+        for index in table.indexes:
+            if index.name in have:
+                continue
+            cols = ", ".join(f'"{c.name}"' for c in index.columns)
+            unique = "UNIQUE " if index.unique else ""
+            where = ""
+            if index.dialect_options.get("sqlite_where") is not None or index.dialect_options.get("postgresql_where") is not None:
+                clause = index.dialect_options.get("sqlite_where") or index.dialect_options.get("postgresql_where")
+                where = f" WHERE {clause.compile(dialect=bind.dialect)}"
+            try:
+                with bind.begin() as conn:
+                    conn.execute(text(f'CREATE {unique}INDEX IF NOT EXISTS "{index.name}" ON "{table.name}" ({cols}){where}'))
+                created.append(index.name)
+            except Exception:
+                # A racing boot created it first, or the live data violates a new unique
+                # constraint. Never block startup; the constraint's absence is logged.
+                import logging
+
+                logging.getLogger("saas.db").warning("could not create index %s on %s", index.name, table.name, exc_info=True)
+    return created
 
 
 def add_missing_columns(bind: Engine) -> list[str]:

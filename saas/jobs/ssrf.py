@@ -16,16 +16,24 @@ from __future__ import annotations
 
 import concurrent.futures
 import ipaddress
+import logging
 import socket
+import threading
 from typing import Callable, Iterable, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 from ..auth.errors import ApiError
 from ..config import settings
 
+log = logging.getLogger("saas.jobs.ssrf")
+
 MAX_URL_LENGTH = 2000
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 _resolver_pool = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="saas-dns")
+# B-S7 (2026-12-25 audit): a timed-out future keeps its pool thread inside getaddrinfo
+# indefinitely. Gate admission with a semaphore matching the pool size: when saturated,
+# refuse fast (source_unreachable) instead of queueing behind zombies, and log it.
+_resolve_slots = threading.BoundedSemaphore(4)
 
 
 def _refuse(message: str = "Paste a link to a single video on a supported site.", code: str = "source_not_allowed") -> ApiError:
@@ -71,10 +79,18 @@ resolve_host: Callable[[str, int], list[str]] = _system_resolve
 
 
 def _resolve_with_timeout(host: str, port: int) -> list[str]:
+    if not _resolve_slots.acquire(blocking=False):
+        log.warning("DNS resolver saturated; refusing %s fast", host)
+        raise _refuse("That site's address could not be looked up right now. Try again.", "source_unreachable")
     fut = _resolver_pool.submit(resolve_host, host, port)
+    # Reviewer MEDIUM: release the slot ONLY when the future actually finishes. Releasing at
+    # timeout lets unlimited submits queue behind a hung getaddrinfo thread, each caller
+    # burning a full dns_timeout_s. fut.cancel() is best-effort (a running call won't stop).
+    fut.add_done_callback(lambda _f: _resolve_slots.release())
     try:
         return fut.result(timeout=settings.dns_timeout_s)
     except concurrent.futures.TimeoutError:
+        fut.cancel()
         raise _refuse("That site's address could not be looked up in time. Try again.", "source_unreachable")
     except OSError:
         raise _refuse("That site's address could not be found.", "source_unreachable")

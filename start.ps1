@@ -9,6 +9,7 @@ $VenvDir = Join-Path $PSScriptRoot "venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 $InstalledMarker = Join-Path $VenvDir ".installed"
 $RequirementsFile = Join-Path $PSScriptRoot "requirements.txt"
+$ConstraintsFile = Join-Path $PSScriptRoot "constraints.txt"
 $DbFile = Join-Path $PSScriptRoot "doomscroller.db"
 $InitDbScript = Join-Path $PSScriptRoot "scripts\init_db.py"
 $RunScript = Join-Path $PSScriptRoot "scripts\run.py"
@@ -30,16 +31,26 @@ if (-not (Test-Path -LiteralPath "$VenvPython")) {
 }
 Write-Host "[1/3] venv ready" -ForegroundColor Green
 
-if (-not (Test-Path -LiteralPath "$InstalledMarker")) {
-  Write-Host "[2/3] Installing deps (first run)..." -ForegroundColor Yellow
-  & "$VenvPython" -m pip install --upgrade pip -q
-  & "$VenvPython" -m pip install -r "$RequirementsFile" -q
+# C14 (2026-12-25 audit): the marker stores a hash of requirements.txt + constraints.txt,
+# so a dependency change reinstalls instead of silently running the old venv forever.
+$reqHash = ""
+try {
+  $reqBytes = [System.IO.File]::ReadAllBytes($RequirementsFile)
+  if (Test-Path -LiteralPath "$ConstraintsFile") { $reqBytes += [System.IO.File]::ReadAllBytes($ConstraintsFile) }
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $reqHash = ([System.BitConverter]::ToString($sha.ComputeHash($reqBytes)) -replace '-','').ToLowerInvariant()
+} catch { $reqHash = "" }
+$oldHash = ""
+if (Test-Path -LiteralPath "$InstalledMarker") { $oldHash = (Get-Content -LiteralPath "$InstalledMarker" -Raw).Trim() }
+if ($reqHash -ne $oldHash) {
+  Write-Host "[2/3] Installing deps..." -ForegroundColor Yellow
+  & "$VenvPython" -m pip install -q -c "$ConstraintsFile" -r "$RequirementsFile"
   if ($LASTEXITCODE -ne 0) {
     Write-Host "dependency install failed" -ForegroundColor Red
     pause
     exit 1
   }
-  Set-Content -LiteralPath "$InstalledMarker" -Value (Get-Date).ToString("o")
+  if ($reqHash) { Set-Content -LiteralPath "$InstalledMarker" -Value $reqHash }
 } else {
   Write-Host "[2/3] Deps ready" -ForegroundColor Green
 }

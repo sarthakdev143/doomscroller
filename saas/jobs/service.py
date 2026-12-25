@@ -19,6 +19,7 @@ from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import func, or_, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clipper import languages
@@ -465,28 +466,59 @@ def estimate_motion(db: Session, user: Optional[User], seconds: int) -> dict:
 
 # ---- create ---------------------------------------------------------------------------------------
 
-def _check_caps(db: Session, user: User, feats: dict, options: JobOptions) -> None:
+def _caps_state(db: Session, user: User, feats: dict, *, exclude_job_id: Optional[str] = None) -> None:
+    """Cap counts, optionally excluding one just-flushed row (the post-insert re-check).
+
+    Reviewer MEDIUM #3: a plain recount after `db.flush()` counts the new job itself, so
+    `active >= concurrency` trips on the FIRST job (concurrency=1). Excluding the new row
+    restores the intended bound: at most `concurrency` active INCLUDING ours.
+    """
+    q = db.query(func.count(Job.id)).filter(Job.user_id == user.id, Job.kind == "clip",
+                                            Job.status.in_(ACTIVE_STATUSES))
+    if exclude_job_id:
+        q = q.filter(Job.id != exclude_job_id)
+    active = int(q.scalar() or 0)
+    if active >= int(feats.get("concurrency", 1)):
+        raise ApiError(429, "too_many_active_jobs",
+                       f"You can run {feats.get('concurrency')} job(s) at once. Wait for one to finish.")
+    since = utcnow() - timedelta(hours=24)
+    q = db.query(func.count(Job.id)).filter(Job.user_id == user.id, Job.kind == "clip",
+                                            Job.created_at >= since)
+    if exclude_job_id:
+        q = q.filter(Job.id != exclude_job_id)
+    today = int(q.scalar() or 0)
+    if today >= int(feats.get("daily_jobs", 3)):
+        raise ApiError(429, "daily_limit", f"Your plan allows {feats.get('daily_jobs')} jobs per day.")
+
+
+def _check_caps(db: Session, user: User, feats: dict, options: JobOptions, *, exclude_job_id: Optional[str] = None) -> None:
+    """Account-state + cap checks. `exclude_job_id` drops one just-flushed row from the counts
+    (the post-insert re-check); pre-insert calls pass nothing.
+    """
     if user.status != "active":
         raise ApiError(403, "account_unavailable", "This account can't start jobs.")
     if user.email_verified_at is None:
         raise ApiError(403, "email_unverified", "Confirm your email address first.")
     if user.billing_hold:
         raise ApiError(403, "billing_hold", f"Your account has a billing hold. Contact {settings.support_email}.")
-    active = db.query(func.count(Job.id)).filter(Job.user_id == user.id, Job.kind == "clip",
-                                                 Job.status.in_(ACTIVE_STATUSES)).scalar()
-    if active >= int(feats.get("concurrency", 1)):
-        raise ApiError(429, "too_many_active_jobs",
-                       f"You can run {feats.get('concurrency')} job(s) at once. Wait for one to finish.")
-    since = utcnow() - timedelta(hours=24)
-    today = db.query(func.count(Job.id)).filter(Job.user_id == user.id, Job.kind == "clip",
-                                                Job.created_at >= since).scalar()
-    if today >= int(feats.get("daily_jobs", 3)):
-        raise ApiError(429, "daily_limit", f"Your plan allows {feats.get('daily_jobs')} jobs per day.")
+    _caps_state(db, user, feats, exclude_job_id=exclude_job_id)
+
+
+def _job_by_idempotency_key(db: Session, user_id: str, key: Optional[str]) -> Optional[Job]:
+    """B-S3: the job a previous create with this Idempotency-Key produced, if any."""
+    if not key:
+        return None
+    return (db.query(Job).filter(Job.user_id == user_id, Job.idempotency_key == key)
+            .order_by(Job.created_at).first())
 
 
 def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upload_id: Optional[str] = None,
                options: Optional[dict] = None, via: str = "web", api_key_id: Optional[str] = None,
-               source_urls: Optional[list[str]] = None) -> Job:
+               source_urls: Optional[list[str]] = None, idempotency_key: Optional[str] = None) -> Job:
+    # B-S3: a retried POST (lost response) returns the original job — no second job, no second charge.
+    existing = _job_by_idempotency_key(db, user.id, idempotency_key)
+    if existing is not None:
+        return existing
     opts = parse_options(options)
     if opts.output == "motion":
         if source_url or upload_id or source_urls:
@@ -499,11 +531,15 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
         raise ApiError(400, "invalid_source", 'Several links make one video only with options.output "highlights".')
     feats = catalog.features_for(db, user)
     _check_caps(db, user, feats, opts)
+    # B-M3 (2026-12-25 audit): after probing (slow network calls), re-check the caps inside the
+    # insert transaction. Two concurrent creates can both pass the first check; the re-check here
+    # runs after flush() on the same connection, so the second inserter sees the first's row on
+    # SQLite (single writer) and on Postgres under READ COMMITTED for already-visible rows.
     max_s = int(feats.get("max_source_minutes", 30)) * 60
 
     job = Job(user_id=user.id, status="queued", stage="queued", progress=0.0, options=opts.model_dump(),
               priority=int(feats.get("priority", 0)), watermark=bool(feats.get("watermark", True)), via=via,
-              api_key_id=api_key_id)
+              api_key_id=api_key_id, idempotency_key=idempotency_key or None)
     if source_urls is not None and len(source_urls) == 1:
         source_url, source_urls = source_urls[0], None
     if source_urls:
@@ -546,8 +582,29 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
     credits = quote["credits"]  # the job with its first Short; the worker holds more before each further one
     job.credits_reserved = credits
     job.charge_basis = quote["basis"]
+    _check_caps(db, user, feats, opts)  # B-M3 re-check before insert (see above)
     db.add(job)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # B-S3 race: a concurrent same-key create committed first. Roll back and return theirs.
+        db.rollback()
+        existing = _job_by_idempotency_key(db, user.id, idempotency_key)
+        if existing is not None:
+            return existing
+        raise
+    # Reviewer MEDIUM #3: post-insert recount INSIDE the txn. On SQLite this is exact (the second
+    # writer's flush blocks until the first commits, then sees the row). On Postgres READ COMMITTED
+    # a concurrent uncommitted row is invisible — the recount still catches already-committed races,
+    # and the remaining window needs a per-user row lock (documented upgrade path in CRITIQUE B-M3).
+    _check_caps(db, user, feats, opts, exclude_job_id=job.id)
+    if idempotency_key:
+        # Belt-and-braces for DBs where the unique index is missing (pre-migration boots):
+        # a same-key row appearing now means we lost the race; unwind to theirs.
+        winner = _job_by_idempotency_key(db, user.id, idempotency_key)
+        if winner is not None and winner.id != job.id:
+            db.rollback()
+            return winner
     if upload_id:
         res = db.execute(update(Upload).where(Upload.id == upload_id, Upload.user_id == user.id,
                                               Upload.job_id.is_(None)).values(job_id=job.id))
@@ -608,6 +665,13 @@ def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, ap
               api_key_id=api_key_id, source_kind="prompt", source_title=opts.prompt[:300], source_duration_s=0.0,
               credits_reserved=0, charge_basis="finished", script=script)
     db.add(job)
+    db.flush()
+    # Reviewer MEDIUM #3: post-insert recount inside the txn (same semantics as create_job).
+    try:
+        _check_caps(db, user, feats, opts, exclude_job_id=job.id)
+    except ApiError:
+        db.rollback()
+        raise
     db.commit()
     return job
 
