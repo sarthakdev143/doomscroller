@@ -18,6 +18,10 @@ httpx==0.28.1
 
 # Image, Captions & Active-Speaker Face Framing (ffmpeg must be on system PATH)
 pillow==13.0.0
+# CI fix-forward (2026-12-25): the longform thumbnail/highlight paths import cv2 lazily;
+# master dropped this pin, which broke the slow tier on CI (constraints.txt alone never
+# installs it). Restored at the constraints-pinned version.
+opencv-python-headless==4.14.0.94
 numpy==2.4.6
 
 # Language detection (for source-language preservation)
