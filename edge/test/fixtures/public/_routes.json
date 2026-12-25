@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "include": [
+    "/*"
+  ],
+  "exclude": [
+    "/static/*",
+    "/og/*",
+    "/.sitemap-lastmod.json",
+    "/.static-export.json",
+    "/favicon.ico",
+    "/llms-full.txt",
+    "/llms.txt",
+    "/og.png",
+    "/robots.txt",
+    "/site.webmanifest",
+    "/sitemap.xml"
+  ]
+}
