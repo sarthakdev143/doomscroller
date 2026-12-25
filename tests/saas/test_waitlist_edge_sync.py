@@ -386,6 +386,33 @@ def test_an_invite_reaches_the_site_once_by_id_and_seq(sync, saas_db, core):
     assert sync.site.pushes[-1] == [{"id": first.id, "seq": 1, "state": "removed"}]
 
 
+def test_expired_invite_is_renewed_before_it_is_pushed(sync, saas_db, core):
+    """Regression (2026-12-26): a stale invite was re-pushed forever instead of renewed."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.waitlist import service as wl
+
+    sync.mod.sync_once()
+    first = _entry(saas_db, "first@example.com")
+    wl.invite(saas_db, first, send=False)
+    saas_db.commit()
+    sync.mod.sync_once()
+    assert sync.site.pushes[-1][0]["state"] == "invited"
+
+    first = _entry(saas_db, "first@example.com")
+    first.invite_expires_at = utcnow() - timedelta(days=1)
+    saas_db.commit()
+
+    out = sync.mod.sync_once()
+    first = _entry(saas_db, "first@example.com")
+    assert first.invite_expires_at > utcnow()
+    assert out["pushed"] >= 1
+    last = sync.site.pushes[-1][0]
+    assert last["state"] == "invited"
+    assert last["invite_expires_at"] == first.invite_expires_at.isoformat()
+
+
 def test_entries_made_here_are_never_pushed(sync, saas_db, core):
     from saas.common import utcnow
     from saas.models.waitlist import WaitlistEntry

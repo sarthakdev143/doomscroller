@@ -1432,7 +1432,12 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
             # Several OPENCODE_API_KEY accounts: each call goes to the least-used key (app/balance.py) that is not
             # resting for this model. A model's limit rests that (key, model) pair; a bad key rests the key.
             usable = [k for k in keys if k not in tried and not balance.wait(_pair_pool(cand), [k])]
-            key = balance.pick(OPENCODE_POOL, usable) if keys else ""
+            # Keys the provider refused (401) are tried last and never counted as busy, as on the API routes:
+            # a bad key is misconfiguration, and its 24h retirement read as capacity parked a job for an hour.
+            fresh = [k for k in usable if balance.wait(_OPENCODE_REFUSED_POOL, [k]) <= 0]
+            key = balance.pick(OPENCODE_POOL, fresh) if keys else ""
+            if key is None and usable:
+                key = balance.pick(OPENCODE_POOL, usable)  # every fresh key is capped: a refused one may run
             if key is None:
                 if keys and balance.pick(OPENCODE_POOL, keys) is None:
                     return None  # every key is capped or backing off: no model can run now
@@ -1448,6 +1453,8 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
                             input_tokens=0, output_tokens=0)
             if reply:
                 if key:
+                    if balance.wait(_OPENCODE_REFUSED_POOL, [key]) > 0:
+                        balance.record(_OPENCODE_REFUSED_POOL, key, units=0)  # a fixed key: no longer tried last
                     balance.record(OPENCODE_POOL, key)
                     hour, day = balance.usage(OPENCODE_POOL, key)
                     log.info("opencode answered on %s (%d calls this hour, %d today)",
@@ -1458,12 +1465,15 @@ def _ask_opencode(prompt: str, *, files: Sequence[str] = (), model: str = "") ->
                 log.warning("opencode failed (%s): %s", cand or "default", err_text[-400:])
             if key and _KEY_ERROR_RE.search(err_text):
                 status = _key_status(err_text)
-                pool = OPENCODE_POOL if status == 401 else _pair_pool(cand)
+                pool = _OPENCODE_REFUSED_POOL if status == 401 else _pair_pool(cand)
                 rest = balance.penalize(pool, key, status)
                 log.warning("opencode %s refused %s; resting %s %s", apikeys.label(key, ",".join(keys)),
                             cand or "default", "that key" if status == 401 else "the pair", _span(rest))
                 tried.append(key)
                 continue
+            break
+        # Every key refused (401) for this model: the keys are bad, not the model, so no other model is tried.
+        if keys and all(k in tried for k in keys) and _key_status(err_text) == 401:
             break
         # Every key at this model's limit: the pairs back off and the next model is tried. Refused (403) on every
         # key, or any other failure, rests the model itself.
@@ -1513,6 +1523,7 @@ def _scrub_keys(text: str, keys: Sequence[str]) -> str:
 
 
 OPENCODE_POOL = "opencode"
+_OPENCODE_REFUSED_POOL = "opencode-refused"  # keys refused (401): tried last, never counted as busy
 _KEY_ERROR_RE = re.compile(
     r"\b40[13]\b|forbidden|unauthori[sz]ed|freeusagelimiterror|rate[_ -]?limit|too many requests|\b429\b|quota",
     re.IGNORECASE,

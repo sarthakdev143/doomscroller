@@ -300,7 +300,9 @@ def test_invite_batch_and_redeem(client, saas_db, outbox, proxy):
     assert waitlist.redeem_invite(saas_db, es[2].invite_code or "", "inv2@company.io") is None  # not invited
 
 
-def test_expired_invite_not_redeemable(client, saas_db, outbox, proxy):
+def test_expired_invite_renews_on_redeem_by_its_owner(client, saas_db, outbox, proxy):
+    """2026-12-26 regression: an expired invite was a dead end. The invited address renewing on
+    redeem (same code, fresh expiry) is the fix; a different address is still refused."""
     from datetime import timedelta
 
     from saas import waitlist
@@ -312,7 +314,9 @@ def test_expired_invite_not_redeemable(client, saas_db, outbox, proxy):
     e = entries(saas_db)[0]
     e.invite_expires_at = utcnow() - timedelta(days=1)
     saas_db.commit()
-    assert waitlist.redeem_invite(saas_db, e.invite_code, "inv0@company.io") is None
+    assert waitlist.redeem_invite(saas_db, e.invite_code, "someone-else@company.io") is None
+    got = waitlist.redeem_invite(saas_db, e.invite_code, "inv0@company.io")
+    assert got is not None and got.status == "joined" and got.invite_expires_at > utcnow()
 
 
 def test_flagged_entries_skipped_by_batches(client, saas_db, outbox, proxy):
@@ -324,6 +328,111 @@ def test_flagged_entries_skipped_by_batches(client, saas_db, outbox, proxy):
     service.invite_batch(saas_db, 5)
     es = entries(saas_db)
     assert es[0].status == "confirmed" and es[1].status == "invited"
+
+
+def test_rejoining_with_expired_invite_renews_it(client, saas_db, outbox, proxy):
+    """Regression (2026-12-26): an expired invite was a dead end — rejoining must renew it."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.waitlist import service
+
+    join(client, "expired@example.com", ip="198.51.100.77")
+    confirm(client, outbox[-1], ip="198.51.100.77")
+    service.invite_batch(saas_db, 1)
+    e = entries(saas_db)[0]
+    old_code, old_expiry = e.invite_code, e.invite_expires_at
+    e.invite_expires_at = utcnow() - timedelta(days=1)
+    saas_db.commit()
+    saas_db.expire_all()
+
+    r = join(client, "expired@example.com", ip="198.51.100.77")
+    body = r.json()
+    assert body["already"] is True
+    e = entries(saas_db)[0]
+    assert e.status == "invited" and e.invite_expires_at > utcnow()
+    assert body["sign_in_url"].endswith(f"/signup?invite={e.invite_code}")
+    assert body["invite_expires_at"] == e.invite_expires_at.isoformat()
+
+
+def test_expired_invite_never_renewed_outside_rate_window_renews_on_next_rejoin(client, saas_db, outbox, proxy):
+    """Renewal is capped: a burst of rejoins cannot keep extending the same invite forever."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.waitlist import service
+
+    join(client, "capped@example.com", ip="198.51.100.78")
+    confirm(client, outbox[-1], ip="198.51.100.78")
+    service.invite_batch(saas_db, 1)
+    e = entries(saas_db)[0]
+    e.invite_expires_at = utcnow() - timedelta(days=1)
+    e.invite_sends = 25
+    saas_db.commit()
+    saas_db.expire_all()
+
+    r = join(client, "capped@example.com", ip="198.51.100.78")
+    body = r.json()
+    assert body["already"] is True
+    assert body.get("invite_expired") is True
+    assert body.get("sign_in_url") is None
+
+
+def test_invite_link_and_renewal_need_the_same_browser_not_just_ip(client, saas_db, outbox, proxy):
+    """Reviewer (2026-12-26): a fingerprint is whatever the client claims and mobile IPs are shared, so
+    the invite URL (a bearer code) and in-place renewal go only to the same browser (vid or fp);
+    a same-IP stranger learns nothing and extends nothing."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.waitlist import service
+
+    join(client, "browser@example.com", ip="198.51.100.90")
+    confirm(client, outbox[-1], ip="198.51.100.90")
+    service.invite_batch(saas_db, 1)
+    e = entries(saas_db)[0]
+    e.invite_expires_at = utcnow() - timedelta(days=1)
+    saas_db.commit()
+    saas_db.expire_all()
+
+    r = join(client, "browser@example.com", ip="198.51.100.90", fp="cd" * 16)  # same IP, other browser
+    body = r.json()
+    assert body["already"] is True and not body.get("sign_in_url") and not body.get("invite_expired")
+    e = entries(saas_db)[0]
+    assert e.invite_expires_at < utcnow()  # not renewed for a stranger
+
+    r = join(client, "browser@example.com", ip="203.0.113.9")  # same browser (default fp), new IP
+    body = r.json()
+    assert body["sign_in_url"].endswith(f"/signup?invite={e.invite_code}")
+    assert entries(saas_db)[0].invite_expires_at > utcnow()
+
+
+def test_resend_of_capped_expired_invite_sends_nothing(client, saas_db, outbox, proxy):
+    """Reviewer (2026-12-26): resend must not email an invite whose renewal the cap refused,
+    nor a codeless invited row as if it had a link."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.waitlist import service
+
+    join(client, "capped-resend@example.com")
+    confirm(client, outbox[-1])
+    service.invite_batch(saas_db, 1)
+    e = entries(saas_db)[0]
+    e.invite_expires_at = utcnow() - timedelta(days=1)
+    e.invite_sends = 25
+    saas_db.commit()
+    saas_db.expire_all()
+    sent = len(outbox)
+    assert service.resend(saas_db, entries(saas_db)[0]) == "invite"
+    assert len(outbox) == sent  # nothing mailed: the link it holds is expired
+
+    second = entries(saas_db)[0]
+    second.invite_code = None
+    saas_db.commit()
+    saas_db.expire_all()
+    assert service.resend(saas_db, entries(saas_db)[0]) == "nothing"
+    assert len(outbox) == sent
 
 
 def test_resend(client, saas_db, outbox, proxy):

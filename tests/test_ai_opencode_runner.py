@@ -168,7 +168,8 @@ def test_a_model_limit_rests_the_pair_and_moves_on_while_a_bad_key_rests_the_key
     assert ai._ask_opencode("x") == "ok"
     # a's pairs still rest; on b key 2 is least used, gets a 401 and is out for every model; key 1 answers
     assert seen == [("opencode/b-free", keys[1]), ("opencode/b-free", keys[0])]
-    assert ai.balance.wait(ai.OPENCODE_POOL, [keys[1]]) > 3600 and ai.balance.wait(ai.OPENCODE_POOL, [keys[0]]) == 0
+    # the 401 rests key 2 in the refused pool (tried last, never busy), not the capacity pool key 1 answers from
+    assert ai.balance.wait(ai._OPENCODE_REFUSED_POOL, [keys[1]]) > 3600 and ai.balance.wait(ai.OPENCODE_POOL, keys) == 0
 
 
 @pytest.fixture
@@ -213,3 +214,17 @@ def test_every_route_resting_still_raises_busy_with_the_first_to_free(api_chain,
     with pytest.raises(ai.AIBusy) as busy:
         ai.ask("x")
     assert 290 < busy.value.retry_after_s <= 300 + 1e-6
+
+
+def test_refused_opencode_keys_never_park_a_job_as_busy(api_chain, monkeypatch):
+    """Regression (2026-12-26): every OpenCode key 401'd and balance.wait(OPENCODE_POOL) read the 24h key
+    retirements as capacity, so ask() raised AIBusy(86400) and the caller parked the job for an hour.
+    Refused keys are misconfiguration, not a limit: they rest in their own pool, tried last."""
+    keys = ["oc_key_one_SECRET", "oc_key_two_SECRET"]
+    monkeypatch.setenv("OPENCODE_API_KEY", ",".join(keys))
+    monkeypatch.setattr(ai, "_ask_api", lambda *a, **k: None)
+    err = '{"type":"error","error":{"message":"invalid x-api-key","status":401}}'
+    _fake_cli(monkeypatch, lambda m, c: subprocess.CompletedProcess(c, 1, stdout=err, stderr=""))
+    assert ai.ask("x") is None
+    assert ai.balance.wait(ai.OPENCODE_POOL, keys) == 0
+    assert ai.balance.wait(ai._OPENCODE_REFUSED_POOL, keys) > 3600

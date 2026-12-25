@@ -74,7 +74,12 @@ def waiting_total(db: Session) -> int:
 
 
 def public_view(db: Session, entry: WaitlistEntry) -> dict:
-    return {"ok": True, "status": entry.status, "position": position(db, entry), "total": waiting_total(db),
+    # An invited row without a redeemable code is still waiting, not invited (2026-12-26):
+    # never let the thanks page render it as invited/expired.
+    status = entry.status
+    if status == "invited" and not entry.invite_code:
+        status = "confirmed"
+    return {"ok": True, "status": status, "position": position(db, entry), "total": waiting_total(db),
             "referrals": int(entry.referrals_counted or 0), "referral_url": referral_url(entry),
             "referral_code": entry.referral_code, "confirmed": entry.confirmed_at is not None}
 
@@ -108,6 +113,12 @@ def _clean_channel(url: object) -> str | None:
 def _same_person(entry: WaitlistEntry, *, ip: str, fp: str | None, vid: str | None) -> bool:
     return bool((vid and entry.visitor_id == vid) or (fp and entry.fingerprint == fp)
                 or (ip and entry.ip == ip))
+
+
+def _same_browser(entry: WaitlistEntry, *, fp: str | None, vid: str | None) -> bool:
+    """The invite URL is a bearer code: only the joining browser (visitor id or fingerprint) gets it or a
+    renewal. Same-IP alone is a shared mobile/office network, not a person (reviewer, 2026-12-26)."""
+    return bool((vid and entry.visitor_id == vid) or (fp and entry.fingerprint == fp))
 
 
 def _next_seq(db: Session) -> int:
@@ -223,6 +234,11 @@ def join_verified(db: Session, request: Request, email: str, *, ref: str | None 
         return None
     if entry.status == "pending":
         _confirm_now(db, request, entry, fp)
+    elif _same_browser(entry, fp=fp, vid=identity.visitor_id(request)):
+        # Google-verified rejoin by the same browser: an expired invite renews here too, so the sign-in
+        # this call enables is not bounced as expired (reviewer, 2026-12-26).
+        if renew_expired_invite(db, entry):
+            db.commit()
     return entry
 
 
@@ -310,6 +326,15 @@ def _already(db: Session, request: Request, entry: WaitlistEntry, *, ip: str, fp
     """
     now = utcnow()
     same = _same_person(entry, ip=ip, fp=fp, vid=vid)
+    # Regression (2026-12-26): an expired invite was a dead end. Rejoining as the same person
+    # renews it in place (same code, fresh expiry); when mail is on, the fresh link is emailed
+    # to the address owner so the renewal is visible even off this browser.
+    browser = _same_browser(entry, fp=fp, vid=vid)
+    renewed = bool(browser and entry.status == "invited" and renew_expired_invite(db, entry))
+    if renewed:
+        db.commit()  # get_db closes without committing; a flush-only renewal would vanish
+        if emails.mail_allowed():
+            emails.invite_email(entry.email, entry.invite_code, settings.waitlist_invite_days)
     if not emails.mail_allowed():
         if entry.status == "pending":  # joined before mail was switched off: confirm it now, as join() does
             _confirm_now(db, request, entry, fp)
@@ -333,6 +358,14 @@ def _already(db: Session, request: Request, entry: WaitlistEntry, *, ip: str, fp
         body["position"] = position(db, entry) if entry.status != "pending" else position_if_confirmed(db, entry)
         body["referral_url"] = referral_url(entry)
         body["referral_code"] = entry.referral_code
+        # The bearer link (and its renewal) only for the joining browser, not a same-IP stranger.
+        if browser and entry.status == "invited" and entry.invite_code:
+            if invite_expired(entry):
+                body["invite_expired"] = True
+            else:
+                body["status"] = "invited"
+                body["sign_in_url"] = invite_url(entry)
+                body["invite_expires_at"] = entry.invite_expires_at.isoformat() if entry.invite_expires_at else None
     return Outcome(200, body, entry)
 
 
@@ -463,6 +496,37 @@ def _settle_referral(db: Session, referred: WaitlistEntry, *, extra_ip: str | No
 
 
 # ---- invites -----------------------------------------------------------------------------------
+INVITE_RENEW_MAX_SENDS = 25  # a rejoin/sync can only extend an invite so many times
+
+
+def invite_expired(entry: WaitlistEntry, *, now=None) -> bool:
+    return bool(
+        entry.status == "invited"
+        and entry.invite_code
+        and (entry.invite_expires_at is None or entry.invite_expires_at < (now or utcnow()))
+    )
+
+
+def renew_expired_invite(db: Session, entry: WaitlistEntry, *, now=None) -> bool:
+    """Extend an expired invite in place (same code, fresh expiry). False when nothing to do.
+
+    The anti-abuse cap lives in `invite_sends`: sync ticks and rejoins share it, so an invite
+    that nobody acts on stops being renewed after INVITE_RENEW_MAX_SENDS extensions and the
+    person sees the expired state instead of an endless loop.
+    """
+    now = now or utcnow()
+    if not invite_expired(entry, now=now):
+        return False
+    if int(entry.invite_sends or 0) >= INVITE_RENEW_MAX_SENDS:
+        return False
+    entry.invite_expires_at = now + timedelta(days=settings.waitlist_invite_days)
+    entry.invited_at = now
+    entry.invite_sends = int(entry.invite_sends or 0) + 1
+    entry.updated_at = now
+    db.flush()
+    return True
+
+
 def _new_invite_code(db: Session) -> str:
     for _ in range(10):
         code = "-".join(_code(4, _INVITE_ALPHABET) for _ in range(3))
@@ -524,8 +588,7 @@ def resend(db: Session, entry: WaitlistEntry) -> str:
     to show invite_url(entry) for the admin to copy."""
     if not emails.mail_allowed():
         if entry.status == "invited":
-            if entry.invite_expires_at and entry.invite_expires_at < utcnow():
-                invite(db, entry, send=False)
+            renew_expired_invite(db, entry)
             db.commit()
             return "link"
         return "nothing"
@@ -540,9 +603,13 @@ def resend(db: Session, entry: WaitlistEntry) -> str:
         emails.confirm_email(entry.email, tok, position_if_confirmed(db, entry))
         return "confirm"
     if entry.status == "invited":
-        if entry.invite_expires_at and entry.invite_expires_at < utcnow():
-            invite(db, entry, send=False)
-        entry.invite_sends = int(entry.invite_sends or 0) + 1
+        if not entry.invite_code:
+            return "nothing"  # invited in name only (no code was ever minted): still waiting, nothing to send
+        renewed = renew_expired_invite(db, entry)  # counts its own send against the shared cap
+        if invite_expired(entry):
+            return "invite"  # cap refused the renewal: the link this would mail is dead, so mail nothing
+        if not renewed:
+            entry.invite_sends = int(entry.invite_sends or 0) + 1
         db.commit()
         emails.invite_email(entry.email, entry.invite_code, settings.waitlist_invite_days)
         return "invite"
@@ -568,12 +635,18 @@ def redeem_invite(db: Session, code: str, email: str) -> WaitlistEntry | None:
         return entry
     if entry.status != "invited":
         return None
-    if entry.invite_expires_at and entry.invite_expires_at < utcnow():
-        return None
+    if invite_expired(entry):
+        # The edge may have renewed the expiry ahead of the next sync (already() does this for the
+        # joining connection); the code itself is still this entry's. Renew here too so the link
+        # the person just got redeems instead of bouncing as expired.
+        if not renew_expired_invite(db, entry):
+            return None
     entry.status = "joined"
     entry.redeemed_at = utcnow()
     entry.updated_at = entry.redeemed_at
-    db.flush()
+    # Committed here, not just flushed: a blocked signup rolls the caller's session back (auth signup_gates),
+    # which would lose this redemption — and the renewal above — even though the code was the owner's.
+    db.commit()
     return entry
 
 

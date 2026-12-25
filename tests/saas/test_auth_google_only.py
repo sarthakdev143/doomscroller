@@ -569,10 +569,15 @@ def test_an_invited_person_gets_their_account_without_the_link(client, wl_google
     late.invite_expires_at = utcnow() - timedelta(days=1)
     saas_db.commit()
     client.cookies.clear()
+    # 2026-12-26: an expired invite is renewed in place for its owner (Google proved the address),
+    # so the "late" invitee gets their account instead of the old dead-end "invite has expired".
     r = round_trip(client, monkeypatch, email="late@gmail.com")
-    assert r.headers["location"] == f"/login?error=invite_required&invite={late.invite_code}"
-    assert "This invite has expired." in client.get(r.headers["location"]).text  # not silently back in line
-    assert saas_db.query(User).filter_by(email="late@gmail.com").count() == 0
+    assert r.headers["location"] == "/app?welcome=1"
+    saas_db.expire_all()
+    user2 = saas_db.query(User).filter_by(email="late@gmail.com").one()
+    joined2 = saas_db.get(WaitlistEntry, late.id)
+    assert joined2.status == "joined" and joined2.redeemed_user_id == user2.id
+    assert joined2.invite_expires_at > utcnow()
     assert not mail_spy
 
 

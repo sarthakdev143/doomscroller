@@ -59,10 +59,16 @@ def _update(entry, state: str) -> dict:
 def pending(db) -> list[tuple]:
     """(entry, state, key) for every entry whose site state is behind."""
     from ..models.waitlist import WaitlistEntry
+    from . import service as _wl
 
     rows = db.execute(select(WaitlistEntry).where(or_(
         WaitlistEntry.status.in_(("invited", "joined")), WaitlistEntry.site_state.is_not(None)))
-        .order_by(WaitlistEntry.seq)).scalars()
+        .order_by(WaitlistEntry.seq)).scalars().all()
+    # Regression (2026-12-26): an expired invite was re-pushed forever. Renew it in place first
+    # (same code, fresh expiry) so the site shows a live link, not a dead one.
+    for e in rows:
+        _wl.renew_expired_invite(db, e)
+    db.flush()
     out = []
     for e in rows:
         if not _EDGE_ID.match(e.id or ""):

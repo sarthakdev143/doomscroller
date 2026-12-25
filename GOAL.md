@@ -36,8 +36,20 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
   doctor.py exit 1 on this unbootstrapped checkout BY DESIGN (C10) — `--fix` bootstraps.
 - Fresh independent reviewer DONE: 1 HIGH + 9 MEDIUM + 9 LOW, all fixed + verified.
 
+## Follow-up (2026-12-26, post-launch owner reports)
+- Expired waitlist invite was a dead end → renew in place (same code, fresh 14d, cap 25 sends) across
+  service/site_status/edge JS/app JS+template; redemption by the invited address renews too.
+- Motion job parked 1h on "AI capacity" → root cause: OpenCode keys 401-retired 24h in OPENCODE_POOL and
+  `balance.wait(OPENCODE_POOL)` read that as capacity (AIBusy 86400 → worker 60m cap). Fix: 401s rest in a
+  new `opencode-refused` pool (tried last, never busy), mirroring API routes. Evidence: balance.json all 3
+  keys until≈+24h at deferral minute; no API route resting then.
+- Gates: waitlist flow+sync 50 passed; ai opencode/capacity/hardening 63 passed (new RED→GREEN regression);
+  edge harness 72 passed; py_compile + node --check OK. Fresh reviewer running on this diff.
+
 ## Next 3 tasks
 - [x] CI green on pushed code: master 51801249461 + live 51805485874, all 5 jobs success (incl. Windows SaaS leg C15, slow tier with cv2+libEGL)
+- [ ] Commit follow-up (live + FF master), deploy_site.ps1, restart laptop app (clear stale `opencode` pool
+  in balance.json + job_9811… not_before while stopped), verify job leaves waiting_ai + invite seq=3 renews.
 - [ ] Owner: phone check (Google sign-in → /app, start a job) — step 13 of docs/saas/go-live.md
 - [ ] Optional later: L1 legal-page improvements, C23 miniflare stable, B-M3 Postgres row-lock path
 
@@ -45,7 +57,7 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - none
 
 ## Handoff
-- Next: owner phone check; redeploy via deploy_site.ps1 / wrangler on future changes
-- Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2 (live==master==7af37b2); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above
-- Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes
-- Dirty files: clean tree on live (edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked)
+- Next: reviewer verdict → commit/push both branches → deploy_site.ps1 → autostart restart with balance/job unblock → verify → owner phone check
+- Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2/5b03143 (live==master==5b03143); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above; follow-up gates above
+- Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes; OPENCODE_API_KEYs currently 401 at provider (owner may need to fix keys — opencode extra capacity only)
+- Dirty files: follow-up diff on live (10 files listed in session); edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked

@@ -123,12 +123,41 @@ export async function position(db, row) {
 export function inviteView(row, now = Date.now()) {
   if (row.status !== "invited") return {};
   if (row.redeemed_at) return { signed_up: true, sign_in_url: `${APP_ORIGIN}/login` };
+  if (!row.invite_code) return {}; // invited status without a code: still waiting, not expired
   const expires = Date.parse(row.invite_expires_at || "");
-  if (!row.invite_code || !Number.isFinite(expires) || expires <= now) {
+  if (!Number.isFinite(expires) || expires <= now) {
     return { invite_expired: true, sign_in_url: null };
   }
   return { sign_in_url: `${APP_ORIGIN}/signup?invite=${encodeURIComponent(row.invite_code)}`,
     invite_expires_at: new Date(expires).toISOString() };
+}
+
+// Regression (2026-12-26): an expired invite was a dead end. Rejoining as the same person renews
+// it in place (same code, fresh expiry); the app renews on its side too and redeems either way.
+// No send counter exists in D1, so the cap here is time-based: after 25 renewals' worth of fresh
+// windows (invite_sends cap x invite days on the app side) the next expiry is final. The expired
+// state then shows, matching the app's capped behaviour (reviewer, 2026-12-26).
+const INVITE_RENEW_DAYS_MS = 14 * 86400e3;
+const INVITE_MAX_RENEWALS = 25;
+const INVITE_RENEW_WINDOW_MS = INVITE_MAX_RENEWALS * INVITE_RENEW_DAYS_MS;
+
+export async function renewExpiredInvite(db, row) {
+  if (!row || row.status !== "invited" || !row.invite_code) return false;
+  const now = Date.now();
+  const maiden = Date.parse(row.invited_at || "");
+  if (Number.isFinite(maiden) && maiden + INVITE_RENEW_WINDOW_MS < now) return false;
+  const expires = Date.parse(row.invite_expires_at || "");
+  if (Number.isFinite(expires) && expires > now) return false;
+  const fresh = new Date(now + INVITE_RENEW_DAYS_MS).toISOString();
+  const updated = await db.prepare(
+    "UPDATE waitlist SET invite_expires_at = ?1 WHERE id = ?2 AND status = 'invited' " +
+    "AND (invite_expires_at IS NULL OR invite_expires_at <= ?3)",
+  ).bind(fresh, row.id, new Date(now).toISOString()).run();
+  if (updated.meta && updated.meta.changes) {
+    row.invite_expires_at = fresh;
+    return true;
+  }
+  return false;
 }
 
 export function referralUrl(request, code) {
@@ -362,6 +391,7 @@ async function already(request, db, row, ipHash, salt) {
   // cookie from anywhere. The public referral code/position stay as they were.
   const sameIp = row.ip_hash && row.ip_hash === ipHash;
   const same = sameIp && salt && (await hasSeenToken(request, salt, row.id));
+  if (same) await renewExpiredInvite(db, row); // expired invite: rejoining renews it in place
   return json({
     ok: true, already: true, position: same && row.status === "joined" ? await position(db, row) : null,
     referral_url: same ? referralUrl(request, row.referral_code) : null,

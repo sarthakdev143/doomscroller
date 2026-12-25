@@ -59,16 +59,22 @@ function appLink(url) {
 }
 
 // Invited (POST /api/waitlist/status on the site, from the app): the sign-up link, a sign-in link once they have an
-// account, or a note that the link expired.
+// account, or a note that the link expired. Only an explicit expired flag (or a past expiry date) counts as
+// expired — a missing link while still waiting must not render as expired (2026-12-26 regression).
 function renderInvited(result) {
   const link = appLink(result.sign_in_url || "");
-  const part = result.signed_up ? "done" : link ? "open" : "expired";
+  const until = Date.parse(result.invite_expires_at || "");
+  const expired = result.invite_expired === true || (Number.isFinite(until) && until <= Date.now());
+  const part = result.signed_up ? "done" : link && !expired ? "open" : expired ? "expired" : "joined";
   root.querySelector("[data-invite-open]").hidden = part !== "open";
   root.querySelector("[data-invite-done]").hidden = part !== "done";
   root.querySelector("[data-invite-expired]").hidden = part !== "expired";
+  if (part === "joined") {
+    renderJoined(result);
+    return;
+  }
   if (part === "open") {
     root.querySelector("[data-invite-link]").href = link;
-    const until = Date.parse(result.invite_expires_at || "");
     if (Number.isFinite(until)) {
       root.querySelector("[data-invite-date]").textContent = new Date(until).toLocaleDateString(undefined,
         { day: "numeric", month: "long" });
@@ -81,10 +87,16 @@ function renderInvited(result) {
 }
 
 function render(result) {
-  if (result.status === "invited") {
+  // Still waiting (or an invited row with no redeemable link yet): the joined view, never expired.
+  const waiting = result.status === "invited" && !result.sign_in_url && !result.signed_up && !result.invite_expired;
+  if (result.status === "invited" && !waiting) {
     renderInvited(result);
     return;
   }
+  renderJoined(result);
+}
+
+function renderJoined(result) {
   const position = Number(result.position);
   const posEl = root.querySelector("[data-thanks-position]");
   if (Number.isFinite(position) && position > 0) {
@@ -126,10 +138,13 @@ async function lookup(code) {
     }
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
-    // Fresh values from the server win, but a null never hides what the join itself returned.
+    // Fresh values win — including explicit nulls (an expired invite now returns sign_in_url: null, which
+    // must clear the stored link or a dead link renders as live) — except that a null/empty never hides
+    // what the join itself returned for fields the lookup does not carry.
     const merged = { ...(stored() || {}) };
     Object.entries(data || {}).forEach(([key, value]) => {
-      if (value !== null && value !== undefined && value !== "") merged[key] = value;
+      if (key === "sign_in_url") merged[key] = value || "";
+      else if (value !== null && value !== undefined && value !== "") merged[key] = value;
     });
     render(merged);
   } catch (_) {

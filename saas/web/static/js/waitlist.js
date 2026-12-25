@@ -124,13 +124,20 @@ async function submit(form) {
         referral_url: data.referral_url || "",
         referral_code: code,
         already: Boolean(data.already),
+        status: data.status || null,
+        invite_expired: Boolean(data.invite_expired),
+        sign_in_url: data.sign_in_url || "",
+        invite_expires_at: data.invite_expires_at || "",
+        signed_up: Boolean(data.signed_up),
       }));
     } catch (_) {
       /* storage blocked: the thanks page falls back to the code in the URL */
     }
     if (form.hasAttribute("data-waitlist-inline")) {
       emit(form, "waitlist:joined", { position: data.position ?? null, referral_url: data.referral_url || "",
-        referral_code: code, already: Boolean(data.already) });
+        referral_code: code, already: Boolean(data.already), status: data.status || null,
+        invite_expired: Boolean(data.invite_expired), sign_in_url: data.sign_in_url || "",
+        invite_expires_at: data.invite_expires_at || "", signed_up: Boolean(data.signed_up) });
       return;
     }
     const query = code ? `?code=${encodeURIComponent(code)}` : "";
