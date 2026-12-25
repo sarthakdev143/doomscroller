@@ -24,9 +24,12 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - Main risk: huge repo (~150+ py modules, 200+ test files) — coverage must be honest about what was/wasn't checked; dirty generated `edge/public` may mask source/export drift.
 
 ## Current state
-- 2026-12-25 AUDIT + FIXES COMPLETE. CRITIQUE.md: 72 code findings fixed incl. C4 (all Actions
-  SHA-pinned, 115 refs, YAML verified) (2 migrations created: edge 0004 dedupe+unique index,
-  edge-app 0001 counters; both wired via migrations_dir). Only owner blockers L1-L4 remain.
+- 2026-12-25 DEPLOYED. Committed 483ac9c (+ merge 963cfec) to `live` AND `master` (identical tips);
+  D1 migrations applied (edge 0004, edge-app 0001); Worker doomscroller-app-edge deployed
+  (59d3383a); Pages doomscroller-app + marketing doomscroller-studio deployed; laptop app
+  restarted on new code; verified https://doomscroller-app.pages.dev/api/me (unauthenticated),
+  /healthz ok, /login 200. Boot task reinstalled (-AtLogOn; S4U/startup returns 0x80070005 on
+  this machine) — Running with 5-min watchdog. CRITIQUE.md: 72 findings fixed.
 - Final gates (all on final code): core fast **2,925 passed** (== baseline), SaaS fast
   **1,494 passed** (+30 net new), edge **43/43**, edge-app **75/75**, panel/qa2/hygiene
   **148 passed**, final_audit OK, node --check OK, compileall OK.
@@ -34,15 +37,15 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - Fresh independent reviewer DONE: 1 HIGH + 9 MEDIUM + 9 LOW, all fixed + verified.
 
 ## Next 3 tasks
-- [ ] Owner: commit decision (nothing committed/pushed yet — guardrail)
-- [ ] Owner: go-live runbook with own accounts (Cloudflare/Google/BMC); L1/L4 are accepted-risk notes, not gates
-- [ ] Pre-deploy: first Windows CI run (C15), prod DB/topology confirm (B-M3 row-lock path, A-M5 PG)
+- [ ] Owner: phone check (Google sign-in → /app, start a job) — step 13 of docs/saas/go-live.md
+- [ ] Watch CI run 51791076628 (first full green check on pushed code, incl. Windows SaaS leg C15)
+- [ ] Optional later: L1 legal-page improvements, C23 miniflare stable, B-M3 Postgres row-lock path
 
 ## Blocked on
 - none
 
 ## Handoff
-- Next: owner reviews diff (git diff HEAD --stat) and decides commit/push; then L1-L4 + go-live runbook
-- Evidence: CRITIQUE.md (baseline, 71 findings, fix log incl. reviewer pass), tests/saas/test_audit_wave1.py, gate totals above
-- Open: L3 go-live with owner accounts (L1 accepted-risk notes, L2 resolved in code, L4 housekeeping); C15 first Windows CI run; C23 miniflare beta; B-M3 Postgres row-lock upgrade path (prod is SQLite single-box today, where caps are exact)
-- Dirty files: audit fixes across saas/app/scripts/edge/edge-app/.github (uncommitted); edge/public contents ignored (224 staged untrack, files intact on disk; _headers/_routes.json re-included); .claude/settings.json untracked; pre-existing dirty edge/public regenerations + untracked ps1s untouched
+- Next: owner phone check + watch CI 51791076628; redeploy via deploy_site.ps1 / wrangler on future changes
+- Evidence: commit 483ac9c (merge 963cfec), CRITIQUE.md fix log, Cloudflare deployment IDs in session, gate totals above
+- Open: C15 Windows CI verdict (run in flight); C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes
+- Dirty files: clean tree on live (edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked)
