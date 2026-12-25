@@ -1,4 +1,4 @@
-﻿# Pinned transitive closure (C8, 2026-12-25 audit): generated from the verified .venv-saas
+# Pinned transitive closure (C8, 2026-12-25 audit): generated from the verified .venv-saas
 # environment (pip freeze). CI installs `-r requirements.txt -c constraints.txt` so a fresh
 # install resolves to exactly the versions the suite was verified against, instead of
 # floating to whatever PyPI serves that day. Regenerate after any requirements change:
@@ -71,7 +71,7 @@ PyJWT==2.15.1
 PyOTP==2.12.1
 pyparsing==3.3.3
 pytest==9.0.3
-python-dotenv==1.2.2
+python-dotenv==1.2.4
 python-multipart==0.0.34
 pywin32==312
 PyYAML==6.0.4
