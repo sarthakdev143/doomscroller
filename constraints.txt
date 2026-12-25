@@ -1,4 +1,4 @@
-﻿# Pinned transitive closure (C8, 2026-12-25 audit): generated from the verified .venv-saas
+# Pinned transitive closure (C8, 2026-12-25 audit): generated from the verified .venv-saas
 # environment (pip freeze). CI installs `-r requirements.txt -c constraints.txt` so a fresh
 # install resolves to exactly the versions the suite was verified against, instead of
 # floating to whatever PyPI serves that day. Regenerate after any requirements change:
@@ -51,7 +51,7 @@ mcp-types==2.3.0
 multidict==7.2.1
 numpy==2.4.6
 oauthlib==4.0.1
-opencv-python-headless==4.14.0.94
+opencv-python-headless==5.1.0.95
 opentelemetry-api==1.45.2
 packaging==26.4
 pillow==13.0.0
