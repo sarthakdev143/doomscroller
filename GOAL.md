@@ -37,15 +37,15 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - Fresh independent reviewer DONE: 1 HIGH + 9 MEDIUM + 9 LOW, all fixed + verified.
 
 ## Next 3 tasks
+- [x] CI green on pushed code: master 51801249461 + live 51805485874, all 5 jobs success (incl. Windows SaaS leg C15, slow tier with cv2+libEGL)
 - [ ] Owner: phone check (Google sign-in → /app, start a job) — step 13 of docs/saas/go-live.md
-- [ ] Watch CI run 51791076628 (first full green check on pushed code, incl. Windows SaaS leg C15)
 - [ ] Optional later: L1 legal-page improvements, C23 miniflare stable, B-M3 Postgres row-lock path
 
 ## Blocked on
 - none
 
 ## Handoff
-- Next: owner phone check + watch CI 51791076628; redeploy via deploy_site.ps1 / wrangler on future changes
-- Evidence: commit 483ac9c (merge 963cfec), CRITIQUE.md fix log, Cloudflare deployment IDs in session, gate totals above
-- Open: C15 Windows CI verdict (run in flight); C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes
+- Next: owner phone check; redeploy via deploy_site.ps1 / wrangler on future changes
+- Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2 (live==master==7af37b2); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above
+- Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes
 - Dirty files: clean tree on live (edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked)
