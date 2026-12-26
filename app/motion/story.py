@@ -105,8 +105,9 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
     truck and its cab) and its ``strike`` (the word of the line on which something visibly hits the subject).
 
     With an explicit catalog the clean is exact-only: any name the renderer cannot draw (cast kind, place,
-    action, expression, camera, size, prop) makes the whole reply None — never a closest-match substitute
-    baked into the script (2026-12-27). The film default keeps its reported closest-match behaviour."""
+    action, expression, camera, size, prop), a non-list ``props``/``others`` or an unknown or incomplete
+    other in ``others`` makes the whole reply None — never a closest-match substitute or silent drop baked
+    into the script (2026-12-27). The film default keeps its reported closest-match behaviour."""
     if not isinstance(reply, dict):
         return None
     strict = catalog is not None
@@ -150,15 +151,29 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
                 report.append({"at": where, "field": "subject", "asked": who, "used": None})
                 continue
             others = []
-            for o in sh.get("others") if isinstance(sh.get("others"), list) else []:
+            raw_others = sh.get("others")
+            if strict and "others" in sh and not isinstance(raw_others, list):
+                return None
+            for o in raw_others if isinstance(raw_others, list) else []:
                 ow = str((o or {}).get("who") or "").lower() if isinstance(o, dict) else ""
-                if ow in cast and ow != who:
-                    others.append({"who": ow, "action": _closest(o.get("action"), cat["actions"], "action", where,
-                                                                 report, "idle", exact_only=strict),
-                                   "expression": _closest(o.get("expression"), cat["expressions"], "expression",
-                                                          where, report, "neutral", exact_only=strict)})
+                if ow not in cast or ow == who:
+                    if strict:
+                        return None
+                    continue
+                o_action = _closest(o.get("action"), cat["actions"], "action", where, report, "idle",
+                                    exact_only=strict)
+                o_expression = _closest(o.get("expression"), cat["expressions"], "expression", where, report,
+                                        "neutral", exact_only=strict)
+                if strict and (o_action is None or o_expression is None):
+                    return None
+                others.append({"who": ow, "action": o_action, "expression": o_expression})
             shot_props = []
-            for p in sh.get("props") if isinstance(sh.get("props"), list) else []:
+            raw_props = sh.get("props")
+            if strict and "props" in sh and not isinstance(raw_props, list):
+                return None
+            for p in raw_props if isinstance(raw_props, list) else []:
+                if strict and (not isinstance(p, str) or not p.strip()):
+                    return None
                 name = _closest(p, props, "prop", where, report, exact_only=strict)
                 if name and name not in shot_props:
                     shot_props.append(name)
@@ -457,15 +472,25 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
     """A storyboard reply made safe for the renderer: one entry per phrase of every line (in order, the text exactly
     the narration's), each with 1-3 shots whose names come from ``catalog``. None when a phrase has no usable
     shot, or when any name had to be substituted or dropped — a silent closest-match is how an office worker
-    became a ranger at a lake (job_784ca5f8, 2026-12-27), so the caller fails instead of drawing the wrong beat."""
+    became a ranger at a lake (job_784ca5f8, 2026-12-27), so the caller fails instead of drawing the wrong beat.
+    Required direction (line/shot place, subject, acts for the subject with action and expression, focus, size,
+    camera) is never defaulted; props and gags may be absent or empty, but a non-list or empty entry fails."""
     entries = reply.get("phrases") if isinstance(reply, dict) and isinstance(reply.get("phrases"), list) else []
     report: list = []
+
+    def need(value, allowed, field, where, default=None):
+        if not str(value or "").strip():
+            report.append({"at": where, "field": field, "asked": "", "used": None})
+            return None
+        return _closest(value, allowed, field, where, report, default)
+
     out, n = [], 0
     for i, scene in enumerate(script["scenes"]):
         # The line's place goes through the same catalog mapping as shots: a script cleaned against the film
         # catalog says "office"/"room", which the cartoon cannot draw (KeyError at first frame, 2026-12-26).
-        line_place = _closest(scene.get("place"), catalog["places"], "place", f"line {i}", report,
-                              scene["place"] if scene.get("place") in catalog["places"] else catalog["places"][0])
+        line_place = need(scene.get("place"), catalog["places"], "place", f"line {i}")
+        if line_place is None:
+            return None
         line = {"say": scene["say"], "place": line_place, "kind": scene["kind"], "keys": scene.get("keys", []),
                 "phrases": []}
         if scene.get("year"):
@@ -474,40 +499,61 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
             got = entries[n] if n < len(entries) and isinstance(entries[n], dict) else {}
             n += 1
             words = [re.sub(r"[^a-z0-9]", "", w.lower()) for w in text.split()]
+            raw_shots = got.get("shots") if isinstance(got.get("shots"), list) else []
+            if len(raw_shots) > 3:
+                report.append({"at": f"line {i} phrase '{text[:24]}'", "field": "shots",
+                               "asked": str(len(raw_shots)), "used": None})
             shots = []
-            for j, sh in enumerate(got.get("shots") if isinstance(got.get("shots"), list) else []):
-                if not isinstance(sh, dict) or j > 2:
-                    continue
+            for j, sh in enumerate(raw_shots):
                 where = f"line {i} phrase '{text[:24]}' shot {j}"
+                if not isinstance(sh, dict):
+                    report.append({"at": where, "field": "shot", "asked": type(sh).__name__, "used": None})
+                    continue
                 who = str(sh.get("subject") or "").lower()
                 if who not in script["cast"]:
                     report.append({"at": where, "field": "subject", "asked": who, "used": None})
                     continue
                 cut = re.sub(r"[^a-z0-9]", "", str(sh.get("cut_on") or "").lower())
                 acts = {}
-                for w, ae in (sh.get("acts") or {}).items() if isinstance(sh.get("acts"), dict) else []:
-                    if str(w).lower() in script["cast"] and isinstance(ae, list) and ae:
-                        acts[str(w).lower()] = [
-                            _closest(ae[0], catalog["actions"], "action", where, report, "idle"),
-                            _closest(ae[1] if len(ae) > 1 else "", catalog["expressions"], "expression", where,
-                                     report, "neutral")]
-                acts.setdefault(who, ["idle", "neutral"])
+                raw_acts = sh.get("acts")
+                if not isinstance(raw_acts, dict):
+                    report.append({"at": where, "field": "acts", "asked": str(raw_acts)[:40], "used": None})
+                else:
+                    for w, ae in raw_acts.items():
+                        key = str(w).lower()
+                        if key not in script["cast"]:
+                            report.append({"at": where, "field": "subject", "asked": key, "used": None})
+                            continue
+                        if not isinstance(ae, list) or len(ae) != 2:
+                            report.append({"at": where, "field": "act", "asked": str(ae)[:40], "used": None})
+                            continue
+                        acts[key] = [need(ae[0], catalog["actions"], "action", where),
+                                     need(ae[1], catalog["expressions"], "expression", where)]
+                if who not in acts:
+                    report.append({"at": where, "field": "acts", "asked": who, "used": None})
                 strike = re.sub(r"[^a-z0-9]", "", str(sh.get("strike") or "").lower())
                 shot = {"cut_on": cut if cut in words and j else words[0],
-                        "place": _closest(sh.get("place"), catalog["places"], "place", where, report, line_place),
+                        "place": need(sh.get("place"), catalog["places"], "place", where),
                         "subject": who,
-                        "focus": _closest(sh.get("focus") or "body", catalog["focus"], "focus", where, report, "body"),
-                        "size": _closest(sh.get("size"), catalog["sizes"], "size", where, report, "medium"),
-                        "camera": _closest(sh.get("camera"), catalog["moves"], "camera", where, report, "push_in"),
+                        "focus": need(sh.get("focus"), catalog["focus"], "focus", where),
+                        "size": need(sh.get("size"), catalog["sizes"], "size", where),
+                        "camera": need(sh.get("camera"), catalog["moves"], "camera", where),
                         "acts": acts,
-                        "props": [p for p in (_closest(x, catalog["props"], "prop", where, report)
-                                              for x in sh.get("props") or [] if isinstance(sh.get("props"), list))
-                                  if p],
-                        "gags": [g for g in (_closest(x, catalog["gags"], "gag", where, report)
-                                             for x in sh.get("gags") or [] if isinstance(sh.get("gags"), list)) if g],
                         "strike": strike if strike in words else None,
                         "count": sh["count"] if isinstance(sh.get("count"), int) and 0 < sh["count"] < 1000 else None,
                         "shows": scripts._text(sh.get("shows"), 160)}
+                for key, allowed, label in (("props", catalog["props"], "prop"), ("gags", catalog["gags"], "gag")):
+                    shot[key] = []
+                    if key not in sh:
+                        continue
+                    raw_items = sh[key]
+                    if not isinstance(raw_items, list):
+                        report.append({"at": where, "field": key, "asked": str(raw_items)[:40], "used": None})
+                        continue
+                    for x in raw_items:
+                        name = need(x, allowed, label, where)
+                        if name:
+                            shot[key].append(name)
                 shots.append(shot)
             if not shots or report:
                 return None

@@ -68,7 +68,9 @@ def test_a_storyboard_reply_is_cleaned_to_the_catalog_one_entry_per_phrase():
             {"cut_on": "He", "place": "lake", "subject": "roy", "focus": "foot", "size": "ecu", "camera": "crash_zoom",
              "acts": {"roy": ["swing", "neutral"]}, "props": ["stick"],
              "gags": ["speed_lines"], "strike": "hit", "count": 2}]},
-        {"phrase": "Twice.", "shots": [{"cut_on": "Twice", "place": "lake", "subject": "roy", "acts": {}}]}]}
+        {"phrase": "Twice.", "shots": [{"cut_on": "Twice", "place": "lake", "subject": "roy", "focus": "body",
+                                          "size": "medium", "camera": "push_in", "acts": {"roy": ["idle", "neutral"]},
+                                          "props": [], "gags": []}]}]}
     got = story.clean_board(exact, script, short.CATALOG)
     first = got["lines"][0]["phrases"][0]["shots"]
     assert len(first) == 1
@@ -77,6 +79,19 @@ def test_a_storyboard_reply_is_cleaned_to_the_catalog_one_entry_per_phrase():
     assert got["lines"][0]["phrases"][1]["shots"][0]["acts"] == {"roy": ["idle", "neutral"]}
     assert got["plan_report"] == []
     assert story.clean_board({"phrases": [reply["phrases"][0]]}, script, short.CATALOG) is None  # a phrase undrawn
+
+
+def test_the_committed_lightning_script_and_storyboard_clean_through_the_cartoon_catalog():
+    from app.motion.cartoon import product
+
+    script = json.loads((Path(__file__).resolve().parents[1] / "app" / "motion" / "cartoon" / "samples" /
+                         "lightning_short.json").read_text(encoding="utf-8"))
+    board = json.loads(BOARD.read_text(encoding="utf-8"))
+    bridged = product.board_for(script)
+    assert [ln["say"] for ln in bridged["lines"]] == [sc["say"] for sc in script["scenes"]]
+    reply = {"phrases": [ph for ln in board["lines"] for ph in ln["phrases"]]}
+    cleaned = story.clean_board(reply, script, short.CATALOG)
+    assert cleaned is not None and cleaned["plan_report"] == []
 
 
 def test_every_phrase_of_the_storyboard_gets_its_shots_on_its_words():
