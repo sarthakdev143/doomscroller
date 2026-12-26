@@ -65,3 +65,107 @@ def test_story_write_uses_the_cartoon_catalog_for_the_story_template(monkeypatch
     assert story.clean(_reply("Good"), short.CATALOG) is None
     got = story.clean(_reply("Good"), story.film_catalog())
     assert got["scenes"][0]["place"] == "room"  # the film default keeps its reported substitutions
+
+
+def _cartoon():
+    import pytest
+
+    pytest.importorskip("skia", exc_type=ImportError)
+    from app.motion.cartoon import short
+
+    return short
+
+
+def _cartoon_reply():
+    _cartoon()
+    return {"title": "t", "cast": [{"id": "roy", "kind": "ranger", "look": "x"},
+                                   {"id": "chief", "kind": "ranger_chief", "look": "y"}],
+            "scenes": [{"kind": "hook" if i == 0 else "beat", "say": f"Good line {i} with words.",
+                        "place": "lake",
+                        "shots": [{"cut_on": "Good", "subject": "roy", "action": "walk", "expression": "neutral",
+                                   "props": ["stick"], "camera": "push_in", "size": "medium",
+                                   "others": [{"who": "chief", "action": "point", "expression": "shock"}]}]}
+                       for i in range(5)]}
+
+
+def _script():
+    return {"title": "T", "cast": {"roy": {"model": "mpfb:ranger"}},
+            "scenes": [{"say": "He hit it.", "place": "lake", "kind": "hook"}]}
+
+
+def _shot(**changes):
+    shot = {"cut_on": "He", "place": "lake", "subject": "roy", "focus": "body", "size": "medium",
+            "camera": "push_in", "acts": {"roy": ["swing", "neutral"]}, "props": [], "gags": []}
+    shot.update(changes)
+    return shot
+
+
+def _board(*shots):
+    return {"phrases": [{"phrase": "He hit it.", "sees": "Roy swings", "shots": list(shots)}]}
+
+
+def test_a_board_with_missing_or_empty_direction_fails_closed():
+    short = _cartoon()
+    script = _script()
+    for field in ("place", "focus", "size", "camera"):
+        assert story.clean_board(_board(_shot(**{field: ""})), script, short.CATALOG) is None, field
+        missing = _shot()
+        missing.pop(field)
+        assert story.clean_board(_board(missing), script, short.CATALOG) is None, field
+    for acts in ({"roy": ["", "neutral"]}, {"roy": ["swing", ""]}, {"roy": ["", ""]}, {}):
+        assert story.clean_board(_board(_shot(acts=acts)), script, short.CATALOG) is None, acts
+    for acts in ([], "swing", None):
+        assert story.clean_board(_board(_shot(acts=acts)), script, short.CATALOG) is None, acts
+
+
+def test_a_board_with_malformed_props_gags_or_acts_fails_closed():
+    short = _cartoon()
+    script = _script()
+    for field in ("props", "gags"):
+        assert story.clean_board(_board(_shot(**{field: "stick"})), script, short.CATALOG) is None, field
+        assert story.clean_board(_board(_shot(**{field: None})), script, short.CATALOG) is None, field
+        assert story.clean_board(_board(_shot(**{field: [""]})), script, short.CATALOG) is None, field
+    lane = _shot(place="", focus="", size="", camera="", acts={"roy": ["", ""]}, props=[""], gags=[""])
+    assert story.clean_board(_board(lane), script, short.CATALOG) is None
+
+
+def test_a_shot_needs_acts_for_its_subject_and_at_most_three_shots():
+    short = _cartoon()
+    script = _script()
+    two = {"title": "T", "cast": {"roy": {"model": "mpfb:ranger"}, "chief": {"model": "mpfb:ranger_chief"}},
+           "scenes": [{"say": "He hit it.", "place": "lake", "kind": "hook"}]}
+    assert story.clean_board(_board(_shot(acts={"chief": ["walk", "neutral"]})), two, short.CATALOG) is None
+    assert story.clean_board(_board(_shot(), _shot(), _shot(), _shot()), script, short.CATALOG) is None
+    assert story.clean_board(_board(_shot(), _shot(), _shot()), script, short.CATALOG) is not None
+
+
+def test_complete_boards_and_strict_replies_still_clean():
+    short = _cartoon()
+    board = story.clean_board(_board(_shot()), _script(), short.CATALOG)
+    assert board is not None and board["plan_report"] == []
+    assert board["lines"][0]["phrases"][0]["shots"][0]["place"] == "lake"
+    got = story.clean(_cartoon_reply(), short.CATALOG)
+    assert got is not None and got["plan_report"] == []
+    assert got["scenes"][0]["shots"][0]["others"] == [{"who": "chief", "action": "point", "expression": "shock"}]
+
+
+def test_strict_clean_rejects_malformed_props_and_unknown_others():
+    short = _cartoon()
+    assert story.clean(_cartoon_reply(), short.CATALOG) is not None
+    for raw in ("stick", None):
+        bad_props = _cartoon_reply()
+        bad_props["scenes"][0]["shots"][0]["props"] = raw
+        assert story.clean(bad_props, short.CATALOG) is None
+    bad_item = _cartoon_reply()
+    bad_item["scenes"][0]["shots"][0]["props"] = [""]
+    assert story.clean(bad_item, short.CATALOG) is None
+    ghost = _cartoon_reply()
+    ghost["scenes"][0]["shots"][0]["others"] = [{"who": "ghost", "action": "walk", "expression": "neutral"}]
+    assert story.clean(ghost, short.CATALOG) is None
+    no_act = _cartoon_reply()
+    no_act["scenes"][0]["shots"][0]["others"] = [{"who": "chief", "action": "", "expression": "neutral"}]
+    assert story.clean(no_act, short.CATALOG) is None
+    for raw in ("chief", None):
+        bad_others = _cartoon_reply()
+        bad_others["scenes"][0]["shots"][0]["others"] = raw
+        assert story.clean(bad_others, short.CATALOG) is None
