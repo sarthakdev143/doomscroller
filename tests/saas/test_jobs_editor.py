@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -152,6 +153,140 @@ def test_delete_removes_versions_and_bundle(client, core, saas_db, made):
     assert all(p.exists() for p in files)
     assert client.delete(f"/api/clips/{clip_id}", headers=h).status_code == 200
     assert not any(p.exists() for p in files)
+
+
+def test_cancel_during_rerender_ends_canceled_and_refunds(client, core, saas_db, made, monkeypatch):
+    """Regression (#20): a cancel landing while a re-render ran was ignored at settle — the job ended done
+    and charged. It must end canceled, release the hold, keep v1 and drop the new file."""
+    from saas.billing import ledger
+    from saas.db import SessionLocal
+    from saas.jobs import service
+    from saas.jobs.engine import MockEngine
+    from saas.models.core import User
+    from saas.models.jobs import Clip, ClipVersion
+
+    clip_id, h, _eng = made
+    monkeypatch.setattr(core, "rerender_free_per_clip", 0)
+    monkeypatch.setattr(core, "rerender_credit_cost", 2)
+    user = saas_db.query(User).filter_by(email="editor@example.com").one()
+    start = ledger.balance(saas_db, user.id)
+    r = client.post(f"/api/clips/{clip_id}/render", json={"spec": {}}, headers=h)
+    assert r.status_code == 202, r.text
+    job = r.json()
+    assert job["credits_reserved"] == 2
+    assert ledger.balance(saas_db, user.id) == start - 2
+
+    class CancelsMidRender(MockEngine):
+        def rerender(self, **kw):
+            out = super().rerender(**kw)
+            db = SessionLocal()
+            try:
+                service.cancel_job(db, user.id, job["id"])
+            finally:
+                db.close()
+            return out
+
+    eng = CancelsMidRender()
+    worker(eng).run_one()
+    saas_db.expire_all()
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["status"] == "canceled" and body["cancel_requested"] is True
+    assert body["credits_charged"] == 0 and body["credits_reserved"] == 0
+    assert ledger.balance(saas_db, user.id) == start
+    clip = saas_db.get(Clip, clip_id)
+    assert clip.version == 1 and not clip.path.endswith("_v2.mp4")
+    assert saas_db.query(ClipVersion).filter_by(clip_id=clip_id, version=2).count() == 0
+    assert client.get(f"/api/clips/{clip_id}/video").status_code == 200
+    out_path = Path(eng.rerenders[0]["out_path"])
+    assert not out_path.exists() and not out_path.with_suffix(".jpg").exists()
+
+
+def test_cancel_seen_at_the_engines_final_stage_still_removes_the_render(client, core, saas_db, made, monkeypatch):
+    """Regression (#20): the engine's last stage callback can be what notices the cancel (raises JobCanceled).
+    That path must end canceled, refund, and remove the video and thumbnail the engine already wrote."""
+    from saas.billing import ledger
+    from saas.db import SessionLocal
+    from saas.jobs import service
+    from saas.jobs.engine import MockEngine
+    from saas.models.core import User
+    from saas.models.jobs import Clip, ClipVersion
+
+    clip_id, h, _eng = made
+    monkeypatch.setattr(core, "rerender_free_per_clip", 0)
+    monkeypatch.setattr(core, "rerender_credit_cost", 2)
+    user = saas_db.query(User).filter_by(email="editor@example.com").one()
+    start = ledger.balance(saas_db, user.id)
+    r = client.post(f"/api/clips/{clip_id}/render", json={"spec": {}}, headers=h)
+    assert r.status_code == 202, r.text
+    job = r.json()
+    assert job["credits_reserved"] == 2
+    assert ledger.balance(saas_db, user.id) == start - 2
+
+    class CancelsAtFinalStage(MockEngine):
+        def rerender(self, **kw):
+            out = super().rerender(**kw)
+            db = SessionLocal()
+            try:
+                service.cancel_job(db, user.id, job["id"])
+            finally:
+                db.close()
+            kw["on_stage"]("done", 1.0)  # the engine's last report notices the cancel -> JobCanceled
+            return out
+
+    eng = CancelsAtFinalStage()
+    worker(eng).run_one()
+    saas_db.expire_all()
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["status"] == "canceled" and body["credits_charged"] == 0 and body["credits_reserved"] == 0
+    assert ledger.balance(saas_db, user.id) == start
+    assert saas_db.get(Clip, clip_id).version == 1
+    assert saas_db.query(ClipVersion).filter_by(clip_id=clip_id, version=2).count() == 0
+    out_path = Path(eng.rerenders[0]["out_path"])
+    assert not out_path.exists() and not out_path.with_suffix(".jpg").exists()
+
+
+def test_delete_while_rerender_finishes_fails_clip_gone_and_refunds(client, core, saas_db, made, monkeypatch):
+    """Regression (#21): a clip deleted while its re-render ran was still settled on the soft-deleted row
+    and its v2 file orphaned. It must fail clip_gone, release the hold and remove the produced file."""
+    from saas.billing import ledger
+    from saas.db import SessionLocal
+    from saas.jobs import service
+    from saas.jobs.engine import MockEngine
+    from saas.models.core import User
+    from saas.models.jobs import Clip, ClipVersion
+
+    clip_id, h, _eng = made
+    monkeypatch.setattr(core, "rerender_free_per_clip", 0)
+    monkeypatch.setattr(core, "rerender_credit_cost", 2)
+    user = saas_db.query(User).filter_by(email="editor@example.com").one()
+    start = ledger.balance(saas_db, user.id)
+    r = client.post(f"/api/clips/{clip_id}/render", json={"spec": {}}, headers=h)
+    assert r.status_code == 202, r.text
+    job = r.json()
+    assert job["credits_reserved"] == 2
+    assert ledger.balance(saas_db, user.id) == start - 2
+
+    class DeletesMidRender(MockEngine):
+        def rerender(self, **kw):
+            out = super().rerender(**kw)
+            db = SessionLocal()
+            try:
+                service.delete_clip(db, user.id, clip_id)
+            finally:
+                db.close()
+            return out
+
+    eng = DeletesMidRender()
+    worker(eng).run_one()
+    saas_db.expire_all()
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["status"] == "failed" and body["error"]["code"] == "clip_gone"
+    assert body["credits_charged"] == 0 and body["credits_reserved"] == 0
+    assert ledger.balance(saas_db, user.id) == start
+    assert saas_db.get(Clip, clip_id).deleted_at is not None
+    assert saas_db.query(ClipVersion).filter_by(clip_id=clip_id, version=2).count() == 0
+    out_path = Path(eng.rerenders[0]["out_path"])
+    assert not out_path.exists() and not out_path.with_suffix(".jpg").exists()
 
 
 def test_clips_without_a_manifest_are_not_editable(client, core, saas_db, made):

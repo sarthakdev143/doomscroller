@@ -466,6 +466,10 @@ class Worker:
                                           custom_memes=custom_memes, **extra)
             self._succeed_rerender(job_id, result, manifest.parent, version, spec)
         except JobCanceled:
+            # The engine may have written the new video and thumbnail before its last stage callback noticed the
+            # cancel: no row names them, so remove them here (retention only deletes files a row names).
+            storage.remove_file(storage.relative(out_path))
+            storage.remove_file(storage.relative(out_path.with_suffix(".jpg")))
             self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
         except EngineError as exc:
             self._fail(job_id, exc.code, exc.message, meter=exc.meter)
@@ -481,15 +485,29 @@ class Worker:
         if not vid.is_file() or not storage.within(vid, clip_dir):
             self._fail(job_id, "render_failed", "The edit didn't produce a video. Your credits were returned.")
             return
+        thumb = Path(str(result.get("thumbnail_path") or ""))
+        thumb_rel = storage.relative(thumb) if result.get("thumbnail_path") and thumb.is_file() and \
+            storage.within(thumb, clip_dir) else None
         db = self.sessions()
         try:
             job = db.get(Job, job_id)
-            clip = db.query(Clip).filter(Clip.id == job.clip_id, Clip.user_id == job.user_id).one_or_none()
-            if job is None or clip is None or job.status not in RUNNING_STATUSES:
+            if job is None or job.status not in RUNNING_STATUSES:
                 return
-            thumb = Path(str(result.get("thumbnail_path") or ""))
-            thumb_rel = storage.relative(thumb) if result.get("thumbnail_path") and thumb.is_file() and \
-                storage.within(thumb, clip_dir) else None
+            clip = (db.query(Clip).filter(Clip.id == job.clip_id, Clip.user_id == job.user_id,
+                                          Clip.deleted_at.is_(None)).one_or_none())
+            # The clip may be deleted or the job canceled while the engine ran: neither may settle the new
+            # file or leave it behind (no row names it, so retention would never delete it).
+            if clip is None or job.cancel_requested:
+                db.close()
+                storage.remove_file(storage.relative(vid))
+                if thumb_rel:
+                    storage.remove_file(thumb_rel)
+                if clip is None:
+                    self._fail(job_id, "clip_gone", "That clip was deleted.", meter=result.get("meter"))
+                else:
+                    self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.",
+                                               meter=result.get("meter"))
+                return
             now = utcnow()
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
                              .values(status="done", stage="done", progress=1.0, finished_at=now,
