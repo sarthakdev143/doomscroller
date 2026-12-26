@@ -498,3 +498,59 @@ def test_a_failed_job_keeps_what_the_engine_spent(client, core, saas_db, sources
     row = saas_db.get(Job, job["id"])
     assert row.status == "failed" and row.error_code == "no_moments" and row.credits_charged == 0
     assert row.meter == spent
+
+
+# ---- idempotency key payloads (#24) -----------------------------------------------------------------
+
+def test_idempotency_key_replays_same_payload_and_refuses_a_different_one(client, core, saas_db, sources):
+    """#24: the same Idempotency-Key with a different payload is a conflict naming the original job,
+    not a silent replay of the first job. An identical retry still replays; users stay isolated."""
+    from saas.billing import ledger
+    from saas.models.jobs import Job
+
+    u = make_user(saas_db, "idem-payload@example.com", plan="pro", credits=30)
+    h = login(client, "idem-payload@example.com")
+    hdr = {**h, "Idempotency-Key": "job-key-1"}
+    r1 = client.post("/api/jobs", json={"source_url": URL, "options": {"clips": 1}}, headers=hdr)
+    assert r1.status_code == 201, r1.text
+    job_id = r1.json()["id"]
+    balance = ledger.balance(saas_db, u.id)
+
+    # the same payload, even with default options spelled out, replays the original job
+    r2 = client.post("/api/jobs", json={"source_url": URL, "options": {"clips": 1, "music": False}}, headers=hdr)
+    assert r2.status_code == 201 and r2.json()["id"] == job_id, r2.text
+
+    # same key, different options -> 409 naming the original job
+    r3 = client.post("/api/jobs", json={"source_url": URL, "options": {"clips": 3}}, headers=hdr)
+    assert r3.status_code == 409 and r3.json()["error"] == "idempotency_conflict", r3.text
+    assert r3.json()["job_id"] == job_id and job_id in r3.json()["message"]
+    assert "options" not in r3.json(), "the error does not return a job view"
+    # same key, different source -> 409 too
+    r4 = client.post("/api/jobs", json={"source_url": "https://www.youtube.com/watch?v=other999",
+                                       "options": {"clips": 1}}, headers=hdr)
+    assert r4.status_code == 409 and r4.json()["error"] == "idempotency_conflict", r4.text
+    assert r4.json()["job_id"] == job_id
+    saas_db.expire_all()
+    assert saas_db.query(Job).filter(Job.user_id == u.id).count() == 1
+    assert ledger.balance(saas_db, u.id) == balance, "a refused mismatch never creates or charges a job"
+
+    # another user with the same key is unaffected
+    make_user(saas_db, "idem-other@example.com", plan="pro", credits=30)
+    h2 = login(client, "idem-other@example.com")
+    r5 = client.post("/api/jobs", json={"source_url": URL, "options": {"clips": 3}},
+                     headers={**h2, "Idempotency-Key": "job-key-1"})
+    assert r5.status_code == 201 and r5.json()["id"] != job_id, r5.text
+
+
+def test_idempotency_source_identity_covers_uploads_and_link_lists(monkeypatch):
+    from saas.jobs import service, ssrf
+
+    monkeypatch.setattr(ssrf, "validate_url", lambda u: u.strip())
+    assert service._request_target(service.parse_options({}), upload_id="up_1") == ("upload", "up_1")
+    assert service._request_target(service.parse_options({}), source_url=" https://y/1 ") == ("url", "https://y/1")
+    highlights = service.parse_options({"output": "highlights"})
+    assert service._request_target(highlights, source_urls=[" https://a ", "https://b"]) == \
+        ("urls", ("https://a", "https://b"))
+    assert service._request_target(highlights, source_urls=[" https://a "]) == ("url", "https://a")
+    motion = service.parse_options({"output": "motion", "prompt": "Moon"})
+    assert service._request_target(motion) == ("prompt", None)

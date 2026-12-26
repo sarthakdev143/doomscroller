@@ -254,6 +254,20 @@ def test_a_retried_motion_create_with_the_same_key_is_one_job(client, core, saas
     assert saas_db.query(Job).filter(Job.user_id == _u.id).count() == 1
 
 
+def test_a_retried_motion_create_with_a_different_payload_is_a_conflict(client, core, saas_db, gha):
+    """#24: the same Idempotency-Key with a different prompt conflicts and names the original job."""
+    u, h = _user(saas_db, client, "motion-idem-mismatch@example.com")
+    hdr = {**h, "Idempotency-Key": "motion-req-2"}
+    r1 = client.post("/api/jobs", json={"options": OPTS}, headers=hdr)
+    assert r1.status_code == 201, r1.text
+    r2 = client.post("/api/jobs", json={"options": {**OPTS, "prompt": "Why do cats purr"}}, headers=hdr)
+    assert r2.status_code == 409 and r2.json()["error"] == "idempotency_conflict", r2.text
+    assert r2.json()["job_id"] == r1.json()["id"] and r1.json()["id"] in r2.json()["message"]
+    from saas.models.jobs import Job
+
+    assert saas_db.query(Job).filter(Job.user_id == u.id).count() == 1
+
+
 def test_rewrite_after_an_old_ai_wait_gets_a_fresh_wait_clock(client, core, saas_db, gha):
     """Regression (universe-02 F2): rewrite_beat reused the initial write's ai_wait_since, so a
     6h+-old wait made the rewrite fail instantly as ai_busy_timeout with a false refund message."""
