@@ -62,6 +62,7 @@ API_PATH = "/api/backup"
 STATE_ID = "offsite"
 MIN_TOKEN = 32
 ENV_NAME_IN_BUNDLE = ".env.saas"
+MAX_SIZE = 24 * 1024 * 1024  # the site's per-backup cap (edge/functions/_lib/backup.js MAX_SIZE)
 
 
 class OffsiteSettings(BaseSettings):
@@ -469,12 +470,21 @@ def prepare(c: Creds, *, snapshot: Optional[Path] = None, pending_dir: Optional[
         build_bundle(snap, dest=bundled)
         out_path = d / f"{backup_id}.dsb"
         seal_file(bundled, out_path, key, backup_id)
-    meta = {"id": backup_id, "created_at": _iso(now), "size": out_path.stat().st_size,
+    size = out_path.stat().st_size
+    if size > MAX_SIZE:
+        out_path.unlink(missing_ok=True)
+        raise OffsiteError(_too_large(size))
+    meta = {"id": backup_id, "created_at": _iso(now), "size": size,
             "sha256": _sha256_file(out_path),
-            "chunk_size": chunk, "chunks": math.ceil(out_path.stat().st_size / chunk),
+            "chunk_size": chunk, "chunks": math.ceil(size / chunk),
             "key_id": key_id(key), "format": FORMAT}
     (d / f"{backup_id}.json").write_text(json.dumps(meta), encoding="utf-8")
     return meta
+
+
+def _too_large(size: int) -> str:
+    return (f"DB too large for off-site backup: {size / (1024 * 1024):.1f} MB encrypted "
+            f"is over the site's {MAX_SIZE // (1024 * 1024)} MB limit")
 
 
 def _pending(d: Path, c: Creds) -> Optional[dict]:
@@ -505,19 +515,24 @@ def _discard(d: Path, backup_id: str) -> None:
         (d / f"{backup_id}{suffix}").unlink(missing_ok=True)
 
 
-def upload(c: Creds, meta: dict, blob: bytes, *, transport: Optional[httpx.BaseTransport] = None) -> dict:
+def upload(c: Creds, meta: dict, path: Path, *, transport: Optional[httpx.BaseTransport] = None) -> dict:
     """Send one encrypted file: begin (or resume), the chunks the site lacks, complete. Returns the site's answer."""
-    if hashlib.sha256(blob).hexdigest() != meta["sha256"] or len(blob) != meta["size"]:
+    size = path.stat().st_size
+    if size != int(meta["size"]) or _sha256_file(path) != meta["sha256"]:
         raise OffsiteError("the pending backup file changed on disk; it will be made again")
+    if size > MAX_SIZE:
+        raise OffsiteError(_too_large(size))
     with Remote(c, transport) as site:
         started = site.begin({k: meta[k] for k in ("id", "created_at", "size", "sha256", "chunk_size", "chunks",
                                                     "key_id", "format")})
         have = {int(i) for i in started.get("have") or [] if isinstance(i, int) or str(i).isdigit()}
         if not started.get("complete"):
-            size = int(meta["chunk_size"])
-            for idx in range(int(meta["chunks"])):
-                if idx not in have:
-                    site.put(meta["id"], idx, blob[idx * size:(idx + 1) * size])
+            chunk = int(meta["chunk_size"])
+            with path.open("rb") as f:
+                for idx in range(int(meta["chunks"])):
+                    if idx not in have:
+                        f.seek(idx * chunk)
+                        site.put(meta["id"], idx, f.read(chunk))
         done = site.complete(meta["id"])
         if not done.get("complete"):
             raise OffsiteError("the site did not keep the backup")
@@ -593,11 +608,11 @@ def run_once(*, force: bool = False, snapshot: Optional[Path] = None,
             out["resumed"] = meta is not None
             if meta is None:
                 meta = prepare(c, snapshot=snapshot, pending_dir=d)
-            blob = (d / f"{meta['id']}.dsb").read_bytes()
             try:
-                done = upload(c, meta, blob, transport=transport)
+                done = upload(c, meta, d / f"{meta['id']}.dsb", transport=transport)
             except OffsiteError as exc:
-                if str(exc).startswith("the pending backup file changed") or "409 conflict" in str(exc):
+                if (str(exc).startswith(("the pending backup file changed", "DB too large for off-site backup"))
+                        or "409 conflict" in str(exc)):
                     _discard(d, meta["id"])
                 raise
             _discard(d, meta["id"])

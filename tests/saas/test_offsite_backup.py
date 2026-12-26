@@ -237,6 +237,44 @@ def test_a_dropped_upload_resumes_with_only_the_missing_chunks(off, saas_db, mon
     assert len(off.site.backups) == 1
 
 
+def test_a_backup_bigger_than_the_sites_limit_is_refused_clearly(off, saas_db, monkeypatch):
+    monkeypatch.setattr(off.mod, "MAX_SIZE", 1024)
+    with pytest.raises(off.mod.OffsiteError, match="DB too large for off-site backup"):
+        off.mod.prepare(off.mod.creds())
+    assert list(off.pending.iterdir()) == [], "an oversized pending backup is not left on disk"
+    out = off.mod.run_once(force=True)
+    assert "DB too large for off-site backup" in (out.get("error") or ""), out
+    st = _state(saas_db)
+    assert "DB too large for off-site backup" in (st.last_error or "")
+    assert "DB too large for off-site backup" in (off.mod.status(saas_db)["last_error"] or "")
+
+
+def test_upload_streams_the_pending_file_in_chunks_without_reading_it_whole(off, saas_db, monkeypatch):
+    from pathlib import Path
+
+    real_read_bytes = Path.read_bytes
+
+    def guarded(self):
+        if self.suffix == ".dsb":
+            raise AssertionError("the whole pending backup was read into memory")
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded)
+    site = off.site
+    seen = []
+
+    def spy(request):
+        if request.method == "PUT":
+            seen.append(len(request.content))
+        return site(request)
+
+    monkeypatch.setattr(off.mod, "_transport", httpx.MockTransport(spy))
+    out = off.mod.run_once(force=True)
+    assert out.get("id") and not out.get("error"), out
+    assert seen and max(seen) <= 4096 and sum(seen) == out["size"], seen
+    assert off.site.backups[out["id"]]["complete"]
+
+
 def test_failures_are_logged_once_a_day_and_retried_on_their_own_clock(off, saas_db, caplog):
     off.site.status = 503
     caplog.set_level(logging.WARNING, logger="saas.offsite")

@@ -615,13 +615,30 @@ def cancel_post(db: Session, user: User, post_id: str) -> PublishPost:
 def update_post(db: Session, user: User, post_id: str, *, at: Any = None, title: Optional[str] = None,
                 caption: Optional[str] = None, tags: Optional[list] = None, options: Optional[dict] = None,
                 at_given: bool = False) -> PublishPost:
-    post = get_post(db, user, post_id)
+    from ..jobs import service as jobs
+
+    post = (db.query(PublishPost)
+            .filter(PublishPost.id == post_id, PublishPost.user_id == user.id).one_or_none())
+    if post is None:
+        raise ApiError(404, "not_found", "Post not found.")
     if post.status != "scheduled":
         raise ApiError(409, "already_started", "Only a post that hasn't started can be changed.")
-    clip = db.get(Clip, post.clip_id)
-    conn = db.get(PublishConnection, post.connection_id) if post.connection_id else None
-    if clip is None or clip.user_id != user.id or conn is None:
+    if user.status != "active":
+        raise ApiError(403, "account_unavailable", "This account can't post.")
+    conn = get_connection(db, user, post.connection_id) if post.connection_id else None
+    if conn is None:
         raise ApiError(409, "not_editable", "This post can't be changed any more.")
+    require_platform(user, conn.platform)
+    if conn.platform != post.platform:
+        raise ApiError(409, "not_editable", "This post can't be changed any more.")
+    if conn.status != "active":
+        raise ApiError(409, "reconnect_required", f"Connect your {LABELS[conn.platform]} account again first.")
+    if post.platform == "tiktok":
+        if post.mode == "inbox" and "video.upload" not in (conn.scopes or []):
+            raise ApiError(409, "reconnect_required", "Connect TikTok again to allow sending to your inbox.")
+        if post.mode == "direct" and "video.publish" not in (conn.scopes or []):
+            raise ApiError(409, "reconnect_required", "Connect TikTok again to allow posting.")
+    clip = jobs.get_clip(db, user.id, post.clip_id)
     now = utcnow()
     values: dict = {}
     if at_given or options is not None:

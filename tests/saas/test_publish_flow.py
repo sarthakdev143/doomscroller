@@ -473,6 +473,56 @@ def test_patch_changes_a_waiting_post(client, pub, saas_db):
     assert post_row(saas_db, post["id"]).run_at > utcnow() + timedelta(hours=4)
 
 
+def test_patch_enforces_the_same_account_platform_and_connection_gates_as_creating(client, pub, saas_db, monkeypatch):
+    from saas.common import utcnow
+    from saas.models.publish import PublishConnection
+    from saas.publish import service as publish_service
+
+    u, _c, h, conn, post = _scheduled(client, saas_db, "patch-gates@example.com", "instagram",
+                                      at=(utcnow() + timedelta(hours=1)).isoformat())
+    row = saas_db.get(PublishConnection, conn["id"])
+    row.status = "needs_reconnect"
+    saas_db.commit()
+    r = client.patch(f"/api/publish/posts/{post['id']}", json={"caption": "Changed"}, headers=h)
+    assert r.status_code == 409 and r.json()["error"] == "reconnect_required", r.text
+    row.status = "active"
+    saas_db.commit()
+    monkeypatch.setattr(pub, "instagram", "off")
+    r = client.patch(f"/api/publish/posts/{post['id']}", json={"caption": "Changed"}, headers=h)
+    assert r.status_code == 404 and r.json()["error"] == "not_found", r.text  # as create: hidden platform hides the account
+    monkeypatch.setattr(pub, "instagram", "on")
+    real_configured = publish_service.configured
+    monkeypatch.setattr(publish_service, "configured", lambda platform: False)
+    r = client.patch(f"/api/publish/posts/{post['id']}", json={"caption": "Changed"}, headers=h)
+    assert r.status_code == 503 and r.json()["error"] == "publishing_not_configured", r.text
+    monkeypatch.setattr(publish_service, "configured", real_configured)
+    u = saas_db.get(type(u), u.id)
+    u.status = "disabled"
+    saas_db.commit()
+    from saas.auth.errors import ApiError
+
+    with pytest.raises(ApiError) as exc:
+        publish_service.update_post(saas_db, saas_db.get(type(u), u.id), post["id"], title="Changed")
+    assert exc.value.status == 403 and exc.value.code == "account_unavailable"
+    assert post_row(saas_db, post["id"]).caption != "Changed"
+
+
+def test_patch_checks_tiktok_scopes_for_the_posts_mode(client, pub, saas_db):
+    from saas.models.publish import PublishConnection
+
+    u = make_user(saas_db, "patch-scope@example.com")
+    clip = make_clip(saas_db, u)
+    h = login(client, "patch-scope@example.com")
+    conn = connected(client, "tiktok")
+    post = _post(client, h, clip, conn, options={"privacy_level": "SELF_ONLY", "consent": True}).json()
+    row = saas_db.get(PublishConnection, conn["id"])
+    row.scopes = ["user.info.basic"]
+    saas_db.commit()
+    r = client.patch(f"/api/publish/posts/{post['id']}", json={"title": "Changed"}, headers=h)
+    assert r.status_code == 409 and r.json()["error"] == "reconnect_required", r.text
+    assert post_row(saas_db, post["id"]).title != "Changed"
+
+
 def test_youtube_upload_allowance_is_shared_and_waits_for_the_reset(client, pub, saas_db, monkeypatch):
     from saas.publish import quota
 
