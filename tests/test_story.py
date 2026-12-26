@@ -38,3 +38,27 @@ def test_a_strong_story_is_kept_and_an_edit_changes_words_only():
     new, moved = review.rebuild(out, edited)
     assert new["scenes"][2]["say"] == "New words" and new["scenes"][2]["shots"] == out["scenes"][2]["shots"]
     assert moved == {b["id"]: b["id"] for b in review.beats(out)} and "id" not in new["scenes"][0]
+
+
+def test_story_write_uses_the_cartoon_catalog_for_the_story_template(monkeypatch):
+    """Regression (2026-12-27): script.write("story") must offer the AI the CARTOON's cast/places/props —
+    the renderer it will actually draw with — not the film3d catalog. Offering office/woman_formal/laptop
+    guaranteed the bridge silenced them into a ranger at a lake."""
+    from app.motion import script as motion_script
+    from app.motion.cartoon import short
+
+    seen = []
+
+    def fake_write(topic, seconds, style="story", catalog=None):
+        seen.append(catalog)
+        return {"template": "story3d"}
+
+    monkeypatch.setattr(story, "write", fake_write)
+    out = motion_script.write("story", "zip files", "en", "dramatic", 30)
+    assert out["template"] == "story"
+    assert seen == [short.CATALOG]
+    # Strict clean: an exact cartoon reply passes with an empty plan_report; a film reply
+    # (room/walk) is rejected outright, never closest-matched into lake/idle (2026-12-27).
+    assert story.clean(_reply("Good"), short.CATALOG) is None
+    got = story.clean(_reply("Good"), story.film_catalog())
+    assert got["scenes"][0]["place"] == "room"  # the film default keeps its reported substitutions

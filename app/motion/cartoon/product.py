@@ -56,7 +56,8 @@ def _reply(script: dict) -> dict:
                     gags += [g for g in ("impact_frame", "speed_lines") if g not in gags]
                 shots.append({"cut_on": sh.get("cut_on"), "place": sh.get("place") or scene["place"],
                               "subject": who, "focus": "body", "size": sh.get("size") or "medium",
-                              "camera": sh.get("camera") or "push_in", "acts": acts, "props": [],
+                              "camera": sh.get("camera") or "push_in", "acts": acts,
+                              "props": [p for p in (sh.get("props") or []) if isinstance(p, str)],
                               "gags": gags, "strike": sh.get("strike"), "shows": sh.get("shows") or ""})
             phrases.append({"sees": scene["say"], "shots": shots})
     return {"phrases": phrases}
@@ -64,8 +65,9 @@ def _reply(script: dict) -> dict:
 
 def board_for(script: dict) -> dict:
     """The cartoon board for a checked story script: the board it already carries (the review saw exactly it), else
-    its own shot plan bridged to the cartoon catalog. Raises ValueError when it has no usable shots, or when any
-    line/shot names a place the cartoon has no set for — checked here, before TTS is spent (2026-12-26)."""
+    its own shot plan bridged to the cartoon catalog. Raises ValueError when it has no usable shots, or when the
+    script names anything the cartoon cannot draw (place, cast kind, action, prop) — checked here, before TTS
+    is spent, never silently closest-matched into a different picture (2026-12-26/27)."""
     if isinstance(script.get("board"), dict):
         board = script["board"]
     else:
@@ -73,16 +75,59 @@ def board_for(script: dict) -> dict:
 
         if not script.get("scenes") or not script.get("cast"):
             raise ValueError("the script has no shot plan to draw")
+        _require_cartoon_drawable({}, script)  # name the field first: the zip script's office/laptop/type
         board = story.clean_board(_reply(script), script, short.CATALOG)
         if board is None:
-            raise ValueError("the script's shots do not fit the cartoon")
-    places = set(short.CATALOG["places"])
-    bad = sorted({ln.get("place") for ln in board.get("lines", []) if ln.get("place") not in places}
-                 | {sh.get("place") for ln in board.get("lines", []) for ph in ln.get("phrases", [])
-                    for sh in ph.get("shots", []) if sh.get("place") not in places})
-    if bad:
-        raise ValueError(f"the cartoon has no set for place(s): {', '.join(str(b) for b in bad)}")
+            raise ValueError("the script's shots do not fit the cartoon: it names a place, person, action or "
+                             "prop the cartoon cannot draw")
+    _require_cartoon_drawable(board, script)
     return board
+
+
+def _require_cartoon_drawable(board: dict, script: dict) -> None:
+    """Every place, cast kind, action, expression, focus, size, camera, gag and prop the board/script names
+    must exist in the cartoon catalog (a carried board is checked too — unknown focus/size would KeyError
+    mid-render in short.py after TTS spend)."""
+    cat = short.CATALOG
+    bad: set[str] = set()
+    places = set(cat["places"])
+    lines = board.get("lines") if isinstance(board, dict) else []
+    shots = [sh for ln in (lines or []) if isinstance(ln, dict) for ph in ln.get("phrases", [])
+             for sh in ph.get("shots", []) if isinstance(sh, dict)]
+    bad |= {f"place '{ln.get('place')}'" for ln in (lines or []) if isinstance(ln, dict)
+            and ln.get("place") not in places}
+    bad |= {f"place '{sh.get('place')}'" for sh in shots if sh.get("place") not in places}
+    cast = (board.get("cast") if isinstance(board, dict) else None) or script.get("cast") or {}
+    if not isinstance(cast, dict):
+        cast = {}
+    kinds = {str(v.get("model", "")).removeprefix("mpfb:") for v in cast.values() if isinstance(v, dict)}
+    bad |= {f"cast kind '{k}'" for k in kinds if k not in cat["people"] and k not in cat["animals"]}
+    bad |= {f"action '{a[0]}'" for sh in shots for a in (sh.get("acts") or {}).values()
+            if isinstance(a, (list, tuple)) and a and a[0] not in cat["actions"]}
+    bad |= {f"expression '{a[1]}'" for sh in shots for a in (sh.get("acts") or {}).values()
+            if isinstance(a, (list, tuple)) and len(a) > 1 and a[1] not in cat["expressions"]}
+    bad |= {f"focus '{sh.get('focus')}'" for sh in shots if sh.get("focus") not in cat["focus"]}
+    bad |= {f"size '{sh.get('size')}'" for sh in shots if sh.get("size") not in cat["sizes"]}
+    bad |= {f"camera '{sh.get('camera')}'" for sh in shots if sh.get("camera") not in cat["moves"]}
+    bad |= {f"gag '{g}'" for sh in shots for g in sh.get("gags", []) if g not in cat["gags"]}
+    bad |= {f"prop '{p}'" for sh in shots for p in sh.get("props", []) if not isinstance(p, str) or p not in cat["props"]}
+    for sc in script.get("scenes") or []:
+        if not isinstance(sc, dict):
+            continue
+        if sc.get("place") is not None and sc.get("place") not in places:
+            bad.add(f"place '{sc.get('place')}'")
+        for sh in sc.get("shots") or []:
+            if not isinstance(sh, dict):
+                continue
+            if sh.get("action") not in cat["actions"]:
+                bad.add(f"action '{sh.get('action')}'")
+            if sh.get("expression") not in cat["expressions"]:
+                bad.add(f"expression '{sh.get('expression')}'")
+            for p in sh.get("props") or []:
+                if not isinstance(p, str) or p not in cat["props"]:
+                    bad.add(f"prop '{p}'")
+    if bad:
+        raise ValueError(f"the cartoon cannot draw {', '.join(sorted(bad))}")
 
 
 def render_script(script: dict, lang: str, tone: str, out_dir: Path, *, voice: str = "", watermark_text: str = "",

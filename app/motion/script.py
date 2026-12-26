@@ -151,10 +151,12 @@ def clean(template: str, reply: object) -> Optional[dict]:
     """The AI reply made safe for the template, or None when it is unusable (missing scenes or numbers)."""
     if not isinstance(reply, dict) or template not in TEMPLATES:
         return None
-    if template == "story":  # story.clean validates the narration, cast and shot plan
+    if template == "story":  # story.clean validates the narration, cast and shot plan — against the
+        # CARTOON's catalog, the renderer that draws it (offering film names here re-creates the
+        # silent office->lake / woman_formal->ranger bridge, 2026-12-27).
         from . import story
 
-        got = story.clean(reply)
+        got = story.clean(reply, story.cartoon_catalog())
         return {**got, "template": "story"} if got is not None else None
     head = {"schema": SCHEMA, "template": template, "title": _text(reply.get("title"), 40)}
     if template == "facts":
@@ -216,7 +218,7 @@ def write(template: str, topic: str, lang: str, tone: str, seconds: int = 45) ->
     if template == "story":  # the story writer: narration, shot plan and the fact-check, drawn by the 2D cartoon
         from . import story
 
-        got = story.write(topic, seconds)
+        got = story.write(topic, seconds, catalog=story.cartoon_catalog())
         if got is not None:
             got["template"] = "story"
         return got

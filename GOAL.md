@@ -61,7 +61,27 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - Risk: skia-python wheel on ubuntu-24.04 (144.1 ships linux wheels — verify in CI); workflow re-push to 3
   render repos; cache key includes runner_setup.sh hash → automatic.
 
+## Follow-up 3 (2026-12-27, owner: bridge mismatch)
+- Confirmed defect: story scripts are written+cleaned against the FILM3D catalog (people
+  `woman_formal/...`, places `office/room/...`, props `laptop/book/...`), then bridged to the CARTOON
+  catalog (people `ranger/ranger_chief/worker/woman`, places `lake/tower/road/cab/station/backyard`,
+  props `rod/trout/...`) by closest-match. Result on job_784ca5f8: office->lake, woman_formal->ranger,
+  laptop/book/watch silently dropped — narration right, pictures wrong (ranger by a lake for a zip story).
+- Root cause: `story.write`/`script.write("story")` never takes a catalog — always `film_catalog()`.
+  `clean_board`/`_closest` then silently substitutes ("closest or dropped, reported" — report never
+  shown to the customer or used as a gate).
+- Fix plan: (1) `story.write(..., catalog=cartoon.CATALOG)` for template "story" (script.write passes it);
+  (2) prompts name the cartoon cast/places/props so the AI writes drawable scenes; (3) `clean_board`
+  fails (None) on any substitution in cast/place/action/prop instead of closest-matching — no silent
+  generic swaps; (4) `board_for` keeps the pre-TTS place validation. Acceptance: the EXACT zip script
+  (job_784ca5f8 scenes) either bridges with zero substitutions that change subject/place/props, or
+  fails fast pre-TTS with ValueError naming the field — never renders a ranger for an office worker.
+  Existing cartoon samples (lightning) still pass; suites green. Fresh reviewer on the diff.
+- Main risk: cartoon-storyboard path (`story.storyboard` with CATALOG) must stay green; film path
+  (story3d direct) must be untouched — catalog param defaults to film_catalog().
+
 ## Next 3 tasks
+- [ ] Follow-up 3 (above): write story scripts against the cartoon catalog + fail-closed clean_board.
 - [x] CI green on pushed code: master 51801249461 + live 51805485874, all 5 jobs success (incl. Windows SaaS leg C15, slow tier with cv2+libEGL)
 - [x] Follow-up committed 56b060a, pushed live+master, deploy_site.ps1 deployed (marketing+edge), laptop app
   restarted on new code; stale `opencode` pool cleared + job_9811… released at restart → writing→review;

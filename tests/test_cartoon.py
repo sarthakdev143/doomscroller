@@ -174,11 +174,11 @@ def test_a_story_board_the_review_saw_is_used_as_is():
     assert product.board_for({"board": board, "scenes": [{"say": "x"}]}) is board
 
 
-def test_a_film_place_is_mapped_to_a_cartoon_set_not_keyerror():
-    """Regression (2026-12-26, job_016b89cc): scripts are cleaned against the film catalog (office/room/...),
-    but the story renderer is the cartoon, whose sets are lake/tower/road/cab/station/backyard. The line place
-    must be mapped through the cartoon catalog, and an unmappable carried board must fail in board_for —
-    before TTS is spent — never as a KeyError mid-render."""
+def test_a_film_catalog_script_fails_closed_before_tts_not_a_ranger_at_a_lake():
+    """Regression (2026-12-27, job_784ca5f8): the zip script was written against the FILM catalog
+    (office/woman_formal/laptop) and silently closest-matched into the cartoon (lake/ranger, props
+    dropped) — narration right, pictures wrong. A film-catalog script must now fail in board_for,
+    before any TTS/render spend, naming what the cartoon cannot draw."""
     import pytest
 
     from app.motion.cartoon import product
@@ -186,7 +186,7 @@ def test_a_film_place_is_mapped_to_a_cartoon_set_not_keyerror():
     script = {"title": "Zip", "cast": {"vesna": {"model": "mpfb:woman_formal", "look": "office worker"}},
               "scenes": [{"kind": "hook", "say": "She zipped the folder.", "place": "office",
                           "shots": [{"cut_on": "she", "subject": "vesna", "action": "type",
-                                     "expression": "neutral"}]},
+                                     "expression": "neutral", "props": ["laptop"]}]},
                          {"kind": "beat", "say": "It shrank.", "place": "office",
                           "shots": [{"cut_on": "it", "subject": "vesna", "action": "idle",
                                      "expression": "shock"}]},
@@ -196,14 +196,29 @@ def test_a_film_place_is_mapped_to_a_cartoon_set_not_keyerror():
                          {"kind": "outro", "say": "Never one byte.", "place": "room",
                           "shots": [{"cut_on": "never", "subject": "vesna", "action": "idle",
                                      "expression": "neutral"}]}]}
-    board = product.board_for(script)
-    places = {ln["place"] for ln in board["lines"]} | {sh["place"] for ln in board["lines"]
-                                                       for ph in ln["phrases"] for sh in ph["shots"]}
-    assert places <= {"lake", "tower", "road", "cab", "station", "backyard"}, places
-    assert board["lines"][0]["place"] != "office"
+    with pytest.raises(ValueError, match="cannot draw"):
+        product.board_for(script)
+
+    # The field/value is named (not a generic message) — office, the cast kind, the action, the prop:
+    try:
+        product.board_for(script)
+    except ValueError as exc:
+        msg = str(exc)
+        assert "office" in msg and "woman_formal" in msg and "type" in msg and "laptop" in msg, msg
+    else:
+        raise AssertionError("board_for accepted a film-catalog script")
+
+    # A carried board is validated too: unknown focus/size would KeyError mid-render after TTS.
+    carried = {"cast": {"roy": {"model": "mpfb:ranger"}},
+               "lines": [{"place": "lake", "phrases": [{"shots": [
+                   {"place": "lake", "subject": "roy", "focus": "toenail", "size": "huge",
+                    "camera": "zoom", "acts": {"roy": ["swing", "neutral"]}, "props": ["stick"],
+                    "gags": ["explosion"]}]}]}]}
+    with pytest.raises(ValueError, match="cannot draw"):
+        product.board_for({"board": carried, "scenes": [{"say": "x"}]})
 
     bad = {"board": {"lines": [{"place": "office", "phrases": []}]}, "scenes": [{"say": "x"}]}
-    with pytest.raises(ValueError, match="no set for place"):
+    with pytest.raises(ValueError, match="cannot draw"):
         product.board_for(bad)
 
 

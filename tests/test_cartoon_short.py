@@ -20,11 +20,13 @@ def _film():
 
 
 def test_the_planner_checks_a_plan_against_the_2d_catalog_and_keeps_its_timing_fields():
+    # Explicit catalogs clean exact-only (2026-12-27): props are the catalog's own names and places
+    # its own sets; the film default below keeps its reported closest-match behaviour.
     reply = {"title": "T", "cast": [{"id": "roy", "kind": "ranger"}, {"id": "bear", "kind": "Bear"}],
-             "scenes": [{"kind": "hook", "say": f"Line {i} where lightning hit him.", "place": "lakeside",
+             "scenes": [{"kind": "hook", "say": f"Line {i} where lightning hit him.", "place": "lake",
                          "year": 1977 if i else "soon",
                          "shots": [{"cut_on": "Line", "subject": "roy", "action": "slap_fire", "camera": "dolly",
-                                    "size": "close", "props": ["fishing rod", "laser"], "place": "cab",
+                                    "size": "close", "expression": "pain", "props": ["rod"], "place": "cab",
                                     "strike": "hit" if i else "nope"}]} for i in range(4)]}
     got = story.clean(reply, short.CATALOG)
     shot = got["scenes"][1]["shots"][0]
@@ -32,6 +34,7 @@ def test_the_planner_checks_a_plan_against_the_2d_catalog_and_keeps_its_timing_f
     assert shot["props"] == ["rod"] and shot["camera"] == "dolly" and shot["place"] == "cab"
     assert shot["strike"] == "hit" and got["scenes"][1]["year"] == 1977
     assert "strike" not in got["scenes"][0]["shots"][0] and "year" not in got["scenes"][0]  # not a word / a year
+    assert got["plan_report"] == []
     assert story.clean(reply)["scenes"][1]["place"] in story.film3d.PLACES  # the 3D route keeps its own catalog
 
 
@@ -49,18 +52,30 @@ def test_a_storyboard_reply_is_cleaned_to_the_catalog_one_entry_per_phrase():
               "scenes": [{"say": "He hit it. Twice.", "place": "lake", "kind": "hook"}]}
     reply = {"phrases": [
         {"phrase": "He hit it.", "sees": "Roy swings", "shots": [
-            {"cut_on": "He", "place": "lake", "subject": "roy", "focus": "toenail", "size": "ecu", "camera": "zoom",
+            {"cut_on": "He", "place": "lake", "subject": "roy", "focus": "toenail", "size": "ecu", "camera": "crash_zoom",
              "acts": {"roy": ["swing", "angry"], "nobody": ["idle", "calm"]}, "props": ["club"],
              "gags": ["speed lines", "explosion"], "strike": "hit", "count": 2},
             {"cut_on": "it", "place": "lake", "subject": "ghost"}]},
         {"phrase": "Twice.", "shots": [{"cut_on": "Twice", "place": "lake", "subject": "roy", "acts": {}}]}]}
+    # Fail-closed (2026-12-27): synonym/difflib rescues ("club"->stick, "zoom"->crash_zoom, "angry"->neutral)
+    # and dropped shots now return None instead of silently changing the beat; only exact catalog
+    # names pass, and an off-cast shot alone also fails the board (reported, never drawn silently).
     got = story.clean_board(reply, script, short.CATALOG)
+    assert got is None
+
+    exact = {"phrases": [
+        {"phrase": "He hit it.", "sees": "Roy swings", "shots": [
+            {"cut_on": "He", "place": "lake", "subject": "roy", "focus": "foot", "size": "ecu", "camera": "crash_zoom",
+             "acts": {"roy": ["swing", "neutral"]}, "props": ["stick"],
+             "gags": ["speed_lines"], "strike": "hit", "count": 2}]},
+        {"phrase": "Twice.", "shots": [{"cut_on": "Twice", "place": "lake", "subject": "roy", "acts": {}}]}]}
+    got = story.clean_board(exact, script, short.CATALOG)
     first = got["lines"][0]["phrases"][0]["shots"]
-    assert len(first) == 1  # the shot of someone not in the cast is dropped (and reported)
+    assert len(first) == 1
     assert first[0]["acts"] == {"roy": ["swing", "neutral"]} and first[0]["props"] == ["stick"]
     assert first[0]["gags"] == ["speed_lines"] and first[0]["strike"] == "hit" and first[0]["count"] == 2
     assert got["lines"][0]["phrases"][1]["shots"][0]["acts"] == {"roy": ["idle", "neutral"]}
-    assert any(r["field"] == "subject" for r in got["plan_report"])
+    assert got["plan_report"] == []
     assert story.clean_board({"phrases": [reply["phrases"][0]]}, script, short.CATALOG) is None  # a phrase undrawn
 
 

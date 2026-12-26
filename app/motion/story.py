@@ -62,13 +62,32 @@ def film_catalog() -> dict:
             "props": _props(), "expressions": EXPRESSIONS, "moves": MOVES, "sizes": SIZES}
 
 
-def _closest(value: object, allowed, field: str, where: str, report: list, default: Optional[str] = None):
+def cartoon_catalog() -> dict:
+    """What the 2D cartoon (app/motion/cartoon/short.CATALOG) can draw, as a writer's catalog. Loaded lazily:
+    the cartoon imports skia, which the film writer must not pull in on idle import."""
+    from .cartoon.short import CATALOG
+
+    return CATALOG
+
+
+def _closest(value: object, allowed, field: str, where: str, report: list, default: Optional[str] = None,
+             *, exact_only: bool = False):
     """``value`` if it is in ``allowed``, else its synonym or closest entry (reported), else ``default`` (reported).
-    For props ``allowed`` is the catalog's {name: {"words": [...]}}, so a prop's own words match too."""
+    For props ``allowed`` is the catalog's {name: {"words": [...]}}, so a prop's own words match too.
+
+    ``exact_only`` (an explicitly supplied catalog): no synonym, difflib or default rescue — a name the
+    renderer cannot draw is reported and returns None, so the caller fails instead of silently drawing
+    something else. A synonym is only ever accepted when its target is itself in ``allowed``."""
     raw = str(value or "").strip().lower().replace("-", "_")
     if raw in allowed:
         return raw
+    if exact_only:
+        if raw:
+            report.append({"at": where, "field": field, "asked": raw, "used": None})
+        return None
     pick = SYNONYMS.get(field, {}).get(raw.replace("_", " "))
+    if pick not in allowed:
+        pick = None
     if field == "prop":
         pick = next((k for k, v in allowed.items() if raw.replace("_", " ") in v.get("words", [])), None)
     if pick is None:
@@ -83,9 +102,14 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
     """The writer's reply made safe for its renderer (``catalog``, film3d's by default): the cast, scenes with their
     shots, every name from the catalog. None when fewer than 4 scenes survive or a scene has no shot that shows
     anyone. Optional fields kept when valid: a scene's ``year``, a shot's own ``place`` (a line that moves between a
-    truck and its cab) and its ``strike`` (the word of the line on which something visibly hits the subject)."""
+    truck and its cab) and its ``strike`` (the word of the line on which something visibly hits the subject).
+
+    With an explicit catalog the clean is exact-only: any name the renderer cannot draw (cast kind, place,
+    action, expression, camera, size, prop) makes the whole reply None — never a closest-match substitute
+    baked into the script (2026-12-27). The film default keeps its reported closest-match behaviour."""
     if not isinstance(reply, dict):
         return None
+    strict = catalog is not None
     cat = catalog or film_catalog()
     report: list = []
     props = cat["props"]
@@ -97,7 +121,9 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
         if not cid or cid in cast:
             continue
         kind = _closest(c.get("kind"), {*people, *animals}, "cast", f"cast {cid}", report,
-                        "woman" if "woman" in people else first_person)
+                        "woman" if "woman" in people else first_person, exact_only=strict)
+        if kind is None:
+            continue
         dim, size = animals.get(kind, ("h", 1.75 if kind.startswith("man") else 1.66))
         cast[cid] = {"model": kind if kind in animals else f"mpfb:{kind}", "size": size, "dim": dim,
                      "look": scripts._text(c.get("look"), 160)}
@@ -110,7 +136,9 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
             continue
         places = cat["places"]
         place = _closest(s.get("place"), places, "place", f"scene {i}", report, "room" if "room" in places else
-                         places[0])
+                         places[0], exact_only=strict)
+        if strict and place is None:
+            return None
         said = {re.sub(r"[^a-z0-9]", "", w.lower()) for w in say.split()}
         shots = []
         for j, sh in enumerate(s.get("shots") if isinstance(s.get("shots"), list) else []):
@@ -126,26 +154,33 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
                 ow = str((o or {}).get("who") or "").lower() if isinstance(o, dict) else ""
                 if ow in cast and ow != who:
                     others.append({"who": ow, "action": _closest(o.get("action"), cat["actions"], "action", where,
-                                                                 report, "idle"),
+                                                                 report, "idle", exact_only=strict),
                                    "expression": _closest(o.get("expression"), cat["expressions"], "expression",
-                                                          where, report, "neutral")})
+                                                          where, report, "neutral", exact_only=strict)})
             shot_props = []
             for p in sh.get("props") if isinstance(sh.get("props"), list) else []:
-                name = _closest(p, props, "prop", where, report)
+                name = _closest(p, props, "prop", where, report, exact_only=strict)
                 if name and name not in shot_props:
                     shot_props.append(name)
             shot = {
                 "cut_on": scripts._text(sh.get("cut_on"), 30),
                 "subject": who, "others": others[:3], "props": shot_props[:8 if who == film3d.SETUP else 3],
-                "action": _closest(sh.get("action"), cat["actions"], "action", where, report, "idle"),
+                "action": _closest(sh.get("action"), cat["actions"], "action", where, report, "idle",
+                                   exact_only=strict),
                 "expression": _closest(sh.get("expression"), cat["expressions"], "expression", where, report,
-                                       "neutral"),
-                "camera": _closest(sh.get("camera"), cat["moves"], "camera", where, report, "push_in"),
-                "size": _closest(sh.get("size"), cat["sizes"], "size", where, report, "medium"),
+                                       "neutral", exact_only=strict),
+                "camera": _closest(sh.get("camera"), cat["moves"], "camera", where, report, "push_in",
+                                   exact_only=strict),
+                "size": _closest(sh.get("size"), cat["sizes"], "size", where, report, "medium",
+                                 exact_only=strict),
                 "build": sh.get("build") is True and who == film3d.SETUP,
                 "shows": scripts._text(sh.get("shows"), 160)}
             if sh.get("place") and sh.get("place") != place:
-                shot["place"] = _closest(sh.get("place"), places, "place", where, report, place)
+                shot["place"] = _closest(sh.get("place"), places, "place", where, report, place,
+                                         exact_only=strict)
+            if strict and (shot["action"] is None or shot["expression"] is None or shot["camera"] is None
+                           or shot["size"] is None):
+                return None
             strike = re.sub(r"[^a-z0-9]", "", str(sh.get("strike") or "").lower())
             if strike in said:
                 shot["strike"] = strike
@@ -157,7 +192,7 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
         if isinstance(s.get("year"), int) and 1000 <= s["year"] <= 2100:
             scene["year"] = s["year"]
         scenes.append(scene)
-    if len(scenes) < 4:
+    if len(scenes) < 4 or (strict and report):
         return None
     return {"schema": scripts.SCHEMA, "template": "story3d", "title": scripts._text(reply.get("title"), 60),
             "cast": cast, "scenes": scenes, "plan_report": report}
@@ -268,9 +303,11 @@ ANGLES = {"story": ("Open on the most absurd true detail.", "Start the moment ev
 STYLES = {"story": _RULES, "setup": _RULES_SETUP}
 
 
-def write(topic: str, seconds: int = 38, style: str = "story") -> Optional[dict]:
+def write(topic: str, seconds: int = 38, style: str = "story", catalog: Optional[dict] = None) -> Optional[dict]:
     """The story and its shot plan: five drafts, the best by a viral rubric (rewritten once when weak), fact-checked.
     ``style`` "story" is the Zack D. Films true story, "setup" the Blueprintoon problem -> fix -> perfect setup.
+    ``catalog`` is the renderer's own lists (film3d's by default): the drafts are offered only what that
+    renderer can draw, and cleaned against it, so a name it cannot draw never reaches the render.
     -> the script (with ``review`` scores, the fact-check ``checks`` and the ``plan_report``), or None when no model
     answers usably. Raises ai.AIBusy."""
     from concurrent.futures import ThreadPoolExecutor
@@ -278,26 +315,28 @@ def write(topic: str, seconds: int = 38, style: str = "story") -> Optional[dict]
     from app.clipper import ai
     from . import review
 
+    cat = catalog or film_catalog()
     words = round(seconds * 2.7)
     fill = {"topic": topic, "lo": seconds - 6, "hi": seconds + 4, "words": f"{words - 10}-{words + 10}",
-            "people": ", ".join(f"{k} ({v})" for k, v in PEOPLE.items()), "animals": ", ".join(ANIMALS),
-            "places": ", ".join(film3d.PLACES), "actions": ", ".join(film3d.ACTIONS),
-            "expressions": ", ".join(EXPRESSIONS), "props": ", ".join(_props()), "moves": ", ".join(MOVES),
-            "sizes": ", ".join(SIZES)}
+            "people": ", ".join(f"{k} ({v})" for k, v in cat["people"].items()),
+            "animals": ", ".join(f"{k} ({v[0]}, {v[1]}m)" if isinstance(v, tuple) else k for k, v in cat["animals"].items()),
+            "places": ", ".join(cat["places"]), "actions": ", ".join(cat["actions"]),
+            "expressions": ", ".join(cat["expressions"]), "props": ", ".join(cat["props"]),
+            "moves": ", ".join(cat.get("moves", MOVES)), "sizes": ", ".join(cat.get("sizes", SIZES))}
     fill["rules"] = STYLES[style].format(**fill)
     write_prompt = _WRITE.replace("{direct}", _DIRECT[style]).format(**fill)
     with ThreadPoolExecutor(len(ANGLES[style])) as pool:
         drafts = list(pool.map(lambda a: ai.ask_json(write_prompt + f"\nAngle for this draft: {a}"), ANGLES[style]))
-    drafts = [d for d in drafts if clean(d)]
+    drafts = [d for d in drafts if clean(d, cat)]
     if not drafts:
         return None
     reply = ai.ask_json(_REVIEW.format(rubric=_RUBRIC[style], candidates=json.dumps(drafts, ensure_ascii=False),
                                        **fill)) or {}
     best = reply.get("best") if isinstance(reply.get("best"), int) and 0 <= reply.get("best") < len(drafts) else 0
-    better = clean(reply.get("rewrite")) if reply.get("rewrite") else None
+    better = clean(reply.get("rewrite"), cat) if reply.get("rewrite") else None
     every = reply.get("scores") if isinstance(reply.get("scores"), list) else []
     scores = every[best] if best < len(every) and isinstance(every[best], dict) else {}
-    out = better or clean(drafts[best])
+    out = better or clean(drafts[best], cat)
     out["review"] = {"scores": scores, "weak": scripts._text(reply.get("weak"), 200), "rewritten": better is not None,
                      "drafts": len(drafts), "best": best, "style": style}
     checked = review.check(out, topic=topic, lang="en")
@@ -416,8 +455,9 @@ weak, 20 words", "phrases": [the full storyboard, rewritten where weak]}}"""
 
 def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
     """A storyboard reply made safe for the renderer: one entry per phrase of every line (in order, the text exactly
-    the narration's), each with 1-3 shots whose names come from ``catalog`` (else the closest, reported). None when
-    a phrase has no usable shot."""
+    the narration's), each with 1-3 shots whose names come from ``catalog``. None when a phrase has no usable
+    shot, or when any name had to be substituted or dropped — a silent closest-match is how an office worker
+    became a ranger at a lake (job_784ca5f8, 2026-12-27), so the caller fails instead of drawing the wrong beat."""
     entries = reply.get("phrases") if isinstance(reply, dict) and isinstance(reply.get("phrases"), list) else []
     report: list = []
     out, n = [], 0
@@ -469,11 +509,13 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
                         "count": sh["count"] if isinstance(sh.get("count"), int) and 0 < sh["count"] < 1000 else None,
                         "shows": scripts._text(sh.get("shows"), 160)}
                 shots.append(shot)
-            if not shots:
+            if not shots or report:
                 return None
             line["phrases"].append({"phrase": text, **{k: scripts._text(got.get(k), 240) for k in
                                                         ("sees", "action", "camera", "payoff")}, "shots": shots})
         out.append(line)
+    if report:
+        return None
     return {"title": script.get("title", ""), "cast": script["cast"], "lines": out, "plan_report": report}
 
 
