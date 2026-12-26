@@ -512,14 +512,65 @@ def _job_by_idempotency_key(db: Session, user_id: str, key: Optional[str]) -> Op
             .order_by(Job.created_at).first())
 
 
+def _request_target(opts, *, source_url: Optional[str] = None, upload_id: Optional[str] = None,
+                    source_urls: Optional[list[str]] = None) -> tuple:
+    """What a create asks for, shaped like _job_target so a replay can be compared without probing."""
+    if opts.output == "motion":
+        if source_url or upload_id or source_urls:
+            raise ApiError(400, "invalid_source", "A video from a prompt has no source: send its options only.")
+        return ("prompt", None)
+    if sum(1 for s in (source_url, upload_id, source_urls) if s) != 1:
+        raise ApiError(400, "invalid_source", "Send exactly one of source_url, source_urls or upload_id.")
+    if source_urls is not None:
+        if opts.output != "highlights":
+            raise ApiError(400, "invalid_source", 'Several links make one video only with options.output "highlights".')
+        if not 1 <= len(source_urls) <= MAX_HIGHLIGHT_LINKS:
+            raise ApiError(400, "invalid_source", f"Send 1 to {MAX_HIGHLIGHT_LINKS} links.")
+        urls = []
+        for n, link in enumerate(source_urls, 1):
+            if not isinstance(link, str) or not link.strip() or len(link) > 2000:
+                raise ApiError(400, "invalid_source", f"Link {n} is not a link.")
+            urls.append(ssrf.validate_url(link.strip()))
+        return ("url", urls[0]) if len(urls) == 1 else ("urls", tuple(urls))
+    if upload_id:
+        return ("upload", upload_id)
+    return ("url", ssrf.validate_url(source_url))
+
+
+def _job_target(job: Job) -> tuple:
+    if job.source_kind == "prompt":
+        return ("prompt", None)
+    if job.source_kind == "upload":
+        return ("upload", job.upload_id)
+    if job.source_urls:
+        return ("urls", tuple(str(m.get("url")) for m in job.source_urls))
+    return ("url", job.source_url)
+
+
+def _replay_or_conflict(db: Session, user_id: str, key: Optional[str], opts, *, source_url: Optional[str] = None,
+                        upload_id: Optional[str] = None, source_urls: Optional[list[str]] = None) -> Optional[Job]:
+    """B-S3 + #24: an identical retry returns the original job; the same key with another payload is a 409."""
+    existing = _job_by_idempotency_key(db, user_id, key)
+    if existing is None:
+        return None
+    target = _request_target(opts, source_url=source_url, upload_id=upload_id, source_urls=source_urls)
+    if existing.options != opts.model_dump() or _job_target(existing) != target:
+        raise ApiError(409, "idempotency_conflict",
+                       f"That Idempotency-Key was already used for job {existing.id} with a different request.",
+                       job_id=existing.id)
+    return existing
+
+
 def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upload_id: Optional[str] = None,
                options: Optional[dict] = None, via: str = "web", api_key_id: Optional[str] = None,
                source_urls: Optional[list[str]] = None, idempotency_key: Optional[str] = None) -> Job:
+    opts = parse_options(options)
     # B-S3: a retried POST (lost response) returns the original job — no second job, no second charge.
-    existing = _job_by_idempotency_key(db, user.id, idempotency_key)
+    # #24: the same key with a different payload is a conflict naming the original job instead.
+    existing = _replay_or_conflict(db, user.id, idempotency_key, opts, source_url=source_url, upload_id=upload_id,
+                                   source_urls=source_urls)
     if existing is not None:
         return existing
-    opts = parse_options(options)
     if opts.output == "motion":
         if source_url or upload_id or source_urls:
             raise ApiError(400, "invalid_source", "A video from a prompt has no source: send its options only.")
@@ -587,9 +638,10 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
     try:
         db.flush()
     except IntegrityError:
-        # B-S3 race: a concurrent same-key create committed first. Roll back and return theirs.
+        # B-S3 race: a concurrent same-key create committed first. Roll back and return theirs (or 409 on #24).
         db.rollback()
-        existing = _job_by_idempotency_key(db, user.id, idempotency_key)
+        existing = _replay_or_conflict(db, user.id, idempotency_key, opts, source_url=source_url,
+                                       upload_id=upload_id, source_urls=source_urls)
         if existing is not None:
             return existing
         raise
@@ -604,7 +656,8 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
         winner = _job_by_idempotency_key(db, user.id, idempotency_key)
         if winner is not None and winner.id != job.id:
             db.rollback()
-            return winner
+            return _replay_or_conflict(db, user.id, idempotency_key, opts, source_url=source_url,
+                                       upload_id=upload_id, source_urls=source_urls)
     if upload_id:
         res = db.execute(update(Upload).where(Upload.id == upload_id, Upload.user_id == user.id,
                                               Upload.job_id.is_(None)).values(job_id=job.id))
@@ -672,8 +725,8 @@ def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, ap
     try:
         db.flush()
     except IntegrityError:
-        db.rollback()  # lost a same-key race: theirs is the one job (B-S3)
-        winner = _job_by_idempotency_key(db, user.id, idempotency_key)
+        db.rollback()  # lost a same-key race: theirs is the one job (B-S3), unless the payload differs (#24)
+        winner = _replay_or_conflict(db, user.id, idempotency_key, opts)
         if winner is not None:
             return winner
         raise

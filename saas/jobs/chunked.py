@@ -253,6 +253,10 @@ def create_session(db: Session, user: User, body: SessionIn, via: str = "web") -
                     .order_by(UploadSession.created_at.desc()).limit(5).all()):
             if not _done_parts(db, old.id) and data_path(old).is_file():
                 now = utcnow()
+                if old.expires_at is not None and old.expires_at < now:
+                    # #25: an expired session is never revived: end it (frees quota, late parts get 410), start fresh.
+                    _close(db, old, "expired", "upload_expired", "That upload has expired. Start it again.")
+                    continue
                 old.part_size, old.parts, old.updated_at, old.expires_at = part_size, parts, now, now + EMPTY_TTL
                 db.execute(delete(UploadPart).where(UploadPart.session_id == old.id))
                 db.commit()

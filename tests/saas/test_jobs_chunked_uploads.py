@@ -585,3 +585,32 @@ def test_a_part_over_the_body_cap_is_cut_off_by_the_middleware(client, core, saa
     r = client.put(f"/api/uploads/sessions/ups_{'a' * 32}/parts/0", content=big,
                    headers={**h, "X-Part-SHA256": sha(big)})
     assert r.status_code == 413 and r.json()["error"] == "payload_too_large"
+
+
+def test_an_expired_empty_session_is_not_revived_by_a_fresh_create(client, core, saas_db, probe_ok, small_parts):
+    """Regression (#25): the empty-session reuse loop ignored expires_at, so a fresh create revived an
+    expired-but-unswept row with a new 2h TTL. It must close that row as expired and start a new session."""
+    from saas.common import utcnow
+    from saas.jobs import chunked
+    from saas.models.uploads import UploadSession
+
+    u = make_user(saas_db, "stale-reuse@example.com", plan="pro")
+    h = login(client, "stale-reuse@example.com")
+    data = video(5000)
+    old = start(client, h, data, name="same.mp4", part=2500).json()["upload_session_id"]
+    saas_db.get(UploadSession, old).expires_at = utcnow() - timedelta(hours=1)
+    saas_db.commit()
+    old_dir = session_dir(saas_db, old)
+
+    r = start(client, h, data, name="same.mp4", part=2500)
+    assert r.status_code == 201, r.text
+    new = r.json()["upload_session_id"]
+    assert new != old, "an expired session is never revived"
+    saas_db.expire_all()
+    old_row, new_row = saas_db.get(UploadSession, old), saas_db.get(UploadSession, new)
+    assert old_row.state == "expired" and not old_dir.exists()
+    assert new_row.state == "open" and new_row.size_bytes == len(data)
+    assert new_row.expires_at - utcnow() > chunked.EMPTY_TTL - timedelta(minutes=1), "the new session gets its full TTL"
+    assert chunked.quota_used(saas_db, u.id) == len(data), "only the new live session counts against quota"
+    assert [s["upload_session_id"] for s in client.get("/api/uploads/sessions", headers=h).json()["sessions"]] == [new]
+    assert put(client, h, old, 0, chunks(data, 2500)[0]).status_code == 410, "the closed row stays unusable"
