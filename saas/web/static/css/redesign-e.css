@@ -1603,8 +1603,14 @@ body.page-e:lang(hi) {
   }
 }
 
-/* phones: the header's way in reads "Continue" beside Google's mark, and is still named in full */
-@media (max-width: 420px) {
+/* phones: the header's way in reads "Continue" beside Google's mark, and is still named in full.
+   640px, not 420px (universe-04): at 421-480px brand + Pricing + the full label overflowed the
+   viewport and clipped the CTA off-screen. */
+@media (max-width: 640px) {
+  .e-head__in {
+    gap: 16px;
+  }
+
   .e-head .e-btn__more {
     position: absolute;
     width: 1px;
