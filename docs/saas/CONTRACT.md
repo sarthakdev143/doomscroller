@@ -86,7 +86,8 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /auth/login` | `{email, password, fp, ts, website, cf_turnstile_response?}` | `{ok: true, user}` + `sid`, or `{ok: false, mfa_required: true, mfa_token}` when TOTP is on. 401 `invalid_credentials` (same for unknown email). 429 `rate_limited`. |
 | `POST /auth/login/mfa` | `{mfa_token, code}` (6-digit TOTP or a recovery code) | `{ok: true, user}` + `sid`. 401 `invalid_code`. |
 | `POST /auth/logout` | – | `{ok: true}`, cookie cleared |
-| `GET /auth/verify/{token}` | – | verifies, grants the free tier, then 303 → `/app?verified=1` with a session **only in the browser that signed up** (`su` cookie) or one already signed in as that user; otherwise 303 → `/login?verified=1`. Bad/expired link → `/verify-email?status=invalid`. |
+| `GET /auth/verify/{token}` | – | small confirm page with a POST button (mail scanners prefetch GETs); bad/expired link → `/verify-email?status=invalid`, or `/login?verified=1` when the address was already verified. |
+| `POST /auth/verify/{token}` | form post | consumes the link, verifies, grants the free tier, then 303 → `/app?verified=1` with a session **only in the browser that signed up** (`su` cookie) or one already signed in as that user; otherwise 303 → `/login?verified=1`. Bad/expired link → `/verify-email?status=invalid`, or `/login?verified=1` when the address was already verified. |
 | `POST /auth/verify/resend` | – (signed in) | `{ok: true}` |
 | `POST /auth/magic` | `{email, next?, fp, ts, website, cf_turnstile_response?}` | always `{ok: true}` |
 | `GET /auth/magic/{token}` | – | small confirm page with a POST button (mail scanners prefetch GETs) |

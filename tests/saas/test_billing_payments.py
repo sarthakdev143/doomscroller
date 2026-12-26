@@ -773,7 +773,7 @@ def test_referral_rewarded_after_first_paid_purchase_only(client, core, saas_db)
     referrer = make_user(saas_db, "referrer@example.com")
     client.post("/auth/signup", json={"email": "friend@example.com", "password": PASSWORD, "ref": referrer.referral_code,
                                       **form_fields()})
-    client.get(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
+    client.post(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
     friend = saas_db.query(User).filter(User.email == "friend@example.com").one()
     assert friend.referred_by == referrer.id
     assert saas_db.query(Referral).one().status == "pending"

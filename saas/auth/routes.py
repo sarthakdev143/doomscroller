@@ -202,17 +202,64 @@ def _to_google_login() -> RedirectResponse:
     return RedirectResponse("/login?notice=google_only", status_code=303)
 
 
+def _verify_gone(db: Session, token: str) -> RedirectResponse:
+    owner = service.token_owner(db, token, "verify")
+    db.rollback()
+    if owner is not None and owner.email_verified_at is not None:
+        return RedirectResponse("/login?verified=1", status_code=303)
+    return RedirectResponse("/verify-email?status=invalid", status_code=303)
+
+
+@router.post("/auth/verify/resend", dependencies=_PASSWORD_AUTH)
+def resend_verification(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    if user.email_verified_at is not None:
+        return {"ok": True, "already_verified": True}
+    compat.rate_limit(request, "verify_resend", 3, 3600, key=f"user:{user.id}")
+    raw = service.issue_email_token(db, user, "verify", ip=client_ip(request))
+    db.commit()
+    mailer.send_verify(user.email, raw)
+    return {"ok": True}
+
+
 @router.get("/auth/verify/{token}")
+def verify_confirm_page(token: str, request: Request, db: Session = Depends(get_db)):
+    if policy.google_only():
+        return _to_google_login()
+    found = service.peek_email_token(db, token, "verify")
+    if found is None:
+        return _verify_gone(db, token)
+    _tok, user = found
+    action = html.escape(f"/auth/verify/{token}", quote=True)
+    nonce = html.escape(str(getattr(request.state, "csp_nonce", "")), quote=True)
+    current = sessions.from_request(db, request)
+    resp = _page(request, "Confirm email",
+                 f"<h1>Confirm your email</h1>"
+                 f"<p>Confirm <strong>{html.escape(user.email)}</strong> for {html.escape(settings.brand_name)}?</p>"
+                 f"<form method=\"post\" action=\"{action}\"><button type=\"submit\">Confirm email</button></form>"
+                 # A live sid cookie makes the CSRF layer demand a header the plain form can't send; fetch adds it.
+                 f"<script nonce=\"{nonce}\">"
+                 "document.querySelector('form').addEventListener('submit',function(e){"
+                 "if(!/(?:^|; )sid=/.test(document.cookie))return;"
+                 "e.preventDefault();"
+                 "var m=document.cookie.match(/(?:^|; )__Host-csrf=([^;]+)/)||document.cookie.match(/(?:^|; )csrf=([^;]+)/);"
+                 "var h={};if(m)h['X-CSRF-Token']=decodeURIComponent(m[1]);"
+                 "fetch(this.action,{method:'POST',headers:h,credentials:'same-origin'})"
+                 ".then(function(r){window.location=r.url;});"
+                 "});"
+                 "</script>")
+    if current is None and request.cookies.get(sessions.COOKIE):  # a dead sid would make the CSRF layer demand a header
+        sessions.clear_cookie(resp)
+    return resp
+
+
+@router.post("/auth/verify/{token}")
 def verify_email(token: str, request: Request, db: Session = Depends(get_db)):
     if policy.google_only():
         return _to_google_login()
+    compat.rate_limit(request, "verify_consume", 20, 900)
     found = service.consume_email_token(db, token, "verify")
     if found is None:
-        owner = service.token_owner(db, token, "verify")
-        db.rollback()
-        if owner is not None and owner.email_verified_at is not None:
-            return RedirectResponse("/login?verified=1", status_code=303)
-        return RedirectResponse("/verify-email?status=invalid", status_code=303)
+        return _verify_gone(db, token)
     _tok, user = found
     service.mark_verified(db, user)
     compat.log_event(db, "email_verified", "info", ip=client_ip(request), user_id=user.id)
@@ -227,17 +274,6 @@ def verify_email(token: str, request: Request, db: Session = Depends(get_db)):
         return resp
     db.commit()
     return RedirectResponse("/login?verified=1", status_code=303)
-
-
-@router.post("/auth/verify/resend", dependencies=_PASSWORD_AUTH)
-def resend_verification(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    if user.email_verified_at is not None:
-        return {"ok": True, "already_verified": True}
-    compat.rate_limit(request, "verify_resend", 3, 3600, key=f"user:{user.id}")
-    raw = service.issue_email_token(db, user, "verify", ip=client_ip(request))
-    db.commit()
-    mailer.send_verify(user.email, raw)
-    return {"ok": True}
 
 
 # ---- login / logout -------------------------------------------------------------------------------
