@@ -22,6 +22,7 @@ import time
 from datetime import timedelta
 from typing import Iterable, Optional, Sequence
 
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -288,11 +289,12 @@ def list_deliveries(db: Session, user_id: str, endpoint_id: str, *, limit: int =
     if status:
         q = q.filter(WebhookDelivery.status == status)
     if before:
-        anchor = (db.query(WebhookDelivery.created_at)
+        anchor = (db.query(WebhookDelivery.created_at, WebhookDelivery.id)
                   .filter(WebhookDelivery.id == before, WebhookDelivery.user_id == user_id).first())
         if anchor:
-            q = q.filter(WebhookDelivery.created_at < anchor[0])
-    return q.order_by(WebhookDelivery.created_at.desc()).limit(max(1, min(int(limit), 100))).all()
+            q = q.filter(or_(WebhookDelivery.created_at < anchor[0],
+                             and_(WebhookDelivery.created_at == anchor[0], WebhookDelivery.id < anchor[1])))
+    return q.order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc()).limit(max(1, min(int(limit), 100))).all()
 
 
 def get_delivery(db: Session, user_id: str, endpoint_id: str, delivery_id: str) -> WebhookDelivery:

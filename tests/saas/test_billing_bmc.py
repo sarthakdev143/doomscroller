@@ -115,6 +115,44 @@ def test_purchase_before_signup_is_claimed_on_verification(client, core, saas_db
     assert saas_db.query(PendingClaim).one().status == "claimed"
 
 
+def test_multi_extra_purchase_credits_every_extra(client, core, saas_db, bmc):
+    """Regression (universe-03 F1): a purchase with two extras charged for both packs but
+    map_one_off returned only the first, so the buyer silently lost the second pack's credits."""
+    from saas.billing import ledger
+    from saas.models.billing import Price
+
+    small = saas_db.query(Price).filter_by(item_kind="pack", item_slug="pack-60", currency="USD", tier="default").one()
+    small.provider_refs = {"bmc_extra_id": 61}
+    saas_db.commit()
+    u = make_user(saas_db, "multi@example.com")
+    data = extra(9100, "multi@example.com", amount=44.0)
+    data["extras"] = [{"id": 61, "object": "extra", "title": "60 minutes", "amount": 9.0,
+                       "quantity": 1, "currency": "USD"},
+                      {"id": 77, "object": "extra", "title": "300 minutes", "amount": 35.0,
+                       "quantity": 1, "currency": "USD"}]
+    r = send(client, "extra_purchase.created", data)
+    assert r.json()["status"] == "processed", r.text
+    assert ledger.balance(saas_db, u.id) == 360  # 60 + 300, both extras
+
+
+def test_deferred_purchase_claims_for_a_gmail_alias_account(client, core, saas_db, bmc):
+    """Regression (universe-03 F2): a purchase deferred under J.Doe@Gmail.com was never claimed by
+    the jdoe@gmail.com account, because claim_pending matched the stored email verbatim. Gmail
+    dots/+tags are the same inbox everywhere else (canonical_email)."""
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim
+    from saas.models.core import User
+
+    assert send(client, "extra_purchase.created", extra(9101, "J.Doe@Gmail.com")).json()["status"] == "deferred"
+    assert saas_db.query(PendingClaim).one().status == "pending"
+    client.post("/auth/signup", json={"email": "jdoe@gmail.com", "password": PASSWORD, **form_fields()})
+    u = saas_db.query(User).filter_by(email="jdoe@gmail.com").one()
+    client.get(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    assert saas_db.query(PendingClaim).one().status == "claimed"
+
+
 def test_membership_periods_renewals_and_cancellation(client, core, saas_db, bmc):
     from saas.billing import ledger, service
     from saas.common import utcnow

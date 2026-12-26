@@ -480,12 +480,23 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
     most = clip_ceiling(job_row.source_duration_s if job_row is not None else 0)  # the length guard, no plan cap
     if result is None or not isinstance(result.get("clips"), list) or len(result["clips"]) > most:
         return _err(400, "bad_result", f"result.clips must be a list of at most {most} clips (one per 30 s of source).")
+    if not isinstance(result.get("warnings"), (list, type(None))):
+        return _err(400, "bad_result", "warnings must be a list.")
+    for c in result["clips"]:
+        if isinstance(c, dict) and not isinstance(c.get("renditions"), (list, type(None))):
+            return _err(400, "bad_result", "Each clip's renditions must be a list.")
     stage = staging(ctx)
     index = _read_index(stage)
-    for f in body.get("files") or []:
-        rel = clean_rel((f or {}).get("path")) if isinstance(f, dict) else None
-        if rel is None or index.get(rel, {}).get("sha256") != f.get("sha256") or index[rel].get("size") != f.get("size"):
-            return _err(400, "missing_file", "A listed file was not uploaded completely.", path=str((f or {}).get("path"))[:300])
+    files_in = body.get("files") or []
+    if not isinstance(files_in, list):
+        return _err(400, "bad_result", "result files must be a list.")
+    for f in files_in:
+        if not isinstance(f, dict):
+            return _err(400, "bad_result", "Each uploaded file must be an object.")
+        rel = clean_rel(f.get("path"))
+        entry = index.get(rel) if rel is not None else None
+        if rel is None or entry is None or entry.get("sha256") != f.get("sha256") or entry.get("size") != f.get("size"):
+            return _err(400, "missing_file", "A listed file was not uploaded completely.", path=str(f.get("path"))[:300])
     clips = []
     for c in result["clips"]:
         if not isinstance(c, dict):

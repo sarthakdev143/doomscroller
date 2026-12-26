@@ -156,6 +156,33 @@ def test_cancel_queued_and_running(client, core, saas_db, sources):
     assert ledger.balance(saas_db, u.id) == 20
 
 
+def test_cancel_during_final_render_still_wins(client, core, saas_db, sources):
+    """Regression (universe-02 F1): a cancel landing after the engine finished but before settle
+    was ignored — the job ended done and charged, despite the page promising a full refund."""
+    from saas.billing import ledger
+    from saas.jobs.engine import MockEngine
+    from saas.models.jobs import Job
+
+    u = make_user(saas_db, "latecancel@example.com", plan="pro", credits=20)
+    h = login(client, "latecancel@example.com")
+    job = _create(client, h)
+
+    class CancelsAtEnd(MockEngine):
+        def run(self, **kw):
+            out = super().run(**kw)
+            saas_db.execute(update(Job).where(Job.id == job["id"]).values(cancel_requested=True))
+            saas_db.commit()
+            return out
+
+    from sqlalchemy import update
+
+    worker(CancelsAtEnd()).run_one()
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["status"] == "canceled" and body["credits_charged"] == 0
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 20
+
+
 def test_stuck_jobs_are_requeued_then_failed_once(client, core, saas_db, sources):
     from saas.billing import ledger
     from saas.common import utcnow

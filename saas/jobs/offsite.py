@@ -129,6 +129,13 @@ def _file_lock(path: Path, wait_s: float = 15.0) -> Iterator[None]:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(fd)
             break
+        except PermissionError:
+            # Windows: a concurrent creator/deleter can make the create itself fail (Errno 13)
+            # instead of FileExistsError — treat it as contention and retry until the deadline.
+            if time.monotonic() > deadline:
+                raise OffsiteError("the env file is locked by another process")
+            time.sleep(0.1)
+            continue
         except FileExistsError:
             try:
                 if time.time() - lock.stat().st_mtime > 60:  # left by a crashed process
@@ -142,7 +149,10 @@ def _file_lock(path: Path, wait_s: float = 15.0) -> Iterator[None]:
     try:
         yield
     finally:
-        lock.unlink(missing_ok=True)
+        try:
+            lock.unlink(missing_ok=True)
+        except PermissionError:
+            pass  # another process already replaced it; never mask the body's result
 
 
 def write_env_value(path: Path, name: str, value: str, comment: str = "") -> None:

@@ -685,6 +685,15 @@ class Worker:
                                        several=bool(job.source_urls))
             if lead:
                 notes.insert(0, lead)
+            # A cancel that landed during the final render must still win (universe-02 F1): the flag
+            # was set while the engine ran; settling here without re-checking charged the user anyway.
+            if job.cancel_requested:
+                db.rollback()
+                db.close()
+                self._finish_without_clips(job_id, "canceled", "canceled", "Canceled. Your credits were returned.",
+                                           meter=result.get("meter"))
+                self._release_inputs(job_id)
+                return
             now = utcnow()
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
                              .values(status="done", stage="done", progress=1.0, finished_at=now, credits_charged=charge,

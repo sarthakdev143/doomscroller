@@ -253,8 +253,11 @@ def test_csp_reports_are_logged_once(client, saas_db):
 
     rep = {"csp-report": {"violated-directive": "script-src", "blocked-uri": "https://evil.example/x.js",
                           "document-uri": "http://testserver/pricing"}}
+    # Browsers always carry Origin on report-uri POSTs; without ours the endpoint now drops the
+    # report silently (universe-05 F2), so the dedupe below is exercised with a same-origin Origin.
     for _ in range(3):
-        assert client.post("/api/t/csp", json=rep, headers={"Content-Type": "application/csp-report"}).status_code == 204
+        assert client.post("/api/t/csp", json=rep, headers={"Content-Type": "application/csp-report",
+                                                            "Origin": "http://testserver"}).status_code == 204
     evs = saas_db.execute(select(SecurityEvent).where(SecurityEvent.kind == "csp_violation")).scalars().all()
     assert len(evs) == 1 and evs[0].detail["page"] == "/pricing"
 

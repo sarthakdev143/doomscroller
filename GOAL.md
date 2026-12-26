@@ -80,7 +80,38 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - Main risk: cartoon-storyboard path (`story.storyboard` with CATALOG) must stay green; film path
   (story3d direct) must be untouched — catalog param defaults to film_catalog().
 
+## Follow-up 5 (2026-12-27, owner: delete waitlist completely)
+- Owner launching DIRECTLY (no waitlist gate). Remove the whole waitlist system: saas/waitlist/,
+  edge waitlist funcs+sync, site join/thanks pages, invite logic, launch_mode=waitlist gates,
+  auth invite_required paths, sync/backups of waitlist, tests (replace with direct-signup coverage).
+  Keep: Google sign-in, signup/login, users already joined (6 waitlist rows migrate/become users or
+  are dropped by owner choice — invite codes in circulation must stop working or convert; decide in plan).
+  Universe lanes 01/04 updated: waitlist findings now = removal checklist, not fix list.
+- Removal order (safest): (1) flip SAAS_LAUNCH_MODE=open in prod env + restart (app stops gating; edge
+  join form must stop too or users land nowhere — sequence with edge deploy); (2) stop sync thread;
+  (3) delete saas/waitlist + auth invite paths + edge waitlist funcs/sync + templates/JS + tests;
+  (4) prod DB: backup, then drop waitlist tables (existing joined users already have accounts; invited
+  rows lose codes — direct signup covers them); (5) grep-zero for waitlist/invite (except migrations/docs).
+- Acceptance: zero waitlist routes/tables/code paths in app+edge; signup direct (no invite gate);
+  targeted suites green; fresh reviewer; prod DB migration safe (backup first).
+
+## Follow-up 4 (2026-12-27, owner: universe sweep)
+- Owner directive: "universe — check every corner of app". 5 read-only QA lanes (angry-tester doctrine):
+  exercise real flows, capture exact user-visible failures with evidence, no code edits in-lane.
+- Lanes: 01 auth/waitlist/invite/Google; 02 jobs (all types+script review+credits on fail/success);
+  03 money/settings/API keys/webhooks/publish; 04 UI/visual (pages, states, mobile); 05 breaker
+  (bad input, double-submit, refresh, expiry, offline, rate limits, security boundaries).
+  Harness: local TestClient/e2e tests + static/JS checks + live public endpoints (no login walls crossed
+  without owner account; Google/payments flagged owner-only where credentialed).
+- Acceptance: per-lane report in .jarvis/lanes/universe-*.md with repro steps + observed result +
+  severity + evidence (file:line / test / curl / screenshot). Parent verifies each finding, fixes
+  confirmed defects, re-runs checks, fresh reviewer on significant diffs.
+- Risk: screenshot/browser lane needs the browse MCP; credentialed flows (real Google, real payment)
+  stay owner-only by design.
+
 ## Next 3 tasks
+- [ ] Universe sweep lanes 01-05 (running).
+- [ ] Fix verified universe findings in priority order; re-verify; fresh reviewer.
 - [ ] Follow-up 3 (above): write story scripts against the cartoon catalog + fail-closed clean_board.
 - [x] CI green on pushed code: master 51801249461 + live 51805485874, all 5 jobs success (incl. Windows SaaS leg C15, slow tier with cv2+libEGL)
 - [x] Follow-up committed 56b060a, pushed live+master, deploy_site.ps1 deployed (marketing+edge), laptop app

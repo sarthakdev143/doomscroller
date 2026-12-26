@@ -148,7 +148,7 @@ def map_membership(db: Session, data: dict) -> Optional[tuple[Plan, Price]]:
 
 
 def map_one_off(db: Session, data: dict) -> Optional[tuple[Pack, Price, int]]:
-    """(pack, price, quantity) for an extras purchase or a plain support payment."""
+    """(pack, price, quantity) for a plain support payment matching one pack by exact amount."""
     currency = str(data.get("currency") or "").upper()
     prices = _prices(db, "pack")
     for extra in data.get("extras") or []:
@@ -167,6 +167,27 @@ def map_one_off(db: Session, data: dict) -> Optional[tuple[Pack, Price, int]]:
         if pack is not None and pack.active:
             return pack, exact[0], 1
     return None
+
+
+def map_extras(db: Session, data: dict) -> list[tuple[Pack, Price, int]]:
+    """Every distinct extra in the purchase, as (pack, price, qty). Empty when none maps."""
+    prices = _prices(db, "pack")
+    by_id = {str((p.provider_refs or {}).get("bmc_extra_id", "")): p for p in prices
+             if str((p.provider_refs or {}).get("bmc_extra_id", ""))}
+    out: list[tuple[Pack, Price, int]] = []
+    seen: set[str] = set()
+    for extra in data.get("extras") or []:
+        if not isinstance(extra, dict):
+            continue
+        key = str(extra.get("id"))
+        if key in seen or key not in by_id:
+            continue
+        seen.add(key)
+        p = by_id[key]
+        pack = catalog.get_pack(db, p.item_slug)
+        if pack is not None and pack.active:
+            out.append((pack, p, max(1, int(extra.get("quantity") or 1))))
+    return out
 
 
 # ---- fulfilment -----------------------------------------------------------------------------------
@@ -194,25 +215,19 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
     user = user or find_verified_user(db, data.get("supporter_email"))
     if user is None:
         return _defer(db, etype, external, data, "no_verified_account")
-    pack, price, qty = mapped
+    # Every mapped extra is credited (universe-03 F1): amounts validated against the TOTAL paid
+    # before anything mutates, then ONE Payment row carries the whole purchase (a second row with
+    # the same provider_order_id would violate its unique index). item_slug names the first pack.
+    items = map_extras(db, data) or [mapped]
     currency = str(data.get("currency") or "").upper()
     paid = to_minor(data.get("amount"), currency) or 0
-    unit, charge_currency = bmc_charge(price)
-    expected = unit * qty
-    # A-S4: validate BEFORE mutating anything. Reusing an open checkout row and overwriting its
-    # amount (incl. wiping a promo discount while promo_code_id still points at the promo) meant
-    # a rejected event still persisted its mutations when the caller committed.
-    if paid < expected or currency != charge_currency:
-        pending = (db.query(Payment).filter(Payment.user_id == user.id, Payment.provider == "bmc",
-                                            Payment.kind == "pack", Payment.item_slug == pack.slug,
-                                            Payment.status.in_(service.OPEN_STATUSES))
-                   .order_by(Payment.created_at).first())
-        if pending is not None:
-            service._amount_ok(db, pending, paid, currency, provider_ref=external)  # mismatch + flag only
-            pending.status = "failed"
-            db.flush()
-            return "rejected", pending.id
+    expected_total = sum(bmc_charge(price)[0] * qty for _pack, price, qty in items)
+    total_credits = sum(pack.credits * qty for pack, _price, qty in items)
+    currencies = {bmc_charge(price)[1] for _pack, price, _qty in items}
+    if paid < expected_total or currencies != {currency}:
         return "rejected", external
+    pack, price, _qty = items[0]
+    charge_currency = bmc_charge(price)[1]
     pending = (db.query(Payment).filter(Payment.user_id == user.id, Payment.provider == "bmc", Payment.kind == "pack",
                                         Payment.item_slug == pack.slug, Payment.promo_code_id.is_(None),
                                         Payment.status.in_(service.OPEN_STATUSES))
@@ -221,9 +236,9 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
                                  currency=charge_currency, tier=price.tier, status="pending")
     payment.provider_order_id = external
     payment.currency = charge_currency
-    payment.amount_minor = expected
-    payment.list_amount_minor = expected
-    payment.credits = pack.credits * qty
+    payment.amount_minor = expected_total
+    payment.list_amount_minor = expected_total
+    payment.credits = total_credits
     if pending is None:
         db.add(payment)
     db.flush()
@@ -330,12 +345,20 @@ def handle(db: Session, etype: str, data: dict, user: Optional[User] = None) -> 
 
 
 def claim_pending(db: Session, user: User) -> int:
-    """Credit purchases made on BMC with this (now verified) email before the account could match."""
+    """Credit purchases made on BMC with this (now verified) email before the account could match.
+
+    Matching is canonical (universe-03 F2): a claim filed under J.Doe@Gmail.com belongs to the
+    jdoe@gmail.com account, the same inbox identity the rest of auth already uses."""
     if user.email_verified_at is None:
         return 0
+    from ..auth import service as auth_service
+
+    mine = {user.email, auth_service.canonical_email(user.email)}
+    rows = [c for c in (db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
+                                                     PendingClaim.status == "pending")
+                        .order_by(PendingClaim.created_at).all())
+            if c.email in mine or auth_service.canonical_email(c.email or "") in mine]
     claimed = 0
-    rows = (db.query(PendingClaim).filter(PendingClaim.provider == "bmc", PendingClaim.email == user.email,
-                                          PendingClaim.status == "pending").order_by(PendingClaim.created_at).all())
     for claim in rows:
         result, _detail = handle(db, claim.event_type, dict(claim.payload or {}), user=user)
         if result in ("processed", "duplicate"):

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
@@ -372,13 +372,16 @@ def expire_subscription_excess(db: Session, user_id: str, cap: int, *, idempoten
 
 
 def entries(db: Session, user_id: str, *, limit: int = 50, before: Optional[str] = None) -> list[CreditEntry]:
+    """Newest first, paged by (created_at, id): the id tiebreaker keeps same-timestamp rows reachable
+    (universe-03 F3 — a strict created_at < anchor skipped every tied row past the page boundary)."""
     q = select(CreditEntry).where(CreditEntry.user_id == user_id)
     if before:
-        anchor = db.execute(select(CreditEntry.created_at)
+        anchor = db.execute(select(CreditEntry.created_at, CreditEntry.id)
                             .where(CreditEntry.id == before, CreditEntry.user_id == user_id)).first()
         if anchor:
-            q = q.where(CreditEntry.created_at < anchor[0])
-    q = q.order_by(CreditEntry.created_at.desc()).limit(max(1, min(limit, 200)))
+            q = q.where(or_(CreditEntry.created_at < anchor[0],
+                            and_(CreditEntry.created_at == anchor[0], CreditEntry.id < anchor[1])))
+    q = q.order_by(CreditEntry.created_at.desc(), CreditEntry.id.desc()).limit(max(1, min(limit, 200)))
     return list(db.execute(q).scalars())
 
 

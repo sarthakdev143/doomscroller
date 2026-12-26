@@ -164,6 +164,27 @@ def test_result_must_name_only_uploaded_files(client, saas_db, handed):
     assert dispatch_of(saas_db, handed["job"]["id"]).state == "running"
 
 
+def test_malformed_result_shapes_are_400_not_500(client, saas_db, handed):
+    """Regression (universe-05 F1): non-dict file items / null sha / non-list renditions or
+    warnings used to 500 (or silently force a fallback re-render) instead of a clean 400."""
+    _spec(client, handed)
+    base = {"result": {"clips": [{"path": "clip_01.mp4"}], "warnings": [], "moments_found": 1}, "files": []}
+    r = client.post(f"{handed['base']}/result", json={**base, "files": ["nope.mp4"]}, headers=handed["auth"])
+    assert r.status_code == 400 and r.json()["error"] == "bad_result"
+    r = client.post(f"{handed['base']}/result",
+                    json={**base, "files": [{"path": "nope.mp4", "sha256": None, "size": None}]}, headers=handed["auth"])
+    assert r.status_code == 400 and r.json()["error"] == "missing_file"
+    r = client.post(f"{handed['base']}/result",
+                    json={"result": {"clips": [{"path": "clip_01.mp4", "renditions": 5}], "warnings": []}, "files": []},
+                    headers=handed["auth"])
+    assert r.status_code == 400 and r.json()["error"] == "bad_result"
+    r = client.post(f"{handed['base']}/result",
+                    json={"result": {"clips": [{"path": "clip_01.mp4"}], "warnings": 5}, "files": []},
+                    headers=handed["auth"])
+    assert r.status_code == 400 and r.json()["error"] == "bad_result"
+    assert dispatch_of(saas_db, handed["job"]["id"]).state == "running"
+
+
 def test_failure_reports_split_into_job_failures_and_fallbacks(client, saas_db, handed, gha):
     from saas.billing import ledger
     from saas.models.core import User

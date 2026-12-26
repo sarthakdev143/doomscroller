@@ -196,7 +196,13 @@ _csp_lock = threading.Lock()
 
 @router.post("/api/t/csp", status_code=204)
 async def csp_report(request: Request, db: Session = Depends(get_db)):
-    """Browsers POST CSP violations here (report-uri). Deduped: one event per violation per hour."""
+    """Browsers POST CSP violations here (report-uri). Deduped: one event per violation per hour.
+
+    Same gates as /api/t (universe-05 F2): our Origin/Referer required, and no analytics consent
+    means no storage — a cross-origin text/plain POST must not inject events or pre-seed the dedupe
+    map to suppress genuine reports."""
+    if not consent.analytics_on() or not origin_ok(request, require=True):
+        return Response(status_code=204)
     if not limits.hit(request, "csp_report", 30, 60):
         return Response(status_code=204)
     try:
