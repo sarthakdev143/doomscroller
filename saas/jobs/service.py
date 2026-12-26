@@ -523,7 +523,7 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
     if opts.output == "motion":
         if source_url or upload_id or source_urls:
             raise ApiError(400, "invalid_source", "A video from a prompt has no source: send its options only.")
-        return _create_motion(db, user, opts, via=via, api_key_id=api_key_id)
+        return _create_motion(db, user, opts, via=via, api_key_id=api_key_id, idempotency_key=idempotency_key)
     if sum(1 for s in (source_url, upload_id, source_urls) if s) != 1:
         raise ApiError(400, "invalid_source", "Send exactly one of source_url, source_urls or upload_id.")
     highlights = opts.output == "highlights"
@@ -650,8 +650,11 @@ def _need_motion_credits(db: Session, user_id: str, credits: int) -> None:
 
 
 def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, api_key_id: Optional[str],
-                   script: Optional[dict] = None) -> Job:
-    """A new motion job: queued to write its script, or, given one (a remake), straight to review."""
+                   script: Optional[dict] = None, idempotency_key: Optional[str] = None) -> Job:
+    """A new motion job: queued to write its script, or, given one (a remake), straight to review.
+
+    ``idempotency_key`` is honoured like every other create (universe-05 F5): a retried POST returns
+    the original job instead of a second queued script the customer could also confirm and pay for."""
     require_motion()
     if not motion_available():
         raise ApiError(503, "motion_unavailable", "Prompt to video is not available right now. Try again later.")
@@ -663,9 +666,17 @@ def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, ap
     job = Job(user_id=user.id, status=status, stage=status, progress=0.0, options=opts.model_dump(),
               priority=int(feats.get("priority", 0)), watermark=bool(feats.get("watermark", True)), via=via,
               api_key_id=api_key_id, source_kind="prompt", source_title=opts.prompt[:300], source_duration_s=0.0,
-              credits_reserved=0, charge_basis="finished", script=script)
+              credits_reserved=0, charge_basis="finished", script=script,
+              idempotency_key=idempotency_key or None)
     db.add(job)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()  # lost a same-key race: theirs is the one job (B-S3)
+        winner = _job_by_idempotency_key(db, user.id, idempotency_key)
+        if winner is not None:
+            return winner
+        raise
     # Reviewer MEDIUM #3: post-insert recount inside the txn (same semantics as create_job).
     try:
         _check_caps(db, user, feats, opts, exclude_job_id=job.id)
@@ -976,10 +987,12 @@ def list_clips(db: Session, user_id: str, *, job_id: Optional[str] = None, limit
     if job_id:
         q = q.filter(Clip.job_id == job_id)
     if before:
-        anchor = db.query(Clip.created_at).filter(Clip.id == before, Clip.user_id == user_id).first()
-        if anchor:
-            q = q.filter(Clip.created_at < anchor[0])
-    return q.order_by(Clip.created_at.desc(), Clip.idx).limit(max(1, min(int(limit), 200))).all()
+        anchor = db.query(Clip.created_at, Clip.id).filter(Clip.id == before, Clip.user_id == user_id).first()
+        if anchor is None:
+            raise ApiError(400, "bad_cursor", "That page cursor is not valid. Reload your clips.")
+        q = q.filter(or_(Clip.created_at < anchor[0],
+                         and_(Clip.created_at == anchor[0], Clip.id < anchor[1])))
+    return q.order_by(Clip.created_at.desc(), Clip.idx, Clip.id.desc()).limit(max(1, min(int(limit), 200))).all()
 
 
 def update_clip(db: Session, user_id: str, clip_id: str, *, title: Optional[str] = None,

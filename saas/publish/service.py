@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from sqlalchemy import or_, update
+from sqlalchemy import and_, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -584,10 +584,13 @@ def list_posts(db: Session, user: User, *, clip_id: Optional[str] = None, status
     if status:
         q = q.filter(PublishPost.status == status)
     if before:
-        ref = db.query(PublishPost.created_at).filter(PublishPost.id == before, PublishPost.user_id == user.id).first()
-        if ref:
-            q = q.filter(PublishPost.created_at < ref[0])
-    return q.order_by(PublishPost.created_at.desc()).limit(max(1, min(int(limit or 50), 200))).all()
+        ref = db.query(PublishPost.created_at, PublishPost.id).filter(
+            PublishPost.id == before, PublishPost.user_id == user.id).first()
+        if ref is None:
+            raise ApiError(400, "bad_cursor", "That page cursor is not valid. Reload your posts.")
+        q = q.filter(or_(PublishPost.created_at < ref[0],
+                         and_(PublishPost.created_at == ref[0], PublishPost.id < ref[1])))
+    return q.order_by(PublishPost.created_at.desc(), PublishPost.id.desc()).limit(max(1, min(int(limit or 50), 200))).all()
 
 
 def cancel_post(db: Session, user: User, post_id: str) -> PublishPost:

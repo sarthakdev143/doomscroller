@@ -240,6 +240,20 @@ def test_one_beat_is_rewritten_by_one_small_call_up_to_the_limit(client, core, s
     assert r.status_code == 429  # the limit comes first; an unknown beat is a 400 below it
 
 
+def test_a_retried_motion_create_with_the_same_key_is_one_job(client, core, saas_db, gha):
+    """Regression (universe-05 F5): motion creates dropped Idempotency-Key, so a lost-response
+    retry queued a second script — both confirmable, both charged."""
+    _u, h = _user(saas_db, client, "motion-idem@example.com")
+    hdr = {**h, "Idempotency-Key": "motion-req-1"}
+    r1 = client.post("/api/jobs", json={"options": OPTS}, headers=hdr)
+    r2 = client.post("/api/jobs", json={"options": OPTS}, headers=hdr)
+    assert r1.status_code == 201 and r2.status_code == 201, r2.text
+    assert r1.json()["id"] == r2.json()["id"]
+    from saas.models.jobs import Job
+
+    assert saas_db.query(Job).filter(Job.user_id == _u.id).count() == 1
+
+
 def test_rewrite_after_an_old_ai_wait_gets_a_fresh_wait_clock(client, core, saas_db, gha):
     """Regression (universe-02 F2): rewrite_beat reused the initial write's ai_wait_since, so a
     6h+-old wait made the rewrite fail instantly as ai_busy_timeout with a false refund message."""

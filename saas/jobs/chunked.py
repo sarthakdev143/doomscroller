@@ -503,6 +503,9 @@ async def complete(db: Session, user: User, session_id: str, body: Optional[Comp
     if s.state == "completing" and s.updated_at is not None and utcnow() - s.updated_at >= COMPLETING_STALE:
         s.state = "open"  # the request that started it died
         db.commit()
+    if s.state == "open" and s.expires_at is not None and s.expires_at < utcnow():
+        _close(db, s, "expired", "upload_expired", "That upload has expired. Start it again.")
+        raise _closed_error(s)
     if s.state != "open":
         raise _closed_error(s)
     done = _done_parts(db, s.id)
@@ -713,8 +716,9 @@ def v1_delete_upload(upload_id: str, p: ApiPrincipal = Depends(_write), db: Sess
           .one_or_none())
     if up is None:
         raise ApiError(404, "not_found", "Upload not found.")
-    if up.job_id is None:
-        storage.remove_file(up.path)
+    # Deletion means deletion, job-attached or not (universe-05 F4): the bytes go now; a job that
+    # later reads them fails source_unavailable refunded instead of orphaning the file forever.
+    storage.remove_file(up.path)
     up.deleted_at = utcnow()
     db.commit()
     return {"ok": True}

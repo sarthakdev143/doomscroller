@@ -138,6 +138,28 @@ def test_deleting_an_attached_upload_removes_bytes_and_the_job_fails_refunded(
     assert ledger.balance(saas_db, u.id) == 20 and not src.exists()
 
 
+def test_v1_delete_attached_upload_removes_bytes_too(client, core, saas_db, probe_ok, monkeypatch):
+    """Regression (universe-05 F4): the API-v1 delete skipped remove_file for job-attached
+    uploads, orphaning bytes the soft-deleted row could never sweep again."""
+    from saas.jobs import storage
+    from saas.models.jobs import Upload
+
+    u = make_user(saas_db, "v1del@example.com", credits=50, plan="studio")
+    h = login(client, "v1del@example.com")
+    from core_fixtures import make_key
+
+    key = make_key(saas_db, u)
+    vh = {"Authorization": f"Bearer {key}"}
+    upload_id = _upload(client, h).json()["upload_id"]
+    job_id = client.post("/api/jobs", json={"upload_id": upload_id}, headers=h).json()["id"]
+    src = storage.resolve(saas_db.get(Upload, upload_id).path)
+    assert src.is_file()
+    client.cookies.clear()  # the session cookie would outrank the API key (test_api_v1_uploads pattern)
+    r = client.delete(f"/api/v1/uploads/{upload_id}", headers=vh)
+    assert r.status_code == 200, r.text
+    assert not src.exists(), "v1 deletion must remove the bytes even when job-attached"
+
+
 def test_consumed_upload_and_scratch_are_deleted_when_the_job_ends(client, core, saas_db, probe_ok, monkeypatch):
     from saas.jobs import service, storage
     from saas.jobs.engine import MockEngine
