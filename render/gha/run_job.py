@@ -440,8 +440,8 @@ def render_motion(api: Api, say: Say, workspace: Path, spec: dict, *, renderer=N
         except (Canceled, Stop):
             raise
         except Exception as exc:
-            say(f"motion render failed: {type(exc).__name__}")
-            raise JobFailed("motion_failed", type(exc).__name__)
+            say(f"motion render failed: {type(exc).__name__}: {exc}")
+            raise JobFailed("motion_failed", f"{type(exc).__name__}: {exc}"[:300])
         if progress.cancel:
             raise Canceled()
         names = {"video": "motion.mp4", "thumbnail": "motion.jpg"}

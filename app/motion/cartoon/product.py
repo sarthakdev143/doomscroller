@@ -64,16 +64,24 @@ def _reply(script: dict) -> dict:
 
 def board_for(script: dict) -> dict:
     """The cartoon board for a checked story script: the board it already carries (the review saw exactly it), else
-    its own shot plan bridged to the cartoon catalog. Raises ValueError when it has no usable shots."""
+    its own shot plan bridged to the cartoon catalog. Raises ValueError when it has no usable shots, or when any
+    line/shot names a place the cartoon has no set for — checked here, before TTS is spent (2026-12-26)."""
     if isinstance(script.get("board"), dict):
-        return script["board"]
-    from .. import story
+        board = script["board"]
+    else:
+        from .. import story
 
-    if not script.get("scenes") or not script.get("cast"):
-        raise ValueError("the script has no shot plan to draw")
-    board = story.clean_board(_reply(script), script, short.CATALOG)
-    if board is None:
-        raise ValueError("the script's shots do not fit the cartoon")
+        if not script.get("scenes") or not script.get("cast"):
+            raise ValueError("the script has no shot plan to draw")
+        board = story.clean_board(_reply(script), script, short.CATALOG)
+        if board is None:
+            raise ValueError("the script's shots do not fit the cartoon")
+    places = set(short.CATALOG["places"])
+    bad = sorted({ln.get("place") for ln in board.get("lines", []) if ln.get("place") not in places}
+                 | {sh.get("place") for ln in board.get("lines", []) for ph in ln.get("phrases", [])
+                    for sh in ph.get("shots", []) if sh.get("place") not in places})
+    if bad:
+        raise ValueError(f"the cartoon has no set for place(s): {', '.join(str(b) for b in bad)}")
     return board
 
 

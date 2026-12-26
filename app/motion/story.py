@@ -422,7 +422,11 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
     report: list = []
     out, n = [], 0
     for i, scene in enumerate(script["scenes"]):
-        line = {"say": scene["say"], "place": scene["place"], "kind": scene["kind"], "keys": scene.get("keys", []),
+        # The line's place goes through the same catalog mapping as shots: a script cleaned against the film
+        # catalog says "office"/"room", which the cartoon cannot draw (KeyError at first frame, 2026-12-26).
+        line_place = _closest(scene.get("place"), catalog["places"], "place", f"line {i}", report,
+                              scene["place"] if scene.get("place") in catalog["places"] else catalog["places"][0])
+        line = {"say": scene["say"], "place": line_place, "kind": scene["kind"], "keys": scene.get("keys", []),
                 "phrases": []}
         if scene.get("year"):
             line["year"] = scene["year"]
@@ -450,7 +454,7 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
                 acts.setdefault(who, ["idle", "neutral"])
                 strike = re.sub(r"[^a-z0-9]", "", str(sh.get("strike") or "").lower())
                 shot = {"cut_on": cut if cut in words and j else words[0],
-                        "place": _closest(sh.get("place"), catalog["places"], "place", where, report, scene["place"]),
+                        "place": _closest(sh.get("place"), catalog["places"], "place", where, report, line_place),
                         "subject": who,
                         "focus": _closest(sh.get("focus") or "body", catalog["focus"], "focus", where, report, "body"),
                         "size": _closest(sh.get("size"), catalog["sizes"], "size", where, report, "medium"),

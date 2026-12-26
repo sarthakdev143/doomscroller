@@ -174,6 +174,39 @@ def test_a_story_board_the_review_saw_is_used_as_is():
     assert product.board_for({"board": board, "scenes": [{"say": "x"}]}) is board
 
 
+def test_a_film_place_is_mapped_to_a_cartoon_set_not_keyerror():
+    """Regression (2026-12-26, job_016b89cc): scripts are cleaned against the film catalog (office/room/...),
+    but the story renderer is the cartoon, whose sets are lake/tower/road/cab/station/backyard. The line place
+    must be mapped through the cartoon catalog, and an unmappable carried board must fail in board_for —
+    before TTS is spent — never as a KeyError mid-render."""
+    import pytest
+
+    from app.motion.cartoon import product
+
+    script = {"title": "Zip", "cast": {"vesna": {"model": "mpfb:woman_formal", "look": "office worker"}},
+              "scenes": [{"kind": "hook", "say": "She zipped the folder.", "place": "office",
+                          "shots": [{"cut_on": "she", "subject": "vesna", "action": "type",
+                                     "expression": "neutral"}]},
+                         {"kind": "beat", "say": "It shrank.", "place": "office",
+                          "shots": [{"cut_on": "it", "subject": "vesna", "action": "idle",
+                                     "expression": "shock"}]},
+                         {"kind": "beat", "say": "Again.", "place": "room",
+                          "shots": [{"cut_on": "again", "subject": "vesna", "action": "idle",
+                                     "expression": "shock"}]},
+                         {"kind": "outro", "say": "Never one byte.", "place": "room",
+                          "shots": [{"cut_on": "never", "subject": "vesna", "action": "idle",
+                                     "expression": "neutral"}]}]}
+    board = product.board_for(script)
+    places = {ln["place"] for ln in board["lines"]} | {sh["place"] for ln in board["lines"]
+                                                       for ph in ln["phrases"] for sh in ph["shots"]}
+    assert places <= {"lake", "tower", "road", "cab", "station", "backyard"}, places
+    assert board["lines"][0]["place"] != "office"
+
+    bad = {"board": {"lines": [{"place": "office", "phrases": []}]}, "scenes": [{"say": "x"}]}
+    with pytest.raises(ValueError, match="no set for place"):
+        product.board_for(bad)
+
+
 def test_a_story_without_a_board_is_bridged_from_its_own_shots():
     from app.motion.cartoon import product
 
