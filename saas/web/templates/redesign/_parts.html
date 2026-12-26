@@ -19,11 +19,6 @@
 </ol>
 {%- endmacro %}
 
-{# The live count, fed later by the edge (set data-count, or call setWaitlistCount from redesign.js). Shown only
-   from 50 people up; until then it does not exist for the visitor. #}
-{% macro waitlist_count() -%}
-<p class="rd-count" data-waitlist-count data-count="" hidden><span class="rd-count__n mono tabular" data-waitlist-count-value></span> people are on the waitlist.</p>
-{%- endmacro %}
 
 {# ---- before / after ------------------------------------------------------------------------------------------ #}
 {% macro before_after() -%}

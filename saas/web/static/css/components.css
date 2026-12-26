@@ -287,32 +287,6 @@
   }
 }
 
-/* The waitlist form (partials/waitlist_form.html). */
-.waitlist .label {
-  display: block;
-  margin-bottom: var(--space-2);
-}
-
-.waitlist--full .field + .field {
-  margin-top: var(--space-5);
-}
-
-.waitlist__submit {
-  margin-top: var(--space-6);
-}
-
-.waitlist__submit .btn {
-  width: 100%;
-}
-
-.waitlist__turnstile {
-  margin-top: var(--space-4);
-}
-
-.waitlist .error-text {
-  margin-top: var(--space-3);
-}
-
 /* Honeypot: off-screen, out of the tab order, hidden from assistive tech. */
 .hp {
   position: absolute;
@@ -1227,7 +1201,7 @@
 
 /* ---- consent banner (static site: GA4 and Clarity wait for a choice) --------------------------- */
 
-/* Bottom right: on desktop it sits over the demo, never over the waitlist form. */
+/* Bottom right: on desktop it sits over the demo. */
 .consent {
   position: fixed;
   z-index: var(--z-overlay);

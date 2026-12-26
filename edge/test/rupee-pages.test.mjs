@@ -46,8 +46,7 @@ describe("rupee pages", () => {
     assert.equal(rupeePath("/"), "/inr/");
     assert.equal(rupeePath("/pricing/"), "/inr/pricing/");
     assert.equal(rupeePath("/alternatives/opus-clip/"), "/inr/alternatives/opus-clip/");
-    for (const p of ["/static/css/site.css", "/og/pricing.png", "/robots.txt", "/sitemap.xml", "/api/waitlist",
-      "/inr", "/inr/", "/inr/pricing/", "/waitlist-admin/"]) assert.equal(rupeePath(p), null, p);
+    for (const p of ["/static/css/site.css", "/og/pricing.png", "/robots.txt", "/sitemap.xml",       "/inr", "/inr/", "/inr/pricing/"]) assert.equal(rupeePath(p), null, p);
   });
 
   test("India gets the rupee copy at the same URL, with the site's headers", async () => {

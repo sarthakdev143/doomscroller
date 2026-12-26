@@ -1,4 +1,4 @@
-"""The first-party visitor id and the links from it to waitlist entries and users.
+"""The first-party visitor id and the links from it to users.
 
 `vid` is an HttpOnly cookie the server sets (from `GET /api/t/config`) only once analytics are
 allowed for the browser. Server-set rather than `document.cookie`, so Safari's 7-day cap on
@@ -51,33 +51,28 @@ def clear_cookie(response: Response) -> None:
     response.delete_cookie(COOKIE, path="/")
 
 
-def link(db: Session, visitor_id: str | None, *, user_id: str | None = None,
-         waitlist_id: str | None = None) -> bool:
-    """Tie a visitor to a user and/or waitlist entry. Idempotent; never raises; caller commits.
+def link(db: Session, visitor_id: str | None, *, user_id: str | None = None) -> bool:
+    """Tie a visitor to a user. Idempotent; never raises; caller commits.
 
     The core agent calls this on signup and login so the admin panel shows a user's whole journey,
     across every device they used.
     """
     from .consent import analytics_on
 
-    if not analytics_on() or not valid(visitor_id) or not (user_id or waitlist_id):
+    if not analytics_on() or not valid(visitor_id) or not user_id:
         return False
     try:
         exists = db.execute(select(VisitorLink.id).where(
             VisitorLink.visitor_id == visitor_id,
-            VisitorLink.user_id.is_(None) if user_id is None else VisitorLink.user_id == user_id,
-            VisitorLink.waitlist_id.is_(None) if waitlist_id is None else VisitorLink.waitlist_id == waitlist_id,
+            VisitorLink.user_id == user_id,
         )).first()
-        pending = any(isinstance(o, VisitorLink) and (o.visitor_id, o.user_id, o.waitlist_id)
-                      == (visitor_id, user_id, waitlist_id) for o in db.new)
+        pending = any(isinstance(o, VisitorLink) and (o.visitor_id, o.user_id) == (visitor_id, user_id)
+                      for o in db.new)
         if not exists and not pending:
-            db.add(VisitorLink(visitor_id=visitor_id, user_id=user_id, waitlist_id=waitlist_id, created_at=utcnow()))
+            db.add(VisitorLink(visitor_id=visitor_id, user_id=user_id, created_at=utcnow()))
         v = db.get(Visitor, visitor_id)
         if v is not None:
-            if user_id:
-                v.user_id = user_id
-            if waitlist_id:
-                v.waitlist_id = waitlist_id
+            v.user_id = user_id
             from . import scoring
 
             scoring.rescore(v)
@@ -87,12 +82,8 @@ def link(db: Session, visitor_id: str | None, *, user_id: str | None = None,
         return False
 
 
-def visitors_for(db: Session, *, user_id: str | None = None, waitlist_id: str | None = None) -> list[str]:
-    q = select(VisitorLink.visitor_id)
-    if user_id:
-        q = q.where(VisitorLink.user_id == user_id)
-    elif waitlist_id:
-        q = q.where(VisitorLink.waitlist_id == waitlist_id)
-    else:
+def visitors_for(db: Session, *, user_id: str | None = None) -> list[str]:
+    if not user_id:
         return []
+    q = select(VisitorLink.visitor_id).where(VisitorLink.user_id == user_id)
     return list(dict.fromkeys(db.execute(q).scalars().all()))

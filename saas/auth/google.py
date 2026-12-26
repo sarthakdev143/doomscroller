@@ -49,7 +49,7 @@ def _b64url(data: bytes) -> str:
 
 def start(db: Session, *, next_path: str, data: dict, login_hint: Optional[str] = None) -> tuple[str, str]:
     """(authorization URL, raw state for the binding cookie). `login_hint` pre-selects that account in
-    Google's chooser (an invite's address, or the signed-in user's on a re-auth)."""
+    Google's chooser (or the signed-in user's on a re-auth)."""
     if not enabled():
         raise ApiError(404, "google_disabled", "Google sign-in is not available.")
     state = random_token(32)
@@ -83,7 +83,7 @@ STATE_MISMATCH = "oauth_state_mismatch"  # finished in a browser (or tab profile
 
 def find_state(db: Session, state: Optional[str]) -> Optional[OAuthState]:
     """The attempt a callback's `state` names, used or not. Read-only: for choosing what to show and where a
-    retry should lead (next_path, invite), never for signing anyone in."""
+    retry should lead (next_path), never for signing anyone in."""
     if not state or len(state) > 200:
         return None
     return db.query(OAuthState).filter(OAuthState.state_hash == sha256_hex(state)).one_or_none()

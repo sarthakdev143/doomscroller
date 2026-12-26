@@ -98,7 +98,7 @@ def test_turnstile_with_secret(monkeypatch):
     assert turnstile.verify("tok", "1.2.3.4", client=_client({"success": True, "hostname": "x"})) is True
     assert turnstile.verify("tok", "1.2.3.4", client=_client({"success": False})) is False
     assert turnstile.verify("tok", "1.2.3.4", client=_client(exc=httpx.ConnectError("down"))) is False
-    assert turnstile.verify("tok", "1.2.3.4", action="waitlist",
+    assert turnstile.verify("tok", "1.2.3.4", action="signup",
                             client=_client({"success": True, "action": "login"})) is False
 
 
@@ -183,13 +183,13 @@ def test_banned_email_domain_blocks(saas_db):
 def test_ip_velocity_blocks(saas_db, monkeypatch):
     from saas.common import utcnow
     from saas.config import settings
-    from saas.models.waitlist import WaitlistEntry
+    from saas.common import new_id
+    from saas.models.core import User
 
     monkeypatch.setattr(settings, "signup_ip_hourly_limit", 3)
     for i in range(3):
-        saas_db.add(WaitlistEntry(email=f"u{i}@company.io", email_canonical=f"u{i}@company.io", seq=i + 1,
-                                  rank_key=i + 1, referral_code=f"code{i:04d}", ip="198.51.100.9",
-                                  created_at=utcnow()))
+        saas_db.add(User(id=new_id("usr_"), email=f"u{i}@company.io", email_canonical=f"u{i}@company.io",
+                         referral_code=f"vel{i:04d}", signup_ip="198.51.100.9", created_at=utcnow()))
     saas_db.commit()
     v = risk.assess_signup(saas_db, _request(ip="198.51.100.9"), "new@company.io", "ab" * 16)
     assert v.block and "ip_velocity" in v.reasons

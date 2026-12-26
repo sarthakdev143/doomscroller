@@ -13,11 +13,10 @@
   blocks h1, answer and body. The first paragraph after the H1 is the page's answer: a search result or an AI answer
   quotes it, so it says the whole thing in a few sentences.
 #}
-{% set live = launch_mode != "waitlist" %}
 {% set hi = page_lang is defined and page_lang == "hi" %}
-{% if hi %}{% set cta_label = "मुफ़्त शुरू करें" if live else "वेटलिस्ट में जुड़ें" %}
-{% else %}{% set cta_label = "Start free" if live else "Join the waitlist" %}{% endif %}
-{% set cta_href = "/signup" if live else (site_url ~ "/#join") %}
+{% if hi %}{% set cta_label = "मुफ़्त शुरू करें" %}
+{% else %}{% set cta_label = "Start free" %}{% endif %}
+{% set cta_href = "/signup" %}
 {% set still = content_media.stills[content_still] if content_media and content_still and content_media.stills[content_still] is defined else none %}
 
 {% block title %}{{ content_title }} | {{ brand_name }}{% endblock %}

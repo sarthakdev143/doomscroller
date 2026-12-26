@@ -1,6 +1,6 @@
 """Landing direction D, the live page's execution pass (owner review, 2026-11-30: "lags", "the animations don't go with
 the scroll ... too fast ... not sticking", "lines over the doomscroller logo", "no CTA in the hero", "₹35 still showed
-20 Shorts", "the waitlist's UX").
+20 Shorts").
 
 What must hold:
 - the price estimator is billing's own charge, minute by minute: every number the page can show is a row the server
@@ -18,7 +18,7 @@ What must hold:
   is none), and holds no cache of decoded frames: each is uploaded once and closed;
 - a header of the stage's own black carries the name and the way in; the stage and every pinned screen start below
   it; the first screen has a primary call to action with the same target as scene 7;
-- the way in stays on the page: joining turns the form into its confirmation in place, on D only.
+- the way in is open signup (Google or /signup); the CTAs jump straight to scene 7.
 """
 from __future__ import annotations
 
@@ -35,7 +35,6 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "saas" / "web"
 JS_D = WEB / "static" / "js" / "d"
 CSS_D = WEB / "static" / "css" / "redesign-d.css"
-WAITLIST_JS = WEB / "static" / "js" / "waitlist.js"
 RUPEE = "₹"
 
 
@@ -127,13 +126,13 @@ def test_the_line_under_the_price_says_more_shorts_are_one_rule_away():
     assert d["more"] == f"Or as many as the video holds: each extra minute of Shorts adds {RUPEE}{extra:,.2f}."
     assert d["more"].endswith(f"{RUPEE}0.90."), "3 x the cheapest pack's price per minute"
     assert redesign.d_more({**price, "multiplier": 0}) == "Or as many as the video holds, at the same price."
-    page = _render(launch_mode="waitlist", google_only=False)
+    page = _render(google_only=False)
     assert f'<p class="d-price__more">{d["more"]}</p>' in page
     assert "the most from one video" not in page and "data-d-cap" not in page
 
 
 def test_the_live_page_reads_the_servers_table_and_starts_where_both_numbers_move():
-    page = _render(launch_mode="waitlist", google_only=False)
+    page = _render(google_only=False)
     d = _d()
     box = re.search(r"<div class=\"d-price\"[^>]*data-quotes='([^']+)'", page)
     assert box, "the live page carries the table"
@@ -183,7 +182,7 @@ def test_no_frame_reads_layout():
 
 
 def test_nothing_scrolls_the_page_by_itself():
-    for name in ("scenes.js", "plus.js", "story.js", "stage.js", "film.js", "join.js"):
+    for name in ("scenes.js", "plus.js", "story.js", "stage.js", "film.js"):
         text = _js(name)
         assert "scrollTo" not in text and "scrollBy" not in text and "scrollIntoView" not in text, name
         assert "settle(" not in text and "glide" not in text.replace("glides", ""), name
@@ -199,7 +198,7 @@ def test_the_way_in_is_a_cut_not_a_fly_through():
     main = _js("main.js")
     ctas = _body(main, "function bindCtas(", "async function boot()")
     assert 'a.getAttribute("href") !== "#join"' in ctas, "live links go where they say"
-    assert "scroller.jump(scenes.joinTop)" in ctas and "join.focus()" in ctas
+    assert "scroller.jump(scenes.joinTop)" in ctas
     assert "smooth" not in ctas
 
 
@@ -244,14 +243,13 @@ def test_the_film_draws_in_a_worker_and_holds_no_decoded_frames():
 
 # ---- the header and the way in ---------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("mode,google,href", [("waitlist", False, "#join"), ("live", True, "/auth/google/start?next=/app"),
-                                              ("live", False, "/signup")])
-def test_a_header_and_a_call_to_action_in_the_first_screen(mode, google, href):
-    page = _render(launch_mode=mode, google_only=google)
+@pytest.mark.parametrize("google,href", [(True, "/auth/google/start?next=/app"), (False, "/signup")])
+def test_a_header_and_a_call_to_action_in_the_first_screen(google, href):
+    page = _render(google_only=google)
     head = re.search(r'<header class="d-head" data-d-header>(.*?)</header>', page, re.S)
     assert head, "the header"
     assert '<p class="d-corner d-corner--tl d-brand">' in head.group(1)
-    label = "Join the waitlist" if mode == "waitlist" else "Start free"
+    label = "Start free"
     assert f'<a class="d-cta d-cta--head" href="{href}" data-d-cta data-track="d-head-cta">{label}</a>' in head.group(1)
     main = page[page.index("<main"):page.index("</main>")]
     scene1 = re.search(r'<section class="d-scene d-scene--1"[^>]*>(.*?)</section>', main, re.S).group(1)
@@ -259,10 +257,8 @@ def test_a_header_and_a_call_to_action_in_the_first_screen(mode, google, href):
             in scene1), "the first screen's primary call to action"
     assert scene1.index("</h1>") < scene1.index("d-cta--hero"), "under its line"
     join = main[main.index('id="join"'):]
-    if href == "#join":
-        assert 'id="wl-end"' in join
-    else:
-        assert f'href="{href}' in join.replace("&amp;", "&"), "the same target as scene 7"
+    assert f'href="{href}' in join.replace("&amp;", "&"), "the same target as scene 7"
+    assert 'id="wl-end"' not in join and "<form" not in join
 
 
 def test_the_stage_and_the_pins_start_below_the_header():
@@ -279,21 +275,3 @@ def test_the_stage_and_the_pins_start_below_the_header():
 
 # ---- the way in, in place -------------------------------------------------------------------------------------------
 
-def test_joining_shows_its_result_in_place_on_d_only():
-    page = _render(launch_mode="waitlist", google_only=False, turnstile_site_key="1x00000000000000000000AA")
-    join = page[page.index('id="join"'):page.index("</main>")]
-    assert re.search(r'<form class="waitlist" id="wl-end"[^>]* data-waitlist-inline ', join)
-    assert 'data-theme="dark"' in join, "Turnstile drawn for the dark stage"
-    assert 'enterkeyhint="go"' in join and 'autocapitalize="off"' in join
-    assert re.search(r'<div class="d-joined" data-d-joined hidden>', join)
-    assert "Every person who joins with your link moves you up." in join, "the thanks page's own words"
-    js = WAITLIST_JS.read_text(encoding="utf-8")
-    inline = js[js.index('if (form.hasAttribute("data-waitlist-inline"))'):]
-    assert inline.index('emit(form, "waitlist:joined"') < inline.index("return;") < inline.index("location.assign")
-    # every other page keeps its form and its thanks page byte for byte
-    from saas.templating import templates
-
-    other = templates.env.from_string(
-        '{% from "partials/waitlist_form.html" import waitlist_form with context %}{{ waitlist_form("end") }}'
-    ).render(_ctx(turnstile_site_key="1x00000000000000000000AA"))
-    assert "data-waitlist-inline" not in other and 'data-theme="light"' in other and "enterkeyhint" not in other

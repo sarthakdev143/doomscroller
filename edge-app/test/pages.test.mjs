@@ -120,10 +120,10 @@ describe("the app origin proxies the app's paths", () => {
     for (const h of ["webhook-id", "webhook-timestamp", "webhook-signature"]) assert.equal(r.headers[h], headers[h]);
   });
 
-  test("the marketing site's own pages are sent there (302, path and query kept); its waitlist API is closed here", async () => {
+  test("the marketing site's own pages are sent there (302, path and query kept)", async () => {
     laptop.requests.length = 0;
     // Every page in the one list (saas/web/site_pages.json), plus a trailing slash and a query.
-    const pages = [...sitePages.pages, "/pricing/", "/privacy?x=1", "/waitlist/thanks?code=AB12"];
+    const pages = [...sitePages.pages, "/pricing/", "/privacy?x=1"];
     assert.ok(sitePages.pages.includes("/") && sitePages.pages.includes("/pricing"));
     for (const p of pages) {
       for (const method of ["GET", "HEAD"]) {
@@ -133,61 +133,11 @@ describe("the app origin proxies the app's paths", () => {
         await res.arrayBuffer();
       }
     }
-    for (const [method, p] of [["POST", "/api/waitlist"], ["GET", "/api/waitlist/me?code=x"], ["GET", "/api/waitlist/"]]) {
-      const res = await get(p, { method, body: method === "POST" ? "{}" : undefined });
-      assert.equal(res.status, 404, p);
-      const body = await res.json();
-      assert.equal(body.error, "moved");
-      assert.ok(body.message.includes(SITE_ORIGIN), body.message);
-    }
     assert.equal(laptop.requests.length, 0);
     // They do not depend on the Worker or the laptop.
     const offline = await (await site("pages-offline")).fetch(`${PUBLIC}/pricing`, { headers: BROWSER, redirect: "manual" });
     assert.equal(offline.status, 302);
     assert.equal(offline.headers.get("location"), `${SITE_ORIGIN}/pricing`);
-  });
-
-  test("the waitlist dashboard is the site's: every spelling of /waitlist-admin goes there (302), never off the site", async () => {
-    laptop.requests.length = 0;
-    const siteHost = new URL(SITE_ORIGIN).host;
-    // Plain, case, encoded and doubled spellings: all to the same raw path and query on the site, which challenges
-    // only its own /waitlist-admin/ and redirects the rest there (edge/test/site-routing.test.mjs).
-    for (const p of ["/waitlist-admin", "/waitlist-admin/", "/waitlist-admin/export.csv", "/waitlist-admin/?q=a%40b.co",
-      "/Waitlist-Admin/", "/WAITLIST-ADMIN/export.csv", "/waitlist%2Dadmin/", "/waitlist%2dadmin", "/%77aitlist-admin/",
-      "//waitlist-admin/", "/waitlist-admin//", "/waitlist-admin%2Fexport.csv"]) {
-      for (const method of ["GET", "HEAD"]) {
-        const res = await get(p, { method });
-        const sent = new URL(`${PUBLIC}${p}`);
-        assert.equal(res.status, 302, `${method} ${p}`);
-        assert.equal(res.headers.get("location"), `${SITE_ORIGIN}${sent.pathname}${sent.search}`, `${method} ${p}`);
-        assert.equal(new URL(res.headers.get("location")).host, siteHost, `${method} ${p}`);
-        assert.equal(res.headers.get("cache-control"), "no-store");
-        await res.arrayBuffer();
-      }
-    }
-    // Attempts to steer the redirect elsewhere or to break the header: the host is always the site's.
-    for (const p of ["/waitlist-admin/..%2F..%2F%2Fevil.example", "/waitlist-admin/%0D%0ASet-Cookie:%20x=1",
-      "/waitlist-admin/%2F%2Fevil.example", "/waitlist-admin/@evil.example", "/waitlist-admin/?next=https://evil.example"]) {
-      const res = await get(p);
-      assert.equal(res.status, 302, p);
-      assert.equal(new URL(res.headers.get("location")).host, siteHost, p);
-      assert.equal(res.headers.get("set-cookie"), null, p);
-      assert.doesNotMatch(res.headers.get("location"), /[\r\n]/, p);
-      await res.arrayBuffer();
-    }
-    assert.equal(laptop.requests.length, 0);
-    // Near misses stay the app's, and so does a write (as for the site's other pages).
-    for (const [method, p] of [["GET", "/waitlist-administrator"], ["GET", "/waitlist-admins/"], ["GET", "/x/waitlist-admin/"],
-      ["POST", "/waitlist-admin/"]]) {
-      const res = await get(p, { method, body: method === "POST" ? "{}" : undefined });
-      assert.equal(res.status, 200, `${method} ${p}`);
-      assert.equal(res.headers.get("x-from"), "laptop", `${method} ${p}`);
-      await res.arrayBuffer();
-    }
-    // Like the site's pages, it works when the Worker cannot be called.
-    const offline = await (await site("pages-offline")).fetch(`${PUBLIC}/waitlist-admin/`, { headers: BROWSER, redirect: "manual" });
-    assert.equal(offline.status, 302);
-    assert.equal(offline.headers.get("location"), `${SITE_ORIGIN}/waitlist-admin/`);
   });
 
   test("the Worker's own endpoints answer on the app origin, without the laptop", async () => {

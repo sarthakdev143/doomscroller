@@ -42,7 +42,6 @@ templates.env.globals.update(
     brand_name=settings.brand_name,
     public_url=settings.public_url,
     support_email=settings.support_email,
-    launch_mode=settings.launch_mode,
     turnstile_site_key=settings.turnstile_site_key,
     asset=asset,
 )

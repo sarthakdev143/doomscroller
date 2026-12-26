@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from ..common import utcnow
 from ..models.security import Ban, SecurityEvent, SeenSignal
 from ..models.tracking import PageView, TrackEvent, TrackSession, Visitor, VisitorLink
-from ..models.waitlist import WaitlistEntry
 from . import charts, core_adapter
 
 RANGES = {"1d": 1, "7d": 7, "30d": 30, "90d": 90}
@@ -51,20 +50,6 @@ def audience(db: Session, since: datetime) -> dict:
             "pages_per_session": round(sum((r[1] or 0) for r in rows) / sessions, 2) if sessions else None}
 
 
-def waitlist_counts(db: Session, since: datetime | None = None) -> dict:
-    def c(*conds):
-        return int(db.execute(select(func.count(WaitlistEntry.id)).where(*conds)).scalar_one())
-
-    out = {"total": c(WaitlistEntry.status != "removed"), "waiting": c(WaitlistEntry.status == "confirmed"),
-           "invited": c(WaitlistEntry.status == "invited"), "joined": c(WaitlistEntry.status == "joined"),
-           "pending": c(WaitlistEntry.status == "pending"), "flagged": c(WaitlistEntry.flagged.is_(True))}
-    if since is not None:
-        out["joins"] = c(WaitlistEntry.created_at >= since)
-        out["confirms"] = c(WaitlistEntry.confirmed_at.is_not(None), WaitlistEntry.confirmed_at >= since)
-        out["confirm_rate"] = round(100 * out["confirms"] / out["joins"], 1) if out["joins"] else None
-    return out
-
-
 def daily_series(db: Session, since: datetime) -> dict:
     now = utcnow()
     day_list = charts.days(since, now)
@@ -73,14 +58,10 @@ def daily_series(db: Session, since: datetime) -> dict:
     by_day_visitors: dict = defaultdict(set)
     for ts, vid in sess:
         by_day_visitors[ts.date()].add(vid)
-    joins = db.execute(select(WaitlistEntry.created_at).where(WaitlistEntry.created_at >= since)).scalars().all()
-    confirms = db.execute(select(WaitlistEntry.confirmed_at).where(WaitlistEntry.confirmed_at >= since)).scalars().all()
     labels = [d.strftime("%b %d") for d in day_list]
     visitors = [len(by_day_visitors.get(d, ())) for d in day_list]
     sessions = charts.bucket_daily([s[0] for s in sess], day_list)
-    return {"labels": labels, "visitors": visitors, "sessions": sessions,
-            "joins": charts.bucket_daily(list(joins), day_list),
-            "confirms": charts.bucket_daily(list(confirms), day_list)}
+    return {"labels": labels, "visitors": visitors, "sessions": sessions}
 
 
 def top_pages(db: Session, since: datetime, limit: int = 8) -> list:
@@ -114,13 +95,10 @@ def overview(db: Session, range_key: str) -> dict:
     now = utcnow()
     windows = {label: audience(db, now - timedelta(days=d)) for label, d in (("24h", 1), ("7d", 7), ("30d", 30))}
     series = daily_series(db, now - timedelta(days=29))
-    chart = charts.series_chart([{"name": "Visitors", "values": series["visitors"], "kind": "area"},
-                                 {"name": "Waitlist joins", "values": series["joins"], "kind": "line"}],
-                                series["labels"])
+    chart = charts.series_chart([{"name": "Visitors", "values": series["visitors"], "kind": "area"}], series["labels"])
     jobs = core_adapter.jobs_summary(db, since)
     return {
         "range": key, "live": live_count(db), "windows": windows, "chart": chart, "series": series,
-        "waitlist": waitlist_counts(db, since),
         "signups": core_adapter.count_users(db, since), "signups_total": core_adapter.count_users(db),
         "paid": core_adapter.count_paid(db, since), "paid_total": core_adapter.count_paid(db),
         "revenue": core_adapter.revenue(db, since), "credits": core_adapter.credits_flow(db, since),
@@ -132,7 +110,6 @@ def overview(db: Session, range_key: str) -> dict:
         "leads": top_leads(db, since),
         "security": db.execute(select(SecurityEvent).where(SecurityEvent.severity.in_(("medium", "high", "critical")))
                                .order_by(SecurityEvent.created_at.desc()).limit(6)).scalars().all(),
-        "recent_joins": db.execute(select(WaitlistEntry).order_by(WaitlistEntry.created_at.desc()).limit(6)).scalars().all(),
     }
 
 
@@ -150,7 +127,7 @@ def live_sessions(db: Session, *, include_bots: bool = False) -> list[dict]:
                     "os": v.os, "source": s.source, "pageviews": s.pageviews,
                     "active_s": int((s.active_ms or 0) / 1000), "started_at": s.started_at.isoformat(),
                     "last_seen_at": s.last_seen_at.isoformat(), "score": v.lead_score, "label": v.lead_label,
-                    "bot": bool(v.is_bot), "waitlist": bool(v.waitlist_id), "user": bool(v.user_id)})
+                    "bot": bool(v.is_bot), "user": bool(v.user_id)})
     return out
 
 
@@ -177,9 +154,8 @@ def visitors(db: Session, *, since: datetime, country: str = "", device: str = "
         stmt = stmt.where(Visitor.is_bot.is_(True))
     if q:
         q = q.strip()[:200]
-        wl_ids = select(WaitlistEntry.id).where(WaitlistEntry.email.like(f"%{q.lower()}%"))
         stmt = stmt.where(or_(Visitor.id == q, Visitor.last_ip == q, Visitor.fingerprint == q.lower(),
-                              Visitor.user_id == q, Visitor.waitlist_id.in_(wl_ids)))
+                              Visitor.user_id == q))
     total = int(db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one())
     order = Visitor.lead_score.desc() if sort == "score" else Visitor.last_seen_at.desc()
     rows = db.execute(stmt.order_by(order).limit(limit).offset(offset)).scalars().all()
@@ -193,15 +169,12 @@ def visitor_detail(db: Session, vid: str) -> dict | None:
     if v is None:
         return None
     links = db.execute(select(VisitorLink).where(VisitorLink.visitor_id == vid)).scalars().all()
-    wl_ids = {x for x in [v.waitlist_id] + [link.waitlist_id for link in links] if x}
     user_ids = {x for x in [v.user_id] + [link.user_id for link in links] if x}
-    waitlist = db.execute(select(WaitlistEntry).where(WaitlistEntry.id.in_(wl_ids))).scalars().all() if wl_ids else []
     users = list(core_adapter.users_by_ids(db, list(user_ids)).values())
-    # Other browsers of the same person (linked through their user / waitlist entry).
-    sibling_q = select(VisitorLink.visitor_id).where(or_(
-        VisitorLink.user_id.in_(user_ids) if user_ids else False,
-        VisitorLink.waitlist_id.in_(wl_ids) if wl_ids else False), VisitorLink.visitor_id != vid)
-    siblings = sorted(set(db.execute(sibling_q).scalars().all())) if (user_ids or wl_ids) else []
+    # Other browsers of the same person (linked through their user).
+    sibling_q = select(VisitorLink.visitor_id).where(
+        VisitorLink.user_id.in_(user_ids) if user_ids else False, VisitorLink.visitor_id != vid)
+    siblings = sorted(set(db.execute(sibling_q).scalars().all())) if user_ids else []
 
     sessions = db.execute(select(TrackSession).where(TrackSession.visitor_id == vid)
                           .order_by(TrackSession.started_at.desc()).limit(30)).scalars().all()
@@ -235,7 +208,7 @@ def visitor_detail(db: Session, vid: str) -> dict | None:
                           .order_by(SeenSignal.last_seen.desc()).limit(100)).scalars().all()
         cluster = rows
     sections = sorted(((k, val) for k, val in ((v.stats or {}).get("sections") or {}).items()), key=lambda x: -x[1])
-    return {"v": v, "waitlist": waitlist, "users": users, "siblings": siblings, "timeline": timeline,
+    return {"v": v, "users": users, "siblings": siblings, "timeline": timeline,
             "pages": pages, "sections": charts.bars(sections[:15]), "cluster": cluster,
             "ips": sorted(ips), "fps": sorted(fps),
             "bans": db.execute(select(Ban).where(Ban.active.is_(True), or_(
@@ -337,21 +310,13 @@ def funnel(db: Session, since: datetime) -> dict:
     pricing = (pricing_views | pricing_dwell) & cohort
     form_start = {vid for vid, name in db.execute(select(TrackEvent.visitor_id, TrackEvent.name).where(
         TrackEvent.ts >= since, TrackEvent.type == "focus")).all() if _FORMSTART.search(name or "")} & cohort
-    wl_rows = db.execute(select(VisitorLink.visitor_id, WaitlistEntry.status, WaitlistEntry.confirmed_at)
-                         .join(WaitlistEntry, WaitlistEntry.id == VisitorLink.waitlist_id)
-                         .where(VisitorLink.waitlist_id.is_not(None))).all()
-    joined = {vid for vid, _s, _c in wl_rows} & cohort
-    confirmed = {vid for vid, _s, c in wl_rows if c is not None} & cohort
     user_links = db.execute(select(VisitorLink.visitor_id, VisitorLink.user_id).where(VisitorLink.user_id.is_not(None))).all()
     signed_up = {vid for vid, _u in user_links} & cohort
     users = core_adapter.users_by_ids(db, list({u for _v, u in user_links}))
     paid = {vid for vid, u in user_links if getattr(users.get(u), "first_paid_at", None)} & cohort
     steps = [("Visited", len(cohort)), ("Saw the landing page", len(landing)), ("Looked at pricing", len(pricing)),
-             ("Started the waitlist form", len(form_start)), ("Joined the waitlist", len(joined)),
-             ("Confirmed email", len(confirmed)), ("Signed up", len(signed_up)), ("Paid", len(paid))]
-    all_joins = waitlist_counts(db, since)
-    return {"steps": charts.funnel(steps), "untracked_joins": max(0, all_joins.get("joins", 0) - len(joined)),
-            "all_joins": all_joins.get("joins", 0)}
+             ("Started the signup form", len(form_start)), ("Signed up", len(signed_up)), ("Paid", len(paid))]
+    return {"steps": charts.funnel(steps)}
 
 
 # ---- sources ------------------------------------------------------------------------------------
@@ -359,7 +324,6 @@ def sources(db: Session, since: datetime) -> dict:
     rows = db.execute(_human_bots(select(TrackSession.source, TrackSession.medium, TrackSession.campaign,
                                          TrackSession.visitor_id, TrackSession.pageviews, TrackSession.active_ms)
                                   .where(TrackSession.started_at >= since))).all()
-    joined = set(db.execute(select(VisitorLink.visitor_id).where(VisitorLink.waitlist_id.is_not(None))).scalars().all())
     signed = set(db.execute(select(VisitorLink.visitor_id).where(VisitorLink.user_id.is_not(None))).scalars().all())
     scores = dict(db.execute(select(Visitor.id, Visitor.lead_score).where(Visitor.last_seen_at >= since)).all())
     agg: dict = defaultdict(lambda: {"sessions": 0, "visitors": set(), "active": 0})
@@ -376,8 +340,8 @@ def sources(db: Session, since: datetime) -> dict:
     for (src, med), a in agg.items():
         vs = a["visitors"]
         table.append({"source": src, "medium": med, "sessions": a["sessions"], "visitors": len(vs),
-                      "joins": len(vs & joined), "signups": len(vs & signed),
-                      "conv": round(100 * len(vs & joined) / len(vs), 1) if vs else 0,
+                      "signups": len(vs & signed),
+                      "conv": round(100 * len(vs & signed) / len(vs), 1) if vs else 0,
                       "avg_score": round(sum(scores.get(v, 0) for v in vs) / len(vs)) if vs else 0,
                       "avg_active_s": round(a["active"] / a["sessions"] / 1000, 1) if a["sessions"] else 0})
     table.sort(key=lambda r: -r["sessions"])
@@ -389,7 +353,7 @@ def sources(db: Session, since: datetime) -> dict:
                            .group_by(TrackSession.referrer_host).order_by(func.count(TrackSession.id).desc())
                            .limit(30)).all()
     campaigns = sorted(({"source": s, "campaign": c, "sessions": a["sessions"], "visitors": len(a["visitors"]),
-                         "joins": len(a["visitors"] & joined)} for (s, c), a in camp.items()),
+                         "signups": len(a["visitors"] & signed)} for (s, c), a in camp.items()),
                        key=lambda r: -r["sessions"])[:30]
     return {"table": table, "referrers": charts.bars(referrers), "campaigns": campaigns}
 
@@ -417,16 +381,13 @@ def security(db: Session, *, kind: str = "", severity: str = "", ip: str = "", l
                          .order_by(SecurityEvent.created_at.desc()).limit(50)).all()
     bans = db.execute(select(Ban).where(Ban.active.is_(True)).order_by(Ban.created_at.desc()).limit(300)).scalars().all()
     return {"stream": stream, "kinds": charts.bars(kinds), "offenders": offenders, "limited": limited, "bans": bans,
-            "clusters": clusters(db), "signup_clusters": core_adapter.signup_clusters(db),
-            "referrals": db.execute(select(WaitlistEntry.referral_reason, func.count(WaitlistEntry.id))
-                                    .where(WaitlistEntry.referral_status.in_(("rejected", "held")))
-                                    .group_by(WaitlistEntry.referral_reason)).all()}
+            "clusters": clusters(db), "signup_clusters": core_adapter.signup_clusters(db)}
 
 
 def clusters(db: Session, limit: int = 40) -> list[dict]:
-    """IPs / fingerprints shared by 2+ identities (waitlist entries or users): multi-account rings."""
+    """IPs / fingerprints shared by 2+ users: multi-account rings."""
     rows = db.execute(select(SeenSignal.kind, SeenSignal.value, func.count(distinct(SeenSignal.subject_id)))
-                      .where(SeenSignal.subject_kind.in_(("waitlist", "user")), SeenSignal.kind.in_(("ip", "fp")))
+                      .where(SeenSignal.subject_kind == "user", SeenSignal.kind.in_(("ip", "fp")))
                       .group_by(SeenSignal.kind, SeenSignal.value)
                       .having(func.count(distinct(SeenSignal.subject_id)) > 1)
                       .order_by(func.count(distinct(SeenSignal.subject_id)).desc()).limit(limit)).all()
@@ -434,12 +395,10 @@ def clusters(db: Session, limit: int = 40) -> list[dict]:
     for kind, value, n in rows:
         members = db.execute(select(SeenSignal.subject_kind, SeenSignal.subject_id, SeenSignal.last_seen)
                              .where(SeenSignal.kind == kind, SeenSignal.value == value,
-                                    SeenSignal.subject_kind.in_(("waitlist", "user")))
+                                    SeenSignal.subject_kind == "user")
                              .order_by(SeenSignal.last_seen.desc()).limit(12)).all()
-        wl = {m.subject_id for m in members if m.subject_kind == "waitlist"}
-        emails = dict(db.execute(select(WaitlistEntry.id, WaitlistEntry.email).where(WaitlistEntry.id.in_(wl))).all()) if wl else {}
-        users = core_adapter.users_by_ids(db, [m.subject_id for m in members if m.subject_kind == "user"])
+        users = core_adapter.users_by_ids(db, [m.subject_id for m in members])
         out.append({"kind": kind, "value": value, "count": int(n), "members": [
             {"kind": m.subject_kind, "id": m.subject_id, "last_seen": m.last_seen,
-             "email": emails.get(m.subject_id) or getattr(users.get(m.subject_id), "email", None)} for m in members]})
+             "email": getattr(users.get(m.subject_id), "email", None)} for m in members]})
     return out

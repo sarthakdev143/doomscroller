@@ -1,6 +1,6 @@
 """Account logic shared by every auth entry point (password signup, Google, magic link, API).
 
-`create_account` is the only way a user row is ever created, so invite redemption, the risk verdict,
+`create_account` is the only way a user row is ever created, so the risk verdict,
 referral linking and the credit account happen identically whichever door someone came through.
 Free credits are not granted at signup: the verdict is stored, and the grant happens when the email
 is verified, once per inbox (Gmail dots/+tags folded) and once per device fingerprint.
@@ -96,7 +96,7 @@ def provision_admin(db: Session, email: str) -> tuple[User, bool]:
 
     With no account yet, a passwordless, unverified admin row is created. The first Google sign-in with that
     address (Google-verified) claims it through the normal pre-hijack path, which marks it verified, so the
-    owner gets in even while sign-ups are invite-only. Nobody can sign in to it any other way: it has no
+    owner gets in any time. Nobody can sign in to it any other way: it has no
     password, and Google-only mode has no magic links.
     """
     from ..billing import ledger
@@ -140,46 +140,39 @@ def _new_referral_code(db: Session) -> str:
 
 # ---- account creation -----------------------------------------------------------------------------
 
-def signup_gates(db: Session, request: Request, *, email: str, invite: Optional[str], fingerprint: Optional[str],
+def signup_gates(db: Session, request: Request, *, email: str, fingerprint: Optional[str],
                  honeypot: Any = None, form_ts: Any = None, turnstile_ok: Optional[bool] = None,
-                 method: str = "password", trusted_admin: bool = False) -> tuple[Any, dict]:
-    """Invite redemption (waitlist mode) and the risk verdict. Raises ApiError on refusal.
+                 method: str = "password", trusted_admin: bool = False) -> dict:
+    """The risk verdict. Raises ApiError on refusal.
 
     Signup runs these *before* it looks at whether the email exists, so a new and an existing address
-    get the same refusals (no enumeration); the existing-email path then rolls back, so its invite is
-    not consumed. Returns (waitlist entry or None, verdict).
+    get the same refusals (no enumeration).
 
-    `trusted_admin` (a Google-verified address on SAAS_ADMIN_EMAILS) skips the invite and never blocks: the
-    owner must never be locked out of their own app by its own waitlist or by signing in over a VPN.
+    `trusted_admin` (a Google-verified address on SAAS_ADMIN_EMAILS) never blocks: the owner must
+    never be locked out of their own app by a risk verdict or by signing in over a VPN.
     """
-    entry = None
     if trusted_admin:
         verdict = compat.assess_signup(db, request, email, fingerprint, honeypot=honeypot, form_ts=form_ts,
                                        turnstile_ok=turnstile_ok)
-        return None, {**verdict, "block": False}
-    if settings.launch_mode == "waitlist":
-        entry = compat.redeem_invite(db, (invite or "").strip() or None, email)
-        if not entry:
-            raise ApiError(403, "invite_required",
-                           "Sign-ups are invite-only right now. Join the waitlist or use the link from your invite.")
+        return {**verdict, "block": False}
     verdict = compat.assess_signup(db, request, email, fingerprint, honeypot=honeypot, form_ts=form_ts,
                                    turnstile_ok=turnstile_ok)
     if verdict.get("block"):
-        # A-M1 + reviewer MEDIUM #6: discard the caller's flushed work (invite redemption etc.)
-        # FIRST, then record the refusal in its own transaction so it survives the refusal.
+        # A-M1 + reviewer MEDIUM #6: discard the caller's flushed work FIRST, then record the
+        # refusal in its own transaction so it survives the refusal.
         db.rollback()
         compat.log_event(db, "signup_blocked", "warning", ip=client_ip(request), fingerprint=fingerprint,
                          detail={"reasons": verdict.get("reasons", [])[:10], "method": method}, commit=True)
         raise ApiError(403, "signup_blocked",
                        f"We couldn't create an account from here. Contact {settings.support_email} if this is a mistake.")
-    return entry, verdict
+    return verdict
 
 
 def create_account(db: Session, request: Request, *, email: str, password: Optional[str] = None, name: str = "",
-                   invite: Optional[str] = None, ref: Optional[str] = None, fingerprint: Optional[str] = None,
+                   ref: Optional[str] = None, fingerprint: Optional[str] = None,
                    honeypot: Any = None, form_ts: Any = None, turnstile_ok: Optional[bool] = None,
                    method: str = "password", email_verified: bool = False,
-                   gates: Optional[tuple[Any, dict]] = None) -> User:
+                   gates: Optional[dict] = None) -> User:
     """Create a user (caller has checked the email is free). Raises ApiError on refusal.
 
     `gates` is the result of `signup_gates` when the caller already ran them; otherwise they run here.
@@ -187,10 +180,10 @@ def create_account(db: Session, request: Request, *, email: str, password: Optio
     from ..billing import ledger
 
     if gates is None:
-        gates = signup_gates(db, request, email=email, invite=invite, fingerprint=fingerprint, honeypot=honeypot,
+        gates = signup_gates(db, request, email=email, fingerprint=fingerprint, honeypot=honeypot,
                              form_ts=form_ts, turnstile_ok=turnstile_ok, method=method,
                              trusted_admin=email_verified and email in settings.admin_email_set)
-    entry, verdict = gates
+    verdict = gates
     ip = client_ip(request)
 
     now = utcnow()
@@ -221,8 +214,6 @@ def create_account(db: Session, request: Request, *, email: str, password: Optio
     if ref:
         _link_referral(db, user, ref.strip().lower())
 
-    if entry is not None and entry is not True:
-        compat.mark_invite_redeemed(db, entry, user.id)
     compat.record_signup(db, user.id, email, ip, fingerprint)
     compat.link_identity(db, request, user.id)
     compat.log_event(db, "signup", "info", ip=ip, user_id=user.id, fingerprint=fingerprint,

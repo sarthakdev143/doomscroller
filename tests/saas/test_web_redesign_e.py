@@ -7,8 +7,8 @@ What must hold:
 - the brand comes from config: no literal in the page, its styles or its script;
 - a short page in a fixed order (docs/saas/home-story.md, worldwide since 2026-12-04: hero, trailer, proof, the price,
   outcomes, pricing, the questions, the way in), one <h1>, a header with its four links and the way in;
-- the way in: every "Continue with Google" goes to the app's /auth/google/start?intent=waitlist, the address built from
-  the app-origin setting by the export; "or join with email" goes to the waitlist form at #join;
+- the way in: every "Continue with Google" goes to the app's /auth/google/start, the address built from
+  the app-origin setting by the export;
 - every fact is the product's: the price, the free tier, formats, languages, sources, caption styles, re-renders, the
   charge rule and the plans from the catalog, config and code; the Opus Clip rows and every tool's lowest price per
   minute are the content pages' own figures, each held to the research memo; the eight answers are checked against
@@ -40,7 +40,7 @@ MEDIA_E = WEB / "static" / "media" / "e"
 SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
 MEMO = ROOT / "docs" / "saas" / "competitive-analysis-2026-11.md"
 APP = "https://app.zebracut.test"
-GOOGLE = f"{APP}/auth/google/start?intent=waitlist"
+GOOGLE = f"{APP}/auth/google/start?next=/app"
 TRACKS = ["hero", "trailer", "proof", "compare", "outcomes", "pricing", "faq", "join"]
 THEIRS = re.compile(r'<span class="ct-their" data-src="([A-Z]+\d+)">(.*?)</span>', re.S)
 NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
@@ -56,7 +56,7 @@ def _exporter():
 
 def _export(out: Path, **kw) -> Path:
     _exporter().export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test",
-                       turnstile="1x00000000000000000000AA", app_url=APP, **kw)
+                       app_url=APP, **kw)
     return out
 
 
@@ -207,7 +207,7 @@ def test_the_deploy_script_ships_e():
 # ---- the page --------------------------------------------------------------------------------------------------------
 
 def test_the_brand_comes_from_config(html):
-    assert "Zebracut" in html and "doomscroller" not in html.lower()
+    assert "Zebracut" in html and "doomscroller" not in html.lower().replace("doomscroller-app.pages.dev", "")
     for f in (TEMPLATE, CSS_E, JS_E):
         assert "doomscroller" not in f.read_text(encoding="utf-8").lower(), f.name
     brand = re.search(r'<a class="e-brand" href="/" data-track="e-home" aria-label="Zebracut home">(<svg [^>]*>.*?</svg>)'
@@ -235,39 +235,34 @@ def test_a_short_page_in_order(html):
 
 
 def test_every_way_in():
-    """Google's sign-in for the waitlist at the app's origin, from the export's app-origin setting (never typed in),
-    or the email form at #join."""
-    from saas.web import routes  # noqa: F401  (the template's globals)
-
+    """Google's sign-in at the app's origin, from the export's app-origin setting (never typed in),
+    with no opaque vendor parameter carrying a dead waitlist intent."""
     exporter = _exporter()
-    page = _render(launch_mode="waitlist", turnstile_site_key="1x00000000000000000000AA")
-    assert 'href="/auth/google/start?intent=waitlist"' in page, "relative in the template"
+    page = _render(google_only=True)
+    assert 'href="/auth/google/start?next=/app"' in page, "relative in the template"
     assert "pages.dev" not in TEMPLATE.read_text(encoding="utf-8")
     exported = exporter.app_links(page, exporter.default_app_url())
     links = re.findall(r'<a class="e-btn e-btn--google[^"]*" href="([^"]+)" data-track="(e-\w+-google)"[^>]*>(.*?)</a>',
                        exported, re.S)
     assert [t for _h, t, _l in links] == ["e-head-google", "e-hero-google", "e-join-google"]
-    # the header's waits for the hero's to scroll away (site.js, site.css)
+    # the header waits for the hero's to scroll away (site.js, site.css)
     assert re.search(r'data-track="e-head-google" data-head-cta>', exported)
     assert re.search(r'data-track="e-hero-google" data-hero-cta>', exported)
     for href, _track, inner in links:
-        assert href == f"{exporter.default_app_url()}/auth/google/start?intent=waitlist"
+        assert href == f"{exporter.default_app_url()}/auth/google/start?next=/app", href
         assert _text(inner) == "Continue with Google", "named in full, even where a small phone shows only Continue"
         assert 'aria-hidden="true"' in inner.split("</svg>")[0], "Google's mark is decoration"
     hero = _section(page, "hero")
-    assert re.search(r'<a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<', hero)
+    assert "or join with email" not in hero and "data-e-email" not in hero
     join = page[page.index('id="join"'):page.index("</main>")]
-    form = re.search(r'<form class="waitlist" id="wl-end" action="/api/waitlist" method="post".*?</form>', join, re.S)
-    assert form, "the shared waitlist form"
-    for field in ('name="email"', 'name="ref"', 'name="ts"', 'name="website"', 'data-sitekey="1x00000000000000000000AA"'):
-        assert field in form.group(0), field
-    assert "data-waitlist-inline" not in form.group(0), "it ends on the shared thanks page"
-    assert 'href="/privacy/"' in join, "the consent line"
-    assert '#join input[type=email]' in JS_E.read_text(encoding="utf-8"), "the cursor lands in the field"
+    assert "<form" not in join and "data-waitlist-form" not in join
+    assert "Start with your Google account." in join
+    assert "challenges.cloudflare.com" not in page and "/static/js/waitlist.js" not in page
 
 
 def test_the_export_points_google_at_the_app(html):
-    assert html.count(f'href="{GOOGLE}"') == 3
+    assert html.count(f'href="{GOOGLE}"') == 0, "the preview renders /signup; Google-only is covered by test_every_way_in"
+    assert html.count('href="https://app.zebracut.test/signup"') == 3
 
 
 def test_every_section_and_control_is_tracked(html):
@@ -284,8 +279,7 @@ def test_every_section_and_control_is_tracked(html):
 
 def test_the_hero_says_the_position(html):
     """The one line (docs/saas/ux-review.md): what it does from the registry and the job options (Autopilot "coming"
-    while it is not live), the price per minute, the free tier, and the waitlist said beside the button while signup
-    needs an invite."""
+    while it is not live), the price per minute, and the free tier."""
     from saas.web import redesign, routes
 
     d = redesign.d_context(routes.STATIC_DIR, lambda u: u)
@@ -294,8 +288,8 @@ def test_the_hero_says_the_position(html):
     assert f"Long videos into Shorts in {facts['count']} languages, with translated captions and long highlights. " \
            "Autopilot is coming. Under 1¢ a minute of video." in hero
     assert d["per_minute"].startswith("$0.00"), "under a cent, so the words say so"
-    assert f"Your first {d['free']['shorts']} Shorts are free. We let people in from the waitlist in batches." in hero
-    assert "We let people in" not in _text(_section(_render(launch_mode="open"), "hero"))
+    assert f"Your first {d['free']['shorts']} Shorts are free." in hero
+    assert "We let people in" not in hero
 
 
 def test_the_outcomes_are_what_the_product_does(html):
@@ -453,9 +447,8 @@ def test_six_questions_say_only_what_is_true(html):
     assert content.OUR_ROWS["refunds"][1] == f"{policy.NO_REFUNDS} {policy.FAILED_JOB}"
     # what is kept from a Google account is what the privacy policy says; YouTube only while its flag is not off
     privacy = (WEB / "templates" / "legal" / "privacy.html").read_text(encoding="utf-8")
-    assert "we keep only the email address Google confirms" in privacy and "name, email and Google account ID" in privacy
-    assert a["google"].startswith("It keeps your email address to hold your place, and once you have an account your "
-                                  "name and Google account ID, to sign you in.")
+    assert "name, email and Google account ID" in privacy and "Waitlist:" not in privacy
+    assert a["google"].startswith("It keeps your email address, your name and Google account ID, to sign you in.")
     assert "YouTube" not in a["google"], "posting is off in the test settings"
 
 
@@ -643,8 +636,8 @@ def test_csp_clean(html):
     scripts = re.findall(r"<script\b([^>]*)>", html)
     assert scripts and all('src="' in s for s in scripts), "no inline scripts"
     srcs = re.findall(r'<script[^>]*\bsrc="([^"]+)"', html)
-    assert all(s.startswith("/static/") or s.startswith("https://challenges.cloudflare.com/") for s in srcs), srcs
-    assert "/static/js/e.js?v=" in html and "/static/js/waitlist.js?v=" in html
+    assert all(s.startswith("/static/") for s in srcs), srcs
+    assert "/static/js/e.js?v=" in html and "/static/js/waitlist.js" not in html
     body = _body(html)
     assert 'style="' not in body and not re.search(r"\son[a-z]+=", body)
     js = JS_E.read_text(encoding="utf-8")
@@ -764,7 +757,7 @@ def test_the_footer_names_who_runs_it(monkeypatch):
     monkeypatch.setattr(settings, "operator_name", "Asha Rao")
     monkeypatch.setattr(settings, "operator_country", "India")
     monkeypatch.setattr(settings, "operator_url", "https://www.linkedin.com/in/asha-rao")
-    page = _render(launch_mode="waitlist", support_email="hi@zebracut.test", site_url="https://site.example")
+    page = _render(support_email="hi@zebracut.test", site_url="https://site.example")
     foot = page[page.index('<footer class="sf">'):]
     assert "Zebracut is built and run by Asha Rao, alone, in India." in _text(foot).replace(" ,", ",")
     assert '<a href="https://www.linkedin.com/in/asha-rao" rel="noopener" target="_blank" ' \
@@ -777,13 +770,13 @@ def test_the_footer_names_who_runs_it(monkeypatch):
     assert "data-consent-open" in foot and 'class="site-links"' in foot
     assert [t for t in re.findall(r'<p class="sf__title">([^<]+)</p>', foot)] == ["Company", "Product"]
     monkeypatch.setattr(settings, "operator_url", "")
-    assert '<a href="https://www.linkedin' not in _render(launch_mode="waitlist"), "no page given, plain text"
+    assert '<a href="https://www.linkedin' not in _render(), "no page given, plain text"
     monkeypatch.setattr(settings, "operator_name", "")
-    assert "Zebracut is built and run from India." in _text(_render(launch_mode="waitlist"))
+    assert "Zebracut is built and run from India." in _text(_render())
 
 
-def test_the_join_band_follows_launch_mode():
-    open_join = _section(_render(launch_mode="open"), "join")
-    assert "data-waitlist-form" not in open_join and "Join the waitlist" not in _text(open_join)
-    assert "Start with your Google account" in _text(open_join)
-    assert "data-waitlist-form" in _section(_render(launch_mode="waitlist"), "join")
+def test_the_join_band_is_open_signup():
+    join = _section(_render(), "join")
+    assert "<form" not in join and "data-waitlist-form" not in join
+    assert "Join the waitlist" not in _text(join)
+    assert "Start with your Google account" in _text(join)

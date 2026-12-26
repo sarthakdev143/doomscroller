@@ -44,7 +44,7 @@ TYPES = STORED | AGGREGATE_ONLY
 VITALS = {"LCP", "CLS", "INP", "FCP", "TTFB"}
 
 _TOKENISH = re.compile(r"^[A-Za-z0-9_\-]{20,}$")
-_SECRET_PATHS = re.compile(r"^/(waitlist/confirm|reset|verify-email|verify|invite|magic|auth/[^/]+/callback)(/|$)")
+_SECRET_PATHS = re.compile(r"^/(reset|verify-email|verify|invite|magic|auth/[^/]+/callback)(/|$)")
 _KEEP_QUERY = ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "gclid",
                "fbclid", "msclkid", "ttclid", "li_fat_id", "via")
 
@@ -175,7 +175,7 @@ def campaign_of(raw_url: str | None) -> dict:
         elif "ttclid" in out:
             out.update(utm_source="tiktok", utm_medium=out.get("utm_medium", "cpc"))
         elif "ref" in out:
-            out.update(utm_source="waitlist-referral", utm_medium="referral", utm_campaign=out["ref"])
+            out.update(utm_source="referral", utm_medium="referral", utm_campaign=out["ref"])
     return out
 
 

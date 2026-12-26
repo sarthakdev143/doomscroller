@@ -44,7 +44,7 @@ def test_nonce_differs_per_request(client):
 
 
 def test_csrf_cookie_set_on_html_only(client):
-    html = client.get("/waitlist/confirm/doesnotexist")
+    html = client.get("/login")
     assert html.headers["content-type"].startswith("text/html")
     assert "csrf=" in html.headers.get("set-cookie", "")
     js = client.get("/api/t/config")
@@ -53,7 +53,7 @@ def test_csrf_cookie_set_on_html_only(client):
 
 def test_csrf_cookie_not_reissued_when_present(client):
     client.cookies.set("csrf", "a" * 32)
-    r = client.get("/waitlist/confirm/doesnotexist")
+    r = client.get("/login")
     assert "csrf=" not in r.headers.get("set-cookie", "")
 
 
@@ -218,7 +218,7 @@ def test_rate_limited_events_are_deduped(client, saas_db, settings, monkeypatch)
 
 
 def test_request_state_exposes_nonce_and_csrf(client):
-    r = client.get("/waitlist/confirm/whatever-token-value")
+    r = client.get("/login")
     nonce = r.headers["content-security-policy"].split("'nonce-")[1].split("'")[0]
-    assert r.status_code == 404  # invalid token page still renders
+    assert r.status_code == 200
     assert nonce

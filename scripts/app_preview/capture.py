@@ -228,7 +228,7 @@ def screens(seed: dict) -> list[dict]:
         {"name": "auth-2fa", "path": "/login?mfa=preview-mfa-token&next=/app", "as": None},
         {"name": "auth-error", "path": "/login?error=google_failed", "as": None},
         {"name": "auth-error-invite", "path": "/login?error=invite_required", "as": None},
-        {"name": "auth-signup-waitlist", "path": "/signup", "as": None},
+        {"name": "auth-signup", "path": "/signup", "as": None},
         {"name": "auth-signup-invalid", "path": "/signup?invite=NOPE-NOPE", "as": None},
         # the app, as an account with history
         {"name": "app-dashboard", "path": "/app", "as": "main"},
@@ -299,12 +299,10 @@ def screens(seed: dict) -> list[dict]:
         {"name": "admin-overview", "path": "/admin", "as": "admin"},
         {"name": "admin-users", "path": "/admin/users", "as": "admin"},
         {"name": "admin-user", "path": f"/admin/users/{seed['admin_user']}", "as": "admin"},
-        {"name": "admin-waitlist", "path": "/admin/waitlist", "as": "admin"},
         {"name": "admin-security", "path": "/admin/security", "as": "admin"},
         {"name": "admin-audit", "path": "/admin/audit", "as": "admin"},
-        # the doors: the admin as a customer sees it, and the public waitlist link with a bad token
+        # the doors: the admin as a customer sees it
         {"name": "admin-denied", "path": "/admin", "as": "main"},
-        {"name": "waitlist-confirm", "path": "/waitlist/confirm/not-a-real-token", "as": None},
         {"name": "error-404", "path": "/no-such-page", "as": None, "wait_ms": 2200},
         # the website's pages this server renders from the same templates as the static export (landing D has its
         # own recording: landing-preview.yml)

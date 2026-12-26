@@ -44,7 +44,7 @@
       <article class="adm-ring">
         <header><span class="chip {{ 'chip-bad' if c.kind == 'fp' else 'chip-plain' }}">{{ 'device' if c.kind == 'fp' else 'IP' }}</span>
           <span class="adm-mono">{{ c.value[:24] }}</span> <b>{{ c.count }} identities</b></header>
-        <ul>{% for m in c.members %}<li>{% if m.kind == 'user' %}<a href="/admin/users/{{ m.id }}">{{ m.email or m.id }}</a>{% else %}<a href="/admin/waitlist?q={{ (m.email or m.id)|urlencode }}">{{ m.email or m.id }}</a>{% endif %}
+        <ul>{% for m in c.members %}<li><a href="/admin/users/{{ m.id }}">{{ m.email or m.id }}</a>
           <span class="adm-muted">{{ m.kind }} · {{ h.ago(m.last_seen) }}</span></li>{% endfor %}</ul>
         <button class="adm-btn adm-btn-xs adm-btn-danger" data-api="/admin/api/bans" data-body='{"kind": {{ ('fingerprint' if c.kind == 'fp' else 'ip')|tojson }}, "value": {{ c.value|tojson }}, "reason": "multi-account ring"}' data-confirm="Ban this {{ 'device' if c.kind == 'fp' else 'IP' }}?">Ban</button>
       </article>

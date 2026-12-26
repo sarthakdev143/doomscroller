@@ -1,5 +1,5 @@
-// The app does NOT live on this address. https://doomscroller-studio.pages.dev is the marketing site and the
-// waitlist; it loads Google Analytics and Microsoft Clarity, and a script on the app's origin could act as the
+// The app does NOT live on this address. https://doomscroller-studio.pages.dev is the marketing site;
+// it loads Google Analytics and Microsoft Clarity, and a script on the app's origin could act as the
 // signed-in user (it can read the csrf cookie and call the app's API). So the app has its own origin, a second
 // Pages project (edge-app/pages/, origin from edge-app/app-origin.json), and this project has no binding to the
 // app at all: nothing here can reach it.
@@ -13,9 +13,8 @@
 //   the app's error envelope naming the new address. A redirect there helps nobody: clients drop Authorization on
 //   a cross-origin redirect (an API key would turn into a confusing 401), a 307 would re-send uploads, and
 //   Buy Me a Coffee does not follow redirects. Their URLs moved with SAAS_PUBLIC_URL anyway.
-// * Everything else falls through, unchanged, to the site's security-headers middleware, the waitlist Functions
-//   and the static files. The live waitlist (/api/waitlist*), the backup store (/api/backup*) and /waitlist-admin/
-//   stay here.
+// * Everything else falls through, unchanged, to the site's security-headers middleware, the backup Function
+//   and the static files. The backup store (/api/backup*) stays here.
 
 import { APP_ORIGIN } from "../../../edge-app/src/origin.js";
 import { routePath } from "../../../edge-app/src/paths.js";
@@ -32,12 +31,12 @@ export const APP_EXACT = new Set([
 // and "/admin/" never matches "/admin-static/" (listed on its own).
 export const APP_PREFIXES = [
   "/app/", "/auth/", "/settings/", "/admin/", "/admin-static/", "/api/", "/mcp/", "/files/", "/webhooks/",
-  "/_relay/", "/_render/", "/billing/", "/reset/", "/ts/", "/waitlist/confirm/",
+  "/_relay/", "/_render/", "/billing/", "/reset/", "/ts/",
 ];
 
-// Inside the app prefixes, the paths this project answers itself (Pages Functions + D1): the live waitlist, and the
-// encrypted off-site copies of the app's database (functions/_lib/backup.js).
-export const SITE_EXCEPTIONS = ["/api/waitlist", "/api/backup"];
+// Inside the app prefixes, the paths this project answers itself (Pages Functions + D1): the encrypted
+// off-site copies of the app's database (functions/_lib/backup.js).
+export const SITE_EXCEPTIONS = ["/api/backup"];
 
 // Paths only programs call. They get a 404 that names the new address instead of a redirect.
 const MACHINE = ["/api", "/mcp", "/webhooks", "/_relay", "/_render", "/healthz"];

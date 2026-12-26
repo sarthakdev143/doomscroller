@@ -679,7 +679,7 @@ OVERLAP = """((sel) => {
 HERO_CTA = """(() => { const vh = innerHeight; const out = [];
   for (const el of document.querySelectorAll('a[href], button')) {
     const href = el.getAttribute('href') || ''; const txt = (el.textContent || '').trim();
-    if (!(/#join|signup|\\/app|auth\\//.test(href) || /join the waitlist|start free/i.test(txt))) continue;
+    if (!(/#join|signup|\\/app|auth\\//.test(href) || /start free/i.test(txt))) continue;
     if (el.closest('#join, .d-foot')) continue;
     const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= vh) continue;
     let ok = true; for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e);
@@ -999,61 +999,6 @@ def local_smoke(pw, base: str, errors: list) -> dict:
             "drew_after_scroll": after.get("drawn"), "error": after.get("error")}
 
 
-def join_states(pw, base: str, out: Path, errors: list) -> dict:
-    """The waitlist form's two outcomes, rendered: a join (place in line and link, in place) and a refusal (the
-    server's message under the field). /api/waitlist is answered here, so nothing is sent anywhere."""
-    report = {}
-    stills = out / "stills"
-    stills.mkdir(parents=True, exist_ok=True)
-    answers = {
-        "joined": (200, {"ok": True, "position": 128, "referral_url": "https://example.test/?ref=k3x9", "already": False}),
-        "error": (422, {"ok": False, "error": "invalid_email", "message": "That email address doesn't look right."}),
-    }
-    for kind in ("desktop", "phone"):
-        for case, (status, body) in answers.items():
-            seen = len(errors)
-            browser, page = _page_for(pw, base, kind, errors)
-            try:
-                def answer(route, request=None, st=status, b=body):  # Playwright passes (route, request)
-                    route.fulfill(status=st, content_type="application/json", body=json.dumps(b))
-                page.route("**/api/waitlist", answer)
-                _open(page, base)
-                if not page.locator("#wl-end").count():
-                    report[f"{kind}-{case}"] = "no form (live mode)"
-                    continue
-                page.evaluate("window.scrollTo(0, window.__d.timeline ? window.__d.timeline().join : "
-                              "document.querySelector('#join').getBoundingClientRect().top + scrollY)")
-                page.wait_for_timeout(900)
-                local = None
-                if case == "error":
-                    # first the field's own check (no request), then the server's refusal
-                    page.fill("#wl-end-email", "owner@example")
-                    page.click("#wl-end button[type=submit]")
-                    page.wait_for_timeout(400)
-                    local = page.text_content("#wl-end [data-form-error]")
-                page.fill("#wl-end-email", "owner@example.com")
-                page.wait_for_timeout(200)
-                page.click("#wl-end button[type=submit]")
-                page.wait_for_timeout(900)
-                shot = stills / f"join-{case}-{kind}.png"
-                page.screenshot(path=str(shot))
-                state = page.evaluate("""(() => { const f = document.querySelector('#wl-end'); const j = document.querySelector('[data-d-joined]');
-                    const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
-                    const pos = document.querySelector('[data-d-pos-n]'); const ref = document.querySelector('[data-d-ref] input');
-                    return {form_shown: shown(f), joined_shown: shown(j), position: pos ? pos.textContent : null,
-                            link: ref ? ref.value : null, error: (f && f.querySelector('[data-form-error]') || {}).textContent || '',
-                            error_state: !!f && f.classList.contains('is-error'), url: location.pathname}; })()""")
-                if case == "error":
-                    state["field_check_message"] = local
-                state["still"] = shot.name
-                report[f"{kind}-{case}"] = state
-            finally:
-                browser.close()
-            if status >= 400:  # the browser logs the refusal this case answers with; anything else stays an error
-                errors[seen:] = [e for e in errors[seen:] if f"status of {status}" not in e]
-    return report
-
-
 def legal_stills(pw, base: str, out: Path, errors: list) -> dict:
     """The legal pages in D's layout: a still of the privacy policy's first screen and of a section further down, on
     desktop and phone (the consent banner is dismissed first, as a visitor who chose would see it)."""
@@ -1356,10 +1301,6 @@ def checks(args, out: Path, errors: list) -> int:
                 report["legal"] = legal_stills(pw, args.base, out, errors)
             except Exception as exc:
                 errors.append(f"legal stills failed: {type(exc).__name__}: {exc}")
-            try:
-                report["join"] = join_states(pw, args.base, out, errors)
-            except Exception as exc:
-                errors.append(f"join states failed: {type(exc).__name__}: {exc}")
             try:
                 report["main_thread_film"] = local_smoke(pw, args.base, errors)
             except Exception as exc:

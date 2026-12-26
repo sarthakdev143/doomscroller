@@ -61,7 +61,7 @@ def test_app_auth_and_admin_pages_load_no_tracker_and_no_third_party_script(sign
         assert not any(h in lower for h in THIRD_PARTY), path
     client.app.dependency_overrides[guard.require_admin] = lambda: SimpleNamespace(
         id="usr_admin", email="owner@example.com", role="admin", status="active")
-    for path in ("/admin", "/admin/users", "/admin/waitlist", "/admin/security"):
+    for path in ("/admin", "/admin/users", "/admin/security"):
         html = client.get(path).text
         assert "/ts/t.js" not in html and not any(s.startswith("http") for s in _scripts(html)), path
 
@@ -111,13 +111,6 @@ def test_fp_js_is_t_js_fingerprint_byte_for_byte():
     assert "fetch(" not in fp and "sendBeacon" not in fp and "document.cookie" not in fp.replace("D.cookie", "")
     assert "dsFingerprint" in fp and "input[name=fp]" in fp
 
-
-def test_public_waitlist_confirm_loads_only_the_fingerprint():
-    html = (ROOT / "saas" / "admin" / "templates" / "public" / "waitlist_confirm.html").read_text(encoding="utf-8")
-    assert "/ts/fp.js" in html and "/ts/t.js" not in html
-
-
-# ---- what the app says about limits and the free tier -------------------------------------------------------
 
 def test_landing_states_the_upload_cap_per_plan(client):
     html = client.get("/").text
@@ -181,12 +174,9 @@ def test_a_leftover_visitor_cookie_links_nothing_while_off(client, saas_db):
     saas_db.commit()
     client.cookies.set("vid", vid)
     assert identity.link(saas_db, vid, user_id="usr_x") is False
-    r = client.post("/api/waitlist", headers={"Origin": "http://testserver"},
-                    json={"email": "left@example.com", "fp": "ab" * 16, "ts": 1, "website": ""})
-    assert r.status_code in (200, 201, 202), r.text
     assert saas_db.query(VisitorLink).count() == 0
     saas_db.expire_all()
-    assert "waitlist" not in (saas_db.get(Visitor, vid).stats or {})
+    assert not (saas_db.get(Visitor, vid).stats or {})
 
 
 def test_the_estimate_shortfall_names_the_free_tier(saas_db, monkeypatch):

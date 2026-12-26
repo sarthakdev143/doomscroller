@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-PAGES = ["/", "/pricing", "/waitlist/thanks", "/privacy", "/terms", "/refunds", "/cookies", "/styleguide"]
+PAGES = ["/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies", "/styleguide"]
 WEB = Path(__file__).resolve().parents[2] / "saas" / "web"
 
 
@@ -150,32 +150,21 @@ def test_icons_manifest_and_share_image(client):
 
 # ---- landing -----------------------------------------------------------------------------------
 
-def test_landing_has_both_waitlist_forms_with_the_contract_fields(client):
+def test_landing_is_open_signup_no_waitlist_form(client):
     html = client.get("/").text
-    for form_id in ("wl-hero", "wl-footer"):
-        form = html[html.index(f'id="{form_id}"'):]
-        form = form[:form.index("</form>")]
-        for name in ("email", "fp", "ts", "website", "ref"):
-            assert f'name="{name}"' in form, f"{form_id} lacks {name}"
-        assert 'tabindex="-1"' in form, "the honeypot stays out of the tab order"
-    assert 'name="role"' in html and 'name="channel_url"' in html
-
-
-def test_landing_carries_a_referral_code_into_the_form(client):
-    html = client.get("/?ref=abc123").text
-    assert 'name="ref" value="abc123"' in html
-    hostile = client.get('/?ref="><script>alert(1)</script>').text
-    assert "<script>alert(1)</script>" not in hostile
+    assert "<form" not in html.split("</main>")[0] or 'action="/api/waitlist"' not in html
+    assert "/api/waitlist" not in html
+    assert "Start free" in html
 
 
 def test_turnstile_widget_only_when_configured(client, monkeypatch):
+    # The landing page carries no form, so no Turnstile widget there any more (auth forms keep theirs).
     assert "cf-turnstile" not in client.get("/").text
     from saas.templating import templates
 
     monkeypatch.setitem(templates.env.globals, "turnstile_site_key", "0x4AAAAtest")
     html = client.get("/").text
-    assert html.count('data-sitekey="0x4AAAAtest"') == 2
-    assert "challenges.cloudflare.com/turnstile/v0/api.js" in html
+    assert "cf-turnstile" not in html and "challenges.cloudflare.com/turnstile" not in html
 
 
 def test_copy_has_no_banned_marketing_language(client):
@@ -372,10 +361,8 @@ def test_live_legal_pages_show_no_draft_markers(client):
 
 # ---- thanks, styleguide, errors ----------------------------------------------------------------
 
-def test_thanks_page_escapes_the_code(client):
-    html = client.get('/waitlist/thanks?code="><img src=x onerror=alert(1)>').text
-    assert "<img src=x" not in html
-    assert 'data-thanks-state="empty"' in html and 'data-thanks-state="joined"' in html
+def test_thanks_page_is_gone(client):
+    assert client.get("/waitlist/thanks?code=ABC").status_code == 404
 
 
 def test_styleguide_is_not_served_in_production(client, monkeypatch):

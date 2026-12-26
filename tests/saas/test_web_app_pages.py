@@ -127,14 +127,9 @@ def test_google_button_only_when_configured(client, monkeypatch):
     assert "/auth/google/start" in client.get("/login").text
 
 
-def test_signup_shows_the_invite_field_only_in_waitlist_mode(client, monkeypatch):
-    from saas.templating import templates
-
-    monkeypatch.setitem(templates.env.globals, "launch_mode", "waitlist")
+def test_signup_has_no_invite_field(client):
     html = client.get("/signup?invite=ABC123").text
-    assert 'name="invite"' in html and 'value="ABC123"' in html
-    monkeypatch.setitem(templates.env.globals, "launch_mode", "open")
-    assert 'name="invite"' not in client.get("/signup").text
+    assert 'name="invite"' not in html and "invite-only" not in html.lower()
 
 
 def test_signup_never_claims_a_session(client):

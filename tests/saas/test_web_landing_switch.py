@@ -4,9 +4,9 @@
 What must hold:
 - off by default: an unset switch exports exactly the classic home page and no D media; an unknown value is an error;
 - on: / is direction D, indexable (no noindex), with its two kept screens, its film and Shorts published under
-  /static/media/d/ (every file its manifest names, at the manifest's hash), the waitlist form the classic page uses
-  (Turnstile, the hidden ref/ts/honeypot fields, waitlist.js) and the consent banner when analytics are set;
-- everything else is the same site: /pricing, the legal pages, the waitlist thanks page, 404, the sitemap, robots,
+  /static/media/d/ (every file its manifest names, at the manifest's hash) and the consent banner when analytics
+  are set;
+- everything else is the same site: /pricing, the legal pages, 404, the sitemap, robots,
   _routes.json (the media never runs a Function) and the head's canonical and share tags;
 - it fits Cloudflare Pages: no file over 25 MiB, far under 20,000 files;
 - switching back removes D's media, and the home page never ships footage without its words.
@@ -46,7 +46,7 @@ def _needs_media():
 @pytest.fixture(scope="module")
 def classic(tmp_path_factory):
     out = tmp_path_factory.mktemp("classic") / "public"
-    _export(out, turnstile="1x00000000000000000000AA", ga4="G-TEST12345", clarity="abcdef1234")
+    _export(out, ga4="G-TEST12345", clarity="abcdef1234")
     return out
 
 
@@ -54,7 +54,7 @@ def classic(tmp_path_factory):
 def home_d(tmp_path_factory):
     _needs_media()
     out = tmp_path_factory.mktemp("home-d") / "public"
-    _export(out, turnstile="1x00000000000000000000AA", ga4="G-TEST12345", clarity="abcdef1234", landing="d")
+    _export(out, ga4="G-TEST12345", clarity="abcdef1234", landing="d")
     return out
 
 
@@ -116,19 +116,12 @@ def test_d_is_the_indexable_home_page(home_d, classic):
     assert not (home_d / "preview").exists(), "previews only with --previews"
 
 
-def test_the_join_is_the_live_waitlist_form(home_d, classic):
+def test_the_join_is_open_signup(home_d, classic):
     index = (home_d / "index.html").read_text(encoding="utf-8")
-    form = re.search(r'<form class="waitlist" id="wl-end" action="/api/waitlist" method="post".*?</form>', index, re.S)
-    assert form, "the shared waitlist form, posting to the edge Function"
-    body = form.group(0)
-    for field in ('name="email"', 'name="ref"', 'name="ts"', 'name="website"',
-                  'class="cf-turnstile waitlist__turnstile" data-sitekey="1x00000000000000000000AA"'):
-        assert field in body, field
-    assert 'name="fp"' not in body, "the static site sends no fingerprint, as the classic page"
+    assert 'action="/api/waitlist"' not in index and "cf-turnstile" not in index
+    assert "/static/js/waitlist.js" not in index
     join = index[index.index('data-track-section="join"'):]
-    assert 'href="/privacy"' in join, "the consent line under the form"
-    for script in ('src="https://challenges.cloudflare.com/turnstile/v0/api.js"', "/static/js/waitlist.js?v="):
-        assert script in index and script in (classic / "index.html").read_text(encoding="utf-8"), script
+    assert 'data-track="d-join-google"' in join or 'data-track="d-join-signup"' in join, "the way in is Google or /signup"
     assert 'data-consent role="region"' in index, "the analytics consent banner, as on every page"
     assert '<meta name="ds:ga4" content="G-TEST12345">' in index and "/static/js/consent.js?v=" in index
 
@@ -151,7 +144,7 @@ def test_d_media_is_published_whole(home_d):
 
 def test_the_rest_of_the_site_is_unchanged(home_d, classic):
     for page in ("pricing/index.html", "privacy/index.html", "terms/index.html", "refunds/index.html",
-                 "cookies/index.html", "waitlist/thanks/index.html", "404.html"):
+                 "cookies/index.html", "404.html"):
         a = (classic / page).read_text(encoding="utf-8")
         b = (home_d / page).read_text(encoding="utf-8")
         strip = lambda t: re.sub(r'value="\d{10,}"', "", t)  # noqa: E731 (the form's render time)

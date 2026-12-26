@@ -390,26 +390,8 @@
   }
 }
 
-/* The waitlist form docks on paper: its fields and Turnstile are drawn for a light surface. */
 .rc-dock {
   margin: 0;
-}
-
-.rc-dock .waitlist {
-  padding: 0.5rem;
-  border-radius: 14px;
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-
-.rc-dock--hero .waitlist .label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 .rc-dock--hero .inline-form .input {
@@ -420,19 +402,6 @@
 
 .rc-dock--hero .inline-form .btn {
   border-radius: 9px;
-}
-
-.rc-dock .waitlist .error-text {
-  margin: 0.5rem 0.5rem 0.25rem;
-}
-
-.rc-dock .waitlist__turnstile {
-  margin: 0.5rem 0.25rem 0;
-}
-
-.rc-dock--end .waitlist {
-  padding: clamp(1.25rem, 1rem + 1.5vw, 2rem);
-  border-radius: 18px;
 }
 
 .page-rc .rd-count {

@@ -61,7 +61,7 @@ def configure_env(run: Path, engine: str) -> dict:
         "SAAS_PORT": str(PORT),
         "SAAS_PUBLIC_URL": BASE,
         "SAAS_HIBP_ENABLED": "false",
-        "SAAS_LAUNCH_MODE": "open",
+        "SAAS_UNUSED": "x",
         "SAAS_WORKER_POLL_S": "1",
         "SAAS_BACKGROUND_MAINTENANCE": "false",
         "SAAS_RENDER_BACKEND": "local",

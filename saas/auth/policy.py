@@ -31,7 +31,7 @@ def password_auth() -> bool:
 
 
 def mail_allowed() -> bool:
-    """In Google-only mode, only with SMTP configured: invites and security notices go out, while the sign-in mail
+    """In Google-only mode, only with SMTP configured: security notices go out, while the sign-in mail
     (verification, magic links, resets) stays unreachable because its routes are off (owner, 2026-12-01)."""
     return not google_only() or bool((settings.smtp_host or "").strip())
 

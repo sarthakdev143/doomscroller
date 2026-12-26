@@ -1,7 +1,6 @@
 {% extends "base.html" %}
-{% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/clip.html" import clip_frame %}
-{% from "redesign/_parts.html" import transcript, waitlist_count, before_after, price_compare, founder_note with context %}
+{% from "redesign/_parts.html" import transcript, before_after, price_compare, founder_note with context %}
 
 {# Direction A, "dark studio". A preview for the owner; never linked, never in the sitemap. #}
 {% block title %}{{ brand_name }}: cut on the sentence, captioned on the word{% endblock %}
@@ -15,7 +14,6 @@
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
-<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>
 <script type="module" src="{{ asset('/static/js/landing.js') }}"></script>
 <script type="module" src="{{ asset('/static/js/redesign.js') }}"></script>
 {% endblock %}
@@ -32,12 +30,7 @@
       <p class="ra-hero__lede">Send a podcast, stream or talk. {{ brand_name }} finds the moments worth posting, cuts each
         one where a sentence ends, captions it word by word and keeps the speaker in frame. You get back the MP4, a
         title, description, hashtags, a thumbnail and times to post.</p>
-      {% if launch_mode == "waitlist" %}
-      <div class="ra-hero__form" id="join">{{ waitlist_form("hero") }}</div>
-      {% else %}
       <p class="ra-hero__form"><a class="btn btn--accent btn--lg" href="/signup" data-track="hero-cta-signup">Start free</a></p>
-      {% endif %}
-      {{ waitlist_count() }}
       <p class="ra-hero__fine">Free for your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video,
         whichever comes first. Then you pay per minute of video you send, for as many clips as it holds.</p>
     </div>

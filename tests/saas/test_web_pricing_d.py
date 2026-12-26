@@ -317,8 +317,6 @@ def test_d_calls_to_action_share_one_shape():
     assert "border-radius: var(--d-radius)" in rule(legal, ".page-legal .ld-cta")
     assert "border-radius: var(--d-radius)" in rule(legal, ".page-legal .consent .btn")
     assert "border-radius: var(--d-radius)" in rule(pricing, ".page-pricing .pd-cta")
-    assert "border-radius: var(--d-radius)" in rule(pricing, ".page-pricing .waitlist .btn")
-    assert "border-radius: var(--d-radius)" in rule(d, ".page-d .waitlist .btn,\n.page-d .waitlist .btn--accent")
     # the header's way in reads the same on the home page and the legal pages
     assert "font: 600 13px / 1 var(--d-text)" in rule(d, ".d-cta--head")
     assert "font: 600 13px / 1 var(--d-text)" in rule(legal, ".page-legal .ld-cta")
@@ -339,7 +337,7 @@ def _home(**extra) -> str:
     ctx = routes.common_context("/", "https://z.pages.dev")
     ctx.update(routes.landing_context(pricing=None, static=True))
     ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
-    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""}, launch_mode="waitlist", google_only=False)
+    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""}, google_only=False)
     ctx.update(exporter.d_extras())
     ctx.update(extra)
     return templates.env.get_template("redesign/d.html").render(ctx)

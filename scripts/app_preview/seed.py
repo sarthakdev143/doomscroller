@@ -259,26 +259,9 @@ def main(out_dir: str) -> int:
     db.commit()
     admin_sid = cookie(admin, mfa=True)
 
-    # ---- the waitlist: an invite to show the invited sign-up page --------------------------------------------
-    invite = ""
-    try:
-        sys.path.insert(0, str(ROOT / "scripts"))
-        import saas_manage
-
-        for n, mail in enumerate(["meera@example.com", "kabir@example.com", "zoya@example.com"]):
-            saas_manage._invite_link(db, mail, add=True)
-        from saas.models.waitlist import WaitlistEntry
-
-        entry = db.query(WaitlistEntry).filter(WaitlistEntry.email == "meera@example.com").one()
-        invite = entry.invite_code or ""
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        print(f"[seed] no waitlist invite: {exc}")
-
     data = {"cookies": {"main": main_sid, "fresh": fresh_sid, "admin": admin_sid},
             "jobs": {"done": done_a, "done_b": done_b, "failed": failed, "running": running_id, "review": review_id},
-            "clips": clips, "editor_clip": editor_clip, "admin_user": main_user.id, "invite": invite}
+            "clips": clips, "editor_clip": editor_clip, "admin_user": main_user.id}
     (out / "seed.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in data.items() if k != "cookies"}, indent=1))
     db.close()

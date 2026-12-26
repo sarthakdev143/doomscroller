@@ -20,7 +20,7 @@
           <td>{{ r.source or 'direct' }}</td>
           <td class="num">{{ r.pageviews }}</td>
           <td class="num">{{ r.active_s }}s</td>
-          <td>{{ ui.score(r.score) }} {{ ui.label_chip(r.label) }}{% if r.waitlist %} <span class="chip chip-ok">waitlist</span>{% endif %}{% if r.user %} <span class="chip chip-ok">user</span>{% endif %}</td>
+          <td>{{ ui.score(r.score) }} {{ ui.label_chip(r.label) }}{% if r.user %} <span class="chip chip-ok">user</span>{% endif %}</td>
           <td class="adm-muted">just now</td>
         </tr>
       {% else %}

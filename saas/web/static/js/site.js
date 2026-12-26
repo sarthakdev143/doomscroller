@@ -1,8 +1,5 @@
 // Behaviour shared by every page. Each feature binds to data attributes, so markup decides what is on.
 
-/** Where a waitlist join leaves its result for /waitlist/thanks. */
-export const RESULT_KEY = "ds_waitlist";
-
 /** Headers for a state-changing fetch: the double-submit CSRF token, when the security layer set one.
  * Reviewer HIGH (2026-12-25): prod sets `__Host-csrf` (A-N1); read it first, then plain `csrf`. */
 export function csrfHeaders() {
@@ -53,7 +50,7 @@ export async function copyText(text) {
   }
 }
 
-/** Keep a referral code from ?ref= for the waitlist form, even if the visitor wanders first. */
+/** Keep a referral code from ?ref= for signup, even if the visitor wanders first. */
 function rememberReferral() {
   const ref = new URLSearchParams(location.search).get("ref");
   if (!ref) return;

@@ -1,5 +1,5 @@
 """Google-only sign-in (SAAS_AUTH_GOOGLE_ONLY): the flag, retired routes, no mail, account linking, the admin
-path, invite links and the error pages. Google itself is faked at the token exchange, exactly where the real
+path and the error pages. Google itself is faked at the token exchange, exactly where the real
 round trip would hand us an ID token."""
 from __future__ import annotations
 
@@ -39,27 +39,18 @@ def gonly(core, monkeypatch):
 
 @pytest.fixture()
 def mail_spy(monkeypatch):
-    """Records every way mail could leave: the core mailer, its delivery, the waitlist sender and SMTP itself."""
+    """Records every way mail could leave: the core mailer, its delivery and SMTP itself."""
     import smtplib
 
     from saas.auth import mailer
-    from saas.waitlist import emails
 
     calls: list = []
     monkeypatch.setattr(mailer, "send", lambda *a, **k: calls.append(("mailer.send", a[:2])))
     monkeypatch.setattr(mailer, "_deliver", lambda mail: calls.append(("deliver", mail.subject)) or (True, ""))
-    monkeypatch.setattr(emails, "send", lambda *a, **k: calls.append(("waitlist.send", a[:2])) or True)
     monkeypatch.setattr(smtplib, "SMTP", lambda *a, **k: calls.append(("smtp", a)))
     monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: calls.append(("smtp_ssl", a)))
     yield calls
     assert not mailer.outbox
-
-
-def waitlist_mode(core, monkeypatch):
-    from saas.templating import templates
-
-    monkeypatch.setattr(core, "launch_mode", "waitlist")
-    monkeypatch.setitem(templates.env.globals, "launch_mode", "waitlist")  # templates read a frozen global
 
 
 def _id_token(claims: dict) -> str:
@@ -146,7 +137,7 @@ def test_flag_defaults_to_google_only_when_google_is_set_up_and_smtp_is_not(core
     monkeypatch.setattr(core, "smtp_host", "smtp.gmail.com")
     assert not policy.google_only() and policy.mail_allowed()  # a mailer: both ways in
     monkeypatch.setattr(core, "auth_google_only", True)
-    assert policy.google_only() and policy.mail_allowed()  # explicit wins; the mailer sends invites (owner, 12-01)
+    assert policy.google_only() and policy.mail_allowed()  # explicit wins; the mailer sends notices (owner, 12-01)
     monkeypatch.setattr(core, "auth_google_only", False)
     monkeypatch.setattr(core, "smtp_host", "")
     assert not policy.google_only()
@@ -216,9 +207,6 @@ def test_explicit_google_only_without_google_says_so_instead_of_a_dead_button(cl
 # ---- no mail ----------------------------------------------------------------------------------------
 
 def test_no_code_path_tries_to_send_mail(client, gonly, saas_db, monkeypatch, mail_spy):
-    from saas.models.waitlist import WaitlistEntry
-    from saas.waitlist import service as wl
-
     # Retired flows, a Google sign-up, 2FA on and off: the security notices are skipped too.
     for path in ("/auth/signup", "/auth/magic", "/auth/forgot"):
         client.post(path, json={"email": "x@example.com", "password": PASSWORD, **form_fields()})
@@ -229,15 +217,6 @@ def test_no_code_path_tries_to_send_mail(client, gonly, saas_db, monkeypatch, ma
     code = pyotp.TOTP(secret).at(time.time() + 30)
     assert client.post("/api/me/mfa/totp/disable", json={"code": code}, headers=csrf(client)).status_code == 200
 
-    # The waitlist: joins confirm at once, invites (single, batch, resend) become links.
-    for i, email in enumerate(("a@company.io", "b@company.io", "c@company.io")):
-        saas_db.add(WaitlistEntry(email=email, email_canonical=email, status="confirmed", seq=i + 1, rank_key=i + 1,
-                                  referral_code=f"refx{i}abc"))
-    saas_db.commit()
-    e = saas_db.query(WaitlistEntry).filter_by(email="a@company.io").one()
-    wl.invite(saas_db, e)  # send defaults to True; without mail it must not try
-    assert wl.resend(saas_db, e) == "link" and e.invite_sends == 0
-    assert wl.invite_batch(saas_db, 5).invited == 2
     assert not mail_spy, mail_spy
 
 
@@ -246,7 +225,6 @@ def test_the_senders_themselves_refuse_in_google_only_mode(gonly, monkeypatch):
     import threading
 
     from saas.auth import mailer
-    from saas.waitlist import emails
 
     started, delivered = [], []
     monkeypatch.setattr(mailer, "_SYNC_FOR_TESTS", False)
@@ -254,44 +232,28 @@ def test_the_senders_themselves_refuse_in_google_only_mode(gonly, monkeypatch):
     monkeypatch.setattr(mailer, "_deliver", lambda mail: delivered.append(mail) or (True, ""))
     mailer.send("x@example.com", "subject", ["body"])
     mailer.send_mfa_changed("x@example.com", True)
-    assert emails.send("x@example.com", "s", "t", "<p>t</p>") is False
-    assert emails.invite_email("x@example.com", "CODE-CODE-CODE", 14) is False
     assert not started and not delivered and not mailer.outbox
     ok, detail = mailer.send_test("x@example.com")
     assert ok is False and "Google-only" in detail
 
 
-def test_google_only_with_smtp_emails_invites_and_keeps_password_sign_in_off(client, gonly, saas_db, monkeypatch,
-                                                                           mail_spy):
-    """The owner wants invite emails and still no passwords (2026-12-01): SMTP set, Google-only forced."""
-    from saas.models.waitlist import WaitlistEntry
-    from saas.waitlist import service as wl
-
+def test_google_only_with_smtp_keeps_password_sign_in_off(client, gonly, saas_db, monkeypatch, mail_spy):
+    """SMTP set, Google-only forced: passwords stay off, and nothing mails on sign-in."""
     monkeypatch.setattr(gonly, "auth_google_only", True)
     monkeypatch.setattr(gonly, "smtp_host", "smtp.gmail.com")
-    e = WaitlistEntry(email="a@company.io", email_canonical="a@company.io", status="confirmed", seq=1, rank_key=1,
-                      referral_code="refxa1bc")
-    saas_db.add(e)
-    saas_db.commit()
-    wl.invite(saas_db, e)
-    assert e.invite_sends == 1 and [c[1][0] for c in mail_spy if c[0] == "waitlist.send"] == ["a@company.io"]
     for path in ("/auth/signup", "/auth/login", "/auth/magic", "/auth/forgot"):
         r = client.post(path, json={"email": "x@example.com", "password": PASSWORD, **form_fields()})
         assert r.status_code == 404 and r.json()["error"] == "google_only", path
+    assert not mail_spy
 
 
-def test_waitlist_join_is_confirmed_without_a_mail(client, gonly, saas_db, monkeypatch, mail_spy):
-    from saas.models.waitlist import WaitlistEntry
-
+def test_waitlist_endpoint_is_gone(client, gonly, saas_db, monkeypatch, mail_spy):
     monkeypatch.setattr(gonly, "trust_proxy", "forwarded")
     body = {"email": "joiner@company.io", "fp": "ab" * 16, "ts": int(time.time() * 1000) - 6000, "website": ""}
     r = client.post("/api/waitlist", json=body, headers={
         "Origin": "http://testserver", "X-Forwarded-For": "198.51.100.77",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"})
-    assert r.status_code == 200, r.text
-    assert r.json()["confirm_required"] is False and r.json()["position"] == 1
-    saas_db.expire_all()
-    assert saas_db.query(WaitlistEntry).one().status == "confirmed"
+    assert r.status_code == 404, r.text
     assert not mail_spy
 
 
@@ -335,7 +297,6 @@ def test_admin_grant_google_sign_in_totp_then_admin_and_next_survives_2fa(client
                                                                            capsys):
     from saas.models.core import User
 
-    waitlist_mode(gonly, monkeypatch)  # the owner must get in even while sign-ups are invite-only
     assert manage().main(["grant-admin", "Owner@Gmail.com"]) == 0
     assert "claimed at their first Google sign-in" in capsys.readouterr().out
     r = round_trip(client, monkeypatch, email="owner@gmail.com", sub="g-owner")
@@ -371,7 +332,6 @@ def test_admin_grant_google_sign_in_totp_then_admin_and_next_survives_2fa(client
 def test_granted_gmail_admin_is_claimed_whichever_way_the_address_was_typed(client, gonly, saas_db, monkeypatch):
     from saas.models.core import User
 
-    waitlist_mode(gonly, monkeypatch)
     assert manage().main(["grant-admin", "j.doe@gmail.com"]) == 0
     r = round_trip(client, monkeypatch, email="jdoe@gmail.com")  # Google's form of the same inbox
     assert r.headers["location"] == "/app", r.headers["location"]
@@ -381,16 +341,16 @@ def test_granted_gmail_admin_is_claimed_whichever_way_the_address_was_typed(clie
     assert client.get("/api/me").json()["free"] == {"minutes": 10, "shorts": 10}
 
 
-def test_admin_email_list_skips_the_invite_gate(client, gonly, saas_db, monkeypatch):
+def test_admin_email_list_grants_admin_on_signup(client, gonly, saas_db, monkeypatch):
     from saas.models.core import User
 
-    waitlist_mode(gonly, monkeypatch)
     monkeypatch.setattr(gonly, "admin_emails", "boss@gmail.com")
     assert round_trip(client, monkeypatch, email="boss@gmail.com").headers["location"] == "/app?welcome=1"
     assert saas_db.query(User).filter_by(email="boss@gmail.com").one().role == "admin"
     client.cookies.clear()
-    assert round_trip(client, monkeypatch, email="nobody@gmail.com").headers["location"].startswith("/signup?waitlist=")
-    assert saas_db.query(User).filter_by(email="nobody@gmail.com").count() == 0
+    # direct launch: everyone else just signs up too
+    assert round_trip(client, monkeypatch, email="nobody@gmail.com").headers["location"] == "/app?welcome=1"
+    assert saas_db.query(User).filter_by(email="nobody@gmail.com").count() == 1
 
 
 def test_grant_admin_promotes_an_existing_account(client, gonly, saas_db, capsys):
@@ -403,222 +363,18 @@ def test_grant_admin_promotes_an_existing_account(client, gonly, saas_db, capsys
     assert "turn on two-factor" in capsys.readouterr().out
 
 
-# ---- invites -------------------------------------------------------------------------------------------
+# ---- first Google sign-in (direct launch) ---------------------------------------------------
 
-@pytest.fixture()
-def admin_api(client):
-    from saas.admin import guard
-
-    client.app.dependency_overrides[guard.require_admin] = lambda: SimpleNamespace(
-        id="usr_admin", email="owner@example.com", role="admin", status="active")
-    client.cookies.set("sid", "s")
-    client.cookies.set("csrf", "c" * 32)
-    yield {"Origin": "http://testserver", "X-CSRF-Token": "c" * 32}
-    client.app.dependency_overrides.clear()
-    client.cookies.clear()
-
-
-def test_admin_gets_copyable_invite_links_that_feed_google_start(client, gonly, saas_db, monkeypatch, mail_spy,
-                                                                 admin_api):
+def test_google_signup_with_a_referral_code_records_it(client, gonly, saas_db, monkeypatch):
+    """Direct launch: a first Google sign-in creates the account at once; ?ref= still links the referrer."""
     from saas.models.core import User
-    from saas.models.waitlist import WaitlistEntry
 
-    waitlist_mode(gonly, monkeypatch)
-    saas_db.add(WaitlistEntry(email="friend@gmail.com", email_canonical="friend@gmail.com", status="confirmed",
-                              seq=1, rank_key=1, referral_code="reffriend1"))
-    saas_db.add(WaitlistEntry(email="next@gmail.com", email_canonical="next@gmail.com", status="confirmed",
-                              seq=2, rank_key=2, referral_code="refnext001"))
-    saas_db.commit()
-    e = saas_db.query(WaitlistEntry).filter_by(email="friend@gmail.com").one()
-    r = client.post(f"/admin/api/waitlist/{e.id}/invite", json={}, headers=admin_api)
-    assert r.status_code == 200, r.text
-    url = r.json()["invite_url"]
-    saas_db.refresh(e)
-    assert url == f"http://127.0.0.1:8700/signup?invite={e.invite_code}" and "Nothing was emailed" in r.json()["message"]
-    batch = client.post("/admin/api/waitlist/invite", json={"count": 5}, headers=admin_api).json()
-    assert batch["invited"] == 1 and batch["links"][0]["email"] == "next@gmail.com"
-    panel = client.get("/admin/waitlist", headers={"Accept": "text/html"}).text
-    assert f'data-copy-text="{url}"' in panel and "Create invite links" in panel and ">Resend<" not in panel
-    assert not mail_spy
-    client.app.dependency_overrides.clear()
-    client.cookies.clear()
-
-    # The link: a page about the invite whose one button starts Google with it, pre-selecting the account.
-    page = client.get(f"/signup?invite={e.invite_code}").text
-    assert "You’re invited." in page and "fr•••@gmail.com" in page
-    href = f"/auth/google/start?next=/app&amp;invite={e.invite_code}"
-    assert href in page
-    state, q = start(client, f"?next=%2Fapp&invite={e.invite_code}")
-    assert q["login_hint"] == ["friend@gmail.com"] and q["prompt"] == ["select_account"]
-
-    # The wrong Google account gets told which one to pick; the right one gets in.
-    r = round_trip(client, monkeypatch, email="someone.else@gmail.com", query=f"?invite={e.invite_code}")
-    assert r.headers["location"] == f"/login?error=invite_required&invite={e.invite_code}"
-    html = client.get(r.headers["location"]).text
-    assert "This invite is for a different email." in html and "fr•••@gmail.com" in html
-    assert f"invite={e.invite_code}" in html  # the retry keeps the invite
-    r = round_trip(client, monkeypatch, email="friend@gmail.com", query=f"?invite={e.invite_code}")
+    referrer = make_user(saas_db, "friend@company.io")
+    r = round_trip(client, monkeypatch, email="New.Person@gmail.com", query=f"?ref={referrer.referral_code}")
     assert r.headers["location"] == "/app?welcome=1"
     saas_db.expire_all()
-    assert saas_db.get(WaitlistEntry, e.id).status == "joined"
-    assert saas_db.query(User).filter_by(email="friend@gmail.com").one().email_verified_at is not None
-
-
-def test_cli_invite_prints_a_link_and_sends_nothing(client, gonly, saas_db, monkeypatch, mail_spy, capsys):
-    waitlist_mode(gonly, monkeypatch)
-    mod = manage()
-    with pytest.raises(SystemExit):
-        mod.main(["invite", "pal@gmail.com"])  # not on the list: say so, change nothing
-    assert mod.main(["invite", "pal@gmail.com", "--add"]) == 0
-    out = capsys.readouterr().out
-    assert re.search(r"http://127\.0\.0\.1:8700/signup\?invite=[A-Za-z0-9-]+", out) and "pal@gmail.com" in out
-    assert not mail_spy
-
-
-# ---- joining the waitlist with Google (owner, 2026-12-01) ---------------------------------------------------
-
-@pytest.fixture()
-def wl_google(gonly, monkeypatch):
-    """The live setup: invite-only, Google-only forced, SMTP set so invites are emailed."""
-    waitlist_mode(gonly, monkeypatch)
-    monkeypatch.setattr(gonly, "auth_google_only", True)
-    monkeypatch.setattr(gonly, "smtp_host", "smtp.example.com")
-    return gonly
-
-
-def _listed(db, email, seq, status="confirmed", **kw):
-    from saas.models.waitlist import WaitlistEntry
-    from saas.security import disposable
-
-    e = WaitlistEntry(email=email, email_canonical=disposable.canonical(email), status=status, seq=seq, rank_key=seq,
-                      referral_code=f"ref{seq:05d}", **kw)
-    db.add(e)
-    db.commit()
-    return e
-
-
-def test_join_with_google_lists_a_new_person_with_no_account_and_no_mail(client, wl_google, saas_db, monkeypatch,
-                                                                         mail_spy, admin_api):
-    from saas.models.core import AuthSession, User
-    from saas.models.waitlist import WaitlistEntry
-    from saas.waitlist import service as wl
-
-    friend = _listed(saas_db, "friend@company.io", 1)
-    r = round_trip(client, monkeypatch, email="New.Person@gmail.com",
-                   query=f"?intent=waitlist&ref={friend.referral_code}")
-    loc = r.headers["location"]
-    assert r.status_code == 303 and loc.startswith("/signup?waitlist="), loc
-    assert saas_db.query(User).count() == 0 and saas_db.query(AuthSession).count() == 0
-    assert client.get("/api/me").status_code == 401  # on the list, not signed in
-    saas_db.expire_all()
-    e = saas_db.query(WaitlistEntry).filter_by(email="new.person@gmail.com").one()
-    assert loc == f"/signup?waitlist={e.referral_code}"
-    assert e.status == "confirmed" and e.confirmed_at is not None and e.seq == 2 and e.source == {"via": "google"}
-    assert e.referred_by_id == friend.id and e.referral_status == "counted"
-    assert saas_db.get(WaitlistEntry, friend.id).referrals_counted == 1
-
-    page = client.get(loc).text
-    parse(page)
-    assert "You’re on the waitlist." in page and "number <strong>2</strong> in line" in page
-    assert f'value="{wl.referral_url(e)}"' in page and "new.person" not in page  # the code is public: no address
-    assert not mail_spy  # the page is the confirmation
-    assert "Sign-ups are invite-only for now." in client.get("/signup?waitlist=nosuchcode").text
-    assert "via google" in client.get("/admin/waitlist", headers={"Accept": "text/html"}).text
-
-
-def test_plain_sign_in_by_someone_already_listed_keeps_their_place(client, wl_google, saas_db, monkeypatch,
-                                                                   mail_spy):
-    from saas.models.core import User
-    from saas.models.waitlist import WaitlistEntry
-
-    _listed(saas_db, "first@company.io", 1)
-    site = _listed(saas_db, "j.doe@gmail.com", 7, id="wl_" + "a1" * 12, notes="imported from the edge waitlist")
-    pending = _listed(saas_db, "pend@gmail.com", 8, status="pending")
-    _listed(saas_db, "later@company.io", 9)
-    r = round_trip(client, monkeypatch, email="jdoe@gmail.com")  # "Sign in", Google's spelling of the same inbox
-    assert r.headers["location"] == f"/signup?waitlist={site.referral_code}"
-    assert "number <strong>2</strong> in line" in client.get(r.headers["location"]).text
-
-    r = round_trip(client, monkeypatch, email="pend@gmail.com", query="?intent=waitlist")
-    assert r.headers["location"] == f"/signup?waitlist={pending.referral_code}"
-    saas_db.expire_all()
-    assert saas_db.get(WaitlistEntry, site.id).seq == 7 and saas_db.get(WaitlistEntry, site.id).source is None
-    assert saas_db.get(WaitlistEntry, pending.id).status == "confirmed"
-    assert saas_db.query(WaitlistEntry).count() == 4 and saas_db.query(User).count() == 0
-    assert not mail_spy
-
-
-def test_an_invited_person_gets_their_account_without_the_link(client, wl_google, saas_db, monkeypatch, mail_spy):
-    from saas.common import utcnow
-    from saas.models.core import User
-    from saas.models.waitlist import WaitlistEntry
-    from saas.waitlist import service as wl
-
-    e = _listed(saas_db, "pal@gmail.com", 1)
-    wl.invite(saas_db, e, send=False)
-    saas_db.commit()
-    r = round_trip(client, monkeypatch, email="pal@gmail.com", query="?intent=waitlist")
-    assert r.headers["location"] == "/app?welcome=1"
-    saas_db.expire_all()
-    user = saas_db.query(User).filter_by(email="pal@gmail.com").one()
-    joined = saas_db.get(WaitlistEntry, e.id)
-    assert joined.status == "joined" and joined.redeemed_user_id == user.id
-
-    late = _listed(saas_db, "late@gmail.com", 2)
-    wl.invite(saas_db, late, send=False)
-    late.invite_expires_at = utcnow() - timedelta(days=1)
-    saas_db.commit()
-    client.cookies.clear()
-    # 2026-12-26: an expired invite is renewed in place for its owner (Google proved the address),
-    # so the "late" invitee gets their account instead of the old dead-end "invite has expired".
-    r = round_trip(client, monkeypatch, email="late@gmail.com")
-    assert r.headers["location"] == "/app?welcome=1"
-    saas_db.expire_all()
-    user2 = saas_db.query(User).filter_by(email="late@gmail.com").one()
-    joined2 = saas_db.get(WaitlistEntry, late.id)
-    assert joined2.status == "joined" and joined2.redeemed_user_id == user2.id
-    assert joined2.invite_expires_at > utcnow()
-    assert not mail_spy
-
-
-def test_an_existing_account_on_the_waitlist_button_just_signs_in(client, wl_google, saas_db, monkeypatch):
-    from saas.models.waitlist import WaitlistEntry
-
-    old = make_user(saas_db, "member@gmail.com")
-    r = round_trip(client, monkeypatch, email="member@gmail.com", query="?intent=waitlist")
-    assert r.headers["location"] == "/app"
-    assert client.get("/api/me").json()["id"] == old.id and saas_db.query(WaitlistEntry).count() == 0
-
-
-def test_the_waitlist_never_takes_a_removed_unverified_or_disposable_address(client, wl_google, saas_db,
-                                                                             monkeypatch):
-    from saas.models.core import User
-    from saas.models.waitlist import WaitlistEntry
-
-    gone = _listed(saas_db, "gone@gmail.com", 1, status="removed")  # the admin's decision stands
-    r = round_trip(client, monkeypatch, email="gone@gmail.com", query="?intent=waitlist")
-    assert r.headers["location"] == "/login?error=invite_required"
-    r = round_trip(client, monkeypatch, email="who@example.com", verified=False, query="?intent=waitlist")
-    assert r.headers["location"] == "/login?error=oauth_unverified_email"
-    r = round_trip(client, monkeypatch, email="throwaway@mailinator.com", query="?intent=waitlist")
-    assert r.headers["location"] == "/login?error=invite_required"
-    saas_db.expire_all()
-    assert [e.email for e in saas_db.query(WaitlistEntry).all()] == ["gone@gmail.com"]
-    assert saas_db.get(WaitlistEntry, gone.id).status == "removed" and saas_db.query(User).count() == 0
-
-
-def test_a_plus_tag_outside_gmail_never_inherits_someone_elses_invite(client, wl_google, saas_db, monkeypatch):
-    from saas.models.core import User
-    from saas.waitlist import service as wl
-
-    joe = _listed(saas_db, "joe@company.io", 1)
-    wl.invite(saas_db, joe, send=False)
-    saas_db.commit()
-    r = round_trip(client, monkeypatch, email="joe+x@company.io", query="?intent=waitlist")
-    assert r.headers["location"] == "/login?error=invite_required"  # no account, and the code is not shown
-    assert saas_db.query(User).count() == 0
-    r = round_trip(client, monkeypatch, email="joe@company.io")
-    assert r.headers["location"] == "/app?welcome=1"
+    user = saas_db.query(User).filter_by(email="new.person@gmail.com").one()
+    assert user.referred_by == referrer.id
 
 
 # ---- re-auth ---------------------------------------------------------------------------------------------
@@ -737,7 +493,7 @@ def test_google_failures_and_an_unconfigured_server_are_never_dead_ends(client, 
     page = _error_page(client, r.headers["location"], "Signing in with Google didn’t finish.")
     assert any(h.startswith("/auth/google/start") for h in page.hrefs)
     _error_page(client, "/login?error=something_new", "Signing in with Google didn’t finish.")  # unknown codes too
-    _error_page(client, "/login?error=invite_required", "Sign-ups are invite-only for now.")
+    _error_page(client, "/login?error=invite_required", "Signing in with Google didn’t finish.")  # retired code too
 
     monkeypatch.setattr(gonly, "google_client_id", "")
     r = client.get("/auth/google/start?next=/app", follow_redirects=False)

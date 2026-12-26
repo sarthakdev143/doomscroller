@@ -14,7 +14,7 @@
     {% if problem.retry and google_enabled %}
     <p class="auth-error__retry-label">{{ problem.retry }}</p>
     <input type="hidden" name="fp" value="">{# t.js fills it; auth.js adds it to the Google link #}
-    {{ google_button(google_start(retry_next, retry_invite, retry_reauth), "auth-error-retry-" ~ problem.code) }}
+    {{ google_button(google_start(retry_next, reauth=retry_reauth), "auth-error-retry-" ~ problem.code) }}
     {% endif %}
     <div class="cluster auth-error__links">
       {% for link in problem.links %}

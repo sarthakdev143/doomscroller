@@ -16,8 +16,8 @@
   The Worker has no public URL (workers_dev = false). Visitors, BMC and the laptop reach it only through the app's
   own Pages project (edge-app\pages, https://<pages_project>.pages.dev from edge-app\app-origin.json), whose APP
   service binding hands it every request; step 8 creates and deploys that project. This script never deploys the
-  marketing site (edge\, https://doomscroller-studio.pages.dev) and never touches the waitlist database
-  "doomscroller-waitlist". Secrets are never printed; they reach wrangler through a temporary JSON file that is
+  marketing site (edge\, https://doomscroller-studio.pages.dev) and never touches the site backup database
+  "doomscroller-waitlist" (the backup store). Secrets are never printed; they reach wrangler through a temporary JSON file that is
   deleted straight after.
 
 .PARAMETER ShowOnly
@@ -179,7 +179,7 @@ function Read-Secret([string]$Prompt) {
 
 Write-Host "Beta edge setup. Worker dir: $EdgeApp"
 Write-Host "SaaS env file: $EnvSaas"
-Write-Host "App origin: $Public. Nothing here deploys edge\ (the marketing site) or touches the doomscroller-waitlist database."
+Write-Host "App origin: $Public. Nothing here deploys edge\ (the marketing site) or touches its backup database."
 if ($ShowOnly) { Write-Host "-ShowOnly: printing steps, running nothing." -ForegroundColor Yellow }
 
 # ---- 1. tools ------------------------------------------------------------------------------------
@@ -215,7 +215,7 @@ if (Confirm-Run "append SAAS_EDGE_SECRET and SAAS_BMC_RELAY_TOKEN to $EnvName") 
 }
 
 # ---- 3. D1 ---------------------------------------------------------------------------------------
-Write-Step "3" "Relay database (D1)" "Creates a NEW D1 database 'doomscroller-relay' (never the waitlist's), writes its id into wrangler.toml, then creates the bmc_events table from edge-app\migrations."
+Write-Step "3" "Relay database (D1)" "Creates a NEW D1 database 'doomscroller-relay' (never the site backup one), writes its id into wrangler.toml, then creates the bmc_events table from edge-app\migrations."
 if ((Get-TomlId "database_id") -eq $Zero) {
   if (Confirm-Run "npx wrangler d1 create doomscroller-relay") {
     $out = Invoke-Captured "npx" @("wrangler", "d1", "create", "doomscroller-relay")

@@ -27,7 +27,7 @@ def _canonical(html: str) -> str:
 
 
 def test_marketing_pages_point_canonically_at_the_site(client, split):
-    for path in ("/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies", "/waitlist/thanks"):
+    for path in ("/", "/pricing", "/privacy", "/terms", "/refunds", "/cookies"):
         res = client.get(path)
         assert res.status_code == 200, path
         assert _canonical(res.text) == f"{SITE}{path}", path

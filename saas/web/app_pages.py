@@ -34,10 +34,9 @@ def _support_link(track: str = "support") -> dict:
 
 
 _HOME = {"href": "/", "label": "Back to the home page", "track": "home"}
-_WAITLIST = {"href": "/#join", "label": "Join the waitlist", "track": "waitlist"}
 
 # Every code the Google round trip can end on (saas.auth.routes._login_error) -> the page /login renders.
-# `retry` is the label above the Google button that starts the same attempt again (same next, invite, re-auth).
+# `retry` is the label above the Google button that starts the same attempt again (same next, re-auth).
 AUTH_ERRORS: dict[str, dict] = {
     "google_cancelled": {
         "kicker": "Sign-in cancelled", "title": "You stopped at Google.",
@@ -79,21 +78,6 @@ AUTH_ERRORS: dict[str, dict] = {
         "message": "We only accept an address Google has confirmed belongs to you. Verify it in your Google "
                    "Account, or choose another account.",
         "retry": "Choose another Google account", "links": [_HOME]},
-    "invite_required": {
-        "kicker": "Invite only", "title": "Sign-ups are invite-only for now.",
-        "message": "That Google account doesn’t have an account here yet. Join the waitlist and we’ll send you "
-                   "an invite, or choose the Google account you were invited with.",
-        "retry": "Choose another Google account", "links": [_WAITLIST, _HOME]},
-    "invite_other_email": {
-        "kicker": "Wrong account", "title": "This invite is for a different email.",
-        "message": "Invites are tied to the address they were sent to. Continue with the Google account for "
-                   "{hint} to accept it.",
-        "retry": "Choose that account", "links": [_HOME]},
-    "invite_expired": {
-        "kicker": "Invite expired", "title": "This invite has expired.",
-        "message": "Invites last a couple of weeks. Ask whoever invited you for a fresh link, or join the "
-                   "waitlist again.",
-        "retry": "", "links": [_WAITLIST, _HOME]},
     "signup_blocked": {
         "kicker": "Can’t create an account", "title": "We couldn’t create an account from here.",
         "message": "Our abuse checks stopped this sign-up. If that’s a mistake, email us and we’ll sort it out.",
@@ -115,49 +99,20 @@ AUTH_ERRORS: dict[str, dict] = {
 }
 
 
-def _invite_view(db: Session, code: str) -> tuple[str, str]:
-    """(state, masked address) for an invite code: ok | joined | expired | invalid, or ("", "") without one."""
-    code = (code or "").strip().upper()
-    if not code:
-        return "", ""
-    try:
-        from ..common import utcnow
-        from ..models.waitlist import WaitlistEntry
-
-        entry = db.query(WaitlistEntry).filter(WaitlistEntry.invite_code == code[:32]).one_or_none()
-    except Exception:  # waitlist tables missing: treat as unknown rather than fail the page
-        db.rollback()
-        return "invalid", ""
-    if entry is None or entry.status not in ("invited", "joined"):
-        return "invalid", ""
-    hint = policy.mask_email(entry.email)
-    if entry.status == "joined":
-        return "joined", hint
-    if entry.invite_expires_at is not None and entry.invite_expires_at < utcnow():
-        return "expired", hint
-    return "ok", hint
-
-
 def _error_page(request: Request, db: Session, user: Optional[User], code: str):
     """The branded page for one way a Google sign-in can end; its button retries the same attempt."""
     q = request.query_params
     nxt = safe_next(q.get("next"))
-    invite = (q.get("invite") or "")[:64]
     reauth = q.get("reauth") == "1" and user is not None
     hint = ""
-    if code == "invite_required" and invite and settings.launch_mode == "waitlist":
-        state, hint = _invite_view(db, invite)
-        code = {"ok": "invite_other_email", "expired": "invite_expired"}.get(state, code)
     if code == "reauth_other_account" and user is not None:
         hint = policy.mask_email(user.email)
     if code not in AUTH_ERRORS:
         code = "google_failed"
     problem = dict(AUTH_ERRORS[code], code=code)
-    problem["message"] = problem["message"].replace("{hint}", hint or "the invited address")
-    if code == "invite_required":
-        invite = ""  # a bad invite would only fail again; the button starts a plain sign-in
+    problem["message"] = problem["message"].replace("{hint}", hint or "your account")
     return _auth_page(request, "auth/error.html", "auth-error", problem=problem, retry_next=nxt,
-                      retry_invite=invite, retry_reauth=reauth)
+                      retry_reauth=reauth)
 
 
 def _free_grant(db: Session) -> dict:
@@ -211,18 +166,8 @@ def signup_page(request: Request, user: Optional[User] = Depends(optional_user),
     if user is not None:
         return RedirectResponse("/app", status_code=303)
     q = request.query_params
-    code = (q.get("waitlist") or "")[:16]  # a (public) referral code: where a Google sign-in joined the waitlist
-    if code:
-        from ..models.waitlist import WaitlistEntry
-        from ..waitlist import service as waitlist
-
-        entry = db.query(WaitlistEntry).filter(WaitlistEntry.referral_code == code).one_or_none()
-        if entry is not None and entry.status == "confirmed":
-            return _auth_page(request, "auth/waitlisted.html", "auth-waitlisted", wl=waitlist.public_view(db, entry))
-    invite = (q.get("invite") or "")[:64]
-    state, hint = _invite_view(db, invite) if policy.google_only() and settings.launch_mode == "waitlist" else ("", "")
-    return _auth_page(request, "auth/signup.html", "auth-signup", invite=invite, ref=(q.get("ref") or "")[:64],
-                      next_path=safe_next(q.get("next")), invite_state=state, invite_hint=hint)
+    return _auth_page(request, "auth/signup.html", "auth-signup", ref=(q.get("ref") or "")[:64],
+                      next_path=safe_next(q.get("next")))
 
 
 def _retired_in_google_only(request: Request):

@@ -1,7 +1,7 @@
 """Landing direction C (templates/redesign/c.html, static/js/c/, static/css/redesign-c.css), exported only as a preview.
 
 What must hold:
-- the page is complete without JavaScript: every chapter's words, both waitlist forms, prices and the founder note
+- the page is complete without JavaScript: every chapter's words, both calls to action, prices and the founder note
   are in the HTML, and the WebGL canvas is decorative (aria-hidden);
 - the hooks the tracker and consent rely on are present (data-track-section on every beat, data-track on controls);
 - a still version exists for prefers-reduced-motion and for browsers without WebGL 2;
@@ -40,7 +40,7 @@ def _exporter():
 def site(tmp_path_factory):
     out = tmp_path_factory.mktemp("preview-c") / "public"
     _exporter().export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test",
-                       turnstile="1x00000000000000000000AA", previews=True)
+                       previews=True)
     return out
 
 
@@ -65,20 +65,17 @@ def test_renders_as_a_noindex_preview_and_stays_out_of_the_live_site(site, html,
 def test_every_beat_is_a_tracked_section_and_the_controls_are_tracked(html):
     for beat in BEATS:
         assert f'data-track-section="{beat}"' in html, beat
-    for track in ("waitlist-submit-hero", "waitlist-submit-end", "rc-sound", "pricing-yearly", "pricing-sources",
+    for track in ("hero-cta-signup", "join-cta-signup", "rc-sound", "pricing-yearly", "pricing-sources",
                   "founder-email"):
         assert f'data-track="{track}"' in html, track
 
 
-def test_both_waitlist_forms_post_like_every_other_form(html):
-    for form_id in ("hero", "end"):
-        form = html[html.index(f'id="wl-{form_id}"'):]
-        form = form[:form.index("</form>")]
-        assert 'action="/api/waitlist"' in form and "data-waitlist-form" in form
-        for field in ('name="email"', 'name="ts"', 'name="website"', 'name="ref"', 'class="cf-turnstile'):
-            assert field in form, (form_id, field)
-    assert "/static/js/waitlist.js?v=" in html
-    assert re.search(r'<p class="rd-count"[^>]*\bhidden\b', html), "the count stays hidden until it is fed"
+def test_both_calls_to_action_are_open_signup(html):
+    # The export rewrites /signup onto the app origin, so match the track and the path suffix.
+    for track in ("hero-cta-signup", "join-cta-signup"):
+        m = re.search(rf'href="([^"]+)" data-track="{track}"', html)
+        assert m and m.group(1).endswith("/signup"), track
+    assert 'action="/api/waitlist"' not in html and "/static/js/waitlist.js" not in html
 
 
 def test_the_words_are_all_in_the_html(html):

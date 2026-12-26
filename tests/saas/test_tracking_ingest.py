@@ -207,13 +207,13 @@ def test_aggregates_feed_lead_score(client, saas_db, notice):
 
     now = time.time() * 1000
     events = [{"t": "pageview"}, {"t": "hb", "v": 30000}, {"t": "dwell", "n": "pricing", "v": 70000},
-              {"t": "click", "n": "cta-join-waitlist", "x": 0.5, "y": 0.2, "s": "hero"},
-              {"t": "focus", "n": "waitlist", "d": {"f": "email"}}, {"t": "scroll", "v": 90},
+              {"t": "click", "n": "cta-join", "x": 0.5, "y": 0.2, "s": "hero"},
+              {"t": "focus", "n": "signup", "d": {"f": "email"}}, {"t": "scroll", "v": 90},
               {"t": "heat", "d": {"p": [[0.1, 0.2], [0.3, 0.4], ["bad"]]}},
               {"t": "vital", "n": "LCP", "v": 1234}, {"t": "vital", "n": "BOGUS", "v": 1}]
     client.post("/api/t", json=batch(url="/pricing", events=events, now=now), headers=H)
     v = saas_db.execute(select(Visitor)).scalar_one()
-    assert v.stats["sections"]["pricing"] == 70000 and v.stats["cta"]["cta-join-waitlist"] == 1
+    assert v.stats["sections"]["pricing"] == 70000 and v.stats["cta"]["cta-join"] == 1
     assert v.stats["forms"]["start"] == 1 and v.stats["scroll"]["/pricing"] == 90
     assert v.lead_score > 30 and any("pricing" in r for r in v.lead_reasons)
     assert v.interests and v.interests[0]["topic"] == "pricing & plans"

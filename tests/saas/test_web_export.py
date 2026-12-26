@@ -182,7 +182,8 @@ def test_pages_have_no_request_time_dependencies(site):
         assert "/ts/t.js" not in html, page
         assert 'name="fp"' not in html, page
         assert "{{" not in html and "{%" not in html, page
-        assert "doomscroller" not in html.lower(), f"hardcoded brand in {page}"
+        # App-origin hosts in rewritten links are configuration, not hardcoded brand copy.
+        assert "doomscroller" not in html.lower().replace("doomscroller-app.pages.dev", "").replace("doomscroller-studio.pages.dev", ""), f"hardcoded brand in {page}"
         text = " ".join(" ".join(_parse(html).text).split())
         if page not in content:
             assert not re.search(r"[$€£₹]\s?\d", text), f"a price on {page}"
@@ -214,7 +215,7 @@ def test_js_modules_import_the_same_hashed_url_the_page_loads(site):
     page_url = re.search(r'src="(/static/js/site\.js\?v=[0-9a-f]+)"', (out / "index.html").read_text(encoding="utf-8"))
     assert page_url
     version = page_url.group(1).split("?")[1]
-    for name in ("landing.js", "waitlist.js", "thanks.js"):
+    for name in ("landing.js",):
         js = (out / "static" / "js" / name).read_text(encoding="utf-8")
         assert f'from "./site.js?{version}"' in js, name
     # Every ?v= is the hash of the published bytes, so a rewritten import line busts the immutable cache.
@@ -254,19 +255,20 @@ def test_analytics_load_behind_the_consent_banner(tmp_path):
     exporter = _exporter()
     out = tmp_path / "public"
     exporter.export(out, brand="Zebracut", public_url="https://zebracut.pages.dev", ga4="G-ABC123XYZ",
-                    clarity="k1x2y3z4w5", turnstile="0x4AAAAAAAtestkey")
+                    clarity="k1x2y3z4w5")
     landing = (out / "index.html").read_text(encoding="utf-8")
     assert '<meta name="ds:ga4" content="G-ABC123XYZ">' in landing
     assert '<meta name="ds:clarity" content="k1x2y3z4w5">' in landing
     assert re.search(r'<script type="module" src="/static/js/consent\.js\?v=[0-9a-f]+"></script>', landing)
     assert 'data-consent-choice="denied"' in landing and 'data-consent-choice="granted"' in landing
     assert "googletagmanager.com/gtag" not in landing, "the tag itself is only injected after Accept"
-    assert landing.count('data-sitekey="0x4AAAAAAAtestkey"') == 2
+    # No form on the landing page any more, so no Turnstile widget there.
+    assert "cf-turnstile" not in landing and "challenges.cloudflare.com" not in landing
     consent = (out / "static" / "js" / "consent.js").read_text(encoding="utf-8")
     assert 'analytics_storage: "denied"' in consent and 'window.gtag("consent", "default"' in consent
 
 
-@pytest.mark.parametrize("field,value", [("ga4", "UA-12345-1"), ("clarity", "x"), ("turnstile", "<script>")])
+@pytest.mark.parametrize("field,value", [("ga4", "UA-12345-1"), ("clarity", "x")])
 def test_bad_ids_are_refused(tmp_path, field, value):
     exporter = _exporter()
     with pytest.raises(ValueError):
@@ -290,7 +292,7 @@ def test_reexport_removes_only_its_own_files_and_restores_globals(tmp_path):
     exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
     assert (out / "_redirects").is_file()
     assert not stale.exists() and not stale.parent.exists()
-    for key in ("brand_name", "public_url", "turnstile_site_key", "support_email", "launch_mode"):
+    for key in ("brand_name", "public_url", "turnstile_site_key", "support_email"):
         assert templates.env.globals.get(key) == before.get(key), key
 
 

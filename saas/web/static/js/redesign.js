@@ -1,26 +1,9 @@
 // Landing previews (redesign/a.html, redesign/b.html): the before/after cut, the three drawn Shorts, and the
-// waitlist count slot. The hero clip itself is landing.js (data-demo).
+// The hero clip itself is landing.js (data-demo).
 import { track } from "./site.js";
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const SVG = "http://www.w3.org/2000/svg";
-
-/* ---- waitlist count ---------------------------------------------------------------------------------------- */
-// Fed later by the edge: either it writes data-count into the page, or it calls setWaitlistCount(n). Nothing is
-// shown below 50 people; a small number reads as an empty room.
-export const WAITLIST_COUNT_MIN = 50;
-
-export function setWaitlistCount(n) {
-  const count = Number.parseInt(String(n), 10);
-  document.querySelectorAll("[data-waitlist-count]").forEach((el) => {
-    const show = Number.isFinite(count) && count >= WAITLIST_COUNT_MIN;
-    el.hidden = !show;
-    if (show) el.querySelector("[data-waitlist-count-value]").textContent = count.toLocaleString("en");
-  });
-}
-
-document.querySelectorAll("[data-waitlist-count]").forEach((el) => setWaitlistCount(el.dataset.count));
-window.dsSetWaitlistCount = setWaitlistCount;
 
 /* ---- the three drawn Shorts ------------------------------------------------------------------------------- */
 // Each frame steps through its caption groups, lighting one word at a time, like the renderer's captions.

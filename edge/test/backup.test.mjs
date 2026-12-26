@@ -15,7 +15,6 @@ import { MAX_CHUNK } from "../functions/_lib/backup.js";
 import { REPO, SITE, makeSite, run } from "./site-helpers.mjs";
 
 const TOKEN = "b".repeat(64);
-const SYNC = "s".repeat(64);
 const auth = (t = TOKEN) => ({ Authorization: `Bearer ${t}` });
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 const CHUNK = 4096;
@@ -52,7 +51,7 @@ async function listIds() {
   return (await r.json()).backups.map((b) => b.id);
 }
 
-before(async () => { mf = await makeSite({ bindings: { BACKUP_TOKEN: TOKEN, WAITLIST_SYNC_TOKEN: SYNC, BACKUP_KEEP: "3" } }); });
+before(async () => { mf = await makeSite({ bindings: { BACKUP_TOKEN: TOKEN, BACKUP_KEEP: "3" } }); });
 after(async () => { if (mf) await mf.dispose(); });
 
 describe("the gate", () => {
@@ -66,8 +65,8 @@ describe("the gate", () => {
     }
   });
 
-  test("needs its own token: the waitlist sync token does not open it, nor a browser", async () => {
-    for (const headers of [{ Authorization: "" }, auth(SYNC), auth(`${TOKEN}x`), { Authorization: TOKEN }]) {
+  test("needs its own token: a wrong token or a browser does not open it", async () => {
+    for (const headers of [{ Authorization: "" }, auth("cd".repeat(32)), auth(`${TOKEN}x`), { Authorization: TOKEN }]) {
       const r = await call("/api/backup", { headers: { ...headers, "CF-Connecting-IP": "198.51.100.21" } });
       assert.equal(r.status, 401, JSON.stringify(headers));
       assert.match(r.headers.get("www-authenticate") || "", /^Bearer/);

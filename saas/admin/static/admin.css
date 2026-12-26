@@ -887,7 +887,7 @@ a.adm-stat:hover .adm-stat-value {
   background: var(--ink-4);
 }
 
-/* ready to buy, a recording, on the waitlist or a user: ink */
+/* ready to buy, a recording, or a user: ink */
 .chip-hot,
 .chip-ok,
 .sev-medium {
@@ -1005,7 +1005,7 @@ a.adm-stat:hover .adm-stat-value {
 }
 
 /* The same stack at any width when a table is wider than its column (admin.js sets data-stack): on a laptop with the
-   sidebar beside it, the waitlist's Flag and Remove were past the edge of a sideways scroll. */
+   sidebar beside it, wide tables were past the edge of a sideways scroll. */
 .adm-table-wrap[data-stack] {
   overflow: visible;
 }

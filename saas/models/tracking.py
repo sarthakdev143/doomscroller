@@ -67,7 +67,6 @@ class Visitor(Base):
     first_landing: Mapped[str | None] = mapped_column(String(512))
 
     user_id: Mapped[str | None] = mapped_column(String(64), index=True)
-    waitlist_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
     sessions: Mapped[int] = mapped_column(Integer, default=0)
     pageviews: Mapped[int] = mapped_column(Integer, default=0)
@@ -181,13 +180,12 @@ class ReplayChunk(Base):
 
 
 class VisitorLink(Base):
-    """visitor <-> user / waitlist entry, so a user's pre-signup journey (every device) shows."""
+    """visitor <-> user, so a user's pre-signup journey (every device) shows."""
 
     __tablename__ = "visitor_links"
-    __table_args__ = (UniqueConstraint("visitor_id", "user_id", "waitlist_id", name="uq_visitor_link"),)
+    __table_args__ = (UniqueConstraint("visitor_id", "user_id", name="uq_visitor_link"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     visitor_id: Mapped[str] = mapped_column(String(40), index=True)
     user_id: Mapped[str | None] = mapped_column(String(64), index=True)
-    waitlist_id: Mapped[str | None] = mapped_column(String(64), index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

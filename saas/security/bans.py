@@ -2,7 +2,7 @@
 
 The middleware checks IP, ASN and visitor bans on every request from an in-process cache refreshed
 every `_TTL` seconds (and immediately after an admin edit in this process). Fingerprint and email
-bans are checked where those values arrive: tracker ingest, waitlist joins and signups.
+bans are checked where those values arrive: tracker ingest and signups.
 """
 from __future__ import annotations
 

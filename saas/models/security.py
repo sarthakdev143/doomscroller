@@ -102,7 +102,7 @@ class SeenSignal(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(12))  # ip | fp | email
     value: Mapped[str] = mapped_column(String(160))
-    subject_kind: Mapped[str] = mapped_column(String(16))  # visitor | waitlist | user
+    subject_kind: Mapped[str] = mapped_column(String(16))  # visitor | user
     subject_id: Mapped[str] = mapped_column(String(64))
     first_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
@@ -127,7 +127,7 @@ class AuditLog(Base):
 
 
 class AdminNote(Base):
-    """Free-text notes an admin keeps on a user, visitor, waitlist entry, IP or fingerprint."""
+    """Free-text notes an admin keeps on a user, visitor, IP or fingerprint."""
 
     __tablename__ = "admin_notes"
     __table_args__ = (Index("ix_admin_note_subject", "subject_kind", "subject_id"),)

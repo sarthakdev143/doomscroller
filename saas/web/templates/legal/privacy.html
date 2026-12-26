@@ -23,9 +23,6 @@
 
 <h2 id="collect">What we collect</h2>
 <ul>
-  <li><strong>Waitlist:</strong> your email, and if you tell us, what you make and your channel link; the referral code
-    you came with and the page that sent you. If you join with Google, we keep only the email address Google confirms,
-    not your name.{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: FACT 2026-12-01: the live join-with-Google flow (team/google-waitlist e5f17c0, waitlist.join_verified) stores the verified email from Google's claims and no name; not yet on this branch's base #}</li>
   <li><strong>Your account:</strong> your name, email and Google account ID.</li>
   <li><strong>Your videos:</strong> the links and files you send, the logos and memes you upload, and everything we make
     from them (audio, transcript, clips, thumbnails, titles, descriptions, hashtags).</li>
@@ -37,8 +34,8 @@
     Analytics and Microsoft Clarity). Clarity hides everything typed into forms.</li>
 </ul>
 <p>We don’t sell your data or use it for ads.</p>
-<p>We use it to run {{ brand_name }} for you, to keep it fair and safe, and to keep the records the law asks for. Joining
-  the waitlist or signing up is your consent to this; analytics wait for their own yes.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: one consent at sign-up for every purpose: check DPDP s.6 (specific, itemised notice) and the GDPR bases if EU users are served #}
+<p>We use it to run {{ brand_name }} for you, to keep it fair and safe, and to keep the records the law asks for. Signing
+  up is your consent to this; analytics wait for their own yes.</p>{# DRAFTED 2026-12-01, PENDING LAWYER REVIEW: one consent at sign-up for every purpose: check DPDP s.6 (specific, itemised notice) and the GDPR bases if EU users are served #}
 
 {#- DRAFTED 2026-12-02 for the platforms' reviews (docs/saas/platform-approvals.md), PENDING LAWYER REVIEW. The
     platforms are named here, unlike the processors below, because their rules require it: YouTube's developer
@@ -73,12 +70,12 @@
   <table class="table">
     <thead><tr><th scope="col">Service</th><th scope="col">What it gets</th></tr></thead>
     <tbody>
-      <tr><td>Hosting and security</td><td>IP address, browser signals, waitlist entries</td></tr>
+      <tr><td>Hosting and security</td><td>IP address, browser signals</td></tr>
       <tr><td>Sign-in</td><td>Sign-in details</td></tr>
       <tr><td>Payments</td><td>What you enter at checkout</td></tr>
       <tr><td>Speech-to-text and AI services</td><td>Your video’s audio, transcript and a few still frames</td></tr>
       <tr><td>Stock footage and media libraries</td><td>Search words only, never your video</td></tr>
-      <tr><td>Email delivery</td><td>Your email address, and the invite link when we send one</td></tr>
+      <tr><td>Email delivery</td><td>Your email address</td></tr>
       <tr><td>Analytics, only with your consent</td><td>Usage events, and page recordings with form fields hidden</td></tr>
       <tr><td>Code hosting and rendering</td><td>Your video, logos and memes, only while the job renders</td></tr>
       <tr><td>The platforms you connect, only if you post from here</td><td>The clip, its title, caption and settings</td></tr>
@@ -98,7 +95,6 @@
 
 <h2 id="retention">How long we keep it</h2>
 <ul>
-  <li>Waitlist entries: until you get your invite, or you ask us to remove them.</li>
   <li>Clips and uploads: {{ retention_days }} days after they’re made.</li>
   <li>Connected accounts: until you disconnect them or delete your account, then deleted straight away (see
     <a href="#connected" data-track="privacy-retention-connected">Posting to your accounts</a>).</li>

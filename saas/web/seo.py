@@ -79,7 +79,7 @@ def lastmod(pages: dict[str, dict], previous: dict, today: str) -> dict[str, lis
 # ---- reading a rendered page --------------------------------------------------------------------------------------
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-# Not text a reader is given: controls, media, the waitlist form, navigation, and anything the page hides or marks
+# Not text a reader is given: controls, media, navigation, and anything the page hides or marks
 # decorative.
 _SKIP = {"script", "style", "noscript", "template", "svg", "canvas", "video", "audio", "picture", "iframe", "button",
          "form", "select", "textarea", "nav", "aside"}

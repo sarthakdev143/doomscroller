@@ -1,7 +1,6 @@
 {% extends "base.html" %}
-{% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/clip.html" import clip_frame %}
-{% from "redesign/_parts.html" import transcript, waitlist_count, before_after, price_compare, founder_note with context %}
+{% from "redesign/_parts.html" import transcript, before_after, price_compare, founder_note with context %}
 
 {# Direction B, "dense light". A preview for the owner; never linked, never in the sitemap. #}
 {% block title %}{{ brand_name }}: long video in, finished Shorts out{% endblock %}
@@ -15,7 +14,6 @@
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
-<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>
 <script type="module" src="{{ asset('/static/js/landing.js') }}"></script>
 <script type="module" src="{{ asset('/static/js/redesign.js') }}"></script>
 {% endblock %}
@@ -30,12 +28,7 @@
         <p class="rb-hero__lede">Paste a link to a podcast, stream or talk. {{ brand_name }} picks the moments worth posting,
           cuts each on a sentence boundary, captions it word by word and frames the speaker. Every Short comes back ready
           to publish.</p>
-        {% if launch_mode == "waitlist" %}
-        <div class="rb-hero__form" id="join">{{ waitlist_form("hero") }}</div>
-        {% else %}
         <p class="rb-hero__form"><a class="btn btn--accent btn--lg" href="/signup" data-track="hero-cta-signup">Start free</a></p>
-        {% endif %}
-        {{ waitlist_count() }}
         <p class="rb-hero__fine">Free for your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first.</p>
       </div>
     </div>

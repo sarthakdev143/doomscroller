@@ -50,7 +50,7 @@ binding = "STUDIO"
 service_id = "01a2270d-2da2-79e2-a919-de10e20a0480"
 remote = true
 
-# A NEW database for the relay. Never put the waitlist database id from edge/wrangler.toml here.
+# A NEW database for the relay. Never put the site's backup database id from edge/wrangler.toml here.
 # Replace the placeholder with the id printed by `npx wrangler d1 create doomscroller-relay` (step 3).
 [[d1_databases]]
 binding = "DB"

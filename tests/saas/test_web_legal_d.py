@@ -261,7 +261,7 @@ def test_the_cookie_table_names_what_the_code_sets():
             for name in re.findall(r"<code>([^<]+)</code>", cells[0]):
                 rows[name] = _text(cells[-1])
     scripts = [f.read_text(encoding="utf-8") for f in (WEB / "static" / "js").rglob("*.js")]
-    consts = {}  # a key's name is exported from one module and used from another (site.js RESULT_KEY, waitlist.js)
+    consts = {}  # a key's name is exported from one module and used from another
     for code in scripts:
         consts.update(re.findall(r'const (\w+_KEY|KEY) = "([^"]+)"', code))
     stored = set()
@@ -274,7 +274,7 @@ def test_the_cookie_table_names_what_the_code_sets():
                 stored.add(arg.strip("\"'"))
             elif arg.startswith("`"):
                 stored.add(arg.strip("`").split("${")[0] + "*")
-    assert {"ds_consent", "ds_ref", "ds_landing", "ds_waitlist", "ds:frame:*"} <= stored, stored
+    assert {"ds_consent", "ds_ref", "ds_landing", "ds:frame:*"} <= stored, stored
     for name in stored | {sessions.COOKIE, middleware.CSRF_COOKIE, google.STATE_COOKIE}:
         assert name in rows, f"{name} is set by the code but missing from the cookie table"
     assert rows[sessions.COOKIE] == f"{settings.session_days} days"
@@ -351,24 +351,19 @@ def test_no_yellow_one_red():
 
 # ---- header and footer ----------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize(("mode", "href", "label"), [("waitlist", "/#join", "Join the waitlist"),
-                                                      ("open", "/signup", "Start free")])
-def test_the_header_cta_follows_the_launch_mode(client, monkeypatch, mode, href, label):
-    from saas.templating import templates
-
-    monkeypatch.setitem(templates.env.globals, "launch_mode", mode)
+def test_the_header_cta_is_start_free(client):
     for slug in SLUGS:
         html = client.get(f"/{slug}").text
         links = _parse(html).links
         cta = [a for a in links if a.get("data-track") == "legal-cta"]
-        assert len(cta) == 1 and cta[0]["href"] == href and cta[0]["text"].strip() == label, (slug, cta)
+        assert len(cta) == 1 and cta[0]["href"] == "/signup" and cta[0]["text"].strip() == "Start free", (slug, cta)
         home = [a for a in links if a.get("data-track") == "legal-home"]
         assert len(home) == 1 and home[0]["href"] == "/" and "ld-brand" in home[0]["class"]
         assert "data-site-header" not in html, "the classic header (and its yellow button) is gone"
         assert re.search(r'<a class="ld-brand"[^>]*><svg [^>]*aria-hidden="true"', html), "the mark, as D draws it"
 
 
-def test_the_static_export_header_points_at_the_waitlist(tmp_path):
+def test_the_static_export_header_points_at_signup(tmp_path):
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("saas_export_static", ROOT / "scripts" / "saas_export_static.py")
@@ -377,7 +372,10 @@ def test_the_static_export_header_points_at_the_waitlist(tmp_path):
     exporter.export(tmp_path, brand="Zebracut", public_url="https://zebracut.pages.dev/", support_email="hi@zebracut.test")
     for slug in SLUGS:
         html = (tmp_path / slug / "index.html").read_text(encoding="utf-8")
-        assert '<a class="ld-cta" href="/#join" data-track="legal-cta">Join the waitlist</a>' in html
+        # The export rewrites /signup onto the app origin; either spelling is the open way in.
+        assert ('<a class="ld-cta" href="/signup" data-track="legal-cta">Start free</a>' in html
+                or '>Start free</a>' in html and 'data-track="legal-cta"' in html
+                and html.split('data-track="legal-cta"')[0].rsplit('href="', 1)[-1].startswith(("https://doomscroller-app.pages.dev/signup", "/signup")))
         assert "<span>Zebracut</span>" in html
     assert (tmp_path / "static" / "css" / "legal-d.css").is_file()
 

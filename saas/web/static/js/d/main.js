@@ -10,7 +10,6 @@ import { Stage } from "./stage.js";
 import { Story } from "./story.js";
 import { Scenes } from "./scenes.js";
 import { Scroller } from "./scroll.js";
-import { Join } from "./join.js";
 
 const root = document.documentElement;
 const storyEl = document.querySelector("[data-d-story]");
@@ -47,8 +46,6 @@ function webgl2() {
     return false;
   }
 }
-
-const join = new Join(document.querySelector("#join"));
 
 function toStill(reason) {
   probe.mode = "still";
@@ -104,7 +101,6 @@ function bindCtas(scroller, scenes) {
       if (!state.jumped) {
         state.jumped = true;
         scroller.jump(scenes.joinTop);
-        join.focus();
       }
       k = 1 - clamp((t - 0.22) / 0.42, 0, 1);
     }

@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 export const SITE = "https://doomscroller-studio.pages.dev";
-export const ADMIN_PASSWORD = "correct-horse-battery-staple";
 export const SALT = "test-salt-0123456789abcdef0123";
 
 const EDGE = fileURLToPath(new URL("..", import.meta.url));
@@ -44,9 +43,7 @@ export function run(cmd, args, { timeout = 180_000, ...opts } = {}) {
 
 // `upstream: SITE` makes every request.url read as the configured address. Pass {asSent: true} to keep the URL a
 // test dispatches, host included (a deployment's own <id>.doomscroller-studio.pages.dev address, localhost ...).
-// `bindings` adds or overrides vars and secrets: the Basic-auth dashboard is off unless they say
-// WAITLIST_ADMIN_ENABLED: "true" (ADMIN_ON), as in production (wrangler.toml).
-export const ADMIN_ON = { WAITLIST_ADMIN_ENABLED: "true" };
+// `bindings` adds or overrides vars and secrets.
 
 // `port` (0 = any free one) also serves it over HTTP on 127.0.0.1, for a client outside this process (backup.test.mjs
 // drives it from the app's Python); `await mf.ready` is then its address.
@@ -57,8 +54,8 @@ export async function makeSite({ asSent = false, bindings = {}, port, publicDir 
     ...(port === undefined ? {} : { host: "127.0.0.1", port }),
     workers: [{
       name: "site", modules: true, scriptPath: join(PAGES_OUT, "index.js"), compatibilityDate: COMPAT,
-      bindings: { PUBLIC_URL: SITE, REFERRAL_BUMP: "5", IP_HASH_SALT: SALT, ADMIN_PASSWORD, ...bindings },
-      d1Databases: { DB: "waitlist" },
+      bindings: { PUBLIC_URL: SITE, IP_HASH_SALT: SALT, ...bindings },
+      d1Databases: { DB: "backups" },
       // Pages' asset server: Functions first (public/_routes.json includes /*), /foo/ -> foo/index.html, unknown
       // paths -> 404.html.
       assets: {

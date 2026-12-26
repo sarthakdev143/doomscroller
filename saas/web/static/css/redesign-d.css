@@ -862,71 +862,6 @@ html[data-d="film"] .d-scene--7 {
   font: 600 18px / 1 var(--d-text);
 }
 
-.page-d .waitlist .label {
-  display: block;
-  margin-bottom: 10px;
-  font: 520 11px / 1 var(--d-text);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--d-ink-2);
-}
-
-.page-d .waitlist .inline-form {
-  display: flex;
-  gap: 10px;
-}
-
-.page-d .waitlist .input {
-  flex: 1;
-  min-width: 0;
-  height: 54px;
-  padding: 0 18px;
-  border: 1px solid rgba(237, 230, 217, 0.3);
-  border-radius: 0;
-  background: rgba(7, 7, 10, 0.55);
-  color: var(--d-ink);
-  font: 400 16px / 1 var(--d-text);
-}
-
-.page-d .waitlist .input::placeholder {
-  color: rgba(237, 230, 217, 0.38);
-}
-
-.page-d .waitlist .input:focus,
-.page-d .waitlist .input:focus-visible {
-  outline: none;
-  border-color: var(--d-ink);
-  box-shadow: 0 0 0 1px var(--d-ink); /* the shared components ring is caption yellow; D has none */
-}
-
-.page-d .waitlist .btn,
-.page-d .waitlist .btn--accent {
-  height: 54px;
-  padding: 0 24px;
-  border: 0;
-  border-radius: var(--d-radius);
-  background: var(--d-ink);
-  color: var(--d-bg);
-  font: 600 15px / 1 var(--d-text);
-  letter-spacing: 0.01em;
-  cursor: pointer;
-}
-
-.page-d .waitlist .btn:hover {
-  background: #fff;
-}
-
-.page-d .waitlist .error-text {
-  min-height: 1.4em;
-  margin: 10px 0 0;
-  color: #ff8a80;
-  font: 400 13px / 1.4 var(--d-text);
-}
-
-.page-d .waitlist__turnstile {
-  margin-top: 14px;
-}
-
 .page-d .gsi-btn {
   display: inline-block;
   line-height: 0;
@@ -980,10 +915,6 @@ html[data-d="film"] .d-scene--7 {
     bottom: 14svh;
     left: 7vw;
     right: 7vw;
-  }
-
-  .page-d .waitlist .inline-form {
-    flex-direction: column;
   }
 
   /* in the band under the phone's picture, clear of line 1 (bottom: 12svh) */
@@ -1325,56 +1256,12 @@ html[data-d="film"] .d-hero__controls {
 /* the cards carry their own layer: the shelf rescales them every frame it moves */
 html[data-d="film"] .d-card {
   will-change: transform, opacity;
-}
-
-/* scene 7: the form, its states, and what joining shows, in place */
-.page-d .waitlist[hidden] {
+}/* scene 7: the form, its states, and what joining shows {
   display: none;
-}
-
-.page-d .waitlist.is-busy .btn {
-  opacity: 0.7;
-  cursor: progress;
-}
-
-.page-d .waitlist .btn .spinner {
-  display: none;
-}
-
-.page-d .waitlist.is-busy .btn .spinner {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  margin-right: 10px;
-  border: 1.5px solid rgba(7, 7, 10, 0.25);
-  border-top-color: var(--d-bg);
-  border-radius: 50%;
-  vertical-align: -2px;
-  animation: d-spin 0.8s linear infinite;
 }
 
 @keyframes d-spin {
   to { transform: rotate(360deg); }
-}
-
-.page-d .waitlist.is-error .input {
-  border-color: var(--d-red);
-  box-shadow: 0 0 0 1px var(--d-red);
-}
-
-.page-d .waitlist .error-text {
-  color: var(--d-ink);
-}
-
-.page-d .waitlist.is-error .error-text:not(:empty)::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 10px;
-  border-radius: 50%;
-  background: var(--d-red);
-  vertical-align: 1px;
 }
 
 .d-joined {
@@ -1523,11 +1410,7 @@ html[data-d="film"] .d-card {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .page-d .waitlist.is-busy .btn .spinner {
-    animation: none;
-  }
-}
+
 
 /* ---- the first screen, painted first (the live page: body.d-first, d.html's d_plus) ----------------------------
    The server's HTML is the first screen: scene 1's still, line 1 ("Long video in.", the <h1>) and the way in, laid out

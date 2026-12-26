@@ -178,15 +178,11 @@ if (signupPage && signupForm) {
     const email = form.elements.email.value.trim();
     const password = form.elements.password.value;
     const min = Number(form.elements.password.getAttribute("minlength")) || 8;
-    if (form.elements.invite && !form.elements.invite.value.trim()) {
-      return setError(form, "Enter the invite code from your email.", form.elements.invite);
-    }
     if (!EMAIL.test(email)) return setError(form, "Enter your email address, like name@example.com.", form.elements.email);
     if (password.length < min) return setError(form, `Use at least ${min} characters.`, form.elements.password);
     setError(form, "");
     const body = { email, password, ...identity(form) };
     if (form.elements.name.value.trim()) body.name = form.elements.name.value.trim();
-    if (form.elements.invite) body.invite = form.elements.invite.value.trim();
     if (form.elements.ref && form.elements.ref.value) body.ref = form.elements.ref.value;
     await busy(form.querySelector("button[type=submit]"), async () => {
       try {
@@ -194,8 +190,7 @@ if (signupPage && signupForm) {
         signupPage.querySelector("[data-signup-email]").textContent = email;
         showDone(signupPage.querySelector("[data-signup-done]"), [form, signupPage.querySelector(".auth__alt")]);
       } catch (err) {
-        const field = { weak_password: "password", breached_password: "password", invite_required: "invite",
-          invalid_invite: "invite", invalid_email: "email" }[err.code];
+        const field = { weak_password: "password", breached_password: "password", invalid_email: "email" }[err.code];
         setError(form, err.message, field ? form.elements[field] : null);
         resetTurnstile(form);
       }

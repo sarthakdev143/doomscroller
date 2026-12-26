@@ -205,7 +205,7 @@ def _security_headers(path: str, nonce: str) -> list[tuple[str, str]]:
         h.append(("Content-Security-Policy", content_security_policy(nonce, path)))
     if settings.is_prod:
         h.append(("Strict-Transport-Security", f"max-age={settings.hsts_max_age}; includeSubDomains"))
-    if path.startswith(("/api/", "/admin", "/auth/", "/waitlist/confirm")):
+    if path.startswith(("/api/", "/admin", "/auth/")):
         h.append(("Cache-Control", "no-store"))
     return h
 

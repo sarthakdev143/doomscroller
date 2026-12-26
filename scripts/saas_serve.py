@@ -143,7 +143,7 @@ def main() -> int:
 
     workers = settings.worker_concurrency if args.workers is None else max(0, args.workers)
     print(f"[saas] env={settings.env} host={settings.host}:{settings.port} db={settings.database_url.split('://')[0]} "
-          f"engine={settings.engine} workers={workers} launch_mode={settings.launch_mode} "
+          f"engine={settings.engine} workers={workers} "
           f"payments={settings.payment_provider_default}", flush=True)
     if loaded:
         print(f"[saas] exported from the env file: {', '.join(sorted(loaded))}", flush=True)  # names only
@@ -203,10 +203,6 @@ def main() -> int:
                   f"{offsite.endpoint().split('/api/')[0]}", flush=True)
         else:
             print(f"[saas] off-site backups are off: {why}", flush=True)
-        # Capacity-paced invites from the waitlist (saas/waitlist/auto_invite.py); its mode lives in the admin panel.
-        from saas.waitlist import auto_invite
-
-        threading.Thread(target=auto_invite.run_forever, args=(pool.stop,), daemon=True, name="saas-auto-invite").start()
     from saas.render import monitor as render_monitor
     from saas.render.config import render_settings
 
@@ -263,15 +259,6 @@ def main() -> int:
         threading.Thread(target=webhook_dispatcher.run_forever, args=(pool.stop,), daemon=True,
                          name="saas-webhooks").start()
         print("[saas] webhooks: delivering job events to customer endpoints", flush=True)
-    from saas.waitlist import edge_sync
-
-    if not args.no_web and edge_sync.configured():
-        # The website's waitlist comes into the admin panel by itself (saas/waitlist/edge_sync.py).
-        threading.Thread(target=edge_sync.run_forever, args=(pool.stop,), daemon=True, name="saas-waitlist-sync").start()
-        print(f"[saas] syncing the website waitlist into the admin panel every {int(edge_sync.interval())}s", flush=True)
-    elif not args.no_web:
-        print("[saas] website waitlist sync is off (set SAAS_WAITLIST_SYNC_URL and SAAS_WAITLIST_SYNC_TOKEN; "
-              "scripts/waitlist_sync_setup.ps1 does both)", flush=True)
     try:
         if args.no_web:
             while True:

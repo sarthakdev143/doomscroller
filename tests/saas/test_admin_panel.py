@@ -8,8 +8,7 @@ import pytest
 
 ADMIN = SimpleNamespace(id="usr_admin", email="owner@example.com", role="admin", status="active")
 PAGES = ["/admin", "/admin/live", "/admin/api/live", "/admin/visitors", "/admin/pages", "/admin/funnel",
-         "/admin/sources", "/admin/waitlist", "/admin/waitlist/export.csv", "/admin/users", "/admin/security",
-         "/admin/audit"]
+         "/admin/sources", "/admin/users", "/admin/security", "/admin/audit"]
 
 
 @pytest.mark.parametrize("url", PAGES)
@@ -87,14 +86,10 @@ def test_all_pages_render_with_data(client, monkeypatch, saas_db):
         "layout": [{"n": "hero", "t": 0, "h": 0.3}],
         "e": [{"t": "pageview"}, {"t": "dwell", "n": "pricing", "v": 40000},
               {"t": "click", "n": "cta-join", "x": 0.4, "y": 0.2}, {"t": "imp", "n": "cta-join"}]})
-    client.post("/api/waitlist", headers=h, json={"email": "=cmd@company.io", "fp": "ab" * 16, "ts": now - 5000,
-                                                  "website": ""})
     vid = saas_db.query(Visitor).first().id
     for url in PAGES + [f"/admin/visitors/{vid}", "/admin/pages/view?path=/pricing"]:
         r = client.get(url)
         assert r.status_code == 200, (url, r.text[:500])
-    csv = client.get("/admin/waitlist/export.csv").text
-    assert "'=cmd@company.io" in csv
 
 
 ANALYTICS_PAGES = ["/admin/live", "/admin/api/live", "/admin/visitors", "/admin/visitors/v_x", "/admin/pages",
@@ -113,7 +108,7 @@ def test_analytics_screens_are_gone_while_first_party_analytics_are_off(client):
     for gone in ('href="/admin/live"', 'href="/admin/visitors"', 'href="/admin/pages"', 'href="/admin/funnel"',
                  'href="/admin/sources"', "On the site now"):
         assert gone not in html, gone
-    for kept in ('href="/admin/waitlist"', 'href="/admin/users"', 'href="/admin/security"', 'href="/admin/audit"'):
+    for kept in ('href="/admin/users"', 'href="/admin/security"', 'href="/admin/audit"'):
         assert kept in html, kept
-    for url in ("/admin/waitlist", "/admin/users", "/admin/security", "/admin/audit"):
+    for url in ("/admin/users", "/admin/security", "/admin/audit"):
         assert client.get(url).status_code == 200, url

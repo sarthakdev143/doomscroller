@@ -1,4 +1,4 @@
-/* Smaller pages: legal, waitlist thanks, errors, the dev styleguide. */
+/* Smaller pages: legal, errors, the dev styleguide. */
 
 /* ---- legal ----------------------------------------------------------------------------------- */
 
@@ -108,7 +108,6 @@
   }
 }
 
-/* ---- waitlist thanks ------------------------------------------------------------------------- */
 
 .thanks {
   min-height: 70vh;

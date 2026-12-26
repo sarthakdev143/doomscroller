@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/google_button.html" import google_button, google_start %}
 {% from "partials/marks.html" import mark %}
 {#
@@ -12,9 +11,8 @@
   saas/jobs/service.py, each plan's limits from its features as the jobs code enforces them, the upload caps from
   upload_limits, the free tier from config. Without a catalog the page shows minutes, never an invented price.
 #}
-{% set live = launch_mode != "waitlist" %}
-{% set cta_label = "Start free" if live else "Join the waitlist" %}
-{% set cta_href = (google_start("/app") if google_only else "/signup") if live else "#join" %}
+{% set cta_label = "Start free" %}
+{% set cta_href = google_start("/app") if google_only else "/signup" %}
 {% set e = estimate %}
 {% set charge_rule = "A job costs your video’s length, or three times the Shorts you take from it, whichever is more." %}
 {#- The FAQ's answers read the same catalog as the table above: which plans include API and MCP, and how long unused plan minutes carry over. -#}
@@ -35,7 +33,7 @@
 {% endblock %}
 {% block scripts %}
 <script type="module" src="{{ asset('/static/js/pricing-d.js') }}"></script>
-{% if not live %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endif %}
+
 {% endblock %}
 {% block body_class %}page-d page-pricing{% endblock %}
 
@@ -268,12 +266,9 @@
 
 <section class="pd-sec pd-join" id="join" data-track-section="pricing-join" data-reveal aria-labelledby="pricing-join-title">
   <div class="pd-frame">
-    <h2 class="pd-join__title" id="pricing-join-title">{% if live %}Start free.{% else %}Join the waitlist.{% endif %}</h2>
+    <h2 class="pd-join__title" id="pricing-join-title">Start free.</h2>
     <p class="pd-join__lede">Your first {{ free_shorts }} Shorts are free.</p>
-    {% if not live %}
-    <div class="pd-join__form">{{ waitlist_form("pricing", button="Join", theme="dark") }}</div>
-    <p class="pd-join__consent">By joining you agree to our <a href="{{ site_url }}/privacy" data-track="pricing-join-privacy">privacy policy</a>.</p>
-    {% elif google_only %}
+    {% if google_only %}
     <div class="pd-join__google">{{ google_button(google_start("/app"), "pricing-join-google") }}</div>
     {% else %}
     <p class="pd-join__go"><a class="pd-cta pd-cta--solid" href="/signup" data-track="pricing-join-signup">Start free</a></p>

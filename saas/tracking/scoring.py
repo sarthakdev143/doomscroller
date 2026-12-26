@@ -14,7 +14,7 @@ import re
 
 LABELS = ("ready to buy", "comparing prices", "developer / API", "browsing", "bot")
 
-_CTA_RE = re.compile(r"(join|waitlist|signup|sign-up|sign_up|register|start|get-started|try|buy|checkout|"
+_CTA_RE = re.compile(r"(join|signup|sign-up|sign_up|register|start|get-started|try|buy|checkout|"
                      r"subscribe|upgrade|plan|pricing|cta|purchase|pay)", re.I)
 _PRICING_RE = re.compile(r"(pric|plan|tier|credit|billing|pack|cost|compare)", re.I)
 _DEV_RE = re.compile(r"(developer|docs|api|mcp|sdk|webhook|integration|automation|cli)", re.I)
@@ -49,10 +49,10 @@ def _sum_matching(d: dict | None, rx: re.Pattern) -> float:
 
 
 def compute(stats: dict | None, *, sessions: int = 0, active_ms: int = 0, is_bot: bool = False,
-            bot_reasons: list | None = None, waitlist: str | None = None, user: bool = False,
+            bot_reasons: list | None = None, user: bool = False,
             referrer_host: str | None = None, source: str | None = None, term: str | None = None,
             campaign: str | None = None) -> tuple[int, str, list[str], list[dict]]:
-    """-> (score, label, reasons, interests). `waitlist` is None | 'joined' | 'confirmed'."""
+    """-> (score, label, reasons, interests)."""
     s = stats or {}
     if is_bot:
         why = ", ".join(bot_reasons or []) or "automation detected"
@@ -129,10 +129,6 @@ def compute(stats: dict | None, *, sessions: int = 0, active_ms: int = 0, is_bot
     elif any(h in host for h in _COMMUNITY_HOSTS):
         add(3, f"referred by {host}")
 
-    if waitlist == "confirmed":
-        add(28, "joined and confirmed the waitlist")
-    elif waitlist == "joined":
-        add(20, "joined the waitlist (unconfirmed)")
     if user:
         add(25, "signed up")
 
@@ -147,7 +143,7 @@ def compute(stats: dict | None, *, sessions: int = 0, active_ms: int = 0, is_bot
     comparing = comparing_ref or pricing_views >= 2 or pricing_ms >= 45_000
     total_ms = max(1.0, float(sum(v for v in page_ms.values() if isinstance(v, (int, float)))))
     dev = (dev_views >= 1 and dev_ms / total_ms >= 0.3) or dev_ms >= 30_000
-    acted = cta_intent >= 1 or forms.get("start") or waitlist or user
+    acted = cta_intent >= 1 or forms.get("start") or user
     if score >= 60 and acted and (pricing_signal or user):
         label = "ready to buy"
     elif dev:
@@ -180,13 +176,9 @@ def interests(stats: dict | None, limit: int = 5) -> list[dict]:
 
 def rescore(v) -> None:
     """Recompute a Visitor's score in place (caller commits)."""
-    wl = None
-    if getattr(v, "waitlist_id", None):
-        st = (v.stats or {}).get("waitlist")
-        wl = "confirmed" if st == "confirmed" else "joined"
     score, label, reasons, ints = compute(
         v.stats, sessions=v.sessions or 0, active_ms=v.active_ms or 0, is_bot=bool(v.is_bot),
-        bot_reasons=v.bot_reasons, waitlist=wl, user=bool(getattr(v, "user_id", None)),
+        bot_reasons=v.bot_reasons, user=bool(getattr(v, "user_id", None)),
         referrer_host=v.first_referrer_host, source=v.first_source, term=v.first_term,
         campaign=v.first_campaign)
     v.lead_score = score

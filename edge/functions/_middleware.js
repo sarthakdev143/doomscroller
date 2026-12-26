@@ -1,6 +1,6 @@
 // Four middlewares, in order (the fourth, rupeePages, is described where it is defined) (https://developers.cloudflare.com/pages/functions/middleware/):
 //
-// 1. appRoute (functions/_lib/app.js): the product app's paths (/app, /auth/*, /api/* except the waitlist,
+// 1. appRoute (functions/_lib/app.js): the product app's paths (/app, /auth/*, /api/* except the backup store,
 //    /admin*, /mcp, /files/*, /webhooks/*, /_relay/* ...) do not live here. Pages a browser opens are redirected
 //    to the app's own origin; machine endpoints get a 404 naming it. This project cannot reach the app.
 // 2. canonicalHost: every deployment also answers on its own <id>.doomscroller-studio.pages.dev address (and each
@@ -10,16 +10,13 @@
 //    the same path there (307), and an older deployment left behind cannot be reached around this code. Local
 //    hosts (wrangler pages dev, tests) are left alone.
 // 3. securityHeaders: security headers for every other response on the site, static pages from public/ and
-//    the waitlist Functions.
+//    the backup Function.
 //
 // HTML pages get a strict CSP with a fresh per-response nonce, and HTMLRewriter stamps that nonce on
 // the page's own inline <script> tags (Google Analytics / Clarity bootstrap snippets) so they run
 // while any injected script would not. Because a cached page would carry a stale nonce, HTML is
 // served without validators (no ETag / Last-Modified, conditional headers stripped) and always 200.
-// A response that already set its own CSP (the /waitlist-admin dashboard) keeps it.
-
 import { appRoute } from "./_lib/app.js";
-import { ADMIN_PATH } from "./_lib/admin.js";
 
 const TURNSTILE = "https://challenges.cloudflare.com";
 const GA = ["https://www.googletagmanager.com", "https://*.google-analytics.com", "https://*.analytics.google.com",
@@ -91,16 +88,15 @@ async function securityHeaders(context) {
   for (const [k, v] of Object.entries(BASE)) if (!headers.has(k)) headers.set(k, v);
   const https = url.protocol === "https:";
   if (https) headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith(ADMIN_PATH)) {
+  if (url.pathname.startsWith("/api/")) {
     headers.set("Cache-Control", "no-store");
     headers.set("X-Robots-Tag", "noindex, nofollow");
   }
 
   // Site pages always get this middleware's CSP, replacing any static fallback from public/_headers
-  // (which cannot allow Turnstile / GA / Clarity safely without a nonce). Function pages that set
-  // their own (the /waitlist-admin dashboard) keep theirs.
+  // (which cannot allow GA / Clarity safely without a nonce).
   const isHtml = (headers.get("Content-Type") || "").includes("text/html");
-  const ownsCsp = url.pathname.startsWith(ADMIN_PATH) || url.pathname.startsWith("/api/");
+  const ownsCsp = url.pathname.startsWith("/api/");
   if (isHtml && !(ownsCsp && headers.has("Content-Security-Policy"))) {
     const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
     headers.set("Content-Security-Policy", csp(nonce, https));
@@ -143,7 +139,7 @@ export async function canonicalHost(context) {
   const host = url.hostname.replace(/\.+$/, "");
   if (host === canon.hostname || host.endsWith(`.${canon.hostname}`)) {
     // A deployment's own address, a branch alias or the dotted spelling: same path and query on the configured
-    // address. 307 keeps the method (a form post then meets the waitlist's same-origin check there); never cached,
+    // address. 307 keeps the method; never cached,
     // the alias is not ours to pin. Nothing is challenged or answered here, so no Basic password is ever typed there.
     return new Response(null, {
       status: 307,
@@ -162,7 +158,7 @@ const RUPEE_PREFIX = "/inr";
 const NOT_PAGES = ["/static/", "/og/", "/api/", `${RUPEE_PREFIX}/`];
 
 export function rupeePath(pathname) {
-  if (pathname === RUPEE_PREFIX || NOT_PAGES.some((p) => pathname.startsWith(p)) || pathname.startsWith(ADMIN_PATH)) return null;
+  if (pathname === RUPEE_PREFIX || NOT_PAGES.some((p) => pathname.startsWith(p))) return null;
   const last = pathname.slice(pathname.lastIndexOf("/") + 1);
   if (last.includes(".") && !last.endsWith(".html")) return null; // a file (robots.txt, og.png ...), not a page
   return `${RUPEE_PREFIX}${pathname}`;

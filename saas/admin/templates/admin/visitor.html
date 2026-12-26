@@ -30,13 +30,9 @@
   <section class="adm-card">
     <div class="adm-card-head"><h2>Identity</h2></div>
     <dl class="adm-dl">
-      {% for e in d.waitlist %}
-        <dt>Waitlist</dt><dd><a href="/admin/waitlist?q={{ e.email|urlencode }}">{{ e.email }}</a> <span class="chip chip-plain">{{ e.status }}</span></dd>
-      {% endfor %}
       {% for u in d.users %}
         <dt>User</dt><dd><a href="/admin/users/{{ u.id }}">{{ u.email }}</a> <span class="chip chip-plain">{{ u.plan_slug }}</span></dd>
       {% endfor %}
-      {% if not d.waitlist and not d.users %}<dt>Who</dt><dd class="adm-muted">Anonymous (not on the waitlist, no account)</dd>{% endif %}
       {% if d.siblings %}<dt>Same person, other browsers</dt><dd>{% for s in d.siblings %}<a class="adm-mono" href="/admin/visitors/{{ s }}">{{ s[:12] }}…</a> {% endfor %}</dd>{% endif %}
       <dt>Consent</dt><dd>{{ v.consent }}{% if v.consent_at %} <span class="adm-muted">{{ h.ago(v.consent_at) }}</span>{% endif %}</dd>
     </dl>
@@ -117,7 +113,7 @@
       <li><span class="chip chip-plain">{{ c.kind }}</span> <span class="adm-mono">{{ c.value[:20] }}</span> →
         {% if c.subject_kind == 'visitor' %}<a href="/admin/visitors/{{ c.subject_id }}">visitor {{ c.subject_id[:10] }}…</a>
         {% elif c.subject_kind == 'user' %}<a href="/admin/users/{{ c.subject_id }}">user {{ c.subject_id }}</a>
-        {% else %}<a href="/admin/waitlist?q={{ c.subject_id }}">waitlist {{ c.subject_id }}</a>{% endif %}
+        {% endif %}
         <span class="adm-muted">{{ h.ago(c.last_seen) }}</span></li>{% endfor %}
     </ul>{% else %}<p class="adm-empty">Nobody else seen on this IP or device.</p>{% endif %}
   </section>
@@ -129,7 +125,7 @@
         <input type="hidden" name="kind" value="visitor"><input type="hidden" name="value" value="{{ v.id }}">
         <input type="hidden" name="reason" value="banned from visitor page">
         <button class="adm-btn adm-btn-danger" type="submit">Ban browser</button></form>
-      {% if v.fingerprint %}<form data-api="/admin/api/bans" data-confirm="Ban this device fingerprint (blocks waitlist/signup from it)?">
+      {% if v.fingerprint %}<form data-api="/admin/api/bans" data-confirm="Ban this device fingerprint (blocks signup from it)?">
         <input type="hidden" name="kind" value="fingerprint"><input type="hidden" name="value" value="{{ v.fingerprint }}">
         <input type="hidden" name="reason" value="banned from visitor page">
         <button class="adm-btn adm-btn-danger" type="submit">Ban device</button></form>{% endif %}

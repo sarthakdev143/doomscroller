@@ -82,10 +82,6 @@
   --btn-bg: var(--rd-panel-2);
 }
 
-.page-rd-a .waitlist .error-text {
-  color: #ff8a7a;
-}
-
 /* ---- hero ------------------------------------------------------------------------------------------------- */
 .ra-hero {
   padding-block: clamp(1.5rem, 0.5rem + 3vw, 3.5rem) clamp(3rem, 2rem + 3vw, 5rem);

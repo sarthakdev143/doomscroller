@@ -1,7 +1,7 @@
 """CSV export that is safe to open in Excel / Sheets / Numbers.
 
 Formula injection: a cell starting with = + - @ (or a tab / carriage return, which some spreadsheet
-apps strip before evaluating) is executed as a formula when the file is opened. Waitlist rows hold
+apps strip before evaluating) is executed as a formula when the file is opened. Exported rows hold
 visitor-supplied text (email local parts, channel URLs, roles), so every such cell is prefixed with
 a single quote, which spreadsheets show as text. Control characters are dropped.
 """

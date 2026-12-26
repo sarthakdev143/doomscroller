@@ -1,6 +1,6 @@
 """One shim for every call the core makes into modules other agents own.
 
-saas.security, saas.tracking and saas.waitlist are built in parallel. Each call here imports at call
+saas.security and saas.tracking are built in parallel. Each call here imports at call
 time and, if the module or function is missing:
   * in dev: logs once and degrades (a local limiter, Turnstile treated as passed, free credits allowed);
   * in prod: fails closed with 503 `security_unavailable` (or, for free credits, grants none),
@@ -173,7 +173,7 @@ def log_event(db: Session, kind: str, severity: str = "info", *, ip: Optional[st
         log.exception("security event %s could not be recorded", kind)
 
 
-# ---- tracking & waitlist --------------------------------------------------------------------------
+# ---- tracking --------------------------------------------------------------------------
 
 def visitor_id(request: Request) -> Optional[str]:
     fn = _resolve("saas.tracking.identity", "visitor_id")
@@ -193,34 +193,3 @@ def link_identity(db: Session, request: Request, user_id: str) -> None:
         fn(db, visitor_id(request), user_id=user_id)
     except Exception:
         log.exception("identity.link failed")
-
-
-def mark_invite_redeemed(db: Session, entry: Any, user_id: str) -> None:
-    """Link the redeemed waitlist entry to the account it created (saas.waitlist.service)."""
-    fn = _resolve("saas.waitlist.service", "mark_redeemed_user")
-    if fn is None:
-        return
-    try:
-        fn(db, entry, user_id)
-    except Exception:
-        log.exception("waitlist.mark_redeemed_user failed")
-
-
-def redeem_invite(db: Session, code: Optional[str], email: str):
-    """The waitlist entry the invite belongs to, or None. Only called in launch_mode=waitlist."""
-    fn = _resolve("saas.waitlist", "redeem_invite")
-    if fn is None:
-        if settings.is_prod:
-            log.error("waitlist.redeem_invite missing in prod: refusing signup")
-            return None
-        _missing("saas.waitlist.redeem_invite")
-        return True  # dev: allow signups until the waitlist backend lands
-    if not code:
-        return None
-    try:
-        return fn(db, code, email)
-    except ApiError:
-        raise
-    except Exception:
-        log.exception("waitlist.redeem_invite failed")
-        return None

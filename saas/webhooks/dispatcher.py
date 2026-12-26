@@ -1,6 +1,6 @@
 """The webhook thread in the web process: notice what happened, then deliver it, at least once.
 
-    scripts/saas_serve.py starts `run_forever` (like the BMC relay and the waitlist sync); tests call `tick()`.
+    scripts/saas_serve.py starts `run_forever` (like the BMC relay); tests call `tick()`.
 
 * **Noticing.** Jobs finish in worker processes, in the web process (a cancel before start) and in the render
   monitor, so nothing is hooked into those paths. Each tick reads the jobs of customers with an endpoint that reached

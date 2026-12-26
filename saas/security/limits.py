@@ -6,7 +6,7 @@ with an atomic upsert, so the count survives restarts and is shared across proce
 
 Two modes:
 - strict (`sync_s=0`, the default for `enforce`/`hit`): every hit goes to the DB. For sensitive,
-  low-volume buckets: signups, logins, waitlist joins, password resets.
+  low-volume buckets: signups, logins, password resets.
 - write-behind (`sync_s>0`, the middleware's global per-IP limit): hits are counted in-process and
   flushed to the DB at most every `sync_s` seconds per key, pulling the other workers' total back.
   The decision never waits on I/O it does not need.

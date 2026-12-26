@@ -3,7 +3,7 @@
 Every route depends on `guard.admin_user` (IP allowlist -> core require_admin: role + TOTP -> role
 and status re-check). State-changing routes live under /admin/api and are CSRF-protected by the
 security middleware (admin.js sends X-CSRF-Token); each one writes an AuditLog row. Viewing a
-replay and exporting the waitlist are audited too: both expose personal data.
+replay is audited too: it exposes personal data.
 """
 from __future__ import annotations
 
@@ -24,24 +24,20 @@ from ..config import settings
 from ..db import get_db
 from ..models.security import AdminNote, AuditLog, Ban
 from ..models.tracking import Visitor
-from ..models.waitlist import InviteBatch, WaitlistEntry
 from ..security import bans as bans_mod
 from ..security import events
 from ..templating import SAAS_DIR, templates
 from ..tracking import consent
 from ..tracking import replay as replay_mod
 from ..tracking import retention
-from ..waitlist import auto_invite, edge_sync
-from ..waitlist import emails as wl_emails
-from ..waitlist import service as wl
-from . import charts, core_adapter, csvutil, guard, queries
+from . import charts, core_adapter, guard, queries
 
 router = APIRouter(route_class=guard.AdminRoute, dependencies=[Depends(guard.admin_user)])
 
 PAGE = 50
 NAV = [("overview", "/admin", "Overview"), ("live", "/admin/live", "Live"), ("visitors", "/admin/visitors", "Visitors"),
        ("pages", "/admin/pages", "Pages"), ("funnel", "/admin/funnel", "Funnel"), ("sources", "/admin/sources", "Sources"),
-       ("waitlist", "/admin/waitlist", "Waitlist"), ("users", "/admin/users", "Users"),
+       ("users", "/admin/users", "Users"),
        ("security", "/admin/security", "Security"), ("render", "/admin/render", "Render"),
        ("audit", "/admin/audit", "Audit log")]
 # The screens fed only by the first-party tracker. While it is off (the default) they leave the nav and 404.
@@ -278,64 +274,6 @@ def sources(request: Request, range: str = "30d", db: Session = Depends(get_db))
     return render(request, "sources.html", {"active": "sources", "s": queries.sources(db, since), "range": key})
 
 
-def _waitlist_query(q: str, status: str, flagged: str):
-    stmt = select(WaitlistEntry)
-    if q:
-        like = f"%{q.strip().lower()[:200]}%"
-        stmt = stmt.where(or_(WaitlistEntry.email.like(like), WaitlistEntry.referral_code == q.strip().lower(),
-                              WaitlistEntry.id == q.strip(), WaitlistEntry.invite_code == q.strip().upper()))
-    if status:
-        stmt = stmt.where(WaitlistEntry.status == status)
-    else:
-        stmt = stmt.where(WaitlistEntry.status != "removed")
-    if flagged == "yes":
-        stmt = stmt.where(WaitlistEntry.flagged.is_(True))
-    elif flagged == "no":
-        stmt = stmt.where(WaitlistEntry.flagged.is_(False))
-    return stmt
-
-
-@router.get("/admin/waitlist", response_class=HTMLResponse)
-def waitlist(request: Request, q: str = "", status: str = "", flagged: str = "", sort: str = "rank",
-             page: int = Query(1, ge=1, le=1000), db: Session = Depends(get_db)):
-    # The website's waitlist comes in by itself (saas.waitlist.edge_sync); opening the page pulls the newest
-    # sign-ups first, at most once a minute and for a few seconds at most.
-    edge_sync.sync_on_view()
-    stmt = _waitlist_query(q, status, flagged)
-    total = int(db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one())
-    order = (WaitlistEntry.created_at.desc(),) if sort == "recent" else (WaitlistEntry.rank_key, WaitlistEntry.seq)
-    rows = db.execute(stmt.order_by(*order).limit(PAGE).offset((page - 1) * PAGE)).scalars().all()
-    positions = {e.id: wl.position(db, e) for e in rows if e.status == "confirmed"}
-    batches = db.execute(select(InviteBatch).order_by(InviteBatch.created_at.desc()).limit(10)).scalars().all()
-    return render(request, "waitlist.html", {
-        "active": "waitlist", "rows": rows, "total": total, "page": page, "pages": max(1, -(-total // PAGE)),
-        "positions": positions, "counts": queries.waitlist_counts(db), "batches": batches,
-        "f": {"q": q, "status": status, "flagged": flagged, "sort": sort},
-        # Google-only mode sends no email: invites become links the admin copies to each person.
-        "mail_enabled": wl_emails.mail_allowed(), "invite_url": wl.invite_url, "site_sync": edge_sync.status(db),
-        "auto": auto_invite.overview(db)})
-
-
-@router.get("/admin/waitlist/export.csv")
-def waitlist_export(request: Request, q: str = "", status: str = "", flagged: str = "",
-                    db: Session = Depends(get_db)):
-    rows = db.execute(_waitlist_query(q, status, flagged).order_by(WaitlistEntry.rank_key, WaitlistEntry.seq)
-                      .limit(100_000)).scalars().all()
-    guard.audit(db, request, "waitlist_export", target_kind="waitlist", detail={"rows": len(rows), "q": q,
-                                                                                "status": status}, commit=True)
-    header = ["id", "email", "status", "role", "channel_url", "joined_at", "confirmed_at", "referral_code",
-              "referrals", "referred_by", "referral_status", "country", "source", "risk_score", "risk_reasons",
-              "flagged", "invite_code", "invited_at", "redeemed_at"]
-    body = csvutil.to_csv(header, ([e.id, e.email, e.status, e.role, e.channel_url, e.created_at, e.confirmed_at,
-                                    e.referral_code, e.referrals_counted, e.referred_by_id, e.referral_status,
-                                    e.country, (e.source or {}).get("source"), e.risk_score,
-                                    " ".join(e.risk_reasons or []), e.flagged, e.invite_code, e.invited_at,
-                                    e.redeemed_at] for e in rows))
-    stamp = utcnow().strftime("%Y%m%d-%H%M")
-    return Response(body, media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="waitlist-{stamp}.csv"'})
-
-
 @router.get("/admin/users", response_class=HTMLResponse)
 def users(request: Request, q: str = "", status: str = "", plan: str = "", page: int = Query(1, ge=1, le=1000),
           db: Session = Depends(get_db)):
@@ -362,13 +300,11 @@ def user(request: Request, user_id: str, db: Session = Depends(get_db)):
     sharing = [x for x in core_adapter.users_sharing(db, ip=getattr(u, "signup_ip", None),
                                                      fingerprint=getattr(u, "signup_fingerprint", None))
                if x.id != user_id]
-    wl_entry = db.execute(select(WaitlistEntry).where(WaitlistEntry.redeemed_user_id == user_id)).scalar_one_or_none()
     return render(request, "user.html", {"active": "users", "u": u, "balance": core_adapter.balance(db, user_id),
                                          "ledger": core_adapter.user_ledger(db, user_id),
                                          "jobs": core_adapter.user_jobs(db, user_id),
                                          "payments": core_adapter.user_payments(db, user_id),
-                                         "visitors": visitors_, "notes": notes, "sharing": sharing,
-                                         "wl": wl_entry})
+                                         "visitors": visitors_, "notes": notes, "sharing": sharing})
 
 
 @router.get("/admin/security", response_class=HTMLResponse)
@@ -430,7 +366,7 @@ def remove_ban(ban_id: str, request: Request, db: Session = Depends(get_db)):
 async def add_note(request: Request, db: Session = Depends(get_db)):
     data = await _body(request)
     kind, sid, body = str(data.get("subject_kind") or ""), str(data.get("subject_id") or ""), str(data.get("body") or "")
-    if kind not in ("user", "visitor", "waitlist", "ip", "fingerprint") or not sid or not body.strip():
+    if kind not in ("user", "visitor", "ip", "fingerprint") or not sid or not body.strip():
         return _err(400, "invalid_note", "subject_kind, subject_id and body are required.")
     admin = request.state.admin
     note = AdminNote(subject_kind=kind, subject_id=sid[:160], body=body.strip()[:5000],
@@ -453,96 +389,6 @@ def forget_visitor(vid: str, request: Request, db: Session = Depends(get_db)):
     guard.audit(db, request, "visitor_forget", target_kind="visitor", target_id=vid, detail=out)
     db.commit()
     return {"ok": True, **out}
-
-
-def _entry(db: Session, entry_id: str) -> WaitlistEntry | None:
-    return db.get(WaitlistEntry, entry_id)
-
-
-@router.post("/admin/api/waitlist/invite")
-async def waitlist_invite_batch(request: Request, db: Session = Depends(get_db)):
-    data = await _body(request)
-    try:
-        count = int(data.get("count") or 0)
-    except (TypeError, ValueError):
-        count = 0
-    if not 1 <= count <= 1000:
-        return _err(400, "invalid_count", "Invite between 1 and 1000 people at a time.")
-    include_flagged = str(data.get("include_flagged") or "").lower() in ("1", "true", "on", "yes")
-    batch = wl.invite_batch(db, count, actor_id=getattr(request.state.admin, "id", None),
-                            note=str(data.get("note") or "")[:500], include_flagged=include_flagged)
-    guard.audit(db, request, "waitlist_invite_batch", target_kind="invite_batch", target_id=batch.id,
-                detail={"requested": count, "invited": batch.invited, "include_flagged": include_flagged}, commit=True)
-    out = {"ok": True, "batch": batch.id, "invited": batch.invited}
-    if not wl_emails.mail_allowed():
-        links = [{"email": e.email, "invite_url": wl.invite_url(e)}
-                 for e in db.execute(select(WaitlistEntry).where(WaitlistEntry.invite_batch_id == batch.id)
-                                     .order_by(WaitlistEntry.rank_key, WaitlistEntry.seq)).scalars()]
-        out.update(links=links, message=f"Created {batch.invited} invite links. Nothing was emailed: copy each "
-                                        "person's link from the list (status: invited) and send it to them.")
-    return out
-
-
-@router.post("/admin/api/waitlist/auto-invite")
-async def waitlist_auto_invite_settings(request: Request, db: Session = Depends(get_db)):
-    data = await _body(request)
-    before = auto_invite.config(db)
-    try:
-        cfg = auto_invite.save_config(db, {k: data[k] for k in ("mode", *auto_invite.LIMITS) if k in data},
-                                      getattr(request.state.admin, "id", None))
-    except ValueError as exc:
-        return _err(400, "invalid_setting", str(exc))
-    guard.audit(db, request, "waitlist_auto_invite_settings", target_kind="auto_invite", target_id="auto",
-                detail={"from": before.__dict__, "to": cfg.__dict__}, commit=True)
-    return {"ok": True, "config": cfg.__dict__, "message": f"Auto-invite saved: {cfg.mode.replace('_', ' ')}."}
-
-
-@router.post("/admin/api/waitlist/auto-invite/run")
-def waitlist_auto_invite_run(request: Request, db: Session = Depends(get_db)):
-    out = auto_invite.run_once()
-    guard.audit(db, request, "waitlist_auto_invite_run", target_kind="auto_invite", target_id="auto",
-                detail={k: out.get(k) for k in ("mode", "decision", "reason", "count", "skipped", "error")}, commit=True)
-    if out.get("skipped") == "off":
-        return {"ok": True, **out, "message": "Auto-invite is off: nothing ran."}
-    if out.get("error") or out.get("skipped"):
-        return _err(409, "not_run", out.get("error") or f"Not run: {out['skipped']}.")
-    verb = {"invited": "Invited", "would_invite": "Dry run: would invite"}.get(out["decision"])
-    msg = f"{verb} {out['count']}." if verb else f"Held: {out['reason']}." if out["decision"] == "held" else "Nobody waiting."
-    return {"ok": True, **out, "message": msg}
-
-
-@router.post("/admin/api/waitlist/{entry_id}/{action}")
-def waitlist_action(entry_id: str, action: str, request: Request, db: Session = Depends(get_db)):
-    e = _entry(db, entry_id)
-    if e is None:
-        return _err(404, "not_found", "No such waitlist entry.")
-    result: dict = {"ok": True}
-    if action == "invite":
-        if e.status not in ("confirmed", "pending", "invited"):
-            return _err(409, "bad_state", f"Cannot invite an entry that is {e.status}.")
-        wl.invite(db, e)
-        db.commit()
-        if not wl_emails.mail_allowed():
-            result.update(invite_url=wl.invite_url(e),
-                          message=f"Invite link created for {e.email}. Nothing was emailed: copy it from the row.")
-    elif action == "resend":
-        result["sent"] = wl.resend(db, e)
-        if result["sent"] == "link":
-            result.update(invite_url=wl.invite_url(e), message="Nothing is emailed here: copy the link from the row.")
-    elif action in ("flag", "unflag"):
-        e.flagged = action == "flag"
-        db.commit()
-    elif action == "remove":
-        e.status = "removed"
-        db.commit()
-    elif action == "restore":
-        e.status = "confirmed" if e.confirmed_at else "pending"
-        db.commit()
-    else:
-        return _err(404, "unknown_action", "Unknown action.")
-    guard.audit(db, request, f"waitlist_{action}", target_kind="waitlist", target_id=entry_id,
-                detail={"email": e.email}, commit=True)
-    return result
 
 
 @router.post("/admin/api/users/{user_id}/status")

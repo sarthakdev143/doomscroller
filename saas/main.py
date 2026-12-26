@@ -69,13 +69,12 @@ def create_app() -> FastAPI:
     from .jobs.routes import router as jobs_router
     from .publish.routes import router as publish_router
     from .tracking.routes import router as tracking_router
-    from .waitlist.routes import router as waitlist_router
     from .web.editor_routes import router as editor_router
     from .web.routes import router as web_router
     from .webhooks.routes import router as webhooks_router
 
     for router in (auth_router, billing_router, jobs_router, publish_router, autopilot_router, autopilot_v1_router,
-                   tracking_router, waitlist_router, admin_router, editor_router, webhooks_router, web_router):
+                   tracking_router, admin_router, editor_router, webhooks_router, web_router):
         app.include_router(router)
 
     # Remote rendering (saas/render): the runners' /_render/v1 API and the admin's /admin/render page.

@@ -7,13 +7,12 @@
   from the clipper (content.hindi_copy), so this page never promises captions the clipper does not make. No Shorts
   here: the product's sample Shorts speak English (owner, 2026-12-01).
 
-  The way in is the content pages' (pages/_layout.html): the home page's waitlist form, or sign-up once the app is
+  The way in is the content pages' (pages/_layout.html): direct sign-up from the home page, once the app is
   open; the header's button shows once the hero's has scrolled away (site.js).
 #}
 {% set o = ours %}
-{% set live = launch_mode != "waitlist" %}
-{% set cta_label = "मुफ़्त शुरू करें" if live else "वेटलिस्ट में जुड़ें" %}
-{% set cta_href = "/signup" if live else (site_url ~ "/#join") %}
+{% set cta_label = "मुफ़्त शुरू करें" %}
+{% set cta_href = "/signup" %}
 {#- Hindi clips run 15-30 s while they are cut without word timings (standalone.py's clean-vlog picks); with word
     timings they take the same lengths as English ones. #}
 {% set hi_len = (o.clip_lo ~ " से " ~ o.clip_hi ~ " सेकंड का") if o.hindi.word else

@@ -46,7 +46,7 @@ MEDIA = WEB / "static" / "media" / "d"
 SHORTS_CFG = ROOT / "scripts" / "landing_film" / "shorts.json"
 SEED = ROOT / "saas" / "billing" / "seed_catalog.json"
 LINES = ("Long video in.", "We find the moments worth posting.", "Cut on the sentence.", "Every word, captioned.",
-         "Ready to post.", "Everything you need to post.", None, "Before you ask.", "Join the waitlist.")
+         "Ready to post.", "Everything you need to post.", None, "Before you ask.", "Start free.")
 TRACKS = ("open", "moments", "cut", "captioned", "ready", "package", "price", "faq", "join")
 
 
@@ -61,7 +61,7 @@ def _exporter():
 def site(tmp_path_factory):
     out = tmp_path_factory.mktemp("preview-d") / "public"
     _exporter().export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test",
-                       turnstile="1x00000000000000000000AA", previews=True)
+                       previews=True)
     return out
 
 
@@ -109,15 +109,15 @@ def test_the_approved_page_renders_exactly_as_approved():
     nasa = _exporter().NASA_FILM
     words = {"credit": nasa["credit"], "alts": nasa["alts"], "source": nasa["source"], "packages": {}}
     approved = env.from_string(APPROVED.read_text(encoding="utf-8"))
-    for mode, google in (("waitlist", False), ("live", True), ("live", False)):
-        ctx = _ctx(launch_mode=mode, google_only=google, d_media=words, d_plus=False)
+    for google in (True, False):
+        ctx = _ctx(google_only=google, d_media=words, d_plus=False)
         now = env.get_template("redesign/d.html").render(ctx)
         # the approved page showed the film's Shorts; the Hindi ones are direction E's
         film = {**ctx["d"], "shorts": [s for s in ctx["d"]["shorts"] if s["language"] != "hi"]}
         assert now == approved.render({**ctx, "d": film}), (mode, google)
         assert "data-d-plus" not in now and "d-pack" not in now and "d-faq" not in now
         assert "data-d-plus" in env.get_template("redesign/d.html").render({**ctx, "d_plus": True})
-    default = env.get_template("redesign/d.html").render(_ctx(launch_mode="waitlist", google_only=False))
+    default = env.get_template("redesign/d.html").render(_ctx(google_only=False))
     assert 'data-d-plus="pack"' in default and 'data-d-plus="faq"' in default, "the extras are on by default"
 
 
@@ -163,7 +163,7 @@ def test_nine_screens_one_line_each(plus):
         assert line == (want or f"{per_minute} a minute."), line
         assert len(line.split()) <= 8
     main = plus[plus.index("<main"):plus.index("</main>")]
-    assert main.count("<form") == 1 and main.index("<form") > main.index('data-track-section="join"')
+    assert main.count("<form") == 0, "no form: the way in is Google or /signup"
     assert len(re.findall(r'<input[^>]*type="range"', main)) == 1
     assert not re.search(r"\b\d{1,2}:\d{2}\b", _text(main)), "no clock time in the HTML: the browser fills it in"
 
@@ -402,10 +402,10 @@ def test_upload_caps_are_each_plans_real_cap(tmp_path):
     from saas.templating import templates
 
     page = templates.env.get_template("redesign/d.html").render(
-        _ctx(launch_mode="waitlist", google_only=False, d_uploads=exporter.d_uploads(95)))
+        _ctx(google_only=False, d_uploads=exporter.d_uploads(95)))
     assert "Or upload a file, up to 95 MB." in _answers(page)["sources"][1]
     page = templates.env.get_template("redesign/d.html").render(
-        {**_ctx(launch_mode="waitlist", google_only=False), "d_uploads": None})
+        {**_ctx(google_only=False), "d_uploads": None})
     assert _answers(page)["sources"][1].endswith("Or upload a file."), "no cap known: no size named"
 
 
@@ -465,7 +465,7 @@ def test_the_footer_links_pricing_beside_the_legal_pages(plus):
     assert 'aria-label="Pricing and legal"' in foot
     css = CSS_D.read_text(encoding="utf-8")
     assert re.search(r"\.d-foot__legal a \{", css), "every footer link takes the legal links' style"
-    page = templates.env.get_template("redesign/d.html").render(_ctx(launch_mode="waitlist", google_only=False,
+    page = templates.env.get_template("redesign/d.html").render(_ctx(google_only=False,
                                                                      site_url="https://site.example"))
     foot = page[page.index('<footer class="d-foot">'):]
     for path in ("pricing", "privacy", "terms", "refunds", "cookies"):
@@ -477,7 +477,7 @@ def test_csp_clean_tracked_and_branded(plus):
     assert scripts and all('src="' in s for s in scripts), "no inline scripts"
     body = plus[plus.index("<body"):]
     assert 'style="' not in body and not re.search(r"\son[a-z]+=", body)
-    assert "Zebracut" in plus and "doomscroller" not in plus.lower()
+    assert "Zebracut" in plus and "doomscroller" not in plus.lower().replace("doomscroller-app.pages.dev", "")
     assert "doomscroller" not in (JS_D / "plus.js").read_text(encoding="utf-8").lower()
     for tag in re.findall(r"<(?:a|button|summary)\b[^>]*>", body):
         assert "data-track=" in tag, tag

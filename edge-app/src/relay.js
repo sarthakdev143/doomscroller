@@ -137,7 +137,7 @@ export async function receiveBmc(request, env) {
 
 // ---- laptop side: pull and ack -------------------------------------------------------------------
 
-// Same lockout as the waitlist sync gate (edge/functions/_lib/machine.js): FAIL_LIMIT wrong tokens from one
+// Same lockout as the backup gate (edge/functions/_lib/machine.js): FAIL_LIMIT wrong tokens from one
 // host in FAIL_WINDOW seconds lock that host out, checked before the compare so a locked-out guesser learns
 // nothing more from further tries.
 const FAIL_LIMIT = 10;

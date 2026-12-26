@@ -1,4 +1,4 @@
-"""Risk scoring for identity creation: signups (core agent) and waitlist joins (saas.waitlist).
+"""Risk scoring for identity creation: signups.
 
 `assess_signup(db, request, email, fingerprint)` -> Verdict(score, reasons, block, grant_free_credits).
 Every reason is a short machine code; points are additive and capped at 100. A *hard* reason blocks
@@ -23,7 +23,6 @@ from sqlalchemy.orm import Session
 from ..common import client_ip, utcnow
 from ..config import settings
 from ..models.security import SeenSignal
-from ..models.waitlist import WaitlistEntry
 from . import bans, disposable, events, forms, netintel
 
 log = logging.getLogger("saas.security.risk")
@@ -134,11 +133,6 @@ def assess(db: Session, request: Request, email: str | None, fingerprint: str | 
     # ---- velocity -----------------------------------------------------------------------------
     hour_ago = now - timedelta(hours=1)
     recent = 0
-    try:
-        recent += db.execute(select(func.count(WaitlistEntry.id)).where(
-            WaitlistEntry.ip == ip, WaitlistEntry.created_at > hour_ago)).scalar_one()
-    except Exception:
-        pass
     User = _user_model()
     if User is not None and hasattr(User, "signup_ip") and hasattr(User, "created_at"):
         try:
@@ -153,10 +147,7 @@ def assess(db: Session, request: Request, email: str | None, fingerprint: str | 
         v.add(10, "ip_busy")
 
     # ---- clusters: has this person already got an account? ------------------------------------
-    if context == "signup":
-        _signup_clusters(db, v, User, ip=ip, fp=fp, canon=canon, email_n=email_n, now=now)
-    else:
-        _waitlist_clusters(db, v, ip=ip, fp=fp, canon=canon, email_n=email_n)
+    _signup_clusters(db, v, User, ip=ip, fp=fp, canon=canon, email_n=email_n, now=now)
 
     # ---- verdict ------------------------------------------------------------------------------
     v.score = max(0, min(100, v.score))
@@ -222,20 +213,6 @@ def _signup_clusters(db: Session, v: Verdict, User, *, ip: str, fp: str | None, 
                 pass
     if alias:
         v.add(50, "email_alias")
-
-
-def _waitlist_clusters(db: Session, v: Verdict, *, ip: str, fp: str | None, canon: str, email_n: str) -> None:
-    if canon:
-        dup = db.execute(select(func.count(WaitlistEntry.id)).where(
-            WaitlistEntry.email_canonical == canon, WaitlistEntry.email != email_n)).scalar_one()
-        if dup:
-            v.add(30, "email_alias")
-    if fp:
-        same_fp = db.execute(select(func.count(WaitlistEntry.id)).where(
-            WaitlistEntry.fingerprint == fp, WaitlistEntry.email_canonical != canon)).scalar_one()
-        if same_fp:
-            v.add(min(40, 15 * same_fp), "fingerprint_reuse")
-            v.detail["entries_same_fingerprint"] = same_fp
 
 
 def assess_signup(db: Session, request: Request, email: str, fingerprint: str | None, *,

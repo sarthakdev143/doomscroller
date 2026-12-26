@@ -6,7 +6,7 @@ is plain text plus a minimal escaped HTML alternative. `outbox` keeps the last m
 tests and local runs can read links without an SMTP server; it is never filled in prod.
 
 In Google-only mode (saas.auth.policy) nothing is sent, queued, printed or kept in the outbox: `send` returns
-before building the message. Every sender in the app, the waitlist's included, goes through `send`.
+before building the message. Every sender in the app goes through `send`.
 """
 from __future__ import annotations
 

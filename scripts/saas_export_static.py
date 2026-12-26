@@ -2,10 +2,9 @@
 
     .venv-saas/Scripts/python.exe scripts/saas_export_static.py [--out edge/public] [--allow-placeholder] [--landing d]
 
-Python never runs on Pages: these files are the whole site. The waitlist form posts JSON to
-/api/waitlist and the thanks page reads /api/waitlist/me, both Cloudflare Pages Functions in edge/functions.
+Python never runs on Pages: these files are the whole site.
 
-Environment. An unset analytics or Turnstile ID means that snippet is not in the pages at all.
+Environment. An unset analytics ID means that snippet is not in the pages at all.
   SAAS_SUPPORT_EMAIL       REQUIRED: the contact address on every page. Unset or @example.com fails the export,
                            unless --allow-placeholder is passed (a preview build, never a launch)
   SAAS_BRAND_NAME          default "doomscroller" (shown exactly as written)
@@ -18,7 +17,6 @@ Environment. An unset analytics or Turnstile ID means that snippet is not in the
   SAAS_LEGAL_EFFECTIVE_DATE  e.g. "27 November 2026"; unset uses the export date
   GA4_MEASUREMENT_ID       G-XXXXXXXXXX; Google Analytics 4, loaded only after the visitor accepts
   CLARITY_PROJECT_ID       Microsoft Clarity project id, loaded only after the visitor accepts
-  SAAS_TURNSTILE_SITE_KEY  Cloudflare Turnstile widget on the waitlist forms
   SAAS_GOOGLE_SITE_VERIFICATION  Search Console's HTML-tag tokens (the content="..." values), comma-separated; empty = no tag
   SAAS_APP_URL             the app's own origin, which links into the app (sign in, start, Google) name; default
                            https://<pages_project>.pages.dev from edge-app/app-origin.json
@@ -85,7 +83,6 @@ MANIFEST = ".static-export.json"  # what the last export wrote, so a re-export n
 PAGES = [
     ("landing.html", "index.html", "/"),
     ("pricing.html", "pricing/index.html", "/pricing/"),
-    ("waitlist_thanks.html", "waitlist/thanks/index.html", "/waitlist/thanks/"),
     ("legal/privacy.html", "privacy/index.html", "/privacy/"),
     ("legal/terms.html", "terms/index.html", "/terms/"),
     ("legal/refunds.html", "refunds/index.html", "/refunds/"),
@@ -234,7 +231,6 @@ def d_extras(media: Path = MEDIA_D, *, strict: bool = False, home: bool = False)
 
 GA4_ID = re.compile(r"^G-[A-Z0-9]{4,20}$")
 CLARITY_ID = re.compile(r"^[a-z0-9]{6,20}$", re.IGNORECASE)
-TURNSTILE_KEY = re.compile(r"^[0-9A-Za-z_-]{10,100}$")
 GOOGLE_VERIFICATION = re.compile(r"^[0-9A-Za-z_-]{20,100}$")  # Search Console's HTML-tag token (its content="...")
 # A relative module specifier in any import form: `from "./x.js"`, a bare `import "./x.js"` statement and
 # `import("./x.js")`. The bare form must start its line: site.js mentions `import "./site.js"` in a comment, and
@@ -432,13 +428,13 @@ LASTMOD = ".sitemap-lastmod.json"  # each page's text hash and the day it last c
 def og_card_path(path: str, ctx: dict) -> str | None:
     """Where a page's own share card goes, or None for the site's card (/og.png): the home page, pages that are not
     indexed, and the Hindi page (the card's faces have no Devanagari)."""
-    if path in ("/", "/404", "/waitlist/thanks/") or ctx.get("page_lang", "en") != "en":
+    if path in ("/", "/404") or ctx.get("page_lang", "en") != "en":
         return None
     return f"/og/{path.strip('/').replace('/', '-')}.png"
 
 
 def export(out: Path, *, brand: str, public_url: str, support_email: str = "", ga4: str = "", clarity: str = "",
-           turnstile: str = "", previews: bool = False, app_url: str | None = None,
+           previews: bool = False, app_url: str | None = None,
            landing: str = "classic", google_verification: str = "") -> list[Path]:
     """Write the site to `out` and return every file written. previews=True adds the landing directions;
     landing="d" or "e" makes that direction the home page (and publishes the media it uses)."""
@@ -446,7 +442,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     if previews and Path(out).resolve() == DEFAULT_OUT.resolve():
         raise ValueError(f"previews are never written to {DEFAULT_OUT}; pass --out with a scratch folder")
     brand, public_url = brand.strip(), public_url.strip().rstrip("/")
-    ga4, clarity, turnstile = ga4.strip(), clarity.strip(), turnstile.strip()
+    ga4, clarity = ga4.strip(), clarity.strip()
     # One token per Search Console property owner, comma-separated; each gets its own tag.
     google_tokens = google_verification.replace(",", " ").split()
     if not brand:
@@ -457,7 +453,6 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     if not re.match(r"^https?://[^\s/\"]+$", app_url):
         raise ValueError(f"SAAS_APP_URL must be an origin like https://doomscroller-app.pages.dev, got {app_url!r}")
     for value, pattern, name in ((ga4, GA4_ID, "GA4_MEASUREMENT_ID"), (clarity, CLARITY_ID, "CLARITY_PROJECT_ID"),
-                                 (turnstile, TURNSTILE_KEY, "SAAS_TURNSTILE_SITE_KEY"),
                                  *((t, GOOGLE_VERIFICATION, "SAAS_GOOGLE_SITE_VERIFICATION") for t in google_tokens)):
         if value and not pattern.match(value):
             raise ValueError(f"{name} does not look right: {value!r}")
@@ -479,8 +474,8 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     written = _copy_static(routes.STATIC_DIR, out / "static", previews=previews, landing=landing)
     from saas.config import settings
 
-    overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": turnstile,
-                 "launch_mode": settings.launch_mode, "support_email": support_email or env.globals.get("support_email", ""),
+    overrides = {"brand_name": brand, "public_url": public_url, "turnstile_site_key": "",
+                 "support_email": support_email or env.globals.get("support_email", ""),
                  "asset": exported_asset(out), "google_site_verification": google_tokens}
     cards: dict[str, Path] = {}  # a page's share card -> the page it is drawn from
     saved = {key: env.globals.get(key) for key in overrides}
@@ -514,8 +509,6 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
                     # two pages can never disagree on price.
                     ctx.update(routes.pricing_context(pricing=routes.normalise_catalog(
                         json.loads(routes.SEED_CATALOG.read_text(encoding="utf-8")), currency)))
-                elif template == "waitlist_thanks.html":
-                    ctx["code"] = ""  # thanks.js reads ?code= in the browser
                 elif template.startswith("legal/"):
                     ctx.update(routes.legal_context(template[len("legal/"):-len(".html")]))
                 elif template.startswith("pages/"):
@@ -594,7 +587,6 @@ def main(argv: list[str] | None = None) -> int:
             support_email=support,
             ga4=os.environ.get("GA4_MEASUREMENT_ID", ""),
             clarity=os.environ.get("CLARITY_PROJECT_ID", ""),
-            turnstile=os.environ.get("SAAS_TURNSTILE_SITE_KEY", ""),
             app_url=os.environ.get("SAAS_APP_URL", "").strip() or None,
             google_verification=os.environ.get("SAAS_GOOGLE_SITE_VERIFICATION", ""),
             previews=args.previews,
@@ -613,7 +605,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     if not os.environ.get("SAAS_LEGAL_EFFECTIVE_DATE", "").strip():
         print("note: SAAS_LEGAL_EFFECTIVE_DATE not set; the legal pages are dated today", file=sys.stderr)
-    for name in ("GA4_MEASUREMENT_ID", "CLARITY_PROJECT_ID", "SAAS_TURNSTILE_SITE_KEY"):
+    for name in ("GA4_MEASUREMENT_ID", "CLARITY_PROJECT_ID"):
         if not os.environ.get(name, "").strip():
             print(f"note: {name} not set; that snippet is left out", file=sys.stderr)
     return 0

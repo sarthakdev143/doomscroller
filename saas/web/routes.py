@@ -1,4 +1,4 @@
-"""Customer pages (saas.web): landing, waitlist thanks, legal pages, icons and the share image.
+"""Customer pages (saas.web): landing, legal pages, icons and the share image.
 
 Pages are server-rendered from saas/web/templates through the shared Jinja environment
 (saas.templating), and talk to the JSON endpoints other agents own (docs/saas/CONTRACT.md) with
@@ -304,7 +304,7 @@ def common_context(path: str, public_url: str) -> dict:
     return {
         "canonical": f"{public_url.rstrip('/')}{path}",
         "year": now.year,
-        "now_ms": int(now.timestamp() * 1000),  # the form's render time; waitlist.js refreshes it on load
+        "now_ms": int(now.timestamp() * 1000),  # the form's render time
         "free_shorts": FREE_SHORTS,
         "free_minutes": FREE_MINUTES,
         "retention_days": settings.clip_retention_days,
@@ -562,11 +562,6 @@ def landing(request: Request, db: Session = Depends(get_db)):
 @router.get("/pricing")
 def pricing_page(request: Request, db: Session = Depends(get_db)):
     return _render(request, "pricing.html", **pricing_context(load_pricing(db, client_country(request)), db))
-
-
-@router.get("/waitlist/thanks")
-def waitlist_thanks(request: Request):
-    return _render(request, "waitlist_thanks.html", code=(request.query_params.get("code") or "")[:64])
 
 
 def _legal_page(slug: str):

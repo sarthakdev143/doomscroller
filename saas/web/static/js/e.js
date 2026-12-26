@@ -59,9 +59,3 @@ document.querySelectorAll("dialog").forEach((d) => d.addEventListener("close", (
   held = false;
   sync();
 }));
-
-document.querySelectorAll("[data-e-email]").forEach((link) => {
-  link.addEventListener("click", () => {
-    requestAnimationFrame(() => document.querySelector("#join input[type=email]")?.focus({ preventScroll: true }));
-  });
-});

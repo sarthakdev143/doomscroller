@@ -1,8 +1,7 @@
 {% extends "base.html" %}
-{% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/clip.html" import clip_frame %}
 {% from "partials/marks.html" import scene %}
-{% from "redesign/_parts.html" import waitlist_count, founder_note with context %}
+{% from "redesign/_parts.html" import founder_note with context %}
 
 {#
   Direction C, "the cut". A preview for the owner; never linked, never in the sitemap.
@@ -92,7 +91,6 @@
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
-<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>
 <script type="module" src="{{ asset('/static/js/redesign.js') }}"></script>
 <script type="module" src="{{ asset('/static/js/c/main.js') }}"></script>
 {% endblock %}
@@ -125,12 +123,7 @@
       <p class="rc-lede">Send a podcast, stream or talk. {{ brand_name }} finds the moments worth posting, cuts each one
         between two sentences, captions it word by word and keeps the speaker in frame. You get back the MP4, a title,
         description, hashtags, a thumbnail and times to post.</p>
-      {% if launch_mode == "waitlist" %}
-      <div class="rc-dock rc-dock--hero" id="join-hero">{{ waitlist_form("hero") }}</div>
-      {% else %}
       <p class="rc-dock rc-dock--hero"><a class="btn btn--accent btn--lg" href="/signup" data-track="hero-cta-signup" data-rc-magnetic>Start free</a></p>
-      {% endif %}
-      {{ waitlist_count() }}
       <p class="rc-fine">Free for your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video,
         whichever comes first.</p>
     </div>
@@ -396,17 +389,12 @@
 <section class="rc-join" id="join" data-track-section="join" aria-labelledby="join-title">
   <div class="wrap rc-join__inner">
     <div class="rc-join__text">
-      <p class="rc-eyebrow mono">Waitlist</p>
+      <p class="rc-eyebrow mono">Start free</p>
       <h2 id="join-title">Send us the long one.</h2>
-      <p>We open in batches from the waitlist. Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video
+      <p>Your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video
         are free, whichever comes first.</p>
-      {{ waitlist_count() }}
     </div>
-    {% if launch_mode == "waitlist" %}
-    <div class="rc-dock rc-dock--end" data-rc-dock>{{ waitlist_form("end", full=true) }}</div>
-    {% else %}
     <p class="rc-dock rc-dock--end"><a class="btn btn--accent btn--lg" href="/signup" data-track="join-cta-signup" data-rc-magnetic>Start free</a></p>
-    {% endif %}
   </div>
 </section>
 {% endblock %}

@@ -44,7 +44,7 @@
       {% for v in rows %}
         <tr data-href="/admin/visitors/{{ v.id }}">
           <td><a href="/admin/visitors/{{ v.id }}">{{ ui.score(v.lead_score) }}</a> {{ ui.label_chip(v.lead_label) }}
-            {% if v.waitlist_id %}<span class="chip chip-ok">waitlist</span>{% endif %}{% if v.user_id %}<span class="chip chip-ok">user</span>{% endif %}
+            {% if v.user_id %}<span class="chip chip-ok">user</span>{% endif %}
             {% for fl in (v.risk_flags or []) if fl != 'bot' %}<span class="chip chip-bad">{{ fl }}</span>{% endfor %}</td>
           <td>{{ h.flag(v.country) }} {{ v.city or v.country or '—' }}</td>
           <td>{{ v.device_type or '' }}<span class="adm-muted"> · {{ v.browser or '' }} / {{ v.os or '' }}</span></td>

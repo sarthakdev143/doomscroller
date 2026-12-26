@@ -55,7 +55,6 @@ class SignupIn(_FormBase):
     email: str = Field(max_length=320)
     password: str = Field(max_length=1024)
     name: str = Field(default="", max_length=120)
-    invite: Optional[str] = Field(default=None, max_length=200)
     ref: Optional[str] = Field(default=None, max_length=40)
 
 
@@ -173,13 +172,13 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
     if refusal:
         raise ApiError(400, refusal[0], refusal[1])
 
-    # Invite and risk gates run before the existence check, so a new and an existing address are refused
+    # Risk gates run before the existence check, so a new and an existing address are refused
     # (or accepted) identically.
-    gates = service.signup_gates(db, request, email=email, invite=body.invite, fingerprint=fp,
+    gates = service.signup_gates(db, request, email=email, fingerprint=fp,
                                  honeypot=body.website, form_ts=body.ts, turnstile_ok=True, method="password")
     existing = service.find_user_by_email(db, email)
     if existing is not None:
-        db.rollback()  # nothing from the gates (e.g. a redeemed invite) is kept for an existing account
+        db.rollback()  # nothing from the gates is kept for an existing account
         passwords.hash_password(body.password)  # same work as the new-account path
         if existing.status == "active" and compat.rate_hit(request, "signup_exists_mail", 2, 3600,
                                                            key=_email_bucket(email)):
@@ -189,7 +188,7 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
         return resp
 
     user = service.create_account(db, request, email=email, password=body.password, name=body.name,
-                                  invite=body.invite, ref=body.ref, fingerprint=fp, method="password", gates=gates)
+                                  ref=body.ref, fingerprint=fp, method="password", gates=gates)
     raw = service.issue_email_token(db, user, "verify", ip=client_ip(request))
     db.commit()
     mailer.send_verify(email, raw)
@@ -427,8 +426,7 @@ def reset_password(body: ResetIn, request: Request, db: Session = Depends(get_db
 # ---- Google ---------------------------------------------------------------------------------------
 #
 # Every way out of the round trip that is not a signed-in redirect is a 303 to /login?error=<code> (with the
-# attempt's next/invite/reauth), which renders a page for that code with a retry button, or, for someone the
-# invite-only gate turns away, to their place on the waitlist (/signup?waitlist=<referral code>). Redirecting
+# attempt's next/reauth), which renders a page for that code with a retry button. Redirecting
 # rather than rendering on the callback URL means a refresh never replays Google's code.
 
 # What the callback can raise -> the page code /login renders (saas.web.app_pages.AUTH_ERRORS).
@@ -443,17 +441,14 @@ def _mfa_url(raw: str, next_path: Optional[str]) -> str:
     return f"/login?mfa={raw}" + (f"&{urlencode({'next': nxt})}" if nxt != "/app" else "")
 
 
-def _login_error(code: str, row=None, *, next_path: Optional[str] = None, invite: Optional[str] = None,
+def _login_error(code: str, row=None, *, next_path: Optional[str] = None,
                  reauth: bool = False) -> RedirectResponse:
     """303 to the sign-in page's error view; its retry button starts the same attempt again."""
     data = (row.data or {}) if row is not None else {}
     nxt = service.safe_next(next_path or (row.next_path if row is not None else None))
-    invite = invite or data.get("invite")
     params = {"error": code}
     if nxt != "/app":
         params["next"] = nxt
-    if invite:
-        params["invite"] = str(invite)[:64]
     if reauth or data.get("reauth_user_id"):
         params["reauth"] = "1"
     resp = RedirectResponse("/login?" + urlencode(params), status_code=303)
@@ -467,43 +462,30 @@ def _wants_page(request: Request) -> bool:
     return "text/html" in accept or "application/json" not in accept
 
 
-def _invite_email(db: Session, code: Optional[str]) -> Optional[str]:
-    """The address an invite was issued to, for Google's account chooser. None when unknown or unusable."""
-    code = (code or "").strip().upper()
-    if not code or len(code) > 32 or settings.launch_mode != "waitlist":
-        return None
-    try:
-        from ..models.waitlist import WaitlistEntry
-    except Exception:  # pragma: no cover - the waitlist package is part of the app
-        return None
-    entry = db.query(WaitlistEntry).filter(WaitlistEntry.invite_code == code).one_or_none()
-    return entry.email if entry is not None and entry.status in ("invited", "joined") else None
-
-
 @router.get("/auth/google/start")
-def google_start(request: Request, next: Optional[str] = None, invite: Optional[str] = None,
+def google_start(request: Request, next: Optional[str] = None,
                  ref: Optional[str] = None, fp: Optional[str] = None, link: int = 0, reauth: int = 0,
                  db: Session = Depends(get_db)):
     """303 to Google. `reauth=1` confirms the signed-in user (the fresh session resets the re-auth clock);
-    `link=1` attaches Google to the signed-in account; `invite` carries a waitlist invite to account creation."""
+    `link=1` attaches Google to the signed-in account."""
     next_path = service.safe_next(next)
     page = _wants_page(request)
     if not google.enabled():
         if page:
-            return _login_error("google_unavailable", next_path=next_path, invite=invite)
+            return _login_error("google_unavailable", next_path=next_path)
         raise ApiError(404, "google_disabled", "Google sign-in is not available.")
     try:
         compat.rate_limit(request, "google_start", 20, 600)
     except ApiError as exc:
         if page and exc.status == 429:
-            return _login_error("rate_limited", next_path=next_path, invite=invite, reauth=bool(reauth))
+            return _login_error("rate_limited", next_path=next_path, reauth=bool(reauth))
         raise
     if not (link or reauth) and page and sessions.from_request(db, request) is not None:
         # Already signed in (a "Sign in" link on a marketing page, a second tab): no need to visit Google.
         return RedirectResponse(next_path, status_code=303)
-    data: dict[str, Any] = {"invite": (invite or "")[:200] or None, "ref": (ref or "")[:40] or None,
+    data: dict[str, Any] = {"ref": (ref or "")[:40] or None,
                             "fp": compat.clean_fingerprint(fp)}
-    hint = _invite_email(db, invite)
+    hint = None
     if link or reauth:
         current = sessions.from_request(db, request)
         if current is None:
@@ -523,7 +505,7 @@ def google_start(request: Request, next: Optional[str] = None, invite: Optional[
 @router.get("/auth/google/callback")
 def google_callback(request: Request, state: Optional[str] = None, code: Optional[str] = None,
                     error: Optional[str] = None, db: Session = Depends(get_db)):
-    if error:  # Google sends `state` back with the error, so the retry can keep next/invite
+    if error:  # Google sends `state` back with the error, so the retry can keep next
         row = google.find_state(db, state)
         # Only the browser that started this attempt (it holds the state cookie) may spend it: a state seen in
         # someone's history must not cancel their sign-in.
@@ -551,8 +533,6 @@ def google_callback(request: Request, state: Optional[str] = None, code: Optiona
     except ApiError as exc:
         db.rollback()
         log.info("google sign-in refused: %s", exc.code)
-        if exc.code == "invite_required" and not (row.data or {}).get("invite"):
-            return _join_waitlist(db, request, claims, row)
         return _login_error(_CALLBACK_CODES.get(exc.code, exc.code), row)
     if user.status != "active":
         db.rollback()
@@ -615,42 +595,14 @@ def _google_user(db: Session, request: Request, claims: dict, data: dict) -> tup
                 compat.log_event(db, "prehijack_reset", "medium", ip=client_ip(request), user_id=user.id)
             service.mark_verified(db, user)
     if user is None:
-        invite = data.get("invite")
-        if not invite and settings.launch_mode == "waitlist":
-            invite = _own_invite(db, email)
         user = service.create_account(db, request, email=email, name=str(claims.get("name") or "")[:120],
-                                      invite=invite, ref=data.get("ref"), fingerprint=data.get("fp"),
+                                      ref=data.get("ref"), fingerprint=data.get("fp"),
                                       method="google", email_verified=True)
         created = True
     service.apply_admin_list(db, user)
     db.add(Identity(user_id=user.id, provider="google", subject=sub, email=email, last_login_at=utcnow()))
     db.flush()
     return user, created
-
-
-def _own_invite(db: Session, email: str) -> Optional[str]:
-    """The invite of this Google-verified address's waitlist entry, used as if they had opened their link. Only when
-    the entry is surely the same inbox: the exact address, or any spelling of a gmail.com one (Google owns that
-    namespace). Elsewhere a +tag may be another mailbox, which must not inherit someone's invite."""
-    from ..waitlist import service as waitlist
-
-    own = waitlist.find(db, email)
-    return own.invite_code if own is not None and (own.email == email or email.endswith("@gmail.com")) else None
-
-
-def _join_waitlist(db: Session, request: Request, claims: dict, row) -> RedirectResponse:
-    """Sign-ups are invite-only and this Google-verified address has neither an account nor a usable invite: it
-    joins the waitlist (no account is made) and lands on its place in line."""
-    from ..waitlist import service as waitlist
-
-    data = row.data or {}
-    email = service.normalise_email(claims["email"])
-    entry = waitlist.join_verified(db, request, email, ref=data.get("ref"), fp=data.get("fp"))
-    if entry is None or entry.status != "confirmed":  # removed, refused, or their invite expired
-        return _login_error("invite_required", row, invite=_own_invite(db, email))
-    resp = RedirectResponse("/signup?" + urlencode({"waitlist": entry.referral_code}), status_code=303)
-    resp.delete_cookie(google.STATE_COOKIE, path="/auth/google")
-    return resp
 
 
 # ---- re-auth & step-up ----------------------------------------------------------------------------

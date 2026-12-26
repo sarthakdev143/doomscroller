@@ -31,7 +31,6 @@ def accept(monkeypatch, tmp_path, saas_db, client):
     from saas.models.jobs import Job
 
     monkeypatch.setattr(settings, "hibp_enabled", False)
-    monkeypatch.setattr(settings, "launch_mode", "open")
     monkeypatch.setattr(settings, "auth_google_only", False)
     monkeypatch.setattr(settings, "data_dir", str(tmp_path / "data"))
     monkeypatch.setattr(settings, "turnstile_secret_key", "")

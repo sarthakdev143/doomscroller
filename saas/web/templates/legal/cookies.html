@@ -5,7 +5,7 @@
   - sid: saas/auth/sessions.py, lasts session_days; csrf: saas/security/middleware.py, Max-Age one year;
     g_state: saas/auth/google.py + auth/routes.py, ten minutes, while a Google sign-in is under way (not in the draft);
     pub_state: saas/publish/service.py, ten minutes, while an account is being connected for posting;
-  - ds_consent, ds_ref (localStorage) and ds_landing, ds_waitlist (sessionStorage): static/js/consent.js, site.js;
+  - ds_consent (localStorage) and ds_landing (sessionStorage): static/js/consent.js, site.js;
     ds:frame:<job> (sessionStorage): static/js/app-new.js, a still from an uploaded file for its job page (not in the
     draft).
   Not listed because they are never set in the owner's set-up: su (password sign-up only; sign-in is Google-only) and
@@ -25,8 +25,8 @@
       <tr><td><code>g_state</code></td><td>{{ brand_name }}</td><td>Finishes signing you in with Google</td><td>10 minutes</td></tr>
       <tr><td><code>pub_state</code></td><td>{{ brand_name }}</td><td>Ties a platform’s reply to the browser that started connecting an account</td><td>10 minutes</td></tr>
       <tr><td><code>ds_consent</code></td><td>{{ brand_name }}</td><td>Remembers your analytics choice</td><td>Until you clear it</td></tr>
-      <tr><td><code>ds_ref</code></td><td>{{ brand_name }}</td><td>Remembers who referred you, for the waitlist</td><td>Until you clear it</td></tr>
-      <tr><td><code>ds_landing</code>, <code>ds_waitlist</code></td><td>{{ brand_name }}</td><td>Your first page this visit, and your waitlist result</td><td>Until you close the tab</td></tr>
+      <tr><td><code>ds_ref</code></td><td>{{ brand_name }}</td><td>Remembers who referred you</td><td>Until you clear it</td></tr>
+      <tr><td><code>ds_landing</code></td><td>{{ brand_name }}</td><td>Your first page this visit</td><td>Until you close the tab</td></tr>
       <tr><td><code>ds:frame:*</code></td><td>{{ brand_name }}</td><td>A still from a video you uploaded, for its job page</td><td>Until you close the tab</td></tr>
       <tr><td><code>_ga</code>, <code>_ga_*</code></td><td>Google Analytics, after Accept</td><td>Counts visits and clicks</td><td>Up to 2 years</td></tr>
       <tr><td><code>_clck</code>, <code>_clsk</code>, <code>MUID</code> and similar{# OWNER: check against the cookies Clarity really sets on the live site #}</td><td>Microsoft Clarity, after Accept</td><td>Groups page views for heatmaps</td><td>Up to 1 year</td></tr>

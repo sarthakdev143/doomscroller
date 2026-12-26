@@ -93,7 +93,7 @@ function choose(choice) {
   if (banner) banner.hidden = true;
 }
 
-// site.js routes its custom events (waitlist_submit, demo_toggle, ...) through window.dsTrack.
+// site.js routes its custom events (demo_toggle, ...) through window.dsTrack.
 window.dsTrack = (name, props = {}) => {
   if (granted && ga4) window.gtag("event", name, props);
 };

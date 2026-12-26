@@ -44,10 +44,8 @@ body.page-e {
 body.page-e:lang(hi) {
   --e-font: "Inter", "E Devanagari", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.75;
-}
-
-/* tracking pulls a Devanagari word's letters apart */
-.page-e:lang(hi) :is(.e-label, .e-plan__name, .e-tag, .waitlist .label) {
+}/* tracking pulls a Devanagari word's letters apart */
+.page-e:lang(hi) :is(.e-label, .e-plan__name, .e-tag {
   letter-spacing: 0;
 }
 
@@ -1292,71 +1290,6 @@ body.page-e:lang(hi) {
   color: var(--e-ink-2);
 }
 
-.page-e .waitlist .label {
-  display: block;
-  margin-bottom: 10px;
-  color: var(--e-ink-2);
-  font: 600 12px / 1.3 var(--e-font);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.page-e .waitlist .inline-form {
-  display: flex;
-  gap: 10px;
-}
-
-.page-e .waitlist .input {
-  flex: 1;
-  min-width: 0;
-  height: 52px;
-  padding: 0 16px;
-  border: 1px solid rgba(237, 230, 217, 0.3);
-  border-radius: var(--e-radius);
-  background: rgba(7, 7, 10, 0.6);
-  color: var(--e-ink);
-  font: 400 16px / 1 var(--e-font);
-}
-
-.page-e .waitlist .input::placeholder {
-  color: rgba(237, 230, 217, 0.45);
-}
-
-.page-e .waitlist .input:focus,
-.page-e .waitlist .input:focus-visible {
-  outline: none;
-  border-color: var(--e-ink);
-  box-shadow: 0 0 0 1px var(--e-ink);
-}
-
-.page-e .waitlist .btn,
-.page-e .waitlist .btn--accent {
-  height: 52px;
-  padding: 0 24px;
-  border: 1px solid var(--e-line-2);
-  border-radius: var(--e-radius);
-  background: transparent;
-  color: var(--e-ink);
-  font: 600 16px / 1 var(--e-font);
-  cursor: pointer;
-}
-
-.page-e .waitlist .btn:hover {
-  border-color: var(--e-ink);
-  background: transparent;
-}
-
-.page-e .waitlist .error-text {
-  min-height: 1.4em;
-  margin: 10px 0 0;
-  color: #ff8a80;
-  font: 400 13px / 1.4 var(--e-font);
-}
-
-.page-e .waitlist__turnstile {
-  margin-top: 14px;
-}
-
 /* ---- the consent banner (base.html; consent.js opens it): D's dark card ---------------------------------------- */
 
 .page-e .consent {
@@ -1572,10 +1505,6 @@ body.page-e:lang(hi) {
   .e-bar__svg {
     grid-column: 1 / -1;
     grid-row: 2;
-  }
-
-  .page-e .waitlist .inline-form {
-    flex-direction: column;
   }
 }
 

@@ -158,7 +158,7 @@ def test_the_sitemap_is_every_indexable_page_and_nothing_else(site):
     assert len(locs) == len(set(locs))
     assert set(locs) == indexable
     assert f"{PUBLIC}/" in locs and f"{PUBLIC}/pricing/" in locs
-    assert f"{PUBLIC}/waitlist/thanks/" not in locs and not any("404" in loc for loc in locs)
+    assert not any("waitlist" in loc for loc in locs) and not any("404" in loc for loc in locs)
 
 
 def test_every_sitemap_url_has_the_day_its_words_last_changed(site):

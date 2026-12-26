@@ -1,14 +1,11 @@
 {% extends "base.html" %}
-{% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/clip.html" import clip_frame %}
 
 {% block title %}{{ brand_name }}: long videos into finished Shorts, priced by the minute{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/landing.css') }}">{% endblock %}
 {% block head_extra %}
-{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
-<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>
 <script type="module" src="{{ asset('/static/js/landing.js') }}"></script>
 {% endblock %}
 {% block body_class %}page-landing{% endblock %}
@@ -23,12 +20,8 @@
       <p class="lede hero__lede">Paste a link to a long video, or upload one. {{ brand_name }} picks the moments worth posting,
         cuts them on sentence boundaries, captions them word by word and keeps the speaker in frame. Each Short
         comes back ready to publish: the MP4, a title, description, hashtags, a thumbnail and suggested times to post.</p>
-      {% if launch_mode == "waitlist" %}
-      <div class="hero__form">{{ waitlist_form("hero") }}</div>
-      {% else %}
       <p class="hero__form"><a class="btn btn--accent btn--lg" href="{% if google_only %}/auth/google/start?next=/app{% else %}/signup{% endif %}" data-track="hero-cta-signup">Start free</a></p>
-      {% endif %}
-      <p class="hero__fine">{% if launch_mode == "waitlist" %}Opening in batches from the waitlist. {% elif google_only %}One click with your Google account: we keep only your name and email. {% endif %}Free for your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first. After that you pay per minute of source video, however many clips you take from it.</p>
+      <p class="hero__fine">{% if google_only %}One click with your Google account: we keep only your name and email. {% endif %}Free for your first {{ free_shorts }} Shorts or {{ free_minutes }} minutes of video, whichever comes first. After that you pay per minute of source video, however many clips you take from it.</p>
     </div>
 
     <figure class="hero__demo" data-demo>
@@ -348,26 +341,11 @@
         </details>
         <details class="disclosure">
           <summary data-track="faq-when">When can I use it?</summary>
-          <div class="disclosure__body"><p>Invites go out from the waitlist in batches. Every person who joins with your link moves you up the list.</p></div>
+          <div class="disclosure__body"><p>You can start right away: create a free account and your first Shorts are on us.</p></div>
         </details>
       </div>
     </div>
   </div>
 </section>
 
-{# ---------------------------------------------------------------- join ---------------------------------------- #}
-{% if launch_mode == "waitlist" %}
-<section class="section join" id="join" data-track-section="join" aria-labelledby="join-title">
-  <div class="wrap grid">
-    <div class="join__copy">
-      <h2 id="join-title">Get in early.</h2>
-      <p class="lede">We let people in from the waitlist in batches. Your place moves up for every person who joins with your link.</p>
-      <p class="muted small">We use your email for your invite and nothing else.</p>
-    </div>
-    <div class="join__form">
-      {{ waitlist_form("footer", full=true) }}
-    </div>
-  </div>
-</section>
-{% endif %}
 {% endblock %}

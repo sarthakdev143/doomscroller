@@ -152,7 +152,7 @@ describe("app proxy", () => {
     }
   });
 
-  test("only Bearer credentials reach the app: a browser's Basic password for the waitlist dashboard is dropped", async () => {
+  test("only Bearer credentials reach the app: a browser's Basic password is dropped", async () => {
     for (const [value, kept] of [["Basic YWRtaW46c2VjcmV0", false], ["basic YWRtaW46c2VjcmV0", false], ["Digest x", false],
       ["Bearer dsk_live_example", true], ["bearer dsk_live_example", true]]) {
       laptop.requests.length = 0;

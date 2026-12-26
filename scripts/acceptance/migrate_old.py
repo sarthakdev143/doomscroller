@@ -31,7 +31,7 @@ def env_for(run: Path, engine: str = "mock") -> dict:
         "DOOMSCROLLER_ENV_FILE": "", "SAAS_ENV_FILE": "", "SAAS_ENV": "dev", "SAAS_ENGINE": engine,
         "SAAS_DATABASE_URL": "sqlite:///" + (run / "saas.db").resolve().as_posix(),
         "SAAS_DATA_DIR": str((run / "data").resolve()), "SAAS_SECRET_KEY": "migration-check-secret-key-0123456789abcdef",
-        "SAAS_HIBP_ENABLED": "false", "SAAS_LAUNCH_MODE": "open", "SAAS_BACKGROUND_MAINTENANCE": "false",
+        "SAAS_HIBP_ENABLED": "false", "SAAS_BACKGROUND_MAINTENANCE": "false",
         "SAAS_PUBLIC_URL": "http://127.0.0.1:8711", "SAAS_HOST": "127.0.0.1", "SAAS_PORT": "8711",
         "SAAS_WORKER_POLL_S": "1", "SAAS_UPLOAD_DISK_RESERVE_GB": "1",
     }

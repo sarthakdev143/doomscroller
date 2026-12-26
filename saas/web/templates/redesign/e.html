@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/marks.html" import mark, google_g as g %}
 {% from "partials/media_modal.html" import media_modal %}
 {% from "partials/e_parts.html" import faq %}
@@ -17,15 +16,12 @@
   figures from content.RIVALS, each held to the research memo; the Shorts from static/media/d/shorts.json; the app's
   screenshots (static/media/e/) are the app rendered on seeded demo data (scripts/app_preview/).
 
-  The way in: Google's sign-in for the waitlist (the export points /auth/... at the app's origin, SAAS_APP_URL), or the
-  email form at #join; the header's button shows once the hero's has scrolled away (site.js). static/js/e.js plays the
-  hero's Short (muted, on screen only, never under reduced motion until asked; its sound on request), opens the trailer
-  and puts the cursor in the form.
+  The way in: Google's sign-in (the export points /auth/... at the app's origin, SAAS_APP_URL); the header's button
+  shows once the hero's has scrolled away (site.js). static/js/e.js plays the
+  hero's Short (muted, on screen only, never under reduced motion until asked; its sound on request) and opens the trailer.
 #}
 {% from "partials/google_button.html" import google_start with context %}
-{% set google_href = "/auth/google/start?intent=waitlist" %}
-{% set live = launch_mode != "waitlist" %}
-{% set join_href = (google_start("/app") if google_only else "/signup") if live else google_href %}
+{% set join_href = google_start("/app") if google_only else "/signup" %}
 {% set media = "/static/media/e/" %}
 {% set e_home = e_home|default(false) %}
 {% set indian = ours.languages.indian %}
@@ -58,7 +54,7 @@
   {"id": "rights", "q": "Whose videos can I clip?",
    "a": "Your own, or ones you have the rights to edit and publish."},
   {"id": "google", "q": "What does it do with my Google account?",
-   "a": "It keeps your email address to hold your place, and once you have an account your name and Google account ID, to sign you in."
+   "a": "It keeps your email address, your name and Google account ID, to sign you in."
         ~ (" If you connect a YouTube channel, it uploads only the Shorts you choose and reads only the channel’s name and picture." if youtube_posting else "")},
 ] %}
 
@@ -72,11 +68,9 @@
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/redesign-e.css') }}">
 <link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
 {% block head_extra %}
-{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
 <script type="module" src="{{ asset('/static/js/e.js') }}"></script>
-<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>
 {% endblock %}
 {% block body_class %}page-e{% endblock %}
 
@@ -107,9 +101,8 @@
       <p class="e-lede">Long videos into Shorts in {{ ours.languages.count }} languages{% if extras %}, with {{ extras|join(" and ") }}{% endif %}. Autopilot {{ "runs your channel" if ap.live else "is coming" }}. {{ said }} a minute of video.</p>
       <div class="e-hero__go">
         <a class="e-btn e-btn--google" href="{{ join_href }}" data-track="e-hero-google" data-hero-cta>{{ g() }}<span>Continue with Google</span></a>
-        <a class="e-link" href="#join" data-e-email data-track="e-hero-email">or join with email<i aria-hidden="true"></i></a>
       </div>
-      <p class="e-hero__note">Your first {{ d.free.shorts }} Shorts are free.{% if launch_mode == "waitlist" %} We let people in from the waitlist in batches.{% endif %}</p>
+      <p class="e-hero__note">Your first {{ d.free.shorts }} Shorts are free.</p>
       <button class="e-trailer" type="button" data-modal-open="#e-film" data-track="e-hero-trailer" aria-haspopup="dialog" aria-controls="e-film" hidden><i aria-hidden="true"></i>Watch the trailer</button>
     </div>
     {%- if shorts %}
@@ -312,13 +305,8 @@
 <section class="e-sec e-join" id="join" data-track-section="join" data-reveal aria-labelledby="e-join-title">
   <div class="e-wrap e-join__in">
     <h2 class="e-h2" id="e-join-title">Your first {{ d.free.shorts }} Shorts are free.</h2>
-    <p class="e-sub">{{ "Start with your Google account." if live else "Join the waitlist with your Google account or your email." }}</p>
+    <p class="e-sub">Start with your Google account.</p>
     <a class="e-btn e-btn--google" href="{{ join_href }}" data-track="e-join-google">{{ g() }}<span>Continue with Google</span></a>
-    {%- if not live %}
-    <p class="e-or"><span>or</span></p>
-    <div class="e-join__form">{{ waitlist_form("end", button="Join", theme="dark") }}</div>
-    <p class="e-join__consent">By joining you agree to our <a href="{{ site_url }}/privacy/" data-track="e-join-privacy">privacy policy</a>.</p>
-    {%- endif %}
   </div>
 </section>
 

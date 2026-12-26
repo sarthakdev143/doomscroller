@@ -151,7 +151,6 @@
       lead.appendChild(sc); lead.appendChild(D.createTextNode(' '));
       var map = { 'ready to buy': 'chip-hot', 'comparing prices': 'chip-warm', 'developer / API': 'chip-dev', 'bot': 'chip-bad' };
       lead.appendChild(chip(r.label || 'new', map[r.label] || 'chip-plain'));
-      if (r.waitlist) lead.appendChild(chip('waitlist', 'chip-ok'));
       if (r.user) lead.appendChild(chip('user', 'chip-ok'));
       tr.appendChild(lead);
       tr.appendChild(td(ago(r.last_seen_at), 'adm-muted'));

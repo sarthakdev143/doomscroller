@@ -99,15 +99,9 @@ def test_hibp_check_uses_k_anonymity_and_fails_open(core, monkeypatch):
         assert passwords.breached_count(pw, client=c) is None  # fail open
 
 
-def test_waitlist_mode_requires_invite(client, core, monkeypatch):
-    from saas.auth import compat
-
-    monkeypatch.setattr(core, "launch_mode", "waitlist")
-    monkeypatch.setattr(compat, "redeem_invite", lambda db, code, email: object() if code == "GOOD" else None)
-    r = _signup(client, "inv@example.com")
-    assert r.status_code == 403 and r.json()["error"] == "invite_required"
-    r = _signup(client, "inv@example.com", invite="GOOD")
-    assert r.status_code == 201
+def test_open_signup_needs_no_invite(client, core):
+    r = _signup(client, "open@example.com")
+    assert r.status_code == 201, r.text
 
 
 def test_risk_block_refuses_signup(client, core, monkeypatch):

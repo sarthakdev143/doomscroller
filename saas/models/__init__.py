@@ -3,7 +3,7 @@
 Each module is owned by one agent (docs/saas/CONTRACT.md). Cross-module references use string
 foreign keys ("users.id"), never imports of another agent's model classes at module import time.
 """
-from . import core, billing, jobs, tracking, security, waitlist  # noqa: F401
+from . import core, billing, jobs, tracking, security  # noqa: F401
 from . import publish  # noqa: F401  (social posting, saas/publish)
 from . import render  # noqa: F401  (remote rendering, saas/render)
 from . import uploads  # noqa: F401  (chunked uploads, saas/jobs/chunked.py)

@@ -2,7 +2,6 @@
 
     python scripts/saas_manage.py seed-catalog
     python scripts/saas_manage.py grant-admin owner@gmail.com   # before or after their first Google sign-in
-    python scripts/saas_manage.py invite friend@gmail.com --add # print an invite link (no email is sent)
     python scripts/saas_manage.py grant someone@example.com 60 --note "Support goodwill"
     python scripts/saas_manage.py set-plan someone@example.com studio
     python scripts/saas_manage.py promo LAUNCH50 --percent 50 --max 100 --days 30
@@ -15,9 +14,6 @@
     python scripts/saas_manage.py dodo-products [--create --yes]   # Dodo products for every price Dodo charges (dry run)
     python scripts/saas_manage.py claims                  # Buy Me a Coffee payments not yet matched to an account
     python scripts/saas_manage.py claim CLAIM_ID someone@example.com   # credit one to a verified account
-    python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --dry-run   # the edge /waitlist-admin/export.csv
-    python scripts/saas_manage.py import-waitlist waitlist-202611270130.csv --invite 50 --out invites.csv
-    python scripts/saas_manage.py import-waitlist --outstanding --out invites.csv     # re-export unredeemed invites
     python scripts/saas_manage.py init-prod               # persistent SAAS_SECRET_KEY into .env.saas (never printed)
     python scripts/saas_manage.py backup [--keep 14] [--dir D:\\backups] [--offsite]   # --offsite: also upload it,
                                                               # encrypted, to the website (exit 3 if only that failed)
@@ -94,42 +90,6 @@ def settings_url(path: str) -> str:
 
     return settings.public_url.rstrip("/") + path
 
-
-def _invite_link(db, email: str, *, add: bool) -> str:
-    """Issue (or reuse) a waitlist invite for `email` and return the link to send. Never emails anything."""
-    from sqlalchemy import or_
-
-    from saas.auth import service
-    from saas.common import utcnow
-    from saas.config import settings
-    from saas.models.waitlist import WaitlistEntry
-    from saas.security import disposable
-    from saas.waitlist import service as wl
-
-    if settings.launch_mode != "waitlist":
-        return f"launch_mode={settings.launch_mode}: no invite needed, anyone can sign up at {settings_url('/signup')}"
-    email = service.normalise_email(email)
-    canon = disposable.canonical(email)
-    entry = (db.query(WaitlistEntry).filter(or_(WaitlistEntry.email == email, WaitlistEntry.email_canonical == canon))
-             .order_by(WaitlistEntry.seq).first())
-    if entry is None:
-        if not add:
-            raise SystemExit(f"{email} is not on the waitlist; pass --add to add and invite them")
-        now = utcnow()
-        entry = WaitlistEntry(email=email, email_canonical=canon, status="confirmed", seq=wl._next_seq(db),
-                              referral_code=wl._new_referral_code(db), confirmed_at=now, created_at=now,
-                              updated_at=now, notes="added by saas_manage.py invite")
-        entry.rank_key = wl._rank_key(entry)
-        db.add(entry)
-        db.flush()
-    if entry.status == "removed":
-        raise SystemExit(f"{email} was removed from the waitlist; restore them in the admin panel first")
-    if entry.status == "joined":
-        return f"{email} already has an account: they sign in at {settings_url('/login')}"
-    if entry.status != "invited" or (entry.invite_expires_at and entry.invite_expires_at < utcnow()):
-        wl.invite(db, entry, send=False)
-    return (f"{wl.invite_url(entry)}\n(for {entry.email}; it works only with the Google account for that address, "
-            f"until {entry.invite_expires_at:%Y-%m-%d})")
 
 
 def _restore_offsite(args) -> int:
@@ -294,9 +254,6 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("grant-admin", "make-admin"):  # make-admin: the old name, same command
         p = sub.add_parser(name, help="make this (Google) email an admin, even before its first sign-in")
         p.add_argument("email")
-    p = sub.add_parser("invite", help="print a waitlist invite link for this email (nothing is emailed)")
-    p.add_argument("email")
-    p.add_argument("--add", action="store_true", help="put them on the waitlist first if they aren't on it")
     p = sub.add_parser("grant"); p.add_argument("email"); p.add_argument("minutes", type=int)  # noqa: E702
     p.add_argument("--note", default="Admin grant")
     p = sub.add_parser("set-plan"); p.add_argument("email"); p.add_argument("slug")  # noqa: E702
@@ -328,13 +285,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--create", action="store_true"); p.add_argument("--yes", action="store_true")  # noqa: E702
     sub.add_parser("claims")
     p = sub.add_parser("claim"); p.add_argument("claim_id"); p.add_argument("email")  # noqa: E702
-    p = sub.add_parser("import-waitlist", help="upsert the edge waitlist export; optionally issue invites")
-    p.add_argument("csv", nargs="?", help="the CSV from the edge /waitlist-admin/export.csv")
-    p.add_argument("--invite", type=int, default=0, help="invite the top N un-invited people by position")
-    p.add_argument("--include-flagged", action="store_true", help="also import entries the edge flagged")
-    p.add_argument("--dry-run", action="store_true", help="report what would change, write nothing")
-    p.add_argument("--outstanding", action="store_true", help="export every issued, unredeemed invite")
-    p.add_argument("--out", help="write the invites CSV here instead of printing it")
     sub.add_parser("init-prod", help="generate a persistent SAAS_SECRET_KEY into the SaaS env file")
     p = sub.add_parser("backup", help="SQLite online backup of the SaaS database")
     p.add_argument("--keep", type=int, default=None); p.add_argument("--dir")  # noqa: E702
@@ -416,8 +366,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"To open the admin panel: {how} as {u.email} at {settings_url('/login')}, turn on two-factor in "
                   f"Settings ({settings_url('/app/settings')}), then open {settings_url('/admin')}. Each later "
                   "sign-in asks for the 2FA code.")
-        elif args.cmd == "invite":
-            print(_invite_link(db, args.email, add=args.add))
         elif args.cmd == "grant":
             u = _user(db, args.email)
             if args.minutes > 0:
@@ -518,28 +466,6 @@ def main(argv: list[str] | None = None) -> int:
             if result in ("processed", "duplicate"):
                 c.status, c.claimed_by, c.claimed_at = "claimed", u.id, utcnow()
             print(result, detail)
-        elif args.cmd == "import-waitlist":
-            from saas.auth import waitlist_bridge as bridge
-
-            if not args.csv and not args.outstanding:
-                raise SystemExit("give the export CSV, or --outstanding")
-            if args.csv:
-                stats = bridge.import_rows(db, bridge.read_export(args.csv), include_flagged=args.include_flagged)
-                print("import:", stats, file=sys.stderr)
-            invites = bridge.issue_invites(db, args.invite) if args.invite else []
-            if args.outstanding:
-                invites = bridge.outstanding_invites(db)
-            if args.dry_run:
-                db.rollback()
-                print(f"dry run: nothing written; would invite {len(invites)}: "
-                      + ", ".join(r["email"] for r in invites), file=sys.stderr)
-            elif invites or args.out:
-                text = bridge.invites_csv(invites)
-                if args.out:
-                    Path(args.out).write_text(text, encoding="utf-8", newline="")
-                    print(f"{len(invites)} invites written to {args.out}", file=sys.stderr)
-                else:
-                    sys.stdout.write(text)
     return 0
 
 

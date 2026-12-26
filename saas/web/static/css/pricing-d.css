@@ -1,7 +1,7 @@
 /* /pricing (templates/pricing.html) in landing direction D's look: the near-black stage, warm off-white ink, heavy Inter
    for the lines and every number, Inter for the rest, hairlines for structure, and one recording red: the
    term a job is charged on, and a control while a hand is on it. Loaded after tokens/base/components (base.html's
-   core styles: the consent banner, the skip link and the waitlist form build on them); every rule is scoped to
+   core styles: the consent banner and the skip link build on them); every rule is scoped to
    body.page-pricing, so the classic look is untouched. Self-contained: it shares the legal pages' frame, header and
    footer measurements (legal-d.css) without loading that sheet.
 
@@ -709,81 +709,12 @@ body.page-pricing {
 
 .page-pricing .pd-join__consent a {
   color: var(--d-ink-2);
-}
-
-/* the waitlist form, as D draws it (redesign-d.css), with the square button every D call to action shares */
-.page-pricing .waitlist .label {
-  display: block;
+}  display: block;
   margin-bottom: 10px;
   color: var(--d-ink-2);
   font: 520 11px / 1 var(--d-text);
   letter-spacing: 0.2em;
   text-transform: uppercase;
-}
-
-.page-pricing .waitlist .inline-form {
-  display: flex;
-  gap: 10px;
-}
-
-.page-pricing .waitlist .input {
-  flex: 1;
-  min-width: 0;
-  height: 54px;
-  padding: 0 18px;
-  border: 1px solid rgba(237, 230, 217, 0.3);
-  border-radius: var(--d-radius);
-  background: rgba(7, 7, 10, 0.55);
-  color: var(--d-ink);
-  font: 400 16px / 1 var(--d-text);
-}
-
-.page-pricing .waitlist .input::placeholder {
-  color: rgba(237, 230, 217, 0.38);
-}
-
-.page-pricing .waitlist .input:focus,
-.page-pricing .waitlist .input:focus-visible {
-  outline: none;
-  border-color: var(--d-ink);
-  box-shadow: 0 0 0 1px var(--d-ink);
-}
-
-.page-pricing .waitlist .btn {
-  height: 54px;
-  padding: 0 26px;
-  border: 0;
-  border-radius: var(--d-radius);
-  background: var(--d-ink);
-  color: var(--d-bg);
-  font: 600 15px / 1 var(--d-text);
-  letter-spacing: 0.01em;
-  cursor: pointer;
-}
-
-.page-pricing .waitlist .btn:hover {
-  background: #fff;
-}
-
-.page-pricing .waitlist.is-busy .btn {
-  opacity: 0.7;
-  cursor: progress;
-}
-
-.page-pricing .waitlist .error-text {
-  min-height: 1.4em;
-  margin: 10px 0 0;
-  color: var(--d-ink);
-  font: 400 13px / 1.4 var(--d-text);
-}
-
-.page-pricing .waitlist.is-error .input {
-  border-color: var(--d-red);
-  box-shadow: 0 0 0 1px var(--d-red);
-}
-
-.page-pricing .waitlist__turnstile {
-  margin-top: 14px;
 }
 
 .page-pricing .gsi-btn {
@@ -1049,10 +980,6 @@ body.page-pricing {
 
   .page-pricing .pd-included {
     columns: 1;
-  }
-
-  .page-pricing .waitlist .inline-form {
-    flex-direction: column;
   }
 
 }

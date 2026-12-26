@@ -69,11 +69,10 @@ def test_preview_pages_are_noindex_and_carry_every_section(previews):
     for d in ("a", "b"):
         html = previews[d]
         assert '<meta name="robots" content="noindex, nofollow">' in html
-        for hook in ('id="before-after"', 'id="cost"', 'data-track-section="founder"', "data-waitlist-count",
+        for hook in ('id="before-after"', 'id="cost"', 'data-track-section="founder"',
                      "data-demo-sentence", "data-ba-words", "Sarthak Parulekar"):
             assert hook in html, (d, hook)
         assert "<video" not in html, "no demo files exist, so the drawn frames are used"
-        assert re.search(r'<p class="rd-count"[^>]*\bhidden\b', html), "the count is hidden until it is fed"
         assert "/static/js/redesign.js?v=" in html and "/static/css/redesign.css?v=" in html
         for marker in ("{{", "{%", "LAWYER", "Undefined"):
             assert marker not in html, (d, marker)

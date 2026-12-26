@@ -191,7 +191,7 @@ def test_hreflang_pairs_the_home_page_and_the_hindi_page(site):
     assert _graph(hi)["WebPage"]["inLanguage"] == "hi"
     hindi_text = _text(_body(hi).split("<footer")[0])
     assert re.search(r"[ऀ-ॿ]{3,}", hindi_text), "the page is in Hindi"
-    for english in (" free", " on paid plans", " and Kick", "Join the waitlist", "Questions, answered"):
+    for english in (" free", " on paid plans", " and Kick", "Questions, answered"):
         assert english not in hindi_text, english
     for path in _paths():
         if path != "/hi/":
@@ -578,7 +578,7 @@ def test_ds_footer_links_every_content_page_behind_d_plus():
     ctx = routes.common_context("/", PUBLIC)
     ctx.update(routes.landing_context(pricing=None, static=True))
     ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
-    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""}, launch_mode="waitlist", google_only=False)
+    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""}, google_only=False)
     ctx.update(exporter.d_extras())
     tpl = templates.env.get_template("redesign/d.html")
     foot = tpl.render(ctx).split('<footer class="d-foot">', 1)[1]

@@ -19,7 +19,7 @@
   var EP = '/api/t', CFG = '/api/t/config', CONSENT = '/api/consent', REPLAY = '/api/t/replay';
   var BOOT = Date.now();
   var MAX_BATCH = 200, FLUSH_MS = 5000, HB_MS = 5000, IDLE_MS = 30000;
-  var NO_REPLAY = /^\/(admin|login|signup|forgot|reset|verify|verify-email|waitlist\/confirm|app\/settings|app\/developers|app\/billing)(\/|$)/;
+  var NO_REPLAY = /^\/(admin|login|signup|forgot|reset|verify|verify-email|app\/settings|app\/developers|app\/billing)(\/|$)/;
 
   var cfg = null, allowed = false, begun = false;
   var pv = newId('p_'), queue = [], sentSig = false, sentLayout = false;

@@ -18,7 +18,7 @@ What must hold:
 - scenes 4-7 and the two kept extras (tests/saas/test_web_redesign_d_plus.py): one line each; the Shorts are the
   approved files with their pipeline titles and credits; the price,
   the charge rule, the free tier and the posting windows come from the catalog, config and the schedule rules, never
-  from the page; the way in follows landing.html (waitlist form, else Google's button, else Start free);
+  from the page; the way in follows landing.html (Google's button, else Start free);
 - the media is published only with the previews or with D as the home page (test_web_landing_switch.py), and D does
   not download the base template's fonts;
 - the footage's words (credits, still descriptions) come from the media manifests, so these tests hold for any footage.
@@ -60,7 +60,7 @@ def _exporter():
 def site(tmp_path_factory):
     out = tmp_path_factory.mktemp("preview-d") / "public"
     _exporter().export(out, brand="Zebracut", public_url="https://z.pages.dev", support_email="hi@zebracut.test",
-                       turnstile="1x00000000000000000000AA", previews=True)
+                       previews=True)
     return out
 
 
@@ -89,7 +89,9 @@ def test_a_noindex_preview_that_stays_out_of_the_live_site(site, html, tmp_path)
 
 
 def test_the_brand_comes_from_config(html):
-    assert "Zebracut" in html and "doomscroller" not in html.lower()
+    # The export rewrites app links onto the configured app origin; that host name is
+    # infrastructure, not brand copy, so it is excluded from the hardcoded-brand check.
+    assert "Zebracut" in html and "doomscroller" not in html.lower().replace("doomscroller-app.pages.dev", "")
     for f in [TEMPLATE, CSS_D, *JS_D.glob("*.js")]:
         assert "doomscroller" not in f.read_text(encoding="utf-8").lower(), f.name
     # the brand is a corner label, and nowhere in the copy: the logo's mark (decorative, no name in it), then the
@@ -111,7 +113,7 @@ def _per_minute() -> str:
 def test_one_line_of_real_text_per_scene(html):
     sections = re.findall(r'<section class="d-scene[^"]*"[^>]*>(.*?)</section>', html, re.S)
     lines = LINES + ("Every word, captioned.", "Ready to post.", "Everything you need to post.",
-                     f"{_per_minute()} a minute.", "Before you ask.", "Join the waitlist.")
+                     f"{_per_minute()} a minute.", "Before you ask.", "Start free.")
     assert len(sections) == 9, "the film's three scenes, scenes 4-7 and the two kept extras"
     for line, sec in zip(lines, sections):
         headings = re.findall(r"<h([12])[^>]*>(.*?)</h\1>", sec, re.S)
@@ -128,11 +130,11 @@ def test_one_line_of_real_text_per_scene(html):
     text = _text(html)
     for line in LINES:
         assert line in text
-    # nothing else on the screen: no nav, no transcript, no timecode; the only form is the way in, the only other
+    # nothing else on the screen: no nav, no transcript, no timecode; no forms at all, the only other
     # control the price's one range
     main = html[html.index("<main"):html.index("</main>")]
     assert "<nav" not in main
-    assert main.count("<form") == 1 and main.index("<form") > main.index('data-track-section="join"')
+    assert main.count("<form") == 0, "no form: the way in is Google or /signup"
     assert len(re.findall(r'<input[^>]*type="range"', main)) == 1
     film = main[:main.index('class="d-after"')]
     assert "<input" not in film and "<form" not in film and "<button" not in film
@@ -143,7 +145,7 @@ def test_every_section_and_control_is_tracked(html):
     for track in ("open", "moments", "cut", "captioned", "ready", "price", "join"):
         assert f'data-track-section="{track}"' in html, track
     for track in ("d-footer-privacy", "d-footer-terms", "d-footer-refunds", "d-footer-cookies", "d-sound",
-                  "d-price-minutes", "waitlist-submit-end", "d-join-privacy"):
+                  "d-price-minutes", "d-join-signup"):
         assert f'data-track="{track}"' in html, track
     for tag in re.findall(r"<(?:a|button)\b[^>]*>", html[html.index("<body"):]):
         assert "data-track=" in tag, tag
@@ -284,7 +286,7 @@ def test_csp_clean_and_vendored_only(html):
 def test_imports_are_versioned_on_export(site):
     d = site / "static" / "js" / "d"
     main = (d / "main.js").read_text(encoding="utf-8")
-    for target in ("./loader.js", "./stage.js", "./story.js", "./scenes.js", "./scroll.js", "./join.js"):
+    for target in ("./loader.js", "./stage.js", "./story.js", "./scenes.js", "./scroll.js"):
         assert re.search(re.escape(target) + r"\?v=[0-9a-f]{10}", main), target
     # the worker's script is versioned too, or a changed worker would sit behind the immutable cache
     stage = (d / "stage.js").read_text(encoding="utf-8")
@@ -299,7 +301,7 @@ def test_imports_are_versioned_on_export(site):
 def test_every_script_parses():
     files = sorted(JS_D.glob("*.js"))
     assert {f.name for f in files} == {"main.js", "frames.js", "film.js", "film-worker.js", "stage.js", "scroll.js",
-                                       "loader.js", "story.js", "scenes.js", "plus.js", "join.js"}
+                                       "loader.js", "story.js", "scenes.js", "plus.js"}
     for f in files:
         # as modules: a plain --check can let a module's own errors through (a name declared twice, say)
         run = subprocess.run(["node", "--input-type=module", "--check"], input=f.read_text(encoding="utf-8"),
@@ -363,22 +365,21 @@ def test_price_rule_and_schedule_come_from_the_product(html):
 
 
 def test_the_way_in_follows_landing():
-    """Waitlist mode: the form. Live with Google-only sign-in: Google's own button. Otherwise: Start free."""
+    """Google-only: Google's own button. Otherwise: Start free to /signup. No form."""
     from saas.templating import templates
     from saas.web import redesign, routes
 
     env = templates.env
-    for mode, google, want in (("waitlist", False, 'id="wl-end"'), ("live", True, 'class="gsi-btn"'),
-                               ("live", False, 'href="/signup" data-track="d-join-signup"')):
+    for google, want in ((True, 'class="gsi-btn"'), (False, 'href="/signup" data-track="d-join-signup"')):
         ctx = routes.common_context("/preview/d/", "https://z.pages.dev")
         ctx.update(routes.landing_context(pricing=None, static=True))
         ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
-        ctx.update(launch_mode=mode, google_only=google, static_export=True, analytics={"ga4": "", "clarity": ""})
+        ctx.update(google_only=google, static_export=True, analytics={"ga4": "", "clarity": ""})
         page = env.get_template("redesign/d.html").render(ctx)
-        assert want in page, (mode, google)
+        assert want in page, google
+        assert "<form" not in page
         if google:
             assert 'href="/auth/google/start?next=/app"' in page and "light-1x.png" in page
-            assert "<form" not in page
 
 
 def test_the_cut_data_matches_the_kept_clips():

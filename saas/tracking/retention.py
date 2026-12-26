@@ -1,7 +1,7 @@
 """Retention: raw events `event_retention_days` (90), replays `replay_retention_days` (30).
 
 Sessions and page views go with the raw events (they carry IPs). Visitors are deleted 400 days after
-they were last seen unless linked to a user or waitlist entry (the vid cookie lives 400 days, so an
+they were last seen unless linked to a user (the vid cookie lives 400 days, so an
 older row could never be matched again anyway). Security events and seen-signals: 365 days.
 """
 from __future__ import annotations
@@ -35,7 +35,7 @@ def cleanup(db: Session) -> dict:
     out["sessions"] = db.execute(delete(TrackSession).where(TrackSession.last_seen_at < ev_cut)).rowcount or 0
     out["visitors"] = db.execute(delete(Visitor).where(and_(
         Visitor.last_seen_at < now - timedelta(days=VISITOR_DAYS),
-        Visitor.user_id.is_(None), Visitor.waitlist_id.is_(None)))).rowcount or 0
+        Visitor.user_id.is_(None)))).rowcount or 0
     sec_cut = now - timedelta(days=SECURITY_DAYS)
     out["security_events"] = db.execute(delete(SecurityEvent).where(SecurityEvent.created_at < sec_cut)).rowcount or 0
     out["seen_signals"] = db.execute(delete(SeenSignal).where(SeenSignal.last_seen < sec_cut)).rowcount or 0

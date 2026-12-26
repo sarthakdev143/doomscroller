@@ -1,5 +1,5 @@
-// Bearer-token gate for the endpoints only the app's server calls: the waitlist feed and status push
-// (WAITLIST_SYNC_TOKEN, functions/_lib/sync.js) and the database backups (BACKUP_TOKEN, functions/_lib/backup.js).
+// Bearer-token gate for the endpoint only the app's server calls: the database backups
+// (BACKUP_TOKEN, functions/_lib/backup.js).
 //
 // * The secret must be a Pages secret of 32+ characters, or every request gets a 503.
 // * A request carrying Fetch Metadata (Sec-Fetch-Site, which page scripts cannot remove) is refused before the token is

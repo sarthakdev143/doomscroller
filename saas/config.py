@@ -50,7 +50,6 @@ class SaasSettings(BaseSettings):
     database_url: str = "sqlite:///saas.db"
     secret_key: str = ""  # required in prod; dev derives an ephemeral one
     data_dir: str = "saas_data"  # uploads, job workdirs and finished clips, per user
-    launch_mode: str = "waitlist"  # waitlist | open. In waitlist mode signup needs an invite.
     support_email: str = "support@example.com"
     admin_emails: str = ""  # comma-separated; these accounts get role=admin on verify
 
@@ -244,10 +243,7 @@ class SaasSettings(BaseSettings):
     form_max_age_hours: int = 24
     risk_block_score: int = 80  # assess_signup blocks at or above this score
     risk_no_credit_score: int = 40  # ...and withholds free credits at or above this one
-    signup_ip_hourly_limit: int = 5  # identity creations (waitlist + signup) per IP per hour
-    waitlist_referral_bump: int = 5  # places moved up per confirmed, non-fraudulent referral
-    waitlist_confirm_hours: int = 72
-    waitlist_invite_days: int = 14
+    signup_ip_hourly_limit: int = 5  # identity creations (signup) per IP per hour
     # Admin cost-per-job estimate overrides (JSON); defaults come from docs/saas/costs-and-pricing.md.
     cost_rates_json: str = ""
 

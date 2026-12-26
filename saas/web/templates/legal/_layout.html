@@ -23,11 +23,7 @@
 <header class="ld-head">
   <div class="ld-frame ld-head__in">
     <a class="ld-brand" href="{{ site_url }}/" data-track="legal-home" aria-label="{{ brand_name }} home">{{ mark() }}<span>{{ brand_name }}</span></a>
-    {% if launch_mode == "waitlist" %}
-    <a class="ld-cta" href="{{ site_url }}/#join" data-track="legal-cta">Join the waitlist</a>
-    {% else %}
     <a class="ld-cta" href="/signup" data-track="legal-cta">Start free</a>
-    {% endif %}
   </div>
 </header>
 {% endblock %}

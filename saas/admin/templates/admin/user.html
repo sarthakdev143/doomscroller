@@ -24,7 +24,6 @@
       {% set r = u.signup_risk or {} %}
       <dt>Risk at signup</dt><dd>{{ r.get('score', '—') }} {% for x in r.get('reasons') or [] %}<span class="chip chip-plain">{{ x }}</span>{% endfor %}
         {% if r.get('grant_free_credits') == false %}<span class="chip chip-bad">no free credits</span>{% endif %}</dd>
-      {% if wl %}<dt>Waitlist</dt><dd><a href="/admin/waitlist?q={{ wl.email|urlencode }}">{{ wl.email }}</a> · invite {{ wl.invite_code }}</dd>{% endif %}
       {% if u.flags %}<dt>Flags</dt><dd>{% for k, val in u.flags.items() %}<span class="chip chip-bad">{{ k }}</span> {% endfor %}</dd>{% endif %}
     </dl>
   </section>

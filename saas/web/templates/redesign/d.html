@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "partials/waitlist_form.html" import waitlist_form with context %}
 {% from "partials/google_button.html" import google_button, google_start %}
 {% from "partials/marks.html" import mark %}
 
@@ -24,7 +23,6 @@
   {"n": 2, "tag": "h2", "line": "We find the moments worth posting.", "track": "moments"},
   {"n": 3, "tag": "h2", "line": "Cut on the sentence.", "track": "cut"},
 ] %}
-{% set d_live = launch_mode != "waitlist" %}
 {#
   d_plus: what was added after approval: two screens, the publish package (after "Ready to post.") and six questions
   (after the price), and a Pricing link in the footer. On: the owner kept them. Rendered with d_plus=False the page is
@@ -32,12 +30,11 @@
 #}
 {% set d_plus = d_plus|default(true) %}
 {#
-  The way in, said once for every place that offers it (the header, the first screen, scene 7): waitlist mode goes to
-  the form (#join; the script cuts there rather than flying through the film), a live site with Google-only sign-in
+  The way in, said once for every place that offers it (the header, the first screen, scene 7): Google-only sign-in
   goes straight to Google's sign-in, otherwise to /signup.
 #}
-{% set d_cta_label = "Start free" if d_live else "Join the waitlist" %}
-{% set d_cta_href = (google_start("/app") if google_only else "/signup") if d_live else "#join" %}
+{% set d_cta_label = "Start free" %}
+{% set d_cta_href = google_start("/app") if google_only else "/signup" %}
 {#
   The footage's own words (the film's credit, the stills' descriptions, what the Shorts were cut from, each Short's
   publish package: the pipeline's description and hashtags, and its index in its own job) come from the media
@@ -99,11 +96,9 @@
 {% block theme_color %}{% if d_home %}#07070a{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block head_extra %}
 {% if not d_home %}<meta name="theme-color" content="#07070a">{% endif %}
-{% if turnstile_site_key and not d_live %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
 <script type="module" src="{{ asset('/static/js/d/main.js') }}"></script>
-{% if not d_live %}<script type="module" src="{{ asset('/static/js/waitlist.js') }}"></script>{% endif %}
 {% endblock %}
 {#- d-first (d_plus): the first screen (its still, line 1 and the way in) is painted by the server and stays up while the
     film loads; the film fades in behind it (redesign-d.css, "the first screen, painted first"; static/js/d/main.js). -#}
@@ -306,28 +301,8 @@
 
   <section class="d-scene d-scene--7" id="join" data-track-section="join" aria-labelledby="d-line-7">
     <div class="d-join">
-      <h2 class="d-line d-line--dom" id="d-line-7" data-d-dline="7"><span class="d-line__in">{% if d_live %}Start free.{% else %}Join the waitlist.{% endif %}</span></h2>
-      {% if not d_live %}
-      {%- if d_plus %}
-      <div class="d-join__form">{{ waitlist_form("end", button="Join", inline=true, theme="dark") }}</div>
-      {#- what joining shows, in place (static/js/d/join.js fills it from the answer) #}
-      <div class="d-joined" data-d-joined hidden>
-        <p class="d-joined__title" data-d-joined-title data-already="You were already on the list." tabindex="-1">You’re on the list.</p>
-        <p class="d-joined__pos" data-d-pos hidden><span class="d-joined__label">Your place in line</span> <span class="d-joined__n" data-d-pos-n></span></p>
-        <div class="d-joined__ref" data-d-ref hidden>
-          <label class="d-joined__label" for="d-ref-url">Every person who joins with your link moves you up.</label>
-          <div class="d-joined__row">
-            <input class="d-joined__url" id="d-ref-url" type="text" readonly value="" data-track-mask>
-            <button class="d-pill" type="button" data-d-ref-copy data-track="d-join-copy" aria-label="Copy your link"><span class="d-pill__dot" aria-hidden="true"></span><span data-d-copy-label aria-hidden="true">Copy link</span></button>
-          </div>
-        </div>
-        <p class="d-joined__status" role="status" data-d-join-status></p>
-      </div>
-      {%- else %}
-      <div class="d-join__form">{{ waitlist_form("end") }}</div>
-      {%- endif %}
-      <p class="d-join__consent">By joining you agree to our <a href="/privacy" data-track="d-join-privacy">privacy policy</a>.</p>
-      {% elif google_only %}
+      <h2 class="d-line d-line--dom" id="d-line-7" data-d-dline="7"><span class="d-line__in">Start free.</span></h2>
+      {% if google_only %}
       <div class="d-join__google">{{ google_button(google_start("/app"), "d-join-google") }}</div>
       {% else %}
       <p class="d-join__go"><a class="d-join__link" href="/signup" data-track="d-join-signup">Start free</a></p>
