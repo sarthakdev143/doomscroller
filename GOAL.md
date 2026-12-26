@@ -78,7 +78,8 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - none
 
 ## Handoff
-- Next: check CI verdict on 56b060a (gh run view 51855977177 / 51856028829); then owner phone Google sign-in + job check; GOAL.md commit
+- Next: OWNER: `gh auth switch --user doomscroller-ops` (or login) + `gh auth refresh -s workflow` → parent runs `scripts\gha_render_setup.py --visibility public --no-secrets --code-ref a244aa8…` → mode=motion selftest per repo → one real story motion job (owner creates/approves credits) → verify `result accepted: done` + job done. Then owner phone Google sign-in check.
+- Evidence: fix commit a244aa8 pushed live+master; laptop restarted, render-status pins a244aa8; 79 targeted tests green; lanes 1-5 reports in .jarvis/lanes/; CI on a244aa8 running
 - Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2/5b03143 (live==master==5b03143); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above; follow-up gates above
 - Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes; OPENCODE being removed entirely (owner decision 2026-12-26, keys unfixable)
 - Dirty files: follow-up diff on live (10 files listed in session); edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked
