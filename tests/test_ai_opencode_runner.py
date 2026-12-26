@@ -1,8 +1,7 @@
-"""The render runners' OpenCode CLI: extra AI capacity after the API routes, on the free models of the account behind
-OPENCODE_API_KEY. Fakes only: no CLI runs and no request leaves the machine."""
+"""The OpenCode CLI as extra AI capacity after the API routes (owner's laptop CLI backend; render runners
+are API-chain only, see test_render_workflow_installs_no_opencode_cli). Fakes only: no CLI runs."""
 from __future__ import annotations
 
-import re
 import subprocess
 from pathlib import Path
 
@@ -16,37 +15,11 @@ WORKFLOW = (ROOT / "render" / "gha" / "render.yml").read_text(encoding="utf-8")
 GROQ = "https://api.groq.com/openai/v1"
 
 
-def _workflow_env(name: str) -> str:
-    match = re.search(rf'^\s+{name}: "([^"]*)"$', WORKFLOW, re.MULTILINE)
-    assert match, name
-    return match.group(1)
-
-
-def _steps() -> list[str]:
-    return re.split(r"\n      - ", WORKFLOW.split("\n    steps:\n", 1)[1])
-
-
-def test_the_cli_is_installed_and_tried_only_when_the_key_exists():
-    check = next(s for s in _steps() if "name: OpenCode key?" in s)
-    assert "OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}" in check
-    assert 'if [ -n "$OPENCODE_API_KEY" ]; then echo "on=true" >> "$GITHUB_OUTPUT"; fi' in check
-    gated = [s for s in _steps() if "OpenCode" in s.split("\n", 1)[0] and "OpenCode key?" not in s]
-    assert len(gated) == 4  # cache, install, PATH, smoke
-    for step in gated:
-        assert "steps.opencode.outputs.on == 'true'" in step, step.split("\n", 1)[0]
-    smoke = next(s for s in gated if "smoke" in s)
-    assert "inputs.mode == 'selftest'" in smoke and "continue-on-error: true" in smoke
-    assert re.fullmatch(r"\d+\.\d+\.\d+", _workflow_env("OPENCODE_CLI_VERSION"))  # pinned, so the cache key holds
-
-
-def test_the_free_models_strongest_first_and_vision_on_the_vl_model():
-    models = _workflow_env("OPENCODE_MODEL").split(",")
-    assert models == ["opencode/deepseek-v4.1-flash-free", "opencode/mimo-v2.6-flash-free",
-                      "opencode/nemotron-3.5-super-vl-free", "opencode/hy4-flash-free",
-                      "opencode/nemotron-3.5-lightning-free", "opencode/flint-40b-free", "opencode/iceman-free",
-                      "opencode/seaglass-alpha-free", "opencode/tidepool-alpha-free"]
-    assert not any("jev" in m for m in models)  # a decision model, not a chat model
-    assert _workflow_env("OPENCODE_VISION_MODEL") == "opencode/nemotron-3.5-super-vl-free"
+def test_the_render_workflow_installs_no_opencode_cli():
+    """Runners are API-chain only (2026-12-26): no CLI install, no OPENCODE env — the workflow must not
+    reference OpenCode at all, so a stray secret can never silently re-enable it on a runner."""
+    assert "opencode" not in WORKFLOW.lower()
+    assert "OPENCODE" not in WORKFLOW
 
 
 def _fake_cli(monkeypatch, answer):

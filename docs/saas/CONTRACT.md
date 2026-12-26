@@ -1441,14 +1441,16 @@ the caller opened one, else its own; `meter` is its summary.
   CLIP_AI_API_KEY=<groq key>
   CLIP_AI_API_MODEL=openai/gpt-oss-120b
   CLIP_AI_API_EFFORT=low
-  CLIP_AI_API_MAX_TOKENS=2048
+  CLIP_AI_API_MAX_TOKENS=8192
   CLIP_STT_PROVIDER=openai_compatible
   CLIP_STT_BASE_URL=https://api.groq.com/openai/v1
   CLIP_STT_API_KEY=<groq key>
   CLIP_STT_MODEL=whisper-large-v3-turbo
   ```
-  Groq reserves the reply budget (`max_tokens`) against the 8K tokens-per-minute limit, so the budget is
-  capped at 2048; a "Request too large" reply is retried once with a budget that fits. A long source's
+  Groq reserves the reply budget (`max_tokens`) against the 8K tokens-per-minute limit: the configured
+  8192 exceeds it, so the first request is refused "too large" and retried once with a budget that fits
+  (the fit is per-call, not remembered) — costing one refused request per Groq call in exchange for
+  replies that are not cut off mid-JSON at 2048 (97 such cut-offs in the 2026-12-26 logs). A long source's
   moment-picking prompt can still exceed 8K on its own; that call then fails and moments are picked by
   rules. Not yet run against the live API (waits for the owner's key).
 - **AI capacity: model rotation and waiting** (`app/clipper/ai.py`). A free tier's limits are per model: Groq's

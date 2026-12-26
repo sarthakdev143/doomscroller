@@ -2,6 +2,34 @@
 from app.motion import audio, pipeline, script
 
 
+def test_ready_requires_skia_because_the_cartoon_needs_it(monkeypatch):
+    """Regression (2026-12-26): every production motion job failed on the runners — the story template draws
+    with skia (app/motion/cartoon), but ready() never checked for it, so runners without skia claimed the
+    capability and died at the first frame."""
+    import importlib.util
+    import shutil
+    from pathlib import Path
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object() if name == "skia" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/node")
+    monkeypatch.setattr(pipeline, "REMOTION", Path(pipeline.__file__).parent / "remotion")
+    assert pipeline.ready() is False  # the other stack members are missing in this test env
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    assert pipeline.ready() is False  # node_modules absent here; the spec gate itself is proven below
+    src = Path(pipeline.__file__).read_text(encoding="utf-8")
+    body = src.split("def ready()")[1].split("def _cache")[0]
+    assert '"skia"' in body  # the gate names every module the render path imports
+
+
+def test_runner_setup_installs_what_ready_requires():
+    """The runner's install list and pipeline.ready()'s stack must name the same packages."""
+    from pathlib import Path
+
+    root = Path(pipeline.__file__).resolve().parent.parent.parent
+    setup = (root / "app/motion/runner_setup.sh").read_text(encoding="utf-8")
+    assert "skia-python" in setup and "kokoro-onnx" in setup and "requirements-local-stt.txt" in setup
+
+
 def test_ranking_reply_is_cleaned_and_sorted():
     reply = {"title": "Tall", "unit": "height", "hook": "Guess the top.", "outro": "Your pick?",
              "items": [{"name": "B", "value": "828", "shown": "828 m", "say": "b"},

@@ -46,6 +46,21 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - Gates: waitlist flow+sync 50 passed; ai opencode/capacity/hardening 63 passed (new RED→GREEN regression);
   edge harness 72 passed; py_compile + node --check OK. Fresh reviewer running on this diff.
 
+## Follow-up 2 (2026-12-26, owner report: jobs failing)
+- Root cause: 3/3 recent motion jobs FAILED `motion_failed` on render runners (runs 51924178779/51936252664/
+  51936606706): story template → cartoon (`import skia`) but `pipeline.ready()` never checks skia, and
+  `runner_setup.sh` never installs it (`requirements.txt` lists skia-python but the runner installs only
+  requirements-saas/-local-stt + its own list). Laptop has skia → works locally only. Also every runner
+  wastes a Claude-haiku-4-5 call per job on the dead OPENCODE_API_KEY.
+- Plan: (1) `ready()` requires skia; `runner_setup.sh` installs `skia-python==144.1` (already in
+  requirements.txt pin) + `numpy` guard; (2) render.yml: drop OPENCODE steps/env block; (3) laptop
+  `.env.saas`: remove OPENCODE_API_KEY (API chain only, owner decision), CLIP_AI_API_MAX_TOKENS 2048→8192;
+  (4) TEST? GHA render repos need workflow re-push (scripts/gha_render_setup.py) + cache clear; (5) re-run
+  a motion job end-to-end (owner approves script or I do). Acceptance: ready() False without skia (RED test),
+  runner_setup installs it, a fresh motion job reaches done; suites green.
+- Risk: skia-python wheel on ubuntu-24.04 (144.1 ships linux wheels — verify in CI); workflow re-push to 3
+  render repos; cache key includes runner_setup.sh hash → automatic.
+
 ## Next 3 tasks
 - [x] CI green on pushed code: master 51801249461 + live 51805485874, all 5 jobs success (incl. Windows SaaS leg C15, slow tier with cv2+libEGL)
 - [x] Follow-up committed 56b060a, pushed live+master, deploy_site.ps1 deployed (marketing+edge), laptop app
@@ -54,6 +69,8 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
   fixed (browser-only bearer link, time-window edge cap, resend-nothing, thanks.js null-clear, fresh/usable
   key fallback, durable redemption commit); 119 targeted + google-only suites green. CI on 56b060a running
   (live 51855977177 in_progress, master 51856028829 pending) — check verdict next session.
+- [ ] Follow-up 2 (above): skia on runners + ready() gate, drop OPENCODE everywhere, max_tokens 8192, re-push
+  render workflows, verify a motion job end-to-end.
 - [ ] Owner: phone check (Google sign-in → /app, start a job) — step 13 of docs/saas/go-live.md
 - [ ] Optional later: L1 legal-page improvements, C23 miniflare stable, B-M3 Postgres row-lock path
 
@@ -63,5 +80,5 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 ## Handoff
 - Next: check CI verdict on 56b060a (gh run view 51855977177 / 51856028829); then owner phone Google sign-in + job check; GOAL.md commit
 - Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2/5b03143 (live==master==5b03143); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above; follow-up gates above
-- Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes; OPENCODE_API_KEYs currently 401 at provider (owner may need to fix keys — opencode extra capacity only)
+- Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes; OPENCODE being removed entirely (owner decision 2026-12-26, keys unfixable)
 - Dirty files: follow-up diff on live (10 files listed in session); edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked

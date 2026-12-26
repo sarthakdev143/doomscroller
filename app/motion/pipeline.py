@@ -44,11 +44,13 @@ ASSETS = {
 
 def ready() -> bool:
     """Whether this machine has the stack render_script needs (runner_setup.sh installs it): a GitHub runner reports
-    it as its `motion` capability, and one without it refuses motion jobs."""
+    it as its `motion` capability, and one without it refuses motion jobs. Every import the render path can reach
+    must be here — the story/cartoon route imports skia, and a capability that claims motion without it accepts
+    the job and dies at the first frame (2026-12-26: 3/3 production motion jobs)."""
     import importlib.util
     import shutil
 
-    return (all(importlib.util.find_spec(m) for m in ("kokoro_onnx", "faster_whisper", "torch"))
+    return (all(importlib.util.find_spec(m) for m in ("kokoro_onnx", "faster_whisper", "torch", "skia"))
             and bool(shutil.which("node")) and (REMOTION / "node_modules").is_dir())
 
 
