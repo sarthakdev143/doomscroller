@@ -78,7 +78,8 @@ Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sit
 - none
 
 ## Handoff
-- Next: OWNER creates one real story motion job (30s, template story) → verify `result accepted: done` + job done + video plays. Then owner phone Google sign-in check. Optional cleanup: delete stale OPENCODE_API_KEY secret on render-1..3.
+- Next: owner eyeball the rendered video on the job page; owner phone Google sign-in check (still open). Optional cleanup: delete stale OPENCODE_API_KEY secret on render-1..3. CI on 35a821e in flight (51994403833 live / 51994403846 master) — check verdict next session.
+- PROVEN 2026-12-26: remake job_784ca5f8 (the zip story) rendered DONE on render-1 run 51994505261 (`result accepted: done`), clip clp_f5124b61 29.17s 9:16 10.5MB, dispatch state done @ e3d139f. Motion path works end-to-end.
 - Evidence: workflow pushed to render-1..3 (blob e3883c82 == local); mode=motion preflights 51991499711/51991506048/51991512282 all `motion stack imports ok` + `motion=yes` + selftest passed (2026-12-26); setup selftests 51991011213/51991139741/51991325853 passed. Real job job_016b89cc then failed KeyError 'office' (film place vs cartoon sets) — fixed e3d139f (clean_board maps line place; board_for validates pre-TTS; runner logs exc message), reproduced+verified on the exact script, 63 tests green, app restarted pinning e3d139f. NOTE: pinning commit must be the fix commit — avoid GOAL-only commits after restart (they move HEAD, pin stays old until next restart).
 - Evidence: fix commit a244aa8 pushed live+master; laptop restarted, render-status pins a244aa8; 79 targeted tests green; lanes 1-5 reports in .jarvis/lanes/; CI on a244aa8 running
 - Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2/5b03143 (live==master==5b03143); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above; follow-up gates above
