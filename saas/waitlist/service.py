@@ -641,12 +641,14 @@ def redeem_invite(db: Session, code: str, email: str) -> WaitlistEntry | None:
         # the person just got redeems instead of bouncing as expired.
         if not renew_expired_invite(db, entry):
             return None
+        # Only the renewal is committed: a blocked or existing-account signup rolls the caller's session
+        # back (auth signup_gates), which must still un-consume the redemption below — but the fresh
+        # expiry it just earned must survive that rollback.
+        db.commit()
     entry.status = "joined"
     entry.redeemed_at = utcnow()
     entry.updated_at = entry.redeemed_at
-    # Committed here, not just flushed: a blocked signup rolls the caller's session back (auth signup_gates),
-    # which would lose this redemption — and the renewal above — even though the code was the owner's.
-    db.commit()
+    db.flush()
     return entry
 
 
