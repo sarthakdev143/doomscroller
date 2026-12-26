@@ -147,6 +147,25 @@ def map_membership(db: Session, data: dict) -> Optional[tuple[Plan, Price]]:
     return (plan, match) if plan is not None and plan.active else None
 
 
+def parse_quantity(raw: Any) -> Optional[int]:
+    """Positive whole quantity from BMC; missing/null means 1, anything malformed is None."""
+    if raw is None:
+        return 1
+    if isinstance(raw, bool):  # before int: True is an int in Python
+        return None
+    if isinstance(raw, int):
+        return raw if raw >= 1 else None
+    if isinstance(raw, float):
+        return int(raw) if raw.is_integer() and raw >= 1 else None
+    if isinstance(raw, str):
+        try:
+            n = int(raw.strip())
+        except ValueError:
+            return None
+        return n if n >= 1 else None
+    return None
+
+
 def map_one_off(db: Session, data: dict) -> Optional[tuple[Pack, Price, int]]:
     """(pack, price, quantity) for a plain support payment matching one pack by exact amount."""
     currency = str(data.get("currency") or "").upper()
@@ -157,7 +176,9 @@ def map_one_off(db: Session, data: dict) -> Optional[tuple[Pack, Price, int]]:
         for p in prices:
             if str((p.provider_refs or {}).get("bmc_extra_id", "")) == str(extra.get("id")):
                 pack = catalog.get_pack(db, p.item_slug)
-                qty = max(1, int(extra.get("quantity") or 1))
+                qty = parse_quantity(extra.get("quantity"))
+                if qty is None:
+                    return None
                 if pack is not None and pack.active:
                     return pack, p, qty
     paid = to_minor(data.get("amount"), currency or "USD")
@@ -169,25 +190,30 @@ def map_one_off(db: Session, data: dict) -> Optional[tuple[Pack, Price, int]]:
     return None
 
 
-def map_extras(db: Session, data: dict) -> list[tuple[Pack, Price, int]]:
-    """Every distinct extra in the purchase, as (pack, price, qty). Empty when none maps."""
+def map_extras(db: Session, data: dict) -> tuple[list[tuple[Pack, Price, int]], Optional[str]]:
+    """(every extra as (pack, price, quantity summed per id), bad reason). Unmapped or malformed lines
+    are returned as a reason instead of being dropped; duplicate lines for one id add their quantities."""
     prices = _prices(db, "pack")
     by_id = {str((p.provider_refs or {}).get("bmc_extra_id", "")): p for p in prices
              if str((p.provider_refs or {}).get("bmc_extra_id", ""))}
-    out: list[tuple[Pack, Price, int]] = []
-    seen: set[str] = set()
-    for extra in data.get("extras") or []:
+    extras = data.get("extras") or []
+    if not isinstance(extras, list):
+        return [], "invalid_extras"
+    grouped: dict[str, tuple[Pack, Price, int]] = {}
+    for extra in extras:
         if not isinstance(extra, dict):
-            continue
+            return [], "invalid_extras"
         key = str(extra.get("id"))
-        if key in seen or key not in by_id:
-            continue
-        seen.add(key)
-        p = by_id[key]
-        pack = catalog.get_pack(db, p.item_slug)
-        if pack is not None and pack.active:
-            out.append((pack, p, max(1, int(extra.get("quantity") or 1))))
-    return out
+        p = by_id.get(key)
+        pack = catalog.get_pack(db, p.item_slug) if p is not None else None
+        if p is None or pack is None or not pack.active:
+            return [], "unmapped_extra"
+        qty = parse_quantity(extra.get("quantity"))
+        if qty is None:
+            return [], "invalid_quantity"
+        prev = grouped.get(key)
+        grouped[key] = (pack, p, (prev[2] if prev else 0) + qty)
+    return list(grouped.values()), None
 
 
 # ---- fulfilment -----------------------------------------------------------------------------------
@@ -209,16 +235,20 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
         return "ignored", "not a succeeded payment"
     if db.query(Payment.id).filter(Payment.provider == "bmc", Payment.provider_order_id == external).first():
         return "duplicate", external
-    mapped = map_one_off(db, data)
-    if mapped is None:
-        return _defer(db, etype, external, data, "no_matching_pack")
+    items, bad = map_extras(db, data)
+    if bad:
+        return _defer(db, etype, external, data, bad)
+    if not items:
+        mapped = map_one_off(db, data)
+        if mapped is None:
+            return _defer(db, etype, external, data, "no_matching_pack")
+        items = [mapped]
     user = user or find_verified_user(db, data.get("supporter_email"))
     if user is None:
         return _defer(db, etype, external, data, "no_verified_account")
     # Every mapped extra is credited (universe-03 F1): amounts validated against the TOTAL paid
     # before anything mutates, then ONE Payment row carries the whole purchase (a second row with
     # the same provider_order_id would violate its unique index). item_slug names the first pack.
-    items = map_extras(db, data) or [mapped]
     currency = str(data.get("currency") or "").upper()
     paid = to_minor(data.get("amount"), currency) or 0
     expected_total = sum(bmc_charge(price)[0] * qty for _pack, price, qty in items)

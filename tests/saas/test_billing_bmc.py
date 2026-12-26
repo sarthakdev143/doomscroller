@@ -135,6 +135,83 @@ def test_multi_extra_purchase_credits_every_extra(client, core, saas_db, bmc):
     assert ledger.balance(saas_db, u.id) == 360  # 60 + 300, both extras
 
 
+@pytest.mark.parametrize("qty", ["abc", "2.5", 2.5, True, 0, -3])
+def test_malformed_quantity_defers_auditably_without_crashing(client, core, saas_db, bmc, qty):
+    """Issue #29: a junk quantity on a mapped extra must not raise (500 -> retried forever). It is a
+    definitive deferred outcome with a reason, acked once, and credits nothing."""
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim, WebhookEvent
+
+    u = make_user(saas_db, "badqty@example.com")
+    data = extra(9200, "badqty@example.com")
+    data["extras"][0]["quantity"] = qty
+    r = send(client, "extra_purchase.created", data)
+    assert r.status_code == 200 and r.json()["status"] == "deferred", r.text
+    assert ledger.balance(saas_db, u.id) == 0
+    claim = saas_db.query(PendingClaim).one()
+    assert claim.reason == "invalid_quantity" and claim.status == "unmatched"
+    assert saas_db.query(WebhookEvent).filter_by(provider="bmc").one().status == "deferred"
+    # BMC retry (new event_id, same payment id) is a duplicate: no second claim, still no credit.
+    retry = extra(9200, "badqty@example.com")
+    retry["extras"][0]["quantity"] = qty
+    assert send(client, "extra_purchase.created", retry).json().get("duplicate") is True
+    assert saas_db.query(PendingClaim).count() == 1 and ledger.balance(saas_db, u.id) == 0
+
+
+@pytest.mark.parametrize("qty", [2, 2.0, "2"])
+def test_numeric_quantity_is_accepted(client, core, saas_db, bmc, qty):
+    from saas.billing import ledger
+
+    u = make_user(saas_db, "numqty@example.com")
+    data = extra(9201, "numqty@example.com", amount=70.0)
+    data["extras"][0]["quantity"] = qty
+    assert send(client, "extra_purchase.created", data).json()["status"] == "processed"
+    assert ledger.balance(saas_db, u.id) == 600
+
+
+def test_duplicate_extra_lines_add_up_quantities(client, core, saas_db, bmc):
+    """Issue #30: two lines for the same extra id are quantity 2, not one silently dropped line."""
+    from saas.billing import ledger
+
+    u = make_user(saas_db, "dupextra@example.com")
+    data = extra(9103, "dupextra@example.com", amount=70.0)
+    data["extras"] = [{"id": 77, "object": "extra", "amount": 35.0, "quantity": 1, "currency": "USD"},
+                      {"id": 77, "object": "extra", "amount": 35.0, "quantity": 1, "currency": "USD"}]
+    r = send(client, "extra_purchase.created", data)
+    assert r.json()["status"] == "processed", r.text
+    assert ledger.balance(saas_db, u.id) == 600
+
+
+def test_unmapped_extra_line_defers_instead_of_silently_dropping(client, core, saas_db, bmc):
+    """Issue #30: paid $44 for a mapped $35 pack plus an unmapped extra must not process as if the
+    unmapped line bought nothing."""
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim
+
+    u = make_user(saas_db, "unmapped@example.com")
+    data = extra(9104, "unmapped@example.com", amount=44.0)
+    data["extras"].append({"id": 99999, "object": "extra", "amount": 35.0, "quantity": 1, "currency": "USD"})
+    r = send(client, "extra_purchase.created", data)
+    assert r.json()["status"] == "deferred", r.text
+    assert ledger.balance(saas_db, u.id) == 0
+    claim = saas_db.query(PendingClaim).one()
+    assert claim.reason == "unmapped_extra" and claim.status == "unmatched"
+
+
+def test_unknown_extra_id_does_not_fall_back_to_exact_amount(client, core, saas_db, bmc):
+    """A purchase whose only extra id is unknown must not be guessed by amount match."""
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim
+
+    u = make_user(saas_db, "unknownonly@example.com")
+    data = extra(9105, "unknownonly@example.com", amount=35.0)
+    data["extras"] = [{"id": 99999, "object": "extra", "amount": 35.0, "quantity": 1, "currency": "USD"}]
+    r = send(client, "extra_purchase.created", data)
+    assert r.json()["status"] == "deferred", r.text
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(PendingClaim).one().reason == "unmapped_extra"
+
+
 def test_deferred_purchase_claims_for_a_gmail_alias_account(client, core, saas_db, bmc):
     """Regression (universe-03 F2): a purchase deferred under J.Doe@Gmail.com was never claimed by
     the jdoe@gmail.com account, because claim_pending matched the stored email verbatim. Gmail
