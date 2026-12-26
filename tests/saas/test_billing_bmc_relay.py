@@ -331,6 +331,30 @@ def test_run_forever_stops_when_asked(relay, monkeypatch):
     assert polls == [1]
 
 
+def test_malformed_quantity_and_unmapped_extra_are_deferred_and_acked_once(relay, saas_db):
+    """Issues #29/#30 over the relay: a junk quantity must not 500 (which would be retried every poll),
+    and an unmapped extra line must not silently under-credit; both are acked once as deferred."""
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim
+
+    u = make_user(saas_db, "badrelay@example.com")
+    bad_qty = extra(9401, "badrelay@example.com")
+    bad_qty["extras"][0]["quantity"] = "abc"
+    unmapped = extra(9402, "badrelay@example.com", amount=44.0)
+    unmapped["extras"].append({"id": 99999, "object": "extra", "amount": 35.0, "quantity": 1, "currency": "USD"})
+    b1 = envelope("extra_purchase.created", bad_qty)
+    b2 = envelope("extra_purchase.created", unmapped)
+    s1, s2 = relay.add(b1, sign(b1)), relay.add(b2, sign(b2))
+    out = relay.poll()
+    assert out["results"] == {"deferred": 2} and out["acked"] == 2, out
+    for seq in (s1, s2):
+        assert relay.row(seq)["result"] == "deferred" and relay.row(seq)["acked_at"]
+    assert relay.poll()["pulled"] == 0  # acked: never retried forever
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert {c.reason for c in saas_db.query(PendingClaim).all()} == {"invalid_quantity", "unmapped_extra"}
+
+
 # ---- parity with the direct webhook route --------------------------------------------------------
 
 @pytest.mark.parametrize("case", ["processed", "deferred_unknown_pack", "deferred_no_account", "rejected",
