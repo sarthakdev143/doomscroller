@@ -25,6 +25,9 @@ def test_signup_then_verify_logs_in_same_browser_and_grants_free_credits(client,
     assert "sid" not in r.cookies  # signup never logs in: a cookie would reveal "new account"
     token = outbox_link("/auth/verify/")
     r = client.get(f"/auth/verify/{token}", follow_redirects=False)
+    assert r.status_code == 200 and "<form method=\"post\"" in r.text
+    assert not client.cookies.get("sid")  # a GET (mail scanner) never verifies or signs in
+    r = client.post(f"/auth/verify/{token}", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/app?verified=1"
     assert client.cookies.get("sid")
     me = client.get("/api/me").json()
@@ -33,6 +36,9 @@ def test_signup_then_verify_logs_in_same_browser_and_grants_free_credits(client,
     # Single use: the link can't verify twice.
     r = client.get(f"/auth/verify/{token}", follow_redirects=False)
     assert r.headers["location"] == "/login?verified=1"
+    client.cookies.clear()
+    r = client.post(f"/auth/verify/{token}", follow_redirects=False)
+    assert r.headers["location"] == "/login?verified=1"
 
 
 def test_verify_link_in_another_browser_does_not_log_in(client, core):
@@ -40,8 +46,48 @@ def test_verify_link_in_another_browser_does_not_log_in(client, core):
     token = outbox_link("/auth/verify/")
     client.cookies.clear()  # a different browser: no `su` binding cookie
     r = client.get(f"/auth/verify/{token}", follow_redirects=False)
+    assert r.status_code == 200 and "<form method=\"post\"" in r.text
+    r = client.post(f"/auth/verify/{token}", follow_redirects=False)
     assert r.headers["location"] == "/login?verified=1"
     assert not client.cookies.get("sid")
+
+
+def test_verify_get_never_consumes_the_link(client, core, saas_db):
+    from saas.models.core import User
+
+    assert _signup(client, "scanner@example.com").status_code == 201
+    token = outbox_link("/auth/verify/")
+    first = client.get(f"/auth/verify/{token}")
+    assert first.status_code == 200 and "<form method=\"post\"" in first.text
+    assert first.headers["referrer-policy"] == "same-origin"
+    second = client.get(f"/auth/verify/{token}")
+    assert second.status_code == 200 and "<form method=\"post\"" in second.text
+    saas_db.expire_all()
+    u = saas_db.query(User).filter(User.email == "scanner@example.com").one()
+    assert u.email_verified_at is None  # a mail scanner's GET did not verify the address
+    assert not client.cookies.get("sid")
+    # The human click on the confirm page is what consumes the link, once.
+    r = client.post(f"/auth/verify/{token}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app?verified=1"
+    assert client.cookies.get("sid")
+    saas_db.expire_all()
+    assert saas_db.get(User, u.id).email_verified_at is not None
+    # Replay after POST: the token is spent; the verified owner gets the friendlier login notice.
+    client.cookies.clear()
+    assert client.post(f"/auth/verify/{token}", follow_redirects=False).headers["location"] == "/login?verified=1"
+    assert client.get(f"/auth/verify/{token}", follow_redirects=False).headers["location"] == "/login?verified=1"
+    assert client.get("/auth/verify/not-a-real-token", follow_redirects=False).headers["location"] == "/verify-email?status=invalid"
+
+
+def test_verify_confirm_post_with_live_session_and_csrf_header(client, core):
+    _signup(client, "signed.in@example.com")
+    token = outbox_link("/auth/verify/")
+    h = login(client, "signed.in@example.com")  # unverified accounts can sign in; sid + csrf are now present
+    page = client.get(f"/auth/verify/{token}")
+    assert page.status_code == 200 and "<form method=\"post\"" in page.text
+    r = client.post(f"/auth/verify/{token}", headers=h, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app?verified=1"
+    assert client.get("/api/me").json()["email_verified"] is True
 
 
 def test_duplicate_signup_is_indistinguishable(client, core, saas_db):
@@ -122,7 +168,7 @@ def test_free_credits_once_per_inbox_and_per_device(client, core, saas_db):
         client.cookies.clear()
         r = client.post("/auth/signup", json={"email": email, "password": PASSWORD, **form_fields(), "fp": fp})
         assert r.status_code == 201
-        client.get(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
+        client.post(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
         saas_db.expire_all()
         return saas_db.query(User).filter(User.email == email).one()
 
@@ -143,7 +189,7 @@ def test_free_credits_withheld_when_risk_says_no(client, core, monkeypatch, saas
     monkeypatch.setattr(compat, "assess_signup", lambda *a, **k: {"score": 40, "reasons": ["datacenter"],
                                                                    "block": False, "grant_free_credits": False})
     _signup(client, "risky@example.com")
-    client.get(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
+    client.post(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
     u = saas_db.query(User).filter(User.email == "risky@example.com").one()
     assert ledger.free_balance(saas_db, u.id) == (0, 0)
 
@@ -429,6 +475,24 @@ def test_sensitive_actions_need_recent_auth(client, core, saas_db):
     gone = saas_db.get(User, u.id)
     assert gone.status == "deleted" and "del@example.com" not in gone.email and gone.password_hash is None
     assert client.get("/api/me").status_code == 401
+
+
+def test_delete_account_wipes_signup_fingerprint_and_country(client, core, saas_db):
+    from saas.auth import service
+    from saas.models.core import User
+
+    fp = "f" * 32
+    assert _signup(client, "wipe.me@example.com", fp=fp).status_code == 201
+    u = saas_db.query(User).filter(User.email == "wipe.me@example.com").one()
+    u.signup_country = "IN"
+    saas_db.commit()
+    assert u.signup_fingerprint == fp and u.signup_country == "IN"
+    service.delete_account(saas_db, u)
+    saas_db.commit()
+    saas_db.expire_all()
+    gone = saas_db.get(User, u.id)
+    assert gone.signup_fingerprint is None and gone.signup_country is None
+    assert gone.signup_ip is None and gone.signup_user_agent is None and gone.visitor_id is None
 
 
 def test_session_list_and_revoke_is_scoped_to_owner(client, core, saas_db):

@@ -156,6 +156,8 @@ def test_password_routes_are_gone_and_their_pages_redirect(client, gonly, saas_d
     for path in ("/forgot", "/reset/sometoken", "/verify-email", "/auth/verify/sometoken", "/auth/magic/sometoken"):
         r = client.get(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/login?notice=google_only", path
+    r = client.post("/auth/verify/sometoken", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login?notice=google_only"
     assert "We now sign everyone in with Google" in client.get("/login?notice=google_only").text
     # Signed in (through Google), the password endpoints are still closed.
     assert round_trip(client, monkeypatch, email="me@gmail.com").status_code == 303

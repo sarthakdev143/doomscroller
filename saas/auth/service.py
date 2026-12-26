@@ -553,6 +553,8 @@ def delete_account(db: Session, user: User) -> None:
     user.name = ""
     user.password_hash = None
     user.signup_ip = None
+    user.signup_fingerprint = None
+    user.signup_country = None
     user.signup_user_agent = None
     user.visitor_id = None
     user.notify_ready = False

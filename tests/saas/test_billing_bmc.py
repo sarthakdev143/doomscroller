@@ -109,7 +109,7 @@ def test_purchase_before_signup_is_claimed_on_verification(client, core, saas_db
     client.post("/auth/signup", json={"email": "later@example.com", "password": PASSWORD, **form_fields()})
     u = saas_db.query(User).filter_by(email="later@example.com").one()
     assert ledger.balance(saas_db, u.id) == 0  # unverified: a squatter can't catch someone's purchase
-    client.get(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
+    client.post(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
     saas_db.expire_all()
     assert ledger.balance(saas_db, u.id) == 300
     assert saas_db.query(PendingClaim).one().status == "claimed"
@@ -147,7 +147,7 @@ def test_deferred_purchase_claims_for_a_gmail_alias_account(client, core, saas_d
     assert saas_db.query(PendingClaim).one().status == "pending"
     client.post("/auth/signup", json={"email": "jdoe@gmail.com", "password": PASSWORD, **form_fields()})
     u = saas_db.query(User).filter_by(email="jdoe@gmail.com").one()
-    client.get(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
+    client.post(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
     saas_db.expire_all()
     assert ledger.balance(saas_db, u.id) == 300
     assert saas_db.query(PendingClaim).one().status == "claimed"
