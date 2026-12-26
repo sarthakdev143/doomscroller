@@ -52,6 +52,7 @@ _HEADER_CAP = 16 * 1024
 _MAX_PARTS = 16
 _SLACK = 256 * 1024  # boundaries, a preamble, an epilogue
 _inflight: dict[str, int] = {}  # user id -> uploads still streaming in this process
+_inflight_bytes: dict[str, int] = {}  # user id -> declared bytes reserved by those uploads (#47)
 # B-S17 (2026-12-25 audit): per-process counter — the pending cap is exact only for the
 # single web process production runs; see saas/jobs/chunked.py note and CRITIQUE.md B-S17.
 _inflight_lock = threading.Lock()
@@ -255,12 +256,41 @@ async def receive(request: Request, db: Session, user: User) -> Upload:
     cap_mb = min(int(feats.get("max_upload_mb", 500)), settings.max_upload_mb)
     cap_mb = min(cap_mb, plan_cap_mb(feats))  # one request never takes more than a whole file may be
     pending = pending_uploads(db, user.id)
+    cap = cap_mb * 1024 * 1024
+    # #47: reserve declared bytes before streaming, so parallel single-request uploads can't all pass
+    # while their temp files are still invisible to quota_used()/_owed_bytes(). Content-Length covers the
+    # whole multipart body (framing included), an upper bound on the file: reserving it over-counts by a
+    # few hundred bytes, never under-counts. Absent/lying length still hits the post-stream checks.
+    declared = request.headers.get("content-length")
+    reserve = int(declared) if declared and declared.isdigit() else 0
+    if reserve > cap + _OTHER_PARTS_CAP:  # stream_file refuses this as upload_too_large before reading
+        reserve = 0
+    if reserve:
+        from .chunked import GiB, _owed_bytes, free_disk_bytes, quota_used, size_text
+
+        quota = int(settings.upload_quota_gb * GiB)
+        used = quota_used(db, user.id)
+        free = free_disk_bytes()
+        owed = _owed_bytes(db) if free is not None else 0
     # Uploads still streaming count too: the rows above only exist once a file is accepted, so parallel requests
     # would otherwise all pass this check and fill the owner's disk with MAX_PENDING_UPLOADS x N files.
     with _inflight_lock:
         if pending + _inflight.get(user.id, 0) >= MAX_PENDING_UPLOADS:
             raise ApiError(429, "too_many_uploads", "You have too many unused uploads. Start a job or delete some first.")
+        if reserve:
+            held = used + _inflight_bytes.get(user.id, 0)
+            if held + reserve > quota:
+                raise ApiError(413, "upload_quota",
+                               f"Your uploads already hold {size_text(held)} of your {size_text(quota)}. "
+                               "Start a job with one or delete one first.", used_bytes=held, quota_bytes=quota)
+            if (free is not None
+                    and free - owed - sum(_inflight_bytes.values()) - reserve < settings.upload_disk_reserve_gb * GiB):
+                log.warning("upload refused: %s free, %s asked; SAAS_UPLOAD_DISK_RESERVE_GB=%s", free, reserve,
+                            settings.upload_disk_reserve_gb)
+                raise ApiError(507, "storage_full", "Uploads are full right now. Try again later, or paste a link.")
         _inflight[user.id] = _inflight.get(user.id, 0) + 1
+        if reserve:
+            _inflight_bytes[user.id] = _inflight_bytes.get(user.id, 0) + reserve
     try:
         return await _receive(request, db, user, feats, cap_mb)
     finally:
@@ -270,6 +300,12 @@ async def receive(request: Request, db: Session, user: User) -> Upload:
                 _inflight[user.id] = left
             else:
                 _inflight.pop(user.id, None)
+            if reserve:
+                left_bytes = _inflight_bytes.get(user.id, 0) - reserve
+                if left_bytes > 0:
+                    _inflight_bytes[user.id] = left_bytes
+                else:
+                    _inflight_bytes.pop(user.id, None)
 
 
 async def _receive(request: Request, db: Session, user: User, feats: dict, cap_mb: int) -> Upload:

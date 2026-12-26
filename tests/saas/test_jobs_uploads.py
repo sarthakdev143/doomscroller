@@ -28,6 +28,32 @@ def _upload(client, h, name="talk.mp4", data=MP4, ctype="video/mp4"):
     return client.post("/api/uploads", files={"file": (name, data, ctype)}, headers=h)
 
 
+def _mp_body(data: bytes, name: str = "talk.mp4", boundary: str = "XyZ") -> bytes:
+    b = boundary.encode()
+    return (b"--" + b + b"\r\n"
+            b'Content-Disposition: form-data; name="file"; filename="' + name.encode() + b'"\r\n'
+            b"Content-Type: video/mp4\r\n\r\n" + data + b"\r\n--" + b + b"--\r\n")
+
+
+class _StreamRequest:
+    """Minimal Request for calling uploads.receive directly; records whether its body was read."""
+
+    def __init__(self, body: bytes, content_length=None, *, ctype: str = "multipart/form-data; boundary=XyZ"):
+        self.headers = {"content-type": ctype}
+        if content_length is not None:
+            self.headers["content-length"] = str(content_length)
+        self._body = body
+        self.opened = False
+        self.consumed = 0
+
+    async def stream(self):
+        self.opened = True
+        for i in range(0, len(self._body), 64 * 1024):
+            chunk = self._body[i:i + 64 * 1024]
+            self.consumed += len(chunk)
+            yield chunk
+
+
 def test_good_upload_and_job_uses_stored_duration(client, core, saas_db, probe_ok):
     from saas.billing import ledger
     from saas.models.jobs import Upload
@@ -201,6 +227,192 @@ def test_unverified_users_cannot_upload(client, core, saas_db, probe_ok):
     make_user(saas_db, "unv-up@example.com", verified=False)
     h = login(client, "unv-up@example.com")
     assert _upload(client, h).json()["error"] == "email_unverified"
+
+
+def test_declared_upload_over_quota_is_refused_before_streaming(client, core, saas_db, probe_ok, monkeypatch):
+    """#47: a single upload whose declared size breaches quota is refused before its body is read."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import storage, uploads
+
+    u = make_user(saas_db, "preq@example.com", plan="pro")
+    monkeypatch.setattr(core, "upload_quota_gb", 500_000 / 1024 ** 3)
+    req = _StreamRequest(_mp_body(MP4[:600_000]), content_length=600_000)
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, req, saas_db, u)
+    err = exc.value
+    assert (err.status, err.code) == (413, "upload_quota")
+    assert err.extra["quota_bytes"] == 500_000 and "already hold" in err.message
+    assert not req.opened and req.consumed == 0, "the body must not be read"
+    assert list(storage.uploads_dir(u.id).glob("*.part")) == []
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_declared_upload_over_disk_reserve_is_refused_before_streaming(client, core, saas_db, probe_ok, monkeypatch):
+    """#47: the disk floor is checked against declared bytes before the temp file is written."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import chunked, uploads
+
+    u = make_user(saas_db, "predisk@example.com", plan="pro")
+    monkeypatch.setattr(chunked, "free_disk_bytes", lambda: 5 * chunked.GiB)  # exactly the reserve
+    req = _StreamRequest(_mp_body(MP4[:600_000]), content_length=600_000)
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, req, saas_db, u)
+    err = exc.value
+    assert (err.status, err.code) == (507, "storage_full")
+    assert not req.opened and req.consumed == 0, "the body must not be read"
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_parallel_upload_reserves_declared_bytes_against_disk_reserve(client, core, saas_db, probe_ok, monkeypatch):
+    """#47: another request's in-flight bytes also tighten the shared disk floor."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import chunked, uploads
+
+    u = make_user(saas_db, "pardisk@example.com", plan="pro")
+    monkeypatch.setattr(chunked, "free_disk_bytes", lambda: 5 * chunked.GiB + 500_000)
+    body = _mp_body(MP4[:300_000])
+    monkeypatch.setitem(uploads._inflight_bytes, "someone-else", 300_000)
+    req = _StreamRequest(body, content_length=len(body))
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, req, saas_db, u)
+    assert (exc.value.status, exc.value.code) == (507, "storage_full")
+    assert not req.opened and req.consumed == 0
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_parallel_upload_reserves_declared_bytes_against_quota(client, core, saas_db, probe_ok, monkeypatch):
+    """#47: a second parallel upload sees the first's in-flight bytes even though no DB row exists yet."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import chunked, uploads
+
+    u = make_user(saas_db, "parq@example.com", plan="pro")
+    monkeypatch.setattr(core, "upload_quota_gb", 1.0 / 1024)  # 1 MiB
+    data = MP4[:600_000]
+    body = _mp_body(data)
+    assert len(body) < 1024 * 1024, "one upload alone fits under the 1 MiB quota"
+    seen = {}
+
+    async def scenario():
+        started = anyio.Event()
+        release = anyio.Event()
+
+        class First(_StreamRequest):
+            async def stream(self):
+                self.opened = True
+                self.consumed += len(self._body)
+                yield self._body
+                started.set()
+                await release.wait()
+
+        first = First(body, content_length=len(body))
+
+        async def run_first():
+            seen["upload"] = await uploads.receive(first, saas_db, u)
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(run_first)
+            await started.wait()
+            seen["reserved"] = uploads._inflight_bytes.get(u.id)
+            seen["used_db"] = chunked.quota_used(saas_db, u.id)
+            second = _StreamRequest(body, content_length=len(body))
+            try:
+                await uploads.receive(second, saas_db, u)
+                seen["error"] = None
+            except ApiError as exc:
+                seen["error"] = exc
+            seen["second_opened"] = second.opened
+            seen["second_consumed"] = second.consumed
+            release.set()
+
+    anyio.run(scenario)
+    err = seen["error"]
+    assert err is not None and (err.status, err.code) == (413, "upload_quota")
+    assert seen["used_db"] == 0, "no DB row yet: quota_used alone would have admitted the second upload"
+    assert seen["reserved"] == len(body)
+    assert not seen["second_opened"] and seen["second_consumed"] == 0, "the second body must not be read"
+    assert seen["upload"].size_bytes == len(data), "the first upload still completes normally"
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_upload_byte_reservations_are_released_after_refusal_and_success(client, core, saas_db, probe_ok, monkeypatch):
+    """#47 reservations never leak: a refusal or mid-stream failure releases them, and quota is reusable."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import uploads
+
+    u = make_user(saas_db, "relq@example.com", plan="pro")
+    monkeypatch.setattr(core, "upload_quota_gb", 1.0 / 1024)  # 1 MiB
+    probe_ok["duration_s"] = 100.0  # no bitrate floor on these small test files
+
+    # Pre-stream refusal leaves no reservation behind.
+    over = _StreamRequest(_mp_body(MP4 + b"\x00" * 600_000), content_length=len(MP4) + 600_000)
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, over, saas_db, u)
+    assert (exc.value.status, exc.value.code) == (413, "upload_quota")
+    assert over.consumed == 0
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+    # A failure inside _receive after admission still releases the slot and bytes.
+    bad = _StreamRequest(b"not multipart", content_length=100, ctype="video/mp4")
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, bad, saas_db, u)
+    assert (exc.value.status, exc.value.code) == (415, "multipart_required")
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+    # Two sequential uploads fit: nothing leaked from the failed attempts.
+    for i in range(2):
+        ok = _StreamRequest(_mp_body(MP4[:300_000]), content_length=len(_mp_body(MP4[:300_000])))
+        up = anyio.run(uploads.receive, ok, saas_db, u)
+        assert up.size_bytes == 300_000
+        assert ok.consumed == len(ok._body)
+        assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_single_upload_quota_sequential_and_happy_path(client, core, saas_db, probe_ok, monkeypatch):
+    """#47 over HTTP: the normal upload works and a later over-quota one is still 413 upload_quota."""
+    from saas.jobs import uploads
+
+    u = make_user(saas_db, "seq@example.com", credits=20, plan="pro")
+    h = login(client, "seq@example.com")
+    monkeypatch.setattr(core, "upload_quota_gb", 1.0 / 1024)  # 1 MiB
+    probe_ok["duration_s"] = 100.0
+    r = _upload(client, h, data=MP4[:300_000])
+    assert r.status_code == 201, r.text
+    assert r.json()["duration_s"] == 100.0
+    r = _upload(client, h, name="second.mp4", data=MP4 + b"\x00" * 200_000)
+    assert r.status_code == 413 and r.json()["error"] == "upload_quota"
+    r = _upload(client, h, name="third.mp4", data=MP4[:300_000])
+    assert r.status_code == 201, r.text
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+@pytest.mark.parametrize("declared", [None, 100])
+def test_absent_or_lying_content_length_is_refused_after_streaming(
+        client, core, saas_db, probe_ok, monkeypatch, declared):
+    """#47 backstop: with no or a lying Content-Length the post-stream quota check still refuses the file."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import uploads
+
+    u = make_user(saas_db, f"lie{declared}@example.com", plan="pro")
+    monkeypatch.setattr(core, "upload_quota_gb", 500_000 / 1024 ** 3)
+    body = _mp_body(MP4[:600_000])
+    req = _StreamRequest(body, content_length=declared)
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, req, saas_db, u)
+    assert (exc.value.status, exc.value.code) == (413, "upload_quota")
+    assert req.consumed == len(body), "the post-stream check sees the real bytes"
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
 
 
 @pytest.mark.slow
