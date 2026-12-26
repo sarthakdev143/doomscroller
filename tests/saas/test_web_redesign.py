@@ -121,3 +121,18 @@ def test_settled_copy_holds(previews):
         text = previews[d]
         assert "auto-post" not in text.lower() and "timeline editor" not in text
         assert f"10 Shorts or 10 minutes" in text
+
+
+@pytest.mark.parametrize("name", ("a", "b"))
+def test_previews_load_no_turnstile_without_a_form(name):
+    from saas.templating import templates
+    from saas.web import redesign, routes
+
+    ctx = routes.common_context(f"/preview/{name}/", "https://z.pages.dev")
+    ctx.update(routes.landing_context(pricing=None, static=True))
+    ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
+    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""}, google_only=False,
+               turnstile_site_key="0x4AAAA-test")
+    html = templates.env.get_template(f"redesign/{name}.html").render(ctx)
+    assert "<form" not in html
+    assert "challenges.cloudflare.com/turnstile" not in html

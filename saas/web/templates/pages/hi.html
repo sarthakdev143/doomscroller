@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/marks.html" import mark %}
+{% from "partials/google_button.html" import google_start %}
 {% from "partials/e_parts.html" import glance, steps, faq %}
 {#
   The site in Hindi, in the home page's look (direction E, static/css/redesign-e.css): <html lang="hi">, paired by
@@ -12,7 +13,7 @@
 #}
 {% set o = ours %}
 {% set cta_label = "मुफ़्त शुरू करें" %}
-{% set cta_href = "/signup" %}
+{% set cta_href = google_start("/app") if google_only else "/signup" %}
 {#- Hindi clips run 15-30 s while they are cut without word timings (standalone.py's clean-vlog picks); with word
     timings they take the same lengths as English ones. #}
 {% set hi_len = (o.clip_lo ~ " से " ~ o.clip_hi ~ " सेकंड का") if o.hindi.word else

@@ -28,9 +28,6 @@
 {% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/pricing-d.css') }}">
 <link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
-{% block head_extra %}
-{% if turnstile_site_key and not live %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
-{% endblock %}
 {% block scripts %}
 <script type="module" src="{{ asset('/static/js/pricing-d.js') }}"></script>
 
