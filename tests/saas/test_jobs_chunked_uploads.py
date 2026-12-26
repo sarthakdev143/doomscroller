@@ -398,6 +398,26 @@ def test_abandoned_uploads_and_leftovers_are_cleaned_up(client, core, saas_db, p
     assert saas_db.get(UploadSession, stale) is None
 
 
+def test_an_expired_unswept_session_rejects_parts_without_extending(client, core, saas_db, probe_ok, small_parts):
+    """Regression (universe-02 F5): an expired-but-unswept open session accepted parts and moved
+    its own expiry into the future — resurrecting itself until the hourly sweep."""
+    from saas.common import utcnow
+    from saas.models.uploads import UploadSession
+
+    make_user(saas_db, "late-part@example.com", plan="pro")
+    h = login(client, "late-part@example.com")
+    data = video(5000)
+    sid = start(client, h, data, part=2500).json()["upload_session_id"]
+    assert put(client, h, sid, 0, chunks(data, 2500)[0]).status_code == 200
+    s = saas_db.get(UploadSession, sid)
+    s.expires_at = utcnow() - timedelta(hours=1)
+    saas_db.commit()
+    r = put(client, h, sid, 1, chunks(data, 2500)[1])
+    assert r.status_code == 410 and r.json()["error"] == "upload_expired"
+    saas_db.expire_all()
+    assert saas_db.get(UploadSession, sid).state == "expired"
+
+
 def test_a_completion_that_died_is_released(client, core, saas_db, probe_ok, small_parts):
     from saas.common import utcnow
     from saas.jobs import service

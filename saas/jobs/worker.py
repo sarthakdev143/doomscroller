@@ -97,13 +97,17 @@ def scrub_internal(text: str) -> str:
 
 
 def customer_failure(code: str, message: str) -> str:
-    """What a customer is told about a failed job."""
+    """What a customer is told about a failed job. Every failure path releases the hold, so every
+    sentence ends with the refund (universe-02 F6) — except `canceled`, whose own text says so."""
+    if code == "canceled":
+        return scrub_internal(message) or "Canceled."
     if code in _SEARCH_FAILURES:
         said = scrub_internal(message).strip() or "Nothing in this video matches what you asked for."
         return f"{said} {_SEARCH_FAILURES[code]} Your credits were returned."
     base = _CUSTOMER_FAILURES.get(code)
     if base is None:
-        return scrub_internal(message)
+        said = scrub_internal(message).strip()
+        return f"{said} Your credits were returned." if said else "Something went wrong. Your credits were returned."
     if code == "fetch_failed":
         said = str(message or "").lower()
         base = next((sentence for prefix, sentence in _FETCH_FAILURES if said.startswith(prefix)), base)
@@ -522,7 +526,8 @@ class Worker:
     def _source(self, db: Session, job: Job) -> str:
         if job.source_kind == "url":
             return ssrf.validate_url(job.source_url or "")  # re-checked: DNS may have changed since creation
-        up = db.query(Upload).filter(Upload.id == job.upload_id, Upload.user_id == job.user_id).one_or_none()
+        up = db.query(Upload).filter(Upload.id == job.upload_id, Upload.user_id == job.user_id,
+                                     Upload.deleted_at.is_(None)).one_or_none()
         path = storage.resolve(up.path) if up is not None else None
         if path is None or not path.is_file():
             raise EngineError("source_unavailable", "The uploaded file is gone. Upload it again.")
@@ -753,6 +758,7 @@ class Worker:
             meter = _with_earlier_spend(db.get(Job, job_id), meter)
             res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES + ("queued",)))
                              .values(status=status, stage=status, finished_at=now, credits_charged=0,
+                                     credits_reserved=0,
                                      error_code=code, error_message=message[:500], meter=_safe_meter(meter)))
             if res.rowcount == 1:
                 ledger.release(db, job_id, note="Job canceled" if status == "canceled" else "Job failed")
@@ -852,13 +858,23 @@ class Worker:
                 old_hb = job.heartbeat_at
                 cond = [Job.id == job.id, Job.status.in_(RUNNING_STATUSES)]
                 cond.append(Job.heartbeat_at.is_(None) if old_hb is None else Job.heartbeat_at == old_hb)
-                if job.attempts < settings.job_max_attempts and not job.cancel_requested:
+                if job.cancel_requested:
+                    # The customer pressed Cancel before the worker died: end it canceled, not
+                    # worker_lost (universe-02 F4) — same release path, honest final state.
+                    res = db.execute(update(Job).where(*cond).values(
+                        status="canceled", stage="canceled", finished_at=utcnow(), credits_charged=0,
+                        credits_reserved=0, error_code="canceled", error_message="Canceled."))
+                    failed_now = res.rowcount == 1
+                    if failed_now:
+                        ledger.release(db, job.id, note="Job canceled")
+                        out["failed"] += 1
+                elif job.attempts < settings.job_max_attempts:
                     res = db.execute(update(Job).where(*cond).values(status="queued", stage="queued", worker_id=None,
                                                                      progress=0.0))
                     out["requeued"] += int(res.rowcount or 0)
                 else:
                     res = db.execute(update(Job).where(*cond).values(
-                        status="failed", stage="failed", finished_at=utcnow(), credits_charged=0,
+                        status="failed", stage="failed", finished_at=utcnow(), credits_charged=0, credits_reserved=0,
                         error_code="worker_lost", error_message="Processing stopped unexpectedly. Your credits were returned."))
                     failed_now = res.rowcount == 1
                     if failed_now:

@@ -111,6 +111,33 @@ def test_uploads_are_private_to_their_owner(client, core, saas_db, probe_ok):
     assert client.delete(f"/api/uploads/{upload_id}", headers=h2).status_code == 404
 
 
+def test_deleting_an_attached_upload_removes_bytes_and_the_job_fails_refunded(
+        client, core, saas_db, probe_ok, monkeypatch):
+    """Regression (universe-02 F3): DELETE on a job-attached upload used to leave the file on
+    disk forever and let the job render from the 'deleted' source."""
+    from saas.billing import ledger
+    from saas.jobs import storage
+    from saas.jobs.engine import MockEngine
+    from saas.jobs.worker import Worker
+    from saas.models.jobs import Upload
+
+    monkeypatch.setattr(core, "job_heartbeat_s", 3600)
+    u = make_user(saas_db, "del-attached@example.com", credits=20, plan="pro")
+    h = login(client, "del-attached@example.com")
+    upload_id = _upload(client, h).json()["upload_id"]
+    job_id = client.post("/api/jobs", json={"upload_id": upload_id}, headers=h).json()["id"]
+    src = storage.resolve(saas_db.get(Upload, upload_id).path)
+    assert src.is_file()
+    assert client.delete(f"/api/uploads/{upload_id}", headers=h).json() == {"ok": True}
+    assert not src.exists(), "deletion removes the bytes even when a job references them"
+    Worker(engine=MockEngine()).run_one()
+    body = client.get(f"/api/jobs/{job_id}", headers=h).json()
+    assert body["status"] == "failed" and body["error"]["code"] == "source_unavailable"
+    assert "credits were returned" in body["error"]["message"]
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 20 and not src.exists()
+
+
 def test_consumed_upload_and_scratch_are_deleted_when_the_job_ends(client, core, saas_db, probe_ok, monkeypatch):
     from saas.jobs import service, storage
     from saas.jobs.engine import MockEngine

@@ -393,6 +393,9 @@ def _place(tmp: Path, data: Path, offset: int, length: int) -> None:
 
 async def receive_part(request: Request, db: Session, user: User, session_id: str, n: int) -> dict:
     s = _get(db, user.id, session_id)
+    if s.state == "open" and s.expires_at is not None and s.expires_at < utcnow():
+        _close(db, s, "expired", "upload_expired", "That upload has expired. Start it again.")
+        raise _closed_error(s)
     if s.state != "open":
         raise _closed_error(s)
     if not 0 <= n < s.parts:

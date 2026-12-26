@@ -217,6 +217,56 @@ def test_claims_are_exclusive(client, core, saas_db, sources):
     assert a.claim() == job["id"] and b.claim() is None
 
 
+def test_a_stuck_cancel_requested_job_ends_canceled_not_worker_lost(client, core, saas_db, sources):
+    """Regression (universe-02 F4): recover_stuck sent cancel-flagged jobs into the worker_lost
+    failure branch, misreporting a customer cancellation."""
+    from saas.billing import ledger
+    from saas.common import utcnow
+    from saas.models.jobs import Job
+
+    u = make_user(saas_db, "stuck-cancel@example.com", plan="pro", credits=20)
+    h = login(client, "stuck-cancel@example.com")
+    job = _create(client, h)
+    w = worker()
+    assert w.claim() == job["id"]
+    assert client.post(f"/api/jobs/{job['id']}/cancel", headers=h).json()["cancel_requested"] is True
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    row.heartbeat_at = utcnow() - timedelta(minutes=core.job_stuck_minutes + 1)
+    saas_db.commit()
+    assert w.recover_stuck()["failed"] == 1
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["status"] == "canceled" and body["error"]["code"] == "canceled"
+    assert "Canceled." in body["error"]["message"]
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 20 and saas_db.get(Job, job["id"]).credits_reserved == 0
+
+
+def test_canceled_job_view_reports_zero_reserved(client, core, saas_db, sources):
+    """Regression (universe-02 F8): a canceled job kept its old credits_reserved, so the page
+    showed 'Set aside N min' for credits already back in the balance."""
+    from saas.billing import ledger
+
+    u = make_user(saas_db, "reserved-view@example.com", plan="pro", credits=20)
+    h = login(client, "reserved-view@example.com")
+    job = _create(client, h)
+    assert client.post(f"/api/jobs/{job['id']}/cancel", headers=h).json()["status"] == "canceled"
+    body = client.get(f"/api/jobs/{job['id']}").json()
+    assert body["credits_reserved"] == 0 and body["credits_charged"] == 0
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 20
+
+
+def test_unknown_jobs_cursor_is_rejected_not_first_page(client, core, saas_db, sources):
+    """Regression (universe-02 F7): an unknown `before` cursor silently re-served page 1,
+    looping a client that follows `next` forever."""
+    make_user(saas_db, "cursor@example.com", plan="pro", credits=20)
+    h = login(client, "cursor@example.com")
+    _create(client, h)
+    r = client.get("/api/jobs?limit=1&before=does-not-exist", headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "bad_cursor"
+
+
 def test_worker_revalidates_source_dns(client, core, saas_db, sources):
     from saas.billing import ledger
 

@@ -240,6 +240,28 @@ def test_one_beat_is_rewritten_by_one_small_call_up_to_the_limit(client, core, s
     assert r.status_code == 429  # the limit comes first; an unknown beat is a 400 below it
 
 
+def test_rewrite_after_an_old_ai_wait_gets_a_fresh_wait_clock(client, core, saas_db, gha):
+    """Regression (universe-02 F2): rewrite_beat reused the initial write's ai_wait_since, so a
+    6h+-old wait made the rewrite fail instantly as ai_busy_timeout with a false refund message."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.models.jobs import Job
+
+    _u, h, job, w, eng = _reviewed(client, saas_db, "stale-wait@example.com")
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    row.ai_waits, row.ai_wait_since = 3, utcnow() - timedelta(hours=7)
+    saas_db.commit()
+    r = client.post(f"/api/jobs/{job['id']}/script/rewrite", json={"beat": "scenes.1"}, headers=h)
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    assert row.ai_waits == 0 and row.ai_wait_since is None and row.attempts == 0
+    w.run_one()
+    assert client.get(f"/api/jobs/{job['id']}/script", headers=h).json()["status"] == "review"
+
+
 def test_a_busy_ai_waits_and_keeps_the_draft(client, core, saas_db, gha):
     from saas.jobs.engine import AI_BUSY, EngineError, MockEngine
     from saas.models.jobs import Job

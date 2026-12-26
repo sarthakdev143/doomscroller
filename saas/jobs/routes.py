@@ -101,8 +101,10 @@ def delete_upload(upload_id: str, user: User = Depends(require_user), db: Sessio
     up = db.query(Upload).filter(Upload.id == upload_id, Upload.user_id == user.id, Upload.deleted_at.is_(None)).one_or_none()
     if up is None:
         raise ApiError(404, "not_found", "Upload not found.")
-    if up.job_id is None:
-        storage.remove_file(up.path)
+    # Deletion means deletion (universe-02 F3): remove the bytes even when a job references the
+    # upload; the job then fails source_unavailable with credits returned instead of silently
+    # rendering from a "deleted" file that would otherwise leak on disk forever.
+    storage.remove_file(up.path)
     up.deleted_at = utcnow()
     db.commit()
     return {"ok": True}

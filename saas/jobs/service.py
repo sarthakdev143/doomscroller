@@ -18,7 +18,7 @@ from datetime import timedelta
 from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator, model_validator
-from sqlalchemy import func, or_, update
+from sqlalchemy import and_, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -761,8 +761,10 @@ def rewrite_beat(db: Session, user_id: str, job_id: str, beat_id: str) -> Job:
                                              "the words yourself, or make a new video.")
     if beat_id not in {b["id"] for b in review.beats(data["script"])}:
         raise ApiError(400, "invalid_beat", "No such beat in this script.")
-    _save_review(db, job, status="queued", stage="queued", progress=0.0, not_before=None,
-                 script={**data, "rewrite": beat_id})
+    # attempts/wait clock restart (universe-02 F2): this rewrite's own AI wait counts from now, not
+    # from the original write's — else a >6h-old wait fails the rewrite instantly as ai_busy_timeout.
+    _save_review(db, job, status="queued", stage="queued", progress=0.0, not_before=None, attempts=0, ai_waits=0,
+                 ai_wait_since=None, script={**data, "rewrite": beat_id})
     db.commit()
     db.refresh(job)
     return job
@@ -829,16 +831,20 @@ def get_job(db: Session, user_id: str, job_id: str) -> Job:
 
 def list_jobs(db: Session, user_id: str, *, status: Optional[str] = None, limit: int = 20,
               before: Optional[str] = None, kind: Optional[str] = "clip") -> list[Job]:
+    """Newest first, paged by (created_at, id). An unknown/foreign cursor is a 400, never page 1
+    again (universe-02 F7: a client following `next` would loop on the same row forever)."""
     q = db.query(Job).filter(Job.user_id == user_id)
     if kind:
         q = q.filter(Job.kind == kind)
     if status:
         q = q.filter(Job.status == status)
     if before:
-        anchor = db.query(Job.created_at).filter(Job.id == before, Job.user_id == user_id).first()
-        if anchor:
-            q = q.filter(Job.created_at < anchor[0])
-    return q.order_by(Job.created_at.desc()).limit(max(1, min(int(limit), 100))).all()
+        anchor = db.query(Job.created_at, Job.id).filter(Job.id == before, Job.user_id == user_id).first()
+        if anchor is None:
+            raise ApiError(400, "bad_cursor", "That page cursor is not valid. Reload your jobs.")
+        q = q.filter(or_(Job.created_at < anchor[0],
+                         and_(Job.created_at == anchor[0], Job.id < anchor[1])))
+    return q.order_by(Job.created_at.desc(), Job.id.desc()).limit(max(1, min(int(limit), 100))).all()
 
 
 def shown_score(clip: Clip) -> tuple[Optional[int], str, Optional[dict]]:
@@ -932,6 +938,7 @@ def cancel_job(db: Session, user_id: str, job_id: str) -> Job:
     res = db.execute(update(Job).where(Job.id == job.id, Job.user_id == user_id,
                                        Job.status.in_(("queued", REVIEW_STATUS)))
                      .values(status="canceled", stage="canceled", finished_at=now, cancel_requested=True,
+                             credits_reserved=0,
                              error_code="canceled", error_message="Canceled before it started."))
     if res.rowcount == 1:
         ledger.release(db, job.id, note="Job canceled")
