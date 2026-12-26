@@ -262,7 +262,16 @@ def test_every_way_in():
 
 def test_the_export_points_google_at_the_app(html):
     assert html.count(f'href="{GOOGLE}"') == 0, "the preview renders /signup; Google-only is covered by test_every_way_in"
-    assert html.count('href="https://app.zebracut.test/signup"') == 3
+    assert html.count('href="https://app.zebracut.test/signup"') == 4
+
+
+@pytest.mark.parametrize("google_only, expected", [(True, "/auth/google/start?next=/app"), (False, "/signup")])
+def test_the_pricing_cta_goes_the_same_way_in_as_the_header_and_hero(google_only, expected):
+    page = _render(google_only=google_only)
+    m = re.search(r'<a class="e-btn" href="([^"]+)" data-track="e-pricing-join">Start with your free Shorts</a>',
+                  _section(page, "pricing"))
+    assert m and m.group(1) == expected
+    assert 'href="#join"' not in _body(page)
 
 
 def test_every_section_and_control_is_tracked(html):

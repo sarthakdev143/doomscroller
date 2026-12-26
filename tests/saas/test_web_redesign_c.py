@@ -70,6 +70,20 @@ def test_every_beat_is_a_tracked_section_and_the_controls_are_tracked(html):
         assert f'data-track="{track}"' in html, track
 
 
+def test_loads_no_turnstile_without_a_form():
+    from saas.templating import templates
+    from saas.web import redesign, routes
+
+    ctx = routes.common_context("/preview/c/", "https://z.pages.dev")
+    ctx.update(routes.landing_context(pricing=None, static=True))
+    ctx.update(redesign.context(routes.STATIC_DIR, lambda u: u))
+    ctx.update(static_export=True, analytics={"ga4": "", "clarity": ""}, google_only=False,
+               turnstile_site_key="0x4AAAA-test")
+    html = templates.env.get_template("redesign/c.html").render(ctx)
+    assert "<form" not in html
+    assert "challenges.cloudflare.com/turnstile" not in html
+
+
 def test_both_calls_to_action_are_open_signup(html):
     # The export rewrites /signup onto the app origin, so match the track and the path suffix.
     for track in ("hero-cta-signup", "join-cta-signup"):

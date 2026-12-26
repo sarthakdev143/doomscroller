@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/marks.html" import mark %}
+{% from "partials/google_button.html" import google_start %}
 {% from "pages/_macros.html" import faq, join_band with context %}
 {#
   The content pages (saas/web/content.py: comparisons, guides, use cases, the Hindi page, the developer docs) in
@@ -16,7 +17,7 @@
 {% set hi = page_lang is defined and page_lang == "hi" %}
 {% if hi %}{% set cta_label = "मुफ़्त शुरू करें" %}
 {% else %}{% set cta_label = "Start free" %}{% endif %}
-{% set cta_href = "/signup" %}
+{% set cta_href = google_start("/app") if google_only else "/signup" %}
 {% set still = content_media.stills[content_still] if content_media and content_still and content_media.stills[content_still] is defined else none %}
 
 {% block title %}{{ content_title }} | {{ brand_name }}{% endblock %}

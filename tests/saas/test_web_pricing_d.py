@@ -289,6 +289,12 @@ def test_the_live_catalog_page_renders(client, monkeypatch):
     assert f"{RUPEE}299" in html and "Prices exclude GST." in html
 
 
+def test_no_turnstile_without_a_form(monkeypatch):
+    html = _render_pricing(monkeypatch, turnstile_site_key="0x4AAAA-test")
+    assert "challenges.cloudflare.com/turnstile" not in html
+    assert "cf-turnstile" not in html
+
+
 def test_csp_clean_and_tracked(monkeypatch):
     html = _render_pricing(monkeypatch)
     body = html[html.index("<body"):]

@@ -88,7 +88,6 @@
 {% endblock %}
 {% block head_extra %}
 <meta name="theme-color" content="#0b0b0a">
-{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 {% endblock %}
 {% block scripts %}
 <script type="module" src="{{ asset('/static/js/redesign.js') }}"></script>

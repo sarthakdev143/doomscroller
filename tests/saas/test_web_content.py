@@ -562,6 +562,25 @@ def test_the_docs_never_point_at_the_static_host(classic):
 
 # ---- the app and the home page ------------------------------------------------------------------------------------
 
+@pytest.mark.parametrize("path", ["/hi/", "/docs/"])
+@pytest.mark.parametrize("google_only, expected", [(True, "/auth/google/start?next=/app"), (False, "/signup")])
+def test_content_ctas_follow_google_only_mode(path, google_only, expected):
+    from saas.templating import templates
+    from saas.web import content, routes
+
+    template = content.PAGES[path][0]
+    ctx = routes.common_context(path, PUBLIC)
+    ctx.update(content.page_context(path, brand="Zebracut", public_url=PUBLIC, static=False,
+                                    with_media=False, static_dir=routes.STATIC_DIR, asset=lambda u: u))
+    ctx.update(static_export=False, analytics={"ga4": "", "clarity": ""}, google_only=google_only)
+    html = templates.env.get_template(template).render(ctx)
+    for track in ("content-head-cta", "content-hero-cta", "content-join-cta"):
+        m = re.search(rf'href="([^"]+)"[^>]*data-track="{track}"', html)
+        assert m and m.group(1) == expected, (track, m and m.group(1))
+    if path == "/hi/":
+        assert "मुफ़्त शुरू करें" in html
+
+
 def test_the_app_renders_every_content_page(client):
     for path in _paths():
         res = client.get(path.rstrip("/"))
