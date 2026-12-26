@@ -135,7 +135,8 @@ if (loginPage) {
       } catch (err) {
         const expired = !stepUp && err.status === 401 && err.code !== "invalid_code";
         setError(mfaForm, err.code === "invalid_code" ? "That code didn’t work. Codes change every 30 seconds."
-          : expired ? "This sign-in expired. Start again." : err.message, mfaForm.elements.code);
+          : err.code === "mfa_locked" ? "Too many wrong codes. Start your sign-in again in a few minutes."
+          : err.code === "mfa_expired" || expired ? "This sign-in expired. Start again." : err.message, mfaForm.elements.code);
       }
     });
   });

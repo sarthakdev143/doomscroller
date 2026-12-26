@@ -86,7 +86,46 @@ def test_mfa_challenge_attempts_are_capped(client, core, saas_db):
     for _ in range(5):
         client.post("/auth/login/mfa", json={"mfa_token": body["mfa_token"], "code": "111111"})
     r = client.post("/auth/login/mfa", json={"mfa_token": body["mfa_token"], "code": pyotp.TOTP(secret).now()})
-    assert r.status_code == 401  # challenge burned after 5 wrong guesses
+    assert r.status_code == 429 and r.json()["error"] == "mfa_locked"  # challenge burned after 5 wrong guesses
+
+
+def test_reauth_rotates_the_session_token(client, core, saas_db):
+    """Regression (universe-01 B2): /auth/reauth refreshed reauth_at but kept the same session
+    token valid — a privilege change must rotate, like /auth/mfa/verify already did."""
+    from saas.models.core import AuthSession
+
+    make_user(saas_db, "rotate@example.com")
+    h = login(client, "rotate@example.com")
+    before = client.cookies.get("sid")
+    r = client.post("/auth/reauth", json={"password": PASSWORD}, headers=h)
+    assert r.status_code == 200, r.text
+    after = client.cookies.get("sid")
+    assert after and after != before, "reauth must rotate the session token"
+    stale = client.post("/auth/reauth", json={"password": PASSWORD},
+                        headers={**h, "Cookie": f"sid={before}"})
+    assert stale.status_code in (401, 403), stale.text  # the pre-reauth token no longer authenticates
+
+
+def test_totp_confirm_needs_recent_auth(client, core, saas_db):
+    """Regression (universe-01 B3): confirming TOTP setup lacked require_recent_auth, so a stale
+    session could enable 2FA (and gain admin access) without re-proving identity."""
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from saas.common import utcnow
+    from saas.models.core import AuthSession
+
+    make_user(saas_db, "stale-totp@example.com", role="admin")
+    h = login(client, "stale-totp@example.com")
+    r = client.post("/api/me/mfa/totp/setup", headers=csrf(client))
+    assert r.status_code == 200, r.text  # fresh session may begin setup
+    secret = r.json()["secret"]
+    saas_db.execute(update(AuthSession).values(reauth_at=utcnow() - timedelta(hours=2),
+                                               mfa_at=utcnow() - timedelta(hours=2)))
+    saas_db.commit()
+    r = client.post("/api/me/mfa/totp/confirm", json={"code": pyotp.TOTP(secret).now()}, headers=csrf(client))
+    assert r.status_code == 403 and r.json()["error"] == "reauth_required"
 
 
 def test_require_admin_needs_totp_verified_this_session(client, core, saas_db):

@@ -76,6 +76,22 @@ export async function api(path, { method = "GET", body, form, signal, reauth = t
   throw error;
 }
 
+/** Fetch a file download: a stale session gets the confirm dialog and one retry (reauth_required),
+ *  instead of the raw JSON error page a plain anchor would land on. Resolves with the blob. */
+export async function download(path, { reauth = true } = {}) {
+  const res = await fetch(path, { credentials: "same-origin", headers: { Accept: "application/json" } });
+  if (res.ok) return res.blob();
+  const error = await errorFrom(res);
+  if (res.status === 401 && !path.startsWith("/auth/")) {
+    toLogin();
+    throw error;
+  }
+  if (res.status === 403 && error.code === "reauth_required" && reauth && (await confirmIdentity())) {
+    return download(path, { reauth: false });
+  }
+  throw error;
+}
+
 /** Multipart upload with progress (fetch cannot report upload progress). */
 export function upload(path, file, { field = "file", onProgress, signal } = {}) {
   return new Promise((resolve, reject) => {

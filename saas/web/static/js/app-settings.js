@@ -1,5 +1,5 @@
 // /app/settings: profile and time zone, password, two-factor (QR + recovery codes), sessions, export/delete.
-import { api, browserTimeZone, busy, dateTime, el, fail } from "./api.js";
+import { api, browserTimeZone, busy, dateTime, download, el, fail } from "./api.js";
 import { me } from "./app-shell.js";
 import { copyText, toast } from "./site.js";
 
@@ -210,6 +210,26 @@ $("[data-revoke-others]").addEventListener("click", async (e) => {
       const res = await api("/api/me/sessions/revoke-others", { method: "POST" });
       toast(res.revoked ? `Signed out of ${res.revoked} other ${res.revoked === 1 ? "device" : "devices"}.` : "No other devices were signed in.");
       loadSessions();
+    } catch (err) {
+      fail(err);
+    }
+  });
+});
+
+/* ---- download my data ---------------------------------------------------------------------------
+   The export needs a fresh reauth; going through download() means a stale session gets the confirm
+   dialog and one retry instead of a raw JSON 403 page (universe-01 B1). */
+
+$("[data-export]").addEventListener("click", async (e) => {
+  await busy(e.currentTarget, async () => {
+    try {
+      const blob = await download("/api/me/export");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "account-export.json";
+      a.click();
+      URL.revokeObjectURL(url);
     } catch (err) {
       fail(err);
     }

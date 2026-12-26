@@ -400,34 +400,37 @@ def begin_mfa_challenge(db: Session, user: User, *, method: str, next_path: Opti
     return raw
 
 
-def complete_mfa_challenge(db: Session, raw: Optional[str], code: str) -> Optional[tuple[MfaChallenge, User]]:
+def complete_mfa_challenge(db: Session, raw: Optional[str], code: str) -> tuple[Optional[tuple[MfaChallenge, User]], str]:
+    """(done, why): why is "" on success, else "expired" (no/used/expired challenge), "locked"
+    (attempt cap reached) or "invalid" (wrong code) — so the login form can say which happened
+    instead of one message for all three (universe-01 B4)."""
     from . import totp
 
     if not raw or len(raw) > 200:
-        return None
+        return None, "expired"
     ch = db.query(MfaChallenge).filter(MfaChallenge.token_hash == sha256_hex(raw)).one_or_none()
     if ch is None or ch.used_at is not None or ch.expires_at <= utcnow():
-        return None
+        return None, "expired"
     user = db.get(User, ch.user_id)
     if user is None or user.status != "active":
-        return None
+        return None, "expired"
     # A-S2: atomic guarded increment — concurrent guesses cannot all read attempts=4 and slip one
     # more guess each past the cap.
     res = db.execute(update(MfaChallenge).where(MfaChallenge.id == ch.id, MfaChallenge.used_at.is_(None),
                                                MfaChallenge.attempts < MFA_MAX_ATTEMPTS)
                      .values(attempts=MfaChallenge.attempts + 1))
     if res.rowcount != 1:
-        return None
+        return None, "locked"
     # NOTE: do NOT ch.attempts += 1 here — the ORM object already reflects the UPDATE via
     # synchronization, and a second +1 would double-count on flush (caught by test_a_s2).
     db.flush()
     if not totp.verify(db, user, code):
-        return None
+        return None, "invalid"
     res = db.execute(update(MfaChallenge).where(MfaChallenge.id == ch.id, MfaChallenge.used_at.is_(None))
                      .values(used_at=utcnow()))
     if res.rowcount != 1:
-        return None
-    return ch, user
+        return None, "expired"
+    return (ch, user), ""
 
 
 # ---- password change / reset ------------------------------------------------------------------------

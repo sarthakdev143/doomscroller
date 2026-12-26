@@ -98,10 +98,14 @@ def require_recent_auth(request: Request, db: Session = Depends(get_db)) -> Auth
         raise _unauthenticated(request)
     sess, _user = found
     if not sessions.recently_authenticated(sess):
-        from . import policy
+        from . import policy, service as auth_service
 
         if policy.google_only():
-            raise ApiError(403, "reauth_required", "Confirm it's you: continue with Google (or enter your 2FA code).")
+            if auth_service.has_totp(db, _user.id):
+                msg = "Confirm it's you: continue with Google (or enter your 2FA code)."
+            else:
+                msg = "Confirm it's you: continue with Google."
+            raise ApiError(403, "reauth_required", msg)
         raise ApiError(403, "reauth_required", "Confirm it's you: enter your password (or 2FA code) again.")
     return sess
 

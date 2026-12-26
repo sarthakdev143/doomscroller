@@ -44,6 +44,9 @@ def test_story_write_uses_the_cartoon_catalog_for_the_story_template(monkeypatch
     """Regression (2026-12-27): script.write("story") must offer the AI the CARTOON's cast/places/props —
     the renderer it will actually draw with — not the film3d catalog. Offering office/woman_formal/laptop
     guaranteed the bridge silenced them into a ranger at a lake."""
+    import pytest
+
+    pytest.importorskip("skia", exc_type=ImportError)
     from app.motion import script as motion_script
     from app.motion.cartoon import short
 

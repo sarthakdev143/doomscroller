@@ -274,9 +274,13 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 @router.post("/auth/login/mfa")
 def login_mfa(body: MfaLoginIn, request: Request, db: Session = Depends(get_db)):
     compat.rate_limit(request, "login_mfa", 20, 900)
-    done = service.complete_mfa_challenge(db, body.mfa_token, body.code)
+    done, why = service.complete_mfa_challenge(db, body.mfa_token, body.code)
     if done is None:
         db.commit()  # keep the attempt counter
+        if why == "expired":
+            raise ApiError(401, "mfa_expired", "This sign-in expired. Start again.")
+        if why == "locked":
+            raise ApiError(429, "mfa_locked", "Too many wrong codes. Start your sign-in again in a few minutes.")
         raise ApiError(401, "invalid_code", "That code didn't work. Check your authenticator app and try again.")
     ch, user = done
     # `next` is where the sign-in that raised this challenge was heading (Google's callback, a magic link).
@@ -663,7 +667,9 @@ def reauth(body: ReauthIn, request: Request, db: Session = Depends(get_db)):
     sess, user = _session_and_user(request, db)
     compat.rate_limit(request, "reauth", 10, 900, key=f"user:{user.id}")
     if body.password and policy.google_only():
-        raise ApiError(400, "google_only", "Confirm with Google, or with a code from your authenticator app.",
+        msg = ("Confirm with Google, or with a code from your authenticator app."
+               if service.has_totp(db, user.id) else "Confirm with Google.")
+        raise ApiError(400, "google_only", msg,
                        google="/auth/google/start?reauth=1")
     ok = False
     if body.password:
@@ -674,9 +680,13 @@ def reauth(body: ReauthIn, request: Request, db: Session = Depends(get_db)):
         db.commit()
         raise ApiError(401, "invalid_credentials", "That didn't match. Try again.")
     sess.reauth_at = utcnow()
+    raw = sessions.rotate(db, sess)  # privilege change: the pre-reauth token stops working (universe-01 B2)
     db.commit()
     from datetime import timedelta
-    return {"ok": True, "until": (sess.reauth_at + timedelta(minutes=settings.reauth_minutes)).isoformat()}
+
+    resp = JSONResponse({"ok": True, "until": (sess.reauth_at + timedelta(minutes=settings.reauth_minutes)).isoformat()})
+    sessions.set_cookie(resp, raw, sess)
+    return resp
 
 
 @router.post("/auth/mfa/verify")
@@ -783,7 +793,8 @@ def totp_setup(user: User = Depends(require_user), _sess: AuthSession = Depends(
 
 
 @router.post("/api/me/mfa/totp/confirm")
-def totp_confirm(body: CodeIn, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+def totp_confirm(body: CodeIn, request: Request, user: User = Depends(require_user),
+                 _sess: AuthSession = Depends(require_recent_auth), db: Session = Depends(get_db)):
     compat.rate_limit(request, "totp_confirm", 10, 900, key=f"user:{user.id}")
     codes = totp.confirm_setup(db, user, body.code)
     if codes is None:

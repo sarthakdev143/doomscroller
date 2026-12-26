@@ -356,9 +356,9 @@ def test_a_s2_mfa_challenge_attempts_are_atomic(saas_db) -> None:
     raw = service.begin_mfa_challenge(saas_db, u, method="password", next_path=None, ip="203.0.113.1")
     saas_db.commit()
     for _ in range(service.MFA_MAX_ATTEMPTS):
-        assert service.complete_mfa_challenge(saas_db, raw, "000000") is None
+        assert service.complete_mfa_challenge(saas_db, raw, "000000") == (None, "invalid")
         saas_db.commit()  # the login route commits the failed attempt
-    assert service.complete_mfa_challenge(saas_db, raw, "000000") is None
+    assert service.complete_mfa_challenge(saas_db, raw, "000000") == (None, "locked")
     saas_db.expire_all()
     ch = saas_db.query(MfaChallenge).one()
     assert ch.attempts == service.MFA_MAX_ATTEMPTS

@@ -280,6 +280,21 @@ async def _receive(request: Request, db: Session, user: User, feats: dict, cap_m
     tmp, filename, size = await stream_file(request, storage.uploads_dir(user.id), cap_mb * 1024 * 1024, too_large)
     ok = False
     try:
+        # Same quota + disk-reserve gates as chunked sessions (universe-05 F-1): a single request
+        # must not skip SAAS_UPLOAD_QUOTA_GB just because it arrives in one piece.
+        from .chunked import GiB, _owed_bytes, free_disk_bytes, quota_used, size_text
+
+        quota = int(settings.upload_quota_gb * GiB)
+        used = quota_used(db, user.id)
+        if used + size > quota:
+            raise ApiError(413, "upload_quota",
+                           f"Your uploads already hold {size_text(used)} of your {size_text(quota)}. "
+                           "Start a job with one or delete one first.", used_bytes=used, quota_bytes=quota)
+        free = free_disk_bytes()
+        if free is not None and free - _owed_bytes(db) - size < settings.upload_disk_reserve_gb * GiB:
+            log.warning("upload refused: %s free, %s asked; SAAS_UPLOAD_DISK_RESERVE_GB=%s", free, size,
+                        settings.upload_disk_reserve_gb)
+            raise ApiError(507, "storage_full", "Uploads are full right now. Try again later, or paste a link.")
         original = clean_name(filename or "video")
         ext, info = await inspect(tmp, original)
         upload = _accept(db, user, tmp, original, ext, size, info, feats)
