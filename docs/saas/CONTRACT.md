@@ -544,10 +544,11 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `extra_purchase.refunded` (reverse). The supporter email must belong to a **verified** account;
   otherwise the payment becomes a `billing_pending_claims` row and is credited automatically when that
   email is verified (`saas.billing.bmc.claim_pending`), or by an operator (`scripts/saas_manage.py
-  claims` / `claim`). `POST /api/billing/subscription/cancel` cancels every live subscription of the
-  user: Stripe/Dodo are cancelled at the provider, BMC memberships are marked `cancel_at_period_end`
-  and the response carries the BMC `portal_url` (the configured `SAAS_BMC_PAGE_URL` or the mapped
-  plan's `bmc_url`) plus a message telling the member to finish cancellation on BMC. A
+  claims` / `claim`). `POST /api/billing/subscription/cancel` cancels every live non-BMC subscription of the
+  user at period end: Stripe/Dodo are cancelled at the provider and flagged, BMC memberships are left
+  unchanged (never flagged locally, since BMC keeps billing until cancelled there and a later BMC renewal
+  must still fulfil) and the response carries the BMC `portal_url` (the configured `SAAS_BMC_PAGE_URL` or
+  the mapped plan's `bmc_url`) plus a message telling the member to finish cancellation on BMC. A
   provider-confirmed plan switch (a BMC membership for a new period mapped to another plan, Stripe
   `invoice.paid` with `billing_reason=subscription_update`, Dodo `payment.succeeded` with
   `charge_type=plan_change`) migrates the subscription to the new plan, credits, interval and
@@ -598,7 +599,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `{subscription|null, plan, portal_url, message}` (`portal_url`/`message` are set for a BMC membership, so the
   page keeps the BMC portal link across reloads),
   `POST /api/billing/subscription/cancel` → `{ok, subscription, subscriptions, portal_url, message}` (cancels
-  every live subscription at period end; `portal_url` is set when a BMC membership needs cancelling on BMC),
+  non-BMC live subscriptions at period end; BMC memberships are unchanged and `portal_url`/message point
+  the member at BMC to cancel there; the billing page hides the in-app cancel for any live BMC membership),
   `POST /api/billing/promo {code}` → `{ok, credits_granted?, percent_off?}`,
   `GET /api/billing/payments` → `{payments: [...]}`, `GET /api/billing/referrals` → `{code, url, rewarded, pending}`.
   `GET /billing/return?payment_id=` (or `?ref=`) → 303 `/app/billing?status=paid|pending|failed` (an open Razorpay

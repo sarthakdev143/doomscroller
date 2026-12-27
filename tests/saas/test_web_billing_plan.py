@@ -90,6 +90,25 @@ assert.equal(r.text, "Cancellation is handled at Buy Me a Coffee. You keep the m
 assert.equal(r.cancel, true);
 assert.ok(!r.text.includes("Ends "));
 
+// #212: an ACTIVE BMC membership never offers the in-app cancel button; the line routes to BMC's portal
+r = planLine({ ...base, provider: "bmc" }, { end });
+assert.equal(r.text, "$15 a month · billed at Buy Me a Coffee, renews 30 Sep 2026. Cancel there to stop future billing.");
+assert.equal(r.cancel, true); assert.equal(r.help, false);
+r = planLine({ ...base, provider: "bmc" }, {});
+assert.equal(r.text, "$15 a month · billed at Buy Me a Coffee. Cancel there to stop future billing.");
+assert.equal(r.cancel, true); assert.equal(r.help, false);
+// a paused (past_due) BMC membership points at BMC to fix the payment, never offers the local cancel
+r = planLine({ ...base, provider: "bmc", status: "past_due" }, { end: "1 Sep 2026", grace });
+assert.equal(r.text, "Your last payment at Buy Me a Coffee didn’t go through — update it there before 14 Oct 2026 to keep your plan.");
+assert.equal(r.cancel, true); assert.equal(r.help, false);
+assert.ok(!/renews/i.test(r.text));
+r = planLine({ ...base, provider: "bmc", status: "past_due" }, {});
+assert.equal(r.text, "Your last payment at Buy Me a Coffee didn’t go through — update your payment there to keep your plan.");
+assert.equal(r.cancel, true); assert.equal(r.help, false);
+// canceled/incomplete BMC memberships keep the generic honest lines
+r = planLine({ ...base, provider: "bmc", status: "canceled" }, { end });
+assert.equal(r.text, "Your plan has ended. You keep the minutes already added.");
+
 console.log("ok");
 '''
 
@@ -111,6 +130,8 @@ def test_app_billing_uses_the_plan_line_and_grace_date():
     # the support mailto is shown for the states planLine marks as needing help, hidden otherwise
     assert '[data-bill-help]' in js
     assert "help.hidden = !line.help" in js and "help.hidden = true" in js
+    # #212: the in-app cancel is hidden whenever planLine says so, and a BMC membership always says so
+    assert "cancel.hidden = line.cancel" in js
 
 
 def test_app_billing_offers_the_bmc_portal_instead_of_faking_a_cancel():
@@ -124,6 +145,7 @@ def test_app_billing_offers_the_bmc_portal_instead_of_faking_a_cancel():
         js), "portal_url branch must show the portal and the success toast must stay on the non-BMC branch"
     assert "function portalOf(res)" in js and "res.portal_url" in js and "res.message" in js
     assert "portal = sub.status === \"fulfilled\" ? portalOf(sub.value) : null" in js
+    assert "if (portal && subscription)" in js  # an active BMC load from GET shows the portal box
     assert "[data-bill-portal]" in js and "[data-bill-portal-link]" in js and "[data-bill-portal-message]" in js
     assert "link.href = portal.url" in js or ".href = portal.url" in js
     assert 'data-bill-portal hidden' in html

@@ -12,6 +12,14 @@ export function planLine(sub, { end = "", grace = "" } = {}) {
   const status = sub.status || "active";
   if (status === "past_due") {
     const until = grace || end;
+    // #212: a BMC membership is fixed/cancelled on BMC's portal, never with the in-app cancel
+    if (sub.provider === "bmc") {
+      return {
+        text: `Your last payment at Buy Me a Coffee didn’t go through — update ${until ? `it there before ${until}` : "your payment there"} to keep your plan.`,
+        cancel: true,
+        help: false,
+      };
+    }
     return {
       text: `Your last payment didn’t go through — ${until ? `your plan ends ${until}` : "your plan will end soon"} unless it clears.`,
       cancel: true,
@@ -24,11 +32,18 @@ export function planLine(sub, { end = "", grace = "" } = {}) {
   if (status === "incomplete") {
     return { text: "Your payment didn’t finish, so your plan isn’t active yet.", cancel: true, help: true };
   }
-  if (sub.cancel_at_period_end) {
-    // a BMC membership keeps billing until it is cancelled on BMC's portal, so never claim it ends here
-    if (sub.provider === "bmc") {
+  // #212: a BMC membership is billed and cancelled on BMC's portal, so it never offers the in-app cancel
+  if (sub.provider === "bmc") {
+    if (sub.cancel_at_period_end) {
       return { text: "Cancellation is handled at Buy Me a Coffee. You keep the minutes already added.", cancel: true, help: false };
     }
+    return {
+      text: `${sub.amount} a ${sub.interval === "year" ? "year" : "month"} · billed at Buy Me a Coffee${end ? `, renews ${end}` : ""}. Cancel there to stop future billing.`,
+      cancel: true,
+      help: false,
+    };
+  }
+  if (sub.cancel_at_period_end) {
     return {
       text: end ? `Ends ${end}. You keep the minutes already added.`
         : "Ends at the end of this period. You keep the minutes already added.",
