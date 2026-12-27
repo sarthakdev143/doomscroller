@@ -1,6 +1,7 @@
 """The plan line on /app/billing (saas/web/static/js/billing-plan.js), tested in node (#122, #123).
 
-planLine is pure so the branch order is asserted directly: past_due first, cancel_at_period_end before
+planLine is pure so the branch order is asserted directly: cancel_at_period_end before past_due (#245:
+a plan already ending at period end never promises "keep your plan" or "unless it clears") and before
 manual_renewal, canceled/incomplete honest, and only a live auto-renewing plan says "renews".
 """
 from __future__ import annotations
@@ -52,17 +53,34 @@ r = planLine({ ...base, cancel_at_period_end: true }, { end });
 assert.equal(r.text, "Ends 30 Sep 2026. You keep the minutes already added.");
 assert.equal(r.cancel, true);
 
-// #123: past_due names the date the plan ends unless it clears, and never "renews <past date>"
-r = planLine({ ...base, status: "past_due", cancel_at_period_end: true, manual_renewal: true },
-  { end: "1 Sep 2026", grace });
-assert.equal(r.text, "Your last payment didn’t go through — your plan ends 14 Oct 2026 unless it clears.");
-assert.equal(r.cancel, true); assert.equal(r.help, true);
-assert.ok(!/renews/i.test(r.text));
-// no grace date sent: falls back to the period end; no dates at all: plain words, never invented
+// #123: pure past_due (not cancelled) names the date the plan ends unless it clears, never "renews <past date>"
 r = planLine({ ...base, status: "past_due" }, { end });
 assert.equal(r.text, `Your last payment didn’t go through — your plan ends ${end} unless it clears.`);
+assert.equal(r.cancel, true); assert.equal(r.help, true);
+assert.ok(!/renews/i.test(r.text));
 r = planLine({ ...base, status: "past_due" }, {});
 assert.equal(r.text, "Your last payment didn’t go through — your plan will end soon unless it clears.");
+
+// #245: cancel_at_period_end wins over past_due for non-BMC and manual passes too: paying does not un-cancel
+// a plan ending at period end, so the old "unless it clears" was a false promise. The period end is the date.
+for (const extra of [{}, { manual_renewal: true, label: "30-day pass" }]) {
+  for (const cape of [false, true]) {
+    const s = { ...base, status: "past_due", cancel_at_period_end: cape, ...extra };
+    r = planLine(s, { end: "1 Sep 2026", grace: "14 Oct 2026" });
+    assert.equal(r.cancel, true);
+    if (cape) {
+      assert.equal(r.text, "Ends 1 Sep 2026. You keep the minutes already added.");
+      assert.equal(r.help, false);
+      assert.ok(!/renews|unless it clears/i.test(r.text));
+      r = planLine(s, {});
+      assert.equal(r.text, "Ends at the end of this period. You keep the minutes already added.");
+    } else {
+      assert.equal(r.text, "Your last payment didn’t go through — your plan ends 14 Oct 2026 unless it clears.");
+      assert.equal(r.help, true);
+      assert.ok(!/renews/i.test(r.text));
+    }
+  }
+}
 
 // canceled and incomplete say what happened, offer support when the payment needs it, never claim a renewal
 r = planLine({ ...base, status: "canceled", manual_renewal: true, cancel_at_period_end: true }, { end });
@@ -105,6 +123,11 @@ assert.ok(!/renews/i.test(r.text));
 r = planLine({ ...base, provider: "bmc", status: "past_due" }, {});
 assert.equal(r.text, "Your last payment at Buy Me a Coffee didn’t go through — update your payment there to keep your plan.");
 assert.equal(r.cancel, true); assert.equal(r.help, false);
+// #245: past_due BMC + cancel_at_period_end ends at period end regardless, so the ending copy wins
+r = planLine({ ...base, provider: "bmc", status: "past_due", cancel_at_period_end: true }, { end, grace });
+assert.equal(r.text, "Cancellation is handled at Buy Me a Coffee. You keep the minutes already added.");
+assert.equal(r.cancel, true); assert.equal(r.help, false);
+assert.ok(!/keep your plan|update/i.test(r.text));
 // canceled/incomplete BMC memberships keep the generic honest lines
 r = planLine({ ...base, provider: "bmc", status: "canceled" }, { end });
 assert.equal(r.text, "Your plan has ended. You keep the minutes already added.");
@@ -125,14 +148,37 @@ assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "past_due" }, { 
 assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "past_due" }), {
   show: true, message: "Update your payment at Buy Me a Coffee to keep your plan.",
   label: "Update payment at Buy Me a Coffee" });
-// past_due is said first, matching planLine's branch order
+// #245: already cancelled wins over past_due, matching planLine's branch order, so the box stays hidden
 assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "past_due", cancel_at_period_end: true }, { grace }),
-  portalCopy({ ...base, provider: "bmc", status: "past_due" }, { grace }));
+  hidden);
 // already cancelled at BMC: planLine already says so, so the box stays hidden
 assert.deepEqual(portalCopy({ ...base, provider: "bmc", cancel_at_period_end: true }, { end }), hidden);
 // ended/incomplete BMC memberships have nothing to manage in the portal box
 assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "canceled" }, { end }), hidden);
 assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "incomplete" }, { end }), hidden);
+
+// #245 state matrix: BMC {active, past_due} x {cape false, true} agrees across planLine and portalCopy
+for (const status of ["active", "past_due"]) {
+  for (const cape of [false, true]) {
+    const s = { ...base, provider: "bmc", status, cancel_at_period_end: cape };
+    const line = planLine(s, { end, grace });
+    const box = portalCopy(s, { grace });
+    assert.equal(line.cancel, true); assert.equal(line.help, false);
+    assert.equal(box.show, !cape);
+    if (cape) {
+      assert.equal(line.text, "Cancellation is handled at Buy Me a Coffee. You keep the minutes already added.");
+      assert.deepEqual(box, hidden);
+    } else if (status === "past_due") {
+      assert.equal(line.text, "Your last payment at Buy Me a Coffee didn’t go through — update it there before 14 Oct 2026 to keep your plan.");
+      assert.equal(box.message, `Update your payment at Buy Me a Coffee before ${grace} to keep your plan.`);
+      assert.equal(box.label, "Update payment at Buy Me a Coffee");
+    } else {
+      assert.equal(line.text, `$15 a month · billed at Buy Me a Coffee, renews ${end}. Cancel there to stop future billing.`);
+      assert.equal(box.message, "Cancel your Buy Me a Coffee membership in the portal to stop future billing.");
+      assert.equal(box.label, "Cancel at Buy Me a Coffee");
+    }
+  }
+}
 
 console.log("ok");
 '''
